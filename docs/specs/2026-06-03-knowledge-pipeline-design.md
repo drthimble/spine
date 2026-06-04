@@ -82,19 +82,31 @@ beweisen, bevor eine Zeile Pipeline entsteht.
 - Hindsight-LLM (Fakten-Extraktion beim `retain`) hängt am lokalen **llama-server**:
   `HINDSIGHT_API_LLM_PROVIDER=openai` + `base_url` auf den llama-server (exakter
   Env-Var-Name im Spike zu bestätigen).
+- **Multilingual (de+en) — harte Anforderung.** Default-Embedder `bge-small-en-v1.5`
+  ist English-only → wird ersetzt **ab dem Spike** (nicht erst v1):
+  `HINDSIGHT_API_EMBEDDINGS_PROVIDER=local`,
+  `HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL=BAAI/bge-m3`,
+  `HINDSIGHT_API_RERANKER_LOCAL_MODEL=BAAI/bge-reranker-v2-m3`.
+  **Dimensions-Falle:** `bge-small-en`=384 vs. `bge-m3`=1024 Dim — das Embedding-Modell
+  muss *vor dem ersten Ingest* feststehen; ein späterer Wechsel erzwingt Re-Indexing.
+  (Replay aus dem Log macht genau dieses Re-Indexing billig — aber *innerhalb* einer
+  Bank lassen sich Dimensionen nicht mischen.)
 
-### Sharing-Strategie (Spike-intern, kein User-Entscheid)
-Erst **Shared Daemon** (Hermes zeigt auf unseren `:8888`) — simpler. Falls Hermes immer
-einen eigenen embed-Daemon spawnt, Fallback auf **Shared Postgres** (beide Daemons,
-gleiche DB via `HINDSIGHT_*_DATABASE_URL` + gleiche `bank_id`) — robuster.
+### Sharing-Strategie
+**Geklärt (eigene Recherche): Hermes-Plugin hat einen `external_local`-Modus**, dem man
+IP/Adresse des Hindsight gibt → Hermes zeigt direkt auf unseren standalone Container.
+Das ist der Shared-Daemon-Pfad und damit gesetzt. Shared Postgres bleibt eine
+*spätere* Option (s. §9), kein Spike-Fallback mehr.
 
 ### Erfolgskriterien
 1. **Extern beschreibbar:** 5 Fakten von außen rein → `recall`/`bank` zeigt sie.
 2. **Write-Interface dokumentiert:** der exakte `retain`-Call (REST-Endpoint+Payload
    *oder* SDK), den der spätere `HindsightSink` nutzt.
-3. **Hermes recall-only:** Hermes recallt die 5 extern geschriebenen Fakten in frischer
-   Session — **und** schreibt selbst nichts in die Bank (Bank-Inhalt vor/nach einem
-   Hermes-Gespräch vergleichen; **Mirror-Schreibpfad** beobachten, s. §6).
+3. **Hermes recall-only (bilingual):** Hermes recallt in frischer Session die extern
+   geschriebenen Fakten — Seed in **Deutsch *und* Englisch**, Recall in beiden Sprachen
+   prüfen (verifiziert zugleich das `bge-m3`-Embedding) — **und** schreibt selbst nichts
+   in die Bank (Bank-Inhalt vor/nach einem Hermes-Gespräch vergleichen; **Mirror-Schreibpfad**
+   beobachten, s. §6).
 
 ### Deliverables (dieses Repo, auf der Dev-Maschine erzeugt)
 - Runbook für den Mini: Container/Compose für `hindsight-api` (+ optional Postgres),
@@ -120,8 +132,16 @@ Gegen die echten Repos/Docs geprüft (nicht geraten):
   `groq`/`ollama`/`lmstudio`. Write-Interface: `client.retain(bank_id, content,
   context?, timestamp?)`; `recall(bank_id, query)`; `reflect`. Banks isoliert über
   `bank_id`; alle Banks teilen *eine* DB. Keine API-Auth erkennbar.
+- **Hindsight Embedding/Reranker** (offizielle Multilingual-Doku): Default
+  `BAAI/bge-small-en-v1.5` (384 Dim, English-only) + Reranker
+  `cross-encoder/ms-marco-MiniLM-L-6-v2` (en). Multilingual:
+  `HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL=BAAI/bge-m3` (1024 Dim) +
+  `HINDSIGHT_API_RERANKER_LOCAL_MODEL=BAAI/bge-reranker-v2-m3`. Provider `local`
+  (in-process) oder OpenAI-kompatibel via `HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL`
+  (→ Embeddings später auslagerbar, §9).
 - **Hermes-Hindsight-Config** (`$HERMES_HOME/hindsight/config.json`): `mode`
-  (`cloud`/`local`), `bank_id`, `recall_budget`, `memory_mode`
+  (`cloud`/`local`/**`external_local`** — letzteres nimmt IP/Adresse einer externen
+  Hindsight-Instanz, eigene Recherche), `bank_id`, `recall_budget`, `memory_mode`
   (`hybrid`/`context`/`tools`), `auto_retain`, `auto_recall`, `retain_async`. →
   recall-only = `auto_retain:false` + `auto_recall:true` + `memory_mode:"context"`.
 - **Stolperstein B (offen, im Spike zu beobachten):** Hermes *„mirrors built-in memory
@@ -150,14 +170,32 @@ Unbekannte (externer Schreibzugang) für einen Nachmittag, bevor der Spine entst
 
 **Im Brainstorm geklärt:** Single-writer (strict), Latenz (unkritisch/langfristig),
 Brain-Reihenfolge (Hindsight zuerst, primär), Sequencing (risk-first Spike vor Spine),
-read-only-Binding (Config-Flag, kein Code), Topologie (alles auf dem Mini).
+read-only-Binding (Config-Flag, kein Code), Topologie (alles auf dem Mini),
+Hermes↔Hindsight-Sharing (`external_local`-Modus), Multilingual de+en (`bge-m3` +
+`bge-reranker-v2-m3`, ab Spike gesetzt wegen Dimensions-Falle).
 
 **Im Spike zu klären:** exakter `retain`-REST-Pfad/-Payload; exakter Env-Var-Name für
-llama-server-`base_url`; Shared-Daemon vs. Shared-Postgres; ob/wie Hermes' Mirror-Pfad
-in die Bank schreibt.
+llama-server-`base_url`; ob/wie Hermes' Mirror-Pfad in die Bank schreibt (lässt sich
+Schreiben *vollständig* sperren?).
 
 **Später (Phase 1+):** Retain-Granularität (Turn vs. ganze Konversation); Gating
 trivialer Turns + Anti-recursive-pollution-Fencing; Schema-Versionierung/Migration;
 Offset-Persistenz (Datei vs. SQLite); Single- vs. Multi-Bank (`it`/`garten`); PII-Scrub
 vor Log oder vor Sink; Tool-Call-Turns ingestieren oder filtern; Near-dup-Dedup über die
 exakte `id` hinaus.
+
+## 9. Spätere Deployment-Evolution (vertagt)
+
+v1: **alles in einem Hindsight-Container** (embedded pg0, in-process Embedding/Reranker).
+Später ggf. herauslösen — alles Config-Switches, keine Architekturänderung:
+
+- **Embedding/Reranker auslagern** → eigener Embedding-Server via
+  `HINDSIGHT_API_EMBEDDINGS_OPENAI_BASE_URL` (OpenAI-kompatibel) bzw. Reranker-Provider.
+- **Postgres auslagern** → externe DB via `HINDSIGHT_*_DATABASE_URL` (pgvector,
+  Compose-Variante vorhanden).
+- **pgvectorscale statt pgvector** — *zu besprechen.* Erste Einschätzung: für eine
+  persönliche Wissensbasis eher verfrühte Optimierung (StreamingDiskANN lohnt bei
+  Millionen Vektoren); drop-in-nah, aber kein v1-Thema.
+
+Hinweis: Ein Wechsel des Embedding-Modells nach Daten-Ingest erzwingt Re-Indexing —
+durch den Log/Replay aber billig (Bank neu aufbauen).
