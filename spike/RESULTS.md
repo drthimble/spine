@@ -1,6 +1,6 @@
 # Phase 0 Spike — Ergebnisse (Stand 2026-06-04)
 
-Status: **Kriterien 1, 2, Multilingual = grün. Kriterium 3 (Hermes) = Read-Pfad auf HTTP-Ebene bewiesen, Plugin-Anbindung blockiert durch `hindsight-client`-Packaging.** Architektur validiert; Rest ist Last-Mile-Packaging.
+Status: **ABGESCHLOSSEN — alle Kriterien grün.** Kriterien 1, 2, Multilingual + **Kriterium 3 (Hermes recall-only, recreate-fest) bewiesen.** Decision Gate: **Freigabe für Phase 1 (Spine).**
 
 ## Umgebung
 - Runtime: **Apple Container** (nicht Docker). Image: `ghcr.io/vectorize-io/hindsight:latest`.
@@ -40,26 +40,20 @@ Reasoning-Modell leakt Thinking → `LiteLLM returned invalid JSON` → `retain`
 - Extraktion **normalisiert nach Englisch** (auch dt. Inputs). Embeddings bleiben multilingual → Recall ok. Steuerung später via Mission/Extraktionssprache.
 - **Keine Dedup** auf Input-Ebene → Idempotenz gehört in die Pipeline (bestätigt content-hash-`id` + per-Sink-Offset im Design).
 
-## Kriterium 3 — Hermes recall-only (teilweise)
-- **Read-Pfad auf HTTP-Ebene BEWIESEN:** In-Container-`curl` aus dem Hermes-Container gegen `…/memories/recall` liefert unsere Fakten. Bank von Hermes aus erreichbar, `fact_count:10`.
-- **Hermes-Config:**
-  - Env: `HINDSIGHT_MODE=local_external`, `HINDSIGHT_BANK_ID=knowledge`, `HINDSIGHT_API_URL=http://192.0.2.10:8989` — **`http://` ist Pflicht** (Plugin-HTTP-Client ist strikt; `curl` ergänzt es automatisch und verschleierte das).
-  - Recall-only via Config-Datei `$HERMES_HOME/hindsight/config.json`: `{"auto_retain":false,"auto_recall":true,"memory_mode":"context"}`. (`context` = Auto-Injektion, KEINE Tools → kein Schreib-Tool exponiert.)
-  - Provider aktivieren: `memory.provider: hindsight` in `config.yaml` (via `hermes memory setup` oder direkt). Env allein aktiviert nicht.
-- **OFFENER BLOCKER — `hindsight-client`-Packaging:** Das Plugin sucht den Client am **System-Python** (`/usr/bin/python`); der Wizard installiert ihn nur ins **venv**. Manuelle Installation scheitert mehrfach:
-  - Kein `pip` im Image (nur `uv`).
-  - `/usr/bin/python` = externally-managed (PEP 668) → braucht `--break-system-packages`.
-  - **Build-time install** scheitert an **Apple-Container-Build-DNS-Bug** ([apple/container #148](https://github.com/apple/container/issues/148), [#402](https://github.com/apple/container/issues/402)) → pypi nicht erreichbar im Build.
-  - **Runtime-install ins Volume** scheitert an **virtiofs `os error 117` (stale file handle)** bei uv's Viel-Datei-Install (auch mit `--link-mode=copy`).
-- **Noch NICHT verifiziert:** Hermes-Recall *über das Plugin* im Chat; Kein-Eigen-Write (Mirror-Pfad) per Bank-Count vorher/nachher.
+## Kriterium 3 — Hermes recall-only ✅ (recreate-fest bewiesen)
+- **Read-Pfad über das Plugin BEWIESEN:** Hermes recallt die extern geseedeten Fakten (Canary-Test: eindeutiger Wert nur in der Bank → Hermes nennt ihn → unkonfundiert, da built-in Memory ihn nicht kennen kann). In `container logs hindsight` erscheint beim Turn ein `…/memories/recall`.
+- **Kein Write BEWIESEN (empirisch, am Bank-Inhalt):** Bank gewiped → 1 Eintrag → abgefragt → Hermes zum Schreiben aufgefordert + Konversation → **`fact_count` unverändert**. Deckt auch den **Mirror-Pfad** (Stolperstein B) ab — Hermes schreibt nichts, auch nicht via built-in-Memory-Spiegelung.
+- **Striktes read-only via `context`:** `{"auto_retain":false,"auto_recall":true,"memory_mode":"context"}`. `context` = Auto-Injektion, **keine Tools** → kein `hindsight_retain`-Schreib-Tool exponiert. **→ Reverse-Proxy NICHT nötig.** (Wichtig: `tools`/`hybrid` exponieren das Schreib-Tool — nur `context` ist strikt.)
+  - *Hinweis:* Ein früherer „context feuert nicht"-Test war **konfundiert** (Client/venv/Config noch kaputt). Nach dem Packaging-Fix zündet `context` sauber.
+  - *Hinweis:* Die Selbst-Auskunft des Agenten („read-only Volume gemountet" o. Ä.) ist **konfabuliert** — Hermes spricht HTTP, mountet die Bank nicht. Die echte Enforcement ist „kein Schreib-Tool in context". Verifikation immer am **Bank-Count/Logs**, nicht an der Agenten-Aussage.
+- **Hermes-Config (Verbindung):** Env `HINDSIGHT_MODE=local_external`, `HINDSIGHT_BANK_ID=knowledge`, `HINDSIGHT_API_URL=http://192.0.2.10:8989` — **`http://` Pflicht** (Plugin-HTTP-Client ist strikt; `curl` verschleierte das). Provider aktivieren: `memory.provider: hindsight` (`config.yaml`). `recall_types` Default = `observation` (für breite Recall `"observation,world,experience"`).
 
-## NÄCHSTE SESSION — hier starten
-**Ziel: `hindsight-client` ins Image-Layer backen (löst Build-DNS *und* virtiofs-ESTALE auf einmal):**
-1. Wheels **zur Laufzeit** holen (Netz geht im laufenden Container): in einem laufenden Container `uv pip download hindsight-client -d /pfad` bzw. auf den Host/ein Volume.
-2. Dockerfile: `COPY wheels /wheels` + `RUN uv pip install --python /usr/bin/python --break-system-packages --no-index --find-links /wheels "hindsight-client>=0.4.22"` → landet im Image-Layer (kein virtiofs, kein Build-Netz nötig).
-3. Hermes aus diesem Image starten (Startscript darf weiter `rm`+`run`), dann **Kriterium 3 abschließen:**
-   - Chat: „Welche Datenbank nutzt das Knowledge-Pipeline-Projekt?" → SQLite?
-   - Bank-Count vorher/nachher (`…/stats` `.fact_count`) + `container logs -f hindsight` → **kein** `retain`/`POST …/memories` von Hermes = recall-only bestätigt (Mirror-Pfad inaktiv).
+## Gelöst: `hindsight-client`-Packaging (recreate-fest)
+Der Client gehört in **`/opt/hermes/.venv`** (dort läuft Hermes — *nicht* `/usr/bin/python`; das war der Irrweg). Im Image gebacken über die **Cross-Runtime-Brücke**, weil Apple Containers Build-DNS buggy ist ([#148](https://github.com/apple/container/issues/148)/[#402](https://github.com/apple/container/issues/402)):
+1. **Build mit Podman** (funktionierendes Build-DNS): `./hermes/Dockerfile` = `FROM docker.io/nousresearch/hermes-agent:latest` + `RUN uv pip install --python /opt/hermes/.venv/bin/python3 "hindsight-client>=0.4.22"`.
+2. **`podman save --format oci-archive`** → **`container image load --input`** (Apple Container teilt die Image-Library nicht mit Podman/Docker → Tar-Brücke).
+3. Startscript darf weiter `rm`+`run` (Security-Prinzip bleibt) — der Client steckt im Image, überlebt jeden Recreate.
+- Verifikation: `container exec hermes /opt/hermes/.venv/bin/python3 -c 'import hindsight_client'` → ok.
 
-## Decision Gate
-Architektur validiert (1+2+Multilingual + Hermes liest die geteilte Bank auf HTTP-Ebene). **Freigabe für Phase 1 (Spine) sobald Kriterium 3 über das Plugin bestätigt ist.** Falls Kriterium-3-Check Pollution zeigt → Fencing-Entscheidung vor Phase 1.
+## Decision Gate ✅
+Alle Kriterien grün, Hermes recall-only recreate-fest. **Freigabe für Phase 1 (Spine).** Kein Fencing/Proxy nötig (context erzwingt kein-Write-Tool; Mirror-Pfad empirisch inaktiv). Offene Tuning-Punkte für später: per-Step-LLM (Reasoning für reflect, JSON-Modelle für retain/consolidation — siehe Memory `project_hindsight_extraction_llm_config`); Extraktions-Sprache (Englisch-Normalisierung); `recall_types` je nach Recall-Qualität.
