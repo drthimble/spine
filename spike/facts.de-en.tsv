@@ -1,0 +1,5 @@
+f1	de	Das Knowledge-Pipeline-Projekt nutzt SQLite als Single Source of Truth, nicht JSONL.
+f2	en	The Mac Mini home lab runs containers with Apple Container instead of Docker.
+f3	de	Der Hindsight-Spike bindet Hermes im external_local-Modus read-only an die Bank.
+f4	en	The multilingual embedding model for the pipeline is BAAI/bge-m3 with 1024 dimensions.
+f5	de	Perplexity-Chat-Exporte enthalten keine Zeitstempel, daher ts_source ingest.
