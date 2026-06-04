@@ -20,8 +20,14 @@ nicht aus Datenverlust-Angst.
 
 ## 2. Leitprinzipien (verfeinert)
 
-1. **Event-Sourcing.** Append-only JSONL-Log = System of Record. Brains sind
-   wiederaufbaubare Projektionen (Replay).
+1. **Event-Sourcing.** Append-only Log = System of Record. Brains sind wiederaufbaubare
+   Projektionen (Replay). **Speicher: SQLite** (insert-only `events`-Tabelle) — nicht
+   JSONL. *Begründung (im Brainstorm entschieden):* Die zwei Kernmechanismen
+   Idempotenz (`UNIQUE(id)`) und Per-Sink-Offset (Integer-PK) gibt's geschenkt; SQLite
+   ist archiv-tauglich und die meistgenutzte DB der Welt; Suche via `LIKE`/FTS5 schlägt
+   `grep`. Immutability — die JSONL formatseitig erzwingt — wird via Trigger gegen
+   `UPDATE`/`DELETE` hergestellt. Ein `export`-Befehl materialisiert jederzeit JSONL
+   (Inspektion/Portabilität/Backup) als *abgeleiteten* Export, nicht als zweite Wahrheit.
 2. **Strict single-writer.** Die Pipeline ist der **einzige** Schreiber in die Brains.
    Auch Hermes schreibt *nicht* direkt, sondern emittiert via `POST /ingest`.
    *Begründung (im Brainstorm geschärft):* Ein direkter Hermes-Schreibpfad würde Ziel C
@@ -32,11 +38,25 @@ nicht aus Datenverlust-Angst.
    Wissen. Innerhalb eines Chats trägt der Context ohnehin. Sekunden- bis
    Minuten-Latenz bis zur Recall-Bereitschaft ist akzeptabel → kein Dual-write, die
    Pipeline darf sogar batch-artig sein.
-4. **Dummer, deterministischer, LLM-freier Spine.** Alle LLM-Arbeit lebt in den Brains.
+4. **LLM-freier Runtime-Datenpfad — LLM erlaubt zur Build-time.** Der *laufende* Spine
+   normalisiert/bewegt rein deterministisch; alle Runtime-LLM-Arbeit lebt in den Brains.
+   *Verfeinerung:* Eine LLM darf zur Build-time *neue Parser schreiben* (z. B. für ein
+   neues Import-Format). Das Ergebnis ist deterministischer Code, der dann LLM-frei
+   läuft. Der Generierungs-Workflow hat ein Sicherheitsgate: Sample + kanonisches Schema
+   → LLM schreibt Parser → **deterministische Validierung** (Parser auf Sample laufen
+   lassen, Output gegen Schema prüfen) → menschliche Kontrolle → erst dann Registrierung.
+   *Nie* ungeprüfter LLM-Output in die SSOT. (v1: Parser von Hand; werkzeuggesteuerte
+   Generierung als explizit späteres Feature.)
 5. **Local-first.** Alles self-hosted auf dem Mac Mini (Container). LLM = lokaler
    llama-server (OpenAI-kompatibel). Embeddings lädt Hindsight selbst.
 6. **Security.** Der Log ist das sensibelste Artefakt — verschlüsseltes Volume, kein
    externes Exposure. *Brains* dürfen read-only intern lesbar sein.
+7. **Ingest-Policy pro Quelle (Datenschutz).** Eine Konfigurationsvariable je Quelle
+   entscheidet, ob eine Konversation in die SSOT aufgenommen wird: `auto` (alles rein —
+   Default für Live-Capture, wo Incognito das bewusste Opt-out ist), `confirm` (pro
+   Konversation bestätigen/nachfragen — Default für Einzelchat-Importe wie Perplexity),
+   `off` (nur explizit ausgewählte). **Das Gate greift *vor* dem Log**, nicht erst vor
+   dem Sink: Was nicht gespeichert werden soll, darf gar nicht erst in die SSOT.
 
 ## 3. Topologie
 
@@ -58,14 +78,19 @@ wird.
   Hermes gebunden. Wegwerf-Code. → Detail in §5. **Dies ist das nächste
   Implementierungsziel.**
 - **Phase 1 — Spine.** Erst *nach* bestandenem Spike: Normalizer + kanonisches Schema +
-  append-only Log + `POST /ingest`. Mit dem in Phase 0 *verifizierten*
-  Hindsight-Write-Interface (statt geraten).
+  append-only Log (**SQLite**, insert-only `events`-Tabelle: `UNIQUE(id)`, Integer-PK
+  als Offset, WAL, `schema_version`, Immutability-Trigger; `export`→JSONL-Befehl;
+  FTS5 optional später) + Ingest-Policy-Gate (Prinzip 7) + `POST /ingest`. Mit dem in
+  Phase 0 *verifizierten* Hindsight-Write-Interface (statt geraten).
 - **Phase 2 — Worker + Replay.** Per-Sink-Offset, `HindsightSink`, Replay-Test (leere
   Bank von Offset 0 aufbauen).
 - **Phase 3 — Honcho als zweiter Sink (das Experiment).** Denselben Log einspielen,
   vergleichen.
 - **Phase 4 — Mehr Capture.** OpenWebUI-Filter, Hermes-Hook, Batch-Import bestehender
-  Exporte.
+  Exporte. Erstes Import-Format: **Perplexity-Chats** (einzeln als Markdown exportiert,
+  je Datei eine Konversation) — idealer Testfall für den Parser-Generierungs-Workflow
+  (Prinzip 4) und die `confirm`-Ingest-Policy (Prinzip 7). Weiter: Claude-/ChatGPT-/
+  OpenWebUI-Exporte.
 
 ## 5. Phase 0 — Spike (Detail)
 
@@ -172,7 +197,9 @@ Unbekannte (externer Schreibzugang) für einen Nachmittag, bevor der Spine entst
 Brain-Reihenfolge (Hindsight zuerst, primär), Sequencing (risk-first Spike vor Spine),
 read-only-Binding (Config-Flag, kein Code), Topologie (alles auf dem Mini),
 Hermes↔Hindsight-Sharing (`external_local`-Modus), Multilingual de+en (`bge-m3` +
-`bge-reranker-v2-m3`, ab Spike gesetzt wegen Dimensions-Falle).
+`bge-reranker-v2-m3`, ab Spike gesetzt wegen Dimensions-Falle), **Log-Speicher
+(SQLite als Wahrheit, +JSONL-Export)**, **LLM-Rolle (Runtime frei, Build-time
+Parser-Gen mit Gate)**, **Ingest-Policy (`auto`/`confirm`/`off`, Gate vor dem Log)**.
 
 **Im Spike zu klären:** exakter `retain`-REST-Pfad/-Payload; exakter Env-Var-Name für
 llama-server-`base_url`; ob/wie Hermes' Mirror-Pfad in die Bank schreibt (lässt sich
@@ -180,9 +207,9 @@ Schreiben *vollständig* sperren?).
 
 **Später (Phase 1+):** Retain-Granularität (Turn vs. ganze Konversation); Gating
 trivialer Turns + Anti-recursive-pollution-Fencing; Schema-Versionierung/Migration;
-Offset-Persistenz (Datei vs. SQLite); Single- vs. Multi-Bank (`it`/`garten`); PII-Scrub
-vor Log oder vor Sink; Tool-Call-Turns ingestieren oder filtern; Near-dup-Dedup über die
-exakte `id` hinaus.
+Single- vs. Multi-Bank (`it`/`garten`); PII-Scrub vor Log oder vor Sink; Tool-Call-Turns
+ingestieren oder filtern; Near-dup-Dedup über die exakte `id` hinaus; FTS5 für gerankte
+Volltextsuche; werkzeuggesteuerte Parser-Generierung (LLM + Gate).
 
 ## 9. Spätere Deployment-Evolution (vertagt)
 
