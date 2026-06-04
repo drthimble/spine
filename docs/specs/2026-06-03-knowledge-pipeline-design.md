@@ -92,6 +92,15 @@ wird.
   (Prinzip 4) und die `confirm`-Ingest-Policy (Prinzip 7). Weiter: Claude-/ChatGPT-/
   OpenWebUI-Exporte.
 
+**Schema-Festlegung — Zeitstempel & Identität (Phase 1).** Zwei Zeitpunkte: `ts` =
+**Event-Zeit** (treibt Hindsights temporale Recall via `retain(timestamp=…)`) und
+`ingested_at` = **Ingest-Zeit** (eigene SQLite-Spalte, für Reihenfolge/Debugging).
+Fehlt die Original-Zeit, fällt `ts` auf die Ingest-Zeit zurück und `meta.ts_source`
+markiert `"original"` vs. `"ingest"`. Die content-hash-`id` enthält **kein** `ts` →
+derselbe Turn bleibt idempotent, egal wann eingespielt. **Bekannte Einschränkung:**
+**Perplexity-Exporte haben keine Zeitstempel** → dort durchgehend `ts_source:"ingest"`;
+temporale Recall für diese Quelle ist entsprechend unzuverlässig. Akzeptiert.
+
 ## 5. Phase 0 — Spike (Detail)
 
 **Ziel:** Die Shared-Bank-+-Recall-only-Schleife einmal end-to-end auf dem Mini
@@ -199,7 +208,9 @@ read-only-Binding (Config-Flag, kein Code), Topologie (alles auf dem Mini),
 Hermes↔Hindsight-Sharing (`external_local`-Modus), Multilingual de+en (`bge-m3` +
 `bge-reranker-v2-m3`, ab Spike gesetzt wegen Dimensions-Falle), **Log-Speicher
 (SQLite als Wahrheit, +JSONL-Export)**, **LLM-Rolle (Runtime frei, Build-time
-Parser-Gen mit Gate)**, **Ingest-Policy (`auto`/`confirm`/`off`, Gate vor dem Log)**.
+Parser-Gen mit Gate)**, **Ingest-Policy (`auto`/`confirm`/`off`, Gate vor dem Log)**,
+**Zeitstempel (`ts` Event-Zeit + `ingested_at` + `ts_source`-Flag; `ts` nicht in der
+`id`; Perplexity ohne Zeit → `ts_source:"ingest"`)**.
 
 **Im Spike zu klären:** exakter `retain`-REST-Pfad/-Payload; exakter Env-Var-Name für
 llama-server-`base_url`; ob/wie Hermes' Mirror-Pfad in die Bank schreibt (lässt sich
