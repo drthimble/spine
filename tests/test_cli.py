@@ -1,0 +1,42 @@
+# tests/test_cli.py
+from pathlib import Path
+from spine.cli import main
+
+FIX = Path(__file__).parent / "fixtures" / "perplexity"
+BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
+
+def test_cli_ingest_then_stats(tmp_path, capsys):
+    db = tmp_path / "db"
+    rc = main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "n_new=4" in out
+
+    rc = main(["stats", "--db", str(db)])
+    assert rc == 0
+    assert "count=4" in capsys.readouterr().out
+
+def test_cli_ingest_writes_error_log_for_bad_file(tmp_path):
+    bad = tmp_path / "bad.md"
+    bad.write_text("# not perplexity", encoding="utf-8")
+    db = tmp_path / "db"
+    errlog = tmp_path / "errors.log"
+    rc = main(["ingest", str(bad), "--source", "perplexity",
+               "--db", str(db), "--error-log", str(errlog)])
+    assert rc == 0
+    assert "bad.md" in errlog.read_text(encoding="utf-8")
+
+def test_cli_strict_returns_nonzero_on_rejection(tmp_path):
+    bad = tmp_path / "bad.md"
+    bad.write_text("# not perplexity", encoding="utf-8")
+    db = tmp_path / "db"
+    rc = main(["ingest", str(bad), "--source", "perplexity", "--db", str(db), "--strict"])
+    assert rc != 0
+
+def test_cli_export(tmp_path):
+    db = tmp_path / "db"
+    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    out = tmp_path / "out.jsonl"
+    rc = main(["export", str(out), "--db", str(db)])
+    assert rc == 0
+    assert len(out.read_text(encoding="utf-8").splitlines()) == 4
