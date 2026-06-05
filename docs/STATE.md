@@ -1,8 +1,8 @@
-# Projekt-Status & Wiedereinstieg (Stand 2026-06-05)
+# Projekt-Status & Wiedereinstieg (Stand 2026-06-06)
 
 > **Neue Session startet hier.** Dieses Dokument ist der Anker: Wo stehen wir, was ist
 > entschieden, was kommt als Nächstes. Repo: `~/PycharmProjects/knowledge-pipeline`,
-> Branch `spike/phase0-hindsight` (alles committet; Merge nach `main` optional/offen).
+> Branch `main` (Phase 0 + Phase 1 gemergt; auf Forgejo `tcgoellnitz/knowledge-pipeline`).
 
 ## Wo wir stehen
 **Phase 0 (Hindsight-Spike) ist ABGESCHLOSSEN** — die load-bearing Annahme des Projekts
@@ -15,9 +15,21 @@ ist *bewiesen*, nicht vermutet:
 Details: `spike/RESULTS.md`. Spec: `docs/specs/2026-06-03-knowledge-pipeline-design.md`.
 Spike-Plan: `docs/plans/2026-06-04-phase0-hindsight-spike.md`.
 
+**Phase 1 (Spine) ist ABGESCHLOSSEN** — der deterministische, LLM-freie Datenpfad steht auf `main`:
+- ✅ Kanonisches **Event-Schema** (Turn/Segment-Level) + append-only **SQLite-SSOT** (`UNIQUE(id)`, Integer-PK-Offset, WAL, Immutability-Trigger gegen UPDATE/DELETE, `schema_version`).
+- ✅ **content-hash-Idempotenz** — Growth/Fork an echten Perplexity-Exports (base/-2/-3) verifiziert; aktueller Stand = latest-offset-Projektion am Slot `(source, document_id, seq)` (Lese-/Sink-Belang, Phase 2).
+- ✅ **Perplexity-Normalizer** im per-Format-Package `src/spine/normalizer/` (`detect`, Runden-Split, Citation-Inlining, `document_id`-Anker = normalisierte erste Runde). Neue Formate = neues Modul + Registry-Eintrag.
+- ✅ Idempotenter **Ingest-Kern** (Validation-Gate, Pro-Datei-Atomarität), JSONL-**Export + Import** (Round-Trip-Restore: export→edit→import in frische DB = einzige Lösch-/Korrektur-Schiene bei append-only), CLI `ingest`/`export`/`import`/`stats`.
+- ✅ **50 Tests** grün, **stdlib-only** Runtime. Code: `src/spine/`.
+
+Details: Spec `docs/specs/2026-06-05-phase1-spine-design.md`, Plan `docs/plans/2026-06-05-phase1-spine.md`.
+
 ## Doku-Karte
 - `docs/specs/2026-06-03-knowledge-pipeline-design.md` — **Architektur-Spec** (Ziele B+C, Prinzipien, Roadmap).
 - `docs/specs/2026-06-05-read-only-memory-gateway.md` — **Read-Gateway-Design** (MCP write-suppress; neue Architektur-Komponente).
+- `docs/specs/2026-06-05-phase1-spine-design.md` — **Phase-1-Spine-Design** (Schema, SSOT, Idempotenz/Fork, Normalizer, Export/Import).
+- `docs/plans/2026-06-05-phase1-spine.md` — ausgeführter Phase-1-Plan (15 Tasks, TDD).
+- `src/spine/` — **Phase-1-Code** (`schema`, `log`, `normalizer/`, `ingest`, `export`, `cli`) + `tests/` (50 grün).
 - `docs/plans/2026-06-04-phase0-hindsight-spike.md` — ausgeführter Spike-Plan.
 - `spike/RESULTS.md` — Spike-Ergebnisse + alle hart erkämpften Lektionen.
 - `docs/knowledge-pipeline-concept.md` — Ursprungskonzept.
@@ -32,7 +44,7 @@ Spike-Plan: `docs/plans/2026-06-04-phase0-hindsight-spike.md`.
 - **Deploy-Skripte liegen NICHT im Repo** (auf dem Mini / Container-Setup-Dir) → sollen nach `deploy/` versioniert werden (offener Punkt).
 
 ## Nächste Schritte (Auswahl für die neue Session)
-1. **Phase 1 — Spine** *(Haupt-Track)*: Brainstorm→Spec→Plan→Bau von Normalizer + kanonischem Event-Schema + **SQLite-Log (SSOT)** + `POST /ingest`. Nutzt das in Phase 0 *verifizierte* Hindsight-Write-Interface (`POST …/banks/{bank}/memories`, `items[]`) für den späteren `HindsightSink`. Idempotenz = content-hash-`id` + per-Sink-Offset (Hindsight dedupliziert NICHT — im Spike bestätigt).
+1. **Phase 2 — Worker + Replay** *(Haupt-Track)*: Brainstorm→Spec→Plan→Bau von `HindsightSink` + **Per-Sink-Offset** (Lese-Contract `EventLog.read(from_offset)` steht bereits) + Replay-Test (leere Bank von Offset 0 aufbauen). Nutzt das in Phase 0 *verifizierte* Write-Interface (`POST …/banks/{bank}/memories`, `items[]`). **Konversations-Batching:** der Sink fügt die Turns einer `document_id` in `seq`-Reihenfolge zu *einem* Retain-Item zusammen (Hindsights „ganze Konversation als ein Item"-Best-Practice; replace-mode absorbiert Forks via latest-offset-Projektion). Per-Step-LLM-Tuning aus Memory `project_hindsight_extraction_llm_config`. (Phase 1 — Spine — ist ✅ erledigt, s. o.)
 2. **Read-only Memory-Gateway** *(jetzt Teil der Architektur)*: MCP-write-suppress vor den Brains. Eigener Design→Bau-Zyklus. Siehe `docs/specs/2026-06-05-read-only-memory-gateway.md`. Bau erst nötig, wenn Memory-Read nach außen exponiert wird (Phase 4-ish), aber **architektonisch gesetzt**.
 3. **Deploy/-Layout** im Repo versionieren (Hindsight-/Hermes-Startscripts, Dockerfile, `.env.example`).
 
