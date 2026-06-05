@@ -1,5 +1,5 @@
 # tests/test_normalizer_helpers.py
-from spine.normalizer import (PerplexityNormalizer, _extract_citations,
+from spine.normalizer.perplexity import (PerplexityNormalizer, _extract_citations,
                               _inline_citations, _clean_decoration)
 
 LOGO = '<img src="https://r2cdn.perplexity.ai/pplx-full-logo-primary-dark%402x.png"/>'

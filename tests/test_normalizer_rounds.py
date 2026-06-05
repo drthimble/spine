@@ -1,5 +1,5 @@
 # tests/test_normalizer_rounds.py
-from spine.normalizer import _split_rounds, _round_heading
+from spine.normalizer.perplexity import _split_rounds, _round_heading
 
 def test_split_rounds_on_top_level_hr():
     text = "# Q1\nA1\n---\n# Q2\nA2\n"

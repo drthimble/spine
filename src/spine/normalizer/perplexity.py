@@ -1,10 +1,10 @@
-# src/spine/normalizer.py
+# src/spine/normalizer/perplexity.py
 from __future__ import annotations
 
 import hashlib
 import re
 from pathlib import Path
-from typing import Iterator, Protocol
+from typing import Iterator
 
 from spine.schema import RawEvent, compute_document_id
 
@@ -14,12 +14,6 @@ _CITE_MARK_RE = re.compile(r"\[\^([0-9]+)_([0-9]+)\]")
 _HIDDEN_SPAN_RE = re.compile(r'<span style="display:none">.*?</span>', re.DOTALL)
 _DIV_RE = re.compile(r'<div align="center">.*?</div>', re.DOTALL)
 _LOGO_LINE_RE = re.compile(r"^.*r2cdn\.perplexity\.ai.*$", re.MULTILINE)
-
-
-class Normalizer(Protocol):
-    source: str
-    def detect(self, path: Path | None, text: str) -> bool: ...
-    def parse(self, path: Path | None, text: str) -> Iterator: ...
 
 
 def _extract_citations(text: str) -> dict[str, str]:

@@ -6,10 +6,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from spine.log import EventLog
-from spine.normalizer import PerplexityNormalizer
+from spine.normalizer import NORMALIZERS
 from spine.schema import NormalizationError, finalize, validate_event
-
-NORMALIZERS = {"perplexity": PerplexityNormalizer()}
 
 
 @dataclass

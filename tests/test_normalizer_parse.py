@@ -1,6 +1,6 @@
 # tests/test_normalizer_parse.py
 from pathlib import Path
-from spine.normalizer import PerplexityNormalizer
+from spine.normalizer.perplexity import PerplexityNormalizer
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 
