@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import unicodedata
 from dataclasses import dataclass, field
 
 SCHEMA_VERSION = 1
@@ -45,3 +46,13 @@ def content_hash_id(source: str, document_id: str, seq: int,
     payload = json.dumps([source, document_id, seq, role, content],
                          ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def normalize_anchor(text: str) -> str:
+    folded = unicodedata.normalize("NFKC", text).casefold()
+    return "".join(ch for ch in folded if ch.isalnum())
+
+
+def compute_document_id(source: str, anchor: str) -> str:
+    h = hashlib.sha256(normalize_anchor(anchor).encode("utf-8")).hexdigest()[:32]
+    return f"{source}:{h}"
