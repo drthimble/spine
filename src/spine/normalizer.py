@@ -45,6 +45,36 @@ def _clean_decoration(text: str) -> str:
     return text
 
 
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
+_HR_RE = re.compile(r"^---+\s*$")
+
+
+def _round_heading(round_text: str) -> tuple[int, str]:
+    for line in round_text.splitlines():
+        m = _HEADING_RE.match(line)
+        if m:
+            return len(m.group(1)), m.group(2).strip()
+        if line.strip():            # first non-blank line is not a heading
+            return 0, ""
+    return 0, ""
+
+
+def _split_rounds(text: str) -> list[str]:
+    # strip the logo line(s) first so the first round starts at its heading
+    text = _LOGO_LINE_RE.sub("", text)
+    parts = re.split(r"(?m)^---+\s*$", text)
+    rounds: list[str] = []
+    for part in parts:
+        if not part.strip():
+            continue
+        if _round_heading(part)[0] == 0 and rounds:
+            # stray '---' inside an answer: re-attach to previous round
+            rounds[-1] = rounds[-1] + "\n---\n" + part
+        else:
+            rounds.append(part)
+    return rounds
+
+
 class PerplexityNormalizer:
     source = "perplexity"
 
