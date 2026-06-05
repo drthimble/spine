@@ -51,6 +51,22 @@ bleibt von der öffentlichen Subdomain fern (VPN/intern).
 - **b)** Kleiner dedizierter **MCP-Read-Facade-Service** (eigener MCP-Server, der nur Read-Tools nach upstream proxyt). Sauberste Semantik, mehr Code.
 - **c)** Reine REST-Nutzung mit Pfad-nginx (wenn Clients die REST-API statt MCP nutzen) — einfachster Fall, aber verzichtet auf MCP-Komfort.
 
+## Überlegung: Hermes auch über MCP anbinden?
+Idee (vertagt): Hermes statt nativem REST-Plugin ebenfalls über die MCP-Gateway-Schicht
+anbinden → eine einheitliche, write-supprimierte Lese-Schicht für *alle* Clients.
+**Gegenargumente (Stand: eher nicht):**
+- **Auto-Injektion ginge verloren.** Native Memory-Provider (hindsight) machen *passive*
+  Auto-Recall (Injektion vor jedem Turn). Generische MCP-Anbindung = reines Tool-Use
+  (Agent muss aktiv recallen), umgeht Hermes' Memory-Subsystem. Schlechter für Ziel B.
+- **Hermes' Write-Block ist der *einfache* Fall:** native Plugin = **REST** → simpler
+  **Pfad-Proxy** (recall erlauben, Write-Pfade sperren) gibt harten read-only **und**
+  behält Auto-Injektion. Die schwere content-aware MCP-Filterung braucht's nur für
+  MCP-Clients. Hermes über MCP würde die *schwere* Variante erzwingen + Auto-Injektion kosten.
+- Koppelt Hermes ans (noch nicht gebaute) Gateway; aktuell läuft Hermes nativ.
+**Empfehlung:** Hermes nativ (REST) + REST-Pfad-Proxy; MCP-content-aware-Gateway nur für
+externe/andere Clients. (Verifizieren: macht Hermes für generische MCP-Memory wirklich
+keine Auto-Injektion? — vor finaler Entscheidung prüfen.)
+
 ## Offene Fragen für den späteren Design-Brainstorm
 - Nutzen die Clients MCP oder REST (oder beide)? Bestimmt a/b/c.
 - VPN-Topologie vs. öffentliche Subdomain für Query.
