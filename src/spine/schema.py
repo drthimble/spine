@@ -56,3 +56,41 @@ def normalize_anchor(text: str) -> str:
 def compute_document_id(source: str, anchor: str) -> str:
     h = hashlib.sha256(normalize_anchor(anchor).encode("utf-8")).hexdigest()[:32]
     return f"{source}:{h}"
+
+
+_VALID_ROLES = {None, "user", "assistant"}
+_VALID_TS_SOURCE = {"original", "ingest"}
+
+
+def finalize(raw: RawEvent, ingested_at: str) -> Event:
+    ts = raw.ts if raw.ts else ingested_at
+    return Event(
+        id=content_hash_id(raw.source, raw.document_id, raw.seq, raw.role, raw.content),
+        source=raw.source,
+        document_id=raw.document_id,
+        seq=raw.seq,
+        role=raw.role,
+        content=raw.content,
+        ts=ts,
+        ts_source=raw.ts_source,
+        ingested_at=ingested_at,
+        meta=raw.meta,
+        schema_version=SCHEMA_VERSION,
+    )
+
+
+def validate_event(ev: Event) -> None:
+    if not ev.source:
+        raise NormalizationError("empty source")
+    if not ev.document_id:
+        raise NormalizationError("empty document_id")
+    if not isinstance(ev.seq, int) or ev.seq < 0:
+        raise NormalizationError(f"invalid seq: {ev.seq!r}")
+    if ev.role not in _VALID_ROLES:
+        raise NormalizationError(f"invalid role: {ev.role!r}")
+    if not ev.content:
+        raise NormalizationError("empty content")
+    if ev.ts_source not in _VALID_TS_SOURCE:
+        raise NormalizationError(f"invalid ts_source: {ev.ts_source!r}")
+    if not ev.ts:
+        raise NormalizationError("empty ts")
