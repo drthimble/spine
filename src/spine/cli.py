@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import argparse
 
-from spine.export import export_jsonl
+from spine.export import export_jsonl, import_jsonl
 from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.schema import NormalizationError
@@ -37,6 +37,19 @@ def _cmd_export(args) -> int:
     return 0
 
 
+def _cmd_import(args) -> int:
+    log = EventLog(args.db)
+    try:
+        n = import_jsonl(log, args.path)
+    except NormalizationError as exc:
+        print(f"import failed: {exc}")
+        log.close()
+        return 2
+    log.close()
+    print(f"imported={n} -> {args.db}")
+    return 0
+
+
 def _cmd_stats(args) -> int:
     log = EventLog(args.db)
     st = log.stats()
@@ -61,6 +74,11 @@ def main(argv=None) -> int:
     pe.add_argument("out")
     pe.add_argument("--db", default="spine.db")
     pe.set_defaults(func=_cmd_export)
+
+    pm = sub.add_parser("import", help="load events from a JSONL dump (round-trip restore)")
+    pm.add_argument("path")
+    pm.add_argument("--db", default="spine.db")
+    pm.set_defaults(func=_cmd_import)
 
     ps = sub.add_parser("stats", help="show SSOT stats")
     ps.add_argument("--db", default="spine.db")

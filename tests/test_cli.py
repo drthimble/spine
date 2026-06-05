@@ -40,3 +40,14 @@ def test_cli_export(tmp_path):
     rc = main(["export", str(out), "--db", str(db)])
     assert rc == 0
     assert len(out.read_text(encoding="utf-8").splitlines()) == 4
+
+def test_cli_export_then_import_roundtrip(tmp_path):
+    db1 = tmp_path / "db1"
+    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db1)])
+    dump = tmp_path / "dump.jsonl"
+    main(["export", str(dump), "--db", str(db1)])
+    db2 = tmp_path / "db2"
+    rc = main(["import", str(dump), "--db", str(db2)])
+    assert rc == 0
+    rc = main(["stats", "--db", str(db2)])
+    assert rc == 0
