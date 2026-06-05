@@ -1,9 +1,12 @@
 # src/spine/normalizer.py
 from __future__ import annotations
 
+import hashlib
 import re
 from pathlib import Path
 from typing import Iterator, Protocol
+
+from spine.schema import RawEvent, compute_document_id
 
 _LOGO_RE = re.compile(r"r2cdn\.perplexity\.ai")
 _CITE_DEF_RE = re.compile(r"^\[\^([0-9]+_[0-9]+)\]:\s+(\S+)\s*$", re.MULTILINE)
@@ -81,3 +84,61 @@ class PerplexityNormalizer:
     def detect(self, path: Path | None, text: str) -> bool:
         head = "\n".join(text.splitlines()[:5])
         return bool(_LOGO_RE.search(head))
+
+    def parse(self, path: Path | None, text: str) -> Iterator[RawEvent]:
+        source_sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        source_file = path.name if path is not None else ""
+        rounds = _split_rounds(text)
+        if not rounds:
+            return
+        title = _round_heading(rounds[0])[1]
+
+        # --- document_id anchor: first user question, else first answer (raw, citation-free)
+        first_level, first_heading = _round_heading(rounds[0])
+        if first_level == 1:
+            anchor = first_heading
+        else:
+            body = self._round_body(rounds[0])
+            anchor = _CITE_MARK_RE.sub("", _clean_decoration(body)).strip()
+        document_id = compute_document_id(self.source, anchor)
+
+        base_meta = {"title": title, "source_file": source_file, "source_sha": source_sha}
+
+        seq = 0
+        for idx, round_text in enumerate(rounds):
+            for raw in self._parse_round(round_text, document_id, base_meta):
+                yield RawEvent(source=self.source, document_id=document_id, seq=seq,
+                               role=raw["role"], content=raw["content"], ts=None,
+                               ts_source="ingest", meta=raw["meta"])
+                seq += 1
+
+    @staticmethod
+    def _round_body(round_text: str) -> str:
+        # everything after the first heading line
+        lines = round_text.splitlines()
+        for i, line in enumerate(lines):
+            if _HEADING_RE.match(line):
+                return "\n".join(lines[i + 1:])
+        return round_text
+
+    def _parse_round(self, round_text: str, document_id: str, base_meta: dict) -> list[dict]:
+        level, heading = _round_heading(round_text)
+        body = self._round_body(round_text)
+        citations = _extract_citations(round_text)
+        clean = _clean_decoration(body)
+        inlined, used = _inline_citations(clean, citations)
+        answer = re.sub(r"\n{3,}", "\n\n", inlined).strip()
+
+        turns: list[dict] = []
+        if level == 1:
+            # H1 == user question + assistant answer
+            turns.append({"role": "user", "content": heading,
+                          "meta": dict(base_meta)})
+        assistant_meta = dict(base_meta)
+        if level >= 2:
+            assistant_meta["topic"] = heading
+        if used:
+            assistant_meta["citations"] = used
+        if answer:
+            turns.append({"role": "assistant", "content": answer, "meta": assistant_meta})
+        return turns
