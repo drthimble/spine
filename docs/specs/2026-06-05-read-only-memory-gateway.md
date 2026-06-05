@@ -1,0 +1,58 @@
+# Read-only Memory-Gateway — Design-Notiz
+
+> Status: **Architektur-Entscheidung getroffen, Bau vertagt** (nötig sobald Memory-Read
+> nach außen / an mehrere Clients exponiert wird, Phase 4-ish). Diese Komponente ist Teil
+> der Zielarchitektur — nicht optional.
+
+## Zweck
+Mehrere Brains (Hindsight, später Honcho u. a.) sollen **read-only** abfragbar sein —
+für Clients und ggf. externe Nutzung. Das **Single-writer-Prinzip** (Pipeline = einziger
+Schreiber) muss dabei *erzwungen* bleiben: jeder Nicht-Pipeline-Zugriff darf nur lesen.
+
+## Zwei getrennte Flächen (unterschiedliche Security-Posture)
+1. **Ingestion-Ingress** (Schreiben in die SSOT): externe Capture-Quellen → **Pipeline `/ingest`**, *nicht* an die Brains. Streng authed, eher VPN-only. Heikelste Fläche (es ist die SSOT).
+2. **Query-Gateway** (Lesen): Clients → **Proxy → Brains**, Schreiben unterdrückt. Externer Zugriff bevorzugt via **VPN** statt öffentlich.
+
+**Interner Write-Pfad** (Pipeline → Brains) läuft im internen Netz **am Gateway vorbei** →
+Single-writer bleibt gewahrt, egal wie gut der Tool-Filter ist.
+
+## Kern-Erkenntnis: MCP ≠ REST
+- **MCP-over-HTTP = JSON-RPC 2.0**, alles per **`POST` an *einen* Endpoint** (`/mcp`). Read vs. Write steht im **Body** (`method:"tools/call"`, `params.name:"…_retain"` vs `"…_recall"`), nicht in Verb/Pfad. → **„POST verbieten" killt auch Reads.** Ein reiner Verb-/Pfad-Proxy kann hier *nicht* trennen.
+- **REST-API** (Hindsight `/v1/.../memories…`): pfad-filterbar — aber Achtung, **recall ist auch ein `POST`** (`…/memories/recall`). Also nicht „POST sperren", sondern pfadbasiert allow/deny.
+
+| Surface | Write-Block-Mechanik |
+|---|---|
+| REST | nginx `location`: erlaube `POST …/memories/recall` + `GET …`; sperre `POST …/memories`, `…/files/retain`, `…/import` |
+| MCP (`/mcp`) | **content-aware**: JSON-RPC-Body parsen → `tools/call` mit Write-Tool-Namen ablehnen. nginx+**njs/Lua** oder kleiner MCP-Facade-Service (plain nginx reicht nicht) |
+
+## Write-Suppress braucht ZWEI Ebenen (sonst „irritierte AI")
+Wenn nur der Call geblockt wird, der MCP-Server das Write-Tool aber weiter in
+`tools/list` **annonciert**, sieht die AI z. B. `hindsight_retain`, versucht es, kriegt
+einen Fehler — und rationalisiert/halluziniert (genau das Theater aus Phase 0). Daher:
+1. **`tools/list` filtern** → Write-Tools gar nicht anbieten (AI sieht sie nie).
+2. **`tools/call` ablehnen** → Defense-in-depth.
+
+→ Erfordert einen **MCP-bewussten** Proxy/Facade, nicht reines Pfad-nginx. Pro Brain
+eigene Write-Tool-Liste (jedes Brain annonciert eigene Tools), z. B. Hindsight:
+`hindsight_retain` (write) vs `hindsight_recall`/`hindsight_reflect` (read).
+
+## Blast-Radius (Proportionalität)
+Der **Log (SSOT) liegt nie auf dieser Fläche** — nur die *rebuildbaren Projektionen*
+(Brains). Ein unperfekter Write-Block hat kleinen Schaden: schlimmstenfalls ein
+Junk-Memory in einem Brain → per Replay wegwischbar. Also kein Over-Engineering vorab.
+
+## Domain (Geschmack, nicht load-bearing)
+Eigene Subdomain bevorzugt: `mcp.example.com` (protokoll-zentrisch, per-Brain-Pfade
+`/hindsight`, `/honcho`) oder `memory.example.com` (funktions-zentrisch). SSOT/Ingestion
+bleibt von der öffentlichen Subdomain fern (VPN/intern).
+
+## Optionen für die Implementierung (später zu entscheiden)
+- **a)** nginx + njs/Lua, das den JSON-RPC-Body inspiziert (`tools/list`-Rewrite + `tools/call`-Block). Nutzt vorhandene nginx-Instanzen.
+- **b)** Kleiner dedizierter **MCP-Read-Facade-Service** (eigener MCP-Server, der nur Read-Tools nach upstream proxyt). Sauberste Semantik, mehr Code.
+- **c)** Reine REST-Nutzung mit Pfad-nginx (wenn Clients die REST-API statt MCP nutzen) — einfachster Fall, aber verzichtet auf MCP-Komfort.
+
+## Offene Fragen für den späteren Design-Brainstorm
+- Nutzen die Clients MCP oder REST (oder beide)? Bestimmt a/b/c.
+- VPN-Topologie vs. öffentliche Subdomain für Query.
+- Per-Brain Tool-Inventar pflegen (Write-Tool-Listen) — wie aktuell halten bei Brain-Updates?
+- Auth am Gateway (Bearer wie Hindsight) zusätzlich zum Write-Filter.

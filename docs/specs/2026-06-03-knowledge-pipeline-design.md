@@ -57,6 +57,13 @@ nicht aus Datenverlust-Angst.
    Konversation bestätigen/nachfragen — Default für Einzelchat-Importe wie Perplexity),
    `off` (nur explizit ausgewählte). **Das Gate greift *vor* dem Log**, nicht erst vor
    dem Sink: Was nicht gespeichert werden soll, darf gar nicht erst in die SSOT.
+8. **Read-only Memory-Gateway (Architektur-Komponente).** Jeder Nicht-Pipeline-Zugriff
+   auf die Brains läuft über ein **write-supprimierendes Gateway** (Clients/extern lesen,
+   nur die Pipeline schreibt — intern, am Gateway vorbei). *Wichtig:* MCP ist JSON-RPC
+   (alles `POST` an einen Endpoint), nicht REST → Write-Block braucht **content-aware**
+   Filterung: `tools/list` um Write-Tools kürzen **und** `tools/call` darauf ablehnen
+   (sonst „irritierte AI"). Details + Optionen: `docs/specs/2026-06-05-read-only-memory-gateway.md`.
+   Bau vertagt (Phase 4-ish), aber Teil der Zielarchitektur.
 
 ## 3. Topologie
 
