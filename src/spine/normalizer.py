@@ -91,10 +91,14 @@ class PerplexityNormalizer:
         rounds = _split_rounds(text)
         if not rounds:
             return
-        title = _round_heading(rounds[0])[1]
-
-        # --- document_id anchor: first user question, else first answer (raw, citation-free)
         first_level, first_heading = _round_heading(rounds[0])
+        title = first_heading
+
+        # --- document_id anchor: first user question, else first answer (raw, citation-free).
+        # NOTE: for H2-only (topic-title) exports the anchor falls back to the first
+        # answer text, which is regeneration-sensitive — a re-export with a reworded
+        # first answer yields a different document_id. Best-effort for that shape; the
+        # common H1 (user-question) path is stable. See spec §6/§14.
         if first_level == 1:
             anchor = first_heading
         else:
@@ -105,7 +109,7 @@ class PerplexityNormalizer:
         base_meta = {"title": title, "source_file": source_file, "source_sha": source_sha}
 
         seq = 0
-        for idx, round_text in enumerate(rounds):
+        for round_text in rounds:
             for raw in self._parse_round(round_text, document_id, base_meta):
                 yield RawEvent(source=self.source, document_id=document_id, seq=seq,
                                role=raw["role"], content=raw["content"], ts=None,
