@@ -29,3 +29,8 @@ def test_validate_rejects_bad_role_and_empty_content():
 
 def test_validate_accepts_none_role():
     validate_event(finalize(_raw(role=None, content="Body"), ingested_at="2026-06-05T10:00:00+00:00"))
+
+def test_validate_rejects_non_iso_ts():
+    with pytest.raises(NormalizationError):
+        validate_event(finalize(_raw(ts="not-a-date", ts_source="original"),
+                                ingested_at="2026-06-05T10:00:00+00:00"))

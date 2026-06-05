@@ -49,7 +49,6 @@ def _clean_decoration(text: str) -> str:
 
 
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
-_HR_RE = re.compile(r"^---+\s*$")
 
 
 def _round_heading(round_text: str) -> tuple[int, str]:

@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import unicodedata
+from datetime import datetime
 from dataclasses import dataclass, field
 
 SCHEMA_VERSION = 1
@@ -94,3 +95,7 @@ def validate_event(ev: Event) -> None:
         raise NormalizationError(f"invalid ts_source: {ev.ts_source!r}")
     if not ev.ts:
         raise NormalizationError("empty ts")
+    try:
+        datetime.fromisoformat(ev.ts)
+    except ValueError:
+        raise NormalizationError(f"ts not ISO8601: {ev.ts!r}")
