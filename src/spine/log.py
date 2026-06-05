@@ -43,3 +43,42 @@ class EventLog:
 
     def close(self) -> None:
         self._con.close()
+
+    def append(self, events: Iterable[Event]) -> int:
+        new = 0
+        for ev in events:
+            cur = self._con.execute(
+                "INSERT OR IGNORE INTO events "
+                "(id, source, document_id, seq, role, content, ts, ts_source, "
+                " ingested_at, meta, schema_version) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                (ev.id, ev.source, ev.document_id, ev.seq, ev.role, ev.content,
+                 ev.ts, ev.ts_source, ev.ingested_at, json.dumps(ev.meta), ev.schema_version),
+            )
+            new += cur.rowcount  # 1 if inserted, 0 if ignored
+        self._con.commit()
+        return new
+
+    def _row_to_event(self, row) -> Event:
+        d = dict(zip(_COLUMNS, row))
+        return Event(
+            id=d["id"], source=d["source"], document_id=d["document_id"], seq=d["seq"],
+            role=d["role"], content=d["content"], ts=d["ts"], ts_source=d["ts_source"],
+            ingested_at=d["ingested_at"], meta=json.loads(d["meta"]),
+            schema_version=d["schema_version"],
+        )
+
+    def read(self, from_offset: int = 0) -> Iterator[Event]:
+        cur = self._con.execute(
+            f"SELECT {', '.join(_COLUMNS)} FROM events WHERE offset > ? ORDER BY offset",
+            (from_offset,),
+        )
+        for row in cur:
+            yield self._row_to_event(row)
+
+    def stats(self) -> dict:
+        count, max_off = self._con.execute(
+            "SELECT COUNT(*), COALESCE(MAX(offset), 0) FROM events").fetchone()
+        sources = {r[0]: r[1] for r in self._con.execute(
+            "SELECT source, COUNT(*) FROM events GROUP BY source").fetchall()}
+        return {"count": count, "max_offset": max_off, "sources": sources}
