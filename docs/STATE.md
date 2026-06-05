@@ -21,7 +21,7 @@ Spike-Plan: `docs/plans/2026-06-04-phase0-hindsight-spike.md`.
 - `docs/plans/2026-06-04-phase0-hindsight-spike.md` — ausgeführter Spike-Plan.
 - `spike/RESULTS.md` — Spike-Ergebnisse + alle hart erkämpften Lektionen.
 - `docs/knowledge-pipeline-concept.md` — Ursprungskonzept.
-- Auto-Memory (Projekt `backup_mac`): `project_hindsight_extraction_llm_config.md`, `project_hermes_recall_only_mode.md` — LLM-/Hermes-Betriebswissen. *(Lädt nur automatisch, wenn die neue Session im selben cwd läuft; sonst Pfade dort lesen: `~/.claude/projects/-Users-me-PycharmProjects-backup-mac/memory/`.)*
+- Auto-Memory: `project_hindsight_extraction_llm_config.md`, `project_hermes_recall_only_mode.md` (LLM-/Hermes-Betriebswissen) + `feedback_*` (Arbeitsweise-Prefs). **Wurden ins knowledge-pipeline-Projekt-Memory kopiert** → laden im cwd `~/PycharmProjects/knowledge-pipeline` automatisch. *(Duplikat: Originale liegen weiter im `backup_mac`-Memory; bei späteren Pref-Änderungen divergieren beide — ggf. konsolidieren oder Arbeitsweise-Prefs in globale `~/.claude/CLAUDE.md` heben.)*
 
 ## Umgebung (Stand, für Wiedereinstieg)
 - **Runtime:** Apple Container (Build via **Podman** → `podman save --format oci-archive` → `container image load`, weil Apple-Container-Build-DNS buggy).
