@@ -13,6 +13,7 @@ def test_hash_changes_with_any_identity_field():
     assert content_hash_id("perplexity", "perplexity:abc", 1, "user", "Hallo") != base   # seq
     assert content_hash_id("perplexity", "perplexity:abc", 0, "assistant", "Hallo") != base  # role
     assert content_hash_id("perplexity", "perplexity:xyz", 0, "user", "Hallo") != base   # document_id
+    assert content_hash_id("openai", "perplexity:abc", 0, "user", "Hallo") != base  # source
 
 def test_hash_handles_none_role():
     h = content_hash_id("perplexity", "perplexity:abc", 0, None, "Body")
