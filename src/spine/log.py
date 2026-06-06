@@ -23,7 +23,6 @@ CREATE TABLE IF NOT EXISTS events (
   meta           TEXT    NOT NULL DEFAULT '{}',
   schema_version INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_lineage ON events(document_id, prev_id);
 CREATE INDEX IF NOT EXISTS idx_document ON events(document_id, offset);
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
   BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;

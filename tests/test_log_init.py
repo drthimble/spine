@@ -13,7 +13,7 @@ def test_init_creates_table_triggers_index_and_wal(tmp_path):
     columns = {r[1] for r in con.execute("PRAGMA table_info(events)").fetchall()}
     assert "prev_id" in columns
     indexes = {r[1] for r in con.execute("PRAGMA index_list(events)").fetchall()}
-    assert "idx_lineage" in indexes
+    assert "idx_document" in indexes
     assert con.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
     log.close()
 

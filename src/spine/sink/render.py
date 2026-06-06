@@ -9,8 +9,8 @@ _LABEL = {"user": "User", "assistant": "Assistant", None: "Note"}
 
 def render_branch(branch: Branch) -> SinkDocument:
     parts = [f"{_LABEL.get(t.role, 'Note')}: {t.content}" for t in branch.turns]
-    title = branch.turns[0].meta.get("title") if branch.turns else None
-    timestamp = branch.turns[-1].ts if branch.turns else None
+    title = branch.turns[0].meta.get("title")
+    timestamp = branch.turns[-1].ts
     return SinkDocument(
         document_id=branch.fork_doc_id,
         content="\n\n".join(parts),
