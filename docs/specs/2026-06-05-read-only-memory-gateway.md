@@ -72,3 +72,47 @@ keine Auto-Injektion? — vor finaler Entscheidung prüfen.)
 - VPN-Topologie vs. öffentliche Subdomain für Query.
 - Per-Brain Tool-Inventar pflegen (Write-Tool-Listen) — wie aktuell halten bei Brain-Updates?
 - Auth am Gateway (Bearer wie Hindsight) zusätzlich zum Write-Filter.
+
+## Entscheidung & Konvergenz (2026-06-06, Brainstorm)
+
+> **Bau vertagt hinter „die Basics"** (Normalizer-/Sink-Optimierungen zuerst). Diese
+> Sektion hält die getroffenen Entscheidungen fest, damit sie nicht wieder verloren gehen.
+
+**Gewählt: Option A — dedizierter, per-Brain MCP-Read-Facade-Service.** Begründung:
+- Die realen Leser sind überwiegend **MCP** (Claude Desktop/Code, OpenWebUI) → der
+  content-aware MCP-Fall ist die *eigentliche* Anforderung, nicht der REST-Pfad.
+- **Per-Brain, native Tools erhalten** — kein Flatten auf „read/write". Jedes Brain hat
+  ein eigenes, unterschiedliches MCP; der Facade reicht die nativen Read-Tools durch und
+  nimmt nur die Schreib-Tools heraus. (Eine einheitliche read/write-Fassade über alle
+  Provider wurde verworfen — die Tool-Sets sind nicht aufeinander abbildbar.)
+- Ist der **lese-seitige Spiegel des Sink-`base`/`provider`-Splits** (generische Engine +
+  per-Brain-Config + Registry). Zweites Brain (Honcho) = ein Registry-Eintrag, wie sinkseitig.
+- **Lokal-first**; vorhandenes **nginx + Certbot** frontet später eine Subdomain
+  (TLS/Auth/Exposure) — kleiner Schritt, kein Umbau. Hermes bleibt nativ (REST), braucht
+  das Gateway nicht.
+
+**Verworfen: B (nginx + njs/Lua).** JSON-RPC-/SSE-Bodies in njs umschreiben ist brüchig
+und schlecht testbar (Spec sagt selbst „plain nginx reicht nicht"). **C (reiner REST-Pfad-
+Proxy)** bleibt optionale spätere Bonus-Fläche für REST-only-Clients.
+
+**Write-Suppress-Policy: default-forward + Denylist bekannter Schreib-Tools + Drift-Guard.**
+- Begründung: Schreib-Tools sind wenige/stabil, Recall-Varianten wachsen → eine
+  Read-*Allowlist* müsste man ständig pflegen; daher **alles durchreichen, bekannte Writes
+  blocken** (auf `tools/list` ausblenden + `tools/call` ablehnen).
+- **Drift-Guard gegen das fail-open-Risiko:** Tool-Inventar je Brain snapshotten; bei
+  Sync/Start diffen; ein **unbekanntes** (weder als read noch als write klassifiziertes)
+  Tool wird **nicht still durchgereicht**, sondern gemeldet/konservativ zurückgehalten, bis
+  klassifiziert. Schützt das Single-writer-Prinzip ohne Read-Pflege. (Beantwortet die offene
+  Frage „Tool-Inventar aktuell halten bei Brain-Updates".)
+- Pro Brain eigene Write-Liste (Hindsight: `*_retain` = write vs `*_recall`/`*_reflect` = read).
+
+**Leser & Protokolle:** Claude (MCP), Hermes (native REST, schon angebunden — braucht kein
+Gateway), OpenWebUI (MCP), später extern ChatGPT/Perplexity (Cloud → erzwingt irgendwann
+die öffentliche Subdomain).
+
+**Exposure-Stufen:** v1 lokal/LAN → später VPN und/oder öffentliche Subdomain. Blast-Radius
+bleibt klein (nur rebuildbare Projektionen exponiert, nie die SSOT).
+
+**Noch offen (für den Bau-Zyklus):** Auth am Gateway (Bearer) zusätzlich zum Filter;
+Drift-Guard *block* vs *warn*; native Pass-Through final gegen das **live** `/mcp`-`tools/list`
+verifizieren (die REST-API driftete bereits — Ground Truth prüfen, nicht annehmen).
