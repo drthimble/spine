@@ -1,0 +1,122 @@
+# Architecture
+
+How the Spine's components fit together and the invariants that keep it correct. For the *why*
+behind decisions, see the design specs in [`specs/`](specs/); this doc describes the system
+**as built**.
+
+## The big picture
+
+```
+Normalizer ─▶ RawEvent ─▶ [ingest: thread prev_id + finalize + validate] ─▶ Event ─▶ EventLog.append
+                                                                                          │
+                                                                          (append-only SQLite SSOT)
+                                                                                          │
+                                                  EventLog.read(from_offset) / events_for_document
+                                                                                          │
+SinkRunner ─▶ enumerate_branches ─▶ render_branch ─▶ Sink.upsert ─▶ memory brain  ◀────────┘
+   ▲ cursor (per-sink offset)
+```
+
+Two engines, each driving a pluggable per-X implementation:
+
+| Engine | Drives | Registry | Seam (Protocol) |
+|---|---|---|---|
+| `ingest.py` | a **Normalizer** (per source format) | `NORMALIZERS` | `normalizer.base.Normalizer` |
+| `sink/runner.py` (`SinkRunner`) | a **Sink** (per memory provider) | `SINK_BUILDERS` | `sink.base.Sink` |
+
+The two engines communicate **only** through the `EventLog` (the SSOT). They share no state:
+ingest writes events; the sink reads them at its own pace via an offset cursor. Multiple sinks
+can read the same log independently.
+
+## The canonical event & the lineage model
+
+Every unit of content is an `Event` (`schema.py`):
+
+```
+id, source, document_id, prev_id, role, content, ts, ts_source, ingested_at, meta, schema_version
+```
+
+- **`id` = content-hash, and it's a *chain*:**
+  `sha256(json([source, document_id, role, content, prev_id]))`.
+  `prev_id` is **inside the hash on purpose.** This is the every-fork-wins correctness
+  guarantee: the *same* content after a *different* ancestry gets a *different* id, so two
+  branches that happen to converge on identical text (e.g. both end "Thanks!") never collapse
+  into one node. **Do not "simplify" the id back to content-only** — it silently corrupts the
+  tree. (`ts`/`ingested_at`/`meta` are *not* in the hash → re-ingesting the same turn is idempotent.)
+- **A conversation is a tree, not a line.** Events of one `document_id` form a tree linked by
+  `prev_id` (root = the turn with `prev_id IS NULL`). A *fork* is simply a parent with ≥2
+  children. There is **no latest-wins collapse in storage** — every branch is kept.
+- **`document_id` is the conversation anchor** and is the **normalizer's responsibility** (see
+  [extending.md](extending.md)). It must be stable across re-exports of the *same* conversation
+  but distinct across different ones.
+- **Normalization is minimal: NFC only.** Content and the `document_id` anchor are
+  Unicode-NFC-normalized and nothing else — no casefold, no whitespace/punctuation stripping.
+  Case, spacing and operators are meaning-bearing (esp. in German). Decoration/markup stripping
+  is a *parser* concern (it happens in the normalizer), not a global text filter.
+
+## Ingest path
+
+`ingest.py` (`ingest_path`) is the generic engine:
+
+1. For each file: `Normalizer.detect()` gates the format, then `Normalizer.parse()` yields
+   ordered `RawEvent`s (content fields only — no identity).
+2. **`prev_id` is threaded per file**: it starts `None` for the file's first turn and becomes
+   the previous event's `id` for each subsequent turn. *Each file is one linear branch.*
+   `finalize(raw, prev_id, ingested_at)` computes the chained `id` and NFC-normalizes content;
+   `validate_event` checks the canonical fields.
+3. **Per-file atomicity:** all of a file's events are built + validated before any are appended.
+4. `EventLog.append` uses `INSERT OR IGNORE` on the unique `id`.
+
+**Forks emerge for free across files.** Re-ingesting a grown export: its shared prefix turns
+recompute *identical* ids (same content + same chain + same `document_id`) → deduped; only new
+tail turns are appended. A *fork* export shares the prefix but diverges; the divergent turn has
+the same `prev_id` as its sibling but different content → a new id → a second child of that
+parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
+
+## Sink path
+
+`SinkRunner.sync()` (`sink/runner.py`) is the generic engine; the provider only implements
+`Sink.upsert(doc)`:
+
+1. `from_offset = cursor.get(sink_name)`; capture `head = log.stats()["max_offset"]` **first**.
+2. `read(from_offset)` → the new events → the set of **touched** `document_id`s.
+3. For each touched conversation: `events_for_document` → `enumerate_branches` → for each
+   branch, `render_branch` → `Sink.upsert(SinkDocument)`.
+4. Advance `cursor.set(sink_name, head)`.
+
+`replay()` = set the cursor to 0 and `sync()` → rebuild a fresh/empty brain from scratch.
+**Replay and incremental sync converge to the same end state** (verified) — that's the
+event-sourcing payoff.
+
+### Branches & the fork-doc-id
+
+`enumerate_branches(events)` walks the tree and returns one `Branch` (root→leaf path) per leaf,
+each with a **growth-stable** `fork_doc_id`:
+
+- The **first-seen** child at each fork point (earliest by offset) keeps the base `document_id`
+  — the *trunk*.
+- Every other branch gets `f"{document_id}#{sha256(concat of its divergent lineage-ids)[:16]}"`.
+- It's **stable across growth** (appending a leaf doesn't change a branch's divergence set) and
+  **unique per branch**, and it is **never stored** — recomputed on the fly from `prev_id`
+  structure (derived state has no place in the immutable log).
+
+`render_branch` turns a branch into a provider-neutral `SinkDocument` (role-labeled transcript +
+`document_id` + optional title/timestamp). The provider's `upsert` writes it.
+
+## Invariants & gotchas (read before changing things)
+
+- **`prev_id` is in the content hash** — see above. Load-bearing for fork preservation.
+- **Brains must replace on `document_id`.** Each re-sync re-emits a conversation under a stable
+  `fork_doc_id` and relies on the brain *replacing* that document (not appending). Verified for
+  Hindsight ([`../spike/RESULTS.md`](../spike/RESULTS.md)). A provider without replace semantics
+  needs a different strategy (delete-then-write, or full rebuild).
+- **Prefix duplication is intentional.** Each branch document includes the full shared prefix,
+  so prefix facts are extracted once *per sibling branch*. Accepted tradeoff (forks are rare);
+  not a bug.
+- **`sync` is single-process / race-free only as a single process.** `head` is captured before
+  reading and the cursor advances to it; concurrent ingest during a sync is recovered on the
+  next sync, but concurrent *syncs* are unsupported without revisiting the cursor advance.
+- **The log is append-only at the DB level** (immutability triggers reject UPDATE/DELETE). The
+  *only* way to delete/correct is `export → edit → import` into a fresh DB.
+- **`SyncSummary.n_conversations`** = distinct conversations touched; **`n_items`** = branch
+  documents upserted (they differ when a conversation has forks).

@@ -32,16 +32,21 @@ Details: Spec `docs/specs/2026-06-05-phase1-spine-design.md`, Plan `docs/plans/2
 
 - ✅ **e2e auf dem Mini verifiziert (Task B7, 2026-06-06):** Replace-on-`document_id` (war Annahme, jetzt an Ground Truth bewiesen) + `sync --replay` der 3 Fixtures → Trunk- **und** Fork-Dokument in der Bank, `recall` liefert beide → every-fork-wins live. Wegwerf-Bank `kp_e2e` danach gelöscht. Details + **API-Drift** (Auth jetzt Pflicht; `stats`/`list` weg → `…/documents` nutzen): `spike/RESULTS.md` §Phase-2-Verifikation.
 
-Code: `src/spine/sink/` (`cursor`, `branches`, `render`, `client`, `hindsight`) + CLI `sync --replay`. Commits `dd8f79d`..`7f15169`. Details: **Spec `docs/specs/2026-06-06-phase2-lineage-sink-design.md`** (amendiert die Identitäts-/Projektions-Teile des Phase-1-Specs). **Plan: `docs/plans/2026-06-06-phase2-lineage-sink.md`** (Part A Lineage-Rework A1–A8, Part B Sink B1–B8, TDD).
+- ✅ **Sink-Refactor (sauberer base/provider-Split):** `sink/base.py` (`Sink`-Protocol, `SinkDocument`, `FakeSink`) + `sink/runner.py` (`SinkRunner`-Engine, generisch) + `cursor`/`branches`/`render` (alle provider-neutral) + **Provider** `sink/hindsight.py` (`HindsightSink`) + `SINK_BUILDERS`-Registry; CLI `--provider`. Zweiter Sink (Honcho) = neue `sink/<provider>.py` + 1 Registry-Zeile, **kein** Eingriff in Generisches (verifiziert). Dead-Code raus (`idx_lineage`, render-Guards).
+
+Code: `src/spine/sink/` (`base`, `runner`, `cursor`, `branches`, `render`, `hindsight` + `__init__`-Registry) + CLI `sync --provider --replay`. Commits `dd8f79d`..`1c3c552` (Bau + e2e + Refactor + Cleanup; **69 Tests grün**). Details: **Spec `docs/specs/2026-06-06-phase2-lineage-sink-design.md`** (amendiert die Identitäts-/Projektions-Teile des Phase-1-Specs). **Plan: `docs/plans/2026-06-06-phase2-lineage-sink.md`** (Part A Lineage-Rework A1–A8, Part B Sink B1–B8, TDD).
 
 ## Doku-Karte
+- **`README.md`** (Repo-Root) — Einstieg: Überblick, Architektur-Diagramm, Komponenten-Tabelle, Quickstart, Doku-Karte. (Englisch)
+- `docs/architecture.md` — **Komponenten-/Kommunikationsmodell**: Lineage-Modell, beide Engines (ingest + SinkRunner), Invarianten & Gotchas. (Englisch)
+- `docs/extending.md` — **wie man einen Normalizer / einen Sink hinzufügt** (Protokolle, Registry, Fallstricke). (Englisch)
 - `docs/specs/2026-06-03-knowledge-pipeline-design.md` — **Architektur-Spec** (Ziele B+C, Prinzipien, Roadmap).
 - `docs/specs/2026-06-05-read-only-memory-gateway.md` — **Read-Gateway-Design** (MCP write-suppress; neue Architektur-Komponente).
 - `docs/specs/2026-06-05-phase1-spine-design.md` — **Phase-1-Spine-Design** (Schema, SSOT, Idempotenz/Fork, Normalizer, Export/Import). *Identitäts-/Projektions-Teile (§4/5/6/12) durch das Phase-2-Lineage-Design amendiert.*
 - `docs/specs/2026-06-06-phase2-lineage-sink-design.md` — **Phase-2-Design** (Lineage-Modell/Hash-Kette, every-fork-wins, minimale NFC-Normalisierung, HindsightSink/Replay; amendiert Phase-1-Identität/Projektion).
 - `docs/plans/2026-06-05-phase1-spine.md` — ausgeführter Phase-1-Plan (15 Tasks, TDD).
-- `docs/plans/2026-06-06-phase2-lineage-sink.md` — **Phase-2-Plan** (Part A Lineage-Rework, Part B HindsightSink, TDD; noch auszuführen).
-- `src/spine/` — **Phase-1-Code** (`schema`, `log`, `normalizer/`, `ingest`, `export`, `cli`) + `tests/` (50 grün).
+- `docs/plans/2026-06-06-phase2-lineage-sink.md` — **Phase-2-Plan** (Part A Lineage-Rework, Part B HindsightSink, TDD; **ausgeführt**, 69 Tests grün).
+- `src/spine/` — **Spine-Code** (`schema`, `log`, `normalizer/`, `ingest`, `export`, `cli`, `sink/`) + `tests/` (**69 grün**).
 - `docs/plans/2026-06-04-phase0-hindsight-spike.md` — ausgeführter Spike-Plan.
 - `spike/RESULTS.md` — Spike-Ergebnisse + alle hart erkämpften Lektionen.
 - `docs/knowledge-pipeline-concept.md` — Ursprungskonzept.

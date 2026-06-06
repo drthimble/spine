@@ -1,0 +1,100 @@
+# Knowledge Pipeline
+
+A **local-first, event-sourced knowledge pipeline**. It captures conversations into an
+append-only **system of record (SSOT)** and projects them into pluggable memory "brains"
+(currently [Hindsight](https://github.com/vectorize-io/hindsight); Honcho planned) that an
+agent recalls from — **read-only**. Only the pipeline ever writes to a brain, so every brain
+is a *rebuildable projection* of the log.
+
+> **Status:** Phase 0 (Hindsight spike), Phase 1 (Spine), and Phase 2 (lineage model +
+> HindsightSink) are complete and verified. Live project status & next steps:
+> [`docs/STATE.md`](docs/STATE.md).
+
+## Why
+
+Two goals drive the design (see [`docs/specs/2026-06-03-knowledge-pipeline-design.md`](docs/specs/2026-06-03-knowledge-pipeline-design.md)):
+
+- **Cross-tool memory** — recall knowledge discussed *anywhere*, in any tool.
+- **Experimentation platform** — compare memory systems ("brains") without lock-in. Because
+  the SSOT is the truth and brains are projections, you can rebuild or A/B brains by *replaying*
+  the log — nothing is lost.
+
+## Architecture at a glance
+
+```
+  source files            ┌─────────────── the Spine (this repo) ───────────────┐
+ (Perplexity .md, …)      │                                                       │
+        │                 │   Normalizer      Ingest engine     append-only SSOT  │
+        └──────────────────▶  (per-format)  ─▶ (validate +    ─▶  SQLite, events  │
+                          │   detect/parse     thread prev_id)    (immutable)      │
+                          │                                          │            │
+                          │                              EventLog.read(offset)     │
+                          │                                          │            │
+                          │   Sink engine (generic)  ◀───────────────┘            │
+                          │   cursor → branches → render → Sink.upsert            │
+                          └───────────────────┬───────────────────────────────────┘
+                                              │ (one document per conversation branch)
+                                              ▼
+                              memory brain (Hindsight | Honcho…)
+                                              │ read-only recall
+                                              ▼
+                                     agent (e.g. Hermes)
+```
+
+The **runtime data path is deterministic and LLM-free** — all the LLM work (fact extraction,
+recall) lives inside the brains. The Spine only normalizes, stores, and moves data.
+
+## Components
+
+| Module | Responsibility |
+|---|---|
+| `spine/schema.py` | Canonical `Event`/`RawEvent`; content-hash identity (a `prev_id` **hash-chain**); `document_id` anchor; NFC normalization; `finalize`, `validate_event`. |
+| `spine/log.py` | `EventLog` — append-only SQLite SSOT. `append` (idempotent), `read(from_offset)`, `events_for_document`, `stats`. WAL + immutability triggers. |
+| `spine/normalizer/` | `base.py` = `Normalizer` Protocol; `perplexity.py` = the Perplexity impl; `__init__.py` = `NORMALIZERS` registry. |
+| `spine/ingest.py` | Generic ingest engine: drives a normalizer, threads `prev_id` per file, per-file atomicity, idempotent append. |
+| `spine/export.py` | JSONL export + import (round-trip restore — the only delete/correct path under append-only). |
+| `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine; `cursor.py`/`branches.py`/`render.py` = generic helpers; `hindsight.py` = the Hindsight provider; `__init__.py` = `SINK_BUILDERS` registry. |
+| `spine/cli.py` | `ingest` / `export` / `import` / `stats` / `sync`. |
+
+Two symmetric extension seams: **normalizers** (a per-source `Normalizer`) and **sinks** (a
+per-provider `Sink`). See [`docs/extending.md`](docs/extending.md).
+
+## Key properties
+
+- **Event-sourcing.** The append-only `events` table is the system of record; brains are
+  projections rebuilt by replay.
+- **Every-fork-wins lineage.** Events form a per-conversation *tree* via `prev_id`; identity is
+  `sha256(source, document_id, role, content, prev_id)` (a chain). Edits/forks are preserved as
+  branches, never silently overwritten. (Details: [`docs/architecture.md`](docs/architecture.md).)
+- **Idempotent.** Re-ingesting the same export is a no-op; growth appends; a re-sync replaces
+  the brain document for that conversation (relies on the brain's replace-on-`document_id`,
+  verified for Hindsight — see [`spike/RESULTS.md`](spike/RESULTS.md)).
+- **stdlib-only runtime.** No third-party runtime dependencies (`sqlite3`, `hashlib`, `json`,
+  `urllib`, …). `pytest` is the only dev dependency.
+
+## Quickstart
+
+```bash
+# (from repo root; pyproject sets pythonpath=src)
+python -m spine ingest path/to/exports --source perplexity --db spine.db   # file or dir
+python -m spine stats  --db spine.db
+python -m spine export dump.jsonl --db spine.db        # faithful raw dump (all branches)
+python -m spine import dump.jsonl --db fresh.db        # round-trip restore into a new DB
+
+# project the SSOT into a memory brain (replace-upserts one doc per conversation branch):
+python -m spine sync --provider hindsight --bank knowledge \
+    --base-url http://HOST:PORT --api-key "$TOKEN"            # incremental (from cursor)
+python -m spine sync --provider hindsight --bank knowledge \
+    --base-url http://HOST:PORT --api-key "$TOKEN" --replay   # rebuild from offset 0
+```
+
+Run the tests: `python -m pytest -q`.
+
+## Documentation map
+
+- [`docs/STATE.md`](docs/STATE.md) — live project status, environment, next steps (the session anchor).
+- [`docs/architecture.md`](docs/architecture.md) — the lineage model, the two pipelines, how components communicate, invariants & gotchas.
+- [`docs/extending.md`](docs/extending.md) — how to add a new **normalizer** or a new **sink**.
+- [`docs/specs/`](docs/specs/) — design specs (German): architecture, Phase-1 spine, Phase-2 lineage+sink, read-only gateway.
+- [`docs/plans/`](docs/plans/) — executed implementation plans (TDD).
+- [`spike/RESULTS.md`](spike/RESULTS.md) — Phase-0 spike findings + the live Hindsight verifications (incl. replace-mode + API drift notes).
