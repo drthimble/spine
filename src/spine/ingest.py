@@ -4,10 +4,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Iterable
 
 from spine.log import EventLog
 from spine.normalizer import NORMALIZERS
-from spine.schema import NormalizationError, finalize, validate_event
+from spine.schema import Event, NormalizationError, RawEvent, finalize, validate_event
 
 
 @dataclass
@@ -27,6 +28,34 @@ def _iter_files(path: Path) -> list[Path]:
     if path.is_dir():
         return sorted(p for p in path.glob("*.md") if p.is_file())
     return [path]
+
+
+def build_events(raws: Iterable[RawEvent], ingested_at: str) -> list[Event]:
+    """Resolve a normalizer's RawEvents into canonical Events. Each raw.parent_key is
+    translated into the parent's content-hash id (prev_id); roots (parent_key=None) get
+    prev_id=None. Parents MUST be emitted before children. Raises NormalizationError on a
+    duplicate key, an unseen parent_key, or a child whose document_id differs from its
+    parent's. finalize() is called unchanged; key/parent_key are not persisted."""
+    events = []
+    id_by_key: dict[str, str] = {}
+    doc_by_key: dict[str, str] = {}
+    for raw in raws:
+        if raw.key in id_by_key:
+            raise NormalizationError(f"duplicate node key: {raw.key!r}")
+        if raw.parent_key is not None:
+            if raw.parent_key not in id_by_key:
+                raise NormalizationError(
+                    f"parent_key {raw.parent_key!r} of {raw.key!r} not seen before it")
+            if doc_by_key[raw.parent_key] != raw.document_id:
+                raise NormalizationError(
+                    f"node {raw.key!r} document_id {raw.document_id!r} differs from parent")
+        prev_id = id_by_key.get(raw.parent_key)
+        ev = finalize(raw, prev_id, ingested_at)
+        validate_event(ev)
+        events.append(ev)
+        id_by_key[raw.key] = ev.id
+        doc_by_key[raw.key] = raw.document_id
+    return events
 
 
 def ingest_path(path, *, source: str, log: EventLog,
