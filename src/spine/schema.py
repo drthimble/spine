@@ -16,7 +16,13 @@ class NormalizationError(Exception):
 
 @dataclass(frozen=True)
 class RawEvent:
-    """What a Normalizer emits — id, prev_id, ingested_at and offset are added later."""
+    """What a Normalizer emits at the ingestion seam: content fields + lineage *intent*.
+    key/parent_key are file-local, temporary handles the normalizer uses to express
+    structure (chains, forks, splits); ingest translates parent_key into the parent's
+    content-hash prev_id and then discards them — they are NOT persisted. Identity
+    (id, prev_id), ingested_at and the offset are added later (finalize / log).
+    Constructors outside the normalizer path (export/import, test helpers) leave
+    key/parent_key at their defaults — they are only read by ingest.build_events()."""
     source: str
     document_id: str
     role: str | None
@@ -24,6 +30,8 @@ class RawEvent:
     ts: str | None
     ts_source: str
     meta: dict = field(default_factory=dict)
+    key: str = ""
+    parent_key: str | None = None
 
 
 @dataclass(frozen=True)
