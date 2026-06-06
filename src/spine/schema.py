@@ -53,8 +53,11 @@ def content_hash_id(source: str, document_id: str, role: str | None,
 
 
 def normalize_anchor(text: str) -> str:
-    folded = unicodedata.normalize("NFKC", text).casefold()
-    return "".join(ch for ch in folded if ch.isalnum())
+    # Decoration-stripping is a parser concern (done before this is called). Here we
+    # only canonicalize Unicode representation (NFC). We deliberately do NOT casefold /
+    # strip whitespace / strip punctuation: case, spacing and operators are
+    # meaning-bearing (esp. German). See spec §3.4.
+    return nfc(text)
 
 
 def compute_document_id(source: str, anchor: str) -> str:
