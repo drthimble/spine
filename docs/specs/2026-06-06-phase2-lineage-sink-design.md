@@ -2,6 +2,9 @@
 
 > **Stand: 2026-06-06. Freigegebener Spec** (Brainstorm-Ergebnis, vom Nutzer bestätigt). Definiert
 > das **Lineage-Speichermodell** + `HindsightSink` für Phase 2.
+> **✅ IMPLEMENTIERT + e2e-verifiziert (2026-06-06):** 68 Tests grün; Plan
+> `docs/plans/2026-06-06-phase2-lineage-sink.md`; Replace-mode + every-fork-wins live gegen die
+> Mini-`:latest`-Instanz bewiesen (s. `spike/RESULTS.md` §Phase-2-Verifikation).
 >
 > **Amendiert/ersetzt** die Identitäts-/Projektions-Teile des Phase-1-Spine-Designs
 > (`docs/specs/2026-06-05-phase1-spine-design.md`): §4 (Schema), §5 (Idempotenz/latest-wins),
