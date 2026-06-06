@@ -24,11 +24,21 @@ Spike-Plan: `docs/plans/2026-06-04-phase0-hindsight-spike.md`.
 
 Details: Spec `docs/specs/2026-06-05-phase1-spine-design.md`, Plan `docs/plans/2026-06-05-phase1-spine.md`.
 
+**Phase 2 (Lineage-Modell + HindsightSink) — DESIGN ENTSCHIEDEN (2026-06-06), Bau als Nächstes:**
+- ✅ **every-fork-wins** als Speichermodell (latest-wins → optionale Sink-Config später; SSOT kann beides).
+- ✅ **Phase-1-Schema-Rework:** `seq` → `prev_id` (**Hash-Kette** als Identität; löst latente Baum-Korruption bei Fork-Erhaltung — Diamond-Fall). `document_id`-Anker bleibt erste Runde, aber **minimale Normalisierung** (Deko-strip + **NFC**, kein casefold/alnum/whitespace-strip).
+- ✅ **Hindsight-Ground-Truth verifiziert** (offizielle Docs, nicht mehr Annahme): `document_id` = idempotenter **Replace**-Upsert; ganze Konversation als *ein* Item. Recency-Cursor + Replace **kombinieren**.
+- ✅ **Sink:** Per-Sink-Offset → pro geänderter Konversation Branches (Blatt-Pfade) enumerieren → je Branch ein Replace-Upsert unter *fork-doc-id* (fork-point-verankert, Suffix via Lineage-`id`, **nicht** in `events` gespeichert — at-sink abgeleitet). Replay = Sink ab Offset 0. **e2e auf dem Mini** verifiziert Replace-mode auf der gepinnten Version.
+
+Details: **Spec `docs/specs/2026-06-06-phase2-lineage-sink-design.md`** (amendiert die Identitäts-/Projektions-Teile des Phase-1-Specs). **Plan: `docs/plans/2026-06-06-phase2-lineage-sink.md`** (Part A Lineage-Rework A1–A8, Part B Sink B1–B8, TDD).
+
 ## Doku-Karte
 - `docs/specs/2026-06-03-knowledge-pipeline-design.md` — **Architektur-Spec** (Ziele B+C, Prinzipien, Roadmap).
 - `docs/specs/2026-06-05-read-only-memory-gateway.md` — **Read-Gateway-Design** (MCP write-suppress; neue Architektur-Komponente).
-- `docs/specs/2026-06-05-phase1-spine-design.md` — **Phase-1-Spine-Design** (Schema, SSOT, Idempotenz/Fork, Normalizer, Export/Import).
+- `docs/specs/2026-06-05-phase1-spine-design.md` — **Phase-1-Spine-Design** (Schema, SSOT, Idempotenz/Fork, Normalizer, Export/Import). *Identitäts-/Projektions-Teile (§4/5/6/12) durch das Phase-2-Lineage-Design amendiert.*
+- `docs/specs/2026-06-06-phase2-lineage-sink-design.md` — **Phase-2-Design** (Lineage-Modell/Hash-Kette, every-fork-wins, minimale NFC-Normalisierung, HindsightSink/Replay; amendiert Phase-1-Identität/Projektion).
 - `docs/plans/2026-06-05-phase1-spine.md` — ausgeführter Phase-1-Plan (15 Tasks, TDD).
+- `docs/plans/2026-06-06-phase2-lineage-sink.md` — **Phase-2-Plan** (Part A Lineage-Rework, Part B HindsightSink, TDD; noch auszuführen).
 - `src/spine/` — **Phase-1-Code** (`schema`, `log`, `normalizer/`, `ingest`, `export`, `cli`) + `tests/` (50 grün).
 - `docs/plans/2026-06-04-phase0-hindsight-spike.md` — ausgeführter Spike-Plan.
 - `spike/RESULTS.md` — Spike-Ergebnisse + alle hart erkämpften Lektionen.
@@ -44,7 +54,7 @@ Details: Spec `docs/specs/2026-06-05-phase1-spine-design.md`, Plan `docs/plans/2
 - **Deploy-Skripte liegen NICHT im Repo** (auf dem Mini / Container-Setup-Dir) → sollen nach `deploy/` versioniert werden (offener Punkt).
 
 ## Nächste Schritte (Auswahl für die neue Session)
-1. **Phase 2 — Worker + Replay** *(Haupt-Track)*: Brainstorm→Spec→Plan→Bau von `HindsightSink` + **Per-Sink-Offset** (Lese-Contract `EventLog.read(from_offset)` steht bereits) + Replay-Test (leere Bank von Offset 0 aufbauen). Nutzt das in Phase 0 *verifizierte* Write-Interface (`POST …/banks/{bank}/memories`, `items[]`). **Konversations-Batching:** der Sink fügt die Turns einer `document_id` in `seq`-Reihenfolge zu *einem* Retain-Item zusammen (Hindsights „ganze Konversation als ein Item"-Best-Practice; replace-mode absorbiert Forks via latest-offset-Projektion). Per-Step-LLM-Tuning aus Memory `project_hindsight_extraction_llm_config`. (Phase 1 — Spine — ist ✅ erledigt, s. o.)
+1. **Phase 2 — Lineage-Rework + HindsightSink** *(Haupt-Track; Design ✅ entschieden, s.o.)*: **Implementierungsplan** (`docs/plans/`) schreiben, dann TDD-Bau in Reihenfolge: Schema (Hash-Kette/`prev_id`, `seq` raus) → Log → Normalizer (`prev_id` emittieren, NFC-Normalisierung) → Ingest → export/import → **Sink** (Per-Sink-Offset, Branch-Enumeration, fork-doc-id, faked HindsightClient für TDD) → **e2e auf dem Mini** (Replace-mode-Probe). Spec: `docs/specs/2026-06-06-phase2-lineage-sink-design.md`. Per-Step-LLM-Tuning (Memory `project_hindsight_extraction_llm_config`) = eigener Folge-Zyklus. (Phase 1 — Spine — ✅ erledigt, Identität/Projektion wird im Rework ersetzt.)
 2. **Read-only Memory-Gateway** *(jetzt Teil der Architektur)*: MCP-write-suppress vor den Brains. Eigener Design→Bau-Zyklus. Siehe `docs/specs/2026-06-05-read-only-memory-gateway.md`. Bau erst nötig, wenn Memory-Read nach außen exponiert wird (Phase 4-ish), aber **architektonisch gesetzt**.
 3. **Deploy/-Layout** im Repo versionieren (Hindsight-/Hermes-Startscripts, Dockerfile, `.env.example`).
 
