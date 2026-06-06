@@ -6,6 +6,7 @@ import argparse
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import ingest_path
 from spine.log import EventLog
+from spine.normalizer import NORMALIZERS
 from spine.schema import NormalizationError
 from spine.sink import CursorStore, SINK_BUILDERS, SinkRunner
 
@@ -82,7 +83,7 @@ def main(argv=None) -> int:
 
     pi = sub.add_parser("ingest", help="normalize + append source files")
     pi.add_argument("path")
-    pi.add_argument("--source", required=True, choices=["perplexity"])
+    pi.add_argument("--source", required=True, choices=sorted(NORMALIZERS))
     pi.add_argument("--db", default="spine.db")
     pi.add_argument("--strict", action="store_true")
     pi.add_argument("--error-log", default=None)

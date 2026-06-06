@@ -70,3 +70,9 @@ def test_cli_sync_against_fake(tmp_path, monkeypatch):
     rc = cli.main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "knowledge",
                    "--base-url", "http://x"])
     assert rc == 0 and fake.calls == 1
+
+def test_cli_rejects_unknown_source(capsys):
+    import pytest
+    with pytest.raises(SystemExit):              # argparse exits on an invalid choice
+        main(["ingest", "x.md", "--source", "nope", "--db", "y"])
+    assert "invalid choice" in capsys.readouterr().err
