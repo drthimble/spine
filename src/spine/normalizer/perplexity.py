@@ -101,11 +101,18 @@ class PerplexityNormalizer:
 
         base_meta = {"title": title, "source_file": source_file, "source_sha": source_sha}
 
+        # Perplexity = one linear conversation per file: each turn's parent is the previous.
+        prev_key: str | None = None
+        i = 0
         for round_text in rounds:
             for raw in self._parse_round(round_text, document_id, base_meta):
+                key = str(i)
                 yield RawEvent(source=self.source, document_id=document_id,
                                role=raw["role"], content=raw["content"], ts=None,
-                               ts_source="ingest", meta=raw["meta"])
+                               ts_source="ingest", meta=raw["meta"],
+                               key=key, parent_key=prev_key)
+                prev_key = key
+                i += 1
 
     @staticmethod
     def _round_body(round_text: str) -> str:

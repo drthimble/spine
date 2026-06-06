@@ -53,3 +53,12 @@ def test_meta_carries_title_source_file_and_source_sha():
 def test_ts_source_is_ingest():
     events = _parse("Wie kann ich aus Perplexity meine Chats exportiere.md")
     assert all(e.ts is None and e.ts_source == "ingest" for e in events)
+
+
+def test_parse_emits_linear_parent_chain():
+    events = _parse(BASE)
+    keys = [e.key for e in events]
+    parents = [e.parent_key for e in events]
+    assert events[0].parent_key is None           # first turn is a root
+    assert parents == [None] + keys[:-1]          # each node's parent is the previous node
+    assert len(set(keys)) == len(keys)            # keys are unique within the file
