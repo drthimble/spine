@@ -16,14 +16,13 @@ class NormalizationError(Exception):
 
 @dataclass(frozen=True)
 class RawEvent:
-    """What a Normalizer emits — identity (id), ingested_at and offset are added later."""
+    """What a Normalizer emits — id, prev_id, ingested_at and offset are added later."""
     source: str
     document_id: str
-    seq: int
     role: str | None
     content: str
-    ts: str | None            # None → falls back to ingested_at at finalize time
-    ts_source: str            # 'original' | 'ingest'
+    ts: str | None
+    ts_source: str
     meta: dict = field(default_factory=dict)
 
 
@@ -32,7 +31,7 @@ class Event:
     id: str
     source: str
     document_id: str
-    seq: int
+    prev_id: str | None
     role: str | None
     content: str
     ts: str
@@ -67,15 +66,16 @@ _VALID_ROLES = {None, "user", "assistant"}
 _VALID_TS_SOURCE = {"original", "ingest"}
 
 
-def finalize(raw: RawEvent, ingested_at: str) -> Event:
+def finalize(raw: RawEvent, prev_id: str | None, ingested_at: str) -> Event:
+    content = nfc(raw.content)
     ts = raw.ts if raw.ts else ingested_at
     return Event(
-        id=content_hash_id(raw.source, raw.document_id, raw.seq, raw.role, raw.content),
+        id=content_hash_id(raw.source, raw.document_id, raw.role, content, prev_id),
         source=raw.source,
         document_id=raw.document_id,
-        seq=raw.seq,
+        prev_id=prev_id,
         role=raw.role,
-        content=raw.content,
+        content=content,
         ts=ts,
         ts_source=raw.ts_source,
         ingested_at=ingested_at,
@@ -89,8 +89,8 @@ def validate_event(ev: Event) -> None:
         raise NormalizationError("empty source")
     if not ev.document_id:
         raise NormalizationError("empty document_id")
-    if not isinstance(ev.seq, int) or ev.seq < 0:
-        raise NormalizationError(f"invalid seq: {ev.seq!r}")
+    if ev.prev_id is not None and (not isinstance(ev.prev_id, str) or len(ev.prev_id) != 64):
+        raise NormalizationError(f"invalid prev_id: {ev.prev_id!r}")
     if ev.role not in _VALID_ROLES:
         raise NormalizationError(f"invalid role: {ev.role!r}")
     if not ev.content:
