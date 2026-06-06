@@ -41,12 +41,15 @@ def ingest_path(path, *, source: str, log: EventLog,
             if not normalizer.detect(file, text):
                 raise NormalizationError("not a recognized perplexity export")
             ingested_at = now or _now_iso()
-            # per-file atomicity: build + validate ALL events before appending any
+            # per-file atomicity: build + validate ALL events before appending any.
+            # prev_id is threaded per file (each file = one linear branch; resets to None).
             events = []
+            prev_id = None
             for raw in normalizer.parse(file, text):
-                ev = finalize(raw, ingested_at)
+                ev = finalize(raw, prev_id, ingested_at)
                 validate_event(ev)
                 events.append(ev)
+                prev_id = ev.id
             if not events:
                 raise NormalizationError("no events parsed")
         except NormalizationError as exc:
