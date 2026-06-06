@@ -3,15 +3,27 @@ from pathlib import Path
 from spine.normalizer.perplexity import PerplexityNormalizer
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
+BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
 
 def _parse(name):
     text = (FIX / name).read_text(encoding="utf-8")
     return list(PerplexityNormalizer().parse(None, text))
 
+
+def test_parse_emits_ordered_rawevents_without_seq():
+    from spine.normalizer import NORMALIZERS
+    text = (FIX / BASE).read_text(encoding="utf-8")
+    norm = NORMALIZERS["perplexity"]
+    raws = list(norm.parse(None, text))
+    assert raws
+    assert all(not hasattr(r, "seq") for r in raws)
+    assert raws[0].role == "user"                       # base starts with a user question
+    assert len({r.document_id for r in raws}) == 1
+
+
 def test_exportiere_base_has_two_qa_rounds_four_turns():
     events = _parse("Wie kann ich aus Perplexity meine Chats exportiere.md")
-    assert [(e.seq, e.role) for e in events] == [
-        (0, "user"), (1, "assistant"), (2, "user"), (3, "assistant")]
+    assert [e.role for e in events] == ["user", "assistant", "user", "assistant"]
     assert events[0].content.startswith("Wie kann ich aus Perplexity")
     # citations inlined as markdown links, footnote markers gone
     assert "[^1_1]" not in events[1].content
@@ -23,7 +35,7 @@ def test_exportiere_base_has_two_qa_rounds_four_turns():
 def test_lora_is_assistant_only_with_topic_meta():
     events = _parse("How Creating a LoRA for Image Generating AI Works.md")
     assert all(e.role == "assistant" for e in events)
-    assert [e.seq for e in events] == [0, 1]
+    assert len(events) == 2
     assert events[0].meta["topic"].startswith("How Creating a LoRA")
 
 def test_document_id_identical_across_base_growth_fork():
