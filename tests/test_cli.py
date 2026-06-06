@@ -51,3 +51,22 @@ def test_cli_export_then_import_roundtrip(tmp_path):
     assert rc == 0
     rc = main(["stats", "--db", str(db2)])
     assert rc == 0
+
+def test_cli_sync_against_fake(tmp_path, monkeypatch):
+    from pathlib import Path
+    from spine import cli
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+    import spine.sink.client as client_mod
+
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(Path("tests/fixtures/perplexity/Wie kann ich aus Perplexity meine Chats exportiere.md"),
+                source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    log.close()
+
+    fake = client_mod.FakeHindsightClient()
+    monkeypatch.setattr(cli, "_build_hindsight_client", lambda args: fake)
+    rc = cli.main(["sync", "--db", str(db), "--bank", "knowledge",
+                   "--base-url", "http://x", "--sink", "hindsight"])
+    assert rc == 0 and fake.calls == 1

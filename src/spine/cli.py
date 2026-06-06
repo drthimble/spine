@@ -7,6 +7,9 @@ from spine.export import export_jsonl, import_jsonl
 from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.schema import NormalizationError
+from spine.sink.client import HttpHindsightClient
+from spine.sink.cursor import CursorStore
+from spine.sink.hindsight import HindsightSink
 
 
 def _cmd_ingest(args) -> int:
@@ -50,6 +53,23 @@ def _cmd_import(args) -> int:
     return 0
 
 
+def _build_hindsight_client(args):
+    return HttpHindsightClient(args.base_url, args.bank, api_key=args.api_key)
+
+
+def _cmd_sync(args) -> int:
+    log = EventLog(args.db)
+    cursor = CursorStore(args.db)
+    client = _build_hindsight_client(args)
+    sink = HindsightSink(log, cursor, client, sink_name=args.sink)
+    summary = sink.replay() if args.replay else sink.sync()
+    cursor.close()
+    log.close()
+    print(f"new_events={summary.n_new_events} documents={summary.n_documents} "
+          f"items={summary.n_items}")
+    return 0
+
+
 def _cmd_stats(args) -> int:
     log = EventLog(args.db)
     st = log.stats()
@@ -83,6 +103,15 @@ def main(argv=None) -> int:
     ps = sub.add_parser("stats", help="show SSOT stats")
     ps.add_argument("--db", default="spine.db")
     ps.set_defaults(func=_cmd_stats)
+
+    py = sub.add_parser("sync", help="project the SSOT into a Hindsight bank")
+    py.add_argument("--db", default="spine.db")
+    py.add_argument("--bank", required=True)
+    py.add_argument("--base-url", required=True)
+    py.add_argument("--api-key", default=None)
+    py.add_argument("--sink", default="hindsight")
+    py.add_argument("--replay", action="store_true", help="rebuild from offset 0")
+    py.set_defaults(func=_cmd_sync)
 
     args = p.parse_args(argv)
     return args.func(args)
