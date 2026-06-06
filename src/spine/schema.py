@@ -42,9 +42,13 @@ class Event:
     schema_version: int
 
 
-def content_hash_id(source: str, document_id: str, seq: int,
-                    role: str | None, content: str) -> str:
-    payload = json.dumps([source, document_id, seq, role, content],
+def nfc(text: str) -> str:
+    return unicodedata.normalize("NFC", text)
+
+
+def content_hash_id(source: str, document_id: str, role: str | None,
+                    content: str, prev_id: str | None) -> str:
+    payload = json.dumps([source, document_id, role, content, prev_id],
                          ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
