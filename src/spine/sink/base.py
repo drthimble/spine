@@ -1,0 +1,33 @@
+# src/spine/sink/base.py
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Protocol
+
+
+@dataclass(frozen=True)
+class SinkDocument:
+    """A rendered conversation branch, ready to write to a memory provider.
+    document_id is the provider-side upsert key (stable per branch)."""
+    document_id: str
+    content: str
+    context: str | None
+    timestamp: str | None
+
+
+class Sink(Protocol):
+    """Per-provider seam (analog of normalizer.Normalizer). A provider implements
+    upsert: write/replace one document under its document_id."""
+    def upsert(self, doc: SinkDocument) -> None: ...
+
+
+class FakeSink:
+    """In-memory reference Sink for tests. Models replace-on-document_id semantics."""
+
+    def __init__(self) -> None:
+        self.docs: dict[str, str] = {}
+        self.calls = 0
+
+    def upsert(self, doc: SinkDocument) -> None:
+        self.docs[doc.document_id] = doc.content
+        self.calls += 1

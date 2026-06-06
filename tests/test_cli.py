@@ -57,7 +57,7 @@ def test_cli_sync_against_fake(tmp_path, monkeypatch):
     from spine import cli
     from spine.ingest import ingest_path
     from spine.log import EventLog
-    import spine.sink.client as client_mod
+    from spine.sink.base import FakeSink
 
     db = tmp_path / "t.db"
     log = EventLog(db)
@@ -65,8 +65,8 @@ def test_cli_sync_against_fake(tmp_path, monkeypatch):
                 source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     log.close()
 
-    fake = client_mod.FakeHindsightClient()
-    monkeypatch.setattr(cli, "_build_hindsight_client", lambda args: fake)
-    rc = cli.main(["sync", "--db", str(db), "--bank", "knowledge",
-                   "--base-url", "http://x", "--sink", "hindsight"])
+    fake = FakeSink()
+    monkeypatch.setattr(cli, "_build_sink", lambda args: fake)
+    rc = cli.main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "knowledge",
+                   "--base-url", "http://x"])
     assert rc == 0 and fake.calls == 1

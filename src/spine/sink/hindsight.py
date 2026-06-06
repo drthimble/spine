@@ -1,45 +1,33 @@
 # src/spine/sink/hindsight.py
 from __future__ import annotations
 
-from dataclasses import dataclass
+import json
+import urllib.request
 
-from spine.log import EventLog
-from spine.sink.branches import enumerate_branches
-from spine.sink.client import HindsightClient
-from spine.sink.cursor import CursorStore
-from spine.sink.render import render_branch
-
-
-@dataclass
-class SyncSummary:
-    n_new_events: int = 0
-    n_documents: int = 0
-    n_items: int = 0
+from spine.sink.base import SinkDocument
 
 
 class HindsightSink:
-    def __init__(self, log: EventLog, cursor: CursorStore, client: HindsightClient,
-                 *, sink_name: str = "hindsight"):
-        self.log = log
-        self.cursor = cursor
-        self.client = client
-        self.sink_name = sink_name
+    """Hindsight memory-bank provider. upsert => POST one item with async=false;
+    Hindsight replaces on document_id (verified — see spike/RESULTS.md)."""
 
-    def sync(self) -> SyncSummary:
-        from_offset = self.cursor.get(self.sink_name)
-        head = self.log.stats()["max_offset"]
-        new_events = list(self.log.read(from_offset))
-        touched = {e.document_id for e in new_events}
-        summary = SyncSummary(n_new_events=len(new_events), n_documents=len(touched))
-        for document_id in touched:
-            events = self.log.events_for_document(document_id)
-            for branch in enumerate_branches(events):
-                self.client.retain(render_branch(branch))
-                summary.n_items += 1
-        self.cursor.set(self.sink_name, head)
-        return summary
+    def __init__(self, base_url: str, bank: str, api_key: str | None = None,
+                 timeout: float = 120.0) -> None:
+        self._url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/memories"
+        self._api_key = api_key
+        self._timeout = timeout
 
-    def replay(self) -> SyncSummary:
-        """Rebuild the bank from offset 0 (e.g. into a fresh/empty bank)."""
-        self.cursor.set(self.sink_name, 0)
-        return self.sync()
+    def upsert(self, doc: SinkDocument) -> None:
+        entry: dict = {"content": doc.content, "document_id": doc.document_id}
+        if doc.context:
+            entry["context"] = doc.context
+        if doc.timestamp:
+            entry["timestamp"] = doc.timestamp
+        body = json.dumps({"async": False, "items": [entry]}).encode("utf-8")
+        req = urllib.request.Request(self._url, data=body, method="POST")
+        req.add_header("Content-Type", "application/json")
+        if self._api_key:
+            req.add_header("Authorization", f"Bearer {self._api_key}")
+        with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+            if resp.status >= 300:
+                raise RuntimeError(f"upsert failed: HTTP {resp.status}")
