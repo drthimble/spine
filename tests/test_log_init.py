@@ -10,9 +10,10 @@ def test_init_creates_table_triggers_index_and_wal(tmp_path):
     triggers = {r[0] for r in con.execute(
         "SELECT name FROM sqlite_master WHERE type='trigger'").fetchall()}
     assert {"events_no_update", "events_no_delete"} <= triggers
-    indexes = {r[0] for r in con.execute(
-        "SELECT name FROM sqlite_master WHERE type='index'").fetchall()}
-    assert "idx_slot" in indexes
+    columns = {r[1] for r in con.execute("PRAGMA table_info(events)").fetchall()}
+    assert "prev_id" in columns
+    indexes = {r[1] for r in con.execute("PRAGMA index_list(events)").fetchall()}
+    assert "idx_lineage" in indexes
     assert con.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
     log.close()
 

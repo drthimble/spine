@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS events (
   id             TEXT    NOT NULL UNIQUE,
   source         TEXT    NOT NULL,
   document_id    TEXT    NOT NULL,
-  seq            INTEGER NOT NULL,
+  prev_id        TEXT,
   role           TEXT,
   content        TEXT    NOT NULL,
   ts             TEXT    NOT NULL,
@@ -23,14 +23,15 @@ CREATE TABLE IF NOT EXISTS events (
   meta           TEXT    NOT NULL DEFAULT '{}',
   schema_version INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_slot ON events(source, document_id, seq, offset);
+CREATE INDEX IF NOT EXISTS idx_lineage ON events(document_id, prev_id);
+CREATE INDEX IF NOT EXISTS idx_document ON events(document_id, offset);
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
   BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
   BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
 """
 
-_COLUMNS = ("offset", "id", "source", "document_id", "seq", "role", "content",
+_COLUMNS = ("offset", "id", "source", "document_id", "prev_id", "role", "content",
             "ts", "ts_source", "ingested_at", "meta", "schema_version")
 
 
@@ -49,10 +50,10 @@ class EventLog:
         for ev in events:
             cur = self._con.execute(
                 "INSERT OR IGNORE INTO events "
-                "(id, source, document_id, seq, role, content, ts, ts_source, "
+                "(id, source, document_id, prev_id, role, content, ts, ts_source, "
                 " ingested_at, meta, schema_version) "
                 "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                (ev.id, ev.source, ev.document_id, ev.seq, ev.role, ev.content,
+                (ev.id, ev.source, ev.document_id, ev.prev_id, ev.role, ev.content,
                  ev.ts, ev.ts_source, ev.ingested_at, json.dumps(ev.meta), ev.schema_version),
             )
             new += cur.rowcount  # 1 if inserted, 0 if ignored
@@ -62,11 +63,18 @@ class EventLog:
     def _row_to_event(self, row) -> Event:
         d = dict(zip(_COLUMNS, row))
         return Event(
-            id=d["id"], source=d["source"], document_id=d["document_id"], seq=d["seq"],
-            role=d["role"], content=d["content"], ts=d["ts"], ts_source=d["ts_source"],
-            ingested_at=d["ingested_at"], meta=json.loads(d["meta"]),
-            schema_version=d["schema_version"],
+            id=d["id"], source=d["source"], document_id=d["document_id"],
+            prev_id=d["prev_id"], role=d["role"], content=d["content"], ts=d["ts"],
+            ts_source=d["ts_source"], ingested_at=d["ingested_at"],
+            meta=json.loads(d["meta"]), schema_version=d["schema_version"],
         )
+
+    def events_for_document(self, document_id: str) -> list[Event]:
+        cur = self._con.execute(
+            f"SELECT {', '.join(_COLUMNS)} FROM events WHERE document_id = ? ORDER BY offset",
+            (document_id,),
+        )
+        return [self._row_to_event(row) for row in cur]
 
     def read(self, from_offset: int = 0) -> Iterator[Event]:
         cur = self._con.execute(
