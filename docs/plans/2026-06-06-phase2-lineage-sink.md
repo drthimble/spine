@@ -578,22 +578,27 @@ Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>"
 Append to `tests/test_normalizer_parse.py` (and remove any `seq`-based assertions in that file):
 
 ```python
+from pathlib import Path
+
+FIX = Path("tests/fixtures/perplexity")
+BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"      # base (rounds 1-2)
+GROW = "Wie kann ich aus Perplexity meine Chats exportiere-2.md"    # growth (+round 3)
+FORK = "Wie kann ich aus Perplexity meine Chats exportiere-3.md"    # fork (round-3 diverges)
+LORA = "How Creating a LoRA for Image Generating AI Works.md"       # H2-only (no user Q1)
+
+
 def test_parse_emits_ordered_rawevents_without_seq():
     from spine.normalizer import NORMALIZERS
-    text = (open("tests/fixtures/perplexity/base.md", encoding="utf-8").read()
-            if __import__("pathlib").Path("tests/fixtures/perplexity/base.md").exists()
-            else None)
-    assert text is not None, "fixture base.md missing"
+    text = (FIX / BASE).read_text(encoding="utf-8")
     norm = NORMALIZERS["perplexity"]
     raws = list(norm.parse(None, text))
-    assert raws, "expected turns"
+    assert raws
     assert all(not hasattr(r, "seq") for r in raws)
-    # first turn is the user question, all share one document_id
-    assert raws[0].role == "user"
+    assert raws[0].role == "user"                       # base starts with a user question
     assert len({r.document_id for r in raws}) == 1
 ```
 
-> Note: the fixtures live under `tests/fixtures/perplexity/` (base/-2/-3, LoRA) per Phase-1 §11. If a test references `seq` values for golden events, replace those assertions with role/content order checks (order is now implicit in emission order; lineage is asserted via the ingest tests in A6).
+> Note: fixtures are the real Perplexity exports under `tests/fixtures/perplexity/` — file names per the constants above (`BASE`/`GROW`/`FORK`/`LORA`). If a test references `seq` values for golden events, replace those assertions with role/content order checks (order is now implicit in emission order; lineage is asserted via the ingest tests in A6).
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -649,6 +654,9 @@ from spine.ingest import ingest_path
 from spine.log import EventLog
 
 FIX = Path("tests/fixtures/perplexity")
+BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
+GROW = "Wie kann ich aus Perplexity meine Chats exportiere-2.md"
+FORK = "Wie kann ich aus Perplexity meine Chats exportiere-3.md"
 ING = "2026-06-06T00:00:00+00:00"
 
 
@@ -658,42 +666,40 @@ def _ingest(log, name):
 
 def test_reingest_same_file_is_noop(tmp_path):
     log = EventLog(tmp_path / "t.db")
-    s1 = _ingest(log, "base.md")
-    s2 = _ingest(log, "base.md")
+    s1 = _ingest(log, BASE)
+    s2 = _ingest(log, BASE)
     assert s1.n_new > 0 and s2.n_new == 0
     log.close()
 
 
 def test_growth_appends_only_new_turns(tmp_path):
     log = EventLog(tmp_path / "t.db")
-    base = _ingest(log, "base.md")
-    grow = _ingest(log, "base-2.md")            # base + extra round
+    base = _ingest(log, BASE)
+    grow = _ingest(log, GROW)                    # base + extra round
     assert grow.n_new > 0
     assert grow.n_duplicate >= base.n_new        # shared prefix deduped
-    # exactly one root for the conversation
     docs = {e.document_id for e in log.read(0)}
     assert len(docs) == 1
     roots = [e for e in log.read(0) if e.prev_id is None]
-    assert len(roots) == 1
+    assert len(roots) == 1                       # exactly one root
     log.close()
 
 
 def test_fork_creates_sibling_under_shared_parent(tmp_path):
     log = EventLog(tmp_path / "t.db")
-    _ingest(log, "base.md")
-    _ingest(log, "base-2.md")
-    _ingest(log, "base-3.md")                    # diverges from base-2 at the new round
+    _ingest(log, BASE)
+    _ingest(log, GROW)
+    _ingest(log, FORK)                           # round-3 diverges from GROW
     evs = list(log.read(0))
-    # some prev_id is shared by >= 2 events => a fork point exists
     from collections import Counter
     by_prev = Counter(e.prev_id for e in evs if e.prev_id is not None)
-    assert max(by_prev.values()) >= 2
+    assert max(by_prev.values()) >= 2            # some parent has >= 2 children = fork
     log.close()
 
 
 def test_document_id_invariant_across_variants(tmp_path):
     log = EventLog(tmp_path / "t.db")
-    _ingest(log, "base.md"); _ingest(log, "base-2.md"); _ingest(log, "base-3.md")
+    _ingest(log, BASE); _ingest(log, GROW); _ingest(log, FORK)
     assert len({e.document_id for e in log.read(0)}) == 1
     log.close()
 ```
@@ -756,13 +762,15 @@ from spine.ingest import ingest_path
 from spine.log import EventLog
 
 FIX = Path("tests/fixtures/perplexity")
+BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
+FORK = "Wie kann ich aus Perplexity meine Chats exportiere-3.md"
 ING = "2026-06-06T00:00:00+00:00"
 
 
 def test_export_import_roundtrip_preserves_lineage(tmp_path):
     src = EventLog(tmp_path / "src.db")
-    ingest_path(FIX / "base.md", source="perplexity", log=src, now=ING)
-    ingest_path(FIX / "base-3.md", source="perplexity", log=src, now=ING)
+    ingest_path(FIX / BASE, source="perplexity", log=src, now=ING)
+    ingest_path(FIX / FORK, source="perplexity", log=src, now=ING)
     out = tmp_path / "dump.jsonl"
     n = export_jsonl(src, out)
     src_ids = [(e.id, e.prev_id) for e in src.read(0)]
@@ -1325,6 +1333,9 @@ from spine.sink.cursor import CursorStore
 from spine.sink.hindsight import HindsightSink
 
 FIX = Path("tests/fixtures/perplexity")
+BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
+GROW = "Wie kann ich aus Perplexity meine Chats exportiere-2.md"
+FORK = "Wie kann ich aus Perplexity meine Chats exportiere-3.md"
 ING = "2026-06-06T00:00:00+00:00"
 
 
@@ -1338,7 +1349,7 @@ def _sink(tmp_path):
 
 def test_sync_upserts_one_document_for_linear_chat(tmp_path):
     log, sink, client = _sink(tmp_path)
-    ingest_path(FIX / "base.md", source="perplexity", log=log, now=ING)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
     summary = sink.sync()
     assert summary.n_documents == 1 and client.calls == 1
     (doc_id,) = client.docs.keys()
@@ -1348,7 +1359,7 @@ def test_sync_upserts_one_document_for_linear_chat(tmp_path):
 
 def test_second_sync_is_noop_when_nothing_changed(tmp_path):
     log, sink, client = _sink(tmp_path)
-    ingest_path(FIX / "base.md", source="perplexity", log=log, now=ING)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
     sink.sync()
     s2 = sink.sync()
     assert s2.n_new_events == 0 and s2.n_documents == 0
@@ -1357,10 +1368,10 @@ def test_second_sync_is_noop_when_nothing_changed(tmp_path):
 
 def test_growth_replaces_same_document(tmp_path):
     log, sink, client = _sink(tmp_path)
-    ingest_path(FIX / "base.md", source="perplexity", log=log, now=ING)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
     sink.sync()
     keys_before = set(client.docs)
-    ingest_path(FIX / "base-2.md", source="perplexity", log=log, now=ING)   # growth
+    ingest_path(FIX / GROW, source="perplexity", log=log, now=ING)   # growth
     sink.sync()
     assert set(client.docs) == keys_before            # same document_id replaced, not added
     log.close()
@@ -1368,11 +1379,11 @@ def test_growth_replaces_same_document(tmp_path):
 
 def test_fork_adds_a_second_document(tmp_path):
     log, sink, client = _sink(tmp_path)
-    ingest_path(FIX / "base.md", source="perplexity", log=log, now=ING)
-    ingest_path(FIX / "base-2.md", source="perplexity", log=log, now=ING)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    ingest_path(FIX / GROW, source="perplexity", log=log, now=ING)
     sink.sync()
     n_before = len(client.docs)
-    ingest_path(FIX / "base-3.md", source="perplexity", log=log, now=ING)   # fork
+    ingest_path(FIX / FORK, source="perplexity", log=log, now=ING)   # fork
     sink.sync()
     assert len(client.docs) == n_before + 1           # one extra branch document
     log.close()
@@ -1380,8 +1391,8 @@ def test_fork_adds_a_second_document(tmp_path):
 
 def test_replay_from_zero_rebuilds_into_empty_bank(tmp_path):
     log, sink, client = _sink(tmp_path)
-    ingest_path(FIX / "base.md", source="perplexity", log=log, now=ING)
-    ingest_path(FIX / "base-3.md", source="perplexity", log=log, now=ING)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    ingest_path(FIX / FORK, source="perplexity", log=log, now=ING)
     sink.sync()
     snapshot = dict(client.docs)
     fresh = FakeHindsightClient()
@@ -1484,8 +1495,8 @@ def test_cli_sync_against_fake(tmp_path, monkeypatch):
 
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(Path("tests/fixtures/perplexity/base.md"), source="perplexity",
-                log=log, now="2026-06-06T00:00:00+00:00")
+    ingest_path(Path("tests/fixtures/perplexity/Wie kann ich aus Perplexity meine Chats exportiere.md"),
+                source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     log.close()
 
     fake = client_mod.FakeHindsightClient()
@@ -1581,9 +1592,10 @@ Expected: recall returns the **April** deadline only → replace confirmed. If b
 
 ```bash
 # fresh DB from the fixtures (incl. a fork)
-python -m spine ingest tests/fixtures/perplexity/base.md   --source perplexity --db /tmp/e2e.db
-python -m spine ingest tests/fixtures/perplexity/base-2.md --source perplexity --db /tmp/e2e.db
-python -m spine ingest tests/fixtures/perplexity/base-3.md --source perplexity --db /tmp/e2e.db
+F="tests/fixtures/perplexity"
+python -m spine ingest "$F/Wie kann ich aus Perplexity meine Chats exportiere.md"   --source perplexity --db /tmp/e2e.db
+python -m spine ingest "$F/Wie kann ich aus Perplexity meine Chats exportiere-2.md" --source perplexity --db /tmp/e2e.db
+python -m spine ingest "$F/Wie kann ich aus Perplexity meine Chats exportiere-3.md" --source perplexity --db /tmp/e2e.db
 python -m spine sync --db /tmp/e2e.db --bank kp_e2e --base-url http://192.0.2.10:8989 --replay
 curl -s "$HB/list"   # expect base-doc-id + one fork doc (#suffix); the fork branch preserved
 ```
