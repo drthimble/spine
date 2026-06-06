@@ -24,13 +24,15 @@ Spike-Plan: `docs/plans/2026-06-04-phase0-hindsight-spike.md`.
 
 Details: Spec `docs/specs/2026-06-05-phase1-spine-design.md`, Plan `docs/plans/2026-06-05-phase1-spine.md`.
 
-**Phase 2 (Lineage-Modell + HindsightSink) — DESIGN ENTSCHIEDEN (2026-06-06), Bau als Nächstes:**
+**Phase 2 (Lineage-Modell + HindsightSink) — CODE FERTIG (2026-06-06, 68 Tests grün, Final-Review ✅); e2e auf dem Mini AUSSTEHEND:**
 - ✅ **every-fork-wins** als Speichermodell (latest-wins → optionale Sink-Config später; SSOT kann beides).
 - ✅ **Phase-1-Schema-Rework:** `seq` → `prev_id` (**Hash-Kette** als Identität; löst latente Baum-Korruption bei Fork-Erhaltung — Diamond-Fall). `document_id`-Anker bleibt erste Runde, aber **minimale Normalisierung** (Deko-strip + **NFC**, kein casefold/alnum/whitespace-strip).
 - ✅ **Hindsight-Ground-Truth verifiziert** (offizielle Docs, nicht mehr Annahme): `document_id` = idempotenter **Replace**-Upsert; ganze Konversation als *ein* Item. Recency-Cursor + Replace **kombinieren**.
 - ✅ **Sink:** Per-Sink-Offset → pro geänderter Konversation Branches (Blatt-Pfade) enumerieren → je Branch ein Replace-Upsert unter *fork-doc-id* (fork-point-verankert, Suffix via Lineage-`id`, **nicht** in `events` gespeichert — at-sink abgeleitet). Replay = Sink ab Offset 0. **e2e auf dem Mini** verifiziert Replace-mode auf der gepinnten Version.
 
-Details: **Spec `docs/specs/2026-06-06-phase2-lineage-sink-design.md`** (amendiert die Identitäts-/Projektions-Teile des Phase-1-Specs). **Plan: `docs/plans/2026-06-06-phase2-lineage-sink.md`** (Part A Lineage-Rework A1–A8, Part B Sink B1–B8, TDD).
+- ⏳ **AUSSTEHEND (Task B7, eigener Lauf auf dem Mini):** Replace-mode-Probe + e2e gegen die gepinnte `:latest`-Instanz (`192.0.2.10:8989`, Wegwerf-Bank `kp_e2e`). Verifiziert die load-bearing Annahme (Replace-on-`document_id`) an Ground Truth (`fact_count`/recall/`list`), nicht am Fake-Client. Mini ist erreichbar; braucht laufenden Container + Extraktions-LLM (litellmrouter/ExampleLLM aus `.env`). Befund nach `spike/RESULTS.md`.
+
+Code: `src/spine/sink/` (`cursor`, `branches`, `render`, `client`, `hindsight`) + CLI `sync --replay`. Commits `dd8f79d`..`6d84db9`. Details: **Spec `docs/specs/2026-06-06-phase2-lineage-sink-design.md`** (amendiert die Identitäts-/Projektions-Teile des Phase-1-Specs). **Plan: `docs/plans/2026-06-06-phase2-lineage-sink.md`** (Part A Lineage-Rework A1–A8, Part B Sink B1–B8, TDD).
 
 ## Doku-Karte
 - `docs/specs/2026-06-03-knowledge-pipeline-design.md` — **Architektur-Spec** (Ziele B+C, Prinzipien, Roadmap).
