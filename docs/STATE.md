@@ -2,7 +2,7 @@
 
 > **Neue Session startet hier.** Dieses Dokument ist der Anker: Wo stehen wir, was ist
 > entschieden, was kommt als Nächstes. Repo: `~/PycharmProjects/knowledge-pipeline`,
-> Branch `main` (Phase 0 + Phase 1 gemergt; auf Forgejo `tcgoellnitz/knowledge-pipeline`).
+> Branch `main` (Phase 0–2 + Basics-Rework gemergt; auf Forgejo `tcgoellnitz/knowledge-pipeline`).
 
 ## Wo wir stehen
 **Phase 0 (Hindsight-Spike) ist ABGESCHLOSSEN** — die load-bearing Annahme des Projekts
@@ -36,6 +36,14 @@ Details: Spec `docs/specs/2026-06-05-phase1-spine-design.md`, Plan `docs/plans/2
 
 Code: `src/spine/sink/` (`base`, `runner`, `cursor`, `branches`, `render`, `hindsight` + `__init__`-Registry) + CLI `sync --provider --replay`. Commits `dd8f79d`..`1c3c552` (Bau + e2e + Refactor + Cleanup; **69 Tests grün**). Details: **Spec `docs/specs/2026-06-06-phase2-lineage-sink-design.md`** (amendiert die Identitäts-/Projektions-Teile des Phase-1-Specs). **Plan: `docs/plans/2026-06-06-phase2-lineage-sink.md`** (Part A Lineage-Rework A1–A8, Part B Sink B1–B8, TDD).
 
+**Basics-Rework (Ingestion-Contract + Sink-Cleanup) — ✅ ABGESCHLOSSEN (2026-06-06): 80 Tests grün, Final-Review ✅, auf `main` + Forgejo gemergt:**
+- ✅ **Normalizer drückt Lineage aus, ingest löst sie auf.** `RawEvent` trägt jetzt `key`/`parent_key` (datei-lokal, transient, **nicht** persistiert); neue reine Funktion `ingest.build_events(raws, ingested_at)` übersetzt `parent_key` → content-hash-`prev_id` + Validierung (dangling parent / duplicate key / child-doc-id≠parent). `ingest_path` linearisiert **nicht mehr** — die Lineage kommt vom Normalizer. Damit unterstützt der Seam jetzt **mehrere Konversationen pro Datei (Splitting), Bäume/Forks und volle Dokumente** (`role=None`) — Voraussetzung für ChatGPT/Claude-Importe.
+- ✅ **SSOT/DB unangetastet** — Fix nur im Ingest↔Normalizer-Contract (`Event`, content-hash, `prev_id`-Kette, `finalize`, `export`, `sink/` byte-gleich; per `git diff` verifiziert). `RawEvent` ist ein transienter Input-DTO, nicht die SSOT.
+- ✅ **CLI `--source`** aus `NORMALIZERS`-Registry (wie `--provider` aus `SINK_BUILDERS`) → neuer Normalizer = Modul + 1 Registry-Zeile, **kein** cli.py-Edit mehr.
+- ✅ **Sink-Überklaim korrigiert** (Sink-Genericity nur gegen `FakeSink` verifiziert, nicht „generisch" — s. Phase-2-Block oben).
+
+Code: `src/spine/` (`schema` +`RawEvent`-Lineage, `ingest` +`build_events`, `normalizer/perplexity`, `cli`) + neue Tests (`test_ingest_lineage`, `test_schema_rawevent`). Commits `095aed9`..`de77711` (5 Tasks, TDD, subagent-driven, je Spec- + Quality-Review). **Spec `docs/specs/2026-06-06-basics-normalizer-sink-design.md`**, **Plan `docs/plans/2026-06-06-basics-normalizer-sink.md`**.
+
 ## Doku-Karte
 - **`README.md`** (Repo-Root) — Einstieg: Überblick, Architektur-Diagramm, Komponenten-Tabelle, Quickstart, Doku-Karte. (Englisch)
 - `docs/architecture.md` — **Komponenten-/Kommunikationsmodell**: Lineage-Modell, beide Engines (ingest + SinkRunner), Invarianten & Gotchas. (Englisch)
@@ -44,9 +52,11 @@ Code: `src/spine/sink/` (`base`, `runner`, `cursor`, `branches`, `render`, `hind
 - `docs/specs/2026-06-05-read-only-memory-gateway.md` — **Read-Gateway-Design** (MCP write-suppress; neue Architektur-Komponente).
 - `docs/specs/2026-06-05-phase1-spine-design.md` — **Phase-1-Spine-Design** (Schema, SSOT, Idempotenz/Fork, Normalizer, Export/Import). *Identitäts-/Projektions-Teile (§4/5/6/12) durch das Phase-2-Lineage-Design amendiert.*
 - `docs/specs/2026-06-06-phase2-lineage-sink-design.md` — **Phase-2-Design** (Lineage-Modell/Hash-Kette, every-fork-wins, minimale NFC-Normalisierung, HindsightSink/Replay; amendiert Phase-1-Identität/Projektion).
+- `docs/specs/2026-06-06-basics-normalizer-sink-design.md` — **Basics-Design** (Ingestion-Contract: `RawEvent`+`key`/`parent_key`, `build_events`-Resolver, Splitting/Trees/Full-Docs; Sink-Cleanup; SSOT-Schema „hohe Hürde, kein Tabu").
 - `docs/plans/2026-06-05-phase1-spine.md` — ausgeführter Phase-1-Plan (15 Tasks, TDD).
 - `docs/plans/2026-06-06-phase2-lineage-sink.md` — **Phase-2-Plan** (Part A Lineage-Rework, Part B HindsightSink, TDD; **ausgeführt**, 69 Tests grün).
-- `src/spine/` — **Spine-Code** (`schema`, `log`, `normalizer/`, `ingest`, `export`, `cli`, `sink/`) + `tests/` (**69 grün**).
+- `docs/plans/2026-06-06-basics-normalizer-sink.md` — **Basics-Plan** (5 Tasks, TDD, subagent-driven; **ausgeführt**, 80 Tests grün).
+- `src/spine/` — **Spine-Code** (`schema`, `log`, `normalizer/`, `ingest`, `export`, `cli`, `sink/`) + `tests/` (**80 grün**).
 - `docs/plans/2026-06-04-phase0-hindsight-spike.md` — ausgeführter Spike-Plan.
 - `spike/RESULTS.md` — Spike-Ergebnisse + alle hart erkämpften Lektionen.
 - `docs/knowledge-pipeline-concept.md` — Ursprungskonzept.
@@ -61,9 +71,12 @@ Code: `src/spine/sink/` (`base`, `runner`, `cursor`, `branches`, `render`, `hind
 - **Deploy-Skripte liegen NICHT im Repo** (auf dem Mini / Container-Setup-Dir) → sollen nach `deploy/` versioniert werden (offener Punkt).
 
 ## Nächste Schritte (Auswahl für die neue Session)
-1. **Phase 2 ✅ erledigt** (Lineage-Rework + HindsightSink + e2e, s.o.). **Nächster Haupt-Track-Kandidat: per-Step-LLM-Tuning** *(eigener Zyklus)* — retain/consolidation thinking-off, reflect thinking-on; offene Frage: bricht reflect-Reasoning den JSON-Output? Memory `project_hindsight_extraction_llm_config`. Danach **Phase 3 — Honcho als zweiter Sink** (gleicher Log, zweite Projektion; vergleichen). Der Sink-Seam (`HindsightSink`) ist dünn genug, dass ein `HonchoSink` daneben passt.
-2. **Read-only Memory-Gateway** *(jetzt Teil der Architektur)*: MCP-write-suppress vor den Brains. Eigener Design→Bau-Zyklus. Siehe `docs/specs/2026-06-05-read-only-memory-gateway.md`. Bau erst nötig, wenn Memory-Read nach außen exponiert wird (Phase 4-ish), aber **architektonisch gesetzt**.
-3. **Deploy/-Layout** im Repo versionieren (Hindsight-/Hermes-Startscripts, Dockerfile, `.env.example`).
+**Empfehlung: (1) ChatGPT-Bulk-Import als erster neuer Normalizer.**
+1. **ChatGPT-Normalizer (Bulk-Import)** — *empfohlen.* Erster **echter** Verbraucher des Basics-Reworks: ChatGPT-Exporte sind *mehrere Konversationen pro Datei* (`conversations.json`) + *Bäume* (regenerierte/edierte Antworten = Forks im `mapping`-Graph). Validiert Splitting/Forks an **realen** Daten (bisher nur Unit-Tests in `test_ingest_lineage`), liefert Datenmasse und treibt **Kern-Feature C input-seitig** (Plurality). *Hinweis: das ist ein **Normalizer/Quelle**, kein Sink — ein zweiter **Sink** wäre Honcho (#3).* Vorgehen: `src/spine/normalizer/chatgpt.py` (`detect` + `parse` → `RawEvent`s mit `key`/`parent_key` aus dem ChatGPT-`mapping`-Graph; `document_id`-Anker pro Konversation wählen) + Registry-Zeile + Fixtures + Tests. Anleitung: `docs/extending.md`; Contract: Basics-Spec.
+2. **Read-only Memory-Gateway** *(Kern-Feature B: Memory für Claude/OpenWebUI lesbar machen)* — Entscheidung getroffen: **Approach A** (per-Brain MCP-Read-Facade; default-forward + Write-Denylist + Drift-Guard; lokal-first, nginx-frontable). Eigener Bau-Zyklus. Siehe `docs/specs/2026-06-05-read-only-memory-gateway.md` §„Entscheidung & Konvergenz".
+3. **Honcho als zweiter Sink** *(Kern-Feature C output-seitig)* — gleicher Log, zweite Projektion, vergleichen. **Achtung:** anderes Memory-Modell (Sessions/Messages) → verschiebt den render→ein-Blob→replace-Seam (**kein** „1-Zeilen-Provider"; s. `extending.md`). #1 liefert mehr Daten dafür.
+4. **per-Step-LLM-Tuning** *(eigener Zyklus)* — retain/consolidation thinking-off, reflect thinking-on; offene Frage: bricht reflect-Reasoning den JSON-Output? Memory `project_hindsight_extraction_llm_config`.
+5. **Deploy/-Layout** im Repo versionieren (Hindsight-/Hermes-Startscripts, Dockerfile, `.env.example`).
 
 ## Offene Tuning-/Aufräumpunkte (klein)
 - `context`-Mode nach Hermes-Updates erneut testen (wäre strikt-read-only ohne Write-Tool).
