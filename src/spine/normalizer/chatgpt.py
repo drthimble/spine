@@ -2,10 +2,41 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
 from spine.schema import RawEvent, compute_document_id
+
+_VISIBLE_RECIPIENTS = (None, "all")
+
+
+def _text(msg: dict) -> str:
+    """Join the str elements of content.parts; skip non-str parts (e.g. image pointers)."""
+    parts = (msg.get("content") or {}).get("parts") or []
+    return "\n".join(p for p in parts if isinstance(p, str)).strip()
+
+
+def _keep(node: dict) -> bool:
+    """Keep user + visible-assistant nodes with non-empty text. Drop roots (null message),
+    system/tool roles, hidden tool-call nodes, and empty content."""
+    msg = node.get("message")
+    if not msg:
+        return False
+    role = (msg.get("author") or {}).get("role")
+    if role not in ("user", "assistant"):
+        return False
+    if msg.get("recipient") not in _VISIBLE_RECIPIENTS:
+        return False
+    if (msg.get("metadata") or {}).get("is_visually_hidden_from_conversation"):
+        return False
+    return bool(_text(msg))
+
+
+def _iso(create_time) -> str | None:
+    if isinstance(create_time, (int, float)):
+        return datetime.fromtimestamp(create_time, tz=timezone.utc).isoformat()
+    return None
 
 
 class ChatGPTNormalizer:
@@ -23,4 +54,57 @@ class ChatGPTNormalizer:
                 and ("conversation_id" in first or "id" in first))
 
     def parse(self, path: Path | None, text: str) -> Iterator[RawEvent]:
-        return iter(())  # implemented in Task 2
+        data = json.loads(text)
+        source_file = path.name if path is not None else ""
+        for conv in data:
+            yield from self._parse_conversation(conv, source_file)
+
+    def _parse_conversation(self, conv: dict, source_file: str) -> Iterator[RawEvent]:
+        conv_id = conv.get("conversation_id") or conv.get("id")
+        document_id = compute_document_id(self.source, conv_id)
+        title = conv.get("title") or ""
+        mapping = conv.get("mapping") or {}
+
+        # invert parent -> children; root's parent is None
+        index = {nid: i for i, nid in enumerate(mapping)}
+        children: dict[str | None, list[str]] = {}
+        for nid, node in mapping.items():
+            children.setdefault(node.get("parent"), []).append(nid)
+
+        def sort_key(nid: str):
+            ct = (mapping[nid].get("message") or {}).get("create_time")
+            return (ct if isinstance(ct, (int, float)) else float("inf"), index[nid])
+
+        for sibs in children.values():
+            sibs.sort(key=sort_key)
+
+        def nearest_kept_key(nid: str) -> str | None:
+            p = mapping[nid].get("parent")
+            while p is not None:
+                if _keep(mapping[p]):
+                    return f"{conv_id}:{p}"
+                p = mapping[p].get("parent")
+            return None
+
+        def visit(nid: str) -> Iterator[RawEvent]:
+            node = mapping[nid]
+            if _keep(node):
+                msg = node["message"]
+                ts = _iso(msg.get("create_time"))
+                yield RawEvent(
+                    source=self.source,
+                    document_id=document_id,
+                    role=(msg.get("author") or {}).get("role"),
+                    content=_text(msg),
+                    ts=ts,
+                    ts_source="original" if ts else "ingest",
+                    meta={"title": title, "conversation_id": conv_id,
+                          "source_file": source_file, "node_id": nid},
+                    key=f"{conv_id}:{nid}",
+                    parent_key=nearest_kept_key(nid),
+                )
+            for child in children.get(nid, []):
+                yield from visit(child)
+
+        for root in children.get(None, []):
+            yield from visit(root)

@@ -28,3 +28,51 @@ def test_detect_false_for_perplexity_markdown():
 def test_detect_false_for_unrelated_json():
     assert not ChatGPTNormalizer().detect(None, json.dumps({"foo": "bar"}))
     assert not ChatGPTNormalizer().detect(None, json.dumps([{"no": "mapping"}]))
+
+
+from datetime import datetime, timezone
+
+from spine.schema import compute_document_id
+
+LINEAR_CID = "11111111-1111-1111-1111-111111111111"
+
+
+def _parse(name):
+    return list(ChatGPTNormalizer().parse(FIX / name, _text(name)))
+
+
+def test_linear_role_and_content_sequence():
+    evs = _parse("linear.json")
+    assert [e.role for e in evs] == ["user", "assistant", "user", "assistant"]
+    assert [e.content for e in evs] == [
+        "First question", "First answer", "Second question", "Second answer"]
+
+
+def test_linear_key_and_parent_chain():
+    evs = _parse("linear.json")
+    keys = [e.key for e in evs]
+    assert keys == [f"{LINEAR_CID}:u1", f"{LINEAR_CID}:a1",
+                    f"{LINEAR_CID}:u2", f"{LINEAR_CID}:a2"]
+    assert evs[0].parent_key is None                 # root dropped -> first turn is a root
+    assert [e.parent_key for e in evs] == [None] + keys[:-1]
+
+
+def test_linear_document_id_anchored_on_conversation_id():
+    evs = _parse("linear.json")
+    expected = compute_document_id("chatgpt", LINEAR_CID)
+    assert all(e.document_id == expected for e in evs)
+
+
+def test_linear_timestamps_from_create_time():
+    evs = _parse("linear.json")
+    assert all(e.ts_source == "original" for e in evs)
+    assert evs[0].ts == datetime.fromtimestamp(1700000001.0, tz=timezone.utc).isoformat()
+
+
+def test_linear_meta_fields():
+    evs = _parse("linear.json")
+    m = evs[0].meta
+    assert m["title"] == "Linear chat"
+    assert m["conversation_id"] == LINEAR_CID
+    assert m["source_file"] == "linear.json"
+    assert m["node_id"] == "u1"
