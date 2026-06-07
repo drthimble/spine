@@ -1,0 +1,30 @@
+[
+  {
+    "conversation_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    "title": "Regenerated answer",
+    "create_time": 1700002000.0,
+    "current_node": "a_new",
+    "mapping": {
+      "root": {"id": "root", "message": null, "parent": null},
+      "u1": {"id": "u1", "parent": "root", "message": {"id": "u1", "author": {"role": "user"}, "recipient": "all", "create_time": 1700002001.0, "content": {"content_type": "text", "parts": ["Question A"]}}},
+      "a_old": {"id": "a_old", "parent": "u1", "message": {"id": "a_old", "author": {"role": "assistant"}, "recipient": "all", "create_time": 1700002002.0, "content": {"content_type": "text", "parts": ["Original answer"]}}},
+      "a_new": {"id": "a_new", "parent": "u1", "message": {"id": "a_new", "author": {"role": "assistant"}, "recipient": "all", "create_time": 1700002003.0, "content": {"content_type": "text", "parts": ["Regenerated answer"]}}}
+    }
+  },
+  {
+    "conversation_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+    "id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+    "title": "Edited follow-up",
+    "create_time": 1700003000.0,
+    "current_node": "q3",
+    "mapping": {
+      "root": {"id": "root", "message": null, "parent": null},
+      "u1": {"id": "u1", "parent": "root", "message": {"id": "u1", "author": {"role": "user"}, "recipient": "all", "create_time": 1700003001.0, "content": {"content_type": "text", "parts": ["Opening question"]}}},
+      "a1": {"id": "a1", "parent": "u1", "message": {"id": "a1", "author": {"role": "assistant"}, "recipient": "all", "create_time": 1700003002.0, "content": {"content_type": "text", "parts": ["Opening answer"]}}},
+      "q1": {"id": "q1", "parent": "a1", "message": {"id": "q1", "author": {"role": "user"}, "recipient": "all", "create_time": 1700003003.0, "content": {"content_type": "text", "parts": ["Follow-up v1"]}}},
+      "q2": {"id": "q2", "parent": "a1", "message": {"id": "q2", "author": {"role": "user"}, "recipient": "all", "create_time": 1700003004.0, "content": {"content_type": "text", "parts": ["Follow-up v2"]}}},
+      "q3": {"id": "q3", "parent": "a1", "message": {"id": "q3", "author": {"role": "user"}, "recipient": "all", "create_time": 1700003005.0, "content": {"content_type": "text", "parts": ["Follow-up v3"]}}}
+    }
+  }
+]

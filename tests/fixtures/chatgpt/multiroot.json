@@ -1,0 +1,16 @@
+[
+  {
+    "conversation_id": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+    "id": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+    "title": "Edited first message",
+    "create_time": 1700004000.0,
+    "current_node": "a_b",
+    "mapping": {
+      "root": {"id": "root", "message": null, "parent": null},
+      "u_a": {"id": "u_a", "parent": "root", "message": {"id": "u_a", "author": {"role": "user"}, "recipient": "all", "create_time": 1700004001.0, "content": {"content_type": "text", "parts": ["First version of question"]}}},
+      "a_a": {"id": "a_a", "parent": "u_a", "message": {"id": "a_a", "author": {"role": "assistant"}, "recipient": "all", "create_time": 1700004002.0, "content": {"content_type": "text", "parts": ["Answer to v1"]}}},
+      "u_b": {"id": "u_b", "parent": "root", "message": {"id": "u_b", "author": {"role": "user"}, "recipient": "all", "create_time": 1700004003.0, "content": {"content_type": "text", "parts": ["Edited version of question"]}}},
+      "a_b": {"id": "a_b", "parent": "u_b", "message": {"id": "a_b", "author": {"role": "assistant"}, "recipient": "all", "create_time": 1700004004.0, "content": {"content_type": "text", "parts": ["Answer to edited"]}}}
+    }
+  }
+]

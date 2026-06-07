@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
-from spine.schema import RawEvent, compute_document_id
+from spine.schema import NormalizationError, RawEvent, compute_document_id
 
 _VISIBLE_RECIPIENTS = (None, "all")
 
@@ -61,6 +61,8 @@ class ChatGPTNormalizer:
 
     def _parse_conversation(self, conv: dict, source_file: str) -> Iterator[RawEvent]:
         conv_id = conv.get("conversation_id") or conv.get("id")
+        if not conv_id:
+            raise NormalizationError("chatgpt conversation missing conversation_id/id")
         document_id = compute_document_id(self.source, conv_id)
         title = conv.get("title") or ""
         mapping = conv.get("mapping") or {}
