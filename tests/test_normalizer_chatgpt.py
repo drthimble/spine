@@ -137,3 +137,17 @@ def test_messy_hidden_node_is_dropped_and_relinked_past():
     assert all(e.meta["node_id"] != "hid" for e in evs)       # is_visually_hidden_from_conversation
     a1 = next(e for e in evs if e.meta["node_id"] == "a1")
     assert a1.parent_key == f"{MESSY_CID}:u1"                 # re-links across tcall, tresult AND hid
+
+
+import json as _json
+
+
+def test_document_id_stable_across_retitle(tmp_path):
+    base = _parse("linear.json")
+    data = _json.loads(_text("linear.json"))
+    data[0]["title"] = "A completely different title"
+    p = tmp_path / "retitled.json"
+    p.write_text(_json.dumps(data), encoding="utf-8")
+    retitled = list(ChatGPTNormalizer().parse(p, p.read_text(encoding="utf-8")))
+    assert base[0].document_id == retitled[0].document_id   # anchor ignores title
+    assert base[0].meta["title"] != retitled[0].meta["title"]

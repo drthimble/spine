@@ -68,3 +68,53 @@ def test_conversation_without_id_is_rejected():
                         "mapping": {"root": {"id": "root", "message": None, "parent": None}}}])
     with pytest.raises(NormalizationError):
         list(ChatGPTNormalizer().parse(None, text))
+
+
+from spine.cli import main
+from spine.ingest import ingest_path
+from spine.log import EventLog
+
+
+def test_cli_ingest_then_stats(tmp_path, capsys):
+    db = tmp_path / "db"
+    rc = main(["ingest", str(FIX / "linear.json"), "--source", "chatgpt", "--db", str(db)])
+    assert rc == 0
+    assert "n_new=4" in capsys.readouterr().out
+    rc = main(["stats", "--db", str(db)])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "count=4" in out and "chatgpt" in out
+
+
+def test_reingest_same_file_is_noop(tmp_path):
+    log = EventLog(tmp_path / "t.db")
+    s1 = ingest_path(FIX / "linear.json", source="chatgpt", log=log, now=ING)
+    s2 = ingest_path(FIX / "linear.json", source="chatgpt", log=log, now=ING)
+    assert s1.n_new == 4 and s2.n_new == 0
+    log.close()
+
+
+def test_growth_appends_only_new_turns(tmp_path):
+    # base = linear.json (4 turns); grown = same conversation + one extra Q/A round
+    base = json.loads((FIX / "linear.json").read_text(encoding="utf-8"))
+    grown = json.loads((FIX / "linear.json").read_text(encoding="utf-8"))
+    grown[0]["mapping"]["u3"] = {"id": "u3", "parent": "a2", "message": {
+        "id": "u3", "author": {"role": "user"}, "recipient": "all",
+        "create_time": 1700000005.0,
+        "content": {"content_type": "text", "parts": ["Third question"]}}}
+    grown[0]["mapping"]["a3"] = {"id": "a3", "parent": "u3", "message": {
+        "id": "a3", "author": {"role": "assistant"}, "recipient": "all",
+        "create_time": 1700000006.0,
+        "content": {"content_type": "text", "parts": ["Third answer"]}}}
+    grown_path = tmp_path / "linear_grown.json"
+    grown_path.write_text(json.dumps(grown), encoding="utf-8")
+
+    log = EventLog(tmp_path / "t.db")
+    b = ingest_path(FIX / "linear.json", source="chatgpt", log=log, now=ING)
+    g = ingest_path(grown_path, source="chatgpt", log=log, now=ING)
+    assert b.n_new == 4
+    assert g.n_new == 2                       # only the two new turns
+    assert g.n_duplicate == 4                 # unchanged prefix deduped
+    roots = [e for e in log.read(0) if e.prev_id is None]
+    assert len(roots) == 1                    # still one root
+    log.close()
