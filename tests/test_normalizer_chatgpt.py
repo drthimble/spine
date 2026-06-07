@@ -106,7 +106,9 @@ def test_messy_only_user_and_visible_assistant_kept():
     evs = _parse("messy.json")
     assert [e.role for e in evs] == ["user", "assistant", "user", "assistant"]
     node_ids = [e.meta["node_id"] for e in evs]
-    assert node_ids == ["u1", "a1", "u2", "a2"]        # sys, tcall, tresult, a3 dropped
+    # dropped: sys (system role), tcall (tool-call recipient), tresult (tool role),
+    # hid (hidden flag), a3 (image-only -> empty text)
+    assert node_ids == ["u1", "a1", "u2", "a2"]
 
 
 def test_messy_code_in_answer_is_kept_verbatim():
@@ -128,3 +130,10 @@ def test_messy_relinks_across_dropped_tool_nodes():
     # a1's raw parent chain is tresult -> tcall -> u1 (two dropped nodes); it re-links to u1
     assert a1.parent_key == f"{MESSY_CID}:u1"
     assert u1.parent_key is None
+
+
+def test_messy_hidden_node_is_dropped_and_relinked_past():
+    evs = _parse("messy.json")
+    assert all(e.meta["node_id"] != "hid" for e in evs)       # is_visually_hidden_from_conversation
+    a1 = next(e for e in evs if e.meta["node_id"] == "a1")
+    assert a1.parent_key == f"{MESSY_CID}:u1"                 # re-links across tcall, tresult AND hid
