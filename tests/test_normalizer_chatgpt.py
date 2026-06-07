@@ -97,3 +97,34 @@ def test_deep_conversation_does_not_overflow():
     assert len(evs) == N
     assert evs[0].parent_key is None
     assert all(e.parent_key == evs[i].key for i, e in enumerate(evs[1:]))
+
+
+MESSY_CID = "22222222-2222-2222-2222-222222222222"
+
+
+def test_messy_only_user_and_visible_assistant_kept():
+    evs = _parse("messy.json")
+    assert [e.role for e in evs] == ["user", "assistant", "user", "assistant"]
+    node_ids = [e.meta["node_id"] for e in evs]
+    assert node_ids == ["u1", "a1", "u2", "a2"]        # sys, tcall, tresult, a3 dropped
+
+
+def test_messy_code_in_answer_is_kept_verbatim():
+    evs = _parse("messy.json")
+    a1 = next(e for e in evs if e.meta["node_id"] == "a1")
+    assert "```python" in a1.content and "print(2+2)" in a1.content
+
+
+def test_messy_multimodal_keeps_text_drops_image():
+    evs = _parse("messy.json")
+    u2 = next(e for e in evs if e.meta["node_id"] == "u2")
+    assert u2.content == "Describe this image"
+
+
+def test_messy_relinks_across_dropped_tool_nodes():
+    evs = _parse("messy.json")
+    a1 = next(e for e in evs if e.meta["node_id"] == "a1")
+    u1 = next(e for e in evs if e.meta["node_id"] == "u1")
+    # a1's raw parent chain is tresult -> tcall -> u1 (two dropped nodes); it re-links to u1
+    assert a1.parent_key == f"{MESSY_CID}:u1"
+    assert u1.parent_key is None
