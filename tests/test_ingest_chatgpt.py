@@ -1,10 +1,13 @@
 # tests/test_ingest_chatgpt.py
+import json
 from collections import Counter
 from pathlib import Path
 
+import pytest
+
 from spine.normalizer.chatgpt import ChatGPTNormalizer
 from spine.ingest import build_events
-from spine.schema import compute_document_id
+from spine.schema import NormalizationError, compute_document_id
 from spine.sink.branches import enumerate_branches
 
 FIX = Path(__file__).parent / "fixtures" / "chatgpt"
@@ -53,12 +56,14 @@ def test_multiroot_two_roots_same_document_id():
     assert len({e.document_id for e in evs}) == 1
     assert {r.content for r in roots} == {"First version of question",
                                           "Edited version of question"}
+    branches = enumerate_branches(evs)
+    assert len(branches) == 2                                  # each root -> its own branch
+    assert {b.turns[-1].content for b in branches} == {"Answer to v1", "Answer to edited"}
+    assert {b.turns[0].content for b in branches} == {"First version of question",
+                                                       "Edited version of question"}
 
 
 def test_conversation_without_id_is_rejected():
-    import json
-    import pytest
-    from spine.schema import NormalizationError
     text = json.dumps([{"title": "no id",
                         "mapping": {"root": {"id": "root", "message": None, "parent": None}}}])
     with pytest.raises(NormalizationError):
