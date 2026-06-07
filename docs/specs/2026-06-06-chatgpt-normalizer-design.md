@@ -143,6 +143,13 @@ lassen; assert **40 Konversationen / 3 Forks / 1 Bild korrekt behandelt / 0 Cras
 diesem Spec als Verifikations-Notiz festhalten; realer Export bleibt gitignored und wird danach
 gelöscht. (Disziplin wie Phase-0-e2e: an Ground Truth verifizieren, nicht an der Annahme.)
 
+**Verifikations-Ergebnis (2026-06-06, ground truth):** Normalizer lokal über den realen Export
+(`examples/local-only-OpenAI/conversations.json`, gitignored, nie committet) gelaufen
+(Worktree-`src` + Main-Checkout-Daten): **40 Konversationen (document_ids)**, **297 Events** (alle
+`ts_source=original`), **44 Branches** (40 Trunk + 4 Fork), **3 Fork-Punkte** (`prev_id` mit >1 Kind)
+— exakt wie in §2 introspiziert. Keine Crashes; der eine `multimodal_text`-Knoten korrekt behandelt
+(Bild-Part übersprungen, Text behalten). Realer Export bleibt gitignored und wird vom Nutzer gelöscht.
+
 ## 8. Out of Scope
 
 - Bilder im Content (→ v2; `image_asset_pointer` wird heute übersprungen).
