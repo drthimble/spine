@@ -1,9 +1,11 @@
 # tests/test_normalizer_chatgpt.py
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 from spine.normalizer.chatgpt import ChatGPTNormalizer
 from spine.normalizer import NORMALIZERS
+from spine.schema import compute_document_id
 
 FIX = Path(__file__).parent / "fixtures" / "chatgpt"
 
@@ -29,10 +31,6 @@ def test_detect_false_for_unrelated_json():
     assert not ChatGPTNormalizer().detect(None, json.dumps({"foo": "bar"}))
     assert not ChatGPTNormalizer().detect(None, json.dumps([{"no": "mapping"}]))
 
-
-from datetime import datetime, timezone
-
-from spine.schema import compute_document_id
 
 LINEAR_CID = "11111111-1111-1111-1111-111111111111"
 
@@ -79,7 +77,6 @@ def test_linear_meta_fields():
 
 
 def test_deep_conversation_does_not_overflow():
-    import json as _json
     N = 2000  # exceeds Python's default recursion limit (~1000)
     mapping = {"root": {"id": "root", "message": None, "parent": None}}
     prev = "root"
@@ -91,7 +88,7 @@ def test_deep_conversation_does_not_overflow():
             "create_time": 1700000000.0 + i,
             "content": {"content_type": "text", "parts": [f"msg {i}"]}}}
         prev = nid
-    text = _json.dumps([{"conversation_id": "deep", "id": "deep",
+    text = json.dumps([{"conversation_id": "deep", "id": "deep",
                          "title": "Deep", "mapping": mapping}])
     evs = list(ChatGPTNormalizer().parse(None, text))
     assert len(evs) == N
