@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 
 from spine.normalizer.chatgpt import ChatGPTNormalizer
-from spine.ingest import build_events
+from spine.cli import main
+from spine.ingest import build_events, ingest_path
+from spine.log import EventLog
 from spine.schema import NormalizationError, compute_document_id
 from spine.sink.branches import enumerate_branches
 
@@ -70,11 +72,6 @@ def test_conversation_without_id_is_rejected():
         list(ChatGPTNormalizer().parse(None, text))
 
 
-from spine.cli import main
-from spine.ingest import ingest_path
-from spine.log import EventLog
-
-
 def test_cli_ingest_then_stats(tmp_path, capsys):
     db = tmp_path / "db"
     rc = main(["ingest", str(FIX / "linear.json"), "--source", "chatgpt", "--db", str(db)])
@@ -83,7 +80,7 @@ def test_cli_ingest_then_stats(tmp_path, capsys):
     rc = main(["stats", "--db", str(db)])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "count=4" in out and "chatgpt" in out
+    assert "count=4" in out and "sources={'chatgpt': 4}" in out
 
 
 def test_reingest_same_file_is_noop(tmp_path):
@@ -96,7 +93,6 @@ def test_reingest_same_file_is_noop(tmp_path):
 
 def test_growth_appends_only_new_turns(tmp_path):
     # base = linear.json (4 turns); grown = same conversation + one extra Q/A round
-    base = json.loads((FIX / "linear.json").read_text(encoding="utf-8"))
     grown = json.loads((FIX / "linear.json").read_text(encoding="utf-8"))
     grown[0]["mapping"]["u3"] = {"id": "u3", "parent": "a2", "message": {
         "id": "u3", "author": {"role": "user"}, "recipient": "all",
