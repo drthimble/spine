@@ -76,3 +76,24 @@ def test_linear_meta_fields():
     assert m["conversation_id"] == LINEAR_CID
     assert m["source_file"] == "linear.json"
     assert m["node_id"] == "u1"
+
+
+def test_deep_conversation_does_not_overflow():
+    import json as _json
+    N = 2000  # exceeds Python's default recursion limit (~1000)
+    mapping = {"root": {"id": "root", "message": None, "parent": None}}
+    prev = "root"
+    for i in range(N):
+        nid = f"n{i}"
+        role = "user" if i % 2 == 0 else "assistant"
+        mapping[nid] = {"id": nid, "parent": prev, "message": {
+            "id": nid, "author": {"role": role}, "recipient": "all",
+            "create_time": 1700000000.0 + i,
+            "content": {"content_type": "text", "parts": [f"msg {i}"]}}}
+        prev = nid
+    text = _json.dumps([{"conversation_id": "deep", "id": "deep",
+                         "title": "Deep", "mapping": mapping}])
+    evs = list(ChatGPTNormalizer().parse(None, text))
+    assert len(evs) == N
+    assert evs[0].parent_key is None
+    assert all(e.parent_key == evs[i].key for i, e in enumerate(evs[1:]))

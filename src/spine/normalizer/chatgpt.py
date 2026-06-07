@@ -86,7 +86,12 @@ class ChatGPTNormalizer:
                 p = mapping[p].get("parent")
             return None
 
-        def visit(nid: str) -> Iterator[RawEvent]:
+        # iterative pre-order DFS (explicit stack avoids Python's recursion-depth
+        # limit on very long conversations); push children reversed so siblings
+        # pop in sorted order -> oldest sibling is emitted first (the trunk).
+        stack = list(reversed(children.get(None, [])))
+        while stack:
+            nid = stack.pop()
             node = mapping[nid]
             if _keep(node):
                 msg = node["message"]
@@ -103,8 +108,5 @@ class ChatGPTNormalizer:
                     key=f"{conv_id}:{nid}",
                     parent_key=nearest_kept_key(nid),
                 )
-            for child in children.get(nid, []):
-                yield from visit(child)
-
-        for root in children.get(None, []):
-            yield from visit(root)
+            for child in reversed(children.get(nid, [])):
+                stack.append(child)
