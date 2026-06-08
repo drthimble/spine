@@ -4,11 +4,6 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-# NOTE: this schema (provider, namespace) replaced an earlier single-column (sink) layout.
-# The change is intentionally UNMIGRATED: sink_cursors is derived state, so on an existing
-# pre-change DB just `DROP TABLE sink_cursors` and re-sync (pre-v1, no migration shims). The
-# IF NOT EXISTS below will NOT reshape an old table — a stale one yields "no such column:
-# provider", which is the signal to drop it.
 _DDL = """
 CREATE TABLE IF NOT EXISTS sink_cursors (
   provider  TEXT NOT NULL,

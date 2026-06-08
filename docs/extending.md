@@ -64,6 +64,7 @@ A sink writes one document per conversation branch to a memory provider. The gen
 
 ```python
 class Sink(Protocol):
+    namespace: str
     def upsert(self, doc: SinkDocument) -> None: ...
 
 # SinkDocument(document_id, content, context, timestamp)
@@ -71,6 +72,13 @@ class Sink(Protocol):
 
 `upsert` writes/replaces one document keyed by `doc.document_id`. Model it on
 `spine/sink/hindsight.py` (`HindsightSink` — a ~20-line `urllib` POST).
+
+`namespace` is the provider's cursor sub-identity — the named sub-target *within* this provider
+that the sync cursor is partitioned by, alongside the provider name (`HindsightSink` returns its
+**bank**; a future Honcho sink might return its workspace/collection). Return `""` if your
+provider has no such sub-target. This is what lets the same provider type sync to two different
+targets (e.g. two Hindsight banks) without their offsets colliding — see the `sink_cursors`
+table in `spine/sink/cursor.py`.
 
 **2. Register it** in `spine/sink/__init__.py`:
 
