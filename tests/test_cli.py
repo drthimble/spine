@@ -151,3 +151,88 @@ def test_cli_ingest_single_still_works(tmp_path, capsys):
     rc = main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
     assert rc == 0
     assert "n_new=4" in capsys.readouterr().out
+
+
+def test_cli_sync_args_from_config(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+    from spine.sink.base import FakeSink
+
+    db = tmp_path / "s.db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    log.close()
+
+    captured = {}
+
+    def fake_build(args):
+        captured["provider"] = args.provider
+        captured["base_url"] = args.base_url
+        captured["bank"] = args.bank
+        captured["api_key"] = args.api_key
+        return FakeSink()
+
+    monkeypatch.setattr(cli, "_build_sink", fake_build)
+    cfg = _toml(tmp_path, f"""
+db = "{db}"
+
+[sink]
+provider = "hindsight"
+base_url = "http://cfg-host:8989"
+bank = "knowledge"
+api_key = "cfgtok"
+""")
+    rc = main(["sync", "--config", str(cfg)])         # no sink flags
+    assert rc == 0
+    assert captured == {"provider": "hindsight", "base_url": "http://cfg-host:8989",
+                        "bank": "knowledge", "api_key": "cfgtok"}
+
+
+def test_cli_sync_flag_overrides_config(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+    from spine.sink.base import FakeSink
+
+    db = tmp_path / "s.db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    log.close()
+    captured = {}
+    monkeypatch.setattr(cli, "_build_sink",
+                        lambda args: captured.update(base_url=args.base_url) or FakeSink())
+    cfg = _toml(tmp_path, f"""
+db = "{db}"
+
+[sink]
+provider = "hindsight"
+base_url = "http://cfg-host:8989"
+bank = "knowledge"
+""")
+    rc = main(["sync", "--config", str(cfg), "--base-url", "http://flag-host:1"])
+    assert rc == 0
+    assert captured["base_url"] == "http://flag-host:1"   # flag wins over config
+
+
+def test_cli_sync_missing_sink_config_errors(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)                            # no ./spine.toml, no flags
+    rc = main(["sync"])
+    assert rc == 2
+    err = capsys.readouterr().out.lower()
+    assert "base-url" in err or "bank" in err or "provider" in err
+
+
+def test_cli_sync_unknown_provider_in_config_errors(tmp_path, capsys):
+    cfg = _toml(tmp_path, f"""
+db = "{tmp_path / 's.db'}"
+
+[sink]
+provider = "bogus"
+base_url = "http://x"
+bank = "knowledge"
+""")
+    rc = main(["sync", "--config", str(cfg)])
+    assert rc == 2
+    out = capsys.readouterr().out.lower()
+    assert "bogus" in out and "hindsight" in out   # names the bad value + the valid option(s)

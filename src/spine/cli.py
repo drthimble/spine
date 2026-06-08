@@ -107,9 +107,44 @@ def _build_sink(args):
     return SINK_BUILDERS[args.provider](args)
 
 
+def _fill_sink_args(args) -> int | None:
+    """Resolve provider/base_url/bank/api_key with precedence flag > config[sink]. Mutates
+    args in place. Returns an error rc (2) if a required field (provider/base_url/bank) is
+    unresolved, else None. api_key may stay None (= no auth)."""
+    cfg = getattr(args, "_config", None)
+    sink = cfg.sink if cfg is not None else None
+
+    def pick(flag_val, attr):
+        if flag_val is not None:
+            return flag_val
+        return getattr(sink, attr) if sink is not None else None
+
+    args.provider = pick(args.provider, "provider")
+    args.base_url = pick(args.base_url, "base_url")
+    args.bank = pick(args.bank, "bank")
+    args.api_key = pick(args.api_key, "api_key")
+
+    missing = [name for name, val in (("provider", args.provider),
+                                      ("base-url", args.base_url),
+                                      ("bank", args.bank)) if val is None]
+    if missing:
+        print(f"sync: missing required sink config: {', '.join(missing)} "
+              f"(set [sink] in spine.toml or pass --{missing[0]})")
+        return 2
+    if args.provider not in SINK_BUILDERS:
+        print(f"sync: unknown sink provider {args.provider!r}; "
+              f"valid: {', '.join(sorted(SINK_BUILDERS))}")
+        return 2
+    return None
+
+
 def _cmd_sync(args) -> int:
-    log = EventLog(_resolve_db(args))
-    cursor = CursorStore(_resolve_db(args))
+    rc = _fill_sink_args(args)
+    if rc is not None:
+        return rc
+    db = _resolve_db(args)
+    log = EventLog(db)
+    cursor = CursorStore(db)
     sink = _build_sink(args)
     runner = SinkRunner(log, cursor, sink, sink_name=args.provider)
     summary = runner.replay() if args.replay else runner.sync()
