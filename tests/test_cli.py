@@ -236,3 +236,31 @@ bank = "knowledge"
     assert rc == 2
     out = capsys.readouterr().out.lower()
     assert "bogus" in out and "hindsight" in out   # names the bad value + the valid option(s)
+
+
+def test_cli_run_ingests_then_syncs(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.sink.base import FakeSink
+
+    gpt_dir = tmp_path / "gpt"
+    gpt_dir.mkdir()
+    src = Path("tests/fixtures/chatgpt/linear.json").read_text(encoding="utf-8")
+    (gpt_dir / "conversations.json").write_text(src, encoding="utf-8")
+    db = tmp_path / "run.db"
+    fake = FakeSink()
+    monkeypatch.setattr(cli, "_build_sink", lambda args: fake)
+    cfg = _toml(tmp_path, f"""
+db = "{db}"
+
+[[knowledge]]
+path = "{gpt_dir}"
+format = "chatgpt"
+
+[sink]
+provider = "hindsight"
+base_url = "http://x"
+bank = "knowledge"
+""")
+    rc = main(["run", "--config", str(cfg)])
+    assert rc == 0
+    assert fake.calls >= 1          # sync ran after ingest and projected the conversation(s)

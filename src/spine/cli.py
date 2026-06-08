@@ -159,6 +159,19 @@ def _cmd_sync(args) -> int:
     return 0
 
 
+def _cmd_run(args) -> int:
+    args.path = None          # run always ingests every [[knowledge]] entry
+    args.source = None
+    db = _resolve_db(args)
+    log = EventLog(db)
+    rc = _ingest_entries(args, log)
+    log.close()
+    if rc != 0:
+        return rc
+    print("--- sync ---")     # visual break between the ingest and sync phases
+    return _cmd_sync(args)    # re-opens the db; resolves + validates sink args itself
+
+
 def _cmd_stats(args) -> int:
     log = EventLog(_resolve_db(args))
     st = log.stats()
@@ -206,6 +219,17 @@ def main(argv=None) -> int:
     py.add_argument("--replay", action="store_true", help="rebuild from offset 0")
     add_common(py)
     py.set_defaults(func=_cmd_sync)
+
+    pr = sub.add_parser("run", help="ingest every [[knowledge]] entry, then sync")
+    pr.add_argument("--provider", default=None, choices=sorted(SINK_BUILDERS))
+    pr.add_argument("--bank", default=None)
+    pr.add_argument("--base-url", default=None)
+    pr.add_argument("--api-key", default=None)
+    pr.add_argument("--replay", action="store_true", help="rebuild from offset 0")
+    pr.add_argument("--strict", action="store_true")
+    pr.add_argument("--error-log", default=None)
+    add_common(pr)
+    pr.set_defaults(func=_cmd_run)
 
     args = p.parse_args(argv)
     try:
