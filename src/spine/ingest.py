@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Iterable
 
 from spine.log import EventLog
-from spine.normalizer import NORMALIZERS
+from spine.normalizer import NORMALIZERS, Normalizer
 from spine.schema import Event, NormalizationError, RawEvent, finalize, validate_event
 
 
@@ -24,9 +24,9 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _iter_files(path: Path) -> list[Path]:
+def _iter_files(path: Path, normalizer: Normalizer) -> list[Path]:
     if path.is_dir():
-        return sorted(p for p in path.glob("*.md") if p.is_file())
+        return sorted(p for p in path.glob(normalizer.files_glob) if p.is_file())
     return [path]
 
 
@@ -63,7 +63,7 @@ def ingest_path(path, *, source: str, log: EventLog,
     path = Path(path)
     normalizer = NORMALIZERS[source]
     summary = IngestSummary()
-    for file in _iter_files(path):
+    for file in _iter_files(path, normalizer):
         summary.n_files += 1
         try:
             text = file.read_text(encoding="utf-8")

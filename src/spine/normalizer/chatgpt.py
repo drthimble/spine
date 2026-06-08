@@ -41,6 +41,7 @@ def _iso(create_time) -> str | None:
 
 class ChatGPTNormalizer:
     source = "chatgpt"
+    files_glob = "conversations.json"
 
     def detect(self, path: Path | None, text: str) -> bool:
         try:

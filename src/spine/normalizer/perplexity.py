@@ -73,6 +73,7 @@ def _split_rounds(text: str) -> list[str]:
 
 class PerplexityNormalizer:
     source = "perplexity"
+    files_glob = "*.md"
 
     def detect(self, path: Path | None, text: str) -> bool:
         head = "\n".join(text.splitlines()[:5])
