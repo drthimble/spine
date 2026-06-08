@@ -1,4 +1,4 @@
-# src/spine/sink/base.py
+# spine/sink/base.py
 from __future__ import annotations
 
 from dataclasses import dataclass

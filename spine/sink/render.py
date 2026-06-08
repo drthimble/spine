@@ -1,4 +1,4 @@
-# src/spine/sink/render.py
+# spine/sink/render.py
 from __future__ import annotations
 
 from spine.sink.base import SinkDocument

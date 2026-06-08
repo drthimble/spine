@@ -1,4 +1,4 @@
-# src/spine/normalizer/__init__.py
+# spine/normalizer/__init__.py
 from spine.normalizer.base import Normalizer
 from spine.normalizer.chatgpt import ChatGPTNormalizer
 from spine.normalizer.perplexity import PerplexityNormalizer

@@ -75,7 +75,7 @@ per-provider `Sink`). See [`docs/extending.md`](docs/extending.md).
 ## Quickstart
 
 ```bash
-# (from repo root; pyproject sets pythonpath=src)
+# (run from the repo root — the `spine/` package sits there, so `python -m spine` just works)
 python -m spine ingest path/to/exports --source perplexity --db spine.db   # file or dir
 python -m spine stats  --db spine.db
 python -m spine export dump.jsonl --db spine.db        # faithful raw dump (all branches)

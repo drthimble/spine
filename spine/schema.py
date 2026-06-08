@@ -1,4 +1,4 @@
-# src/spine/schema.py
+# spine/schema.py
 from __future__ import annotations
 
 import hashlib

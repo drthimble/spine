@@ -1,4 +1,4 @@
-# src/spine/sink/hindsight.py
+# spine/sink/hindsight.py
 from __future__ import annotations
 
 import json

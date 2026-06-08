@@ -1,4 +1,4 @@
-# src/spine/sink/__init__.py
+# spine/sink/__init__.py
 from spine.sink.base import FakeSink, Sink, SinkDocument
 from spine.sink.cursor import CursorStore
 from spine.sink.hindsight import HindsightSink

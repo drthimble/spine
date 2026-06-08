@@ -1,4 +1,4 @@
-# src/spine/normalizer/perplexity.py
+# spine/normalizer/perplexity.py
 from __future__ import annotations
 
 import hashlib

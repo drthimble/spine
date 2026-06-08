@@ -1,4 +1,4 @@
-# src/spine/export.py
+# spine/export.py
 from __future__ import annotations
 
 import json

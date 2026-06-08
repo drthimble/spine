@@ -1,4 +1,4 @@
-# src/spine/cli.py
+# spine/cli.py
 from __future__ import annotations
 
 import argparse

@@ -1,4 +1,4 @@
-# src/spine/config.py
+# spine/config.py
 from __future__ import annotations
 
 import tomllib

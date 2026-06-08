@@ -1,4 +1,4 @@
-# src/spine/__main__.py
+# spine/__main__.py
 import sys
 from spine.cli import main
 

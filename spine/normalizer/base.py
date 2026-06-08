@@ -1,4 +1,4 @@
-# src/spine/normalizer/base.py
+# spine/normalizer/base.py
 from __future__ import annotations
 
 from pathlib import Path

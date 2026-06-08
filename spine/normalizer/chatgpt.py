@@ -1,4 +1,4 @@
-# src/spine/normalizer/chatgpt.py
+# spine/normalizer/chatgpt.py
 from __future__ import annotations
 
 import json
