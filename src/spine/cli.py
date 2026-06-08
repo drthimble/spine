@@ -6,7 +6,7 @@ from pathlib import Path
 
 from spine.config import Config, ConfigError, load_config
 from spine.export import export_jsonl, import_jsonl
-from spine.ingest import ingest_path
+from spine.ingest import IngestSummary, ingest_path
 from spine.log import EventLog
 from spine.normalizer import NORMALIZERS
 from spine.schema import NormalizationError
@@ -35,24 +35,51 @@ def _resolve_db(args) -> str:
     return DEFAULT_DB
 
 
+def _ingest_entries(args, log) -> int:
+    """Resolve what to ingest: an explicit (path, --source) one-off, or every [[knowledge]]
+    entry from config. Returns an rc (0 ok, 2 misconfig). Prints a per-entry report."""
+    if args.path is not None:
+        if args.source is None:
+            print("ingest: --source is required when a path is given")
+            return 2
+        entries = [(args.path, args.source)]
+    else:
+        cfg = getattr(args, "_config", None)
+        if cfg is None or not cfg.knowledge:
+            print("ingest: no path given and no [[knowledge]] entries in config "
+                  "(create spine.toml, pass --config, or give a path + --source)")
+            return 2
+        entries = [(e.path, e.format) for e in cfg.knowledge]
+
+    total = IngestSummary()
+    for path, source in entries:
+        try:
+            s = ingest_path(path, source=source, log=log, strict=args.strict)
+        except NormalizationError as exc:
+            print(f"strict abort [{source} {path}]: {exc}")
+            return 2
+        print(f"  [{source}] {path}: n_files={s.n_files} n_new={s.n_new} "
+              f"n_duplicate={s.n_duplicate} n_rejected={s.n_rejected}")
+        for fpath, reason in s.rejected:
+            print(f"    REJECTED {fpath}: {reason}")
+        if args.error_log and s.rejected:
+            with open(args.error_log, "a", encoding="utf-8") as fh:
+                for fpath, reason in s.rejected:
+                    fh.write(f"{fpath}\t{reason}\n")
+        total.n_files += s.n_files
+        total.n_new += s.n_new
+        total.n_duplicate += s.n_duplicate
+        total.n_rejected += s.n_rejected
+    print(f"TOTAL n_files={total.n_files} n_new={total.n_new} "
+          f"n_duplicate={total.n_duplicate} n_rejected={total.n_rejected}")
+    return 0
+
+
 def _cmd_ingest(args) -> int:
     log = EventLog(_resolve_db(args))
-    try:
-        summary = ingest_path(args.path, source=args.source, log=log, strict=args.strict)
-    except NormalizationError as exc:
-        print(f"strict abort: {exc}")
-        log.close()
-        return 2
-    print(f"n_files={summary.n_files} n_new={summary.n_new} "
-          f"n_duplicate={summary.n_duplicate} n_rejected={summary.n_rejected}")
-    for fpath, reason in summary.rejected:
-        print(f"  REJECTED {fpath}: {reason}")
-    if args.error_log and summary.rejected:
-        with open(args.error_log, "a", encoding="utf-8") as fh:
-            for fpath, reason in summary.rejected:
-                fh.write(f"{fpath}\t{reason}\n")
+    rc = _ingest_entries(args, log)
     log.close()
-    return 0
+    return rc
 
 
 def _cmd_export(args) -> int:

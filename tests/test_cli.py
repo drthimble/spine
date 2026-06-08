@@ -107,3 +107,47 @@ def test_cli_db_flag_overrides_config(tmp_path, capsys):
     rc = main(["stats", "--config", str(cfg), "--db", str(db)])  # flag wins
     assert rc == 0
     assert "count=4" in capsys.readouterr().out
+
+
+def test_cli_ingest_all_from_config(tmp_path, capsys):
+    # two knowledge entries: a perplexity dir and a chatgpt folder (conversations.json).
+    gpt_dir = tmp_path / "gpt"
+    gpt_dir.mkdir()
+    src = (Path("tests/fixtures/chatgpt/linear.json")).read_text(encoding="utf-8")
+    (gpt_dir / "conversations.json").write_text(src, encoding="utf-8")
+    db = tmp_path / "all.db"
+    cfg = _toml(tmp_path, f"""
+db = "{db}"
+
+[[knowledge]]
+path = "tests/fixtures/perplexity"
+format = "perplexity"
+
+[[knowledge]]
+path = "{gpt_dir}"
+format = "chatgpt"
+""")
+    rc = main(["ingest", "--config", str(cfg)])      # no path, no --source
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "[perplexity]" in out and "[chatgpt]" in out   # both entries' per-entry lines
+    # TOTAL line aggregates across entries: 4 perplexity .md + 1 chatgpt conversations.json
+    assert "TOTAL n_files=5" in out
+    # both sources landed in the same db:
+    main(["stats", "--config", str(cfg)])
+    stats_out = capsys.readouterr().out
+    assert "perplexity" in stats_out and "chatgpt" in stats_out
+
+
+def test_cli_ingest_no_path_no_config_errors(tmp_path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)                        # no ./spine.toml here
+    rc = main(["ingest"])
+    assert rc == 2
+    assert "knowledge" in capsys.readouterr().out.lower()
+
+
+def test_cli_ingest_single_still_works(tmp_path, capsys):
+    db = tmp_path / "one.db"
+    rc = main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    assert rc == 0
+    assert "n_new=4" in capsys.readouterr().out
