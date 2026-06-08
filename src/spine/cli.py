@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
+from spine.config import Config, ConfigError, load_config
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import ingest_path
 from spine.log import EventLog
@@ -10,9 +12,31 @@ from spine.normalizer import NORMALIZERS
 from spine.schema import NormalizationError
 from spine.sink import CursorStore, SINK_BUILDERS, SinkRunner
 
+DEFAULT_DB = "spine.db"
+DEFAULT_CONFIG = "spine.toml"
+
+
+def _resolve_config(args) -> Config | None:
+    """--config X → load X (hard error if missing). No --config → load ./spine.toml if it
+    exists, else None (config is optional)."""
+    explicit = getattr(args, "config", None)
+    if explicit is not None:
+        return load_config(explicit)                      # ConfigError → caught in main()
+    default = Path(DEFAULT_CONFIG)
+    return load_config(default) if default.is_file() else None
+
+
+def _resolve_db(args) -> str:
+    if args.db is not None:
+        return args.db
+    cfg = getattr(args, "_config", None)
+    if cfg is not None and cfg.db is not None:
+        return cfg.db
+    return DEFAULT_DB
+
 
 def _cmd_ingest(args) -> int:
-    log = EventLog(args.db)
+    log = EventLog(_resolve_db(args))
     try:
         summary = ingest_path(args.path, source=args.source, log=log, strict=args.strict)
     except NormalizationError as exc:
@@ -32,7 +56,7 @@ def _cmd_ingest(args) -> int:
 
 
 def _cmd_export(args) -> int:
-    log = EventLog(args.db)
+    log = EventLog(_resolve_db(args))
     n = export_jsonl(log, args.out)
     log.close()
     print(f"exported={n} -> {args.out}")
@@ -40,7 +64,7 @@ def _cmd_export(args) -> int:
 
 
 def _cmd_import(args) -> int:
-    log = EventLog(args.db)
+    log = EventLog(_resolve_db(args))
     try:
         n = import_jsonl(log, args.path)
     except NormalizationError as exc:
@@ -48,7 +72,7 @@ def _cmd_import(args) -> int:
         log.close()
         return 2
     log.close()
-    print(f"imported={n} -> {args.db}")
+    print(f"imported={n} -> {_resolve_db(args)}")
     return 0
 
 
@@ -57,8 +81,8 @@ def _build_sink(args):
 
 
 def _cmd_sync(args) -> int:
-    log = EventLog(args.db)
-    cursor = CursorStore(args.db)
+    log = EventLog(_resolve_db(args))
+    cursor = CursorStore(_resolve_db(args))
     sink = _build_sink(args)
     runner = SinkRunner(log, cursor, sink, sink_name=args.provider)
     summary = runner.replay() if args.replay else runner.sync()
@@ -70,7 +94,7 @@ def _cmd_sync(args) -> int:
 
 
 def _cmd_stats(args) -> int:
-    log = EventLog(args.db)
+    log = EventLog(_resolve_db(args))
     st = log.stats()
     log.close()
     print(f"count={st['count']} max_offset={st['max_offset']} sources={st['sources']}")
@@ -81,36 +105,46 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="spine")
     sub = p.add_subparsers(dest="cmd", required=True)
 
+    def add_common(sp):
+        sp.add_argument("--db", default=None)
+        sp.add_argument("--config", default=None,
+                        help="path to spine.toml (default: ./spine.toml if present)")
+
     pi = sub.add_parser("ingest", help="normalize + append source files")
-    pi.add_argument("path")
-    pi.add_argument("--source", required=True, choices=sorted(NORMALIZERS))
-    pi.add_argument("--db", default="spine.db")
+    pi.add_argument("path", nargs="?", default=None)
+    pi.add_argument("--source", default=None, choices=sorted(NORMALIZERS))
     pi.add_argument("--strict", action="store_true")
     pi.add_argument("--error-log", default=None)
+    add_common(pi)
     pi.set_defaults(func=_cmd_ingest)
 
     pe = sub.add_parser("export", help="dump SSOT as JSONL")
     pe.add_argument("out")
-    pe.add_argument("--db", default="spine.db")
+    add_common(pe)
     pe.set_defaults(func=_cmd_export)
 
     pm = sub.add_parser("import", help="load events from a JSONL dump (round-trip restore)")
     pm.add_argument("path")
-    pm.add_argument("--db", default="spine.db")
+    add_common(pm)
     pm.set_defaults(func=_cmd_import)
 
     ps = sub.add_parser("stats", help="show SSOT stats")
-    ps.add_argument("--db", default="spine.db")
+    add_common(ps)
     ps.set_defaults(func=_cmd_stats)
 
     py = sub.add_parser("sync", help="project the SSOT into a memory sink")
-    py.add_argument("--db", default="spine.db")
-    py.add_argument("--provider", default="hindsight", choices=sorted(SINK_BUILDERS))
-    py.add_argument("--bank", required=True)
-    py.add_argument("--base-url", required=True)
+    py.add_argument("--provider", default=None, choices=sorted(SINK_BUILDERS))
+    py.add_argument("--bank", default=None)
+    py.add_argument("--base-url", default=None)
     py.add_argument("--api-key", default=None)
     py.add_argument("--replay", action="store_true", help="rebuild from offset 0")
+    add_common(py)
     py.set_defaults(func=_cmd_sync)
 
     args = p.parse_args(argv)
+    try:
+        args._config = _resolve_config(args)
+    except ConfigError as exc:
+        print(f"config error: {exc}")
+        return 2
     return args.func(args)

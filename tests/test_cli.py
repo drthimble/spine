@@ -76,3 +76,34 @@ def test_cli_rejects_unknown_source(capsys):
     with pytest.raises(SystemExit):              # argparse exits on an invalid choice
         main(["ingest", "x.md", "--source", "nope", "--db", "y"])
     assert "invalid choice" in capsys.readouterr().err
+
+
+def _toml(tmp_path, text, name="spine.toml"):
+    p = tmp_path / name
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+def test_cli_explicit_missing_config_is_hard_error(tmp_path, capsys):
+    rc = main(["stats", "--config", str(tmp_path / "nope.toml")])
+    assert rc == 2
+    assert "config" in capsys.readouterr().out.lower()
+
+
+def test_cli_stats_uses_db_from_config(tmp_path, capsys):
+    # ingest into a known db, then point stats at it purely via config.
+    db = tmp_path / "fromcfg.db"
+    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    cfg = _toml(tmp_path, f'db = "{db}"\n')
+    rc = main(["stats", "--config", str(cfg)])
+    assert rc == 0
+    assert "count=4" in capsys.readouterr().out
+
+
+def test_cli_db_flag_overrides_config(tmp_path, capsys):
+    db = tmp_path / "real.db"
+    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    cfg = _toml(tmp_path, 'db = "/nonexistent/should-not-be-used.db"\n')
+    rc = main(["stats", "--config", str(cfg), "--db", str(db)])  # flag wins
+    assert rc == 0
+    assert "count=4" in capsys.readouterr().out
