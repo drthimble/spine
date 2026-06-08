@@ -146,7 +146,11 @@ def _cmd_sync(args) -> int:
     log = EventLog(db)
     cursor = CursorStore(db)
     sink = _build_sink(args)
-    runner = SinkRunner(log, cursor, sink, sink_name=args.provider)
+
+    def _progress(i, n, document_id, items):
+        print(f"[{i}/{n}] {document_id} -> {items} items")
+
+    runner = SinkRunner(log, cursor, sink, sink_name=args.provider, progress=_progress)
     summary = runner.replay() if args.replay else runner.sync()
     cursor.close()
     log.close()

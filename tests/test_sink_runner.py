@@ -5,6 +5,7 @@ from spine.log import EventLog
 from spine.sink.base import FakeSink
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
+from spine.schema import compute_document_id
 
 FIX = Path("tests/fixtures/perplexity")
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -74,3 +75,24 @@ def test_replay_from_zero_rebuilds_into_empty_bank(tmp_path):
     replay.replay()
     assert fresh.docs == snapshot
     log.close()
+
+
+def test_sync_reports_progress_per_conversation(tmp_path):
+    DOC_A = compute_document_id("chatgpt", "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+    DOC_B = compute_document_id("chatgpt", "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")
+    db = tmp_path / "p.db"
+    log = EventLog(db)
+    # forks.json = two conversations (DOC_A, DOC_B), one with a fork (2 branches).
+    ingest_path(Path("tests/fixtures/chatgpt/forks.json"), source="chatgpt", log=log,
+                now="2026-06-06T00:00:00+00:00")
+
+    seen = []
+    runner = SinkRunner(log, CursorStore(db), FakeSink(), sink_name="hindsight",
+                        progress=lambda i, n, doc, items: seen.append((i, n, doc, items)))
+    summary = runner.sync()
+    log.close()
+
+    assert [row[0] for row in seen] == [1, 2]               # 1-based running index
+    assert all(row[1] == 2 for row in seen)                 # total = 2 conversations
+    assert {row[2] for row in seen} == {DOC_A, DOC_B}       # both conversations reported
+    assert sum(row[3] for row in seen) == summary.n_items   # per-conv item counts sum to total
