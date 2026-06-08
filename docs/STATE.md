@@ -1,4 +1,4 @@
-# Projekt-Status & Wiedereinstieg (Stand 2026-06-06)
+# Projekt-Status & Wiedereinstieg (Stand 2026-06-08)
 
 > **Neue Session startet hier.** Dieses Dokument ist der Anker: Wo stehen wir, was ist
 > entschieden, was kommt als Nächstes. Repo: `~/PycharmProjects/knowledge-pipeline`,
@@ -51,6 +51,15 @@ Code: `src/spine/` (`schema` +`RawEvent`-Lineage, `ingest` +`build_events`, `nor
 
 Code: `src/spine/normalizer/chatgpt.py` + `__init__`-Registry + `tests/fixtures/chatgpt/` + `test_normalizer_chatgpt`/`test_ingest_chatgpt`. Commits `e7ae707`..HEAD (6 Tasks, TDD, subagent-driven). **Spec `docs/specs/2026-06-06-chatgpt-normalizer-design.md`**, **Plan `docs/plans/2026-06-06-chatgpt-normalizer.md`**.
 
+**Config-getriebene Import-/Sync-Ergonomie (die "kleinen Features") — ✅ ABGESCHLOSSEN (2026-06-08): 128 Tests grün, je Task Spec- + Quality-Review + Final-Review, auf Branch `claude/unruffled-hodgkin-aa6b37` (noch nicht gemergt):**
+- ✅ **ChatGPT-Ordner-Auto-Detect:** neues `files_glob`-Attribut am `Normalizer`-Protocol (perplexity `*.md`, chatgpt `conversations.json`) steuert `ingest._iter_files` — `--source chatgpt` darf jetzt auf den **Ordner** zeigen (findet `conversations.json`, fremde Geschwister bleiben draußen), wie Perplexity. **Kein Eingriff in Schema/SSOT/Sink-Kern** (byte-gleich per `git diff` verifiziert).
+- ✅ **`spine.toml`-Config (stdlib `tomllib`, neues `src/spine/config.py`):** `db`, `[[knowledge]]`-Liste (`path`+`format`), `[sink]` (provider/base_url/bank/api_key). Auto-Quelle `./spine.toml`, Override `--config PATH` (**auf allen** Kommandos); explizit fehlender `--config`-Pfad = Hartfehler, fehlendes Default-`./spine.toml` = ok (Config optional). Präzedenz **Flag > Config > (nur `db` Default `spine.db`; provider/base_url/bank/knowledge → sauberer rc-2-Fehler; api_key optional = no-auth)**. Unbekanntes `format`/`provider` → rc 2 mit „valid: …".
+- ✅ **Ein-Kommando-Betrieb:** `spine ingest` (ohne Args = jeder `[[knowledge]]`-Eintrag, Pro-Eintrag- + TOTAL-Report; mit `PATH --source` = Einzel-Lauf wie bisher), `spine sync` (Sink-Args aus `[sink]`), `spine run` (ingest-all → `--- sync ---` → sync). Unleserlicher/fehlender Pfad eines Eintrags = **Rejection statt Traceback**, übrige Einträge laufen weiter (außer `--strict`).
+- ✅ **Sync-Fortschritt:** `SinkRunner` bleibt print-frei via optionalem `progress`-Callback; CLI druckt `[i/N] <document_id> -> <k> items` pro Konversation (`touched` jetzt sortiert = deterministisch).
+- ✅ `spine.toml` **gitignored** + `spine.toml.example` committet; `docs/extending.md` (files_glob) + README-Quickstart aktualisiert.
+
+Code: `src/spine/config.py` (neu) + `normalizer/{base,perplexity,chatgpt}` (`files_glob`) + `ingest` (`_iter_files`, OSError→Rejection) + `sink/runner` (progress) + `cli` (Config-Auflösung `_resolve_config`/`_resolve_db`/`_fill_sink_args`/`_ingest_entries`/`_cmd_run`, `--config` überall) + `tests/test_config` + Ergänzungen in `test_ingest`/`test_cli`/`test_sink_runner`. Commits `2a0b755`..`bb71454` (8 Tasks, TDD, subagent-driven, je Spec+Quality-Review + Final-Review). **Spec `docs/specs/2026-06-08-config-import-sync-ergonomics-design.md`**, **Plan `docs/plans/2026-06-08-config-import-sync-ergonomics.md`**.
+
 ## Doku-Karte
 - **`README.md`** (Repo-Root) — Einstieg: Überblick, Architektur-Diagramm, Komponenten-Tabelle, Quickstart, Doku-Karte. (Englisch)
 - `docs/architecture.md` — **Komponenten-/Kommunikationsmodell**: Lineage-Modell, beide Engines (ingest + SinkRunner), Invarianten & Gotchas. (Englisch)
@@ -78,7 +87,7 @@ Code: `src/spine/normalizer/chatgpt.py` + `__init__`-Registry + `tests/fixtures/
 - **Deploy-Skripte liegen NICHT im Repo** (auf dem Mini / Container-Setup-Dir) → sollen nach `deploy/` versioniert werden (offener Punkt).
 
 ## Nächste Schritte (Auswahl für die neue Session)
-**NÄCHSTE SESSION: zuerst einige kleinere Features** (Plan-Änderung 2026-06-07 — MCP-Write bewusst dahinter geschoben). Kandidaten-Pool: „Offene Tuning-/Aufräumpunkte (klein)" unten + Deploy-/-Layout versionieren (#5). *Danach* MCP-Write.
+**Eine Runde „kleine Features" ✅ erledigt (2026-06-08):** Config-getriebene Import-/Sync-Ergonomie (s. Block oben) — ChatGPT-Ordner-Auto-Detect, `spine.toml` + Ein-Kommando-`ingest`/`sync`/`run`, Sync-Fortschritt. Branch `claude/unruffled-hodgkin-aa6b37`, noch zu mergen. **Verbleibender Kandidaten-Pool für weitere kleine Features:** „Offene Tuning-/Aufräumpunkte (klein)" unten + Deploy-/-Layout versionieren (#5). *Danach* MCP-Write (s. nächster Absatz).
 
 **MCP-Write / Live-Ingest — Brainstorm festgehalten, VERTAGT** (2026-06-07): Entscheidungen + voller Lösungsraum in `docs/specs/2026-06-07-mcp-write-ingest-design.md`. Kern: MCP-`save`-Tool → generischer Write-Seam → SSOT; v1 `//save` ganze Konversation (+ inkrementell letzte-2-Zeilen parallel); FastAPI auf dem Mini (Core bleibt stdlib-only), threaded-fähig mit Erste-Zeile-Anker, **Auth = OAuth 2.1 (pluggable, mehrere Methoden)**, öffentlich `mcp.example.com/spine`. **Wiedereinstieg:** §11 offene Punkte + Ground-Truth-Checks schließen → Design finalisieren → `writing-plans`.
 
