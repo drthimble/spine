@@ -17,14 +17,17 @@ class SinkDocument:
 
 class Sink(Protocol):
     """Per-provider seam (analog of normalizer.Normalizer). A provider implements
-    upsert: write/replace one document under its document_id."""
+    upsert: write/replace one document under its document_id. `namespace` is the provider's
+    cursor sub-identity (e.g. a Hindsight bank); '' for sinks without a sub-target."""
+    namespace: str
     def upsert(self, doc: SinkDocument) -> None: ...
 
 
 class FakeSink:
     """In-memory reference Sink for tests. Models replace-on-document_id semantics."""
 
-    def __init__(self) -> None:
+    def __init__(self, namespace: str = "") -> None:
+        self.namespace = namespace
         self.docs: dict[str, str] = {}
         self.calls = 0
 

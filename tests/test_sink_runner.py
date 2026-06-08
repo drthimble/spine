@@ -96,3 +96,26 @@ def test_sync_reports_progress_per_conversation(tmp_path):
     assert all(row[1] == 2 for row in seen)                 # total = 2 conversations
     assert {row[2] for row in seen} == {DOC_A, DOC_B}       # both conversations reported
     assert sum(row[3] for row in seen) == summary.n_items   # per-conv item counts sum to total
+
+
+def test_runner_cursor_independent_per_namespace(tmp_path):
+    db = tmp_path / "p.db"
+    log = EventLog(db)
+    ingest_path(Path("tests/fixtures/chatgpt/forks.json"), source="chatgpt", log=log,
+                now="2026-06-06T00:00:00+00:00")
+    cur = CursorStore(db)
+
+    sink_a = FakeSink(namespace="bank_a")
+    SinkRunner(log, cur, sink_a, sink_name="hindsight").sync()
+    assert sink_a.calls > 0                       # bank_a synced from scratch
+
+    # same provider, DIFFERENT namespace: must NOT be fast-forwarded by bank_a's cursor
+    sink_b = FakeSink(namespace="bank_b")
+    summary_b = SinkRunner(log, cur, sink_b, sink_name="hindsight").sync()
+    assert sink_b.calls > 0 and summary_b.n_items == sink_a.calls   # bank_b re-projected fully
+
+    # re-syncing bank_a now is a no-op (its cursor advanced to head)
+    sink_a2 = FakeSink(namespace="bank_a")
+    SinkRunner(log, cur, sink_a2, sink_name="hindsight").sync()
+    assert sink_a2.calls == 0                      # nothing new for bank_a
+    log.close(); cur.close()

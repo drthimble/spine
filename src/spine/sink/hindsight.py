@@ -14,6 +14,7 @@ class HindsightSink:
     def __init__(self, base_url: str, bank: str, api_key: str | None = None,
                  timeout: float = 120.0) -> None:
         self._url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/memories"
+        self.namespace = bank
         self._api_key = api_key
         self._timeout = timeout
 

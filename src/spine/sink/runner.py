@@ -34,7 +34,7 @@ class SinkRunner:
         self.progress = progress
 
     def sync(self) -> SyncSummary:
-        from_offset = self.cursor.get(self.sink_name)
+        from_offset = self.cursor.get(self.sink_name, self.sink.namespace)
         head = self.log.stats()["max_offset"]
         new_events = list(self.log.read(from_offset))
         touched = sorted({e.document_id for e in new_events})   # stable order for progress
@@ -48,10 +48,10 @@ class SinkRunner:
             summary.n_items += conv_items
             if self.progress is not None:
                 self.progress(i, len(touched), document_id, conv_items)
-        self.cursor.set(self.sink_name, head)
+        self.cursor.set(self.sink_name, self.sink.namespace, head)
         return summary
 
     def replay(self) -> SyncSummary:
         """Rebuild from offset 0 (e.g. into a fresh/empty bank)."""
-        self.cursor.set(self.sink_name, 0)
+        self.cursor.set(self.sink_name, self.sink.namespace, 0)
         return self.sync()
