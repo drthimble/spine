@@ -264,3 +264,25 @@ bank = "knowledge"
     rc = main(["run", "--config", str(cfg)])
     assert rc == 0
     assert fake.calls >= 1          # sync ran after ingest and projected the conversation(s)
+
+
+def test_cli_ingest_all_continues_past_bad_entry(tmp_path, capsys):
+    db = tmp_path / "mix.db"
+    cfg = _toml(tmp_path, f"""
+db = "{db}"
+
+[[knowledge]]
+path = "{tmp_path / 'missing-dir'}"
+format = "chatgpt"
+
+[[knowledge]]
+path = "tests/fixtures/perplexity"
+format = "perplexity"
+""")
+    rc = main(["ingest", "--config", str(cfg)])
+    assert rc == 0                                   # non-strict: bad entry rejected, rest run
+    out = capsys.readouterr().out
+    assert "REJECTED" in out                         # the bad entry was reported
+    # the good entry still landed in the db:
+    main(["stats", "--config", str(cfg)])
+    assert "perplexity" in capsys.readouterr().out

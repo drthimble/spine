@@ -54,3 +54,22 @@ def test_ingest_dir_still_globs_md_for_perplexity(tmp_path):
     summary = ingest_path(FIX, source="perplexity", log=log, now=ING)
     log.close()
     assert summary.n_files == 4        # 4 .md fixtures, *.md glob unchanged
+
+
+def test_ingest_missing_path_is_rejected_not_crash(tmp_path):
+    log = EventLog(tmp_path / "db")
+    missing = tmp_path / "does-not-exist.md"
+    s = ingest_path(missing, source="perplexity", log=log, now=NOW)
+    assert s.n_files == 1 and s.n_rejected == 1 and s.n_new == 0
+    assert s.rejected[0][0].endswith("does-not-exist.md")
+    assert log.stats()["count"] == 0
+    log.close()
+
+
+def test_ingest_missing_path_strict_raises_normalization_error(tmp_path):
+    import pytest
+    from spine.schema import NormalizationError
+    log = EventLog(tmp_path / "db")
+    with pytest.raises(NormalizationError):
+        ingest_path(tmp_path / "nope.md", source="perplexity", log=log, strict=True, now=NOW)
+    log.close()

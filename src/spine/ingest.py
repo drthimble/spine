@@ -66,7 +66,10 @@ def ingest_path(path, *, source: str, log: EventLog,
     for file in _iter_files(path, normalizer):
         summary.n_files += 1
         try:
-            text = file.read_text(encoding="utf-8")
+            try:
+                text = file.read_text(encoding="utf-8")
+            except OSError as exc:
+                raise NormalizationError(f"cannot read {file}: {exc}") from exc
             if not normalizer.detect(file, text):
                 raise NormalizationError(f"not a recognized {source} export")
             ingested_at = now or _now_iso()
