@@ -15,10 +15,15 @@ A normalizer turns raw source files into ordered `RawEvent`s. The ingest engine 
 ```python
 class Normalizer(Protocol):
     source: str
+    files_glob: str
     def detect(self, path: Path | None, text: str) -> bool: ...
     def parse(self, path: Path | None, text: str) -> Iterator[RawEvent]: ...
 ```
 
+- `files_glob` — the glob that finds this format's export files inside a directory; it drives
+  directory discovery in `ingest._iter_files`. Use an exact filename (`conversations.json`) to keep
+  foreign siblings out, or a pattern (`*.md`) to take all matches. `detect` still guards each
+  discovered file.
 - `detect` — cheap signature check ("is this my format?"); must reject other formats.
 - `parse` — yield `RawEvent`s **in linear order**. `RawEvent` carries content only:
   `source, document_id, role, content, ts, ts_source, meta` — **no `id`/`prev_id`**. The engine

@@ -86,7 +86,14 @@ python -m spine sync --provider hindsight --bank knowledge \
     --base-url http://HOST:PORT --api-key "$TOKEN"            # incremental (from cursor)
 python -m spine sync --provider hindsight --bank knowledge \
     --base-url http://HOST:PORT --api-key "$TOKEN" --replay   # rebuild from offset 0
+
+# Or: configure once in spine.toml (copy spine.toml.example), then:
+python -m spine ingest          # ingest every [[knowledge]] entry
+python -m spine sync            # project into the configured [sink]
+python -m spine run             # both: ingest-all, then sync
 ```
+
+`spine.toml` is auto-read from the cwd (override with `--config PATH`); explicit flags win over it.
 
 Run the tests: `python -m pytest -q`.
 

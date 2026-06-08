@@ -1,0 +1,24 @@
+# spine.toml.example — copy to spine.toml and fill in. spine.toml is gitignored
+# (it holds a token + private paths). All commands auto-read ./spine.toml; override
+# the location with --config PATH.
+
+# Path/name of the SQLite SSOT. Only field with a built-in default (spine.db).
+db = "spine.db"
+
+# Knowledge folders to import. Each entry: a path (folder or file) + its format.
+# A folder is scanned by the format's discovery glob (perplexity: *.md,
+# chatgpt: conversations.json).
+[[knowledge]]
+path   = "/abs/path/to/perplexity-exports"
+format = "perplexity"
+
+[[knowledge]]
+path   = "/abs/path/to/chatgpt-export"   # folder containing conversations.json
+format = "chatgpt"
+
+# Memory sink (the brain to project into). Required for `sync`/`run` unless passed as flags.
+[sink]
+provider = "hindsight"
+base_url = "http://192.0.2.10:8989"
+bank     = "knowledge"
+api_key  = "YOUR_TOKEN_HERE"             # optional; omit for an unauthenticated sink
