@@ -79,3 +79,21 @@ def test_linear_meta_fields():
     assert m["gitBranch"] == "main"
     assert m["source_file"] == "linear.jsonl"
     assert m["record_type"] == "assistant"
+
+
+def test_cyclic_parentuuid_does_not_hang():
+    import json as _json
+    sid = "99999999-9999-9999-9999-999999999999"
+    recs = [
+        {"type": "user", "sessionId": sid, "uuid": "x", "parentUuid": "y",
+         "timestamp": "2026-06-05T10:00:00.000Z",
+         "message": {"role": "user", "content": "X"}},
+        {"type": "user", "sessionId": sid, "uuid": "y", "parentUuid": "x",
+         "timestamp": "2026-06-05T10:00:01.000Z",
+         "message": {"role": "user", "content": "Y"}},
+    ]
+    text = "\n".join(_json.dumps(r) for r in recs)
+    evs = list(ClaudeCodeNormalizer().parse(None, text))
+    assert len(evs) == 2
+    # the cycle is broken -> at least one node is treated as a root
+    assert any(e.parent_key is None for e in evs)

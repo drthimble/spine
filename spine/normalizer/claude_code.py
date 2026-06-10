@@ -95,7 +95,9 @@ class ClaudeCodeNormalizer:
 
         def nearest_kept(parent_uuid) -> str | None:
             p = parent_uuid
-            while isinstance(p, str):
+            seen: set[str] = set()
+            while isinstance(p, str) and p not in seen:
+                seen.add(p)
                 if p in child_anchor:
                     return child_anchor[p]
                 rec = by_uuid.get(p)
