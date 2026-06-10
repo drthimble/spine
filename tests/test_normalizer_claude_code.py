@@ -152,3 +152,29 @@ def test_messy_followup_user_threads_to_assistant_not_artifact():
     a1_main = next(e for e in evs if e.meta["uuid"] == "a1" and not e.meta.get("artifact"))
     u2 = next(e for e in evs if e.meta["uuid"] == "u2")
     assert u2.parent_key == a1_main.key           # descendants attach to the main turn
+
+
+def test_only_md_writes_become_artifacts_and_chain():
+    # negative case (justifies the _ARTIFACT_EXTS guard) + multi-artifact chaining, in one
+    # self-contained record: a .py Write and an Edit are excluded; two .md Writes chain.
+    import json as _json
+    sid = "88888888-8888-8888-8888-888888888888"
+    rec = {"type": "assistant", "sessionId": sid, "uuid": "a",
+           "parentUuid": None, "timestamp": "2026-06-05T10:00:00.000Z",
+           "message": {"role": "assistant", "content": [
+               {"type": "text", "text": "ok"},
+               {"type": "tool_use", "name": "Write",
+                "input": {"file_path": "/x/one.md", "content": "# One"}},
+               {"type": "tool_use", "name": "Write",
+                "input": {"file_path": "/x/script.py", "content": "print(1)"}},
+               {"type": "tool_use", "name": "Edit",
+                "input": {"file_path": "/x/one.md", "old_string": "a", "new_string": "b"}},
+               {"type": "tool_use", "name": "Write",
+                "input": {"file_path": "/x/two.md", "content": "# Two"}},
+           ]}}
+    evs = list(ClaudeCodeNormalizer().parse(None, _json.dumps(rec)))
+    arts = [e for e in evs if e.meta.get("artifact")]
+    assert [a.meta["file_path"] for a in arts] == ["/x/one.md", "/x/two.md"]  # .py + Edit excluded
+    main = next(e for e in evs if not e.meta.get("artifact"))
+    assert arts[0].key == f"{sid}:a:art:0" and arts[0].parent_key == main.key
+    assert arts[1].key == f"{sid}:a:art:1" and arts[1].parent_key == arts[0].key
