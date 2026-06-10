@@ -155,8 +155,12 @@ tool_result) transparent; die Fork-Struktur **unter den gehaltenen** bleibt erha
 
 - **`detect(path, text)`:** **Subagent-Dateien abweisen** — falls ein Pfadsegment `"subagents"`
   ist (oder Dateiname `agent-*.jsonl`), `False`. Sonst: erste nicht-leere Zeile `json.loads`
-  (Fehler ⇒ `False`, weist Nicht-JSONL ab); ist `dict` ∧ hat `sessionId` ∧ `uuid` ∧ `type` ∧
-  (`message` ∨ `isSidechain` vorhanden). Defensiv gegen unbekannte Felder.
+  (Fehler ⇒ `False`, weist Nicht-JSONL ab); ist `dict` ∧ hat `sessionId` ∧ `type`. **Korrektur
+  aus der Ground-Truth (s. §7):** reale Sessions beginnen oft mit einem `queue-operation`/`mode`-
+  Metadaten-Record, der **nur** `sessionId`+`type` trägt (kein `uuid`/`message`). Daher genügt
+  und reicht `sessionId`+`type` (beide auf 100 % aller Record-Typen); ein `uuid`/`message`-Zwang
+  in der ersten Zeile wies fälschlich **alle** echten Hauptsessions ab. Defensiv gegen unbekannte
+  Felder.
 - **`files_glob = "**/*.jsonl"`** (rekursiv): findet Hauptsessions, egal ob auf einen
   Projektordner (`<id>.jsonl` Tiefe 1) oder `~/.claude/projects` (Tiefe 2) gezeigt wird; eine
   einzelne `.jsonl` geht direkt (`_iter_files` → `[path]`). Gefundene Subagent-Dateien werden von
@@ -200,6 +204,15 @@ lassen; assert plausible Event-Zahlen, **0 Crashes über alle Versionen 2.1.119�
 /Binär-Guard greift, Subagent-Dateien abgewiesen; Ergebnis hier als Verifikations-Notiz
 festhalten; reale Daten bleiben gitignored. (Disziplin wie bei den anderen Normalizern: an
 Ground Truth verifizieren, nicht an der Annahme.)
+
+**Verifikations-Ergebnis (2026-06-10, ground truth):** Normalizer lokal über **alle** lokalen
+Sessions (`~/.claude/projects/**/*.jsonl`, gitignored, nie committet) gelaufen: **35 erkannte
+Hauptsessions, 0 Crashes, 0 leere**, **3067 Events** (830 user / 2237 assistant), **103 `.md`-
+Artefakte**, **7 file-Attachments** (alle Text/Markdown — Guard verwarf keine echten), über die
+**volle Versionsspanne 2.1.119–2.1.165**; **582/582 Subagent-Dateien** von `detect` abgewiesen.
+Dabei der `detect`-Bug gefunden+gefixt (§6): das ursprüngliche `uuid`/`message`-Erfordernis in der
+ersten Zeile wies **alle** echten Hauptsessions ab, weil reale Dateien mit einem `queue-operation`/
+`mode`-Metadaten-Record (nur `sessionId`+`type`) beginnen. Reale Daten bleiben gitignored.
 
 ## 8. Out of Scope
 
