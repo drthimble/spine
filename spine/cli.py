@@ -59,7 +59,7 @@ def _ingest_entries(args, log) -> int:
             print(f"strict abort [{source} {path}]: {exc}")
             return 2
         print(f"  [{source}] {path}: n_files={s.n_files} n_new={s.n_new} "
-              f"n_duplicate={s.n_duplicate} n_rejected={s.n_rejected}")
+              f"n_duplicate={s.n_duplicate} n_skipped={s.n_skipped} n_rejected={s.n_rejected}")
         for fpath, reason in s.rejected:
             print(f"    REJECTED {fpath}: {reason}")
         if args.error_log and s.rejected:
@@ -69,9 +69,10 @@ def _ingest_entries(args, log) -> int:
         total.n_files += s.n_files
         total.n_new += s.n_new
         total.n_duplicate += s.n_duplicate
+        total.n_skipped += s.n_skipped
         total.n_rejected += s.n_rejected
     print(f"TOTAL n_files={total.n_files} n_new={total.n_new} "
-          f"n_duplicate={total.n_duplicate} n_rejected={total.n_rejected}")
+          f"n_duplicate={total.n_duplicate} n_skipped={total.n_skipped} n_rejected={total.n_rejected}")
     return 0
 
 

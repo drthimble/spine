@@ -40,10 +40,12 @@ def test_forks_enumerate_two_branches():
 def test_dir_ingest_finds_sessions_and_rejects_subagents(tmp_path):
     log = EventLog(tmp_path / "t.db")
     summary = ingest_path(FIX, source="claude-code", log=log, now=ING)
-    # linear.jsonl, messy.jsonl, forks.jsonl accepted; subagents/agent-*.jsonl rejected
+    # linear.jsonl, messy.jsonl, forks.jsonl accepted; subagents/agent-*.jsonl skipped
+    # (foreign sibling in a directory scan -> skipped, not rejected, to keep reports clean)
     assert summary.n_files == 4
-    assert summary.n_rejected == 1
-    assert any("subagents" in path or "agent-" in path for path, _ in summary.rejected)
+    assert summary.n_skipped == 1
+    assert summary.n_rejected == 0
+    assert any("subagents" in p or "agent-" in p for p in summary.skipped)
     assert summary.n_new > 0
     log.close()
 

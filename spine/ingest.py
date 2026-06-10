@@ -17,7 +17,9 @@ class IngestSummary:
     n_new: int = 0
     n_duplicate: int = 0
     n_rejected: int = 0
+    n_skipped: int = 0  # discovered files a directory scan didn't recognize (not this source)
     rejected: list[tuple[str, str]] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)
 
 
 def _now_iso() -> str:
@@ -61,6 +63,7 @@ def build_events(raws: Iterable[RawEvent], ingested_at: str) -> list[Event]:
 def ingest_path(path, *, source: str, log: EventLog,
                 strict: bool = False, now: str | None = None) -> IngestSummary:
     path = Path(path)
+    is_dir = path.is_dir()
     normalizer = NORMALIZERS[source]
     summary = IngestSummary()
     for file in _iter_files(path, normalizer):
@@ -71,6 +74,13 @@ def ingest_path(path, *, source: str, log: EventLog,
             except OSError as exc:
                 raise NormalizationError(f"cannot read {file}: {exc}") from exc
             if not normalizer.detect(file, text):
+                # In a directory scan a foreign sibling is skipped, not rejected — keeps the
+                # report clean (e.g. claude-code subagent files). An explicitly-named single
+                # file the caller declared as this source is still a rejection.
+                if is_dir:
+                    summary.n_skipped += 1
+                    summary.skipped.append(str(file))
+                    continue
                 raise NormalizationError(f"not a recognized {source} export")
             ingested_at = now or _now_iso()
             # per-file atomicity: build + validate ALL events before appending any.
