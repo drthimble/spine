@@ -226,3 +226,36 @@ def test_attachment_guard_unit():
     assert _attachment_text(b64) is None                       # whitespace-free sniff
     assert _attachment_text({"type": "image"}) is None         # not a file
     assert _attachment_text({"type": "file", "content": 123}) is None  # weird shape
+
+
+def test_role_comes_from_record_type_not_message_role():
+    # a drifted message.role must not poison the event role (record type is authoritative)
+    import json as _json
+    sid = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    rec = {"type": "user", "sessionId": sid, "uuid": "u1", "parentUuid": None,
+           "timestamp": "2026-06-05T10:00:00.000Z",
+           "message": {"role": "tool", "content": "Hi"}}
+    evs = list(ClaudeCodeNormalizer().parse(None, _json.dumps(rec)))
+    assert len(evs) == 1
+    assert evs[0].role == "user"
+
+
+def test_thinking_only_assistant_emits_nothing_and_relinks():
+    import json as _json
+    sid = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+    recs = [
+        {"type": "user", "sessionId": sid, "uuid": "u1", "parentUuid": None,
+         "timestamp": "2026-06-05T10:00:00.000Z",
+         "message": {"role": "user", "content": "Q"}},
+        {"type": "assistant", "sessionId": sid, "uuid": "a1", "parentUuid": "u1",
+         "timestamp": "2026-06-05T10:00:01.000Z",
+         "message": {"role": "assistant",
+                     "content": [{"type": "thinking", "thinking": "...", "signature": "x"}]}},
+        {"type": "user", "sessionId": sid, "uuid": "u2", "parentUuid": "a1",
+         "timestamp": "2026-06-05T10:00:02.000Z",
+         "message": {"role": "user", "content": "Q2"}},
+    ]
+    text = "\n".join(_json.dumps(r) for r in recs)
+    evs = list(ClaudeCodeNormalizer().parse(None, text))
+    assert [e.meta["uuid"] for e in evs] == ["u1", "u2"]   # a1 (thinking-only) emits nothing
+    assert evs[1].parent_key == evs[0].key                  # u2 relinks past a1 to u1

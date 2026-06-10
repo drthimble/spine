@@ -215,7 +215,7 @@ class ClaudeCodeNormalizer:
         if t in ("user", "assistant"):
             text = _text_from_content(msg.get("content"))
             if text:
-                out.append(("", msg.get("role") or t, text, {}))
+                out.append(("", t, text, {}))
         if t == "assistant":
             for n, (fp, md) in enumerate(_write_artifacts(msg.get("content"))):
                 out.append((f":art:{n}", "assistant", md,
