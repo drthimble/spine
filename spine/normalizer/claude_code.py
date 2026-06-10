@@ -36,6 +36,26 @@ def _text_from_content(content) -> str:
     return ""
 
 
+_ARTIFACT_EXTS = (".md",)
+
+
+def _write_artifacts(content) -> list[tuple[str, str]]:
+    """(file_path, markdown) for each Write tool_use producing an artifact extension."""
+    out = []
+    if not isinstance(content, list):
+        return out
+    for b in content:
+        if not isinstance(b, dict) or b.get("type") != "tool_use" or b.get("name") != "Write":
+            continue
+        inp = b.get("input") or {}
+        fp = inp.get("file_path")
+        md = inp.get("content")
+        if (isinstance(fp, str) and fp.lower().endswith(_ARTIFACT_EXTS)
+                and isinstance(md, str) and md.strip()):
+            out.append((fp, md))
+    return out
+
+
 def _base_meta(d: dict, source_file: str) -> dict:
     return {
         "sessionId": d.get("sessionId"),
@@ -144,4 +164,8 @@ class ClaudeCodeNormalizer:
             text = _text_from_content(msg.get("content"))
             if text:
                 out.append(("", msg.get("role") or t, text, {}))
+        if t == "assistant":
+            for n, (fp, md) in enumerate(_write_artifacts(msg.get("content"))):
+                out.append((f":art:{n}", "assistant", md,
+                            {"artifact": True, "tool": "Write", "file_path": fp}))
         return out

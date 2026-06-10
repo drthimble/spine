@@ -128,3 +128,27 @@ def test_messy_partial_last_line_is_skipped():
     evs = _parse("messy.jsonl")
     assert all(e.meta["uuid"] != "u3" for e in evs)
     assert all("truncat" not in e.content for e in evs)
+
+
+def test_messy_write_md_becomes_artifact_event():
+    evs = _parse("messy.jsonl")
+    art = next(e for e in evs if e.meta.get("artifact"))
+    assert art.role == "assistant"
+    assert art.content == "# Spec\n\nbody of the spec"
+    assert art.meta["tool"] == "Write"
+    assert art.meta["file_path"] == "/Users/me/proj/docs/spec.md"
+
+
+def test_messy_artifact_threads_after_its_assistant_event():
+    evs = _parse("messy.jsonl")
+    a1_main = next(e for e in evs if e.meta["uuid"] == "a1" and not e.meta.get("artifact"))
+    art = next(e for e in evs if e.meta.get("artifact"))
+    assert art.key == f"{MESSY_SID}:a1:art:0"
+    assert art.parent_key == a1_main.key          # artifact hangs off its own assistant turn
+
+
+def test_messy_followup_user_threads_to_assistant_not_artifact():
+    evs = _parse("messy.jsonl")
+    a1_main = next(e for e in evs if e.meta["uuid"] == "a1" and not e.meta.get("artifact"))
+    u2 = next(e for e in evs if e.meta["uuid"] == "u2")
+    assert u2.parent_key == a1_main.key           # descendants attach to the main turn
