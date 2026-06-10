@@ -18,13 +18,15 @@ class HindsightSink:
         self._api_key = api_key
         self._timeout = timeout
 
-    def upsert(self, doc: SinkDocument) -> None:
+    def upsert(self, doc: SinkDocument, *, async_: bool = False) -> None:
         entry: dict = {"content": doc.content, "document_id": doc.document_id}
         if doc.context:
             entry["context"] = doc.context
         if doc.timestamp:
             entry["timestamp"] = doc.timestamp
-        body = json.dumps({"async": False, "items": [entry]}).encode("utf-8")
+        # async_=True => Hindsight returns immediately and extracts in the background
+        # (the docs' recommendation for large content; avoids blocking the POST).
+        body = json.dumps({"async": async_, "items": [entry]}).encode("utf-8")
         req = urllib.request.Request(self._url, data=body, method="POST")
         req.add_header("Content-Type", "application/json")
         if self._api_key:

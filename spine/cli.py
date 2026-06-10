@@ -124,6 +124,8 @@ def _fill_sink_args(args) -> int | None:
     args.base_url = pick(args.base_url, "base_url")
     args.bank = pick(args.bank, "bank")
     args.api_key = pick(args.api_key, "api_key")
+    args.timeout = pick(getattr(args, "timeout", None), "timeout") or 120.0
+    args.async_sources = tuple(sink.async_sources) if sink is not None else ()
 
     missing = [name for name, val in (("provider", args.provider),
                                       ("base-url", args.base_url),
@@ -151,13 +153,16 @@ def _cmd_sync(args) -> int:
     def _progress(i, n, document_id, items):
         print(f"[{i}/{n}] {document_id} -> {items} items")
 
-    runner = SinkRunner(log, cursor, sink, sink_name=args.provider, progress=_progress)
+    runner = SinkRunner(log, cursor, sink, sink_name=args.provider, progress=_progress,
+                        async_sources=set(args.async_sources))
     summary = runner.replay() if args.replay else runner.sync()
     cursor.close()
     log.close()
     print(f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
-          f"items={summary.n_items}")
-    return 0
+          f"items={summary.n_items} failed={summary.n_failed}")
+    for document_id, reason in summary.failed:
+        print(f"  FAILED {document_id}: {reason}")
+    return 2 if summary.n_failed else 0
 
 
 def _cmd_run(args) -> int:
@@ -217,6 +222,7 @@ def main(argv=None) -> int:
     py.add_argument("--bank", default=None)
     py.add_argument("--base-url", default=None)
     py.add_argument("--api-key", default=None)
+    py.add_argument("--timeout", type=float, default=None, help="per-upsert HTTP timeout (s)")
     py.add_argument("--replay", action="store_true", help="rebuild from offset 0")
     add_common(py)
     py.set_defaults(func=_cmd_sync)
@@ -226,6 +232,7 @@ def main(argv=None) -> int:
     pr.add_argument("--bank", default=None)
     pr.add_argument("--base-url", default=None)
     pr.add_argument("--api-key", default=None)
+    pr.add_argument("--timeout", type=float, default=None, help="per-upsert HTTP timeout (s)")
     pr.add_argument("--replay", action="store_true", help="rebuild from offset 0")
     pr.add_argument("--strict", action="store_true")
     pr.add_argument("--error-log", default=None)

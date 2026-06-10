@@ -90,3 +90,46 @@ def test_invalid_toml_raises(tmp_path):
     p = _write(tmp_path, "db = = =\n")
     with pytest.raises(ConfigError, match="invalid TOML"):
         load_config(p)
+
+
+def test_sink_async_sources_and_timeout(tmp_path):
+    p = _write(tmp_path, """
+[sink]
+provider = "hindsight"
+base_url = "http://h:8989"
+bank = "k"
+async_sources = ["claude-code"]
+timeout = 300
+""")
+    cfg = load_config(p)
+    assert cfg.sink.async_sources == ("claude-code",)
+    assert cfg.sink.timeout == 300.0
+
+
+def test_sink_async_sources_unknown_is_rejected(tmp_path):
+    p = _write(tmp_path, """
+[sink]
+provider = "hindsight"
+async_sources = ["claude_code"]
+""")
+    with pytest.raises(ConfigError, match="claude-code"):   # error lists the valid names
+        load_config(p)
+
+
+def test_sink_timeout_must_be_a_number(tmp_path):
+    p = _write(tmp_path, """
+[sink]
+provider = "hindsight"
+timeout = "soon"
+""")
+    with pytest.raises(ConfigError, match="timeout"):
+        load_config(p)
+
+
+def test_sink_async_sources_default_empty(tmp_path):
+    p = _write(tmp_path, """
+[sink]
+provider = "hindsight"
+""")
+    cfg = load_config(p)
+    assert cfg.sink.async_sources == () and cfg.sink.timeout is None

@@ -30,3 +30,8 @@ provider = "hindsight"
 base_url = "http://192.0.2.10:8989"
 bank     = "knowledge"
 api_key  = "YOUR_TOKEN_HERE"             # optional; omit for an unauthenticated sink
+# Sources whose (large) documents are submitted with async=true — Hindsight returns at once
+# and extracts in the background (recommended for claude-code, whose sessions are big; the
+# sink would otherwise block past `timeout`). Valid names: perplexity, chatgpt, claude-code.
+async_sources = ["claude-code"]
+timeout = 120                            # per-upsert HTTP timeout in seconds (default 120)

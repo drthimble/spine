@@ -119,3 +119,46 @@ def test_runner_cursor_independent_per_namespace(tmp_path):
     SinkRunner(log, cur, sink_a2, sink_name="hindsight").sync()
     assert sink_a2.calls == 0                      # nothing new for bank_a
     log.close(); cur.close()
+
+
+def test_async_flag_set_per_source(tmp_path):
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    ingest_path(Path("tests/fixtures/claude_code/linear.jsonl"),
+                source="claude-code", log=log, now=ING)
+    sink = FakeSink()
+    SinkRunner(log, CursorStore(db), sink, sink_name="hindsight",
+               async_sources={"claude-code"}).sync()
+    by_src = {}
+    for doc_id, is_async in sink.async_by_doc.items():
+        by_src.setdefault(doc_id.split(":", 1)[0], set()).add(is_async)
+    assert by_src["claude-code"] == {True}      # async source -> async_=True
+    assert by_src["perplexity"] == {False}      # others stay synchronous
+    log.close()
+
+
+class _FlakySink(FakeSink):
+    def __init__(self, fail_id, namespace=""):
+        super().__init__(namespace=namespace)
+        self.fail_id = fail_id
+
+    def upsert(self, doc, *, async_=False):
+        if doc.document_id == self.fail_id:
+            raise RuntimeError("boom")
+        super().upsert(doc, async_=async_)
+
+
+def test_one_failing_document_does_not_wedge_the_rest(tmp_path):
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(Path("tests/fixtures/chatgpt/forks.json"), source="chatgpt", log=log, now=ING)
+    docs = sorted({e.document_id for e in log.read(0)})
+    fail_id, other = docs[0], docs[1]
+    cur = CursorStore(db)
+    summary = SinkRunner(log, cur, _FlakySink(fail_id), sink_name="hindsight").sync()
+    assert summary.n_failed == 1 and summary.failed[0][0] == fail_id
+    # the failing document blocked the cursor but NOT the healthy one
+    s2 = SinkRunner(log, cur, FakeSink(), sink_name="hindsight").sync()
+    assert s2.n_new_events > 0          # cursor was held -> events are re-read next run
+    log.close(); cur.close()

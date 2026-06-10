@@ -24,6 +24,8 @@ class SinkConfig:
     base_url: str | None = None
     bank: str | None = None
     api_key: str | None = None
+    async_sources: tuple[str, ...] = ()   # source names projected async (e.g. ("claude-code",))
+    timeout: float | None = None          # per-upsert HTTP timeout in seconds (default 120)
 
 
 @dataclass(frozen=True)
@@ -72,7 +74,20 @@ def load_config(path) -> Config:
         s = data["sink"]
         if not isinstance(s, dict):
             raise ConfigError("[sink] must be a table")
+        async_sources = s.get("async_sources", [])
+        if not isinstance(async_sources, list) or not all(isinstance(x, str) for x in async_sources):
+            raise ConfigError("[sink] async_sources must be a list of source names")
+        for src in async_sources:
+            if src not in NORMALIZERS:
+                raise ConfigError(
+                    f"[sink] async_sources: unknown source {src!r}; "
+                    f"valid: {', '.join(sorted(NORMALIZERS))}")
+        timeout = s.get("timeout")
+        if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float))):
+            raise ConfigError("[sink] timeout must be a number (seconds)")
         sink = SinkConfig(provider=s.get("provider"), base_url=s.get("base_url"),
-                          bank=s.get("bank"), api_key=s.get("api_key"))
+                          bank=s.get("bank"), api_key=s.get("api_key"),
+                          async_sources=tuple(async_sources),
+                          timeout=float(timeout) if timeout is not None else None)
 
     return Config(db=db, knowledge=knowledge, sink=sink)

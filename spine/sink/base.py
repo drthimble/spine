@@ -18,9 +18,11 @@ class SinkDocument:
 class Sink(Protocol):
     """Per-provider seam (analog of normalizer.Normalizer). A provider implements
     upsert: write/replace one document under its document_id. `namespace` is the provider's
-    cursor sub-identity (e.g. a Hindsight bank); '' for sinks without a sub-target."""
+    cursor sub-identity (e.g. a Hindsight bank); '' for sinks without a sub-target.
+    `async_` is a per-document hint to submit without blocking on processing (the runner
+    sets it for sources listed in [sink].async_sources)."""
     namespace: str
-    def upsert(self, doc: SinkDocument) -> None: ...
+    def upsert(self, doc: SinkDocument, *, async_: bool = False) -> None: ...
 
 
 class FakeSink:
@@ -29,8 +31,10 @@ class FakeSink:
     def __init__(self, namespace: str = "") -> None:
         self.namespace = namespace
         self.docs: dict[str, str] = {}
+        self.async_by_doc: dict[str, bool] = {}   # records the async_ flag per upsert
         self.calls = 0
 
-    def upsert(self, doc: SinkDocument) -> None:
+    def upsert(self, doc: SinkDocument, *, async_: bool = False) -> None:
         self.docs[doc.document_id] = doc.content
+        self.async_by_doc[doc.document_id] = async_
         self.calls += 1
