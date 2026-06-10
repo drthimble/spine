@@ -36,6 +36,17 @@ def test_detect_false_for_unrelated_json():
     assert not ClaudeCodeNormalizer().detect(None, '{"foo": "bar"}')
 
 
+def test_detect_true_when_first_line_is_metadata_without_uuid():
+    # Real sessions often start with a queue-operation/mode record carrying only
+    # sessionId+type (no uuid/message). detect must still recognize the file.
+    meta = ('{"type":"queue-operation",'
+            '"sessionId":"55555555-5555-5555-5555-555555555555","operation":"flush"}')
+    real = ('{"type":"user","sessionId":"55555555-5555-5555-5555-555555555555",'
+            '"uuid":"u1","parentUuid":null,"timestamp":"2026-06-05T10:00:00.000Z",'
+            '"message":{"role":"user","content":"Hi"}}')
+    assert ClaudeCodeNormalizer().detect(None, meta + "\n" + real)
+
+
 def _parse(name):
     return list(ClaudeCodeNormalizer().parse(FIX / name, _text(name)))
 

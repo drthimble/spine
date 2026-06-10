@@ -135,8 +135,9 @@ class ClaudeCodeNormalizer:
         d = _first_json_line(text)
         if d is None:
             return False
-        return ("sessionId" in d and "uuid" in d and "type" in d
-                and ("message" in d or "isSidechain" in d))
+        # sessionId + type are present on EVERY record type (incl. leading
+        # queue-operation/mode metadata); the file's first line is enough to recognize it.
+        return "sessionId" in d and "type" in d
 
     def parse(self, path: Path | None, text: str) -> Iterator[RawEvent]:
         source_file = path.name if path is not None else ""
