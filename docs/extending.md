@@ -52,6 +52,9 @@ NORMALIZERS = {"perplexity": PerplexityNormalizer(), "yourformat": YourNormalize
 true/false; golden `parse` (assert the `(role, content)` sequence); `document_id` stable across
 trivial drift; and an end-to-end growth/fork check by ingesting real export fixtures.
 
+> Real example of a JSONL, line-per-record source with defensive parsing and a
+> `**/*.jsonl` discovery glob: `spine/normalizer/claude_code.py` (Claude Code sessions).
+
 ---
 
 ## Adding a Sink (a new memory provider, e.g. Honcho)

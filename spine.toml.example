@@ -7,7 +7,7 @@ db = "spine.db"
 
 # Knowledge folders to import. Each entry: a path (folder or file) + its format.
 # A folder is scanned by the format's discovery glob (perplexity: *.md,
-# chatgpt: conversations.json).
+# chatgpt: conversations.json, claude-code: **/*.jsonl).
 [[knowledge]]
 path   = "/abs/path/to/perplexity-exports"
 format = "perplexity"
@@ -15,6 +15,10 @@ format = "perplexity"
 [[knowledge]]
 path   = "/abs/path/to/chatgpt-export"   # folder containing conversations.json
 format = "chatgpt"
+
+[[knowledge]]
+path   = "/Users/me/.claude/projects"     # a project folder, or the whole projects root
+format = "claude-code"                     # main session <id>.jsonl; subagents skipped
 
 # Memory sink (the brain to project into). Required for `sync`/`run` unless passed as flags.
 [sink]

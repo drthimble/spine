@@ -51,6 +51,22 @@ Code: `spine/` (`schema` +`RawEvent`-Lineage, `ingest` +`build_events`, `normali
 
 Code: `spine/normalizer/chatgpt.py` + `__init__`-Registry + `tests/fixtures/chatgpt/` + `test_normalizer_chatgpt`/`test_ingest_chatgpt`. Commits `e7ae707`..HEAD (6 Tasks, TDD, subagent-driven). **Spec `docs/specs/2026-06-06-chatgpt-normalizer-design.md`**, **Plan `docs/plans/2026-06-06-chatgpt-normalizer.md`**.
 
+**Claude-Code-Normalizer (Bulk-Import) — ✅ ABGESCHLOSSEN (2026-06-10):**
+- ✅ **Dritter Normalizer.** `spine/normalizer/claude_code.py` liest Claude-Code-Session-JSONL
+  (`~/.claude/projects/<encoded>/<id>.jsonl`) als **conversation-only** Events + generierte
+  `.md`-Artefakte. Threading via nächstem behaltenem `parentUuid`-Vorfahr; Anker = `sessionId`.
+- ✅ **Empirisch fundiert** (597 reale Sessions, v2.1.119–2.1.165): separate Subagent-Dateien
+  (per `detect` abgewiesen), keine `summary`-Records, kein Offset-Tailing.
+- ✅ **conversation-only:** User-Prompts + Assistant-Text; `thinking`/`tool_use`/`tool_result`/
+  System raus (kein Secret-Scan nötig). `.md`-`Write` → Artefakt-Event. `attachment type:file`
+  → User-Event mit dreischichtigem Bild-/Binär-Guard. Pastes implizit über den User-String.
+- ✅ Defensiv: unbekannte `type`s + partielle letzte Zeile toleriert; Forks = every-fork-wins.
+
+Code: `spine/normalizer/claude_code.py` + `__init__`-Registry + `tests/fixtures/claude_code/` +
+`tests/test_normalizer_claude_code.py` + `tests/test_ingest_claude_code.py`. Spec:
+`docs/specs/2026-06-10-claude-code-normalizer-design.md`. Plan:
+`docs/plans/2026-06-10-claude-code-normalizer.md`.
+
 **Config-getriebene Import-/Sync-Ergonomie (die "kleinen Features") — ✅ ABGESCHLOSSEN (2026-06-08): 128 Tests grün, je Task Spec- + Quality-Review + Final-Review, auf `main` + Forgejo gemergt (`1f4830f`):**
 - ✅ **ChatGPT-Ordner-Auto-Detect:** neues `files_glob`-Attribut am `Normalizer`-Protocol (perplexity `*.md`, chatgpt `conversations.json`) steuert `ingest._iter_files` — `--source chatgpt` darf jetzt auf den **Ordner** zeigen (findet `conversations.json`, fremde Geschwister bleiben draußen), wie Perplexity. **Kein Eingriff in Schema/SSOT/Sink-Kern** (byte-gleich per `git diff` verifiziert).
 - ✅ **`spine.toml`-Config (stdlib `tomllib`, neues `spine/config.py`):** `db`, `[[knowledge]]`-Liste (`path`+`format`), `[sink]` (provider/base_url/bank/api_key). Auto-Quelle `./spine.toml`, Override `--config PATH` (**auf allen** Kommandos); explizit fehlender `--config`-Pfad = Hartfehler, fehlendes Default-`./spine.toml` = ok (Config optional). Präzedenz **Flag > Config > (nur `db` Default `spine.db`; provider/base_url/bank/knowledge → sauberer rc-2-Fehler; api_key optional = no-auth)**. Unbekanntes `format`/`provider` → rc 2 mit „valid: …".
