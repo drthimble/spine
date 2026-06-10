@@ -116,3 +116,24 @@ bleibt klein (nur rebuildbare Projektionen exponiert, nie die SSOT).
 **Noch offen (für den Bau-Zyklus):** Auth am Gateway (Bearer) zusätzlich zum Filter;
 Drift-Guard *block* vs *warn*; native Pass-Through final gegen das **live** `/mcp`-`tools/list`
 verifizieren (die REST-API driftete bereits — Ground Truth prüfen, nicht annehmen).
+
+## Vereinfachung (2026-06-10): Client-seitige Tool-Restriction statt Proxy (lokal/persönlich)
+
+**Befund:** MCP-Clients können Write-Tools selbst deaktivieren — der content-aware Proxy
+(Approach A) ist für **eigene/lokale** Clients dann nicht nötig; eine **README-Erklärung reicht**.
+- **OpenWebUI:** Config → MCP Tools → *restrict tools* → Hindsight-Writes `retain` + `sync-retain`
+  deaktivieren; `recall`/`reflect` (Reads) bleiben.
+- Deckt die **Kern-Sorge** des Specs (Level 1: die AI sieht Write-Tools nie → kein
+  „irritierte-AI"-Theater) — **sofern** die Restriction die Tools aus der `tools/list`-Sicht des
+  Modells *entfernt* (verifizieren: entfernt vs. nur Call-Block).
+
+**Caveat — Convenience, nicht Erzwingung:** Das ist **best-effort pro konfiguriertem Client**, NICHT
+das oben geforderte *erzwungene* Single-Writer. Ein fehlkonfigurierter/neuer/externer Client kann
+`retain` weiter direkt aufrufen (der Server akzeptiert es). **Lokal vertretbar** (Proportionalität:
+Brains sind replay-rebuildbar, die SSOT liegt nie auf dieser Fläche → kleiner Blast-Radius).
+**Server-seitige Erzwingung (Proxy/Approach A) erst bei untrusted/externer Exposition.**
+
+**Pro-Client prüfen:** OpenWebUI ✓. **Claude (Desktop/Web) — verifizieren** (per-Tool-Toggle pro
+Connector?), da Haupt-Client; fehlt das Toggle, bleibt für Claude nur Proxy oder „mit dem sichtbaren
+Write-Tool leben". → **Approach A bleibt für die externe Stufe in der Tasche; jetzt: README +
+Client-Restriction.**
