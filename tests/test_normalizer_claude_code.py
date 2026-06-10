@@ -97,3 +97,34 @@ def test_cyclic_parentuuid_does_not_hang():
     assert len(evs) == 2
     # the cycle is broken -> at least one node is treated as a root
     assert any(e.parent_key is None for e in evs)
+
+
+MESSY_SID = "66666666-6666-6666-6666-666666666666"
+
+
+def test_messy_drops_thinking_system_toolresult_and_unknown():
+    evs = _parse("messy.jsonl")
+    kept_uuids = {e.meta["uuid"] for e in evs}
+    # s1 (system), t1 (tool_result user), qo1 (queue-operation) never produce events
+    assert "s1" not in kept_uuids
+    assert "t1" not in kept_uuids
+    assert "qo1" not in kept_uuids
+
+
+def test_messy_assistant_text_excludes_thinking_and_tooluse():
+    evs = _parse("messy.jsonl")
+    a1 = next(e for e in evs if e.meta["uuid"] == "a1" and not e.meta.get("artifact"))
+    assert a1.content == "Answer with code"
+
+
+def test_messy_relinks_assistant_across_dropped_system():
+    evs = _parse("messy.jsonl")
+    a1 = next(e for e in evs if e.meta["uuid"] == "a1" and not e.meta.get("artifact"))
+    # a1.parentUuid is s1 (dropped); it relinks to the nearest kept ancestor u1
+    assert a1.parent_key == f"{MESSY_SID}:u1"
+
+
+def test_messy_partial_last_line_is_skipped():
+    evs = _parse("messy.jsonl")
+    assert all(e.meta["uuid"] != "u3" for e in evs)
+    assert all("truncat" not in e.content for e in evs)
