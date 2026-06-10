@@ -6,6 +6,9 @@ __pycache__/
 # Real, private source exports used only to derive authentic *synthetic* fixtures.
 # Never commit real chats/content. Anything under examples/local-only-* stays local.
 examples/local-only-*/
+# Claude-Code project dirs dropped in verbatim (URL-encoded path as folder name,
+# e.g. examples/-Users-me-PycharmProjects-Foo). Real sessions — never commit.
+examples/-Users-*/
 
 # Local config: holds a token + private paths. Commit spine.toml.example instead.
 spine.toml
