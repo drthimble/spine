@@ -35,3 +35,33 @@ def test_forks_enumerate_two_branches():
     branches = enumerate_branches(evs)
     assert len(branches) == 2
     assert {b.turns[-1].content for b in branches} == {"Answer A", "Answer B"}
+
+
+def test_dir_ingest_finds_sessions_and_rejects_subagents(tmp_path):
+    log = EventLog(tmp_path / "t.db")
+    summary = ingest_path(FIX, source="claude-code", log=log, now=ING)
+    # linear.jsonl, messy.jsonl, forks.jsonl accepted; subagents/agent-*.jsonl rejected
+    assert summary.n_files == 4
+    assert summary.n_rejected == 1
+    assert any("subagents" in path or "agent-" in path for path, _ in summary.rejected)
+    assert summary.n_new > 0
+    log.close()
+
+
+def test_reingest_is_noop(tmp_path):
+    log = EventLog(tmp_path / "t.db")
+    s1 = ingest_path(FIX / "linear.jsonl", source="claude-code", log=log, now=ING)
+    s2 = ingest_path(FIX / "linear.jsonl", source="claude-code", log=log, now=ING)
+    assert s1.n_new == 4 and s2.n_new == 0
+    log.close()
+
+
+def test_cli_ingest_then_stats(tmp_path, capsys):
+    db = tmp_path / "db"
+    rc = main(["ingest", str(FIX / "linear.jsonl"), "--source", "claude-code", "--db", str(db)])
+    assert rc == 0
+    assert "n_new=4" in capsys.readouterr().out
+    rc = main(["stats", "--db", str(db)])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "count=4" in out and "claude-code" in out
