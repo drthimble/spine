@@ -3,8 +3,11 @@ from pathlib import Path
 
 from spine.normalizer.claude_code import ClaudeCodeNormalizer
 from spine.normalizer import NORMALIZERS
+from spine.schema import compute_document_id
 
 FIX = Path(__file__).parent / "fixtures" / "claude_code"
+
+LINEAR_SID = "55555555-5555-5555-5555-555555555555"
 
 
 def _text(name):
@@ -31,3 +34,48 @@ def test_detect_false_for_markdown():
 
 def test_detect_false_for_unrelated_json():
     assert not ClaudeCodeNormalizer().detect(None, '{"foo": "bar"}')
+
+
+def _parse(name):
+    return list(ClaudeCodeNormalizer().parse(FIX / name, _text(name)))
+
+
+def test_linear_role_and_content_sequence():
+    evs = _parse("linear.jsonl")
+    assert [e.role for e in evs] == ["user", "assistant", "user", "assistant"]
+    # the thinking block on a1 is dropped; only the text survives
+    assert [e.content for e in evs] == [
+        "First question", "First answer", "Second question", "Second answer"]
+
+
+def test_linear_key_and_parent_chain():
+    evs = _parse("linear.jsonl")
+    keys = [e.key for e in evs]
+    assert keys == [f"{LINEAR_SID}:u1", f"{LINEAR_SID}:a1",
+                    f"{LINEAR_SID}:u2", f"{LINEAR_SID}:a2"]
+    assert [e.parent_key for e in evs] == [None] + keys[:-1]
+
+
+def test_linear_document_id_anchored_on_session_id():
+    evs = _parse("linear.jsonl")
+    expected = compute_document_id("claude-code", LINEAR_SID)
+    assert all(e.document_id == expected for e in evs)
+
+
+def test_linear_timestamps_from_record_timestamp():
+    evs = _parse("linear.jsonl")
+    assert all(e.ts_source == "original" for e in evs)
+    assert evs[0].ts == "2026-06-05T10:00:00.000Z"
+
+
+def test_linear_meta_fields():
+    evs = _parse("linear.jsonl")
+    m = evs[1].meta  # a1
+    assert m["sessionId"] == LINEAR_SID
+    assert m["uuid"] == "a1"
+    assert m["parentUuid"] == "u1"
+    assert m["version"] == "2.1.161"
+    assert m["cwd"] == "/Users/me/proj"
+    assert m["gitBranch"] == "main"
+    assert m["source_file"] == "linear.jsonl"
+    assert m["record_type"] == "assistant"
