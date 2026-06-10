@@ -259,3 +259,23 @@ def test_thinking_only_assistant_emits_nothing_and_relinks():
     evs = list(ClaudeCodeNormalizer().parse(None, text))
     assert [e.meta["uuid"] for e in evs] == ["u1", "u2"]   # a1 (thinking-only) emits nothing
     assert evs[1].parent_key == evs[0].key                  # u2 relinks past a1 to u1
+
+
+def test_duplicate_uuid_drift_keeps_first_no_crash():
+    # drift guard: two records sharing a uuid must not produce a duplicate key
+    # (which would reject the whole file via build_events). Keep first, drop later.
+    import json as _json
+    from spine.ingest import build_events
+    sid = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+    recs = [
+        {"type": "user", "sessionId": sid, "uuid": "dup", "parentUuid": None,
+         "timestamp": "2026-06-05T10:00:00.000Z",
+         "message": {"role": "user", "content": "first"}},
+        {"type": "user", "sessionId": sid, "uuid": "dup", "parentUuid": None,
+         "timestamp": "2026-06-05T10:00:01.000Z",
+         "message": {"role": "user", "content": "second (duplicate uuid)"}},
+    ]
+    text = "\n".join(_json.dumps(r) for r in recs)
+    raws = list(ClaudeCodeNormalizer().parse(None, text))
+    assert [r.content for r in raws] == ["first"]   # first kept, duplicate dropped
+    build_events(raws, "2026-06-10T00:00:00+00:00")  # must not raise duplicate-key

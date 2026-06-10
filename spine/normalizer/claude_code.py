@@ -153,10 +153,12 @@ class ClaudeCodeNormalizer:
                 continue  # skip a malformed line (partial last line / version drift)
             if not isinstance(d, dict):
                 continue
-            records.append(d)
             u = d.get("uuid")
             if isinstance(u, str):
+                if u in by_uuid:
+                    continue  # drift guard: duplicate uuid -> keep first, drop later
                 by_uuid[u] = d
+            records.append(d)
 
         session_id = next((r.get("sessionId") for r in records
                            if isinstance(r.get("sessionId"), str)), None)

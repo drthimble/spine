@@ -50,7 +50,7 @@ recall) lives inside the brains. The Spine only normalizes, stores, and moves da
 |---|---|
 | `spine/schema.py` | Canonical `Event`/`RawEvent`; content-hash identity (a `prev_id` **hash-chain**); `document_id` anchor; NFC normalization; `finalize`, `validate_event`. |
 | `spine/log.py` | `EventLog` — append-only SQLite SSOT. `append` (idempotent), `read(from_offset)`, `events_for_document`, `stats`. WAL + immutability triggers. |
-| `spine/normalizer/` | `base.py` = `Normalizer` Protocol; `perplexity.py` = the Perplexity impl; `__init__.py` = `NORMALIZERS` registry. |
+| `spine/normalizer/` | `base.py` = `Normalizer` Protocol; `perplexity.py` / `chatgpt.py` / `claude_code.py` = the per-source impls; `__init__.py` = `NORMALIZERS` registry. |
 | `spine/ingest.py` | Generic ingest engine: drives a normalizer, threads `prev_id` per file, per-file atomicity, idempotent append. |
 | `spine/export.py` | JSONL export + import (round-trip restore — the only delete/correct path under append-only). |
 | `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine; `cursor.py`/`branches.py`/`render.py` = generic helpers; `hindsight.py` = the Hindsight provider; `__init__.py` = `SINK_BUILDERS` registry. |
