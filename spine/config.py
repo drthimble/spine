@@ -47,8 +47,14 @@ def load_config(path) -> Config:
         raise ConfigError(f"invalid TOML in {p}: {exc}") from exc
 
     db = data.get("db")
-    if db is not None and not isinstance(db, str):
-        raise ConfigError("`db` must be a string")
+    if db is not None:
+        if not isinstance(db, str):
+            raise ConfigError("`db` must be a string")
+        # The SSOT is state that belongs next to its config: resolve a relative `db`
+        # against the config file's directory (~ expanded, absolute kept) so spine.toml
+        # is cwd-independent. ([[knowledge]] paths stay as-given — see spine.toml.example.)
+        q = Path(db).expanduser()
+        db = str(q if q.is_absolute() else p.resolve().parent / q)
 
     knowledge: list[KnowledgeEntry] = []
     for i, entry in enumerate(data.get("knowledge", []), start=1):

@@ -3,6 +3,9 @@
 # the location with --config PATH.
 
 # Path/name of the SQLite SSOT. Built-in default: knowledge/spine.db (gitignored).
+# A relative `db` is resolved against THIS config file's directory (so spine.toml is
+# cwd-independent). [[knowledge]] paths below are relative to the current directory —
+# run commands from the repo root, or use absolute paths.
 db = "knowledge/spine.db"
 
 # Knowledge folders to import. Each entry: a path (folder or file) + its format.

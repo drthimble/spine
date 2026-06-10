@@ -29,13 +29,25 @@ bank = "knowledge"
 api_key = "tok"
 """)
     cfg = load_config(p)
-    assert cfg.db == "my.db"
+    assert cfg.db == str(p.resolve().parent / "my.db")   # relative db anchored to config dir
     assert cfg.knowledge == [
-        KnowledgeEntry(path="/data/ppx", format="perplexity"),
+        KnowledgeEntry(path="/data/ppx", format="perplexity"),   # absolute paths kept as-is
         KnowledgeEntry(path="/data/gpt", format="chatgpt"),
     ]
     assert cfg.sink == SinkConfig(provider="hindsight", base_url="http://host:8989",
                                   bank="knowledge", api_key="tok")
+
+
+def test_relative_db_anchored_to_config_dir(tmp_path):
+    p = _write(tmp_path, 'db = "knowledge/spine.db"\n')
+    assert load_config(p).db == str(p.resolve().parent / "knowledge" / "spine.db")
+
+
+def test_absolute_and_tilde_db_not_reanchored(tmp_path):
+    assert load_config(_write(tmp_path, 'db = "/abs/x.db"\n')).db == "/abs/x.db"
+    from pathlib import Path
+    expanded = load_config(_write(tmp_path, 'db = "~/x.db"\n')).db
+    assert expanded == str(Path("~/x.db").expanduser())   # ~ expanded, not anchored
 
 
 def test_missing_file_raises(tmp_path):
