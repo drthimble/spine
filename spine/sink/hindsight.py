@@ -8,8 +8,9 @@ from spine.sink.base import SinkDocument
 
 
 class HindsightSink:
-    """Hindsight memory-bank provider. upsert => POST one item with async=false;
-    Hindsight replaces on document_id (verified — see spike/RESULTS.md)."""
+    """Hindsight memory-bank provider. upsert => POST one item (async per the async_ flag:
+    true returns immediately + extracts in the background); Hindsight replaces on
+    document_id (verified — see spike/RESULTS.md)."""
 
     def __init__(self, base_url: str, bank: str, api_key: str | None = None,
                  timeout: float = 120.0) -> None:

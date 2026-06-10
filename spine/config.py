@@ -83,8 +83,9 @@ def load_config(path) -> Config:
                     f"[sink] async_sources: unknown source {src!r}; "
                     f"valid: {', '.join(sorted(NORMALIZERS))}")
         timeout = s.get("timeout")
-        if timeout is not None and (isinstance(timeout, bool) or not isinstance(timeout, (int, float))):
-            raise ConfigError("[sink] timeout must be a number (seconds)")
+        if timeout is not None and (isinstance(timeout, bool)
+                                    or not isinstance(timeout, (int, float)) or timeout <= 0):
+            raise ConfigError("[sink] timeout must be a positive number (seconds)")
         sink = SinkConfig(provider=s.get("provider"), base_url=s.get("base_url"),
                           bank=s.get("bank"), api_key=s.get("api_key"),
                           async_sources=tuple(async_sources),

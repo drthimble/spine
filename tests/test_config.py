@@ -116,14 +116,11 @@ async_sources = ["claude_code"]
         load_config(p)
 
 
-def test_sink_timeout_must_be_a_number(tmp_path):
-    p = _write(tmp_path, """
-[sink]
-provider = "hindsight"
-timeout = "soon"
-""")
-    with pytest.raises(ConfigError, match="timeout"):
-        load_config(p)
+def test_sink_timeout_must_be_a_positive_number(tmp_path):
+    for bad in ('"soon"', "0", "-5", "true"):
+        p = _write(tmp_path, f'[sink]\nprovider = "hindsight"\ntimeout = {bad}\n')
+        with pytest.raises(ConfigError, match="timeout"):
+            load_config(p)
 
 
 def test_sink_async_sources_default_empty(tmp_path):

@@ -124,7 +124,8 @@ def _fill_sink_args(args) -> int | None:
     args.base_url = pick(args.base_url, "base_url")
     args.bank = pick(args.bank, "bank")
     args.api_key = pick(args.api_key, "api_key")
-    args.timeout = pick(getattr(args, "timeout", None), "timeout") or 120.0
+    _timeout = pick(getattr(args, "timeout", None), "timeout")
+    args.timeout = _timeout if _timeout is not None else 120.0
     args.async_sources = tuple(sink.async_sources) if sink is not None else ()
 
     missing = [name for name, val in (("provider", args.provider),
