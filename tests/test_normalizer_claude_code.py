@@ -279,3 +279,20 @@ def test_duplicate_uuid_drift_keeps_first_no_crash():
     raws = list(ClaudeCodeNormalizer().parse(None, text))
     assert [r.content for r in raws] == ["first"]   # first kept, duplicate dropped
     build_events(raws, "2026-06-10T00:00:00+00:00")  # must not raise duplicate-key
+
+
+def test_artifact_exts_are_configurable():
+    # the registry uses the .md default; a custom-exts instance captures more.
+    import json as _json
+    sid = "dddddddd-dddd-dddd-dddd-dddddddddddd"
+    rec = {"type": "assistant", "sessionId": sid, "uuid": "a", "parentUuid": None,
+           "timestamp": "2026-06-05T10:00:00.000Z",
+           "message": {"role": "assistant", "content": [
+               {"type": "tool_use", "name": "Write",
+                "input": {"file_path": "/x/notes.txt", "content": "plain notes"}}]}}
+    text = _json.dumps(rec)
+    assert not any(e.meta.get("artifact") for e in ClaudeCodeNormalizer().parse(None, text))
+    nz = ClaudeCodeNormalizer(artifact_exts=(".md", ".txt"))
+    arts = [e for e in nz.parse(None, text) if e.meta.get("artifact")]
+    assert [a.meta["file_path"] for a in arts] == ["/x/notes.txt"]
+    assert arts[0].content == "plain notes"
