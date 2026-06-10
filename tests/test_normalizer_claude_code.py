@@ -178,3 +178,40 @@ def test_only_md_writes_become_artifacts_and_chain():
     main = next(e for e in evs if not e.meta.get("artifact"))
     assert arts[0].key == f"{sid}:a:art:0" and arts[0].parent_key == main.key
     assert arts[1].key == f"{sid}:a:art:1" and arts[1].parent_key == arts[0].key
+
+
+def test_messy_file_attachment_becomes_user_event():
+    evs = _parse("messy.jsonl")
+    att = next(e for e in evs if e.meta.get("attachment"))
+    assert att.role == "user"
+    assert att.content == "# Attached\n\nuser supplied content"
+    assert att.meta["filename"] == "notes.md"
+    assert att.meta["file_path"] == "/Users/me/Desktop/notes.md"
+    assert att.key == f"{MESSY_SID}:att1"
+    assert att.parent_key == f"{MESSY_SID}:u2"
+
+
+def test_messy_image_attachment_is_dropped_by_guard():
+    evs = _parse("messy.jsonl")
+    # att2 is a .png with a base64 payload -> no event, content never leaks
+    assert all(e.meta["uuid"] != "att2" for e in evs)
+    assert all("iVBORw0KGgo" not in e.content for e in evs)
+
+
+def test_attachment_guard_unit():
+    from spine.normalizer.claude_code import _attachment_text
+    ok = {"type": "file", "filename": "a.md",
+          "content": {"type": "text", "file": {"filePath": "/x/a.md", "content": "hello"}}}
+    assert _attachment_text(ok) == ("/x/a.md", "hello")
+    png = {"type": "file", "filename": "a.png",
+           "content": {"type": "text", "file": {"filePath": "/x/a.png", "content": "data"}}}
+    assert _attachment_text(png) is None                       # extension blocklist
+    nul = {"type": "file", "filename": "a.bin",
+           "content": {"type": "text", "file": {"filePath": "/x/a.bin", "content": "a\x00b"}}}
+    assert _attachment_text(nul) is None                       # NUL sniff
+    b64 = {"type": "file", "filename": "noext",
+           "content": {"type": "text", "file": {"filePath": "/x/noext",
+                                                "content": "QUJD" * 1000}}}
+    assert _attachment_text(b64) is None                       # whitespace-free sniff
+    assert _attachment_text({"type": "image"}) is None         # not a file
+    assert _attachment_text({"type": "file", "content": 123}) is None  # weird shape

@@ -56,6 +56,58 @@ def _write_artifacts(content) -> list[tuple[str, str]]:
     return out
 
 
+_BINARY_EXTS = {
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".ico",
+    ".pdf", ".zip", ".gz", ".tar", ".tgz", ".bz2", ".7z",
+    ".mp4", ".mov", ".mp3", ".wav", ".avi", ".bin", ".exe", ".dylib", ".so",
+    ".woff", ".woff2", ".ttf", ".otf",
+}
+
+
+def _looks_binary(s: str) -> bool:
+    """Cheap binary/base64 sniff: a NUL byte, or long text with ~no whitespace."""
+    if "\x00" in s:
+        return True
+    if len(s) >= 2000:
+        sample = s[:4000]
+        ws = sum(1 for c in sample if c.isspace())
+        if ws < len(sample) * 0.005:
+            return True
+    return False
+
+
+def _ext(path: str) -> str:
+    base = path.rsplit("/", 1)[-1]
+    return ("." + base.rsplit(".", 1)[-1].lower()) if "." in base else ""
+
+
+def _attachment_text(att) -> tuple[str, str] | None:
+    """Extract (file_path, text) from a `type:file` attachment, or None if not usable
+    text. Three-layer guard: try-exemption, extension blocklist, content sniff."""
+    try:
+        if not isinstance(att, dict) or att.get("type") != "file":
+            return None
+        content = att.get("content")
+        if isinstance(content, dict) and isinstance(content.get("file"), dict):
+            fobj = content["file"]
+            file_path = fobj.get("filePath") or att.get("filename") or ""
+            text = fobj.get("content")
+        elif isinstance(content, str):
+            file_path = att.get("filename") or att.get("displayPath") or ""
+            text = content
+        else:
+            return None
+        if not isinstance(text, str) or not text.strip():
+            return None
+        if _ext(file_path) in _BINARY_EXTS:
+            return None
+        if _looks_binary(text):
+            return None
+        return file_path, text
+    except Exception:
+        return None
+
+
 def _base_meta(d: dict, source_file: str) -> dict:
     return {
         "sessionId": d.get("sessionId"),
@@ -155,8 +207,7 @@ class ClaudeCodeNormalizer:
             child_anchor[u] = first_key
 
     def _emit(self, d: dict):
-        """(sub_key, role, content, extra_meta) per emitted event for this record.
-        Artifacts and attachments extend this in later tasks."""
+        """(sub_key, role, content, extra_meta) per emitted event for this record."""
         t = d.get("type")
         msg = d.get("message") or {}
         out = []
@@ -168,4 +219,11 @@ class ClaudeCodeNormalizer:
             for n, (fp, md) in enumerate(_write_artifacts(msg.get("content"))):
                 out.append((f":art:{n}", "assistant", md,
                             {"artifact": True, "tool": "Write", "file_path": fp}))
+        if t == "attachment":
+            got = _attachment_text(d.get("attachment"))
+            if got:
+                fp, atext = got
+                filename = (d.get("attachment") or {}).get("filename")
+                out.append(("", "user", atext,
+                            {"attachment": True, "file_path": fp, "filename": filename}))
         return out
