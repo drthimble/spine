@@ -96,6 +96,16 @@ python -m spine run             # both: ingest-all, then sync
 
 `spine.toml` is auto-read from the cwd (override with `--config PATH`); explicit flags win over it.
 
+### Getting the data to import
+
+| Source | Where to get it | Import as |
+|---|---|---|
+| **Perplexity** | Export **per chat** — each conversation saves as one Markdown file. Collect them in a folder. | `--source perplexity` · `format = "perplexity"` — point at the folder of `*.md` |
+| **ChatGPT** | Settings → **Data controls → Export data**; the emailed zip contains a single `conversations.json` with *all* chats. | `--source chatgpt` · `format = "chatgpt"` — point at the folder holding `conversations.json` |
+| **Claude Code** | Session logs live in `~/.claude/projects/<encoded-path>/<session-id>.jsonl`. ⚠️ Claude Code **deletes them after ~30 days** (a desktop update has wiped history before) — import promptly; this importer doubles as a backup. | `--source claude-code` · `format = "claude-code"` — point at one project folder or the whole `~/.claude/projects` |
+
+Each row is either a one-off `python -m spine ingest <path> --source <name>` or a `[[knowledge]]` block in `spine.toml` with that `format` (drop the data under `knowledge/<source>/`).
+
 Run the tests: `python -m pytest -q`.
 
 ## Documentation map

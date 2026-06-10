@@ -127,6 +127,9 @@ Code: `spine/config.py` (neu) + `normalizer/{base,perplexity,chatgpt}` (`files_g
 - per-Step-LLM: reflect-Override testen (bricht Reasoning den JSON-Output? Falls ja → reflect auf thinking-off).
 - Extraktion normalisiert nach Englisch — ggf. via Mission/Extraktionssprache steuern.
 - `/opt/data/pylibs` (leerer Altlast-Ordner im `hermes_data`-Volume) löschen.
+- **claude-code: `artifact_exts` über `spine.toml` exponieren** — aktuell nur Konstruktor-Seam (`ClaudeCodeNormalizer(artifact_exts=…)`, Default `.md`); volle Config-Verdrahtung berührt das Config-Schema → kleine Folgearbeit.
+- **claude-code Attachment-Guard `_looks_binary` tunen** — über-blockt langen whitespace-armen Text (minified JSON/CSV), unter-blockt kurzes/zeilen-gewrapptes Base64. Latent (0 im Korpus, Bilder=v2); Mitigation = Text-Endungs-Allowlist vor dem Sniff.
+- **No-Config-`DEFAULT_DB` ist cwd-relativ** (`knowledge/spine.db`); `EventLog` legt das Verzeichnis still an → Phantom-Leer-DB bei falschem cwd. Dokumentiert (aus Repo-Root ausführen); ggf. an Repo-Root verankern. (Config-`db` ist bereits an die Config-Datei verankert.)
 
 ## Wichtigste Arbeitsweise-Lektion aus Phase 0
 Hermes (und Agenten generell) **rationalisieren/„lügen" über ihre eigene Funktion.**
