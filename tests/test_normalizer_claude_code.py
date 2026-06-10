@@ -166,7 +166,7 @@ def test_messy_followup_user_threads_to_assistant_not_artifact():
 
 
 def test_only_md_writes_become_artifacts_and_chain():
-    # negative case (justifies the _ARTIFACT_EXTS guard) + multi-artifact chaining, in one
+    # negative case (justifies the artifact-extension guard) + multi-artifact chaining, in one
     # self-contained record: a .py Write and an Edit are excluded; two .md Writes chain.
     import json as _json
     sid = "88888888-8888-8888-8888-888888888888"

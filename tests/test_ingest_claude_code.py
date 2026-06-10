@@ -37,7 +37,7 @@ def test_forks_enumerate_two_branches():
     assert {b.turns[-1].content for b in branches} == {"Answer A", "Answer B"}
 
 
-def test_dir_ingest_finds_sessions_and_rejects_subagents(tmp_path):
+def test_dir_ingest_finds_sessions_and_skips_subagents(tmp_path):
     log = EventLog(tmp_path / "t.db")
     summary = ingest_path(FIX, source="claude-code", log=log, now=ING)
     # linear.jsonl, messy.jsonl, forks.jsonl accepted; subagents/agent-*.jsonl skipped
