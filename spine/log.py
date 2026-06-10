@@ -36,6 +36,8 @@ _COLUMNS = ("offset", "id", "source", "document_id", "prev_id", "role", "content
 
 class EventLog:
     def __init__(self, db_path: str | Path):
+        db_path = Path(db_path)
+        db_path.parent.mkdir(parents=True, exist_ok=True)  # default DB lives in knowledge/
         self._con = sqlite3.connect(str(db_path))
         self._con.execute("PRAGMA journal_mode=WAL")
         self._con.executescript(_DDL)

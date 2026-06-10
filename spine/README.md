@@ -3,10 +3,11 @@
 Deterministic, LLM-free pipeline: normalize source files → append-only SQLite SSOT.
 
 ## Usage
-    python -m spine ingest <file-or-dir> --source perplexity [--db spine.db] [--strict] [--error-log errors.log]
-    python -m spine export out.jsonl [--db spine.db]
-    python -m spine import dump.jsonl [--db spine.db]
-    python -m spine stats [--db spine.db]
+    # --db defaults to knowledge/spine.db (gitignored); the parent dir is created if missing.
+    python -m spine ingest <file-or-dir> --source perplexity [--db PATH] [--strict] [--error-log errors.log]
+    python -m spine export out.jsonl [--db PATH]
+    python -m spine import dump.jsonl [--db PATH]
+    python -m spine stats [--db PATH]
 
 Input files are never modified. Re-running is safe (content-hash idempotency).
 
@@ -17,6 +18,6 @@ content-hash id (so edited content stays consistent) and preserves `ts`/`ingeste
 it is all-or-nothing (a malformed or invalid line aborts the whole import).
 
 Normalizers live under `spine/normalizer/` — one module per source format
-(`perplexity.py` today); add new formats there and register them in
+(`perplexity.py`, `chatgpt.py`, `claude_code.py`); add new formats there and register them in
 `spine/normalizer/__init__.py`. See `docs/specs/2026-06-05-phase1-spine-design.md`
 for the design.

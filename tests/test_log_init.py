@@ -21,3 +21,10 @@ def test_init_is_idempotent(tmp_path):
     p = tmp_path / "spine.db"
     EventLog(p).close()
     EventLog(p).close()  # second open must not raise
+
+
+def test_init_creates_missing_parent_dirs(tmp_path):
+    # the default DB now lives in knowledge/ — opening must create a missing parent
+    p = tmp_path / "knowledge" / "spine.db"
+    EventLog(p).close()
+    assert p.exists()

@@ -67,6 +67,12 @@ Code: `spine/normalizer/claude_code.py` + `__init__`-Registry + `tests/fixtures/
 `docs/specs/2026-06-10-claude-code-normalizer-design.md`. Plan:
 `docs/plans/2026-06-10-claude-code-normalizer.md`.
 
+**`knowledge/`-Ordner-Konvention — ✅ (2026-06-10):** Import-Quellen + die Default-SSOT leben
+jetzt in `./knowledge/` (Ordner getrackt via `knowledge/README.md`, **Inhalt gitignored** —
+`knowledge/*` + `!README.md`, plus `*.db*`). DB-Default = `knowledge/spine.db` (`cli.DEFAULT_DB`);
+`EventLog` legt das Parent-Verzeichnis bei Bedarf an. `spine.toml.example`-`[[knowledge]]`-Pfade
+zeigen auf `knowledge/<source>/`. **`examples/` entfernt** (Demo-Daten → lokal nach `knowledge/`).
+
 **Config-getriebene Import-/Sync-Ergonomie (die "kleinen Features") — ✅ ABGESCHLOSSEN (2026-06-08): 128 Tests grün, je Task Spec- + Quality-Review + Final-Review, auf `main` + Forgejo gemergt (`1f4830f`):**
 - ✅ **ChatGPT-Ordner-Auto-Detect:** neues `files_glob`-Attribut am `Normalizer`-Protocol (perplexity `*.md`, chatgpt `conversations.json`) steuert `ingest._iter_files` — `--source chatgpt` darf jetzt auf den **Ordner** zeigen (findet `conversations.json`, fremde Geschwister bleiben draußen), wie Perplexity. **Kein Eingriff in Schema/SSOT/Sink-Kern** (byte-gleich per `git diff` verifiziert).
 - ✅ **`spine.toml`-Config (stdlib `tomllib`, neues `spine/config.py`):** `db`, `[[knowledge]]`-Liste (`path`+`format`), `[sink]` (provider/base_url/bank/api_key). Auto-Quelle `./spine.toml`, Override `--config PATH` (**auf allen** Kommandos); explizit fehlender `--config`-Pfad = Hartfehler, fehlendes Default-`./spine.toml` = ok (Config optional). Präzedenz **Flag > Config > (nur `db` Default `spine.db`; provider/base_url/bank/knowledge → sauberer rc-2-Fehler; api_key optional = no-auth)**. Unbekanntes `format`/`provider` → rc 2 mit „valid: …".

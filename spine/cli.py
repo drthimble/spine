@@ -12,7 +12,7 @@ from spine.normalizer import NORMALIZERS
 from spine.schema import NormalizationError
 from spine.sink import CursorStore, SINK_BUILDERS, SinkRunner
 
-DEFAULT_DB = "spine.db"
+DEFAULT_DB = "knowledge/spine.db"
 DEFAULT_CONFIG = "spine.toml"
 
 

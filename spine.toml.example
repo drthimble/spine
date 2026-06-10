@@ -2,22 +2,23 @@
 # (it holds a token + private paths). All commands auto-read ./spine.toml; override
 # the location with --config PATH.
 
-# Path/name of the SQLite SSOT. Only field with a built-in default (spine.db).
-db = "spine.db"
+# Path/name of the SQLite SSOT. Built-in default: knowledge/spine.db (gitignored).
+db = "knowledge/spine.db"
 
 # Knowledge folders to import. Each entry: a path (folder or file) + its format.
 # A folder is scanned by the format's discovery glob (perplexity: *.md,
 # chatgpt: conversations.json, claude-code: **/*.jsonl).
+# Convention: drop import sources into ./knowledge/<source>/ (contents are gitignored).
 [[knowledge]]
-path   = "/abs/path/to/perplexity-exports"
+path   = "knowledge/perplexity"          # Perplexity *.md exports
 format = "perplexity"
 
 [[knowledge]]
-path   = "/abs/path/to/chatgpt-export"   # folder containing conversations.json
+path   = "knowledge/chatgpt-export"      # folder containing conversations.json
 format = "chatgpt"
 
 [[knowledge]]
-path   = "/Users/me/.claude/projects"     # a project folder, or the whole projects root
+path   = "knowledge/claude-code"          # Claude Code *.jsonl (or point at ~/.claude/projects)
 format = "claude-code"                     # main session <id>.jsonl; subagents skipped
 
 # Memory sink (the brain to project into). Required for `sync`/`run` unless passed as flags.

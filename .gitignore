@@ -3,12 +3,16 @@
 __pycache__/
 *.pyc
 
-# Real, private source exports used only to derive authentic *synthetic* fixtures.
-# Never commit real chats/content. Anything under examples/local-only-* stays local.
-examples/local-only-*/
-# Claude-Code project dirs dropped in verbatim (URL-encoded path as folder name,
-# e.g. examples/-Users-me-PycharmProjects-Foo). Real sessions — never commit.
-examples/-Users-*/
+# Knowledge folder: import sources (examples in dev, bulk-import data in prod) plus
+# the default SQLite SSOT. The folder is tracked (knowledge/README.md) but its contents
+# stay local — never commit chats/content. Real sessions/exports go in subfolders here.
+knowledge/*
+!knowledge/README.md
+
+# SQLite SSOT is a rebuildable projection, never committed (default: knowledge/spine.db).
+*.db
+*.db-wal
+*.db-shm
 
 # Local config: holds a token + private paths. Commit spine.toml.example instead.
 spine.toml

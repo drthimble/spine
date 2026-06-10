@@ -76,10 +76,11 @@ per-provider `Sink`). See [`docs/extending.md`](docs/extending.md).
 
 ```bash
 # (run from the repo root — the `spine/` package sits there, so `python -m spine` just works)
-python -m spine ingest path/to/exports --source perplexity --db spine.db   # file or dir
-python -m spine stats  --db spine.db
-python -m spine export dump.jsonl --db spine.db        # faithful raw dump (all branches)
-python -m spine import dump.jsonl --db fresh.db        # round-trip restore into a new DB
+# The SSOT defaults to knowledge/spine.db (gitignored); pass --db to override.
+python -m spine ingest knowledge/perplexity --source perplexity   # file or dir
+python -m spine stats
+python -m spine export dump.jsonl                      # faithful raw dump (all branches)
+python -m spine import dump.jsonl --db knowledge/fresh.db   # round-trip restore into a new DB
 
 # project the SSOT into a memory brain (replace-upserts one doc per conversation branch):
 python -m spine sync --provider hindsight --bank knowledge \
