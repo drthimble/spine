@@ -78,7 +78,11 @@ _VALID_TS_SOURCE = {"original", "ingest"}
 
 
 def finalize(raw: RawEvent, prev_id: str | None, ingested_at: str) -> Event:
-    content = nfc(raw.content)
+    # NFC-canonicalize, then drop NUL bytes: a NUL is never meaningful text, and a downstream
+    # store may reject it (Hindsight's Postgres backend raises asyncpg
+    # UntranslatableCharacterError). Strip it at this single ingest seam so the SSOT never holds
+    # one; the id below is hashed from the cleaned content.
+    content = nfc(raw.content).replace("\x00", "")
     ts = raw.ts if raw.ts else ingested_at
     return Event(
         id=content_hash_id(raw.source, raw.document_id, raw.role, content, prev_id),

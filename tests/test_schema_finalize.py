@@ -33,6 +33,16 @@ def test_finalize_nfc_normalizes_content():
     assert decomposed.id == precomposed.id        # and hashed equal
 
 
+def test_finalize_strips_nul_bytes_from_content():
+    # A NUL byte (e.g. binary tool output captured in a session) survives NFC, but Postgres --
+    # the Hindsight sink's store -- rejects it (json.dumps emits it as a \\u0000 escape ->
+    # asyncpg UntranslatableCharacterError -> retain 500). NUL is never meaningful text, so
+    # finalize strips it at the ingest seam and the id is hashed from the cleaned content.
+    ev = finalize(_raw("before\x00after"), prev_id=None, ingested_at=ING)
+    assert "\x00" not in ev.content and ev.content == "beforeafter"
+    assert ev.id == content_hash_id("perplexity", "perplexity:abc", "user", "beforeafter", None)
+
+
 def test_finalize_ts_falls_back_to_ingested_at():
     ev = finalize(_raw("Q1", ts=None), prev_id=None, ingested_at=ING)
     assert ev.ts == ING and ev.ts_source == "ingest"
