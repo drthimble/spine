@@ -192,3 +192,46 @@ def test_document_id_stable_across_rename(tmp_path):
     renamed = list(ClaudeChatNormalizer().parse(p, p.read_text(encoding="utf-8")))
     assert base[0].document_id == renamed[0].document_id     # anchor ignores name
     assert base[0].meta["title"] != renamed[0].meta["title"]
+
+
+# --- defensive cases (spec §8) ---------------------------------------------
+
+def _one_msg_conv(uuid, msg):
+    return json.dumps([{"uuid": uuid, "name": "x", "chat_messages": [msg]}])
+
+
+def test_missing_created_at_falls_back_to_ingest():
+    text = _one_msg_conv("no-ts", {
+        "uuid": "m1", "parent_message_uuid": _ROOT_SENTINEL, "sender": "human",
+        "index": 0, "text": "no timestamp here", "attachments": [], "files": []})
+    evs = list(ClaudeChatNormalizer().parse(None, text))
+    assert len(evs) == 1
+    assert evs[0].ts is None                 # normalizer leaves ts unset; finalize fills ingested_at
+    assert evs[0].ts_source == "ingest"
+
+
+def test_nul_byte_attachment_is_dropped():
+    text = _one_msg_conv("nul", {
+        "uuid": "m1", "parent_message_uuid": _ROOT_SENTINEL, "sender": "human",
+        "index": 0, "text": "prompt", "files": [],
+        "attachments": [{"id": "a", "file_name": "blob.bin", "file_type": "",
+                         "extracted_content": "binary\x00data"}]})
+    evs = list(ClaudeChatNormalizer().parse(None, text))
+    assert [e.content for e in evs] == ["prompt"]            # NUL-bearing attachment dropped
+    assert all(not e.meta.get("attachment") for e in evs)
+
+
+def test_attachment_kept_regardless_of_file_type():
+    # gate is "has extracted_content", NOT extension/MIME (file_type is unreliable, spec §3)
+    text = _one_msg_conv("ft", {
+        "uuid": "m1", "parent_message_uuid": _ROOT_SENTINEL, "sender": "human",
+        "index": 0, "text": "prompt", "files": [],
+        "attachments": [
+            {"id": "a1", "file_name": "", "file_type": "application/x-sh",
+             "extracted_content": "#!/bin/sh\necho hi"},
+            {"id": "a2", "file_name": "notes", "file_type": "",
+             "extracted_content": "plain notes"}]})
+    evs = list(ClaudeChatNormalizer().parse(None, text))
+    atts = [e for e in evs if e.meta.get("attachment")]
+    assert [e.content for e in atts] == ["#!/bin/sh\necho hi", "plain notes"]
+    assert [e.meta["file_type"] for e in atts] == ["application/x-sh", ""]
