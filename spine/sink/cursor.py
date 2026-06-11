@@ -11,13 +11,22 @@ CREATE TABLE IF NOT EXISTS sink_cursors (
   offset    INTEGER NOT NULL,
   PRIMARY KEY (provider, namespace)
 );
+CREATE TABLE IF NOT EXISTS sink_failures (
+  provider    TEXT NOT NULL,
+  namespace   TEXT NOT NULL DEFAULT '',
+  document_id TEXT NOT NULL,
+  PRIMARY KEY (provider, namespace, document_id)
+);
 """
 
 
 class CursorStore:
-    """Per-(provider, namespace) offset cursor. A separate, MUTABLE table (the events table is
-    append-only); never store derived sink state in events. `namespace` is the provider's
-    sub-target (e.g. a Hindsight bank); '' for sinks without one."""
+    """Per-(provider, namespace) offset cursor, plus a per-(provider, namespace) set of
+    documents whose last upsert failed (the cursor's retry list). Both live in a separate,
+    MUTABLE table (the events table is append-only); never store derived sink state in events.
+    The cursor advances on every run; failed documents are tracked by id and retried until they
+    succeed, so a single bad document can't wedge the read window and re-send healthy ones.
+    `namespace` is the provider's sub-target (e.g. a Hindsight bank); '' for sinks without one."""
 
     def __init__(self, db_path: str | Path):
         self._con = sqlite3.connect(str(db_path))
@@ -36,6 +45,30 @@ class CursorStore:
             "INSERT INTO sink_cursors (provider, namespace, offset) VALUES (?, ?, ?) "
             "ON CONFLICT(provider, namespace) DO UPDATE SET offset = excluded.offset",
             (provider, namespace, offset))
+        self._con.commit()
+
+    def failures_get(self, provider: str, namespace: str = "") -> set[str]:
+        rows = self._con.execute(
+            "SELECT document_id FROM sink_failures WHERE provider = ? AND namespace = ?",
+            (provider, namespace)).fetchall()
+        return {r[0] for r in rows}
+
+    def failures_add(self, provider: str, namespace: str, document_id: str) -> None:
+        self._con.execute(
+            "INSERT OR IGNORE INTO sink_failures (provider, namespace, document_id) "
+            "VALUES (?, ?, ?)", (provider, namespace, document_id))
+        self._con.commit()
+
+    def failures_remove(self, provider: str, namespace: str, document_id: str) -> None:
+        self._con.execute(
+            "DELETE FROM sink_failures WHERE provider = ? AND namespace = ? AND document_id = ?",
+            (provider, namespace, document_id))
+        self._con.commit()
+
+    def failures_clear(self, provider: str, namespace: str = "") -> None:
+        self._con.execute(
+            "DELETE FROM sink_failures WHERE provider = ? AND namespace = ?",
+            (provider, namespace))
         self._con.commit()
 
     def close(self) -> None:

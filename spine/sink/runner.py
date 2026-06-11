@@ -17,7 +17,7 @@ ProgressFn = Callable[[int, int, str, int], None]
 @dataclass
 class SyncSummary:
     n_new_events: int = 0
-    n_conversations: int = 0      # distinct document_ids with new events (touched)
+    n_conversations: int = 0      # documents processed this run (new + retried failures)
     n_items: int = 0              # branch documents upserted
     n_failed: int = 0             # documents whose upsert(s) errored this run
     failed: list[tuple[str, str]] = field(default_factory=list)  # (document_id, reason)
@@ -38,12 +38,17 @@ class SinkRunner:
         self.async_sources = async_sources or set()   # sources to submit with async_=True
 
     def sync(self) -> SyncSummary:
-        from_offset = self.cursor.get(self.sink_name, self.sink.namespace)
+        ns = self.sink.namespace
+        from_offset = self.cursor.get(self.sink_name, ns)
         head = self.log.stats()["max_offset"]
         new_events = list(self.log.read(from_offset))
-        touched = sorted({e.document_id for e in new_events})   # stable order for progress
-        summary = SyncSummary(n_new_events=len(new_events), n_conversations=len(touched))
-        for i, document_id in enumerate(touched, start=1):
+        # Process documents touched by new events PLUS any previously-failed documents (retried
+        # in full until they succeed). Async sources go last so a synchronous upsert never has
+        # to contend with another source's background extraction (and risk a timeout).
+        touched = {e.document_id for e in new_events} | self.cursor.failures_get(self.sink_name, ns)
+        ordered = sorted(touched, key=lambda d: (d.split(":", 1)[0] in self.async_sources, d))
+        summary = SyncSummary(n_new_events=len(new_events), n_conversations=len(ordered))
+        for i, document_id in enumerate(ordered, start=1):
             events = self.log.events_for_document(document_id)
             source = events[0].source if events else document_id.split(":", 1)[0]
             async_ = source in self.async_sources
@@ -53,20 +58,25 @@ class SinkRunner:
                     self.sink.upsert(render_branch(branch), async_=async_)
                     conv_items += 1
             except Exception as exc:
-                # One document's failure must not wedge the rest of the sync; record it and
-                # keep going. The cursor is held back below so this document retries next run.
+                # Record the failure and keep going. The cursor still advances below; this
+                # document is tracked by id and retried next run, so one bad document neither
+                # wedges the read window nor forces the healthy documents to be re-sent.
                 summary.n_failed += 1
                 summary.failed.append((document_id, str(exc)))
+                self.cursor.failures_add(self.sink_name, ns, document_id)
+            else:
+                # Fully upserted (or no branches) -> clear any prior failure for this document.
+                self.cursor.failures_remove(self.sink_name, ns, document_id)
             summary.n_items += conv_items
             if self.progress is not None:
-                self.progress(i, len(touched), document_id, conv_items)
-        # Only advance the cursor when every document synced — a partial run must re-read the
-        # unconfirmed events next time (re-upserting the healthy ones is idempotent).
-        if summary.n_failed == 0:
-            self.cursor.set(self.sink_name, self.sink.namespace, head)
+                self.progress(i, len(ordered), document_id, conv_items)
+        # Advance unconditionally: failures are tracked per-document (above), so the read window
+        # always moves forward and healthy documents are projected exactly once.
+        self.cursor.set(self.sink_name, ns, head)
         return summary
 
     def replay(self) -> SyncSummary:
         """Rebuild from offset 0 (e.g. into a fresh/empty bank)."""
         self.cursor.set(self.sink_name, self.sink.namespace, 0)
+        self.cursor.failures_clear(self.sink_name, self.sink.namespace)
         return self.sync()

@@ -149,16 +149,92 @@ class _FlakySink(FakeSink):
         super().upsert(doc, async_=async_)
 
 
-def test_one_failing_document_does_not_wedge_the_rest(tmp_path):
+def test_failed_document_is_retried_without_resending_healthy_docs(tmp_path):
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    # Two LINEAR conversations -> each renders to a single branch whose id IS the conversation
+    # id, so the flaky sink (keyed on the branch's document_id) and the per-document failure
+    # list line up exactly.
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    ingest_path(Path("tests/fixtures/claude_code/linear.jsonl"),
+                source="claude-code", log=log, now=ING)
+    docs = sorted({e.document_id for e in log.read(0)})
+    fail_id = docs[0]
+    cur = CursorStore(db)
+
+    # Run 1: one document fails. The healthy one is upserted AND the cursor still advances,
+    # so the failure is captured per-document instead of wedging the whole read window.
+    s1 = SinkRunner(log, cur, _FlakySink(fail_id), sink_name="hindsight").sync()
+    assert s1.n_failed == 1 and s1.failed[0][0] == fail_id
+
+    # Run 2 with a HEALTHY sink: nothing new is re-read (cursor advanced), but the previously
+    # failed document is retried on its own — the healthy doc is NOT re-sent.
+    healthy = FakeSink()
+    s2 = SinkRunner(log, cur, healthy, sink_name="hindsight").sync()
+    assert s2.n_new_events == 0                 # cursor advanced past everything
+    assert set(healthy.docs) == {fail_id}       # only the failed doc retried
+    assert s2.n_failed == 0 and s2.n_conversations == 1
+
+    # Run 3: the retry succeeded, so the failure is cleared — now a true no-op.
+    s3 = SinkRunner(log, cur, FakeSink(), sink_name="hindsight").sync()
+    assert s3.n_new_events == 0 and s3.n_conversations == 0
+    log.close(); cur.close()
+
+
+def test_persistent_failure_retries_each_run_but_never_resends_healthy(tmp_path):
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_path(Path("tests/fixtures/chatgpt/forks.json"), source="chatgpt", log=log, now=ING)
     docs = sorted({e.document_id for e in log.read(0)})
-    fail_id, other = docs[0], docs[1]
+    fail_id = docs[0]
     cur = CursorStore(db)
-    summary = SinkRunner(log, cur, _FlakySink(fail_id), sink_name="hindsight").sync()
-    assert summary.n_failed == 1 and summary.failed[0][0] == fail_id
-    # the failing document blocked the cursor but NOT the healthy one
-    s2 = SinkRunner(log, cur, FakeSink(), sink_name="hindsight").sync()
-    assert s2.n_new_events > 0          # cursor was held -> events are re-read next run
+    # A poison document that 500s on every run must never drag the healthy docs along with it.
+    r1 = SinkRunner(log, cur, _FlakySink(fail_id), sink_name="hindsight").sync()
+    r2 = SinkRunner(log, cur, _FlakySink(fail_id), sink_name="hindsight").sync()
+    assert r1.n_failed == 1 and r2.n_failed == 1 and r2.failed[0][0] == fail_id
+    assert r2.n_new_events == 0          # healthy docs are NOT re-read every run
+    assert r2.n_conversations == 1       # run 2 processed ONLY the retried poison doc
     log.close(); cur.close()
+
+
+def test_failure_list_is_isolated_per_namespace(tmp_path):
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(Path("tests/fixtures/chatgpt/forks.json"), source="chatgpt", log=log, now=ING)
+    fail_id = sorted({e.document_id for e in log.read(0)})[0]
+    cur = CursorStore(db)
+
+    # bank_a records a failure for fail_id.
+    a1 = SinkRunner(log, cur, _FlakySink(fail_id, namespace="bank_a"), sink_name="hindsight").sync()
+    assert a1.n_failed == 1 and cur.failures_get("hindsight", "bank_a") == {fail_id}
+
+    # Syncing bank_b (healthy) must NOT retry bank_a's failure nor clear it.
+    b = SinkRunner(log, cur, FakeSink(namespace="bank_b"), sink_name="hindsight").sync()
+    assert b.n_failed == 0
+    assert cur.failures_get("hindsight", "bank_a") == {fail_id}   # untouched by bank_b
+    assert cur.failures_get("hindsight", "bank_b") == set()       # bank_b has none of its own
+    log.close(); cur.close()
+
+
+def test_async_sources_are_submitted_after_sync_sources(tmp_path):
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    # perplexity (sync) sorts AFTER claude-code (async) by document_id, so a plain sort would
+    # submit the async source first; async-last ordering must flip that.
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    ingest_path(Path("tests/fixtures/claude_code/linear.jsonl"),
+                source="claude-code", log=log, now=ING)
+    order: list[tuple[str, bool]] = []
+
+    class _RecordingSink(FakeSink):
+        def upsert(self, doc, *, async_=False):
+            order.append((doc.document_id.split(":", 1)[0], async_))
+            super().upsert(doc, async_=async_)
+
+    SinkRunner(log, CursorStore(db), _RecordingSink(), sink_name="hindsight",
+               async_sources={"claude-code"}).sync()
+    last_sync = max(i for i, (_, a) in enumerate(order) if not a)
+    first_async = min(i for i, (_, a) in enumerate(order) if a)
+    assert last_sync < first_async          # every sync upsert precedes every async one
+    assert order[-1][0] == "claude-code"    # the async source ends up last
+    log.close()

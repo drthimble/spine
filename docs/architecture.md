@@ -79,10 +79,15 @@ parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
 `Sink.upsert(doc)`:
 
 1. `from_offset = cursor.get(sink_name)`; capture `head = log.stats()["max_offset"]` **first**.
-2. `read(from_offset)` → the new events → the set of **touched** `document_id`s.
-3. For each touched conversation: `events_for_document` → `enumerate_branches` → for each
-   branch, `render_branch` → `Sink.upsert(SinkDocument)`.
-4. Advance `cursor.set(sink_name, head)`.
+2. `read(from_offset)` → the new events → their **touched** `document_id`s, **unioned** with the
+   per-`(provider, namespace)` *failure retry list* (`cursor.failures_*`) so previously-failed
+   conversations are re-attempted. Sources listed in `[sink].async_sources` are ordered **last**
+   (a synchronous upsert must not contend with another source's background extraction).
+3. For each conversation: `events_for_document` → `enumerate_branches` → for each branch,
+   `render_branch` → `Sink.upsert(SinkDocument, async_=…)`. On failure, add the id to the retry
+   list; on success (incl. zero-branch), remove it.
+4. Advance `cursor.set(sink_name, head)` **unconditionally** — failures are tracked per-document
+   (step 3), so one bad conversation never wedges the read window or re-sends the healthy ones.
 
 `replay()` = set the cursor to 0 and `sync()` → rebuild a fresh/empty brain from scratch.
 **Replay and incremental sync converge to the same end state** (verified) — that's the
@@ -116,7 +121,14 @@ each with a **growth-stable** `fork_doc_id`:
 - **`sync` is single-process / race-free only as a single process.** `head` is captured before
   reading and the cursor advances to it; concurrent ingest during a sync is recovered on the
   next sync, but concurrent *syncs* are unsupported without revisiting the cursor advance.
+- **A failed upsert is isolated, not fatal.** The cursor advances every run; failures go on a
+  small per-`(provider, namespace)` retry list (`sink_failures`) and are re-attempted in full
+  each run until they succeed (then dropped). A persistently-failing conversation retries only
+  *itself* — it can't hold back the cursor and force healthy conversations to be re-sent. Caveat:
+  with `async_=true` a 200 means *accepted for background extraction*, not *extracted* — so this
+  isolates submission failures, not background-extraction failures.
 - **The log is append-only at the DB level** (immutability triggers reject UPDATE/DELETE). The
   *only* way to delete/correct is `export → edit → import` into a fresh DB.
-- **`SyncSummary.n_conversations`** = distinct conversations touched; **`n_items`** = branch
-  documents upserted (they differ when a conversation has forks).
+- **`SyncSummary.n_conversations`** = conversations *processed* this run (new + retried
+  failures); **`n_items`** = branch documents upserted (they differ when a conversation has
+  forks, and a retried-only run has `n_new_events == 0` but `n_conversations > 0`).
