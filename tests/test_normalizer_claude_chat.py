@@ -2,6 +2,8 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from spine.normalizer.claude_chat import ClaudeChatNormalizer, _ROOT_SENTINEL
 from spine.normalizer import NORMALIZERS
 from spine.schema import compute_document_id
@@ -145,3 +147,48 @@ def test_deep_conversation_does_not_overflow():
     assert len(evs) == N
     assert evs[0].parent_key is None
     assert all(e.parent_key == evs[i].key for i, e in enumerate(evs[1:]))
+
+
+A = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+B = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+C = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+
+
+def test_regenerate_fork_two_children_share_parent_oldest_first():
+    evs = [e for e in _parse("forks.json") if e.meta["conversation_uuid"] == A]
+    assert [e.content for e in evs] == ["Question A", "Original answer", "Regenerated answer"]
+    assert evs[1].parent_key == f"{A}:m1"
+    assert evs[2].parent_key == f"{A}:m1"          # both assistant turns fork off m1
+
+
+def test_edit_fork_three_children_share_parent():
+    evs = [e for e in _parse("forks.json") if e.meta["conversation_uuid"] == B]
+    edits = [e for e in evs if e.parent_key == f"{B}:m2"]
+    assert [e.content for e in edits] == ["Edit 1", "Edit 2", "Edit 3"]
+
+
+def test_multiroot_two_roots_same_conversation():
+    evs = _parse("multiroot.json")
+    roots = [e for e in evs if e.parent_key is None]
+    assert {r.content for r in roots} == {"First version of question",
+                                          "Edited version of question"}
+    assert all(e.meta["conversation_uuid"] == C for e in evs)
+
+
+def test_conversation_without_uuid_is_rejected():
+    text = json.dumps([{"name": "no uuid", "chat_messages": [
+        {"uuid": "m1", "parent_message_uuid": "00000000-0000-4000-8000-000000000000",
+         "sender": "human", "text": "hi", "attachments": [], "files": []}]}])
+    with pytest.raises(Exception):
+        list(ClaudeChatNormalizer().parse(None, text))
+
+
+def test_document_id_stable_across_rename(tmp_path):
+    base = _parse("linear.json")
+    data = json.loads(_text("linear.json"))
+    data[0]["name"] = "A completely different title"
+    p = tmp_path / "renamed.json"
+    p.write_text(json.dumps(data), encoding="utf-8")
+    renamed = list(ClaudeChatNormalizer().parse(p, p.read_text(encoding="utf-8")))
+    assert base[0].document_id == renamed[0].document_id     # anchor ignores name
+    assert base[0].meta["title"] != renamed[0].meta["title"]
