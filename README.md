@@ -103,7 +103,7 @@ python -m spine run             # both: ingest-all, then sync
 | **Perplexity** | Export **per chat** — each conversation saves as one Markdown file. Collect them in a folder. | `--source perplexity` · `format = "perplexity"` — point at the folder of `*.md` |
 | **ChatGPT** | Settings → **Data controls → Export data**; the emailed zip contains a single `conversations.json` with *all* chats. | `--source chatgpt` · `format = "chatgpt"` — point at the folder holding `conversations.json` |
 | **Claude Code** | Session logs live in `~/.claude/projects/<encoded-path>/<session-id>.jsonl`. ⚠️ Claude Code **deletes them after ~30 days** (a desktop update has wiped history before) — import promptly; this importer doubles as a backup. | `--source claude-code` · `format = "claude-code"` — point at one project folder or the whole `~/.claude/projects` |
-| **Claude (web)** | Paste [`tools/claude_chat_export.js`](tools/claude_chat_export.js) into the DevTools console on a logged-in **claude.ai** tab → it calls the internal API and downloads one `claude-export.json` (all chats, full branch tree). ⚠️ It paces deliberately (the API is rate-limited) — let it finish. No admin/full-export needed. | `--source claude-chat` · `format = "claude-chat"` — point at the folder holding `claude-export.json` |
+| **Claude (web)** | Paste [`tools/claude_chat_export.js`](tools/claude_chat_export.js) into the DevTools console on a logged-in **claude.ai** tab → it calls the internal API and downloads one `claude-export.json` (all chats, full branch tree). ⚠️ It paces deliberately (the API is rate-limited) — let it finish. No admin/full-export needed. **Full step-by-step: [`docs/claude-chat-import.md`](docs/claude-chat-import.md).** | `--source claude-chat` · `format = "claude-chat"` — point at the folder holding `claude-export.json` |
 
 Each row is either a one-off `python -m spine ingest <path> --source <name>` or a `[[knowledge]]` block in `spine.toml` with that `format` (drop the data under `knowledge/<source>/`).
 
@@ -114,6 +114,7 @@ Run the tests: `python -m pytest -q`.
 - [`docs/STATE.md`](docs/STATE.md) — live project status, environment, next steps (the session anchor).
 - [`docs/architecture.md`](docs/architecture.md) — the lineage model, the two pipelines, how components communicate, invariants & gotchas.
 - [`docs/extending.md`](docs/extending.md) — how to add a new **normalizer** or a new **sink**.
+- [`docs/claude-chat-import.md`](docs/claude-chat-import.md) — step-by-step: export claude.ai web chats (browser console) and import them.
 - [`docs/specs/`](docs/specs/) — design specs (German): architecture, Phase-1 spine, Phase-2 lineage+sink, read-only gateway.
 - [`docs/plans/`](docs/plans/) — executed implementation plans (TDD).
 - [`spike/RESULTS.md`](spike/RESULTS.md) — Phase-0 spike findings + the live Hindsight verifications (incl. replace-mode + API drift notes).
