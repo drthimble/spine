@@ -14,9 +14,10 @@ full data export. You run a small snippet in your browser; the pipeline does the
 
 - **One file, all chats.** The snippet downloads a single `claude-export.json` (a JSON array of
   full conversations, each with its complete message tree).
-- **Captured:** human + assistant message text, and **text attachments** (the server-extracted
-  content of uploaded `.txt`/`.md`/`.py`/`.csv`/… files). Edits and regenerations are preserved
-  as conversation **branches** (every-fork-wins).
+- **Captured:** human + assistant message text, and **text attachments** — any uploaded file
+  Claude extracted text from (e.g. `.txt`/`.md`/`.py`/`.csv`). The gate is simply "has
+  server-extracted text," not the file extension. Edits and regenerations are preserved as
+  conversation **branches** (every-fork-wins).
 - **Not captured (yet, v2):** image/binary uploads (`files[]`) and web-search citations
   (`sync_sources`). These are excluded automatically.
 
