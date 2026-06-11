@@ -30,4 +30,90 @@ class ClaudeChatNormalizer:
         return not msgs or (isinstance(msgs[0], dict) and "sender" in msgs[0])
 
     def parse(self, path: Path | None, text: str) -> Iterator[RawEvent]:
-        return iter(())  # implemented in Task 2
+        data = json.loads(text)
+        convs = data if isinstance(data, list) else [data]
+        source_file = path.name if path is not None else ""
+        for conv in convs:
+            if isinstance(conv, dict):
+                yield from self._parse_conversation(conv, source_file)
+
+    def _parse_conversation(self, conv: dict, source_file: str) -> Iterator[RawEvent]:
+        conv_uuid = conv.get("uuid")
+        if not conv_uuid:
+            raise NormalizationError("claude-chat conversation missing uuid")
+        document_id = compute_document_id(SOURCE, conv_uuid)
+        title = conv.get("name") or ""
+        project_uuid = conv.get("project_uuid")
+        msgs = [m for m in (conv.get("chat_messages") or []) if isinstance(m, dict)]
+
+        by_uuid = {m.get("uuid"): m for m in msgs if isinstance(m.get("uuid"), str)}
+        order = {m.get("uuid"): i for i, m in enumerate(msgs)}
+
+        # invert parent -> children; a parent that is the sentinel or otherwise not a
+        # real message means "root" (None).
+        children: dict[str | None, list[dict]] = {}
+        for m in msgs:
+            p = m.get("parent_message_uuid")
+            parent = p if p in by_uuid else None
+            children.setdefault(parent, []).append(m)
+
+        def sort_key(m: dict):
+            idx = m.get("index")
+            return (m.get("created_at") or "",
+                    idx if isinstance(idx, int) else order.get(m.get("uuid"), 0))
+
+        for sibs in children.values():
+            sibs.sort(key=sort_key)
+
+        child_anchor: dict[str, str] = {}  # message_uuid -> key descendants attach to
+
+        def nearest_kept(parent_uuid) -> str | None:
+            p = parent_uuid if parent_uuid in by_uuid else None
+            seen: set[str] = set()
+            while isinstance(p, str) and p not in seen:
+                seen.add(p)
+                if p in child_anchor:
+                    return child_anchor[p]
+                m = by_uuid.get(p)
+                pp = m.get("parent_message_uuid") if m else None
+                p = pp if pp in by_uuid else None
+            return None
+
+        # iterative pre-order DFS (explicit stack avoids recursion-depth limits); push
+        # children reversed so the oldest sibling pops first -> emitted first (the trunk).
+        stack = list(reversed(children.get(None, [])))
+        while stack:
+            m = stack.pop()
+            muid = m.get("uuid")
+            emitted = self._emit(m)
+            if emitted:
+                ts = m.get("created_at")
+                ts_source = "original" if isinstance(ts, str) and ts else "ingest"
+                base = {"conversation_uuid": conv_uuid, "message_uuid": muid,
+                        "parent_message_uuid": m.get("parent_message_uuid"),
+                        "sender": m.get("sender"), "title": title,
+                        "project_uuid": project_uuid, "source_file": source_file}
+                prev_key = nearest_kept(m.get("parent_message_uuid"))
+                last_key = None
+                for sub_key, role, content, extra in emitted:
+                    key = f"{conv_uuid}:{muid}{sub_key}"
+                    yield RawEvent(
+                        source=SOURCE, document_id=document_id, role=role, content=content,
+                        ts=ts if ts_source == "original" else None, ts_source=ts_source,
+                        meta={**base, **extra}, key=key, parent_key=prev_key,
+                    )
+                    prev_key = key
+                    last_key = key
+                child_anchor[muid] = last_key  # descendants attach to the LAST sub-event (inline)
+            for child in reversed(children.get(muid, [])):
+                stack.append(child)
+
+    def _emit(self, m: dict):
+        """(sub_key, role, content, extra_meta) per emitted event for this message.
+        v1: the main text turn only (attachments added in Task 3)."""
+        out = []
+        role = _SENDER_ROLE.get(m.get("sender"))
+        text = (m.get("text") or "").strip()
+        if role and text:
+            out.append(("", role, text, {}))
+        return out
