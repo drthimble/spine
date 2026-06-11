@@ -1,5 +1,4 @@
 # tests/test_ingest_claude_chat.py
-import json
 from collections import Counter
 from pathlib import Path
 
