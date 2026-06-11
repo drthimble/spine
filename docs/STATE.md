@@ -1,4 +1,4 @@
-# Projekt-Status & Wiedereinstieg (Stand 2026-06-08)
+# Projekt-Status & Wiedereinstieg (Stand 2026-06-11)
 
 > **Neue Session startet hier.** Dieses Dokument ist der Anker: Wo stehen wir, was ist
 > entschieden, was kommt als Nächstes. Repo: `~/PycharmProjects/knowledge-pipeline`,
@@ -67,6 +67,35 @@ Code: `spine/normalizer/claude_code.py` + `__init__`-Registry + `tests/fixtures/
 `docs/specs/2026-06-10-claude-code-normalizer-design.md`. Plan:
 `docs/plans/2026-06-10-claude-code-normalizer.md`.
 
+**Claude-Chat-Normalizer (claude.ai-Web-Chats) — ✅ ABGESCHLOSSEN (2026-06-11): 202 Tests grün, je Task Spec- + Quality-Review + finaler Gesamt-Review, auf `main` + Forgejo gemergt (`f5282df`):**
+- ✅ **Vierter Normalizer.** `spine/normalizer/claude_chat.py` parst claude.ai-Export-JSON (Array
+  voller Konversationen) → Events. Content = flaches `m.text` (**kein** `content`-Block-Array — an
+  **94 Konversationen / 1333 Nachrichten ground-truth-verifiziert**: 0/1333 Block-Arrays); Anker =
+  Konversations-`uuid`; `tree=True` → Edit-/Regenerate-**Forks** + **Multi-Root** (every-fork-wins);
+  Geschwister-Sortierung `(created_at, index)`.
+- ✅ **Text-Attachments** (`attachments[].extracted_content`) als **inline** in den Trunk gethreadete
+  `user`-Events (bewusst anders als claude-codes Artefakt-Seiten-Blatt: Attachment = Input-Kontext).
+  `files[]` (Bilder/Blobs/Doc-Referenzen) + `sync_sources` (Web-Zitate) = **v2** ausgeschlossen.
+  Gate = „hat `extracted_content`" (NICHT Extension/MIME — `file_type` unzuverlässig).
+- ✅ **Beschaffung = Browser-Konsolen-Snippet** `tools/claude_chat_export.js` (kein Python-Fetcher):
+  claude.ai steht hinter **Cloudflare** (wallt `urllib` netz-unabhängig), TLS-Inspection +
+  Extension per Richtlinie untersagt → Snippet läuft im authentifizierten Browser-Kontext, lädt **ein**
+  `claude-export.json` (alle Chats), **konservativ getaktet** (Pausen + `429`-Backoff; langsam ist ok
+  — **harte Nutzer-Vorgabe**). Kein sessionKey, kein Admin-/Full-Export nötig.
+- ✅ **Rein additiv:** neues Modul + 1 Registry-Zeile; `schema`/`ingest`/`sink`/`cli`/`claude_code`
+  **byte-gleich** (per `git diff` verifiziert). Der ursprünglich geplante geteilte Attachment-Guard
+  wurde durch Ground Truth verworfen (Text/Binär strukturell getrennt: `attachments` vs `files[]`).
+- ⏳ **Offen (Nutzer-Schritt):** den echten Export-Lauf des JS-Snippets gegen die eigene
+  claude.ai-Session noch durchführen — das Snippet ist bisher nur **shape-verifiziert**, kein voller
+  Live-Download. Danach `knowledge/claude-chat/claude-export.json` → `python -m spine ingest`.
+
+Code: `spine/normalizer/claude_chat.py` + `__init__`-Registry + `tools/claude_chat_export.js` +
+`tests/fixtures/claude_chat/` + `test_normalizer_claude_chat`/`test_ingest_claude_chat`. **Spec
+`docs/specs/2026-06-11-claude-chat-normalizer-design.md`**, **Plan
+`docs/plans/2026-06-11-claude-chat-normalizer.md`**, **Run-Guide `docs/claude-chat-import.md`**.
+Commits `ec42f36`..`f5282df` (subagent-driven, TDD, je Step Spec+Quality-Review). Memory:
+`project_claude_chat_acquisition`.
+
 **`knowledge/`-Ordner-Konvention — ✅ (2026-06-10):** Import-Quellen + die Default-SSOT leben
 jetzt in `./knowledge/` (Ordner getrackt via `knowledge/README.md`, **Inhalt gitignored** —
 `knowledge/*` + `!README.md`, plus `*.db*`). DB-Default = `knowledge/spine.db` (`cli.DEFAULT_DB`);
@@ -88,6 +117,7 @@ Code: `spine/config.py` (neu) + `normalizer/{base,perplexity,chatgpt}` (`files_g
 - **`README.md`** (Repo-Root) — Einstieg: Überblick, Architektur-Diagramm, Komponenten-Tabelle, Quickstart, Doku-Karte. (Englisch)
 - `docs/architecture.md` — **Komponenten-/Kommunikationsmodell**: Lineage-Modell, beide Engines (ingest + SinkRunner), Invarianten & Gotchas. (Englisch)
 - `docs/extending.md` — **wie man einen Normalizer / einen Sink hinzufügt** (Protokolle, Registry, Fallstricke). (Englisch)
+- `docs/claude-chat-import.md` — **Run-Guide claude.ai-Web-Chats**: Export per Browser-Konsole (`tools/claude_chat_export.js`) → ingest. (Englisch)
 - `docs/specs/2026-06-03-knowledge-pipeline-design.md` — **Architektur-Spec** (Ziele B+C, Prinzipien, Roadmap).
 - `docs/specs/2026-06-05-read-only-memory-gateway.md` — **Read-Gateway-Design** (MCP write-suppress; neue Architektur-Komponente).
 - `docs/specs/2026-06-05-phase1-spine-design.md` — **Phase-1-Spine-Design** (Schema, SSOT, Idempotenz/Fork, Normalizer, Export/Import). *Identitäts-/Projektions-Teile (§4/5/6/12) durch das Phase-2-Lineage-Design amendiert.*
