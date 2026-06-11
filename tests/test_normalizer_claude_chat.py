@@ -2,10 +2,9 @@
 import json
 from pathlib import Path
 
-from spine.normalizer.claude_chat import ClaudeChatNormalizer
-from spine.normalizer.claude_chat import _ROOT_SENTINEL  # add to imports
+from spine.normalizer.claude_chat import ClaudeChatNormalizer, _ROOT_SENTINEL
 from spine.normalizer import NORMALIZERS
-from spine.schema import compute_document_id  # add to imports at top of the test file
+from spine.schema import compute_document_id
 
 FIX = Path(__file__).parent / "fixtures" / "claude_chat"
 
