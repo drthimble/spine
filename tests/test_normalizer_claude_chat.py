@@ -85,6 +85,50 @@ def test_linear_meta_fields():
     assert m["source_file"] == "linear.json"
 
 
+ATT = "dddddddd-dddd-dddd-dddd-dddddddddddd"
+
+
+def test_attachment_emitted_as_user_event_with_meta():
+    evs = _parse("attachments.json")
+    att = next(e for e in evs if e.meta.get("attachment"))
+    assert att.role == "user"
+    assert att.content == "ATTACHMENT BODY"
+    assert att.meta["file_name"] == "notes.txt"
+    assert att.meta["file_type"] == "txt"
+    assert att.key == f"{ATT}:m1:att:0"
+
+
+def test_attachment_is_inline_in_the_trunk():
+    # prompt text -> attachment -> the assistant reply follows the ATTACHMENT (child_anchor=last)
+    evs = _parse("attachments.json")
+    assert [(e.role, e.content) for e in evs] == [
+        ("user", "Please review"),
+        ("user", "ATTACHMENT BODY"),
+        ("assistant", "Reviewed it"),
+        ("assistant", "Anything else?"),
+    ]
+    keys = {e.content: e.key for e in evs}
+    pk = {e.content: e.parent_key for e in evs}
+    assert pk["Please review"] is None
+    assert pk["ATTACHMENT BODY"] == keys["Please review"]          # chained after prompt
+    assert pk["Reviewed it"] == keys["ATTACHMENT BODY"]            # reply follows the attachment
+
+
+def test_image_file_upload_is_excluded():
+    evs = _parse("attachments.json")
+    assert all("pic.png" not in (e.content or "") for e in evs)
+    assert all(e.meta.get("file_name") != "pic.png" for e in evs)
+
+
+def test_empty_text_files_only_turn_is_dropped_and_relinked():
+    evs = _parse("attachments.json")
+    # m3 has empty text + only an image file -> dropped; m4 relinks past it to m2
+    assert all(e.meta["message_uuid"] != "m3" for e in evs)
+    m4 = next(e for e in evs if e.content == "Anything else?")
+    m2_key = next(e.key for e in evs if e.content == "Reviewed it")
+    assert m4.parent_key == m2_key
+
+
 def test_deep_conversation_does_not_overflow():
     N = 2000  # exceeds Python's default recursion limit (~1000)
     msgs = []

@@ -12,6 +12,19 @@ _ROOT_SENTINEL = "00000000-0000-4000-8000-000000000000"
 _SENDER_ROLE = {"human": "user", "assistant": "assistant"}
 
 
+def _attachment_text(att) -> tuple[str, str, str] | None:
+    """(file_name, file_type, text) for a text attachment, else None.
+    Gate: non-empty `extracted_content` string with no NUL byte. Binary/image uploads
+    live in `files[]` (no `extracted_content`) and never reach here — so claude-code's
+    three-layer binary guard is unnecessary (spec §4.6)."""
+    if not isinstance(att, dict):
+        return None
+    text = att.get("extracted_content")
+    if not isinstance(text, str) or not text.strip() or "\x00" in text:
+        return None
+    return att.get("file_name") or "", att.get("file_type") or "", text
+
+
 class ClaudeChatNormalizer:
     source = SOURCE
     files_glob = "claude-export.json"  # the combined file the export snippet downloads
@@ -109,11 +122,18 @@ class ClaudeChatNormalizer:
                 stack.append(child)
 
     def _emit(self, m: dict):
-        """(sub_key, role, content, extra_meta) per emitted event for this message.
-        v1: the main text turn only (attachments added in Task 3)."""
+        """(sub_key, role, content, extra_meta) per emitted event for this message:
+        the main text turn, then one user event per text attachment (inline-threaded)."""
         out = []
         role = _SENDER_ROLE.get(m.get("sender"))
         text = (m.get("text") or "").strip()
         if role and text:
             out.append(("", role, text, {}))
+        for n, att in enumerate(m.get("attachments") or []):
+            got = _attachment_text(att)
+            if got:
+                file_name, file_type, atext = got
+                out.append((f":att:{n}", "user", atext,
+                            {"attachment": True, "file_name": file_name,
+                             "file_type": file_type, "attachment_id": att.get("id")}))
         return out
