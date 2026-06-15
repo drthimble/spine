@@ -96,6 +96,17 @@ Code: `spine/normalizer/claude_chat.py` + `__init__`-Registry + `tools/claude_ch
 Commits `ec42f36`..`f5282df` (subagent-driven, TDD, je Step Spec+Quality-Review). Memory:
 `project_claude_chat_acquisition`.
 
+**claude.ai Incremental-Export (Delta + Folder-Ingest) — ✅ ABGESCHLOSSEN (2026-06-15):**
+- ✅ **Snippet inkrementell** (`tools/claude_chat_export.js`): pro-Org-Manifest `{uuid: updated_at}`
+  im `localStorage`, lädt nur veränderte/neue Konversationen voll, downloadet dated
+  `claude-export-<date>.json`; `CLAUDE_EXPORT_FULL`-Re-Baseline; verlorenes Manifest ⇒ Voll-Export
+  (idempotent, kein Verlust). Manuell verifiziert (kein JS-Testharness).
+- ✅ **Ingest-Ordner** (`spine/normalizer/claude_chat.py`): `files_glob = "claude-export*.json"` ⇒
+  ein Ordner Wochen-Deltas ingestiert; Wachstum/Forks idempotent (Turn-Content-Hash). **Einzige**
+  Spine-Zeile; Schema/SSOT/Sink byte-gleich. Doku + `spine.toml.example` aktualisiert.
+- Spec `docs/specs/2026-06-15-claude-chat-incremental-export-design.md`, Plan
+  `docs/plans/2026-06-15-claude-chat-incremental-export.md`.
+
 **`knowledge/`-Ordner-Konvention — ✅ (2026-06-10):** Import-Quellen + die Default-SSOT leben
 jetzt in `./knowledge/` (Ordner getrackt via `knowledge/README.md`, **Inhalt gitignored** —
 `knowledge/*` + `!README.md`, plus `*.db*`). DB-Default = `knowledge/spine.db` (`cli.DEFAULT_DB`);
@@ -143,7 +154,15 @@ Code: `spine/config.py` (neu) + `normalizer/{base,perplexity,chatgpt}` (`files_g
 ## Nächste Schritte (Auswahl für die neue Session)
 **Eine Runde „kleine Features" ✅ erledigt (2026-06-08):** Config-getriebene Import-/Sync-Ergonomie (s. Block oben) — ChatGPT-Ordner-Auto-Detect, `spine.toml` + Ein-Kommando-`ingest`/`sync`/`run`, Sync-Fortschritt — **auf `main` + Forgejo** (`1f4830f`). Nachtrag Sync-Cursor pro `(provider, namespace)` (`24e8d8a`) **auf `main` + Forgejo gemergt**. **Flat-Layout (2026-06-08):** Paket von `src/spine/` nach `spine/` ins Repo-Root verschoben (kein `src/`-Layout mehr); pytest `pythonpath=["."]`. `python -m spine …` läuft jetzt direkt aus dem Repo-Root (kein `cd src`, kein Install) → `spine.db`/`spine.toml` landen dort, wo man es ausführt. Begründung: kein pip-Package geplant (läuft nur im eigenen Container), src-Layout-Nutzen (Test-gegen-Installiertes) wurde eh nicht gezogen. Reversibel, falls später doch Packaging gewünscht. **Verbleibender Kandidaten-Pool für weitere kleine Features:** „Offene Tuning-/Aufräumpunkte (klein)" unten + Deploy-/-Layout versionieren (#5). *Danach* MCP-Write (s. nächster Absatz).
 
-**MCP-Write / Live-Ingest — Brainstorm festgehalten, VERTAGT** (2026-06-07): Entscheidungen + voller Lösungsraum in `docs/specs/2026-06-07-mcp-write-ingest-design.md`. Kern: MCP-`save`-Tool → generischer Write-Seam → SSOT; v1 `//save` ganze Konversation (+ inkrementell letzte-2-Zeilen parallel); FastAPI auf dem Mini (Core bleibt stdlib-only), threaded-fähig mit Erste-Zeile-Anker, **Auth = OAuth 2.1 (pluggable, mehrere Methoden)**, öffentlich `mcp.example.com/spine`. **Wiedereinstieg:** §11 offene Punkte + Ground-Truth-Checks schließen → Design finalisieren → `writing-plans`.
+**MCP-Write / Live-Ingest — DESIGN finalisiert, BAU VERTAGT hinter Bulk-Inkrementell** (2026-06-15):
+Strategischer Pivot vom OAuth/Public-Design (`docs/specs/2026-06-07-mcp-write-ingest-design.md`,
+jetzt DEPRECATED) zu **local-first + Bearer + LAN/VPN** auf dem Mini — Spec
+`docs/specs/2026-06-15-write-mcp-design.md` (approved-pending-review). Erkenntnis dieser Session:
+**Bulk ist der bessere Langzeit-Routinepfad für Quellen mit Export** (Fidelity, echte Zeitstempel,
+kein Drift) → daher zuerst Bulk-inkrementell (oben, ✅), dann Write-MCP. Bleibende Nische des
+Write-MCP = **export-lose Clients** (OpenWebUI etc.) + selektive Sofort-Saves. **Wiedereinstieg:**
+`writing-plans` für die Write-MCP-Spec → §15-Ground-Truth-Checks (FastMCP Bearer/Header, Desktop
+Developer-Config) → TDD-Bau.
 
 **(1) ChatGPT-Bulk-Import ✅ erledigt (s. „Wo wir stehen"). Weitere Optionen: (2)/(3)/(4)/(5).**
 1. ~~**ChatGPT-Normalizer (Bulk-Import)**~~ — ✅ **ABGESCHLOSSEN (2026-06-06):** `spine/normalizer/chatgpt.py` + Registry-Zeile; Anker=`conversation_id`, Filter user+sichtbare-Assistant, Trunk=ältester (`create_time`), Splitting/Forks/Multi-Root an synthetischen Fixtures + **realem Export ground-truth-verifiziert** (40 Konversationen / 44 Branches / 3 Fork-Punkte). Keine Spine-Änderung. Spec `docs/specs/2026-06-06-chatgpt-normalizer-design.md`, Plan `docs/plans/2026-06-06-chatgpt-normalizer.md`. *Offen: realen Export löschen; ggf. `_iter_files`-Glob auf `.json` (heute: direkt auf die Datei zeigen).*
