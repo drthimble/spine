@@ -1,6 +1,15 @@
 # MCP-Write / Live-Ingest — Design (Brainstorm-Mitschrift)
 
-> Status: **BRAINSTORM IN ARBEIT (2026-06-07) — noch NICHT final, noch nicht approved.**
+> ⚠️ **DEPRECATED / VERTAGT (2026-06-15) — als Referenz behalten, NICHT löschen.** Für **v1** durch
+> einen **local-first, bearer-token Write-MCP** abgelöst (Claude-Desktop *Developer-Config* → HTTP-MCP
+> über LAN/VPN; **kein OAuth, keine öffentliche Exposition**). Grund: Bearer über die Developer-Config
+> funktioniert für Claude Desktop (≠ die OAuth-gegatete Connectors-GUI, §7) — damit fällt die ganze
+> OAuth-2.1-/Public-Entscheidung für v1 weg. **Dieses Dokument bleibt der Plan für die spätere
+> öffentliche Exposition** (Claude **Web/iPhone** via OAuth 2.1, die die Developer-Config NICHT haben)
+> — dann hierher zurückkehren. Neue Design-Mitschrift: diese Session, 2026-06-15, unter
+> `docs/superpowers/specs/`.
+>
+> Status (historisch): **BRAINSTORM IN ARBEIT (2026-06-07) — noch NICHT final, noch nicht approved.**
 > Hält die bisherigen Entscheidungen + den durchdachten Lösungsraum fest, damit nichts verloren
 > geht. Nächste Session: offene Punkte (§11) schließen → Design finalisieren → User-Review →
 > `writing-plans` → subagent-driven Bau. **Foundation only** (Write-API + MCP-`save`-Tool); Passive-
