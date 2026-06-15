@@ -27,7 +27,7 @@ def _attachment_text(att) -> tuple[str, str, str] | None:
 
 class ClaudeChatNormalizer:
     source = SOURCE
-    files_glob = "claude-export.json"  # the combined file the export snippet downloads
+    files_glob = "claude-export*.json"  # combined baseline + dated weekly deltas (claude-export-YYYY-MM-DD.json)
 
     def detect(self, path: Path | None, text: str) -> bool:
         try:

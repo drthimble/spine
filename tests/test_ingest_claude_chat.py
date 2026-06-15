@@ -77,3 +77,46 @@ def test_reingest_same_file_is_noop(tmp_path):
     s2 = ingest_path(FIX / "linear.json", source="claude-chat", log=log, now=ING)
     assert s1.n_new == 4 and s2.n_new == 0
     log.close()
+
+
+# --- incremental export: a folder of dated delta files ingests idempotently ---
+
+DOC_GROW = compute_document_id("claude-chat", "cccccccc-cccc-cccc-cccc-cccccccccccc")
+
+_GROW_WEEK1 = """\
+[{"uuid": "cccccccc-cccc-cccc-cccc-cccccccccccc", "name": "Growing chat", "created_at": "2026-06-01T10:00:00.000Z", "project_uuid": null, "chat_messages": [
+  {"uuid": "g1", "parent_message_uuid": "00000000-0000-4000-8000-000000000000", "sender": "human", "index": 0, "created_at": "2026-06-01T10:00:01.000Z", "text": "Week one question", "attachments": [], "files": []},
+  {"uuid": "g2", "parent_message_uuid": "g1", "sender": "assistant", "index": 1, "created_at": "2026-06-01T10:00:02.000Z", "text": "Week one answer", "attachments": [], "files": []}
+]}]
+"""
+
+_GROW_WEEK2 = """\
+[{"uuid": "cccccccc-cccc-cccc-cccc-cccccccccccc", "name": "Growing chat", "created_at": "2026-06-01T10:00:00.000Z", "project_uuid": null, "chat_messages": [
+  {"uuid": "g1", "parent_message_uuid": "00000000-0000-4000-8000-000000000000", "sender": "human", "index": 0, "created_at": "2026-06-01T10:00:01.000Z", "text": "Week one question", "attachments": [], "files": []},
+  {"uuid": "g2", "parent_message_uuid": "g1", "sender": "assistant", "index": 1, "created_at": "2026-06-01T10:00:02.000Z", "text": "Week one answer", "attachments": [], "files": []},
+  {"uuid": "g3", "parent_message_uuid": "g2", "sender": "human", "index": 2, "created_at": "2026-06-08T10:00:03.000Z", "text": "Week two question", "attachments": [], "files": []},
+  {"uuid": "g4", "parent_message_uuid": "g3", "sender": "assistant", "index": 3, "created_at": "2026-06-08T10:00:04.000Z", "text": "Week two answer", "attachments": [], "files": []}
+]}]
+"""
+
+
+def test_folder_of_delta_files_ingests_growth_idempotently(tmp_path):
+    d = tmp_path / "claude-chat"
+    d.mkdir()
+    # legacy baseline filename + a dated weekly delta of the SAME conversation, grown
+    (d / "claude-export.json").write_text(_GROW_WEEK1, encoding="utf-8")
+    (d / "claude-export-2026-06-15.json").write_text(_GROW_WEEK2, encoding="utf-8")
+    # a foreign sibling that must NOT be picked up by the glob
+    (d / "notbulk.json").write_text('{"foo": 1}', encoding="utf-8")
+
+    log = EventLog(tmp_path / "t.db")
+    summary = ingest_path(d, source="claude-chat", log=log, now=ING)
+
+    assert summary.n_files == 2          # both claude-export*.json, not notbulk.json
+    assert summary.n_new == 4            # g1,g2 once + g3,g4 from the grown delta
+    assert summary.n_duplicate == 2      # g1,g2 re-seen across the two files, deduped
+
+    evs = log.events_for_document(DOC_GROW)
+    assert [e.content for e in evs] == [
+        "Week one question", "Week one answer", "Week two question", "Week two answer"]
+    log.close()
