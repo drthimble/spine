@@ -12,8 +12,11 @@ full data export. You run a small snippet in your browser; the pipeline does the
 
 ## What you get / what's captured
 
-- **One file, all chats.** The snippet downloads a single `claude-export.json` (a JSON array of
-  full conversations, each with its complete message tree).
+- **Incremental delta files.** The snippet downloads a dated `claude-export-<YYYY-MM-DD>.json` (a
+  JSON array of conversations). The **first** run (or after `window.CLAUDE_EXPORT_FULL = true`)
+  is a full baseline; later runs contain only conversations that changed since the last run. It
+  remembers what it has seen in your browser's `localStorage` (per org) — you paste the **same**
+  snippet every time, with no date or other input to supply.
 - **Captured:** human + assistant message text, and **text attachments** — any uploaded file
   Claude extracted text from (e.g. `.txt`/`.md`/`.py`/`.csv`). The gate is simply "has
   server-extracted text," not the file extension. Edits and regenerations are preserved as
@@ -31,7 +34,10 @@ full data export. You run a small snippet in your browser; the pipeline does the
    conversation. **It paces on purpose** (the API is rate-limited and monitored) — a sweep of
    ~100 chats takes a few minutes. **Let it finish.** On a `429`/`5xx` it backs off and retries
    automatically (honoring `Retry-After`), so you can leave it running.
-5. When it's done it downloads **`claude-export.json`** (typically to `~/Downloads`).
+5. When it's done it downloads **`claude-export-<today>.json`** (typically to `~/Downloads`). If
+   nothing changed since the last run it prints `No changes since last run — nothing to download.`
+   and downloads nothing — that's expected. To force a full re-baseline (e.g. on a new browser,
+   or after clearing site data), paste `window.CLAUDE_EXPORT_FULL = true;` first, then the snippet.
 
 **Multiple organizations?** If the log shows more than one org and it picked the wrong one,
 re-run after telling it which to use — paste this first, then the snippet again:
@@ -52,7 +58,7 @@ committed). Put the export there:
 
 ```bash
 mkdir -p knowledge/claude-chat
-mv ~/Downloads/claude-export.json knowledge/claude-chat/
+mv ~/Downloads/claude-export-*.json knowledge/claude-chat/   # keep the dated deltas alongside each other
 ```
 
 ## Step 3 — Ingest into the SSOT
@@ -68,7 +74,7 @@ Or, if you keep a `spine.toml` (see `spine.toml.example`), add the block once:
 
 ```toml
 [[knowledge]]
-path   = "knowledge/claude-chat"     # folder holding claude-export.json
+path   = "knowledge/claude-chat"     # folder of claude-export*.json deltas
 format = "claude-chat"
 ```
 
@@ -82,12 +88,21 @@ python -m spine sync           # uses the [sink] from spine.toml
 python -m spine run            # ingest-all, then sync
 ```
 
-## Re-running later
+## The weekly routine
 
-Export and re-ingest whenever you like — it's **idempotent**. Re-importing the same chats is a
-no-op; conversations that grew get only their new turns appended; edits/regenerations show up as
-new branches. There's no incremental cursor to manage on the export side — just re-run the
-snippet and re-ingest.
+Suggested cadence: **the end of the week, in the afternoon** — so you start the next
+week up to date.
+
+1. Run the snippet (Step 1). A normal week fetches only the handful of changed conversations, so
+   it's quick; it downloads a dated `claude-export-<date>.json`.
+2. Move it into the folder alongside the previous deltas (Step 2) — the deltas accumulate there.
+3. `python -m spine run` (ingest-all → sync), or `python -m spine ingest knowledge/claude-chat`.
+
+The whole pipeline is **idempotent**: ingest reads every `claude-export*.json` in the folder,
+dedups turns it has already stored, appends new ones, and records edits/regenerations as branches.
+Re-sending a whole changed conversation in a delta is therefore lossless. State on the export side
+lives in `localStorage`; if it's ever lost the snippet just does a full baseline next time (a
+bigger run, never data loss).
 
 ## How it fits together
 
