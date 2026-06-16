@@ -86,8 +86,10 @@ Anker bleibt `compute_document_id(SOURCE, conversation_uuid)` — über alle Del
 
 ## 7. Ground-Truth-Checks beim Bau / ersten Lauf (Projekt-Lektion: verifizieren)
 
-1. **Listen-Meta trägt `updated_at`** (Feldname) — der Endpoint `/api/.../chat_conversations` liefert
-   ihn standardmäßig; beim ersten Lauf bestätigen (sonst Ein-Wort-Fix).
+1. **✅ BESTÄTIGT (2026-06-15):** Listen-Meta trägt `updated_at` (genau dieser Feldname) als
+   **Mikrosekunden-ISO-8601-Datetime** (`2026-06-15T21:24:31.846725Z`) — live gegen
+   `/api/organizations/<org>/chat_conversations` geprüft. Datetime (nicht date-only) ⇒ Change-Detection
+   ist exakt; der Edge-Case „selbe-Tag-Edit nach dem Export" entfällt.
 2. **`localStorage` persistiert** über Paste-Läufe in der Browser-Umgebung des Nutzers.
 3. **Delta-Ordner ingestiert sauber** (Tests + ein realer Lauf).
 
