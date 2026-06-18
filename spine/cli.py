@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 from pathlib import Path
 
 from spine.config import Config, ConfigError, load_config
@@ -11,6 +12,7 @@ from spine.log import EventLog
 from spine.normalizer import NORMALIZERS
 from spine.schema import NormalizationError
 from spine.sink import CursorStore, SINK_BUILDERS, SinkRunner
+from spine.tagger import LLMClassifier, TagRunner, TagStore, load_taxonomy
 
 DEFAULT_DB = "knowledge/spine.db"
 DEFAULT_CONFIG = "spine.toml"
@@ -179,6 +181,81 @@ def _cmd_run(args) -> int:
     return _cmd_sync(args)    # re-opens the db; resolves + validates sink args itself
 
 
+def _resolve_tagger_read_knobs(args) -> tuple[float, int | None]:
+    """Read-time tag filter (min_confidence, max_tags) for sync. From [tagger] or defaults.
+    Never errors — sync works with or without a [tagger] block."""
+    cfg = getattr(args, "_config", None)
+    t = cfg.tagger if cfg is not None else None
+    if t is None:
+        return 0.0, None
+    return t.min_confidence, t.max_tags
+
+
+def _fill_tagger_args(args) -> int | None:
+    """Resolve taxonomy/base_url/model/api_key/max_chars (+timeout) with precedence
+    flag > config[tagger]; write to DEDICATED `tagger_*` attrs so we never clobber the sink's
+    own args.base_url/args.api_key (both code paths run in `run --tag`). Returns rc 2 if a
+    required field (taxonomy/base_url/model) is unresolved, else None."""
+    cfg = getattr(args, "_config", None)
+    t = cfg.tagger if cfg is not None else None
+
+    def pick(flag, attr, default=None):
+        val = getattr(args, flag, None)        # the shared CLI flag (e.g. --base-url), if given
+        if val is not None:
+            return val
+        return getattr(t, attr) if t is not None else default
+
+    args.taxonomy = pick("taxonomy", "taxonomy")
+    args.tagger_base_url = pick("base_url", "base_url")
+    args.tagger_model = pick("model", "model")
+    args.tagger_api_key = pick("api_key", "api_key")
+    args.max_chars = pick("max_chars", "max_chars", 4000)
+    args.tagger_timeout = (t.timeout if t is not None and t.timeout is not None else 60.0)
+
+    missing = [n for n, v in (("taxonomy", args.taxonomy), ("base-url", args.tagger_base_url),
+                              ("model", args.tagger_model)) if v is None]
+    if missing:
+        print(f"tag: missing required tagger config: {', '.join(missing)} "
+              f"(set [tagger] in spine.toml or pass --{missing[0]})")
+        return 2
+    return None
+
+
+def _build_classifier(args):
+    return LLMClassifier(args.tagger_base_url, args.tagger_model, api_key=args.tagger_api_key,
+                         timeout=args.tagger_timeout)
+
+
+def _run_tagging(args, *, force: bool) -> int:
+    rc = _fill_tagger_args(args)
+    if rc is not None:
+        return rc
+    db = _resolve_db(args)
+    log = EventLog(db)
+    store = TagStore(db)
+    taxonomy = load_taxonomy(args.taxonomy)
+    classifier = _build_classifier(args)
+
+    def _progress(i, n, document_id, n_tags):
+        print(f"[{i}/{n}] {document_id} -> {n_tags} tags")
+
+    now = datetime.now(timezone.utc).isoformat()
+    runner = TagRunner(log, store, classifier, taxonomy, max_chars=args.max_chars,
+                       force=force, progress=_progress)
+    summary = runner.run(now=now)
+    store.close()
+    log.close()
+    print(f"total={summary.n_total} tagged={summary.n_tagged} "
+          f"skipped={summary.n_skipped} failed={summary.n_failed}")
+    for document_id, reason in summary.failed:
+        print(f"  FAILED {document_id}: {reason}")
+    return 2 if summary.n_failed else 0
+
+
+def _cmd_tag(args) -> int:
+    return _run_tagging(args, force=args.all)
+
+
 def _cmd_stats(args) -> int:
     log = EventLog(_resolve_db(args))
     st = log.stats()
@@ -239,6 +316,18 @@ def main(argv=None) -> int:
     pr.add_argument("--error-log", default=None)
     add_common(pr)
     pr.set_defaults(func=_cmd_run)
+
+    pt = sub.add_parser("tag", help="classify stale conversations into domain tags")
+    pt.add_argument("--taxonomy", default=None, help="path to the tag-list text file")
+    pt.add_argument("--base-url", default=None, help="OpenAI-compatible LLM base URL")
+    pt.add_argument("--model", default=None)
+    pt.add_argument("--api-key", default=None)
+    pt.add_argument("--max-chars", type=int, default=None,
+                    help="prefix budget sent to the classifier (default 4000)")
+    pt.add_argument("--all", action="store_true",
+                    help="force re-tag every conversation (ignore fingerprints)")
+    add_common(pt)
+    pt.set_defaults(func=_cmd_tag)
 
     args = p.parse_args(argv)
     try:

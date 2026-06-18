@@ -286,3 +286,40 @@ format = "perplexity"
     # the good entry still landed in the db:
     main(["stats", "--config", str(cfg)])
     assert "perplexity" in capsys.readouterr().out
+
+
+def test_cli_tag_against_fake_classifier(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+    from spine.tagger import TagStore
+    from spine.tagger.classify import FakeClassifier
+
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    log.close()
+    tax = tmp_path / "tags.txt"
+    tax.write_text("IT\nGardening\nMedical\nAI\n", encoding="utf-8")
+
+    # swap the real LLM for a deterministic fake
+    monkeypatch.setattr(cli, "_build_classifier",
+                        lambda args: FakeClassifier(lambda text, t: [("IT", 0.9)]))
+    rc = cli.main(["tag", "--db", str(db), "--taxonomy", str(tax),
+                   "--base-url", "http://x", "--model", "m"])
+    assert rc == 0
+    log = EventLog(db)
+    docs = log.document_ids()
+    log.close()
+    store = TagStore(db)
+    assert docs and all(store.get_tags(d) == ("IT",) for d in docs)
+    store.close()
+
+
+def test_cli_tag_missing_config_errors(tmp_path):
+    from spine import cli
+    db = tmp_path / "t.db"
+    from spine.log import EventLog
+    EventLog(db).close()
+    rc = cli.main(["tag", "--db", str(db)])   # no taxonomy/base-url/model, no config
+    assert rc == 2
