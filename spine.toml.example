@@ -39,6 +39,19 @@ api_key  = "YOUR_TOKEN_HERE"             # optional; omit for an unauthenticated
 # sink would otherwise block past `timeout`). Valid names: perplexity, chatgpt, claude-code.
 async_sources = ["claude-code"]
 timeout = 120                            # per-upsert HTTP timeout in seconds (default 120)
+# Tag-routing (optional). A `tags` include-filter pushes only conversations carrying one of
+# these tags; it IMPLIES require_tags. `require_tags` alone (no filter) makes a catch-all bank
+# accept only already-tagged conversations. A conversation is held back until its tags are
+# "settled" (tagged AND current) so the advance-only cursor can't mis-route it permanently.
+# tags = ["Medical"]                      # only push Medical conversations (implies require_tags)
+# include_untagged = false                # with `tags`: also push conversations that ended up untagged
+# require_tags = false                    # standalone: defer until tags are settled (no filter)
+#
+# Route to separate banks by running sync once per bank with its own --bank + --tags, e.g.:
+#   spine sync --bank med --tags Medical    # Medical -> med bank
+#   spine sync --bank all                   # everything -> catch-all bank
+# Adding a filter does NOT retract already-pushed docs (the sink is cleanup-only) — point a
+# filtered run at a FRESH bank (or `sync --replay` into an emptied one) for clean routing.
 
 # Optional: LLM tagging (run `spine tag`, or pass --tag to run/ingest/import).
 # Computes coarse domain tags once in the Spine and caches them; sync attaches

@@ -122,6 +122,23 @@ Tagging is fully optional: without a `[tagger]` block and without `--tag`/`spine
 unchanged. Read-time `min_confidence`/`max_tags` knobs are re-tunable without re-running the LLM
 (just re-sync). Per-sink tag routing is a planned later increment — see the design spec.
 
+### Tag-routing into separate banks
+
+Tags also let one SSOT feed several banks. Set `[sink] tags = ["Medical"]` (or pass
+`--tags Medical`) and that sink pushes only Medical conversations; an unfiltered sink stays the
+full catch-all. A `tags` filter implies `require_tags`: a conversation is **deferred** until its
+tags are *settled* (tagged **and** current), because the sync cursor advances unconditionally and
+tagging appends no events — pushing un-settled tags would mis-route a conversation permanently.
+Route by running `sync` once per bank:
+
+    spine sync --bank med --tags Medical    # Medical conversations -> med bank
+    spine sync --bank all                   # everything -> catch-all bank
+
+Each bank keeps its own cursor. If `require_tags` is on but nothing is tagged yet, sync defers
+everything and prints a warning telling you to run `spine tag` (it is not treated as a failure).
+Adding a filter never retracts already-pushed conversations (the sink is cleanup-only); use a
+fresh bank — or `sync --replay` into an emptied one — for clean routing.
+
 ### Getting the data to import
 
 | Source | Where to get it | Import as |
