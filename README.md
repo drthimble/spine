@@ -120,7 +120,7 @@ python -m spine ingest <path> --source <name> --tag   # intake, then tag
 
 Tagging is fully optional: without a `[tagger]` block and without `--tag`/`spine tag`, behavior is
 unchanged. Read-time `min_confidence`/`max_tags` knobs are re-tunable without re-running the LLM
-(just re-sync). Per-sink tag routing is a planned later increment — see the design spec.
+(just re-sync). Per-sink tag routing builds on this — see the next section.
 
 ### Tag-routing into separate banks
 
