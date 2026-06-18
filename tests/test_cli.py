@@ -323,3 +323,59 @@ def test_cli_tag_missing_config_errors(tmp_path):
     EventLog(db).close()
     rc = cli.main(["tag", "--db", str(db)])   # no taxonomy/base-url/model, no config
     assert rc == 2
+
+
+def test_cli_run_with_tag_orders_ingest_tag_sync(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.sink.base import FakeSink
+    from spine.tagger.classify import FakeClassifier
+
+    db = tmp_path / "t.db"
+    tax = tmp_path / "tags.txt"
+    tax.write_text("IT\nGardening\nMedical\nAI\n", encoding="utf-8")
+    cfgfile = tmp_path / "spine.toml"
+    cfgfile.write_text(f'''
+db = "{db}"
+[[knowledge]]
+path = "{BASE}"
+format = "perplexity"
+[sink]
+provider = "hindsight"
+base_url = "http://x"
+bank = "knowledge"
+[tagger]
+taxonomy = "{tax}"
+base_url = "http://x"
+model = "m"
+''', encoding="utf-8")
+
+    fake = FakeSink()
+    monkeypatch.setattr(cli, "_build_sink", lambda args: fake)
+    monkeypatch.setattr(cli, "_build_classifier",
+                        lambda args: FakeClassifier(lambda text, t: [("IT", 0.95)]))
+    rc = cli.main(["run", "--tag", "--config", str(cfgfile)])
+    assert rc == 0
+    # tag pass ran BEFORE sync, so the sink received the IT tag
+    assert all(t == ("IT",) for t in fake.tags_by_doc.values())
+
+
+def test_cli_ingest_with_tag_no_sink_needed(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.tagger import TagStore
+    from spine.tagger.classify import FakeClassifier
+
+    db = tmp_path / "t.db"
+    tax = tmp_path / "tags.txt"
+    tax.write_text("IT\nGardening\nMedical\nAI\n", encoding="utf-8")
+    monkeypatch.setattr(cli, "_build_classifier",
+                        lambda args: FakeClassifier(lambda text, t: [("AI", 0.9)]))
+    rc = cli.main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db),
+                   "--tag", "--taxonomy", str(tax), "--base-url", "http://x", "--model", "m"])
+    assert rc == 0
+    from spine.log import EventLog
+    log = EventLog(db)
+    docs = log.document_ids()
+    log.close()
+    store = TagStore(db)
+    assert docs and all(store.get_tags(d) == ("AI",) for d in docs)
+    store.close()

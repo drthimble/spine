@@ -82,6 +82,8 @@ def _cmd_ingest(args) -> int:
     log = EventLog(_resolve_db(args))
     rc = _ingest_entries(args, log)
     log.close()
+    if rc == 0 and getattr(args, "tag", False):
+        return _run_tagging(args, force=False)
     return rc
 
 
@@ -103,6 +105,8 @@ def _cmd_import(args) -> int:
         return 2
     log.close()
     print(f"imported={n} -> {_resolve_db(args)}")
+    if getattr(args, "tag", False):
+        return _run_tagging(args, force=False)
     return 0
 
 
@@ -152,13 +156,17 @@ def _cmd_sync(args) -> int:
     log = EventLog(db)
     cursor = CursorStore(db)
     sink = _build_sink(args)
+    tag_store = TagStore(db)
+    min_conf, max_tags = _resolve_tagger_read_knobs(args)
 
     def _progress(i, n, document_id, items):
         print(f"[{i}/{n}] {document_id} -> {items} items")
 
     runner = SinkRunner(log, cursor, sink, sink_name=args.provider, progress=_progress,
-                        async_sources=set(args.async_sources))
+                        async_sources=set(args.async_sources),
+                        tag_store=tag_store, tag_min_confidence=min_conf, tag_max_tags=max_tags)
     summary = runner.replay() if args.replay else runner.sync()
+    tag_store.close()
     cursor.close()
     log.close()
     print(f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
@@ -177,6 +185,11 @@ def _cmd_run(args) -> int:
     log.close()
     if rc != 0:
         return rc
+    if getattr(args, "tag", False):
+        print("--- tag ---")
+        rc = _run_tagging(args, force=False)
+        if rc != 0:
+            return rc
     print("--- sync ---")     # visual break between the ingest and sync phases
     return _cmd_sync(args)    # re-opens the db; resolves + validates sink args itself
 
@@ -273,11 +286,20 @@ def main(argv=None) -> int:
         sp.add_argument("--config", default=None,
                         help="path to spine.toml (default: ./spine.toml if present)")
 
+    def add_tag_optin(sp):
+        sp.add_argument("--tag", action="store_true",
+                        help="run a tag pass after intake (requires [tagger] config)")
+        sp.add_argument("--taxonomy", default=None)
+        sp.add_argument("--model", default=None)
+
     pi = sub.add_parser("ingest", help="normalize + append source files")
     pi.add_argument("path", nargs="?", default=None)
     pi.add_argument("--source", default=None, choices=sorted(NORMALIZERS))
     pi.add_argument("--strict", action="store_true")
     pi.add_argument("--error-log", default=None)
+    add_tag_optin(pi)
+    pi.add_argument("--base-url", default=None)
+    pi.add_argument("--api-key", default=None)
     add_common(pi)
     pi.set_defaults(func=_cmd_ingest)
 
@@ -288,6 +310,9 @@ def main(argv=None) -> int:
 
     pm = sub.add_parser("import", help="load events from a JSONL dump (round-trip restore)")
     pm.add_argument("path")
+    add_tag_optin(pm)
+    pm.add_argument("--base-url", default=None)
+    pm.add_argument("--api-key", default=None)
     add_common(pm)
     pm.set_defaults(func=_cmd_import)
 
@@ -314,6 +339,7 @@ def main(argv=None) -> int:
     pr.add_argument("--replay", action="store_true", help="rebuild from offset 0")
     pr.add_argument("--strict", action="store_true")
     pr.add_argument("--error-log", default=None)
+    add_tag_optin(pr)
     add_common(pr)
     pr.set_defaults(func=_cmd_run)
 
