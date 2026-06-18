@@ -9,3 +9,13 @@ def test_fake_sink_has_replace_semantics():
     s.upsert(SinkDocument("doc1", "v2", None, None))   # replace doc1
     assert s.docs == {"doc1": "v2", "doc2": "other"}
     assert s.calls == 3
+
+
+# --- FakeSink records the tags it was handed ---
+
+def test_fake_sink_records_tags():
+    from spine.sink.base import FakeSink, SinkDocument
+    s = FakeSink()
+    s.upsert(SinkDocument(document_id="s:x", content="c", context=None,
+                          timestamp=None, tags=("Medical",)))
+    assert s.tags_by_doc["s:x"] == ("Medical",)

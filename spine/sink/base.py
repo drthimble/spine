@@ -13,6 +13,7 @@ class SinkDocument:
     content: str
     context: str | None
     timestamp: str | None
+    tags: tuple[str, ...] = ()
 
 
 class Sink(Protocol):
@@ -32,9 +33,11 @@ class FakeSink:
         self.namespace = namespace
         self.docs: dict[str, str] = {}
         self.async_by_doc: dict[str, bool] = {}   # records the async_ flag per upsert
+        self.tags_by_doc: dict[str, tuple[str, ...]] = {}
         self.calls = 0
 
     def upsert(self, doc: SinkDocument, *, async_: bool = False) -> None:
         self.docs[doc.document_id] = doc.content
         self.async_by_doc[doc.document_id] = async_
+        self.tags_by_doc[doc.document_id] = doc.tags
         self.calls += 1

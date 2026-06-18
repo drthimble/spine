@@ -25,6 +25,8 @@ class HindsightSink:
             entry["context"] = doc.context
         if doc.timestamp:
             entry["timestamp"] = doc.timestamp
+        if doc.tags:
+            entry["tags"] = list(doc.tags)
         # async_=True => Hindsight returns immediately and extracts in the background
         # (the docs' recommendation for large content; avoids blocking the POST).
         body = json.dumps({"async": async_, "items": [entry]}).encode("utf-8")
