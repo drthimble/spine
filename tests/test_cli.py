@@ -493,3 +493,69 @@ model = "m"
     out = capsys.readouterr().out
     assert "WARNING" in out and "spine tag" in out
     assert "deferred=1" in out and fake.calls == 0
+
+
+def test_cli_run_with_routing_filter(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.sink.base import FakeSink
+    from spine.tagger.classify import FakeClassifier
+
+    db = tmp_path / "t.db"
+    tax = tmp_path / "tags.txt"
+    tax.write_text("Medical\nGardening\n", encoding="utf-8")
+    cfg = _toml(tmp_path, f"""
+db = "{db}"
+[[knowledge]]
+path = "{BASE}"
+format = "perplexity"
+[sink]
+provider = "hindsight"
+base_url = "http://x"
+bank = "knowledge"
+[tagger]
+taxonomy = "{tax}"
+base_url = "http://x"
+model = "m"
+""")
+    fake = FakeSink()
+    monkeypatch.setattr(cli, "_build_sink", lambda args: fake)
+    monkeypatch.setattr(cli, "_build_classifier",
+                        lambda args: FakeClassifier(lambda text, t: [("Medical", 0.9)]))
+    # run --tag does ingest -> tag -> sync; --tags Medical filters at the sync stage
+    rc = cli.main(["run", "--tag", "--config", str(cfg), "--tags", "Medical"])
+    assert rc == 0 and fake.calls >= 1          # routing flags reached sync via the run path
+
+
+def test_cli_sync_tags_flag_overrides_config(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.sink.base import FakeSink
+    from spine.tagger.classify import FakeClassifier
+
+    db = tmp_path / "t.db"
+    tax = tmp_path / "tags.txt"
+    tax.write_text("Medical\nGardening\n", encoding="utf-8")
+    cfg = _toml(tmp_path, f"""
+db = "{db}"
+[[knowledge]]
+path = "{BASE}"
+format = "perplexity"
+[sink]
+provider = "hindsight"
+base_url = "http://x"
+bank = "knowledge"
+tags = ["Gardening"]
+[tagger]
+taxonomy = "{tax}"
+base_url = "http://x"
+model = "m"
+""")
+    monkeypatch.setattr(cli, "_build_classifier",
+                        lambda args: FakeClassifier(lambda text, t: [("Medical", 0.9)]))
+    assert cli.main(["ingest", "--config", str(cfg)]) == 0
+    assert cli.main(["tag", "--config", str(cfg)]) == 0
+    fake = FakeSink()
+    monkeypatch.setattr(cli, "_build_sink", lambda args: fake)
+    # config filter is Gardening (would exclude the Medical-tagged doc); --tags Medical must
+    # OVERRIDE config -> the doc matches -> pushed.
+    rc = cli.main(["sync", "--config", str(cfg), "--bank", "med", "--tags", "Medical"])
+    assert rc == 0 and fake.calls >= 1          # flag wins over config tags

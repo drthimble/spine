@@ -437,3 +437,20 @@ def test_no_warning_when_routing_off(tmp_path):
     s = SinkRunner(log, CursorStore(db), FakeSink(), sink_name="hindsight").sync()
     assert s.warnings == []
     log.close()
+
+
+def test_mixed_deferred_and_failed_coexist_in_revisit_set(tmp_path):
+    db = tmp_path / "t.db"
+    log = _two_docs(db)                         # s:med, s:gar
+    tags = TagStore(db)
+    tags.set_tags("s:med", [("Medical", 0.9)],   # s:med settled; s:gar never tagged (unsettled)
+                  content_fingerprint(log.event_ids_for_document("s:med")), "TF",
+                  "2026-06-18T00:00:00+00:00")
+    cur = CursorStore(db)
+    # _FlakySink 500s on s:med (the settled doc that WOULD push) -> failed; s:gar -> deferred
+    s = SinkRunner(log, cur, _FlakySink("s:med"), sink_name="hindsight", tag_store=tags,
+                   require_tags=True, tag_taxonomy_fp="TF").sync()
+    assert s.n_failed == 1 and s.n_deferred == 1            # disjoint causes, one each
+    assert s.failed[0][0] == "s:med"
+    assert cur.failures_get("hindsight", "") == {"s:med", "s:gar"}   # both parked in the one set
+    log.close(); cur.close()
