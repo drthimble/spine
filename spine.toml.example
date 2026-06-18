@@ -44,7 +44,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # Computes coarse domain tags once in the Spine and caches them; sync attaches
 # them to the brain's native tags field. Leave the whole block out to disable.
 # [tagger]
-# taxonomy = "tags.txt"                 # path to the tag-list file (relative to cwd)
+# taxonomy = "tags.txt"                 # path to the tag-list file (relative to the config file's directory)
 # base_url = "http://localhost:11434/v1"  # OpenAI-compatible / litellm endpoint
 # model = "qwen2.5:3b"
 # api_key = ""                          # optional bearer token

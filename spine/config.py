@@ -121,8 +121,15 @@ def load_config(path) -> Config:
         tt = t.get("timeout")
         if tt is not None and (isinstance(tt, bool) or not isinstance(tt, (int, float)) or tt <= 0):
             raise ConfigError("[tagger] timeout must be a positive number (seconds)")
+        # Anchor a relative taxonomy path to the config file's directory, like `db` above.
+        taxonomy = t.get("taxonomy")
+        if taxonomy is not None:
+            if not isinstance(taxonomy, str):
+                raise ConfigError("[tagger] taxonomy must be a string")
+            qt = Path(taxonomy).expanduser()
+            taxonomy = str(qt if qt.is_absolute() else p.resolve().parent / qt)
         tagger = TaggerConfig(
-            taxonomy=t.get("taxonomy"), base_url=t.get("base_url"), model=t.get("model"),
+            taxonomy=taxonomy, base_url=t.get("base_url"), model=t.get("model"),
             api_key=t.get("api_key"), min_confidence=float(mc), max_tags=mt,
             max_chars=mch, timeout=float(tt) if tt is not None else None)
 

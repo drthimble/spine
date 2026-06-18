@@ -359,6 +359,35 @@ model = "m"
     assert all(t == ("IT",) for t in fake.tags_by_doc.values())
 
 
+def test_cli_import_with_tag(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.log import EventLog
+    from spine.tagger import TagStore
+    from spine.tagger.classify import FakeClassifier
+
+    # build a JSONL dump to import
+    db1 = tmp_path / "db1"
+    cli.main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db1)])
+    dump = tmp_path / "dump.jsonl"
+    cli.main(["export", str(dump), "--db", str(db1)])
+
+    # import into a fresh DB with --tag
+    db2 = tmp_path / "db2"
+    tax = tmp_path / "tags.txt"
+    tax.write_text("IT\nGardening\nMedical\nAI\n", encoding="utf-8")
+    monkeypatch.setattr(cli, "_build_classifier",
+                        lambda args: FakeClassifier(lambda text, t: [("Medical", 0.8)]))
+    rc = cli.main(["import", str(dump), "--db", str(db2),
+                   "--tag", "--taxonomy", str(tax), "--base-url", "http://x", "--model", "m"])
+    assert rc == 0
+    log = EventLog(db2)
+    docs = log.document_ids()
+    log.close()
+    store = TagStore(db2)
+    assert docs and all(store.get_tags(d) == ("Medical",) for d in docs)
+    store.close()
+
+
 def test_cli_ingest_with_tag_no_sink_needed(tmp_path, monkeypatch):
     from spine import cli
     from spine.tagger import TagStore

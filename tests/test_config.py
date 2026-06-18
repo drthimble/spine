@@ -50,6 +50,16 @@ def test_absolute_and_tilde_db_not_reanchored(tmp_path):
     assert expanded == str(Path("~/x.db").expanduser())   # ~ expanded, not anchored
 
 
+def test_relative_taxonomy_anchored_to_config_dir(tmp_path):
+    p = _write(tmp_path, '[tagger]\ntaxonomy = "tags.txt"\n')
+    assert load_config(p).tagger.taxonomy == str(p.resolve().parent / "tags.txt")
+
+
+def test_absolute_taxonomy_not_reanchored(tmp_path):
+    p = _write(tmp_path, '[tagger]\ntaxonomy = "/abs/tags.txt"\n')
+    assert load_config(p).tagger.taxonomy == "/abs/tags.txt"
+
+
 def test_missing_file_raises(tmp_path):
     with pytest.raises(ConfigError, match="not found"):
         load_config(tmp_path / "nope.toml")
@@ -146,14 +156,14 @@ max_chars = 2000
     from spine.config import TaggerConfig
     cfg = load_config(p)
     assert cfg.tagger == TaggerConfig(
-        taxonomy="tags.txt", base_url="http://local:11434/v1", model="qwen2.5:3b",
-        api_key="tok", min_confidence=0.5, max_tags=3, max_chars=2000)
+        taxonomy=str(p.resolve().parent / "tags.txt"), base_url="http://local:11434/v1",
+        model="qwen2.5:3b", api_key="tok", min_confidence=0.5, max_tags=3, max_chars=2000)
 
 
 def test_tagger_optional_and_defaults(tmp_path):
     p = _write(tmp_path, '[tagger]\ntaxonomy = "tags.txt"\n')
     cfg = load_config(p)
-    assert cfg.tagger.taxonomy == "tags.txt"
+    assert cfg.tagger.taxonomy == str(p.resolve().parent / "tags.txt")
     assert cfg.tagger.min_confidence == 0.0 and cfg.tagger.max_tags is None
     # absent section -> None
     assert load_config(_write(tmp_path, 'db = "x.db"\n')).tagger is None
