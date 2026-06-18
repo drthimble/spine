@@ -46,6 +46,13 @@ class TagStore:
             (document_id,)).fetchone()
         return (row[0], row[1]) if row else None
 
+    def is_settled(self, document_id: str, content_fp: str, taxonomy_fp: str) -> bool:
+        """True iff a state row exists whose content_fp AND taxonomy_fp both still match — i.e.
+        the tagger would NOT re-tag this document (the inverse of TagRunner's staleness check).
+        The sink uses this to gate routing: never push tags that aren't settled. A legitimately
+        empty tagging (state row, zero tag rows) is settled."""
+        return self.get_state(document_id) == (content_fp, taxonomy_fp)
+
     def set_tags(self, document_id: str, pairs: list[tuple[str, float]],
                  content_fp: str, taxonomy_fp: str, tagged_at: str) -> None:
         with self._con:                       # one transaction

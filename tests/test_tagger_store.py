@@ -46,3 +46,20 @@ def test_get_tags_read_time_filter(tmp_path):
     assert s.get_tags("s:x", min_confidence=0.5) == ("IT", "AI")   # Medical dropped, conf desc
     assert s.get_tags("s:x", min_confidence=0.5, max_tags=1) == ("IT",)
     s.close()
+
+
+def test_is_settled_matches_both_fingerprints(tmp_path):
+    s = TagStore(tmp_path / "t.db")
+    assert s.is_settled("s:x", "cfp", "tfp") is False          # never tagged -> not settled
+    s.set_tags("s:x", [("IT", 0.9)], "cfp", "tfp", "2026-06-18T00:00:00+00:00")
+    assert s.is_settled("s:x", "cfp", "tfp") is True           # both fingerprints match
+    assert s.is_settled("s:x", "OTHER", "tfp") is False        # content drift
+    assert s.is_settled("s:x", "cfp", "OTHER") is False        # taxonomy drift
+    s.close()
+
+
+def test_is_settled_true_for_legitimately_empty_tagging(tmp_path):
+    s = TagStore(tmp_path / "t.db")
+    s.set_tags("s:x", [], "cfp", "tfp", "2026-06-18T00:00:00+00:00")   # tagged, zero tags
+    assert s.is_settled("s:x", "cfp", "tfp") is True           # settled even with no tags
+    s.close()
