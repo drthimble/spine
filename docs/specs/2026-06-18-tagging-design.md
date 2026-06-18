@@ -152,9 +152,19 @@ bleiben soll.
 - **`[tagger]`-Block** in spine.toml (neuer `TaggerConfig`, spiegelt `SinkConfig`): `taxonomy`,
   `min_confidence` (Default `0.0`), `max_tags` (Default keine Kappung), `max_chars`, plus
   LLM-Endpoint (`base_url`, `model`, `api_key`). Alle optional; Parsing/Validierung analog `[sink]`.
-- **Optionalität ist strukturell:** `tag` ist ein **eigenständiges** Kommando. **`run` (ingest→sync)
-  ruft es nicht auf.** Wird `tag` nie ausgeführt, ist die Tabelle leer und alles verhält sich **exakt
-  wie heute**.
+- **`--tag` Opt-in an den Intake-Kommandos:** `run`, `ingest` und `import` bekommen ein optionales
+  **`--tag`**, das einen Tag-Pass **inline** aktiviert:
+  - **`run --tag`** = **ingest → tag → sync** (in dieser Reihenfolge): die frisch ingestierten
+    Konversationen werden **vor** dem Sync getaggt, sodass die neuen Tags im selben Lauf angehängt
+    werden.
+  - **`ingest --tag` / `import --tag`** = Intake, dann Tag-Pass über die nun stale Konversationen
+    (kein Sync — diese Kommandos pushen nicht).
+  - `--tag` macht einen **normalen stale-only** Pass (neue/geänderte Konvs); der Force-alles-Pfad
+    bleibt das explizite `spine tag --all`.
+  - `--tag` erfordert einen `[tagger]`-Block; ohne ihn → sauberer Fehler.
+- **Optionalität bleibt der Default:** ohne `--tag` (und ohne separaten `spine tag`-Lauf) ist die
+  Tabelle leer und alles verhält sich **exakt wie heute**. `run`/`ingest`/`import` taggen **nie**
+  ungefragt.
 
 ## 10. Sink-Integration — Pass-through, ein Feld
 
@@ -202,6 +212,9 @@ Mit `FakeClassifier` voll ohne Live-LLM:
   Feld fehlt (Rückwärtskompatibilität).
 - **`LLMClassifier`:** striktes Parsen (nicht-Taxonomie-Tags verworfen), Retry-dann-leer bei kaputter
   Ausgabe — gegen einen gefälschten HTTP-Transport (kein echtes Netz).
+- **CLI `--tag`-Verdrahtung:** `run --tag` ruft die Stufen in der Reihenfolge ingest→tag→sync;
+  `ingest --tag`/`import --tag` triggern den Tag-Pass ohne Sync; ohne `--tag` kein Tag-Pass; `--tag`
+  ohne `[tagger]` → Fehler (mit `FakeClassifier`, kein Live-LLM).
 
 ## 13. Non-Goals / Deferred
 
@@ -210,7 +223,8 @@ Mit `FakeClassifier` voll ohne Live-LLM:
   Änderung darstellbar.
 - **Kalibrierte Confidence** (Logprobs/Multi-Sample/Self-Consistency) — v1 nutzt Modell-Selbst-
   Confidence als grobes Gate.
-- **Tagging in `run` integrieren** — bewusst getrennt (Optionalität); ggf. später `run --tag`.
+- **Auto-Tagging ohne Opt-in** — `run`/`ingest`/`import` taggen nur mit explizitem `--tag` (§9); ohne
+  Flag passiert nichts.
 - **Explizites `other`-Tag** — verworfen (implicit untagged, §11).
 
 ## 14. Entscheidungs-Log (2026-06-18)
@@ -227,4 +241,6 @@ Mit `FakeClassifier` voll ohne Live-LLM:
 - **Confidence read-time gefiltert** (`min_confidence`/`max_tags`), nicht tag-time → freies Tuning ohne
   LLM-Re-Run; Confidence wird gespeichert.
 - **Implicit untagged** (kein `other`-Tag); Untagged-Routing per Catch-all/`include_untagged` vertagt.
-- **Optional**: `run` taggt nicht; leere Tabelle = heutiges Verhalten; stdlib-only Runtime bleibt.
+- **`--tag` Opt-in** an `run`/`ingest`/`import` (Default aus); `run --tag` = ingest→tag→sync. Standalone
+  `spine tag` bleibt zusätzlich.
+- **Optional**: ohne `--tag` taggt nichts; leere Tabelle = heutiges Verhalten; stdlib-only Runtime bleibt.
