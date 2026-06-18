@@ -5,7 +5,7 @@ import argparse
 from datetime import datetime, timezone
 from pathlib import Path
 
-from spine.config import Config, ConfigError, load_config
+from spine.config import Config, ConfigError, load_config, resolve_routing
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
 from spine.log import EventLog
@@ -145,6 +145,24 @@ def _fill_sink_args(args) -> int | None:
         print(f"sync: unknown sink provider {args.provider!r}; "
               f"valid: {', '.join(sorted(SINK_BUILDERS))}")
         return 2
+
+    # Routing keys (flag > config), then enforce the invariant + compute effective require_tags.
+    cfg_tags = tuple(sink.tags) if sink is not None else ()
+    tags = tuple(args.tags) if getattr(args, "tags", None) is not None else cfg_tags
+    include_untagged = bool(getattr(args, "include_untagged", False)) or (
+        sink.include_untagged if sink is not None else False)
+    if getattr(args, "require_tags", False):
+        merged_require = True                     # --require-tags can only force it ON
+    elif sink is not None:
+        merged_require = sink.require_tags        # bool | None
+    else:
+        merged_require = None
+    try:
+        args.tags, args.require_tags, args.include_untagged = resolve_routing(
+            tags, merged_require, include_untagged)
+    except ConfigError as exc:
+        print(f"sync: {exc}")
+        return 2
     return None
 
 
@@ -164,13 +182,19 @@ def _cmd_sync(args) -> int:
 
     runner = SinkRunner(log, cursor, sink, sink_name=args.provider, progress=_progress,
                         async_sources=set(args.async_sources),
-                        tag_store=tag_store, tag_min_confidence=min_conf, tag_max_tags=max_tags)
+                        tag_store=tag_store, tag_min_confidence=min_conf, tag_max_tags=max_tags,
+                        require_tags=args.require_tags, tags_filter=args.tags,
+                        include_untagged=args.include_untagged,
+                        tag_taxonomy_fp=_resolve_taxonomy_fp(args) if args.require_tags else None)
     summary = runner.replay() if args.replay else runner.sync()
     tag_store.close()
     cursor.close()
     log.close()
     print(f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
-          f"items={summary.n_items} failed={summary.n_failed}")
+          f"items={summary.n_items} deferred={summary.n_deferred} "
+          f"excluded={summary.n_excluded} failed={summary.n_failed}")
+    for w in summary.warnings:
+        print(f"  WARNING: {w}")
     for document_id, reason in summary.failed:
         print(f"  FAILED {document_id}: {reason}")
     return 2 if summary.n_failed else 0
@@ -202,6 +226,17 @@ def _resolve_tagger_read_knobs(args) -> tuple[float, int | None]:
     if t is None:
         return 0.0, None
     return t.min_confidence, t.max_tags
+
+
+def _resolve_taxonomy_fp(args) -> str | None:
+    """Current taxonomy fingerprint for the sink's settled-check (only consulted when require_tags
+    is active). None when no [tagger] taxonomy is configured — the runner then defers everything
+    and warns (see SinkRunner)."""
+    cfg = getattr(args, "_config", None)
+    t = cfg.tagger if cfg is not None else None
+    if t is None or t.taxonomy is None:
+        return None
+    return load_taxonomy(t.taxonomy).fingerprint
 
 
 def _fill_tagger_args(args) -> int | None:
@@ -292,6 +327,15 @@ def main(argv=None) -> int:
         sp.add_argument("--taxonomy", default=None)
         sp.add_argument("--model", default=None)
 
+    def add_routing_opts(sp):
+        sp.add_argument("--tags", action="append", default=None, metavar="TAG",
+                        help="push only conversations with this tag (repeatable; implies "
+                             "--require-tags)")
+        sp.add_argument("--require-tags", action="store_true",
+                        help="defer a conversation until its tags are settled (tagged AND current)")
+        sp.add_argument("--include-untagged", action="store_true",
+                        help="with --tags: also push conversations that ended up untagged")
+
     pi = sub.add_parser("ingest", help="normalize + append source files")
     pi.add_argument("path", nargs="?", default=None)
     pi.add_argument("--source", default=None, choices=sorted(NORMALIZERS))
@@ -327,6 +371,7 @@ def main(argv=None) -> int:
     py.add_argument("--api-key", default=None)
     py.add_argument("--timeout", type=float, default=None, help="per-upsert HTTP timeout (s)")
     py.add_argument("--replay", action="store_true", help="rebuild from offset 0")
+    add_routing_opts(py)
     add_common(py)
     py.set_defaults(func=_cmd_sync)
 
@@ -340,6 +385,7 @@ def main(argv=None) -> int:
     pr.add_argument("--strict", action="store_true")
     pr.add_argument("--error-log", default=None)
     add_tag_optin(pr)
+    add_routing_opts(pr)
     add_common(pr)
     pr.set_defaults(func=_cmd_run)
 

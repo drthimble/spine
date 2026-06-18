@@ -408,3 +408,88 @@ def test_cli_ingest_with_tag_no_sink_needed(tmp_path, monkeypatch):
     store = TagStore(db)
     assert docs and all(store.get_tags(d) == ("AI",) for d in docs)
     store.close()
+
+
+def test_cli_sync_tags_filter_routes(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.sink.base import FakeSink
+    from spine.tagger.classify import FakeClassifier
+
+    db = tmp_path / "t.db"
+    tax = tmp_path / "tags.txt"
+    tax.write_text("Medical\nGardening\nIT\n", encoding="utf-8")
+    cfg = _toml(tmp_path, f"""
+db = "{db}"
+[[knowledge]]
+path = "{BASE}"
+format = "perplexity"
+[sink]
+provider = "hindsight"
+base_url = "http://x"
+bank = "knowledge"
+[tagger]
+taxonomy = "{tax}"
+base_url = "http://x"
+model = "m"
+""")
+    monkeypatch.setattr(cli, "_build_classifier",
+                        lambda args: FakeClassifier(lambda text, t: [("Medical", 0.9)]))
+    assert cli.main(["ingest", "--config", str(cfg)]) == 0
+    assert cli.main(["tag", "--config", str(cfg)]) == 0          # doc now settled as Medical
+
+    med = FakeSink()
+    monkeypatch.setattr(cli, "_build_sink", lambda args: med)
+    rc = cli.main(["sync", "--config", str(cfg), "--bank", "med", "--tags", "Medical"])
+    assert rc == 0 and med.calls >= 1                            # matching filter -> pushed
+
+    gard = FakeSink()
+    monkeypatch.setattr(cli, "_build_sink", lambda args: gard)
+    rc = cli.main(["sync", "--config", str(cfg), "--bank", "garden", "--tags", "Gardening"])
+    assert rc == 0 and gard.calls == 0                           # non-match -> excluded
+
+
+def test_cli_sync_require_tags_false_with_filter_is_error(tmp_path):
+    from spine import cli
+    cfg = _toml(tmp_path, f"""
+db = "{tmp_path / 's.db'}"
+[sink]
+provider = "hindsight"
+base_url = "http://x"
+bank = "knowledge"
+tags = ["Medical"]
+require_tags = false
+""")
+    assert cli.main(["sync", "--config", str(cfg)]) == 2
+
+
+def test_cli_sync_warns_when_nothing_tagged_yet(tmp_path, monkeypatch, capsys):
+    from spine import cli
+    from spine.sink.base import FakeSink
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    log.close()
+    tax = tmp_path / "tags.txt"
+    tax.write_text("Medical\n", encoding="utf-8")
+    cfg = _toml(tmp_path, f"""
+db = "{db}"
+[sink]
+provider = "hindsight"
+base_url = "http://x"
+bank = "knowledge"
+tags = ["Medical"]
+[tagger]
+taxonomy = "{tax}"
+base_url = "http://x"
+model = "m"
+""")
+    fake = FakeSink()
+    monkeypatch.setattr(cli, "_build_sink", lambda args: fake)
+    rc = cli.main(["sync", "--config", str(cfg)])
+    assert rc == 0                                  # deferral is NOT a failure
+    out = capsys.readouterr().out
+    assert "WARNING" in out and "spine tag" in out
+    assert "deferred=1" in out and fake.calls == 0
