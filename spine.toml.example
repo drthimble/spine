@@ -45,7 +45,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # "settled" (tagged AND current) so the advance-only cursor can't mis-route it permanently.
 # tags = ["Medical"]                      # only push Medical conversations (implies require_tags)
 # include_untagged = false                # with `tags`: also push conversations that ended up untagged
-# require_tags = false                    # standalone: defer until tags are settled (no filter)
+# require_tags = true                     # standalone: defer until tags are settled (no filter)
 #
 # Route to separate banks by running sync once per bank with its own --bank + --tags, e.g.:
 #   spine sync --bank med --tags Medical    # Medical -> med bank
