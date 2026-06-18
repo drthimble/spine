@@ -54,6 +54,7 @@ recall) lives inside the brains. The Spine only normalizes, stores, and moves da
 | `spine/ingest.py` | Generic ingest engine: drives a normalizer, threads `prev_id` per file, per-file atomicity, idempotent append. |
 | `spine/export.py` | JSONL export + import (round-trip restore — the only delete/correct path under append-only). |
 | `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine; `cursor.py`/`branches.py`/`render.py` = generic helpers; `hindsight.py` = the Hindsight provider; `__init__.py` = `SINK_BUILDERS` registry. |
+| `spine/tagger/` | Optional LLM tagging. `taxonomy.py` loads `tags.txt`; `classify.py` = `Classifier` Protocol + local-LLM `LLMClassifier` + `FakeClassifier`; `store.py` = `TagStore` (mutable sidecar tables, never in `events`); `runner.py` = `TagRunner` (stale-only classification). Tags pass through to the brain's native tags field at sync. |
 | `spine/cli.py` | `ingest` / `export` / `import` / `stats` / `sync`. |
 
 Two symmetric extension seams: **normalizers** (a per-source `Normalizer`) and **sinks** (a
@@ -95,6 +96,31 @@ python -m spine run             # both: ingest-all, then sync
 ```
 
 `spine.toml` is auto-read from the cwd (override with `--config PATH`); explicit flags win over it.
+
+### Tagging (optional)
+
+Classify each conversation into coarse domain tags (e.g. `IT`, `Gardening`, `Medical`, `AI`) with
+a small local LLM, cached in the SSOT DB and passed through to the brain's `tags` field at sync.
+Tags are brain-agnostic and replay-stable — they survive onto any future brain.
+
+```bash
+# define your taxonomy once (copy the example)
+cp tags.txt.example tags.txt
+
+# tag stale conversations (first run tags everything; later runs only re-tag changed
+# conversations or after the taxonomy changes):
+python -m spine tag --taxonomy tags.txt \
+    --base-url http://localhost:11434/v1 --model qwen2.5:3b
+python -m spine tag --all          # force re-tag everything
+
+# or configure [tagger] in spine.toml and activate inline:
+python -m spine run --tag          # ingest -> tag -> sync
+python -m spine ingest <path> --source <name> --tag   # intake, then tag
+```
+
+Tagging is fully optional: without a `[tagger]` block and without `--tag`/`spine tag`, behavior is
+unchanged. Read-time `min_confidence`/`max_tags` knobs are re-tunable without re-running the LLM
+(just re-sync). Per-sink tag routing is a planned later increment — see the design spec.
 
 ### Getting the data to import
 

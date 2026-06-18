@@ -39,3 +39,15 @@ api_key  = "YOUR_TOKEN_HERE"             # optional; omit for an unauthenticated
 # sink would otherwise block past `timeout`). Valid names: perplexity, chatgpt, claude-code.
 async_sources = ["claude-code"]
 timeout = 120                            # per-upsert HTTP timeout in seconds (default 120)
+
+# Optional: LLM tagging (run `spine tag`, or pass --tag to run/ingest/import).
+# Computes coarse domain tags once in the Spine and caches them; sync attaches
+# them to the brain's native tags field. Leave the whole block out to disable.
+# [tagger]
+# taxonomy = "tags.txt"                 # path to the tag-list file (relative to cwd)
+# base_url = "http://localhost:11434/v1"  # OpenAI-compatible / litellm endpoint
+# model = "qwen2.5:3b"
+# api_key = ""                          # optional bearer token
+# min_confidence = 0.5                  # read-time: attach tags at/above this confidence
+# max_tags = 3                          # read-time: keep at most N tags (by confidence)
+# max_chars = 4000                      # prefix budget sent to the classifier

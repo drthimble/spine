@@ -1,0 +1,8 @@
+# One domain tag per line. Optional steering hint after a colon.
+# Flat, multi-label: a conversation may get several tags (or none).
+# Keep these to real domains you care about — do NOT add a catch-all
+# "other"/"misc" tag (untagged is handled at routing time, not here).
+IT: software, programming, infrastructure, devops
+Gardening: plants, soil, vegetables, landscaping
+Medical: health, symptoms, treatment, medication
+AI: machine learning, LLMs, models, prompting
