@@ -9,6 +9,7 @@ from spine.sink.base import Sink
 from spine.sink.branches import enumerate_branches
 from spine.sink.cursor import CursorStore
 from spine.sink.render import render_branch
+from spine.tagger.store import content_fingerprint
 
 # progress(index, total, document_id, n_items_for_this_conversation)
 ProgressFn = Callable[[int, int, str, int], None]
@@ -20,6 +21,7 @@ class SyncSummary:
     n_conversations: int = 0      # documents processed this run (new + retried failures)
     n_items: int = 0              # branch documents upserted
     n_failed: int = 0             # documents whose upsert(s) errored this run
+    n_deferred: int = 0           # documents held back: require_tags on + tags not yet settled
     failed: list[tuple[str, str]] = field(default_factory=list)  # (document_id, reason)
 
 
@@ -31,7 +33,8 @@ class SinkRunner:
                  *, sink_name: str = "default", progress: ProgressFn | None = None,
                  async_sources: set[str] | None = None,
                  tag_store=None, tag_min_confidence: float = 0.0,
-                 tag_max_tags: int | None = None):
+                 tag_max_tags: int | None = None,
+                 require_tags: bool = False, tag_taxonomy_fp: str | None = None):
         self.log = log
         self.cursor = cursor
         self.sink = sink
@@ -41,6 +44,9 @@ class SinkRunner:
         self.tag_store = tag_store
         self.tag_min_confidence = tag_min_confidence
         self.tag_max_tags = tag_max_tags
+        # Routing: defer a document until its tags are SETTLED (the tagger would not re-tag it).
+        self.require_tags = require_tags
+        self.tag_taxonomy_fp = tag_taxonomy_fp         # current taxonomy fingerprint (or None)
 
     def sync(self) -> SyncSummary:
         ns = self.sink.namespace
@@ -57,6 +63,16 @@ class SinkRunner:
             events = self.log.events_for_document(document_id)
             source = events[0].source if events else document_id.split(":", 1)[0]
             async_ = source in self.async_sources
+            # Gate: with require_tags, hold a document back until its tags are SETTLED. Pushing on
+            # un-settled tags mis-routes it permanently — the cursor advances unconditionally and
+            # tagging appends no events, so an incremental sync never revisits it. Park it on the
+            # retry list (revisited every run) instead of pushing.
+            if self.require_tags and not self._settled(document_id):
+                self.cursor.failures_add(self.sink_name, ns, document_id)
+                summary.n_deferred += 1
+                if self.progress is not None:
+                    self.progress(i, len(ordered), document_id, 0)
+                continue
             conv_items = 0
             tags = ()
             if self.tag_store is not None:
@@ -83,6 +99,15 @@ class SinkRunner:
         # always moves forward and healthy documents are projected exactly once.
         self.cursor.set(self.sink_name, ns, head)
         return summary
+
+    def _settled(self, document_id: str) -> bool:
+        """True iff the tagger would NOT re-tag this document (a state row whose content_fp AND
+        taxonomy_fp still match). False when no TagStore/taxonomy is wired, so an unconfigured
+        require_tags defers everything (and Task 4 warns)."""
+        if self.tag_store is None or self.tag_taxonomy_fp is None:
+            return False
+        content_fp = content_fingerprint(self.log.event_ids_for_document(document_id))
+        return self.tag_store.is_settled(document_id, content_fp, self.tag_taxonomy_fp)
 
     def replay(self) -> SyncSummary:
         """Rebuild from offset 0 (e.g. into a fresh/empty bank)."""

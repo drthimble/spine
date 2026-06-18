@@ -6,6 +6,8 @@ from spine.sink.base import FakeSink
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
 from spine.schema import compute_document_id
+from spine.schema import finalize, RawEvent
+from spine.tagger.store import TagStore, content_fingerprint
 
 FIX = Path("tests/fixtures/perplexity")
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -264,6 +266,62 @@ def test_sync_attaches_tags_from_store(tmp_path):
                         tag_store=tags, tag_min_confidence=0.5)
     runner.sync()
     assert fake.tags_by_doc["s:x"] == ("IT",)        # AI filtered out by min_confidence
+    log.close()
+
+
+def _one_doc(db):
+    """Append one linear conversation (document_id 's:x') and return its EventLog."""
+    log = EventLog(db)
+    e = finalize(RawEvent(source="s", document_id="s:x", role="user", content="hi",
+                          ts="2026-01-01T00:00:00+00:00", ts_source="original",
+                          meta={"title": "T"}), None, "2026-01-01T00:00:00+00:00")
+    log.append([e])
+    return log
+
+
+def test_require_tags_defers_unsettled_and_advances_cursor(tmp_path):
+    db = tmp_path / "t.db"
+    log = _one_doc(db)
+    tags = TagStore(db)                       # empty -> s:x never tagged -> not settled
+    cur = CursorStore(db)
+    fake = FakeSink()
+    s = SinkRunner(log, cur, fake, sink_name="hindsight", tag_store=tags,
+                   require_tags=True, tag_taxonomy_fp="TF").sync()
+    assert fake.calls == 0                                 # not pushed
+    assert s.n_deferred == 1 and s.n_items == 0
+    assert cur.failures_get("hindsight", "") == {"s:x"}   # parked on the revisit set
+    # cursor advanced: a second run reads no new events but STILL revisits the deferred doc
+    s2 = SinkRunner(log, cur, FakeSink(), sink_name="hindsight", tag_store=tags,
+                    require_tags=True, tag_taxonomy_fp="TF").sync()
+    assert s2.n_new_events == 0 and s2.n_deferred == 1     # not wedged; still deferred
+    log.close(); cur.close()
+
+
+def test_require_tags_pushes_once_settled_and_clears_revisit(tmp_path):
+    db = tmp_path / "t.db"
+    log = _one_doc(db)
+    cfp = content_fingerprint(log.event_ids_for_document("s:x"))
+    tags = TagStore(db)
+    tags.set_tags("s:x", [("IT", 0.9)], cfp, "TF", "2026-06-18T00:00:00+00:00")  # settled vs "TF"
+    cur = CursorStore(db)
+    fake = FakeSink()
+    s = SinkRunner(log, cur, fake, sink_name="hindsight", tag_store=tags,
+                   require_tags=True, tag_taxonomy_fp="TF").sync()
+    assert fake.calls == 1 and s.n_deferred == 0
+    assert cur.failures_get("hindsight", "") == set()     # settled -> not pending
+    log.close(); cur.close()
+
+
+def test_require_tags_defers_on_taxonomy_drift(tmp_path):
+    db = tmp_path / "t.db"
+    log = _one_doc(db)
+    cfp = content_fingerprint(log.event_ids_for_document("s:x"))
+    tags = TagStore(db)
+    tags.set_tags("s:x", [("IT", 0.9)], cfp, "OLD", "2026-06-18T00:00:00+00:00")
+    fake = FakeSink()
+    s = SinkRunner(log, CursorStore(db), fake, sink_name="hindsight", tag_store=tags,
+                   require_tags=True, tag_taxonomy_fp="NEW").sync()      # taxonomy moved on
+    assert fake.calls == 0 and s.n_deferred == 1
     log.close()
 
 
