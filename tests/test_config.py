@@ -130,3 +130,36 @@ provider = "hindsight"
 """)
     cfg = load_config(p)
     assert cfg.sink.async_sources == () and cfg.sink.timeout is None
+
+
+def test_load_tagger_config(tmp_path):
+    p = _write(tmp_path, """
+[tagger]
+taxonomy = "tags.txt"
+base_url = "http://local:11434/v1"
+model = "qwen2.5:3b"
+api_key = "tok"
+min_confidence = 0.5
+max_tags = 3
+max_chars = 2000
+""")
+    from spine.config import TaggerConfig
+    cfg = load_config(p)
+    assert cfg.tagger == TaggerConfig(
+        taxonomy="tags.txt", base_url="http://local:11434/v1", model="qwen2.5:3b",
+        api_key="tok", min_confidence=0.5, max_tags=3, max_chars=2000)
+
+
+def test_tagger_optional_and_defaults(tmp_path):
+    p = _write(tmp_path, '[tagger]\ntaxonomy = "tags.txt"\n')
+    cfg = load_config(p)
+    assert cfg.tagger.taxonomy == "tags.txt"
+    assert cfg.tagger.min_confidence == 0.0 and cfg.tagger.max_tags is None
+    # absent section -> None
+    assert load_config(_write(tmp_path, 'db = "x.db"\n')).tagger is None
+
+
+def test_tagger_rejects_bad_min_confidence(tmp_path):
+    p = _write(tmp_path, '[tagger]\nmin_confidence = 2.0\n')
+    with pytest.raises(ConfigError, match="min_confidence"):
+        load_config(p)
