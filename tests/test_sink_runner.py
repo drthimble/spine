@@ -238,3 +238,49 @@ def test_async_sources_are_submitted_after_sync_sources(tmp_path):
     assert last_sync < first_async          # every sync upsert precedes every async one
     assert order[-1][0] == "claude-code"    # the async source ends up last
     log.close()
+
+
+# --- SinkRunner attaches tags from a TagStore (read-time filtered) ---
+
+def test_sync_attaches_tags_from_store(tmp_path):
+    from spine.log import EventLog
+    from spine.schema import finalize, RawEvent
+    from spine.sink.base import FakeSink
+    from spine.sink.cursor import CursorStore
+    from spine.sink.runner import SinkRunner
+    from spine.tagger.store import TagStore
+
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    e = finalize(RawEvent(source="s", document_id="s:x", role="user", content="hi",
+                          ts="2026-01-01T00:00:00+00:00", ts_source="original",
+                          meta={"title": "T"}), None, "2026-01-01T00:00:00+00:00")
+    log.append([e])
+    tags = TagStore(db)
+    tags.set_tags("s:x", [("IT", 0.9), ("AI", 0.4)], "cfp", "tfp", "2026-06-18T00:00:00+00:00")
+
+    fake = FakeSink()
+    runner = SinkRunner(log, CursorStore(db), fake, sink_name="hindsight",
+                        tag_store=tags, tag_min_confidence=0.5)
+    runner.sync()
+    assert fake.tags_by_doc["s:x"] == ("IT",)        # AI filtered out by min_confidence
+    log.close()
+
+
+def test_sync_without_tag_store_attaches_nothing(tmp_path):
+    from spine.log import EventLog
+    from spine.schema import finalize, RawEvent
+    from spine.sink.base import FakeSink
+    from spine.sink.cursor import CursorStore
+    from spine.sink.runner import SinkRunner
+
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    e = finalize(RawEvent(source="s", document_id="s:x", role="user", content="hi",
+                          ts="2026-01-01T00:00:00+00:00", ts_source="original"),
+                 None, "2026-01-01T00:00:00+00:00")
+    log.append([e])
+    fake = FakeSink()
+    SinkRunner(log, CursorStore(db), fake, sink_name="hindsight").sync()
+    assert fake.tags_by_doc["s:x"] == ()
+    log.close()

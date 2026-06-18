@@ -29,13 +29,18 @@ class SinkRunner:
 
     def __init__(self, log: EventLog, cursor: CursorStore, sink: Sink,
                  *, sink_name: str = "default", progress: ProgressFn | None = None,
-                 async_sources: set[str] | None = None):
+                 async_sources: set[str] | None = None,
+                 tag_store=None, tag_min_confidence: float = 0.0,
+                 tag_max_tags: int | None = None):
         self.log = log
         self.cursor = cursor
         self.sink = sink
         self.sink_name = sink_name
         self.progress = progress
         self.async_sources = async_sources or set()   # sources to submit with async_=True
+        self.tag_store = tag_store
+        self.tag_min_confidence = tag_min_confidence
+        self.tag_max_tags = tag_max_tags
 
     def sync(self) -> SyncSummary:
         ns = self.sink.namespace
@@ -53,9 +58,13 @@ class SinkRunner:
             source = events[0].source if events else document_id.split(":", 1)[0]
             async_ = source in self.async_sources
             conv_items = 0
+            tags = ()
+            if self.tag_store is not None:
+                tags = self.tag_store.get_tags(document_id, self.tag_min_confidence,
+                                               self.tag_max_tags)
             try:
                 for branch in enumerate_branches(events):
-                    self.sink.upsert(render_branch(branch), async_=async_)
+                    self.sink.upsert(render_branch(branch, tags=tags), async_=async_)
                     conv_items += 1
             except Exception as exc:
                 # Record the failure and keep going. The cursor still advances below; this
