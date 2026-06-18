@@ -173,3 +173,62 @@ def test_tagger_rejects_bad_min_confidence(tmp_path):
     p = _write(tmp_path, '[tagger]\nmin_confidence = 2.0\n')
     with pytest.raises(ConfigError, match="min_confidence"):
         load_config(p)
+
+
+from spine.config import resolve_routing
+
+
+def test_sink_routing_keys_parsed(tmp_path):
+    p = _write(tmp_path, """
+[sink]
+provider = "hindsight"
+tags = ["Medical", "Legal"]
+include_untagged = true
+require_tags = true
+""")
+    cfg = load_config(p)
+    assert cfg.sink.tags == ("Medical", "Legal")
+    assert cfg.sink.include_untagged is True
+    assert cfg.sink.require_tags is True
+
+
+def test_sink_routing_defaults(tmp_path):
+    p = _write(tmp_path, '[sink]\nprovider = "hindsight"\n')
+    cfg = load_config(p)
+    assert cfg.sink.tags == () and cfg.sink.include_untagged is False
+    assert cfg.sink.require_tags is None          # unset in TOML -> None (tri-state)
+
+
+def test_sink_tags_must_be_list_of_strings(tmp_path):
+    p = _write(tmp_path, '[sink]\nprovider = "hindsight"\ntags = "Medical"\n')
+    with pytest.raises(ConfigError, match="tags"):
+        load_config(p)
+
+
+def test_sink_require_tags_and_include_untagged_must_be_bool(tmp_path):
+    p1 = _write(tmp_path, '[sink]\nprovider = "hindsight"\nrequire_tags = 1\n')
+    with pytest.raises(ConfigError, match="require_tags"):
+        load_config(p1)
+    p2 = _write(tmp_path, '[sink]\nprovider = "hindsight"\ninclude_untagged = "yes"\n')
+    with pytest.raises(ConfigError, match="include_untagged"):
+        load_config(p2)
+
+
+def test_resolve_routing_filter_implies_require_tags():
+    assert resolve_routing(("Medical",), None, False) == (("Medical",), True, False)
+
+
+def test_resolve_routing_explicit_standalone_and_off():
+    assert resolve_routing((), True, False) == ((), True, False)      # catch-all gate
+    assert resolve_routing((), None, False) == ((), False, False)     # nothing on
+    assert resolve_routing((), False, False) == ((), False, False)    # explicit off, no filter
+
+
+def test_resolve_routing_filter_plus_explicit_false_raises():
+    with pytest.raises(ConfigError, match="require_tags"):
+        resolve_routing(("Medical",), False, False)
+
+
+def test_resolve_routing_include_untagged_needs_filter():
+    with pytest.raises(ConfigError, match="include_untagged"):
+        resolve_routing((), None, True)

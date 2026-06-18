@@ -26,6 +26,9 @@ class SinkConfig:
     api_key: str | None = None
     async_sources: tuple[str, ...] = ()   # source names projected async (e.g. ("claude-code",))
     timeout: float | None = None          # per-upsert HTTP timeout in seconds (default 120)
+    tags: tuple[str, ...] = ()            # [sink] include-filter; empty = no filter
+    include_untagged: bool = False        # with a filter: also push docs that ended up untagged
+    require_tags: bool | None = None      # None = unset in TOML; effective gate resolved at wiring
 
 
 @dataclass(frozen=True)
@@ -46,6 +49,21 @@ class Config:
     knowledge: list[KnowledgeEntry] = field(default_factory=list)
     sink: SinkConfig | None = None
     tagger: TaggerConfig | None = None
+
+
+def resolve_routing(tags: tuple[str, ...], require_tags: bool | None,
+                    include_untagged: bool) -> tuple[tuple[str, ...], bool, bool]:
+    """Enforce the [sink] routing invariant and return (tags, effective_require_tags,
+    include_untagged). `require_tags=None` means unset. A non-empty `tags` filter IMPLIES
+    require_tags — pushing on un-settled tags permanently mis-routes documents (the sync cursor
+    advances and tagging appends no events). Raises ConfigError on contradictions."""
+    if tags and require_tags is False:
+        raise ConfigError(
+            "[sink] require_tags = false contradicts a non-empty `tags` filter "
+            "(filtering on un-settled tags permanently mis-routes documents); remove one")
+    if include_untagged and not tags:
+        raise ConfigError("[sink] include_untagged = true needs a non-empty `tags` filter")
+    return tags, bool(require_tags) or bool(tags), include_untagged
 
 
 def load_config(path) -> Config:
@@ -99,10 +117,21 @@ def load_config(path) -> Config:
         if timeout is not None and (isinstance(timeout, bool)
                                     or not isinstance(timeout, (int, float)) or timeout <= 0):
             raise ConfigError("[sink] timeout must be a positive number (seconds)")
+        tags = s.get("tags", [])
+        if not isinstance(tags, list) or not all(isinstance(x, str) for x in tags):
+            raise ConfigError("[sink] tags must be a list of tag names")
+        include_untagged = s.get("include_untagged", False)
+        if not isinstance(include_untagged, bool):
+            raise ConfigError("[sink] include_untagged must be a boolean")
+        require_tags = s.get("require_tags")
+        if require_tags is not None and not isinstance(require_tags, bool):
+            raise ConfigError("[sink] require_tags must be a boolean")
         sink = SinkConfig(provider=s.get("provider"), base_url=s.get("base_url"),
                           bank=s.get("bank"), api_key=s.get("api_key"),
                           async_sources=tuple(async_sources),
-                          timeout=float(timeout) if timeout is not None else None)
+                          timeout=float(timeout) if timeout is not None else None,
+                          tags=tuple(tags), include_untagged=include_untagged,
+                          require_tags=require_tags)
 
     tagger = None
     if "tagger" in data:
