@@ -325,6 +325,73 @@ def test_require_tags_defers_on_taxonomy_drift(tmp_path):
     log.close()
 
 
+def _two_docs(db):
+    """Append two linear conversations 's:med' and 's:gar' and return the EventLog."""
+    log = EventLog(db)
+    for did, title in (("s:med", "M"), ("s:gar", "G")):
+        e = finalize(RawEvent(source="s", document_id=did, role="user", content="hi",
+                              ts="2026-01-01T00:00:00+00:00", ts_source="original",
+                              meta={"title": title}), None, "2026-01-01T00:00:00+00:00")
+        log.append([e])
+    return log
+
+
+def test_tags_filter_pushes_match_excludes_nonmatch(tmp_path):
+    db = tmp_path / "t.db"
+    log = _two_docs(db)
+    tags = TagStore(db)
+    tags.set_tags("s:med", [("Medical", 0.9)],
+                  content_fingerprint(log.event_ids_for_document("s:med")), "TF", "2026-06-18T00:00:00+00:00")
+    tags.set_tags("s:gar", [("Gardening", 0.9)],
+                  content_fingerprint(log.event_ids_for_document("s:gar")), "TF", "2026-06-18T00:00:00+00:00")
+    cur = CursorStore(db)
+    fake = FakeSink()
+    s = SinkRunner(log, cur, fake, sink_name="hindsight", tag_store=tags, require_tags=True,
+                   tags_filter=("Medical",), tag_taxonomy_fp="TF").sync()
+    assert set(fake.docs) == {"s:med"}          # only the Medical doc pushed
+    assert s.n_excluded == 1 and s.n_items == 1
+    assert cur.failures_get("hindsight", "") == set()   # excluded doc is NOT left pending
+    log.close(); cur.close()
+
+
+def test_include_untagged_routes_zero_tag_settled_docs(tmp_path):
+    def _settled_zero_tag(db):                     # one doc, settled vs "TF", zero tags
+        log = _one_doc(db)
+        tags = TagStore(db)
+        tags.set_tags("s:x", [], content_fingerprint(log.event_ids_for_document("s:x")),
+                      "TF", "2026-06-18T00:00:00+00:00")
+        return log, tags
+    # without include_untagged: excluded (own DB -> independent of the run below)
+    log1, tags1 = _settled_zero_tag(tmp_path / "a.db")
+    f1 = FakeSink()
+    s1 = SinkRunner(log1, CursorStore(tmp_path / "a.db"), f1, sink_name="hindsight", tag_store=tags1,
+                    require_tags=True, tags_filter=("Medical",), tag_taxonomy_fp="TF").sync()
+    assert f1.calls == 0 and s1.n_excluded == 1
+    # with include_untagged: pushed (the uncategorized sweep)
+    log2, tags2 = _settled_zero_tag(tmp_path / "b.db")
+    f2 = FakeSink()
+    s2 = SinkRunner(log2, CursorStore(tmp_path / "b.db"), f2, sink_name="hindsight", tag_store=tags2,
+                    require_tags=True, tags_filter=("Medical",), include_untagged=True,
+                    tag_taxonomy_fp="TF").sync()
+    assert set(f2.docs) == {"s:x"} and s2.n_excluded == 0
+    log1.close(); log2.close()
+
+
+def test_excluded_settled_doc_is_dropped_from_revisit_set(tmp_path):
+    db = tmp_path / "t.db"
+    log = _one_doc(db)
+    cur = CursorStore(db)
+    cur.failures_add("hindsight", "", "s:x")    # pretend it was deferred on a prior run
+    tags = TagStore(db)
+    tags.set_tags("s:x", [("Gardening", 0.9)],
+                  content_fingerprint(log.event_ids_for_document("s:x")), "TF", "2026-06-18T00:00:00+00:00")
+    s = SinkRunner(log, cur, FakeSink(), sink_name="hindsight", tag_store=tags, require_tags=True,
+                   tags_filter=("Medical",), tag_taxonomy_fp="TF").sync()
+    assert s.n_excluded == 1
+    assert cur.failures_get("hindsight", "") == set()   # settled-but-excluded -> removed
+    log.close(); cur.close()
+
+
 def test_sync_without_tag_store_attaches_nothing(tmp_path):
     from spine.log import EventLog
     from spine.schema import finalize, RawEvent

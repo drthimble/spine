@@ -22,6 +22,7 @@ class SyncSummary:
     n_items: int = 0              # branch documents upserted
     n_failed: int = 0             # documents whose upsert(s) errored this run
     n_deferred: int = 0           # documents held back: require_tags on + tags not yet settled
+    n_excluded: int = 0           # documents the [sink] tags filter routed elsewhere (not pushed)
     failed: list[tuple[str, str]] = field(default_factory=list)  # (document_id, reason)
 
 
@@ -34,7 +35,8 @@ class SinkRunner:
                  async_sources: set[str] | None = None,
                  tag_store=None, tag_min_confidence: float = 0.0,
                  tag_max_tags: int | None = None,
-                 require_tags: bool = False, tag_taxonomy_fp: str | None = None):
+                 require_tags: bool = False, tag_taxonomy_fp: str | None = None,
+                 tags_filter: tuple[str, ...] = (), include_untagged: bool = False):
         self.log = log
         self.cursor = cursor
         self.sink = sink
@@ -47,6 +49,8 @@ class SinkRunner:
         # Routing: defer a document until its tags are SETTLED (the tagger would not re-tag it).
         self.require_tags = require_tags
         self.tag_taxonomy_fp = tag_taxonomy_fp         # current taxonomy fingerprint (or None)
+        self.tags_filter = tags_filter                 # [sink] tags include-filter ((): no filter)
+        self.include_untagged = include_untagged        # with a filter: also push untagged docs
 
     def sync(self) -> SyncSummary:
         ns = self.sink.namespace
@@ -78,6 +82,16 @@ class SinkRunner:
             if self.tag_store is not None:
                 tags = self.tag_store.get_tags(document_id, self.tag_min_confidence,
                                                self.tag_max_tags)
+            # Filter: a [sink] tags include-filter pushes only documents whose (settled, read-time
+            # filtered) tags overlap it — or, with include_untagged, documents that ended up with
+            # no tags. An excluded document belongs to the catch-all / another run; it will never
+            # match here, so drop it from the retry list (resolved for THIS bank, not pending).
+            if self.tags_filter and not self._matches(tags):
+                self.cursor.failures_remove(self.sink_name, ns, document_id)
+                summary.n_excluded += 1
+                if self.progress is not None:
+                    self.progress(i, len(ordered), document_id, 0)
+                continue
             try:
                 for branch in enumerate_branches(events):
                     self.sink.upsert(render_branch(branch, tags=tags), async_=async_)
@@ -108,6 +122,12 @@ class SinkRunner:
             return False
         content_fp = content_fingerprint(self.log.event_ids_for_document(document_id))
         return self.tag_store.is_settled(document_id, content_fp, self.tag_taxonomy_fp)
+
+    def _matches(self, tags: tuple[str, ...]) -> bool:
+        """Routing match: any overlap with the include-filter, or (include_untagged) no tags."""
+        if set(tags) & set(self.tags_filter):
+            return True
+        return self.include_untagged and not tags
 
     def replay(self) -> SyncSummary:
         """Rebuild from offset 0 (e.g. into a fresh/empty bank)."""
