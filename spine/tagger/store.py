@@ -1,0 +1,74 @@
+# spine/tagger/store.py
+from __future__ import annotations
+
+import hashlib
+import sqlite3
+from pathlib import Path
+
+_DDL = """
+CREATE TABLE IF NOT EXISTS document_tag_state (
+  document_id  TEXT PRIMARY KEY,
+  content_fp   TEXT NOT NULL,
+  taxonomy_fp  TEXT NOT NULL,
+  tagged_at    TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS document_tags (
+  document_id  TEXT NOT NULL,
+  tag          TEXT NOT NULL,
+  confidence   REAL NOT NULL,
+  PRIMARY KEY (document_id, tag)
+);
+"""
+
+
+def content_fingerprint(event_ids: list[str]) -> str:
+    """Replay-stable fingerprint of a conversation's content: a hash of its ordered event-ids.
+    Event-ids are themselves content-hashes, so any edit/new turn changes this; it survives
+    export/import round-trips and DB rebuilds (unlike offsets or timestamps)."""
+    return hashlib.sha256("\n".join(event_ids).encode("utf-8")).hexdigest()
+
+
+class TagStore:
+    """Derived, MUTABLE tag projection in two sidecar tables (never in the append-only events
+    table) — the CursorStore pattern. `document_tag_state` records that a conversation WAS tagged
+    (at a given content/taxonomy fingerprint), separately from `document_tags` so a legitimately
+    empty result is distinct from never-tagged. Keyed by base document_id."""
+
+    def __init__(self, db_path: str | Path):
+        self._con = sqlite3.connect(str(db_path))
+        self._con.execute("PRAGMA journal_mode=WAL")
+        self._con.executescript(_DDL)
+        self._con.commit()
+
+    def get_state(self, document_id: str) -> tuple[str, str] | None:
+        row = self._con.execute(
+            "SELECT content_fp, taxonomy_fp FROM document_tag_state WHERE document_id = ?",
+            (document_id,)).fetchone()
+        return (row[0], row[1]) if row else None
+
+    def set_tags(self, document_id: str, pairs: list[tuple[str, float]],
+                 content_fp: str, taxonomy_fp: str, tagged_at: str) -> None:
+        with self._con:                       # one transaction
+            self._con.execute("DELETE FROM document_tags WHERE document_id = ?", (document_id,))
+            self._con.execute(
+                "INSERT INTO document_tag_state (document_id, content_fp, taxonomy_fp, tagged_at) "
+                "VALUES (?, ?, ?, ?) ON CONFLICT(document_id) DO UPDATE SET "
+                "content_fp = excluded.content_fp, taxonomy_fp = excluded.taxonomy_fp, "
+                "tagged_at = excluded.tagged_at",
+                (document_id, content_fp, taxonomy_fp, tagged_at))
+            self._con.executemany(
+                "INSERT INTO document_tags (document_id, tag, confidence) VALUES (?, ?, ?)",
+                [(document_id, tag, conf) for tag, conf in pairs])
+
+    def get_tags(self, document_id: str, min_confidence: float = 0.0,
+                 max_tags: int | None = None) -> tuple[str, ...]:
+        sql = ("SELECT tag FROM document_tags WHERE document_id = ? AND confidence >= ? "
+               "ORDER BY confidence DESC, tag")
+        params: list = [document_id, min_confidence]
+        if max_tags is not None:
+            sql += " LIMIT ?"
+            params.append(max_tags)
+        return tuple(r[0] for r in self._con.execute(sql, params))
+
+    def close(self) -> None:
+        self._con.close()
