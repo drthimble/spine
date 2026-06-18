@@ -55,7 +55,7 @@ recall) lives inside the brains. The Spine only normalizes, stores, and moves da
 | `spine/export.py` | JSONL export + import (round-trip restore — the only delete/correct path under append-only). |
 | `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine; `cursor.py`/`branches.py`/`render.py` = generic helpers; `hindsight.py` = the Hindsight provider; `__init__.py` = `SINK_BUILDERS` registry. |
 | `spine/tagger/` | Optional LLM tagging. `taxonomy.py` loads `tags.txt`; `classify.py` = `Classifier` Protocol + local-LLM `LLMClassifier` + `FakeClassifier`; `store.py` = `TagStore` (mutable sidecar tables, never in `events`); `runner.py` = `TagRunner` (stale-only classification). Tags pass through to the brain's native tags field at sync. |
-| `spine/cli.py` | `ingest` / `export` / `import` / `stats` / `sync`. |
+| `spine/cli.py` | `ingest` / `export` / `import` / `stats` / `sync` / `tag` (and `--tag` on `run`/`ingest`/`import`). |
 
 Two symmetric extension seams: **normalizers** (a per-source `Normalizer`) and **sinks** (a
 per-provider `Sink`). See [`docs/extending.md`](docs/extending.md).
