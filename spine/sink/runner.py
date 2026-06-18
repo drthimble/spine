@@ -24,6 +24,7 @@ class SyncSummary:
     n_deferred: int = 0           # documents held back: require_tags on + tags not yet settled
     n_excluded: int = 0           # documents the [sink] tags filter routed elsewhere (not pushed)
     failed: list[tuple[str, str]] = field(default_factory=list)  # (document_id, reason)
+    warnings: list[str] = field(default_factory=list)            # surfaced misconfig notices
 
 
 class SinkRunner:
@@ -63,6 +64,10 @@ class SinkRunner:
         touched = {e.document_id for e in new_events} | self.cursor.failures_get(self.sink_name, ns)
         ordered = sorted(touched, key=lambda d: (d.split(":", 1)[0] in self.async_sources, d))
         summary = SyncSummary(n_new_events=len(new_events), n_conversations=len(ordered))
+        if self.require_tags and self.tag_taxonomy_fp is None:
+            summary.warnings.append(
+                "require_tags is active but no taxonomy is configured: nothing can be settled, so "
+                "every document is deferred. Set [tagger] taxonomy and run `spine tag`.")
         for i, document_id in enumerate(ordered, start=1):
             events = self.log.events_for_document(document_id)
             source = events[0].source if events else document_id.split(":", 1)[0]
@@ -112,6 +117,10 @@ class SinkRunner:
         # Advance unconditionally: failures are tracked per-document (above), so the read window
         # always moves forward and healthy documents are projected exactly once.
         self.cursor.set(self.sink_name, ns, head)
+        if summary.n_deferred and summary.n_items == 0:
+            summary.warnings.append(
+                f"{summary.n_deferred} conversation(s) deferred awaiting settled tags and none "
+                f"were pushed — run `spine tag` (or check [tagger]).")
         return summary
 
     def _settled(self, document_id: str) -> bool:

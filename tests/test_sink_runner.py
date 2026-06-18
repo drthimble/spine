@@ -409,3 +409,31 @@ def test_sync_without_tag_store_attaches_nothing(tmp_path):
     SinkRunner(log, CursorStore(db), fake, sink_name="hindsight").sync()
     assert fake.tags_by_doc["s:x"] == ()
     log.close()
+
+
+def test_warns_when_require_tags_but_no_taxonomy(tmp_path):
+    db = tmp_path / "t.db"
+    log = _one_doc(db)
+    s = SinkRunner(log, CursorStore(db), FakeSink(), sink_name="hindsight",
+                   tag_store=TagStore(db), require_tags=True, tag_taxonomy_fp=None).sync()
+    assert s.n_deferred == 1                                   # nothing can settle
+    assert any("taxonomy" in w.lower() for w in s.warnings)
+    log.close()
+
+
+def test_warns_when_everything_deferred_with_taxonomy(tmp_path):
+    db = tmp_path / "t.db"
+    log = _one_doc(db)
+    s = SinkRunner(log, CursorStore(db), FakeSink(), sink_name="hindsight",
+                   tag_store=TagStore(db), require_tags=True, tag_taxonomy_fp="TF").sync()
+    assert s.n_deferred == 1 and s.n_items == 0
+    assert any("spine tag" in w for w in s.warnings)
+    log.close()
+
+
+def test_no_warning_when_routing_off(tmp_path):
+    db = tmp_path / "t.db"
+    log = _one_doc(db)
+    s = SinkRunner(log, CursorStore(db), FakeSink(), sink_name="hindsight").sync()
+    assert s.warnings == []
+    log.close()
