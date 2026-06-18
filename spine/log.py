@@ -77,6 +77,16 @@ class EventLog:
         )
         return [self._row_to_event(row) for row in cur]
 
+    def document_ids(self) -> list[str]:
+        cur = self._con.execute(
+            "SELECT DISTINCT document_id FROM events ORDER BY document_id")
+        return [r[0] for r in cur]
+
+    def event_ids_for_document(self, document_id: str) -> list[str]:
+        cur = self._con.execute(
+            "SELECT id FROM events WHERE document_id = ? ORDER BY offset", (document_id,))
+        return [r[0] for r in cur]
+
     def read(self, from_offset: int = 0) -> Iterator[Event]:
         cur = self._con.execute(
             f"SELECT {', '.join(_COLUMNS)} FROM events WHERE offset > ? ORDER BY offset",

@@ -59,3 +59,32 @@ def test_events_for_document_ordered_by_offset(tmp_path):
     got = log.events_for_document("perplexity:abc")
     assert [e.id for e in got] == [e.id for e in evs]
     log.close()
+
+
+# --- tagger read helpers: distinct document ids + lightweight event-id list ---
+
+def test_document_ids_distinct_and_sorted(tmp_path):
+    from spine.schema import finalize, RawEvent
+    log = EventLog(tmp_path / "t.db")
+    def ev(doc, content, prev=None):
+        return finalize(RawEvent(source="s", document_id=doc, role="user",
+                                 content=content, ts="2026-01-01T00:00:00+00:00",
+                                 ts_source="original"), prev, "2026-01-01T00:00:00+00:00")
+    log.append([ev("s:bbb", "one"), ev("s:aaa", "two"), ev("s:bbb", "three")])
+    assert log.document_ids() == ["s:aaa", "s:bbb"]   # distinct, sorted
+    log.close()
+
+
+def test_event_ids_for_document_in_offset_order(tmp_path):
+    from spine.schema import finalize, RawEvent
+    log = EventLog(tmp_path / "t.db")
+    e1 = finalize(RawEvent(source="s", document_id="s:x", role="user", content="a",
+                           ts="2026-01-01T00:00:00+00:00", ts_source="original"),
+                  None, "2026-01-01T00:00:00+00:00")
+    e2 = finalize(RawEvent(source="s", document_id="s:x", role="assistant", content="b",
+                           ts="2026-01-01T00:00:00+00:00", ts_source="original"),
+                  e1.id, "2026-01-01T00:00:00+00:00")
+    log.append([e1, e2])
+    assert log.event_ids_for_document("s:x") == [e1.id, e2.id]
+    assert log.event_ids_for_document("s:none") == []
+    log.close()
