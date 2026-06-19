@@ -55,6 +55,18 @@ class TagStore:
 
     def set_tags(self, document_id: str, pairs: list[tuple[str, float]],
                  content_fp: str, taxonomy_fp: str, tagged_at: str) -> None:
+        # Collapse duplicate tags (highest confidence wins) so the store protects its own
+        # (document_id, tag) primary key regardless of what a Classifier returns -- an
+        # IntegrityError here would abort the whole tagging run (set_tags runs outside the
+        # runner's per-document try/except). Zero-confidence tags are noise (enum-constrained
+        # models enumerate every tag at 0 to mean "none") and are not stored; the state row is
+        # still written, so an all-zero result is a settled, empty tagging.
+        best: dict[str, float] = {}
+        for tag, conf in pairs:
+            if conf <= 0.0:
+                continue
+            if tag not in best or conf > best[tag]:
+                best[tag] = conf
         with self._con:                       # one transaction
             self._con.execute("DELETE FROM document_tags WHERE document_id = ?", (document_id,))
             self._con.execute(
@@ -65,7 +77,7 @@ class TagStore:
                 (document_id, content_fp, taxonomy_fp, tagged_at))
             self._con.executemany(
                 "INSERT INTO document_tags (document_id, tag, confidence) VALUES (?, ?, ?)",
-                [(document_id, tag, conf) for tag, conf in pairs])
+                [(document_id, tag, conf) for tag, conf in best.items()])
 
     def get_tags(self, document_id: str, min_confidence: float = 0.0,
                  max_tags: int | None = None) -> tuple[str, ...]:

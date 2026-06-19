@@ -48,6 +48,26 @@ def test_get_tags_read_time_filter(tmp_path):
     s.close()
 
 
+def test_set_tags_dedupes_duplicate_tags(tmp_path):
+    s = TagStore(tmp_path / "t.db")
+    # a Classifier returning the same tag twice must not violate the (document_id, tag) PK
+    s.set_tags("s:x", [("IT", 0.3), ("IT", 0.9)], "cfp", "tfp", "2026-06-18T00:00:00+00:00")
+    assert s.get_tags("s:x") == ("IT",)
+    assert s.get_tags("s:x", min_confidence=0.5) == ("IT",)   # kept the max (0.9), not the 0.3
+    s.close()
+
+
+def test_set_tags_drops_zero_confidence(tmp_path):
+    s = TagStore(tmp_path / "t.db")
+    s.set_tags("s:x", [("IT", 0.9), ("AI", 0.0)], "cfp", "tfp", "2026-06-19T00:00:00+00:00")
+    assert s.get_tags("s:x") == ("IT",)                      # AI@0 is noise -> not stored
+    # an all-zero result is still a settled tagging, just with no tag rows
+    s.set_tags("s:y", [("IT", 0.0), ("AI", 0.0)], "cfp", "tfp", "2026-06-19T00:00:00+00:00")
+    assert s.is_settled("s:y", "cfp", "tfp") is True
+    assert s.get_tags("s:y") == ()
+    s.close()
+
+
 def test_is_settled_matches_both_fingerprints(tmp_path):
     s = TagStore(tmp_path / "t.db")
     assert s.is_settled("s:x", "cfp", "tfp") is False          # never tagged -> not settled

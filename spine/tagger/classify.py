@@ -39,9 +39,29 @@ class FakeClassifier:
         return self._fn(text, taxonomy)
 
 
+# Mirrors _tag_schema's shape so the contract is consistent whether the endpoint enforces the
+# schema or (falling back) only follows the prompt. _parse_response accepts both this wrapper and
+# a bare array, so either way round-trips.
 _SYSTEM = ("You are a strict text classifier. Choose zero or more tags from the provided list "
-           "that describe the conversation's domain. Reply ONLY with a JSON array of objects "
-           '{"tag": <one of the listed tags>, "confidence": <0..1>}. No prose, no other tags.')
+           "that describe the conversation's domain. Reply ONLY with JSON of the form "
+           '{"tags": [{"tag": <one of the listed tags>, "confidence": <0..1>}]}. '
+           "No prose, no other tags.")
+
+
+def _tag_schema(tags: tuple[str, ...]) -> dict:
+    """OpenAI-style json_schema response_format constraining output to
+    {"tags": [{"tag": <one of `tags`>, "confidence": <number>}]}. The enum makes off-taxonomy
+    tags and malformed JSON structurally impossible on endpoints that honour structured outputs
+    (Ollama, llama.cpp, ...); _parse_response still tolerates free-form output for endpoints
+    that ignore it. Root is an object (some strict-mode implementations reject a root array)."""
+    return {"type": "json_schema", "json_schema": {
+        "name": "conversation_tags", "strict": True,
+        "schema": {"type": "object", "additionalProperties": False, "required": ["tags"],
+                   "properties": {"tags": {"type": "array", "items": {
+                       "type": "object", "additionalProperties": False,
+                       "required": ["tag", "confidence"],
+                       "properties": {"tag": {"type": "string", "enum": list(tags)},
+                                      "confidence": {"type": "number"}}}}}}}}
 
 
 class LLMClassifier:
@@ -70,6 +90,7 @@ class LLMClassifier:
     def _payload(self, text: str, taxonomy: Taxonomy) -> dict:
         user = f"Allowed tags:\n{taxonomy.prompt_block}\n\nConversation:\n{text}"
         return {"model": self._model, "temperature": 0.0,
+                "response_format": _tag_schema(taxonomy.tags),
                 "messages": [{"role": "system", "content": _SYSTEM},
                              {"role": "user", "content": user}]}
 
@@ -82,28 +103,52 @@ class LLMClassifier:
         return []                                # unparseable twice -> record empty, never wedge
 
 
-def _parse_response(raw: str, valid_tags: set[str]) -> list[tuple[str, float]] | None:
-    """Returns the (tag, clamped-confidence) pairs limited to valid_tags, or None if the
-    payload is not a parseable JSON array of objects."""
-    m = re.search(r"\[.*\]", raw, re.DOTALL)     # tolerate ```json fences / surrounding prose
+def _extract_items(raw: str) -> list | None:
+    """The JSON array of tag objects, or None if unparseable. Prefers a clean full-document
+    parse so a {"tags": [...]} structured-output wrapper is read as such (even alongside other
+    keys); falls back to the first [...] for ```json fences / prose-wrapped free-form output."""
+    try:
+        doc = json.loads(raw)
+    except (json.JSONDecodeError, ValueError):
+        doc = None
+    if isinstance(doc, dict) and isinstance(doc.get("tags"), list):
+        return doc["tags"]
+    if isinstance(doc, list):
+        return doc
+    m = re.search(r"\[.*\]", raw, re.DOTALL)
     if not m:
         return None
     try:
-        items = json.loads(m.group(0))
+        arr = json.loads(m.group(0))
     except (json.JSONDecodeError, ValueError):
         return None
-    if not isinstance(items, list):
+    return arr if isinstance(arr, list) else None
+
+
+def _parse_response(raw: str, valid_tags: set[str]) -> list[tuple[str, float]] | None:
+    """Returns the (tag, clamped-confidence) pairs limited to valid_tags, de-duplicated
+    (highest confidence wins) with zero-confidence tags dropped, or None if the payload is not
+    a parseable JSON array of objects. Dropping conf<=0 removes the "none apply" sentinel that
+    enum-constrained models emit by enumerating every allowed tag at confidence 0 (it is sentinel
+    removal, NOT a confidence floor -- min_confidence at read time is the tunable floor);
+    de-duping guards document_tags' (document_id, tag) primary key."""
+    items = _extract_items(raw)
+    if items is None:
         return None
-    out: list[tuple[str, float]] = []
+    best: dict[str, float] = {}
     for it in items:
-        if not isinstance(it, dict) or "tag" not in it:
+        if not isinstance(it, dict):
             continue
-        tag = it["tag"]
-        if tag not in valid_tags:
+        tag = it.get("tag")
+        if not isinstance(tag, str) or tag not in valid_tags:
             continue
         try:
             conf = float(it.get("confidence", 0.0))
         except (TypeError, ValueError):
             conf = 0.0
-        out.append((tag, max(0.0, min(1.0, conf))))
-    return out
+        conf = max(0.0, min(1.0, conf))
+        if conf <= 0.0:
+            continue
+        if conf > best.get(tag, 0.0):
+            best[tag] = conf
+    return list(best.items())

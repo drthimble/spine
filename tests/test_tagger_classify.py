@@ -58,3 +58,73 @@ def test_llm_classifier_retries_once_then_empty(tmp_path):
     clf = LLMClassifier("http://local", "small", transport=transport)
     assert clf.classify("x", tax) == []
     assert calls["n"] == 2                  # exactly one retry
+
+
+def test_llm_classifier_sends_response_format_constraining_tags(tmp_path):
+    tax = _tax(tmp_path)
+    captured = {}
+
+    def transport(payload):
+        captured["payload"] = payload
+        return "[]"
+
+    clf = LLMClassifier("http://local", "small", transport=transport)
+    clf.classify("text", tax)
+    rf = captured["payload"]["response_format"]
+    assert rf["type"] == "json_schema"
+    enum = rf["json_schema"]["schema"]["properties"]["tags"]["items"]["properties"]["tag"]["enum"]
+    assert set(enum) == set(tax.tags)       # tag is structurally constrained to the taxonomy
+
+
+def test_llm_classifier_dedups_keeping_max_confidence(tmp_path):
+    tax = _tax(tmp_path)
+
+    def transport(payload):                 # structured-output wrapper shape, duplicate tag
+        return '{"tags": [{"tag":"IT","confidence":0.3},{"tag":"IT","confidence":0.9}]}'
+
+    clf = LLMClassifier("http://local", "small", transport=transport)
+    assert clf.classify("x", tax) == [("IT", 0.9)]   # one row, the higher confidence
+
+
+def test_llm_classifier_drops_zero_confidence_tags(tmp_path):
+    tax = _tax(tmp_path)
+
+    def transport(payload):                 # enum-array models sometimes list every tag at 0
+        return ('{"tags": [{"tag":"IT","confidence":0},{"tag":"Gardening","confidence":0},'
+                '{"tag":"AI","confidence":0.8}]}')
+
+    clf = LLMClassifier("http://local", "small", transport=transport)
+    assert clf.classify("x", tax) == [("AI", 0.8)]   # "does not apply" tags dropped
+
+
+def test_llm_classifier_skips_non_string_tag(tmp_path):
+    tax = _tax(tmp_path)
+
+    def transport(payload):                 # a junk free-form tag value must not crash the parser
+        return '[{"tag": ["IT"], "confidence": 0.9}, {"tag": "AI", "confidence": 0.8}]'
+
+    clf = LLMClassifier("http://local", "small", transport=transport)
+    assert clf.classify("x", tax) == [("AI", 0.8)]
+
+
+def test_llm_classifier_reads_tags_from_wrapper_with_extra_keys(tmp_path):
+    tax = _tax(tmp_path)
+
+    def transport(payload):                 # full-JSON parse must read .tags, not the last [...]
+        return '{"tags": [{"tag":"IT","confidence":0.9}], "debug": ["x"]}'
+
+    clf = LLMClassifier("http://local", "small", transport=transport)
+    assert clf.classify("x", tax) == [("IT", 0.9)]
+
+
+def test_llm_classifier_empty_wrapper_is_clean_no_tags(tmp_path):
+    tax = _tax(tmp_path)
+    calls = {"n": 0}
+
+    def transport(payload):
+        calls["n"] += 1
+        return '{"tags": []}'
+
+    clf = LLMClassifier("http://local", "small", transport=transport)
+    assert clf.classify("x", tax) == []     # parsed cleanly as "no tags"...
+    assert calls["n"] == 1                   # ...not a parse failure that retried
