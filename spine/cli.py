@@ -5,7 +5,7 @@ import argparse
 from datetime import datetime, timezone
 from pathlib import Path
 
-from spine.config import Config, ConfigError, load_config, resolve_routing
+from spine.config import Config, ConfigError, SinkConfig, load_config, resolve_routing
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
 from spine.log import EventLog
@@ -114,32 +114,87 @@ def _build_sink(args):
     return SINK_BUILDERS[args.provider](args)
 
 
-def _fill_sink_args(args) -> int | None:
-    """Resolve provider/base_url/bank/api_key with precedence flag > config[sink]. Mutates
-    args in place. Returns an error rc (2) if a required field (provider/base_url/bank) is
-    unresolved, else None. api_key may stay None (= no auth)."""
+# Field/routing flags that override ONE sink's config. Ambiguous in fan-out (they can't apply
+# to every sink at once), so they require --sink when more than one [[sink]] is defined.
+_SINK_OVERRIDE_FLAGS = {
+    "provider": "--provider", "base_url": "--base-url", "bank": "--bank",
+    "api_key": "--api-key", "timeout": "--timeout", "tags": "--tags",
+    "require_tags": "--require-tags", "include_untagged": "--include-untagged",
+}
+_SINK_BOOL_FLAGS = {"require_tags", "include_untagged"}   # store_true (default False); rest default None
+
+
+def _flag_given(name: str, value) -> bool:
+    """True iff this override flag was actually passed (not left at its argparse default).
+    Tested by identity, not truthiness, so a falsey-but-given value still counts (e.g.
+    `--timeout 0` is 0.0 == False, which an `in (None, False)` check would wrongly ignore)."""
+    return value is True if name in _SINK_BOOL_FLAGS else value is not None
+
+
+def _sink_flag_snapshot(args) -> dict:
+    """Capture the override flags ONCE. The per-sink resolver writes resolved values back onto
+    args (so _build_sink(args) stays the contract), so a fan-out loop must read the original
+    flags from this snapshot, not re-read the now-overwritten args."""
+    return {n: getattr(args, n, None) for n in _SINK_OVERRIDE_FLAGS}
+
+
+def _select_sinks(args) -> tuple[list[SinkConfig], int | None]:
+    """Decide which sink(s) this invocation targets. Returns (sinks, rc): on error rc is 2.
+    With [[sink]] config: --sink NAME picks one, else fan out to all; the override flags require
+    --sink when >1 sink is defined (they can't sensibly apply to all at once). With no [[sink]]
+    config: synthesize a single sink from flags (the no-config 'small usage' path)."""
     cfg = getattr(args, "_config", None)
-    sink = cfg.sink if cfg is not None else None
+    cfg_sinks = list(cfg.sinks.values()) if (cfg is not None and cfg.sinks) else []
+    name = getattr(args, "sink", None)
 
-    def pick(flag_val, attr):
-        if flag_val is not None:
-            return flag_val
-        return getattr(sink, attr) if sink is not None else None
+    if not cfg_sinks:
+        if name is not None:
+            print(f"sync: --sink {name!r} given but no [[sink]] is defined "
+                  f"(add a [[sink]] to spine.toml, or drop --sink and pass sink flags)")
+            return [], 2
+        return [SinkConfig(name="(flags)")], None     # everything comes from flags
 
-    args.provider = pick(args.provider, "provider")
-    args.base_url = pick(args.base_url, "base_url")
-    args.bank = pick(args.bank, "bank")
-    args.api_key = pick(args.api_key, "api_key")
-    _timeout = pick(getattr(args, "timeout", None), "timeout")
+    if name is not None:
+        chosen = [s for s in cfg_sinks if s.name == name]
+        if not chosen:
+            print(f"sync: unknown --sink {name!r}; defined: "
+                  f"{', '.join(s.name for s in cfg_sinks)}")
+            return [], 2
+        return chosen, None
+
+    if len(cfg_sinks) > 1:
+        snap = _sink_flag_snapshot(args)
+        used = [lbl for n, lbl in _SINK_OVERRIDE_FLAGS.items() if _flag_given(n, snap[n])]
+        if used:
+            print(f"sync: {', '.join(used)} require --sink NAME when multiple sinks are defined "
+                  f"({len(cfg_sinks)}: {', '.join(s.name for s in cfg_sinks)})")
+            return [], 2
+    return cfg_sinks, None
+
+
+def _resolve_one_sink(args, sink: SinkConfig, flags: dict) -> int | None:
+    """Resolve provider/base_url/bank/api_key/timeout/routing for ONE sink (precedence
+    flag > this sink's config) and write them onto args for _build_sink + SinkRunner. Returns
+    rc 2 if a required field (provider/base_url/bank) is unresolved or the routing invariant is
+    violated, else None. In fan-out the override flags are gated out (so they're empty here and
+    `pick` falls through to the sink's config)."""
+    def pick(key, attr):
+        fv = flags[key]
+        return fv if fv is not None else getattr(sink, attr)
+
+    args.provider = pick("provider", "provider")
+    args.base_url = pick("base_url", "base_url")
+    args.bank = pick("bank", "bank")
+    args.api_key = pick("api_key", "api_key")
+    _timeout = pick("timeout", "timeout")
     args.timeout = _timeout if _timeout is not None else 120.0
-    args.async_sources = tuple(sink.async_sources) if sink is not None else ()
+    args.async_sources = tuple(sink.async_sources)
 
-    missing = [name for name, val in (("provider", args.provider),
-                                      ("base-url", args.base_url),
-                                      ("bank", args.bank)) if val is None]
+    missing = [n for n, v in (("provider", args.provider), ("base-url", args.base_url),
+                              ("bank", args.bank)) if v is None]
     if missing:
         print(f"sync: missing required sink config: {', '.join(missing)} "
-              f"(set [sink] in spine.toml or pass --{missing[0]})")
+              f"(set [[sink]] in spine.toml or pass --{missing[0]})")
         return 2
     if args.provider not in SINK_BUILDERS:
         print(f"sync: unknown sink provider {args.provider!r}; "
@@ -147,16 +202,9 @@ def _fill_sink_args(args) -> int | None:
         return 2
 
     # Routing keys (flag > config), then enforce the invariant + compute effective require_tags.
-    cfg_tags = tuple(sink.tags) if sink is not None else ()
-    tags = tuple(args.tags) if getattr(args, "tags", None) is not None else cfg_tags
-    include_untagged = bool(getattr(args, "include_untagged", False)) or (
-        sink.include_untagged if sink is not None else False)
-    if getattr(args, "require_tags", False):
-        merged_require = True                     # --require-tags can only force it ON
-    elif sink is not None:
-        merged_require = sink.require_tags        # bool | None
-    else:
-        merged_require = None
+    tags = tuple(flags["tags"]) if flags["tags"] is not None else tuple(sink.tags)
+    include_untagged = bool(flags["include_untagged"]) or sink.include_untagged
+    merged_require = True if flags["require_tags"] else sink.require_tags   # flag only forces ON
     try:
         args.tags, args.require_tags, args.include_untagged = resolve_routing(
             tags, merged_require, include_untagged)
@@ -167,37 +215,59 @@ def _fill_sink_args(args) -> int | None:
 
 
 def _cmd_sync(args) -> int:
-    rc = _fill_sink_args(args)
+    sinks, rc = _select_sinks(args)
     if rc is not None:
         return rc
+    flags = _sink_flag_snapshot(args)        # snapshot before the loop overwrites args
     db = _resolve_db(args)
     log = EventLog(db)
     cursor = CursorStore(db)
-    sink = _build_sink(args)
     tag_store = TagStore(db)
     min_conf, max_tags = _resolve_tagger_read_knobs(args)
+    multi = len(sinks) > 1
 
     def _progress(i, n, document_id, items):
         print(f"[{i}/{n}] {document_id} -> {items} items")
 
-    runner = SinkRunner(log, cursor, sink, sink_name=args.provider, progress=_progress,
-                        async_sources=set(args.async_sources),
-                        tag_store=tag_store, tag_min_confidence=min_conf, tag_max_tags=max_tags,
-                        require_tags=args.require_tags, tags_filter=args.tags,
-                        include_untagged=args.include_untagged,
-                        tag_taxonomy_fp=_resolve_taxonomy_fp(args) if args.require_tags else None)
-    summary = runner.replay() if args.replay else runner.sync()
+    overall_rc = 0
+    seen_targets: dict[tuple, str] = {}      # (provider, bank) -> first sink name that claimed it
+    for sink_cfg in sinks:
+        if multi:                            # attribute output to the sink when fanning out
+            print(f"--- sink: {sink_cfg.name} ---")
+        rc = _resolve_one_sink(args, sink_cfg, flags)
+        if rc is not None:
+            overall_rc = rc                  # report + keep going so one bad sink can't block others
+            continue
+        # The cursor is keyed by (provider, bank), not sink name — so two sinks pointing at the
+        # same provider+bank share one cursor/retry set, and the second would process nothing.
+        target = (args.provider, args.bank)
+        if target in seen_targets:
+            print(f"  WARNING: sink {sink_cfg.name!r} targets the same {args.provider}/"
+                  f"{args.bank} as {seen_targets[target]!r}; they share one cursor, so this run "
+                  f"likely projects nothing for it (give it a distinct bank)")
+        else:
+            seen_targets[target] = sink_cfg.name
+        sink = _build_sink(args)
+        runner = SinkRunner(log, cursor, sink, sink_name=args.provider, progress=_progress,
+                            async_sources=set(args.async_sources),
+                            tag_store=tag_store, tag_min_confidence=min_conf, tag_max_tags=max_tags,
+                            require_tags=args.require_tags, tags_filter=args.tags,
+                            include_untagged=args.include_untagged,
+                            tag_taxonomy_fp=_resolve_taxonomy_fp(args) if args.require_tags else None)
+        summary = runner.replay() if args.replay else runner.sync()
+        print(f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
+              f"items={summary.n_items} deferred={summary.n_deferred} "
+              f"excluded={summary.n_excluded} failed={summary.n_failed}")
+        for w in summary.warnings:
+            print(f"  WARNING: {w}")
+        for document_id, reason in summary.failed:
+            print(f"  FAILED {document_id}: {reason}")
+        if summary.n_failed:
+            overall_rc = 2
     tag_store.close()
     cursor.close()
     log.close()
-    print(f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
-          f"items={summary.n_items} deferred={summary.n_deferred} "
-          f"excluded={summary.n_excluded} failed={summary.n_failed}")
-    for w in summary.warnings:
-        print(f"  WARNING: {w}")
-    for document_id, reason in summary.failed:
-        print(f"  FAILED {document_id}: {reason}")
-    return 2 if summary.n_failed else 0
+    return overall_rc
 
 
 def _cmd_run(args) -> int:
@@ -365,6 +435,8 @@ def main(argv=None) -> int:
     ps.set_defaults(func=_cmd_stats)
 
     py = sub.add_parser("sync", help="project the SSOT into a memory sink")
+    py.add_argument("--sink", default=None, metavar="NAME",
+                    help="target just this [[sink]] (default: fan out to every defined sink)")
     py.add_argument("--provider", default=None, choices=sorted(SINK_BUILDERS))
     py.add_argument("--bank", default=None)
     py.add_argument("--base-url", default=None)
@@ -376,6 +448,8 @@ def main(argv=None) -> int:
     py.set_defaults(func=_cmd_sync)
 
     pr = sub.add_parser("run", help="ingest every [[knowledge]] entry, then sync")
+    pr.add_argument("--sink", default=None, metavar="NAME",
+                    help="target just this [[sink]] (default: fan out to every defined sink)")
     pr.add_argument("--provider", default=None, choices=sorted(SINK_BUILDERS))
     pr.add_argument("--bank", default=None)
     pr.add_argument("--base-url", default=None)

@@ -91,7 +91,7 @@ python -m spine sync --provider hindsight --bank knowledge \
 
 # Or: configure once in spine.toml (copy spine.toml.example), then:
 python -m spine ingest          # ingest every [[knowledge]] entry
-python -m spine sync            # project into the configured [sink]
+python -m spine sync            # project into every configured [[sink]] (--sink NAME for one)
 python -m spine run             # both: ingest-all, then sync
 ```
 
@@ -124,20 +124,35 @@ unchanged. Read-time `min_confidence`/`max_tags` knobs are re-tunable without re
 
 ### Tag-routing into separate banks
 
-Tags also let one SSOT feed several banks. Set `[sink] tags = ["Medical"]` (or pass
-`--tags Medical`) and that sink pushes only Medical conversations; an unfiltered sink stays the
-full catch-all. A `tags` filter implies `require_tags`: a conversation is **deferred** until its
-tags are *settled* (tagged **and** current), because the sync cursor advances unconditionally and
-tagging appends no events — pushing un-settled tags would mis-route a conversation permanently.
-Route by running `sync` once per bank:
+Tags also let one SSOT feed several banks. Declare several `[[sink]]` tables — each with its own
+`bank` and `tags` filter — and a single `sync`/`run` **fans out** to all of them, projecting each
+conversation into the sink(s) it matches:
 
-    spine sync --bank med --tags Medical    # Medical conversations -> med bank
-    spine sync --bank all                   # everything -> catch-all bank
+    [[sink]]
+    name = "med"
+    provider = "hindsight"
+    base_url = "http://HOST:PORT"
+    bank = "med"
+    tags = ["Medical"]        # only Medical conversations
 
-Each bank keeps its own cursor. If `require_tags` is on but nothing is tagged yet, sync defers
-everything and prints a warning telling you to run `spine tag` (it is not treated as a failure).
-Adding a filter never retracts already-pushed conversations (the sink is cleanup-only); use a
-fresh bank — or `sync --replay` into an emptied one — for clean routing.
+    [[sink]]
+    name = "all"
+    provider = "hindsight"
+    base_url = "http://HOST:PORT"
+    bank = "all"              # no filter -> full catch-all (incl. Medical)
+
+A `tags` filter implies `require_tags`: a conversation is **deferred** until its tags are *settled*
+(tagged **and** current), because the sync cursor advances unconditionally and tagging appends no
+events — pushing un-settled tags would mis-route a conversation permanently. Each sink keeps its
+own cursor, keyed by `(provider, bank)` — so give every sink a distinct bank (two sinks sharing a
+bank share a cursor, and `sync` warns). `sync`/`run` hit every sink by default; `--sink NAME`
+targets one. With more than one sink defined, the override flags (`--bank`, `--tags`, …) require
+`--sink NAME`, since they patch a single sink.
+
+If `require_tags` is on but nothing is tagged yet, sync defers everything and prints a warning
+telling you to run `spine tag` (it is not treated as a failure). Adding a filtered sink never
+retracts already-pushed conversations (the sink is cleanup-only); point it at a fresh bank — or
+`sync --replay` to rebuild — for clean routing.
 
 ### Getting the data to import
 

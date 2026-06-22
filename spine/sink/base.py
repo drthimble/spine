@@ -21,7 +21,7 @@ class Sink(Protocol):
     upsert: write/replace one document under its document_id. `namespace` is the provider's
     cursor sub-identity (e.g. a Hindsight bank); '' for sinks without a sub-target.
     `async_` is a per-document hint to submit without blocking on processing (the runner
-    sets it for sources listed in [sink].async_sources)."""
+    sets it for sources listed in [[sink]].async_sources)."""
     namespace: str
     def upsert(self, doc: SinkDocument, *, async_: bool = False) -> None: ...
 

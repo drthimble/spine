@@ -22,7 +22,8 @@ format = "perplexity"
 path = "/data/gpt"
 format = "chatgpt"
 
-[sink]
+[[sink]]
+name = "main"
 provider = "hindsight"
 base_url = "http://host:8989"
 bank = "knowledge"
@@ -34,8 +35,9 @@ api_key = "tok"
         KnowledgeEntry(path="/data/ppx", format="perplexity"),   # absolute paths kept as-is
         KnowledgeEntry(path="/data/gpt", format="chatgpt"),
     ]
-    assert cfg.sink == SinkConfig(provider="hindsight", base_url="http://host:8989",
-                                  bank="knowledge", api_key="tok")
+    assert cfg.sinks == {"main": SinkConfig(name="main", provider="hindsight",
+                                            base_url="http://host:8989", bank="knowledge",
+                                            api_key="tok")}
 
 
 def test_relative_db_anchored_to_config_dir(tmp_path):
@@ -73,7 +75,7 @@ format = "chatgpt"
 """)
     cfg = load_config(p)
     assert cfg.db is None
-    assert cfg.sink is None
+    assert cfg.sinks == {}
     assert len(cfg.knowledge) == 1
 
 
@@ -104,7 +106,8 @@ def test_invalid_toml_raises(tmp_path):
 
 def test_sink_async_sources_and_timeout(tmp_path):
     p = _write(tmp_path, """
-[sink]
+[[sink]]
+name = "main"
 provider = "hindsight"
 base_url = "http://h:8989"
 bank = "k"
@@ -112,13 +115,14 @@ async_sources = ["claude-code"]
 timeout = 300
 """)
     cfg = load_config(p)
-    assert cfg.sink.async_sources == ("claude-code",)
-    assert cfg.sink.timeout == 300.0
+    assert cfg.sinks["main"].async_sources == ("claude-code",)
+    assert cfg.sinks["main"].timeout == 300.0
 
 
 def test_sink_async_sources_unknown_is_rejected(tmp_path):
     p = _write(tmp_path, """
-[sink]
+[[sink]]
+name = "main"
 provider = "hindsight"
 async_sources = ["claude_code"]
 """)
@@ -128,18 +132,19 @@ async_sources = ["claude_code"]
 
 def test_sink_timeout_must_be_a_positive_number(tmp_path):
     for bad in ('"soon"', "0", "-5", "true"):
-        p = _write(tmp_path, f'[sink]\nprovider = "hindsight"\ntimeout = {bad}\n')
+        p = _write(tmp_path, f'[[sink]]\nname = "main"\nprovider = "hindsight"\ntimeout = {bad}\n')
         with pytest.raises(ConfigError, match="timeout"):
             load_config(p)
 
 
 def test_sink_async_sources_default_empty(tmp_path):
     p = _write(tmp_path, """
-[sink]
+[[sink]]
+name = "main"
 provider = "hindsight"
 """)
     cfg = load_config(p)
-    assert cfg.sink.async_sources == () and cfg.sink.timeout is None
+    assert cfg.sinks["main"].async_sources == () and cfg.sinks["main"].timeout is None
 
 
 def test_load_tagger_config(tmp_path):
@@ -180,38 +185,92 @@ from spine.config import resolve_routing
 
 def test_sink_routing_keys_parsed(tmp_path):
     p = _write(tmp_path, """
-[sink]
+[[sink]]
+name = "main"
 provider = "hindsight"
 tags = ["Medical", "Legal"]
 include_untagged = true
 require_tags = true
 """)
     cfg = load_config(p)
-    assert cfg.sink.tags == ("Medical", "Legal")
-    assert cfg.sink.include_untagged is True
-    assert cfg.sink.require_tags is True
+    assert cfg.sinks["main"].tags == ("Medical", "Legal")
+    assert cfg.sinks["main"].include_untagged is True
+    assert cfg.sinks["main"].require_tags is True
 
 
 def test_sink_routing_defaults(tmp_path):
-    p = _write(tmp_path, '[sink]\nprovider = "hindsight"\n')
+    p = _write(tmp_path, '[[sink]]\nname = "main"\nprovider = "hindsight"\n')
     cfg = load_config(p)
-    assert cfg.sink.tags == () and cfg.sink.include_untagged is False
-    assert cfg.sink.require_tags is None          # unset in TOML -> None (tri-state)
+    assert cfg.sinks["main"].tags == () and cfg.sinks["main"].include_untagged is False
+    assert cfg.sinks["main"].require_tags is None          # unset in TOML -> None (tri-state)
 
 
 def test_sink_tags_must_be_list_of_strings(tmp_path):
-    p = _write(tmp_path, '[sink]\nprovider = "hindsight"\ntags = "Medical"\n')
+    p = _write(tmp_path, '[[sink]]\nname = "main"\nprovider = "hindsight"\ntags = "Medical"\n')
     with pytest.raises(ConfigError, match="tags"):
         load_config(p)
 
 
 def test_sink_require_tags_and_include_untagged_must_be_bool(tmp_path):
-    p1 = _write(tmp_path, '[sink]\nprovider = "hindsight"\nrequire_tags = 1\n')
+    p1 = _write(tmp_path, '[[sink]]\nname = "main"\nprovider = "hindsight"\nrequire_tags = 1\n')
     with pytest.raises(ConfigError, match="require_tags"):
         load_config(p1)
-    p2 = _write(tmp_path, '[sink]\nprovider = "hindsight"\ninclude_untagged = "yes"\n')
+    p2 = _write(tmp_path,
+                '[[sink]]\nname = "main"\nprovider = "hindsight"\ninclude_untagged = "yes"\n')
     with pytest.raises(ConfigError, match="include_untagged"):
         load_config(p2)
+
+
+def test_multiple_sinks_parsed_in_declaration_order(tmp_path):
+    p = _write(tmp_path, """
+[[sink]]
+name = "med"
+provider = "hindsight"
+base_url = "http://h:8989"
+bank = "med"
+tags = ["Medical"]
+
+[[sink]]
+name = "all"
+provider = "hindsight"
+base_url = "http://h:8989"
+bank = "all"
+""")
+    cfg = load_config(p)
+    assert list(cfg.sinks) == ["med", "all"]          # declaration order preserved
+    assert cfg.sinks["med"].tags == ("Medical",) and cfg.sinks["med"].bank == "med"
+    assert cfg.sinks["all"].tags == () and cfg.sinks["all"].bank == "all"
+
+
+def test_duplicate_sink_name_rejected(tmp_path):
+    p = _write(tmp_path, """
+[[sink]]
+name = "dup"
+provider = "hindsight"
+
+[[sink]]
+name = "dup"
+provider = "hindsight"
+""")
+    with pytest.raises(ConfigError, match="duplicate name 'dup'"):
+        load_config(p)
+
+
+def test_sink_requires_non_empty_name(tmp_path):
+    p = _write(tmp_path, '[[sink]]\nprovider = "hindsight"\n')        # no name
+    with pytest.raises(ConfigError, match="name"):
+        load_config(p)
+    p2 = _write(tmp_path, '[[sink]]\nname = ""\nprovider = "hindsight"\n')   # blank name
+    with pytest.raises(ConfigError, match="name"):
+        load_config(p2)
+
+
+def test_bare_sink_table_points_at_new_syntax(tmp_path):
+    # The pre-multi-sink `[sink]` form parses as a dict, not an array — give a clear migration
+    # message instead of a cryptic type error.
+    p = _write(tmp_path, '[sink]\nprovider = "hindsight"\n')
+    with pytest.raises(ConfigError, match=r"\[\[sink\]\]"):
+        load_config(p)
 
 
 def test_resolve_routing_filter_implies_require_tags():

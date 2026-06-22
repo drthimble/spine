@@ -22,7 +22,7 @@ class SyncSummary:
     n_items: int = 0              # branch documents upserted
     n_failed: int = 0             # documents whose upsert(s) errored this run
     n_deferred: int = 0           # documents held back: require_tags on + tags not yet settled
-    n_excluded: int = 0           # documents the [sink] tags filter routed elsewhere (not pushed)
+    n_excluded: int = 0           # documents the [[sink]] tags filter routed elsewhere (not pushed)
     failed: list[tuple[str, str]] = field(default_factory=list)  # (document_id, reason)
     warnings: list[str] = field(default_factory=list)            # surfaced misconfig notices
 
@@ -50,7 +50,7 @@ class SinkRunner:
         # Routing: defer a document until its tags are SETTLED (the tagger would not re-tag it).
         self.require_tags = require_tags
         self.tag_taxonomy_fp = tag_taxonomy_fp         # current taxonomy fingerprint (or None)
-        self.tags_filter = tags_filter                 # [sink] tags include-filter ((): no filter)
+        self.tags_filter = tags_filter                 # [[sink]] tags include-filter ((): no filter)
         self.include_untagged = include_untagged        # with a filter: also push untagged docs
 
     def sync(self) -> SyncSummary:
@@ -87,7 +87,7 @@ class SinkRunner:
             if self.tag_store is not None:
                 tags = self.tag_store.get_tags(document_id, self.tag_min_confidence,
                                                self.tag_max_tags)
-            # Filter: a [sink] tags include-filter pushes only documents whose (settled, read-time
+            # Filter: a [[sink]] tags include-filter pushes only documents whose (settled, read-time
             # filtered) tags overlap it — or, with include_untagged, documents that ended up with
             # no tags. An excluded document belongs to the catch-all / another run; it will never
             # match here, so drop it from the retry list (resolved for THIS bank, not pending).

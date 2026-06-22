@@ -81,7 +81,7 @@ parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
 1. `from_offset = cursor.get(sink_name)`; capture `head = log.stats()["max_offset"]` **first**.
 2. `read(from_offset)` → the new events → their **touched** `document_id`s, **unioned** with the
    per-`(provider, namespace)` *failure retry list* (`cursor.failures_*`) so previously-failed
-   conversations are re-attempted. Sources listed in `[sink].async_sources` are ordered **last**
+   conversations are re-attempted. Sources listed in `[[sink]].async_sources` are ordered **last**
    (a synchronous upsert must not contend with another source's background extraction).
 3. For each conversation: `events_for_document` → `enumerate_branches` → for each branch,
    `render_branch` → `Sink.upsert(SinkDocument, async_=…)`. On failure, add the id to the retry
@@ -92,6 +92,12 @@ parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
 `replay()` = set the cursor to 0 and `sync()` → rebuild a fresh/empty brain from scratch.
 **Replay and incremental sync converge to the same end state** (verified) — that's the
 event-sourcing payoff.
+
+**Fan-out.** A config declares one or more named `[[sink]]` tables; `sync`/`run` run the loop
+above once per sink (declaration order, isolated — one sink's failure doesn't abort the rest),
+each with its own `(provider, namespace)` cursor and tag-routing. `--sink NAME` narrows to one;
+the field/routing override flags (`--bank`, `--tags`, …) require it once more than one sink is
+defined. With no `[[sink]]` at all, a single sink is built straight from the flags.
 
 ### Branches & the fork-doc-id
 

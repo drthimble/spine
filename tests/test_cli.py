@@ -177,7 +177,8 @@ def test_cli_sync_args_from_config(tmp_path, monkeypatch):
     cfg = _toml(tmp_path, f"""
 db = "{db}"
 
-[sink]
+[[sink]]
+name = "main"
 provider = "hindsight"
 base_url = "http://cfg-host:8989"
 bank = "knowledge"
@@ -205,7 +206,8 @@ def test_cli_sync_flag_overrides_config(tmp_path, monkeypatch):
     cfg = _toml(tmp_path, f"""
 db = "{db}"
 
-[sink]
+[[sink]]
+name = "main"
 provider = "hindsight"
 base_url = "http://cfg-host:8989"
 bank = "knowledge"
@@ -227,7 +229,8 @@ def test_cli_sync_unknown_provider_in_config_errors(tmp_path, capsys):
     cfg = _toml(tmp_path, f"""
 db = "{tmp_path / 's.db'}"
 
-[sink]
+[[sink]]
+name = "main"
 provider = "bogus"
 base_url = "http://x"
 bank = "knowledge"
@@ -256,7 +259,8 @@ db = "{db}"
 path = "{gpt_dir}"
 format = "chatgpt"
 
-[sink]
+[[sink]]
+name = "main"
 provider = "hindsight"
 base_url = "http://x"
 bank = "knowledge"
@@ -339,7 +343,8 @@ db = "{db}"
 [[knowledge]]
 path = "{BASE}"
 format = "perplexity"
-[sink]
+[[sink]]
+name = "main"
 provider = "hindsight"
 base_url = "http://x"
 bank = "knowledge"
@@ -423,7 +428,8 @@ db = "{db}"
 [[knowledge]]
 path = "{BASE}"
 format = "perplexity"
-[sink]
+[[sink]]
+name = "main"
 provider = "hindsight"
 base_url = "http://x"
 bank = "knowledge"
@@ -452,7 +458,8 @@ def test_cli_sync_require_tags_false_with_filter_is_error(tmp_path):
     from spine import cli
     cfg = _toml(tmp_path, f"""
 db = "{tmp_path / 's.db'}"
-[sink]
+[[sink]]
+name = "main"
 provider = "hindsight"
 base_url = "http://x"
 bank = "knowledge"
@@ -476,7 +483,8 @@ def test_cli_sync_warns_when_nothing_tagged_yet(tmp_path, monkeypatch, capsys):
     tax.write_text("Medical\n", encoding="utf-8")
     cfg = _toml(tmp_path, f"""
 db = "{db}"
-[sink]
+[[sink]]
+name = "main"
 provider = "hindsight"
 base_url = "http://x"
 bank = "knowledge"
@@ -508,7 +516,8 @@ db = "{db}"
 [[knowledge]]
 path = "{BASE}"
 format = "perplexity"
-[sink]
+[[sink]]
+name = "main"
 provider = "hindsight"
 base_url = "http://x"
 bank = "knowledge"
@@ -539,7 +548,8 @@ db = "{db}"
 [[knowledge]]
 path = "{BASE}"
 format = "perplexity"
-[sink]
+[[sink]]
+name = "main"
 provider = "hindsight"
 base_url = "http://x"
 bank = "knowledge"
@@ -559,3 +569,233 @@ model = "m"
     # OVERRIDE config -> the doc matches -> pushed.
     rc = cli.main(["sync", "--config", str(cfg), "--bank", "med", "--tags", "Medical"])
     assert rc == 0 and fake.calls >= 1          # flag wins over config tags
+
+
+# --- multi-sink fan-out -------------------------------------------------------------------
+
+_TWO_SINKS = """
+[[sink]]
+name = "a"
+provider = "hindsight"
+base_url = "http://x"
+bank = "bank-a"
+[[sink]]
+name = "b"
+provider = "hindsight"
+base_url = "http://x"
+bank = "bank-b"
+"""
+
+
+def _ingest_one(tmp_path):
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    log.close()
+    return db
+
+
+def test_cli_sync_fans_out_to_all_sinks(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.sink.base import FakeSink
+
+    db = _ingest_one(tmp_path)
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _TWO_SINKS)
+    seen = []
+    monkeypatch.setattr(cli, "_build_sink",
+                        lambda args: seen.append(args.bank) or FakeSink(namespace=args.bank))
+    rc = cli.main(["sync", "--config", str(cfg)])
+    assert rc == 0
+    assert seen == ["bank-a", "bank-b"]          # no --sink -> every sink, declaration order
+
+
+def test_cli_sync_sink_flag_narrows_then_allows_override(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.sink.base import FakeSink
+
+    db = _ingest_one(tmp_path)
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _TWO_SINKS)
+    seen = []
+    monkeypatch.setattr(cli, "_build_sink",
+                        lambda args: seen.append(args.bank) or FakeSink(namespace=args.bank))
+    # --sink b picks one; --bank then overrides THAT sink's bank (allowed once narrowed to one)
+    rc = cli.main(["sync", "--config", str(cfg), "--sink", "b", "--bank", "override"])
+    assert rc == 0
+    assert seen == ["override"]
+
+
+def test_cli_sync_override_flag_without_sink_is_error(tmp_path, capsys):
+    cfg = _toml(tmp_path, f'db = "{tmp_path / "t.db"}"\n' + _TWO_SINKS)
+    rc = main(["sync", "--config", str(cfg), "--bank", "x"])   # ambiguous across 2 sinks
+    assert rc == 2
+    out = capsys.readouterr().out
+    assert "--sink" in out and "--bank" in out
+
+
+def test_cli_sync_unknown_sink_name_is_error(tmp_path, capsys):
+    cfg = _toml(tmp_path, f'db = "{tmp_path / "t.db"}"\n' + _TWO_SINKS)
+    rc = main(["sync", "--config", str(cfg), "--sink", "nope"])
+    assert rc == 2
+    out = capsys.readouterr().out
+    assert "nope" in out and "defined" in out                  # lists the valid names
+
+
+def test_cli_run_fans_out_to_all_sinks(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.sink.base import FakeSink
+
+    gpt_dir = tmp_path / "gpt"
+    gpt_dir.mkdir()
+    src = Path("tests/fixtures/chatgpt/linear.json").read_text(encoding="utf-8")
+    (gpt_dir / "conversations.json").write_text(src, encoding="utf-8")
+    db = tmp_path / "run.db"
+    cfg = _toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{gpt_dir}"\n'
+                          f'format = "chatgpt"\n' + _TWO_SINKS)
+    seen = []
+    monkeypatch.setattr(cli, "_build_sink",
+                        lambda args: seen.append(args.bank) or FakeSink(namespace=args.bank))
+    rc = cli.main(["run", "--config", str(cfg)])
+    assert rc == 0
+    assert seen == ["bank-a", "bank-b"]          # ingest once, then sync fans out to both
+
+
+def test_cli_sync_fanout_applies_per_sink_routing(tmp_path, monkeypatch):
+    # One Medical-tagged doc, two routed sinks in ONE fan-out run: the Medical sink takes it,
+    # the Gardening sink excludes it. This is the multi-bank routing workflow in a single command.
+    from spine import cli
+    from spine.sink.base import FakeSink
+    from spine.tagger.classify import FakeClassifier
+
+    db = tmp_path / "t.db"
+    tax = tmp_path / "tags.txt"
+    tax.write_text("Medical\nGardening\n", encoding="utf-8")
+    cfg = _toml(tmp_path, f"""
+db = "{db}"
+[[knowledge]]
+path = "{BASE}"
+format = "perplexity"
+[tagger]
+taxonomy = "{tax}"
+base_url = "http://x"
+model = "m"
+[[sink]]
+name = "med"
+provider = "hindsight"
+base_url = "http://x"
+bank = "med-bank"
+tags = ["Medical"]
+[[sink]]
+name = "garden"
+provider = "hindsight"
+base_url = "http://x"
+bank = "garden-bank"
+tags = ["Gardening"]
+""")
+    monkeypatch.setattr(cli, "_build_classifier",
+                        lambda args: FakeClassifier(lambda text, t: [("Medical", 0.9)]))
+    assert cli.main(["ingest", "--config", str(cfg)]) == 0
+    assert cli.main(["tag", "--config", str(cfg)]) == 0          # doc settled as Medical
+
+    by_bank = {}
+
+    def build(args):
+        by_bank[args.bank] = FakeSink(namespace=args.bank)
+        return by_bank[args.bank]
+
+    monkeypatch.setattr(cli, "_build_sink", build)
+    rc = cli.main(["sync", "--config", str(cfg)])
+    assert rc == 0
+    assert by_bank["med-bank"].calls >= 1        # Medical matched the med filter
+    assert by_bank["garden-bank"].calls == 0     # excluded from the garden sink
+
+
+def test_cli_sync_one_sink_failure_does_not_block_others(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.sink.base import FakeSink
+
+    db = _ingest_one(tmp_path)
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _TWO_SINKS)
+
+    class Boom:                                  # a sink whose every upsert errors
+        def __init__(self, namespace):
+            self.namespace = namespace
+
+        def upsert(self, doc, *, async_=False):
+            raise RuntimeError("boom")
+
+    good = FakeSink(namespace="bank-b")
+    monkeypatch.setattr(cli, "_build_sink",
+                        lambda args: Boom("bank-a") if args.bank == "bank-a" else good)
+    rc = cli.main(["sync", "--config", str(cfg)])
+    assert rc == 2                               # the failing sink makes the overall rc nonzero
+    assert good.calls >= 1                        # ...but the healthy sink still ran (isolation)
+
+
+def test_cli_sync_fanout_advances_each_cursor_independently(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.sink.base import FakeSink
+    from spine.sink.cursor import CursorStore
+
+    db = _ingest_one(tmp_path)
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _TWO_SINKS)
+    monkeypatch.setattr(cli, "_build_sink", lambda args: FakeSink(namespace=args.bank))
+    assert cli.main(["sync", "--config", str(cfg)]) == 0
+    cur = CursorStore(db)
+    a, b = cur.get("hindsight", "bank-a"), cur.get("hindsight", "bank-b")
+    cur.close()
+    assert a > 0 and b > 0 and a == b            # each bank got its own cursor, both at head
+
+
+def test_cli_sync_replay_re_pushes_every_sink(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.sink.base import FakeSink
+
+    db = _ingest_one(tmp_path)
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _TWO_SINKS)
+    monkeypatch.setattr(cli, "_build_sink", lambda args: FakeSink(namespace=args.bank))
+    assert cli.main(["sync", "--config", str(cfg)]) == 0        # advances both cursors to head
+
+    counts = {}
+    monkeypatch.setattr(cli, "_build_sink",
+                        lambda args: counts.setdefault(args.bank, FakeSink(namespace=args.bank)))
+    assert cli.main(["sync", "--config", str(cfg), "--replay"]) == 0
+    assert counts["bank-a"].calls >= 1 and counts["bank-b"].calls >= 1   # replay rebuilt both
+
+
+def test_cli_sync_warns_on_two_sinks_sharing_a_bank(tmp_path, monkeypatch, capsys):
+    # Two distinctly-named sinks pointing at the same (provider, bank) share one cursor — the
+    # second would project nothing. Config-level dup-NAME rejection can't catch this, so sync warns.
+    from spine import cli
+    from spine.sink.base import FakeSink
+
+    db = _ingest_one(tmp_path)
+    cfg = _toml(tmp_path, f"""
+db = "{db}"
+[[sink]]
+name = "first"
+provider = "hindsight"
+base_url = "http://x"
+bank = "shared"
+[[sink]]
+name = "second"
+provider = "hindsight"
+base_url = "http://x"
+bank = "shared"
+""")
+    monkeypatch.setattr(cli, "_build_sink", lambda args: FakeSink(namespace=args.bank))
+    rc = cli.main(["sync", "--config", str(cfg)])
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "WARNING" in out and "second" in out and "first" in out   # names the collision
+
+
+def test_cli_sync_falsey_override_flag_still_requires_sink(tmp_path, capsys):
+    # --timeout 0 is falsey (0.0 == False) but was still given — it must trip the multi-sink
+    # gate, not slip through and apply to every sink.
+    cfg = _toml(tmp_path, f'db = "{tmp_path / "t.db"}"\n' + _TWO_SINKS)
+    rc = main(["sync", "--config", str(cfg), "--timeout", "0"])
+    assert rc == 2
+    out = capsys.readouterr().out                # readouterr() drains the buffer — capture once
+    assert "--sink" in out and "--timeout" in out
