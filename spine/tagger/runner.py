@@ -9,8 +9,11 @@ from spine.tagger.classify import Classifier, build_classify_text
 from spine.tagger.store import TagStore, content_fingerprint
 from spine.tagger.taxonomy import Taxonomy
 
-# progress(index, total, document_id, n_tags)
-ProgressFn = Callable[[int, int, str, int], None]
+# progress(index, total, document_id, n_tags, status) where status is one of
+# "tagged" (classified this run), "skipped" (not stale, no LLM call), "failed" (classifier raised).
+# The status lets a caller distinguish a skipped conversation from one that was classified but
+# yielded 0 tags — both have n_tags == 0.
+ProgressFn = Callable[[int, int, str, int, str], None]
 
 
 @dataclass
@@ -49,6 +52,7 @@ class TagRunner:
             n_tags = 0
             if not stale:
                 summary.n_skipped += 1
+                status = "skipped"
             else:
                 events = self.log.events_for_document(document_id)
                 text = build_classify_text(events, self.max_chars)
@@ -57,10 +61,12 @@ class TagRunner:
                 except Exception as exc:                       # isolate: no state -> retried
                     summary.n_failed += 1
                     summary.failed.append((document_id, str(exc)))
+                    status = "failed"
                 else:
                     self.store.set_tags(document_id, pairs, content_fp, tax_fp, now)
                     summary.n_tagged += 1
                     n_tags = len(pairs)
+                    status = "tagged"
             if self.progress is not None:
-                self.progress(i, len(doc_ids), document_id, n_tags)
+                self.progress(i, len(doc_ids), document_id, n_tags, status)
         return summary

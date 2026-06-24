@@ -94,6 +94,42 @@ def test_force_retags_unchanged(tmp_path):
     log.close(); store.close()
 
 
+def test_progress_reports_status_per_document(tmp_path):
+    log = EventLog(tmp_path / "t.db")
+    _seed(log, "s:a", ["python bug"])
+    store = TagStore(tmp_path / "t.db")
+    tax = _tax(tmp_path)
+    fake = FakeClassifier(lambda text, tax: [("IT", 0.8)])
+    TagRunner(log, store, fake, tax).run(now=NOW)        # s:a now tagged & current
+
+    _seed(log, "s:b", ["gardening tips"])                # a brand-new conversation
+    events = []
+    progress = lambda i, n, doc, n_tags, status: events.append((doc, n_tags, status))
+    summary = TagRunner(log, store, fake, tax, progress=progress).run(now=NOW)
+
+    by_doc = {doc: (n_tags, status) for doc, n_tags, status in events}
+    assert by_doc["s:a"] == (0, "skipped")               # not stale -> no LLM call
+    assert by_doc["s:b"] == (1, "tagged")                # new -> classified this run
+    assert summary.n_skipped == 1 and summary.n_tagged == 1
+    log.close(); store.close()
+
+
+def test_progress_reports_failed_status(tmp_path):
+    log = EventLog(tmp_path / "t.db")
+    _seed(log, "s:a", ["python bug"])
+    store = TagStore(tmp_path / "t.db")
+    tax = _tax(tmp_path)
+
+    def boom(text, tax):
+        raise RuntimeError("network down")
+
+    events = []
+    progress = lambda i, n, doc, n_tags, status: events.append((doc, status))
+    TagRunner(log, store, FakeClassifier(boom), tax, progress=progress).run(now=NOW)
+    assert events == [("s:a", "failed")]
+    log.close(); store.close()
+
+
 def test_classifier_failure_isolated_and_retried(tmp_path):
     log = EventLog(tmp_path / "t.db")
     _seed(log, "s:a", ["python bug"])

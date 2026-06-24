@@ -354,8 +354,11 @@ def _run_tagging(args, *, force: bool) -> int:
     taxonomy = load_taxonomy(args.taxonomy)
     classifier = _build_classifier(args)
 
-    def _progress(i, n, document_id, n_tags):
-        print(f"[{i}/{n}] {document_id} -> {n_tags} tags")
+    def _progress(i, n, document_id, n_tags, status):
+        if status == "skipped":
+            return                       # already tagged & current -> nothing to report
+        detail = "FAILED" if status == "failed" else f"{n_tags} tags"
+        print(f"[{i}/{n}] {document_id} -> {detail}")
 
     now = datetime.now(timezone.utc).isoformat()
     runner = TagRunner(log, store, classifier, taxonomy, max_chars=args.max_chars,

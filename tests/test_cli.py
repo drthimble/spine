@@ -320,6 +320,36 @@ def test_cli_tag_against_fake_classifier(tmp_path, monkeypatch):
     store.close()
 
 
+def test_cli_tag_rerun_omits_already_tagged(tmp_path, monkeypatch, capsys):
+    from spine import cli
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+    from spine.tagger.classify import FakeClassifier
+
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    log.close()
+    log = EventLog(db)
+    doc_id = log.document_ids()[0]
+    log.close()
+    tax = tmp_path / "tags.txt"
+    tax.write_text("IT\nGardening\nMedical\nAI\n", encoding="utf-8")
+    monkeypatch.setattr(cli, "_build_classifier",
+                        lambda args: FakeClassifier(lambda text, t: [("IT", 0.9)]))
+    argv = ["tag", "--db", str(db), "--taxonomy", str(tax),
+            "--base-url", "http://x", "--model", "m"]
+
+    cli.main(argv)                                   # first pass: classifies the conversation
+    first = capsys.readouterr().out
+    assert doc_id in first and "tagged=1" in first
+
+    cli.main(argv)                                   # nothing changed -> the doc is skipped
+    second = capsys.readouterr().out
+    assert doc_id not in second                      # ignored conversations aren't listed
+    assert "skipped=1" in second and "tagged=0" in second
+
+
 def test_cli_tag_missing_config_errors(tmp_path):
     from spine import cli
     db = tmp_path / "t.db"
