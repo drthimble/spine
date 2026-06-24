@@ -206,6 +206,17 @@ laufen lassen; assert plausible Event-Zahlen (grob: ~414 user minus ~46 injizier
 inline-Attachments erhalten; Ergebnis hier als Verifikations-Notiz festhalten; reale Daten
 bleiben außerhalb des Repos.
 
+**Verifikations-Ergebnis (2026-06-24, ground truth):** Normalizer lokal über den realen
+Export `session_export_2026-06-24.jsonl` (**74 Sessions, nicht committet**) gelaufen:
+**0 Crashes**, **66 Dokumente / 1881 Events** (365 user / 1516 assistant) — ausschließlich
+`user`/`assistant`, **kein** `tool`/`session_meta` durchgesickert. **`injected_leaked=0`**
+(Prefix-Denylist greift), **1 inline-Attachment** erhalten (`[The user sent …]`, das
+3-Doc-Mega-Turn). Die **8** Sessions ohne Event sind echte **Leersessions** (`messages: []`,
+4× api_server + 4× telegram) — kein Bug. Gedroppte Turns decken sich mit der Introspektion
+(§2): ~49 User-Turns weg (≈47 injiziert + leere), ~1183 Assistant-Turns weg
+(Tool-Call-only, `content==""`). Surfaces: telegram 1693 / cron 164 / tui 17 / cli 7.
+Reale Daten bleiben außerhalb des Repos.
+
 ## 8. Out of Scope
 
 - `reasoning`/`reasoning_content`, `tool_calls`, `tool`-Resultate als Content (§3.1/§3.2).
