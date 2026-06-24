@@ -45,8 +45,8 @@ or strip whitespace/punctuation — `finalize` applies Unicode **NFC** and that'
 NORMALIZERS = {"perplexity": PerplexityNormalizer(), "yourformat": YourNormalizer()}
 ```
 
-**⚠️ Gotcha — second edit point:** also add `"yourformat"` to the CLI `--source` `choices` in
-`spine/cli.py` (the `ingest` subparser), or `spine ingest --source yourformat` is rejected.
+That single registry line is enough — the CLI `--source` `choices` derive from `NORMALIZERS`
+(`spine/cli.py`), so `spine ingest --source yourformat` works with no `cli.py` edit.
 
 **5. Test** (mirror `tests/test_normalizer_*` + `tests/test_ingest_idempotency.py`): `detect`
 true/false; golden `parse` (assert the `(role, content)` sequence); `document_id` stable across
