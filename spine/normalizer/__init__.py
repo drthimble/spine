@@ -3,6 +3,7 @@ from spine.normalizer.base import Normalizer
 from spine.normalizer.chatgpt import ChatGPTNormalizer
 from spine.normalizer.claude_chat import ClaudeChatNormalizer
 from spine.normalizer.claude_code import ClaudeCodeNormalizer
+from spine.normalizer.hermes import HermesNormalizer
 from spine.normalizer.perplexity import PerplexityNormalizer
 
 NORMALIZERS = {
@@ -10,7 +11,9 @@ NORMALIZERS = {
     "chatgpt": ChatGPTNormalizer(),
     "claude-code": ClaudeCodeNormalizer(),
     "claude-chat": ClaudeChatNormalizer(),
+    "hermes": HermesNormalizer(),
 }
 
 __all__ = ["Normalizer", "PerplexityNormalizer", "ChatGPTNormalizer",
-           "ClaudeCodeNormalizer", "ClaudeChatNormalizer", "NORMALIZERS"]
+           "ClaudeCodeNormalizer", "ClaudeChatNormalizer", "HermesNormalizer",
+           "NORMALIZERS"]
