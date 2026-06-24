@@ -87,3 +87,49 @@ def test_linear_meta_fields():
     assert m["message_id"] == 102
     assert m["finish_reason"] == "stop"
     assert m["source_file"] == "linear.jsonl"
+
+
+MESSY_SID = "20260602_030000_bbb222"
+ATTACH_SID = "20260603_120000_ccc333"
+
+
+def test_messy_keeps_only_real_user_and_assistant_turns():
+    evs = _parse("messy.jsonl")
+    assert [e.meta["message_id"] for e in evs] == [205, 207, 208]
+    assert [e.content for e in evs] == [
+        "Daily report: all systems nominal.", "What about tomorrow?", "Tomorrow looks clear."]
+
+
+def test_messy_drops_tool_sessionmeta_empty_and_injected():
+    evs = _parse("messy.jsonl")
+    kept_ids = {e.meta["message_id"] for e in evs}
+    # cron prompt (201), empty tool-call assistant (202), tool result (203),
+    # session_meta (204), compaction summary (206) all dropped.
+    assert kept_ids.isdisjoint({201, 202, 203, 204, 206})
+
+
+def test_messy_reasoning_and_tool_text_never_leak():
+    evs = _parse("messy.jsonl")
+    blob = "\n".join(e.content for e in evs)
+    assert "SECRET" not in blob              # reasoning_content dropped
+    assert "untrusted_tool_result" not in blob   # tool result dropped
+
+
+def test_messy_chain_runs_through_dropped_messages():
+    evs = _parse("messy.jsonl")
+    # m205 is the first kept turn -> root; m207 -> m205; m208 -> m207.
+    assert evs[0].parent_key is None
+    assert evs[0].key == f"{MESSY_SID}:205"
+    assert evs[1].parent_key == f"{MESSY_SID}:205"
+    assert evs[2].parent_key == f"{MESSY_SID}:207"
+
+
+def test_attachment_kept_inline_as_single_user_event():
+    evs = _parse("attachment.jsonl")
+    assert [e.role for e in evs] == ["user", "assistant"]   # not split into extra events
+    att = evs[0]
+    assert att.meta["surface"] == "telegram"
+    # marker + file body are both present in the one user event.
+    assert "[The user sent a text document: 'notes.md'" in att.content
+    assert "# Project Notes" in att.content
+    assert "The deadline is Friday." in att.content
