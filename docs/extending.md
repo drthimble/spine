@@ -55,6 +55,9 @@ trivial drift; and an end-to-end growth/fork check by ingesting real export fixt
 > Real example of a JSONL, line-per-record source with defensive parsing and a
 > `**/*.jsonl` discovery glob: `spine/normalizer/claude_code.py` (Claude Code sessions).
 
+> Real example of a JSONL, **one-session-per-line**, linear source with a content-prefix
+> drop-denylist: `spine/normalizer/hermes.py` (Hermes assistant exports).
+
 ---
 
 ## Adding a Sink (a new memory provider, e.g. Honcho)

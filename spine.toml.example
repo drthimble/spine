@@ -10,7 +10,8 @@ db = "knowledge/spine.db"
 
 # Knowledge folders to import. Each entry: a path (folder or file) + its format.
 # A folder is scanned by the format's discovery glob (perplexity: *.md,
-# chatgpt: conversations.json, claude-code: **/*.jsonl, claude-chat: claude-export*.json).
+# chatgpt: conversations.json, claude-code: **/*.jsonl, claude-chat: claude-export*.json,
+# hermes: session_export*.jsonl).
 # Convention: drop import sources into ./knowledge/<source>/ (contents are gitignored).
 [[knowledge]]
 path   = "knowledge/perplexity"          # Perplexity *.md exports
@@ -27,6 +28,10 @@ format = "claude-code"                     # main session <id>.jsonl; subagents 
 [[knowledge]]
 path   = "knowledge/claude-chat"          # folder of claude-export*.json deltas (browser-console export)
 format = "claude-chat"
+
+[[knowledge]]
+path   = "knowledge/hermes"               # Hermes session_export_*.jsonl (one session per line)
+format = "hermes"
 
 # Memory sink(s) — the brain(s) to project into. Declare one or more [[sink]] tables, each
 # with a unique `name`. `sync`/`run` fan out to EVERY sink by default (each keeps its own sync

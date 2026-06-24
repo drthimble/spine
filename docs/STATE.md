@@ -96,6 +96,25 @@ Code: `spine/normalizer/claude_chat.py` + `__init__`-Registry + `tools/claude_ch
 Commits `ec42f36`..`f5282df` (subagent-driven, TDD, je Step Spec+Quality-Review). Memory:
 `project_claude_chat_acquisition`.
 
+**Hermes-Normalizer (eigener Assistent) — ✅ ABGESCHLOSSEN (2026-06-24):**
+- ✅ **Fünfter Normalizer.** `spine/normalizer/hermes.py` liest den Session-Export des eigenen
+  Assistenten Hermes (`session_export_*.jsonl`, **eine JSON-Session je Zeile**) als
+  **conversation-only** Events. Anker = `session.id`; Lineage = lineare Array-Reihenfolge
+  (`prev_key`-Kette, wie Perplexity).
+- ✅ **conversation-only:** nicht-leerer User-/Assistant-Text behalten; `tool`/`session_meta`/
+  leere Tool-Call-Turns + `reasoning` raus. **Text-Attachments** sind von Hermes bereits inline
+  im User-Turn → ohne Zusatzlogik erfasst (nicht gesplittet).
+- ✅ **Injiziertes System-as-user** (cron-Prompt, CONTEXT COMPACTION, System-/Modell-Notizen)
+  per stabiler Prefix-Denylist gedroppt; `[The user sent …]` bewusst ausgenommen. Cron-Sessions
+  bleiben (nur der injizierte Prompt-Turn fällt).
+- ✅ Defensiv: kaputte/partielle Zeile toleriert (andere Sessions ingesten weiter); enger
+  Discovery-Glob `session_export*.jsonl`. **Kein Eingriff in `schema`/`ingest`/`sink`/`cli`.**
+
+Code: `spine/normalizer/hermes.py` + `__init__`-Registry + `tests/fixtures/hermes/` +
+`tests/test_normalizer_hermes.py` + `tests/test_ingest_hermes.py`. Spec:
+`docs/specs/2026-06-24-hermes-normalizer-design.md`. Plan:
+`docs/plans/2026-06-24-hermes-normalizer.md`.
+
 **claude.ai Incremental-Export (Delta + Folder-Ingest) — ✅ ABGESCHLOSSEN (2026-06-15):**
 - ✅ **Snippet inkrementell** (`tools/claude_chat_export.js`): pro-Org-Manifest `{uuid: updated_at}`
   im `localStorage`, lädt nur veränderte/neue Konversationen voll, downloadet dated
