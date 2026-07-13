@@ -394,7 +394,20 @@ def _run_tagging(args, *, force: bool) -> int:
     return 2 if summary.n_failed else 0
 
 
+def _prune_tags(args) -> int:
+    db = _resolve_db(args)
+    log = EventLog(db)
+    store = TagStore(db)
+    n = store.prune_orphans(set(log.document_ids()))
+    store.close()
+    log.close()
+    print(f"pruned={n}")
+    return 0
+
+
 def _cmd_tag(args) -> int:
+    if getattr(args, "prune", False):
+        return _prune_tags(args)
     return _run_tagging(args, force=args.all)
 
 
@@ -500,6 +513,9 @@ def main(argv=None) -> int:
                     help="prefix budget sent to the classifier (default 4000)")
     pt.add_argument("--all", action="store_true",
                     help="force re-tag every conversation (ignore fingerprints)")
+    pt.add_argument("--prune", action="store_true",
+                    help="delete tag rows for documents no longer in the log, then exit "
+                         "(no classification; needs no taxonomy/LLM)")
     add_common(pt)
     pt.set_defaults(func=_cmd_tag)
 

@@ -83,3 +83,16 @@ def test_is_settled_true_for_legitimately_empty_tagging(tmp_path):
     s.set_tags("s:x", [], "cfp", "tfp", "2026-06-18T00:00:00+00:00")   # tagged, zero tags
     assert s.is_settled("s:x", "cfp", "tfp") is True           # settled even with no tags
     s.close()
+
+
+def test_prune_orphans_removes_only_absent_documents(tmp_path):
+    s = TagStore(tmp_path / "t.db")
+    s.set_tags("s:a", [("IT", 0.9)], "cfp", "tfp", "2026-06-18T00:00:00+00:00")
+    s.set_tags("s:b", [("AI", 0.8)], "cfp", "tfp", "2026-06-18T00:00:00+00:00")
+    s.set_tags("s:c", [], "cfp", "tfp", "2026-06-18T00:00:00+00:00")   # tagged-empty orphan
+    removed = s.prune_orphans({"s:a", "s:b"})
+    assert removed == 1                                    # only s:c pruned
+    assert s.get_state("s:c") is None and s.get_tags("s:c") == ()
+    assert s.get_state("s:a") == ("cfp", "tfp")           # kept
+    assert set(s.get_tags("s:b")) == {"AI"}               # kept
+    s.close()

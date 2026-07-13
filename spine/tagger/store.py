@@ -89,5 +89,21 @@ class TagStore:
             params.append(max_tags)
         return tuple(r[0] for r in self._con.execute(sql, params))
 
+    def prune_orphans(self, live_document_ids: set[str]) -> int:
+        """Delete tag rows for documents no longer in the log — there is no FK/cascade, so
+        deleted conversations leave orphan tag rows behind. Pass the current log.document_ids()
+        set; returns the number of documents pruned."""
+        known = {r[0] for r in self._con.execute(
+            "SELECT document_id FROM document_tag_state "
+            "UNION SELECT document_id FROM document_tags")}
+        orphans = known - live_document_ids
+        with self._con:
+            for document_id in orphans:
+                self._con.execute("DELETE FROM document_tags WHERE document_id = ?",
+                                  (document_id,))
+                self._con.execute("DELETE FROM document_tag_state WHERE document_id = ?",
+                                  (document_id,))
+        return len(orphans)
+
     def close(self) -> None:
         self._con.close()
