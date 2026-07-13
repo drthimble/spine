@@ -77,6 +77,7 @@ per-provider `Sink`). See [`docs/extending.md`](docs/extending.md).
 
 ```bash
 # (run from the repo root — the `spine/` package sits there, so `python -m spine` just works)
+# (after `pip install`, `spine …` is equivalent to `python -m spine …`; `python -m spine` still works)
 # The SSOT defaults to knowledge/spine.db (gitignored); pass --db to override.
 python -m spine ingest knowledge/perplexity --source perplexity   # file or dir
 python -m spine stats
@@ -112,6 +113,8 @@ cp tags.txt.example tags.txt
 python -m spine tag --taxonomy tags.txt \
     --base-url http://localhost:11434/v1 --model qwen2.5:3b
 python -m spine tag --all          # force re-tag everything
+python -m spine tag --prune        # drop cached tags for document_ids no longer in the log
+                                   #   (orphan cleanup; stand-alone — no taxonomy/LLM/base-url/model)
 
 # or configure [tagger] in spine.toml and activate inline:
 python -m spine run --tag          # ingest -> tag -> sync
@@ -158,7 +161,7 @@ retracts already-pushed conversations (the sink is cleanup-only); point it at a 
 
 | Source | Where to get it | Import as |
 |---|---|---|
-| **Perplexity** | Export **per chat** — each conversation saves as one Markdown file. Collect them in a folder. | `--source perplexity` · `format = "perplexity"` — point at the folder of `*.md` |
+| **Perplexity** | Export **per chat** — each conversation saves as one Markdown file. Collect them in a folder. Exports carry **no native timestamp**, so pass `--ingested-at YYYY-MM-DD` to backdate them (it sets both `ingested_at` and `ts`). | `--source perplexity` · `format = "perplexity"` — point at the folder of `*.md` |
 | **ChatGPT** | Settings → **Data controls → Export data**; the emailed zip contains a single `conversations.json` with *all* chats. | `--source chatgpt` · `format = "chatgpt"` — point at the folder holding `conversations.json` |
 | **Claude Code** | Session logs live in `~/.claude/projects/<encoded-path>/<session-id>.jsonl`. ⚠️ Claude Code **deletes them after ~30 days** (a desktop update has wiped history before) — import promptly; this importer doubles as a backup. | `--source claude-code` · `format = "claude-code"` — point at one project folder or the whole `~/.claude/projects` |
 | **Claude (web)** | Paste [`tools/claude_chat_export.js`](tools/claude_chat_export.js) into the DevTools console on a logged-in **claude.ai** tab → it calls the internal API and downloads one `claude-export.json` (all chats, full branch tree). ⚠️ It paces deliberately (the API is rate-limited) — let it finish. No admin/full-export needed. **Full step-by-step: [`docs/claude-chat-import.md`](docs/claude-chat-import.md).** | `--source claude-chat` · `format = "claude-chat"` — point at the folder holding `claude-export.json` |

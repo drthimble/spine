@@ -4,12 +4,16 @@ Deterministic, LLM-free pipeline: normalize source files → append-only SQLite 
 
 ## Usage
     # --db defaults to knowledge/spine.db (gitignored); the parent dir is created if missing.
-    python -m spine ingest <file-or-dir> --source perplexity [--db PATH] [--strict] [--error-log errors.log]
+    python -m spine ingest <file-or-dir> --source perplexity [--db PATH] [--strict] [--error-log errors.log] [--ingested-at WHEN]
     python -m spine export out.jsonl [--db PATH]
     python -m spine import dump.jsonl [--db PATH]
     python -m spine stats [--db PATH]
 
 Input files are never modified. Re-running is safe (content-hash idempotency).
+
+`--ingested-at WHEN` overrides `ingested_at` for the whole run (accepts `YYYY-MM-DD` or
+ISO-8601, normalized to tz-aware UTC); for sources without a native timestamp (e.g. Perplexity)
+it also sets `ts`. Omit it to use wall-clock time.
 
 The SSOT is append-only and immutable (no in-place edit/delete). To correct or
 remove data, use the export/import round-trip: `export` the log to JSONL, edit the

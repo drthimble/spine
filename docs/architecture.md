@@ -133,6 +133,9 @@ each with a **growth-stable** `fork_doc_id`:
   *itself* — it can't hold back the cursor and force healthy conversations to be re-sent. Caveat:
   with `async_=true` a 200 means *accepted for background extraction*, not *extracted* — so this
   isolates submission failures, not background-extraction failures.
+- **`offset` is `INTEGER PRIMARY KEY AUTOINCREMENT`** — strictly monotonic, never reused, so a
+  sink cursor's high-water-mark can never be undercut by a re-appended event (a freed offset below
+  the cursor would otherwise be silently skipped).
 - **The log is append-only at the DB level** (immutability triggers reject UPDATE/DELETE). The
   *only* way to delete/correct is `export → edit → import` into a fresh DB.
 - **`SyncSummary.n_conversations`** = conversations *processed* this run (new + retried
