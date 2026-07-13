@@ -37,6 +37,16 @@ def _resolve_db(args) -> str:
     return DEFAULT_DB
 
 
+def _parse_ingested_at(value: str) -> str:
+    """Normalize a --ingested-at value (YYYY-MM-DD or full ISO-8601) to a tz-aware UTC ISO
+    string, matching ingest._now_iso(). Naive input is assumed UTC. Raises ValueError on bad
+    input (caught by the caller)."""
+    dt = datetime.fromisoformat(value)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.isoformat()
+
+
 def _ingest_entries(args, log) -> int:
     """Resolve what to ingest: an explicit (path, --source) one-off, or every [[knowledge]]
     entry from config. Returns an rc (0 ok, 2 misconfig). Prints a per-entry report."""
@@ -53,10 +63,19 @@ def _ingest_entries(args, log) -> int:
             return 2
         entries = [(e.path, e.format) for e in cfg.knowledge]
 
+    now = None
+    raw_now = getattr(args, "ingested_at", None)
+    if raw_now is not None:
+        try:
+            now = _parse_ingested_at(raw_now)
+        except ValueError:
+            print(f"ingest: invalid --ingested-at {raw_now!r} (use YYYY-MM-DD or ISO-8601)")
+            return 2
+
     total = IngestSummary()
     for path, source in entries:
         try:
-            s = ingest_path(path, source=source, log=log, strict=args.strict)
+            s = ingest_path(path, source=source, log=log, strict=args.strict, now=now)
         except NormalizationError as exc:
             print(f"strict abort [{source} {path}]: {exc}")
             return 2
@@ -414,6 +433,10 @@ def main(argv=None) -> int:
     pi.add_argument("--source", default=None, choices=sorted(NORMALIZERS))
     pi.add_argument("--strict", action="store_true")
     pi.add_argument("--error-log", default=None)
+    pi.add_argument("--ingested-at", default=None, metavar="WHEN",
+                    help="override ingested_at for this whole run (YYYY-MM-DD or ISO-8601); "
+                         "sources with no original timestamp (e.g. perplexity) also use it as "
+                         "ts. Run the fixed-date source on its own so other sources keep now()")
     add_tag_optin(pi)
     pi.add_argument("--base-url", default=None)
     pi.add_argument("--api-key", default=None)

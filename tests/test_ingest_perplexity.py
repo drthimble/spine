@@ -1,6 +1,7 @@
 # tests/test_ingest_perplexity.py
 from pathlib import Path
 
+from spine.cli import main
 from spine.ingest import ingest_path
 from spine.log import EventLog
 
@@ -39,3 +40,24 @@ def test_perplexity_ingest_single_deterministic_document_id(tmp_path):
     assert len(doc_ids) == 1
     assert next(iter(doc_ids)).startswith("perplexity:")
     log.close()
+
+
+def test_cli_ingest_ingested_at_sets_fixed_date(tmp_path):
+    db = tmp_path / "db"
+    rc = main(["ingest", str(FIX / BASE), "--source", "perplexity",
+               "--ingested-at", "2025-01-01", "--db", str(db)])
+    assert rc == 0
+    log = EventLog(db)
+    evs = list(log.read(0))
+    assert evs
+    assert all(e.ingested_at == "2025-01-01T00:00:00+00:00" for e in evs)
+    assert all(e.ts == "2025-01-01T00:00:00+00:00" for e in evs)
+    log.close()
+
+
+def test_cli_ingest_ingested_at_rejects_bad_value(tmp_path, capsys):
+    db = tmp_path / "db"
+    rc = main(["ingest", str(FIX / BASE), "--source", "perplexity",
+               "--ingested-at", "not-a-date", "--db", str(db)])
+    assert rc == 2
+    assert "invalid --ingested-at" in capsys.readouterr().out
