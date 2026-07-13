@@ -10,7 +10,7 @@ from spine.schema import Event
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS events (
-  offset         INTEGER PRIMARY KEY,
+  offset         INTEGER PRIMARY KEY AUTOINCREMENT,
   id             TEXT    NOT NULL UNIQUE,
   source         TEXT    NOT NULL,
   document_id    TEXT    NOT NULL,
