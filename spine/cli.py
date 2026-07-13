@@ -58,6 +58,16 @@ def _ingest_entries(args, log) -> int:
             return 2
         entries = [(args.path, args.source)]
     else:
+        misused = []
+        if args.source is not None:
+            misused.append("--source")
+        if getattr(args, "ingested_at", None) is not None:
+            misused.append("--ingested-at")
+        if misused:
+            print(f"ingest: {' and '.join(misused)} only applies to a single explicit path "
+                  f"— use: spine ingest <path> --source NAME [--ingested-at WHEN]. "
+                  f"Omit it to ingest every [[knowledge]] entry from config.")
+            return 2
         cfg = getattr(args, "_config", None)
         if cfg is None or not cfg.knowledge:
             print("ingest: no path given and no [[knowledge]] entries in config "

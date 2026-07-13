@@ -829,3 +829,15 @@ def test_cli_sync_falsey_override_flag_still_requires_sink(tmp_path, capsys):
     assert rc == 2
     out = capsys.readouterr().out                # readouterr() drains the buffer — capture once
     assert "--sink" in out and "--timeout" in out
+
+
+def test_ingest_source_without_path_is_rejected(tmp_path, capsys):
+    rc = main(["ingest", "--source", "perplexity", "--db", str(tmp_path / "db")])
+    assert rc == 2
+    assert "only applies to a single explicit path" in capsys.readouterr().out
+
+
+def test_ingest_ingested_at_without_path_is_rejected(tmp_path, capsys):
+    rc = main(["ingest", "--ingested-at", "2025-01-01", "--db", str(tmp_path / "db")])
+    assert rc == 2
+    assert "only applies to a single explicit path" in capsys.readouterr().out
