@@ -55,6 +55,18 @@ def test_cli_ingest_ingested_at_sets_fixed_date(tmp_path):
     log.close()
 
 
+def test_cli_ingest_ingested_at_normalizes_offset_to_utc(tmp_path):
+    db = tmp_path / "db"
+    rc = main(["ingest", str(FIX / BASE), "--source", "perplexity",
+               "--ingested-at", "2025-01-01T02:00:00+02:00", "--db", str(db)])
+    assert rc == 0
+    log = EventLog(db)
+    evs = list(log.read(0))
+    assert evs
+    assert all(e.ingested_at == "2025-01-01T00:00:00+00:00" for e in evs)
+    log.close()
+
+
 def test_cli_ingest_ingested_at_rejects_bad_value(tmp_path, capsys):
     db = tmp_path / "db"
     rc = main(["ingest", str(FIX / BASE), "--source", "perplexity",
