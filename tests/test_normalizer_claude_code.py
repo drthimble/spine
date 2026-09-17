@@ -383,3 +383,80 @@ def test_compact_summary_flag_does_not_touch_assistant_records():
     evs = _parse_recs([_rec(sid, "a1", None, "Answer", type_="assistant", isCompactSummary=True)])
     assert len(evs) == 1
     assert evs[0].role == "assistant"
+
+
+def test_task_notification_is_dropped_and_chain_relinks():
+    # Largest single category: 134 blocks, 964,753 bytes in the corpus. Subagent
+    # reports, injected by the harness under the user role.
+    sid = _sid(5)
+    recs = [
+        _rec(sid, "u1", None, "Start the agents"),
+        _rec(sid, "n1", "u1",
+             "<task-notification>\n<task-id>abc</task-id>\nAgent done.\n</task-notification>"),
+        _rec(sid, "a1", "n1", "Summary", type_="assistant"),
+    ]
+    evs = _parse_recs(recs)
+    assert [e.meta["uuid"] for e in evs] == ["u1", "a1"]
+    assert evs[1].parent_key == evs[0].key
+
+
+def test_request_interrupted_is_dropped_without_ismeta():
+    # This notice arrives as a content list WITHOUT isMeta -- the reason the denylist
+    # is needed in addition to the boolean fields.
+    sid = _sid(6)
+    recs = [
+        _rec(sid, "u1", None, "Do something"),
+        _rec(sid, "i1", "u1", [{"type": "text", "text": "[Request interrupted by user]"}]),
+        _rec(sid, "u2", "i1", "Different plan"),
+    ]
+    evs = _parse_recs(recs)
+    assert [e.meta["uuid"] for e in evs] == ["u1", "u2"]
+    assert evs[1].parent_key == evs[0].key
+
+
+def test_command_name_and_local_command_stdout_are_dropped():
+    sid = _sid(7)
+    recs = [
+        _rec(sid, "c1", None, "<command-name>/clear</command-name>"),
+        _rec(sid, "o1", "c1", "<local-command-stdout>ok</local-command-stdout>"),
+        _rec(sid, "u1", "o1", "Carry on"),
+    ]
+    evs = _parse_recs(recs)
+    assert [e.meta["uuid"] for e in evs] == ["u1"]
+    assert evs[0].parent_key is None
+
+
+def test_quoted_marker_mid_text_survives():
+    # Prefix-anchored, not substring: the operator must be able to talk about these
+    # markers. Getting this wrong would delete user text -- the most dangerous
+    # failure mode of this whole change.
+    sid = _sid(8)
+    body = ("I noticed that '[Request interrupted by user]' is stored in the corpus "
+            "as something I said. Please filter it.")
+    evs = _parse_recs([_rec(sid, "u1", None, body)])
+    assert len(evs) == 1
+    assert evs[0].content == body          # verbatim, nothing truncated
+
+
+def test_kept_user_text_strips_before_prefix_check():
+    # Directly against the function, not through parse(): _text_from_content already
+    # strips, so a parse()-level test would not exercise _kept_user_text at all -- it
+    # would stay green even if the strip inside _kept_user_text were deleted. The
+    # function's contract is that it tolerates unstripped input (that is how
+    # hermes._kept_text is called too).
+    from spine.normalizer.claude_code import _kept_user_text
+    assert _kept_user_text({}, "\n\n  <task-notification>x</task-notification>") is None
+    assert _kept_user_text({}, "   \n  ") is None
+    assert _kept_user_text({}, "  A real question  ") == "A real question"
+
+
+def test_denylist_contains_no_paths_or_usernames():
+    # Spec 3.2.1: the filter must work for any user of the normalizer. No rule may
+    # contain a username, a home directory or a plugin cache path. That all skill
+    # injections begin with "Base directory for this skill: /Users/<name>/..." is a
+    # finding of the corpus census -- NOT a filter condition.
+    from spine.normalizer.claude_code import _HARNESS_USER_PREFIXES
+    for prefix in _HARNESS_USER_PREFIXES:
+        assert "/" not in prefix, f"path-dependent entry: {prefix!r}"
+        assert "~" not in prefix, f"path-dependent entry: {prefix!r}"
+        assert "Users" not in prefix, f"path-dependent entry: {prefix!r}"
