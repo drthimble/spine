@@ -50,7 +50,7 @@ Diese Task legt die Funktion an und deckt die beiden strukturellen Felder ab. Di
 - Modify: `spine/normalizer/claude_code.py` (neue Konstante + Funktion nach `_text_from_content`, Zeile 34)
 - Test: `tests/test_normalizer_claude_code.py` (ans Dateiende)
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Ans Ende von `tests/test_normalizer_claude_code.py` anfügen:
 
@@ -125,7 +125,7 @@ def test_ismeta_does_not_touch_assistant_records():
     assert evs[0].role == "assistant"
 ```
 
-- [ ] **Step 2: Run tests to verify they fail**
+- [x] **Step 2: Run tests to verify they fail**
 
 ```bash
 python -m pytest tests/test_normalizer_claude_code.py -q -k "ismeta or compact_summary"
@@ -133,7 +133,7 @@ python -m pytest tests/test_normalizer_claude_code.py -q -k "ismeta or compact_s
 
 Erwartet: 3 FAILED, 1 PASSED. Die drei Drop-Tests scheitern mit `AssertionError`, weil die verworfenen Records aktuell noch emittiert werden (z. B. `assert ['u1', 'm1', 'a1'] == ['u1', 'a1']`). `test_ismeta_does_not_touch_assistant_records` besteht bereits — er ist ein Regressionstest, der auch nach der Änderung grün bleiben muss.
 
-- [ ] **Step 3: Write the implementation**
+- [x] **Step 3: Write the implementation**
 
 In `spine/normalizer/claude_code.py` **nach** `_text_from_content` (endet Zeile 34) und **vor** `DEFAULT_ARTIFACT_EXTS` einfügen:
 
@@ -200,7 +200,7 @@ Ersetzen durch:
                 out.append(("", t, text, {}))
 ```
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [x] **Step 4: Run tests to verify they pass**
 
 ```bash
 python -m pytest tests/test_normalizer_claude_code.py -q -k "ismeta or compact_summary"
@@ -208,7 +208,7 @@ python -m pytest tests/test_normalizer_claude_code.py -q -k "ismeta or compact_s
 
 Erwartet: 4 passed.
 
-- [ ] **Step 5: Run the full suite — nichts darf kaputtgehen**
+- [x] **Step 5: Run the full suite — nichts darf kaputtgehen**
 
 ```bash
 python -m pytest -q
@@ -216,7 +216,7 @@ python -m pytest -q
 
 Erwartet: alle Tests grün. Gehen Tests kaputt, die nichts mit dieser Änderung zu tun haben, halte an und melde es, statt sie anzupassen.
 
-- [ ] **Step 6: Commit**
+- [x] **Step 6: Commit**
 
 ```bash
 git add spine/normalizer/claude_code.py tests/test_normalizer_claude_code.py
@@ -239,7 +239,7 @@ Die Konstante existiert seit Task 1, `_kept_user_text` nutzt sie bereits. Diese 
 **Files:**
 - Test: `tests/test_normalizer_claude_code.py` (ans Dateiende)
 
-- [ ] **Step 1: Write the tests**
+- [x] **Step 1: Write the tests**
 
 Ans Ende von `tests/test_normalizer_claude_code.py` anfügen:
 
@@ -343,7 +343,7 @@ def test_denylist_membership_is_pinned():
 
 
 
-- [ ] **Step 2: Run the tests**
+- [x] **Step 2: Run the tests**
 
 ```bash
 python -m pytest tests/test_normalizer_claude_code.py -q -k "task_notification or interrupted or command_name or quoted_marker or strips_before_prefix or denylist"
@@ -355,7 +355,7 @@ Erwartet: 7 passed. Sie sind ab Task 1 grün, weil `_kept_user_text` die Denylis
 
 Schlägt `test_quoted_marker_mid_text_survives` fehl, ist irgendwo `in` statt `startswith` benutzt worden. Das ist der gefährlichste denkbare Fehler in dieser Änderung — er löscht Operator-Text. Anhalten und korrigieren, nicht den Test anpassen.
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add tests/test_normalizer_claude_code.py
@@ -378,7 +378,7 @@ Die bisherigen Tasks belegen, was verschwindet. Diese Task belegt, was **nicht**
 **Files:**
 - Test: `tests/test_normalizer_claude_code.py` (ans Dateiende)
 
-- [ ] **Step 1: Write the tests**
+- [x] **Step 1: Write the tests**
 
 Ans Ende von `tests/test_normalizer_claude_code.py` anfügen:
 
@@ -445,7 +445,7 @@ def test_empty_user_text_after_filter_does_not_break_chain():
     assert evs[1].parent_key == evs[0].key
 ```
 
-- [ ] **Step 2: Run the tests**
+- [x] **Step 2: Run the tests**
 
 ```bash
 python -m pytest tests/test_normalizer_claude_code.py -q -k "system_reminder or assistant_record_with_harness or attachment_record_still or empty_user_text"
@@ -453,7 +453,7 @@ python -m pytest tests/test_normalizer_claude_code.py -q -k "system_reminder or 
 
 Erwartet: 4 passed.
 
-- [ ] **Step 3: Run the full suite**
+- [x] **Step 3: Run the full suite**
 
 ```bash
 python -m pytest -q
@@ -461,7 +461,7 @@ python -m pytest -q
 
 Erwartet: alle grün.
 
-- [ ] **Step 4: Commit**
+- [x] **Step 4: Commit**
 
 ```bash
 git add tests/test_normalizer_claude_code.py
@@ -475,6 +475,27 @@ Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 ```
 
 ---
+
+
+---
+
+## Stand (Tasks 1–3 erledigt)
+
+Umgesetzt und je zweifach reviewt (Spec-Compliance + Code-Quality), Suite bei 344 Tests.
+Abweichungen gegenüber dem Planwortlaut oben, jeweils aus einem Review:
+
+- **Kommentare und Fixtures sind englisch**, nicht deutsch wie oben notiert — `spine/` und
+  `tests/` sind ausnahmslos englisch; nur `docs/` ist deutsch.
+- **Drei Tests konnten nicht fehlschlagen** und wurden ersetzt: der Whitespace-Test prüfte
+  in Wahrheit `_text_from_content`; der Denylist-Guard iterierte über dasselbe Tupel, das er
+  absichern sollte; der Attachment-Guard trug ein Fixture, an dem der Filter ein No-Op ist.
+  Alle drei wurden per Mutation gefunden, keiner durch Lesen.
+- **Neu hinzugekommen:** `test_denylist_membership_is_pinned` (Literal-Assertion gegen das
+  Tupel), `test_falsy_ismeta_keeps_the_record`,
+  `test_compact_summary_flag_does_not_touch_assistant_records`,
+  `test_all_harness_document_yields_no_events`.
+
+Offen: **Task 4**.
 
 ## Task 4: Verifikation gegen den echten Korpus
 

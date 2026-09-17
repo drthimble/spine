@@ -165,8 +165,13 @@ aufgerufen **ausschließlich** im `t == "user"`-Zweig von `_emit`.
 
 ### 3.1 Prüfreihenfolge
 
-1. `record.get("isMeta") is True` → **drop**.
-2. `record.get("isCompactSummary") is True` → **drop**.
+1. `record.get("isMeta")` ist **truthy** → **drop**.
+2. `record.get("isCompactSummary")` ist **truthy** → **drop**.
+
+   Truthy, nicht `is True`: die beiden divergieren nur bei einem truthy Nicht-Bool (etwa
+   `"isMeta": "true"` nach einem Formatwechsel), und dort ist Verwerfen die konservative
+   Antwort für einen Filter. Ein früherer Entwurf dieser Spec schrieb `is True` — das war
+   die falsche Vorgabe, gefunden im Code-Review zu Task 3.
 3. Präfix-Denylist auf dem getrimmten Text → **drop** (§3.2).
 4. Leerer Text → **drop**.
 
