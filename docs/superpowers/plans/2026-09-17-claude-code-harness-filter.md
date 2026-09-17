@@ -479,9 +479,9 @@ Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 
 ---
 
-## Stand (Tasks 1–3 erledigt)
+## Stand (alle Tasks erledigt)
 
-Umgesetzt und je zweifach reviewt (Spec-Compliance + Code-Quality), Suite bei 344 Tests.
+Umgesetzt und je zweifach reviewt (Spec-Compliance + Code-Quality), Suite bei 344 Tests. Der Planwortlaut unten ist der ursprüngliche Entwurf; wo Reviews ihn korrigiert haben, gilt der Code.
 Abweichungen gegenüber dem Planwortlaut oben, jeweils aus einem Review:
 
 - **Kommentare und Fixtures sind englisch**, nicht deutsch wie oben notiert — `spine/` und
@@ -495,7 +495,7 @@ Abweichungen gegenüber dem Planwortlaut oben, jeweils aus einem Review:
   `test_compact_summary_flag_does_not_touch_assistant_records`,
   `test_all_harness_document_yields_no_events`.
 
-Offen: **Task 4**.
+Alle vier Tasks erledigt; Verifikation gegen den echten Korpus in `9e11885`.
 
 ## Task 4: Verifikation gegen den echten Korpus
 
@@ -504,7 +504,7 @@ Unit-Tests belegen das Verhalten an konstruierten Records. Diese Task belegt, da
 **Files:**
 - Keine. Das Skript läuft aus dem Scratchpad.
 
-- [ ] **Step 1: Baseline festhalten (vor der Änderung nicht mehr möglich — Werte aus der Spec)**
+- [x] **Step 1: Baseline festhalten (vor der Änderung nicht mehr möglich — Werte aus der Spec)**
 
 Vor der Änderung emittierte der Normalizer über den Korpus:
 
@@ -517,7 +517,7 @@ Dokumente: 56
 user-Bytes (ohne attachment): 3060605
 ```
 
-- [ ] **Step 2: Nach der Änderung messen**
+- [x] **Step 2: Nach der Änderung messen**
 
 > **Wichtig — dieser Schritt liest bewusst außerhalb des Worktrees.** `knowledge/*` ist
 > gitignored (`.gitignore:9`), der Korpus liegt also **nicht** im Worktree, sondern im
@@ -577,7 +577,7 @@ Prüfe drei Dinge:
 2. **`assistant`, `assistant(artifact)`, `user(attachment)` und `Dokumente` sind unverändert.** Ändert sich hier etwas, greift der Filter über den `user`-Zweig hinaus — das wäre ein Fehler in der `_emit`-Änderung.
 3. **Kein Dokument verliert alle User-Events.** Sonst würde es beim Ingest als `no events parsed` abgewiesen.
 
-- [ ] **Step 2b: `<system-reminder>` mitzählen (Drift-Kontrolle)**
+- [x] **Step 2b: `<system-reminder>` mitzählen (Drift-Kontrolle)**
 
 Zähle im selben Korpus, wie viele User-Blöcke einen `<system-reminder>` enthalten. Ein
 kurzes Skript genügt: über dieselbe Dateiliste wie in Step 2 iterieren, für jeden
@@ -593,11 +593,11 @@ Liegt die Zahl hier deutlich höher als 1, **nicht** die Denylist erweitern — 
 Operator-Text löschen —, sondern melden. Die Antwort wäre ein eigener Entwurf zum
 In-Block-Schnitt.
 
-- [ ] **Step 3: Bei Abweichung anhalten**
+- [x] **Step 3: Bei Abweichung anhalten**
 
 Stimmen die Zahlen nicht, ändere **nicht** die Erwartung. Melde die tatsächlichen Zahlen und die Differenz; die Spec beruht auf den obigen Werten, und eine Abweichung heißt, dass entweder der Filter oder die Messung falsch ist.
 
-- [ ] **Step 4: Ergebnis committen**
+- [x] **Step 4: Ergebnis committen**
 
 Nur wenn Schritt 2 exakt stimmt:
 
@@ -619,7 +619,7 @@ Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 
 ## Abschluss
 
-- [ ] **Vollständige Suite ein letztes Mal**
+- [x] **Vollständige Suite ein letztes Mal**
 
 ```bash
 python -m pytest -q
@@ -627,15 +627,15 @@ python -m pytest -q
 
 Erwartet: alle grün.
 
-- [ ] **Diff gegenlesen**
+- [x] **Diff gegenlesen**
 
 ```bash
 git diff main -- spine/
 ```
 
-Erwartet: genau drei Hunks in `spine/normalizer/claude_code.py` — die Konstante `_HARNESS_USER_PREFIXES`, die Funktion `_kept_user_text`, und die zwei zusätzlichen Zeilen in `_emit`. Keine andere Datei unter `spine/`. Steht dort mehr, ist Scope entglitten.
+Erwartet: genau drei Änderungen in `spine/normalizer/claude_code.py` (+45 Zeilen, nur Ergänzungen) — die Konstante `_HARNESS_USER_PREFIXES`, die Funktion `_kept_user_text`, und die zwei zusätzlichen Zeilen in `_emit`. Keine andere Datei unter `spine/`. Steht dort mehr, ist Scope entglitten.
 
-- [ ] **Dem Operator melden**
+- [x] **Dem Operator melden**
 
 Der SSOT-Rebuild (Spec §5) ist nicht Teil dieses Plans. Nach dem Merge braucht der Operator:
 

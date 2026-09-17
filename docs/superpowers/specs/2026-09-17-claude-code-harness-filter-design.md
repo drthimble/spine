@@ -1,7 +1,7 @@
 # Claude-Code: Harness-Inhalte unter `user`-Rolle herausfiltern
 
 **Datum:** 2026-09-17
-**Status:** Design (im Brainstorming freigegeben)
+**Status:** Umgesetzt (Filter + Tests gemergt); Runbook §5 noch nicht ausgeführt
 
 ## 1. Kontext & Problem
 
@@ -168,10 +168,16 @@ aufgerufen **ausschließlich** im `t == "user"`-Zweig von `_emit`.
 1. `record.get("isMeta")` ist **truthy** → **drop**.
 2. `record.get("isCompactSummary")` ist **truthy** → **drop**.
 
-   Truthy, nicht `is True`: die beiden divergieren nur bei einem truthy Nicht-Bool (etwa
-   `"isMeta": "true"` nach einem Formatwechsel), und dort ist Verwerfen die konservative
-   Antwort für einen Filter. Ein früherer Entwurf dieser Spec schrieb `is True` — das war
-   die falsche Vorgabe, gefunden im Code-Review zu Task 3.
+   Truthy, nicht `is True`. Die beiden divergieren nur bei einem truthy Nicht-Bool nach
+   einem Formatwechsel — und der gefährliche Fall ist dabei **`"isMeta": "false"`**, ein
+   truthy String, bei dem der Code eine echte Operator-Nachricht verwirft. Das ist die
+   Richtung, die dieses Dokument sonst überall vermeidet (§3.3). Truthy bleibt trotzdem die
+   Vorgabe: es ist eine Zeile weniger, der Fall ist hypothetisch, und ein Formatwechsel
+   dieser Art würde ohnehin im Drift-Check auffallen. Es ist eine bewusste Abwägung, keine
+   durchweg konservative Wahl — ein früherer Entwurf behauptete Letzteres.
+
+   *(Ein noch früherer Entwurf schrieb `is True`; das wich vom Code ab und war die falsche
+   Vorgabe — gefunden im Code-Review zu Task 3.)*
 3. Präfix-Denylist auf dem getrimmten Text → **drop** (§3.2).
 4. Leerer Text → **drop**.
 
@@ -197,6 +203,17 @@ ist das Geschwister-Tag desselben Mechanismus wie `<local-command-stdout>`. Nur 
 beiden zu filtern wäre nicht konservativ, sondern willkürlich. Das ist die einzige
 Position, die nicht durch eine Messung gedeckt ist, und sie ist hier als solche
 ausgewiesen.
+
+`<local-command-caveat>` ist **beobachtet** (2 Blöcke, §1.1.1) und steht trotzdem *nicht*
+auf der Liste — es braucht sie nicht: diese Blöcke tragen `isMeta` und fallen bereits über
+Regel 1. Die Liste enthält nur, was strukturell nicht erfasst ist.
+
+**Bekannte Grenze: die drei Tag-Einträge schließen mit `>`.** Ein Record, der mit
+`<task-notification id="…">` beginnt, überlebt den Filter. Das fällt in die sichere
+Richtung — es bleibt Inhalt stehen, es wird keiner gelöscht —, aber eine künftige
+Claude-Code-Version, die ein Attribut ergänzt, verschmutzt lautlos weiter. Bewusst nicht
+vorsorglich geändert (§3.2 filtert nur Beobachtetes); stattdessen Teil des Drift-Checks
+(§5.4 Schritt 15).
 
 **Präfix-verankert, nicht substring.** Zitiert der Operator eine dieser Zeichenketten in
 seinem eigenen Text, überlebt die Nachricht. Das entspricht Handoff-Regel 2 und der
@@ -332,85 +349,176 @@ braucht außerdem nur die claude-code-Rohdaten, nicht alle fünf Exporte.
   vermeidbar, siehe Schritt 7.
 - **Fork-Dokument-IDs ändern sich.** `fork_doc_id = base#<sha(divergente Event-IDs)>`
   (`spine/sink/branches.py`). Neue Event-IDs → neue Suffixe → in Hindsight sind das neue
-  Dokumente, die alten verwaisen. `spine tag --prune` räumt die verwaisten Tag-Zeilen.
+  Dokumente, die alten verwaisen (16 Stück, §1.1.2).
+
+  **`spine tag --prune` räumt diese Forks *nicht* auf** — ein früherer Entwurf dieser Spec
+  behauptete das. `TagStore` ist auf die **Basis**-`document_id` gekeyt
+  (`spine/tagger/store.py`), und `_prune_tags` vergleicht gegen `log.document_ids()`
+  (`spine/cli.py`), das ebenfalls nur Basis-IDs liefert. Fork-IDs entstehen erst bei der
+  Projektion und erreichen den Tag-Store nie; auf einer frisch gebauten DB ist `--prune`
+  garantiert ein No-Op. Die verwaisten Forks sind **allein** Sache von Schritt 12.
 - **Die Basis-`document_id` bleibt gleich** (aus der `sessionId`), aber der Inhalt ändert
   sich. Hindsight dedupliziert auf Content-Hash, das gefilterte Dokument kommt also als
   **neues** an und ersetzt das alte nicht — deshalb Schritt 10.
 
-### 5.3 Vorbedingung (Abbruchkriterium)
+### 5.3 Vorbedingungen (Abbruchkriterien)
+
+Beide sind **vor** Schritt 1 zu prüfen. Beide sind Abbruchkriterien, keine Hinweise.
+
+#### (A) Kein Dokument darf nur in der SSOT existieren
 
 Das Verfahren verwirft alle claude-code-Events und erzeugt sie aus den Rohdaten neu. Fehlt
-eine Session in den Rohdaten, wird sie nicht gesäubert, sondern **verloren**. Vor Schritt 2
-daher:
+eine Session in den Rohdaten, wird sie nicht gesäubert, sondern **verloren** — `events` ist
+append-only, und Schritt 11 verwirft die alte DB.
 
+Ein *Zähl*vergleich genügt dafür nicht: rotiert eine alte Session aus den Rohdaten heraus
+und kommt gleichzeitig eine neue hinzu, bleibt die Zahl gleich und der Verlust unbemerkt.
+Es braucht einen **Mengen**vergleich:
+
+```python
+# aus dem Worktree-Root starten, damit `import spine` den gefilterten Code laedt
+import glob, os, sqlite3
+from pathlib import Path
+from spine.normalizer.claude_code import ClaudeCodeNormalizer
+
+ROOT = "knowledge/claude-code"           # ggf. anpassen
+DB   = "knowledge/spine.db"              # ggf. anpassen, s. u.
+
+nz = ClaudeCodeNormalizer()
+files = [f for f in glob.glob(ROOT + "/**/*.jsonl", recursive=True)
+         if "subagents" not in f.split(os.sep) and not os.path.basename(f).startswith("agent-")]
+raw = set()
+for f in files:
+    p = Path(f); t = p.read_text(encoding="utf-8", errors="replace")
+    if nz.detect(p, t):
+        raw |= {e.document_id for e in nz.parse(p, t)}
+db = {r[0] for r in sqlite3.connect(DB).execute(
+        "SELECT DISTINCT document_id FROM events WHERE source='claude-code'")}
+print("wuerden VERLOREN gehen:", db - raw)
+print("kommen neu hinzu:", len(raw - db))
 ```
-sqlite3 knowledge/spine.db \
-  "SELECT COUNT(DISTINCT document_id) FROM events WHERE source='claude-code'"
-```
 
-Erwartet: **höchstens 56** — die Zahl der Dokumente, die der Normalizer aus
-`knowledge/claude-code` erzeugt (§1.1; **nicht** die 59 distinkten sessionIds). Ist der
-Wert größer, enthält die SSOT Sessions, deren JSONL nicht mehr vorliegt. Dann **Abbruch**;
-das Verfahren müsste diese Dokumente aus dem Export übernehmen statt sie zu verwerfen.
+**Abbruch, sobald `db - raw` nicht leer ist.** Dann müssen diese Dokumente aus dem Export
+übernommen statt verworfen werden — der Filter in Schritt 4 wäre entsprechend einzuschränken.
 
-Gegenprobe bereits gelaufen: der Normalizer erzeugt aus den Rohdaten **56** Dokumente, der
-Bank enthält **56** claude-code-Basis-Dokumente (§1.1.2). Exakte Deckung — es fehlt nichts.
-Das ersetzt die Prüfung gegen `spine.db` nicht (der Bank spiegelt nur den letzten Sync),
-macht einen Fehlschlag aber unwahrscheinlich.
+Der DB-Pfad ist nicht zwingend `knowledge/spine.db`: `_resolve_db` (`spine/cli.py`) zieht
+ihn aus `db =` in der `spine.toml` des Mini. Erst den tatsächlichen Pfad bestätigen.
+
+#### (B) Das gezielte Löschen in Hindsight muss möglich sein
+
+Diese Prüfung stand in einem früheren Entwurf als „optional, best effort" am **Ende** des
+Verfahrens. Das war falsch herum, und zwar folgenreich.
+
+Alles bis Schritt 10 ist umkehrbar — die alte DB liegt als Backup daneben. Das gezielte
+Löschen der `claude-code:`-Dokumente samt abgeleiteter Memories ist aber der Schritt, der
+die Verschmutzung überhaupt erst beseitigt. Scheitert er, ist das Ergebnis **schlechter als
+der Ausgangszustand**: Hindsight dedupliziert auf Content-Hash (§5.2), das gefilterte
+Dokument kommt also als *neues* an und ersetzt das alte nicht. Im Bank stünden danach 72
+verschmutzte Dokumente **und** 56 saubere daneben — die alten Memories blieben abrufbar,
+nur ergänzt um korrekte.
+
+Also **zuerst** klären: lassen sich auf dieser Hindsight-Installation Dokumente mit Präfix
+`claude-code:` samt ihrer Memory-Units gezielt löschen (REST-API des Mini; die
+MCP-Oberfläche ist lesend)? Geht es nicht, ist vor dem Rebuild zu entscheiden, ob „sauber
+neben verschmutzt" ein akzeptabler Endzustand ist. Das ist eine Operator-Entscheidung, kein
+technisches Detail.
 
 ### 5.4 Schritte (auf dem Mini auszuführen)
 
-1. Vorbedingung aus §5.3 prüfen.
+1. Vorbedingungen (A) und (B) aus §5.3 prüfen.
 2. `knowledge/spine.db` wegkopieren (Backup).
 3. `spine export full-export.jsonl`
 4. `jq -c 'select(.source != "claude-code")' full-export.jsonl > keep.jsonl`
 5. `spine import keep.jsonl --db knowledge/spine-new.db` — die ID-Verifikation in
    `import_jsonl` greift und beweist dabei, dass nichts verrutscht ist.
 6. `spine ingest knowledge/claude-code --source claude-code --db knowledge/spine-new.db`
+
+   Bricht dieser Schritt ab (`ingest_path` fängt nur `NormalizationError`; ein Record mit
+   drift-bedingt falsch typisiertem `message` wirft `AttributeError` daran vorbei), dann
+   `knowledge/spine-new.db` **löschen** und mit Schritt 5 neu beginnen — nicht Schritt 6
+   gegen eine halb gefüllte DB wiederholen.
 7. *(optional)* Tags per `ATTACH` + `INSERT` aus der alten DB übernehmen. Genau dafür ist
    `content_fingerprint` gebaut („survives export/import round-trips and DB rebuilds",
    `spine/tagger/store.py`): die vier unveränderten Quellen behalten ihre Tags, die
    claude-code-Dokumente haben einen neuen Fingerprint und werden von `spine tag` allein
-   neu getaggt. Cursors werden **nicht** übernommen. Klappt es nicht, taggt Schritt 11
+   neu getaggt. Cursors werden **nicht** übernommen. Klappt es nicht, taggt Schritt 13
    eben alles neu — akzeptabel.
-8. `spine stats` alt gegen neu: claude-code-Eventzahl gesunken, die vier anderen Quellen
-   unverändert.
-9. DB tauschen.
-10. *(optional, best effort)* In Hindsight alle Dokumente mit Präfix `claude-code:` samt
-    abgeleiteter Memories löschen. Ob das serverseitig gezielt möglich ist, ist offen.
-    Geht es nicht, bleiben die alten Dokumente neben den sauberen im Bank stehen — dann
-    ist wenigstens bekannt, warum.
-11. `spine tag`, danach `spine tag --prune`.
-12. `spine sync` — die vier unveränderten Quellen erzeugen bitgleiche SinkDocuments und
+8. Vergleichen, **beide mit explizitem `--db`**:
+   `spine stats --db knowledge/spine.db` gegen `spine stats --db knowledge/spine-new.db`.
+   Erwartet: claude-code-Eventzahl gesunken, die vier anderen Quellen unverändert.
+9. **Die drei am stärksten gekürzten Dokumente ansehen** (§5.5 — Handoff-Regel 6). Sie über
+   der neuen DB bestimmen und lesen:
+
+   ```sql
+   -- die drei mit dem groessten Verlust an User-Bloecken gegenueber der alten DB
+   ATTACH 'knowledge/spine.db' AS old;
+   SELECT n.document_id, o.c AS vorher, n.c AS nachher
+   FROM (SELECT document_id, COUNT(*) c FROM main.events
+         WHERE source='claude-code' AND role='user' GROUP BY document_id) n
+   JOIN (SELECT document_id, COUNT(*) c FROM old.events
+         WHERE source='claude-code' AND role='user' GROUP BY document_id) o
+     USING (document_id)
+   ORDER BY (o.c - n.c) * 1.0 / o.c DESC LIMIT 3;
+   ```
+
+   Liest sich die verbliebene User-Seite noch als kohärente Gesprächshälfte? Bei der
+   Verifikation gegen den Korpus war das der Fall — der Verlust war je ein einzelner
+   riesiger Agent-Report, die menschliche Seite blieb vollständig. Bestätigt sich das nicht,
+   **hier anhalten**: bis zu diesem Punkt ist nichts verloren.
+10. **Ab hier nicht mehr umkehrbar.** DB tauschen.
+11. In Hindsight alle Dokumente mit Präfix `claude-code:` samt abgeleiteter Memories
+    löschen (Machbarkeit in §5.3 (B) geklärt). Das räumt auch die 16 verwaisten
+    Fork-Dokumente — nichts anderes tut das (§5.2).
+12. `spine tag`. (`spine tag --prune` nur der Vollständigkeit halber; auf einer frischen DB
+    ist es ein No-Op, siehe §5.2.)
+13. `spine sync` — die vier unveränderten Quellen erzeugen bitgleiche SinkDocuments und
     deduplizieren als No-Op.
-13. **Regressions-Gate (Handoff §10):** Extraktion gegen
+14. **Ankunft prüfen — nicht überspringen.** `claude-code` steht in `async_sources`
+    (`spine.toml.example`): Hindsight quittiert den Upsert sofort und extrahiert im
+    Hintergrund, der Cursor rückt unabhängig davon vor. Die Ausgabe von Schritt 13 belegt
+    also nur, dass die Upserts *angenommen* wurden — nicht, dass extrahiert wurde. Da
+    Schritt 11 die Originale gerade gelöscht hat, würde ein stiller Extraktionsfehler ein
+    Drittel des Gedächtnisses verschwinden lassen, ohne dass irgendetwas es meldet.
+
+    Also nach dem Sync den Bank nachzählen und gegen §1.1.2 halten: **56 Dokumente mit
+    Präfix `claude-code:`** (die Fork-Zahl weicht konstruktionsbedingt ab), und für einige
+    davon stichprobenhaft prüfen, dass `memory_unit_count > 0` ist. Das ist zugleich die
+    einzige Stelle, die ein Über-Löschen in Schritt 11 auffallen ließe.
+15. **Drift-Kontrolle.** `<system-reminder>` im Korpus zählen (erwartet: 1 Vorkommen) und
+    prüfen, ob Harness-Marker mit Attribut auftreten (`<task-notification id=…`), die der
+    Filter nicht fasst (§3.2). Beides ist kein Abbruchgrund, sondern der Auslöser für einen
+    eigenen Entwurf, falls die Zahlen steigen.
+16. **Regressions-Gate (Handoff §10):** Extraktion gegen
     `claude-chat:b9b877f41b2be70a9655626240329c7f` prüfen. Kommen die drei
     „Thimo argues…"-Aussagen wieder als Operator-Aussagen zurück, liegt das Restproblem
     in Hindsights Extraktionsprompt, nicht in dieser Pipeline — eigenes Thema (§1.2).
 
 ### 5.5 Erwartetes Ergebnis (gemessen, nicht geschätzt)
 
-Von 3.060.605 user-seitigen **Bytes** bleiben **733.709** (24,0 %) übrig, plus die
-unangetasteten `assistant`- und `attachment`-Events.
-
-Nach **Blöcken** gezählt fällt der Schnitt deutlich milder aus — die Harness-Blöcke sind
-einzeln groß:
+Verifiziert mit dem fertigen Filter gegen den echten Korpus (936 Dateien, 60
+Hauptsessions, 56 Dokumente); die Zahlen stimmen exakt mit der Entwurfsmessung überein:
 
 ```
-Sessions gesamt:                                59
-  ohne jedes Event nach Filter (abgewiesen):     0
-  ohne User-Event, aber mit Assistant/Attachment: 0
-  mit >50 % weniger User-Blöcken:                 3
-  ohne jeden Verlust:                            13
+Dokumente                       56   (unveraendert)
+user-Events           1398 -> 1074   (324 verworfen)
+user-Bytes       3.060.605 -> 733.709   (24,0 % uebrig)
+assistant                     3890   (unveraendert)
+assistant(artifact)            140   (unveraendert)
+user(attachment)                21   (unveraendert)
+Dokumente ohne jedes user-Event: 0
+system-reminder: 1 Vorkommen     (ueberlebt den Filter, wie vorgesehen)
 ```
+
+Nach **Bytes** bleibt also nicht einmal ein Viertel übrig. Nach **Blöcken** fällt der
+Schnitt deutlich milder aus — die Harness-Blöcke sind einzeln groß: von 56 Dokumenten
+verlieren **3** mehr als die Hälfte ihrer User-Blöcke, **13** verlieren nichts.
 
 Zwei Konsequenzen:
 
 - **Kein Dokument wird leer.** Die `no events parsed`-Abweisung aus §3.4 greift nirgends;
-  sie bleibt reiner Guard.
-- **Die Review-Schwelle aus Handoff-Regel 6 ist anwendbar** und trifft genau drei
-  Dokumente — nicht, wie zunächst angenommen, alle. Diese drei sind vor dem Sync
-  stichprobenhaft anzusehen.
+  sie bleibt reiner Guard (gepinnt von `test_all_harness_document_yields_no_events`).
+- **Die Review-Schwelle aus Handoff-Regel 6 trifft genau drei Dokumente** — nicht, wie
+  zunächst angenommen, alle. Sie sind in Schritt 9 anzusehen, **vor** dem DB-Tausch.
 
 ## 6. Abgrenzung (bewusste Nicht-Ziele)
 
