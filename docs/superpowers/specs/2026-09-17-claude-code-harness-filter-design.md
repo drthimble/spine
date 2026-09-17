@@ -221,10 +221,21 @@ Wir haben eine Verschmutzung meiner Daten gefunden. …
 Den Block zu verwerfen würde die Nachricht des Operators löschen — `<system-reminder>`
 darf daher **niemals** auf die Denylist. So weit die Motivation.
 
-Die Messung hat den Schnitt dann erledigt: **ein einziges Vorkommen im gesamten Korpus,
-245 Bytes**, ein Worktree-Hinweis. Kein Block besteht nur aus einem Reminder, keiner liegt
-in einer ohnehin verworfenen Kategorie. Code, Test und eine Ausnahme von Handoff-Regel 1
-für 245 Bytes stehen in keinem Verhältnis.
+Die Messung hat den Schnitt dann erledigt: **ein einziges Vorkommen im Ingest-Korpus
+(`knowledge/claude-code`, 60 Dateien), 245 Bytes**, ein Worktree-Hinweis. Kein Block
+besteht nur aus einem Reminder, keiner liegt in einer ohnehin verworfenen Kategorie. Code,
+Test und eine Ausnahme von Handoff-Regel 1 für 245 Bytes stehen in keinem Verhältnis.
+
+**Nachtrag aus dem Code-Review — die Zahl driftet.** Im *laufenden* Transkriptverzeichnis
+(`~/.claude/projects`, 16 junge Dateien) stehen **7** Vorkommen. Das ist kein Widerspruch,
+sondern Versions-Drift: es sind zwei verschiedene Bestände, und neuere Claude-Code-Versionen
+erzeugen mehr solcher Blöcke. Für den anstehenden Refill bleibt es bei einem Vorkommen.
+
+Die Entscheidung ändert das **nicht** — im Gegenteil: je häufiger diese Blöcke werden, desto
+wichtiger, dass `<system-reminder>` nie auf der Denylist landet, denn alle bisher gemessenen
+enthalten Operator-Text. Was sich ändert, ist die Begründung: tragend ist der **Operator-Text
+darin**, nicht die Seltenheit. Sollte der Anteil künftig relevant werden, ist die Antwort ein
+eigener Entwurf zum In-Block-Schnitt — kein Denylist-Eintrag.
 
 Der Reminder bleibt also als Operator-Text im Korpus stehen. Operator-Einschätzung:
 akzeptabel — es ist ein Pfad, aus dem höchstens abgeleitet wird, wo eine Datei einmal lag.

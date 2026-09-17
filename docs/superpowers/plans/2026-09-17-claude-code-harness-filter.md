@@ -31,7 +31,7 @@ Keine neuen Dateien. Keine Fixture-Dateien — alle neuen Tests bauen ihr JSONL 
 
 **Warum Boolean-Felder statt Textmuster.** `isMeta` markiert im JSONL alles, was Claude Code selbst unter der User-Rolle einspeist. Über den gesamten Korpus (56 Dokumente) gibt es dort genau drei Textformen — 145 Skill-Dateien, 5 „Continue from where you left off.", 2 Caveat-Meldungen — und **keinen** Operator-Text. Ein Textmuster wie `^Base directory for this skill:` würde dasselbe treffen, wäre aber an einen Benutzerpfad gebunden und damit für andere Nutzer des Normalizers unbrauchbar.
 
-**Konventionen im Repo.** Tests laufen mit `python -m pytest -q` aus dem Repo-Root. Commit-Messages folgen Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`). Kommentare im Code erklären das *Warum*, nicht das *Was* — sieh dir `spine/normalizer/hermes.py:12-23` als Maßstab an.
+**Konventionen im Repo.** Code-Kommentare und Docstrings unter `spine/` und `tests/` sind **englisch** — ausnahmslos; die deutschen Dokumente unter `docs/` sind die Konvention für Prosa, nicht für Code. Tests laufen mit `python -m pytest -q` aus dem Repo-Root. Commit-Messages folgen Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`). Kommentare im Code erklären das *Warum*, nicht das *Was* — sieh dir `spine/normalizer/hermes.py:12-23` als Maßstab an.
 
 ---
 
@@ -288,16 +288,16 @@ def test_quoted_marker_mid_text_survives():
     assert evs[0].content == body          # wortgleich, nichts abgeschnitten
 
 
-def test_marker_after_leading_whitespace_is_dropped():
-    # _kept_user_text strippt vor der Praefixpruefung; fuehrende Leerzeilen
-    # duerfen den Filter nicht aushebeln.
-    sid = _sid(9)
-    recs = [
-        _rec(sid, "u1", None, "Frage"),
-        _rec(sid, "n1", "u1", "\n\n  <task-notification>x</task-notification>"),
-    ]
-    evs = _parse_recs(recs)
-    assert [e.meta["uuid"] for e in evs] == ["u1"]
+def test_kept_user_text_strips_before_prefix_check():
+    # Directly against the function, not through parse(): _text_from_content already
+    # strips, so a parse()-level test would not exercise _kept_user_text at all -- it
+    # would stay green even if the strip inside _kept_user_text were deleted. The
+    # function's contract is that it tolerates unstripped input (that is how
+    # hermes._kept_text is called too).
+    from spine.normalizer.claude_code import _kept_user_text
+    assert _kept_user_text({}, "\n\n  <task-notification>x</task-notification>") is None
+    assert _kept_user_text({}, "   \n  ") is None
+    assert _kept_user_text({}, "  Echte Frage  ") == "Echte Frage"
 ```
 
 def test_denylist_contains_no_paths_or_usernames():
@@ -316,7 +316,7 @@ def test_denylist_contains_no_paths_or_usernames():
 - [ ] **Step 2: Run the tests**
 
 ```bash
-python -m pytest tests/test_normalizer_claude_code.py -q -k "task_notification or interrupted or command_name or quoted_marker or leading_whitespace or denylist_contains_no_paths"
+python -m pytest tests/test_normalizer_claude_code.py -q -k "task_notification or interrupted or command_name or quoted_marker or strips_before_prefix or denylist_contains_no_paths"
 ```
 
 Erwartet: 6 passed. Sie sind ab Task 1 grün, weil `_kept_user_text` die Denylist bereits auswertet — das ist Absicht: sie belegen das Verhalten der Konstante, die dort nur als Daten angelegt wurde.
@@ -466,6 +466,14 @@ user-Bytes (ohne attachment): 3060605
 
 - [ ] **Step 2: Nach der Änderung messen**
 
+> **Wichtig — dieser Schritt liest bewusst außerhalb des Worktrees.** `knowledge/*` ist
+> gitignored (`.gitignore:9`), der Korpus liegt also **nicht** im Worktree, sondern im
+> Hauptcheckout unter
+> `/Users/me/PycharmProjects/knowledge-pipeline/knowledge/claude-code`.
+> Das ist eine Datenquelle, kein Code. **Starte `python3` trotzdem aus dem Worktree-Root**,
+> damit `import spine` den geänderten Code lädt und nicht den des Hauptcheckouts — genau das
+> ist die Verwechslung, die diesen Schritt wertlos machen würde.
+
 ```bash
 python3 - <<'PY'
 import glob, os, collections
@@ -515,6 +523,22 @@ Prüfe drei Dinge:
 1. **`user` = 1074** (vorher 1398 → 324 Records verworfen) und **733.709 Bytes** (vorher 3.060.605 → 24,0 % übrig). Weicht eine der Zahlen ab, stimmt die Filterlogik nicht mit der Messung überein, auf der die Spec beruht.
 2. **`assistant`, `assistant(artifact)`, `user(attachment)` und `Dokumente` sind unverändert.** Ändert sich hier etwas, greift der Filter über den `user`-Zweig hinaus — das wäre ein Fehler in der `_emit`-Änderung.
 3. **Kein Dokument verliert alle User-Events.** Sonst würde es beim Ingest als `no events parsed` abgewiesen.
+
+- [ ] **Step 2b: `<system-reminder>` mitzählen (Drift-Kontrolle)**
+
+Zähle im selben Korpus, wie viele User-Blöcke einen `<system-reminder>` enthalten. Ein
+kurzes Skript genügt: über dieselbe Dateiliste wie in Step 2 iterieren, für jeden
+`type == "user"`-Record den sichtbaren Text bilden und `"<system-reminder>" in text`
+prüfen; ausgeben, wie viele Blöcke und wie viele Vorkommen es sind.
+
+Erwartet zum Zeitpunkt des Entwurfs: **1 Vorkommen in 1 Block**.
+
+Diese Blöcke **überleben den Filter** und sollen das auch — sie enthalten Operator-Text
+(Spec §3.3). Der Zweck der Zählung ist Drift-Kontrolle: neuere Claude-Code-Versionen
+erzeugen mehr davon (im laufenden `~/.claude/projects` sind es 7 bei nur 16 Dateien).
+Liegt die Zahl hier deutlich höher als 1, **nicht** die Denylist erweitern — das würde
+Operator-Text löschen —, sondern melden. Die Antwort wäre ein eigener Entwurf zum
+In-Block-Schnitt.
 
 - [ ] **Step 3: Bei Abweichung anhalten**
 
