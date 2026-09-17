@@ -36,43 +36,44 @@ def _text_from_content(content) -> str:
     return ""
 
 
-# Claude Code speist unter der `user`-Rolle eigenes Scaffolding ein: Skill-Dateien beim
-# Skill-Aufruf, Subagent-Reports, Kontext-Zusammenfassungen, Interrupt-Meldungen. Das ist
-# System-Inhalt ohne eigene Rolle -> verworfen. Identisch zur Policy von Hermes/ChatGPT
-# (sichtbare Konversation behalten, System/Tools droppen).
+# Claude Code injects its own scaffolding under the `user` role: skill files on a skill
+# invocation, subagent reports, context summaries, interrupt notices. That is system
+# content without a role of its own -> dropped. Identical to the policy of Hermes/ChatGPT
+# (keep the visible conversation, drop system/tools).
 #
-# Ueber den gemessenen Korpus (56 Dokumente, 2026-04..2026-09) sind das 76 % des
-# user-seitigen Volumens. Zwei Boolean-Felder decken den groessten Teil ab; der Rest
-# braucht eine Praefix-Denylist, weil er kein strukturelles Merkmal traegt.
+# Across the measured corpus (56 documents, 2026-04..2026-09) this is 76 % of the
+# user-side volume. Two boolean fields cover the bulk of it; the rest needs a prefix
+# denylist, because it carries no structural marker.
 #
-# BEWUSST KEIN PFAD, KEIN BENUTZERNAME: der Filter muss fuer jeden Nutzer des Normalizers
-# funktionieren. Dass alle Skill-Injections mit "Base directory for this skill: /Users/<x>/…"
-# beginnen, ist ein Befund, keine Bedingung -- `isMeta` ist die Ursache, der Text nur ihr
-# Symptom.
+# DELIBERATELY NO PATH, NO USERNAME: the filter has to work for every user of this
+# normalizer. That every skill injection begins with "Base directory for this skill:
+# /Users/<x>/…" is a finding, not a condition -- `isMeta` is the cause, the text merely
+# its symptom.
 #
-# `<system-reminder>` steht bewusst NICHT auf der Liste: solche Bloecke enthalten echte
-# Operator-Nachrichten mit vorangestelltem Hinweis. Sie zu droppen wuerde Nutzertext
-# loeschen. Ein Vorkommen im Korpus, 245 Bytes -- der Hinweis bleibt drin.
+# `<system-reminder>` is deliberately NOT on this list: such blocks carry real operator
+# messages with an injected notice prepended. Dropping them would delete user text. They
+# are rare and small in the measured corpus, but newer Claude Code versions emit more of
+# them -- the reason to keep them is the operator text they contain, not their rarity.
 _HARNESS_USER_PREFIXES = (
-    "<task-notification>",            # Subagent-Ergebnisberichte
-    "[Request interrupted by user]",  # Harness-Meldung
-    "<command-name>",                 # Slash-Command-Expansion
-    "<local-command-stdout>",         # Ausgabe lokaler Kommandos
-    "<local-command-stderr>",         # unbeobachtet, aber Geschwister-Tag von stdout
+    "<task-notification>",            # subagent result reports
+    "[Request interrupted by user]",  # harness notice
+    "<command-name>",                 # slash-command expansion
+    "<local-command-stdout>",         # output of local commands
+    "<local-command-stderr>",         # unobserved, but the sibling tag of stdout
 )
 
 
 def _kept_user_text(d: dict, text: str) -> str | None:
-    """Sichtbarer Operator-Text eines `user`-Records, oder None zum Verwerfen.
-    Nur fuer `type == "user"` aufrufen -- Assistant- und Attachment-Records bleiben
-    unangetastet."""
+    """Visible operator text of a `user` record, or None to drop it.
+    Call only for `type == "user"` -- assistant and attachment records stay
+    untouched."""
     if d.get("isMeta") or d.get("isCompactSummary"):
         return None
     text = text.strip()
     if not text:
         return None
-    # praefix-verankert, nicht substring: zitiert der Nutzer einen Marker in seinem
-    # eigenen Text, ueberlebt die Nachricht.
+    # prefix-anchored, not substring: if the user quotes a marker inside their own
+    # text, the message survives.
     if text.startswith(_HARNESS_USER_PREFIXES):
         return None
     return text
@@ -264,7 +265,7 @@ class ClaudeCodeNormalizer:
         if t in ("user", "assistant"):
             text = _text_from_content(msg.get("content"))
             if t == "user":
-                text = _kept_user_text(d, text)     # Harness-Scaffolding raus
+                text = _kept_user_text(d, text)     # harness scaffolding out
             if text:
                 out.append(("", t, text, {}))
         if t == "assistant":

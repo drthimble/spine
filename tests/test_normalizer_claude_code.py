@@ -1,4 +1,5 @@
 # tests/test_normalizer_claude_code.py
+import json
 from pathlib import Path
 
 from spine.normalizer.claude_code import ClaudeCodeNormalizer
@@ -300,15 +301,13 @@ def test_artifact_exts_are_configurable():
 
 # --- Harness-Inhalte unter der user-Rolle (Spec 2026-09-17) -------------------
 
-import json as _j
-
 
 def _sid(n):
     return f"{n:08d}-0000-0000-0000-000000000000"
 
 
 def _rec(sid, uuid, parent, content, type_="user", ts="2026-06-05T10:00:00.000Z", **extra):
-    """Ein JSONL-Record. `content` ist str oder eine Liste von Content-Blöcken."""
+    """One JSONL record. `content` is a str or a list of content blocks."""
     d = {"type": type_, "sessionId": sid, "uuid": uuid, "parentUuid": parent,
          "timestamp": ts, "message": {"role": type_, "content": content}}
     d.update(extra)
@@ -316,7 +315,7 @@ def _rec(sid, uuid, parent, content, type_="user", ts="2026-06-05T10:00:00.000Z"
 
 
 def _parse_recs(recs):
-    return list(ClaudeCodeNormalizer().parse(None, "\n".join(_j.dumps(r) for r in recs)))
+    return list(ClaudeCodeNormalizer().parse(None, "\n".join(json.dumps(r) for r in recs)))
 
 
 def test_ismeta_user_record_is_dropped_and_chain_relinks():
@@ -364,5 +363,23 @@ def test_ismeta_does_not_touch_assistant_records():
     sid = _sid(4)
     recs = [_rec(sid, "a1", None, "Antwort mit isMeta", type_="assistant", isMeta=True)]
     evs = _parse_recs(recs)
+    assert len(evs) == 1
+    assert evs[0].role == "assistant"
+
+
+def test_falsy_ismeta_keeps_the_record():
+    # `d.get("isMeta")` must stay a truthiness check, not `"isMeta" in d` -- a refactor to
+    # membership would silently delete every user turn that carries the field as false.
+    sid = _sid(14)
+    evs = _parse_recs([_rec(sid, "u1", None, "Echte Frage", isMeta=False)])
+    assert len(evs) == 1
+    assert evs[0].content == "Echte Frage"
+
+
+def test_compact_summary_flag_does_not_touch_assistant_records():
+    # Symmetric to test_ismeta_does_not_touch_assistant_records, which covers only one
+    # of the two boolean fields.
+    sid = _sid(15)
+    evs = _parse_recs([_rec(sid, "a1", None, "Antwort", type_="assistant", isCompactSummary=True)])
     assert len(evs) == 1
     assert evs[0].role == "assistant"
