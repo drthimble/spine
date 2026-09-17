@@ -307,7 +307,8 @@ def _sid(n):
 
 
 def _rec(sid, uuid, parent, content, type_="user", ts="2026-06-05T10:00:00.000Z", **extra):
-    """One JSONL record. `content` is a str or a list of content blocks."""
+    """One JSONL record. `content` is a str or a list of content blocks; `**extra`
+    becomes a top-level record field (isMeta, isCompactSummary), not a message field."""
     d = {"type": type_, "sessionId": sid, "uuid": uuid, "parentUuid": parent,
          "timestamp": ts, "message": {"role": type_, "content": content}}
     d.update(extra)
@@ -415,6 +416,10 @@ def test_request_interrupted_is_dropped_without_ismeta():
 
 
 def test_command_name_and_local_command_stdout_are_dropped():
+    # The long tail of the denylist: <command-name> is 2 blocks / 268 B, and
+    # <local-command-stdout> 1 block / 55 B in the corpus. Both stay on the list because
+    # slash-command expansion will recur. Per-marker diagnostics come from
+    # test_every_denylist_entry_is_dropped below, so the two share one assertion here.
     sid = _sid(7)
     recs = [
         _rec(sid, "c1", None, "<command-name>/clear</command-name>"),
@@ -451,12 +456,27 @@ def test_kept_user_text_strips_before_prefix_check():
 
 
 def test_denylist_contains_no_paths_or_usernames():
-    # Spec 3.2.1: the filter must work for any user of the normalizer. No rule may
-    # contain a username, a home directory or a plugin cache path. That all skill
-    # injections begin with "Base directory for this skill: /Users/<name>/..." is a
-    # finding of the corpus census -- NOT a filter condition.
+    # Spec 3.2.1: the filter must work for any user of the normalizer, so no rule may
+    # carry a path. What this checks is exactly that: no path separator and no
+    # home-directory marker in any entry. That all skill injections begin with
+    # "Base directory for this skill: /Users/<name>/..." is a finding of the corpus
+    # census -- NOT a filter condition.
     from spine.normalizer.claude_code import _HARNESS_USER_PREFIXES
+    assert _HARNESS_USER_PREFIXES
     for prefix in _HARNESS_USER_PREFIXES:
         assert "/" not in prefix, f"path-dependent entry: {prefix!r}"
         assert "~" not in prefix, f"path-dependent entry: {prefix!r}"
-        assert "Users" not in prefix, f"path-dependent entry: {prefix!r}"
+
+
+def test_every_denylist_entry_is_dropped():
+    # Completeness guard: the four named tests above document WHY each marker is on the
+    # list; this one makes sure no entry can be added -- or removed -- without a test
+    # noticing. <local-command-stderr> is the reason it exists: it is the one entry with
+    # no corpus observation behind it (Spec 3.2), so nothing else pins it.
+    from spine.normalizer.claude_code import _HARNESS_USER_PREFIXES
+    assert _HARNESS_USER_PREFIXES
+    for n, prefix in enumerate(_HARNESS_USER_PREFIXES):
+        sid = _sid(20 + n)
+        evs = _parse_recs([_rec(sid, "u1", None, f"{prefix}payload"),
+                           _rec(sid, "u2", "u1", "Real question")])
+        assert [e.meta["uuid"] for e in evs] == ["u2"], f"not dropped: {prefix!r}"
