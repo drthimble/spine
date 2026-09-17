@@ -398,34 +398,38 @@ print("wuerden VERLOREN gehen:", db - raw)
 print("kommen neu hinzu:", len(raw - db))
 ```
 
+**Operator-Entscheidung (2026-09-17):** während der Bereinigung werden keine neuen
+Einträge erzeugt. Der eigentliche Fehlerfall — eine alte Session rotiert aus den Rohdaten,
+während eine neue hinzukommt, sodass ein Zählvergleich unverändert bleibt — kann damit gar
+nicht eintreten. Der Mengenvergleich bleibt trotzdem: er kostet nichts, und er fängt auch
+den einfachen Fall (Rohdaten unvollständig kopiert) präziser als eine Zahl.
+
 **Abbruch, sobald `db - raw` nicht leer ist.** Dann müssen diese Dokumente aus dem Export
 übernommen statt verworfen werden — der Filter in Schritt 4 wäre entsprechend einzuschränken.
 
 Der DB-Pfad ist nicht zwingend `knowledge/spine.db`: `_resolve_db` (`spine/cli.py`) zieht
 ihn aus `db =` in der `spine.toml` des Mini. Erst den tatsächlichen Pfad bestätigen.
 
-#### (B) Das gezielte Löschen in Hindsight muss möglich sein
+#### (B) Gezieltes Löschen in Hindsight — entschärft durch einen Neuaufbau
 
-Diese Prüfung stand in einem früheren Entwurf als „optional, best effort" am **Ende** des
-Verfahrens. Das war falsch herum, und zwar folgenreich.
+Ein früherer Entwurf führte dies als Abbruchkriterium: scheitert das gezielte Löschen der
+`claude-code:`-Dokumente, stünden im Bank 72 verschmutzte Dokumente **und** 56 saubere
+nebeneinander (Hindsight dedupliziert auf Content-Hash, §5.2 — das gefilterte Dokument
+kommt als *neues* an und ersetzt das alte nicht). Das wäre schlechter als der
+Ausgangszustand gewesen.
 
-Alles bis Schritt 10 ist umkehrbar — die alte DB liegt als Backup daneben. Das gezielte
-Löschen der `claude-code:`-Dokumente samt abgeleiteter Memories ist aber der Schritt, der
-die Verschmutzung überhaupt erst beseitigt. Scheitert er, ist das Ergebnis **schlechter als
-der Ausgangszustand**: Hindsight dedupliziert auf Content-Hash (§5.2), das gefilterte
-Dokument kommt also als *neues* an und ersetzt das alte nicht. Im Bank stünden danach 72
-verschmutzte Dokumente **und** 56 saubere daneben — die alten Memories blieben abrufbar,
-nur ergänzt um korrekte.
+**Operator-Entscheidung (2026-09-17): kein Abbruchkriterium.** Der Bank wird ohnehin zeitnah
+komplett von null neu befüllt; ein Nebeneinander wäre also vorübergehend. Die einzige
+Motivation für das gezielte Löschen ist, alte und neue Datenbank vergleichen zu können.
+Schritt 11 ist damit **wirklich optional** — es geht nichts kaputt, wenn er ausfällt, es
+geht nur die Vergleichsmöglichkeit verloren.
 
-Also **zuerst** klären: lassen sich auf dieser Hindsight-Installation Dokumente mit Präfix
-`claude-code:` samt ihrer Memory-Units gezielt löschen (REST-API des Mini; die
-MCP-Oberfläche ist lesend)? Geht es nicht, ist vor dem Rebuild zu entscheiden, ob „sauber
-neben verschmutzt" ein akzeptabler Endzustand ist. Das ist eine Operator-Entscheidung, kein
-technisches Detail.
+Das gilt **nur** unter dieser Voraussetzung. Fällt der Neuaufbau später weg, ist (B) wieder
+ein Abbruchkriterium und muss vor Schritt 10 geklärt sein.
 
 ### 5.4 Schritte (auf dem Mini auszuführen)
 
-1. Vorbedingungen (A) und (B) aus §5.3 prüfen.
+1. Vorbedingung (A) aus §5.3 prüfen. (B) ist unter den dortigen Voraussetzungen kein Gate mehr.
 2. `knowledge/spine.db` wegkopieren (Backup).
 3. `spine export full-export.jsonl`
 4. `jq -c 'select(.source != "claude-code")' full-export.jsonl > keep.jsonl`
@@ -466,9 +470,10 @@ technisches Detail.
    riesiger Agent-Report, die menschliche Seite blieb vollständig. Bestätigt sich das nicht,
    **hier anhalten**: bis zu diesem Punkt ist nichts verloren.
 10. **Ab hier nicht mehr umkehrbar.** DB tauschen.
-11. In Hindsight alle Dokumente mit Präfix `claude-code:` samt abgeleiteter Memories
-    löschen (Machbarkeit in §5.3 (B) geklärt). Das räumt auch die 16 verwaisten
-    Fork-Dokumente — nichts anderes tut das (§5.2).
+11. *(optional, §5.3 (B))* In Hindsight alle Dokumente mit Präfix `claude-code:` samt
+    abgeleiteter Memories löschen. Das räumt auch die 16 verwaisten Fork-Dokumente —
+    nichts anderes tut das (§5.2). Fällt der Schritt aus, bleibt der Bank bis zum
+    ohnehin geplanten Neuaufbau gemischt.
 12. `spine tag`. (`spine tag --prune` nur der Vollständigkeit halber; auf einer frischen DB
     ist es ein No-Op, siehe §5.2.)
 13. `spine sync` — die vier unveränderten Quellen erzeugen bitgleiche SinkDocuments und
