@@ -22,6 +22,8 @@ ergeben aber **56 Dokumente**: `parse()` verankert `document_id` auf der *ersten
 `sessionId` einer Datei, und eine fortgesetzte Session schreibt eine neue `sessionId` in
 dieselbe Datei. Maßgeblich ist die Dokumentzahl, nicht die sessionId-Zahl.
 
+**Einheit:** alle „Bytes"-Angaben in diesem Dokument sind `len(content)`, also Unicode-Codepoints, nicht UTF-8-Bytes — echte UTF-8-Summen liegen rund 0,3 % höher (733.289 Zeichen ≙ 735.193 Bytes). Für alle Verhältnisse und Vergleiche hier ist das ohne Belang, weil beide Seiten gleich gemessen sind.
+
 Gezählt werden alle `type: "user"`-Records mit nicht-leerem sichtbarem Text
 (`tool_result`-Blöcke tragen keinen `text`-Block und fallen bereits heute heraus):
 
@@ -29,9 +31,9 @@ Gezählt werden alle `type: "user"`-Records mit nicht-leerem sichtbarem Text
 |---|---:|---:|---:|
 | `isMeta` (Skill-Injections, Harness-Meldungen, Caveats) | 152 | 1.293.867 | **42,3 %** |
 | `<task-notification>` (Subagent-Reports) | 134 | 964.753 | **31,5 %** |
-| **Echte Operator-Nachrichten** | 1.074 | 733.709 | **24,0 %** |
+| **Echte Operator-Nachrichten** | 1.064 | 733.289 | **24,0 %** |
 | Compact-Summaries (`isCompactSummary`) | 2 | 66.996 | 2,2 % |
-| `[Request interrupted by user]` | 33 | 957 | ~0 % |
+| `[Request interrupted by user…]` | 43 | 1.377 | ~0 % |
 | `<command-name>` | 2 | 268 | ~0 % |
 | `<local-command-stdout>` | 1 | 55 | ~0 % |
 | **Summe user-seitig** | **1.398** | **3.060.605** | |
@@ -78,8 +80,8 @@ von keinem erfasst. Bei einer einwegigen Löschung ist das eine Lücke, kein Det
 
 Nachgeholt: für jeden Block, den der Filter verwirft, wurde der Text *außerhalb* des
 Harness-Konstrukts bestimmt (nach schließendem Tag bzw. nach der Klammermeldung). Ergebnis
-über alle 170 verworfenen Blöcke — 134 `<task-notification>`, 33 `[Request interrupted by
-user]`, 2 `<command-name>`, 1 `<local-command-stdout>`:
+über alle 180 verworfenen Blöcke — 134 `<task-notification>`, 43 `[Request interrupted by
+user…]`, 2 `<command-name>`, 1 `<local-command-stdout>`:
 
 ```
 Bloecke mit Resttext ausserhalb des Harness-Konstrukts: 0
@@ -191,39 +193,38 @@ Hartkodiert im Modul mit erklärendem Kommentar, exakt wie `_INJECTED_USER_PREFI
 Hermes. Kein Config-Feld: quellspezifisch, selten geändert, vom Operator wartbar.
 
 ```
-<task-notification>              134 Blöcke, 964.753 B   (beobachtet)
-[Request interrupted by user]     33 Blöcke,     957 B   (beobachtet)
-<command-name>                     2 Blöcke,     268 B   (beobachtet)
-<local-command-stdout>             1 Block,       55 B   (beobachtet)
-<local-command-stderr>             0                      (unbeobachtet, s. u.)
+<task-notification              134 Blöcke, 964.753 B   (beobachtet)
+[Request interrupted by user     43 Blöcke,   1.377 B   (beobachtet, 2 Varianten)
+<command-name                     2 Blöcke,     268 B   (beobachtet)
+<local-command-stdout             1 Block,       55 B   (beobachtet)
+<local-command-stderr             0                      (unbeobachtet, s. u.)
 ```
+
+**Die Einträge tragen bewusst kein schließendes Trennzeichen** (`>` bzw. `]`). Claude Code
+variiert das Ende dieser Konstrukte: `[Request interrupted by user **for tool use**]` kommt
+10-mal im Korpus vor und rutschte an der Klammer-Form vorbei — gefunden erst beim Ausführen
+von Runbook-Schritt 9 gegen die echte SSOT, nachdem Filter und Tests bereits gemergt waren.
+Ein Tag, das ein Attribut bekommt (`<task-notification id="…">`), wäre derselbe Fehler. Das
+Öffnungs-Token zu matchen schließt beide.
 
 `<local-command-stderr>` wurde **nicht** beobachtet und steht trotzdem auf der Liste: es
 ist das Geschwister-Tag desselben Mechanismus wie `<local-command-stdout>`. Nur eines von
-beiden zu filtern wäre nicht konservativ, sondern willkürlich. Das ist die einzige
-Position, die nicht durch eine Messung gedeckt ist, und sie ist hier als solche
+beiden zu filtern wäre nicht konservativ, sondern willkürlich. Das ist der einzige
+*Listeneintrag*, der nicht durch eine Messung gedeckt ist, und sie ist hier als solche
 ausgewiesen.
 
 `<local-command-caveat>` ist **beobachtet** (2 Blöcke, §1.1.1) und steht trotzdem *nicht*
 auf der Liste — es braucht sie nicht: diese Blöcke tragen `isMeta` und fallen bereits über
 Regel 1. Die Liste enthält nur, was strukturell nicht erfasst ist.
 
-**Bekannte Grenze: die drei Tag-Einträge schließen mit `>`.** Ein Record, der mit
-`<task-notification id="…">` beginnt, überlebt den Filter. Das fällt in die sichere
-Richtung — es bleibt Inhalt stehen, es wird keiner gelöscht —, aber eine künftige
-Claude-Code-Version, die ein Attribut ergänzt, verschmutzt lautlos weiter. Bewusst nicht
-vorsorglich geändert (§3.2 filtert nur Beobachtetes); stattdessen Teil des Drift-Checks
-(§5.4 Schritt 15).
-
 **Präfix-verankert, nicht substring.** Zitiert der Operator eine dieser Zeichenketten in
-seinem eigenen Text, überlebt die Nachricht. Das entspricht Handoff-Regel 2 und der
-expliziten Warnung in §5, Gleichheit statt Substring zu prüfen.
+seinem eigenen Text, überlebt die Nachricht (Handoff-Regel 2; gepinnt von
+`test_quoted_marker_mid_text_survives`).
 
-Nur beobachtete Marker stehen auf der Liste. Vom Handoff §8 vermutete Kandidaten
-(`<command-message>`, `<command-args>`, `# Environment`, `Primary working directory:`,
-Tool-Call-Renderings) wurden lokal **nicht** als blockführend beobachtet und werden
-**nicht** auf Verdacht gefiltert — das Census-Gate (§4) entscheidet, ob sie ergänzt
-werden.
+**Bewusst nicht gefiltert.** Vom Handoff §8 vermutete Kandidaten — `<command-message>`,
+`<command-args>`, `# Environment`, `Primary working directory:` sowie Tool-Call-Renderings —
+wurden im Korpus **nicht** als blockführend beobachtet und stehen deshalb nicht auf der
+Liste. Nicht auf Verdacht filtern: wer die Liste später erweitern will, misst zuerst.
 
 ### 3.2.1 Portabilität: keine Regel kennt einen Pfad
 
@@ -489,10 +490,12 @@ ein Abbruchkriterium und muss vor Schritt 10 geklärt sein.
     Präfix `claude-code:`** (die Fork-Zahl weicht konstruktionsbedingt ab), und für einige
     davon stichprobenhaft prüfen, dass `memory_unit_count > 0` ist. Das ist zugleich die
     einzige Stelle, die ein Über-Löschen in Schritt 11 auffallen ließe.
-15. **Drift-Kontrolle.** `<system-reminder>` im Korpus zählen (erwartet: 1 Vorkommen) und
-    prüfen, ob Harness-Marker mit Attribut auftreten (`<task-notification id=…`), die der
-    Filter nicht fasst (§3.2). Beides ist kein Abbruchgrund, sondern der Auslöser für einen
-    eigenen Entwurf, falls die Zahlen steigen.
+15. **Drift-Kontrolle.** `<system-reminder>` im Korpus zählen (erwartet: 1 Vorkommen).
+    Diese Blöcke überleben den Filter absichtlich — sie tragen Operator-Text (§3.3). Steigt
+    die Zahl deutlich, ist das kein Abbruchgrund, sondern der Auslöser für einen eigenen
+    Entwurf zum In-Block-Schnitt. Marker mit Attribut (`<task-notification id=…`) **fasst
+    der Filter seit dem Öffnungs-Token-Match** (§3.2); eine Zählung dient nur noch der
+    Formatbeobachtung.
 16. **Regressions-Gate (Handoff §10):** Extraktion gegen
     `claude-chat:b9b877f41b2be70a9655626240329c7f` prüfen. Kommen die drei
     „Thimo argues…"-Aussagen wieder als Operator-Aussagen zurück, liegt das Restproblem
@@ -505,8 +508,8 @@ Hauptsessions, 56 Dokumente); die Zahlen stimmen exakt mit der Entwurfsmessung �
 
 ```
 Dokumente                       56   (unveraendert)
-user-Events           1398 -> 1074   (324 verworfen)
-user-Bytes       3.060.605 -> 733.709   (24,0 % uebrig)
+user-Events           1398 -> 1064   (334 verworfen)
+user-Bytes       3.060.605 -> 733.289   (24,0 % uebrig)
 assistant                     3890   (unveraendert)
 assistant(artifact)            140   (unveraendert)
 user(attachment)                21   (unveraendert)

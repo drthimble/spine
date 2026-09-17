@@ -497,6 +497,13 @@ Abweichungen gegenüber dem Planwortlaut oben, jeweils aus einem Review:
 
 Alle vier Tasks erledigt; Verifikation gegen den echten Korpus in `9e11885`.
 
+**Nachtrag nach dem Merge.** Beim Ausführen von Runbook-Schritt 9 gegen die echte SSOT-Kopie
+fiel auf, dass `[Request interrupted by user for tool use]` (10 Blöcke, 420 B) den Filter
+überlebte: die Denylist-Einträge trugen ihr schließendes `]` bzw. `>`, die Variante hat davor
+noch Text. Behoben, indem die Einträge nur noch das Öffnungs-Token matchen. Die Zahlen in
+Task 4 unten sind der damals gemessene Stand; aktuell gilt **1398 → 1064 Events** und
+**3.060.605 → 733.289 Bytes**. Alles andere unverändert.
+
 ## Task 4: Verifikation gegen den echten Korpus
 
 Unit-Tests belegen das Verhalten an konstruierten Records. Diese Task belegt, dass der Filter auf den 936 echten Dateien unter `knowledge/claude-code` genau das tut, was die Spec vorhersagt. Das ist keine Test-Datei, sondern eine einmalige Prüfung vor der Freigabe — Ergebnis in die Commit-Message, kein Code ins Repo.
