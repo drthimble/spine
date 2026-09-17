@@ -31,6 +31,13 @@ Keine neuen Dateien. Keine Fixture-Dateien — alle neuen Tests bauen ihr JSONL 
 
 **Warum Boolean-Felder statt Textmuster.** `isMeta` markiert im JSONL alles, was Claude Code selbst unter der User-Rolle einspeist. Über den gesamten Korpus (56 Dokumente) gibt es dort genau drei Textformen — 145 Skill-Dateien, 5 „Continue from where you left off.", 2 Caveat-Meldungen — und **keinen** Operator-Text. Ein Textmuster wie `^Base directory for this skill:` würde dasselbe treffen, wäre aber an einen Benutzerpfad gebunden und damit für andere Nutzer des Normalizers unbrauchbar.
 
+**Ein Test, der nicht fehlschlagen kann, ist schlechter als keiner.** In diesem Plan ist
+das zweimal passiert und beide Male erst im Review aufgefallen: ein Whitespace-Test, der in
+Wahrheit `_text_from_content` prüfte, und ein Denylist-Guard, der über dasselbe Tupel
+iterierte, das er absichern sollte. Wenn du einen Test schreibst, der sofort grün ist, prüfe
+ihn durch Mutation — entferne die Eigenschaft, die er belegen soll, und sieh nach, ob er
+fällt. Tut er es nicht, taugt er nicht.
+
 **Konventionen im Repo.** Code-Kommentare und Docstrings unter `spine/` und `tests/` sind **englisch** — ausnahmslos; die deutschen Dokumente unter `docs/` sind die Konvention für Prosa, nicht für Code. Tests laufen mit `python -m pytest -q` aus dem Repo-Root. Commit-Messages folgen Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`). Kommentare im Code erklären das *Warum*, nicht das *Was* — sieh dir `spine/normalizer/hermes.py:12-23` als Maßstab an.
 
 ---
@@ -299,17 +306,39 @@ def test_kept_user_text_strips_before_prefix_check():
     assert _kept_user_text({}, "   \n  ") is None
     assert _kept_user_text({}, "  Echte Frage  ") == "Echte Frage"
 
-def test_denylist_contains_no_paths_or_usernames():
+def test_denylist_entries_contain_no_paths():
     # Spec §3.2.1: der Filter muss fuer jeden Nutzer des Normalizers funktionieren.
-    # Keine Regel darf einen Benutzernamen, ein Home-Verzeichnis oder einen
-    # Plugin-Cache-Pfad enthalten. Dass alle Skill-Injections mit
+    # Kein Eintrag darf einen Pfadtrenner oder eine Home-Verzeichnis-Markierung
+    # enthalten. Dass alle Skill-Injections mit
     # "Base directory for this skill: /Users/<name>/…" beginnen, ist ein Befund des
     # Census -- KEINE Filterbedingung.
     from spine.normalizer.claude_code import _HARNESS_USER_PREFIXES
+    assert _HARNESS_USER_PREFIXES          # sonst prueft die Schleife nichts
     for prefix in _HARNESS_USER_PREFIXES:
         assert "/" not in prefix, f"pfadabhaengiger Eintrag: {prefix!r}"
         assert "~" not in prefix, f"pfadabhaengiger Eintrag: {prefix!r}"
-        assert "Users" not in prefix, f"pfadabhaengiger Eintrag: {prefix!r}"
+
+
+def test_denylist_membership_is_pinned():
+    # Die benannten Tests oben belegen, WARUM jeder Marker auf der Liste steht -- aber
+    # jeder belegt nur seinen eigenen; keiner bemerkt einen hinzugefuegten oder
+    # entfernten Eintrag. Eine Schleife ueber das Tupel schliesst das NICHT: der Filter
+    # verwirft, was das Tupel listet, also ist so ein Test fuer jede Belegung wahr
+    # (genau dieser Fehler stand hier zuerst). Nur ein explizites Literal pinnt die
+    # Mitgliedschaft -- es faellt bei Hinzufuegen, Entfernen und Umsortieren.
+    #
+    # Die Kosten sind gewollt: jede Aenderung der Denylist kostet jetzt auch eine
+    # Aenderung hier. Fuer eine Liste, die dem Operator zugeschriebene Daten loescht,
+    # ist eine bewusste Zwei-Datei-Aenderung das Feature. Insbesondere haelt dieser Test
+    # `<system-reminder>` von der Liste fern -- solche Bloecke tragen Operator-Text (§3.3).
+    from spine.normalizer.claude_code import _HARNESS_USER_PREFIXES
+    assert _HARNESS_USER_PREFIXES == (
+        "<task-notification>",
+        "[Request interrupted by user]",
+        "<command-name>",
+        "<local-command-stdout>",
+        "<local-command-stderr>",
+    )
 ```
 
 
@@ -317,12 +346,12 @@ def test_denylist_contains_no_paths_or_usernames():
 - [ ] **Step 2: Run the tests**
 
 ```bash
-python -m pytest tests/test_normalizer_claude_code.py -q -k "task_notification or interrupted or command_name or quoted_marker or strips_before_prefix or denylist_contains_no_paths"
+python -m pytest tests/test_normalizer_claude_code.py -q -k "task_notification or interrupted or command_name or quoted_marker or strips_before_prefix or denylist"
 ```
 
 > **Hinweis (nachträglich):** umgesetzt wurden diese Tests mit **englischen** Kommentaren und Fixture-Strings — `spine/` und `tests/` sind ausnahmslos englisch (siehe Konventionen oben). Der deutsche Code oben ist der ursprüngliche Planstand.
 
-Erwartet: 6 passed. Sie sind ab Task 1 grün, weil `_kept_user_text` die Denylist bereits auswertet — das ist Absicht: sie belegen das Verhalten der Konstante, die dort nur als Daten angelegt wurde.
+Erwartet: 7 passed. Sie sind ab Task 1 grün, weil `_kept_user_text` die Denylist bereits auswertet — das ist Absicht: sie belegen das Verhalten der Konstante, die dort nur als Daten angelegt wurde.
 
 Schlägt `test_quoted_marker_mid_text_survives` fehl, ist irgendwo `in` statt `startswith` benutzt worden. Das ist der gefährlichste denkbare Fehler in dieser Änderung — er löscht Operator-Text. Anhalten und korrigieren, nicht den Test anpassen.
 
