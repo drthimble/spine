@@ -299,7 +299,7 @@ def test_artifact_exts_are_configurable():
     assert arts[0].content == "plain notes"
 
 
-# --- Harness-Inhalte unter der user-Rolle (Spec 2026-09-17) -------------------
+# --- Harness content under the user role (Spec 2026-09-17) -------------------
 
 
 def _sid(n):
@@ -319,24 +319,24 @@ def _parse_recs(recs):
 
 
 def test_ismeta_user_record_is_dropped_and_chain_relinks():
-    # Skill-Injections und Harness-Meldungen tragen isMeta=true. 145 von 152 solchen
-    # Bloecken im Korpus sind Skill-Dateien; keiner enthaelt Operator-Text.
+    # Skill injections and harness notices carry isMeta=true. 145 of 152 such blocks
+    # in the corpus are skill files; none of them contains operator text.
     sid = _sid(1)
     recs = [
-        _rec(sid, "u1", None, "Echte Frage"),
+        _rec(sid, "u1", None, "Real question"),
         _rec(sid, "m1", "u1", [{"type": "text", "text": "Base directory for this skill: /x\n\n# Brainstorming"}],
              isMeta=True),
-        _rec(sid, "a1", "m1", "Antwort", type_="assistant"),
+        _rec(sid, "a1", "m1", "Answer", type_="assistant"),
     ]
     evs = _parse_recs(recs)
     assert [e.meta["uuid"] for e in evs] == ["u1", "a1"]
-    assert evs[1].parent_key == evs[0].key      # a1 haengt an u1, nicht ins Leere
+    assert evs[1].parent_key == evs[0].key      # a1 attaches to u1, not to nothing
 
 
 def test_ismeta_continue_message_is_dropped():
     sid = _sid(2)
     recs = [
-        _rec(sid, "u1", None, "Frage"),
+        _rec(sid, "u1", None, "Question"),
         _rec(sid, "m1", "u1", [{"type": "text", "text": "Continue from where you left off."}],
              isMeta=True),
     ]
@@ -345,23 +345,23 @@ def test_ismeta_continue_message_is_dropped():
 
 
 def test_compact_summary_is_dropped():
-    # Die Zusammenfassung fasst Inhalt zusammen, der als eigene Session bereits
-    # im Korpus liegt; sie ist Assistenten-Text unter der User-Rolle.
+    # The summary summarizes content that is already in the corpus as a session of
+    # its own; it is assistant text under the user role.
     sid = _sid(3)
     recs = [
         _rec(sid, "c1", None, "This session is being continued from a previous conversation…",
              isCompactSummary=True),
-        _rec(sid, "u1", "c1", "Weiter gehts"),
+        _rec(sid, "u1", "c1", "Carry on"),
     ]
     evs = _parse_recs(recs)
     assert [e.meta["uuid"] for e in evs] == ["u1"]
-    assert evs[0].parent_key is None            # u1 wird zur Wurzel
+    assert evs[0].parent_key is None            # u1 becomes the root
 
 
 def test_ismeta_does_not_touch_assistant_records():
-    # Handoff-Regel 3: Assistant-Bloecke bleiben unangetastet.
+    # Handoff rule 3: assistant blocks stay untouched.
     sid = _sid(4)
-    recs = [_rec(sid, "a1", None, "Antwort mit isMeta", type_="assistant", isMeta=True)]
+    recs = [_rec(sid, "a1", None, "Answer with isMeta", type_="assistant", isMeta=True)]
     evs = _parse_recs(recs)
     assert len(evs) == 1
     assert evs[0].role == "assistant"
@@ -371,15 +371,15 @@ def test_falsy_ismeta_keeps_the_record():
     # `d.get("isMeta")` must stay a truthiness check, not `"isMeta" in d` -- a refactor to
     # membership would silently delete every user turn that carries the field as false.
     sid = _sid(14)
-    evs = _parse_recs([_rec(sid, "u1", None, "Echte Frage", isMeta=False)])
+    evs = _parse_recs([_rec(sid, "u1", None, "Real question", isMeta=False)])
     assert len(evs) == 1
-    assert evs[0].content == "Echte Frage"
+    assert evs[0].content == "Real question"
 
 
 def test_compact_summary_flag_does_not_touch_assistant_records():
     # Symmetric to test_ismeta_does_not_touch_assistant_records, which covers only one
     # of the two boolean fields.
     sid = _sid(15)
-    evs = _parse_recs([_rec(sid, "a1", None, "Antwort", type_="assistant", isCompactSummary=True)])
+    evs = _parse_recs([_rec(sid, "a1", None, "Answer", type_="assistant", isCompactSummary=True)])
     assert len(evs) == 1
     assert evs[0].role == "assistant"
