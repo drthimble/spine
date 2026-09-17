@@ -54,12 +54,19 @@ def _text_from_content(content) -> str:
 # messages with an injected notice prepended. Dropping them would delete user text. They
 # are rare and small in the measured corpus, but newer Claude Code versions emit more of
 # them -- the reason to keep them is the operator text they contain, not their rarity.
+# Deliberately WITHOUT the closing delimiter (`>` / `]`). Claude Code varies the tail of
+# these constructs: `[Request interrupted by user for tool use]` occurs 10 times in the
+# corpus and slipped past the closing-bracket form of this list, and a tag gaining an
+# attribute (`<task-notification id="...">`) would slip past the same way. Matching the
+# opening token instead closes both. The cost is that a prefix could in principle match a
+# longer tag name -- none exists, and the entries are specific enough that it is not a
+# realistic collision.
 _HARNESS_USER_PREFIXES = (
-    "<task-notification>",            # subagent result reports
-    "[Request interrupted by user]",  # harness notice
-    "<command-name>",                 # slash-command expansion
-    "<local-command-stdout>",         # output of local commands
-    "<local-command-stderr>",         # unobserved, but the sibling tag of stdout
+    "<task-notification",            # subagent result reports
+    "[Request interrupted by user",  # harness notice, incl. the "for tool use" variant
+    "<command-name",                 # slash-command expansion
+    "<local-command-stdout",         # output of local commands
+    "<local-command-stderr",         # unobserved, but the sibling tag of stdout
 )
 
 

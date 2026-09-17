@@ -483,12 +483,26 @@ def test_denylist_membership_is_pinned():
     # those blocks carry real operator text (Spec 3.3).
     from spine.normalizer.claude_code import _HARNESS_USER_PREFIXES
     assert _HARNESS_USER_PREFIXES == (
-        "<task-notification>",
-        "[Request interrupted by user]",
-        "<command-name>",
-        "<local-command-stdout>",
-        "<local-command-stderr>",
+        "<task-notification",
+        "[Request interrupted by user",
+        "<command-name",
+        "<local-command-stdout",
+        "<local-command-stderr",
     )
+
+
+def test_harness_marker_variants_are_dropped():
+    # The entries carry no closing delimiter on purpose. Claude Code varies the tail of
+    # these constructs, and the closing-bracket form missed real content: the
+    # "for tool use" variant below occurs 10 times in the measured corpus and survived
+    # the filter until this was fixed. The attribute case is the same failure shape,
+    # anticipated rather than observed.
+    sid = _sid(31)
+    for n, body in enumerate(["[Request interrupted by user for tool use]",
+                              '<task-notification id="abc">report</task-notification>']):
+        evs = _parse_recs([_rec(_sid(31 + n), "u1", None, body),
+                           _rec(_sid(31 + n), "u2", "u1", "Real question")])
+        assert [e.meta["uuid"] for e in evs] == ["u2"], f"not dropped: {body[:40]!r}"
 
 
 def test_system_reminder_block_survives_whole():

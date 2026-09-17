@@ -29,9 +29,9 @@ Gezählt werden alle `type: "user"`-Records mit nicht-leerem sichtbarem Text
 |---|---:|---:|---:|
 | `isMeta` (Skill-Injections, Harness-Meldungen, Caveats) | 152 | 1.293.867 | **42,3 %** |
 | `<task-notification>` (Subagent-Reports) | 134 | 964.753 | **31,5 %** |
-| **Echte Operator-Nachrichten** | 1.074 | 733.709 | **24,0 %** |
+| **Echte Operator-Nachrichten** | 1.064 | 733.289 | **24,0 %** |
 | Compact-Summaries (`isCompactSummary`) | 2 | 66.996 | 2,2 % |
-| `[Request interrupted by user]` | 33 | 957 | ~0 % |
+| `[Request interrupted by user…]` | 43 | 1.377 | ~0 % |
 | `<command-name>` | 2 | 268 | ~0 % |
 | `<local-command-stdout>` | 1 | 55 | ~0 % |
 | **Summe user-seitig** | **1.398** | **3.060.605** | |
@@ -191,12 +191,19 @@ Hartkodiert im Modul mit erklärendem Kommentar, exakt wie `_INJECTED_USER_PREFI
 Hermes. Kein Config-Feld: quellspezifisch, selten geändert, vom Operator wartbar.
 
 ```
-<task-notification>              134 Blöcke, 964.753 B   (beobachtet)
-[Request interrupted by user]     33 Blöcke,     957 B   (beobachtet)
-<command-name>                     2 Blöcke,     268 B   (beobachtet)
-<local-command-stdout>             1 Block,       55 B   (beobachtet)
-<local-command-stderr>             0                      (unbeobachtet, s. u.)
+<task-notification              134 Blöcke, 964.753 B   (beobachtet)
+[Request interrupted by user     43 Blöcke,   1.377 B   (beobachtet, 2 Varianten)
+<command-name                     2 Blöcke,     268 B   (beobachtet)
+<local-command-stdout             1 Block,       55 B   (beobachtet)
+<local-command-stderr             0                      (unbeobachtet, s. u.)
 ```
+
+**Die Einträge tragen bewusst kein schließendes Trennzeichen** (`>` bzw. `]`). Claude Code
+variiert das Ende dieser Konstrukte: `[Request interrupted by user **for tool use**]` kommt
+10-mal im Korpus vor und rutschte an der Klammer-Form vorbei — gefunden erst beim Ausführen
+von Runbook-Schritt 9 gegen die echte SSOT, nachdem Filter und Tests bereits gemergt waren.
+Ein Tag, das ein Attribut bekommt (`<task-notification id="…">`), wäre derselbe Fehler. Das
+Öffnungs-Token zu matchen schließt beide.
 
 `<local-command-stderr>` wurde **nicht** beobachtet und steht trotzdem auf der Liste: es
 ist das Geschwister-Tag desselben Mechanismus wie `<local-command-stdout>`. Nur eines von
@@ -207,23 +214,6 @@ ausgewiesen.
 `<local-command-caveat>` ist **beobachtet** (2 Blöcke, §1.1.1) und steht trotzdem *nicht*
 auf der Liste — es braucht sie nicht: diese Blöcke tragen `isMeta` und fallen bereits über
 Regel 1. Die Liste enthält nur, was strukturell nicht erfasst ist.
-
-**Bekannte Grenze: die drei Tag-Einträge schließen mit `>`.** Ein Record, der mit
-`<task-notification id="…">` beginnt, überlebt den Filter. Das fällt in die sichere
-Richtung — es bleibt Inhalt stehen, es wird keiner gelöscht —, aber eine künftige
-Claude-Code-Version, die ein Attribut ergänzt, verschmutzt lautlos weiter. Bewusst nicht
-vorsorglich geändert (§3.2 filtert nur Beobachtetes); stattdessen Teil des Drift-Checks
-(§5.4 Schritt 15).
-
-**Präfix-verankert, nicht substring.** Zitiert der Operator eine dieser Zeichenketten in
-seinem eigenen Text, überlebt die Nachricht. Das entspricht Handoff-Regel 2 und der
-expliziten Warnung in §5, Gleichheit statt Substring zu prüfen.
-
-Nur beobachtete Marker stehen auf der Liste. Vom Handoff §8 vermutete Kandidaten
-(`<command-message>`, `<command-args>`, `# Environment`, `Primary working directory:`,
-Tool-Call-Renderings) wurden lokal **nicht** als blockführend beobachtet und werden
-**nicht** auf Verdacht gefiltert — das Census-Gate (§4) entscheidet, ob sie ergänzt
-werden.
 
 ### 3.2.1 Portabilität: keine Regel kennt einen Pfad
 
@@ -505,8 +495,8 @@ Hauptsessions, 56 Dokumente); die Zahlen stimmen exakt mit der Entwurfsmessung �
 
 ```
 Dokumente                       56   (unveraendert)
-user-Events           1398 -> 1074   (324 verworfen)
-user-Bytes       3.060.605 -> 733.709   (24,0 % uebrig)
+user-Events           1398 -> 1064   (334 verworfen)
+user-Bytes       3.060.605 -> 733.289   (24,0 % uebrig)
 assistant                     3890   (unveraendert)
 assistant(artifact)            140   (unveraendert)
 user(attachment)                21   (unveraendert)
