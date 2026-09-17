@@ -303,6 +303,7 @@ def test_artifact_exts_are_configurable():
 
 
 def _sid(n):
+    """Distinct-looking session id. The number is cosmetic -- it need not be unique."""
     return f"{n:08d}-0000-0000-0000-000000000000"
 
 
@@ -519,27 +520,36 @@ def test_assistant_record_with_harness_markers_is_untouched():
 
 def test_attachment_record_still_emitted():
     # Operator decision (Handoff 6): attachments stay. They arrive as their own record
-    # type and must not be touched by the user filter -- in particular an attachment
-    # record carries no isMeta, but the filter must not run for it at all.
+    # type and the user filter must not run for them at all.
+    #
+    # The fixture is deliberately hostile and is NOT a mistake to clean up: the
+    # attachment record carries isMeta=True AND its file content starts with a denylist
+    # marker. Either one would drop this on a `user` record, so the test fails the
+    # moment the filter reaches the attachment branch -- by the flag or by the text.
+    # A benign fixture made this test inert, which is how it passed while the filter
+    # was wired into that branch.
     sid = _sid(12)
     recs = [
         _rec(sid, "u1", None, '@"/tmp/handoff.md"'),
         {"type": "attachment", "sessionId": sid, "uuid": "at1", "parentUuid": "u1",
-         "timestamp": "2026-06-05T10:00:01.000Z",
+         "timestamp": "2026-06-05T10:00:01.000Z", "isMeta": True,
          "attachment": {"type": "file", "filename": "handoff.md",
                         "content": {"file": {"filePath": "/tmp/handoff.md",
-                                             "content": "# Handoff\nBody."}}}},
+                                             "content": "<task-notification> Handoff\nBody."}}}},
     ]
     evs = _parse_recs(recs)
     assert [e.meta["uuid"] for e in evs] == ["u1", "at1"]
     assert evs[0].content == '@"/tmp/handoff.md"'      # the reference line is operator text
     assert evs[1].meta["attachment"] is True
-    assert evs[1].content == "# Handoff\nBody."
+    assert evs[1].content == "<task-notification> Handoff\nBody."
 
 
 def test_empty_user_text_after_filter_does_not_break_chain():
     # A user record with no visible text (e.g. a pure tool_result) was always dropped;
-    # the filter must not change that.
+    # the filter must not change that. This CHARACTERIZES existing behaviour rather than
+    # guarding the filter: the drop is enforced by pre-existing machinery
+    # (_text_from_content ignores tool_result blocks, and `if text:` in _emit), so no
+    # single-point mutation of the new code can break it.
     sid = _sid(13)
     recs = [
         _rec(sid, "u1", None, "Question"),
@@ -549,3 +559,10 @@ def test_empty_user_text_after_filter_does_not_break_chain():
     evs = _parse_recs(recs)
     assert [e.meta["uuid"] for e in evs] == ["u1", "u2"]
     assert evs[1].parent_key == evs[0].key
+
+
+def test_all_harness_document_yields_no_events():
+    # Spec 3.4: a session that is nothing but harness content produces zero events and
+    # is rejected by ingest_path with "no events parsed" -- visibly, not silently. This
+    # never fires on the measured corpus (Spec 5.5), so nothing else reaches this path.
+    assert _parse_recs([_rec(_sid(30), "m1", None, "skill body", isMeta=True)]) == []
