@@ -418,8 +418,9 @@ def test_request_interrupted_is_dropped_without_ismeta():
 def test_command_name_and_local_command_stdout_are_dropped():
     # The long tail of the denylist: <command-name> is 2 blocks / 268 B, and
     # <local-command-stdout> 1 block / 55 B in the corpus. Both stay on the list because
-    # slash-command expansion will recur. Per-marker diagnostics come from
-    # test_every_denylist_entry_is_dropped below, so the two share one assertion here.
+    # slash-command expansion will recur. That both are ON the list is pinned by
+    # test_denylist_membership_is_pinned below; this test covers the behaviour, and a
+    # break in either marker fails it without naming which.
     sid = _sid(7)
     recs = [
         _rec(sid, "c1", None, "<command-name>/clear</command-name>"),
@@ -455,7 +456,7 @@ def test_kept_user_text_strips_before_prefix_check():
     assert _kept_user_text({}, "  A real question  ") == "A real question"
 
 
-def test_denylist_contains_no_paths_or_usernames():
+def test_denylist_entries_contain_no_paths():
     # Spec 3.2.1: the filter must work for any user of the normalizer, so no rule may
     # carry a path. What this checks is exactly that: no path separator and no
     # home-directory marker in any entry. That all skill injections begin with
@@ -468,18 +469,25 @@ def test_denylist_contains_no_paths_or_usernames():
         assert "~" not in prefix, f"path-dependent entry: {prefix!r}"
 
 
-def test_every_denylist_entry_is_dropped():
-    # Completeness guard: the four named tests above document WHY each marker is on the
-    # list; this one makes sure no entry can be added -- or removed -- without a test
-    # noticing. <local-command-stderr> is the reason it exists: it is the one entry with
-    # no corpus observation behind it (Spec 3.2), so nothing else pins it.
+def test_denylist_membership_is_pinned():
+    # Membership guard. The named tests above document WHY each marker is on the list,
+    # but each of them only proves that ITS marker is dropped -- none would notice an
+    # entry being added or removed. Iterating the tuple and feeding entries back in
+    # cannot close that: the filter drops whatever the tuple lists, so such a loop is
+    # true for any content. Only an explicit literal pins membership.
+    #
+    # The cost is deliberate: every change to the denylist now costs a change here too.
+    # For a list that deletes operator-attributed data, making additions a two-file edit
+    # is the feature. In particular this is what keeps <system-reminder> off the list --
+    # those blocks carry real operator text (Spec 3.3).
     from spine.normalizer.claude_code import _HARNESS_USER_PREFIXES
-    assert _HARNESS_USER_PREFIXES
-    for n, prefix in enumerate(_HARNESS_USER_PREFIXES):
-        sid = _sid(20 + n)
-        evs = _parse_recs([_rec(sid, "u1", None, f"{prefix}payload"),
-                           _rec(sid, "u2", "u1", "Real question")])
-        assert [e.meta["uuid"] for e in evs] == ["u2"], f"not dropped: {prefix!r}"
+    assert _HARNESS_USER_PREFIXES == (
+        "<task-notification>",
+        "[Request interrupted by user]",
+        "<command-name>",
+        "<local-command-stdout>",
+        "<local-command-stderr>",
+    )
 
 
 def test_system_reminder_block_survives_whole():
