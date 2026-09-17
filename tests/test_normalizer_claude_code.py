@@ -480,3 +480,64 @@ def test_every_denylist_entry_is_dropped():
         evs = _parse_recs([_rec(sid, "u1", None, f"{prefix}payload"),
                            _rec(sid, "u2", "u1", "Real question")])
         assert [e.meta["uuid"] for e in evs] == ["u2"], f"not dropped: {prefix!r}"
+
+
+def test_system_reminder_block_survives_whole():
+    # REGRESSION GUARD against the temptation to put <system-reminder> on the denylist.
+    # Such blocks carry real operator messages with an injected notice prepended;
+    # dropping them would delete user text. They are rare and small in the measured
+    # corpus, but newer Claude Code versions emit more of them -- the reason to keep
+    # them is the operator text they contain, not their rarity. See Spec 2026-09-17 3.3.
+    sid = _sid(10)
+    body = ('<system-reminder>\nYou are operating in a git worktree.\n'
+            'Worktree path: /tmp/wt\n</system-reminder>\n\n'
+            'We found a contamination in my data.')
+    evs = _parse_recs([_rec(sid, "u1", None, body)])
+    assert len(evs) == 1
+    assert evs[0].role == "user"
+    assert evs[0].content == body          # uncut, notice included
+
+
+def test_assistant_record_with_harness_markers_is_untouched():
+    # Handoff rule 3: nothing in the investigation implicates assistant blocks. An
+    # assistant WRITING ABOUT a marker must survive.
+    sid = _sid(11)
+    body = "<task-notification> is the marker we filter."
+    evs = _parse_recs([_rec(sid, "a1", None, body, type_="assistant")])
+    assert len(evs) == 1
+    assert evs[0].role == "assistant"
+    assert evs[0].content == body
+
+
+def test_attachment_record_still_emitted():
+    # Operator decision (Handoff 6): attachments stay. They arrive as their own record
+    # type and must not be touched by the user filter -- in particular an attachment
+    # record carries no isMeta, but the filter must not run for it at all.
+    sid = _sid(12)
+    recs = [
+        _rec(sid, "u1", None, '@"/tmp/handoff.md"'),
+        {"type": "attachment", "sessionId": sid, "uuid": "at1", "parentUuid": "u1",
+         "timestamp": "2026-06-05T10:00:01.000Z",
+         "attachment": {"type": "file", "filename": "handoff.md",
+                        "content": {"file": {"filePath": "/tmp/handoff.md",
+                                             "content": "# Handoff\nBody."}}}},
+    ]
+    evs = _parse_recs(recs)
+    assert [e.meta["uuid"] for e in evs] == ["u1", "at1"]
+    assert evs[0].content == '@"/tmp/handoff.md"'      # the reference line is operator text
+    assert evs[1].meta["attachment"] is True
+    assert evs[1].content == "# Handoff\nBody."
+
+
+def test_empty_user_text_after_filter_does_not_break_chain():
+    # A user record with no visible text (e.g. a pure tool_result) was always dropped;
+    # the filter must not change that.
+    sid = _sid(13)
+    recs = [
+        _rec(sid, "u1", None, "Question"),
+        _rec(sid, "t1", "u1", [{"type": "tool_result", "content": "whatever"}]),
+        _rec(sid, "u2", "t1", "Second question"),
+    ]
+    evs = _parse_recs(recs)
+    assert [e.meta["uuid"] for e in evs] == ["u1", "u2"]
+    assert evs[1].parent_key == evs[0].key
