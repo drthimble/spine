@@ -36,6 +36,49 @@ def _text_from_content(content) -> str:
     return ""
 
 
+# Claude Code injects its own scaffolding under the `user` role: skill files on a skill
+# invocation, subagent reports, context summaries, interrupt notices. That is system
+# content without a role of its own -> dropped. Identical to the policy of Hermes/ChatGPT
+# (keep the visible conversation, drop system/tools).
+#
+# Across the measured corpus (56 documents, 2026-04..2026-09) this is 76 % of the
+# user-side volume. Two boolean fields cover the bulk of it; the rest needs a prefix
+# denylist, because it carries no structural marker.
+#
+# DELIBERATELY NO PATH, NO USERNAME: the filter has to work for every user of this
+# normalizer. That every skill injection begins with "Base directory for this skill:
+# /Users/<x>/…" is a finding, not a condition -- `isMeta` is the cause, the text merely
+# its symptom.
+#
+# `<system-reminder>` is deliberately NOT on this list: such blocks carry real operator
+# messages with an injected notice prepended. Dropping them would delete user text. They
+# are rare and small in the measured corpus, but newer Claude Code versions emit more of
+# them -- the reason to keep them is the operator text they contain, not their rarity.
+_HARNESS_USER_PREFIXES = (
+    "<task-notification>",            # subagent result reports
+    "[Request interrupted by user]",  # harness notice
+    "<command-name>",                 # slash-command expansion
+    "<local-command-stdout>",         # output of local commands
+    "<local-command-stderr>",         # unobserved, but the sibling tag of stdout
+)
+
+
+def _kept_user_text(d: dict, text: str) -> str | None:
+    """Visible operator text of a `user` record, or None to drop it.
+    Call only for `type == "user"` -- assistant and attachment records stay
+    untouched."""
+    if d.get("isMeta") or d.get("isCompactSummary"):
+        return None
+    text = text.strip()
+    if not text:
+        return None
+    # prefix-anchored, not substring: if the user quotes a marker inside their own
+    # text, the message survives.
+    if text.startswith(_HARNESS_USER_PREFIXES):
+        return None
+    return text
+
+
 DEFAULT_ARTIFACT_EXTS = (".md",)  # Write targets captured as artifact events (overridable)
 
 
@@ -221,6 +264,8 @@ class ClaudeCodeNormalizer:
         out = []
         if t in ("user", "assistant"):
             text = _text_from_content(msg.get("content"))
+            if t == "user":
+                text = _kept_user_text(d, text)     # harness scaffolding out
             if text:
                 out.append(("", t, text, {}))
         if t == "assistant":
