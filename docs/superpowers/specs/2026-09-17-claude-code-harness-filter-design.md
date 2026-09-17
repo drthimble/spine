@@ -52,7 +52,8 @@ Drei Befunde verschieben den Plan gegenüber dem Handoff:
 
 ### 1.1.1 Census-Gate: Ergebnis
 
-Zwei Prüfungen entscheiden, ob dieser Filter verantwortbar ist. Beide sind gelaufen:
+Drei Prüfungen entscheiden, ob dieser Filter verantwortbar ist. Alle drei sind
+gelaufen (die dritte nachträglich, aus dem Code-Review zu Task 2):
 
 **a) Was steckt in `isMeta`?** 42 % strukturell zu verwerfen ist nur zulässig, wenn dort
 nichts vom Operator liegt. Im gesamten Korpus existieren genau drei Textformen:
@@ -69,6 +70,23 @@ Kein Block mit Operator-Text. Bestanden.
 Markerformen älterer Claude-Code-Versionen, die niemand kennt. 46 User-Blöcke > 2.000
 Bytes überleben; jeder einzelne ist authentisch: eingefügte Logs, Shell-Sessions,
 Config-Ausschnitte, Prosa. Keine unbekannte Markerform. Bestanden.
+
+**c) Tragen die verworfenen Blöcke Operator-Text mit sich?** Aus dem Code-Review zu Task 2:
+die Gates (a) und (b) waren asymmetrisch — (a) prüfte `isMeta`, (b) die *Überlebenden*. Die
+134 `<task-notification>`-Blöcke (964.753 B, 31,5 % — die größte Denylist-Kategorie) waren
+von keinem erfasst. Bei einer einwegigen Löschung ist das eine Lücke, kein Detail.
+
+Nachgeholt: für jeden Block, den der Filter verwirft, wurde der Text *außerhalb* des
+Harness-Konstrukts bestimmt (nach schließendem Tag bzw. nach der Klammermeldung). Ergebnis
+über alle 170 verworfenen Blöcke — 134 `<task-notification>`, 33 `[Request interrupted by
+user]`, 2 `<command-name>`, 1 `<local-command-stdout>`:
+
+```
+Bloecke mit Resttext ausserhalb des Harness-Konstrukts: 0
+```
+
+Kein verworfener Block enthält Operator-Text. Bestanden. (`<local-command-stderr>`: 0
+Vorkommen — die eine unbeobachtete Denylist-Position, siehe §3.2.)
 
 **Konsequenz:** die Denylist in §3.2 braucht keine Erweiterung, und der ursprünglich
 entworfene In-Block-Schnitt entfällt (§3.3).

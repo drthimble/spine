@@ -298,7 +298,6 @@ def test_kept_user_text_strips_before_prefix_check():
     assert _kept_user_text({}, "\n\n  <task-notification>x</task-notification>") is None
     assert _kept_user_text({}, "   \n  ") is None
     assert _kept_user_text({}, "  Echte Frage  ") == "Echte Frage"
-```
 
 def test_denylist_contains_no_paths_or_usernames():
     # Spec §3.2.1: der Filter muss fuer jeden Nutzer des Normalizers funktionieren.
@@ -311,6 +310,8 @@ def test_denylist_contains_no_paths_or_usernames():
         assert "/" not in prefix, f"pfadabhaengiger Eintrag: {prefix!r}"
         assert "~" not in prefix, f"pfadabhaengiger Eintrag: {prefix!r}"
         assert "Users" not in prefix, f"pfadabhaengiger Eintrag: {prefix!r}"
+```
+
 
 
 - [ ] **Step 2: Run the tests**
@@ -318,6 +319,8 @@ def test_denylist_contains_no_paths_or_usernames():
 ```bash
 python -m pytest tests/test_normalizer_claude_code.py -q -k "task_notification or interrupted or command_name or quoted_marker or strips_before_prefix or denylist_contains_no_paths"
 ```
+
+> **Hinweis (nachträglich):** umgesetzt wurden diese Tests mit **englischen** Kommentaren und Fixture-Strings — `spine/` und `tests/` sind ausnahmslos englisch (siehe Konventionen oben). Der deutsche Code oben ist der ursprüngliche Planstand.
 
 Erwartet: 6 passed. Sie sind ab Task 1 grün, weil `_kept_user_text` die Denylist bereits auswertet — das ist Absicht: sie belegen das Verhalten der Konstante, die dort nur als Daten angelegt wurde.
 
