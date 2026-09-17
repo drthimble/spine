@@ -17,8 +17,10 @@ Skill-Datei zitiert wurde.
 Der Handoff konnte nur den *gerenderten* Text dreier Dokumente prüfen. Gemessen wurde
 stattdessen der rohe JSONL-Bestand unter `knowledge/claude-code`: 936 Dateien, davon 876
 Subagent-Transkripte, die der Normalizer per Pfad-Guard ohnehin abweist. Bleiben 60
-Hauptsession-Dateien mit **59 distinkten `sessionId`s** — also 59 Dokumente — von
-2026-04 bis 2026-09.
+Hauptsession-Dateien von 2026-04 bis 2026-09. Sie enthalten 59 distinkte `sessionId`s,
+ergeben aber **56 Dokumente**: `parse()` verankert `document_id` auf der *ersten*
+`sessionId` einer Datei, und eine fortgesetzte Session schreibt eine neue `sessionId` in
+dieselbe Datei. Maßgeblich ist die Dokumentzahl, nicht die sessionId-Zahl.
 
 Gezählt werden alle `type: "user"`-Records mit nicht-leerem sichtbarem Text
 (`tool_result`-Blöcke tragen keinen `text`-Block und fallen bereits heute heraus):
@@ -312,15 +314,15 @@ sqlite3 knowledge/spine.db \
   "SELECT COUNT(DISTINCT document_id) FROM events WHERE source='claude-code'"
 ```
 
-Erwartet: **höchstens 59** — die Zahl distinkter `sessionId`s in `knowledge/claude-code`
-(§1.1). Ist der Wert größer, enthält die SSOT Sessions, deren JSONL nicht mehr vorliegt.
-Dann **Abbruch**; das Verfahren müsste diese Dokumente aus dem Export übernehmen statt sie
-zu verwerfen.
+Erwartet: **höchstens 56** — die Zahl der Dokumente, die der Normalizer aus
+`knowledge/claude-code` erzeugt (§1.1; **nicht** die 59 distinkten sessionIds). Ist der
+Wert größer, enthält die SSOT Sessions, deren JSONL nicht mehr vorliegt. Dann **Abbruch**;
+das Verfahren müsste diese Dokumente aus dem Export übernehmen statt sie zu verwerfen.
 
-Der Bank zeigt 56 claude-code-Basis-Dokumente (§1.1.2) gegen 59 sessionIds in den
-Rohdaten — die Kopie ist also eine Obermenge, drei jüngere Sessions kommen beim Refill
-hinzu. Das ist ein starkes Indiz, ersetzt die Prüfung gegen `spine.db` aber nicht: der
-Bank spiegelt nur den Stand des letzten Sync.
+Gegenprobe bereits gelaufen: der Normalizer erzeugt aus den Rohdaten **56** Dokumente, der
+Bank enthält **56** claude-code-Basis-Dokumente (§1.1.2). Exakte Deckung — es fehlt nichts.
+Das ersetzt die Prüfung gegen `spine.db` nicht (der Bank spiegelt nur den letzten Sync),
+macht einen Fehlschlag aber unwahrscheinlich.
 
 ### 5.4 Schritte (auf dem Mini auszuführen)
 
