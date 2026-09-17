@@ -352,12 +352,29 @@ Bank spiegelt nur den Stand des letzten Sync.
     „Thimo argues…"-Aussagen wieder als Operator-Aussagen zurück, liegt das Restproblem
     in Hindsights Extraktionsprompt, nicht in dieser Pipeline — eigenes Thema (§1.2).
 
-### 5.5 Erwartetes Ergebnis
+### 5.5 Erwartetes Ergebnis (gemessen, nicht geschätzt)
 
-Von 3.060.605 user-seitigen Bytes in claude-code bleiben rund **733.709** (24,0 %) übrig
-— plus die unangetasteten `attachment`- und `assistant`-Events. Jedes claude-code-Dokument
-verliert user-seitig mehr als 50 %; die Review-Schwelle aus Handoff-Regel 6 ist damit
-gegenstandslos, das ist der Zweck der Übung und kein Warnsignal.
+Von 3.060.605 user-seitigen **Bytes** bleiben **733.709** (24,0 %) übrig, plus die
+unangetasteten `assistant`- und `attachment`-Events.
+
+Nach **Blöcken** gezählt fällt der Schnitt deutlich milder aus — die Harness-Blöcke sind
+einzeln groß:
+
+```
+Sessions gesamt:                                59
+  ohne jedes Event nach Filter (abgewiesen):     0
+  ohne User-Event, aber mit Assistant/Attachment: 0
+  mit >50 % weniger User-Blöcken:                 3
+  ohne jeden Verlust:                            13
+```
+
+Zwei Konsequenzen:
+
+- **Kein Dokument wird leer.** Die `no events parsed`-Abweisung aus §3.4 greift nirgends;
+  sie bleibt reiner Guard.
+- **Die Review-Schwelle aus Handoff-Regel 6 ist anwendbar** und trifft genau drei
+  Dokumente — nicht, wie zunächst angenommen, alle. Diese drei sind vor dem Sync
+  stichprobenhaft anzusehen.
 
 ## 6. Abgrenzung (bewusste Nicht-Ziele)
 
