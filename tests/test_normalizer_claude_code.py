@@ -296,3 +296,73 @@ def test_artifact_exts_are_configurable():
     arts = [e for e in nz.parse(None, text) if e.meta.get("artifact")]
     assert [a.meta["file_path"] for a in arts] == ["/x/notes.txt"]
     assert arts[0].content == "plain notes"
+
+
+# --- Harness-Inhalte unter der user-Rolle (Spec 2026-09-17) -------------------
+
+import json as _j
+
+
+def _sid(n):
+    return f"{n:08d}-0000-0000-0000-000000000000"
+
+
+def _rec(sid, uuid, parent, content, type_="user", ts="2026-06-05T10:00:00.000Z", **extra):
+    """Ein JSONL-Record. `content` ist str oder eine Liste von Content-Blöcken."""
+    d = {"type": type_, "sessionId": sid, "uuid": uuid, "parentUuid": parent,
+         "timestamp": ts, "message": {"role": type_, "content": content}}
+    d.update(extra)
+    return d
+
+
+def _parse_recs(recs):
+    return list(ClaudeCodeNormalizer().parse(None, "\n".join(_j.dumps(r) for r in recs)))
+
+
+def test_ismeta_user_record_is_dropped_and_chain_relinks():
+    # Skill-Injections und Harness-Meldungen tragen isMeta=true. 145 von 152 solchen
+    # Bloecken im Korpus sind Skill-Dateien; keiner enthaelt Operator-Text.
+    sid = _sid(1)
+    recs = [
+        _rec(sid, "u1", None, "Echte Frage"),
+        _rec(sid, "m1", "u1", [{"type": "text", "text": "Base directory for this skill: /x\n\n# Brainstorming"}],
+             isMeta=True),
+        _rec(sid, "a1", "m1", "Antwort", type_="assistant"),
+    ]
+    evs = _parse_recs(recs)
+    assert [e.meta["uuid"] for e in evs] == ["u1", "a1"]
+    assert evs[1].parent_key == evs[0].key      # a1 haengt an u1, nicht ins Leere
+
+
+def test_ismeta_continue_message_is_dropped():
+    sid = _sid(2)
+    recs = [
+        _rec(sid, "u1", None, "Frage"),
+        _rec(sid, "m1", "u1", [{"type": "text", "text": "Continue from where you left off."}],
+             isMeta=True),
+    ]
+    evs = _parse_recs(recs)
+    assert [e.meta["uuid"] for e in evs] == ["u1"]
+
+
+def test_compact_summary_is_dropped():
+    # Die Zusammenfassung fasst Inhalt zusammen, der als eigene Session bereits
+    # im Korpus liegt; sie ist Assistenten-Text unter der User-Rolle.
+    sid = _sid(3)
+    recs = [
+        _rec(sid, "c1", None, "This session is being continued from a previous conversation…",
+             isCompactSummary=True),
+        _rec(sid, "u1", "c1", "Weiter gehts"),
+    ]
+    evs = _parse_recs(recs)
+    assert [e.meta["uuid"] for e in evs] == ["u1"]
+    assert evs[0].parent_key is None            # u1 wird zur Wurzel
+
+
+def test_ismeta_does_not_touch_assistant_records():
+    # Handoff-Regel 3: Assistant-Bloecke bleiben unangetastet.
+    sid = _sid(4)
+    recs = [_rec(sid, "a1", None, "Antwort mit isMeta", type_="assistant", isMeta=True)]
+    evs = _parse_recs(recs)
+    assert len(evs) == 1
+    assert evs[0].role == "assistant"

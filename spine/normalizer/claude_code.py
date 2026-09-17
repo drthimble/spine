@@ -36,6 +36,48 @@ def _text_from_content(content) -> str:
     return ""
 
 
+# Claude Code speist unter der `user`-Rolle eigenes Scaffolding ein: Skill-Dateien beim
+# Skill-Aufruf, Subagent-Reports, Kontext-Zusammenfassungen, Interrupt-Meldungen. Das ist
+# System-Inhalt ohne eigene Rolle -> verworfen. Identisch zur Policy von Hermes/ChatGPT
+# (sichtbare Konversation behalten, System/Tools droppen).
+#
+# Ueber den gemessenen Korpus (56 Dokumente, 2026-04..2026-09) sind das 76 % des
+# user-seitigen Volumens. Zwei Boolean-Felder decken den groessten Teil ab; der Rest
+# braucht eine Praefix-Denylist, weil er kein strukturelles Merkmal traegt.
+#
+# BEWUSST KEIN PFAD, KEIN BENUTZERNAME: der Filter muss fuer jeden Nutzer des Normalizers
+# funktionieren. Dass alle Skill-Injections mit "Base directory for this skill: /Users/<x>/…"
+# beginnen, ist ein Befund, keine Bedingung -- `isMeta` ist die Ursache, der Text nur ihr
+# Symptom.
+#
+# `<system-reminder>` steht bewusst NICHT auf der Liste: solche Bloecke enthalten echte
+# Operator-Nachrichten mit vorangestelltem Hinweis. Sie zu droppen wuerde Nutzertext
+# loeschen. Ein Vorkommen im Korpus, 245 Bytes -- der Hinweis bleibt drin.
+_HARNESS_USER_PREFIXES = (
+    "<task-notification>",            # Subagent-Ergebnisberichte
+    "[Request interrupted by user]",  # Harness-Meldung
+    "<command-name>",                 # Slash-Command-Expansion
+    "<local-command-stdout>",         # Ausgabe lokaler Kommandos
+    "<local-command-stderr>",         # unbeobachtet, aber Geschwister-Tag von stdout
+)
+
+
+def _kept_user_text(d: dict, text: str) -> str | None:
+    """Sichtbarer Operator-Text eines `user`-Records, oder None zum Verwerfen.
+    Nur fuer `type == "user"` aufrufen -- Assistant- und Attachment-Records bleiben
+    unangetastet."""
+    if d.get("isMeta") or d.get("isCompactSummary"):
+        return None
+    text = text.strip()
+    if not text:
+        return None
+    # praefix-verankert, nicht substring: zitiert der Nutzer einen Marker in seinem
+    # eigenen Text, ueberlebt die Nachricht.
+    if text.startswith(_HARNESS_USER_PREFIXES):
+        return None
+    return text
+
+
 DEFAULT_ARTIFACT_EXTS = (".md",)  # Write targets captured as artifact events (overridable)
 
 
@@ -221,6 +263,8 @@ class ClaudeCodeNormalizer:
         out = []
         if t in ("user", "assistant"):
             text = _text_from_content(msg.get("content"))
+            if t == "user":
+                text = _kept_user_text(d, text)     # Harness-Scaffolding raus
             if text:
                 out.append(("", t, text, {}))
         if t == "assistant":
