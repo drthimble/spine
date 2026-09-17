@@ -497,7 +497,6 @@ def test_harness_marker_variants_are_dropped():
     # "for tool use" variant below occurs 10 times in the measured corpus and survived
     # the filter until this was fixed. The attribute case is the same failure shape,
     # anticipated rather than observed.
-    sid = _sid(31)
     for n, body in enumerate(["[Request interrupted by user for tool use]",
                               '<task-notification id="abc">report</task-notification>']):
         evs = _parse_recs([_rec(_sid(31 + n), "u1", None, body),

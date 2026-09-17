@@ -22,6 +22,8 @@ ergeben aber **56 Dokumente**: `parse()` verankert `document_id` auf der *ersten
 `sessionId` einer Datei, und eine fortgesetzte Session schreibt eine neue `sessionId` in
 dieselbe Datei. Maßgeblich ist die Dokumentzahl, nicht die sessionId-Zahl.
 
+**Einheit:** alle „Bytes"-Angaben in diesem Dokument sind `len(content)`, also Unicode-Codepoints, nicht UTF-8-Bytes — echte UTF-8-Summen liegen rund 0,3 % höher (733.289 Zeichen ≙ 735.193 Bytes). Für alle Verhältnisse und Vergleiche hier ist das ohne Belang, weil beide Seiten gleich gemessen sind.
+
 Gezählt werden alle `type: "user"`-Records mit nicht-leerem sichtbarem Text
 (`tool_result`-Blöcke tragen keinen `text`-Block und fallen bereits heute heraus):
 
@@ -78,8 +80,8 @@ von keinem erfasst. Bei einer einwegigen Löschung ist das eine Lücke, kein Det
 
 Nachgeholt: für jeden Block, den der Filter verwirft, wurde der Text *außerhalb* des
 Harness-Konstrukts bestimmt (nach schließendem Tag bzw. nach der Klammermeldung). Ergebnis
-über alle 170 verworfenen Blöcke — 134 `<task-notification>`, 33 `[Request interrupted by
-user]`, 2 `<command-name>`, 1 `<local-command-stdout>`:
+über alle 180 verworfenen Blöcke — 134 `<task-notification>`, 43 `[Request interrupted by
+user…]`, 2 `<command-name>`, 1 `<local-command-stdout>`:
 
 ```
 Bloecke mit Resttext ausserhalb des Harness-Konstrukts: 0
@@ -207,13 +209,22 @@ Ein Tag, das ein Attribut bekommt (`<task-notification id="…">`), wäre dersel
 
 `<local-command-stderr>` wurde **nicht** beobachtet und steht trotzdem auf der Liste: es
 ist das Geschwister-Tag desselben Mechanismus wie `<local-command-stdout>`. Nur eines von
-beiden zu filtern wäre nicht konservativ, sondern willkürlich. Das ist die einzige
-Position, die nicht durch eine Messung gedeckt ist, und sie ist hier als solche
+beiden zu filtern wäre nicht konservativ, sondern willkürlich. Das ist der einzige
+*Listeneintrag*, der nicht durch eine Messung gedeckt ist, und sie ist hier als solche
 ausgewiesen.
 
 `<local-command-caveat>` ist **beobachtet** (2 Blöcke, §1.1.1) und steht trotzdem *nicht*
 auf der Liste — es braucht sie nicht: diese Blöcke tragen `isMeta` und fallen bereits über
 Regel 1. Die Liste enthält nur, was strukturell nicht erfasst ist.
+
+**Präfix-verankert, nicht substring.** Zitiert der Operator eine dieser Zeichenketten in
+seinem eigenen Text, überlebt die Nachricht (Handoff-Regel 2; gepinnt von
+`test_quoted_marker_mid_text_survives`).
+
+**Bewusst nicht gefiltert.** Vom Handoff §8 vermutete Kandidaten — `<command-message>`,
+`<command-args>`, `# Environment`, `Primary working directory:` sowie Tool-Call-Renderings —
+wurden im Korpus **nicht** als blockführend beobachtet und stehen deshalb nicht auf der
+Liste. Nicht auf Verdacht filtern: wer die Liste später erweitern will, misst zuerst.
 
 ### 3.2.1 Portabilität: keine Regel kennt einen Pfad
 
@@ -479,10 +490,12 @@ ein Abbruchkriterium und muss vor Schritt 10 geklärt sein.
     Präfix `claude-code:`** (die Fork-Zahl weicht konstruktionsbedingt ab), und für einige
     davon stichprobenhaft prüfen, dass `memory_unit_count > 0` ist. Das ist zugleich die
     einzige Stelle, die ein Über-Löschen in Schritt 11 auffallen ließe.
-15. **Drift-Kontrolle.** `<system-reminder>` im Korpus zählen (erwartet: 1 Vorkommen) und
-    prüfen, ob Harness-Marker mit Attribut auftreten (`<task-notification id=…`), die der
-    Filter nicht fasst (§3.2). Beides ist kein Abbruchgrund, sondern der Auslöser für einen
-    eigenen Entwurf, falls die Zahlen steigen.
+15. **Drift-Kontrolle.** `<system-reminder>` im Korpus zählen (erwartet: 1 Vorkommen).
+    Diese Blöcke überleben den Filter absichtlich — sie tragen Operator-Text (§3.3). Steigt
+    die Zahl deutlich, ist das kein Abbruchgrund, sondern der Auslöser für einen eigenen
+    Entwurf zum In-Block-Schnitt. Marker mit Attribut (`<task-notification id=…`) **fasst
+    der Filter seit dem Öffnungs-Token-Match** (§3.2); eine Zählung dient nur noch der
+    Formatbeobachtung.
 16. **Regressions-Gate (Handoff §10):** Extraktion gegen
     `claude-chat:b9b877f41b2be70a9655626240329c7f` prüfen. Kommen die drei
     „Thimo argues…"-Aussagen wieder als Operator-Aussagen zurück, liegt das Restproblem
