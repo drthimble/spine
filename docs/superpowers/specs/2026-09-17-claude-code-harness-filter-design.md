@@ -442,12 +442,24 @@ ein Abbruchkriterium und muss vor Schritt 10 geklärt sein.
    drift-bedingt falsch typisiertem `message` wirft `AttributeError` daran vorbei), dann
    `knowledge/spine-new.db` **löschen** und mit Schritt 5 neu beginnen — nicht Schritt 6
    gegen eine halb gefüllte DB wiederholen.
-7. *(optional)* Tags per `ATTACH` + `INSERT` aus der alten DB übernehmen. Genau dafür ist
-   `content_fingerprint` gebaut („survives export/import round-trips and DB rebuilds",
-   `spine/tagger/store.py`): die vier unveränderten Quellen behalten ihre Tags, die
-   claude-code-Dokumente haben einen neuen Fingerprint und werden von `spine tag` allein
-   neu getaggt. Cursors werden **nicht** übernommen. Klappt es nicht, taggt Schritt 13
-   eben alles neu — akzeptabel.
+7. Tags übernehmen. **Die Tag-Tabellen existieren in der neuen DB noch nicht** —
+   `spine import`/`ingest` öffnen nur den `EventLog`; der `TagStore` legt sein Schema erst
+   beim ersten Öffnen an. Ohne diesen Schritt scheitert das `ATTACH` mit
+   `no such table: document_tags`:
+
+   ```bash
+   python3 -c "from spine.tagger import TagStore; TagStore('knowledge/spine-new.db').close()"
+   sqlite3 knowledge/spine-new.db "ATTACH 'knowledge/spine.db' AS old;
+     INSERT OR IGNORE INTO document_tags      SELECT * FROM old.document_tags;
+     INSERT OR IGNORE INTO document_tag_state SELECT * FROM old.document_tag_state;
+     DETACH old;"
+   ```
+
+   Genau dafür ist `content_fingerprint` gebaut („survives export/import round-trips and DB
+   rebuilds", `spine/tagger/store.py`). **Gemessen am echten Bestand:** 689 Dokumente
+   behalten gültige Tags, **47 werden neu getaggt — alle 47 claude-code**. Statt 736
+   LLM-Aufrufen also 47. Cursors werden **nicht** übernommen (gewollt: Neustart bei 0 →
+   voller Re-Push). Klappt der Schritt nicht, taggt Schritt 12 eben alles neu.
 8. Vergleichen, **beide mit explizitem `--db`**:
    `spine stats --db knowledge/spine.db` gegen `spine stats --db knowledge/spine-new.db`.
    Erwartet: claude-code-Eventzahl gesunken, die vier anderen Quellen unverändert.
@@ -486,9 +498,11 @@ ein Abbruchkriterium und muss vor Schritt 10 geklärt sein.
     Schritt 11 die Originale gerade gelöscht hat, würde ein stiller Extraktionsfehler ein
     Drittel des Gedächtnisses verschwinden lassen, ohne dass irgendetwas es meldet.
 
-    Also nach dem Sync den Bank nachzählen und gegen §1.1.2 halten: **56 Dokumente mit
-    Präfix `claude-code:`** (die Fork-Zahl weicht konstruktionsbedingt ab), und für einige
-    davon stichprobenhaft prüfen, dass `memory_unit_count > 0` ist. Das ist zugleich die
+    Also nach dem Sync den Bank nachzählen. **Erwartung, aus der gebauten DB projiziert:
+    66 Dokumente mit Präfix `claude-code:` — 56 Basis + 10 Fork** (vorher 56 + 16; sechs
+    Verzweigungspunkte waren selbst Harness-Records und fallen mit ihnen weg). Gesamtzahl
+    im Bank danach **806** statt 812, die anderen vier Quellen unverändert. Für einige der
+    66 stichprobenhaft prüfen, dass `memory_unit_count > 0` ist. Das ist zugleich die
     einzige Stelle, die ein Über-Löschen in Schritt 11 auffallen ließe.
 15. **Drift-Kontrolle.** `<system-reminder>` im Korpus zählen (erwartet: 1 Vorkommen).
     Diese Blöcke überleben den Filter absichtlich — sie tragen Operator-Text (§3.3). Steigt
@@ -501,7 +515,66 @@ ein Abbruchkriterium und muss vor Schritt 10 geklärt sein.
     „Thimo argues…"-Aussagen wieder als Operator-Aussagen zurück, liegt das Restproblem
     in Hindsights Extraktionsprompt, nicht in dieser Pipeline — eigenes Thema (§1.2).
 
-### 5.5 Erwartetes Ergebnis (gemessen, nicht geschätzt)
+### 5.5 Probelauf gegen eine echte SSOT-Kopie (2026-09-17)
+
+Die Schritte 2–9 wurden gegen eine vollständige Kopie der produktiven `spine.db`
+durchgeführt. Das ist keine Simulation — das Ergebnis ist eine fertige `spine-new.db`.
+Erwartete Ausgaben:
+
+```
+Schritt 3  export     exported=15463
+Schritt 4  jq         15463 -> 10325 Zeilen   (Differenz 5138 = claude-code-Events)
+Schritt 5  import     imported=10325          (ohne einen einzigen ID-Mismatch)
+Schritt 6  ingest     n_files=936 n_new=4813 n_duplicate=302 n_skipped=876 n_rejected=0
+Schritt 8  stats alt  count=15463  claude-code 5138
+           stats neu  count=15138  claude-code 4813
+```
+
+`n_skipped=876` sind die Subagent-Transkripte (Pfad-Guard), `n_duplicate=302` sind
+Cross-File-Dubletten: dieselbe Session steht teils in zwei Dateien, die DB dedupliziert
+über den Content-Hash.
+
+**Auf DB-Ebene** (dedupliziert) sieht der Schnitt so aus — das sind die Zahlen, die der
+Rebuild tatsächlich produziert:
+
+| | assistant | Artefakte | user | Attachments | Dokumente |
+|---|---:|---:|---:|---:|---:|
+| alt | 3.678 | 134 | **1.308** | 18 | 56 |
+| neu | 3.678 | 134 | **983** | 18 | 56 |
+
+Die Zahlen in §1.1 (1.398 → 1.064) stammen aus einem Lauf über die *Dateien* und enthalten
+Cross-File-Dubletten. Beide sind richtig, sie messen Verschiedenes — wer sie verwechselt,
+hält eine Differenz von 9 für einen Fehler.
+
+**Verifiziert, nicht angenommen:**
+
+- Die vier unveränderten Quellen sind **bitgleich**: null Abweichungen bei `id`, `content`,
+  `prev_id`, `ts`, `ingested_at` und `meta`. Ihre SinkDocuments sind damit identisch und
+  deduplizieren in Hindsight als No-Op — die tragende Annahme des chirurgischen Wegs.
+- claude-code: 379 IDs unverändert (die Kettenanfänge vor dem ersten Drop), 4.434 neu.
+- **Kein Event mit hängendem `prev_id`** in der neuen DB.
+- `PRAGMA integrity_check` ok; Append-only-Trigger und `AUTOINCREMENT` vorhanden.
+- Die Projektion der alten DB ergibt **812 SinkDocuments** — exakt die Zahl, die Hindsight
+  meldet (§1.1.2). Das Modell der Pipeline stimmt end-to-end.
+
+```sql
+-- Identitaetspruefung der vier unveraenderten Quellen (muss dreimal 0 liefern)
+ATTACH 'knowledge/spine.db' AS old;
+SELECT COUNT(*) FROM (SELECT id FROM old.events WHERE source!='claude-code'
+  EXCEPT SELECT id FROM main.events WHERE source!='claude-code');
+SELECT COUNT(*) FROM (SELECT id FROM main.events WHERE source!='claude-code'
+  EXCEPT SELECT id FROM old.events WHERE source!='claude-code');
+SELECT COUNT(*) FROM main.events n JOIN old.events o USING(id)
+  WHERE n.source!='claude-code' AND (n.content!=o.content OR n.ts!=o.ts
+    OR n.ingested_at!=o.ingested_at OR n.meta!=o.meta
+    OR COALESCE(n.prev_id,'-')!=COALESCE(o.prev_id,'-'));
+DETACH old;
+-- Kettenintegritaet (muss 0 liefern)
+SELECT COUNT(*) FROM events e WHERE e.prev_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM events p WHERE p.id=e.prev_id);
+```
+
+### 5.6 Erwartetes Ergebnis (gemessen, nicht geschätzt)
 
 Verifiziert mit dem fertigen Filter gegen den echten Korpus (936 Dateien, 60
 Hauptsessions, 56 Dokumente); die Zahlen stimmen exakt mit der Entwurfsmessung überein:
@@ -526,7 +599,7 @@ Zwei Konsequenzen:
 - **Kein Dokument wird leer.** Die `no events parsed`-Abweisung aus §3.4 greift nirgends;
   sie bleibt reiner Guard (gepinnt von `test_all_harness_document_yields_no_events`).
 - **Die Review-Schwelle aus Handoff-Regel 6 trifft genau drei Dokumente** — nicht, wie
-  zunächst angenommen, alle. Sie sind in Schritt 9 anzusehen, **vor** dem DB-Tausch.
+  zunächst angenommen, alle. Sie sind in Schritt 9 anzusehen, **vor** dem DB-Tausch — beim Probelauf (§5.5) bereits geschehen: `40a55379…` (3→1), `9eb83a45…` (156→55) und `f4eba8ea…` (41→18). Gelesen; die verbliebene Operator-Seite ist in allen dreien zusammenhängend. Was fällt, sind Compact-Summaries und einzelne Subagent-Reports.
 
 ## 6. Abgrenzung (bewusste Nicht-Ziele)
 
