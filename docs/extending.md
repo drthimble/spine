@@ -62,8 +62,9 @@ trivial drift; and an end-to-end growth/fork check by ingesting real export fixt
 
 ## Adding a Sink (a new memory provider, e.g. Honcho)
 
-A sink writes one document per conversation branch to a memory provider. The generic engine
-(`SinkRunner`, `cursor`, `branches`, `render`) is **provider-agnostic — you don't touch it.**
+A sink writes each conversation branch to a provider — by default as one rendered document per
+branch. The generic engine (`SinkRunner`, `cursor`, `branches`, `render`) is
+**provider-agnostic — you don't touch it.**
 
 **1. Implement the `Sink` Protocol** (`spine/sink/base.py`) in a new file `spine/sink/<provider>.py`
 (the *only* provider-specific file):
@@ -71,13 +72,21 @@ A sink writes one document per conversation branch to a memory provider. The gen
 ```python
 class Sink(Protocol):
     namespace: str
-    def upsert(self, doc: SinkDocument) -> None: ...
+    def upsert(self, doc: SinkDocument, *, async_: bool = False) -> None: ...
 
-# SinkDocument(document_id, content, context, timestamp)
+# SinkDocument(document_id, content, context, timestamp, tags)
 ```
 
 `upsert` writes/replaces one document keyed by `doc.document_id`. Model it on
-`spine/sink/hindsight.py` (`HindsightSink` — a ~20-line `urllib` POST).
+`spine/sink/hindsight.py` (`HindsightSink` — a ~20-line `urllib` POST). `async_` is a hint the
+runner sets for `[[sink]].async_sources`; ignore it if your provider has no async mode.
+
+**Optional: render the branch yourself.** If your provider wants another shape than one
+transcript per branch, give the sink a `render(branch, tags)` method. The runner then calls it
+instead of `render_branch` and hands `upsert` whatever it returns. `spine/sink/radar.py`
+(`RadarSink`) is the example: `render` returns the branch's `role == "user"` events, minus
+attachments (`meta["attachment"]`), as `{"id", "role", "content", "ts"}` dicts; `upsert` POSTs
+that list (and skips an empty one).
 
 `namespace` is the provider's cursor sub-identity — the named sub-target *within* this provider
 that the sync cursor is partitioned by, alongside the provider name (`HindsightSink` returns its
@@ -90,33 +99,45 @@ table in `spine/sink/cursor.py`.
 
 ```python
 SINK_BUILDERS = {
-    "hindsight": lambda args: HindsightSink(args.base_url, args.bank, api_key=args.api_key),
+    "hindsight": lambda args: HindsightSink(args.base_url, args.bank, api_key=args.api_key,
+                                            timeout=args.timeout),
+    "radar":     lambda args: RadarSink(args.base_url, args.bank, api_key=args.api_key,
+                                        timeout=args.timeout),
     "honcho":    lambda args: HonchoSink(args.base_url, ...),
 }
 ```
+
+The CLI requires `provider`, `base_url` and `bank` for every sink. A provider without banks
+still takes `bank` as its `namespace`: it only names the sync cursor (`bank = "radar"`).
 
 The CLI `--provider` choices come from this dict automatically. If your provider needs CLI args
 the others don't, add them to the `sync` subparser in `spine/cli.py`.
 
 **3. Mind the contract the engine assumes:**
 
-- **Replace-on-`document_id`.** Each sync re-emits a conversation under a stable `fork_doc_id`
-  and expects the provider to **replace** that document, not append. Verify this against the
-  *live* provider before trusting it (Hindsight was — see [`../spike/RESULTS.md`](../spike/RESULTS.md)).
-  If your provider can't replace by id, you need delete-then-write or a full rebuild — revisit
-  the seam then.
+- **Re-sending must be harmless.** Each sync re-emits a whole conversation (every branch, the
+  shared prefix included) whenever it grows, and a failed one again on the next sync. The
+  provider has to absorb that: Hindsight **replaces** the document under its stable
+  `fork_doc_id` (verified against the live provider — see
+  [`../spike/RESULTS.md`](../spike/RESULTS.md)); the radar **skips** a turn whose `id` (the
+  Event's content hash) it already stores. If your provider can do neither, you need
+  delete-then-write or a full rebuild — revisit the seam then.
 - **Rendering shape.** `render_branch` produces a flat role-labeled transcript as **one document
-  per branch** (Hindsight's "whole conversation as one item" model). If your provider wants a
-  different shape (per-message ingestion, sessions, …), the seam may need to move from
-  `upsert(SinkDocument)` to handing the provider the `Branch` so it renders itself. **Don't
-  pre-design this** — wait until the real provider's API tells you. (Today, `render` is generic.)
+  per branch** (Hindsight's "whole conversation as one item" model). A provider that wants
+  another shape renders the `Branch` itself (the optional `render` above — RadarSink needed the
+  individual user turns). Sessions/messages with their own server-side ids (Honcho) may need
+  more than that; wait until the real provider's API tells you.
+- **Raise on failure.** `upsert` must raise when the provider refuses (urllib's `HTTPError`
+  already does). The runner records the document and retries it next sync; a swallowed error
+  is a document that never arrives.
 - **`fork_doc_id` is derived, never stored.** Don't try to persist it; it's recomputed from
   `prev_id` structure each sync.
 
 **4. Test with `FakeSink`** (`spine/sink/base.py`) — the in-memory reference sink with
 replace-on-`document_id` semantics. Unit-test your provider's `upsert` (e.g. against a stubbed
-`urlopen`), then exercise the engine with a `FakeSink` (mirror `tests/test_sink_runner.py`:
-growth replaces the trunk doc, a fork adds a branch doc, `replay()` rebuilds the same state).
+`urlopen`, as `tests/test_sink_radar.py` does), then exercise the engine with a `FakeSink`
+(mirror `tests/test_sink_runner.py`: growth replaces the trunk doc, a fork adds a branch doc,
+`replay()` rebuilds the same state).
 
 **5. Verify on the live brain at ground truth.** When you run the real e2e, check the provider's
 own state (document/fact listing, recall results) — **not** an agent's chat answer (agents

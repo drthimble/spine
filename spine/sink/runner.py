@@ -63,6 +63,9 @@ class SinkRunner:
         # to contend with another source's background extraction (and risk a timeout).
         touched = {e.document_id for e in new_events} | self.cursor.failures_get(self.sink_name, ns)
         ordered = sorted(touched, key=lambda d: (d.split(":", 1)[0] in self.async_sources, d))
+        # A sink that needs another shape than one transcript per branch renders the branch
+        # itself (e.g. RadarSink: the user turns); upsert then receives whatever render returns.
+        render = getattr(self.sink, "render", render_branch)
         summary = SyncSummary(n_new_events=len(new_events), n_conversations=len(ordered))
         if self.require_tags and self.tag_taxonomy_fp is None:
             summary.warnings.append(
@@ -99,7 +102,7 @@ class SinkRunner:
                 continue
             try:
                 for branch in enumerate_branches(events):
-                    self.sink.upsert(render_branch(branch, tags=tags), async_=async_)
+                    self.sink.upsert(render(branch, tags=tags), async_=async_)
                     conv_items += 1
             except Exception as exc:
                 # Record the failure and keep going. The cursor still advances below; this

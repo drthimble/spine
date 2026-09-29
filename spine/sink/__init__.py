@@ -2,6 +2,7 @@
 from spine.sink.base import FakeSink, Sink, SinkDocument
 from spine.sink.cursor import CursorStore
 from spine.sink.hindsight import HindsightSink
+from spine.sink.radar import RadarSink
 from spine.sink.render import render_branch
 from spine.sink.runner import SinkRunner, SyncSummary
 
@@ -10,7 +11,9 @@ from spine.sink.runner import SinkRunner, SyncSummary
 SINK_BUILDERS = {
     "hindsight": lambda args: HindsightSink(args.base_url, args.bank, api_key=args.api_key,
                                             timeout=args.timeout),
+    "radar": lambda args: RadarSink(args.base_url, args.bank, api_key=args.api_key,
+                                    timeout=args.timeout),
 }
 
 __all__ = ["Sink", "SinkDocument", "FakeSink", "CursorStore", "SinkRunner",
-           "SyncSummary", "HindsightSink", "render_branch", "SINK_BUILDERS"]
+           "SyncSummary", "HindsightSink", "RadarSink", "render_branch", "SINK_BUILDERS"]
