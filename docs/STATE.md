@@ -154,24 +154,26 @@ Code: `spine/config.py` (neu) + `normalizer/{base,perplexity,chatgpt}` (`files_g
   `SinkRunner` diese statt `render_branch`; `upsert` bekommt, was `render` liefert. Hindsight-Pfad
   unverändert (neuer Charakterisierungstest mit gestubbtem `urlopen`, per Mutation geprüft).
   `RadarSink.render` = die `role == "user"`-Events des Branches als Dicts (`id` = Content-Hash,
-  `ts` ISO 8601); `upsert` POSTet sie, überspringt eine leere Liste, wirft bei Fehler → Runner
+  `ts` ISO 8601), **ohne Anhänge**; `upsert` POSTet sie, überspringt eine leere Liste, wirft bei Fehler → Runner
   merkt das Dokument für den nächsten Sync vor. `namespace` = `bank` (benennt nur den Cursor).
+- ✅ **Nur eigene Worte (Entscheidung Thimo, 2026-09-29):** Anhänge sind auch `role == "user"`-Events
+  (`meta.attachment`, claude-chat 82 + claude-code 18 im Korpus — 2 % der User-Turns, aber 33 % der
+  Zeichen) und gehen **nicht** an den Radar. Hermes-Anhänge stehen inline im User-Turn und lassen
+  sich nicht trennen; sie bleiben drin.
 - ✅ **Lokal gegen den echten Radar-Handler verifiziert** (Code aus `dc40a69` per `git archive`
   in den Scratchpad, frischer Store, Kopie von `knowledge/spine-new.db`): 736 Konversationen /
-  806 Branches → 793 Lieferungen (13 Perplexity-Konversationen ohne User-Turn), **5264 User-Turns
-  = 5264 Zeilen `statement_queue`**, IDs + Inhalt gleich, 0 Nicht-User-Turns; 764 geteilte
+  806 Branches → 793 Lieferungen (13 Perplexity-Konversationen ohne User-Turn), **5164 eigene
+  User-Turns = 5164 Zeilen `statement_queue`**, 0 Anhänge, 0 Nicht-User-Turns; 744 geteilte
   Präfix-Turns als „known" übersprungen. Resync = No-op, `--replay` = 0 neu; falscher Key →
   723 × 401, rc 2, alle auf der Retry-Liste, nächster Sync mit richtigem Key liefert genau die nach.
-- ⏳ **Offen:** (a) Attachments: 100 User-Events tragen `meta.attachment` (claude-chat 82,
-  claude-code 18) — 2 % der User-Turns, aber **33 % der Zeichen**; sie gehen heute mit, obwohl sie
-  nicht Thimos eigene Worte sind (Entscheidung Thimo). (b) Erster echter Sync gegen den Mini:
+- ⏳ **Offen:** Erster echter Sync gegen den Mini:
   `[[sink]] name="radar"` in `spine.toml` mit echtem `intake.key`; Radar-`mcp_host` darf nicht
   `127.0.0.1` sein, wenn die Pipeline nicht auf dem Mini läuft. Wöchentlich **vor Montag 07:00**
   syncen (dann läuft `run` des Radars).
 
 Code: `spine/sink/radar.py` + `SINK_BUILDERS`-Zeile + Hook in `sink/runner.py` + `tests/test_sink_radar.py`
 + Ergänzungen in `tests/test_sink_runner.py`; Doku `docs/extending.md`, `docs/architecture.md`,
-README, `spine.toml.example`. **356 Tests grün.**
+README, `spine.toml.example`. **358 Tests grün.**
 
 ## Doku-Karte
 - **`README.md`** (Repo-Root) — Einstieg: Überblick, Architektur-Diagramm, Komponenten-Tabelle, Quickstart, Doku-Karte. (Englisch)

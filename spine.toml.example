@@ -59,8 +59,8 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # include_untagged = false                # with `tags`: also push conversations that ended up untagged
 # require_tags = true                     # standalone: defer until tags are settled (no filter)
 
-# The news radar (~/PycharmProjects/radar): `radar mcp` takes your own chat turns (role "user"
-# only) at POST <base_url>/intake and its weekly run (Monday 07:00) proposes new questions from
+# The news radar (~/PycharmProjects/radar): `radar mcp` takes your own chat turns (role "user",
+# attachments left out) at POST <base_url>/intake and its weekly run (Monday 07:00) proposes new questions from
 # them — so sync before Monday morning. The radar skips a turn it already stores, so re-sending
 # a grown conversation is harmless. `bank` only names this sink's sync cursor (the radar has no
 # banks). The radar listens on mcp_host:mcp_port (default 127.0.0.1:8765): to reach it from

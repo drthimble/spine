@@ -17,10 +17,10 @@ from spine.sink.runner import SinkRunner
 ING = "2026-06-06T00:00:00+00:00"
 
 
-def _ev(content, prev_id, role, ts="2026-01-01T10:00:00+00:00"):
+def _ev(content, prev_id, role, ts="2026-01-01T10:00:00+00:00", meta=None):
     return finalize(RawEvent(source="claude-code", document_id="claude-code:abc", role=role,
                              content=content, ts=ts, ts_source="original",
-                             meta={"title": "T"}),
+                             meta={"title": "T", **(meta or {})}),
                     prev_id=prev_id, ingested_at=ING)
 
 
@@ -62,6 +62,31 @@ def test_render_keeps_only_user_turns_in_branch_order():
         {"id": q1.id, "role": "user", "content": "Wie geht X?", "ts": "2026-01-01T10:00:00+00:00"},
         {"id": q2.id, "role": "user", "content": "Und Y?", "ts": "2026-01-01T10:05:00Z"},
     ]
+
+
+def test_render_leaves_out_attachments():
+    """An attachment is a role "user" event (claude-chat, claude-code) but not his own words."""
+    q = _ev("Fass das zusammen.", None, "user")
+    att = _ev("<file text>", q.id, "user", meta={"attachment": True, "file_name": "a.txt"})
+    a = _ev("Zusammenfassung.", att.id, "assistant")
+    sink = radar.RadarSink("http://mini:8765", "radar", api_key="k")
+    turns = sink.render(Branch(fork_doc_id="claude-code:abc", turns=[q, att, a]))
+    assert [t["id"] for t in turns] == [q.id]
+
+
+def test_sync_delivers_no_attachment_from_a_real_export(tmp_path, posted):
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(Path("tests/fixtures/claude_chat/attachments.json"), source="claude-chat",
+                log=log, now=ING)
+    attachments = {e.id for e in log.read(0) if e.meta.get("attachment")}
+    assert attachments                                       # the fixture has some
+    SinkRunner(log, CursorStore(db), radar.RadarSink("http://mini:8765", "radar", api_key="k"),
+               sink_name="radar").sync()
+    sent = {t["id"] for call in posted for t in call["body"]["turns"]}
+    own = {e.id for e in log.read(0) if e.role == "user" and not e.meta.get("attachment")}
+    assert sent == own and not sent & attachments
+    log.close()
 
 
 def test_upsert_posts_turns_to_intake_with_bearer(posted):

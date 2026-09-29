@@ -116,7 +116,8 @@ each with a **growth-stable** `fork_doc_id`:
 `render_branch` turns a branch into a provider-neutral `SinkDocument` (role-labeled transcript +
 `document_id` + optional title/timestamp). The provider's `upsert` writes it. A sink that needs
 another shape renders the branch itself: `RadarSink.render` returns the branch's user turns
-(`id` = the Event's content hash, `content`, `ts`) for the news radar's `/intake`.
+without attachments (`id` = the Event's content hash, `content`, `ts`) for the news radar's
+`/intake`.
 
 ## Invariants & gotchas (read before changing things)
 

@@ -84,8 +84,9 @@ runner sets for `[[sink]].async_sources`; ignore it if your provider has no asyn
 **Optional: render the branch yourself.** If your provider wants another shape than one
 transcript per branch, give the sink a `render(branch, tags)` method. The runner then calls it
 instead of `render_branch` and hands `upsert` whatever it returns. `spine/sink/radar.py`
-(`RadarSink`) is the example: `render` returns the branch's `role == "user"` events as
-`{"id", "role", "content", "ts"}` dicts, `upsert` POSTs that list (and skips an empty one).
+(`RadarSink`) is the example: `render` returns the branch's `role == "user"` events, minus
+attachments (`meta["attachment"]`), as `{"id", "role", "content", "ts"}` dicts; `upsert` POSTs
+that list (and skips an empty one).
 
 `namespace` is the provider's cursor sub-identity — the named sub-target *within* this provider
 that the sync cursor is partitioned by, alongside the provider name (`HindsightSink` returns its
