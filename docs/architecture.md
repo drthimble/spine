@@ -14,6 +14,7 @@ Normalizer ─▶ RawEvent ─▶ [ingest: thread prev_id + finalize + validate]
                                                   EventLog.read(from_offset) / events_for_document
                                                                                           │
 SinkRunner ─▶ enumerate_branches ─▶ render_branch ─▶ Sink.upsert ─▶ memory brain  ◀────────┘
+                                   (or Sink.render)
    ▲ cursor (per-sink offset)
 ```
 
@@ -76,7 +77,7 @@ parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
 ## Sink path
 
 `SinkRunner.sync()` (`sink/runner.py`) is the generic engine; the provider only implements
-`Sink.upsert(doc)`:
+`Sink.upsert(doc)` (and, optionally, `Sink.render(branch, tags)`):
 
 1. `from_offset = cursor.get(sink_name)`; capture `head = log.stats()["max_offset"]` **first**.
 2. `read(from_offset)` → the new events → their **touched** `document_id`s, **unioned** with the
@@ -84,8 +85,9 @@ parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
    conversations are re-attempted. Sources listed in `[[sink]].async_sources` are ordered **last**
    (a synchronous upsert must not contend with another source's background extraction).
 3. For each conversation: `events_for_document` → `enumerate_branches` → for each branch,
-   `render_branch` → `Sink.upsert(SinkDocument, async_=…)`. On failure, add the id to the retry
-   list; on success (incl. zero-branch), remove it.
+   `render_branch` → `Sink.upsert(SinkDocument, async_=…)` — or, if the sink has its own
+   `render`, `Sink.upsert(sink.render(branch, tags), async_=…)`. On failure, add the id to the
+   retry list; on success (incl. zero-branch), remove it.
 4. Advance `cursor.set(sink_name, head)` **unconditionally** — failures are tracked per-document
    (step 3), so one bad conversation never wedges the read window or re-sends the healthy ones.
 
@@ -112,7 +114,9 @@ each with a **growth-stable** `fork_doc_id`:
   structure (derived state has no place in the immutable log).
 
 `render_branch` turns a branch into a provider-neutral `SinkDocument` (role-labeled transcript +
-`document_id` + optional title/timestamp). The provider's `upsert` writes it.
+`document_id` + optional title/timestamp). The provider's `upsert` writes it. A sink that needs
+another shape renders the branch itself: `RadarSink.render` returns the branch's user turns
+(`id` = the Event's content hash, `content`, `ts`) for the news radar's `/intake`.
 
 ## Invariants & gotchas (read before changing things)
 
@@ -120,7 +124,9 @@ each with a **growth-stable** `fork_doc_id`:
 - **Brains must replace on `document_id`.** Each re-sync re-emits a conversation under a stable
   `fork_doc_id` and relies on the brain *replacing* that document (not appending). Verified for
   Hindsight ([`../spike/RESULTS.md`](../spike/RESULTS.md)). A provider without replace semantics
-  needs a different strategy (delete-then-write, or full rebuild).
+  needs a different strategy (delete-then-write, or full rebuild). The radar gets the same
+  guarantee per turn: it skips an `id` it already stores, so a grown conversation's turns and
+  the turns branches share are stored once.
 - **Prefix duplication is intentional.** Each branch document includes the full shared prefix,
   so prefix facts are extracted once *per sibling branch*. Accepted tradeoff (forks are rare);
   not a bug.

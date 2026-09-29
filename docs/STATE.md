@@ -143,6 +143,36 @@ Code: `spine/config.py` (neu) + `normalizer/{base,perplexity,chatgpt}` (`files_g
 
 **Nachtrag — Sync-Cursor pro `(provider, namespace)` — ✅ (2026-06-08): 130 Tests grün, Spec- + Quality-Review, auf `main` + Forgejo gemergt (`24e8d8a`):** Der `sink_cursors`-Cursor keyt jetzt auf `(provider, namespace)` statt nur `provider` — sonst kollidieren zwei Ziele *desselben* Provider-Typs (z.B. zwei Hindsight-Banken) auf einer Offset-Zeile (relevant für Kern-Feature C / Plurality). `namespace` ist provider-neutral und wird **vom Sink exponiert** (`Sink.namespace`; `HindsightSink` → Bank, `FakeSink` → `""`; `""` = kein Sub-Ziel, NOT NULL wegen PK-Uniqueness). Generische Engine + `cli.py` unverändert (Bank steckt im Sink-Objekt). Code: `sink/{cursor,base,hindsight,runner}` + Tests. Commit `24e8d8a`.
 
+**`radar`-Sink (News-Radar-Intake) — ✅ gebaut (2026-09-29), erster echter Sync steht aus (Thimo):**
+- ✅ **Zweiter Provider, anderes Zielmodell.** Der News-Radar (`~/PycharmProjects/radar`,
+  `radar mcp`) schlägt aus Thimos **eigenen** Turns neue Fragen vor und nimmt sie unter
+  `POST <base_url>/intake` an (Bearer = `intake.key` des Radars, **nicht** der MCP-Key; Body
+  `{"turns": [{id, role, content, ts}]}`; bekannte `id` wird übersprungen; 400 = ganze Lieferung
+  abgelehnt, 401 = Key, 500 = nochmal senden). Radar-Seite: Commit `dc40a69` — liegt dort auf
+  Branch `claude/llm-question-suggestions-acf2a9`, **nicht auf deren `main`** (Stand 2026-09-29).
+- ✅ **Seam verschoben (klein):** hat ein Sink eine eigene `render(branch, tags)`, nimmt der
+  `SinkRunner` diese statt `render_branch`; `upsert` bekommt, was `render` liefert. Hindsight-Pfad
+  unverändert (neuer Charakterisierungstest mit gestubbtem `urlopen`, per Mutation geprüft).
+  `RadarSink.render` = die `role == "user"`-Events des Branches als Dicts (`id` = Content-Hash,
+  `ts` ISO 8601); `upsert` POSTet sie, überspringt eine leere Liste, wirft bei Fehler → Runner
+  merkt das Dokument für den nächsten Sync vor. `namespace` = `bank` (benennt nur den Cursor).
+- ✅ **Lokal gegen den echten Radar-Handler verifiziert** (Code aus `dc40a69` per `git archive`
+  in den Scratchpad, frischer Store, Kopie von `knowledge/spine-new.db`): 736 Konversationen /
+  806 Branches → 793 Lieferungen (13 Perplexity-Konversationen ohne User-Turn), **5264 User-Turns
+  = 5264 Zeilen `statement_queue`**, IDs + Inhalt gleich, 0 Nicht-User-Turns; 764 geteilte
+  Präfix-Turns als „known" übersprungen. Resync = No-op, `--replay` = 0 neu; falscher Key →
+  723 × 401, rc 2, alle auf der Retry-Liste, nächster Sync mit richtigem Key liefert genau die nach.
+- ⏳ **Offen:** (a) Attachments: 100 User-Events tragen `meta.attachment` (claude-chat 82,
+  claude-code 18) — 2 % der User-Turns, aber **33 % der Zeichen**; sie gehen heute mit, obwohl sie
+  nicht Thimos eigene Worte sind (Entscheidung Thimo). (b) Erster echter Sync gegen den Mini:
+  `[[sink]] name="radar"` in `spine.toml` mit echtem `intake.key`; Radar-`mcp_host` darf nicht
+  `127.0.0.1` sein, wenn die Pipeline nicht auf dem Mini läuft. Wöchentlich **vor Montag 07:00**
+  syncen (dann läuft `run` des Radars).
+
+Code: `spine/sink/radar.py` + `SINK_BUILDERS`-Zeile + Hook in `sink/runner.py` + `tests/test_sink_radar.py`
++ Ergänzungen in `tests/test_sink_runner.py`; Doku `docs/extending.md`, `docs/architecture.md`,
+README, `spine.toml.example`. **356 Tests grün.**
+
 ## Doku-Karte
 - **`README.md`** (Repo-Root) — Einstieg: Überblick, Architektur-Diagramm, Komponenten-Tabelle, Quickstart, Doku-Karte. (Englisch)
 - `docs/architecture.md` — **Komponenten-/Kommunikationsmodell**: Lineage-Modell, beide Engines (ingest + SinkRunner), Invarianten & Gotchas. (Englisch)
@@ -186,7 +216,7 @@ Developer-Config) → TDD-Bau.
 **(1) ChatGPT-Bulk-Import ✅ erledigt (s. „Wo wir stehen"). Weitere Optionen: (2)/(3)/(4)/(5).**
 1. ~~**ChatGPT-Normalizer (Bulk-Import)**~~ — ✅ **ABGESCHLOSSEN (2026-06-06):** `spine/normalizer/chatgpt.py` + Registry-Zeile; Anker=`conversation_id`, Filter user+sichtbare-Assistant, Trunk=ältester (`create_time`), Splitting/Forks/Multi-Root an synthetischen Fixtures + **realem Export ground-truth-verifiziert** (40 Konversationen / 44 Branches / 3 Fork-Punkte). Keine Spine-Änderung. Spec `docs/specs/2026-06-06-chatgpt-normalizer-design.md`, Plan `docs/plans/2026-06-06-chatgpt-normalizer.md`. *Offen: realen Export löschen; ggf. `_iter_files`-Glob auf `.json` (heute: direkt auf die Datei zeigen).*
 2. **Read-only Memory-Gateway** *(Kern-Feature B: Memory für Claude/OpenWebUI lesbar machen)* — Entscheidung getroffen: **Approach A** (per-Brain MCP-Read-Facade; default-forward + Write-Denylist + Drift-Guard; lokal-first, nginx-frontable). **Vereinfacht (2026-06-10):** für eigene/lokale Clients reicht **README + client-seitige Tool-Restriction** (OpenWebUI: `retain`/`sync-retain` deaktivieren); Proxy/Approach A erst bei **externer** Exposition. *Caveat: Convenience, nicht erzwungenes Single-Writer; Claude-per-Tool-Toggle verifizieren.* Siehe Spec §„Vereinfachung (2026-06-10)" + §„Entscheidung & Konvergenz".
-3. **Honcho als zweiter Sink** *(Kern-Feature C output-seitig)* — gleicher Log, zweite Projektion, vergleichen. **Achtung:** anderes Memory-Modell (Sessions/Messages) → verschiebt den render→ein-Blob→replace-Seam (**kein** „1-Zeilen-Provider"; s. `extending.md`). #1 liefert mehr Daten dafür.
+3. **Honcho als zweiter Sink** *(Kern-Feature C output-seitig)* — gleicher Log, zweite Projektion, vergleichen. **Achtung:** anderes Memory-Modell (Sessions/Messages) → verschiebt den render→ein-Blob→replace-Seam (**kein** „1-Zeilen-Provider"; s. `extending.md`). Ein Stück ist schon verschoben: optionales `Sink.render(branch, tags)` (seit dem `radar`-Sink, 2026-09-29) — Honcho-Sessions mit serverseitigen IDs brauchen evtl. mehr. #1 liefert mehr Daten dafür.
 4. **per-Step-LLM-Tuning** *(eigener Zyklus)* — retain/consolidation thinking-off, reflect thinking-on; offene Frage: bricht reflect-Reasoning den JSON-Output? Memory `project_hindsight_extraction_llm_config`.
 5. **Deploy/-Layout** im Repo versionieren (Hindsight-/Hermes-Startscripts, Dockerfile, `.env.example`).
 

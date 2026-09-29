@@ -454,3 +454,87 @@ def test_mixed_deferred_and_failed_coexist_in_revisit_set(tmp_path):
     assert s.failed[0][0] == "s:med"
     assert cur.failures_get("hindsight", "") == {"s:med", "s:gar"}   # both parked in the one set
     log.close(); cur.close()
+
+
+# --- a sink that renders a branch itself gets its own render's output, not render_branch's ---
+
+class _SelfRenderingSink(FakeSink):
+    """The RadarSink shape: render(branch, tags) builds the payload upsert receives."""
+
+    def __init__(self, namespace=""):
+        super().__init__(namespace=namespace)
+        self.received: list = []
+        self.rendered_tags: list = []
+
+    def render(self, branch, tags=()):
+        self.rendered_tags.append(tags)
+        return [t.id for t in branch.turns]
+
+    def upsert(self, payload, *, async_=False):
+        self.received.append(payload)
+
+
+def test_sink_with_render_receives_its_own_rendering(tmp_path):
+    from spine.sink.branches import enumerate_branches
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(Path("tests/fixtures/chatgpt/forks.json"), source="chatgpt", log=log, now=ING)
+    sink = _SelfRenderingSink()
+    summary = SinkRunner(log, CursorStore(db), sink, sink_name="radar").sync()
+    expected = [[t.id for t in b.turns]
+                for doc in sorted({e.document_id for e in log.read(0)})
+                for b in enumerate_branches(log.events_for_document(doc))]
+    assert sink.received == expected            # one payload per branch, straight from render
+    assert summary.n_items == len(expected) and len(expected) > 2   # fork -> more than 1 per doc
+    log.close()
+
+
+def test_sink_render_gets_the_documents_tags(tmp_path):
+    db = tmp_path / "t.db"
+    log = _one_doc(db)
+    tags = TagStore(db)
+    tags.set_tags("s:x", [("IT", 0.9)], "cfp", "tfp", "2026-06-18T00:00:00+00:00")
+    sink = _SelfRenderingSink()
+    SinkRunner(log, CursorStore(db), sink, sink_name="radar", tag_store=tags).sync()
+    assert sink.rendered_tags == [("IT",)]
+    log.close()
+
+
+class _Resp:
+    status = 200
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypatch):
+    """The render hook must leave the Hindsight path as it was: a sink without render gets
+    render_branch's SinkDocument, and HindsightSink posts that transcript as one item."""
+    import json
+    from spine.sink import hindsight
+    from spine.sink.branches import enumerate_branches
+    from spine.sink.render import render_branch
+    posted = []
+
+    def fake_urlopen(req, timeout):
+        posted.append(json.loads(req.data))
+        return _Resp()
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc_id,) = {e.document_id for e in log.read(0)}
+    tags = TagStore(db)
+    tags.set_tags(doc_id, [("IT", 0.9)], "cfp", "tfp", "2026-06-18T00:00:00+00:00")
+    SinkRunner(log, CursorStore(db), hindsight.HindsightSink("http://h", "knowledge"),
+               sink_name="hindsight", tag_store=tags).sync()
+    (branch,) = enumerate_branches(log.events_for_document(doc_id))
+    doc = render_branch(branch, tags=("IT",))
+    assert posted == [{"async": False, "items": [
+        {"content": doc.content, "document_id": doc.document_id,
+         "context": doc.context, "timestamp": doc.timestamp, "tags": ["IT"]}]}]
+    log.close()
