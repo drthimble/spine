@@ -16,3 +16,6 @@ knowledge/*
 
 # Local config: holds a token + private paths. Commit spine.toml.example instead.
 spine.toml
+
+# Brainstorming companion: local mockup server state (finished mockups live in docs/)
+.superpowers/

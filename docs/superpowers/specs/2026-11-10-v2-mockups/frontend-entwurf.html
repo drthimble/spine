@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entwurf: lokale Oberfläche</title>
+<style>
+:root{
+  --bg:#f5f5f7; --win:#ffffff; --side:#f6f6f8; --line:#e5e5ea; --line2:#eeeef1;
+  --text:#1d1d1f; --muted:#6e6e73; --faint:#8e8e93; --accent:#0071e3; --accent-soft:#eef5fe;
+  --green:#34c759; --green-soft:#ebf8ef; --red:#ff3b30; --red-soft:#fdf0ef; --chip:#f2f2f5;
+}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(180deg,#fbfbfd 0%,#eff0f3 100%);color:var(--text);
+  font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Helvetica,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;padding:40px 24px 90px}
+.intro,.view-label{max-width:1120px;margin-left:auto;margin-right:auto}
+.intro h1{font-size:30px;letter-spacing:-.025em;margin:0 0 6px;font-weight:600}
+.intro p{color:var(--muted);margin:0;font-size:15px;max-width:720px}
+.view-label{margin-top:52px;margin-bottom:14px;font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);font-weight:600}
+.view-label span{color:var(--text);letter-spacing:0;text-transform:none;font-size:15px;font-weight:600;margin-left:8px}
+
+.window{max-width:1120px;margin:0 auto;background:var(--win);border-radius:14px;overflow:hidden;
+  box-shadow:0 0 0 .5px rgba(0,0,0,.13),0 24px 60px -16px rgba(0,0,0,.20),0 2px 6px rgba(0,0,0,.04);
+  display:grid;grid-template-columns:232px 1fr;min-height:620px}
+.side{background:var(--side);border-right:1px solid var(--line);padding:14px 12px;display:flex;flex-direction:column}
+.lights{display:flex;gap:8px;padding:4px 6px 20px}
+.lights i{width:12px;height:12px;border-radius:50%;display:block}
+.lights i:nth-child(1){background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px 18px}
+.logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(145deg,#fff,#e8e8ed);
+  box-shadow:inset 0 0 0 .5px rgba(0,0,0,.14),0 1px 2px rgba(0,0,0,.06);display:grid;place-items:center}
+.logo svg{width:17px;height:17px;stroke:#1d1d1f;fill:none;stroke-width:1.5;stroke-linejoin:round}
+.brand b{font-size:14px;font-weight:600;display:block}
+.brand small{display:block;color:var(--faint);font-size:11px}
+.nav a{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;color:var(--text);text-decoration:none;font-size:13.5px}
+.nav a.on{background:rgba(0,0,0,.065);font-weight:500}
+.nav svg{width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.nav .badge{margin-left:auto;background:var(--accent);color:#fff;font-size:11px;font-weight:600;border-radius:10px;padding:0 7px;line-height:18px}
+.nav .count{margin-left:auto;color:var(--faint);font-size:12px}
+.nav-h{font-size:11px;color:var(--faint);font-weight:600;padding:18px 10px 6px}
+.side-foot{margin-top:auto;padding:12px 10px 4px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--green);display:inline-block;flex:none}
+
+.main{padding:26px 36px 36px;min-width:0}
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:22px}
+.eyebrow{font-size:13px;color:var(--muted)}
+h2{font-size:26px;letter-spacing:-.022em;margin:2px 0 0;font-weight:600}
+.tools{display:flex;gap:10px;align-items:center}
+.search{display:flex;align-items:center;gap:7px;background:var(--chip);border-radius:9px;padding:7px 12px;color:var(--faint);font-size:13px;width:210px}
+.search svg{width:13px;height:13px;stroke:var(--faint);fill:none;stroke-width:1.8}
+.btn{border:0;border-radius:980px;padding:7px 16px;font:inherit;font-size:13px;font-weight:500;cursor:default;white-space:nowrap}
+.btn.primary{background:var(--accent);color:#fff}
+.btn.plain{background:var(--chip);color:var(--text)}
+.btn.ghost{background:transparent;color:var(--accent);padding-left:0;padding-right:0}
+
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px}
+.stat{background:#fafafc;border:1px solid var(--line2);border-radius:12px;padding:14px 16px}
+.stat .k{font-size:12px;color:var(--muted)}
+.stat .v{font-size:26px;font-weight:600;letter-spacing:-.02em;margin-top:2px}
+.stat .s{font-size:12px;color:var(--faint)}
+.stat.hl{background:var(--accent-soft);border-color:#dbe8fb}
+.stat.hl .v{color:var(--accent)}
+
+.cols{display:grid;grid-template-columns:1.55fr 1fr;gap:20px}
+.stack{display:grid;gap:20px;align-content:start}
+.cols>*,.stack>*,.page>*,.split>*,.stats>*{min-width:0}
+.card{border:1px solid var(--line2);border-radius:12px;background:#fff}
+.card-h{display:flex;justify-content:space-between;align-items:center;padding:12px 16px 8px}
+.card-h h3{font-size:13px;font-weight:600;margin:0}
+.card-h a{font-size:12px;color:var(--accent);text-decoration:none}
+.row{display:flex;gap:12px;padding:11px 16px;border-top:1px solid var(--line2);align-items:center}
+.row .grow{flex:1;min-width:0}
+.row .t{font-weight:500}
+.row .d{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .when{color:var(--faint);font-size:12px;white-space:nowrap}
+.chip{display:inline-block;background:var(--chip);color:var(--muted);border-radius:6px;font-size:11px;padding:1px 7px;margin-left:6px;font-weight:500;vertical-align:1px}
+.chip.blue{background:var(--accent-soft);color:var(--accent)}
+.chip.green{background:var(--green-soft);color:#248a3d}
+.src{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;font-size:12px;font-weight:600;flex:none;
+  background:linear-gradient(145deg,#fff,#efeff3);box-shadow:inset 0 0 0 .5px rgba(0,0,0,.12);color:#3a3a3c}
+.ok{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.ico{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;background:var(--chip);flex:none}
+.ico svg{width:15px;height:15px;stroke:#3a3a3c;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+
+/* topic page */
+.crumbs{font-size:12.5px;color:var(--faint);margin-bottom:6px}
+.crumbs b{color:var(--muted);font-weight:500}
+.meta{margin-top:10px;display:flex;gap:6px;flex-wrap:wrap}
+.meta .chip{margin-left:0}
+.page{display:grid;grid-template-columns:1fr 280px;gap:28px;margin-top:22px}
+.now{background:linear-gradient(180deg,#fbfbfd,#f6f7f9);border:1px solid var(--line2);border-radius:14px;padding:16px 18px 8px}
+.now h4,.sec h4{font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--faint);margin:0 0 10px;font-weight:600}
+.now ul,.sec ul{list-style:none;margin:0;padding:0}
+.now li{display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-top:1px solid var(--line2);font-size:14.5px}
+.now li:first-child{border-top:0}
+.date{color:var(--accent);font-size:12px;white-space:nowrap;padding-top:2px}
+.sec{margin-top:22px}
+.sec li{padding:6px 0;font-size:14px;display:flex;gap:10px}
+.sec li .date{margin-left:auto}
+.gone{color:var(--faint)}
+.gone s{color:var(--muted)}
+.timeline li{display:grid;grid-template-columns:72px 1fr;gap:12px;padding:7px 0;border-top:1px solid var(--line2)}
+.timeline li:first-child{border-top:0}
+.timeline .when{color:var(--faint);font-size:12.5px;padding-top:1px}
+.rail .card{padding-bottom:6px}
+.rail .card + .card{margin-top:16px}
+.team{padding:14px 16px 14px}
+.team p{margin:4px 0 12px;color:var(--muted);font-size:13px}
+.mini{display:flex;justify-content:space-between;padding:7px 16px;border-top:1px solid var(--line2);font-size:13px}
+.mini span:last-child{color:var(--faint);font-size:12px}
+
+/* approvals */
+.split{display:grid;grid-template-columns:250px 1fr;gap:0;border:1px solid var(--line2);border-radius:14px;overflow:hidden;min-height:470px}
+.queue{background:#fafafc;border-right:1px solid var(--line2)}
+.q{padding:13px 16px;border-top:1px solid var(--line2)}
+.q:first-child{border-top:0}
+.q.on{background:#fff;box-shadow:inset 3px 0 0 var(--accent)}
+.q .t{font-weight:500}
+.q .d{font-size:12.5px;color:var(--muted);margin-top:2px}
+.q .to{font-size:12px;color:var(--faint);margin-top:6px;display:flex;align-items:center;gap:6px}
+.q .to svg{width:12px;height:12px;stroke:var(--faint);fill:none;stroke-width:1.7}
+.detail{padding:20px 24px 22px;display:flex;flex-direction:column}
+.detail h3{margin:0;font-size:19px;letter-spacing:-.015em;font-weight:600}
+.target{margin-top:6px;font-size:13px;color:var(--muted)}
+.target b{color:var(--text);font-weight:500}
+.note{display:flex;gap:10px;background:var(--chip);border-radius:10px;padding:10px 12px;margin:16px 0 14px;font-size:13px;color:#3a3a3c}
+.note svg{width:16px;height:16px;stroke:#3a3a3c;fill:none;stroke-width:1.6;flex:none;margin-top:1px}
+.diff{border:1px solid var(--line2);border-radius:10px;overflow:hidden;font-size:14px}
+.diff .h{background:#fafafc;padding:8px 12px;font-size:12px;color:var(--faint);font-weight:600;letter-spacing:.04em;text-transform:uppercase;border-bottom:1px solid var(--line2)}
+.diff div.l{padding:8px 12px 8px 14px;border-top:1px solid var(--line2);display:flex;gap:12px}
+.diff div.l:nth-child(2){border-top:0}
+.diff .add{background:var(--green-soft);box-shadow:inset 3px 0 0 var(--green)}
+.diff .del{background:var(--red-soft);box-shadow:inset 3px 0 0 var(--red);color:var(--muted)}
+.diff .del span:first-child{text-decoration:line-through}
+.diff .l .date{margin-left:auto;color:var(--faint)}
+.basis{font-size:12.5px;color:var(--faint);margin-top:12px}
+.actions{margin-top:auto;padding-top:18px;display:flex;flex-direction:column;gap:14px}
+.actions .r{display:flex;gap:8px;justify-content:flex-end}
+.check{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}
+.box{width:16px;height:16px;border-radius:5px;background:var(--accent);display:grid;place-items:center}
+.box svg{width:10px;height:10px;stroke:#fff;fill:none;stroke-width:2.4}
+
+@media (max-width:1020px){
+  .window{grid-template-columns:200px 1fr}
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .cols,.page{grid-template-columns:1fr}
+  .split{grid-template-columns:1fr}
+  .queue{border-right:0;border-bottom:1px solid var(--line2)}
+  .search{display:none}
+}
+@media (max-width:760px){
+  body{padding:24px 16px 60px}
+  .window{grid-template-columns:1fr}
+  .side{display:none}
+  .main{padding:20px}
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-grid" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1.3"/><rect x="9" y="2" width="5" height="5" rx="1.3"/><rect x="2" y="9" width="5" height="5" rx="1.3"/><rect x="9" y="9" width="5" height="5" rx="1.3"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 16 16"><path d="M3.5 2h6l3 3v9h-9z"/><path d="M5.8 7.5h4.4M5.8 10h4.4"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7.2h-6.2l-3 2.4v-2.4H2.5z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.7"/><path d="M5.6 8.2l1.7 1.7 3.2-3.5"/></symbol>
+  <symbol id="i-in" viewBox="0 0 16 16"><path d="M8 2.5v7M5 6.6l3 3 3-3"/><path d="M2.5 10.5v3h11v-3"/></symbol>
+  <symbol id="i-set" viewBox="0 0 16 16"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle cx="6" cy="4.5" r="1.5" fill="#f6f6f8"/><circle cx="10.5" cy="8" r="1.5" fill="#f6f6f8"/><circle cx="5" cy="11.5" r="1.5" fill="#f6f6f8"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.6"/><path d="M5.5 7V5.2a2.5 2.5 0 015 0V7"/></symbol>
+  <symbol id="i-team" viewBox="0 0 16 16"><circle cx="6" cy="6" r="2.2"/><path d="M2.4 13c.4-2.2 1.8-3.4 3.6-3.4s3.2 1.2 3.6 3.4"/><circle cx="11.2" cy="6.4" r="1.8"/><path d="M10.8 9.7c1.6 0 2.6 1 2.9 3.3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="M10.4 10.4l3.2 3.2"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 16 16"><path d="M3 8h9M9 5l3 3-3 3"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 16 16"><path d="M2.5 5.5L8 2.8l5.5 2.7L8 8.2z"/><path d="M2.5 8.3L8 11l5.5-2.7"/><path d="M2.5 11L8 13.7l5.5-2.7"/></symbol>
+</svg>
+
+<div class="intro">
+  <h1>Entwurf: die lokale App</h1>
+  <p>Hell und ruhig, ohne Markenfarben. Drei Ansichten: die Übersicht, eine Themenseite aus deiner eigenen Wiki und die Freigabe von Inhalten fürs Team-Wiki. Name und Inhalte sind Platzhalter.</p>
+</div>
+
+<!-- ============ 1 · ÜBERSICHT ============ -->
+<div class="view-label">Ansicht 1<span>Übersicht</span></div>
+<div class="window">
+  <aside class="side">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="brand"><div class="logo"><svg><use href="#i-layers"/></svg></div><div><b>Knowledge</b><small>Arbeitstitel · lokal</small></div></div>
+    <nav class="nav">
+      <a class="on"><svg><use href="#i-grid"/></svg>Übersicht</a>
+      <a><svg><use href="#i-doc"/></svg>Themen<span class="count">42</span></a>
+      <a><svg><use href="#i-chat"/></svg>Chats<span class="count">762</span></a>
+      <a><svg><use href="#i-check"/></svg>Freigaben<span class="badge">3</span></a>
+      <div class="nav-h">Wikis</div>
+      <a><svg><use href="#i-lock"/></svg>Meine Wiki</a>
+      <a><svg><use href="#i-team"/></svg>Team · Plattform</a>
+      <div class="nav-h">System</div>
+      <a><svg><use href="#i-in"/></svg>Quellen</a>
+      <a><svg><use href="#i-set"/></svg>Einstellungen</a>
+    </nav>
+    <div class="side-foot"><span class="dot"></span>Alles aktuell · vor 2 Std.</div>
+  </aside>
+  <main class="main">
+    <div class="top">
+      <div><div class="eyebrow">Montag, 10. November</div><h2>Übersicht</h2></div>
+      <div class="tools"><div class="search"><svg><use href="#i-search"/></svg>Themen und Chats durchsuchen</div><button class="btn primary">Jetzt aktualisieren</button></div>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="k">Chats</div><div class="v">762</div><div class="s">+14 diese Woche</div></div>
+      <div class="stat"><div class="k">Themen mit Seite</div><div class="v">42</div><div class="s">3 neu seit letztem Lauf</div></div>
+      <div class="stat hl"><div class="k">Freigaben</div><div class="v">3</div><div class="s">warten auf dich</div></div>
+      <div class="stat"><div class="k">Nächster Lauf</div><div class="v">Mo</div><div class="s">17. Nov., 06:00</div></div>
+    </div>
+    <div class="cols">
+      <div class="card">
+        <div class="card-h"><h3>Zuletzt geändert</h3><a>Alle Themen</a></div>
+        <div class="row"><div class="grow"><div class="t">Reverse Proxy<span class="chip">Homelab</span></div><div class="d">Stand geändert: Caddy ersetzt nginx</div></div><div class="when">heute</div></div>
+        <div class="row"><div class="grow"><div class="t">Backup-Strategie<span class="chip">Homelab</span></div><div class="d">Zwei neue Entscheidungen, eine verworfen</div></div><div class="when">gestern</div></div>
+        <div class="row"><div class="grow"><div class="t">Themenschicht<span class="chip">KI</span><span class="chip blue">neu</span></div><div class="d">Neue Seite aus 3 Chats seit dem 27. Okt.</div></div><div class="when">8. Nov.</div></div>
+        <div class="row"><div class="grow"><div class="t">Hochbeet<span class="chip">Garten</span></div><div class="d">Verlauf ergänzt, Stand unverändert</div></div><div class="when">6. Nov.</div></div>
+        <div class="row"><div class="grow"><div class="t">Sauerteig<span class="chip">Backen</span></div><div class="d">Stand geändert: Anstellgut jetzt mit Roggen</div></div><div class="when">2. Nov.</div></div>
+      </div>
+      <div class="stack">
+        <div class="card">
+          <div class="card-h"><h3>Quellen</h3><a>Verwalten</a></div>
+          <div class="row"><div class="src">CC</div><div class="grow"><div class="t">Claude Code</div><div class="d">automatisch, von diesem Rechner</div></div><div class="ok"><span class="dot"></span>9 neu</div></div>
+          <div class="row"><div class="src">C</div><div class="grow"><div class="t">claude.ai</div><div class="d">Export vom 8. Nov.</div></div><div class="ok"><span class="dot"></span>5 neu</div></div>
+          <div class="row"><div class="src">G</div><div class="grow"><div class="t">ChatGPT</div><div class="d">Export vom 21. Feb.</div></div><div class="ok"><span class="dot" style="background:#c7c7cc"></span>alt</div></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>Wikis</h3></div>
+          <div class="row"><div class="ico"><svg><use href="#i-lock"/></svg></div><div class="grow"><div class="t">Meine Wiki</div><div class="d">GitLab · privates Projekt</div></div><div class="ok"><span class="dot"></span>synchron</div></div>
+          <div class="row"><div class="ico"><svg><use href="#i-team"/></svg></div><div class="grow"><div class="t">Team · Plattform</div><div class="d">GitLab · 6 Mitglieder</div></div><div class="ok">2 von dir</div></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ============ 2 · THEMENSEITE ============ -->
+<div class="view-label">Ansicht 2<span>Themenseite in deiner Wiki</span></div>
+<div class="window">
+  <aside class="side">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="brand"><div class="logo"><svg><use href="#i-layers"/></svg></div><div><b>Knowledge</b><small>Arbeitstitel · lokal</small></div></div>
+    <nav class="nav">
+      <a><svg><use href="#i-grid"/></svg>Übersicht</a>
+      <a class="on"><svg><use href="#i-doc"/></svg>Themen<span class="count">42</span></a>
+      <a><svg><use href="#i-chat"/></svg>Chats<span class="count">762</span></a>
+      <a><svg><use href="#i-check"/></svg>Freigaben<span class="badge">3</span></a>
+      <div class="nav-h">Wikis</div>
+      <a><svg><use href="#i-lock"/></svg>Meine Wiki</a>
+      <a><svg><use href="#i-team"/></svg>Team · Plattform</a>
+      <div class="nav-h">System</div>
+      <a><svg><use href="#i-in"/></svg>Quellen</a>
+      <a><svg><use href="#i-set"/></svg>Einstellungen</a>
+    </nav>
+    <div class="side-foot"><span class="dot"></span>Alles aktuell · vor 2 Std.</div>
+  </aside>
+  <main class="main">
+    <div class="crumbs">Themen › <b>Homelab</b> › Reverse Proxy</div>
+    <h2>Reverse Proxy</h2>
+    <div class="meta"><span class="chip">Synthese aus 9 Chats</span><span class="chip">seit 12. Sep.</span><span class="chip green">aktiv</span><span class="chip">aktualisiert heute</span></div>
+    <div class="page">
+      <div>
+        <div class="now">
+          <h4>Aktueller Stand</h4>
+          <ul>
+            <li><span>Caddy ersetzt nginx als Reverse Proxy für alle Dienste.</span><span class="date">10. Nov.</span></li>
+            <li><span>TLS über die interne CA, Zertifikate laufen 90 Tage.</span><span class="date">28. Okt.</span></li>
+            <li><span>Das Gedächtnis ist unter dem Pfad /memory erreichbar, nicht über einen eigenen Port.</span><span class="date">10. Nov.</span></li>
+          </ul>
+        </div>
+        <div class="sec">
+          <h4>Geltende Entscheidungen</h4>
+          <ul>
+            <li>Ein Proxy für alle Dienste statt eines Ports pro Dienst.<span class="date">12. Sep.</span></li>
+            <li>Konfiguration als Datei im Repo, nicht über eine Web-Oberfläche.<span class="date">3. Nov.</span></li>
+          </ul>
+        </div>
+        <div class="sec">
+          <h4>Verworfen</h4>
+          <ul>
+            <li class="gone"><span><s>Traefik</s> – Konfiguration über Labels zu unübersichtlich.</span><span class="date">5. Okt.</span></li>
+            <li class="gone"><span><s>nginx behalten</s> – Zertifikatserneuerung zu umständlich.</span><span class="date">10. Nov.</span></li>
+          </ul>
+        </div>
+        <div class="sec">
+          <h4>Verlauf</h4>
+          <ul class="timeline">
+            <li><span class="when">10. Nov.</span><span>Wechsel von nginx auf Caddy abgeschlossen.</span></li>
+            <li><span class="when">28. Okt.</span><span>Interne CA eingeführt, vorher selbstsignierte Zertifikate.</span></li>
+            <li><span class="when">5. Okt.</span><span>Traefik ausprobiert und verworfen.</span></li>
+          </ul>
+        </div>
+      </div>
+      <div class="rail">
+        <div class="card team">
+          <div style="display:flex;align-items:center;gap:8px"><div class="ico"><svg><use href="#i-team"/></svg></div><b style="font-size:13px">Team-Wiki</b></div>
+          <p>Noch nicht geteilt. Du entscheidest, was davon ins Team-Wiki „Plattform“ geht.</p>
+          <button class="btn plain" style="width:100%">Für das Team vorschlagen</button>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>Quellen</h3><a>Alle 9</a></div>
+          <div class="mini"><span>Caddy statt nginx?</span><span>10. Nov.</span></div>
+          <div class="mini"><span>Interne CA aufsetzen</span><span>28. Okt.</span></div>
+          <div class="mini"><span>Traefik-Labels debuggen</span><span>5. Okt.</span></div>
+          <div class="mini"><span>Homelab-Ports aufräumen</span><span>12. Sep.</span></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>Unterthemen</h3></div>
+          <div class="mini"><span>TLS-Zertifikate</span><span>4 Chats</span></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ============ 3 · FREIGABE ============ -->
+<div class="view-label">Ansicht 3<span>Freigabe fürs Team-Wiki</span></div>
+<div class="window">
+  <aside class="side">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="brand"><div class="logo"><svg><use href="#i-layers"/></svg></div><div><b>Knowledge</b><small>Arbeitstitel · lokal</small></div></div>
+    <nav class="nav">
+      <a><svg><use href="#i-grid"/></svg>Übersicht</a>
+      <a><svg><use href="#i-doc"/></svg>Themen<span class="count">42</span></a>
+      <a><svg><use href="#i-chat"/></svg>Chats<span class="count">762</span></a>
+      <a class="on"><svg><use href="#i-check"/></svg>Freigaben<span class="badge">3</span></a>
+      <div class="nav-h">Wikis</div>
+      <a><svg><use href="#i-lock"/></svg>Meine Wiki</a>
+      <a><svg><use href="#i-team"/></svg>Team · Plattform</a>
+      <div class="nav-h">System</div>
+      <a><svg><use href="#i-in"/></svg>Quellen</a>
+      <a><svg><use href="#i-set"/></svg>Einstellungen</a>
+    </nav>
+    <div class="side-foot"><span class="dot"></span>Alles aktuell · vor 2 Std.</div>
+  </aside>
+  <main class="main">
+    <div class="top">
+      <div><div class="eyebrow">3 Vorschläge warten</div><h2>Freigaben</h2></div>
+      <div class="tools"><button class="btn plain">Alle ansehen</button></div>
+    </div>
+    <div class="split">
+      <div class="queue">
+        <div class="q on">
+          <div class="t">Backup-Strategie</div>
+          <div class="d">2 Änderungen im aktuellen Stand</div>
+          <div class="to"><svg><use href="#i-arrow"/></svg>Team · Plattform</div>
+        </div>
+        <div class="q">
+          <div class="t">Reverse Proxy</div>
+          <div class="d">Neue Seite, 3 Aussagen</div>
+          <div class="to"><svg><use href="#i-arrow"/></svg>Team · Plattform</div>
+        </div>
+        <div class="q">
+          <div class="t">Port des Rerankers</div>
+          <div class="d">Neuer Fakt: 30009</div>
+          <div class="to"><svg><use href="#i-arrow"/></svg>Facts-Wiki</div>
+        </div>
+      </div>
+      <div class="detail">
+        <h3>Backup-Strategie</h3>
+        <div class="target">Ziel: <b>Team-Wiki „Plattform“</b> · Abschnitt „Aktueller Stand“</div>
+        <div class="note"><svg><use href="#i-lock"/></svg><span>Geteilt wird nur der Text unten. Deine Chats und deine eigene Wiki bleiben privat; im Team-Wiki stehen die Quellen nur als Datum, ohne Link.</span></div>
+        <div class="diff">
+          <div class="h">Änderung am Team-Wiki</div>
+          <div class="l del"><span>Nächtliches Backup per rsync auf das NAS.</span><span class="date">14. Aug.</span></div>
+          <div class="l add"><span>Nächtliches Backup mit restic, verschlüsselt, auf NAS und extern.</span><span class="date">9. Nov.</span></div>
+          <div class="l add"><span>Wiederherstellung wird monatlich an einer Stichprobe geprüft.</span><span class="date">9. Nov.</span></div>
+        </div>
+        <div class="basis">Grundlage: 3 deiner Chats zwischen 2. und 9. November.</div>
+        <div class="actions">
+          <div class="check"><span class="box"><svg viewBox="0 0 10 10"><path d="M2 5.2l2 2 4-4.4"/></svg></span>Bei Änderungen an diesem Thema wieder fragen</div>
+          <div class="r"><button class="btn plain">Ablehnen</button><button class="btn plain">Bearbeiten</button><button class="btn primary">Freigeben</button></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+</body>
+</html>

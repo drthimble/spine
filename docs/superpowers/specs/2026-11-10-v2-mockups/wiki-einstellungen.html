@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entwurf: Wikis und Freigabe</title>
+<style>
+:root{
+  --win:#ffffff; --side:#f6f6f8; --line:#e5e5ea; --line2:#eeeef1;
+  --text:#1d1d1f; --muted:#6e6e73; --faint:#8e8e93; --accent:#0071e3; --accent-soft:#eef5fe;
+  --green:#34c759; --green-soft:#ebf8ef; --chip:#f2f2f5;
+}
+*{box-sizing:border-box}
+body{margin:0;background:linear-gradient(180deg,#fbfbfd 0%,#eff0f3 100%);color:var(--text);
+  font:14px/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",Helvetica,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased;padding:40px 24px 90px}
+.intro,.view-label{max-width:1120px;margin-left:auto;margin-right:auto}
+.intro h1{font-size:30px;letter-spacing:-.025em;margin:0 0 6px;font-weight:600}
+.intro p{color:var(--muted);margin:0;font-size:15px;max-width:760px}
+.view-label{margin-top:52px;margin-bottom:14px;font-size:12px;letter-spacing:.07em;text-transform:uppercase;color:var(--faint);font-weight:600}
+.view-label span{color:var(--text);letter-spacing:0;text-transform:none;font-size:15px;font-weight:600;margin-left:8px}
+.window{max-width:1120px;margin:0 auto;background:var(--win);border-radius:14px;overflow:hidden;
+  box-shadow:0 0 0 .5px rgba(0,0,0,.13),0 24px 60px -16px rgba(0,0,0,.20),0 2px 6px rgba(0,0,0,.04);
+  display:grid;grid-template-columns:232px 1fr;min-height:560px}
+.side{background:var(--side);border-right:1px solid var(--line);padding:14px 12px;display:flex;flex-direction:column}
+.lights{display:flex;gap:8px;padding:4px 6px 20px}
+.lights i{width:12px;height:12px;border-radius:50%;display:block}
+.lights i:nth-child(1){background:#ff5f57}.lights i:nth-child(2){background:#febc2e}.lights i:nth-child(3){background:#28c840}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px 18px}
+.logo{width:30px;height:30px;border-radius:8px;background:linear-gradient(145deg,#fff,#e8e8ed);box-shadow:inset 0 0 0 .5px rgba(0,0,0,.14),0 1px 2px rgba(0,0,0,.06);display:grid;place-items:center}
+.logo svg{width:17px;height:17px;stroke:#1d1d1f;fill:none;stroke-width:1.5;stroke-linejoin:round}
+.brand b{font-size:14px;font-weight:600;display:block}
+.brand small{display:block;color:var(--faint);font-size:11px}
+.nav a{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;color:var(--text);text-decoration:none;font-size:13.5px}
+.nav a.on{background:rgba(0,0,0,.065);font-weight:500}
+.nav svg{width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.nav .badge{margin-left:auto;background:var(--accent);color:#fff;font-size:11px;font-weight:600;border-radius:10px;padding:0 7px;line-height:18px}
+.nav .count{margin-left:auto;color:var(--faint);font-size:12px}
+.nav-h{font-size:11px;color:var(--faint);font-weight:600;padding:18px 10px 6px}
+.side-foot{margin-top:auto;padding:12px 10px 4px;border-top:1px solid var(--line);font-size:12px;color:var(--muted);display:flex;align-items:center;gap:8px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--green);display:inline-block;flex:none}
+.main{padding:26px 36px 32px;min-width:0}
+.top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:18px}
+.eyebrow{font-size:13px;color:var(--muted)}
+h2{font-size:26px;letter-spacing:-.022em;margin:2px 0 0;font-weight:600}
+.btn{border:0;border-radius:980px;padding:7px 16px;font:inherit;font-size:13px;font-weight:500;white-space:nowrap}
+.btn.primary{background:var(--accent);color:#fff}
+.btn.plain{background:var(--chip);color:var(--text)}
+.chip{display:inline-block;background:var(--chip);color:var(--muted);border-radius:6px;font-size:11.5px;padding:2px 8px;font-weight:500}
+.chip.blue{background:var(--accent-soft);color:var(--accent)}
+.ico{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;background:var(--chip);flex:none}
+.ico svg{width:16px;height:16px;stroke:#3a3a3c;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+
+.tabs{display:inline-flex;background:var(--chip);border-radius:9px;padding:2px;margin-bottom:20px}
+.tabs span{padding:5px 14px;border-radius:7px;font-size:13px;color:var(--muted)}
+.tabs span.on{background:#fff;color:var(--text);font-weight:500;box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 .5px rgba(0,0,0,.06)}
+
+.wikis{display:grid;gap:14px}
+.wiki{border:1px solid var(--line2);border-radius:12px;background:#fff;min-width:0}
+.wiki-h{display:flex;align-items:center;gap:12px;padding:14px 16px}
+.wiki-h .grow{flex:1;min-width:0}
+.wiki-h b{font-size:14px;font-weight:600}
+.wiki-h .where{font-size:12.5px;color:var(--muted)}
+.status{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line2)}
+.f{padding:12px 16px;border-left:1px solid var(--line2);min-width:0}
+.f:first-child{border-left:0}
+.f .k{font-size:11.5px;color:var(--faint);font-weight:600;margin-bottom:7px}
+.seg{display:inline-flex;background:var(--chip);border-radius:8px;padding:2px}
+.seg span{padding:4px 11px;border-radius:6px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+.seg span.on{background:#fff;color:var(--text);font-weight:500;box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 .5px rgba(0,0,0,.06)}
+.f .chips{display:flex;gap:5px;flex-wrap:wrap}
+.f .hint{font-size:12px;color:var(--faint);margin-top:6px}
+.add{margin-top:14px;color:var(--accent);font-size:13px;font-weight:500}
+.toml{margin-top:18px;display:flex;gap:10px;align-items:flex-start;font-size:12.5px;color:var(--muted);background:#fafafc;border:1px solid var(--line2);border-radius:10px;padding:10px 12px}
+.toml code{font:12px ui-monospace,"SF Mono",Menlo,monospace;background:var(--chip);border-radius:5px;padding:1px 5px;color:#3a3a3c}
+
+.pair{max-width:1120px;margin:0 auto;display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.bar{background:#fff;border-radius:14px;box-shadow:0 0 0 .5px rgba(0,0,0,.13),0 16px 40px -18px rgba(0,0,0,.18);padding:18px 20px;min-width:0}
+.bar .lbl{font-size:11.5px;color:var(--faint);font-weight:600;letter-spacing:.05em;text-transform:uppercase}
+.bar h3{margin:6px 0 4px;font-size:16px;font-weight:600;letter-spacing:-.01em}
+.bar p{margin:0 0 16px;color:var(--muted);font-size:13px}
+.bar .r{display:flex;gap:8px;justify-content:flex-end}
+.after{margin-top:14px;padding-top:12px;border-top:1px solid var(--line2);display:flex;justify-content:space-between;align-items:center;font-size:13px}
+.after .t{font-weight:500}
+
+@media (max-width:1020px){
+  .window{grid-template-columns:200px 1fr}
+  .fields{grid-template-columns:1fr}
+  .f{border-left:0;border-top:1px solid var(--line2)}
+  .f:first-child{border-top:0}
+  .pair{grid-template-columns:1fr}
+}
+@media (max-width:760px){
+  body{padding:24px 16px 60px}
+  .window{grid-template-columns:1fr}
+  .side{display:none}
+  .main{padding:20px}
+}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-grid" viewBox="0 0 16 16"><rect x="2" y="2" width="5" height="5" rx="1.3"/><rect x="9" y="2" width="5" height="5" rx="1.3"/><rect x="2" y="9" width="5" height="5" rx="1.3"/><rect x="9" y="9" width="5" height="5" rx="1.3"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 16 16"><path d="M3.5 2h6l3 3v9h-9z"/><path d="M5.8 7.5h4.4M5.8 10h4.4"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 16 16"><path d="M2.5 3.5h11v7.2h-6.2l-3 2.4v-2.4H2.5z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.7"/><path d="M5.6 8.2l1.7 1.7 3.2-3.5"/></symbol>
+  <symbol id="i-in" viewBox="0 0 16 16"><path d="M8 2.5v7M5 6.6l3 3 3-3"/><path d="M2.5 10.5v3h11v-3"/></symbol>
+  <symbol id="i-set" viewBox="0 0 16 16"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle cx="6" cy="4.5" r="1.5" fill="#f6f6f8"/><circle cx="10.5" cy="8" r="1.5" fill="#f6f6f8"/><circle cx="5" cy="11.5" r="1.5" fill="#f6f6f8"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.6"/><path d="M5.5 7V5.2a2.5 2.5 0 015 0V7"/></symbol>
+  <symbol id="i-team" viewBox="0 0 16 16"><circle cx="6" cy="6" r="2.2"/><path d="M2.4 13c.4-2.2 1.8-3.4 3.6-3.4s3.2 1.2 3.6 3.4"/><circle cx="11.2" cy="6.4" r="1.8"/><path d="M10.8 9.7c1.6 0 2.6 1 2.9 3.3"/></symbol>
+  <symbol id="i-book" viewBox="0 0 16 16"><path d="M3 3.2c1.8-.6 3.5-.4 5 .8 1.5-1.2 3.2-1.4 5-.8v9.6c-1.8-.6-3.5-.4-5 .8-1.5-1.2-3.2-1.4-5-.8z"/><path d="M8 4v9.6"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 16 16"><path d="M2.5 5.5L8 2.8l5.5 2.7L8 8.2z"/><path d="M2.5 8.3L8 11l5.5-2.7"/><path d="M2.5 11L8 13.7l5.5-2.7"/></symbol>
+  <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 2h5.5L12 4.5V14H4z"/><path d="M6 8h4M6 10.5h4"/></symbol>
+</svg>
+
+<div class="intro">
+  <h1>Entwurf: Wikis und ihre Schreibregeln</h1>
+  <p>Jede Wiki hat zwei Schalter wie im knowledge-proxy: wie geschrieben wird (direkt oder als Merge Request) und ob du vorher freigibst. Dazu, welche Bereiche hineingehen.</p>
+</div>
+
+<div class="view-label">Ansicht 4<span>Einstellungen · Wikis</span></div>
+<div class="window">
+  <aside class="side">
+    <div class="lights"><i></i><i></i><i></i></div>
+    <div class="brand"><div class="logo"><svg><use href="#i-layers"/></svg></div><div><b>Knowledge</b><small>Arbeitstitel · lokal</small></div></div>
+    <nav class="nav">
+      <a><svg><use href="#i-grid"/></svg>Übersicht</a>
+      <a><svg><use href="#i-doc"/></svg>Themen<span class="count">42</span></a>
+      <a><svg><use href="#i-chat"/></svg>Chats<span class="count">762</span></a>
+      <a><svg><use href="#i-check"/></svg>Freigaben<span class="badge">3</span></a>
+      <div class="nav-h">Wikis</div>
+      <a><svg><use href="#i-lock"/></svg>Meine Wiki</a>
+      <a><svg><use href="#i-team"/></svg>Team · Plattform</a>
+      <div class="nav-h">System</div>
+      <a><svg><use href="#i-in"/></svg>Quellen</a>
+      <a class="on"><svg><use href="#i-set"/></svg>Einstellungen</a>
+    </nav>
+    <div class="side-foot"><span class="dot"></span>Alles aktuell · vor 2 Std.</div>
+  </aside>
+  <main class="main">
+    <div class="top">
+      <div><div class="eyebrow">Einstellungen</div><h2>Wikis</h2></div>
+    </div>
+    <div class="tabs"><span class="on">Wikis</span><span>Quellen</span><span>Sprachmodell</span><span>Zeitplan</span></div>
+    <div class="wikis">
+      <div class="wiki">
+        <div class="wiki-h"><div class="ico"><svg><use href="#i-lock"/></svg></div><div class="grow"><b>Meine Wiki</b><div class="where">GitLab · privates Projekt</div></div><div class="status"><span class="dot"></span>synchron</div></div>
+        <div class="fields">
+          <div class="f"><div class="k">Schreiben</div><div class="seg"><span class="on">Direkt</span><span>Merge Request</span></div></div>
+          <div class="f"><div class="k">Freigabe</div><div class="seg"><span class="on">Automatisch</span><span>Durch mich</span></div></div>
+          <div class="f"><div class="k">Inhalt</div><div class="chips"><span class="chip">Alle Bereiche</span></div></div>
+        </div>
+      </div>
+      <div class="wiki">
+        <div class="wiki-h"><div class="ico"><svg><use href="#i-team"/></svg></div><div class="grow"><b>Team · Plattform</b><div class="where">GitLab · gemeinsames Projekt · 6 Mitglieder</div></div><div class="status">2 Merge Requests offen</div></div>
+        <div class="fields">
+          <div class="f"><div class="k">Schreiben</div><div class="seg"><span>Direkt</span><span class="on">Merge Request</span></div><div class="hint">Direkt geht nur, wenn das Projekt es erlaubt.</div></div>
+          <div class="f"><div class="k">Freigabe</div><div class="seg"><span>Automatisch</span><span class="on">Durch mich</span></div></div>
+          <div class="f"><div class="k">Inhalt</div><div class="chips"><span class="chip blue">Homelab</span><span class="chip blue">KI</span></div></div>
+        </div>
+      </div>
+      <div class="wiki">
+        <div class="wiki-h"><div class="ico"><svg><use href="#i-book"/></svg></div><div class="grow"><b>Facts-Wiki</b><div class="where">Forgejo · kuratiert</div></div><div class="status">1 Pull Request offen</div></div>
+        <div class="fields">
+          <div class="f"><div class="k">Schreiben</div><div class="seg"><span>Direkt</span><span class="on">Pull Request</span></div></div>
+          <div class="f"><div class="k">Freigabe</div><div class="seg"><span>Automatisch</span><span class="on">Durch mich</span></div></div>
+          <div class="f"><div class="k">Inhalt</div><div class="chips"><span class="chip">Nur harte Fakten</span></div><div class="hint">Ports, Pfade, Versionen</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="add">+ Wiki hinzufügen</div>
+    <div class="toml"><div class="ico" style="width:24px;height:24px;border-radius:6px"><svg style="width:13px;height:13px"><use href="#i-file"/></svg></div><span>Gespeichert in <code>spine.toml</code>, je Wiki ein <code>[[sink]]</code>-Eintrag. Die Datei bleibt maßgeblich, du kannst sie weiter von Hand bearbeiten.</span></div>
+  </main>
+</div>
+
+<div class="view-label">Ansicht 5<span>Freigabe, je nach Schreibregel des Ziels</span></div>
+<div class="pair">
+  <div class="bar">
+    <div class="lbl">Ziel schreibt direkt</div>
+    <h3>Backup-Strategie → Team · Plattform</h3>
+    <p>Wird nach deiner Freigabe sofort in die Team-Wiki geschrieben.</p>
+    <div class="r"><button class="btn plain">Ablehnen</button><button class="btn plain">Bearbeiten</button><button class="btn primary">Freigeben</button></div>
+  </div>
+  <div class="bar">
+    <div class="lbl">Ziel nimmt nur Merge Requests</div>
+    <h3>Backup-Strategie → Team · Plattform</h3>
+    <p>Wird als Merge Request eingereicht. Übernommen wird es erst, wenn jemand im Team zustimmt.</p>
+    <div class="r"><button class="btn plain">Ablehnen</button><button class="btn plain">Bearbeiten</button><button class="btn primary">Als Merge Request einreichen</button></div>
+    <div class="after"><span class="t">Reverse Proxy</span><span class="chip">eingereicht · !14 offen</span></div>
+  </div>
+</div>
+
+</body>
+</html>
