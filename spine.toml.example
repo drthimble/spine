@@ -56,14 +56,14 @@ api_key  = "YOUR_TOKEN_HERE"             # optional; omit for an unauthenticated
 async_sources = ["claude-code"]
 timeout = 120                            # per-upsert HTTP timeout in seconds (default 120)
 # Routing by area (optional, per sink). A `tags` include-filter pushes only conversations whose
-# enrichment carries one of these areas; it must name areas of the [enrich] area list (below),
-# else `sync` reports this sink as a config error and skips it. A conversation is held back until
-# its enrichment is current (made from the chat as it is now), so the advance-only cursor can't
-# mis-route it permanently; it waits on the retry list. A filter needs [enrich]: without it,
-# `sync` reports this sink as a config error and skips it. A Hindsight sink also waits for a
-# current enrichment (it attaches the areas as tags) whenever [enrich] is configured. After a
-# re-enrichment of unchanged chats (`spine enrich --all`, a changed area list), bring the new
-# areas to a sink with `spine sync --replay --sink NAME`.
+# enrichment carries one of these areas. A conversation is held back until its enrichment is
+# current (made from the chat as it is now), so the advance-only cursor can't mis-route it
+# permanently; it waits on the retry list. A Hindsight sink also waits for a current enrichment
+# (it attaches the areas as tags) whenever [enrich] is configured. A filter needs [enrich] and
+# must name areas of its area list (below): otherwise `sync` reports this sink as a config error
+# and skips it, and the other sinks still run. A changed area list (or `language`, or model)
+# re-enriches nothing by itself: run `spine enrich --all`, then bring the new areas to a sink
+# with `spine sync --replay --sink NAME`.
 # tags = ["medai"]                        # only conversations in the medai area; needs [enrich]
 # include_untagged = false                # with `tags`: also push conversations without areas
 
@@ -111,36 +111,21 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # approval    = "manual"   # only chats approved with `spine approve` reach this bank
 # with_author = true       # puts the top-level `author` into each document's context
 
-# Optional: LLM tagging (run `spine tag`, or pass --tag to run/ingest/import).
-# Computes coarse domain tags once in the Spine and caches them; sync does not read them (the
-# tags a sink receives are the areas of the [enrich] enrichment below).
-# The classifier requests a structured-output schema (response_format) that constrains the
-# model to valid JSON and on-taxonomy tags, so the endpoint must support structured outputs
-# (Ollama, llama.cpp, ...). Use a capable instruct model: qwen2.5:14b-instruct works well;
-# 7B-Q4 and smaller emit too few / wrong tags. After changing `model`, re-tag with `tag --all`
-# (the model is not part of the staleness check, so a normal run skips already-tagged docs).
-# [tagger]
-# taxonomy = "tags.txt"                 # path to the tag-list file (relative to the config file's directory)
-# base_url = "http://localhost:11434/v1"  # OpenAI-compatible / litellm endpoint
-# model = "qwen2.5:14b-instruct"
-# api_key = ""                          # optional bearer token
-# min_confidence = 0.5                  # read-time: attach tags at/above this confidence (0-confidence tags are never stored)
-# max_tags = 3                          # read-time: keep at most N tags (by confidence)
-# max_chars = 4000                      # prefix budget sent to the classifier
-
 # Optional: LLM enrichment. One call per chat (the whole chat, one model) against an
 # OpenAI-compatible endpoint yields its title, areas, topics, summary and facts. JSON keys and
-# slugs stay English; all prose is written in `language`. With [enrich] configured, a sink that
-# uses or needs the enrichment (Hindsight; any sink with a `tags` filter) waits until a chat's
-# enrichment is current, and a delivery carries the chat's areas as its tags. Leave the whole
-# block out for the non-LLM mode: nothing waits, and a sink with a `tags` filter is a config error.
+# slugs stay English; all prose is written in `language`. `spine enrich` (and `--enrich` on
+# run/ingest/import) enriches with this block; there are no CLI flags for it. With [enrich]
+# configured, a sink that uses or needs the enrichment (Hindsight; any sink with a `tags` filter)
+# waits until a chat's enrichment is current, and a delivery carries the chat's areas as its tags.
+# Leave the whole block out for the non-LLM mode: nothing is enriched (`spine enrich` says so),
+# nothing waits, and a sink with a `tags` filter is a config error.
 # [enrich]
 # base_url = "http://localhost:4000/v1"   # OpenAI-compatible endpoint (a LiteLLM proxy, vLLM, Ollama, ...)
-# model    = "qwen3-32b"                  # the model name the endpoint expects
+# model    = "qwen3-32b"                  # the model name the endpoint expects; after a change only `spine enrich --all` re-enriches
 # areas    = "areas.txt"                  # the area list (see areas.txt.example), relative to the config file's directory
 # provider = "openai"                     # LLM adapter (default "openai": any OpenAI-compatible /chat/completions)
 # api_key  = "YOUR_LLM_KEY_HERE"          # optional bearer token; omit for an open endpoint
-# language = "German"                     # language of all prose (default German); changing it later means re-enriching every chat
+# language = "German"                     # language of all prose (default German); after a change: `spine enrich --all`, then `spine sync --replay --sink NAME`
 # Input budget per call, in tokens. Set it to the model's context minus twice max_output_tokens
 # (room for one repair round) minus about 4K for the prompt, e.g. 262144 - 2 * 8192 - 4096 = 241664
 # for a 256K-context model. A chat is sized without a tokenizer as characters / 3 (conservative:

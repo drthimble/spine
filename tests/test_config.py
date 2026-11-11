@@ -54,16 +54,6 @@ def test_absolute_and_tilde_db_not_reanchored(tmp_path):
     assert expanded == str(Path("~/x.db").expanduser())   # ~ expanded, not anchored
 
 
-def test_relative_taxonomy_anchored_to_config_dir(tmp_path):
-    p = _write(tmp_path, '[tagger]\ntaxonomy = "tags.txt"\n')
-    assert load_config(p).tagger.taxonomy == str(p.resolve().parent / "tags.txt")
-
-
-def test_absolute_taxonomy_not_reanchored(tmp_path):
-    p = _write(tmp_path, '[tagger]\ntaxonomy = "/abs/tags.txt"\n')
-    assert load_config(p).tagger.taxonomy == "/abs/tags.txt"
-
-
 def test_missing_file_raises(tmp_path):
     with pytest.raises(ConfigError, match="not found"):
         load_config(tmp_path / "nope.toml")
@@ -147,39 +137,6 @@ provider = "hindsight"
 """)
     cfg = load_config(p)
     assert cfg.sinks["main"].async_sources == () and cfg.sinks["main"].timeout is None
-
-
-def test_load_tagger_config(tmp_path):
-    p = _write(tmp_path, """
-[tagger]
-taxonomy = "tags.txt"
-base_url = "http://local:11434/v1"
-model = "qwen2.5:3b"
-api_key = "tok"
-min_confidence = 0.5
-max_tags = 3
-max_chars = 2000
-""")
-    from spine.config import TaggerConfig
-    cfg = load_config(p)
-    assert cfg.tagger == TaggerConfig(
-        taxonomy=str(p.resolve().parent / "tags.txt"), base_url="http://local:11434/v1",
-        model="qwen2.5:3b", api_key="tok", min_confidence=0.5, max_tags=3, max_chars=2000)
-
-
-def test_tagger_optional_and_defaults(tmp_path):
-    p = _write(tmp_path, '[tagger]\ntaxonomy = "tags.txt"\n')
-    cfg = load_config(p)
-    assert cfg.tagger.taxonomy == str(p.resolve().parent / "tags.txt")
-    assert cfg.tagger.min_confidence == 0.0 and cfg.tagger.max_tags is None
-    # absent section -> None
-    assert load_config(_write(tmp_path, 'db = "x.db"\n')).tagger is None
-
-
-def test_tagger_rejects_bad_min_confidence(tmp_path):
-    p = _write(tmp_path, '[tagger]\nmin_confidence = 2.0\n')
-    with pytest.raises(ConfigError, match="min_confidence"):
-        load_config(p)
 
 
 from spine.config import resolve_routing
@@ -366,17 +323,15 @@ def test_unknown_top_level_key_is_an_error(tmp_path):
     with pytest.raises(ConfigError) as exc:
         load_config(p)
     assert str(exc.value) == ("unknown top-level key(s): approval; "
-                              "valid: author, db, enrich, knowledge, sink, tagger")
+                              "valid: author, db, enrich, knowledge, sink")
 
 
-def test_sink_key_that_lands_in_tagger_is_an_error(tmp_path):
-    # Written below a following [tagger] header, TOML puts `approval` into [tagger].
-    p = _write(tmp_path, '[[sink]]\nname = "team"\n\n[tagger]\ntaxonomy = "tags.txt"\n'
-                         'approval = "manual"\n')
+def test_old_tagger_block_is_an_unknown_key(tmp_path):
+    p = _write(tmp_path, '[tagger]\nmodel = "m"\n')
     with pytest.raises(ConfigError) as exc:
         load_config(p)
-    assert str(exc.value) == ("[tagger]: unknown key(s): approval; valid: api_key, base_url, "
-                              "max_chars, max_tags, min_confidence, model, taxonomy, timeout")
+    assert str(exc.value) == ("unknown top-level key(s): tagger; "
+                              "valid: author, db, enrich, knowledge, sink")
 
 
 def test_unknown_knowledge_key_is_an_error(tmp_path):
@@ -412,7 +367,6 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     cfg = load_config(_write(tmp_path, text))
     assert list(cfg.sinks) == ["main", "radar", "med", "team"]
     assert cfg.sinks["team"].approval == "manual" and cfg.author == "Your Name"
-    assert cfg.tagger is not None and cfg.tagger.max_tags == 3
     e = cfg.enrich
     assert e is not None and e.areas == str(tmp_path / "areas.txt")
     assert (e.provider, e.language, e.max_input_tokens, e.max_output_tokens, e.timeout) == (
@@ -550,7 +504,7 @@ _ENRICH_VALID = ("api_key, areas, base_url, extra_body, language, max_input_toke
 
 
 def test_enrich_unknown_key_is_an_error(tmp_path):
-    # max_chars is the [tagger] key; [enrich] sizes its input in tokens.
+    # A character budget is no key: [enrich] sizes its input in tokens.
     assert (_config_error(tmp_path, _enrich_block(max_chars="4000"))
             == f"[enrich]: unknown key(s): max_chars; valid: {_ENRICH_VALID}")
 

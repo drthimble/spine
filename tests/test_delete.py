@@ -12,7 +12,6 @@ from spine.schema import RawEvent, finalize
 from spine.sink.base import FakeSink
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
-from spine.tagger.store import TagStore
 from tests.enrich_helpers import put_enrichment
 
 FIX = Path("tests/fixtures/perplexity")
@@ -130,19 +129,6 @@ def test_v1_database_fails_loudly(tmp_path):                            # Review
     log.close()
 
 
-def test_delete_prunes_the_chats_tags(tmp_path):
-    log, sink = _synced(tmp_path, BASE, LORA)
-    store = TagStore(tmp_path / "t.db")
-    doc, other = log.document_ids()
-    for d in (doc, other):
-        store.set_tags(d, [("IT", 0.9)], "cfp", "tfp", ING)
-    delete_document(doc, log=log, sinks=[("hs", sink)], deleted_at=ING, tag_store=store)
-    assert store.get_state(doc) is None and store.get_tags(doc) == ()
-    assert store.get_tags(other) == ("IT",)
-    store.close()
-    log.close()
-
-
 def test_delete_forgets_the_approvals_of_the_chat(tmp_path):
     log, sink = _synced(tmp_path, BASE, LORA)
     store = ApprovalStore(tmp_path / "t.db")
@@ -156,7 +142,6 @@ def test_delete_forgets_the_approvals_of_the_chat(tmp_path):
     log.close()
 
 
-
 def test_delete_forgets_the_chats_enrichment(tmp_path):
     log, sink = _synced(tmp_path, BASE, LORA)
     doc, other = log.document_ids()
@@ -168,6 +153,7 @@ def test_delete_forgets_the_chats_enrichment(tmp_path):
     assert store.get(other) == kept
     store.close()
     log.close()
+
 
 # --- document overview (spine docs) ---------------------------------------------------------
 

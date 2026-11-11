@@ -323,124 +323,6 @@ format = "perplexity"
     assert "perplexity" in capsys.readouterr().out
 
 
-def test_cli_tag_against_fake_classifier(tmp_path, monkeypatch):
-    from spine import cli
-    from spine.ingest import ingest_path
-    from spine.log import EventLog
-    from spine.tagger import TagStore
-    from spine.tagger.classify import FakeClassifier
-
-    db = tmp_path / "t.db"
-    log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
-    log.close()
-    tax = tmp_path / "tags.txt"
-    tax.write_text("IT\nGardening\nMedical\nAI\n", encoding="utf-8")
-
-    # swap the real LLM for a deterministic fake
-    monkeypatch.setattr(cli, "_build_classifier",
-                        lambda args: FakeClassifier(lambda text, t: [("IT", 0.9)]))
-    rc = cli.main(["tag", "--db", str(db), "--taxonomy", str(tax),
-                   "--base-url", "http://x", "--model", "m"])
-    assert rc == 0
-    log = EventLog(db)
-    docs = log.document_ids()
-    log.close()
-    store = TagStore(db)
-    assert docs and all(store.get_tags(d) == ("IT",) for d in docs)
-    store.close()
-
-
-def test_cli_tag_rerun_omits_already_tagged(tmp_path, monkeypatch, capsys):
-    from spine import cli
-    from spine.ingest import ingest_path
-    from spine.log import EventLog
-    from spine.tagger.classify import FakeClassifier
-
-    db = tmp_path / "t.db"
-    log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
-    log.close()
-    log = EventLog(db)
-    doc_id = log.document_ids()[0]
-    log.close()
-    tax = tmp_path / "tags.txt"
-    tax.write_text("IT\nGardening\nMedical\nAI\n", encoding="utf-8")
-    monkeypatch.setattr(cli, "_build_classifier",
-                        lambda args: FakeClassifier(lambda text, t: [("IT", 0.9)]))
-    argv = ["tag", "--db", str(db), "--taxonomy", str(tax),
-            "--base-url", "http://x", "--model", "m"]
-
-    cli.main(argv)                                   # first pass: classifies the conversation
-    first = capsys.readouterr().out
-    assert doc_id in first and "tagged=1" in first
-
-    cli.main(argv)                                   # nothing changed -> the doc is skipped
-    second = capsys.readouterr().out
-    assert doc_id not in second                      # ignored conversations aren't listed
-    assert "skipped=1" in second and "tagged=0" in second
-
-
-def test_cli_tag_missing_config_errors(tmp_path):
-    from spine import cli
-    db = tmp_path / "t.db"
-    from spine.log import EventLog
-    EventLog(db).close()
-    rc = cli.main(["tag", "--db", str(db)])   # no taxonomy/base-url/model, no config
-    assert rc == 2
-
-
-def test_cli_import_with_tag(tmp_path, monkeypatch):
-    from spine import cli
-    from spine.log import EventLog
-    from spine.tagger import TagStore
-    from spine.tagger.classify import FakeClassifier
-
-    # build a JSONL dump to import
-    db1 = tmp_path / "db1"
-    cli.main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db1)])
-    dump = tmp_path / "dump.jsonl"
-    cli.main(["export", str(dump), "--db", str(db1)])
-
-    # import into a fresh DB with --tag
-    db2 = tmp_path / "db2"
-    tax = tmp_path / "tags.txt"
-    tax.write_text("IT\nGardening\nMedical\nAI\n", encoding="utf-8")
-    monkeypatch.setattr(cli, "_build_classifier",
-                        lambda args: FakeClassifier(lambda text, t: [("Medical", 0.8)]))
-    rc = cli.main(["import", str(dump), "--db", str(db2),
-                   "--tag", "--taxonomy", str(tax), "--base-url", "http://x", "--model", "m"])
-    assert rc == 0
-    log = EventLog(db2)
-    docs = log.document_ids()
-    log.close()
-    store = TagStore(db2)
-    assert docs and all(store.get_tags(d) == ("Medical",) for d in docs)
-    store.close()
-
-
-def test_cli_ingest_with_tag_no_sink_needed(tmp_path, monkeypatch):
-    from spine import cli
-    from spine.tagger import TagStore
-    from spine.tagger.classify import FakeClassifier
-
-    db = tmp_path / "t.db"
-    tax = tmp_path / "tags.txt"
-    tax.write_text("IT\nGardening\nMedical\nAI\n", encoding="utf-8")
-    monkeypatch.setattr(cli, "_build_classifier",
-                        lambda args: FakeClassifier(lambda text, t: [("AI", 0.9)]))
-    rc = cli.main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db),
-                   "--tag", "--taxonomy", str(tax), "--base-url", "http://x", "--model", "m"])
-    assert rc == 0
-    from spine.log import EventLog
-    log = EventLog(db)
-    docs = log.document_ids()
-    log.close()
-    store = TagStore(db)
-    assert docs and all(store.get_tags(d) == ("AI",) for d in docs)
-    store.close()
-
-
 def test_cli_sync_tags_filter_routes(tmp_path, monkeypatch):
     from spine import cli
     from spine.sink.base import FakeSink
@@ -592,7 +474,7 @@ def test_cli_hindsight_waits_for_a_current_enrichment_when_enrich_configured(tmp
     assert [item["tags"] for item in posted] == [["ai"]]   # pushed once, already with its areas
 
 
-def test_cli_hindsight_pushes_immediately_without_tagger(tmp_path, monkeypatch):
+def test_cli_hindsight_pushes_immediately_without_enrich(tmp_path, monkeypatch):
     db = tmp_path / "t.db"
     cfg = _toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
                           + _ONE_SINK)
@@ -600,6 +482,19 @@ def test_cli_hindsight_pushes_immediately_without_tagger(tmp_path, monkeypatch):
     assert main(["run", "--config", str(cfg)]) == 0
     assert len(posted) == 1 and "tags" not in posted[0]    # non-LLM mode: at once, no tags
     assert _runs(db)[0].details["sinks"]["main"]["n_deferred"] == 0
+
+
+def test_cli_without_enrich_a_stored_enrichment_adds_no_tags(tmp_path, monkeypatch):
+    """Non-LLM mode delivers without tags, even where an enrichment is stored (say, from before
+    [enrich] was removed from the config)."""
+    db = tmp_path / "t.db"
+    cfg = _toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
+                          + _ONE_SINK)
+    assert main(["ingest", "--config", str(cfg)]) == 0
+    _enrich_all(db, ("ai",))
+    posted = _hindsight_posts(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert len(posted) == 1 and "tags" not in posted[0]    # delivered, with tags == ()
 
 
 def _pre(log, store, sink, tags=(), cfg=None):
@@ -1683,7 +1578,7 @@ def test_cli_delete_preview_and_unknown_chat_are_recorded(tmp_path, monkeypatch)
 
 def test_cli_ingest_errors_are_recorded(tmp_path, monkeypatch):
     from spine import cli
-    from spine.tagger.classify import FakeClassifier
+    from spine.enrich.llm import FakeChatClient
 
     db = tmp_path / "e.db"
     bad = tmp_path / "bad.md"
@@ -1693,14 +1588,12 @@ def test_cli_ingest_errors_are_recorded(tmp_path, monkeypatch):
     assert r.details["error"].startswith(f"strict abort [perplexity {bad}]: ")
     assert r.details["ingest"]["n_new"] == 0               # counts of the entries before the abort
 
-    def _down(text, taxonomy):
-        raise RuntimeError("LLM down")
-
-    monkeypatch.setattr(cli, "_build_classifier", lambda args: FakeClassifier(_down))
-    tax = tmp_path / "tags.txt"
-    tax.write_text("IT\n", encoding="utf-8")
-    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db), "--tag",
-                 "--taxonomy", str(tax), "--base-url", "http://x", "--model", "m"]) == 2
+    monkeypatch.setattr(cli, "_build_llm_client",
+                        lambda cfg: FakeChatClient([RuntimeError("LLM down")]))
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _enrich_block(tmp_path))
+    assert main(["ingest", str(BASE), "--source", "perplexity", "--enrich",
+                 "--config", str(cfg)]) == 2
     r = _runs(db)[0]
-    assert r.details["error"] == "tag: total=1 tagged=0 skipped=0 failed=1"
-    assert r.details["ingest"]["n_new"] == 4
+    (doc,) = [d for d, _ in r.details["enrich"]["failed"]]
+    assert r.details["enrich"]["failed"] == [[doc, "LLM down"]]
+    assert (r.details["enrich"]["n_failed"], r.details["ingest"]["n_new"]) == (1, 4)

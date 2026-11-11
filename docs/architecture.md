@@ -13,21 +13,27 @@ Normalizer ─▶ RawEvent ─▶ [ingest: thread prev_id + finalize + validate]
                                                                                           │
                                                   EventLog.read(from_offset) / events_for_document
                                                                                           │
-SinkRunner ─▶ enumerate_branches ─▶ render_branch ─▶ Sink.upsert ─▶ memory brain  ◀────────┘
-                                   (or Sink.render)
-   ▲ cursor (per-sink offset)
+SinkRunner ─▶ enumerate_branches ─▶ render_branch ─▶ Sink.upsert ─▶ memory brain  ◀───────┤
+   ▲ cursor (per-sink offset)      (or Sink.render)                                       │
+   ▲ areas + current? (preconditions, areas_of)                                           │
+   └── enrichments table ◀── EnrichRunner ─▶ Enricher ─▶ ChatClient ─▶ LLM                │
+                                    ▲  (optional: `spine enrich`, `--enrich`)             │
+                                    └─────────────────────────────────────────────────────┘
 ```
 
-Two engines, each driving a pluggable per-X implementation:
+Three engines, each driving a pluggable per-X implementation:
 
 | Engine | Drives | Registry | Seam (Protocol) |
 |---|---|---|---|
 | `ingest.py` | a **Normalizer** (per source format) | `NORMALIZERS` | `normalizer.base.Normalizer` |
 | `sink/runner.py` (`SinkRunner`) | a **Sink** (per memory provider) | `SINK_BUILDERS` | `sink.base.Sink` |
+| `enrich/runner.py` (`EnrichRunner`) | an **LLM** via a `ChatClient` (per API) | `LLM_PROVIDERS` | `enrich.llm.ChatClient` |
 
-The two engines communicate **only** through the `EventLog` (the SSOT). They share no state:
-ingest writes events; the sink reads them at its own pace via an offset cursor. Multiple sinks
-can read the same log independently.
+The engines communicate **only** through the SSOT file. They share no state: ingest writes
+events; the optional enrich run reads them and writes one enrichment per chat into the
+`enrichments` table; each sink reads the events at its own pace via an offset cursor, and the
+enrichments through its preconditions and the areas a delivery carries. Multiple sinks can read
+the same log independently.
 
 ## The canonical event & the lineage model
 
@@ -74,6 +80,38 @@ tail turns are appended. A *fork* export shares the prefix but diverges; the div
 the same `prev_id` as its sibling but different content → a new id → a second child of that
 parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
 
+## Enrich path (optional)
+
+`spine enrich` — or `--enrich` on `ingest`/`import`/`run`, after the intake and, for `run`,
+before the sync — drives `EnrichRunner` (`enrich/runner.py`); without `[enrich]` (the non-LLM
+mode) it stops with rc 2 before anything else. The CLI first checks `[enrich]`, its provider
+(`LLM_PROVIDERS`) and the area list (`enrich/areas.py`), and for `spine enrich` also `--since`,
+`--limit` and every id; a problem is a message and rc 2, and no request is sent.
+
+1. Candidates: the given ids in order (each once), else every chat of the log, newest activity
+   first. Deleted chats drop out; `--since` drops the chats whose last turn is older.
+2. A chat whose stored enrichment is **current** — made from its content as it is now (the
+   `content_fingerprint` of its event ids) with the current `ENRICH_VERSION` (prompts and
+   schema) — is skipped without a call, unless `--all` (`force`). The model and the area list
+   are not part of it: after changing either (or `language`), `spine enrich --all` re-enriches.
+   `--limit` caps the chats sent to the LLM; the stale chats after it count as `left`.
+3. `Enricher.enrich` (`enrich/enricher.py`) takes the branch with the newest turn and sends the
+   whole chat, its turns labelled as the sink renders them, in one request through the
+   `ChatClient`, with a strict structured-output schema built from the area list. The answer is
+   validated by hand (`enrich/schema.py`): unknown keys are dropped; a wrong type, an unknown
+   area or a topic outside the list is invalid and gets exactly one repair round with the error;
+   `finish_reason = "length"` fails at once. A chat above `max_input_tokens` (characters / 3,
+   no tokenizer) is split at turn boundaries — a turn larger than a part is cut — with one call
+   per part and one call that merges the partial results.
+4. The validated result is stored in the `enrichments` table (`EnrichStore`: one mutable row per
+   chat in the SSOT file, never in `events`, not exported), with what it was made from (content
+   fingerprint, `ENRICH_VERSION`, model) and what it cost (parts, tokens, seconds). A failed chat
+   stores nothing and is retried by the next run; the others go on, and the command ends with
+   rc 2 (`run --enrich` still syncs first).
+
+An enrichment appends no events. A grown chat is touched by its new events anyway; a new
+enrichment of an unchanged chat reaches a sink only by replay (see below).
+
 ## Sink path
 
 `SinkRunner.sync()` (`sink/runner.py`) is the generic engine; the provider only implements
@@ -104,8 +142,9 @@ parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
      add the id to the retry list; on success (incl. zero-branch), remove it.
 
    The `tags` a delivery carries are the chat's **areas**: past the preconditions, `gate` reads
-   them with the runner's `areas_of` (the CLI passes `EnrichStore.areas`, the areas of the
-   chat's stored enrichment; without `areas_of`, none).
+   them with the runner's `areas_of`. The CLI passes `EnrichStore.areas` (the areas of the
+   chat's stored enrichment) when `[enrich]` is configured, and no `areas_of` without it, so the
+   non-LLM mode delivers without tags even where an enrichment is still stored.
 
    The read comes before the checks on purpose: the log is append-only, so the events read are
    a prefix of what the checks saw. Turns ingested meanwhile by another process were not
@@ -167,14 +206,16 @@ incremental sync — a filtered sink would mis-route it for good. A deferred con
 the retry list (`sink_failures`, shared with failed upserts) and is re-checked every run; a run
 that deferred conversations and pushed nothing warns to run `spine enrich` (or `run --enrich`).
 A chat that grows after delivery is touched by its new events, waits until it is re-enriched and
-then goes out again, grown and with its new areas. A new enrichment of an unchanged chat
-(`spine enrich --all`, a changed area list) appends no events and touches nothing, so it reaches
-a sink only with `spine sync --replay --sink NAME`; delivering a chat twice is harmless, since
-the sink replaces on `document_id`.
+then goes out again, grown and with its new areas. A changed area list (or `language`, or model)
+re-enriches nothing by itself: it takes `spine enrich --all`, and the new enrichment of an
+unchanged chat appends no events and touches nothing, so it reaches a sink only with
+`spine sync --replay --sink NAME`; delivering a chat twice is harmless, since the sink replaces
+on `document_id`.
 
-**Non-LLM mode** = no `[enrich]`: no sink waits, Hindsight and the radar get each conversation at
-once (without tags), and a sink that needs a part of the enrichment — any sink with a `tags`
-filter — is the config error above.
+**Non-LLM mode** = no `[enrich]`: nothing is enriched (`spine enrich` and `--enrich` say so,
+rc 2), no sink waits, Hindsight and the radar get each conversation at once (without tags), and a
+sink that needs a part of the enrichment — any sink with a `tags` filter — is the config error
+above.
 
 ### Manual approval
 
@@ -230,21 +271,22 @@ error (rc 2).
 
 ## Run log
 
-Every `ingest`, `sync`, `run` and `delete` invocation writes one row into the `runs` table of the
-SSOT file (`runlog.py`, `RunLog`; mutable like the cursors, never in `events`): command, start,
-end, rc and a JSON `details` object with one key per stage that ran — `ingest` (the TOTAL
-counts), `sinks` (per `[[sink]]` name: the `SyncSummary` counts and `finish_error`, plus
-`failed` (`[document_id, reason]` pairs) and `warnings` when there are any; a sink that could not
-be resolved, or whose preconditions cannot be met, gets only `{"error": <message>}`), `delete`
-(document_id, events purged, status per sink; a preview without `--yes` records
-`{"document_id", "preview": true}`). A command that stops
-early (bad flags or sink config, strict abort, unknown chat, failed tagging) records the message
-the CLI printed as a top-level `error`; one that raises records `"<ExceptionType>: <message>"`
-and rc 1. `cli.main` writes the row around the command, so `run` (which syncs internally) is one
-entry; a row without an end is a run still going on or one that was killed. A config error is
-not recorded (the DB path may come from the config). `spine stats` prints the last run, a delete
-preview (rc 2 by design) marked `(preview)`; `export` does not dump the run log (it is
-operational state, like the cursors).
+Every `ingest`, `sync`, `run`, `enrich` and `delete` invocation writes one row into the `runs`
+table of the SSOT file (`runlog.py`, `RunLog`; mutable like the cursors, never in `events`):
+command, start, end, rc and a JSON `details` object with one key per stage that ran — `ingest`
+(the TOTAL counts), `enrich` (the `EnrichSummary` counts, tokens and seconds, plus `failed` as
+`[document_id, reason]` pairs), `sinks` (per `[[sink]]` name: the `SyncSummary` counts and
+`finish_error`, plus `failed` (`[document_id, reason]` pairs) and `warnings` when there are any;
+a sink that could not be resolved, or whose preconditions cannot be met, gets only
+`{"error": <message>}`), `delete` (document_id, events purged, status per sink; a preview
+without `--yes` records `{"document_id", "preview": true}`). A command that stops early (bad flags or sink
+config, strict abort, unknown chat, no `[enrich]`) records the message the CLI printed as a
+top-level `error`; one that raises records `"<ExceptionType>: <message>"` and rc 1. `cli.main`
+writes the row around the command, so `run` (which syncs internally) is one entry; a row without
+an end is a run still going on or one that was killed. A config error is not recorded (the DB
+path may come from the config). `spine stats` prints the last run, a delete preview (rc 2 by
+design) marked `(preview)`; `export` does not dump the run log (it is operational state, like the
+cursors).
 
 ## Invariants & gotchas (read before changing things)
 
@@ -276,7 +318,7 @@ operational state, like the cursors).
   a listed chat is never appended again, even when a later export brings it back grown (ingest
   counts those events as `n_deleted`). `spine delete` (`delete.py`) works in a fixed order —
   list the chat with the ids of all its branch documents, delete those in every sink with a
-  `delete` hook, purge the events, drop orphaned tags, the chat's enrichment and its approvals —
+  `delete` hook, purge the events, drop the chat's enrichment and its approvals —
   so a run that stops halfway (a sink down) is resumed by running it again: the stored branch ids
   are reused after the events are gone. Correcting events still means `export → edit → import`
   into a fresh DB.

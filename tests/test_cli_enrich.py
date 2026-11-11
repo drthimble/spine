@@ -1,0 +1,490 @@
+# tests/test_cli_enrich.py
+"""`spine enrich` and `--enrich` on ingest, import and run. Every LLM client the CLI builds is a
+FakeChatClient (cli._build_llm_client is patched); the runner's clock stands still, so the
+seconds in the output are exactly 0."""
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from spine import cli
+from spine.cli import main
+from spine.enrich import runner as runner_module
+from spine.enrich.llm import FakeChatClient
+from spine.enrich.store import EnrichStore
+from spine.ingest import ingest_path
+from spine.log import EventLog
+from spine.runlog import RunLog
+from spine.sink.base import FakeSink
+from tests.enrich_helpers import valid_result
+
+FIX = Path("tests/fixtures/perplexity")
+BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
+GROW = FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md"   # BASE, grown
+LORA = FIX / "How Creating a LoRA for Image Generating AI Works.md"
+ING = "2026-06-06T00:00:00+00:00"        # BASE
+LATER = "2026-06-08T00:00:00+00:00"      # LORA, so the newest chat
+AI = json.dumps(valid_result())                                    # areas ["ai"]
+HOMELAB = json.dumps(valid_result(areas=["homelab"], topics=[]))   # areas ["homelab"]
+NON_LLM = "no [enrich] in spine.toml (non-LLM mode)"
+
+_HINDSIGHT = """
+[[sink]]
+name = "main"
+provider = "hindsight"
+base_url = "http://x"
+bank = "knowledge"
+"""
+
+
+class _FrozenClock:
+    def monotonic(self) -> float:
+        return 100.0
+
+
+@pytest.fixture(autouse=True)
+def frozen_clock(monkeypatch):
+    monkeypatch.setattr(runner_module, "time", _FrozenClock())
+
+
+def _config(tmp_path, text: str, areas: str | None = "ai\nhomelab\n",
+            name: str = "spine.toml") -> Path:
+    """A spine.toml of `text` plus an [enrich] block whose area list `areas.txt` (next to it)
+    holds `areas`; areas=None leaves the file out."""
+    if areas is not None:
+        (tmp_path / "areas.txt").write_text(areas, encoding="utf-8")
+    p = tmp_path / name
+    p.write_text(text + '\n[enrich]\nbase_url = "http://llm"\nmodel = "m"\nareas = "areas.txt"\n',
+                 encoding="utf-8")
+    return p
+
+
+def _ssot(tmp_path):
+    """BASE (last turn at ING) and LORA (at LATER, the newest chat) in a fresh SSOT, and a
+    spine.toml with [enrich] (areas ai, homelab) for it; returns (db, cfg, base, lora)."""
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now=ING)
+    (base,) = log.document_ids()
+    ingest_path(LORA, source="perplexity", log=log, now=LATER)
+    (lora,) = set(log.document_ids()) - {base}
+    log.close()
+    return db, _config(tmp_path, f'db = "{db}"\n'), base, lora
+
+
+def _client(monkeypatch, client):
+    """Every LLM client the CLI builds is `client` (a list of replies makes a FakeChatClient)."""
+    if isinstance(client, list):
+        client = FakeChatClient(client)
+    monkeypatch.setattr(cli, "_build_llm_client", lambda cfg: client)
+    return client
+
+
+class _PerChat(FakeChatClient):
+    """Answers each chat by what its request contains: the reply of the first key found."""
+
+    def __init__(self, replies_by_key: dict):
+        super().__init__([])
+        self.replies_by_key = replies_by_key
+
+    def complete(self, messages, response_format):
+        user = messages[1]["content"]
+        self._replies = [next(r for key, r in self.replies_by_key.items() if key in user)]
+        return super().complete(messages, response_format)
+
+
+def _stored(db) -> dict[str, tuple[str, ...]]:
+    """document_id -> areas of every stored enrichment."""
+    store = EnrichStore(db)
+    try:
+        return {e.document_id: e.areas for e in store.all()}
+    finally:
+        store.close()
+
+
+def _last_run(db):
+    runlog = RunLog(db)
+    try:
+        return runlog.last()[0]
+    finally:
+        runlog.close()
+
+
+def _n_events(db) -> int:
+    log = EventLog(db)
+    try:
+        return log.stats()["count"]
+    finally:
+        log.close()
+
+
+class _Ok:
+    status = 200
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _hindsight_posts(monkeypatch) -> list:
+    """Let the real HindsightSink (built by the CLI) post into a stubbed urlopen; returns the
+    list the posted items land in."""
+    from spine.sink import hindsight
+    posted = []
+
+    def fake_urlopen(req, timeout):
+        posted.extend(json.loads(req.data)["items"])
+        return _Ok()
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    return posted
+
+
+def _summary(**counts) -> str:
+    values = {"total": 0, "enriched": 0, "skipped": 0, "failed": 0, "left": 0, "split": 0,
+              "repaired": 0, "input_tokens": 0, "output_tokens": 0, "seconds": 0}
+    values.update(counts)
+    return " ".join(f"{k}={v}" for k, v in values.items())
+
+
+def _enriched(i: int, n: int, doc: str) -> str:
+    return f"[{i}/{n}] {doc} -> enriched parts=1 repairs=0 in=100 out=10 s=0"
+
+
+# --- spine enrich ---------------------------------------------------------------------------
+
+def test_enrich_without_enrich_block_is_the_non_llm_error(tmp_path, capsys):
+    db = tmp_path / "t.db"
+    cfg = tmp_path / "spine.toml"
+    cfg.write_text(f'db = "{db}"\n', encoding="utf-8")
+    assert main(["enrich", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"enrich: {NON_LLM}"]
+    r = _last_run(db)
+    assert (r.command, r.rc, r.details) == ("enrich", 2, {"error": f"enrich: {NON_LLM}"})
+
+
+def test_enrich_with_an_unknown_llm_provider_is_rc2(tmp_path, capsys):
+    db = tmp_path / "t.db"
+    cfg = _config(tmp_path, f'db = "{db}"\n')
+    cfg.write_text(cfg.read_text(encoding="utf-8") + 'provider = "bogus"\n', encoding="utf-8")
+    assert main(["enrich", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "enrich: unknown LLM provider 'bogus'; valid: openai"]
+
+
+def test_enrich_with_a_missing_area_list_is_rc2_without_traceback(tmp_path, capsys):
+    """Review Focus 5: a missing, then an invalid area list stops `spine enrich` and
+    `run --enrich` with a message and rc 2 before anything is read in or sent."""
+    knowledge = tmp_path / "ppx"
+    knowledge.mkdir()
+    shutil.copy(BASE, knowledge)
+    db = tmp_path / "t.db"
+    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+                            f'format = "perplexity"\n' + _HINDSIGHT, areas=None)
+    areas = tmp_path / "areas.txt"
+    missing = f"the [enrich] area list {str(areas)!r} cannot be read (No such file or directory)"
+    assert main(["enrich", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"enrich: {missing}"]
+    assert main(["run", "--enrich", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"run: {missing}"]
+    assert _last_run(db).details == {"error": f"run: {missing}"}
+    assert _n_events(db) == 0                              # nothing was ingested
+
+    areas.write_text("Medical\n", encoding="utf-8")        # readable, but not an area list
+    invalid = (f"the [enrich] area list is invalid: {areas}:1: area 'Medical' is not a "
+               f"lowercase slug (a-z, 0-9, '-')")
+    assert main(["enrich", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"enrich: {invalid}"]
+    assert main(["ingest", "--enrich", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"ingest: {invalid}"]
+    assert _n_events(db) == 0
+
+
+def test_enrich_reports_tokens_and_records_the_run(tmp_path, monkeypatch, capsys):
+    db, cfg, base, lora = _ssot(tmp_path)
+    client = _client(monkeypatch, [AI, HOMELAB])
+    assert main(["enrich", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        _enriched(1, 2, lora),                             # newest chat first
+        _enriched(2, 2, base),
+        _summary(total=2, enriched=2, input_tokens=200, output_tokens=20)]
+    assert len(client.calls) == 2
+    assert _stored(db) == {lora: ("ai",), base: ("homelab",)}
+    r = _last_run(db)
+    assert (r.command, r.rc) == ("enrich", 0)
+    assert r.details == {"enrich": {
+        "n_total": 2, "n_enriched": 2, "n_skipped": 0, "n_failed": 0, "n_left": 0,
+        "n_split": 0, "n_repaired": 0, "input_tokens": 200, "output_tokens": 20,
+        "seconds": 0.0, "failed": []}}
+
+    # Both are current now: no LLM call, and a skipped chat prints no line.
+    assert main(["enrich", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [_summary(total=2, skipped=2)]
+    assert len(client.calls) == 2
+    assert _last_run(db).details["enrich"]["n_skipped"] == 2
+
+
+def test_enrich_failed_chat_is_rc2_and_the_other_is_stored(tmp_path, monkeypatch, capsys):
+    db, cfg, base, lora = _ssot(tmp_path)
+    _client(monkeypatch, [AI, RuntimeError("HTTP 500")])
+    assert main(["enrich", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        _enriched(1, 2, lora),
+        f"[2/2] {base} -> FAILED: HTTP 500",
+        _summary(total=2, enriched=1, failed=1, input_tokens=100, output_tokens=10),
+        f"  FAILED {base}: HTTP 500"]
+    assert _stored(db) == {lora: ("ai",)}                  # nothing stored for the failed chat
+    r = _last_run(db)
+    assert (r.command, r.rc) == ("enrich", 2)
+    assert (r.details["enrich"]["n_failed"], r.details["enrich"]["failed"]) == (
+        1, [[base, "HTTP 500"]])
+
+    _client(monkeypatch, [HOMELAB])                        # the next run retries only that one
+    assert main(["enrich", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        _enriched(2, 2, base), _summary(total=2, enriched=1, skipped=1, input_tokens=100,
+                                        output_tokens=10)]
+    assert _stored(db) == {lora: ("ai",), base: ("homelab",)}
+
+
+def test_enrich_ids_since_and_limit(tmp_path, monkeypatch, capsys):
+    db, cfg, base, lora = _ssot(tmp_path)
+    client = _client(monkeypatch, _PerChat({"LoRA": AI, "Perplexity": HOMELAB}))
+
+    # --limit caps the chats sent to the LLM; the stale one after it is left for the next run.
+    assert main(["enrich", "--limit", "1", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        _enriched(1, 2, lora), _summary(total=2, enriched=1, left=1, input_tokens=100,
+                                        output_tokens=10)]
+    assert _stored(db) == {lora: ("ai",)}
+
+    # --since drops the chats whose last turn is older: BASE (ING) is out, LORA (LATER) current.
+    assert main(["enrich", "--since", "2026-06-07", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [_summary(total=1, skipped=1)]
+    assert main(["enrich", "--since", "20260607", "--config", str(cfg)]) == 0   # ISO basic form
+    assert capsys.readouterr().out.splitlines() == [_summary(total=1, skipped=1)]
+
+    # --all re-enriches every candidate, current or not; with --since only LORA.
+    assert main(["enrich", "--all", "--since", "2026-06-07", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        _enriched(1, 1, lora), _summary(total=1, enriched=1, input_tokens=100,
+                                        output_tokens=10)]
+    assert _stored(db) == {lora: ("ai",)}
+    assert len(client.calls) == 2
+
+    # Explicit IDs, a duplicate included: each chat once, in the given order.
+    assert main(["enrich", base, base, "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        _enriched(1, 1, base), _summary(total=1, enriched=1, input_tokens=100,
+                                        output_tokens=10)]
+    assert main(["enrich", base, lora, base, "--all", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        _enriched(1, 2, base), _enriched(2, 2, lora),
+        _summary(total=2, enriched=2, input_tokens=200, output_tokens=20)]
+    assert len(client.calls) == 5
+    assert _stored(db) == {lora: ("ai",), base: ("homelab",)}
+
+    # `spine enrich ID --all` re-enriches just that chat.
+    assert main(["enrich", lora, "--all", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        _enriched(1, 1, lora), _summary(total=1, enriched=1, input_tokens=100,
+                                        output_tokens=10)]
+    assert len(client.calls) == 6
+
+
+def test_enrich_unknown_id_or_bad_since_writes_nothing(tmp_path, monkeypatch, capsys):
+    db, cfg, base, lora = _ssot(tmp_path)
+    log = EventLog(db)
+    log.mark_deleted(lora, [lora], ING)                    # on the delete list
+    log.close()
+    client = _client(monkeypatch, [AI, AI, AI])
+    for argv, message in [
+            ([base, "perplexity:nope"], "enrich: unknown document: perplexity:nope"),
+            ([lora, base], f"enrich: {lora} is deleted"),
+            (["--since", "2026-13-01"], "enrich: invalid --since '2026-13-01' (use YYYY-MM-DD)"),
+            (["--since", "June"], "enrich: invalid --since 'June' (use YYYY-MM-DD)"),
+            (["--limit", "0"], "enrich: --limit must be a positive integer"),
+            (["--limit", "-3"], "enrich: --limit must be a positive integer")]:
+        assert main(["enrich", *argv, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [message]
+        r = _last_run(db)
+        assert (r.command, r.rc, r.details) == ("enrich", 2, {"error": message})
+    assert client.calls == [] and _stored(db) == {}        # no LLM call, nothing stored
+
+    assert main(["enrich", "perplexity:a", "perplexity:b", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [   # every bad id is named
+        "enrich: unknown document: perplexity:a", "enrich: unknown document: perplexity:b"]
+
+
+# --- --enrich on ingest, import and run -------------------------------------------------------
+
+def test_ingest_and_import_with_enrich_enrich_what_they_took_in(tmp_path, monkeypatch, capsys):
+    db = tmp_path / "t.db"
+    cfg = _config(tmp_path, f'db = "{db}"\n')
+    client = _client(monkeypatch, _PerChat({"LoRA": AI, "Perplexity": HOMELAB}))
+    assert main(["ingest", str(BASE), "--source", "perplexity", "--enrich",
+                 "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    (base,) = _stored(db)
+    assert out[-2:] == [_enriched(1, 1, base),
+                        _summary(total=1, enriched=1, input_tokens=100, output_tokens=10)]
+    r = _last_run(db)
+    assert (r.command, r.rc) == ("ingest", 0)
+    assert list(r.details) == ["ingest", "enrich"]
+    assert r.details["ingest"]["n_new"] == 4 and r.details["enrich"]["n_enriched"] == 1
+
+    # A dump of BASE and LORA imported into a fresh SSOT with --enrich: both are enriched.
+    assert main(["ingest", str(LORA), "--source", "perplexity", "--config", str(cfg)]) == 0
+    dump = tmp_path / "dump.jsonl"
+    assert main(["export", str(dump), "--config", str(cfg)]) == 0
+    db2 = tmp_path / "fresh.db"
+    capsys.readouterr()
+    assert main(["import", str(dump), "--db", str(db2), "--enrich", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == f"imported events={_n_events(db)} deleted=0 -> {db2}"
+    assert out[-1] == _summary(total=2, enriched=2, input_tokens=200, output_tokens=20)
+    lora = next(d for d in _stored(db2) if d != base)
+    assert _stored(db2) == {base: ("homelab",), lora: ("ai",)}
+    assert len(client.calls) == 3          # BASE was enriched again: a dump has no enrichment
+
+
+def test_run_with_enrich_orders_ingest_enrich_sync_and_hindsight_gets_the_areas(
+        tmp_path, monkeypatch, capsys):
+    """Review Focus 1: `run --enrich` ingests, enriches, then syncs, so the Hindsight sink, which
+    waits for a current enrichment, gets the chat in the same run, with its areas. When the chat
+    grows after its delivery, the next `run --enrich` delivers it grown and with its new areas."""
+    knowledge = tmp_path / "ppx"
+    knowledge.mkdir()
+    shutil.copy(BASE, knowledge)
+    db = tmp_path / "t.db"
+    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+                            f'format = "perplexity"\n' + _HINDSIGHT)
+    posted = _hindsight_posts(monkeypatch)
+    _client(monkeypatch, [AI, HOMELAB])
+
+    assert main(["run", "--enrich", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    (doc,) = _stored(db)
+    total = next(i for i, line in enumerate(out) if line.startswith("TOTAL "))
+    assert total < out.index("--- enrich ---") < out.index(_enriched(1, 1, doc)) < out.index(
+        "--- sync ---")
+    assert [(p["document_id"], p["tags"]) for p in posted] == [(doc, ["ai"])]
+    r = _last_run(db)
+    assert (r.command, r.rc) == ("run", 0)
+    assert list(r.details) == ["ingest", "enrich", "sinks"]       # one record, stage by stage
+    assert (r.details["enrich"]["n_enriched"], r.details["sinks"]["main"]["n_deferred"]) == (1, 0)
+
+    shutil.copy(GROW, knowledge)                                  # the chat goes on
+    assert main(["run", "--enrich", "--config", str(cfg)]) == 0
+    assert len(posted) == 2
+    assert (posted[1]["document_id"], posted[1]["tags"]) == (doc, ["homelab"])
+    assert "Ratelimit" in posted[1]["content"] and "Ratelimit" not in posted[0]["content"]
+    assert _stored(db) == {doc: ("homelab",)}
+
+
+def test_run_with_enrich_and_a_tags_filter_routes_by_area(tmp_path, monkeypatch):
+    knowledge = tmp_path / "ppx"
+    knowledge.mkdir()
+    shutil.copy(BASE, knowledge)
+    shutil.copy(LORA, knowledge)
+    db = tmp_path / "t.db"
+    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+                            f'format = "perplexity"\n' + """
+[[sink]]
+name = "ai"
+provider = "hindsight"
+base_url = "http://x"
+bank = "ai"
+tags = ["ai"]
+
+[[sink]]
+name = "homelab"
+provider = "hindsight"
+base_url = "http://x"
+bank = "homelab"
+tags = ["homelab"]
+""")
+    sinks = {}
+    monkeypatch.setattr(cli, "_build_sink",
+                        lambda args: sinks.setdefault(args.bank, FakeSink(namespace=args.bank)))
+    _client(monkeypatch, _PerChat({"LoRA": AI, "Perplexity": HOMELAB}))
+    assert main(["run", "--enrich", "--config", str(cfg)]) == 0
+    stored = _stored(db)
+    (lora,) = [d for d, areas in stored.items() if areas == ("ai",)]
+    (base,) = [d for d, areas in stored.items() if areas == ("homelab",)]
+    assert sinks["ai"].tags_by_doc == {lora: ("ai",)}
+    assert sinks["homelab"].tags_by_doc == {base: ("homelab",)}
+    counts = _last_run(db).details["sinks"]
+    assert (counts["ai"]["n_excluded"], counts["homelab"]["n_excluded"]) == (1, 1)
+
+
+def test_run_with_enrich_still_syncs_when_one_chat_fails(tmp_path, monkeypatch, capsys):
+    knowledge = tmp_path / "ppx"
+    knowledge.mkdir()
+    shutil.copy(BASE, knowledge)
+    shutil.copy(LORA, knowledge)
+    db = tmp_path / "t.db"
+    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+                            f'format = "perplexity"\n' + _HINDSIGHT)
+    posted = _hindsight_posts(monkeypatch)
+    _client(monkeypatch, _PerChat({"LoRA": AI, "Perplexity": RuntimeError("HTTP 500")}))
+    assert main(["run", "--enrich", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    (lora,) = _stored(db)
+    log = EventLog(db)
+    (base,) = set(log.document_ids()) - {lora}
+    log.close()
+    assert f"  FAILED {base}: HTTP 500" in out and "--- sync ---" in out
+    assert [(p["document_id"], p["tags"]) for p in posted] == [(lora, ["ai"])]   # delivered
+    r = _last_run(db)
+    assert (r.command, r.rc) == ("run", 2)
+    assert r.details["enrich"]["failed"] == [[base, "HTTP 500"]]
+    main_sink = r.details["sinks"]["main"]
+    assert (main_sink["n_items"], main_sink["n_deferred"]) == (1, 1)   # the failed chat waits
+
+
+def test_ingest_with_enrich_but_no_block_errors_before_ingesting(tmp_path, monkeypatch, capsys):
+    base = BASE.resolve()
+    (tmp_path / "empty").mkdir()
+    monkeypatch.chdir(tmp_path / "empty")                  # no ./spine.toml -> no [enrich]
+    db = tmp_path / "t.db"
+    assert main(["ingest", str(base), "--source", "perplexity", "--db", str(db),
+                 "--enrich"]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"ingest: {NON_LLM}"]
+    assert _n_events(db) == 0
+    assert _last_run(db).details == {"error": f"ingest: {NON_LLM}"}
+
+    dump = tmp_path / "dump.jsonl"
+    src = tmp_path / "src.db"
+    assert main(["ingest", str(base), "--source", "perplexity", "--db", str(src)]) == 0
+    assert main(["export", str(dump), "--db", str(src)]) == 0
+    capsys.readouterr()
+    assert main(["import", str(dump), "--db", str(db), "--enrich"]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"import: {NON_LLM}"]
+    assert _n_events(db) == 0
+
+    cfg = tmp_path / "run.toml"
+    cfg.write_text(f'db = "{db}"\n[[knowledge]]\npath = "{base}"\n'
+                   f'format = "perplexity"\n' + _HINDSIGHT, encoding="utf-8")
+    assert main(["run", "--enrich", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"run: {NON_LLM}"]
+    assert _n_events(db) == 0
+
+
+def test_tag_command_and_flag_are_gone(capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["tag"])
+    assert exc.value.code == 2 and "invalid choice: 'tag'" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as exc:
+        main(["ingest", "x.md", "--source", "perplexity", "--tag"])
+    assert exc.value.code == 2
+    assert "unrecognized arguments: --tag" in capsys.readouterr().err
+    # Not read as an abbreviation of --tags (a routing filter): every parser has
+    # allow_abbrev=False.
+    with pytest.raises(SystemExit) as exc:
+        main(["run", "--tag", "medical"])
+    assert exc.value.code == 2
+    assert "unrecognized arguments: --tag medical" in capsys.readouterr().err

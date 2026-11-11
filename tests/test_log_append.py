@@ -61,7 +61,7 @@ def test_events_for_document_ordered_by_offset(tmp_path):
     log.close()
 
 
-# --- tagger read helpers: distinct document ids + lightweight event-id list ---
+# --- read helpers: distinct document ids + lightweight event-id list ---
 
 def test_document_ids_distinct_and_sorted(tmp_path):
     from spine.schema import finalize, RawEvent

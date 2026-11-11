@@ -4,15 +4,15 @@ from __future__ import annotations
 import argparse
 import json
 from contextlib import ExitStack, closing
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from spine.approvals import ApprovalGate, ApprovalStore
-from spine.config import Config, ConfigError, SinkConfig, load_config, resolve_routing
+from spine.config import (Config, ConfigError, EnrichConfig, SinkConfig, load_config,
+                          resolve_routing)
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
-from spine.enrich.areas import AreaList, AreaListError, load_areas
-from spine.enrich.schema import ENRICHMENT_PARTS
-from spine.enrich.store import EnrichStore
+from spine.enrich import (ENRICHMENT_PARTS, LLM_PROVIDERS, AreaList, AreaListError, ChatClient,
+                          EnrichRunner, EnrichStore, Enricher, load_areas)
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
 from spine.log import EventLog, document_title
@@ -21,16 +21,17 @@ from spine.runlog import RunLog
 from spine.schema import NormalizationError
 from spine.sink import AUTHOR_PROVIDERS, CursorStore, SINK_BUILDERS, SinkDocument, SinkRunner
 from spine.sink.preconditions import EnrichmentCurrent, Precondition
-from spine.tagger import LLMClassifier, TagRunner, TagStore, load_taxonomy
 
 DEFAULT_DB = "knowledge/spine.db"
 DEFAULT_CONFIG = "spine.toml"
 
 # Commands that write one run record each. `main` records it, so `run` (which calls sync
 # internally) still yields exactly one entry; the commands put their counts into
-# args._run_details, one key per stage that ran ("ingest", "sinks", "delete").
-_RECORDED_COMMANDS = ("ingest", "sync", "run", "delete")
+# args._run_details, one key per stage that ran ("ingest", "enrich", "sinks", "delete").
+_RECORDED_COMMANDS = ("ingest", "sync", "run", "enrich", "delete")
 _INGEST_COUNTS = ("n_files", "n_new", "n_duplicate", "n_skipped", "n_rejected", "n_deleted")
+_ENRICH_COUNTS = ("n_total", "n_enriched", "n_skipped", "n_failed", "n_left", "n_split",
+                  "n_repaired", "input_tokens", "output_tokens", "seconds")
 
 
 def _error(args, message: str) -> int:
@@ -138,11 +139,14 @@ def _record_ingest(args, total: IngestSummary) -> None:
 
 
 def _cmd_ingest(args) -> int:
+    enricher, rc = _intake_enricher(args)
+    if rc is not None:
+        return rc
     log = EventLog(_resolve_db(args))
     rc = _ingest_entries(args, log)
     log.close()
-    if rc == 0 and getattr(args, "tag", False):
-        return _run_tagging(args, force=False)
+    if rc == 0 and enricher is not None:
+        return _run_enrichment(args, enricher)
     return rc
 
 
@@ -155,6 +159,9 @@ def _cmd_export(args) -> int:
 
 
 def _cmd_import(args) -> int:
+    enricher, rc = _intake_enricher(args)
+    if rc is not None:
+        return rc
     log = EventLog(_resolve_db(args))
     try:
         n_events, n_deleted = import_jsonl(log, args.path)
@@ -164,8 +171,8 @@ def _cmd_import(args) -> int:
         return 2
     log.close()
     print(f"imported events={n_events} deleted={n_deleted} -> {_resolve_db(args)}")
-    if getattr(args, "tag", False):
-        return _run_tagging(args, force=False)
+    if enricher is not None:
+        return _run_enrichment(args, enricher)
     return 0
 
 
@@ -287,7 +294,8 @@ def _runner_for(args, sink_cfg: SinkConfig, flags: dict, *, log: EventLog, curso
     printed or recorded; the caller does that. The resolved fields stay on args, as
     _resolve_one_sink leaves them. The runner's cursor and retry list are keyed by the provider
     (and the sink's namespace); its approvals by the [[sink]] name, and only a sink with
-    approval = "manual" gets an ApprovalGate. A delivery carries the chat's areas as its tags.
+    approval = "manual" gets an ApprovalGate. With [enrich], a delivery carries the chat's areas
+    as its tags; without it (the non-LLM mode) none, even where an enrichment is stored.
     `area_list`/`area_error` come from _area_list, read once per command."""
     error = _resolve_one_sink(args, sink_cfg, flags, cmd)
     if error is not None:
@@ -299,8 +307,10 @@ def _runner_for(args, sink_cfg: SinkConfig, flags: dict, *, log: EventLog, curso
         return None, error
     approvals = (ApprovalGate(log, approval_store, sink_cfg.name)
                  if sink_cfg.approval == "manual" else None)
+    cfg = getattr(args, "_config", None)
+    areas_of = enrich_store.areas if cfg is not None and cfg.enrich is not None else None
     return SinkRunner(log, cursor, sink, sink_name=args.provider, progress=progress,
-                      async_sources=set(args.async_sources), areas_of=enrich_store.areas,
+                      async_sources=set(args.async_sources), areas_of=areas_of,
                       preconditions=preconditions, tags_filter=args.tags,
                       include_untagged=args.include_untagged, approvals=approvals), None
 
@@ -398,7 +408,6 @@ def _cmd_delete(args) -> int:
 
     db = _resolve_db(args)
     log = EventLog(db)
-    tag_store = TagStore(db)
     enrichments = EnrichStore(db)
     approvals = ApprovalStore(db)
     try:
@@ -408,14 +417,12 @@ def _cmd_delete(args) -> int:
             return rc
         report = delete_document(args.document_id, log=log, sinks=sinks,
                                  deleted_at=datetime.now(timezone.utc).isoformat(),
-                                 tag_store=tag_store, enrichments=enrichments,
-                                 approvals=approvals)
+                                 enrichments=enrichments, approvals=approvals)
     except (LookupError, RuntimeError) as exc:
         return _error(args, f"delete: {exc}")
     finally:
         approvals.close()
         enrichments.close()
-        tag_store.close()
         log.close()
     args._run_details["delete"] = {"document_id": report.document_id,
                                    "n_events_purged": report.n_events_purged,
@@ -561,8 +568,8 @@ def _cmd_approve(args) -> int:
 def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     """Validate every id first, so one bad id writes nothing; then approve each chat as it is
     now and put it on the sink's retry list, so the next sync delivers it. While its enrichment
-    is not current ("deferred"), the first sync after it is delivers it — unless its areas then
-    miss the sink's tags filter. No network."""
+    is not current ("deferred"), the first sync after the enrichment is current delivers it —
+    unless its areas then miss the sink's tags filter. No network."""
     ids = list(dict.fromkeys(args.document_ids))
     errors = []
     verdicts = {}
@@ -638,19 +645,23 @@ def _cmd_docs(args) -> int:
 def _cmd_run(args) -> int:
     args.path = None          # run always ingests every [[knowledge]] entry
     args.source = None
+    enricher, rc = _intake_enricher(args)
+    if rc is not None:
+        return rc
     db = _resolve_db(args)
     log = EventLog(db)
     rc = _ingest_entries(args, log)
     log.close()
     if rc != 0:
         return rc
-    if getattr(args, "tag", False):
-        print("--- tag ---")
-        rc = _run_tagging(args, force=False)
-        if rc != 0:
-            return rc
+    enrich_rc = 0
+    if enricher is not None:
+        print("--- enrich ---")
+        # A failed chat does not stop the sync: it waits there, and the run ends with rc 2.
+        enrich_rc = _run_enrichment(args, enricher)
     print("--- sync ---")     # visual break between the ingest and sync phases
-    return _cmd_sync(args)    # re-opens the db; resolves + validates sink args itself
+    sync_rc = _cmd_sync(args)  # re-opens the db; resolves + validates sink args itself
+    return max(sync_rc, enrich_rc)
 
 
 def _area_list(args) -> tuple[AreaList | None, str | None]:
@@ -708,88 +719,94 @@ def _preconditions_for(args, sink, log: EventLog, enrich_store: EnrichStore, *,
     return [], None
 
 
-def _fill_tagger_args(args) -> int | None:
-    """Resolve taxonomy/base_url/model/api_key/max_chars (+timeout) with precedence
-    flag > config[tagger]; write to DEDICATED `tagger_*` attrs so we never clobber the sink's
-    own args.base_url/args.api_key (both code paths run in `run --tag`). Returns rc 2 if a
-    required field (taxonomy/base_url/model) is unresolved, else None."""
+def _build_llm_client(cfg: EnrichConfig) -> ChatClient:
+    """The LLM client of `[enrich] provider` (which _enrich_setup has checked). Tests patch
+    this."""
+    return LLM_PROVIDERS[cfg.provider](cfg)
+
+
+def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None]:
+    """The Enricher for `[enrich]`, or the error message (not yet printed; `cmd` starts it): no
+    [enrich] (the non-LLM mode), an unknown provider, or an area list that cannot be read or is
+    invalid. Sends nothing, so it runs before anything is read in or sent to the LLM."""
     cfg = getattr(args, "_config", None)
-    t = cfg.tagger if cfg is not None else None
-
-    def pick(flag, attr, default=None):
-        val = getattr(args, flag, None)        # the shared CLI flag (e.g. --base-url), if given
-        if val is not None:
-            return val
-        return getattr(t, attr) if t is not None else default
-
-    args.taxonomy = pick("taxonomy", "taxonomy")
-    args.tagger_base_url = pick("base_url", "base_url")
-    args.tagger_model = pick("model", "model")
-    args.tagger_api_key = pick("api_key", "api_key")
-    args.max_chars = pick("max_chars", "max_chars", 4000)
-    args.tagger_timeout = (t.timeout if t is not None and t.timeout is not None else 60.0)
-
-    missing = [n for n, v in (("taxonomy", args.taxonomy), ("base-url", args.tagger_base_url),
-                              ("model", args.tagger_model)) if v is None]
-    if missing:
-        return _error(args, f"tag: missing required tagger config: {', '.join(missing)} "
-                            f"(set [tagger] in spine.toml or pass --{missing[0]})")
-    return None
+    enrich = cfg.enrich if cfg is not None else None
+    if enrich is None:
+        return None, f"{cmd}: no [enrich] in spine.toml (non-LLM mode)"
+    if enrich.provider not in LLM_PROVIDERS:
+        return None, (f"{cmd}: unknown LLM provider {enrich.provider!r}; "
+                      f"valid: {', '.join(sorted(LLM_PROVIDERS))}")
+    area_list, area_error = _area_list(args)
+    if area_error is not None:
+        return None, f"{cmd}: {area_error}"
+    return Enricher(_build_llm_client(enrich), area_list, language=enrich.language,
+                    max_input_tokens=enrich.max_input_tokens), None
 
 
-def _build_classifier(args):
-    return LLMClassifier(args.tagger_base_url, args.tagger_model, api_key=args.tagger_api_key,
-                         timeout=args.tagger_timeout)
+def _intake_enricher(args) -> tuple[Enricher | None, int | None]:
+    """--enrich on ingest/import/run: (enricher, None), checked before anything is read in;
+    (None, None) without the flag; (None, 2) once the error is printed and recorded."""
+    if not args.enrich:
+        return None, None
+    enricher, error = _enrich_setup(args, args.cmd)
+    if error is not None:
+        return None, _error(args, error)
+    return enricher, None
 
 
-def _run_tagging(args, *, force: bool) -> int:
-    rc = _fill_tagger_args(args)
-    if rc is not None:
-        return rc
+def _enrich_progress(i: int, n: int, document_id: str, status: str, detail: str) -> None:
+    if status == "enriched":
+        print(f"[{i}/{n}] {document_id} -> enriched {detail}")
+    elif status == "failed":
+        print(f"[{i}/{n}] {document_id} -> FAILED: {detail}")
+    # "skipped": current already, no LLM call -> nothing to report
+
+
+def _run_enrichment(args, enricher: Enricher, *, force: bool = False,
+                    document_ids: tuple[str, ...] = (), since: str | None = None,
+                    limit: int | None = None) -> int:
+    """Enrich the chats whose enrichment is missing or stale (`force`: every candidate; the
+    candidates as EnrichRunner selects them). Prints a line per chat sent to the LLM, the totals
+    and the failed chats, and records the counts as the run's "enrich". rc 2 if a chat failed."""
     db = _resolve_db(args)
-    log = EventLog(db)
-    store = TagStore(db)
-    taxonomy = load_taxonomy(args.taxonomy)
-    classifier = _build_classifier(args)
-
-    def _progress(i, n, document_id, n_tags, status):
-        if status == "skipped":
-            return                       # already tagged & current -> nothing to report
-        detail = "FAILED" if status == "failed" else f"{n_tags} tags"
-        print(f"[{i}/{n}] {document_id} -> {detail}")
-
-    now = datetime.now(timezone.utc).isoformat()
-    runner = TagRunner(log, store, classifier, taxonomy, max_chars=args.max_chars,
-                       force=force, progress=_progress)
-    summary = runner.run(now=now)
-    store.close()
-    log.close()
-    totals = (f"total={summary.n_total} tagged={summary.n_tagged} "
-              f"skipped={summary.n_skipped} failed={summary.n_failed}")
-    print(totals)
+    with closing(EventLog(db)) as log, closing(EnrichStore(db)) as store:
+        runner = EnrichRunner(log, store, enricher, force=force, document_ids=document_ids,
+                              since=since, limit=limit, progress=_enrich_progress)
+        summary = runner.run(now=datetime.now(timezone.utc).isoformat())
+    print(f"total={summary.n_total} enriched={summary.n_enriched} skipped={summary.n_skipped} "
+          f"failed={summary.n_failed} left={summary.n_left} split={summary.n_split} "
+          f"repaired={summary.n_repaired} input_tokens={summary.input_tokens} "
+          f"output_tokens={summary.output_tokens} seconds={summary.seconds:.0f}")
     for document_id, reason in summary.failed:
         print(f"  FAILED {document_id}: {reason}")
-    if summary.n_failed:
-        args._run_details["error"] = f"tag: {totals}"
-        return 2
-    return 0
+    details = {k: getattr(summary, k) for k in _ENRICH_COUNTS}
+    details["failed"] = [[document_id, reason] for document_id, reason in summary.failed]
+    args._run_details["enrich"] = details
+    return 2 if summary.n_failed else 0
 
 
-def _prune_tags(args) -> int:
-    db = _resolve_db(args)
-    log = EventLog(db)
-    store = TagStore(db)
-    n = store.prune_orphans(set(log.document_ids()))
-    store.close()
-    log.close()
-    print(f"pruned={n}")
-    return 0
-
-
-def _cmd_tag(args) -> int:
-    if getattr(args, "prune", False):
-        return _prune_tags(args)
-    return _run_tagging(args, force=args.all)
+def _cmd_enrich(args) -> int:
+    """Everything is checked before the first LLM call: a problem prints its message(s), rc 2,
+    and nothing is enriched. --all re-enriches every candidate (within the ids and --since)."""
+    enricher, error = _enrich_setup(args, "enrich")
+    if error is not None:
+        return _error(args, error)
+    since = None
+    if args.since is not None:
+        try:
+            # Normalized, since the runner compares it as text with the ISO timestamps.
+            since = date.fromisoformat(args.since).isoformat()
+        except ValueError:
+            return _error(args, f"enrich: invalid --since {args.since!r} (use YYYY-MM-DD)")
+    if args.limit is not None and args.limit <= 0:
+        return _error(args, "enrich: --limit must be a positive integer")
+    ids = tuple(dict.fromkeys(args.document_ids))   # once each, or --all would send it twice
+    with closing(EventLog(_resolve_db(args))) as log:
+        errors = [e for e in (_chat_error("enrich", d, log) for d in ids) if e is not None]
+    if errors:
+        return _error(args, "\n".join(errors))
+    return _run_enrichment(args, enricher, force=args.all, document_ids=ids, since=since,
+                           limit=args.limit)
 
 
 def _cmd_stats(args) -> int:
@@ -830,19 +847,24 @@ def _run_recorded(args) -> int:
 
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(prog="spine")
+    # allow_abbrev=False on every parser: an unknown flag is an error, never read as an
+    # abbreviation (a removed or mistyped flag that is a prefix of `--tags` would otherwise
+    # silently become a routing filter).
+    p = argparse.ArgumentParser(prog="spine", allow_abbrev=False)
     sub = p.add_subparsers(dest="cmd", required=True)
+
+    def command(name, **kwargs):
+        return sub.add_parser(name, allow_abbrev=False, **kwargs)
 
     def add_common(sp):
         sp.add_argument("--db", default=None)
         sp.add_argument("--config", default=None,
                         help="path to spine.toml (default: ./spine.toml if present)")
 
-    def add_tag_optin(sp):
-        sp.add_argument("--tag", action="store_true",
-                        help="run a tag pass after intake (requires [tagger] config)")
-        sp.add_argument("--taxonomy", default=None)
-        sp.add_argument("--model", default=None)
+    def add_enrich_optin(sp, when):
+        sp.add_argument("--enrich", action="store_true",
+                        help=f"{when}, enrich the chats whose enrichment is missing or stale "
+                             f"(needs [enrich] in spine.toml)")
 
     def add_routing_opts(sp):
         sp.add_argument("--tags", action="append", default=None, metavar="AREA",
@@ -852,7 +874,7 @@ def main(argv=None) -> int:
         sp.add_argument("--include-untagged", action="store_true",
                         help="with --tags: also push conversations that ended up without areas")
 
-    pi = sub.add_parser("ingest", help="normalize + append source files")
+    pi = command("ingest", help="normalize + append source files")
     pi.add_argument("path", nargs="?", default=None)
     pi.add_argument("--source", default=None, choices=sorted(NORMALIZERS))
     pi.add_argument("--strict", action="store_true")
@@ -861,30 +883,26 @@ def main(argv=None) -> int:
                     help="override ingested_at for this whole run (YYYY-MM-DD or ISO-8601); "
                          "sources with no original timestamp (e.g. perplexity) also use it as "
                          "ts. Run the fixed-date source on its own so other sources keep now()")
-    add_tag_optin(pi)
-    pi.add_argument("--base-url", default=None)
-    pi.add_argument("--api-key", default=None)
+    add_enrich_optin(pi, "then")
     add_common(pi)
     pi.set_defaults(func=_cmd_ingest)
 
-    pe = sub.add_parser("export", help="dump SSOT as JSONL")
+    pe = command("export", help="dump SSOT as JSONL")
     pe.add_argument("out")
     add_common(pe)
     pe.set_defaults(func=_cmd_export)
 
-    pm = sub.add_parser("import", help="load events from a JSONL dump (round-trip restore)")
+    pm = command("import", help="load events from a JSONL dump (round-trip restore)")
     pm.add_argument("path")
-    add_tag_optin(pm)
-    pm.add_argument("--base-url", default=None)
-    pm.add_argument("--api-key", default=None)
+    add_enrich_optin(pm, "then")
     add_common(pm)
     pm.set_defaults(func=_cmd_import)
 
-    ps = sub.add_parser("stats", help="show SSOT stats")
+    ps = command("stats", help="show SSOT stats")
     add_common(ps)
     ps.set_defaults(func=_cmd_stats)
 
-    py = sub.add_parser("sync", help="project the SSOT into a memory sink")
+    py = command("sync", help="project the SSOT into a memory sink")
     py.add_argument("--sink", default=None, metavar="NAME",
                     help="target just this [[sink]] (default: fan out to every defined sink)")
     py.add_argument("--provider", default=None, choices=sorted(SINK_BUILDERS))
@@ -897,7 +915,7 @@ def main(argv=None) -> int:
     add_common(py)
     py.set_defaults(func=_cmd_sync)
 
-    pr = sub.add_parser("run", help="ingest every [[knowledge]] entry, then sync")
+    pr = command("run", help="ingest every [[knowledge]] entry, then sync")
     pr.add_argument("--sink", default=None, metavar="NAME",
                     help="target just this [[sink]] (default: fan out to every defined sink)")
     pr.add_argument("--provider", default=None, choices=sorted(SINK_BUILDERS))
@@ -908,12 +926,25 @@ def main(argv=None) -> int:
     pr.add_argument("--replay", action="store_true", help="rebuild from offset 0")
     pr.add_argument("--strict", action="store_true")
     pr.add_argument("--error-log", default=None)
-    add_tag_optin(pr)
+    add_enrich_optin(pr, "between ingest and sync")
     add_routing_opts(pr)
     add_common(pr)
     pr.set_defaults(func=_cmd_run)
 
-    pd = sub.add_parser("delete", help="delete one whole chat from the SSOT and every sink")
+    pn = command("enrich", help="LLM-enrich the chats whose enrichment is missing or stale, "
+                                "newest first (needs [enrich] in spine.toml)")
+    pn.add_argument("document_ids", nargs="*", metavar="DOCUMENT_ID",
+                    help="only these chats (default: every chat)")
+    pn.add_argument("--all", action="store_true",
+                    help="re-enrich every candidate, current or not")
+    pn.add_argument("--since", default=None, metavar="YYYY-MM-DD",
+                    help="only chats whose last turn is on or after this day")
+    pn.add_argument("--limit", type=int, default=None, metavar="N",
+                    help="send at most N chats to the LLM; the rest waits for the next run")
+    add_common(pn)
+    pn.set_defaults(func=_cmd_enrich)
+
+    pd = command("delete", help="delete one whole chat from the SSOT and every sink")
     pd.add_argument("document_id", help="the chat's document_id (find it with `spine docs`)")
     pd.add_argument("--yes", action="store_true",
                     help="really delete (without it: only a preview, rc 2)")
@@ -928,8 +959,8 @@ def main(argv=None) -> int:
         add_common(sp)
         sp.set_defaults(func=func, **_NO_SINK_OVERRIDES)        # no sink override flags
 
-    pa = sub.add_parser("approvals", help='list the chats a sink with approval = "manual" '
-                                          'waits to have decided')
+    pa = command("approvals", help='list the chats a sink with approval = "manual" '
+                                   'waits to have decided')
     pa.add_argument("--match", default=None, metavar="TEXT",
                     help="only chats whose title or document_id contains TEXT (any case)")
     pa.add_argument("--source", default=None, choices=sorted(NORMALIZERS))
@@ -939,36 +970,21 @@ def main(argv=None) -> int:
                     help="print exactly what the sink would get for this chat")
     add_manual_sink(pa, _cmd_approvals)
 
-    pv = sub.add_parser("approve", help="let chats reach a manual sink (as they are now) with "
-                                        "the next sync")
+    pv = command("approve", help="let chats reach a manual sink (as they are now) with "
+                                 "the next sync")
     pv.add_argument("document_ids", nargs="+", metavar="DOCUMENT_ID")
     add_manual_sink(pv, _cmd_approve)
 
-    pj = sub.add_parser("reject", help="keep chats out of a manual sink and remove them from it")
+    pj = command("reject", help="keep chats out of a manual sink and remove them from it")
     pj.add_argument("document_ids", nargs="+", metavar="DOCUMENT_ID")
     add_manual_sink(pj, _cmd_reject)
 
-    pc = sub.add_parser("docs", help="list chats: document_id, source, last ts, events, title")
+    pc = command("docs", help="list chats: document_id, source, last ts, events, title")
     pc.add_argument("--match", default=None, metavar="TEXT",
                     help="only chats whose title or document_id contains TEXT (any case)")
     pc.add_argument("--source", default=None, choices=sorted(NORMALIZERS))
     add_common(pc)
     pc.set_defaults(func=_cmd_docs)
-
-    pt = sub.add_parser("tag", help="classify stale conversations into domain tags")
-    pt.add_argument("--taxonomy", default=None, help="path to the tag-list text file")
-    pt.add_argument("--base-url", default=None, help="OpenAI-compatible LLM base URL")
-    pt.add_argument("--model", default=None)
-    pt.add_argument("--api-key", default=None)
-    pt.add_argument("--max-chars", type=int, default=None,
-                    help="prefix budget sent to the classifier (default 4000)")
-    pt.add_argument("--all", action="store_true",
-                    help="force re-tag every conversation (ignore fingerprints)")
-    pt.add_argument("--prune", action="store_true",
-                    help="delete tag rows for documents no longer in the log, then exit "
-                         "(no classification; needs no taxonomy/LLM)")
-    add_common(pt)
-    pt.set_defaults(func=_cmd_tag)
 
     args = p.parse_args(argv)
     try:

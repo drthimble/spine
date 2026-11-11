@@ -43,8 +43,9 @@ Two goals drive the design (see [`docs/specs/2026-06-03-knowledge-pipeline-desig
                                      agent (e.g. Hermes)
 ```
 
-The **runtime data path is deterministic and LLM-free** — all the LLM work (fact extraction,
-recall) lives inside the brains. The Spine only normalizes, stores, and moves data.
+The **ingest and sync paths are deterministic and LLM-free** — the LLM work (fact extraction,
+recall) lives inside the brains. The Spine normalizes, stores, and moves data; its one LLM step is
+the optional [enrichment](#enrichment-optional), a separate run whose areas route chats into banks.
 
 ## Components
 
@@ -52,18 +53,19 @@ recall) lives inside the brains. The Spine only normalizes, stores, and moves da
 |---|---|
 | `spine/schema.py` | Canonical `Event`/`RawEvent`; content-hash identity (a `prev_id` **hash-chain**); `document_id` anchor; NFC normalization; `finalize`, `validate_event`. |
 | `spine/log.py` | `EventLog` — append-only SQLite SSOT. `append` (idempotent; skips chats on the delete list), `read(from_offset)`, `events_for_document`, `document_overview` (one line per chat for `spine docs`), `stats`; delete list `mark_deleted` / `deleted_documents` / `purge_document`. WAL + immutability triggers (DELETE only for listed chats). |
-| `spine/runlog.py` | `RunLog` — one row per `ingest` / `sync` / `run` / `delete` invocation in the SSOT file (`runs`: start, end, rc, per-stage and per-sink counts as JSON), so status is readable without the CLI output; `spine stats` prints the last run. |
-| `spine/delete.py` | `delete_document` — removes one whole chat: delete list → every sink with a `delete` hook → purge events → prune tags → drop approvals; returns a `DeleteReport` with one status per sink. Re-running resumes a failed deletion. |
+| `spine/runlog.py` | `RunLog` — one row per `ingest` / `sync` / `run` / `enrich` / `delete` invocation in the SSOT file (`runs`: start, end, rc, per-stage and per-sink counts as JSON), so status is readable without the CLI output; `spine stats` prints the last run. |
+| `spine/delete.py` | `delete_document` — removes one whole chat: delete list → every sink with a `delete` hook → purge events → drop its enrichment → drop its approvals; returns a `DeleteReport` with one status per sink. Re-running resumes a failed deletion. |
 | `spine/approvals.py` | Per-sink chat approvals for sinks with `approval = "manual"`: `ApprovalStore` (mutable `approvals` table in the SSOT file, never in `events`, not exported) and `ApprovalGate` (a chat's status for one sink: `new`, `approved`, `rejected`, or `changed` once its content differs from the one decided on). |
 | `spine/normalizer/` | `base.py` = `Normalizer` Protocol; `perplexity.py` / `chatgpt.py` / `claude_code.py` / `claude_chat.py` / `hermes.py` = the per-source impls; `__init__.py` = `NORMALIZERS` registry. |
 | `spine/ingest.py` | Generic ingest engine: drives a normalizer, threads `prev_id` per file, per-file atomicity, idempotent append. |
 | `spine/export.py` | JSONL export + import (round-trip restore — the only way to correct events under append-only). A dump starts with one `{"kind": "deleted", "document_id", "branch_ids", "deleted_at"}` record per chat on the delete list, then the events by offset; event lines have no `kind` key, so a V1 dump (events only) imports unchanged. Import recomputes and checks every event id and skips events of listed chats. |
 | `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine (`gate`: deleted → deferred → excluded → unapproved → deliver); `cursor.py`/`branches.py` = generic helpers; `render.py` = `render_branch` + `author_context` (the `context` of a `with_author` sink); `preconditions.py` = `Precondition` Protocol + `EnrichmentCurrent` (what a conversation needs before a sink may receive it: a current enrichment, whose areas a delivery carries as its tags); providers: `hindsight.py` (Hindsight bank, one transcript per branch; with an `author` it names them in the `context`) and `radar.py` (news radar `/intake`, the user's own turns of each branch, no attachments); `__init__.py` = `SINK_BUILDERS` registry + `AUTHOR_PROVIDERS` (the providers that take `with_author`). |
-| `spine/tagger/` | Optional LLM tagging. `taxonomy.py` loads `tags.txt`; `classify.py` = `Classifier` Protocol + local-LLM `LLMClassifier` + `FakeClassifier`; `store.py` = `TagStore` (mutable sidecar tables, never in `events`); `runner.py` = `TagRunner` (stale-only classification). Sync does not read these tags. |
-| `spine/cli.py` | `ingest` / `export` / `import` / `stats` / `sync` / `run` / `tag` / `docs` / `delete` / `approvals` / `approve` / `reject` (and `--tag` on `run`/`ingest`/`import`). |
+| `spine/enrich/` | Optional LLM enrichment, one call per chat. `areas.py` = the area list (`load_areas`); `schema.py` = `ENRICH_VERSION`, `ENRICHMENT_PARTS`, the hand-written `validate_result` and the structured-output `response_format`; `llm.py` = `ChatClient` Protocol + `OpenAIChatClient` + `FakeChatClient` + `LLM_PROVIDERS` registry; `enricher.py` = `Enricher` (the branch with the newest turn, the prompt, one repair round, split and merge of long chats); `store.py` = `EnrichStore` (the mutable `enrichments` table, never in `events`, not exported) + `is_current`; `runner.py` = `EnrichRunner` (missing or stale chats only, newest first). |
+| `spine/cli.py` | `ingest` / `export` / `import` / `stats` / `sync` / `run` / `enrich` / `docs` / `delete` / `approvals` / `approve` / `reject` (and `--enrich` on `run`/`ingest`/`import`). |
 
-Two symmetric extension seams: **normalizers** (a per-source `Normalizer`) and **sinks** (a
-per-provider `Sink`). See [`docs/extending.md`](docs/extending.md).
+Three extension seams: **normalizers** (a per-source `Normalizer`), **sinks** (a per-provider
+`Sink`) and **LLM providers** (a `ChatClient` for the enrichment). See
+[`docs/extending.md`](docs/extending.md).
 
 ## Key properties
 
@@ -99,6 +101,7 @@ python -m spine sync --provider hindsight --bank knowledge \
 python -m spine ingest          # ingest every [[knowledge]] entry
 python -m spine sync            # project into every configured [[sink]] (--sink NAME for one)
 python -m spine run             # both: ingest-all, then sync
+python -m spine run --enrich    # ingest-all, enrich, then sync (needs [enrich], see below)
 ```
 
 `spine.toml` is auto-read from the cwd (override with `--config PATH`); explicit flags win over it.
@@ -106,42 +109,78 @@ A key the parser does not know is a config error (rc 2) that names the valid key
 `aproval`, or a key that TOML puts into the following table because it was written below that
 table's header, never silently falls back to a default.
 
-### Tagging (optional)
+### Enrichment (optional)
 
-Classify each conversation into coarse domain tags (e.g. `IT`, `Gardening`, `Medical`, `AI`) with
-a small local LLM, cached in the SSOT DB. Sync does not read them: the tags a sink receives are the
-areas of the chat's enrichment (see the next section).
+One LLM call per chat — the whole chat, on the branch with the newest turn, one model — yields
+its title, `areas`, `topics`, a `summary` (prose, 150–400 words, chronological), the decisions,
+state changes, rejected options, open questions and hard facts. JSON keys and slugs stay English;
+all prose is in `[enrich] language`. The result is stored per chat in the `enrichments` table of
+the SSOT file, never in `events`.
+
+1. **The area list.** Copy `areas.txt.example` to `areas.txt`: one area per line, a lowercase
+   slug (`a-z`, `0-9`, `-`), optionally with a steering hint after a colon
+   (`homelab: servers, network, self-hosting`); blank lines and `#` lines are skipped. The areas
+   are the fixed top level, around 8–12 broad domains. A chat may get several areas or none, and
+   each topic is a path `area/topic[/subtopic]` below one of them.
+2. **`[enrich]` in `spine.toml`** (see `spine.toml.example`): `base_url`, `model` and `areas` are
+   required; `provider` (default `openai`: any OpenAI-compatible `/chat/completions`, such as a
+   LiteLLM proxy, vLLM or Ollama), `api_key`, `language` (default `German`), `max_input_tokens`,
+   `max_output_tokens`, `timeout` and `extra_body` are optional. There are no CLI flags for it.
+3. **Run it:**
 
 ```bash
-# define your taxonomy once (copy the example)
-cp tags.txt.example tags.txt
-
-# tag stale conversations (first run tags everything; later runs only re-tag changed
-# conversations or after the taxonomy changes):
-python -m spine tag --taxonomy tags.txt \
-    --base-url http://localhost:11434/v1 --model qwen2.5:3b
-python -m spine tag --all          # force re-tag everything
-python -m spine tag --prune        # drop cached tags for document_ids no longer in the log
-                                   #   (orphan cleanup; stand-alone — no taxonomy/LLM/base-url/model)
-
-# or configure [tagger] in spine.toml and activate inline:
-python -m spine run --tag          # ingest -> tag -> sync
-python -m spine ingest <path> --source <name> --tag   # intake, then tag
+python -m spine enrich                        # every chat whose enrichment is missing or stale, newest first
+python -m spine enrich --limit 40             # at most 40 chats to the LLM; the rest waits for the next run
+python -m spine enrich --since 2026-07-10     # only chats whose last turn is on or after that day
+python -m spine enrich perplexity:3f2a… claude-code:9b1c…   # only these chats
+python -m spine enrich --all                  # re-enrich every chat, current or not (narrow it with ids or --since)
+python -m spine run --enrich                  # ingest -> enrich -> sync (also: ingest --enrich, import --enrich)
 ```
 
-Tagging is fully optional, and sync does not depend on it.
+An enrichment is **current** when it was made from the chat as it is now (its content
+fingerprint) with the current prompts and schema (`ENRICH_VERSION`). `spine enrich` skips a
+current chat without an LLM call, so re-running it is cheap; a chat that grows becomes stale and
+is enriched again. A **different model does not make an enrichment stale**: after changing
+`model`, `spine enrich --all` re-enriches. Neither does a change to `language` or to the area
+list: run `spine enrich --all` (narrowed with `--since` or ids, if you like), then
+`spine sync --replay --sink NAME` to bring the new areas to each sink — a new enrichment of an
+unchanged chat appends no events, so an incremental sync does not pick it up.
+
+Each chat sent to the LLM prints `[i/n] <document_id> -> enriched parts=… repairs=… in=… out=… s=…`
+or `-> FAILED: <reason>` (a current chat prints nothing), then the totals
+`total=… enriched=… skipped=… failed=… left=… split=… repaired=… input_tokens=… output_tokens=… seconds=…`
+(`left`: stale chats past `--limit`). An answer that does not match the schema gets one repair
+round with the error; a chat that still fails — or whose answer was cut off at
+`max_output_tokens` — is listed as `FAILED <document_id>: <reason>`, nothing is stored for it, the
+others go on, the next run retries it, and the command ends with rc 2. A chat above
+`max_input_tokens` (estimated as characters / 3) is split at turn boundaries, one call per part
+plus one call that merges the parts. `run --enrich` still syncs when single chats failed (they
+wait there) and then ends with rc 2. `spine enrich` checks `[enrich]`, the provider, the area
+list, `--since`, `--limit` and every id before the first LLM call; `--enrich` checks the first
+three before anything is read in. A problem is a message and rc 2, and nothing is enriched (or
+read in). `enrich` writes a run record like `ingest` and `sync`: the counts, the tokens and the
+failed chats.
+
+With `[enrich]` configured, a sink that uses or needs the enrichment waits until a chat's
+enrichment is current: a Hindsight sink always does (the chat's areas become its Hindsight tags),
+and so does any sink with a `tags` filter (see the next section). **Non-LLM mode**: without
+`[enrich]` nothing is enriched (`spine enrich` and `--enrich` stop with `no [enrich] in
+spine.toml (non-LLM mode)`, rc 2), nothing waits, Hindsight and the radar get each conversation
+at once without tags, and a sink with a `tags` filter is a config error.
+
+The enrichments are derived state, rebuilt by re-enriching, and **not part of `spine export`**:
+after an `import` into a fresh database, run `spine enrich` (or `import --enrich`) again.
 
 ### Area routing into separate banks
 
-With `[enrich]` configured (see `spine.toml.example`), every chat gets an LLM enrichment: one call
-yields its `areas` (from the area list, e.g. `ai`, `homelab`, `medai`), `topics` and `summary`. A
-delivery carries the chat's areas as its tags — Hindsight stores them as document tags — and a
-sink waits until the chat's enrichment is *current* (made from the chat as it is now, with the
-current prompts) whenever it uses or needs the enrichment: a Hindsight sink always does (it uses
-the areas), so a new chat is not sent first without areas and again right after with them. A
-waiting chat stays on the sink's retry list and is checked again on every sync. Without
-`[enrich]` (the **non-LLM mode**) nothing waits: Hindsight and the radar receive each
-conversation at once, without tags.
+With `[enrich]` configured (see [Enrichment](#enrichment-optional)), a delivery carries the
+chat's areas (from the area list, e.g. `ai`, `homelab`, `medai`) as its tags — Hindsight stores
+them as document tags — and a sink waits until the chat's enrichment is *current* whenever it
+uses or needs the enrichment: a Hindsight sink always does (it uses the areas), so a new chat is
+not sent first without areas and again right after with them. A waiting chat stays on the sink's
+retry list and is checked again on every sync. Without `[enrich]` (the **non-LLM mode**) nothing
+waits: Hindsight and the radar receive each conversation at once, without tags — also where an
+enrichment is still stored.
 
 The areas also let one SSOT feed several banks. Declare several `[[sink]]` tables — each with its
 own `bank` and `tags` filter — and a single `sync`/`run` **fans out** to all of them, projecting
@@ -179,10 +218,10 @@ override flags (`--bank`, `--tags`, …) require `--sink NAME`, since they patch
 If nothing is enriched yet, sync defers everything and warns ``<n> conversation(s) wait for a
 current enrichment and none were pushed — run `spine enrich` (or `run --enrich`).`` (it is not
 treated as a failure). A chat that grows after it was delivered waits again until it is
-re-enriched; then the grown chat goes out with its new areas. A new enrichment of an *unchanged*
-chat — after `spine enrich --all`, or after a change to the area list — appends no events, so an
-incremental sync does not pick it up: run `spine sync --replay --sink NAME` to bring the new areas
-to that sink. Delivering a chat twice is harmless (the sink replaces it on its `document_id`).
+re-enriched; then the grown chat goes out with its new areas. A changed area list (or `language`,
+or model) re-enriches nothing by itself: run `spine enrich --all`, then
+`spine sync --replay --sink NAME` — a new enrichment of an *unchanged* chat appends no events, so
+an incremental sync does not pick it up. Delivering a chat twice is harmless (the sink replaces it on its `document_id`).
 Adding a filtered sink never retracts already-pushed conversations (the sink is cleanup-only);
 point it at a fresh bank — or `sync --replay` to rebuild — for clean routing.
 
@@ -211,8 +250,8 @@ With `--yes`, in this order:
    delivers it again.
 2. Every sink with a `delete` hook removes those branch documents (Hindsight does; status
    `deleted`). A sink without one, like the radar, is reported as `unsupported`.
-3. The chat's events are removed from the SSOT, then its cached tags, its enrichment and its
-   approvals for every sink.
+3. The chat's events are removed from the SSOT, then its enrichment and its approvals for every
+   sink.
 
 If a sink fails (`failed: <reason>`, rc 2), simply run the same command again: the chat is
 already on the delete list, so the stored branch ids are reused even though the events are gone,
@@ -316,7 +355,7 @@ Run the tests: `python -m pytest -q`.
 
 - [`docs/STATE.md`](docs/STATE.md) — live project status, environment, next steps (the session anchor).
 - [`docs/architecture.md`](docs/architecture.md) — the lineage model, the two pipelines, how components communicate, invariants & gotchas.
-- [`docs/extending.md`](docs/extending.md) — how to add a new **normalizer** or a new **sink**.
+- [`docs/extending.md`](docs/extending.md) — how to add a new **normalizer**, **sink** or **LLM provider**.
 - [`docs/claude-chat-import.md`](docs/claude-chat-import.md) — step-by-step: export claude.ai web chats (browser console) and import them.
 - [`docs/specs/`](docs/specs/) — design specs (German): architecture, Phase-1 spine, Phase-2 lineage+sink, read-only gateway.
 - [`docs/plans/`](docs/plans/) — executed implementation plans (TDD).

@@ -34,18 +34,6 @@ class SinkConfig:
 
 
 @dataclass(frozen=True)
-class TaggerConfig:
-    taxonomy: str | None = None
-    base_url: str | None = None
-    model: str | None = None
-    api_key: str | None = None
-    min_confidence: float = 0.0
-    max_tags: int | None = None
-    max_chars: int = 4000
-    timeout: float | None = None      # classifier HTTP timeout in seconds (default 60)
-
-
-@dataclass(frozen=True)
 class EnrichConfig:
     base_url: str                     # OpenAI-compatible endpoint, e.g. http://host:4000/v1
     model: str
@@ -65,7 +53,6 @@ class Config:
     author: str | None = None             # this instance's author; sent only by with_author sinks
     knowledge: list[KnowledgeEntry] = field(default_factory=list)
     sinks: dict[str, SinkConfig] = field(default_factory=dict)   # by name, in declaration order
-    tagger: TaggerConfig | None = None
     enrich: EnrichConfig | None = None
 
 
@@ -80,14 +67,12 @@ def resolve_routing(tags: tuple[str, ...],
 
 
 # The keys each table may hold: exactly what the parser below reads. Anything else is an error, so
-# a misspelled key (`aproval`, or `approval` that TOML put into a following [tagger]) can never
+# a misspelled key (`aproval`, or `approval` that TOML put into a following [enrich]) can never
 # silently fall back to a default.
-_TOP_LEVEL_KEYS = frozenset({"db", "author", "knowledge", "sink", "tagger", "enrich"})
+_TOP_LEVEL_KEYS = frozenset({"db", "author", "knowledge", "sink", "enrich"})
 _KNOWLEDGE_KEYS = frozenset({"path", "format"})
 _SINK_KEYS = frozenset({"name", "provider", "base_url", "bank", "api_key", "async_sources",
                         "timeout", "tags", "include_untagged", "approval", "with_author"})
-_TAGGER_KEYS = frozenset({"taxonomy", "base_url", "model", "api_key", "min_confidence",
-                          "max_tags", "max_chars", "timeout"})
 _ENRICH_KEYS = frozenset({"base_url", "model", "areas", "provider", "api_key", "language",
                           "max_input_tokens", "max_output_tokens", "timeout", "extra_body"})
 
@@ -256,37 +241,6 @@ def load_config(path) -> Config:
             raise ConfigError(f'[[sink]] {sink.name!r}: with_author = true needs a top-level '
                               f'author = "..." in spine.toml')
 
-    tagger = None
-    if "tagger" in data:
-        t = data["tagger"]
-        if not isinstance(t, dict):
-            raise ConfigError("[tagger] must be a table")
-        _reject_unknown_keys(t, _TAGGER_KEYS, "[tagger]: unknown key(s)")
-        mc = t.get("min_confidence", 0.0)
-        if isinstance(mc, bool) or not isinstance(mc, (int, float)) or not (0.0 <= mc <= 1.0):
-            raise ConfigError("[tagger] min_confidence must be a number in [0.0, 1.0]")
-        mt = t.get("max_tags")
-        if mt is not None and (isinstance(mt, bool) or not isinstance(mt, int) or mt <= 0):
-            raise ConfigError("[tagger] max_tags must be a positive integer")
-        mch = t.get("max_chars", 4000)
-        if isinstance(mch, bool) or not isinstance(mch, int) or mch <= 0:
-            raise ConfigError("[tagger] max_chars must be a positive integer")
-        tt = t.get("timeout")
-        if tt is not None and (isinstance(tt, bool) or not isinstance(tt, (int, float)) or tt <= 0):
-            raise ConfigError("[tagger] timeout must be a positive number (seconds)")
-        # Anchor a relative taxonomy path to the config file's directory, like `db` above.
-        taxonomy = t.get("taxonomy")
-        if taxonomy is not None:
-            if not isinstance(taxonomy, str):
-                raise ConfigError("[tagger] taxonomy must be a string")
-            qt = Path(taxonomy).expanduser()
-            taxonomy = str(qt if qt.is_absolute() else p.resolve().parent / qt)
-        tagger = TaggerConfig(
-            taxonomy=taxonomy, base_url=t.get("base_url"), model=t.get("model"),
-            api_key=t.get("api_key"), min_confidence=float(mc), max_tags=mt,
-            max_chars=mch, timeout=float(tt) if tt is not None else None)
-
     enrich = _parse_enrich(data["enrich"], p.resolve().parent) if "enrich" in data else None
 
-    return Config(db=db, author=author, knowledge=knowledge, sinks=sinks, tagger=tagger,
-                  enrich=enrich)
+    return Config(db=db, author=author, knowledge=knowledge, sinks=sinks, enrich=enrich)
