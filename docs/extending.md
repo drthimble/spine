@@ -104,6 +104,16 @@ advanced. If it raises, the run's documents are not re-sent: `spine sync` prints
 `FINISH FAILED: <reason>` and exits 2, and the sink has to catch up on its next run from state it
 keeps itself.
 
+**Optional: declare the enrichment it depends on.** Two class attributes, both
+`frozenset[str]` and empty when absent, name enrichments by their precondition name (so far only
+`"areas"`, the tagger's tags): `requires` — the sink cannot work without them, so with no
+`[tagger]` the CLI refuses to sync it (non-LLM mode) — and `uses` — it uses them when they
+exist, so with a `[tagger]` configured each conversation waits until its tags are settled.
+`HindsightSink` declares `uses = frozenset({"areas"})` (it attaches the tags); `RadarSink`
+declares neither. A `tags` filter on a `[[sink]]` adds `"areas"` to what that sink needs,
+whatever its type. See "Preconditions & the non-LLM mode" in
+[architecture.md](architecture.md).
+
 `namespace` is the provider's cursor sub-identity — the named sub-target *within* this provider
 that the sync cursor is partitioned by, alongside the provider name (`HindsightSink` returns its
 **bank**; a future Honcho sink might return its workspace/collection). Return `""` if your

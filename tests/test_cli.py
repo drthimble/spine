@@ -495,8 +495,7 @@ model = "m"
     assert rc == 0 and gard.calls == 0                           # non-match -> excluded
 
 
-def test_cli_sync_require_tags_false_with_filter_is_error(tmp_path):
-    from spine import cli
+def test_cli_old_config_with_require_tags_is_rejected(tmp_path, capsys):
     cfg = _toml(tmp_path, f"""
 db = "{tmp_path / 's.db'}"
 [[sink]]
@@ -505,9 +504,173 @@ provider = "hindsight"
 base_url = "http://x"
 bank = "knowledge"
 tags = ["Medical"]
-require_tags = false
+require_tags = true
 """)
-    assert cli.main(["sync", "--config", str(cfg)]) == 2
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert "require_tags was removed" in capsys.readouterr().out
+
+
+def test_cli_require_tags_flag_is_gone(capsys):
+    import pytest
+    with pytest.raises(SystemExit):                  # argparse rejects the removed flag
+        main(["sync", "--require-tags"])
+    assert "unrecognized arguments: --require-tags" in capsys.readouterr().err
+
+
+_NON_LLM_MSG = ("sink {name!r}: filters by tags but no [tagger] is configured (non-LLM mode) — "
+                "remove the tags filter or configure [tagger]")
+
+
+def test_cli_tags_filter_without_tagger_is_a_config_error(tmp_path, monkeypatch, capsys):
+    from spine import cli
+    from spine.sink.base import FakeSink
+    from spine.sink.cursor import CursorStore
+
+    db = _ingest_one(tmp_path)
+    cfg = _toml(tmp_path, f"""
+db = "{db}"
+[[sink]]
+name = "med"
+provider = "hindsight"
+base_url = "http://x"
+bank = "med"
+tags = ["Medical"]
+[[sink]]
+name = "all"
+provider = "hindsight"
+base_url = "http://x"
+bank = "all"
+""")
+    sinks = {}
+    monkeypatch.setattr(cli, "_build_sink",
+                        lambda args: sinks.setdefault(args.bank, FakeSink(namespace=args.bank)))
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out
+    msg = _NON_LLM_MSG.format(name="med")
+    assert msg in out.splitlines() and out.count("non-LLM mode") == 1   # printed once
+    cur = CursorStore(db)
+    assert cur.get("hindsight", "med") == 0                # the filtered sink did not run at all
+    assert cur.failures_get("hindsight", "med") == set()   # ...and parked nothing
+    cur.close()
+    assert sinks["all"].calls == 1                         # the other sink still ran
+    r = _runs(db)[0]
+    assert r.details["sinks"]["med"] == {"error": msg}
+    assert r.details["sinks"]["all"]["n_items"] == 1
+
+
+def test_cli_tags_flag_without_tagger_is_a_config_error(tmp_path, monkeypatch, capsys):
+    from spine import cli
+    from spine.sink.base import FakeSink
+
+    db = _ingest_one(tmp_path)
+    (tmp_path / "empty").mkdir()
+    monkeypatch.chdir(tmp_path / "empty")                  # no ./spine.toml -> no [tagger]
+    fake = FakeSink()
+    monkeypatch.setattr(cli, "_build_sink", lambda args: fake)
+    capsys.readouterr()
+    assert main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
+                 "--base-url", "http://x", "--tags", "Medical"]) == 2
+    assert _NON_LLM_MSG.format(name="(flags)") in capsys.readouterr().out.splitlines()
+    assert fake.calls == 0
+
+
+class _Ok:
+    status = 200
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _hindsight_posts(monkeypatch) -> list:
+    """Let the real HindsightSink (built by the CLI) post into a stubbed urlopen; returns the
+    list the posted items land in."""
+    import json
+    from spine.sink import hindsight
+    posted = []
+
+    def fake_urlopen(req, timeout):
+        posted.extend(json.loads(req.data)["items"])
+        return _Ok()
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    return posted
+
+
+def test_cli_hindsight_waits_for_settled_tags_when_tagger_configured(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.tagger.classify import FakeClassifier
+
+    db = tmp_path / "t.db"
+    tax = tmp_path / "tags.txt"
+    tax.write_text("IT\n", encoding="utf-8")
+    cfg = _toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
+                          + _ONE_SINK
+                          + f'[tagger]\ntaxonomy = "{tax}"\nbase_url = "http://x"\nmodel = "m"\n')
+    posted = _hindsight_posts(monkeypatch)
+    assert main(["ingest", "--config", str(cfg)]) == 0
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert posted == []                                    # not tagged yet: Hindsight waits
+    assert _runs(db)[0].details["sinks"]["main"]["n_deferred"] == 1
+
+    monkeypatch.setattr(cli, "_build_classifier",
+                        lambda args: FakeClassifier(lambda text, t: [("IT", 0.9)]))
+    assert main(["tag", "--config", str(cfg)]) == 0
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert [item["tags"] for item in posted] == [["IT"]]   # pushed once, already with its tags
+
+
+def test_cli_hindsight_pushes_immediately_without_tagger(tmp_path, monkeypatch):
+    db = tmp_path / "t.db"
+    cfg = _toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
+                          + _ONE_SINK)
+    posted = _hindsight_posts(monkeypatch)
+    assert main(["run", "--config", str(cfg)]) == 0
+    assert len(posted) == 1 and "tags" not in posted[0]    # non-LLM mode: at once, no tags
+    assert _runs(db)[0].details["sinks"]["main"]["n_deferred"] == 0
+
+
+def test_cli_preconditions_follow_requires_uses_and_tagger(tmp_path):
+    import argparse
+    from spine import cli
+    from spine.config import Config, TaggerConfig
+    from spine.log import EventLog
+    from spine.sink.hindsight import HindsightSink
+    from spine.sink.preconditions import TagsSettled
+    from spine.sink.radar import RadarSink
+    from spine.tagger import TagStore, load_taxonomy
+
+    tax = tmp_path / "tags.txt"
+    tax.write_text("IT\n", encoding="utf-8")
+    db = tmp_path / "t.db"
+    log, store = EventLog(db), TagStore(db)
+    tagger = Config(tagger=TaggerConfig(taxonomy=str(tax)))
+    hindsight, radar = HindsightSink("http://x", "k"), RadarSink("http://x", "r")
+
+    class _RequiresAreas:                                  # a sink type that cannot do without
+        namespace = ""
+        requires = frozenset({"areas"})
+
+    def pre(sink, tags=(), cfg=None):
+        args = argparse.Namespace(_config=cfg, tags=tags, sink_name="s")
+        return cli._preconditions_for(args, sink, log, store)
+
+    assert pre(radar) == ([], None)                        # needs nothing, uses nothing
+    assert pre(radar, cfg=tagger) == ([], None)            # the radar does not use areas
+    assert pre(hindsight) == ([], None)                    # uses areas, but no tagger: at once
+    (gate,), error = pre(hindsight, cfg=tagger)            # uses areas and a tagger exists
+    assert error is None and isinstance(gate, TagsSettled)
+    assert gate.taxonomy_fp == load_taxonomy(tax).fingerprint
+    (gate,), error = pre(radar, tags=("IT",), cfg=tagger)  # a tags filter needs areas
+    assert error is None and isinstance(gate, TagsSettled)
+    assert pre(radar, tags=("IT",)) == ([], _NON_LLM_MSG.format(name="s"))
+    assert pre(_RequiresAreas())[1] == _NON_LLM_MSG.format(name="s")
+    no_taxonomy = Config(tagger=TaggerConfig(base_url="http://x", model="m"))
+    assert pre(radar, tags=("IT",), cfg=no_taxonomy)[1] == _NON_LLM_MSG.format(name="s")
+    log.close(); store.close()
 
 
 def test_cli_sync_warns_when_nothing_tagged_yet(tmp_path, monkeypatch, capsys):
@@ -1208,11 +1371,17 @@ def test_cli_sync_records_failed_documents_and_warnings(tmp_path, monkeypatch):
     assert (counts["n_failed"], counts["failed"]) == (1, [[doc, "HTTP 500"]])
     assert "warnings" not in counts
 
+    # Behind a tags filter with nothing tagged yet, the chat is deferred and the run warns.
+    tax = tmp_path / "tags.txt"
+    tax.write_text("Medical\n", encoding="utf-8")
+    cfg = _toml(tmp_path, f'db = "{db}"\n[[sink]]\nname = "med"\nprovider = "hindsight"\n'
+                          f'base_url = "http://x"\nbank = "k"\ntags = ["Medical"]\n'
+                          f'[tagger]\ntaxonomy = "{tax}"\n', name="routed.toml")
     monkeypatch.setattr(cli, "_build_sink", lambda args: FakeSink())
-    assert main(["sync", *flags, "--require-tags"]) == 0  # no taxonomy: all deferred + warned
-    counts = _runs(db)[0].details["sinks"]["(flags)"]
+    assert main(["sync", "--config", str(cfg)]) == 0     # all deferred + warned, not a failure
+    counts = _runs(db)[0].details["sinks"]["med"]
     assert counts["n_deferred"] == 1 and "failed" not in counts
-    assert any("no taxonomy is configured" in w for w in counts["warnings"])
+    assert any("spine tag" in w for w in counts["warnings"])
 
 
 def test_cli_delete_preview_and_unknown_chat_are_recorded(tmp_path, monkeypatch):

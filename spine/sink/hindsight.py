@@ -14,6 +14,10 @@ class HindsightSink:
     true returns immediately + extracts in the background); Hindsight replaces on
     document_id (verified — see spike/RESULTS.md). delete => one DELETE per document."""
 
+    # Uses the conversation's areas (tags) when they exist: with a [tagger] configured it waits
+    # for settled tags, so a new chat is not sent first without tags and again right after.
+    uses = frozenset({"areas"})
+
     def __init__(self, base_url: str, bank: str, api_key: str | None = None,
                  timeout: float = 120.0) -> None:
         self._url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/memories"

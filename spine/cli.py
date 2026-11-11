@@ -14,6 +14,7 @@ from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
 from spine.sink import CursorStore, SINK_BUILDERS, SinkRunner
+from spine.sink.preconditions import Precondition, TagsSettled
 from spine.tagger import LLMClassifier, TagRunner, TagStore, load_taxonomy
 
 DEFAULT_DB = "knowledge/spine.db"
@@ -171,9 +172,9 @@ def _build_sink(args):
 _SINK_OVERRIDE_FLAGS = {
     "provider": "--provider", "base_url": "--base-url", "bank": "--bank",
     "api_key": "--api-key", "timeout": "--timeout", "tags": "--tags",
-    "require_tags": "--require-tags", "include_untagged": "--include-untagged",
+    "include_untagged": "--include-untagged",
 }
-_SINK_BOOL_FLAGS = {"require_tags", "include_untagged"}   # store_true (default False); rest default None
+_SINK_BOOL_FLAGS = {"include_untagged"}   # store_true (default False); rest default None
 
 
 def _flag_given(name: str, value) -> bool:
@@ -235,6 +236,7 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
         fv = flags[key]
         return fv if fv is not None else getattr(sink, attr)
 
+    args.sink_name = sink.name               # names the sink in later error messages
     args.provider = pick("provider", "provider")
     args.base_url = pick("base_url", "base_url")
     args.bank = pick("bank", "bank")
@@ -252,13 +254,11 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
         return (f"{cmd}: unknown sink provider {args.provider!r}; "
                 f"valid: {', '.join(sorted(SINK_BUILDERS))}")
 
-    # Routing keys (flag > config), then enforce the invariant + compute effective require_tags.
+    # Routing keys (flag > config), then enforce the invariant.
     tags = tuple(flags["tags"]) if flags["tags"] is not None else tuple(sink.tags)
     include_untagged = bool(flags["include_untagged"]) or sink.include_untagged
-    merged_require = True if flags["require_tags"] else sink.require_tags   # flag only forces ON
     try:
-        args.tags, args.require_tags, args.include_untagged = resolve_routing(
-            tags, merged_require, include_untagged)
+        args.tags, args.include_untagged = resolve_routing(tags, include_untagged)
     except ConfigError as exc:
         return f"{cmd}: {exc}"
     return None
@@ -285,6 +285,9 @@ def _cmd_sync(args) -> int:
         if multi:                            # attribute output to the sink when fanning out
             print(f"--- sink: {sink_cfg.name} ---")
         error = _resolve_one_sink(args, sink_cfg, flags)
+        if error is None:
+            sink = _build_sink(args)
+            preconditions, error = _preconditions_for(args, sink, log, tag_store)
         if error is not None:
             print(error)
             args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": error}
@@ -299,13 +302,11 @@ def _cmd_sync(args) -> int:
                   f"likely projects nothing for it (give it a distinct bank)")
         else:
             seen_targets[target] = sink_cfg.name
-        sink = _build_sink(args)
         runner = SinkRunner(log, cursor, sink, sink_name=args.provider, progress=_progress,
                             async_sources=set(args.async_sources),
                             tag_store=tag_store, tag_min_confidence=min_conf, tag_max_tags=max_tags,
-                            require_tags=args.require_tags, tags_filter=args.tags,
-                            include_untagged=args.include_untagged,
-                            tag_taxonomy_fp=_resolve_taxonomy_fp(args) if args.require_tags else None)
+                            preconditions=preconditions, tags_filter=args.tags,
+                            include_untagged=args.include_untagged)
         summary = runner.replay() if args.replay else runner.sync()
         counts = {
             "n_new_events": summary.n_new_events, "n_conversations": summary.n_conversations,
@@ -434,15 +435,27 @@ def _resolve_tagger_read_knobs(args) -> tuple[float, int | None]:
     return t.min_confidence, t.max_tags
 
 
-def _resolve_taxonomy_fp(args) -> str | None:
-    """Current taxonomy fingerprint for the sink's settled-check (only consulted when require_tags
-    is active). None when no [tagger] taxonomy is configured — the runner then defers everything
-    and warns (see SinkRunner)."""
+def _preconditions_for(args, sink, log: EventLog,
+                       tag_store: TagStore) -> tuple[list[Precondition], str | None]:
+    """The preconditions SinkRunner checks for this (built) sink, or an error message (not yet
+    printed). Needed = the sink type's `requires`, plus "areas" when a tags filter is set; used =
+    its `uses`. "areas" is available when [tagger] names a taxonomy. A needed but unavailable
+    enrichment is the non-LLM-mode config error; a needed or used, available one becomes a
+    precondition (a sink that only uses it waits too, so a chat is not sent without and right
+    after with it). Without a [tagger], a sink that only uses areas pushes at once."""
+    needed = set(getattr(sink, "requires", frozenset()))
+    if args.tags:
+        needed.add("areas")
+    used = set(getattr(sink, "uses", frozenset()))
     cfg = getattr(args, "_config", None)
-    t = cfg.tagger if cfg is not None else None
-    if t is None or t.taxonomy is None:
-        return None
-    return load_taxonomy(t.taxonomy).fingerprint
+    tagger = cfg.tagger if cfg is not None else None
+    areas_available = tagger is not None and tagger.taxonomy is not None
+    if "areas" in needed and not areas_available:
+        return [], (f"sink {args.sink_name!r}: filters by tags but no [tagger] is configured "
+                    f"(non-LLM mode) — remove the tags filter or configure [tagger]")
+    if "areas" in needed | used and areas_available:
+        return [TagsSettled(log, tag_store, load_taxonomy(tagger.taxonomy).fingerprint)], None
+    return [], None
 
 
 def _fill_tagger_args(args) -> int | None:
@@ -580,10 +593,8 @@ def main(argv=None) -> int:
 
     def add_routing_opts(sp):
         sp.add_argument("--tags", action="append", default=None, metavar="TAG",
-                        help="push only conversations with this tag (repeatable; implies "
-                             "--require-tags)")
-        sp.add_argument("--require-tags", action="store_true",
-                        help="defer a conversation until its tags are settled (tagged AND current)")
+                        help="push only conversations with this tag (repeatable; waits until "
+                             "their tags are settled; needs [tagger])")
         sp.add_argument("--include-untagged", action="store_true",
                         help="with --tags: also push conversations that ended up untagged")
 

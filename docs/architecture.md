@@ -87,7 +87,10 @@ parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
    list) — it is never delivered, even while its events still exist. Sources listed in
    `[[sink]].async_sources` are ordered **last** (a synchronous upsert must not contend with
    another source's background extraction).
-3. For each conversation: `events_for_document` → `enumerate_branches` → for each branch,
+3. For each conversation: if one of the sink's **preconditions** is not ready (see below), defer
+   it — put it on the retry list, count it in `n_deferred`, push nothing. Otherwise read its tags;
+   with a `[[sink]]` `tags` filter that it does not match, it is *excluded* (`n_excluded`, dropped
+   from the retry list). Then `events_for_document` → `enumerate_branches` → for each branch,
    `render_branch` → `Sink.upsert(SinkDocument, async_=…)` — or, if the sink has its own
    `render`, `Sink.upsert(sink.render(branch, tags), async_=…)`. On failure, add the id to the
    retry list; on success (incl. zero-branch), remove it.
@@ -106,6 +109,37 @@ above once per sink (declaration order, isolated — one sink's failure doesn't 
 each with its own `(provider, namespace)` cursor and tag-routing. `--sink NAME` narrows to one;
 the field/routing override flags (`--bank`, `--tags`, …) require it once more than one sink is
 defined. With no `[[sink]]` at all, a single sink is built straight from the flags.
+
+### Preconditions & the non-LLM mode
+
+A sink type declares which enrichments it depends on, as optional class attributes (read with
+`getattr`, default empty): `requires` — it cannot work without them — and `uses` — it uses them
+when they exist. The only enrichment so far is `"areas"`, the tagger's tags; `HindsightSink.uses =
+{"areas"}` (it attaches them as Hindsight tags), the radar declares nothing.
+
+`cli._preconditions_for` turns that into the list of `Precondition`s (`sink/preconditions.py`)
+the runner checks per conversation:
+
+- needed = the sink's `requires`, plus `"areas"` when the sink has a `tags` filter; used = its
+  `uses`. `"areas"` is available when `[tagger]` names a `taxonomy`.
+- Needed but not available → a config error for that sink (`sink '<name>': filters by tags but
+  no [tagger] is configured (non-LLM mode) — …`): `sync` prints it, records it as the sink's
+  `{"error": …}` in the run log, skips the sink with rc 2 and runs the others.
+- Needed or used, and available → `TagsSettled(log, tag_store, taxonomy_fp)`: ready once the
+  conversation's tags are *settled* — its tag state still matches both its content fingerprint
+  and the current taxonomy fingerprint, i.e. `spine tag` would not re-tag it (an empty tagging
+  counts). A sink that only *uses* areas waits too, so a new chat is not sent first without tags
+  and right after with them.
+- Otherwise → no preconditions; the sink receives every conversation at once.
+
+Why wait instead of pushing: the cursor advances unconditionally and tagging appends no events,
+so a conversation pushed with un-settled tags is never revisited by an incremental sync — a
+filtered sink would mis-route it for good. A deferred conversation is parked on the retry list
+(`sink_failures`, shared with failed upserts) and re-checked every run; a run that deferred
+conversations and pushed nothing warns to run `spine tag`.
+
+**Non-LLM mode** = no `[tagger]`: no sink waits, Hindsight and the radar get each conversation at
+once (without tags), and a sink with a `tags` filter is the config error above.
 
 ### Branches & the fork-doc-id
 
@@ -132,8 +166,9 @@ SSOT file (`runlog.py`, `RunLog`; mutable like the cursors, never in `events`): 
 end, rc and a JSON `details` object with one key per stage that ran — `ingest` (the TOTAL
 counts), `sinks` (per `[[sink]]` name: the `SyncSummary` counts and `finish_error`, plus
 `failed` (`[document_id, reason]` pairs) and `warnings` when there are any; a sink that could not
-be resolved gets only `{"error": <message>}`), `delete` (document_id, events purged, status per
-sink; a preview without `--yes` records `{"document_id", "preview": true}`). A command that stops
+be resolved, or whose preconditions cannot be met, gets only `{"error": <message>}`), `delete`
+(document_id, events purged, status per sink; a preview without `--yes` records
+`{"document_id", "preview": true}`). A command that stops
 early (bad flags or sink config, strict abort, unknown chat, failed tagging) records the message
 the CLI printed as a top-level `error`; one that raises records `"<ExceptionType>: <message>"`
 and rc 1. `cli.main` writes the row around the command, so `run` (which syncs internally) is one

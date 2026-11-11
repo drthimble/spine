@@ -125,9 +125,12 @@ python -m spine run --tag          # ingest -> tag -> sync
 python -m spine ingest <path> --source <name> --tag   # intake, then tag
 ```
 
-Tagging is fully optional: without a `[tagger]` block and without `--tag`/`spine tag`, behavior is
-unchanged. Read-time `min_confidence`/`max_tags` knobs are re-tunable without re-running the LLM
-(just re-sync). Per-sink tag routing builds on this — see the next section.
+Tagging is fully optional: without a `[tagger]` block (the **non-LLM mode**) nothing waits for
+tags — Hindsight and the radar receive each conversation at once, without tags. With a `[tagger]`
+configured, a Hindsight sink waits until a conversation's tags are *settled* (tagged **and**
+current), so it is not sent first without tags and again right after with them; tag before you
+sync (`run --tag`). Read-time `min_confidence`/`max_tags` knobs are re-tunable without re-running
+the LLM (just re-sync). Per-sink tag routing builds on this — see the next section.
 
 ### Tag-routing into separate banks
 
@@ -148,18 +151,20 @@ conversation into the sink(s) it matches:
     base_url = "http://HOST:PORT"
     bank = "all"              # no filter -> full catch-all (incl. Medical)
 
-A `tags` filter implies `require_tags`: a conversation is **deferred** until its tags are *settled*
-(tagged **and** current), because the sync cursor advances unconditionally and tagging appends no
-events — pushing un-settled tags would mis-route a conversation permanently. Each sink keeps its
-own cursor, keyed by `(provider, bank)` — so give every sink a distinct bank (two sinks sharing a
-bank share a cursor, and `sync` warns). `sync`/`run` hit every sink by default; `--sink NAME`
-targets one. With more than one sink defined, the override flags (`--bank`, `--tags`, …) require
-`--sink NAME`, since they patch a single sink.
+A sink with a `tags` filter **defers** a conversation until its tags are *settled*, because the
+sync cursor advances unconditionally and tagging appends no events — pushing un-settled tags would
+mis-route a conversation permanently. A filter therefore needs a `[tagger]` with a `taxonomy`:
+without one, `sync` prints `sink '<name>': filters by tags but no [tagger] is configured (non-LLM
+mode) — …`, skips that sink (rc 2) and still runs the others. Each sink keeps its own cursor,
+keyed by `(provider, bank)` — so give every sink a distinct bank (two sinks sharing a bank share a
+cursor, and `sync` warns). `sync`/`run` hit every sink by default; `--sink NAME` targets one. With
+more than one sink defined, the override flags (`--bank`, `--tags`, …) require `--sink NAME`,
+since they patch a single sink.
 
-If `require_tags` is on but nothing is tagged yet, sync defers everything and prints a warning
-telling you to run `spine tag` (it is not treated as a failure). Adding a filtered sink never
-retracts already-pushed conversations (the sink is cleanup-only); point it at a fresh bank — or
-`sync --replay` to rebuild — for clean routing.
+If nothing is tagged yet, sync defers everything and prints a warning telling you to run
+`spine tag` (it is not treated as a failure); deferred conversations are revisited on every sync.
+Adding a filtered sink never retracts already-pushed conversations (the sink is cleanup-only);
+point it at a fresh bank — or `sync --replay` to rebuild — for clean routing.
 
 ### Deleting a chat
 

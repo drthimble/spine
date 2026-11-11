@@ -31,7 +31,13 @@ class Sink(Protocol):
       never by the sync runner.
     - `finish() -> None`: called once at the end of every SinkRunner.sync()/replay(), after the
       cursor has advanced. A raise is reported (SyncSummary.finish_error), not retried here; the
-      sink catches up on its next run."""
+      sink catches up on its next run.
+    Optional class attributes (read with getattr, default: empty) naming the enrichments the
+    sink type depends on — so far the only one is "areas" (the tagger's tags):
+    - `requires: frozenset[str]`: the sink cannot work without them; with no enrichment
+      configured the CLI refuses to sync it (non-LLM mode).
+    - `uses: frozenset[str]`: the sink uses them when they exist; with the enrichment
+      configured, a conversation waits until it is current (HindsightSink: uses {"areas"})."""
     namespace: str
     def upsert(self, doc: SinkDocument, *, async_: bool = False) -> None: ...
 
