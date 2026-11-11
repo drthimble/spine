@@ -531,6 +531,28 @@ Dokuments prüfen, ob neu extrahiert wurde.
 Expected: Beides ist dokumentiert. Das Ergebnis von (b) wird in Spec §5.4 eingetragen; es ist die
 Grundlage für die Entscheidung des Nutzers vor dem Umstieg.
 
+Ergebnis vom 2026-11-11. Die Pipeline lief auf dem Laptop gegen Hindsight 1.2.0 unter
+`http://192.0.2.10:30007`, mit den neuen Wegwerf-Banken `m0_delete_test` und `m0_retag_test`.
+
+- **(a) bestanden.** `claude-chat:2a21698805195c577c94d3598c245269` wurde synchron gesynct, ergab
+  2 Zweig-Dokumente (1 und 9 Units) und dauerte 9 s. `GET` lieferte je Zweig-ID vorher 200, auch für
+  die ID mit `#`, und nach `spine delete --yes` (rc 0) 404; danach `total=0`. Ein DELETE auf eine
+  ID, die Hindsight nie hatte, liefert `404 {"detail":"Document not found"}`, was der Sink als
+  erledigt wertet. Ein Wiederholungslauf ergab `events_purged=0`, `deleted`, rc 0. Erneutes
+  Einlesen ergab `imported events=0`, der folgende Sync `conversations=0`; die Bank blieb leer, und
+  ein Recall fand 0 Treffer.
+- **(a) async, Befund und Fix.** `claude-code:c81dc3d0ae1c14802c53985db4884a15` wurde async
+  gesynct und sofort gelöscht. Hindsight hatte das Dokument noch nicht angelegt und antwortete mit
+  404; der Befehl meldete `deleted`. 16 s später legte die noch laufende Retain-Operation das
+  Dokument mit 61 Units wieder an, und ein Recall fand 48 Treffer. Der Fix: `HindsightSink.delete`
+  prüft vorher `GET …/operations` (pending/processing) und meldet offene Operationen für die
+  Zweig-IDs als Fehler (rc 2). Gegen die Test-Bank bestätigt: Das sofortige Löschen scheitert laut,
+  der Wiederholungslauf nach der Extraktion löscht (`GET` 404), und 60 s später ist die Bank
+  leer, mit 0 Recall-Treffern.
+- **(b) keine Neu-Extraktion bei reiner Tag-Änderung.** Der zweite POST dauerte 0,11 s statt
+  2,8 s, bei 0 LLM-Tokens und gleichem `content_hash`. Es blieben 4 Fakten, die jetzt nur die neuen
+  Tags tragen. Es lief nur eine Consolidation. Details stehen in Spec §5.4.
+
 - [ ] **Step 6: Commit**
 
 ```bash

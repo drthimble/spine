@@ -243,10 +243,17 @@ In V2 gilt:
   gibt es nur `auto`; `manual` (der Chat wartet auf die Freigabe des Autors) kommt mit Projekt 2 und
   gilt dann für Team-Wikis wie für ein Team-Hindsight (§6).
 - Der Inhalt, den der Hindsight-Sink rendert, bleibt bitgleich zu V1. Die Tags ändern sich dagegen:
-  Bereiche aus der bereinigten Liste statt der alten Tags. Ob Hindsight bei einer reinen
-  Tag-Änderung neu extrahiert, ist ungeklärt und wird in M0 an einer Test-Bank geprüft. Extrahiert es
-  neu, kostet der Umstieg einmalig Stunden. Ob das in Kauf genommen wird oder die Bereiche aus der
-  Haupt-Bank herausbleiben, entscheidet der Nutzer dann, vor dem Umstieg.
+  Bereiche aus der bereinigten Liste statt der alten Tags. **Eine reine Tag-Änderung extrahiert
+  nicht neu** (in M0 am 2026-11-11 an einer Test-Bank geprüft, Hindsight 1.2.0). Ein zweiter Retain
+  mit gleichem Inhalt, gleicher `document_id` und anderen Tags dauerte 0,11 s statt 2,8 s und
+  verbrauchte 0 statt 2050/642 LLM-Tokens. `content_hash`, Zahl und Inhalt der Fakten blieben gleich.
+  Dokument und Fakten tragen danach nur noch die neuen Tags; ein Recall mit dem alten Tag findet
+  nichts mehr. Neu gebaut werden nur die Observations: Hindsight startet eine Consolidation (auf der
+  kleinen Test-Bank 1,4 s). Voraussetzung ist bitgleicher Inhalt, und den hat M0 nachgewiesen. Die
+  befürchteten Stunden für eine Neu-Extraktion fallen beim Umstieg also nicht an, wohl aber eine
+  Consolidation je umgetaggtem Dokument. Ob die Bereiche in die Haupt-Bank gehen, entscheidet der
+  Nutzer vor dem Umstieg. Hindsight kann Tags auch per `PATCH …/documents/{id}` ohne Neuverarbeitung
+  ersetzen; nötig ist das nach diesem Ergebnis nicht.
 - Jeder Lauf schreibt ein **Laufprotokoll** in die SSOT-Datei: Beginn, Ende, Zählwerte je Stufe und
   Sink, Fehler. So ist der Status ohne die CLI-Ausgabe lesbar. Geplant wird weiter von außen (cron,
   launchd, Zeitplan des Containers); ob die App in Projekt 3 selbst plant, wird dort entschieden.
@@ -465,6 +472,12 @@ Löschen ist ein eigener Befehl, kein Teil des Sync-Stroms:
 
 Scheitert ein Schritt, meldet der Befehl das; ein erneuter Aufruf setzt fort. Der V2-Export enthält
 die Löschliste.
+
+Hindsight löscht nicht, solange für ein Zweig-Dokument noch eine async-Operation offen ist
+(`pending` oder `processing`). Der Sink meldet dann einen Fehler mit den offenen Operationen, und
+der erneute Aufruf nach der Extraktion löscht. Sonst legte die laufende Extraktion das gerade
+gelöschte Dokument wieder an. In M0 ist genau das an einer Test-Bank passiert: Der DELETE kam zu
+früh, bekam 404, und 16 s später stand das Dokument mit 61 Memory-Units wieder in der Bank.
 
 **Abgleich mit den Gründen für append-only.** Die Lösch-Regel ist die einzige Änderung an `events`
 und wurde gegen die damaligen Gründe geprüft:
