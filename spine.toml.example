@@ -81,10 +81,11 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # Add more [[sink]] tables to route into several banks in ONE `sync`/`run`. Each carries its own
 # bank + filter, so a single fan-out projects each conversation to the right place. Give every
 # sink a DISTINCT (provider, bank): the cursor is keyed by that pair, so two sinks sharing it
-# share one cursor (the second projects nothing, and `sync` warns). The `main` sink above has no
-# filter, so it still receives everything — including the Medical conversations the sink below
-# also takes. Adding a filtered sink does NOT retract already-pushed docs (the sink is cleanup-
-# only) — point it at a FRESH bank (or `sync --replay` to rebuild) for clean routing.
+# share one cursor (the second projects nothing, and `sync` warns; if one of them has
+# approval = "manual", the config is rejected). The `main` sink above has no filter, so it
+# still receives everything — including the Medical conversations the sink below also takes.
+# Adding a filtered sink does NOT retract already-pushed docs (the sink is cleanup-only) —
+# point it at a FRESH bank (or `sync --replay` to rebuild) for clean routing.
 # [[sink]]
 # name     = "med"
 # provider = "hindsight"

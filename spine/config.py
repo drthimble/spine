@@ -64,6 +64,25 @@ def resolve_routing(tags: tuple[str, ...],
     return tags, include_untagged
 
 
+# The keys each table may hold: exactly what the parser below reads. Anything else is an error, so
+# a misspelled key (`aproval`, or `approval` that TOML put into a following [tagger]) can never
+# silently fall back to a default.
+_TOP_LEVEL_KEYS = frozenset({"db", "author", "knowledge", "sink", "tagger"})
+_KNOWLEDGE_KEYS = frozenset({"path", "format"})
+_SINK_KEYS = frozenset({"name", "provider", "base_url", "bank", "api_key", "async_sources",
+                        "timeout", "tags", "include_untagged", "approval", "with_author"})
+_TAGGER_KEYS = frozenset({"taxonomy", "base_url", "model", "api_key", "min_confidence",
+                          "max_tags", "max_chars", "timeout"})
+
+
+def _reject_unknown_keys(table: dict, valid: frozenset, what: str) -> None:
+    """Raise ConfigError naming the keys of `table` outside `valid`; `what` starts the message."""
+    unknown = set(table) - valid
+    if unknown:
+        raise ConfigError(f"{what}: {', '.join(sorted(unknown))}; "
+                          f"valid: {', '.join(sorted(valid))}")
+
+
 def _parse_sink(i: int, s: dict) -> SinkConfig:
     """Validate one [[sink]] table into a SinkConfig. `i` is its 1-based position (for errors
     before a name is known). Required: a non-empty string `name`. Everything else is optional
@@ -71,6 +90,10 @@ def _parse_sink(i: int, s: dict) -> SinkConfig:
     name = s.get("name")
     if not isinstance(name, str) or not name.strip():
         raise ConfigError(f"[[sink]] #{i} needs a non-empty string `name`")
+    if "require_tags" in s:
+        raise ConfigError(f"[[sink]] {name!r}: require_tags was removed — a tags filter always "
+                          f"waits for settled tags; delete the key")
+    _reject_unknown_keys(s, _SINK_KEYS, f"[[sink]] {name!r}: unknown key(s)")
     async_sources = s.get("async_sources", [])
     if not isinstance(async_sources, list) or not all(isinstance(x, str) for x in async_sources):
         raise ConfigError(f"[[sink]] {name!r}: async_sources must be a list of source names")
@@ -89,9 +112,6 @@ def _parse_sink(i: int, s: dict) -> SinkConfig:
     include_untagged = s.get("include_untagged", False)
     if not isinstance(include_untagged, bool):
         raise ConfigError(f"[[sink]] {name!r}: include_untagged must be a boolean")
-    if "require_tags" in s:
-        raise ConfigError(f"[[sink]] {name!r}: require_tags was removed — a tags filter always "
-                          f"waits for settled tags; delete the key")
     approval = s.get("approval", "auto")
     if approval not in ("auto", "manual"):
         raise ConfigError(f'[[sink]] {name!r}: approval must be "auto" or "manual"')
@@ -108,7 +128,8 @@ def _parse_sink(i: int, s: dict) -> SinkConfig:
 
 def load_config(path) -> Config:
     """Parse + validate a spine.toml. Raises ConfigError on a missing file, malformed TOML,
-    an incomplete [[knowledge]] entry, or an unknown format. No CLI/IO side effects beyond
+    an unknown key in any table, an incomplete [[knowledge]] entry, an unknown format, or a
+    sink with approval = "manual" sharing its provider + bank. No CLI/IO side effects beyond
     reading the file. Empty/absent sections are legal: db, [[sink]], and [[knowledge]] are all
     optional here (the CLI decides what a given command actually requires)."""
     p = Path(path)
@@ -118,6 +139,7 @@ def load_config(path) -> Config:
         data = tomllib.loads(p.read_text(encoding="utf-8"))
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"invalid TOML in {p}: {exc}") from exc
+    _reject_unknown_keys(data, _TOP_LEVEL_KEYS, "unknown top-level key(s)")
 
     db = data.get("db")
     if db is not None:
@@ -130,13 +152,16 @@ def load_config(path) -> Config:
         db = str(q if q.is_absolute() else p.resolve().parent / q)
 
     author = data.get("author")
-    if author is not None and (not isinstance(author, str) or not author.strip()):
-        raise ConfigError("`author` must be a non-empty string")
+    if author is not None:
+        if not isinstance(author, str) or not author.strip():
+            raise ConfigError("`author` must be a non-empty string")
+        author = author.strip()
 
     knowledge: list[KnowledgeEntry] = []
     for i, entry in enumerate(data.get("knowledge", []), start=1):
         if not isinstance(entry, dict) or "path" not in entry or "format" not in entry:
             raise ConfigError(f"[[knowledge]] #{i} needs both `path` and `format`")
+        _reject_unknown_keys(entry, _KNOWLEDGE_KEYS, f"[[knowledge]] #{i}: unknown key(s)")
         fmt = entry["format"]
         if fmt not in NORMALIZERS:
             raise ConfigError(
@@ -161,6 +186,20 @@ def load_config(path) -> Config:
             if sink.name in sinks:
                 raise ConfigError(f"[[sink]] duplicate name {sink.name!r}")
             sinks[sink.name] = sink
+    # The sync cursor and the retry list are keyed by (provider, bank), not by sink name. Another
+    # sink on the bank of a manual one would consume its approvals (an approval only puts the chat
+    # on that retry list) — and, with approval = "auto", deliver every chat into the shared bank.
+    # Two auto sinks sharing a bank only get a warning at sync time.
+    first_on: dict[tuple[str, str], SinkConfig] = {}
+    for sink in sinks.values():
+        if not (isinstance(sink.provider, str) and sink.provider
+                and isinstance(sink.bank, str) and sink.bank):
+            continue                                 # resolved from flags at run time
+        earlier = first_on.setdefault((sink.provider, sink.bank), sink)
+        if earlier is not sink and "manual" in (earlier.approval, sink.approval):
+            raise ConfigError(f'[[sink]] {sink.name!r}: same provider and bank as '
+                              f'{earlier.name!r}; a sink with approval = "manual" needs a bank '
+                              f'of its own')
     # A sink that renders the author needs one: fail here rather than send documents nameless.
     for sink in sinks.values():
         if sink.with_author and author is None:
@@ -172,6 +211,7 @@ def load_config(path) -> Config:
         t = data["tagger"]
         if not isinstance(t, dict):
             raise ConfigError("[tagger] must be a table")
+        _reject_unknown_keys(t, _TAGGER_KEYS, "[tagger]: unknown key(s)")
         mc = t.get("min_confidence", 0.0)
         if isinstance(mc, bool) or not isinstance(mc, (int, float)) or not (0.0 <= mc <= 1.0):
             raise ConfigError("[tagger] min_confidence must be a number in [0.0, 1.0]")

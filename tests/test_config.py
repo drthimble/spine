@@ -1,4 +1,6 @@
 # tests/test_config.py
+from pathlib import Path
+
 import pytest
 
 from spine.config import Config, ConfigError, KnowledgeEntry, SinkConfig, load_config
@@ -335,3 +337,122 @@ def test_with_author_without_top_level_author_is_an_error(tmp_path):  # Review F
     p.write_text('[[sink]]\nname = "team"\nwith_author = true\n', encoding="utf-8")
     with pytest.raises(ConfigError, match="needs a top-level author"):
         load_config(p)
+
+
+# --- unknown keys are an error: a misspelled key must not silently change what a sink does ---
+
+_SINK_VALID = ("api_key, approval, async_sources, bank, base_url, include_untagged, name, "
+               "provider, tags, timeout, with_author")
+
+
+def test_misspelled_approval_in_a_sink_is_an_error(tmp_path):
+    # `aproval` would otherwise load as approval = "auto": the team bank would get every chat.
+    p = _write(tmp_path, '[[sink]]\nname = "team"\nbank = "team"\naproval = "manual"\n')
+    with pytest.raises(ConfigError) as exc:
+        load_config(p)
+    assert str(exc.value) == f"[[sink]] 'team': unknown key(s): aproval; valid: {_SINK_VALID}"
+
+
+def test_unknown_sink_keys_are_listed_sorted(tmp_path):
+    # `approvals` is an easy slip: the command is `spine approvals`.
+    p = _write(tmp_path, '[[sink]]\nname = "team"\nbnak = "team"\napprovals = "manual"\n')
+    with pytest.raises(ConfigError, match=r"\[\[sink\]\] 'team': unknown key\(s\): approvals, bnak; "
+                                          r"valid: api_key, approval, "):
+        load_config(p)
+
+
+def test_unknown_top_level_key_is_an_error(tmp_path):
+    p = _write(tmp_path, 'approval = "manual"\n[[sink]]\nname = "team"\n')
+    with pytest.raises(ConfigError) as exc:
+        load_config(p)
+    assert str(exc.value) == ("unknown top-level key(s): approval; "
+                              "valid: author, db, knowledge, sink, tagger")
+
+
+def test_sink_key_that_lands_in_tagger_is_an_error(tmp_path):
+    # Written below a following [tagger] header, TOML puts `approval` into [tagger].
+    p = _write(tmp_path, '[[sink]]\nname = "team"\n\n[tagger]\ntaxonomy = "tags.txt"\n'
+                         'approval = "manual"\n')
+    with pytest.raises(ConfigError) as exc:
+        load_config(p)
+    assert str(exc.value) == ("[tagger]: unknown key(s): approval; valid: api_key, base_url, "
+                              "max_chars, max_tags, min_confidence, model, taxonomy, timeout")
+
+
+def test_unknown_knowledge_key_is_an_error(tmp_path):
+    p = _write(tmp_path, '[[knowledge]]\npath = "/a"\nformat = "chatgpt"\n\n'
+                         '[[knowledge]]\npath = "/b"\nformat = "chatgpt"\nrecursive = true\n')
+    with pytest.raises(ConfigError) as exc:
+        load_config(p)
+    assert str(exc.value) == "[[knowledge]] #2: unknown key(s): recursive; valid: format, path"
+
+
+def test_require_tags_keeps_its_own_message_next_to_unknown_keys(tmp_path):
+    p = _write(tmp_path, '[[sink]]\nname = "main"\nrequire_tags = true\nbogus = 1\n')
+    with pytest.raises(ConfigError, match="require_tags was removed"):
+        load_config(p)
+
+
+def _example():
+    return Path(__file__).resolve().parent.parent / "spine.toml.example"
+
+
+def test_example_config_loads(tmp_path):
+    cfg = load_config(_example())
+    assert list(cfg.sinks) == ["main"] and len(cfg.knowledge) == 5
+
+
+def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
+    # Uncomment every documented `# key = value` line and `# [table]` header (not prose that
+    # happens to contain an `=`): each key the example documents must be one the parser accepts.
+    import re
+    value = r'("[^"]*"|\[[^\]]*\]|[\d.]+|true|false)'
+    text = re.sub(rf"(?m)^# (?=\w+\s*=\s*{value}\s*(#.*)?$|\[)", "",
+                  _example().read_text(encoding="utf-8"))
+    cfg = load_config(_write(tmp_path, text))
+    assert list(cfg.sinks) == ["main", "radar", "med", "team"]
+    assert cfg.sinks["team"].approval == "manual" and cfg.author == "Your Name"
+    assert cfg.tagger is not None and cfg.tagger.max_tags == 3
+
+
+def test_approval_must_be_a_string_value(tmp_path):
+    p = _write(tmp_path, '[[sink]]\nname = "team"\napproval = 3\n')
+    with pytest.raises(ConfigError, match=r"""\[\[sink\]\] 'team': approval must be "auto" or "manual\""""):
+        load_config(p)
+
+
+def test_author_is_stored_stripped(tmp_path):
+    assert load_config(_write(tmp_path, 'author = " Ada "\n')).author == "Ada"
+
+
+# --- a manual sink needs a bank of its own: the cursor and the retry list are keyed by
+# (provider, bank), so a second sink on it would consume the manual sink's approvals ---
+
+def _two(tmp_path, first, second):
+    return _write(tmp_path, f'[[sink]]\nname = "main"\nprovider = "hindsight"\nbank = "team"\n'
+                            f'{first}\n[[sink]]\nname = "team"\nprovider = "hindsight"\n'
+                            f'bank = "team"\n{second}\n')
+
+
+def test_manual_sink_sharing_provider_and_bank_is_an_error(tmp_path):
+    for first, second in (("", 'approval = "manual"'), ('approval = "manual"', ""),
+                          ('approval = "manual"', 'approval = "manual"')):
+        with pytest.raises(ConfigError) as exc:
+            load_config(_two(tmp_path, first, second))
+        assert str(exc.value) == ("[[sink]] 'team': same provider and bank as 'main'; a sink with "
+                                  'approval = "manual" needs a bank of its own')
+
+
+def test_auto_sinks_sharing_a_bank_still_load(tmp_path):
+    # Only a warning at sync time (see test_cli_sync_warns_on_two_sinks_sharing_a_bank).
+    assert list(load_config(_two(tmp_path, "", "")).sinks) == ["main", "team"]
+
+
+def test_manual_sink_with_its_own_provider_or_bank_loads(tmp_path):
+    p = _write(tmp_path, '[[sink]]\nname = "main"\nprovider = "radar"\nbank = "team"\n'
+                         '[[sink]]\nname = "team"\nprovider = "hindsight"\nbank = "team"\n'
+                         'approval = "manual"\n'
+                         '[[sink]]\nname = "other"\nprovider = "hindsight"\nbank = "knowledge"\n'
+                         '[[sink]]\nname = "flags"\napproval = "manual"\n'   # resolved from flags
+                         '[[sink]]\nname = "flags2"\napproval = "manual"\n')
+    assert list(load_config(p).sinks) == ["main", "team", "other", "flags", "flags2"]

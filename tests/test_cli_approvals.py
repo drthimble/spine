@@ -354,3 +354,16 @@ def test_reject_on_a_sink_without_delete_says_a_delivered_copy_stays(tmp_path, m
     assert capsys.readouterr().out.splitlines() == [
         f"rejected {base_doc}: team cannot delete; a delivered copy stays"]
     assert _status(db, base_doc) == "rejected"
+
+
+def test_a_misspelled_approval_key_stops_every_command_with_rc2(tmp_path, monkeypatch, capsys):
+    """`aproval` must not turn the team sink into an auto sink that delivers every chat."""
+    db, cfg, sinks, base_doc, _ = _two_sinks(tmp_path, monkeypatch)
+    cfg.write_text(cfg.read_text(encoding="utf-8").replace('approval = "manual"',
+                                                           'aproval = "manual"'),
+                   encoding="utf-8")
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.startswith(
+        "config error: [[sink]] 'team': unknown key(s): aproval; valid: ")
+    assert sinks["team"].calls == 0 and sinks["main"].calls == 0

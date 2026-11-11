@@ -102,6 +102,9 @@ python -m spine run             # both: ingest-all, then sync
 ```
 
 `spine.toml` is auto-read from the cwd (override with `--config PATH`); explicit flags win over it.
+A key the parser does not know is a config error (rc 2) that names the valid keys — a typo like
+`aproval`, or a key that TOML puts into the following table because it was written below that
+table's header, never silently falls back to a default.
 
 ### Tagging (optional)
 
@@ -159,9 +162,10 @@ without one, `sync` prints `sink '<name>': filters by tags but no [tagger] is co
 mode) — …`, skips that sink (rc 2) and still runs the others. The same holds when the
 `[tagger]` taxonomy file cannot be read: every sink that filters by or uses tags reports it, the
 rest still run. Each sink keeps its own cursor, keyed by `(provider, bank)` — so give every sink a
-distinct bank (two sinks sharing a bank share a cursor, and `sync` warns). `sync`/`run` hit every
-sink by default; `--sink NAME` targets one. With more than one sink defined, the override flags
-(`--bank`, `--tags`, …) require `--sink NAME`, since they patch a single sink.
+distinct bank (two sinks sharing a bank share a cursor, and `sync` warns; when one of them has
+`approval = "manual"` it is a config error). `sync`/`run` hit every sink by default; `--sink
+NAME` targets one. With more than one sink defined, the override flags (`--bank`, `--tags`, …)
+require `--sink NAME`, since they patch a single sink.
 
 If nothing is tagged yet, sync defers everything and prints a warning telling you to run
 `spine tag` (it is not treated as a failure); deferred conversations are revisited on every sync.

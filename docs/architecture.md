@@ -117,7 +117,9 @@ event-sourcing payoff.
 
 **Fan-out.** A config declares one or more named `[[sink]]` tables; `sync`/`run` run the loop
 above once per sink (declaration order, isolated — one sink's failure doesn't abort the rest),
-each with its own `(provider, namespace)` cursor and tag-routing. `--sink NAME` narrows to one;
+each with its own `(provider, namespace)` cursor and tag-routing. Two sinks on the same provider
+and bank share that cursor and retry list: `sync` warns, and `load_config` rejects it when one of
+them has `approval = "manual"` (the other would consume its approvals). `--sink NAME` narrows to one;
 the field/routing override flags (`--bank`, `--tags`, …) require it once more than one sink is
 defined. With no `[[sink]]` at all, a single sink is built straight from the flags.
 
