@@ -46,12 +46,27 @@ class TaggerConfig:
 
 
 @dataclass(frozen=True)
+class EnrichConfig:
+    base_url: str                     # OpenAI-compatible endpoint, e.g. http://host:4000/v1
+    model: str
+    areas: str                        # area-list file, anchored to the config file's directory
+    provider: str = "openai"          # LLM adapter; checked when the client is built
+    api_key: str | None = None
+    language: str = "German"          # language of all prose; structure stays English
+    max_input_tokens: int = 100_000   # chats above this (estimated as chars / 3) are split
+    max_output_tokens: int = 8192
+    timeout: float = 900.0            # per-call HTTP timeout in seconds
+    extra_body: dict = field(default_factory=dict)   # merged into every request; wins
+
+
+@dataclass(frozen=True)
 class Config:
     db: str | None = None
     author: str | None = None             # this instance's author; sent only by with_author sinks
     knowledge: list[KnowledgeEntry] = field(default_factory=list)
     sinks: dict[str, SinkConfig] = field(default_factory=dict)   # by name, in declaration order
     tagger: TaggerConfig | None = None
+    enrich: EnrichConfig | None = None
 
 
 def resolve_routing(tags: tuple[str, ...],
@@ -67,12 +82,14 @@ def resolve_routing(tags: tuple[str, ...],
 # The keys each table may hold: exactly what the parser below reads. Anything else is an error, so
 # a misspelled key (`aproval`, or `approval` that TOML put into a following [tagger]) can never
 # silently fall back to a default.
-_TOP_LEVEL_KEYS = frozenset({"db", "author", "knowledge", "sink", "tagger"})
+_TOP_LEVEL_KEYS = frozenset({"db", "author", "knowledge", "sink", "tagger", "enrich"})
 _KNOWLEDGE_KEYS = frozenset({"path", "format"})
 _SINK_KEYS = frozenset({"name", "provider", "base_url", "bank", "api_key", "async_sources",
                         "timeout", "tags", "include_untagged", "approval", "with_author"})
 _TAGGER_KEYS = frozenset({"taxonomy", "base_url", "model", "api_key", "min_confidence",
                           "max_tags", "max_chars", "timeout"})
+_ENRICH_KEYS = frozenset({"base_url", "model", "areas", "provider", "api_key", "language",
+                          "max_input_tokens", "max_output_tokens", "timeout", "extra_body"})
 
 
 def _reject_unknown_keys(table: dict, valid: frozenset, what: str) -> None:
@@ -126,10 +143,43 @@ def _parse_sink(i: int, s: dict) -> SinkConfig:
                       approval=approval, with_author=with_author)
 
 
+def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
+    """Validate the [enrich] table into an EnrichConfig. Required: base_url, model and areas;
+    a relative `areas` is anchored to `config_dir` (~ expanded, absolute kept). The provider
+    name is not checked here but where the client is built, as for a sink."""
+    if not isinstance(e, dict):
+        raise ConfigError("[enrich] must be a table")
+    _reject_unknown_keys(e, _ENRICH_KEYS, "[enrich]: unknown key(s)")
+    required = ("base_url", "model", "areas")
+    for key in required + ("provider", "language"):
+        v = e.get(key)
+        if (key in required or key in e) and (not isinstance(v, str) or not v.strip()):
+            raise ConfigError(f"[enrich] {key} must be a non-empty string")
+    if "api_key" in e and not isinstance(e["api_key"], str):
+        raise ConfigError("[enrich] api_key must be a string")
+    for key in ("max_input_tokens", "max_output_tokens"):
+        v = e.get(key)
+        if key in e and (isinstance(v, bool) or not isinstance(v, int) or v <= 0):
+            raise ConfigError(f"[enrich] {key} must be a positive integer")
+    tt = e.get("timeout")
+    if "timeout" in e and (isinstance(tt, bool) or not isinstance(tt, (int, float)) or tt <= 0):
+        raise ConfigError("[enrich] timeout must be a positive number (seconds)")
+    if "extra_body" in e and not isinstance(e["extra_body"], dict):
+        raise ConfigError("[enrich] extra_body must be a table")
+    # _ENRICH_KEYS are exactly EnrichConfig's fields: an absent key keeps its dataclass default.
+    values = dict(e)
+    qa = Path(e["areas"]).expanduser()
+    values["areas"] = str(qa if qa.is_absolute() else config_dir / qa)
+    if "timeout" in e:
+        values["timeout"] = float(tt)
+    return EnrichConfig(**values)
+
+
 def load_config(path) -> Config:
     """Parse + validate a spine.toml. Raises ConfigError on a missing file, malformed TOML,
-    an unknown key in any table, an incomplete [[knowledge]] entry, an unknown format, or a
-    sink with approval = "manual" sharing its provider + bank. No CLI/IO side effects beyond
+    an unknown key in any table, an incomplete [[knowledge]] entry, an unknown format, a
+    sink with approval = "manual" sharing its provider + bank, or an incomplete or mistyped
+    [enrich] table (the area list itself is not read here). No CLI/IO side effects beyond
     reading the file. Empty/absent sections are legal: db, [[sink]], and [[knowledge]] are all
     optional here (the CLI decides what a given command actually requires)."""
     p = Path(path)
@@ -236,4 +286,7 @@ def load_config(path) -> Config:
             api_key=t.get("api_key"), min_confidence=float(mc), max_tags=mt,
             max_chars=mch, timeout=float(tt) if tt is not None else None)
 
-    return Config(db=db, author=author, knowledge=knowledge, sinks=sinks, tagger=tagger)
+    enrich = _parse_enrich(data["enrich"], p.resolve().parent) if "enrich" in data else None
+
+    return Config(db=db, author=author, knowledge=knowledge, sinks=sinks, tagger=tagger,
+                  enrich=enrich)

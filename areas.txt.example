@@ -1,0 +1,9 @@
+# The area list for [enrich]: one area per line, as a lowercase slug (a-z, 0-9, '-'), with an
+# optional steering hint after a colon. Blank lines and lines starting with '#' are ignored.
+# Areas are the fixed top level: broad domains, around 8-12 of them. A chat may carry several
+# areas; facets (testing, design) and projects are topics under an area, not areas of their own.
+homelab: servers, network, self-hosting, containers, reverse proxy
+ai: LLMs, machine learning, models, agents, prompting
+garden: plants, soil, vegetables, plant care
+medai: medicine, health, medical AI
+baking: bread, sourdough, cakes, recipes

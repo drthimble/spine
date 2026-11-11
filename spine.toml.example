@@ -124,3 +124,25 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # min_confidence = 0.5                  # read-time: attach tags at/above this confidence (0-confidence tags are never stored)
 # max_tags = 3                          # read-time: keep at most N tags (by confidence)
 # max_chars = 4000                      # prefix budget sent to the classifier
+
+# Optional: LLM enrichment. One call per chat (the whole chat, one model) against an
+# OpenAI-compatible endpoint yields its title, areas, topics, summary and facts. JSON keys and
+# slugs stay English; all prose is written in `language`.
+# [enrich]
+# base_url = "http://localhost:4000/v1"   # OpenAI-compatible endpoint (a LiteLLM proxy, vLLM, Ollama, ...)
+# model    = "qwen3-32b"                  # the model name the endpoint expects
+# areas    = "areas.txt"                  # the area list (see areas.txt.example), relative to the config file's directory
+# provider = "openai"                     # LLM adapter (default "openai": any OpenAI-compatible /chat/completions)
+# api_key  = "YOUR_LLM_KEY_HERE"          # optional bearer token; omit for an open endpoint
+# language = "German"                     # language of all prose (default German); changing it later means re-enriching every chat
+# Input budget per call, in tokens. Set it to the model's context minus twice max_output_tokens
+# (room for one repair round) minus about 4K for the prompt, e.g. 262144 - 2 * 8192 - 4096 = 241664
+# for a 256K-context model. A chat is sized without a tokenizer as characters / 3 (conservative:
+# real text runs about 4 characters per token); a larger chat is split into parts, one call per
+# part plus one call that merges them.
+# max_input_tokens  = 100_000             # default 100_000
+# max_output_tokens = 8192                # max_tokens per call (default 8192); an answer cut off at the limit fails the chat
+# timeout  = 900                          # per-call HTTP timeout in seconds (default 900)
+# Merged into every request body as-is and wins over the default fields (model, messages,
+# temperature, max_tokens, response_format). Qwen: switch thinking off for reliable JSON.
+# extra_body = { chat_template_kwargs = { enable_thinking = false } }

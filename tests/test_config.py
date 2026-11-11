@@ -366,7 +366,7 @@ def test_unknown_top_level_key_is_an_error(tmp_path):
     with pytest.raises(ConfigError) as exc:
         load_config(p)
     assert str(exc.value) == ("unknown top-level key(s): approval; "
-                              "valid: author, db, knowledge, sink, tagger")
+                              "valid: author, db, enrich, knowledge, sink, tagger")
 
 
 def test_sink_key_that_lands_in_tagger_is_an_error(tmp_path):
@@ -406,13 +406,19 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     # Uncomment every documented `# key = value` line and `# [table]` header (not prose that
     # happens to contain an `=`): each key the example documents must be one the parser accepts.
     import re
-    value = r'("[^"]*"|\[[^\]]*\]|[\d.]+|true|false)'
+    value = r'("[^"]*"|\[[^\]]*\]|\{.*\}|[\d._]+|true|false)'
     text = re.sub(rf"(?m)^# (?=\w+\s*=\s*{value}\s*(#.*)?$|\[)", "",
                   _example().read_text(encoding="utf-8"))
     cfg = load_config(_write(tmp_path, text))
     assert list(cfg.sinks) == ["main", "radar", "med", "team"]
     assert cfg.sinks["team"].approval == "manual" and cfg.author == "Your Name"
     assert cfg.tagger is not None and cfg.tagger.max_tags == 3
+    e = cfg.enrich
+    assert e is not None and e.areas == str(tmp_path / "areas.txt")
+    assert (e.provider, e.language, e.max_input_tokens, e.max_output_tokens, e.timeout) == (
+        "openai", "German", 100_000, 8192, 900.0)
+    assert e.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert e.api_key is not None
 
 
 def test_approval_must_be_a_string_value(tmp_path):
@@ -456,3 +462,105 @@ def test_manual_sink_with_its_own_provider_or_bank_loads(tmp_path):
                          '[[sink]]\nname = "flags"\napproval = "manual"\n'   # resolved from flags
                          '[[sink]]\nname = "flags2"\napproval = "manual"\n')
     assert list(load_config(p).sinks) == ["main", "team", "other", "flags", "flags2"]
+
+
+# --- [enrich]: the LLM enrichment block ---
+
+def _enrich_block(**over):
+    """An [enrich] table with the three required keys; `key=None` drops a key, any other value
+    (a TOML literal) replaces or adds it."""
+    keys = {"base_url": '"http://llm/v1"', "model": '"m"', "areas": '"areas.txt"'}
+    keys.update(over)
+    return "[enrich]\n" + "".join(f"{k} = {v}\n" for k, v in keys.items() if v is not None)
+
+
+def _config_error(tmp_path, text) -> str:
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, text))
+    return str(exc.value)
+
+
+def test_enrich_block_parses_with_defaults(tmp_path):
+    p = tmp_path / "spine.toml"
+    p.write_text('[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\nareas = "areas.txt"\n',
+                 encoding="utf-8")
+    e = load_config(p).enrich
+    assert (e.provider, e.language, e.max_input_tokens, e.max_output_tokens, e.timeout,
+            e.extra_body) == ("openai", "German", 100_000, 8192, 900.0, {})
+    assert e.areas == str(tmp_path / "areas.txt")
+    assert (e.base_url, e.model, e.api_key) == ("http://llm/v1", "m", None)
+
+
+def test_enrich_block_reads_every_key(tmp_path):
+    from spine.config import EnrichConfig
+    p = _write(tmp_path, _enrich_block(
+        areas='"/abs/areas.txt"', provider='"other"', api_key='"tok"', language='"English"',
+        max_input_tokens="241_664", max_output_tokens="4096", timeout="60",
+        extra_body="{ temperature = 0.2 }"))
+    assert load_config(p).enrich == EnrichConfig(
+        base_url="http://llm/v1", model="m", areas="/abs/areas.txt",   # absolute: kept
+        provider="other", api_key="tok", language="English", max_input_tokens=241_664,
+        max_output_tokens=4096, timeout=60.0, extra_body={"temperature": 0.2})
+    assert type(load_config(p).enrich.timeout) is float           # TOML int 60 -> 60.0
+
+
+def test_enrich_extra_body_is_passed_through(tmp_path):
+    p = _write(tmp_path, _enrich_block(
+        extra_body="{ chat_template_kwargs = { enable_thinking = false } }"))
+    assert load_config(p).enrich.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
+
+
+def test_enrich_missing_model_is_an_error(tmp_path):
+    assert (_config_error(tmp_path, _enrich_block(model=None))
+            == "[enrich] model must be a non-empty string")
+
+
+def test_enrich_string_keys_must_be_non_empty_strings(tmp_path):
+    for key in ("base_url", "areas"):                      # the other two required keys
+        assert (_config_error(tmp_path, _enrich_block(**{key: None}))
+                == f"[enrich] {key} must be a non-empty string")
+    for key in ("base_url", "model", "areas", "provider", "language"):
+        for bad in ('""', '"  "', "3"):
+            assert (_config_error(tmp_path, _enrich_block(**{key: bad}))
+                    == f"[enrich] {key} must be a non-empty string")
+
+
+def test_enrich_rejects_bad_numbers(tmp_path):
+    for key, bad in (("max_input_tokens", "0"), ("max_input_tokens", "1.5"),
+                     ("max_output_tokens", "true"), ("max_output_tokens", "-1"),
+                     ("max_output_tokens", '"8192"')):
+        assert (_config_error(tmp_path, _enrich_block(**{key: bad}))
+                == f"[enrich] {key} must be a positive integer")
+    for bad in ("-1", "0", "true", '"soon"'):
+        assert (_config_error(tmp_path, _enrich_block(timeout=bad))
+                == "[enrich] timeout must be a positive number (seconds)")
+    assert load_config(_write(tmp_path, _enrich_block(timeout="2.5"))).enrich.timeout == 2.5
+
+
+def test_enrich_rejects_bad_types(tmp_path):
+    assert _config_error(tmp_path, "enrich = 3\n") == "[enrich] must be a table"
+    assert (_config_error(tmp_path, _enrich_block(api_key="3"))
+            == "[enrich] api_key must be a string")
+    assert (_config_error(tmp_path, _enrich_block(extra_body='"thinking off"'))
+            == "[enrich] extra_body must be a table")
+
+
+_ENRICH_VALID = ("api_key, areas, base_url, extra_body, language, max_input_tokens, "
+                 "max_output_tokens, model, provider, timeout")
+
+
+def test_enrich_unknown_key_is_an_error(tmp_path):
+    # max_chars is the [tagger] key; [enrich] sizes its input in tokens.
+    assert (_config_error(tmp_path, _enrich_block(max_chars="4000"))
+            == f"[enrich]: unknown key(s): max_chars; valid: {_ENRICH_VALID}")
+
+
+def test_sink_key_that_lands_in_enrich_is_an_error(tmp_path):
+    # Written below a following [enrich] header, TOML puts `approval` into [enrich].
+    text = '[[sink]]\nname = "team"\n\n' + _enrich_block() + 'approval = "manual"\n'
+    assert (_config_error(tmp_path, text)
+            == f"[enrich]: unknown key(s): approval; valid: {_ENRICH_VALID}")
+
+
+def test_no_enrich_block_means_none(tmp_path):
+    assert load_config(_write(tmp_path, 'db = "x.db"\n')).enrich is None
