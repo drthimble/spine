@@ -143,7 +143,7 @@ Ergebnisse in diesem Plan. Er prüft das Risiko aus Spec §10 („JSON vom gehos
 und liefert die Werte für `[enrich]` in Task 9. Der Token erscheint nie im Chat: Der Nutzer legt ihn
 in `$W/.llm-token` ab und führt die Befehle im `!`-Modus aus.
 
-- [ ] **Step 1: Arbeitsordner**
+- [x] **Step 1: Arbeitsordner**
 
 ```bash
 export WT=<Worktree auf v2/enrichment>
@@ -154,7 +154,7 @@ cp -p "$MAIN"/knowledge/spine-new.db* "$W/"
 
 Der Nutzer nennt die Basis-URL (`$LLM`, endet auf `/v1`) und den Modellnamen (`$MODEL`).
 
-- [ ] **Step 2: Spike-Skript** `$W/spike.py`, außerhalb des Repos und nur mit der
+- [x] **Step 2: Spike-Skript** `$W/spike.py`, außerhalb des Repos und nur mit der
   Standardbibliothek. Es läuft mit `PYTHONPATH=$WT` und prüft, dass `spine.__file__`
   `.claude/worktrees/` enthält. Das Skript rendert den jüngsten Zweig eines Chats aus
   `$W/spine-new.db` als `User: …` und `Assistant: …` und schickt ihn an `$LLM/chat/completions`. Der
@@ -163,7 +163,7 @@ Der Nutzer nennt die Basis-URL (`$LLM`, endet auf `/v1`) und den Modellnamen (`$
   kommt auf oberster Ebene `chat_template_kwargs: {"enable_thinking": false}` dazu. Ausgegeben werden
   HTTP-Status, `finish_reason`, `usage`, die Dauer und die ersten 300 Zeichen der Antwort.
 
-- [ ] **Step 3: Vier Proben**, das Ergebnis jeder Probe festhalten:
+- [x] **Step 3: Vier Proben**, das Ergebnis jeder Probe festhalten:
   - a) kleiner Chat `claude-chat:2a21698805195c577c94d3598c245269` mit `response_format` und
     `chat_template_kwargs`. Erwartet: 200, `finish_reason` `stop`, das JSON parst, kein `<think>`,
     kein `reasoning_content`.
@@ -175,7 +175,7 @@ Der Nutzer nennt die Basis-URL (`$LLM`, endet auf `/v1`) und den Modellnamen (`$
     Zeichen/Token), die Dauer und die Ausgabe-Tokens pro Sekunde. Bei einem 400 die Meldung
     festhalten.
 
-- [ ] **Step 4: Werte festlegen und eintragen** (unter diesem Task):
+- [x] **Step 4: Werte festlegen und eintragen** (unter diesem Task):
   - Basis-URL und Modell, ohne Token;
   - Kontextgröße und echtes Verhältnis Zeichen/Token;
   - `extra_body`: das, was in Probe a das Denken abschaltet. Scheitert `response_format`, kommt
@@ -189,12 +189,40 @@ Der Nutzer nennt die Basis-URL (`$LLM`, endet auf `/v1`) und den Modellnamen (`$
   **Abbruch:** Kommt weder in a noch in c gültiges JSON, oder lässt sich das Denken nicht
   abschalten, entscheidet der Nutzer vor Task 2 über Modell oder Endpunkt.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add docs/superpowers/plans/2026-11-11-v2-m1-anreicherung.md
 git commit -m "docs(plan): M1-Spike gegen das gehostete LLM"
 ```
+
+**Ergebnis (2026-11-11, Skript `$W/spike.py`, Prompt-Entwurf aus Task 5, Bereiche aus §5.3):**
+
+| Probe | Chat | HTTP | `finish_reason` | Prompt / Ausgabe | Dauer | Befund |
+|---|---|---|---|---|---|---|
+| a | `2a216988…` (9.841 Zeichen) | 200 | `stop` | 2.255 / 672 | 2,7 s | JSON parst, alle 9 Schlüssel, kein `<think>`, kein `reasoning_content`, `reasoning_tokens` 0 |
+| b | wie a, ohne `chat_template_kwargs` | 200 | `stop` | 2.291 / 5.035 | 20,1 s | Das Modell denkt (4.417 `reasoning_tokens`), aber nur in `reasoning_content`; das JSON in `content` parst trotzdem. LiteLLM reicht den Schlüssel also durch. |
+| c | wie a, ohne `response_format` | 200 | `stop` | 2.255 / 454 | 2,2 s | JSON parst, aber `open_questions` fehlt: ohne `response_format` fehlen Schlüssel. |
+| d | `be0ea724…` (648.086 Zeichen, 7 Zweige, 127 Turns im jüngsten) | 200 | `stop` | 159.203 / 2.427 | 18,0 s | JSON parst, kein Denken, Zusammenfassung 200 Wörter. Passt ganz in den Kontext. |
+
+Festgelegte Werte für `[enrich]` (Task 9):
+- `base_url = "https://litellm.example.com/v1"`, `model = "ExampleLLM"` (laut LiteLLM
+  `/model/info`: `openai/Qwen` auf vLLM). Den Token liest die Config aus `$W/.llm-token`.
+- Kontext: 262.144 Tokens (`max_input_tokens` in `/model/info`). Echtes Verhältnis Zeichen/Token:
+  4,07 (größter Chat) bis 4,36 (kleiner Chat). Die Schätzung Zeichen / 3 überschätzt die Tokens
+  also um etwa 35–45 % und bleibt damit vorsichtig.
+- `extra_body = { chat_template_kwargs = { enable_thinking = false } }`. `response_format` bleibt der
+  Standard (`json_schema`, strict), weil c ohne ihn einen Schlüssel verliert.
+- `max_input_tokens = 241664` = (262.144 − 2 × 8.192 − 4.096) × min(1, 4,07 / 3). Der größte Chat
+  (geschätzt 216K) passt damit ungeteilt; mit `max_input_tokens = 80000` (Task 9, Step 5) wird er
+  dreigeteilt.
+- `max_output_tokens = 8192` (Standard). Ohne Denken kamen höchstens 2.427 Ausgabe-Tokens.
+- `timeout`: der Standard 900 s reicht (≥ 2 × 18 s); Reserve für Warteschlangen am geteilten
+  Endpunkt.
+- Laptop: Das python.org-Python 3.13 bringt keine CA-Liste mit
+  (`CERTIFICATE_VERIFY_FAILED`, das Zertifikat ist Let's Encrypt). Läufe gegen den Endpunkt
+  brauchen `SSL_CERT_FILE=/etc/ssl/cert.pem`. Das ist eine Eigenheit dieser Python-Installation,
+  keine Aufgabe für den Code.
 
 ---
 
