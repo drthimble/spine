@@ -1,10 +1,11 @@
 # Version 2: Anreicherung, Wiki, Team-Wikis und lokale App
 
-**Datum:** 2026-11-10
+**Datum:** 2026-11-10, überarbeitet 2026-11-11 (Löschen, git als Ablage der Wiki, mehrere Nutzer)
 **Status:** Entwurf aus dem Brainstorming, noch nicht freigegeben
 **Herkunft:** Konzept „Themenschicht für die knowledge-pipeline“ (erstes Brainstorming mit einer
 anderen KI, nicht bindend), V2-Skizze vom September (Branch `claude/version-2-scaling-discussion`),
-Brainstorming vom 2026-11-10. Wo dieses Dokument von beiden abweicht, gilt dieses Dokument.
+Brainstorming vom 2026-11-10 und 2026-11-11. Wo dieses Dokument von beiden abweicht, gilt dieses
+Dokument.
 
 ## 1. Worum es geht und warum
 
@@ -16,14 +17,15 @@ Drei Dinge fehlen der Pipeline heute.
    angelegte Themen und sind Hindsight-spezifisch. Gesucht ist eine automatisch gepflegte,
    Hindsight-unabhängige Wiki: pro Chat eine datierte Zusammenfassung, pro wiederkehrendem Thema eine
    fortgeschriebene Seite mit Stand, Entscheidungen, Verworfenem und Verlauf. Als Markdown in git,
-   ohne KI lesbar, aus der SSOT jederzeit neu baubar.
-2. **Teilen im Team, ohne die Kontrolle abzugeben.** Jeder Nutzer bleibt Herr seiner eigenen Daten.
-   Geteilt wird nur, was er ausdrücklich freigibt, in Team-Wikis.
+   ohne KI lesbar und bearbeitbar.
+2. **Teilen im Team, ohne die Kontrolle abzugeben.** Jeder Nutzer bleibt Herr seiner eigenen Daten,
+   bis hin zum Löschen einzelner Chats. Geteilt wird nur, was er ausdrücklich freigibt, in Team-Wikis
+   oder einem Team-Hindsight.
 3. **Etwas Sichtbares.** Ohne aufgeräumte Oberfläche probiert kaum jemand so ein Werkzeug aus. Trotzdem muss
    alles ohne Oberfläche nutzbar bleiben.
 
-Geplant wird primär für einen Nutzer, aber so, dass
-andere eine eigene Instanz bekommen können.
+Geplant wird primär für einen Nutzer, aber so, dass andere eine eigene Instanz
+bekommen können.
 
 ## 2. Ziele, Nicht-Ziele, Anti-Ziele
 
@@ -31,6 +33,7 @@ andere eine eigene Instanz bekommen können.
 - Eine Anreicherungsstufe, die pro Chat mit einem LLM-Aufruf Zusammenfassung, Bereiche und Themen
   erzeugt und das heutige Tagging ersetzt.
 - Ein Wiki-Sink, der daraus die eigene Wiki pflegt und in ein git-Repo schreibt.
+- Einzelne Chats löschen: ein seltener Sonderfall, aber bis in die Sinks, wo das einfach geht.
 - Team-Wikis mit Freigabe durch den Autor, direkt geschrieben oder per Merge Request.
 - Optional ein gemeinsames Team-Hindsight, in das jede Instanz nur Freigegebenes liefert.
 - Eine lokale App (Übersicht, Themen, Freigaben, Einstellungen), die dieselbe Konfiguration bearbeitet,
@@ -41,21 +44,25 @@ andere eine eigene Instanz bekommen können.
   Stand eines Themas (entschieden).
 - Autoritative Fakten speichern (das bleibt die Facts-Wiki) und Zeitpunkt-Abfragen der Art „Was galt
   am 3. März?“.
-- Ein zentraler Mehrbenutzer-Server mit Anmeldung, Gruppen und Rechten in der App. Mehrere Nutzer
-  heißt mehrere Instanzen; Gruppen und Rechte sind die Rechte an git-Projekten.
-- Copilot-Import, solange niemand ihn testen kann. Bilder in Inhalten.
+- Chats bearbeiten. Löschen ja, Bearbeiten nein.
+- Mehrbenutzerfähigkeit im Kern. Mehrere Nutzer heißt mehrere Einzelinstanzen, lokal oder später
+  nebeneinander auf einem Server (§8.2). Gruppen und Rechte sind die Rechte an git-Projekten.
+- Copilot-Import vor der Ausbaustufe Server und ohne jemanden, der ihn testen kann. Bilder in
+  Inhalten.
 
 **Anti-Ziele: Fehlschlag, selbst wenn es technisch läuft**
 - Das LLM wird zur Pflicht. Ohne LLM muss die Pipeline weiter wie V1 funktionieren.
 - Die App braucht eine Frontend-Build-Kette oder einen Berg an Abhängigkeiten.
 - Etwas ist nur noch über die Oberfläche bedienbar.
 - Es läuft nur auf einem Cluster.
-- Private Inhalte gelangen ohne ausdrückliche Freigabe in ein Team-Wiki.
+- Private Inhalte gelangen ohne ausdrückliche Freigabe in ein Team-Wiki oder Team-Hindsight.
 - Themen zersplittern oder verklumpen so, dass die Seiten nutzlos werden.
 - Die Durchsicht von Vorschlägen und Berichten wird zur Dauerlast.
 
 ## 3. Rahmenbedingungen
 
+- **Der einfachste Weg gewinnt.** git (Forgejo, GitLab) ist die Speicherebene der Wiki. Keine
+  Synchronisations-Mechanik, wo eine Datei in git genügt.
 - **Eigener Entwicklungszweig.** V2 entsteht auf `v2/develop`. Feature-Branches heißen `v2/<thema>`
   und werden dorthin zurückgeführt. `main` bleibt V1, läuft auf dem Mini weiter und bekommt bis zur
   Ablösung nur Fehlerbehebungen. (Ein Zweig namens schlicht `v2` ginge nicht neben `v2/…`.)
@@ -77,12 +84,12 @@ andere eine eigene Instanz bekommen können.
 
 ## 4. Gesamtbild
 
-Jeder Nutzer betreibt eine eigene Instanz auf seinem Rechner. Außerhalb liegen nur git-Repos, das LLM
-und die optionalen Gedächtnis-Dienste.
+Jeder Nutzer hat eine eigene Instanz: auf seinem Rechner oder später nebeneinander mit anderen auf
+einem Server (§8.2). Außerhalb liegen nur git-Repos, das LLM und die optionalen Gedächtnis-Dienste.
 
 ```mermaid
 flowchart LR
-  subgraph inst["Instanz pro Nutzer (lokal)"]
+  subgraph inst["Instanz pro Nutzer (lokal oder auf einem Server)"]
     src["Quellen<br/>Claude Code, claude.ai, ChatGPT,<br/>Perplexity, Hermes, OpenWebUI"] --> ingest["einlesen<br/>(Normalizer)"]
     ingest --> ssot[("SSOT<br/>spine.db")]
     ssot --> enrich["anreichern<br/>(optional, LLM)"]
@@ -102,10 +109,13 @@ flowchart LR
 
 Die drei Stufen:
 
-1. **einlesen**, wie V1: Normalizer schreiben in die append-only SSOT.
-2. **anreichern**, neu und optional: pro Chat ein LLM-Aufruf. Das Ergebnis liegt in der SSOT-Datei,
-   getrennt von `events`.
+1. **einlesen**, wie V1: Normalizer schreiben in die SSOT.
+2. **anreichern**, neu und optional: pro Chat ein LLM-Aufruf. Was der Kern davon braucht (Bereiche,
+   Themen-Labels, Fingerprint), liegt in der SSOT-Datei. Die Zusammenfassung lebt danach in git
+   (§5.5).
 3. **ausliefern**, wie V1 die Sinks, plus Wiki-Sink. Ein Sink kann eine Anreicherung voraussetzen.
+
+Dazu kommt das **Löschen** einzelner Chats als eigener Befehl außerhalb dieser Stufen (§5.7).
 
 Die Projekte werden in dieser Reihenfolge gebaut: 1 Anreicherung und eigene Wiki (§5, vollständig
 beschrieben), 2 Team-Wikis (§6), 3 lokale App (§7). Für 2 und 3 hält dieses Dokument fest, was
@@ -128,20 +138,23 @@ In V2 gilt:
 - **Ein Aufruf pro Chat, ganzer Chat, ein Modell.** Er liefert Titel, Bereiche (die heutigen Tags),
   Themen, Zusammenfassung, Entscheidungen, Zustandsänderungen, Verworfenes, offene Fragen und harte
   Fakten (Schema in §5.2). `spine/tagger/` und der `[tagger]`-Block entfallen.
-- **Speicher:** eigene Tabellen in der SSOT-Datei, getrennt von `events` (wie heute
-  `document_tags`), je Chat eine aktuelle Anreicherung. Schlüssel ist die `document_id`.
+- **Speicher:** In der SSOT-Datei, getrennt von `events` (wie heute `document_tags`), liegt je Chat,
+  was der Kern braucht: Titel, Bereiche, Themen-Labels, Fingerprint und Version. Dazu das
+  Rohergebnis des Aufrufs als Zwischenspeicher, damit ein abgebrochener Lauf keinen neuen Aufruf
+  kostet. Maßgeblich für die Zusammenfassung ist die Datei in git (§5.5), nicht dieser
+  Zwischenspeicher.
 - **Aktualität:** Eine Anreicherung ist aktuell, wenn ihr `content_fingerprint` (Hash der geordneten
   Event-IDs, `spine/tagger/store.py`; übersteht Export, Import und Neubau) und ihre `enrich_version`
   (Version von Prompt und Schema) zu heute passen. Ein Modellwechsel macht sie nicht veraltet; dafür
   gibt es ein ausdrückliches „alles neu anreichern“.
 - **Chats mit Forks:** Angereichert wird der Zweig mit dem jüngsten Blatt, also der aktuelle Stand
   des Gesprächs. Die Alternativen bleiben in Hindsight (every-fork-wins).
-- **Änderungen zählen wie Events.** Jede neue oder geänderte Anreicherung bekommt eine fortlaufende
-  Nummer in einem eigenen Änderungsprotokoll. Der Sink-Runner behandelt „neue Events“ und „neue
-  Anreicherung“ gleich: Ein Chat, dessen Anreicherung sich geändert hat, geht beim nächsten Sync
-  erneut an jeden Sink, der diese Anreicherung nutzt. So kommt auch ein neu bestimmter Bereich bei
-  Hindsight an. Ein Sink bekommt einen Chat aber nur dann neu, wenn sich die Teile geändert haben, die
-  er nutzt (Hindsight: die Bereiche; Wiki: die Zusammenfassung).
+- **Neue Anreicherung zählt wie neue Events.** Jede neue oder geänderte Anreicherung bekommt eine
+  fortlaufende Nummer. Der Sink-Runner behandelt „neue Events“ und „neue Anreicherung“ gleich: Ein
+  Chat, dessen Anreicherung sich geändert hat, geht beim nächsten Sync erneut an jeden Sink, der
+  diese Anreicherung nutzt. So kommt auch ein neu bestimmter Bereich bei Hindsight an. Ein Sink
+  bekommt einen Chat aber nur dann neu, wenn sich die Teile geändert haben, die er nutzt (Hindsight:
+  die Bereiche).
 - **Lange Chats:** Der Endpunkt hinter LiteLLM hatte zuletzt 262K Tokens Kontext (Stand September,
   kann sich ändern). Der größte bekannte Chat hat grob 165–190K Tokens. Aufteilen und Zusammenführen
   gibt es nur als Reserve oberhalb einer konfigurierbaren Schwelle.
@@ -169,7 +182,7 @@ In V2 gilt:
     {"raw": "ai/hindsight", "role": "secondary", "known": true}
   ],
   "summary": "Prose, 150-400 words, chronological within the chat.",
-  "decisions": [{"topic": "ai/topic-layer", "text": "SQLite instead of Postgres", "supersedes": null}],
+  "decisions": [{"topic": "ai/topic-layer", "text": "Summaries live in git, no own database", "supersedes": null}],
   "state_changes": [{"topic": "ai/hindsight", "before": "Knowledge Pages planned", "after": "replaced by the wiki"}],
   "rejected": [{"topic": "ai/topic-layer", "option": "Trust level 2", "reason": "violates never-better-than-source"}],
   "open_questions": ["How stable is topic normalisation?"],
@@ -198,7 +211,8 @@ In V2 gilt:
 - Ein Chat darf mehrere Bereiche tragen. Ein Thema hat genau einen: das erste Segment seiner ID
   (§5.5.1), beim Anlegen das des ersten Roh-Labels, änderbar in `topics.toml`.
 - Sinks filtern weiterhin nach Bereichen (heute `[[sink]] tags = …`). Bevor die Liste bereinigt wird,
-  auf dem Mini nachsehen, welche Filter im Einsatz sind; `medai` dient dem Routing.
+  auf dem Mini nachsehen, welche Filter im Einsatz sind; `medai` dient dem Routing. Über denselben
+  Filter hält man heikle Bereiche ganz aus der Wiki heraus.
 - Die `project:*`-Tags in Hindsight stammen nicht von der Pipeline und sind hier nicht betroffen.
 
 ### 5.4 Sinks erklären, was sie brauchen
@@ -210,8 +224,8 @@ In V2 gilt:
 - Der Runner liefert einen Chat erst dann an einen Sink aus, wenn die vorausgesetzte Anreicherung
   aktuell ist. Das ersetzt `require_tags`, „settled“ und das Zurückstellen über `sink_failures`;
   `sink_failures` bleibt reine Fehlerliste.
-- Neuer optionaler Haken am Sink: **`finish()`** am Ende eines Laufs, analog zum optionalen `render`,
-  das der radar-Sink eingeführt hat.
+- Neue optionale Haken am Sink: **`finish()`** am Ende eines Laufs, analog zum optionalen `render`,
+  das der radar-Sink eingeführt hat; **`delete()`** für das Löschen (§5.7).
 - **`approval = "auto" | "manual"` ist ein Schalter jedes Sinks**, nicht nur der Wiki. In Projekt 1
   gibt es nur `auto`; `manual` (Chat oder Seite wartet in der Freigabe-Warteschlange) kommt mit
   Projekt 2 und gilt dann für Team-Wikis wie für ein Team-Hindsight (§6).
@@ -229,23 +243,38 @@ In V2 gilt:
 **Aufteilung im Code:** ein dünner Adapter in `spine/sink/wiki.py`, die eigentliche Logik in einem
 eigenen Paket `spine/wiki/` (Themen, Seiten, Repo, Forge-Adapter).
 
+**git ist die Ablage.** Zusammenfassungen, Themenseiten und der gesamte Zustand der Wiki liegen im
+Repo. Eine eigene Datenbank hat der Wiki-Sink nicht. Gelesen wird beim Fortschreiben und Neuerzeugen
+immer aus dem Repo.
+
 **Ablauf eines Laufs**
 
-1. `upsert` je ausgeliefertem Chat: Zusammenfassung als Datei `chats/<jahr>/<source>-<kurz-id>.md`
-   schreiben und den Chat als „einzuarbeiten“ vormerken. Die Datei ändert sich nur, wenn sich der
-   Chat selbst ändert.
+1. `upsert` je ausgeliefertem Chat: Die Chat-Datei `chats/<jahr>/<source>-<kurz-id>.md` wird nur
+   geschrieben, wenn es sie noch nicht gibt oder der Fingerprint in ihrem Front Matter nicht mehr zum
+   Chat passt, der Chat sich also geändert hat. Sonst bleibt sie unangetastet, auch nach einer neuen
+   Anreicherung. Neue oder neu geschriebene Chat-Dateien werden als „einzuarbeiten“ vorgemerkt.
 2. `finish`:
-   1. `_meta/topics.toml` aus dem Repo lesen; menschliche Overrides gewinnen immer.
-   2. Roh-Labels auf Themen abbilden, Promotion prüfen.
+   1. `_meta/topics.toml` (von Hand) und `_meta/mapping.toml` (automatisch) aus dem Repo lesen;
+      Einträge in `topics.toml` gewinnen immer.
+   2. Roh-Labels auf Themen abbilden. Die Promotion zählt bei jedem Lauf aus den Chat-Dateien; ein
+      paar tausend kleine Dateien sind dafür kein Aufwand.
    3. Betroffene Themenseiten fortschreiben, streng in `chat_date`-Reihenfolge, bei Gleichstand nach
       SSOT-Offset. (Das betrifft etwa alle 346 Perplexity-Chats, die denselben Zeitstempel
       `2025-01-01T00:00:00` tragen; sie sind alt, eine Sonderbehandlung braucht es nicht.)
    4. Seiten validieren: Front Matter, Pflichtabschnitte, Links zeigen auf existierende
-      Zusammenfassungen.
-   5. Index-Seiten und `_meta/review.md` aktualisieren.
+      Zusammenfassungen. Eine Seite mit totem Quellenlink wird neu erzeugt (§5.5.2).
+   5. Index-Seiten, `_meta/mapping.toml` und `_meta/review.md` aktualisieren.
    6. Ein Commit pro Lauf, Push über den Forge-Adapter.
-3. Scheitert `finish`, holt der nächste Lauf nach. Welche Zusammenfassung schon in welche Seite
-   eingeflossen ist, hält der eigene Zustand fest (§5.5.4).
+3. Scheitert `finish`, holt der nächste Lauf nach. Welche Chats schon in eine Seite eingeflossen
+   sind, steht in deren Quellen.
+
+**Bearbeiten.** Zusammenfassungen werden in Forgejo oder GitLab bearbeitet; die App und `review.md`
+bieten dafür direkte Bearbeiten-Links. Bearbeitetes fließt beim nächsten Fortschreiben oder
+Neuerzeugen gleichberechtigt mit allem anderen ein. Überschrieben wird eine Chat-Datei erst, wenn sich
+der Chat selbst ändert. Wer eine Korrektur sofort auf der Themenseite sehen will, lässt die Seite neu
+erzeugen (ein Befehl). Korrigiert wird an der Quelle, also an der Zusammenfassung oder in
+`topics.toml`. Handänderungen an generierten Seiten gehen beim nächsten Erzeugen verloren; dafür gibt
+es eigene Seiten (§5.5.2).
 
 #### 5.5.1 Themen
 
@@ -257,7 +286,8 @@ Vier Schichten wie im Konzept, mit einer Änderung:
 3. **Kein Embedding-Abgleich in der ersten Fassung.** Erst in M1 messen, ob die Schichten 1, 2 und 4
    tragen. Ein Embedding-Endpunkt kommt nur dazu, wenn nötig, dann als Adapter.
 4. Menschliche Korrektur in `_meta/topics.toml`: kanonische Themen, Aliases, Overrides, Bereich je
-   Thema. `set_by = human` gewinnt immer gegen `auto`.
+   Thema, „siehe auch“-Links. Sie gewinnt immer gegen die automatischen Zuordnungen in
+   `_meta/mapping.toml`.
 
 Roh-Labels werden nie verändert. Split, Merge und Umbenennen sind Änderungen am Mapping plus
 Neuerzeugung der betroffenen Seiten.
@@ -299,6 +329,7 @@ updated: 2026-11-10
 status: active
 synthesized: true
 sources: 9
+sources_since_regen: 3
 parent: homelab
 ---
 # Reverse Proxy
@@ -310,27 +341,33 @@ parent: homelab
 ## Verworfen
 ## Verlauf
 ## Unterthemen
+## Siehe auch
 ## Quellen
 ```
 
 Die Überschriften stehen in der konfigurierten Sprache.
 
 - **Fortschreiben:** Eingabe sind die aktuelle Seite, die themenrelevanten Teile einer neuen
-  Zusammenfassung und deren Datum. Regel: Späteres löst Früheres ab, außer es wird ausdrücklich
-  verworfen; Ablösungen kommen in den Verlauf. Jede Aussage im Stand verlinkt ihre Zusammenfassung.
+  Zusammenfassung (aus der Chat-Datei im Repo) und deren Datum. Regel: Späteres löst Früheres ab,
+  außer es wird ausdrücklich verworfen; Ablösungen kommen in den Verlauf. Jede Aussage im Stand
+  verlinkt ihre Zusammenfassung.
 - **Gewolltes Vergessen:** Der Verlauf behält die letzten 10 Einträge ausführlich. Ältere werden
   quartalsweise zu einer datierten Kurzfassung verdichtet.
-- **Neuerzeugung als Prüfung:** Nach 10 neuen Quellen (oder periodisch) wird eine Seite aus allen
-  ihren Zusammenfassungen neu erzeugt und mit der fortgeschriebenen verglichen. Abweichung nur im
-  Verlauf: nichts tun. Abweichung im Stand oder bei Entscheidungen: Eintrag in `review.md`, der
-  Nutzer entscheidet. Bei dieser Prüfung wird nie automatisch ersetzt.
+- **Neuerzeugung als Prüfung:** Nach 10 neuen Quellen (`sources_since_regen`) oder periodisch wird
+  eine Seite aus allen ihren Zusammenfassungen neu erzeugt und mit der fortgeschriebenen verglichen.
+  Abweichung nur im Verlauf: nichts tun. Abweichung im Stand oder bei Entscheidungen: Eintrag in
+  `review.md`, der Nutzer entscheidet. Bei dieser Prüfung wird nie automatisch ersetzt.
 - **Wenn sich Quellen nicht nur anhängen:** Fortgeschrieben wird nur im Normalfall, also bei einem
-  neuen Chat, dessen Datum nicht vor der jüngsten Quelle der Seite liegt. In drei Fällen wird die
+  neuen Chat, dessen Datum nicht vor der jüngsten Quelle der Seite liegt. In vier Fällen wird die
   Seite stattdessen aus all ihren Zusammenfassungen in Datumsreihenfolge neu erzeugt und ersetzt:
   wenn sich ein Chat ändert, der schon eingeflossen ist (fortgesetztes Gespräch); wenn ein älterer
-  Chat nachträglich dazukommt (später Import); wenn alles neu angereichert wurde. Der Unterschied
-  zur vorigen Fassung steht in `review.md`. Fortschreiben würde in diesen Fällen Aussagen doppeln
-  oder „Späteres löst Früheres ab“ verletzen.
+  Chat nachträglich dazukommt (später Import); wenn ein Quell-Chat gelöscht wurde (toter Link, §5.7);
+  auf ausdrücklichen Befehl. Der Unterschied zur vorigen Fassung steht in `review.md`. Fortschreiben
+  würde in diesen Fällen Aussagen doppeln oder „Späteres löst Früheres ab“ verletzen.
+- **Eigene Seiten:** Seiten ohne `synthesized: true` fasst die Pipeline nie an. Dort schreibt der
+  Nutzer selbst, was nicht aus der KI stammt und nicht überschrieben werden soll. Verlinkt werden sie
+  über „siehe auch“-Einträge je Thema in `topics.toml`; der Generator hängt sie mechanisch unter
+  „Siehe auch“ an, ohne dass das LLM etwas bewahren muss.
 
 #### 5.5.3 Repo-Layout
 
@@ -340,29 +377,26 @@ Die Überschriften stehen in der konfigurierten Sprache.
 ├── SCHEMA.md              # Konventionen im Stil der Facts-Wiki
 ├── wiki-schema.toml       # Seitentypen topic und chat, für den knowledge-proxy
 ├── _meta/
-│   ├── topics.toml        # von Hand gepflegt
+│   ├── topics.toml        # von Hand gepflegt, gewinnt immer
+│   ├── mapping.toml       # automatische Zuordnungen, schreibt die Pipeline
 │   └── review.md          # neue Mappings, Kandidaten, Split/Merge, Abweichungen
-├── pages/<bereich>/<thema>.md
+├── pages/<bereich>/<thema>.md      # generiert (synthesized: true)
+├── notes/…                         # von Hand, nie angefasst
 └── chats/<jahr>/<source>-<kurz-id>.md
 ```
 
-Konventionen der Facts-Wiki: kebab-case, relative Links, Front Matter. Der knowledge-proxy liest das
-Repo als weitere Quelle vom Typ `wiki` (Trust `conversational`, nur lesen); dafür braucht das Repo
-eine gültige `wiki-schema.toml`.
+- Das Front Matter jeder Chat-Datei trägt `chat_id`, `source`, `chat_date`, `content_fingerprint`,
+  `areas` und die Roh-Labels der Themen. Daraus zählt die Promotion, und daran erkennt `upsert`, ob
+  sich der Chat geändert hat.
+- Konventionen der Facts-Wiki: kebab-case, relative Links, Front Matter. Der knowledge-proxy liest das
+  Repo als weitere Quelle vom Typ `wiki` (Trust `conversational`, nur lesen); dafür braucht das Repo
+  eine gültige `wiki-schema.toml`.
 
-#### 5.5.4 Eigener Zustand des Wiki-Sinks
-
-Eine eigene SQLite-Datei je Wiki, wegwerfbar und aus SSOT plus Repo rekonstruierbar. Sie hält:
-Mapping Roh-Label → Thema (mit `set_by`), Themen (Status, Bereich), welche Zusammenfassung in welche
-Seite eingeflossen ist, Seitenstand (letztes Fortschreiben, letzte Neuerzeugung, Commit). Das Konzept
-enthält eine Tabellenskizze; sie ist Ausgangspunkt, nicht Vorgabe. Die Zusammenfassungen selbst liegen
-in der SSOT-Anreicherung, nicht hier.
-
-#### 5.5.5 Forge-Adapter und Schreibmodi
+#### 5.5.4 Forge-Adapter und Schreibmodi
 
 - git über die Kommandozeile (`subprocess`), Forge-API über `urllib`. Registry `FORGES` wie im
   knowledge-proxy (`src/knowledge_proxy/sources/wiki/forge.py`). Erster Adapter: **Forgejo**. GitLab
-  folgt in Projekt 2.
+  folgt in Projekt 2. Jeder Adapter kennt das URL-Schema seiner Bearbeiten-Links.
 - Jede Wiki ist ein `[[sink]]` mit `provider = "wiki"`, Repo-URL, Token-Quelle (Umgebungsvariable oder
   Datei, wie im knowledge-proxy), Bereichsfilter und zwei Schaltern:
   - `mode = "direct_write" | "pr_only"` (die Begriffe des knowledge-proxy),
@@ -380,35 +414,65 @@ in der SSOT-Anreicherung, nicht hier.
   `require_tags` ohne Tagger.
 - Hindsight und radar laufen ohne Anreicherung. Die App blendet Themen und Freigaben aus.
 
-### 5.7 V1-Import
+### 5.7 Chats löschen
+
+Ein seltener Sonderfall, kein Alltagswerkzeug. Gelöscht wird immer ein ganzer Chat; die Hash-Ketten
+laufen nie über einen Chat hinaus, andere Chats bleiben unberührt.
+
+Löschen ist ein eigener Befehl, kein Teil des Sync-Stroms:
+
+1. Den Chat auf die **Löschliste** setzen: `document_id`, die Dokument-IDs aller seiner Zweige,
+   Zeitpunkt. Das Einlesen überspringt Chats auf der Liste, auch wenn sie im nächsten Export wieder
+   auftauchen.
+2. In jedem Sink löschen, der `delete()` kann: Hindsight löscht alle Zweig-Dokumente, in der eigenen
+   wie in einer Team-Bank. Die Wiki löscht die Chat-Datei; Seiten mit dem dann toten Quellenlink
+   werden beim nächsten Lauf neu erzeugt (§5.5.2). Wer nicht löschen kann, meldet das; der radar ist
+   Prototyp und verwirft alte Turns ohnehin.
+3. Events und Anreicherung des Chats aus der SSOT entfernen. Der Trigger lässt `DELETE` auf `events`
+   nur für Chats auf der Löschliste zu; `UPDATE` bleibt verboten.
+
+Scheitert ein Schritt, meldet der Befehl das; ein erneuter Aufruf setzt fort. Der V2-Export enthält
+die Löschliste.
+
+**Bewusst akzeptierte Grenzen**, solange nur technische Nutzer dabei sind:
+- Knowledge Pages und Mental Models in Hindsight behalten die Information bis zu ihrer nächsten
+  Aktualisierung.
+- Die git-Historie der Wiki und Backups behalten gelöschte Zusammenfassungen.
+- Team-Wikis wachsen heraus; einen Entfernungs-Vorschlag gibt es nicht.
+
+Echtes Tilgen (Historie umschreiben) wird erst nötig, wenn etwa HR dazukommt. Bis dahin hilft vor
+allem, Heikles gar nicht erst hineinzulassen: Bereiche lassen sich per Filter aus der Wiki heraushalten
+(§5.3). Gespeicherte Secrets werden an anderer Stelle gelöst.
+
+### 5.8 V1-Import
 
 - V2 importiert den V1-JSONL-Export. Ändert V2 das `events`-Schema, übersetzt der Import das
   V1-Format. Die Identitätsprüfung des heutigen `import_jsonl` (ID neu berechnen und vergleichen)
   bleibt erhalten oder wird durch eine gleichwertige ersetzt.
 - Tags werden nicht übernommen, sondern neu angereichert. Cursor beginnen neu; zu den Folgen für
   Hindsight siehe §5.4.
-- **Der V2-Export trägt die Anreicherung mit.** Sie kostet Stunden an LLM-Zeit und fällt bei
-  Wiederholung anders aus. Ein Neubau aus einem V2-Export stellt sie wieder her, statt neu
-  anzureichern, und die Wiki kommt gleich heraus. Der V1-Import bringt naturgemäß keine mit.
+- Der V2-Export enthält Events und Löschliste. Die Anreicherung ist ein Zwischenspeicher und wird bei
+  einem Neubau neu erzeugt. Die Zusammenfassungen in git bleiben dabei unangetastet, weil eine
+  Chat-Datei nur neu geschrieben wird, wenn sich der Chat geändert hat.
 - Einmal alles anreichern kostet grob 6–10 Mio. Input-Tokens. Bei rund 200 Tokens/s Ausgabe sind das
   einige Stunden. Danach kommen pro Woche etwa 10–15 neue Chats dazu (gemessen Juli/August).
 - Prüfung: Export der echten SSOT-Kopie (`knowledge/spine-new.db` im Haupt-Checkout) lässt sich ohne
   ID-Abweichung importieren.
 
-### 5.8 Meilensteine Projekt 1
+### 5.9 Meilensteine Projekt 1
 
 | | Inhalt | Tor |
 |---|---|---|
-| M0 | Zweig `v2/develop`; V1-Import; Stufenmodell mit `finish()` und „setzt voraus“-Angaben; Laufprotokoll; Nicht-LLM-Modus | Import der echten SSOT-Kopie ohne ID-Abweichung; Hindsight- und radar-Sink rendern bitgleichen Inhalt wie V1 (Tags fehlen bis M1); an einer Test-Bank geklärt, ob Hindsight bei reiner Tag-Änderung neu extrahiert |
+| M0 | Zweig `v2/develop`; V1-Import; Stufenmodell mit `finish()`, `delete()` und „setzt voraus“-Angaben; Löschen samt Löschliste und Hindsight; Laufprotokoll; Nicht-LLM-Modus | Import der echten SSOT-Kopie ohne ID-Abweichung; Hindsight- und radar-Sink rendern bitgleichen Inhalt wie V1 (Tags fehlen bis M1); ein gelöschter Chat ist aus der Test-Bank verschwunden und kommt beim nächsten Einlesen nicht zurück; an einer Test-Bank geklärt, ob Hindsight bei reiner Tag-Änderung neu extrahiert |
 | M1 | Anreicherung ersetzt den Tagger; Lauf zuerst über 30–50 Chats, dann über die letzten zwei Monate | JSON verlässlich; Stichprobe von 50 Zusammenfassungen überzeugt; Label-Verteilung zeigt, dass sich Themen einpendeln und der Long Tail beherrschbar bleibt; Kosten gemessen |
-| M2 | Themen-Mapping, Promotion, `topics.toml`, Index, `review.md`; noch keine Seiten | Der Nutzer würde die Themenliste so übernehmen |
-| M3 | Seiten fortschreiben, Validator, Backfill nach `chat_date`, Forgejo-Push, Lesen über den knowledge-proxy | Stand stimmt; Quellenlinks führen zum richtigen Chat |
-| M4 | Neuerzeugung als Prüfung, Verdichtung des Verlaufs; läuft schon produktiv (§5.9) | Abweichungen landen nachvollziehbar in `review.md` |
+| M2 | Chat-Dateien im Repo, Themen-Mapping, Promotion, `topics.toml`/`mapping.toml`, Index, `review.md`; noch keine Seiten | Der Nutzer würde die Themenliste so übernehmen |
+| M3 | Seiten fortschreiben und neu erzeugen, eigene Seiten und „siehe auch“, Validator, Backfill nach `chat_date`, Löschen in der Wiki, Forgejo-Push mit Bearbeiten-Links, Lesen über den knowledge-proxy | Stand stimmt; Quellenlinks führen zum richtigen Chat; eine bearbeitete Zusammenfassung fließt ein und überlebt einen Lauf ohne Chat-Änderung |
+| M4 | Neuerzeugung als Prüfung, Verdichtung des Verlaufs; läuft schon produktiv (§5.10) | Abweichungen landen nachvollziehbar in `review.md` |
 
 Das Tor nach M1 ist das wichtigste: Es prüft die größte Sorge, die Themen, mit einem Bruchteil des
 Aufwands. Scheitert es, wird nachgesteuert (Vokabular, Bereiche, Schwellen), bevor Seiten entstehen.
 
-### 5.9 Entwicklung und Umstieg
+### 5.10 Entwicklung und Umstieg
 
 - Bis zum Umstieg läuft V2 nur gegen SSOT-Kopien, Test-Banken in Hindsight und Test-Repos für die
   Wiki. V1 schreibt weiter in die produktiven Banken.
@@ -418,7 +482,7 @@ Aufwands. Scheitert es, wird nachgesteuert (Vokabular, Bereiche, Schwellen), bev
   M4 braucht echte Wochenläufe (Neuerzeugung nach zehn neuen Quellen, Verdichtung quartalsweise) und
   entsteht deshalb schon im Betrieb.
 
-## 6. Projekt 2: Team-Wikis
+## 6. Projekt 2: Team-Wikis und Team-Hindsight
 
 Entschieden ist:
 
@@ -444,6 +508,7 @@ Entschieden ist:
   vorgeschlagene Seitenänderungen dort ab. Freigegebenes wird beim nächsten Lauf ausgeliefert.
 - **Sprache je Wiki:** Zusammenfassungen stehen in der Sprache der Instanz. Jede Wiki kann eine
   eigene Sprache haben (Standard: die der Instanz); in ihr schreibt der Seiten-Updater.
+- **Löschen in Team-Wikis:** keine Entfernungs-Vorschläge; Team-Seiten wachsen heraus.
 
 **Team-Hindsight.** Ein gemeinsames Hindsight ist im Kern Konfiguration: ein weiterer `[[sink]]`
 mit `provider = "hindsight"`, der Bank des Teams und einem Bereichsfilter. Mehrere Sinks mit Filter
@@ -454,14 +519,18 @@ kann V1 schon. Zwei Dinge kommen dazu:
   Konfiguration verlangen. Sonst schreibt Hindsight die Aussagen aller Nutzer einem namenlosen
   „User“ zu. Das eigene Hindsight bleibt bitgleich (§5.4).
 
-Zurückziehen geht nicht: Sinks löschen nichts, was schon geliefert ist. Was einmal im Team-Hindsight
-steht, bleibt dort, bis jemand es dort entfernt.
+Gelöschte Chats entfernt der Lösch-Befehl auch aus dem Team-Hindsight (§5.7).
+
+**Hindsight-Prototyp fürs Team.** Für den Prototyp reicht dieses Setup: eine Team-Bank, in die jede
+Instanz ihre gefilterten oder freigegebenen Chats mit dem Namen des Autors liefert. Was genau das
+Team bekommt, ist noch offen. Am dringendsten dürfte der OpenWebUI-Pull sein (§8.1). Er ist ein
+normaler Normalizer, hängt nicht am V2-Umbau und kann notfalls vorgezogen werden, auch auf `main`.
 
 Offen für das eigene Gespräch zu Projekt 2: Muss der Autor einen neu gerechneten Vorschlag erneut
 freigeben? Wie wird verhindert, dass ein abgelehnter Vorschlag wiederkommt?
 
 Nahtstellen, die Projekt 1 offenhalten muss: Schreibmodi und Freigabe in der Konfiguration jedes
-Sinks (§5.4, §5.5.5), die Schnittstelle der Freigabe-Warteschlange, die Forge-Registry, eine
+Sinks (§5.4, §5.5.4), die Schnittstelle der Freigabe-Warteschlange, die Forge-Registry, eine
 Sprachangabe je Wiki und ein Seiten-Updater, der gegen eine beliebige Ausgangsseite rechnen kann.
 
 ## 7. Projekt 3: Lokale App
@@ -477,7 +546,8 @@ Entschieden ist:
 - `spine.toml` bleibt maßgeblich. Die App schreibt sie mit `tomlkit` (Kommentare und Reihenfolge
   bleiben erhalten) und liest sie unmittelbar vor dem Schreiben neu ein.
 - Ansichten laut Entwurf: Übersicht, Themen, Chats, Freigaben, Wikis, Quellen, Einstellungen (Wikis,
-  Quellen, Sprachmodell, Zeitplan). Ohne LLM entfallen Themen und Freigaben.
+  Quellen, Sprachmodell, Zeitplan). Ohne LLM entfallen Themen und Freigaben. Zusammenfassungen öffnet
+  die App zum Bearbeiten direkt in Forgejo oder GitLab; Chats lassen sich von dort aus löschen.
 - Packaging: `pip install`, ein Container, PyInstaller.
 
 Die Entwürfe liegen neben diesem Dokument unter `2026-11-10-v2-mockups/`.
@@ -487,22 +557,51 @@ Freigaben, letzter Lauf) sind über das Laufprotokoll (§5.4) ohne die CLI-Ausga
 „nächster Lauf“ muss die App den Zeitplan kennen; ob sie ihn selbst ausführt oder nur anzeigt, wird
 in Projekt 3 entschieden.
 
-## 8. Importwege
+## 8. Importwege und mehrere Nutzer
+
+### 8.1 Importwege
 
 - Eigene Quellen wie in V1.
-- **OpenWebUI ist ein naheliegender gemeinsamer Nenner**, wo mehrere Nutzer dieselbe Instanz verwenden. Idee: Die lokale Instanz holt die eigenen
-  Chats mit dem persönlichen API-Schlüssel des Nutzers über die OpenWebUI-API, also Pull statt Push,
-  als Normalizer mit Netzwerkseite. Zu prüfen ist, ob die Instanz persönliche API-Schlüssel erlaubt
-  und welche Endpunkte die Chats liefern. Eine bereits laufende Planung für eine OpenWebUI-Anbindung
-  ist einzubeziehen.
+- **OpenWebUI ist ein naheliegender gemeinsamer Nenner**, wo mehrere Nutzer dieselbe Instanz verwenden. Der Download der eigenen Chats mit dem
+  persönlichen API-Token des Nutzers ist ausdrücklich möglich (bestätigt). Die Instanz holt die Chats
+  also selbst ab, als Normalizer mit Netzwerkseite.
 - Claude Code lokal wie in V1, claude.ai über das Konsolen-Snippet, ChatGPT über den Export.
-- Microsoft Copilot: vermutlich über Microsoft Graph. Nur mit einem Tester mit Copilot, sonst später.
+- **Microsoft Copilot:** Es gibt keine Nutzer-Tokens. Nötig ist eine registrierte App mit Zugriff auf
+  die Chats aller Nutzer, die jeden Chat dem richtigen Nutzer zuordnet. Das geht nur mit einem
+  Server, und sei es nur als Verteiler (§8.2). Der Nutzer hat selbst kein Copilot und kann nicht
+  testen; gebaut wird es erst mit einem Tester. Eine zentrale App mit Zugriff auf alle Copilot-Chats
+  ist unabhängig von der Architektur ein Thema für den Datenschutz.
+
+### 8.2 Mehrere Nutzer, Ausbaustufe Server
+
+- **Eine Instanz gehört genau einer Person** und hat ihre eigene SSOT. Der Kern bleibt
+  einbenutzerfähig; es gibt keine Eigentümer-Spalte.
+- Instanzen laufen entweder lokal oder später zu mehreren nebeneinander auf einem Server. Lokal und
+  zentral läuft derselbe Code.
+- **Der Server ergänzt nur, was zentral sein muss:** die Anmeldung für die App (wer darf welche
+  Instanz sehen), den Copilot-Verteiler (eine App-Registrierung, die jeden Chat in die richtige
+  Instanz legt) und optional den OpenWebUI-Pull für alle. Ein Team-Hindsight ist ohnehin ein
+  gemeinsames Ziel.
+- Warum so: Löschen und Datenschutz bleiben pro Person einfach, denn die Daten einer Person liegen in
+  einem Verzeichnis. Die Alternative aus dem September-Dokument (`owner` und `hub` im
+  Identitäts-Hash) griffe viel tiefer in den Kern ein. Der Preis, ein paar MB und ein eigener Lauf
+  pro Instanz, fällt bei Teamgröße nicht ins Gewicht.
+- Der Server ist eine Ausbaustufe nach den Projekten 1–3 und wird eigens durchgesprochen.
 
 ## 9. Entscheidungen aus dem Brainstorming, die beim Lesen zu prüfen sind
 
 Diese Punkte hat Claude gesetzt, nicht der Nutzer:
 
-- Anreicherung in der SSOT-Datei, Zustand des Wiki-Sinks in einer eigenen Datei.
+- In der SSOT liegt von der Anreicherung nur, was der Kern braucht, plus das Rohergebnis als
+  Zwischenspeicher. Zusammenfassungen, Seiten und der ganze Zustand der Wiki liegen in git; der
+  Wiki-Sink hat keine eigene Datenbank.
+- Eine Chat-Datei wird nur neu geschrieben, wenn sich der Chat geändert hat (Fingerprint im Front
+  Matter). Bearbeitungen überleben damit auch eine neue Anreicherung.
+- Automatische Zuordnungen stehen in `_meta/mapping.toml`, Handkorrekturen in `_meta/topics.toml`.
+- Unveränderliches steht auf eigenen Seiten ohne `synthesized: true`, verlinkt über „siehe auch“ in
+  `topics.toml`; kein Decorator in generierten Seiten.
+- Löschen ist ein eigener Befehl; der Trigger erlaubt `DELETE` nur für Chats auf der Löschliste.
+- Der V2-Export enthält Events und Löschliste, nicht die Anreicherung.
 - Bei Forks wird der Zweig mit dem jüngsten Blatt angereichert.
 - `enrich_version` macht Anreicherungen veraltet, ein Modellwechsel nicht.
 - Kein Embedding-Abgleich in der ersten Fassung.
@@ -516,12 +615,11 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
 - Themen-ID ist der Pfad mit Bereich; automatische Zuordnung über ID, Alias und Pfad ohne Bereich.
   Unterthemen zählen für das Elternthema mit.
 - Das Vokabular liefert genau eine Wiki über eine Tabelle in der SSOT-Datei.
-- Ändert sich ein eingeflossener Chat, kommt ein älterer nachträglich dazu oder wird alles neu
-  angereichert, wird die Seite automatisch neu erzeugt. „Nie automatisch ersetzen“ gilt nur für die
-  Neuerzeugung als Prüfung.
-- Der V2-Export trägt die Anreicherung mit.
+- In vier Fällen wird eine Seite automatisch neu erzeugt (geänderter Chat, später Chat, gelöschter
+  Chat, ausdrücklicher Befehl). „Nie automatisch ersetzen“ gilt nur für die Neuerzeugung als Prüfung.
 - Laufprotokoll in der SSOT-Datei; der Zeitplan bleibt bis Projekt 3 extern.
 - Freigabe-Warteschlange als gemeinsamer Speicher im Kern; Sprache je Wiki.
+- Mehrere Nutzer als Einzelinstanzen; ein Server ist eine spätere Ausbaustufe.
 
 ## 10. Risiken und offene Fragen
 
@@ -529,16 +627,17 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
 |---|---|---|
 | Themen pendeln sich nicht ein | hoch, größte Sorge | Tor nach M1; Overrides in `topics.toml` |
 | JSON vom gehosteten LLM unzuverlässig | mittel | Spike zu Beginn von M1; Validierung und Wiederholen |
-| Ein Fehler im „Aktuellen Stand“ verfestigt sich | mittel | Quellenlinks je Aussage; Neuerzeugung als Prüfung |
+| Ein Fehler im „Aktuellen Stand“ verfestigt sich | mittel | Quellenlinks je Aussage; Neuerzeugung als Prüfung; Korrektur an der Zusammenfassung |
 | Durchsicht wird zur Last | mittel | Automatisierung erst erhöhen, wenn Vorschläge sich bewähren; Bericht kurz halten |
 | Seiten werden nicht genutzt | erst spät sichtbar | Nutzung über die Logs des knowledge-proxy zählen |
-| OpenWebUI-Zugriff pro Nutzer | offen | vor Projekt 3 prüfen |
-| Copilot nicht testbar | offen | nur mit Tester |
+| Gelöschtes bleibt in git-Historie und Backups | akzeptiert für technische Nutzer | echtes Tilgen, bevor etwa HR dazukommt; Heikles per Bereichsfilter heraushalten |
+| Copilot braucht eine zentrale App | offen | nur mit Server-Ausbaustufe, Tester und Klärung des Datenschutzes |
 
 ## 11. Dem Bauenden überlassen
 
-- Das genaue Tabellenschema der Anreicherung und des Wiki-Zustands.
+- Das genaue Tabellenschema der Anreicherung und der Löschliste.
+- Format von `mapping.toml` und des Front Matters der Chat-Dateien, soweit §5.5.3 nichts festlegt.
 - Prompt-Formulierungen, Zahl der Wiederholungen, Schwelle fürs Aufteilen langer Chats.
-- CLI-Namen (etwa `spine enrich`).
-- Wie das Änderungsprotokoll der Anreicherung technisch aussieht, solange §5.1 gilt.
+- CLI-Namen (etwa `spine enrich`, `spine delete`, der Befehl zum Neuerzeugen einer Seite).
+- Wie die fortlaufende Nummer der Anreicherung technisch aussieht, solange §5.1 gilt.
 - Aufbau von `review.md` und der Index-Seiten.
