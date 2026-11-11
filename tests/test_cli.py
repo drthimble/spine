@@ -1114,12 +1114,15 @@ def test_cli_failed_command_is_recorded_with_rc_2(tmp_path, monkeypatch):
     assert r.details == {"delete": {"document_id": doc, "n_events_purged": 4,
                                     "sinks": {"main": "failed: HTTP 500"}}}
 
-    # A command that stops before any stage ran is recorded too, with empty details.
+    # A sink that cannot be resolved is recorded with the message the CLI prints.
     (tmp_path / "empty").mkdir()
     monkeypatch.chdir(tmp_path / "empty")                  # no ./spine.toml, no sink flags
     assert main(["sync", "--db", str(db)]) == 2
     r = _runs(db)[0]
-    assert (r.command, r.rc, r.details) == ("sync", 2, {})
+    assert (r.command, r.rc) == ("sync", 2)
+    assert r.details == {"sinks": {"(flags)": {"error": (
+        "sync: missing required sink config: provider, base-url, bank "
+        "(set [[sink]] in spine.toml or pass --provider)")}}}
 
 
 def test_cli_command_that_raises_is_recorded_with_rc_1(tmp_path, monkeypatch):
@@ -1136,6 +1139,7 @@ def test_cli_command_that_raises_is_recorded_with_rc_1(tmp_path, monkeypatch):
               "--base-url", "http://x"])
     (r,) = _runs(db)
     assert (r.command, r.rc) == ("sync", 1) and r.finished_at is not None
+    assert r.details == {"error": "RuntimeError: boom"}
 
 
 def test_cli_stats_prints_last_run(tmp_path, monkeypatch, capsys):
@@ -1161,3 +1165,91 @@ def test_cli_stats_prints_last_run(tmp_path, monkeypatch, capsys):
     assert main(["stats", "--db", str(db)]) == 0           # stats itself is not recorded
     assert capsys.readouterr().out.splitlines()[-1] == f"last_run: sync {sync.started_at} rc=0"
     assert len(_runs(db)) == 2
+
+
+def test_cli_fan_out_sync_records_an_unresolvable_sink_and_counts_the_other(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.sink.base import FakeSink
+
+    db, doc, _ = _delete_setup(tmp_path, monkeypatch, FakeSink())
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + """
+[[sink]]
+name = "broken"
+provider = "bogus"
+base_url = "http://x"
+bank = "other"
+""", name="fanout.toml")
+    assert main(["sync", "--config", str(cfg)]) == 2
+    (r,) = _runs(db)
+    assert set(r.details) == {"sinks"}                     # no top-level error: per sink only
+    assert r.details["sinks"]["broken"] == {
+        "error": "sync: unknown sink provider 'bogus'; valid: hindsight, radar"}
+    assert set(r.details["sinks"]["main"]) == _SINK_COUNTS
+    assert r.details["sinks"]["main"]["n_items"] == 1
+
+
+class _FailingUpsertSink:
+    namespace = "knowledge"
+
+    def upsert(self, doc, *, async_=False):
+        raise RuntimeError("HTTP 500")
+
+
+def test_cli_sync_records_failed_documents_and_warnings(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.sink.base import FakeSink
+
+    db, doc, _ = _delete_setup(tmp_path, monkeypatch, _FailingUpsertSink())
+    flags = ["--db", str(db), "--provider", "hindsight", "--bank", "k", "--base-url", "http://x"]
+    (tmp_path / "empty").mkdir()
+    monkeypatch.chdir(tmp_path / "empty")                  # ignore the setup's spine.toml
+    assert main(["sync", *flags]) == 2
+    counts = _runs(db)[0].details["sinks"]["(flags)"]
+    assert (counts["n_failed"], counts["failed"]) == (1, [[doc, "HTTP 500"]])
+    assert "warnings" not in counts
+
+    monkeypatch.setattr(cli, "_build_sink", lambda args: FakeSink())
+    assert main(["sync", *flags, "--require-tags"]) == 0  # no taxonomy: all deferred + warned
+    counts = _runs(db)[0].details["sinks"]["(flags)"]
+    assert counts["n_deferred"] == 1 and "failed" not in counts
+    assert any("no taxonomy is configured" in w for w in counts["warnings"])
+
+
+def test_cli_delete_preview_and_unknown_chat_are_recorded(tmp_path, monkeypatch):
+    from spine.sink.base import FakeSink
+
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink())
+    assert main(["delete", doc, "--config", str(cfg)]) == 2
+    r = _runs(db)[0]
+    assert (r.command, r.rc) == ("delete", 2)
+    assert r.details == {"delete": {"document_id": doc, "preview": True}}
+
+    assert main(["delete", "perplexity:nope", "--yes", "--config", str(cfg)]) == 2
+    r = _runs(db)[0]
+    assert (r.command, r.rc) == ("delete", 2)
+    assert r.details == {"error": "delete: unknown document: perplexity:nope"}
+
+
+def test_cli_ingest_errors_are_recorded(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.tagger.classify import FakeClassifier
+
+    db = tmp_path / "e.db"
+    bad = tmp_path / "bad.md"
+    bad.write_text("# not perplexity", encoding="utf-8")
+    assert main(["ingest", str(bad), "--source", "perplexity", "--db", str(db), "--strict"]) == 2
+    r = _runs(db)[0]
+    assert r.details["error"].startswith(f"strict abort [perplexity {bad}]: ")
+    assert r.details["ingest"]["n_new"] == 0               # counts of the entries before the abort
+
+    def _down(text, taxonomy):
+        raise RuntimeError("LLM down")
+
+    monkeypatch.setattr(cli, "_build_classifier", lambda args: FakeClassifier(_down))
+    tax = tmp_path / "tags.txt"
+    tax.write_text("IT\n", encoding="utf-8")
+    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db), "--tag",
+                 "--taxonomy", str(tax), "--base-url", "http://x", "--model", "m"]) == 2
+    r = _runs(db)[0]
+    assert r.details["error"] == "tag: total=1 tagged=0 skipped=0 failed=1"
+    assert r.details["ingest"]["n_new"] == 4

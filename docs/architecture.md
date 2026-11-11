@@ -130,12 +130,16 @@ without attachments (`id` = the Event's content hash, `content`, `ts`) for the n
 Every `ingest`, `sync`, `run` and `delete` invocation writes one row into the `runs` table of the
 SSOT file (`runlog.py`, `RunLog`; mutable like the cursors, never in `events`): command, start,
 end, rc and a JSON `details` object with one key per stage that ran — `ingest` (the TOTAL
-counts), `sinks` (per `[[sink]]` name: the `SyncSummary` counts and `finish_error`), `delete`
-(document_id, events purged, status per sink). `cli.main` writes it around the command, so `run`
-(which syncs internally) is one entry. A run ending with rc 2 is recorded too, one that raises
-gets rc 1, and a row without an end is a run still going on or one that was killed. A config
-error is not recorded (the DB path may come from the config). `spine stats` prints the last run;
-`export` does not dump the run log (it is operational state, like the cursors).
+counts), `sinks` (per `[[sink]]` name: the `SyncSummary` counts and `finish_error`, plus
+`failed` (`[document_id, reason]` pairs) and `warnings` when there are any; a sink that could not
+be resolved gets only `{"error": <message>}`), `delete` (document_id, events purged, status per
+sink; a preview without `--yes` records `{"document_id", "preview": true}`). A command that stops
+early (bad flags or sink config, strict abort, unknown chat, failed tagging) records the message
+the CLI printed as a top-level `error`; one that raises records `"<ExceptionType>: <message>"`
+and rc 1. `cli.main` writes the row around the command, so `run` (which syncs internally) is one
+entry; a row without an end is a run still going on or one that was killed. A config error is
+not recorded (the DB path may come from the config). `spine stats` prints the last run; `export`
+does not dump the run log (it is operational state, like the cursors).
 
 ## Invariants & gotchas (read before changing things)
 
