@@ -1,6 +1,6 @@
 # Extending the Spine
 
-The two extension seams. Both follow the same shape: a small **Protocol** + a concrete
+The three extension seams. All follow the same shape: a small **Protocol** + a concrete
 implementation + a one-line **registry** entry; a generic engine does the rest. Keep the
 runtime **stdlib-only**.
 
@@ -183,3 +183,60 @@ replaces the trunk doc, a fork adds a branch doc, `replay()` rebuilds the same s
 **5. Verify on the live brain at ground truth.** When you run the real e2e, check the provider's
 own state (document/fact listing, recall results) — **not** an agent's chat answer (agents
 rationalize). This is the hardest-won lesson from Phase 0.
+
+---
+
+## Adding an LLM provider (a new enrichment backend)
+
+The enrichment sends each chat to an LLM through a `ChatClient`. The built-in `openai` provider
+(`OpenAIChatClient`) speaks any OpenAI-compatible `/chat/completions` endpoint — a LiteLLM proxy,
+vLLM, Ollama, llama.cpp — so you need a new provider only for an API of another shape.
+
+**1. Implement the `ChatClient` Protocol** (`spine/enrich/llm.py`):
+
+```python
+class ChatClient(Protocol):
+    model: str
+    def complete(self, messages: list[dict], response_format: dict | None) -> Completion: ...
+
+# Completion(content, finish_reason, input_tokens, output_tokens)
+```
+
+- `messages` — OpenAI-style `{"role": ..., "content": ...}` dicts; translate them if your API
+  takes another shape.
+- `response_format` — an OpenAI-style structured-output spec (the strict `json_schema` from
+  `spine/enrich/schema.py`) or `None`. Map it to your API's structured-output feature: without
+  one the model tends to drop keys, and every invalid answer costs a repair round.
+- Return a `Completion`: `content` is the answer text (`""` when there is none);
+  `finish_reason` is `"length"` when the answer was cut off at the output limit (map your API's
+  equivalent to it — a cut-off answer fails the chat at once instead of being repaired);
+  `input_tokens`/`output_tokens` are the API's usage figures, or `None`.
+- **Raise on any failure** (HTTP error, a response without an answer), with a message that says
+  why: it becomes the chat's failure reason. `OpenAIChatClient` raises
+  `RuntimeError("LLM endpoint: HTTP 400: <the first 500 characters of the body>")`, which carries
+  e.g. the endpoint's "context length exceeded".
+- `model` — the model name; it is stored with every enrichment.
+
+**2. Register it** in `LLM_PROVIDERS` (same file):
+
+```python
+LLM_PROVIDERS = {
+    "openai":  _openai,
+    "yourapi": lambda cfg: YourChatClient(cfg.base_url, cfg.model, api_key=cfg.api_key, ...),
+}
+```
+
+`[enrich] provider = "yourapi"` picks it (the default is `"openai"`). The builder gets the whole
+`EnrichConfig`; pass on what the client needs — `base_url`, `model`, `api_key`, `timeout`,
+`max_output_tokens`, `extra_body`. `areas`, `language` and `max_input_tokens` belong to the
+enricher. `extra_body` is a free-form TOML table: `OpenAIChatClient` merges it into every request
+body, where it wins over the default fields (that is how `chat_template_kwargs` reaches a Qwen
+model). Give it the meaning that fits your API; if it has none, raise on a non-empty one rather
+than drop it silently.
+
+**3. Test** without the network: give the client an injectable `transport` like
+`OpenAIChatClient`'s (the request body in, the parsed response out), or stub
+`urllib.request.urlopen`; `tests/test_enrich_llm.py` does both. Code that calls an LLM is tested
+against `FakeChatClient` (`spine/enrich/llm.py`): it replays a list of replies — a `str` becomes
+a `Completion` with `finish_reason` `"stop"`, a `Completion` is returned as is, an exception is
+raised — and `calls` records each request's messages (a copy) and `response_format`.
