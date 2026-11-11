@@ -95,6 +95,22 @@ def test_response_without_choices_raises():
             client.complete(USER, None)
 
 
+def test_choice_without_a_message_raises():
+    for choice in ({"finish_reason": "stop"}, {"message": None}, {"message": "answer"}):
+        client = OpenAIChatClient("http://llm/v1", "m",
+                                  transport=lambda p, c=choice: {"choices": [c]})
+        with pytest.raises(RuntimeError, match="^LLM response has no message$"):
+            client.complete(USER, None)
+
+
+def test_content_that_is_not_text_raises():
+    # E.g. a list of content parts instead of the answer text.
+    for content, name in (([{"type": "text", "text": "{}"}], "list"), (42, "int")):
+        client = OpenAIChatClient("http://llm/v1", "m", transport=lambda p, c=content: _ok(c))
+        with pytest.raises(RuntimeError, match=rf"^LLM response content is not text \({name}\)$"):
+            client.complete(USER, None)
+
+
 def test_http_posts_to_chat_completions_with_optional_bearer(monkeypatch):
     seen = []
 

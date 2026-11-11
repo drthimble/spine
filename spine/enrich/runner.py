@@ -13,8 +13,10 @@ from spine.enrich.store import EnrichStore, Enrichment, is_current
 from spine.log import EventLog, content_fingerprint
 
 # progress(index, total, document_id, status, detail); status is "enriched", "skipped" (current,
-# no LLM call) or "failed". detail: what the enrichment took for "enriched", the error for
-# "failed", empty for "skipped". A chat left over by `limit` gets no call.
+# no LLM call) or "failed". detail: what the enrichment took for "enriched"
+# ("parts=… repairs=… in=… out=… s=…", after repair rounds followed by "; repaired: " and every
+# error that triggered one, joined by " | "), the error for "failed", empty for "skipped". A chat
+# left over by `limit` gets no call.
 ProgressFn = Callable[[int, int, str, str, str], None]
 
 
@@ -113,7 +115,7 @@ class EnrichRunner:
             detail = (f"parts={outcome.parts} repairs={outcome.repairs} "
                       f"in={outcome.input_tokens} out={outcome.output_tokens} s={seconds:.0f}")
             if outcome.repair_errors:
-                detail += f"; repaired: {outcome.repair_errors[0]}"
+                detail += f"; repaired: {' | '.join(outcome.repair_errors)}"
             self._report(i, total, document_id, "enriched", detail)
         summary.seconds = time.monotonic() - started
         return summary

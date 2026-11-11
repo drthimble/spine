@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 from spine.enrich.areas import AreaList
 from spine.enrich.llm import ChatClient, Completion
-from spine.enrich.schema import ResultError, response_format, validate_result
+from spine.enrich.schema import response_format, validate_result
 from spine.schema import Event
 from spine.sink.branches import Branch, enumerate_branches
 from spine.sink.render import label_turn
@@ -20,8 +20,8 @@ CHARS_PER_TOKEN = 3
 # Per call: the answer plus one repair round.
 MAX_ATTEMPTS = 2
 
-# The prompt texts below are part of what ENRICH_VERSION (spine/enrich/schema.py) stands for:
-# any change to them requires bumping it, which makes every stored enrichment stale.
+# A change to the prompt texts below bumps ENRICH_VERSION: see its comment in
+# spine/enrich/schema.py for what else does.
 SYSTEM = """\
 You enrich one chat between a user and an AI assistant for a personal knowledge base.
 Reply ONLY with one JSON object that matches the schema. No prose, no code fences.
@@ -194,14 +194,19 @@ class Enricher:
                 raise tally.error(LENGTH_ERROR)
             try:
                 return validate_result(_parse(reply.content), self._areas)
-            except (json.JSONDecodeError, ResultError) as exc:
+            # ValueError covers JSONDecodeError, ResultError and an integer above the digit
+            # limit; RecursionError is nesting too deep for json.loads.
+            except (ValueError, RecursionError) as exc:
                 error = exc
             if attempt < MAX_ATTEMPTS:
                 tally.repairs += 1
                 tally.repair_errors.append(str(error))
                 messages = [*messages, {"role": "assistant", "content": reply.content},
                             {"role": "user", "content": REPAIR.format(error=error)}]
-        raise tally.error(f"invalid result after {MAX_ATTEMPTS} attempts: {error}")
+        message = f"invalid result after {MAX_ATTEMPTS} attempts: {error}"
+        if tally.repair_errors:         # every repair of the chat, earlier parts included
+            message += f" (repaired: {' | '.join(tally.repair_errors)})"
+        raise tally.error(message)
 
 
 def _parse(content: str) -> object:

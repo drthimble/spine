@@ -93,7 +93,8 @@ mode) it stops with rc 2 before anything else. The CLI first checks `[enrich]`, 
 2. A chat whose stored enrichment is **current** — made from its content as it is now (the
    `content_fingerprint` of its event ids) with the current `ENRICH_VERSION` (prompts and
    schema) — is skipped without a call, unless `--all` (`force`). The model and the area list
-   are not part of it: after changing either (or `language`), `spine enrich --all` re-enriches.
+   are not part of it: after changing either (or `language`), run `spine enrich --all`, then
+   `spine sync --replay --sink NAME` (see the end of this section).
    `--limit` caps the chats sent to the LLM; the stale chats after it count as `left`.
 3. `Enricher.enrich` (`enrich/enricher.py`) takes the branch with the newest turn and sends the
    whole chat, its turns labelled as the sink renders them, in one request through the
@@ -271,8 +272,9 @@ error (rc 2).
 
 ## Run log
 
-Every `ingest`, `sync`, `run`, `enrich` and `delete` invocation writes one row into the `runs`
-table of the SSOT file (`runlog.py`, `RunLog`; mutable like the cursors, never in `events`):
+Every `ingest`, `sync`, `run`, `enrich` and `delete` invocation (not `import`, also not with
+`--enrich`) writes one row into the `runs` table of the SSOT file (`runlog.py`, `RunLog`; mutable
+like the cursors, never in `events`):
 command, start, end, rc and a JSON `details` object with one key per stage that ran — `ingest`
 (the TOTAL counts), `enrich` (the `EnrichSummary` counts, tokens and seconds, plus `failed` as
 `[document_id, reason]` pairs), `sinks` (per `[[sink]]` name: the `SyncSummary` counts and

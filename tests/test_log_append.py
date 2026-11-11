@@ -1,5 +1,5 @@
 # tests/test_log_append.py
-from spine.log import EventLog
+from spine.log import EventLog, content_fingerprint
 from spine.schema import RawEvent, finalize, validate_event
 
 ING = "2026-06-06T00:00:00+00:00"
@@ -88,3 +88,9 @@ def test_event_ids_for_document_in_offset_order(tmp_path):
     assert log.event_ids_for_document("s:x") == [e1.id, e2.id]
     assert log.event_ids_for_document("s:none") == []
     log.close()
+
+
+def test_content_fingerprint_order_sensitive_and_stable():
+    assert content_fingerprint(["a", "b"]) == content_fingerprint(["a", "b"])
+    assert content_fingerprint(["a", "b"]) != content_fingerprint(["b", "a"])
+    assert content_fingerprint([]) == content_fingerprint([])

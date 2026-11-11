@@ -74,9 +74,14 @@ class OpenAIChatClient:
         if not choices:
             raise RuntimeError("LLM response has no choices")
         # Only `content` is read: a thinking model also sends `reasoning_content`.
-        message = choices[0].get("message") or {}
+        message = choices[0].get("message")
+        if not isinstance(message, dict):
+            raise RuntimeError("LLM response has no message")
+        content = message.get("content")
+        if not isinstance(content, (str, type(None))):    # e.g. a list of content parts
+            raise RuntimeError(f"LLM response content is not text ({type(content).__name__})")
         usage = data.get("usage") or {}
-        return Completion(content=message.get("content") or "",
+        return Completion(content=content or "",
                           finish_reason=choices[0].get("finish_reason"),
                           input_tokens=usage.get("prompt_tokens"),
                           output_tokens=usage.get("completion_tokens"))

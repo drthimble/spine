@@ -321,7 +321,7 @@ def test_enrich_unknown_id_or_bad_since_writes_nothing(tmp_path, monkeypatch, ca
 
 # --- --enrich on ingest, import and run -------------------------------------------------------
 
-def test_ingest_and_import_with_enrich_enrich_what_they_took_in(tmp_path, monkeypatch, capsys):
+def test_ingest_and_import_with_enrich_enrich_every_stale_chat(tmp_path, monkeypatch, capsys):
     db = tmp_path / "t.db"
     cfg = _config(tmp_path, f'db = "{db}"\n')
     client = _client(monkeypatch, _PerChat({"LoRA": AI, "Perplexity": HOMELAB}))

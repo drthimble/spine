@@ -6,7 +6,7 @@ import pytest
 from spine.enrich import runner as runner_module
 from spine.enrich import store as store_module
 from spine.enrich.enricher import Enricher
-from spine.enrich.llm import Completion, FakeChatClient
+from spine.enrich.llm import Completion, FakeChatClient, OpenAIChatClient
 from spine.enrich.runner import EnrichRunner, EnrichSummary
 from spine.enrich.schema import ENRICH_VERSION, validate_result
 from spine.enrich.store import EnrichStore, Enrichment
@@ -247,6 +247,36 @@ def test_failed_chat_is_reported_the_others_continue_and_a_rerun_retries(tmp_pat
     assert (store.get(base).input_tokens, store.get(base).output_tokens) == (None, None)
 
 
+def test_odd_replies_fail_only_their_chat(tmp_path):
+    """Replies that once escaped the per-chat isolation and aborted the run: content that is a
+    list of parts, an integer above Python's digit limit, nesting deeper than the recursion
+    limit. Each fails its own chat; the next chat is still enriched."""
+    log, store, base, lora = _ssot(tmp_path)
+    old = _old_chat(log)
+
+    def response(content):
+        return {"choices": [{"message": {"content": content}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 100, "completion_tokens": 10}}
+
+    responses = [response([{"type": "text", "text": VALID}]),               # lora
+                 response('{"title": ' + "1" * 5000 + "}"),                 # base
+                 response("[" * 100_000 + "]" * 100_000),                   # base, repair
+                 response(VALID)]                                           # old
+    client = OpenAIChatClient("http://llm/v1", "m", transport=lambda p: responses.pop(0))
+    summary, _, progress = _run(log, store, client)
+    assert _counts(summary) == (3, 1, 0, 2, 0) and responses == []
+    assert _statuses(progress) == [(1, 3, lora, "failed"), (2, 3, base, "failed"),
+                                   (3, 3, old, "enriched")]
+    (lora_reason, base_reason) = (reason for _, reason in summary.failed)
+    assert lora_reason == "LLM response content is not text (list)"
+    assert base_reason.startswith(
+        "invalid result after 2 attempts: maximum recursion depth exceeded")
+    assert (" (repaired: Exceeds the limit (4300 digits) for integer string conversion"
+            in base_reason)
+    assert store.get(lora) is None and store.get(base) is None
+    assert store.get(old).result == RESULT
+
+
 def test_deleted_chat_is_never_enriched(tmp_path):
     log, store, base, lora = _ssot(tmp_path)
     log.mark_deleted(lora, [lora], ING)      # on the delete list, its events still there
@@ -273,3 +303,16 @@ def test_split_and_repaired_chats_are_counted(tmp_path):
                                  "repaired: Expecting value: line 1 column 1 (char 0)"),
     ]
     assert (store.get(lora).parts, store.get(base).parts) == (2, 1)
+
+
+def test_enriched_detail_lists_every_repair_error(tmp_path):
+    log, store, base, lora = _ssot(tmp_path)
+    cooking = json.dumps(valid_result(areas=["cooking"]))
+    # LORA splits into two parts at 2000 tokens; each part needs a repair round.
+    summary, _, progress = _run(log, store, ["not json", VALID, cooking, VALID, VALID, VALID],
+                                max_input_tokens=2000)
+    assert _counts(summary) == (2, 2, 0, 0, 0) and summary.n_repaired == 1
+    assert progress[0] == (1, 2, lora, "enriched",
+                           "parts=2 repairs=2 in=500 out=50 s=0; repaired: Expecting value: "
+                           "line 1 column 1 (char 0) | areas[0]: unknown area 'cooking'")
+    assert progress[1] == (2, 2, base, "enriched", "parts=1 repairs=0 in=100 out=10 s=0")

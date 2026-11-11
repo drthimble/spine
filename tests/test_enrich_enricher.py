@@ -159,8 +159,11 @@ def test_invalid_json_is_repaired_once(tmp_path):
 
 
 def test_two_invalid_replies_raise_with_the_tokens_spent(tmp_path):
-    err, client = _enrich_raises(_base_events(tmp_path), ["not json", "still not json", VALID])
-    assert str(err).startswith(f"invalid result after {MAX_ATTEMPTS} attempts: Expecting value")
+    err, client = _enrich_raises(_base_events(tmp_path),
+                                 ["not json", json.dumps(valid_result(areas=["cooking"])), VALID])
+    # The last error, then the one that triggered the repair round.
+    assert str(err) == (f"invalid result after {MAX_ATTEMPTS} attempts: areas[0]: unknown area "
+                        "'cooking' (repaired: Expecting value: line 1 column 1 (char 0))")
     assert (err.calls, err.input_tokens, err.output_tokens) == (2, 200, 20)
     assert len(client.calls) == 2
 
@@ -187,6 +190,27 @@ def test_client_error_fails_without_retry(tmp_path):
     assert str(err) == "LLM endpoint: HTTP 400: context length exceeded"
     assert (err.calls, err.input_tokens, err.output_tokens) == (1, None, None)
     assert len(client.calls) == 1
+
+
+# JSON that json.loads rejects with something other than a JSONDecodeError.
+HUGE_INT = '{"title": ' + "1" * 5000 + "}"         # ValueError: above int's digit limit
+DEEP = "[" * 100_000 + "]" * 100_000                # RecursionError
+
+
+def test_too_long_integer_counts_as_invalid(tmp_path):
+    client = FakeChatClient([HUGE_INT, VALID])
+    out = Enricher(client, AREAS).enrich(_base_events(tmp_path))
+    assert (out.calls, out.repairs) == (2, 1)
+    (error,) = out.repair_errors
+    assert "integer string conversion" in error
+    assert out.result == validate_result(valid_result(), AREAS)
+
+
+def test_too_deeply_nested_reply_counts_as_invalid(tmp_path):
+    err, client = _enrich_raises(_base_events(tmp_path), [DEEP, DEEP, VALID])
+    assert str(err).startswith(
+        f"invalid result after {MAX_ATTEMPTS} attempts: maximum recursion depth exceeded")
+    assert err.calls == 2 and len(client.calls) == 2
 
 
 @pytest.mark.parametrize("reply", [
@@ -297,3 +321,15 @@ def test_an_error_in_a_later_call_carries_the_calls_and_tokens_so_far(tmp_path):
                                  max_input_tokens=600)
     assert str(err) == "timed out"
     assert (err.calls, err.input_tokens, err.output_tokens) == (4, 300, 30)
+
+
+def test_a_failed_split_chat_names_every_repair_of_the_chat(tmp_path):
+    p1, _, _ = _part_replies()
+    cooking = json.dumps(valid_result(areas=["cooking"]))
+    err, _ = _enrich_raises(_base_events(tmp_path), [p1, "bad", p1, "[]", cooking],
+                            max_input_tokens=600)
+    # Part 1 is fine, part 2 is repaired, part 3 fails after its repair round.
+    assert str(err) == (f"invalid result after {MAX_ATTEMPTS} attempts: areas[0]: unknown area "
+                        "'cooking' (repaired: Expecting value: line 1 column 1 (char 0) | "
+                        "result: not a JSON object)")
+    assert err.calls == 5

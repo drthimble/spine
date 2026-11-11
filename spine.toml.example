@@ -121,7 +121,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # nothing waits, and a sink with a `tags` filter is a config error.
 # [enrich]
 # base_url = "http://localhost:4000/v1"   # OpenAI-compatible endpoint (a LiteLLM proxy, vLLM, Ollama, ...)
-# model    = "qwen3-32b"                  # the model name the endpoint expects; after a change only `spine enrich --all` re-enriches
+# model    = "qwen3-32b"                  # the model name the endpoint expects; after a change: `spine enrich --all`, then `spine sync --replay --sink NAME`
 # areas    = "areas.txt"                  # the area list (see areas.txt.example), relative to the config file's directory
 # provider = "openai"                     # LLM adapter (default "openai": any OpenAI-compatible /chat/completions)
 # api_key  = "YOUR_LLM_KEY_HERE"          # optional bearer token; omit for an open endpoint

@@ -140,14 +140,15 @@ python -m spine run --enrich                  # ingest -> enrich -> sync (also: 
 An enrichment is **current** when it was made from the chat as it is now (its content
 fingerprint) with the current prompts and schema (`ENRICH_VERSION`). `spine enrich` skips a
 current chat without an LLM call, so re-running it is cheap; a chat that grows becomes stale and
-is enriched again. A **different model does not make an enrichment stale**: after changing
-`model`, `spine enrich --all` re-enriches. Neither does a change to `language` or to the area
-list: run `spine enrich --all` (narrowed with `--since` or ids, if you like), then
-`spine sync --replay --sink NAME` to bring the new areas to each sink — a new enrichment of an
-unchanged chat appends no events, so an incremental sync does not pick it up.
+is enriched again. A **different model does not make an enrichment stale**, and neither does a
+change to `language` or to the area list: after changing any of them, run `spine enrich --all`
+(narrowed with `--since` or ids, if you like), then `spine sync --replay --sink NAME` to bring
+the new areas to each sink — a new enrichment of an unchanged chat appends no events, so an
+incremental sync does not pick it up.
 
 Each chat sent to the LLM prints `[i/n] <document_id> -> enriched parts=… repairs=… in=… out=… s=…`
-or `-> FAILED: <reason>` (a current chat prints nothing), then the totals
+(after repair rounds followed by `; repaired: ` and every error that triggered one, joined by
+` | `) or `-> FAILED: <reason>` (a current chat prints nothing), then the totals
 `total=… enriched=… skipped=… failed=… left=… split=… repaired=… input_tokens=… output_tokens=… seconds=…`
 (`left`: stale chats past `--limit`). An answer that does not match the schema gets one repair
 round with the error; a chat that still fails — or whose answer was cut off at
@@ -159,7 +160,8 @@ wait there) and then ends with rc 2. `spine enrich` checks `[enrich]`, the provi
 list, `--since`, `--limit` and every id before the first LLM call; `--enrich` checks the first
 three before anything is read in. A problem is a message and rc 2, and nothing is enriched (or
 read in). `enrich` writes a run record like `ingest` and `sync`: the counts, the tokens and the
-failed chats.
+failed chats. `import --enrich` enriches as well, but `import` is not a recorded command and
+writes no run record.
 
 With `[enrich]` configured, a sink that uses or needs the enrichment waits until a chat's
 enrichment is current: a Hindsight sink always does (the chat's areas become its Hindsight tags),

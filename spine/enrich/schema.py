@@ -7,8 +7,11 @@ import re
 
 from spine.enrich.areas import AreaList
 
-# Bump on every change to the prompts or the schema; that makes every stored enrichment stale.
+# Bump on anything that changes what is sent to the LLM (prompts, message layout, branch choice,
+# turn labels, response_format) or what is stored (validator normalisation); that makes every
+# stored enrichment stale.
 ENRICH_VERSION = 1
+# Shape of the stored result; a change also bumps ENRICH_VERSION.
 SCHEMA_VERSION = 1
 # The names sinks may list in `requires`/`uses`; all of them come from the same call.
 ENRICHMENT_PARTS = frozenset({"areas", "topics", "summary"})
