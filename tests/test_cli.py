@@ -1248,6 +1248,38 @@ bank = "r"
         "not touched: main — re-run without --sink to delete there too")
 
 
+def test_cli_delete_removes_the_chat_from_every_sink_and_forgets_approvals(tmp_path, monkeypatch,
+                                                                            capsys):
+    from spine import cli
+    from spine.approvals import Approval, ApprovalStore
+    from spine.sink.base import FakeSink
+    two = _ONE_SINK + """
+[[sink]]
+name = "team"
+provider = "hindsight"
+base_url = "http://x"
+bank = "team"
+approval = "manual"
+"""
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml=two)
+    by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team")}
+    monkeypatch.setattr(cli, "_build_sink", lambda args: by_name[args.sink_name])
+    store = ApprovalStore(db)
+    store.set(Approval("team", doc, "approved", "cfp", "2026-06-06T00:00:00+00:00"))
+    store.close()
+    capsys.readouterr()
+    assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert "  main: deleted" in out and "  team: deleted" in out
+    assert by_name["main"].deleted == [doc] and by_name["team"].deleted == [doc]
+    assert _log_state(db, doc) == (0, True)
+    store = ApprovalStore(db)
+    try:
+        assert store.get("team", doc) is None
+    finally:
+        store.close()
+
+
 def test_cli_docs_lists_matching_chats(tmp_path, capsys):
     from spine.ingest import ingest_path
     from spine.log import EventLog

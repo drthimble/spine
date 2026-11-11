@@ -5,6 +5,7 @@ import argparse
 from datetime import datetime, timezone
 from pathlib import Path
 
+from spine.approvals import ApprovalStore
 from spine.config import Config, ConfigError, SinkConfig, load_config, resolve_routing
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.export import export_jsonl, import_jsonl
@@ -360,6 +361,7 @@ def _cmd_delete(args) -> int:
     db = _resolve_db(args)
     log = EventLog(db)
     tag_store = TagStore(db)
+    approvals = ApprovalStore(db)
     try:
         if not args.yes:
             rc = _preview_delete(args.document_id, log, sinks)
@@ -367,10 +369,11 @@ def _cmd_delete(args) -> int:
             return rc
         report = delete_document(args.document_id, log=log, sinks=sinks,
                                  deleted_at=datetime.now(timezone.utc).isoformat(),
-                                 tag_store=tag_store)
+                                 tag_store=tag_store, approvals=approvals)
     except (LookupError, RuntimeError) as exc:
         return _error(args, f"delete: {exc}")
     finally:
+        approvals.close()
         tag_store.close()
         log.close()
     args._run_details["delete"] = {"document_id": report.document_id,

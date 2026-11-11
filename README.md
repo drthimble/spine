@@ -53,7 +53,8 @@ recall) lives inside the brains. The Spine only normalizes, stores, and moves da
 | `spine/schema.py` | Canonical `Event`/`RawEvent`; content-hash identity (a `prev_id` **hash-chain**); `document_id` anchor; NFC normalization; `finalize`, `validate_event`. |
 | `spine/log.py` | `EventLog` — append-only SQLite SSOT. `append` (idempotent; skips chats on the delete list), `read(from_offset)`, `events_for_document`, `document_overview` (one line per chat for `spine docs`), `stats`; delete list `mark_deleted` / `deleted_documents` / `purge_document`. WAL + immutability triggers (DELETE only for listed chats). |
 | `spine/runlog.py` | `RunLog` — one row per `ingest` / `sync` / `run` / `delete` invocation in the SSOT file (`runs`: start, end, rc, per-stage and per-sink counts as JSON), so status is readable without the CLI output; `spine stats` prints the last run. |
-| `spine/delete.py` | `delete_document` — removes one whole chat: delete list → every sink with a `delete` hook → purge events → prune tags; returns a `DeleteReport` with one status per sink. Re-running resumes a failed deletion. |
+| `spine/delete.py` | `delete_document` — removes one whole chat: delete list → every sink with a `delete` hook → purge events → prune tags → drop approvals; returns a `DeleteReport` with one status per sink. Re-running resumes a failed deletion. |
+| `spine/approvals.py` | Per-sink chat approvals for sinks with `approval = "manual"`: `ApprovalStore` (mutable `approvals` table in the SSOT file, never in `events`, not exported) and `ApprovalGate` (a chat's status for one sink: `new`, `approved`, `rejected`, or `changed` once its content differs from the one decided on). |
 | `spine/normalizer/` | `base.py` = `Normalizer` Protocol; `perplexity.py` / `chatgpt.py` / `claude_code.py` = the per-source impls; `__init__.py` = `NORMALIZERS` registry. |
 | `spine/ingest.py` | Generic ingest engine: drives a normalizer, threads `prev_id` per file, per-file atomicity, idempotent append. |
 | `spine/export.py` | JSONL export + import (round-trip restore — the only way to correct events under append-only). A dump starts with one `{"kind": "deleted", "document_id", "branch_ids", "deleted_at"}` record per chat on the delete list, then the events by offset; event lines have no `kind` key, so a V1 dump (events only) imports unchanged. Import recomputes and checks every event id and skips events of listed chats. |
@@ -192,7 +193,8 @@ With `--yes`, in this order:
    delivers it again.
 2. Every sink with a `delete` hook removes those branch documents (Hindsight does; status
    `deleted`). A sink without one, like the radar, is reported as `unsupported`.
-3. The chat's events are removed from the SSOT, then its cached tags.
+3. The chat's events are removed from the SSOT, then its cached tags and its approvals for
+   every sink.
 
 If a sink fails (`failed: <reason>`, rc 2), simply run the same command again: the chat is
 already on the delete list, so the stored branch ids are reused even though the events are gone,
