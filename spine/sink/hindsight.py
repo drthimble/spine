@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import urllib.error
+import urllib.parse
 import urllib.request
 
 from spine.sink.base import SinkDocument
@@ -10,11 +12,12 @@ from spine.sink.base import SinkDocument
 class HindsightSink:
     """Hindsight memory-bank provider. upsert => POST one item (async per the async_ flag:
     true returns immediately + extracts in the background); Hindsight replaces on
-    document_id (verified — see spike/RESULTS.md)."""
+    document_id (verified — see spike/RESULTS.md). delete => one DELETE per document."""
 
     def __init__(self, base_url: str, bank: str, api_key: str | None = None,
                  timeout: float = 120.0) -> None:
         self._url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/memories"
+        self._documents_url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/documents"
         self.namespace = bank
         self._api_key = api_key
         self._timeout = timeout
@@ -37,3 +40,19 @@ class HindsightSink:
         with urllib.request.urlopen(req, timeout=self._timeout) as resp:
             if resp.status >= 300:
                 raise RuntimeError(f"upsert failed: HTTP {resp.status}")
+
+    def delete(self, document_ids: list[str]) -> None:
+        for document_id in document_ids:
+            # Branch ids carry ':' and '#'; encode everything so '#' is not read as a fragment.
+            url = f"{self._documents_url}/{urllib.parse.quote(document_id, safe='')}"
+            req = urllib.request.Request(url, method="DELETE")
+            if self._api_key:
+                req.add_header("Authorization", f"Bearer {self._api_key}")
+            try:
+                with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+                    status = resp.status
+            except urllib.error.HTTPError as exc:
+                status = exc.code
+            # 404: already deleted, or a branch Hindsight never received -> done either way.
+            if status != 404 and not 200 <= status < 300:
+                raise RuntimeError(f"delete failed for {document_id}: HTTP {status}")

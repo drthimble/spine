@@ -88,6 +88,21 @@ instead of `render_branch` and hands `upsert` whatever it returns. `spine/sink/r
 attachments (`meta["attachment"]`), as `{"id", "role", "content", "ts"}` dicts; `upsert` POSTs
 that list (and skips an empty one).
 
+**Optional: delete documents.** To let a deleted chat disappear from your provider, give the sink
+a `delete(document_ids: list[str]) -> None` method. It receives the provider-side ids of all the
+chat's branches — `fork_doc_id`s, so they contain `:` and `#`; encode them when they go into a
+URL. An id the provider does not have counts as done (a branch it never received, or a re-run of
+a deletion that stopped halfway); raise on any real failure. `HindsightSink.delete` is the
+example: one `DELETE …/banks/{bank}/documents/{id}` per id, 2xx or 404 is done. Only deleting a
+chat calls it; sync never does — the runner simply never delivers a chat on the delete list.
+
+**Optional: finish a run.** For work that belongs to the whole run rather than to one document
+(e.g. one commit per run), give the sink a `finish() -> None` method. `SinkRunner` calls it once
+at the end of every `sync()`/`replay()` — also when nothing changed — after the cursor has
+advanced. If it raises, the run's documents are not re-sent: `spine sync` prints
+`FINISH FAILED: <reason>` and exits 2, and the sink has to catch up on its next run from state it
+keeps itself.
+
 `namespace` is the provider's cursor sub-identity — the named sub-target *within* this provider
 that the sync cursor is partitioned by, alongside the provider name (`HindsightSink` returns its
 **bank**; a future Honcho sink might return its workspace/collection). Return `""` if your
@@ -134,10 +149,11 @@ the others don't, add them to the `sync` subparser in `spine/cli.py`.
   `prev_id` structure each sync.
 
 **4. Test with `FakeSink`** (`spine/sink/base.py`) — the in-memory reference sink with
-replace-on-`document_id` semantics. Unit-test your provider's `upsert` (e.g. against a stubbed
-`urlopen`, as `tests/test_sink_radar.py` does), then exercise the engine with a `FakeSink`
-(mirror `tests/test_sink_runner.py`: growth replaces the trunk doc, a fork adds a branch doc,
-`replay()` rebuilds the same state).
+replace-on-`document_id` semantics; it also has both optional hooks (`deleted` records the ids
+passed to `delete`, `finish_calls` counts `finish`). Unit-test your provider's `upsert` (e.g.
+against a stubbed `urlopen`, as `tests/test_sink_radar.py` and `tests/test_sink_hindsight.py`
+do), then exercise the engine with a `FakeSink` (mirror `tests/test_sink_runner.py`: growth
+replaces the trunk doc, a fork adds a branch doc, `replay()` rebuilds the same state).
 
 **5. Verify on the live brain at ground truth.** When you run the real e2e, check the provider's
 own state (document/fact listing, recall results) — **not** an agent's chat answer (agents

@@ -298,6 +298,9 @@ def _cmd_sync(args) -> int:
             print(f"  FAILED {document_id}: {reason}")
         if summary.n_failed:
             overall_rc = 2
+        if summary.finish_error is not None:
+            print(f"  FINISH FAILED: {summary.finish_error}")
+            overall_rc = 2
     tag_store.close()
     cursor.close()
     log.close()

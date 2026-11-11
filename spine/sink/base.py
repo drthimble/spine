@@ -22,9 +22,16 @@ class Sink(Protocol):
     cursor sub-identity (e.g. a Hindsight bank); '' for sinks without a sub-target.
     `async_` is a per-document hint to submit without blocking on processing (the runner
     sets it for sources listed in [[sink]].async_sources).
-    Optional: a sink that needs another shape than render_branch's one transcript per branch
-    defines `render(branch, tags)`; the runner then hands upsert whatever render returns
-    (RadarSink: the branch's user turns) instead of a SinkDocument."""
+    Optional hooks, duck-typed (the runner checks with getattr):
+    - `render(branch, tags)`: a sink that needs another shape than render_branch's one transcript
+      per branch; the runner then hands upsert whatever render returns (RadarSink: the branch's
+      user turns) instead of a SinkDocument.
+    - `delete(document_ids: list[str]) -> None`: remove these provider documents (branch ids). An
+      id the provider does not have counts as done; raise on a real failure. Called by deletion,
+      never by the sync runner.
+    - `finish() -> None`: called once at the end of every SinkRunner.sync()/replay(), after the
+      cursor has advanced. A raise is reported (SyncSummary.finish_error), not retried here; the
+      sink catches up on its next run."""
     namespace: str
     def upsert(self, doc: SinkDocument, *, async_: bool = False) -> None: ...
 
@@ -38,9 +45,22 @@ class FakeSink:
         self.async_by_doc: dict[str, bool] = {}   # records the async_ flag per upsert
         self.tags_by_doc: dict[str, tuple[str, ...]] = {}
         self.calls = 0
+        self.deleted: list[str] = []              # every id passed to delete(), in order
+        self.finish_calls = 0
 
     def upsert(self, doc: SinkDocument, *, async_: bool = False) -> None:
         self.docs[doc.document_id] = doc.content
         self.async_by_doc[doc.document_id] = async_
         self.tags_by_doc[doc.document_id] = doc.tags
         self.calls += 1
+
+    def delete(self, document_ids: list[str]) -> None:
+        for document_id in document_ids:
+            # A document this sink never got counts as deleted (the provider's 404).
+            self.docs.pop(document_id, None)
+            self.async_by_doc.pop(document_id, None)
+            self.tags_by_doc.pop(document_id, None)
+            self.deleted.append(document_id)
+
+    def finish(self) -> None:
+        self.finish_calls += 1

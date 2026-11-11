@@ -77,19 +77,25 @@ parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
 ## Sink path
 
 `SinkRunner.sync()` (`sink/runner.py`) is the generic engine; the provider only implements
-`Sink.upsert(doc)` (and, optionally, `Sink.render(branch, tags)`):
+`Sink.upsert(doc)` (and, optionally, `Sink.render(branch, tags)`, `Sink.finish()` and
+`Sink.delete(document_ids)` — the last one only for deleting a chat, never during sync):
 
 1. `from_offset = cursor.get(sink_name)`; capture `head = log.stats()["max_offset"]` **first**.
 2. `read(from_offset)` → the new events → their **touched** `document_id`s, **unioned** with the
    per-`(provider, namespace)` *failure retry list* (`cursor.failures_*`) so previously-failed
-   conversations are re-attempted. Sources listed in `[[sink]].async_sources` are ordered **last**
-   (a synchronous upsert must not contend with another source's background extraction).
+   conversations are re-attempted. A chat on the delete list is dropped here (and from the retry
+   list) — it is never delivered, even while its events still exist. Sources listed in
+   `[[sink]].async_sources` are ordered **last** (a synchronous upsert must not contend with
+   another source's background extraction).
 3. For each conversation: `events_for_document` → `enumerate_branches` → for each branch,
    `render_branch` → `Sink.upsert(SinkDocument, async_=…)` — or, if the sink has its own
    `render`, `Sink.upsert(sink.render(branch, tags), async_=…)`. On failure, add the id to the
    retry list; on success (incl. zero-branch), remove it.
 4. Advance `cursor.set(sink_name, head)` **unconditionally** — failures are tracked per-document
    (step 3), so one bad conversation never wedges the read window or re-sends the healthy ones.
+5. If the sink has `finish()`, call it once — after the cursor, so a failing `finish` re-sends
+   nothing. Its exception lands in `SyncSummary.finish_error` (`spine sync`: `FINISH FAILED`,
+   rc 2); the sink catches up on its next run.
 
 `replay()` = set the cursor to 0 and `sync()` → rebuild a fresh/empty brain from scratch.
 **Replay and incremental sync converge to the same end state** (verified) — that's the

@@ -25,6 +25,7 @@ class SyncSummary:
     n_excluded: int = 0           # documents the [[sink]] tags filter routed elsewhere (not pushed)
     failed: list[tuple[str, str]] = field(default_factory=list)  # (document_id, reason)
     warnings: list[str] = field(default_factory=list)            # surfaced misconfig notices
+    finish_error: str | None = None   # the sink's optional finish() raised (cursor still advanced)
 
 
 class SinkRunner:
@@ -62,6 +63,11 @@ class SinkRunner:
         # in full until they succeed). Async sources go last so a synchronous upsert never has
         # to contend with another source's background extraction (and risk a timeout).
         touched = {e.document_id for e in new_events} | self.cursor.failures_get(self.sink_name, ns)
+        # A chat on the delete list is never delivered, not even while its events still exist
+        # (a deletion that stopped before the purge). Drop it from the retry list as well.
+        for document_id in [d for d in touched if self.log.is_deleted(d)]:
+            self.cursor.failures_remove(self.sink_name, ns, document_id)
+            touched.discard(document_id)
         ordered = sorted(touched, key=lambda d: (d.split(":", 1)[0] in self.async_sources, d))
         # A sink that needs another shape than one transcript per branch renders the branch
         # itself (e.g. RadarSink: the user turns); upsert then receives whatever render returns.
@@ -120,6 +126,14 @@ class SinkRunner:
         # Advance unconditionally: failures are tracked per-document (above), so the read window
         # always moves forward and healthy documents are projected exactly once.
         self.cursor.set(self.sink_name, ns, head)
+        # Optional end-of-run hook, after the cursor: a failing finish() must not re-deliver the
+        # documents above. It is reported, and the sink catches up on its next run.
+        finish = getattr(self.sink, "finish", None)
+        if finish is not None:
+            try:
+                finish()
+            except Exception as exc:
+                summary.finish_error = str(exc) or type(exc).__name__
         if summary.n_deferred and summary.n_items == 0:
             summary.warnings.append(
                 f"{summary.n_deferred} conversation(s) deferred awaiting settled tags and none "

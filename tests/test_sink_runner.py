@@ -538,3 +538,86 @@ def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypat
         {"content": doc.content, "document_id": doc.document_id,
          "context": doc.context, "timestamp": doc.timestamp, "tags": ["IT"]}]}]
     log.close()
+
+
+# --- optional sink hooks: finish() once per run, listed (deleted) chats never delivered ---
+
+def test_runner_calls_finish_once_after_upserts(tmp_path):
+    class _OrderSink(FakeSink):
+        calls_at_finish = None
+
+        def finish(self):
+            self.calls_at_finish = self.calls        # upserts done by the time finish runs
+            super().finish()
+
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(Path("tests/fixtures/chatgpt/forks.json"), source="chatgpt", log=log, now=ING)
+    sink = _OrderSink()
+    runner = SinkRunner(log, CursorStore(db), sink, sink_name="hindsight")
+    runner.sync()
+    assert sink.finish_calls == 1
+    assert sink.calls > 0 and sink.calls_at_finish == sink.calls
+    runner.replay()                                  # replay is one run too: exactly one more
+    assert sink.finish_calls == 2
+    log.close()
+
+
+def test_finish_error_is_reported_and_cursor_still_advances(tmp_path):
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    cur = CursorStore(db)
+    head = log.stats()["max_offset"]
+    cursor_at_finish = []
+
+    class _FailingFinishSink(FakeSink):
+        def finish(self):
+            cursor_at_finish.append(cur.get("hindsight", ""))   # cursor is set BEFORE finish
+            raise RuntimeError("boom")
+
+    sink = _FailingFinishSink()
+    summary = SinkRunner(log, cur, sink, sink_name="hindsight").sync()
+    assert summary.finish_error == "boom"
+    assert cursor_at_finish == [head] and cur.get("hindsight", "") == head
+    assert sink.calls == 1 and summary.n_failed == 0      # the upserts themselves succeeded
+    log.close(); cur.close()
+
+
+def test_runner_never_upserts_a_listed_chat(tmp_path):
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    log.mark_deleted(doc, [doc], ING)                 # listed, events not purged (yet)
+    sink = FakeSink()
+    summary = SinkRunner(log, CursorStore(db), sink, sink_name="hindsight").sync()
+    assert sink.calls == 0
+    assert summary.n_conversations == 0 and summary.n_failed == 0
+    log.close()
+
+
+def test_runner_drops_a_listed_chat_from_the_retry_list(tmp_path):
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    cur = CursorStore(db)
+    SinkRunner(log, cur, _FlakySink(doc), sink_name="hindsight").sync()
+    assert cur.failures_get("hindsight", "") == {doc}
+    log.mark_deleted(doc, [doc], ING)
+    sink = FakeSink()
+    SinkRunner(log, cur, sink, sink_name="hindsight").sync()
+    assert sink.calls == 0                            # the retry is not delivered either
+    assert cur.failures_get("hindsight", "") == set()
+    log.close(); cur.close()
+
+
+def test_fake_sink_delete_records_ids_and_tolerates_missing():
+    from spine.sink.base import SinkDocument
+    sink = FakeSink()
+    sink.upsert(SinkDocument("s:a", "x", None, None))
+    sink.upsert(SinkDocument("s:a#b", "y", None, None))
+    sink.delete(["s:a", "s:never-sent"])              # a missing id counts as done
+    assert sink.docs == {"s:a#b": "y"}
+    assert sink.deleted == ["s:a", "s:never-sent"]

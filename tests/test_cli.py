@@ -852,3 +852,25 @@ def test_ingest_ingested_at_without_path_is_rejected(tmp_path, capsys):
     rc = main(["ingest", "--ingested-at", "2025-01-01", "--db", str(tmp_path / "db")])
     assert rc == 2
     assert "only applies to a single explicit path" in capsys.readouterr().out
+
+
+def test_cli_sync_reports_finish_failure(tmp_path, monkeypatch, capsys):
+    from spine import cli
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+    from spine.sink.base import FakeSink
+
+    class _FailingFinishSink(FakeSink):
+        def finish(self):
+            raise RuntimeError("push rejected")
+
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    log.close()
+    sink = _FailingFinishSink()
+    monkeypatch.setattr(cli, "_build_sink", lambda args: sink)
+    rc = cli.main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "knowledge",
+                   "--base-url", "http://x"])
+    assert rc == 2 and sink.calls == 1
+    assert "  FINISH FAILED: push rejected" in capsys.readouterr().out.splitlines()
