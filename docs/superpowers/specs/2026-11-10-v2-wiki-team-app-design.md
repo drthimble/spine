@@ -228,8 +228,8 @@ In V2 gilt:
 - Neue optionale Haken am Sink: **`finish()`** am Ende eines Laufs, analog zum optionalen `render`,
   das der radar-Sink eingeführt hat; **`delete()`** für das Löschen (§5.7).
 - **`approval = "auto" | "manual"` ist ein Schalter jedes Sinks**, nicht nur der Wiki. In Projekt 1
-  gibt es nur `auto`; `manual` (Chat oder Seite wartet in der Freigabe-Warteschlange) kommt mit
-  Projekt 2 und gilt dann für Team-Wikis wie für ein Team-Hindsight (§6).
+  gibt es nur `auto`; `manual` (der Chat wartet auf die Freigabe des Autors) kommt mit Projekt 2 und
+  gilt dann für Team-Wikis wie für ein Team-Hindsight (§6).
 - Der Inhalt, den der Hindsight-Sink rendert, bleibt bitgleich zu V1. Die Tags ändern sich dagegen:
   Bereiche aus der bereinigten Liste statt der alten Tags. Ob Hindsight bei einer reinen
   Tag-Änderung neu extrahiert, ist ungeklärt und wird in M0 an einer Test-Bank geprüft. Extrahiert es
@@ -246,7 +246,13 @@ eigenen Paket `spine/wiki/` (Themen, Seiten, Repo, Forge-Adapter).
 
 **git ist die Ablage.** Zusammenfassungen, Themenseiten und der gesamte Zustand der Wiki liegen im
 Repo. Eine eigene Datenbank hat der Wiki-Sink nicht. Gelesen wird beim Fortschreiben und Neuerzeugen
-immer aus dem Repo.
+immer aus dem Repo. Zustand hat damit drei Orte:
+
+| Was | Wo |
+|---|---|
+| Konfiguration: welche Wikis, welche Bereiche, automatisch oder mit Freigabe, Schreibweg | `spine.toml`, je Wiki ein `[[sink]]` |
+| Inhalt und Zustand einer Wiki: Zusammenfassungen, Seiten, Themen-Zuordnungen, welcher Chat in welcher Seite steckt | git, im Repo der jeweiligen Wiki |
+| Betriebszustand der Instanz: Cursor, Wiederholliste, Laufprotokoll, Löschliste, Freigaben | SSOT-Datei, wie heute Cursor und `sink_failures` |
 
 **Ablauf eines Laufs**
 
@@ -400,7 +406,12 @@ Die Überschriften stehen in der konfigurierten Sprache.
   folgt in Projekt 2. Jeder Adapter kennt das URL-Schema seiner Bearbeiten-Links.
 - Jede Wiki ist ein `[[sink]]` mit `provider = "wiki"`, Repo-URL, Token-Quelle (Umgebungsvariable oder
   Datei, wie im knowledge-proxy), Bereichsfilter und zwei Schaltern:
-  - `mode = "direct_write" | "pr_only"` (die Begriffe des knowledge-proxy),
+  - `mode = "direct_write" | "pr_only"` (die Begriffe des knowledge-proxy). **Ohne Angabe erkennt die
+    Instanz den Weg selbst:** Sie fragt die Forge-API, ob ihr Token auf `main` schreiben darf, und
+    pusht dann direkt, sonst stellt sie einen Merge Request bzw. Pull Request. Eine ausdrückliche
+    Angabe gewinnt immer, etwa wenn ein Team Merge Requests will, obwohl Pushen erlaubt wäre. Steht
+    ausdrücklich `direct_write` da und `main` ist geschützt, gibt es eine klare Fehlermeldung statt
+    eines stillen Ausweichens.
   - `approval = "auto" | "manual"`.
 - In Projekt 1 gibt es nur die eigene Wiki mit `direct_write` und `auto`. Die übrigen Kombinationen
   sind Projekt 2; die Konfiguration kennt sie trotzdem von Anfang an und weist sie bis dahin mit
@@ -439,7 +450,8 @@ die Löschliste.
 - Knowledge Pages und Mental Models in Hindsight behalten die Information bis zu ihrer nächsten
   Aktualisierung.
 - Die git-Historie der Wiki und Backups behalten gelöschte Zusammenfassungen.
-- Team-Wikis wachsen heraus; einen Entfernungs-Vorschlag gibt es nicht.
+- In Team-Wikis entfernt der Befehl nur die eigene geteilte Zusammenfassung (§6). Was schon in
+  früheren Fassungen der Team-Seiten stand, bleibt in deren git-Historie.
 
 Echtes Tilgen (Historie umschreiben) wird erst nötig, wenn etwa HR dazukommt. Bis dahin hilft vor
 allem, Heikles gar nicht erst hineinzulassen: Bereiche lassen sich per Filter aus der Wiki heraushalten
@@ -491,25 +503,35 @@ Entschieden ist:
   `mode = "direct_write"` oder `"pr_only"`, je nachdem, was das Projekt erlaubt. Die Facts-Wiki ist ein
   Ziel mit `pr_only`, dessen Inhalt nur harte Fakten sind. Der Sonderweg „Fakten-Vorschläge“ aus dem
   Konzept entfällt.
-- **Die Freigabe durch den Autor ist immer das erste Tor.** Vorschläge liegen in einer lokalen
-  Warteschlange. Geteilt wird nur der Text; Quellen erscheinen im Team-Wiki als Datum ohne Link auf
-  private Chats. Bei `pr_only` entscheidet danach das Team im Merge Request.
-- **Vorschläge werden gegen die aktuelle Team-Seite gerechnet**, nicht gegen die eigene. Bevorzugt
-  kleine Zeilenänderungen statt ganzer Seiten, damit git parallele Änderungen meist selbst
-  zusammenführt.
-- **Konfliktschleife:** Bei `direct_write` und abgewiesenem Push neu ziehen, neu rechnen, erneut pushen
-  (mit Obergrenze). Bei `pr_only` prüft jeder Lauf die eigenen offenen Merge Requests; hat sich die
-  Seite auf `main` geändert, wird der Vorschlag neu gerechnet und der Merge Request aktualisiert. Wer
-  zuerst landet, gewinnt. Die inhaltliche Reihenfolge bleibt das Chat-Datum.
+- **Geteilt werden einzelne Zusammenfassungen.** Freigegeben wird pro Chat und Team-Wiki: Der Autor
+  sieht den Text der Zusammenfassung und entscheidet einmal. Die Instanz legt freigegebene
+  Zusammenfassungen im Team-Repo unter einem Ordner pro Autor ab (`chats/<autor>/<jahr>/…`). Diese
+  Dateien kollidieren nie, weil jeder nur seinen eigenen Ordner schreibt. Bei `pr_only` entscheidet
+  danach das Team im Merge Request.
+- **Freigaben** liegen in der SSOT-Datei der Instanz (privat, nie in einem Team-Repo): was wartet,
+  was für welches Ziel freigegeben oder abgelehnt ist. Ein abgelehnter Chat kommt nicht wieder;
+  ändert er sich, wird erneut gefragt. Bei `approval = "auto"` entscheidet allein der Bereichsfilter.
+- **Team-Seiten entstehen aus allen geteilten Zusammenfassungen im Team-Repo**, nach denselben Regeln
+  wie die eigene Wiki (§5.5). Ihre Quellenlinks zeigen auf geteilte Zusammenfassungen und
+  funktionieren damit für alle.
+- **Genau eine Instanz pflegt die Seiten einer Team-Wiki**, festgelegt durch einen Schalter an
+  deren `[[sink]]`-Eintrag (etwa `maintain_pages = true`). Alle anderen liefern nur Zusammenfassungen.
+  Ist die pflegende Instanz eine Weile nicht gelaufen, hinken die Seiten hinterher; die
+  Zusammenfassungen sind trotzdem da, und der nächste Lauf holt nach. Welche Zusammenfassung schon in
+  eine Seite eingeflossen ist, steht in deren Quellen. Die Pflege lässt sich deshalb jederzeit an eine
+  andere Instanz übergeben, indem man den Schalter umlegt.
+- **Konfliktschleife als Sicherheitsnetz:** Pflegen versehentlich zwei Instanzen dieselben Seiten oder
+  kollidiert ein Push, wird neu gezogen, neu gerechnet und erneut gepusht (mit Obergrenze). Das kostet
+  höchstens doppelte LLM-Arbeit, beschädigt aber nichts. Die inhaltliche Reihenfolge bleibt das
+  Chat-Datum.
 - **GitLab-Adapter** für Merge Requests (per API; ob `git push` mit Push-Optionen genügt, ist
   ungeprüft).
 - Jeder schreibt mit eigenem Token; Commits tragen seinen Namen.
-- **Freigabe-Warteschlange:** ein gemeinsamer Speicher im Kern. Der Runner legt dort Chats für Sinks
-  mit `approval = "manual"` ab, statt sie auszuliefern; der Wiki-Sink legt in `finish`
-  vorgeschlagene Seitenänderungen dort ab. Freigegebenes wird beim nächsten Lauf ausgeliefert.
 - **Sprache je Wiki:** Zusammenfassungen stehen in der Sprache der Instanz. Jede Wiki kann eine
-  eigene Sprache haben (Standard: die der Instanz); in ihr schreibt der Seiten-Updater.
-- **Löschen in Team-Wikis:** keine Entfernungs-Vorschläge; Team-Seiten wachsen heraus.
+  eigene Sprache haben (Standard: die der Instanz); in ihr schreibt die pflegende Instanz die Seiten.
+- **Löschen:** Der Lösch-Befehl entfernt auch die eigene geteilte Zusammenfassung aus dem Team-Repo
+  (bei `pr_only` per Merge Request). Die Team-Seiten erzeugen sich über den toten Quellenlink neu.
+  Was schon in früheren Fassungen der Seiten stand, bleibt in der git-Historie (§5.7).
 
 **Team-Hindsight.** Ein gemeinsames Hindsight ist im Kern Konfiguration: ein weiterer `[[sink]]`
 mit `provider = "hindsight"`, der Bank des Teams und einem Bereichsfilter. Mehrere Sinks mit Filter
@@ -527,12 +549,10 @@ Instanz ihre gefilterten oder freigegebenen Chats mit dem Namen des Autors liefe
 Team bekommt, ist noch offen. Am dringendsten dürfte der OpenWebUI-Pull sein (§8.1). Er ist ein
 normaler Normalizer, hängt nicht am V2-Umbau und kann notfalls vorgezogen werden, auch auf `main`.
 
-Offen für das eigene Gespräch zu Projekt 2: Muss der Autor einen neu gerechneten Vorschlag erneut
-freigeben? Wie wird verhindert, dass ein abgelehnter Vorschlag wiederkommt?
-
 Nahtstellen, die Projekt 1 offenhalten muss: Schreibmodi und Freigabe in der Konfiguration jedes
-Sinks (§5.4, §5.5.4), die Schnittstelle der Freigabe-Warteschlange, die Forge-Registry, eine
-Sprachangabe je Wiki und ein Seiten-Updater, der gegen eine beliebige Ausgangsseite rechnen kann.
+Sinks (§5.4, §5.5.4); Freigaben pro Chat und Ziel in der SSOT-Datei; Chat-Dateien, die auch unter
+einem Autor-Ordner liegen können; ein Seiten-Generator, der Zusammenfassungen aus allen Ordnern eines
+Repos liest; die Forge-Registry; eine Sprachangabe je Wiki.
 
 ## 7. Projekt 3: Lokale App
 
@@ -551,7 +571,9 @@ Entschieden ist:
   die App zum Bearbeiten direkt in Forgejo oder GitLab; Chats lassen sich von dort aus löschen.
 - Packaging: `pip install`, ein Container, PyInstaller.
 
-Die Entwürfe liegen neben diesem Dokument unter `2026-11-10-v2-mockups/`.
+Die Entwürfe liegen neben diesem Dokument unter `2026-11-10-v2-mockups/`. Die Freigabe-Ansicht dort
+zeigt noch Seitenänderungen; nach §6 gibt der Autor stattdessen einzelne Zusammenfassungen für eine
+Team-Wiki frei.
 
 Nahtstellen, die Projekt 1 offenhalten muss: Laufstatus und Zählwerte (Chats, Themen, offene
 Freigaben, letzter Lauf) sind über das Laufprotokoll (§5.4) ohne die CLI-Ausgabe abfragbar. Für
@@ -620,7 +642,11 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
 - In vier Fällen wird eine Seite automatisch neu erzeugt (geänderter Chat, später Chat, gelöschter
   Chat, ausdrücklicher Befehl). „Nie automatisch ersetzen“ gilt nur für die Neuerzeugung als Prüfung.
 - Laufprotokoll in der SSOT-Datei; der Zeitplan bleibt bis Projekt 3 extern.
-- Freigabe-Warteschlange als gemeinsamer Speicher im Kern; Sprache je Wiki.
+- Freigaben pro Chat und Ziel in der SSOT-Datei; Sprache je Wiki.
+- Ohne `mode` erkennt die Instanz den Schreibweg über die Forge-API; eine ausdrückliche Angabe gewinnt.
+- Genau eine Instanz pflegt die Seiten einer Team-Wiki (Schalter am `[[sink]]`); die Konfliktschleife
+  bleibt nur Sicherheitsnetz.
+- Der Lösch-Befehl entfernt auch die eigene geteilte Zusammenfassung aus Team-Repos.
 
 ## 10. Risiken und offene Fragen
 
