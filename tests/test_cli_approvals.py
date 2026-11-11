@@ -1,0 +1,356 @@
+# tests/test_cli_approvals.py
+from pathlib import Path
+
+from spine import cli
+from spine.approvals import ApprovalGate, ApprovalStore
+from spine.cli import main
+from spine.ingest import ingest_path
+from spine.log import EventLog, document_title
+from spine.runlog import RunLog
+from spine.sink.base import FakeSink
+from spine.sink.cursor import CursorStore
+
+FIX = Path(__file__).parent / "fixtures" / "perplexity"
+BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
+GROW = FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md"   # BASE, grown
+LORA = FIX / "How Creating a LoRA for Image Generating AI Works.md"
+ING = "2026-06-06T00:00:00+00:00"
+
+_SINKS = """
+[[sink]]
+name = "main"
+provider = "hindsight"
+base_url = "http://x"
+bank = "knowledge"
+
+[[sink]]
+name = "team"
+provider = "hindsight"
+base_url = "http://x"
+bank = "team"
+approval = "manual"
+with_author = true
+"""
+
+
+def _ssot(tmp_path, team_extra=""):
+    """An SSOT holding BASE and LORA (one chat each) and a spine.toml with author "Ada Example",
+    the auto sink `main` and the manual `team` sink (with_author). `team_extra` is appended
+    right after the team table, so plain keys land in it and later tables follow it."""
+    db = tmp_path / "a.db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now=ING)
+    (base_doc,) = log.document_ids()
+    ingest_path(LORA, source="perplexity", log=log, now=ING)
+    (lora_doc,) = set(log.document_ids()) - {base_doc}
+    log.close()
+    cfg = tmp_path / "spine.toml"
+    cfg.write_text(f'db = "{db}"\nauthor = "Ada Example"\n' + _SINKS + team_extra,
+                   encoding="utf-8")
+    return db, cfg, base_doc, lora_doc
+
+
+def _two_sinks(tmp_path, monkeypatch, team_extra=""):
+    """_ssot, with every sink built as one FakeSink per [[sink]] name (looked up at build time,
+    so a test may swap one in the dict before running a command)."""
+    db, cfg, base_doc, lora_doc = _ssot(tmp_path, team_extra)
+    sinks = {"main": FakeSink("knowledge"), "team": FakeSink("team")}
+    monkeypatch.setattr(cli, "_build_sink", lambda args: sinks[args.sink_name])
+    return db, cfg, sinks, base_doc, lora_doc
+
+
+def _status(db, doc, sink="team"):
+    log, store = EventLog(db), ApprovalStore(db)
+    try:
+        return ApprovalGate(log, store, sink).status(doc)
+    finally:
+        store.close()
+        log.close()
+
+
+def _retry_list(db):
+    cursor = CursorStore(db)
+    try:
+        return cursor.failures_get("hindsight", "team")
+    finally:
+        cursor.close()
+
+
+def _title(db, doc):
+    log = EventLog(db)
+    try:
+        first = log.events_for_document(doc)[0]
+        return document_title(first.meta, first.content)
+    finally:
+        log.close()
+
+
+def _rows(out):
+    return [line.split("  ") for line in out.splitlines() if line.startswith("perplexity:")]
+
+
+def test_approvals_lists_open_chats_and_approve_lets_the_next_sync_deliver(tmp_path, monkeypatch,
+                                                                            capsys):
+    db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch)
+    assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out
+    rows = _rows(out)
+    assert sorted(r[0] for r in rows) == sorted([base_doc, lora_doc]) and {r[4] for r in rows} == {"new"}
+    base_row = next(r for r in rows if r[0] == base_doc)
+    assert base_row == [base_doc, "perplexity", ING, "4", "new", _title(db, base_doc)]
+    assert out.splitlines()[-1] == "2 open for team"
+
+    # The id twice approves it once.
+    assert main(["approve", base_doc, base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"approved {base_doc}  {_title(db, base_doc)}",
+        "next sync delivers 1 chat(s) to team"]
+    assert _status(db, base_doc) == "approved" and _retry_list(db) == {base_doc}
+    assert sinks["team"].calls == 0                       # no network: the sync delivers
+    runlog = RunLog(db)
+    assert runlog.last() == []                            # decisions, not runs
+    runlog.close()
+
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert set(sinks["team"].docs) == {base_doc}
+    assert set(sinks["main"].docs) == {base_doc, lora_doc}
+
+
+def test_approvals_on_an_auto_sink_is_an_error(tmp_path, monkeypatch, capsys):
+    db, cfg, sinks, base_doc, _ = _two_sinks(tmp_path, monkeypatch)
+    capsys.readouterr()
+    for cmd in (["approvals"], ["approve", base_doc], ["reject", base_doc]):
+        assert main(cmd + ["--sink", "main", "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [
+            f'{cmd[0]}: sink \'main\' has approval = "auto"; only sinks with approval = "manual" '
+            f'take approvals']
+    assert main(["approvals", "--sink", "nope", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "approvals: unknown --sink 'nope'; defined: main, team"]
+    assert sinks["main"].deleted == [] and _status(db, base_doc, sink="main") == "new"
+
+    no_sinks = tmp_path / "bare.toml"
+    no_sinks.write_text(f'db = "{db}"\n', encoding="utf-8")
+    assert main(["approve", base_doc, "--sink", "team", "--config", str(no_sinks)]) == 2
+    assert capsys.readouterr().out.startswith(
+        "approve: --sink 'team' given but no [[sink]] is defined")
+
+
+def test_approvals_all_shows_decided_chats_with_their_status(tmp_path, monkeypatch, capsys):
+    db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch)
+    assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert main(["reject", lora_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert sinks["team"].deleted == [lora_doc]       # removed although it was never delivered
+    capsys.readouterr()
+
+    assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out
+    assert _rows(out) == [] and out.splitlines() == ["0 open for team"]
+
+    assert main(["approvals", "--sink", "team", "--all", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out
+    assert {r[0]: r[4] for r in _rows(out)} == {base_doc: "approved", lora_doc: "rejected"}
+    assert out.splitlines()[-1] == "0 open for team"
+
+    assert main(["approvals", "--sink", "team", "--all", "--match", "lora",
+                 "--config", str(cfg)]) == 0
+    assert [r[0] for r in _rows(capsys.readouterr().out)] == [lora_doc]
+
+    # The approved chat grows: it is asked again, as "changed".
+    log = EventLog(db)
+    ingest_path(GROW, source="perplexity", log=log, now=ING)
+    log.close()
+    assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out
+    assert {r[0]: r[4] for r in _rows(out)} == {base_doc: "changed"}
+    assert out.splitlines()[-1] == "1 open for team"
+
+
+def test_approvals_show_prints_the_author_context(tmp_path, capsys):
+    from spine.sink.branches import enumerate_branches
+    from spine.sink.render import render_branch
+    db, cfg, base_doc, _ = _ssot(tmp_path)      # a real HindsightSink, never contacted
+    log = EventLog(db)
+    (branch,) = enumerate_branches(log.events_for_document(base_doc))
+    log.close()
+    plain = render_branch(branch)
+    capsys.readouterr()
+    assert main(["approvals", "--sink", "team", "--show", base_doc, "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out
+    assert 'context: Conversation between Ada Example ("User") and an AI assistant: ' in out
+    assert out == (f"=== {base_doc} ===\n"
+                   f'context: Conversation between Ada Example ("User") and an AI assistant: '
+                   f"{plain.context}\n"
+                   f"timestamp: {plain.timestamp}\n"
+                   f"\n"
+                   f"{plain.content}\n")
+
+    assert main(["approvals", "--sink", "team", "--show", "perplexity:nope",
+                 "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == ["approvals: unknown document: perplexity:nope"]
+
+    # --show prints one chat: the list's options would be ignored, so they are an error.
+    assert main(["approvals", "--sink", "team", "--show", base_doc, "--all", "--match", "x",
+                 "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "approvals: --all and --match cannot be combined with --show"]
+
+
+def test_approvals_show_prints_every_branch_and_other_items_as_json(tmp_path, monkeypatch,
+                                                                     capsys):
+    """Every branch is shown; an item that is no SinkDocument (a sink rendering its own shape)
+    is printed as JSON, rendered with the tags a delivery would carry."""
+    import json
+    from spine.tagger.classify import FakeClassifier
+    tax = tmp_path / "tags.txt"
+    tax.write_text("Medical\n", encoding="utf-8")
+    tagger = f'\n[tagger]\ntaxonomy = "{tax}"\nbase_url = "http://x"\nmodel = "m"\n'
+    db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch, team_extra=tagger)
+    monkeypatch.setattr(cli, "_build_classifier",
+                        lambda args: FakeClassifier(lambda text, t: [("Medical", 0.9)]))
+    log = EventLog(db)
+    for name in (GROW, FIX / "Wie kann ich aus Perplexity meine Chats exportiere-3.md"):
+        ingest_path(name, source="perplexity", log=log, now=ING)   # grown, then forked
+    log.close()
+    capsys.readouterr()
+    assert main(["approvals", "--sink", "team", "--show", base_doc, "--config", str(cfg)]) == 0
+    headers = [l for l in capsys.readouterr().out.splitlines() if l.startswith("=== ")]
+    assert len(headers) == 2 and headers[0] == f"=== {base_doc} ==="
+
+    class _TurnsSink(FakeSink):
+        def render(self, branch, tags=()):
+            return [{"id": e.id, "content": e.content, "tags": list(tags)}
+                    for e in branch.turns[:1]]
+    sinks["team"] = _TurnsSink("team")
+    assert main(["tag", "--config", str(cfg)]) == 0
+    capsys.readouterr()
+    assert main(["approvals", "--sink", "team", "--show", lora_doc, "--config", str(cfg)]) == 0
+    log = EventLog(db)
+    first = log.events_for_document(lora_doc)[0]
+    log.close()
+    assert capsys.readouterr().out == json.dumps(
+        [{"id": first.id, "content": first.content, "tags": ["Medical"]}],
+        ensure_ascii=False, indent=2) + "\n"
+
+
+def test_approve_with_one_unknown_id_writes_nothing(tmp_path, monkeypatch, capsys):
+    db, cfg, sinks, base_doc, _ = _two_sinks(tmp_path, monkeypatch)
+    capsys.readouterr()
+    assert main(["approve", base_doc, "perplexity:nope", "--sink", "team",
+                 "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == ["approve: unknown document: perplexity:nope"]
+    assert _status(db, base_doc) == "new" and _retry_list(db) == set()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert sinks["team"].calls == 0
+
+
+def test_approve_excluded_chat_is_an_error(tmp_path, monkeypatch, capsys):
+    from spine.tagger.classify import FakeClassifier
+    tax = tmp_path / "tags.txt"
+    tax.write_text("Medical\nGardening\n", encoding="utf-8")
+    team_extra = (f'tags = ["Gardening"]\n\n'
+                  f'[tagger]\ntaxonomy = "{tax}"\nbase_url = "http://x"\nmodel = "m"\n')
+    db, cfg, sinks, base_doc, _ = _two_sinks(tmp_path, monkeypatch, team_extra=team_extra)
+    monkeypatch.setattr(cli, "_build_classifier",
+                        lambda args: FakeClassifier(lambda text, t: [("Medical", 0.9)]))
+    assert main(["tag", "--config", str(cfg)]) == 0              # settled, and not Gardening
+    capsys.readouterr()
+    assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        f"approve: {base_doc} is excluded by the tags filter of sink 'team' and would never be "
+        f"delivered"]
+    assert _status(db, base_doc) == "new" and _retry_list(db) == set()
+
+
+def test_approve_and_reject_a_deleted_chat_is_an_error(tmp_path, monkeypatch, capsys):
+    """A deleted chat whose events are purged already is "deleted", not "unknown"."""
+    db, cfg, sinks, base_doc, _ = _two_sinks(tmp_path, monkeypatch)
+    assert main(["delete", base_doc, "--yes", "--config", str(cfg)]) == 0
+    assert sinks["team"].deleted == [base_doc]
+    capsys.readouterr()
+    assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"approve: {base_doc} is deleted"]
+    assert main(["reject", base_doc, "--sink", "team", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"reject: {base_doc} is deleted"]
+    assert main(["approvals", "--sink", "team", "--show", base_doc, "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"approvals: {base_doc} is deleted"]
+    assert sinks["team"].deleted == [base_doc]                  # reject removed nothing
+    assert _status(db, base_doc) == "new" and _retry_list(db) == set()
+
+
+def test_reject_after_delivery_removes_it_from_this_sink_only(tmp_path, monkeypatch, capsys):
+    db, cfg, sinks, base_doc, _ = _two_sinks(tmp_path, monkeypatch)
+    assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert set(sinks["team"].docs) == {base_doc} and base_doc in sinks["main"].docs
+    capsys.readouterr()
+
+    assert main(["reject", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"rejected {base_doc}: removed from team"]
+    assert sinks["team"].deleted == [base_doc] and sinks["team"].docs == {}
+    assert base_doc in sinks["main"].docs and sinks["main"].deleted == []
+    assert _status(db, base_doc) == "rejected"
+
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert sinks["team"].docs == {}
+
+
+class _FlakyDeleteSink(FakeSink):
+    """A team bank whose first delete fails (Hindsight still extracting an async upload). Each
+    call records the approval status the chat had at that moment."""
+
+    def __init__(self, namespace, db):
+        super().__init__(namespace)
+        self.db = db
+        self.failures_left = 1
+        self.status_at_delete: list[str] = []
+
+    def delete(self, document_ids):
+        self.status_at_delete.append(_status(self.db, document_ids[0]))
+        if self.failures_left:
+            self.failures_left -= 1
+            raise RuntimeError("open operations")
+        super().delete(document_ids)
+
+
+def test_reject_failed_removal_rc2_stays_rejected_and_rerun_removes(tmp_path, monkeypatch, capsys):
+    """Review Focus 4: reject while Hindsight still extracts."""
+    db, cfg, sinks, base_doc, _ = _two_sinks(tmp_path, monkeypatch)
+    sinks["team"] = team = _FlakyDeleteSink("team", db)
+    assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert set(team.docs) == {base_doc}
+    capsys.readouterr()
+
+    assert main(["reject", base_doc, "--sink", "team", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        f"rejected {base_doc}: removal failed: open operations",
+        "re-run reject to retry the removal (the chat stays rejected)"]
+    assert team.status_at_delete == ["rejected"]           # decided before the removal
+    assert _status(db, base_doc) == "rejected" and team.deleted == []
+
+    calls = team.calls
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert team.calls == calls                              # nothing delivered to team
+
+    assert main(["reject", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == f"rejected {base_doc}: removed from team"
+    assert team.deleted == [base_doc] and team.docs == {}
+    assert _status(db, base_doc) == "rejected"
+
+
+def test_reject_on_a_sink_without_delete_says_a_delivered_copy_stays(tmp_path, monkeypatch,
+                                                                      capsys):
+    class _NoDeleteSink:
+        namespace = "team"
+
+        def upsert(self, doc, *, async_=False):
+            pass
+
+    db, cfg, sinks, base_doc, _ = _two_sinks(tmp_path, monkeypatch)
+    sinks["team"] = _NoDeleteSink()
+    capsys.readouterr()
+    assert main(["reject", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"rejected {base_doc}: team cannot delete; a delivered copy stays"]
+    assert _status(db, base_doc) == "rejected"

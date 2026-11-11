@@ -55,12 +55,12 @@ recall) lives inside the brains. The Spine only normalizes, stores, and moves da
 | `spine/runlog.py` | `RunLog` — one row per `ingest` / `sync` / `run` / `delete` invocation in the SSOT file (`runs`: start, end, rc, per-stage and per-sink counts as JSON), so status is readable without the CLI output; `spine stats` prints the last run. |
 | `spine/delete.py` | `delete_document` — removes one whole chat: delete list → every sink with a `delete` hook → purge events → prune tags → drop approvals; returns a `DeleteReport` with one status per sink. Re-running resumes a failed deletion. |
 | `spine/approvals.py` | Per-sink chat approvals for sinks with `approval = "manual"`: `ApprovalStore` (mutable `approvals` table in the SSOT file, never in `events`, not exported) and `ApprovalGate` (a chat's status for one sink: `new`, `approved`, `rejected`, or `changed` once its content differs from the one decided on). |
-| `spine/normalizer/` | `base.py` = `Normalizer` Protocol; `perplexity.py` / `chatgpt.py` / `claude_code.py` = the per-source impls; `__init__.py` = `NORMALIZERS` registry. |
+| `spine/normalizer/` | `base.py` = `Normalizer` Protocol; `perplexity.py` / `chatgpt.py` / `claude_code.py` / `claude_chat.py` / `hermes.py` = the per-source impls; `__init__.py` = `NORMALIZERS` registry. |
 | `spine/ingest.py` | Generic ingest engine: drives a normalizer, threads `prev_id` per file, per-file atomicity, idempotent append. |
 | `spine/export.py` | JSONL export + import (round-trip restore — the only way to correct events under append-only). A dump starts with one `{"kind": "deleted", "document_id", "branch_ids", "deleted_at"}` record per chat on the delete list, then the events by offset; event lines have no `kind` key, so a V1 dump (events only) imports unchanged. Import recomputes and checks every event id and skips events of listed chats. |
-| `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine; `cursor.py`/`branches.py`/`render.py` = generic helpers; `preconditions.py` = `Precondition` Protocol + `TagsSettled` (what a conversation needs before a sink may receive it); providers: `hindsight.py` (Hindsight bank, one transcript per branch) and `radar.py` (news radar `/intake`, the user's own turns of each branch, no attachments); `__init__.py` = `SINK_BUILDERS` registry. |
+| `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine (`gate`: deleted → deferred → excluded → unapproved → deliver); `cursor.py`/`branches.py` = generic helpers; `render.py` = `render_branch` + `author_context` (the `context` of a `with_author` sink); `preconditions.py` = `Precondition` Protocol + `TagsSettled` (what a conversation needs before a sink may receive it); providers: `hindsight.py` (Hindsight bank, one transcript per branch; with an `author` it names them in the `context`) and `radar.py` (news radar `/intake`, the user's own turns of each branch, no attachments); `__init__.py` = `SINK_BUILDERS` registry + `AUTHOR_PROVIDERS` (the providers that take `with_author`). |
 | `spine/tagger/` | Optional LLM tagging. `taxonomy.py` loads `tags.txt`; `classify.py` = `Classifier` Protocol + local-LLM `LLMClassifier` + `FakeClassifier`; `store.py` = `TagStore` (mutable sidecar tables, never in `events`); `runner.py` = `TagRunner` (stale-only classification). Tags pass through to the brain's native tags field at sync. |
-| `spine/cli.py` | `ingest` / `export` / `import` / `stats` / `sync` / `run` / `tag` / `docs` / `delete` (and `--tag` on `run`/`ingest`/`import`). |
+| `spine/cli.py` | `ingest` / `export` / `import` / `stats` / `sync` / `run` / `tag` / `docs` / `delete` / `approvals` / `approve` / `reject` (and `--tag` on `run`/`ingest`/`import`). |
 
 Two symmetric extension seams: **normalizers** (a per-source `Normalizer`) and **sinks** (a
 per-provider `Sink`). See [`docs/extending.md`](docs/extending.md).
@@ -208,6 +208,68 @@ What deletion does **not** reach (accepted limits):
   already hold.
 - The raw source exports (`knowledge/<source>/…`, `~/.claude/projects`) still contain the chat;
   only the delete list keeps it out of the SSOT.
+
+### Sharing chats with a team bank
+
+A `[[sink]]` with `approval = "manual"` receives only the chats you approved for exactly this
+sink — for a Hindsight bank you share with others. Every other sink keeps `approval = "auto"`
+(the default) and receives everything as before.
+
+```toml
+author = "Ada Example"        # top level: your name, as the author of this instance's chats
+
+[[sink]]
+name        = "team"
+provider    = "hindsight"
+base_url    = "http://HOST:PORT"
+bank        = "team"
+approval    = "manual"        # only approved chats reach this bank
+with_author = true            # context: Conversation between Ada Example ("User") and an AI assistant: <title>
+```
+
+`with_author = true` needs the top-level `author` and works with `provider = "hindsight"` only
+(anywhere else it is an error, rc 2); it replaces only the document's `context`, the transcript
+stays `User:`/`Assistant:`. Sinks without `with_author` ignore `author`.
+
+The workflow:
+
+```bash
+python -m spine sync                                    # team: unapproved=2, "… await approval: spine approvals --sink team"
+python -m spine approvals --sink team                   # document_id  source  last_ts  n_events  status  title
+python -m spine approvals --sink team --show perplexity:3f2a…   # exactly what the bank would get
+python -m spine approve perplexity:3f2a… --sink team    # approve one or more chats
+python -m spine sync                                    # delivers them
+```
+
+- `approvals` lists the chats waiting for a decision (status `new`, or `changed`), newest first,
+  and ends with `<n> open for team`. `--match TEXT` and `--source NAME` filter as in `spine docs`;
+  `--all` adds the decided chats (`approved`, `rejected`). A chat a `tags` filter routes
+  elsewhere, or one still waiting for settled tags, is not listed.
+- `--show DOCUMENT_ID` prints what the sink would get, one block per branch: the document id,
+  `context` (with the author), `timestamp` and the transcript.
+- `approve` approves the chat **as it is at that moment**, so `--show` right before is the check
+  of what you share. It sends nothing itself: it puts the chat on the sink's retry list, and the
+  next `sync` delivers it. If one id is unknown, deleted, or excluded by the sink's `tags` filter
+  (it would never be delivered), nothing is approved (rc 2).
+- A chat that grows or forks after its approval (a continued Claude Code session, say) is asked
+  again: it reads `changed`, its new turns do not reach the bank, and the version delivered
+  before stays there until you approve the chat again (which replaces it) or reject it.
+- `spine reject DOCUMENT_ID… --sink team` withdraws a chat: it is marked `rejected` first, then
+  its branch documents are removed from **this sink only** (`rejected <id>: removed from team`);
+  the SSOT and the other sinks keep it. The removal runs on every reject, also for a chat that was
+  never delivered (documents the bank does not have count as done). If it fails — Hindsight
+  refuses while it is still extracting an async upload of the chat — reject prints
+  `removal failed: <reason>` and rc 2; the chat stays rejected, so no sync delivers it, and
+  running the same `reject` again retries the removal. A sink that cannot delete reports
+  `cannot delete; a delivered copy stays`. A rejected chat that changes later is asked about
+  again (`changed`).
+- `spine delete` removes a chat from the SSOT and from every sink, the team bank included, and
+  drops its approvals (see [Deleting a chat](#deleting-a-chat)).
+
+`approvals`, `approve` and `reject` take `--sink NAME` (required) and no sink flags; a sink with
+`approval = "auto"` is an error (rc 2). They write no run record. The approvals live in the SSOT
+file next to the sync cursors and are **not part of `spine export`**: after a rebuild from a dump
+(`import` into a fresh database) nothing reaches the team bank until you approve it again.
 
 ### Getting the data to import
 
