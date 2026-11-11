@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 
-from spine.cli import main
 from spine.ingest import ingest_path
 from spine.log import DeletedDocument, EventLog
 from spine.schema import RawEvent, finalize
@@ -109,18 +108,3 @@ def test_ingest_skips_deleted_chat_even_when_grown(tmp_path):
     assert s.n_new == 0 and s.n_deleted > 0 and s.n_duplicate == 0
     assert log.events_for_document(doc) == []
     log.close()
-
-
-def test_cli_ingest_report_prints_n_deleted(tmp_path, capsys):
-    db = tmp_path / "db"
-    log = EventLog(db)
-    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
-    (doc,) = log.document_ids()
-    log.mark_deleted(doc, [doc], ING)
-    log.purge_document(doc)
-    log.close()
-    capsys.readouterr()
-    assert main(["ingest", str(FIX / BASE), "--source", "perplexity", "--db", str(db)]) == 0
-    entry, total = capsys.readouterr().out.splitlines()
-    assert "n_new=0 n_duplicate=0 n_deleted=4 " in entry
-    assert total.startswith("TOTAL ") and "n_new=0 n_duplicate=0 n_deleted=4 " in total

@@ -94,7 +94,8 @@ chat's branches — `fork_doc_id`s, so they contain `:` and `#`; encode them whe
 URL. An id the provider does not have counts as done (a branch it never received, or a re-run of
 a deletion that stopped halfway); raise on any real failure. `HindsightSink.delete` is the
 example: one `DELETE …/banks/{bank}/documents/{id}` per id, 2xx or 404 is done. Only deleting a
-chat calls it; sync never does — the runner simply never delivers a chat on the delete list.
+chat (`spine delete`, `spine/delete.py`) calls it; sync never does — the runner simply never
+delivers a chat on the delete list. A sink without `delete` is reported as `unsupported`.
 
 **Optional: finish a run.** For work that belongs to the whole run rather than to one document
 (e.g. one commit per run), give the sink a `finish() -> None` method. `SinkRunner` calls it once

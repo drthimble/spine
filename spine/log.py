@@ -50,6 +50,23 @@ class DeletedDocument:
     deleted_at: str
 
 
+@dataclass(frozen=True)
+class DocumentInfo:
+    """One chat in the overview `spine docs` prints (to find a document_id)."""
+    document_id: str
+    source: str
+    title: str
+    n_events: int
+    last_ts: str
+
+
+def document_title(meta: dict, content: str) -> str:
+    """A chat's display title from its first event: meta["title"], else the first 60 characters
+    of the content. Whitespace runs collapse to one space so the title fits on one line."""
+    title = " ".join(str(meta.get("title") or "").split())
+    return title or " ".join(content.split())[:60]
+
+
 class EventLog:
     def __init__(self, db_path: str | Path):
         db_path = Path(db_path)
@@ -134,6 +151,30 @@ class EventLog:
         cur = self._con.execute(
             "SELECT DISTINCT document_id FROM events ORDER BY document_id")
         return [r[0] for r in cur]
+
+    def document_overview(self, match: str | None = None,
+                          source: str | None = None) -> list[DocumentInfo]:
+        """One DocumentInfo per chat, newest activity (last_ts) first. `match` keeps the chats
+        whose title or document_id contains it (case-insensitive); `source` keeps one source."""
+        sql = ("SELECT e.document_id, e.source, e.meta, e.content, d.n, d.last_ts "
+               "FROM (SELECT document_id, MIN(offset) AS first_offset, COUNT(*) AS n, "
+               "             MAX(ts) AS last_ts FROM events GROUP BY document_id) AS d "
+               "JOIN events AS e ON e.offset = d.first_offset")
+        params: list = []
+        if source is not None:
+            sql += " WHERE e.source = ?"
+            params.append(source)
+        infos = [DocumentInfo(document_id, src, document_title(json.loads(meta), content),
+                              n, last_ts)
+                 for document_id, src, meta, content, n, last_ts in
+                 self._con.execute(sql, params)]
+        if match is not None:
+            needle = match.casefold()
+            infos = [i for i in infos
+                     if needle in i.title.casefold() or needle in i.document_id.casefold()]
+        infos.sort(key=lambda i: i.document_id)               # stable tie-break for equal last_ts
+        infos.sort(key=lambda i: i.last_ts, reverse=True)
+        return infos
 
     def event_ids_for_document(self, document_id: str) -> list[str]:
         cur = self._con.execute(

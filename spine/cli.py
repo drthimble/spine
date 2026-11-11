@@ -6,9 +6,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from spine.config import Config, ConfigError, SinkConfig, load_config, resolve_routing
+from spine.delete import branch_ids_to_delete, delete_document
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
-from spine.log import EventLog
+from spine.log import EventLog, document_title
 from spine.normalizer import NORMALIZERS
 from spine.schema import NormalizationError
 from spine.sink import CursorStore, SINK_BUILDERS, SinkRunner
@@ -172,8 +173,9 @@ def _sink_flag_snapshot(args) -> dict:
     return {n: getattr(args, n, None) for n in _SINK_OVERRIDE_FLAGS}
 
 
-def _select_sinks(args) -> tuple[list[SinkConfig], int | None]:
+def _select_sinks(args, cmd: str = "sync") -> tuple[list[SinkConfig], int | None]:
     """Decide which sink(s) this invocation targets. Returns (sinks, rc): on error rc is 2.
+    `cmd` prefixes the error messages (`sync` also serves `run`).
     With [[sink]] config: --sink NAME picks one, else fan out to all; the override flags require
     --sink when >1 sink is defined (they can't sensibly apply to all at once). With no [[sink]]
     config: synthesize a single sink from flags (the no-config 'small usage' path)."""
@@ -183,7 +185,7 @@ def _select_sinks(args) -> tuple[list[SinkConfig], int | None]:
 
     if not cfg_sinks:
         if name is not None:
-            print(f"sync: --sink {name!r} given but no [[sink]] is defined "
+            print(f"{cmd}: --sink {name!r} given but no [[sink]] is defined "
                   f"(add a [[sink]] to spine.toml, or drop --sink and pass sink flags)")
             return [], 2
         return [SinkConfig(name="(flags)")], None     # everything comes from flags
@@ -191,7 +193,7 @@ def _select_sinks(args) -> tuple[list[SinkConfig], int | None]:
     if name is not None:
         chosen = [s for s in cfg_sinks if s.name == name]
         if not chosen:
-            print(f"sync: unknown --sink {name!r}; defined: "
+            print(f"{cmd}: unknown --sink {name!r}; defined: "
                   f"{', '.join(s.name for s in cfg_sinks)}")
             return [], 2
         return chosen, None
@@ -200,13 +202,13 @@ def _select_sinks(args) -> tuple[list[SinkConfig], int | None]:
         snap = _sink_flag_snapshot(args)
         used = [lbl for n, lbl in _SINK_OVERRIDE_FLAGS.items() if _flag_given(n, snap[n])]
         if used:
-            print(f"sync: {', '.join(used)} require --sink NAME when multiple sinks are defined "
+            print(f"{cmd}: {', '.join(used)} require --sink NAME when multiple sinks are defined "
                   f"({len(cfg_sinks)}: {', '.join(s.name for s in cfg_sinks)})")
             return [], 2
     return cfg_sinks, None
 
 
-def _resolve_one_sink(args, sink: SinkConfig, flags: dict) -> int | None:
+def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") -> int | None:
     """Resolve provider/base_url/bank/api_key/timeout/routing for ONE sink (precedence
     flag > this sink's config) and write them onto args for _build_sink + SinkRunner. Returns
     rc 2 if a required field (provider/base_url/bank) is unresolved or the routing invariant is
@@ -227,11 +229,11 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict) -> int | None:
     missing = [n for n, v in (("provider", args.provider), ("base-url", args.base_url),
                               ("bank", args.bank)) if v is None]
     if missing:
-        print(f"sync: missing required sink config: {', '.join(missing)} "
+        print(f"{cmd}: missing required sink config: {', '.join(missing)} "
               f"(set [[sink]] in spine.toml or pass --{missing[0]})")
         return 2
     if args.provider not in SINK_BUILDERS:
-        print(f"sync: unknown sink provider {args.provider!r}; "
+        print(f"{cmd}: unknown sink provider {args.provider!r}; "
               f"valid: {', '.join(sorted(SINK_BUILDERS))}")
         return 2
 
@@ -243,7 +245,7 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict) -> int | None:
         args.tags, args.require_tags, args.include_untagged = resolve_routing(
             tags, merged_require, include_untagged)
     except ConfigError as exc:
-        print(f"sync: {exc}")
+        print(f"{cmd}: {exc}")
         return 2
     return None
 
@@ -305,6 +307,75 @@ def _cmd_sync(args) -> int:
     cursor.close()
     log.close()
     return overall_rc
+
+
+def _cmd_delete(args) -> int:
+    """Delete one whole chat from the SSOT and from every targeted sink that can delete. Without
+    --yes only a preview is printed (rc 2). A run that failed halfway is resumed by re-running."""
+    cfg = getattr(args, "_config", None)
+    if cfg is None or not cfg.sinks:
+        print("delete: no [[sink]] is defined; add every sink the chat was synced to in "
+              "spine.toml (or pass --config) so it is deleted there too")
+        return 2
+    sink_cfgs, rc = _select_sinks(args, cmd="delete")
+    if rc is not None:
+        return rc
+    flags = _sink_flag_snapshot(args)
+    sinks: list[tuple[str, object]] = []
+    for sink_cfg in sink_cfgs:
+        rc = _resolve_one_sink(args, sink_cfg, flags, cmd="delete")
+        if rc is not None:
+            return rc                        # nothing is touched until every sink resolves
+        sinks.append((sink_cfg.name, _build_sink(args)))
+
+    db = _resolve_db(args)
+    log = EventLog(db)
+    tag_store = TagStore(db)
+    try:
+        if not args.yes:
+            return _preview_delete(args.document_id, log, sinks)
+        report = delete_document(args.document_id, log=log, sinks=sinks,
+                                 deleted_at=datetime.now(timezone.utc).isoformat(),
+                                 tag_store=tag_store)
+    except (LookupError, RuntimeError) as exc:
+        print(f"delete: {exc}")
+        return 2
+    finally:
+        tag_store.close()
+        log.close()
+    print(f"{report.document_id}: events_purged={report.n_events_purged} "
+          f"branches={len(report.branch_ids)}")
+    for name, status in report.sinks.items():
+        print(f"  {name}: {status}")
+    if not report.ok:
+        print("re-run with --yes to retry the failed sinks (the chat stays on the delete list)")
+        return 2
+    return 0
+
+
+def _preview_delete(document_id: str, log: EventLog, sinks: list[tuple[str, object]]) -> int:
+    branch_ids = branch_ids_to_delete(document_id, log)      # LookupError for an unknown chat
+    events = log.events_for_document(document_id)
+    print(f"document: {document_id}")
+    if events:
+        print(f"title: {document_title(events[0].meta, events[0].content)}")
+    if log.is_deleted(document_id):
+        print("already deleted, will retry sink deletions")
+    print(f"events: {len(events)}")
+    print(f"branches: {len(branch_ids)}")
+    print("sinks: " + ", ".join(name if hasattr(sink, "delete") else f"{name} (cannot delete)"
+                                for name, sink in sinks))
+    print("re-run with --yes to delete")
+    return 2
+
+
+def _cmd_docs(args) -> int:
+    log = EventLog(_resolve_db(args))
+    infos = log.document_overview(match=args.match, source=args.source)
+    log.close()
+    for i in infos:
+        print(f"{i.document_id}  {i.source}  {i.last_ts}  {i.n_events}  {i.title}")
+    return 0
 
 
 def _cmd_run(args) -> int:
@@ -519,6 +590,25 @@ def main(argv=None) -> int:
     add_routing_opts(pr)
     add_common(pr)
     pr.set_defaults(func=_cmd_run)
+
+    pd = sub.add_parser("delete", help="delete one whole chat from the SSOT and every sink")
+    pd.add_argument("document_id", help="the chat's document_id (find it with `spine docs`)")
+    pd.add_argument("--yes", action="store_true",
+                    help="really delete (without it: only a preview, rc 2)")
+    pd.add_argument("--sink", default=None, metavar="NAME",
+                    help="delete from just this [[sink]] (default: every defined sink)")
+    add_common(pd)
+    # delete takes no sink override flags: every attribute _sink_flag_snapshot reads starts
+    # empty, so _resolve_one_sink resolves each sink from its [[sink]] table alone.
+    pd.set_defaults(func=_cmd_delete,
+                    **{n: (False if n in _SINK_BOOL_FLAGS else None) for n in _SINK_OVERRIDE_FLAGS})
+
+    pc = sub.add_parser("docs", help="list chats: document_id, source, last ts, events, title")
+    pc.add_argument("--match", default=None, metavar="TEXT",
+                    help="only chats whose title or document_id contains TEXT (any case)")
+    pc.add_argument("--source", default=None, choices=sorted(NORMALIZERS))
+    add_common(pc)
+    pc.set_defaults(func=_cmd_docs)
 
     pt = sub.add_parser("tag", help="classify stale conversations into domain tags")
     pt.add_argument("--taxonomy", default=None, help="path to the tag-list text file")

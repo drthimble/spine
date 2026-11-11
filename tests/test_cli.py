@@ -874,3 +874,183 @@ def test_cli_sync_reports_finish_failure(tmp_path, monkeypatch, capsys):
                    "--base-url", "http://x"])
     assert rc == 2 and sink.calls == 1
     assert "  FINISH FAILED: push rejected" in capsys.readouterr().out.splitlines()
+
+
+def test_cli_ingest_report_prints_n_deleted(tmp_path, capsys):
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+
+    db = tmp_path / "db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    (doc,) = log.document_ids()
+    log.mark_deleted(doc, [doc], "2026-06-06T00:00:00+00:00")
+    log.purge_document(doc)
+    log.close()
+    capsys.readouterr()
+    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)]) == 0
+    entry, total = capsys.readouterr().out.splitlines()
+    assert "n_new=0 n_duplicate=0 n_deleted=4 " in entry
+    assert total.startswith("TOTAL ") and "n_new=0 n_duplicate=0 n_deleted=4 " in total
+
+
+# --- spine delete / spine docs -----------------------------------------------------------------
+
+LORA = FIX / "How Creating a LoRA for Image Generating AI Works.md"
+
+_ONE_SINK = """
+[[sink]]
+name = "main"
+provider = "hindsight"
+base_url = "http://x"
+bank = "knowledge"
+"""
+
+
+class _FailingDeleteSink:
+    namespace = "knowledge"
+
+    def upsert(self, doc, *, async_=False):
+        pass
+
+    def delete(self, document_ids):
+        raise RuntimeError("HTTP 500")
+
+
+def _delete_setup(tmp_path, monkeypatch, sink, sinks_toml=_ONE_SINK):
+    """An SSOT holding BASE (one chat, 4 events), a spine.toml pointing at it, and every
+    sink built as `sink`."""
+    from spine import cli
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+
+    db = tmp_path / "d.db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    (doc,) = log.document_ids()
+    log.close()
+    monkeypatch.setattr(cli, "_build_sink", lambda args: sink)
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + sinks_toml)
+    return db, doc, cfg
+
+
+def _log_state(db, doc):
+    from spine.log import EventLog
+    log = EventLog(db)
+    try:
+        return len(log.events_for_document(doc)), log.is_deleted(doc)
+    finally:
+        log.close()
+
+
+def test_cli_delete_without_yes_previews_and_aborts(tmp_path, monkeypatch, capsys):
+    from spine.sink.base import FakeSink
+    fake = FakeSink()
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, fake)
+    capsys.readouterr()
+    rc = main(["delete", doc, "--config", str(cfg)])
+    assert rc == 2
+    out = capsys.readouterr().out
+    assert doc in out and "Wie kann ich aus Perplexity meine Chats exportieren?" in out
+    assert "events: 4" in out and "branches: 1" in out and "main" in out
+    assert out.rstrip().endswith("re-run with --yes to delete")
+    assert _log_state(db, doc) == (4, False) and fake.deleted == []
+
+
+def test_cli_delete_with_yes_deletes_everywhere(tmp_path, monkeypatch, capsys):
+    from spine.sink.base import FakeSink
+    fake = FakeSink()
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, fake)
+    capsys.readouterr()
+    rc = main(["delete", doc, "--yes", "--config", str(cfg)])
+    assert rc == 0
+    assert "  main: deleted" in capsys.readouterr().out.splitlines()
+    assert _log_state(db, doc) == (0, True) and fake.deleted == [doc]
+
+
+def test_cli_delete_failed_sink_rc2_then_rerun_resumes(tmp_path, monkeypatch, capsys):
+    from spine import cli
+    from spine.sink.base import FakeSink
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, _FailingDeleteSink())
+    capsys.readouterr()
+    assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
+    assert "  main: failed: HTTP 500" in capsys.readouterr().out.splitlines()
+    assert _log_state(db, doc) == (0, True)
+
+    fake = FakeSink()
+    monkeypatch.setattr(cli, "_build_sink", lambda args: fake)
+    assert main(["delete", doc, "--config", str(cfg)]) == 2          # preview of the retry
+    assert "already deleted, will retry sink deletions" in capsys.readouterr().out
+    assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 0
+    assert "  main: deleted" in capsys.readouterr().out.splitlines()
+    assert fake.deleted == [doc]
+
+
+def test_cli_delete_unknown_document_errors(tmp_path, monkeypatch, capsys):
+    from spine.sink.base import FakeSink
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink())
+    capsys.readouterr()
+    assert main(["delete", "perplexity:nope", "--yes", "--config", str(cfg)]) == 2
+    assert "unknown document: perplexity:nope" in capsys.readouterr().out
+    assert _log_state(db, doc) == (4, False)
+
+
+def test_cli_delete_v1_database_errors(tmp_path, monkeypatch, capsys):
+    import sqlite3
+    from spine.sink.base import FakeSink
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink())
+    con = sqlite3.connect(str(db))
+    con.execute("CREATE TRIGGER events_no_delete BEFORE DELETE ON events "
+                "BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;")
+    con.commit()
+    con.close()
+    capsys.readouterr()
+    assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
+    assert "fresh V2 database" in capsys.readouterr().out
+    assert _log_state(db, doc)[0] == 4
+
+
+def test_cli_delete_without_sink_config_errors(tmp_path, monkeypatch, capsys):
+    from spine.sink.base import FakeSink
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml="")
+    capsys.readouterr()
+    assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out
+    assert out.startswith("delete: ") and "[[sink]]" in out
+    assert _log_state(db, doc) == (4, False)
+
+
+def test_cli_delete_unknown_sink_name_errors(tmp_path, monkeypatch, capsys):
+    from spine.sink.base import FakeSink
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink())
+    capsys.readouterr()
+    assert main(["delete", doc, "--yes", "--sink", "nope", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.startswith("delete: unknown --sink 'nope'")
+    assert _log_state(db, doc) == (4, False)
+
+
+def test_cli_docs_lists_matching_chats(tmp_path, capsys):
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+
+    db = tmp_path / "docs.db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    (base_doc,) = log.document_ids()
+    ingest_path(LORA, source="perplexity", log=log, now="2026-06-07T00:00:00+00:00")
+    (lora_doc,) = set(log.document_ids()) - {base_doc}
+    n_lora = len(log.events_for_document(lora_doc))
+    log.close()
+    capsys.readouterr()
+
+    assert main(["docs", "--db", str(db), "--match", "lora"]) == 0
+    (line,) = capsys.readouterr().out.splitlines()
+    assert line == (f"{lora_doc}  perplexity  2026-06-07T00:00:00+00:00  {n_lora}  "
+                    f"How Creating a LoRA for Image Generating AI Works")
+
+    assert main(["docs", "--db", str(db)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert [ln.split("  ")[0] for ln in lines] == [lora_doc, base_doc]    # newest first
+
+    assert main(["docs", "--db", str(db), "--source", "chatgpt"]) == 0
+    assert capsys.readouterr().out == ""
