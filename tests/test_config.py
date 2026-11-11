@@ -290,3 +290,48 @@ def test_resolve_routing_passes_valid_routing_through():
 def test_resolve_routing_include_untagged_needs_filter():
     with pytest.raises(ConfigError, match="include_untagged"):
         resolve_routing((), True)
+
+
+def test_author_approval_and_with_author_parse(tmp_path):
+    p = tmp_path / "spine.toml"
+    p.write_text('author = "Ada Example"\n[[sink]]\nname = "team"\napproval = "manual"\n'
+                 'with_author = true\n', encoding="utf-8")
+    cfg = load_config(p)
+    assert cfg.author == "Ada Example"
+    assert (cfg.sinks["team"].approval, cfg.sinks["team"].with_author) == ("manual", True)
+
+
+def test_approval_defaults_to_auto_and_author_to_none(tmp_path):
+    p = _write(tmp_path, '[[sink]]\nname = "main"\n')
+    cfg = load_config(p)
+    assert cfg.author is None
+    assert (cfg.sinks["main"].approval, cfg.sinks["main"].with_author) == ("auto", False)
+
+
+def test_approval_rejects_unknown_value(tmp_path):
+    p = _write(tmp_path, '[[sink]]\nname = "team"\napproval = "ask"\n')
+    with pytest.raises(ConfigError, match='approval must be "auto" or "manual"'):
+        load_config(p)
+
+
+def test_with_author_must_be_a_boolean(tmp_path):
+    # A top-level author is present, so only the type check can fire.
+    p = _write(tmp_path, 'author = "Ada Example"\n[[sink]]\nname = "team"\nwith_author = "yes"\n')
+    with pytest.raises(ConfigError, match=r"\[\[sink\]\] 'team': with_author must be a boolean"):
+        load_config(p)
+
+
+def test_author_must_be_a_non_empty_string(tmp_path):
+    p = _write(tmp_path, 'author = "  "\n')                 # whitespace only
+    with pytest.raises(ConfigError, match="`author` must be a non-empty string"):
+        load_config(p)
+    p2 = _write(tmp_path, 'author = 3\n')                    # not a string
+    with pytest.raises(ConfigError, match="`author` must be a non-empty string"):
+        load_config(p2)
+
+
+def test_with_author_without_top_level_author_is_an_error(tmp_path):  # Review Focus 5
+    p = tmp_path / "spine.toml"
+    p.write_text('[[sink]]\nname = "team"\nwith_author = true\n', encoding="utf-8")
+    with pytest.raises(ConfigError, match="needs a top-level author"):
+        load_config(p)

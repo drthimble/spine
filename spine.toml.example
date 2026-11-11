@@ -8,6 +8,10 @@
 # run commands from the repo root, or use absolute paths.
 db = "knowledge/spine.db"
 
+# Optional: your name as the author of this instance's chats. Only sinks with
+# `with_author = true` send it (see the team sink below); every other sink ignores it.
+# author = "Your Name"
+
 # Knowledge folders to import. Each entry: a path (folder or file) + its format.
 # A folder is scanned by the format's discovery glob (perplexity: *.md,
 # chatgpt: conversations.json, claude-code: **/*.jsonl, claude-chat: claude-export*.json,
@@ -87,6 +91,16 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # base_url = "http://192.0.2.10:8989"
 # bank     = "med"
 # tags     = ["Medical"]                  # needs [tagger] + `spine tag`
+
+# A team bank shared with others: `approval = "manual"` holds every chat back until you approve
+# it for this sink. `with_author = true` needs the top-level `author` above.
+# [[sink]]
+# name        = "team"
+# provider    = "hindsight"
+# base_url    = "http://192.0.2.10:8989"
+# bank        = "team"
+# approval    = "manual"   # only chats approved with `spine approve` reach this bank
+# with_author = true       # puts the top-level `author` into each document's context
 
 # Optional: LLM tagging (run `spine tag`, or pass --tag to run/ingest/import).
 # Computes coarse domain tags once in the Spine and caches them; sync attaches

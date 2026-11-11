@@ -29,6 +29,8 @@ class SinkConfig:
     timeout: float | None = None          # per-upsert HTTP timeout in seconds (default 120)
     tags: tuple[str, ...] = ()            # [[sink]] include-filter; empty = no filter
     include_untagged: bool = False        # with a filter: also push docs that ended up untagged
+    approval: str = "auto"                # "auto" | "manual" (only approved chats reach the sink)
+    with_author: bool = False             # render the top-level Config.author into each document
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,7 @@ class TaggerConfig:
 @dataclass(frozen=True)
 class Config:
     db: str | None = None
+    author: str | None = None             # this instance's author; sent only by with_author sinks
     knowledge: list[KnowledgeEntry] = field(default_factory=list)
     sinks: dict[str, SinkConfig] = field(default_factory=dict)   # by name, in declaration order
     tagger: TaggerConfig | None = None
@@ -89,11 +92,18 @@ def _parse_sink(i: int, s: dict) -> SinkConfig:
     if "require_tags" in s:
         raise ConfigError(f"[[sink]] {name!r}: require_tags was removed — a tags filter always "
                           f"waits for settled tags; delete the key")
+    approval = s.get("approval", "auto")
+    if approval not in ("auto", "manual"):
+        raise ConfigError(f'[[sink]] {name!r}: approval must be "auto" or "manual"')
+    with_author = s.get("with_author", False)
+    if not isinstance(with_author, bool):
+        raise ConfigError(f"[[sink]] {name!r}: with_author must be a boolean")
     return SinkConfig(name=name, provider=s.get("provider"), base_url=s.get("base_url"),
                       bank=s.get("bank"), api_key=s.get("api_key"),
                       async_sources=tuple(async_sources),
                       timeout=float(timeout) if timeout is not None else None,
-                      tags=tuple(tags), include_untagged=include_untagged)
+                      tags=tuple(tags), include_untagged=include_untagged,
+                      approval=approval, with_author=with_author)
 
 
 def load_config(path) -> Config:
@@ -118,6 +128,10 @@ def load_config(path) -> Config:
         # is cwd-independent. ([[knowledge]] paths stay as-given — see spine.toml.example.)
         q = Path(db).expanduser()
         db = str(q if q.is_absolute() else p.resolve().parent / q)
+
+    author = data.get("author")
+    if author is not None and (not isinstance(author, str) or not author.strip()):
+        raise ConfigError("`author` must be a non-empty string")
 
     knowledge: list[KnowledgeEntry] = []
     for i, entry in enumerate(data.get("knowledge", []), start=1):
@@ -147,6 +161,11 @@ def load_config(path) -> Config:
             if sink.name in sinks:
                 raise ConfigError(f"[[sink]] duplicate name {sink.name!r}")
             sinks[sink.name] = sink
+    # A sink that renders the author needs one: fail here rather than send documents nameless.
+    for sink in sinks.values():
+        if sink.with_author and author is None:
+            raise ConfigError(f'[[sink]] {sink.name!r}: with_author = true needs a top-level '
+                              f'author = "..." in spine.toml')
 
     tagger = None
     if "tagger" in data:
@@ -177,4 +196,4 @@ def load_config(path) -> Config:
             api_key=t.get("api_key"), min_confidence=float(mc), max_tags=mt,
             max_chars=mch, timeout=float(tt) if tt is not None else None)
 
-    return Config(db=db, knowledge=knowledge, sinks=sinks, tagger=tagger)
+    return Config(db=db, author=author, knowledge=knowledge, sinks=sinks, tagger=tagger)
