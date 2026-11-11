@@ -6,10 +6,10 @@ def test_init_creates_table_triggers_index_and_wal(tmp_path):
     con = log._con  # internal handle for test introspection
     tables = {r[0] for r in con.execute(
         "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
-    assert "events" in tables
+    assert {"events", "deleted_documents"} <= tables
     triggers = {r[0] for r in con.execute(
         "SELECT name FROM sqlite_master WHERE type='trigger'").fetchall()}
-    assert {"events_no_update", "events_no_delete"} <= triggers
+    assert {"events_no_update", "events_delete_only_listed"} <= triggers
     columns = {r[1] for r in con.execute("PRAGMA table_info(events)").fetchall()}
     assert "prev_id" in columns
     indexes = {r[1] for r in con.execute("PRAGMA index_list(events)").fetchall()}

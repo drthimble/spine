@@ -77,19 +77,28 @@ parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
 ## Sink path
 
 `SinkRunner.sync()` (`sink/runner.py`) is the generic engine; the provider only implements
-`Sink.upsert(doc)` (and, optionally, `Sink.render(branch, tags)`):
+`Sink.upsert(doc)` (and, optionally, `Sink.render(branch, tags)`, `Sink.finish()` and
+`Sink.delete(document_ids)` — the last one only for deleting a chat, never during sync):
 
 1. `from_offset = cursor.get(sink_name)`; capture `head = log.stats()["max_offset"]` **first**.
 2. `read(from_offset)` → the new events → their **touched** `document_id`s, **unioned** with the
    per-`(provider, namespace)` *failure retry list* (`cursor.failures_*`) so previously-failed
-   conversations are re-attempted. Sources listed in `[[sink]].async_sources` are ordered **last**
-   (a synchronous upsert must not contend with another source's background extraction).
-3. For each conversation: `events_for_document` → `enumerate_branches` → for each branch,
+   conversations are re-attempted. A chat on the delete list is dropped here (and from the retry
+   list) — it is never delivered, even while its events still exist. Sources listed in
+   `[[sink]].async_sources` are ordered **last** (a synchronous upsert must not contend with
+   another source's background extraction).
+3. For each conversation: if one of the sink's **preconditions** is not ready (see below), defer
+   it — put it on the retry list, count it in `n_deferred`, push nothing. Otherwise read its tags;
+   with a `[[sink]]` `tags` filter that it does not match, it is *excluded* (`n_excluded`, dropped
+   from the retry list). Then `events_for_document` → `enumerate_branches` → for each branch,
    `render_branch` → `Sink.upsert(SinkDocument, async_=…)` — or, if the sink has its own
    `render`, `Sink.upsert(sink.render(branch, tags), async_=…)`. On failure, add the id to the
    retry list; on success (incl. zero-branch), remove it.
 4. Advance `cursor.set(sink_name, head)` **unconditionally** — failures are tracked per-document
    (step 3), so one bad conversation never wedges the read window or re-sends the healthy ones.
+5. If the sink has `finish()`, call it once — after the cursor, so a failing `finish` re-sends
+   nothing. Its exception lands in `SyncSummary.finish_error` (`spine sync`: `FINISH FAILED`,
+   rc 2); the sink catches up on its next run.
 
 `replay()` = set the cursor to 0 and `sync()` → rebuild a fresh/empty brain from scratch.
 **Replay and incremental sync converge to the same end state** (verified) — that's the
@@ -100,6 +109,39 @@ above once per sink (declaration order, isolated — one sink's failure doesn't 
 each with its own `(provider, namespace)` cursor and tag-routing. `--sink NAME` narrows to one;
 the field/routing override flags (`--bank`, `--tags`, …) require it once more than one sink is
 defined. With no `[[sink]]` at all, a single sink is built straight from the flags.
+
+### Preconditions & the non-LLM mode
+
+A sink type declares which enrichments it depends on, as optional class attributes (read with
+`getattr`, default empty): `requires` — it cannot work without them — and `uses` — it uses them
+when they exist. The only enrichment so far is `"areas"`, the tagger's tags; `HindsightSink.uses =
+{"areas"}` (it attaches them as Hindsight tags), the radar declares nothing.
+
+`cli._preconditions_for` turns that into the list of `Precondition`s (`sink/preconditions.py`)
+the runner checks per conversation:
+
+- needed = the sink's `requires`, plus `"areas"` when the sink has a `tags` filter; used = its
+  `uses`. `"areas"` is available when `[tagger]` names a `taxonomy`.
+- Needed but not available → a config error for that sink (`sink '<name>': filters by tags but
+  no [tagger] is configured (non-LLM mode) — …`): `sync` prints it, records it as the sink's
+  `{"error": …}` in the run log, skips the sink with rc 2 and runs the others.
+- Needed or used, and available → `TagsSettled(log, tag_store, taxonomy_fp)`: ready once the
+  conversation's tags are *settled* — its tag state still matches both its content fingerprint
+  and the current taxonomy fingerprint, i.e. `spine tag` would not re-tag it (an empty tagging
+  counts). A sink that only *uses* areas waits too, so a new chat is not sent first without tags
+  and right after with them. `sync` reads the taxonomy once (`cli._taxonomy_fingerprint`); if
+  the file cannot be read, each of these sinks gets that as its error (printed, recorded,
+  skipped, rc 2) and the sinks that need nothing still run.
+- Otherwise → no preconditions; the sink receives every conversation at once.
+
+Why wait instead of pushing: the cursor advances unconditionally and tagging appends no events,
+so a conversation pushed with un-settled tags is never revisited by an incremental sync — a
+filtered sink would mis-route it for good. A deferred conversation is parked on the retry list
+(`sink_failures`, shared with failed upserts) and re-checked every run; a run that deferred
+conversations and pushed nothing warns to run `spine tag`.
+
+**Non-LLM mode** = no `[tagger]`: no sink waits, Hindsight and the radar get each conversation at
+once (without tags), and a sink with a `tags` filter is the config error above.
 
 ### Branches & the fork-doc-id
 
@@ -118,6 +160,24 @@ each with a **growth-stable** `fork_doc_id`:
 another shape renders the branch itself: `RadarSink.render` returns the branch's user turns
 without attachments (`id` = the Event's content hash, `content`, `ts`) for the news radar's
 `/intake`.
+
+## Run log
+
+Every `ingest`, `sync`, `run` and `delete` invocation writes one row into the `runs` table of the
+SSOT file (`runlog.py`, `RunLog`; mutable like the cursors, never in `events`): command, start,
+end, rc and a JSON `details` object with one key per stage that ran — `ingest` (the TOTAL
+counts), `sinks` (per `[[sink]]` name: the `SyncSummary` counts and `finish_error`, plus
+`failed` (`[document_id, reason]` pairs) and `warnings` when there are any; a sink that could not
+be resolved, or whose preconditions cannot be met, gets only `{"error": <message>}`), `delete`
+(document_id, events purged, status per sink; a preview without `--yes` records
+`{"document_id", "preview": true}`). A command that stops
+early (bad flags or sink config, strict abort, unknown chat, failed tagging) records the message
+the CLI printed as a top-level `error`; one that raises records `"<ExceptionType>: <message>"`
+and rc 1. `cli.main` writes the row around the command, so `run` (which syncs internally) is one
+entry; a row without an end is a run still going on or one that was killed. A config error is
+not recorded (the DB path may come from the config). `spine stats` prints the last run, a delete
+preview (rc 2 by design) marked `(preview)`; `export` does not dump the run log (it is
+operational state, like the cursors).
 
 ## Invariants & gotchas (read before changing things)
 
@@ -143,8 +203,15 @@ without attachments (`id` = the Event's content hash, `content`, `ts`) for the n
 - **`offset` is `INTEGER PRIMARY KEY AUTOINCREMENT`** — strictly monotonic, never reused, so a
   sink cursor's high-water-mark can never be undercut by a re-appended event (a freed offset below
   the cursor would otherwise be silently skipped).
-- **The log is append-only at the DB level** (immutability triggers reject UPDATE/DELETE). The
-  *only* way to delete/correct is `export → edit → import` into a fresh DB.
+- **The log is append-only at the DB level**: a trigger rejects every UPDATE, and DELETE passes
+  only for a chat that is on the delete list (`deleted_documents`, next to `events`) first.
+  Deletion is per whole chat — `prev_id` chains never cross a chat, so no other chain breaks — and
+  a listed chat is never appended again, even when a later export brings it back grown (ingest
+  counts those events as `n_deleted`). `spine delete` (`delete.py`) works in a fixed order —
+  list the chat with the ids of all its branch documents, delete those in every sink with a
+  `delete` hook, purge the events, drop orphaned tags — so a run that stops halfway (a sink
+  down) is resumed by running it again: the stored branch ids are reused after the events are
+  gone. Correcting events still means `export → edit → import` into a fresh DB.
 - **`SyncSummary.n_conversations`** = conversations *processed* this run (new + retried
   failures); **`n_items`** = branch documents upserted (they differ when a conversation has
   forks, and a retried-only run has `n_new_events == 0` but `n_conversations > 0`).

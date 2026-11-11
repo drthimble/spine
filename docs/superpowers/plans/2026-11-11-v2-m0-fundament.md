@@ -522,7 +522,7 @@ rc 2); mit `--yes` gegen einen Sink, der auf eine **Test-Bank** zeigt; danach di
 erneut einlesen.
 Expected: `n_deleted > 0`, `spine docs --match <titel>` findet den Chat nicht mehr.
 
-- [ ] **Step 5: Test-Bank in Hindsight (Nutzer auf dem Mini)**
+- [ ] **Step 5: Test-Bank in Hindsight (Nutzer, auf dem Laptop mit eigener Hindsight-Instanz; Anleitung: `2026-11-11-v2-m0-step5-runbook.md`)**
 
 (a) Für jede `branch_id` aus Step 4 liefert `GET …/banks/<test-bank>/documents/<id>` 404.
 (b) Ein Dokument in eine Wegwerf-Bank schicken, Extraktion abwarten, mit gleichem Inhalt und anderen

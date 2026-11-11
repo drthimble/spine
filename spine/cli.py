@@ -6,16 +6,32 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from spine.config import Config, ConfigError, SinkConfig, load_config, resolve_routing
+from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
-from spine.log import EventLog
+from spine.log import EventLog, document_title
 from spine.normalizer import NORMALIZERS
+from spine.runlog import RunLog
 from spine.schema import NormalizationError
 from spine.sink import CursorStore, SINK_BUILDERS, SinkRunner
+from spine.sink.preconditions import Precondition, TagsSettled
 from spine.tagger import LLMClassifier, TagRunner, TagStore, load_taxonomy
 
 DEFAULT_DB = "knowledge/spine.db"
 DEFAULT_CONFIG = "spine.toml"
+
+# Commands that write one run record each. `main` records it, so `run` (which calls sync
+# internally) still yields exactly one entry; the commands put their counts into
+# args._run_details, one key per stage that ran ("ingest", "sinks", "delete").
+_RECORDED_COMMANDS = ("ingest", "sync", "run", "delete")
+_INGEST_COUNTS = ("n_files", "n_new", "n_duplicate", "n_skipped", "n_rejected", "n_deleted")
+
+
+def _error(args, message: str) -> int:
+    """Print a command's error and keep it as the run's `error` for the run log; returns rc 2."""
+    print(message)
+    args._run_details["error"] = message
+    return 2
 
 
 def _resolve_config(args) -> Config | None:
@@ -54,8 +70,7 @@ def _ingest_entries(args, log) -> int:
     entry from config. Returns an rc (0 ok, 2 misconfig). Prints a per-entry report."""
     if args.path is not None:
         if args.source is None:
-            print("ingest: --source is required when a path is given")
-            return 2
+            return _error(args, "ingest: --source is required when a path is given")
         entries = [(args.path, args.source)]
     else:
         misused = []
@@ -64,15 +79,14 @@ def _ingest_entries(args, log) -> int:
         if getattr(args, "ingested_at", None) is not None:
             misused.append("--ingested-at")
         if misused:
-            print(f"ingest: {' and '.join(misused)} only applies to a single explicit path "
-                  f"— use: spine ingest <path> --source NAME [--ingested-at WHEN]. "
-                  f"Omit it to ingest every [[knowledge]] entry from config.")
-            return 2
+            return _error(args, f"ingest: {' and '.join(misused)} only applies to a single "
+                                f"explicit path — use: spine ingest <path> --source NAME "
+                                f"[--ingested-at WHEN]. Omit it to ingest every [[knowledge]] "
+                                f"entry from config.")
         cfg = getattr(args, "_config", None)
         if cfg is None or not cfg.knowledge:
-            print("ingest: no path given and no [[knowledge]] entries in config "
-                  "(create spine.toml, pass --config, or give a path + --source)")
-            return 2
+            return _error(args, "ingest: no path given and no [[knowledge]] entries in config "
+                                "(create spine.toml, pass --config, or give a path + --source)")
         entries = [(e.path, e.format) for e in cfg.knowledge]
 
     now = None
@@ -81,18 +95,19 @@ def _ingest_entries(args, log) -> int:
         try:
             now = _parse_ingested_at(raw_now)
         except ValueError:
-            print(f"ingest: invalid --ingested-at {raw_now!r} (use YYYY-MM-DD or ISO-8601)")
-            return 2
+            return _error(args, f"ingest: invalid --ingested-at {raw_now!r} "
+                                f"(use YYYY-MM-DD or ISO-8601)")
 
     total = IngestSummary()
     for path, source in entries:
         try:
             s = ingest_path(path, source=source, log=log, strict=args.strict, now=now)
         except NormalizationError as exc:
-            print(f"strict abort [{source} {path}]: {exc}")
-            return 2
+            _record_ingest(args, total)          # the entries ingested before the abort
+            return _error(args, f"strict abort [{source} {path}]: {exc}")
         print(f"  [{source}] {path}: n_files={s.n_files} n_new={s.n_new} "
-              f"n_duplicate={s.n_duplicate} n_skipped={s.n_skipped} n_rejected={s.n_rejected}")
+              f"n_duplicate={s.n_duplicate} n_deleted={s.n_deleted} n_skipped={s.n_skipped} "
+              f"n_rejected={s.n_rejected}")
         for fpath, reason in s.rejected:
             print(f"    REJECTED {fpath}: {reason}")
         if args.error_log and s.rejected:
@@ -102,11 +117,18 @@ def _ingest_entries(args, log) -> int:
         total.n_files += s.n_files
         total.n_new += s.n_new
         total.n_duplicate += s.n_duplicate
+        total.n_deleted += s.n_deleted
         total.n_skipped += s.n_skipped
         total.n_rejected += s.n_rejected
     print(f"TOTAL n_files={total.n_files} n_new={total.n_new} "
-          f"n_duplicate={total.n_duplicate} n_skipped={total.n_skipped} n_rejected={total.n_rejected}")
+          f"n_duplicate={total.n_duplicate} n_deleted={total.n_deleted} "
+          f"n_skipped={total.n_skipped} n_rejected={total.n_rejected}")
+    _record_ingest(args, total)
     return 0
+
+
+def _record_ingest(args, total: IngestSummary) -> None:
+    args._run_details["ingest"] = {k: getattr(total, k) for k in _INGEST_COUNTS}
 
 
 def _cmd_ingest(args) -> int:
@@ -120,22 +142,22 @@ def _cmd_ingest(args) -> int:
 
 def _cmd_export(args) -> int:
     log = EventLog(_resolve_db(args))
-    n = export_jsonl(log, args.out)
+    n_events, n_deleted = export_jsonl(log, args.out)
     log.close()
-    print(f"exported={n} -> {args.out}")
+    print(f"exported events={n_events} deleted={n_deleted} -> {args.out}")
     return 0
 
 
 def _cmd_import(args) -> int:
     log = EventLog(_resolve_db(args))
     try:
-        n = import_jsonl(log, args.path)
+        n_events, n_deleted = import_jsonl(log, args.path)
     except NormalizationError as exc:
         print(f"import failed: {exc}")
         log.close()
         return 2
     log.close()
-    print(f"imported={n} -> {_resolve_db(args)}")
+    print(f"imported events={n_events} deleted={n_deleted} -> {_resolve_db(args)}")
     if getattr(args, "tag", False):
         return _run_tagging(args, force=False)
     return 0
@@ -150,9 +172,9 @@ def _build_sink(args):
 _SINK_OVERRIDE_FLAGS = {
     "provider": "--provider", "base_url": "--base-url", "bank": "--bank",
     "api_key": "--api-key", "timeout": "--timeout", "tags": "--tags",
-    "require_tags": "--require-tags", "include_untagged": "--include-untagged",
+    "include_untagged": "--include-untagged",
 }
-_SINK_BOOL_FLAGS = {"require_tags", "include_untagged"}   # store_true (default False); rest default None
+_SINK_BOOL_FLAGS = {"include_untagged"}   # store_true (default False); rest default None
 
 
 def _flag_given(name: str, value) -> bool:
@@ -169,8 +191,9 @@ def _sink_flag_snapshot(args) -> dict:
     return {n: getattr(args, n, None) for n in _SINK_OVERRIDE_FLAGS}
 
 
-def _select_sinks(args) -> tuple[list[SinkConfig], int | None]:
+def _select_sinks(args, cmd: str = "sync") -> tuple[list[SinkConfig], int | None]:
     """Decide which sink(s) this invocation targets. Returns (sinks, rc): on error rc is 2.
+    `cmd` prefixes the error messages (`sync` also serves `run`).
     With [[sink]] config: --sink NAME picks one, else fan out to all; the override flags require
     --sink when >1 sink is defined (they can't sensibly apply to all at once). With no [[sink]]
     config: synthesize a single sink from flags (the no-config 'small usage' path)."""
@@ -180,39 +203,40 @@ def _select_sinks(args) -> tuple[list[SinkConfig], int | None]:
 
     if not cfg_sinks:
         if name is not None:
-            print(f"sync: --sink {name!r} given but no [[sink]] is defined "
-                  f"(add a [[sink]] to spine.toml, or drop --sink and pass sink flags)")
-            return [], 2
+            return [], _error(args, f"{cmd}: --sink {name!r} given but no [[sink]] is defined "
+                                    f"(add a [[sink]] to spine.toml, or drop --sink and pass "
+                                    f"sink flags)")
         return [SinkConfig(name="(flags)")], None     # everything comes from flags
 
     if name is not None:
         chosen = [s for s in cfg_sinks if s.name == name]
         if not chosen:
-            print(f"sync: unknown --sink {name!r}; defined: "
-                  f"{', '.join(s.name for s in cfg_sinks)}")
-            return [], 2
+            return [], _error(args, f"{cmd}: unknown --sink {name!r}; defined: "
+                                    f"{', '.join(s.name for s in cfg_sinks)}")
         return chosen, None
 
     if len(cfg_sinks) > 1:
         snap = _sink_flag_snapshot(args)
         used = [lbl for n, lbl in _SINK_OVERRIDE_FLAGS.items() if _flag_given(n, snap[n])]
         if used:
-            print(f"sync: {', '.join(used)} require --sink NAME when multiple sinks are defined "
-                  f"({len(cfg_sinks)}: {', '.join(s.name for s in cfg_sinks)})")
-            return [], 2
+            return [], _error(args, f"{cmd}: {', '.join(used)} require --sink NAME when multiple "
+                                    f"sinks are defined ({len(cfg_sinks)}: "
+                                    f"{', '.join(s.name for s in cfg_sinks)})")
     return cfg_sinks, None
 
 
-def _resolve_one_sink(args, sink: SinkConfig, flags: dict) -> int | None:
+def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") -> str | None:
     """Resolve provider/base_url/bank/api_key/timeout/routing for ONE sink (precedence
     flag > this sink's config) and write them onto args for _build_sink + SinkRunner. Returns
-    rc 2 if a required field (provider/base_url/bank) is unresolved or the routing invariant is
-    violated, else None. In fan-out the override flags are gated out (so they're empty here and
-    `pick` falls through to the sink's config)."""
+    the error message (not yet printed; the caller prints and records it) if a required field
+    (provider/base_url/bank) is unresolved or the routing invariant is violated, else None. In
+    fan-out the override flags are gated out (so they're empty here and `pick` falls through to
+    the sink's config)."""
     def pick(key, attr):
         fv = flags[key]
         return fv if fv is not None else getattr(sink, attr)
 
+    args.sink_name = sink.name               # names the sink in later error messages
     args.provider = pick("provider", "provider")
     args.base_url = pick("base_url", "base_url")
     args.bank = pick("bank", "bank")
@@ -224,24 +248,19 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict) -> int | None:
     missing = [n for n, v in (("provider", args.provider), ("base-url", args.base_url),
                               ("bank", args.bank)) if v is None]
     if missing:
-        print(f"sync: missing required sink config: {', '.join(missing)} "
-              f"(set [[sink]] in spine.toml or pass --{missing[0]})")
-        return 2
+        return (f"{cmd}: missing required sink config: {', '.join(missing)} "
+                f"(set [[sink]] in spine.toml or pass --{missing[0]})")
     if args.provider not in SINK_BUILDERS:
-        print(f"sync: unknown sink provider {args.provider!r}; "
-              f"valid: {', '.join(sorted(SINK_BUILDERS))}")
-        return 2
+        return (f"{cmd}: unknown sink provider {args.provider!r}; "
+                f"valid: {', '.join(sorted(SINK_BUILDERS))}")
 
-    # Routing keys (flag > config), then enforce the invariant + compute effective require_tags.
+    # Routing keys (flag > config), then enforce the invariant.
     tags = tuple(flags["tags"]) if flags["tags"] is not None else tuple(sink.tags)
     include_untagged = bool(flags["include_untagged"]) or sink.include_untagged
-    merged_require = True if flags["require_tags"] else sink.require_tags   # flag only forces ON
     try:
-        args.tags, args.require_tags, args.include_untagged = resolve_routing(
-            tags, merged_require, include_untagged)
+        args.tags, args.include_untagged = resolve_routing(tags, include_untagged)
     except ConfigError as exc:
-        print(f"sync: {exc}")
-        return 2
+        return f"{cmd}: {exc}"
     return None
 
 
@@ -255,6 +274,7 @@ def _cmd_sync(args) -> int:
     cursor = CursorStore(db)
     tag_store = TagStore(db)
     min_conf, max_tags = _resolve_tagger_read_knobs(args)
+    taxonomy_fp, taxonomy_error = _taxonomy_fingerprint(args)    # read once for every sink
     multi = len(sinks) > 1
 
     def _progress(i, n, document_id, items):
@@ -265,9 +285,16 @@ def _cmd_sync(args) -> int:
     for sink_cfg in sinks:
         if multi:                            # attribute output to the sink when fanning out
             print(f"--- sink: {sink_cfg.name} ---")
-        rc = _resolve_one_sink(args, sink_cfg, flags)
-        if rc is not None:
-            overall_rc = rc                  # report + keep going so one bad sink can't block others
+        error = _resolve_one_sink(args, sink_cfg, flags)
+        if error is None:
+            sink = _build_sink(args)
+            preconditions, error = _preconditions_for(args, sink, log, tag_store,
+                                                      taxonomy_fp=taxonomy_fp,
+                                                      taxonomy_error=taxonomy_error)
+        if error is not None:
+            print(error)
+            args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": error}
+            overall_rc = 2                   # report + keep going so one bad sink can't block others
             continue
         # The cursor is keyed by (provider, bank), not sink name — so two sinks pointing at the
         # same provider+bank share one cursor/retry set, and the second would process nothing.
@@ -278,14 +305,22 @@ def _cmd_sync(args) -> int:
                   f"likely projects nothing for it (give it a distinct bank)")
         else:
             seen_targets[target] = sink_cfg.name
-        sink = _build_sink(args)
         runner = SinkRunner(log, cursor, sink, sink_name=args.provider, progress=_progress,
                             async_sources=set(args.async_sources),
                             tag_store=tag_store, tag_min_confidence=min_conf, tag_max_tags=max_tags,
-                            require_tags=args.require_tags, tags_filter=args.tags,
-                            include_untagged=args.include_untagged,
-                            tag_taxonomy_fp=_resolve_taxonomy_fp(args) if args.require_tags else None)
+                            preconditions=preconditions, tags_filter=args.tags,
+                            include_untagged=args.include_untagged)
         summary = runner.replay() if args.replay else runner.sync()
+        counts = {
+            "n_new_events": summary.n_new_events, "n_conversations": summary.n_conversations,
+            "n_items": summary.n_items, "n_deferred": summary.n_deferred,
+            "n_excluded": summary.n_excluded, "n_failed": summary.n_failed,
+            "finish_error": summary.finish_error}
+        if summary.failed:
+            counts["failed"] = [[document_id, reason] for document_id, reason in summary.failed]
+        if summary.warnings:
+            counts["warnings"] = list(summary.warnings)
+        args._run_details.setdefault("sinks", {})[sink_cfg.name] = counts
         print(f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
               f"items={summary.n_items} deferred={summary.n_deferred} "
               f"excluded={summary.n_excluded} failed={summary.n_failed}")
@@ -295,10 +330,102 @@ def _cmd_sync(args) -> int:
             print(f"  FAILED {document_id}: {reason}")
         if summary.n_failed:
             overall_rc = 2
+        if summary.finish_error is not None:
+            print(f"  FINISH FAILED: {summary.finish_error}")
+            overall_rc = 2
     tag_store.close()
     cursor.close()
     log.close()
     return overall_rc
+
+
+def _cmd_delete(args) -> int:
+    """Delete one whole chat from the SSOT and from every targeted sink that can delete. Without
+    --yes only a preview is printed (rc 2). A run that failed halfway is resumed by re-running."""
+    cfg = getattr(args, "_config", None)
+    if cfg is None or not cfg.sinks:
+        return _error(args, "delete: no [[sink]] is defined; add every sink the chat was synced "
+                            "to in spine.toml (or pass --config) so it is deleted there too")
+    sink_cfgs, rc = _select_sinks(args, cmd="delete")
+    if rc is not None:
+        return rc
+    flags = _sink_flag_snapshot(args)
+    sinks: list[tuple[str, object]] = []
+    for sink_cfg in sink_cfgs:
+        error = _resolve_one_sink(args, sink_cfg, flags, cmd="delete")
+        if error is not None:
+            return _error(args, error)       # nothing is touched until every sink resolves
+        sinks.append((sink_cfg.name, _build_sink(args)))
+
+    db = _resolve_db(args)
+    log = EventLog(db)
+    tag_store = TagStore(db)
+    try:
+        if not args.yes:
+            rc = _preview_delete(args.document_id, log, sinks)
+            args._run_details["delete"] = {"document_id": args.document_id, "preview": True}
+            return rc
+        report = delete_document(args.document_id, log=log, sinks=sinks,
+                                 deleted_at=datetime.now(timezone.utc).isoformat(),
+                                 tag_store=tag_store)
+    except (LookupError, RuntimeError) as exc:
+        return _error(args, f"delete: {exc}")
+    finally:
+        tag_store.close()
+        log.close()
+    args._run_details["delete"] = {"document_id": report.document_id,
+                                   "n_events_purged": report.n_events_purged,
+                                   "sinks": dict(report.sinks)}
+    print(f"{report.document_id}: events_purged={report.n_events_purged} "
+          f"branches={len(report.branch_ids)}")
+    for name, status in report.sinks.items():
+        print(f"  {name}: {status}")
+    if not report.ok:
+        print("re-run with --yes to retry the failed sinks (the chat stays on the delete list)")
+        return 2
+    untouched = _untouched_deleting_sinks(args, cfg, flags, {name for name, _ in sinks})
+    if untouched:
+        print(f"not touched: {', '.join(untouched)} — re-run without --sink to delete there too")
+    return 0
+
+
+def _untouched_deleting_sinks(args, cfg: Config, flags: dict, touched: set[str]) -> list[str]:
+    """The configured sinks outside `touched` (a --sink run) that could have deleted the chat.
+    A sink whose config does not resolve is left out: it cannot be built to tell."""
+    names = []
+    for sink_cfg in cfg.sinks.values():
+        if sink_cfg.name in touched:
+            continue
+        if (_resolve_one_sink(args, sink_cfg, flags, cmd="delete") is None
+                and hasattr(_build_sink(args), "delete")):
+            names.append(sink_cfg.name)
+    return names
+
+
+def _preview_delete(document_id: str, log: EventLog, sinks: list[tuple[str, object]]) -> int:
+    refuse_v1_database(log)                                  # RuntimeError, like delete_document
+    branch_ids = branch_ids_to_delete(document_id, log)      # LookupError for an unknown chat
+    events = log.events_for_document(document_id)
+    print(f"document: {document_id}")
+    if events:
+        print(f"title: {document_title(events[0].meta, events[0].content)}")
+    if log.is_deleted(document_id):
+        print("already deleted, will retry sink deletions")
+    print(f"events: {len(events)}")
+    print(f"branches: {len(branch_ids)}")
+    print("sinks: " + ", ".join(name if hasattr(sink, "delete") else f"{name} (cannot delete)"
+                                for name, sink in sinks))
+    print("re-run with --yes to delete")
+    return 2
+
+
+def _cmd_docs(args) -> int:
+    log = EventLog(_resolve_db(args))
+    infos = log.document_overview(match=args.match, source=args.source)
+    log.close()
+    for i in infos:
+        print(f"{i.document_id}  {i.source}  {i.last_ts}  {i.n_events}  {i.title}")
+    return 0
 
 
 def _cmd_run(args) -> int:
@@ -329,15 +456,46 @@ def _resolve_tagger_read_knobs(args) -> tuple[float, int | None]:
     return t.min_confidence, t.max_tags
 
 
-def _resolve_taxonomy_fp(args) -> str | None:
-    """Current taxonomy fingerprint for the sink's settled-check (only consulted when require_tags
-    is active). None when no [tagger] taxonomy is configured — the runner then defers everything
-    and warns (see SinkRunner)."""
+def _taxonomy_fingerprint(args) -> tuple[str | None, str | None]:
+    """The [tagger] taxonomy's fingerprint as (fingerprint, error); (None, None) when no taxonomy
+    is configured. A file that cannot be read gives the error message (not yet printed) instead:
+    every sink that needs or uses areas reports it as its own error, the others still run."""
     cfg = getattr(args, "_config", None)
-    t = cfg.tagger if cfg is not None else None
-    if t is None or t.taxonomy is None:
-        return None
-    return load_taxonomy(t.taxonomy).fingerprint
+    tagger = cfg.tagger if cfg is not None else None
+    if tagger is None or tagger.taxonomy is None:
+        return None, None
+    try:
+        return load_taxonomy(tagger.taxonomy).fingerprint, None
+    except (OSError, UnicodeDecodeError) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
+        return None, f"the [tagger] taxonomy {tagger.taxonomy!r} cannot be read ({reason})"
+
+
+def _preconditions_for(args, sink, log: EventLog, tag_store: TagStore, *,
+                       taxonomy_fp: str | None,
+                       taxonomy_error: str | None) -> tuple[list[Precondition], str | None]:
+    """The preconditions SinkRunner checks for this (built) sink, or an error message (not yet
+    printed). Needed = the sink type's `requires`, plus "areas" when a tags filter is set; used =
+    its `uses`. "areas" is available when [tagger] names a taxonomy. A needed but unavailable
+    enrichment is the non-LLM-mode config error; a needed or used, available one becomes a
+    precondition (a sink that only uses it waits too, so a chat is not sent without and right
+    after with it). Without a [tagger], a sink that only uses areas pushes at once.
+    `taxonomy_fp`/`taxonomy_error` come from _taxonomy_fingerprint, read once per sync."""
+    needed = set(getattr(sink, "requires", frozenset()))
+    if args.tags:
+        needed.add("areas")
+    used = set(getattr(sink, "uses", frozenset()))
+    cfg = getattr(args, "_config", None)
+    tagger = cfg.tagger if cfg is not None else None
+    areas_available = tagger is not None and tagger.taxonomy is not None
+    if "areas" in needed and not areas_available:
+        return [], (f"sink {args.sink_name!r}: filters by tags but no [tagger] is configured "
+                    f"(non-LLM mode) — remove the tags filter or configure [tagger]")
+    if "areas" in needed | used and areas_available:
+        if taxonomy_error is not None:
+            return [], f"sink {args.sink_name!r}: {taxonomy_error}"
+        return [TagsSettled(log, tag_store, taxonomy_fp)], None
+    return [], None
 
 
 def _fill_tagger_args(args) -> int | None:
@@ -364,9 +522,8 @@ def _fill_tagger_args(args) -> int | None:
     missing = [n for n, v in (("taxonomy", args.taxonomy), ("base-url", args.tagger_base_url),
                               ("model", args.tagger_model)) if v is None]
     if missing:
-        print(f"tag: missing required tagger config: {', '.join(missing)} "
-              f"(set [tagger] in spine.toml or pass --{missing[0]})")
-        return 2
+        return _error(args, f"tag: missing required tagger config: {', '.join(missing)} "
+                            f"(set [tagger] in spine.toml or pass --{missing[0]})")
     return None
 
 
@@ -397,11 +554,15 @@ def _run_tagging(args, *, force: bool) -> int:
     summary = runner.run(now=now)
     store.close()
     log.close()
-    print(f"total={summary.n_total} tagged={summary.n_tagged} "
-          f"skipped={summary.n_skipped} failed={summary.n_failed}")
+    totals = (f"total={summary.n_total} tagged={summary.n_tagged} "
+              f"skipped={summary.n_skipped} failed={summary.n_failed}")
+    print(totals)
     for document_id, reason in summary.failed:
         print(f"  FAILED {document_id}: {reason}")
-    return 2 if summary.n_failed else 0
+    if summary.n_failed:
+        args._run_details["error"] = f"tag: {totals}"
+        return 2
+    return 0
 
 
 def _prune_tags(args) -> int:
@@ -422,11 +583,40 @@ def _cmd_tag(args) -> int:
 
 
 def _cmd_stats(args) -> int:
-    log = EventLog(_resolve_db(args))
+    db = _resolve_db(args)
+    log = EventLog(db)
     st = log.stats()
     log.close()
+    runlog = RunLog(db)
+    last = runlog.last()
+    runlog.close()
     print(f"count={st['count']} max_offset={st['max_offset']} sources={st['sources']}")
+    if last:
+        run = last[0]
+        # A delete preview ends with rc 2 by design; mark it so it does not read as a failure.
+        preview = " (preview)" if run.details.get("delete", {}).get("preview") else ""
+        print(f"last_run: {run.command} {run.started_at} rc={run.rc}{preview}")
+    else:
+        print("last_run: none")
     return 0
+
+
+def _run_recorded(args) -> int:
+    """Run the command with one run record around it. A run that ends with rc 2 is recorded
+    like any other; one that raises is recorded with rc 1 (what the process exits with) and the
+    exception as its `error`."""
+    runlog = RunLog(_resolve_db(args))
+    run_id = runlog.start(args.cmd, datetime.now(timezone.utc).isoformat())
+    rc = 1
+    try:
+        rc = args.func(args)
+        return rc
+    except BaseException as exc:
+        args._run_details["error"] = f"{type(exc).__name__}: {exc}"
+        raise
+    finally:
+        runlog.finish(run_id, datetime.now(timezone.utc).isoformat(), rc, args._run_details)
+        runlog.close()
 
 
 def main(argv=None) -> int:
@@ -446,10 +636,8 @@ def main(argv=None) -> int:
 
     def add_routing_opts(sp):
         sp.add_argument("--tags", action="append", default=None, metavar="TAG",
-                        help="push only conversations with this tag (repeatable; implies "
-                             "--require-tags)")
-        sp.add_argument("--require-tags", action="store_true",
-                        help="defer a conversation until its tags are settled (tagged AND current)")
+                        help="push only conversations with this tag (repeatable; waits until "
+                             "their tags are settled; needs [tagger])")
         sp.add_argument("--include-untagged", action="store_true",
                         help="with --tags: also push conversations that ended up untagged")
 
@@ -514,6 +702,25 @@ def main(argv=None) -> int:
     add_common(pr)
     pr.set_defaults(func=_cmd_run)
 
+    pd = sub.add_parser("delete", help="delete one whole chat from the SSOT and every sink")
+    pd.add_argument("document_id", help="the chat's document_id (find it with `spine docs`)")
+    pd.add_argument("--yes", action="store_true",
+                    help="really delete (without it: only a preview, rc 2)")
+    pd.add_argument("--sink", default=None, metavar="NAME",
+                    help="delete from just this [[sink]] (default: every defined sink)")
+    add_common(pd)
+    # delete takes no sink override flags: every attribute _sink_flag_snapshot reads starts
+    # empty, so _resolve_one_sink resolves each sink from its [[sink]] table alone.
+    pd.set_defaults(func=_cmd_delete,
+                    **{n: (False if n in _SINK_BOOL_FLAGS else None) for n in _SINK_OVERRIDE_FLAGS})
+
+    pc = sub.add_parser("docs", help="list chats: document_id, source, last ts, events, title")
+    pc.add_argument("--match", default=None, metavar="TEXT",
+                    help="only chats whose title or document_id contains TEXT (any case)")
+    pc.add_argument("--source", default=None, choices=sorted(NORMALIZERS))
+    add_common(pc)
+    pc.set_defaults(func=_cmd_docs)
+
     pt = sub.add_parser("tag", help="classify stale conversations into domain tags")
     pt.add_argument("--taxonomy", default=None, help="path to the tag-list text file")
     pt.add_argument("--base-url", default=None, help="OpenAI-compatible LLM base URL")
@@ -535,4 +742,7 @@ def main(argv=None) -> int:
     except ConfigError as exc:
         print(f"config error: {exc}")
         return 2
+    args._run_details = {}
+    if args.cmd in _RECORDED_COMMANDS:
+        return _run_recorded(args)
     return args.func(args)

@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, Iterator
 
 from spine.schema import Event
 
+# The delete list sits next to `events`: DELETE on `events` is only allowed for a chat that is
+# listed here first, UPDATE stays forbidden. Listed chats are never appended again.
 _DDL = """
 CREATE TABLE IF NOT EXISTS events (
   offset         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -26,12 +29,42 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE INDEX IF NOT EXISTS idx_document ON events(document_id, offset);
 CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events
   BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
-CREATE TRIGGER IF NOT EXISTS events_no_delete BEFORE DELETE ON events
+CREATE TABLE IF NOT EXISTS deleted_documents (
+  document_id TEXT PRIMARY KEY,
+  branch_ids  TEXT NOT NULL,   -- JSON array: branch document ids at deletion time
+  deleted_at  TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS events_delete_only_listed BEFORE DELETE ON events
+  WHEN NOT EXISTS (SELECT 1 FROM deleted_documents WHERE document_id = OLD.document_id)
   BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;
 """
 
 _COLUMNS = ("offset", "id", "source", "document_id", "prev_id", "role", "content",
             "ts", "ts_source", "ingested_at", "meta", "schema_version")
+
+
+@dataclass(frozen=True)
+class DeletedDocument:
+    document_id: str
+    branch_ids: tuple[str, ...]
+    deleted_at: str
+
+
+@dataclass(frozen=True)
+class DocumentInfo:
+    """One chat in the overview `spine docs` prints (to find a document_id)."""
+    document_id: str
+    source: str
+    title: str
+    n_events: int
+    last_ts: str
+
+
+def document_title(meta: dict, content: str) -> str:
+    """A chat's display title from its first event: meta["title"], else the first 60 characters
+    of the content. Whitespace runs collapse to one space so the title fits on one line."""
+    title = " ".join(str(meta.get("title") or "").split())
+    return title or " ".join(content.split())[:60]
 
 
 class EventLog:
@@ -49,6 +82,8 @@ class EventLog:
     def append(self, events: Iterable[Event]) -> int:
         new = 0
         for ev in events:
+            if self.is_deleted(ev.document_id):
+                continue  # a deleted chat stays deleted, even when a later export brings it back
             cur = self._con.execute(
                 "INSERT OR IGNORE INTO events "
                 "(id, source, document_id, prev_id, role, content, ts, ts_source, "
@@ -60,6 +95,48 @@ class EventLog:
             new += cur.rowcount  # 1 if inserted, 0 if ignored
         self._con.commit()
         return new
+
+    def mark_deleted(self, document_id: str, branch_ids: list[str], deleted_at: str) -> None:
+        """Put a chat on the delete list. Idempotent: an existing entry stays unchanged, so a
+        resumed deletion keeps the branch ids recorded while the events still existed."""
+        self._con.execute(
+            "INSERT OR IGNORE INTO deleted_documents (document_id, branch_ids, deleted_at) "
+            "VALUES (?,?,?)",
+            (document_id, json.dumps(list(branch_ids)), deleted_at),
+        )
+        self._con.commit()
+
+    def get_deleted(self, document_id: str) -> DeletedDocument | None:
+        row = self._con.execute(
+            "SELECT document_id, branch_ids, deleted_at FROM deleted_documents "
+            "WHERE document_id = ?", (document_id,)).fetchone()
+        return None if row is None else _row_to_deleted(row)
+
+    def is_deleted(self, document_id: str) -> bool:
+        return self._con.execute(
+            "SELECT 1 FROM deleted_documents WHERE document_id = ?",
+            (document_id,)).fetchone() is not None
+
+    def deleted_documents(self) -> list[DeletedDocument]:
+        cur = self._con.execute(
+            "SELECT document_id, branch_ids, deleted_at FROM deleted_documents "
+            "ORDER BY deleted_at, document_id")
+        return [_row_to_deleted(row) for row in cur]
+
+    def has_v1_delete_trigger(self) -> bool:
+        """True for a V1 SSOT opened directly: it still carries V1's unconditional DELETE
+        trigger next to the V2 one, so no chat can be purged from it."""
+        return self._con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'events_no_delete'"
+        ).fetchone() is not None
+
+    def purge_document(self, document_id: str) -> int:
+        """Delete all events of a listed chat; returns how many. For an unlisted chat the
+        trigger raises sqlite3.IntegrityError and nothing is deleted."""
+        # `with` rolls back on failure; a failed DELETE would otherwise keep the write lock.
+        with self._con:
+            cur = self._con.execute("DELETE FROM events WHERE document_id = ?", (document_id,))
+        return cur.rowcount
 
     def _row_to_event(self, row) -> Event:
         d = dict(zip(_COLUMNS, row))
@@ -82,6 +159,30 @@ class EventLog:
             "SELECT DISTINCT document_id FROM events ORDER BY document_id")
         return [r[0] for r in cur]
 
+    def document_overview(self, match: str | None = None,
+                          source: str | None = None) -> list[DocumentInfo]:
+        """One DocumentInfo per chat, newest activity (last_ts) first. `match` keeps the chats
+        whose title or document_id contains it (case-insensitive); `source` keeps one source."""
+        sql = ("SELECT e.document_id, e.source, e.meta, e.content, d.n, d.last_ts "
+               "FROM (SELECT document_id, MIN(offset) AS first_offset, COUNT(*) AS n, "
+               "             MAX(ts) AS last_ts FROM events GROUP BY document_id) AS d "
+               "JOIN events AS e ON e.offset = d.first_offset")
+        params: list = []
+        if source is not None:
+            sql += " WHERE e.source = ?"
+            params.append(source)
+        infos = [DocumentInfo(document_id, src, document_title(json.loads(meta), content),
+                              n, last_ts)
+                 for document_id, src, meta, content, n, last_ts in
+                 self._con.execute(sql, params)]
+        if match is not None:
+            needle = match.casefold()
+            infos = [i for i in infos
+                     if needle in i.title.casefold() or needle in i.document_id.casefold()]
+        infos.sort(key=lambda i: i.document_id)               # stable tie-break for equal last_ts
+        infos.sort(key=lambda i: i.last_ts, reverse=True)
+        return infos
+
     def event_ids_for_document(self, document_id: str) -> list[str]:
         cur = self._con.execute(
             "SELECT id FROM events WHERE document_id = ? ORDER BY offset", (document_id,))
@@ -101,3 +202,8 @@ class EventLog:
         sources = {r[0]: r[1] for r in self._con.execute(
             "SELECT source, COUNT(*) FROM events GROUP BY source").fetchall()}
         return {"count": count, "max_offset": max_off, "sources": sources}
+
+
+def _row_to_deleted(row) -> DeletedDocument:
+    document_id, branch_ids, deleted_at = row
+    return DeletedDocument(document_id, tuple(json.loads(branch_ids)), deleted_at)

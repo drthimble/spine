@@ -51,13 +51,15 @@ recall) lives inside the brains. The Spine only normalizes, stores, and moves da
 | Module | Responsibility |
 |---|---|
 | `spine/schema.py` | Canonical `Event`/`RawEvent`; content-hash identity (a `prev_id` **hash-chain**); `document_id` anchor; NFC normalization; `finalize`, `validate_event`. |
-| `spine/log.py` | `EventLog` — append-only SQLite SSOT. `append` (idempotent), `read(from_offset)`, `events_for_document`, `stats`. WAL + immutability triggers. |
+| `spine/log.py` | `EventLog` — append-only SQLite SSOT. `append` (idempotent; skips chats on the delete list), `read(from_offset)`, `events_for_document`, `document_overview` (one line per chat for `spine docs`), `stats`; delete list `mark_deleted` / `deleted_documents` / `purge_document`. WAL + immutability triggers (DELETE only for listed chats). |
+| `spine/runlog.py` | `RunLog` — one row per `ingest` / `sync` / `run` / `delete` invocation in the SSOT file (`runs`: start, end, rc, per-stage and per-sink counts as JSON), so status is readable without the CLI output; `spine stats` prints the last run. |
+| `spine/delete.py` | `delete_document` — removes one whole chat: delete list → every sink with a `delete` hook → purge events → prune tags; returns a `DeleteReport` with one status per sink. Re-running resumes a failed deletion. |
 | `spine/normalizer/` | `base.py` = `Normalizer` Protocol; `perplexity.py` / `chatgpt.py` / `claude_code.py` = the per-source impls; `__init__.py` = `NORMALIZERS` registry. |
 | `spine/ingest.py` | Generic ingest engine: drives a normalizer, threads `prev_id` per file, per-file atomicity, idempotent append. |
-| `spine/export.py` | JSONL export + import (round-trip restore — the only delete/correct path under append-only). |
-| `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine; `cursor.py`/`branches.py`/`render.py` = generic helpers; providers: `hindsight.py` (Hindsight bank, one transcript per branch) and `radar.py` (news radar `/intake`, the user's own turns of each branch, no attachments); `__init__.py` = `SINK_BUILDERS` registry. |
+| `spine/export.py` | JSONL export + import (round-trip restore — the only way to correct events under append-only). A dump starts with one `{"kind": "deleted", "document_id", "branch_ids", "deleted_at"}` record per chat on the delete list, then the events by offset; event lines have no `kind` key, so a V1 dump (events only) imports unchanged. Import recomputes and checks every event id and skips events of listed chats. |
+| `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine; `cursor.py`/`branches.py`/`render.py` = generic helpers; `preconditions.py` = `Precondition` Protocol + `TagsSettled` (what a conversation needs before a sink may receive it); providers: `hindsight.py` (Hindsight bank, one transcript per branch) and `radar.py` (news radar `/intake`, the user's own turns of each branch, no attachments); `__init__.py` = `SINK_BUILDERS` registry. |
 | `spine/tagger/` | Optional LLM tagging. `taxonomy.py` loads `tags.txt`; `classify.py` = `Classifier` Protocol + local-LLM `LLMClassifier` + `FakeClassifier`; `store.py` = `TagStore` (mutable sidecar tables, never in `events`); `runner.py` = `TagRunner` (stale-only classification). Tags pass through to the brain's native tags field at sync. |
-| `spine/cli.py` | `ingest` / `export` / `import` / `stats` / `sync` / `tag` (and `--tag` on `run`/`ingest`/`import`). |
+| `spine/cli.py` | `ingest` / `export` / `import` / `stats` / `sync` / `run` / `tag` / `docs` / `delete` (and `--tag` on `run`/`ingest`/`import`). |
 
 Two symmetric extension seams: **normalizers** (a per-source `Normalizer`) and **sinks** (a
 per-provider `Sink`). See [`docs/extending.md`](docs/extending.md).
@@ -82,8 +84,8 @@ per-provider `Sink`). See [`docs/extending.md`](docs/extending.md).
 # (after `pip install`, `spine …` is equivalent to `python -m spine …`; `python -m spine` still works)
 # The SSOT defaults to knowledge/spine.db (gitignored); pass --db to override.
 python -m spine ingest knowledge/perplexity --source perplexity   # file or dir
-python -m spine stats
-python -m spine export dump.jsonl                      # faithful raw dump (all branches)
+python -m spine stats                                  # event counts + the last run
+python -m spine export dump.jsonl                      # faithful raw dump (delete list + all branches)
 python -m spine import dump.jsonl --db knowledge/fresh.db   # round-trip restore into a new DB
 
 # project the SSOT into a memory brain (replace-upserts one doc per conversation branch):
@@ -123,9 +125,12 @@ python -m spine run --tag          # ingest -> tag -> sync
 python -m spine ingest <path> --source <name> --tag   # intake, then tag
 ```
 
-Tagging is fully optional: without a `[tagger]` block and without `--tag`/`spine tag`, behavior is
-unchanged. Read-time `min_confidence`/`max_tags` knobs are re-tunable without re-running the LLM
-(just re-sync). Per-sink tag routing builds on this — see the next section.
+Tagging is fully optional: without a `[tagger]` block (the **non-LLM mode**) nothing waits for
+tags — Hindsight and the radar receive each conversation at once, without tags. With a `[tagger]`
+configured, a Hindsight sink waits until a conversation's tags are *settled* (tagged **and**
+current), so it is not sent first without tags and again right after with them; tag before you
+sync (`run --tag`). Read-time `min_confidence`/`max_tags` knobs are re-tunable without re-running
+the LLM (just re-sync). Per-sink tag routing builds on this — see the next section.
 
 ### Tag-routing into separate banks
 
@@ -146,18 +151,61 @@ conversation into the sink(s) it matches:
     base_url = "http://HOST:PORT"
     bank = "all"              # no filter -> full catch-all (incl. Medical)
 
-A `tags` filter implies `require_tags`: a conversation is **deferred** until its tags are *settled*
-(tagged **and** current), because the sync cursor advances unconditionally and tagging appends no
-events — pushing un-settled tags would mis-route a conversation permanently. Each sink keeps its
-own cursor, keyed by `(provider, bank)` — so give every sink a distinct bank (two sinks sharing a
-bank share a cursor, and `sync` warns). `sync`/`run` hit every sink by default; `--sink NAME`
-targets one. With more than one sink defined, the override flags (`--bank`, `--tags`, …) require
-`--sink NAME`, since they patch a single sink.
+A sink with a `tags` filter **defers** a conversation until its tags are *settled*, because the
+sync cursor advances unconditionally and tagging appends no events — pushing un-settled tags would
+mis-route a conversation permanently. A filter therefore needs a `[tagger]` with a `taxonomy`:
+without one, `sync` prints `sink '<name>': filters by tags but no [tagger] is configured (non-LLM
+mode) — …`, skips that sink (rc 2) and still runs the others. The same holds when the
+`[tagger]` taxonomy file cannot be read: every sink that filters by or uses tags reports it, the
+rest still run. Each sink keeps its own cursor, keyed by `(provider, bank)` — so give every sink a
+distinct bank (two sinks sharing a bank share a cursor, and `sync` warns). `sync`/`run` hit every
+sink by default; `--sink NAME` targets one. With more than one sink defined, the override flags
+(`--bank`, `--tags`, …) require `--sink NAME`, since they patch a single sink.
 
-If `require_tags` is on but nothing is tagged yet, sync defers everything and prints a warning
-telling you to run `spine tag` (it is not treated as a failure). Adding a filtered sink never
-retracts already-pushed conversations (the sink is cleanup-only); point it at a fresh bank — or
-`sync --replay` to rebuild — for clean routing.
+If nothing is tagged yet, sync defers everything and prints a warning telling you to run
+`spine tag` (it is not treated as a failure); deferred conversations are revisited on every sync.
+Adding a filtered sink never retracts already-pushed conversations (the sink is cleanup-only);
+point it at a fresh bank — or `sync --replay` to rebuild — for clean routing.
+
+### Deleting a chat
+
+A rare special case, not an everyday tool: `spine delete` removes one **whole** chat — every
+branch of it — from the SSOT and from every configured `[[sink]]` that can delete. Find the
+chat's `document_id` with `spine docs` first:
+
+```bash
+python -m spine docs --match "export"          # document_id  source  last_ts  n_events  title
+python -m spine delete perplexity:3f2a…        # preview: title, events, branches, sinks (rc 2)
+python -m spine delete perplexity:3f2a… --yes  # delete; prints one status per sink
+```
+
+`spine docs` lists every chat, newest activity first; `--match TEXT` searches the title and the
+`document_id` (any case), `--source NAME` keeps one source. `spine delete` reads its sinks from
+the `[[sink]]` tables in `spine.toml` only (it takes no sink flags and refuses to run without a
+`[[sink]]`); `--sink NAME` limits it to one of them, and afterwards names the other sinks that
+could delete but were not touched (`not touched: … — re-run without --sink to delete there too`).
+
+With `--yes`, in this order:
+
+1. The chat goes on the **delete list**, together with the ids of all its branch documents.
+   From then on ingest skips it, even when a later export brings it back grown, and sync never
+   delivers it again.
+2. Every sink with a `delete` hook removes those branch documents (Hindsight does; status
+   `deleted`). A sink without one, like the radar, is reported as `unsupported`.
+3. The chat's events are removed from the SSOT, then its cached tags.
+
+If a sink fails (`failed: <reason>`, rc 2), simply run the same command again: the chat is
+already on the delete list, so the stored branch ids are reused even though the events are gone,
+and documents a sink no longer has count as done.
+
+What deletion does **not** reach (accepted limits):
+
+- Hindsight's Knowledge Pages and Mental Models keep the information until they are next
+  refreshed.
+- git history and backups (older `spine export` dumps, copies of `spine.db`) keep what they
+  already hold.
+- The raw source exports (`knowledge/<source>/…`, `~/.claude/projects`) still contain the chat;
+  only the delete list keeps it out of the SSOT.
 
 ### Getting the data to import
 

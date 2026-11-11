@@ -37,9 +37,9 @@ format = "hermes"
 # with a unique `name`. `sync`/`run` fan out to EVERY sink by default (each keeps its own sync
 # cursor, retry set, and tag-routing); pass `--sink NAME` to target just one. When more than one
 # sink is defined, the field/routing override flags (--provider/--bank/--base-url/--api-key/
-# --timeout/--tags/--require-tags/--include-untagged) require --sink NAME (they patch one sink,
-# not all). With NO [[sink]] at all, a single sink is taken entirely from those flags (handy for
-# one-off `sync` without a config file).
+# --timeout/--tags/--include-untagged) require --sink NAME (they patch one sink, not all). With
+# NO [[sink]] at all, a single sink is taken entirely from those flags (handy for one-off `sync`
+# without a config file).
 [[sink]]
 name     = "main"
 provider = "hindsight"
@@ -52,12 +52,12 @@ api_key  = "YOUR_TOKEN_HERE"             # optional; omit for an unauthenticated
 async_sources = ["claude-code"]
 timeout = 120                            # per-upsert HTTP timeout in seconds (default 120)
 # Tag-routing (optional, per sink). A `tags` include-filter pushes only conversations carrying
-# one of these tags; it IMPLIES require_tags. `require_tags` alone (no filter) makes a catch-all
-# bank accept only already-tagged conversations. A conversation is held back until its tags are
-# "settled" (tagged AND current) so the advance-only cursor can't mis-route it permanently.
-# tags = ["Medical"]                      # only push Medical conversations (implies require_tags)
+# one of these tags. A conversation is held back until its tags are "settled" (tagged AND
+# current) so the advance-only cursor can't mis-route it permanently. A filter needs [tagger]
+# (below): without one, `sync` reports this sink as a config error and skips it. A Hindsight sink
+# also waits for settled tags (it attaches them) whenever [tagger] is configured.
+# tags = ["Medical"]                      # only push Medical conversations; needs [tagger]
 # include_untagged = false                # with `tags`: also push conversations that ended up untagged
-# require_tags = true                     # standalone: defer until tags are settled (no filter)
 
 # The news radar (~/PycharmProjects/radar): `radar mcp` takes your own chat turns (role "user",
 # attachments left out) at POST <base_url>/intake and its weekly run (Monday 07:00) proposes new questions from
@@ -72,7 +72,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # bank     = "radar"
 # api_key  = "YOUR_INTAKE_KEY_HERE"      # the radar's intake.key (NOT its MCP key)
 # No `tags`: every conversation's user turns go to the radar. To narrow it later:
-# tags     = ["IT", "AI"]                 # implies require_tags; needs [tagger] + `spine tag`
+# tags     = ["IT", "AI"]                 # needs [tagger] + `spine tag`
 
 # Add more [[sink]] tables to route into several banks in ONE `sync`/`run`. Each carries its own
 # bank + filter, so a single fan-out projects each conversation to the right place. Give every
@@ -86,11 +86,12 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # provider = "hindsight"
 # base_url = "http://192.0.2.10:8989"
 # bank     = "med"
-# tags     = ["Medical"]                  # implies require_tags; needs [tagger] + `spine tag`
+# tags     = ["Medical"]                  # needs [tagger] + `spine tag`
 
 # Optional: LLM tagging (run `spine tag`, or pass --tag to run/ingest/import).
 # Computes coarse domain tags once in the Spine and caches them; sync attaches
-# them to the brain's native tags field. Leave the whole block out to disable.
+# them to the brain's native tags field. Leave the whole block out to disable (non-LLM mode:
+# nothing waits for tags, and a sink with a `tags` filter is a config error).
 # The classifier requests a structured-output schema (response_format) that constrains the
 # model to valid JSON and on-taxonomy tags, so the endpoint must support structured outputs
 # (Ollama, llama.cpp, ...). Use a capable instruct model: qwen2.5:14b-instruct works well;

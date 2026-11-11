@@ -190,19 +190,16 @@ name = "main"
 provider = "hindsight"
 tags = ["Medical", "Legal"]
 include_untagged = true
-require_tags = true
 """)
     cfg = load_config(p)
     assert cfg.sinks["main"].tags == ("Medical", "Legal")
     assert cfg.sinks["main"].include_untagged is True
-    assert cfg.sinks["main"].require_tags is True
 
 
 def test_sink_routing_defaults(tmp_path):
     p = _write(tmp_path, '[[sink]]\nname = "main"\nprovider = "hindsight"\n')
     cfg = load_config(p)
     assert cfg.sinks["main"].tags == () and cfg.sinks["main"].include_untagged is False
-    assert cfg.sinks["main"].require_tags is None          # unset in TOML -> None (tri-state)
 
 
 def test_sink_tags_must_be_list_of_strings(tmp_path):
@@ -211,14 +208,25 @@ def test_sink_tags_must_be_list_of_strings(tmp_path):
         load_config(p)
 
 
-def test_sink_require_tags_and_include_untagged_must_be_bool(tmp_path):
-    p1 = _write(tmp_path, '[[sink]]\nname = "main"\nprovider = "hindsight"\nrequire_tags = 1\n')
-    with pytest.raises(ConfigError, match="require_tags"):
-        load_config(p1)
-    p2 = _write(tmp_path,
-                '[[sink]]\nname = "main"\nprovider = "hindsight"\ninclude_untagged = "yes"\n')
+def test_sink_include_untagged_must_be_bool(tmp_path):
+    p = _write(tmp_path,
+               '[[sink]]\nname = "main"\nprovider = "hindsight"\ninclude_untagged = "yes"\n')
     with pytest.raises(ConfigError, match="include_untagged"):
-        load_config(p2)
+        load_config(p)
+
+
+def test_require_tags_key_is_rejected_with_hint(tmp_path):
+    p = tmp_path / "spine.toml"
+    p.write_text('[[sink]]\nname = "main"\nrequire_tags = true\n')
+    with pytest.raises(ConfigError, match="require_tags was removed"):
+        load_config(p)
+
+
+def test_require_tags_false_is_rejected_too(tmp_path):
+    # Any value is rejected, `false` included.
+    p = _write(tmp_path, '[[sink]]\nname = "main"\nrequire_tags = false\n')
+    with pytest.raises(ConfigError, match=r"\[\[sink\]\] 'main': require_tags was removed"):
+        load_config(p)
 
 
 def test_multiple_sinks_parsed_in_declaration_order(tmp_path):
@@ -273,21 +281,12 @@ def test_bare_sink_table_points_at_new_syntax(tmp_path):
         load_config(p)
 
 
-def test_resolve_routing_filter_implies_require_tags():
-    assert resolve_routing(("Medical",), None, False) == (("Medical",), True, False)
-
-
-def test_resolve_routing_explicit_standalone_and_off():
-    assert resolve_routing((), True, False) == ((), True, False)      # catch-all gate
-    assert resolve_routing((), None, False) == ((), False, False)     # nothing on
-    assert resolve_routing((), False, False) == ((), False, False)    # explicit off, no filter
-
-
-def test_resolve_routing_filter_plus_explicit_false_raises():
-    with pytest.raises(ConfigError, match="require_tags"):
-        resolve_routing(("Medical",), False, False)
+def test_resolve_routing_passes_valid_routing_through():
+    assert resolve_routing(("Medical",), False) == (("Medical",), False)
+    assert resolve_routing(("Medical",), True) == (("Medical",), True)
+    assert resolve_routing((), False) == ((), False)                  # no routing at all
 
 
 def test_resolve_routing_include_untagged_needs_filter():
     with pytest.raises(ConfigError, match="include_untagged"):
-        resolve_routing((), None, True)
+        resolve_routing((), True)

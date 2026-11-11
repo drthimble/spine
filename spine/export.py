@@ -14,16 +14,27 @@ from spine.schema import (
     validate_event,
 )
 
+# Dump format (JSONL): first one `{"kind": "deleted", ...}` record per chat on the delete list,
+# then the events ordered by offset. Event lines carry no `kind` key, so they are identical to V1
+# dump lines and a V1 dump imports as a dump with an empty delete list.
+_KIND_DELETED = "deleted"
 
-def export_jsonl(log: EventLog, out_path: str | Path) -> int:
-    n = 0
+
+def export_jsonl(log: EventLog, out_path: str | Path) -> tuple[int, int]:
+    """Write the delete list and all events; returns (n_events, n_deleted)."""
+    n_events = n_deleted = 0
     with open(out_path, "w", encoding="utf-8") as fh:
+        for d in log.deleted_documents():
+            row = {"kind": _KIND_DELETED, "document_id": d.document_id,
+                   "branch_ids": list(d.branch_ids), "deleted_at": d.deleted_at}
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+            n_deleted += 1
         for offset, ev in _iter_events_with_offset(log):
             row = asdict(ev)
             row["offset"] = offset
             fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-            n += 1
-    return n
+            n_events += 1
+    return n_events, n_deleted
 
 
 def _iter_events_with_offset(log: EventLog):
@@ -38,7 +49,14 @@ def _iter_events_with_offset(log: EventLog):
         yield row[0], ev
 
 
-def import_jsonl(log: EventLog, in_path: str | Path) -> int:
+def import_jsonl(log: EventLog, in_path: str | Path) -> tuple[int, int]:
+    """Load a V2 or V1 dump; returns (n_events_new, n_deleted).
+
+    The whole file is parsed and checked before anything is written, so a bad line aborts the
+    import with nothing written. The delete list is applied before the events, so events of a
+    listed chat are skipped by `EventLog.append` wherever they appear in the dump.
+    n_deleted counts the delete records in the dump."""
+    deleted: list[tuple[str, list[str], str]] = []
     events = []
     with open(in_path, "r", encoding="utf-8") as fh:
         for n, line in enumerate(fh, start=1):
@@ -46,16 +64,35 @@ def import_jsonl(log: EventLog, in_path: str | Path) -> int:
                 continue
             try:
                 row = json.loads(line)
-                raw = RawEvent(
-                    source=row["source"], document_id=row["document_id"],
-                    role=row["role"], content=row["content"], ts=row["ts"],
-                    ts_source=row["ts_source"], meta=row["meta"],
-                )
-                ev = finalize(raw, prev_id=row["prev_id"], ingested_at=row["ingested_at"])
-                validate_event(ev)
-                if ev.id != row["id"]:
-                    raise NormalizationError(f"id mismatch on restore: {ev.id} != {row['id']}")
+                if "kind" not in row:
+                    events.append(_parse_event(row))
+                elif row["kind"] == _KIND_DELETED:
+                    deleted.append(_parse_deleted(row))
+                else:
+                    raise NormalizationError(f"unknown kind {row['kind']!r}")
             except (json.JSONDecodeError, KeyError, NormalizationError) as exc:
                 raise NormalizationError(f"line {n}: {exc}") from exc
-            events.append(ev)
-    return log.append(events)
+    for document_id, branch_ids, deleted_at in deleted:
+        log.mark_deleted(document_id, branch_ids, deleted_at)
+    return log.append(events), len(deleted)
+
+
+def _parse_event(row: dict) -> Event:
+    raw = RawEvent(
+        source=row["source"], document_id=row["document_id"],
+        role=row["role"], content=row["content"], ts=row["ts"],
+        ts_source=row["ts_source"], meta=row["meta"],
+    )
+    ev = finalize(raw, prev_id=row["prev_id"], ingested_at=row["ingested_at"])
+    validate_event(ev)
+    if ev.id != row["id"]:
+        raise NormalizationError(f"id mismatch on restore: {ev.id} != {row['id']}")
+    return ev
+
+
+def _parse_deleted(row: dict) -> tuple[str, list[str], str]:
+    document_id, branch_ids, deleted_at = row["document_id"], row["branch_ids"], row["deleted_at"]
+    if not (isinstance(document_id, str) and isinstance(deleted_at, str)
+            and isinstance(branch_ids, list) and all(isinstance(b, str) for b in branch_ids)):
+        raise NormalizationError(f"malformed delete record for {document_id!r}")
+    return document_id, branch_ids, deleted_at

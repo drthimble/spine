@@ -4,6 +4,7 @@ from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.sink.base import FakeSink
 from spine.sink.cursor import CursorStore
+from spine.sink.preconditions import TagsSettled
 from spine.sink.runner import SinkRunner
 from spine.schema import compute_document_id
 from spine.schema import finalize, RawEvent
@@ -279,48 +280,66 @@ def _one_doc(db):
     return log
 
 
-def test_require_tags_defers_unsettled_and_advances_cursor(tmp_path):
+class _Gate:
+    """A Precondition stub: ready for the document ids in `ready_ids` (mutable between runs)."""
+
+    def __init__(self, ready_ids=(), name="gate"):
+        self.name = name
+        self.ready_ids = set(ready_ids)
+
+    def ready(self, document_id):
+        return document_id in self.ready_ids
+
+
+def test_unready_precondition_defers_and_cursor_advances(tmp_path):
     db = tmp_path / "t.db"
     log = _one_doc(db)
-    tags = TagStore(db)                       # empty -> s:x never tagged -> not settled
     cur = CursorStore(db)
     fake = FakeSink()
-    s = SinkRunner(log, cur, fake, sink_name="hindsight", tag_store=tags,
-                   require_tags=True, tag_taxonomy_fp="TF").sync()
+    gate = _Gate()                                         # s:x not ready
+    s = SinkRunner(log, cur, fake, sink_name="hindsight", preconditions=[gate]).sync()
     assert fake.calls == 0                                 # not pushed
     assert s.n_deferred == 1 and s.n_items == 0
     assert cur.failures_get("hindsight", "") == {"s:x"}   # parked on the revisit set
     # cursor advanced: a second run reads no new events but STILL revisits the deferred doc
-    s2 = SinkRunner(log, cur, FakeSink(), sink_name="hindsight", tag_store=tags,
-                    require_tags=True, tag_taxonomy_fp="TF").sync()
+    s2 = SinkRunner(log, cur, FakeSink(), sink_name="hindsight", preconditions=[gate]).sync()
     assert s2.n_new_events == 0 and s2.n_deferred == 1     # not wedged; still deferred
     log.close(); cur.close()
 
 
-def test_require_tags_pushes_once_settled_and_clears_revisit(tmp_path):
+def test_deferred_chat_is_pushed_once_ready(tmp_path):
     db = tmp_path / "t.db"
     log = _one_doc(db)
-    cfp = content_fingerprint(log.event_ids_for_document("s:x"))
-    tags = TagStore(db)
-    tags.set_tags("s:x", [("IT", 0.9)], cfp, "TF", "2026-06-18T00:00:00+00:00")  # settled vs "TF"
     cur = CursorStore(db)
+    gate = _Gate()
+    SinkRunner(log, cur, FakeSink(), sink_name="hindsight", preconditions=[gate]).sync()
+    gate.ready_ids.add("s:x")                              # e.g. `spine tag` settled its tags
     fake = FakeSink()
-    s = SinkRunner(log, cur, fake, sink_name="hindsight", tag_store=tags,
-                   require_tags=True, tag_taxonomy_fp="TF").sync()
-    assert fake.calls == 1 and s.n_deferred == 0
-    assert cur.failures_get("hindsight", "") == set()     # settled -> not pending
+    s = SinkRunner(log, cur, fake, sink_name="hindsight", preconditions=[gate]).sync()
+    assert s.n_new_events == 0                             # reached via the revisit set alone
+    assert set(fake.docs) == {"s:x"} and s.n_deferred == 0
+    assert cur.failures_get("hindsight", "") == set()     # ready -> not pending any more
     log.close(); cur.close()
 
 
-def test_require_tags_defers_on_taxonomy_drift(tmp_path):
+def test_no_preconditions_pushes_immediately(tmp_path):
     db = tmp_path / "t.db"
     log = _one_doc(db)
-    cfp = content_fingerprint(log.event_ids_for_document("s:x"))
-    tags = TagStore(db)
-    tags.set_tags("s:x", [("IT", 0.9)], cfp, "OLD", "2026-06-18T00:00:00+00:00")
+    cur = CursorStore(db)
     fake = FakeSink()
-    s = SinkRunner(log, CursorStore(db), fake, sink_name="hindsight", tag_store=tags,
-                   require_tags=True, tag_taxonomy_fp="NEW").sync()      # taxonomy moved on
+    s = SinkRunner(log, cur, fake, sink_name="hindsight", tag_store=TagStore(db),
+                   preconditions=()).sync()                # never tagged, but nothing waits
+    assert set(fake.docs) == {"s:x"} and s.n_deferred == 0
+    assert cur.failures_get("hindsight", "") == set()
+    log.close(); cur.close()
+
+
+def test_every_precondition_must_be_ready(tmp_path):
+    db = tmp_path / "t.db"
+    log = _one_doc(db)
+    fake = FakeSink()
+    s = SinkRunner(log, CursorStore(db), fake, sink_name="hindsight",
+                   preconditions=[_Gate({"s:x"}, "a"), _Gate((), "b")]).sync()
     assert fake.calls == 0 and s.n_deferred == 1
     log.close()
 
@@ -346,8 +365,9 @@ def test_tags_filter_pushes_match_excludes_nonmatch(tmp_path):
                   content_fingerprint(log.event_ids_for_document("s:gar")), "TF", "2026-06-18T00:00:00+00:00")
     cur = CursorStore(db)
     fake = FakeSink()
-    s = SinkRunner(log, cur, fake, sink_name="hindsight", tag_store=tags, require_tags=True,
-                   tags_filter=("Medical",), tag_taxonomy_fp="TF").sync()
+    s = SinkRunner(log, cur, fake, sink_name="hindsight", tag_store=tags,
+                   preconditions=[TagsSettled(log, tags, "TF")],
+                   tags_filter=("Medical",)).sync()
     assert set(fake.docs) == {"s:med"}          # only the Medical doc pushed
     assert s.n_excluded == 1 and s.n_items == 1
     assert cur.failures_get("hindsight", "") == set()   # excluded doc is NOT left pending
@@ -365,14 +385,15 @@ def test_include_untagged_routes_zero_tag_settled_docs(tmp_path):
     log1, tags1 = _settled_zero_tag(tmp_path / "a.db")
     f1 = FakeSink()
     s1 = SinkRunner(log1, CursorStore(tmp_path / "a.db"), f1, sink_name="hindsight", tag_store=tags1,
-                    require_tags=True, tags_filter=("Medical",), tag_taxonomy_fp="TF").sync()
+                    preconditions=[TagsSettled(log1, tags1, "TF")],
+                    tags_filter=("Medical",)).sync()
     assert f1.calls == 0 and s1.n_excluded == 1
     # with include_untagged: pushed (the uncategorized sweep)
     log2, tags2 = _settled_zero_tag(tmp_path / "b.db")
     f2 = FakeSink()
     s2 = SinkRunner(log2, CursorStore(tmp_path / "b.db"), f2, sink_name="hindsight", tag_store=tags2,
-                    require_tags=True, tags_filter=("Medical",), include_untagged=True,
-                    tag_taxonomy_fp="TF").sync()
+                    preconditions=[TagsSettled(log2, tags2, "TF")],
+                    tags_filter=("Medical",), include_untagged=True).sync()
     assert set(f2.docs) == {"s:x"} and s2.n_excluded == 0
     log1.close(); log2.close()
 
@@ -385,8 +406,9 @@ def test_excluded_settled_doc_is_dropped_from_revisit_set(tmp_path):
     tags = TagStore(db)
     tags.set_tags("s:x", [("Gardening", 0.9)],
                   content_fingerprint(log.event_ids_for_document("s:x")), "TF", "2026-06-18T00:00:00+00:00")
-    s = SinkRunner(log, cur, FakeSink(), sink_name="hindsight", tag_store=tags, require_tags=True,
-                   tags_filter=("Medical",), tag_taxonomy_fp="TF").sync()
+    s = SinkRunner(log, cur, FakeSink(), sink_name="hindsight", tag_store=tags,
+                   preconditions=[TagsSettled(log, tags, "TF")],
+                   tags_filter=("Medical",)).sync()
     assert s.n_excluded == 1
     assert cur.failures_get("hindsight", "") == set()   # settled-but-excluded -> removed
     log.close(); cur.close()
@@ -411,21 +433,12 @@ def test_sync_without_tag_store_attaches_nothing(tmp_path):
     log.close()
 
 
-def test_warns_when_require_tags_but_no_taxonomy(tmp_path):
+def test_warns_when_everything_deferred(tmp_path):
     db = tmp_path / "t.db"
     log = _one_doc(db)
-    s = SinkRunner(log, CursorStore(db), FakeSink(), sink_name="hindsight",
-                   tag_store=TagStore(db), require_tags=True, tag_taxonomy_fp=None).sync()
-    assert s.n_deferred == 1                                   # nothing can settle
-    assert any("taxonomy" in w.lower() for w in s.warnings)
-    log.close()
-
-
-def test_warns_when_everything_deferred_with_taxonomy(tmp_path):
-    db = tmp_path / "t.db"
-    log = _one_doc(db)
-    s = SinkRunner(log, CursorStore(db), FakeSink(), sink_name="hindsight",
-                   tag_store=TagStore(db), require_tags=True, tag_taxonomy_fp="TF").sync()
+    tags = TagStore(db)                                        # nothing tagged yet
+    s = SinkRunner(log, CursorStore(db), FakeSink(), sink_name="hindsight", tag_store=tags,
+                   preconditions=[TagsSettled(log, tags, "TF")]).sync()
     assert s.n_deferred == 1 and s.n_items == 0
     assert any("spine tag" in w for w in s.warnings)
     log.close()
@@ -449,7 +462,7 @@ def test_mixed_deferred_and_failed_coexist_in_revisit_set(tmp_path):
     cur = CursorStore(db)
     # _FlakySink 500s on s:med (the settled doc that WOULD push) -> failed; s:gar -> deferred
     s = SinkRunner(log, cur, _FlakySink("s:med"), sink_name="hindsight", tag_store=tags,
-                   require_tags=True, tag_taxonomy_fp="TF").sync()
+                   preconditions=[TagsSettled(log, tags, "TF")]).sync()
     assert s.n_failed == 1 and s.n_deferred == 1            # disjoint causes, one each
     assert s.failed[0][0] == "s:med"
     assert cur.failures_get("hindsight", "") == {"s:med", "s:gar"}   # both parked in the one set
@@ -538,3 +551,86 @@ def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypat
         {"content": doc.content, "document_id": doc.document_id,
          "context": doc.context, "timestamp": doc.timestamp, "tags": ["IT"]}]}]
     log.close()
+
+
+# --- optional sink hooks: finish() once per run, listed (deleted) chats never delivered ---
+
+def test_runner_calls_finish_once_after_upserts(tmp_path):
+    class _OrderSink(FakeSink):
+        calls_at_finish = None
+
+        def finish(self):
+            self.calls_at_finish = self.calls        # upserts done by the time finish runs
+            super().finish()
+
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(Path("tests/fixtures/chatgpt/forks.json"), source="chatgpt", log=log, now=ING)
+    sink = _OrderSink()
+    runner = SinkRunner(log, CursorStore(db), sink, sink_name="hindsight")
+    runner.sync()
+    assert sink.finish_calls == 1
+    assert sink.calls > 0 and sink.calls_at_finish == sink.calls
+    runner.replay()                                  # replay is one run too: exactly one more
+    assert sink.finish_calls == 2
+    log.close()
+
+
+def test_finish_error_is_reported_and_cursor_still_advances(tmp_path):
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    cur = CursorStore(db)
+    head = log.stats()["max_offset"]
+    cursor_at_finish = []
+
+    class _FailingFinishSink(FakeSink):
+        def finish(self):
+            cursor_at_finish.append(cur.get("hindsight", ""))   # cursor is set BEFORE finish
+            raise RuntimeError("boom")
+
+    sink = _FailingFinishSink()
+    summary = SinkRunner(log, cur, sink, sink_name="hindsight").sync()
+    assert summary.finish_error == "boom"
+    assert cursor_at_finish == [head] and cur.get("hindsight", "") == head
+    assert sink.calls == 1 and summary.n_failed == 0      # the upserts themselves succeeded
+    log.close(); cur.close()
+
+
+def test_runner_never_upserts_a_listed_chat(tmp_path):
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    log.mark_deleted(doc, [doc], ING)                 # listed, events not purged (yet)
+    sink = FakeSink()
+    summary = SinkRunner(log, CursorStore(db), sink, sink_name="hindsight").sync()
+    assert sink.calls == 0
+    assert summary.n_conversations == 0 and summary.n_failed == 0
+    log.close()
+
+
+def test_runner_drops_a_listed_chat_from_the_retry_list(tmp_path):
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    cur = CursorStore(db)
+    SinkRunner(log, cur, _FlakySink(doc), sink_name="hindsight").sync()
+    assert cur.failures_get("hindsight", "") == {doc}
+    log.mark_deleted(doc, [doc], ING)
+    sink = FakeSink()
+    SinkRunner(log, cur, sink, sink_name="hindsight").sync()
+    assert sink.calls == 0                            # the retry is not delivered either
+    assert cur.failures_get("hindsight", "") == set()
+    log.close(); cur.close()
+
+
+def test_fake_sink_delete_records_ids_and_tolerates_missing():
+    from spine.sink.base import SinkDocument
+    sink = FakeSink()
+    sink.upsert(SinkDocument("s:a", "x", None, None))
+    sink.upsert(SinkDocument("s:a#b", "y", None, None))
+    sink.delete(["s:a", "s:never-sent"])              # a missing id counts as done
+    assert sink.docs == {"s:a#b": "y"}
+    assert sink.deleted == ["s:a", "s:never-sent"]
