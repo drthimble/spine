@@ -12,7 +12,7 @@ helper, resume re-run, re-import → 0) on the scratch data. Only the HTTP calls
 export WT=/path/to/v2-checkout            # V2 code (v2/develop)
 export MAIN=/Users/me/PycharmProjects/knowledge-pipeline
 export W=$HOME/m0-step5; mkdir -p "$W"; chmod 700 "$W"
-export HS=http://192.0.2.10:8989   # the Mini's Hindsight; only the test banks below are touched
+export HS=http://192.0.2.10:30007  # Hindsight on the Mini for V2 tests; only the test banks below are touched
 export TOKEN=...                        # HINDSIGHT_API_TENANT_API_KEY
 export TB=m0_delete_test RB=m0_retag_test
 AUTH="Authorization: Bearer $TOKEN"
