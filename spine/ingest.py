@@ -18,6 +18,7 @@ class IngestSummary:
     n_duplicate: int = 0
     n_rejected: int = 0
     n_skipped: int = 0  # discovered files a directory scan didn't recognize (not this source)
+    n_deleted: int = 0  # events dropped because their chat is on the delete list
     rejected: list[tuple[str, str]] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
 
@@ -93,6 +94,9 @@ def ingest_path(path, *, source: str, log: EventLog,
             if strict:
                 raise
             continue
+        kept = [ev for ev in events if not log.is_deleted(ev.document_id)]
+        summary.n_deleted += len(events) - len(kept)
+        events = kept
         new = log.append(events)
         summary.n_new += new
         summary.n_duplicate += len(events) - new

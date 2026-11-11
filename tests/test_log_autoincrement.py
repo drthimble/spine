@@ -15,7 +15,7 @@ def test_offset_is_not_reused_after_top_row_deletion(tmp_path):
     log.append([_ev("a"), _ev("b")])
     con = log._con
     # Simulate out-of-band surgery: drop the append-only guard, delete the max-offset row.
-    con.execute("DROP TRIGGER events_no_delete")
+    con.execute("DROP TRIGGER events_delete_only_listed")
     (max_before,) = con.execute("SELECT MAX(offset) FROM events").fetchone()
     con.execute("DELETE FROM events WHERE offset = ?", (max_before,))
     con.execute(

@@ -143,8 +143,12 @@ without attachments (`id` = the Event's content hash, `content`, `ts`) for the n
 - **`offset` is `INTEGER PRIMARY KEY AUTOINCREMENT`** — strictly monotonic, never reused, so a
   sink cursor's high-water-mark can never be undercut by a re-appended event (a freed offset below
   the cursor would otherwise be silently skipped).
-- **The log is append-only at the DB level** (immutability triggers reject UPDATE/DELETE). The
-  *only* way to delete/correct is `export → edit → import` into a fresh DB.
+- **The log is append-only at the DB level**: a trigger rejects every UPDATE, and DELETE passes
+  only for a chat that is on the delete list (`deleted_documents`, next to `events`) first.
+  Deletion is per whole chat — `prev_id` chains never cross a chat, so no other chain breaks — and
+  a listed chat is never appended again, even when a later export brings it back grown (ingest
+  counts those events as `n_deleted`). Correcting events still means `export → edit → import`
+  into a fresh DB.
 - **`SyncSummary.n_conversations`** = conversations *processed* this run (new + retried
   failures); **`n_items`** = branch documents upserted (they differ when a conversation has
   forks, and a retried-only run has `n_new_events == 0` but `n_conversations > 0`).
