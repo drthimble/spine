@@ -52,6 +52,17 @@ def test_cli_export_then_import_roundtrip(tmp_path):
     rc = main(["stats", "--db", str(db2)])
     assert rc == 0
 
+def test_cli_export_import_report_events_and_deleted(tmp_path, capsys):
+    db1 = tmp_path / "db1"
+    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db1)])
+    dump = tmp_path / "dump.jsonl"
+    capsys.readouterr()
+    assert main(["export", str(dump), "--db", str(db1)]) == 0
+    assert capsys.readouterr().out.strip() == f"exported events=4 deleted=0 -> {dump}"
+    db2 = tmp_path / "db2"
+    assert main(["import", str(dump), "--db", str(db2)]) == 0
+    assert capsys.readouterr().out.strip() == f"imported events=4 deleted=0 -> {db2}"
+
 def test_cli_sync_against_fake(tmp_path, monkeypatch):
     from pathlib import Path
     from spine import cli

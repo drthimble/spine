@@ -123,22 +123,22 @@ def _cmd_ingest(args) -> int:
 
 def _cmd_export(args) -> int:
     log = EventLog(_resolve_db(args))
-    n = export_jsonl(log, args.out)
+    n_events, n_deleted = export_jsonl(log, args.out)
     log.close()
-    print(f"exported={n} -> {args.out}")
+    print(f"exported events={n_events} deleted={n_deleted} -> {args.out}")
     return 0
 
 
 def _cmd_import(args) -> int:
     log = EventLog(_resolve_db(args))
     try:
-        n = import_jsonl(log, args.path)
+        n_events, n_deleted = import_jsonl(log, args.path)
     except NormalizationError as exc:
         print(f"import failed: {exc}")
         log.close()
         return 2
     log.close()
-    print(f"imported={n} -> {_resolve_db(args)}")
+    print(f"imported events={n_events} deleted={n_deleted} -> {_resolve_db(args)}")
     if getattr(args, "tag", False):
         return _run_tagging(args, force=False)
     return 0

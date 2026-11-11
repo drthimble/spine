@@ -4,19 +4,52 @@ from pathlib import Path
 from spine.export import export_jsonl
 from spine.ingest import ingest_path
 from spine.log import EventLog
+from spine.schema import RawEvent, finalize
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
+DEL_AT = "2026-11-11T00:00:00+00:00"
+
+
+def _ev(doc, content, prev=None):
+    return finalize(RawEvent("perplexity", doc, "user", content, None, "ingest", {}),
+                    prev_id=prev, ingested_at="2026-11-11T00:00:00+00:00")
+
 
 def test_export_writes_all_events_ordered_by_offset(tmp_path):
     log = EventLog(tmp_path / "db")
     ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
     out = tmp_path / "out.jsonl"
-    n = export_jsonl(log, out)
+    n, _ = export_jsonl(log, out)
     lines = out.read_text(encoding="utf-8").splitlines()
     assert n == 4 and len(lines) == 4
     rows = [json.loads(l) for l in lines]
     assert [r["offset"] for r in rows] == sorted(r["offset"] for r in rows)
     assert rows[0]["source"] == "perplexity"
     assert isinstance(rows[0]["meta"], dict)
+    log.close()
+
+
+def test_export_without_deletions_writes_v1_compatible_lines(tmp_path):
+    log = EventLog(tmp_path / "db")
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
+    out = tmp_path / "out.jsonl"
+    assert export_jsonl(log, out) == (4, 0)
+    rows = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 4
+    assert all("kind" not in r for r in rows)
+    log.close()
+
+
+def test_export_writes_delete_records_before_events(tmp_path):
+    log = EventLog(tmp_path / "db")
+    log.append([_ev("perplexity:a", "x"), _ev("perplexity:b", "y")])
+    log.mark_deleted("perplexity:b", ["perplexity:b", "perplexity:b#1"], DEL_AT)
+    log.purge_document("perplexity:b")
+    out = tmp_path / "out.jsonl"
+    assert export_jsonl(log, out) == (1, 1)
+    first, second = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
+    assert first == {"kind": "deleted", "document_id": "perplexity:b",
+                     "branch_ids": ["perplexity:b", "perplexity:b#1"], "deleted_at": DEL_AT}
+    assert "kind" not in second and second["document_id"] == "perplexity:a"
     log.close()
