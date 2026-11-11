@@ -88,6 +88,13 @@ instead of `render_branch` and hands `upsert` whatever it returns. `spine/sink/r
 attachments (`meta["attachment"]`), as `{"id", "role", "content", "ts"}` dicts; `upsert` POSTs
 that list (and skips an empty one).
 
+`render` can also keep the transcript and change only the `context`: call
+`render_branch(branch, tags)` and swap the field with `dataclasses.replace`. `HindsightSink` does
+this for a sink with `with_author = true`: the builder passes the top-level `author`, and
+`render` replaces the context (the chat title) with `author_context(author, title)` from
+`spine/sink/render.py` — `Conversation between <author> ("User") and an AI assistant: <title>`.
+Without an `author` it returns `render_branch`'s document unchanged.
+
 **Optional: delete documents.** To let a deleted chat disappear from your provider, give the sink
 a `delete(document_ids: list[str]) -> None` method. It receives the provider-side ids of all the
 chat's branches — `fork_doc_id`s, so they contain `:` and `#`; encode them when they go into a
@@ -126,12 +133,19 @@ table in `spine/sink/cursor.py`.
 ```python
 SINK_BUILDERS = {
     "hindsight": lambda args: HindsightSink(args.base_url, args.bank, api_key=args.api_key,
-                                            timeout=args.timeout),
+                                            timeout=args.timeout,
+                                            author=getattr(args, "author", None)),
     "radar":     lambda args: RadarSink(args.base_url, args.bank, api_key=args.api_key,
                                         timeout=args.timeout),
     "honcho":    lambda args: HonchoSink(args.base_url, ...),
 }
+AUTHOR_PROVIDERS = frozenset({"hindsight"})
 ```
+
+`args.author` is the top-level `author` for a `[[sink]]` with `with_author = true`, else `None`.
+Only the providers in `AUTHOR_PROVIDERS` take it; the CLI refuses `with_author` on any other
+provider (rc 2) instead of sending the documents without the name. Add yours there once its
+builder passes `author` on.
 
 The CLI requires `provider`, `base_url` and `bank` for every sink. A provider without banks
 still takes `bank` as its `namespace`: it only names the sync cursor (`bank = "radar"`).

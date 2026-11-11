@@ -10,10 +10,16 @@ from spine.sink.runner import SinkRunner, SyncSummary
 # builder that constructs a Sink from CLI args. Add new providers here + their CLI args.
 SINK_BUILDERS = {
     "hindsight": lambda args: HindsightSink(args.base_url, args.bank, api_key=args.api_key,
-                                            timeout=args.timeout),
+                                            timeout=args.timeout,
+                                            author=getattr(args, "author", None)),
     "radar": lambda args: RadarSink(args.base_url, args.bank, api_key=args.api_key,
                                     timeout=args.timeout),
 }
 
+# The providers whose builder hands the instance's author to the sink (`with_author = true`);
+# the CLI refuses `with_author` on any other provider rather than send the documents nameless.
+AUTHOR_PROVIDERS = frozenset({"hindsight"})
+
 __all__ = ["Sink", "SinkDocument", "FakeSink", "CursorStore", "SinkRunner",
-           "SyncSummary", "HindsightSink", "RadarSink", "render_branch", "SINK_BUILDERS"]
+           "SyncSummary", "HindsightSink", "RadarSink", "render_branch", "SINK_BUILDERS",
+           "AUTHOR_PROVIDERS"]

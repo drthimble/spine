@@ -188,7 +188,11 @@ each with a **growth-stable** `fork_doc_id`:
 `document_id` + optional title/timestamp). The provider's `upsert` writes it. A sink that needs
 another shape renders the branch itself: `RadarSink.render` returns the branch's user turns
 without attachments (`id` = the Event's content hash, `content`, `ts`) for the news radar's
-`/intake`.
+`/intake`. `HindsightSink.render` returns `render_branch`'s document; for a `[[sink]]` with
+`with_author = true` it only replaces the `context` with `author_context(author, title)`
+(`Conversation between <author> ("User") and an AI assistant: <title>`), the transcript stays
+`User:`/`Assistant:`. `with_author` on a provider outside `AUTHOR_PROVIDERS` (the radar) is an
+error (rc 2).
 
 ## Run log
 

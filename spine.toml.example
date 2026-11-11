@@ -93,7 +93,8 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # tags     = ["Medical"]                  # needs [tagger] + `spine tag`
 
 # A team bank shared with others: `approval = "manual"` holds every chat back until you approve
-# it for this sink. `with_author = true` needs the top-level `author` above.
+# it for this sink. `with_author = true` needs the top-level `author` above and works with
+# provider = "hindsight" only (anywhere else it is an error).
 # [[sink]]
 # name        = "team"
 # provider    = "hindsight"

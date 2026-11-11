@@ -555,6 +555,39 @@ def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypat
     log.close()
 
 
+def test_runner_posts_the_author_context_to_hindsight(tmp_path, monkeypatch):
+    """with_author: the runner renders through HindsightSink.render, so the posted item names the
+    author in its context; content, id, timestamp and tags stay render_branch's."""
+    import json
+    from spine.sink import hindsight
+    from spine.sink.branches import enumerate_branches
+    from spine.sink.render import author_context, render_branch
+    posted = []
+
+    def fake_urlopen(req, timeout):
+        posted.append(json.loads(req.data))
+        return _Resp()
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc_id,) = {e.document_id for e in log.read(0)}
+    tags = TagStore(db)
+    tags.set_tags(doc_id, [("IT", 0.9)], "cfp", "tfp", "2026-06-18T00:00:00+00:00")
+    SinkRunner(log, CursorStore(db), hindsight.HindsightSink("http://h", "team",
+                                                             author="Ada Example"),
+               sink_name="hindsight", tag_store=tags).sync()
+    (branch,) = enumerate_branches(log.events_for_document(doc_id))
+    doc = render_branch(branch, tags=("IT",))
+    assert doc.context                                  # the chat's title
+    assert posted == [{"async": False, "items": [
+        {"content": doc.content, "document_id": doc.document_id,
+         "context": author_context("Ada Example", doc.context), "timestamp": doc.timestamp,
+         "tags": ["IT"]}]}]
+    log.close()
+
+
 # --- optional sink hooks: finish() once per run, listed (deleted) chats never delivered ---
 
 def test_runner_calls_finish_once_after_upserts(tmp_path):

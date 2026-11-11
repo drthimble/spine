@@ -25,7 +25,8 @@ class Sink(Protocol):
     Optional hooks, duck-typed (the runner checks with getattr):
     - `render(branch, tags)`: a sink that needs another shape than render_branch's one transcript
       per branch; the runner then hands upsert whatever render returns (RadarSink: the branch's
-      user turns) instead of a SinkDocument.
+      user turns) instead of a SinkDocument. It may also return render_branch's SinkDocument
+      with one field changed (HindsightSink with an author: the context).
     - `delete(document_ids: list[str]) -> None`: remove these provider documents (branch ids). An
       id the provider does not have counts as done; raise on a real failure. Called by deletion,
       never by the sync runner.

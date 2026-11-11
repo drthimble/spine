@@ -1,6 +1,12 @@
 # tests/test_sink_render.py
-from spine.sink.branches import Branch
-from spine.sink.render import render_branch
+from dataclasses import replace
+from pathlib import Path
+
+from spine.ingest import ingest_path
+from spine.log import EventLog
+from spine.sink.branches import Branch, enumerate_branches
+from spine.sink.hindsight import HindsightSink
+from spine.sink.render import author_context, render_branch
 from spine.schema import RawEvent, finalize
 
 ING = "2026-06-06T00:00:00+00:00"
@@ -36,3 +42,47 @@ def test_render_branch_attaches_tags():
     doc = render_branch(branch, tags=("IT", "AI"))
     assert doc.tags == ("IT", "AI")
     assert render_branch(branch).tags == ()      # default empty (backward compatible)
+
+
+# --- with_author: HindsightSink.render names the instance author in the context, nothing else ---
+
+FIX = Path("tests/fixtures/perplexity")
+
+
+def _fork_branches(tmp_path):
+    """Every branch of a chat that forked: BASE, grown (-2), then forked (-3)."""
+    log = EventLog(tmp_path / "t.db")
+    for name in ("Wie kann ich aus Perplexity meine Chats exportiere.md",
+                 "Wie kann ich aus Perplexity meine Chats exportiere-2.md",
+                 "Wie kann ich aus Perplexity meine Chats exportiere-3.md"):
+        ingest_path(FIX / name, source="perplexity", log=log, now=ING)
+    branches = [b for doc in sorted(log.document_ids())
+                for b in enumerate_branches(log.events_for_document(doc))]
+    log.close()
+    assert len(branches) > 1
+    return branches
+
+
+def test_author_context_with_and_without_title():
+    assert author_context("Ada Example", "Backup plan") == \
+        'Conversation between Ada Example ("User") and an AI assistant: Backup plan'
+    assert author_context("Ada Example", None) == \
+        'Conversation between Ada Example ("User") and an AI assistant'
+
+
+def test_hindsight_render_without_author_is_render_branch(tmp_path):
+    sink = HindsightSink("http://h", "knowledge")
+    for branch in _fork_branches(tmp_path):
+        assert sink.render(branch, tags=("IT",)) == render_branch(branch, ("IT",))
+        assert sink.render(branch) == render_branch(branch)
+
+
+def test_hindsight_render_with_author_changes_only_the_context(tmp_path):
+    sink = HindsightSink("http://h", "team", author="Ada Example")
+    for branch in _fork_branches(tmp_path):
+        plain = render_branch(branch, ("IT",))
+        doc = sink.render(branch, tags=("IT",))
+        assert plain.context                        # the chat has a title: it stays in the context
+        assert doc.context == author_context("Ada Example", plain.context)
+        # document_id, content, timestamp and tags are render_branch's
+        assert replace(doc, context=plain.context) == plain

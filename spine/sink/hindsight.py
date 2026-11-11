@@ -5,8 +5,11 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import replace
 
 from spine.sink.base import SinkDocument
+from spine.sink.branches import Branch
+from spine.sink.render import author_context, render_branch
 
 # Async operations that have not reached a terminal state (completed, failed, cancelled).
 _OPEN_STATUSES = ("pending", "processing")
@@ -14,23 +17,31 @@ _OPERATIONS_PAGE = 100
 
 
 class HindsightSink:
-    """Hindsight memory-bank provider. upsert => POST one item (async per the async_ flag:
-    true returns immediately + extracts in the background); Hindsight replaces on
-    document_id (verified — see spike/RESULTS.md). delete => refuses while an async operation
-    for one of the documents is still open, else one DELETE per document."""
+    """Hindsight memory-bank provider. render => render_branch's document; with an `author`
+    (a `with_author` sink) only its context changes, to name the author. upsert => POST one item
+    (async per the async_ flag: true returns immediately + extracts in the background); Hindsight
+    replaces on document_id (verified — see spike/RESULTS.md). delete => refuses while an async
+    operation for one of the documents is still open, else one DELETE per document."""
 
     # Uses the conversation's areas (tags) when they exist: with a [tagger] configured it waits
     # for settled tags, so a new chat is not sent first without tags and again right after.
     uses = frozenset({"areas"})
 
     def __init__(self, base_url: str, bank: str, api_key: str | None = None,
-                 timeout: float = 120.0) -> None:
+                 timeout: float = 120.0, author: str | None = None) -> None:
         self._url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/memories"
         self._documents_url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/documents"
         self._operations_url = f"{base_url.rstrip('/')}/v1/default/banks/{bank}/operations"
         self.namespace = bank
         self._api_key = api_key
         self._timeout = timeout
+        self._author = author
+
+    def render(self, branch: Branch, tags: tuple[str, ...] = ()) -> SinkDocument:
+        doc = render_branch(branch, tags)
+        if self._author is None:
+            return doc                     # exactly render_branch's document, context included
+        return replace(doc, context=author_context(self._author, doc.context))
 
     def upsert(self, doc: SinkDocument, *, async_: bool = False) -> None:
         entry: dict = {"content": doc.content, "document_id": doc.document_id}

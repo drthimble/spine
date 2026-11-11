@@ -14,7 +14,7 @@ from spine.log import EventLog, document_title
 from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
-from spine.sink import CursorStore, SINK_BUILDERS, SinkRunner
+from spine.sink import AUTHOR_PROVIDERS, CursorStore, SINK_BUILDERS, SinkRunner
 from spine.sink.preconditions import Precondition, TagsSettled
 from spine.tagger import LLMClassifier, TagRunner, TagStore, load_taxonomy
 
@@ -228,11 +228,12 @@ def _select_sinks(args, cmd: str = "sync") -> tuple[list[SinkConfig], int | None
 
 def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") -> str | None:
     """Resolve provider/base_url/bank/api_key/timeout/routing for ONE sink (precedence
-    flag > this sink's config) and write them onto args for _build_sink + SinkRunner. Returns
-    the error message (not yet printed; the caller prints and records it) if a required field
-    (provider/base_url/bank) is unresolved or the routing invariant is violated, else None. In
-    fan-out the override flags are gated out (so they're empty here and `pick` falls through to
-    the sink's config)."""
+    flag > this sink's config) and write them onto args for _build_sink + SinkRunner, plus
+    args.author: the top-level `author` for a `with_author` sink, else None. Returns the error
+    message (not yet printed; the caller prints and records it) if a required field
+    (provider/base_url/bank) is unresolved, `with_author` is set on a provider that cannot carry
+    the author, or the routing invariant is violated, else None. In fan-out the override flags
+    are gated out (so they're empty here and `pick` falls through to the sink's config)."""
     def pick(key, attr):
         fv = flags[key]
         return fv if fv is not None else getattr(sink, attr)
@@ -245,6 +246,8 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     _timeout = pick("timeout", "timeout")
     args.timeout = _timeout if _timeout is not None else 120.0
     args.async_sources = tuple(sink.async_sources)
+    cfg = getattr(args, "_config", None)     # None only on the flags path: with_author is False
+    args.author = cfg.author if sink.with_author else None
 
     missing = [n for n, v in (("provider", args.provider), ("base-url", args.base_url),
                               ("bank", args.bank)) if v is None]
@@ -254,6 +257,9 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     if args.provider not in SINK_BUILDERS:
         return (f"{cmd}: unknown sink provider {args.provider!r}; "
                 f"valid: {', '.join(sorted(SINK_BUILDERS))}")
+    if sink.with_author and args.provider not in AUTHOR_PROVIDERS:
+        return (f"{cmd}: sink {sink.name!r}: with_author is only supported by provider(s): "
+                f"{', '.join(sorted(AUTHOR_PROVIDERS))}")
 
     # Routing keys (flag > config), then enforce the invariant.
     tags = tuple(flags["tags"]) if flags["tags"] is not None else tuple(sink.tags)

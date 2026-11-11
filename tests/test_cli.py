@@ -1323,6 +1323,65 @@ approval = "manual"
     assert set(by_name["team"].docs) == {doc}
 
 
+def test_cli_with_author_on_a_radar_sink_is_an_error(tmp_path, capsys):
+    """Review Focus 5: a sink whose provider cannot carry the author fails loud (rc 2) instead of
+    syncing the chats without the name. The resolved provider counts, so --provider too."""
+    db = tmp_path / "r.db"
+    head = f'db = "{db}"\nauthor = "Ada Example"\n'
+    radar = _toml(tmp_path, head + '[[sink]]\nname = "news"\nprovider = "radar"\n'
+                                   'base_url = "http://x"\nbank = "radar"\nwith_author = true\n')
+    capsys.readouterr()
+    assert main(["sync", "--config", str(radar)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sync: sink 'news': with_author is only supported by provider(s): hindsight"]
+    (r,) = _runs(db)
+    assert r.details["sinks"]["news"] == {
+        "error": "sync: sink 'news': with_author is only supported by provider(s): hindsight"}
+
+    team = _toml(tmp_path, head + '[[sink]]\nname = "team"\nprovider = "hindsight"\n'
+                                  'base_url = "http://x"\nbank = "team"\nwith_author = true\n',
+                 name="team.toml")
+    assert main(["sync", "--config", str(team), "--provider", "radar"]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sync: sink 'team': with_author is only supported by provider(s): hindsight"]
+
+
+def test_cli_with_author_hands_the_instance_author_to_the_builder(tmp_path, monkeypatch):
+    """`author` reaches only the with_author sink; the sink after it gets None, not a leftover.
+    The real hindsight builder turns it into the author context."""
+    from spine import cli
+    from spine.log import EventLog
+    from spine.sink import SINK_BUILDERS
+    from spine.sink.base import FakeSink
+    from spine.sink.branches import enumerate_branches
+    from spine.sink.render import author_context, render_branch
+    team_first = 'author = "Ada Example"\n' + """
+[[sink]]
+name = "team"
+provider = "hindsight"
+base_url = "http://x"
+bank = "team"
+with_author = true
+""" + _ONE_SINK
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml=team_first)
+    authors, built = {}, {}
+
+    def fake_build(args):
+        authors[args.sink_name] = args.author
+        built[args.sink_name] = SINK_BUILDERS[args.provider](args)   # real, never posted to
+        return FakeSink(args.bank)
+
+    monkeypatch.setattr(cli, "_build_sink", fake_build)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert authors == {"team": "Ada Example", "main": None}
+    log = EventLog(db)
+    (branch,) = enumerate_branches(log.events_for_document(doc))
+    log.close()
+    plain = render_branch(branch)
+    assert built["team"].render(branch).context == author_context("Ada Example", plain.context)
+    assert built["main"].render(branch) == plain
+
+
 def test_cli_docs_lists_matching_chats(tmp_path, capsys):
     from spine.ingest import ingest_path
     from spine.log import EventLog
