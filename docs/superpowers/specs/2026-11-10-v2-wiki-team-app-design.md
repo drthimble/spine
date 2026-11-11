@@ -36,7 +36,8 @@ Organisation wäre Version 3.
 - Ein Wiki-Sink, der daraus die eigene Wiki pflegt und in ein git-Repo schreibt.
 - Einzelne Chats löschen: ein seltener Sonderfall, aber bis in die Sinks, wo das einfach geht.
 - Team-Wikis mit Freigabe durch den Autor, direkt geschrieben oder per Merge Request.
-- Optional ein gemeinsames Team-Hindsight, in das jede Instanz nur Freigegebenes liefert.
+- Optional ein gemeinsames Team-Hindsight, in das jede Instanz nur Freigegebenes liefert, wahlweise
+  ganze Chats oder nur deren Zusammenfassungen.
 - Eine lokale App (Übersicht, Themen, Freigaben, Einstellungen), die dieselbe Konfiguration bearbeitet,
   die man auch von Hand pflegen kann.
 
@@ -69,6 +70,12 @@ Organisation wäre Version 3.
   Ablösung nur Fehlerbehebungen. (Ein Zweig namens schlicht `v2` ginge nicht neben `v2/…`.)
 - **Alles änderbar, was sich gut begründen lässt**, auch das SSOT-Schema. SSOT-Struktur, Sinks und
   Normalizer sind aber nicht grundlos so, wie sie sind. Kein Umbau um seiner selbst willen.
+- **Das SSOT-Schema ist über viele Diskussionen gehärtet.** Die Grundstruktur bleibt: `events`
+  append-only, Hash-Identität, `prev_id`-Kette, `document_id` als Anker. Jede Abweichung wird gegen
+  die damaligen Gründe geprüft: die Specs zu Phase 1, Phase 2, Basics und SSOT-Rebuild in
+  `docs/specs/` und `docs/superpowers/specs/`, die Diskussionen dazu in Hindsight über den
+  knowledge-proxy. Dieses Design ändert an `events` nur die Lösch-Regel (§5.7). Alles Neue liegt in
+  eigenen Tabellen daneben.
 - **Harte Bedingung: Ein V1-Export lässt sich in V2 importieren.** Der V1-Export (`spine export`,
   `spine/export.py`) enthält nur die Events als JSONL samt `offset`, keine Tags und keine Cursor.
 - **Lokal lauffähig**, wahlweise als installiertes Python-Projekt, als *ein* Container oder per
@@ -121,7 +128,8 @@ Dazu kommt das **Löschen** einzelner Chats als eigener Befehl außerhalb dieser
 Die Projekte werden in dieser Reihenfolge gebaut: 1 Anreicherung und eigene Wiki (§5, vollständig
 beschrieben), 2 Team-Wikis (§6), 3 lokale App (§7). Für 2 und 3 hält dieses Dokument fest, was
 entschieden ist und welche Nahtstellen Projekt 1 offenhalten muss. Beide werden vor dem Bau eigens
-durchgesprochen.
+durchgesprochen. Ausnahme: Die Team-Hindsight-Probe aus Projekt 2 wird vorgezogen und kommt direkt
+nach M0 (§5.9, Zeile T).
 
 ## 5. Projekt 1: Anreicherung und eigene Wiki
 
@@ -253,6 +261,13 @@ immer aus dem Repo. Zustand hat damit drei Orte:
 | Konfiguration: welche Wikis, welche Bereiche, automatisch oder mit Freigabe, Schreibweg | `spine.toml`, je Wiki ein `[[sink]]` |
 | Inhalt und Zustand einer Wiki: Zusammenfassungen, Seiten, Themen-Zuordnungen, welcher Chat in welcher Seite steckt | git, im Repo der jeweiligen Wiki |
 | Betriebszustand der Instanz: Cursor, Wiederholliste, Laufprotokoll, Löschliste, Freigaben | SSOT-Datei, wie heute Cursor und `sink_failures` |
+
+**Die eigene Wiki ist die Heimat aller Zusammenfassungen.** Jeder Sink, der Zusammenfassungen
+weitergibt (Team-Wikis, Hindsight im Modus `summary`, §6), liest sie aus der lokalen Arbeitskopie der
+eigenen Wiki. Die Freigabe zeigt genau diese Datei. Was der Autor dort korrigiert hat, wandert so
+überall mit. Ist ein solcher Sink konfiguriert, aber keine eigene Wiki, bricht `spine` beim Laden der
+Konfiguration mit einer klaren Meldung ab. Innerhalb eines Laufs kommt die eigene Wiki deshalb vor
+allen Sinks, die von ihr lesen.
 
 **Ablauf eines Laufs**
 
@@ -446,6 +461,20 @@ Löschen ist ein eigener Befehl, kein Teil des Sync-Stroms:
 Scheitert ein Schritt, meldet der Befehl das; ein erneuter Aufruf setzt fort. Der V2-Export enthält
 die Löschliste.
 
+**Abgleich mit den Gründen für append-only.** Die Lösch-Regel ist die einzige Änderung an `events`
+und wurde gegen die damaligen Gründe geprüft:
+- *Monotone Offsets.* Die Phase-1-Spec verbot `DELETE`, damit `offset` monoton bleibt und keine
+  rowid wiederverwendet wird. Seit dem SSOT-Rebuild vom 2026-07-13 ist `offset`
+  `AUTOINCREMENT` und vergibt nie eine Nummer neu. Die Cursor der Sinks bleiben auch nach einer
+  Löschung korrekt.
+- *Trigger als Fehlerwächter.* Er sollte nur bei einem Bug feuern. Das bleibt so: Gelöscht werden
+  darf nur, was vorher auf die Löschliste gesetzt wurde, `UPDATE` bleibt ganz verboten.
+- *Hash-Ketten.* `prev_id` zeigt nie über einen Chat hinaus. Wird ein ganzer Chat gelöscht, bricht
+  keine fremde Kette. Einzelne Turns zu bearbeiten oder zu löschen würde Ketten brechen; deshalb gibt
+  es beides nicht.
+- Die Phase-1-Spec sah für Löschungen ausdrücklich „bei Bedarf später Tombstone-Event“ vor. Die
+  Löschliste ist genau das, nur pro Chat statt pro Turn.
+
 **Bewusst akzeptierte Grenzen**, solange nur technische Nutzer dabei sind:
 - Knowledge Pages und Mental Models in Hindsight behalten die Information bis zu ihrer nächsten
   Aktualisierung.
@@ -457,16 +486,17 @@ Echtes Tilgen (Historie umschreiben) wird erst nötig, wenn etwa HR dazukommt. B
 allem, Heikles gar nicht erst hineinzulassen: Bereiche lassen sich per Filter aus der Wiki heraushalten
 (§5.3). Gespeicherte Secrets werden an anderer Stelle gelöst.
 
-### 5.8 V1-Import
+### 5.8 Export und Import
 
-- V2 importiert den V1-JSONL-Export. Ändert V2 das `events`-Schema, übersetzt der Import das
-  V1-Format. Die Identitätsprüfung des heutigen `import_jsonl` (ID neu berechnen und vergleichen)
-  bleibt erhalten oder wird durch eine gleichwertige ersetzt.
-- Tags werden nicht übernommen, sondern neu angereichert. Cursor beginnen neu; zu den Folgen für
-  Hindsight siehe §5.4.
-- Der V2-Export enthält Events und Löschliste. Die Anreicherung ist ein Zwischenspeicher und wird bei
-  einem Neubau neu erzeugt. Die Zusammenfassungen in git bleiben dabei unangetastet, weil eine
-  Chat-Datei nur neu geschrieben wird, wenn sich der Chat geändert hat.
+- **Langfristig hat V2 seinen eigenen Export und Import:** Events und Löschliste als JSONL. Die
+  Identitätsprüfung des heutigen `import_jsonl` (ID neu berechnen und vergleichen) bleibt erhalten.
+- **Der V1-Import wird nur wenige Male gebraucht, beim Umstieg.** Weil `events` gleich bleibt, ist er
+  im Kern der V2-Import mit leerer Löschliste. Er darf nach dem Umstieg wieder verschwinden.
+- Beim V1-Import werden Tags nicht übernommen, sondern neu angereichert. Cursor beginnen neu; zu den
+  Folgen für Hindsight siehe §5.4.
+- Die Anreicherung gehört nicht in den Export. Sie ist ein Zwischenspeicher und wird bei einem Neubau
+  neu erzeugt. Die Zusammenfassungen in git bleiben dabei unangetastet, weil eine Chat-Datei nur neu
+  geschrieben wird, wenn sich der Chat geändert hat.
 - Einmal alles anreichern kostet grob 6–10 Mio. Input-Tokens. Bei rund 200 Tokens/s Ausgabe sind das
   einige Stunden. Danach kommen pro Woche etwa 10–15 neue Chats dazu (gemessen Juli/August).
 - Prüfung: Export der echten SSOT-Kopie (`knowledge/spine-new.db` im Haupt-Checkout) lässt sich ohne
@@ -477,8 +507,9 @@ allem, Heikles gar nicht erst hineinzulassen: Bereiche lassen sich per Filter au
 | | Inhalt | Tor |
 |---|---|---|
 | M0 | Zweig `v2/develop`; V1-Import; Stufenmodell mit `finish()`, `delete()` und „setzt voraus“-Angaben; Löschen samt Löschliste und Hindsight; Laufprotokoll; Nicht-LLM-Modus | Import der echten SSOT-Kopie ohne ID-Abweichung; Hindsight- und radar-Sink rendern bitgleichen Inhalt wie V1 (Tags fehlen bis M1); ein gelöschter Chat ist aus der Test-Bank verschwunden und kommt beim nächsten Einlesen nicht zurück; an einer Test-Bank geklärt, ob Hindsight bei reiner Tag-Änderung neu extrahiert |
+| T | Team-Hindsight-Probe, vorgezogen aus Projekt 2 (§6): Freigabe einzelner Chats (`approval = "manual"`, Befehle zum Auflisten und Freigeben), Name des Autors im `context`, Team-Bank mit ganzen Chats; bei Bedarf der OpenWebUI-Pull | Ein nicht freigegebener Chat erreicht die Team-Bank nie; ein freigegebener kommt mit Autor an; der Lösch-Befehl entfernt ihn dort wieder |
 | M1 | Anreicherung ersetzt den Tagger; Lauf zuerst über 30–50 Chats, dann über die letzten zwei Monate | JSON verlässlich; Stichprobe von 50 Zusammenfassungen überzeugt; Label-Verteilung zeigt, dass sich Themen einpendeln und der Long Tail beherrschbar bleibt; Kosten gemessen |
-| M2 | Chat-Dateien im Repo, Themen-Mapping, Promotion, `topics.toml`/`mapping.toml`, Index, `review.md`; noch keine Seiten | Der Nutzer würde die Themenliste so übernehmen |
+| M2 | Chat-Dateien im Repo, Themen-Mapping, Promotion, `topics.toml`/`mapping.toml`, Index, `review.md`; noch keine Seiten. Danach kann das Team-Hindsight auch nur Zusammenfassungen bekommen | Der Nutzer würde die Themenliste so übernehmen |
 | M3 | Seiten fortschreiben und neu erzeugen, eigene Seiten und „siehe auch“, Validator, Backfill nach `chat_date`, Löschen in der Wiki, Forgejo-Push mit Bearbeiten-Links, Lesen über den knowledge-proxy | Stand stimmt; Quellenlinks führen zum richtigen Chat; eine bearbeitete Zusammenfassung fließt ein und überlebt einen Lauf ohne Chat-Änderung |
 | M4 | Neuerzeugung als Prüfung, Verdichtung des Verlaufs; läuft schon produktiv (§5.10) | Abweichungen landen nachvollziehbar in `review.md` |
 
@@ -503,8 +534,9 @@ Entschieden ist:
   `mode = "direct_write"` oder `"pr_only"`, je nachdem, was das Projekt erlaubt. Die Facts-Wiki ist ein
   Ziel mit `pr_only`, dessen Inhalt nur harte Fakten sind. Der Sonderweg „Fakten-Vorschläge“ aus dem
   Konzept entfällt.
-- **Geteilt werden einzelne Zusammenfassungen.** Freigegeben wird pro Chat und Team-Wiki: Der Autor
-  sieht den Text der Zusammenfassung und entscheidet einmal. Die Instanz legt freigegebene
+- **Geteilt werden einzelne Zusammenfassungen**, und zwar die Dateien aus der eigenen Wiki (§5.5).
+  Freigegeben wird pro Chat und Team-Wiki: Der Autor sieht den Text der Zusammenfassung und
+  entscheidet einmal. Die Instanz legt freigegebene
   Zusammenfassungen im Team-Repo unter einem Ordner pro Autor ab (`chats/<autor>/<jahr>/…`). Diese
   Dateien kollidieren nie, weil jeder nur seinen eigenen Ordner schreibt. Bei `pr_only` entscheidet
   danach das Team im Merge Request.
@@ -541,13 +573,23 @@ kann V1 schon. Zwei Dinge kommen dazu:
 - Der Name des Autors in jedem Dokument (über das `context`-Feld), nur für Sinks, die das per
   Konfiguration verlangen. Sonst schreibt Hindsight die Aussagen aller Nutzer einem namenlosen
   „User“ zu. Das eigene Hindsight bleibt bitgleich (§5.4).
+- **Was ein Hindsight-Sink bekommt**, stellt `content = "chat" | "summary"` ein (Standard `chat`):
+  - `chat` wie bisher: jeder Zweig des Gesprächs als Transkript.
+  - `summary`: ein Dokument pro Chat mit dessen Zusammenfassung aus der eigenen Wiki, genau der
+    Datei, die der Autor freigegeben hat. Setzt Anreicherung und eigene Wiki voraus. Ändert sich die
+    Zusammenfassung, wird das Dokument ersetzt; der Lösch-Befehl entfernt es.
+
+  Für ein Team-Hindsight ist `summary` interessant: weniger Rauschen, keine Recall-Wiederholungen aus
+  den Chats. Und es erlaubt den direkten Vergleich zwischen Wiki und Hindsight auf denselben
+  Zusammenfassungen.
 
 Gelöschte Chats entfernt der Lösch-Befehl auch aus dem Team-Hindsight (§5.7).
 
-**Hindsight-Prototyp fürs Team.** Für den Prototyp reicht dieses Setup: eine Team-Bank, in die jede
-Instanz ihre gefilterten oder freigegebenen Chats mit dem Namen des Autors liefert. Was genau das
-Team bekommt, ist noch offen. Am dringendsten dürfte der OpenWebUI-Pull sein (§8.1). Er ist ein
-normaler Normalizer, hängt nicht am V2-Umbau und kann notfalls vorgezogen werden, auch auf `main`.
+**Team-Hindsight-Probe.** Die Probe liegt beim Nutzer, und dieses Werkzeug soll dafür zum Einsatz
+kommen. Deshalb wird dieser Teil aus Projekt 2 vorgezogen, direkt nach M0 (§5.9, Zeile T): Freigabe
+einzelner Chats, Autorname, Team-Bank mit ganzen Chats. Der Modus `summary` folgt, sobald die eigene
+Wiki Chat-Dateien schreibt (M2). Was genau das Team bekommt, ist noch offen. Der OpenWebUI-Pull
+(§8.1) ist ein normaler Normalizer und kann bei Bedarf in T mitkommen.
 
 Nahtstellen, die Projekt 1 offenhalten muss: Schreibmodi und Freigabe in der Konfiguration jedes
 Sinks (§5.4, §5.5.4); Freigaben pro Chat und Ziel in der SSOT-Datei; Chat-Dateien, die auch unter
@@ -647,6 +689,10 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
 - Genau eine Instanz pflegt die Seiten einer Team-Wiki (Schalter am `[[sink]]`); die Konfliktschleife
   bleibt nur Sicherheitsnetz.
 - Der Lösch-Befehl entfernt auch die eigene geteilte Zusammenfassung aus Team-Repos.
+- Die eigene Wiki ist die Heimat aller Zusammenfassungen; wer Zusammenfassungen weitergibt, liest sie
+  von dort.
+- Hindsight-Sinks bekommen standardmäßig ganze Chats; `content = "summary"` ist die Alternative.
+- Die Team-Hindsight-Probe (Zeile T) kommt direkt nach M0, vor der Anreicherung.
 
 ## 10. Risiken und offene Fragen
 
