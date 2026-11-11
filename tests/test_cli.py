@@ -1054,3 +1054,110 @@ def test_cli_docs_lists_matching_chats(tmp_path, capsys):
 
     assert main(["docs", "--db", str(db), "--source", "chatgpt"]) == 0
     assert capsys.readouterr().out == ""
+
+
+# --- run log ------------------------------------------------------------------------------------
+
+_INGEST_COUNTS = {"n_files", "n_new", "n_duplicate", "n_skipped", "n_rejected", "n_deleted"}
+_SINK_COUNTS = {"n_new_events", "n_conversations", "n_items", "n_deferred", "n_excluded",
+                "n_failed", "finish_error"}
+
+
+def _runs(db, n=10):
+    from spine.runlog import RunLog
+    rl = RunLog(db)
+    try:
+        return rl.last(n)
+    finally:
+        rl.close()
+
+
+def test_cli_run_records_exactly_one_entry_with_ingest_and_sink_counts(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.log import EventLog
+    from spine.sink.base import FakeSink
+
+    gpt_dir = tmp_path / "gpt"
+    gpt_dir.mkdir()
+    src = Path("tests/fixtures/chatgpt/linear.json").read_text(encoding="utf-8")
+    (gpt_dir / "conversations.json").write_text(src, encoding="utf-8")
+    db = tmp_path / "run.db"
+    fake = FakeSink()
+    monkeypatch.setattr(cli, "_build_sink", lambda args: fake)
+    cfg = _toml(tmp_path, f'db = "{db}"\n\n[[knowledge]]\npath = "{gpt_dir}"\n'
+                          f'format = "chatgpt"\n' + _ONE_SINK)
+
+    assert main(["run", "--config", str(cfg)]) == 0
+
+    (r,) = _runs(db)                       # run syncs internally, yet there is one entry
+    assert (r.command, r.rc) == ("run", 0)
+    assert r.started_at <= r.finished_at
+    log = EventLog(db)
+    n_events = log.stats()["count"]
+    log.close()
+    assert set(r.details) == {"ingest", "sinks"}
+    assert set(r.details["ingest"]) == _INGEST_COUNTS
+    assert (r.details["ingest"]["n_files"], r.details["ingest"]["n_new"]) == (1, n_events)
+    assert set(r.details["sinks"]) == {"main"}
+    counts = r.details["sinks"]["main"]
+    assert set(counts) == _SINK_COUNTS
+    assert (counts["n_new_events"], counts["n_conversations"]) == (n_events, 1)
+    assert counts["n_items"] == fake.calls >= 1
+    assert (counts["n_failed"], counts["finish_error"]) == (0, None)
+
+
+def test_cli_failed_command_is_recorded_with_rc_2(tmp_path, monkeypatch):
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, _FailingDeleteSink())
+    assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
+    (r,) = _runs(db)
+    assert (r.command, r.rc) == ("delete", 2) and r.finished_at is not None
+    assert r.details == {"delete": {"document_id": doc, "n_events_purged": 4,
+                                    "sinks": {"main": "failed: HTTP 500"}}}
+
+    # A command that stops before any stage ran is recorded too, with empty details.
+    (tmp_path / "empty").mkdir()
+    monkeypatch.chdir(tmp_path / "empty")                  # no ./spine.toml, no sink flags
+    assert main(["sync", "--db", str(db)]) == 2
+    r = _runs(db)[0]
+    assert (r.command, r.rc, r.details) == ("sync", 2, {})
+
+
+def test_cli_command_that_raises_is_recorded_with_rc_1(tmp_path, monkeypatch):
+    import pytest
+    from spine import cli
+
+    def _boom(args):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(cli, "_build_sink", _boom)
+    db = tmp_path / "t.db"
+    with pytest.raises(RuntimeError):
+        main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
+              "--base-url", "http://x"])
+    (r,) = _runs(db)
+    assert (r.command, r.rc) == ("sync", 1) and r.finished_at is not None
+
+
+def test_cli_stats_prints_last_run(tmp_path, monkeypatch, capsys):
+    from spine import cli
+    from spine.sink.base import FakeSink
+
+    db = tmp_path / "s.db"
+    assert main(["stats", "--db", str(db)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "last_run: none"
+
+    monkeypatch.setattr(cli, "_build_sink", lambda args: FakeSink())
+    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)]) == 0
+    assert main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
+                 "--base-url", "http://x"]) == 0
+    sync, ingest = _runs(db)
+    assert (ingest.command, ingest.rc, ingest.details["ingest"]["n_new"]) == ("ingest", 0, 4)
+    assert (sync.command, sync.rc) == ("sync", 0)
+    assert sync.details == {"sinks": {"(flags)": {
+        "n_new_events": 4, "n_conversations": 1, "n_items": 1, "n_deferred": 0,
+        "n_excluded": 0, "n_failed": 0, "finish_error": None}}}
+
+    capsys.readouterr()
+    assert main(["stats", "--db", str(db)]) == 0           # stats itself is not recorded
+    assert capsys.readouterr().out.splitlines()[-1] == f"last_run: sync {sync.started_at} rc=0"
+    assert len(_runs(db)) == 2

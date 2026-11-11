@@ -11,12 +11,19 @@ from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
 from spine.log import EventLog, document_title
 from spine.normalizer import NORMALIZERS
+from spine.runlog import RunLog
 from spine.schema import NormalizationError
 from spine.sink import CursorStore, SINK_BUILDERS, SinkRunner
 from spine.tagger import LLMClassifier, TagRunner, TagStore, load_taxonomy
 
 DEFAULT_DB = "knowledge/spine.db"
 DEFAULT_CONFIG = "spine.toml"
+
+# Commands that write one run record each. `main` records it, so `run` (which calls sync
+# internally) still yields exactly one entry; the commands put their counts into
+# args._run_details, one key per stage that ran ("ingest", "sinks", "delete").
+_RECORDED_COMMANDS = ("ingest", "sync", "run", "delete")
+_INGEST_COUNTS = ("n_files", "n_new", "n_duplicate", "n_skipped", "n_rejected", "n_deleted")
 
 
 def _resolve_config(args) -> Config | None:
@@ -91,6 +98,7 @@ def _ingest_entries(args, log) -> int:
             s = ingest_path(path, source=source, log=log, strict=args.strict, now=now)
         except NormalizationError as exc:
             print(f"strict abort [{source} {path}]: {exc}")
+            _record_ingest(args, total)          # the entries ingested before the abort
             return 2
         print(f"  [{source}] {path}: n_files={s.n_files} n_new={s.n_new} "
               f"n_duplicate={s.n_duplicate} n_deleted={s.n_deleted} n_skipped={s.n_skipped} "
@@ -110,7 +118,12 @@ def _ingest_entries(args, log) -> int:
     print(f"TOTAL n_files={total.n_files} n_new={total.n_new} "
           f"n_duplicate={total.n_duplicate} n_deleted={total.n_deleted} "
           f"n_skipped={total.n_skipped} n_rejected={total.n_rejected}")
+    _record_ingest(args, total)
     return 0
+
+
+def _record_ingest(args, total: IngestSummary) -> None:
+    args._run_details["ingest"] = {k: getattr(total, k) for k in _INGEST_COUNTS}
 
 
 def _cmd_ingest(args) -> int:
@@ -291,6 +304,11 @@ def _cmd_sync(args) -> int:
                             include_untagged=args.include_untagged,
                             tag_taxonomy_fp=_resolve_taxonomy_fp(args) if args.require_tags else None)
         summary = runner.replay() if args.replay else runner.sync()
+        args._run_details.setdefault("sinks", {})[sink_cfg.name] = {
+            "n_new_events": summary.n_new_events, "n_conversations": summary.n_conversations,
+            "n_items": summary.n_items, "n_deferred": summary.n_deferred,
+            "n_excluded": summary.n_excluded, "n_failed": summary.n_failed,
+            "finish_error": summary.finish_error}
         print(f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
               f"items={summary.n_items} deferred={summary.n_deferred} "
               f"excluded={summary.n_excluded} failed={summary.n_failed}")
@@ -343,6 +361,9 @@ def _cmd_delete(args) -> int:
     finally:
         tag_store.close()
         log.close()
+    args._run_details["delete"] = {"document_id": report.document_id,
+                                   "n_events_purged": report.n_events_purged,
+                                   "sinks": dict(report.sinks)}
     print(f"{report.document_id}: events_purged={report.n_events_purged} "
           f"branches={len(report.branch_ids)}")
     for name, status in report.sinks.items():
@@ -499,11 +520,33 @@ def _cmd_tag(args) -> int:
 
 
 def _cmd_stats(args) -> int:
-    log = EventLog(_resolve_db(args))
+    db = _resolve_db(args)
+    log = EventLog(db)
     st = log.stats()
     log.close()
+    runlog = RunLog(db)
+    last = runlog.last()
+    runlog.close()
     print(f"count={st['count']} max_offset={st['max_offset']} sources={st['sources']}")
+    if last:
+        print(f"last_run: {last[0].command} {last[0].started_at} rc={last[0].rc}")
+    else:
+        print("last_run: none")
     return 0
+
+
+def _run_recorded(args) -> int:
+    """Run the command with one run record around it. A run that ends with rc 2 is recorded
+    like any other; one that raises is recorded with rc 1 (what the process exits with)."""
+    runlog = RunLog(_resolve_db(args))
+    run_id = runlog.start(args.cmd, datetime.now(timezone.utc).isoformat())
+    rc = 1
+    try:
+        rc = args.func(args)
+        return rc
+    finally:
+        runlog.finish(run_id, datetime.now(timezone.utc).isoformat(), rc, args._run_details)
+        runlog.close()
 
 
 def main(argv=None) -> int:
@@ -631,4 +674,7 @@ def main(argv=None) -> int:
     except ConfigError as exc:
         print(f"config error: {exc}")
         return 2
+    args._run_details = {}
+    if args.cmd in _RECORDED_COMMANDS:
+        return _run_recorded(args)
     return args.func(args)

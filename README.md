@@ -52,6 +52,7 @@ recall) lives inside the brains. The Spine only normalizes, stores, and moves da
 |---|---|
 | `spine/schema.py` | Canonical `Event`/`RawEvent`; content-hash identity (a `prev_id` **hash-chain**); `document_id` anchor; NFC normalization; `finalize`, `validate_event`. |
 | `spine/log.py` | `EventLog` — append-only SQLite SSOT. `append` (idempotent; skips chats on the delete list), `read(from_offset)`, `events_for_document`, `document_overview` (one line per chat for `spine docs`), `stats`; delete list `mark_deleted` / `deleted_documents` / `purge_document`. WAL + immutability triggers (DELETE only for listed chats). |
+| `spine/runlog.py` | `RunLog` — one row per `ingest` / `sync` / `run` / `delete` invocation in the SSOT file (`runs`: start, end, rc, per-stage and per-sink counts as JSON), so status is readable without the CLI output; `spine stats` prints the last run. |
 | `spine/delete.py` | `delete_document` — removes one whole chat: delete list → every sink with a `delete` hook → purge events → prune tags; returns a `DeleteReport` with one status per sink. Re-running resumes a failed deletion. |
 | `spine/normalizer/` | `base.py` = `Normalizer` Protocol; `perplexity.py` / `chatgpt.py` / `claude_code.py` = the per-source impls; `__init__.py` = `NORMALIZERS` registry. |
 | `spine/ingest.py` | Generic ingest engine: drives a normalizer, threads `prev_id` per file, per-file atomicity, idempotent append. |
@@ -83,7 +84,7 @@ per-provider `Sink`). See [`docs/extending.md`](docs/extending.md).
 # (after `pip install`, `spine …` is equivalent to `python -m spine …`; `python -m spine` still works)
 # The SSOT defaults to knowledge/spine.db (gitignored); pass --db to override.
 python -m spine ingest knowledge/perplexity --source perplexity   # file or dir
-python -m spine stats
+python -m spine stats                                  # event counts + the last run
 python -m spine export dump.jsonl                      # faithful raw dump (delete list + all branches)
 python -m spine import dump.jsonl --db knowledge/fresh.db   # round-trip restore into a new DB
 

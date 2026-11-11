@@ -125,6 +125,18 @@ another shape renders the branch itself: `RadarSink.render` returns the branch's
 without attachments (`id` = the Event's content hash, `content`, `ts`) for the news radar's
 `/intake`.
 
+## Run log
+
+Every `ingest`, `sync`, `run` and `delete` invocation writes one row into the `runs` table of the
+SSOT file (`runlog.py`, `RunLog`; mutable like the cursors, never in `events`): command, start,
+end, rc and a JSON `details` object with one key per stage that ran — `ingest` (the TOTAL
+counts), `sinks` (per `[[sink]]` name: the `SyncSummary` counts and `finish_error`), `delete`
+(document_id, events purged, status per sink). `cli.main` writes it around the command, so `run`
+(which syncs internally) is one entry. A run ending with rc 2 is recorded too, one that raises
+gets rc 1, and a row without an end is a run still going on or one that was killed. A config
+error is not recorded (the DB path may come from the config). `spine stats` prints the last run;
+`export` does not dump the run log (it is operational state, like the cursors).
+
 ## Invariants & gotchas (read before changing things)
 
 - **`prev_id` is in the content hash** — see above. Load-bearing for fork preservation.
