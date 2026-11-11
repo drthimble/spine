@@ -1,9 +1,10 @@
-# V2 M0 – Step 5 runbook (own Hindsight test bank on the laptop)
+# V2 M0 – Step 5 runbook (pipeline on the laptop, own test banks on the Mini's Hindsight)
 
 Belongs to Task 7 of `2026-11-11-v2-m0-fundament.md`. Steps 1–4 passed against a copy of the real SSOT on 2026-11-11 (V1 export 15138 events → V2 import with 0 diffs; Hindsight/radar rendering byte-identical over 736 chats / 806 branches; delete + re-ingest + export/import round trip). This runbook covers the part only the user can run. Set `WT` to the V2 checkout (branch `v2/develop` once M0 is merged).
 
-Run it on the development laptop against a Hindsight instance of its own with throwaway banks — never
-against the Mini, which keeps running V1 with the live banks, so the two versions stay apart. I dry-ran the local parts (filter, import, preview, branch-id
+Run the V2 pipeline on the development laptop. It talks to the Mini's Hindsight, but only to throwaway
+test banks of its own — never to the live banks, which V1 on the Mini keeps writing. That keeps the two
+versions apart. I dry-ran the local parts (filter, import, preview, branch-id
 helper, resume re-run, re-import → 0) on the scratch data. Only the HTTP calls are untested.
 
 ```bash
@@ -11,8 +12,8 @@ helper, resume re-run, re-import → 0) on the scratch data. Only the HTTP calls
 export WT=/path/to/v2-checkout            # V2 code (v2/develop)
 export MAIN=/Users/me/PycharmProjects/knowledge-pipeline
 export W=$HOME/m0-step5; mkdir -p "$W"; chmod 700 "$W"
-export HS=http://localhost:PORT          # the laptop's own Hindsight API, not the Mini
-export TOKEN=...                        # its API key, if auth is enabled there
+export HS=http://192.0.2.10:8989   # the Mini's Hindsight; only the test banks below are touched
+export TOKEN=...                        # HINDSIGHT_API_TENANT_API_KEY
 export TB=m0_delete_test RB=m0_retag_test
 AUTH="Authorization: Bearer $TOKEN"
 enc() { python3 -I -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$1"; }
@@ -79,7 +80,7 @@ post beta,gamma                                 # same content + document_id, ot
 curl -s -H "$AUTH" "$HS/v1/default/banks/$RB/documents/m0-retag-probe" | python3 -m json.tool > "$W/retag-after.json"
 curl -s -H "$AUTH" "$HS/v1/default/banks/$RB/documents" | python3 -m json.tool | grep -E 'memory_unit_count|_at"'
 diff "$W/retag-before.json" "$W/retag-after.json"
-container logs hindsight 2>&1 | tail -200       # the laptop's Hindsight: extraction/LLM lines after t0?
+container logs hindsight 2>&1 | tail -200       # on the Mini: extraction/LLM lines after t0?
 ```
 
 How to read 5b. Hindsight **re-extracted** if the second POST takes about as long as the first
