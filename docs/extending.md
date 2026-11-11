@@ -216,7 +216,9 @@ class ChatClient(Protocol):
 - **Raise on any failure** (HTTP error, a response without an answer), with a message that says
   why: it becomes the chat's failure reason. `OpenAIChatClient` raises
   `RuntimeError("LLM endpoint: HTTP 400: <the first 500 characters of the body>")`, which carries
-  e.g. the endpoint's "context length exceeded".
+  e.g. the endpoint's "context length exceeded". It sends a request once more, right away, when
+  the connection dropped (a `ConnectionError` such as "Connection reset by peer", also inside a
+  `URLError`); HTTP errors and timeouts are not retried.
 - `model` — the model name; it is stored with every enrichment.
 
 **2. Register it** in `LLM_PROVIDERS` (same file):

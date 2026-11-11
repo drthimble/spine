@@ -34,7 +34,8 @@ class OpenAIChatClient:
     """Any OpenAI-compatible /chat/completions endpoint (a LiteLLM proxy, vLLM, Ollama, ...) over
     urllib, so the runtime stays stdlib-only. `extra_body` is merged into every request and wins
     over the default fields. `transport` is injectable for tests: it takes the request body and
-    returns the parsed response (default: a real HTTP POST)."""
+    returns the parsed response (default: a real HTTP POST, sent once more when the connection
+    dropped; an injected transport is not retried)."""
 
     def __init__(self, base_url: str, model: str, *, api_key: str | None = None,
                  timeout: float = 900.0, max_output_tokens: int = 8192,
@@ -54,6 +55,18 @@ class OpenAIChatClient:
         req.add_header("Content-Type", "application/json")
         if self._api_key:
             req.add_header("Authorization", f"Bearer {self._api_key}")
+        try:
+            return self._post(req)
+        except (ConnectionError, urllib.error.URLError) as exc:
+            # urllib wraps an error while sending in a URLError, but not one while reading.
+            cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+            if not isinstance(cause, ConnectionError):
+                raise    # a timeout (a hanging endpoint must not cost twice), SSL, DNS, ...
+        # The connection dropped (reset, aborted, refused, broken pipe): the same request once
+        # more, at once. A second failure is raised.
+        return self._post(req)
+
+    def _post(self, req: urllib.request.Request) -> dict:
         try:
             with urllib.request.urlopen(req, timeout=self._timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))

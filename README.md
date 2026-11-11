@@ -150,10 +150,12 @@ Each chat sent to the LLM prints `[i/n] <document_id> -> enriched parts=… repa
 (after repair rounds followed by `; repaired: ` and every error that triggered one, joined by
 ` | `) or `-> FAILED: <reason>` (a current chat prints nothing), then the totals
 `total=… enriched=… skipped=… failed=… left=… split=… repaired=… input_tokens=… output_tokens=… seconds=…`
-(`left`: stale chats past `--limit`). An answer that does not match the schema gets one repair
-round with the error; a chat that still fails — or whose answer was cut off at
-`max_output_tokens` — is listed as `FAILED <document_id>: <reason>`, nothing is stored for it, the
-others go on, the next run retries it, and the command ends with rc 2. A chat above
+(`left`: stale chats past `--limit`). A call whose connection dropped (e.g. `Connection reset by
+peer`) is sent once more right away; an HTTP error or a timeout is not retried. An answer that
+does not match the schema gets one repair round with the error; a chat that still fails — or
+whose answer was cut off at `max_output_tokens` — is listed as `FAILED <document_id>: <reason>`,
+nothing is stored for it, the others go on, the next run retries it, and the command ends with
+rc 2. A chat above
 `max_input_tokens` (estimated as characters / 3) is split at turn boundaries, one call per part
 plus one call that merges the parts. `run --enrich` still syncs when single chats failed (they
 wait there) and then ends with rc 2. `spine enrich` checks `[enrich]`, the provider, the area

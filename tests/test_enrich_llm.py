@@ -1,6 +1,9 @@
+import http.client
 import io
 import json
 import re
+import socket
+import ssl
 import urllib.error
 import urllib.request
 
@@ -153,6 +156,95 @@ def test_http_error_carries_status_and_body(monkeypatch):
     with pytest.raises(RuntimeError) as exc_info:
         client.complete(USER, None)
     assert str(exc_info.value) == "LLM endpoint: HTTP 500: " + "x" * 500
+
+
+def _urlopen_failing(monkeypatch, *errors):
+    """Stubs urlopen: each call raises the next of `errors`; once they are used up, it answers
+    "hi". Returns the requests it saw."""
+    seen, errors = [], list(errors)
+
+    def fake_urlopen(req, timeout):
+        seen.append(req)
+        if errors:
+            raise errors.pop(0)
+        return _Resp(_ok("hi"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    return seen
+
+
+def _reset():
+    return ConnectionResetError(54, "Connection reset by peer")
+
+
+@pytest.mark.parametrize("dropped", [
+    _reset(),
+    http.client.RemoteDisconnected("Remote end closed connection without response"),
+    ConnectionAbortedError(53, "Software caused connection abort"),
+    ConnectionRefusedError(61, "Connection refused"),
+    BrokenPipeError(32, "Broken pipe"),
+    urllib.error.URLError(_reset()),           # urllib wraps an error while sending the request
+], ids=["reset", "remote-disconnected", "aborted", "refused", "broken-pipe", "urlerror-reset"])
+def test_http_sends_the_request_once_more_when_the_connection_dropped(monkeypatch, dropped):
+    seen = _urlopen_failing(monkeypatch, dropped)
+    client = OpenAIChatClient("http://llm/v1", "m", api_key="k")
+    assert client.complete(USER, None) == Completion("hi", "stop", 7, 3)
+    assert len(seen) == 2
+    # The same request again: URL, body and headers.
+    sent = [(r.get_method(), r.full_url, json.loads(r.data), r.get_header("Authorization"),
+             r.get_header("Content-type")) for r in seen]
+    assert sent == [("POST", "http://llm/v1/chat/completions",
+                     {"model": "m", "messages": USER, "temperature": 0, "max_tokens": 8192},
+                     "Bearer k", "application/json")] * 2
+
+
+def test_http_raises_when_the_connection_drops_twice(monkeypatch):
+    second = _reset()
+    # A third attempt would get the answer: only two are made.
+    seen = _urlopen_failing(monkeypatch, _reset(), second)
+    client = OpenAIChatClient("http://llm/v1", "m")
+    with pytest.raises(ConnectionResetError) as exc_info:
+        client.complete(USER, None)
+    assert exc_info.value is second and len(seen) == 2
+
+
+@pytest.mark.parametrize("error", [
+    TimeoutError("timed out"),                 # socket.timeout is TimeoutError
+    urllib.error.URLError(TimeoutError("timed out")),
+    urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed")),
+    urllib.error.URLError(socket.gaierror(8, "nodename nor servname provided, or not known")),
+    urllib.error.URLError("unknown url type: llm"),
+    OSError(65, "No route to host"),
+], ids=["timeout", "urlerror-timeout", "ssl", "dns", "urlerror-text", "oserror"])
+def test_http_does_not_retry_a_timeout_or_other_failures(monkeypatch, error):
+    # A hanging endpoint must not cost twice the timeout.
+    seen = _urlopen_failing(monkeypatch, error)
+    client = OpenAIChatClient("http://llm/v1", "m")
+    with pytest.raises(type(error)) as exc_info:
+        client.complete(USER, None)
+    assert exc_info.value is error and len(seen) == 1
+
+
+def test_http_error_is_not_retried(monkeypatch):
+    seen = _urlopen_failing(monkeypatch, urllib.error.HTTPError(
+        "http://llm/v1/chat/completions", 502, "Bad Gateway", {}, io.BytesIO(b"upstream reset")))
+    client = OpenAIChatClient("http://llm/v1", "m")
+    with pytest.raises(RuntimeError, match="^LLM endpoint: HTTP 502: upstream reset$"):
+        client.complete(USER, None)
+    assert len(seen) == 1
+
+
+def test_injected_transport_is_not_retried():
+    calls = []
+
+    def transport(payload):
+        calls.append(payload)
+        raise _reset()
+
+    client = OpenAIChatClient("http://llm/v1", "m", transport=transport)
+    with pytest.raises(ConnectionResetError):
+        client.complete(USER, None)
+    assert len(calls) == 1
 
 
 def test_fake_client_replays_strings_completions_and_exceptions():
