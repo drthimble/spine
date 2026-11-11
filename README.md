@@ -268,9 +268,14 @@ python -m spine sync                                    # delivers them
   `removal failed: <reason>` and rc 2; the chat stays rejected, so no sync delivers it, and
   running the same `reject` again retries the removal. A sink that cannot delete reports
   `cannot delete; a delivered copy stays`. A rejected chat that changes later is asked about
-  again (`changed`).
+  again (`changed`). The team bank's Knowledge Pages and Mental Models keep what they took from
+  the chat until their next update — the same limit as for deleting (see "What deletion does
+  not reach" under [Deleting a chat](#deleting-a-chat)).
 - `spine delete` removes a chat from the SSOT and from every sink, the team bank included, and
   drops its approvals (see [Deleting a chat](#deleting-a-chat)).
+- A `sync` that was already running when `reject` (or `delete`) ran can still finish its upload
+  afterwards, which puts the chat back into the team bank. If a sync was running, run `reject`
+  (or `delete`) again after it finished; later syncs never deliver a rejected chat.
 
 `approvals`, `approve` and `reject` take `--sink NAME` (required) and no sink flags; a sink with
 `approval = "auto"` is an error (rc 2). They write no run record. The approvals live in the SSOT

@@ -330,7 +330,9 @@ def test_reject_after_delivery_removes_it_from_this_sink_only(tmp_path, monkeypa
     assert base_doc in sinks["main"].docs and sinks["main"].deleted == []
     assert _status(db, base_doc) == "rejected"
 
-    assert main(["sync", "--config", str(cfg)]) == 0
+    # A replay, so the gate really looks at the rejected chat (an incremental sync has nothing
+    # left to do: the cursor is at the head and the retry list is empty).
+    assert main(["sync", "--replay", "--sink", "team", "--config", str(cfg)]) == 0
     assert sinks["team"].docs == {}
 
 
@@ -369,8 +371,8 @@ def test_reject_failed_removal_rc2_stays_rejected_and_rerun_removes(tmp_path, mo
     assert _status(db, base_doc) == "rejected" and team.deleted == []
 
     calls = team.calls
-    assert main(["sync", "--config", str(cfg)]) == 0
-    assert team.calls == calls                              # nothing delivered to team
+    assert main(["sync", "--replay", "--sink", "team", "--config", str(cfg)]) == 0
+    assert team.calls == calls                              # the gate saw it: not delivered
 
     assert main(["reject", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == f"rejected {base_doc}: removed from team"
