@@ -1,7 +1,7 @@
 # Version 2: Anreicherung, Wiki, Team-Wikis und lokale App
 
 **Datum:** 2026-11-10, überarbeitet 2026-11-11 (Löschen, git als Ablage der Wiki, mehrere Nutzer)
-**Status:** Entwurf aus dem Brainstorming, noch nicht freigegeben
+**Status:** Freigegeben am 2026-11-11
 **Herkunft:** Konzept „Themenschicht für die knowledge-pipeline“ (erstes Brainstorming mit einer
 anderen KI, nicht bindend), V2-Skizze vom September (Branch `claude/version-2-scaling-discussion`),
 Brainstorming vom 2026-11-10 und 2026-11-11. Wo dieses Dokument von beiden abweicht, gilt dieses
