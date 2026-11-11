@@ -87,8 +87,8 @@ parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
    list) — it is never delivered, even while its events still exist. Sources listed in
    `[[sink]].async_sources` are ordered **last** (a synchronous upsert must not contend with
    another source's background extraction).
-3. For each conversation, `SinkRunner.gate(document_id)` decides; the first check that applies
-   wins, in this order:
+3. For each conversation, read its events (`events_for_document`) **first**, then
+   `SinkRunner.gate(document_id)` decides; the first check that applies wins, in this order:
    - *deleted* — on the delete list (already dropped in step 2);
    - *deferred* — one of the sink's **preconditions** is not ready (see below): put it on the
      retry list, count it in `n_deferred`, push nothing;
@@ -96,11 +96,15 @@ parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
      retry list;
    - *unapproved* — the sink has `approval = "manual"` and no approval matches the chat's current
      content (see below): `n_unapproved`, dropped from the retry list;
-   - else *deliver*: `SinkRunner.documents(document_id, tags)` = `events_for_document` →
-     `enumerate_branches` → for each branch `render_branch` (a `SinkDocument`) — or, if the sink
-     has its own `render`, `sink.render(branch, tags)` — and each item goes to
-     `Sink.upsert(item, async_=…)`. On failure, add the id to the retry list; on success (incl.
-     zero-branch), remove it.
+   - else *deliver*: the events read first → `enumerate_branches` → for each branch
+     `render_branch` (a `SinkDocument`) — or, if the sink has its own `render`,
+     `sink.render(branch, tags)` — and each item goes to `Sink.upsert(item, async_=…)`
+     (`SinkRunner.documents(document_id, tags)` renders the same from a fresh read). On failure,
+     add the id to the retry list; on success (incl. zero-branch), remove it.
+
+   The read comes before the checks on purpose: the log is append-only, so the events read are
+   a prefix of what the checks saw. Turns ingested meanwhile by another process were not
+   checked (approval, settled tags) and are delivered only after a later sync has checked them.
 4. Advance `cursor.set(sink_name, head)` **unconditionally** — failures are tracked per-document
    (step 3), so one bad conversation never wedges the read window or re-sends the healthy ones.
 5. If the sink has `finish()`, call it once — after the cursor, so a failing `finish` re-sends

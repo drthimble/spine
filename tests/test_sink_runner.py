@@ -688,6 +688,30 @@ def test_grown_chat_after_approval_waits_for_a_new_approval(tmp_path):
     log.close()
 
 
+def test_turns_ingested_right_after_the_gate_check_are_not_delivered(tmp_path):
+    log, runner, sink, gate, cursor = _manual(tmp_path)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    gate.decide(doc, "approved", ING)
+    runner.enqueue(doc)
+    approved = {d.document_id: d.content for d in runner.documents(doc, ())}
+    checked = runner.gate
+
+    def gate_then_ingest(document_id):          # another process ingests during the sync
+        verdict = checked(document_id)
+        ingest_path(FIX / GROW, source="perplexity", log=EventLog(tmp_path / "t.db"), now=ING)
+        return verdict
+
+    runner.gate = gate_then_ingest
+    assert runner.sync().n_items == 1
+    assert sink.docs == approved                 # only the approved turns, not the new ones
+    assert gate.status(doc) == "changed"
+    runner.gate = checked
+    assert runner.sync().n_unapproved == 1       # the new turns wait for a new approval
+    assert sink.docs == approved
+    log.close()
+
+
 def test_rejected_chat_on_the_retry_list_is_never_delivered(tmp_path):
     log, runner, sink, gate, cursor = _manual(tmp_path)
     ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)

@@ -86,9 +86,11 @@ class SinkRunner:
         """What `upsert` receives for this chat, one item per branch. A sink that needs another
         shape than one transcript per branch renders the branch itself (e.g. RadarSink: the user
         turns); otherwise it is render_branch's SinkDocument."""
+        return self._render(self.log.events_for_document(document_id), tags)
+
+    def _render(self, events: list, tags: tuple[str, ...]) -> list:
         render = getattr(self.sink, "render", render_branch)
-        return [render(branch, tags=tags)
-                for branch in enumerate_branches(self.log.events_for_document(document_id))]
+        return [render(branch, tags=tags) for branch in enumerate_branches(events)]
 
     def enqueue(self, document_id: str) -> None:
         """Put the chat on this sink's retry list, so the next sync looks at it although no new
@@ -112,6 +114,11 @@ class SinkRunner:
         ordered = sorted(touched, key=lambda d: (d.split(":", 1)[0] in self.async_sources, d))
         summary = SyncSummary(n_new_events=len(new_events), n_conversations=len(ordered))
         for i, document_id in enumerate(ordered, start=1):
+            # Read the events BEFORE the gate checks them and deliver exactly these: the log is
+            # append-only, so they are a prefix of what the checks saw. Turns ingested meanwhile
+            # (another process) were neither approved nor tagged, and reach the sink only once
+            # a later sync has checked them.
+            events = self.log.events_for_document(document_id)
             verdict, tags = self.gate(document_id)      # never "deleted": dropped above
             conv_items = 0
             if verdict == "deferred":
@@ -132,11 +139,10 @@ class SinkRunner:
                 self.cursor.failures_remove(self.sink_name, ns, document_id)
                 summary.n_unapproved += 1
             elif verdict == "deliver":
-                events = self.log.events_for_document(document_id)
                 source = events[0].source if events else document_id.split(":", 1)[0]
                 async_ = source in self.async_sources
                 try:
-                    for item in self.documents(document_id, tags):
+                    for item in self._render(events, tags):
                         self.sink.upsert(item, async_=async_)
                         conv_items += 1
                 except Exception as exc:
