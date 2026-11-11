@@ -250,11 +250,13 @@ python -m spine sync                                    # delivers them
   `--all` adds the decided chats (`approved`, `rejected`). A chat a `tags` filter routes
   elsewhere, or one still waiting for settled tags, is not listed.
 - `--show DOCUMENT_ID` prints what the sink would get, one block per branch: the document id,
-  `context` (with the author), `timestamp` and the transcript.
+  `context` (with the author), `timestamp`, `tags` (`(none)` without any) and the transcript.
 - `approve` approves the chat **as it is at that moment**, so `--show` right before is the check
   of what you share. It sends nothing itself: it puts the chat on the sink's retry list, and the
-  next `sync` delivers it. If one id is unknown, deleted, or excluded by the sink's `tags` filter
-  (it would never be delivered), nothing is approved (rc 2).
+  next `sync` delivers it. A chat whose tags are not settled yet gets `(waits for settled tags)`
+  on its line: the first sync after `spine tag` delivers it, and the closing `next sync delivers
+  <n> chat(s)` counts only the others. If one id is unknown, deleted, or excluded by the sink's
+  `tags` filter (it would never be delivered), nothing is approved (rc 2).
 - A chat that grows or forks after its approval (a continued Claude Code session, say) is asked
   again: it reads `changed`, its new turns do not reach the bank, and the version delivered
   before stays there until you approve the chat again (which replaces it) or reject it.

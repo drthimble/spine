@@ -179,10 +179,11 @@ The CLI builds the sink's `SinkRunner` exactly as `sync` does and reads its `gat
 `spine approvals --sink <name>` lists the *unapproved* chats whose status is `new` or `changed`
 (`--all` adds the *deliver* and the rejected ones), and `--show` prints `runner.documents` — what
 `upsert` would get. `spine approve` refuses an *excluded* chat (it would never be delivered) and
-writes nothing unless every id is valid. `spine reject` stores `rejected` **before** it calls the
-sink's `delete` with the chat's branch ids, so a removal that fails can never be followed by a
-delivery; it removes on every call, so a re-run retries without any record of what the bank holds.
-None of the three writes a run record.
+writes nothing unless every id is valid; it approves a *deferred* one too, marks it `(waits for
+settled tags)` and leaves it out of `next sync delivers <n> chat(s)`. `spine reject` stores
+`rejected` **before** it calls the sink's `delete` with the chat's branch ids, so a removal that
+fails can never be followed by a delivery; it removes on every call, so a re-run retries without
+any record of what the bank holds. None of the three writes a run record.
 
 ### Branches & the fork-doc-id
 

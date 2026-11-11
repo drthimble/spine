@@ -540,7 +540,8 @@ def _show_chat(args, runner: SinkRunner, log: EventLog, name: str) -> int:
             print()
         if isinstance(item, SinkDocument):
             print(f"=== {item.document_id} ===\ncontext: {item.context}\n"
-                  f"timestamp: {item.timestamp}\n\n{item.content}")
+                  f"timestamp: {item.timestamp}\ntags: {', '.join(item.tags) or '(none)'}\n\n"
+                  f"{item.content}")
         else:
             print(json.dumps(item, ensure_ascii=False, indent=2))
     return 0
@@ -552,25 +553,33 @@ def _cmd_approve(args) -> int:
 
 def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     """Validate every id first, so one bad id writes nothing; then approve each chat as it is
-    now and put it on the sink's retry list, so the next sync delivers it. No network."""
+    now and put it on the sink's retry list, so the next sync delivers it — or, while its tags
+    are not settled ("deferred"), the first sync after they are. No network."""
     ids = list(dict.fromkeys(args.document_ids))
     errors = []
+    verdicts = {}
     for document_id in ids:
         error = _chat_error("approve", document_id, log)
-        if error is None and runner.gate(document_id)[0] == "excluded":
-            error = (f"approve: {document_id} is excluded by the tags filter of sink {name!r} "
-                     f"and would never be delivered")
+        if error is None:
+            verdicts[document_id] = runner.gate(document_id)[0]
+            if verdicts[document_id] == "excluded":
+                error = (f"approve: {document_id} is excluded by the tags filter of sink "
+                         f"{name!r} and would never be delivered")
         if error is not None:
             errors.append(error)
     if errors:
         print("\n".join(errors))
         return 2
     now = datetime.now(timezone.utc).isoformat()
+    n_next = 0
     for document_id in ids:
         runner.approvals.decide(document_id, "approved", now)
         runner.enqueue(document_id)
-        print(f"approved {document_id}  {_chat_title(log, document_id)}")
-    print(f"next sync delivers {len(ids)} chat(s) to {name}")
+        waits = verdicts[document_id] == "deferred"
+        n_next += not waits
+        print(f"approved {document_id}  {_chat_title(log, document_id)}"
+              + ("  (waits for settled tags)" if waits else ""))
+    print(f"next sync delivers {n_next} chat(s) to {name}")
     return 0
 
 
