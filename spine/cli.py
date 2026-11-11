@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from spine.config import Config, ConfigError, SinkConfig, load_config, resolve_routing
-from spine.delete import branch_ids_to_delete, delete_document
+from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
 from spine.log import EventLog, document_title
@@ -274,6 +274,7 @@ def _cmd_sync(args) -> int:
     cursor = CursorStore(db)
     tag_store = TagStore(db)
     min_conf, max_tags = _resolve_tagger_read_knobs(args)
+    taxonomy_fp, taxonomy_error = _taxonomy_fingerprint(args)    # read once for every sink
     multi = len(sinks) > 1
 
     def _progress(i, n, document_id, items):
@@ -287,7 +288,9 @@ def _cmd_sync(args) -> int:
         error = _resolve_one_sink(args, sink_cfg, flags)
         if error is None:
             sink = _build_sink(args)
-            preconditions, error = _preconditions_for(args, sink, log, tag_store)
+            preconditions, error = _preconditions_for(args, sink, log, tag_store,
+                                                      taxonomy_fp=taxonomy_fp,
+                                                      taxonomy_error=taxonomy_error)
         if error is not None:
             print(error)
             args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": error}
@@ -359,8 +362,9 @@ def _cmd_delete(args) -> int:
     tag_store = TagStore(db)
     try:
         if not args.yes:
+            rc = _preview_delete(args.document_id, log, sinks)
             args._run_details["delete"] = {"document_id": args.document_id, "preview": True}
-            return _preview_delete(args.document_id, log, sinks)
+            return rc
         report = delete_document(args.document_id, log=log, sinks=sinks,
                                  deleted_at=datetime.now(timezone.utc).isoformat(),
                                  tag_store=tag_store)
@@ -379,10 +383,27 @@ def _cmd_delete(args) -> int:
     if not report.ok:
         print("re-run with --yes to retry the failed sinks (the chat stays on the delete list)")
         return 2
+    untouched = _untouched_deleting_sinks(args, cfg, flags, {name for name, _ in sinks})
+    if untouched:
+        print(f"not touched: {', '.join(untouched)} — re-run without --sink to delete there too")
     return 0
 
 
+def _untouched_deleting_sinks(args, cfg: Config, flags: dict, touched: set[str]) -> list[str]:
+    """The configured sinks outside `touched` (a --sink run) that could have deleted the chat.
+    A sink whose config does not resolve is left out: it cannot be built to tell."""
+    names = []
+    for sink_cfg in cfg.sinks.values():
+        if sink_cfg.name in touched:
+            continue
+        if (_resolve_one_sink(args, sink_cfg, flags, cmd="delete") is None
+                and hasattr(_build_sink(args), "delete")):
+            names.append(sink_cfg.name)
+    return names
+
+
 def _preview_delete(document_id: str, log: EventLog, sinks: list[tuple[str, object]]) -> int:
+    refuse_v1_database(log)                                  # RuntimeError, like delete_document
     branch_ids = branch_ids_to_delete(document_id, log)      # LookupError for an unknown chat
     events = log.events_for_document(document_id)
     print(f"document: {document_id}")
@@ -435,14 +456,31 @@ def _resolve_tagger_read_knobs(args) -> tuple[float, int | None]:
     return t.min_confidence, t.max_tags
 
 
-def _preconditions_for(args, sink, log: EventLog,
-                       tag_store: TagStore) -> tuple[list[Precondition], str | None]:
+def _taxonomy_fingerprint(args) -> tuple[str | None, str | None]:
+    """The [tagger] taxonomy's fingerprint as (fingerprint, error); (None, None) when no taxonomy
+    is configured. A file that cannot be read gives the error message (not yet printed) instead:
+    every sink that needs or uses areas reports it as its own error, the others still run."""
+    cfg = getattr(args, "_config", None)
+    tagger = cfg.tagger if cfg is not None else None
+    if tagger is None or tagger.taxonomy is None:
+        return None, None
+    try:
+        return load_taxonomy(tagger.taxonomy).fingerprint, None
+    except (OSError, UnicodeDecodeError) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
+        return None, f"the [tagger] taxonomy {tagger.taxonomy!r} cannot be read ({reason})"
+
+
+def _preconditions_for(args, sink, log: EventLog, tag_store: TagStore, *,
+                       taxonomy_fp: str | None,
+                       taxonomy_error: str | None) -> tuple[list[Precondition], str | None]:
     """The preconditions SinkRunner checks for this (built) sink, or an error message (not yet
     printed). Needed = the sink type's `requires`, plus "areas" when a tags filter is set; used =
     its `uses`. "areas" is available when [tagger] names a taxonomy. A needed but unavailable
     enrichment is the non-LLM-mode config error; a needed or used, available one becomes a
     precondition (a sink that only uses it waits too, so a chat is not sent without and right
-    after with it). Without a [tagger], a sink that only uses areas pushes at once."""
+    after with it). Without a [tagger], a sink that only uses areas pushes at once.
+    `taxonomy_fp`/`taxonomy_error` come from _taxonomy_fingerprint, read once per sync."""
     needed = set(getattr(sink, "requires", frozenset()))
     if args.tags:
         needed.add("areas")
@@ -454,7 +492,9 @@ def _preconditions_for(args, sink, log: EventLog,
         return [], (f"sink {args.sink_name!r}: filters by tags but no [tagger] is configured "
                     f"(non-LLM mode) — remove the tags filter or configure [tagger]")
     if "areas" in needed | used and areas_available:
-        return [TagsSettled(log, tag_store, load_taxonomy(tagger.taxonomy).fingerprint)], None
+        if taxonomy_error is not None:
+            return [], f"sink {args.sink_name!r}: {taxonomy_error}"
+        return [TagsSettled(log, tag_store, taxonomy_fp)], None
     return [], None
 
 
@@ -552,7 +592,10 @@ def _cmd_stats(args) -> int:
     runlog.close()
     print(f"count={st['count']} max_offset={st['max_offset']} sources={st['sources']}")
     if last:
-        print(f"last_run: {last[0].command} {last[0].started_at} rc={last[0].rc}")
+        run = last[0]
+        # A delete preview ends with rc 2 by design; mark it so it does not read as a failure.
+        preview = " (preview)" if run.details.get("delete", {}).get("preview") else ""
+        print(f"last_run: {run.command} {run.started_at} rc={run.rc}{preview}")
     else:
         print("last_run: none")
     return 0

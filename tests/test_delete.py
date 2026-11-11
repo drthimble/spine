@@ -112,15 +112,18 @@ def test_unknown_document_raises_lookup_error(tmp_path):
 
 
 def test_v1_database_fails_loudly(tmp_path):                            # Review Focus 4
-    log, _ = _synced(tmp_path, BASE)
+    log, sink = _synced(tmp_path, BASE)
     (doc,) = log.document_ids()
     # A V1 SSOT opened with V2 code still carries the old unconditional trigger.
     log._con.execute("CREATE TRIGGER events_no_delete BEFORE DELETE ON events "
                      "BEGIN SELECT RAISE(ABORT, 'x'); END;")
     log._con.commit()
     with pytest.raises(RuntimeError, match="fresh V2 database"):
-        delete_document(doc, log=log, sinks=[], deleted_at=ING)
-    assert len(log.events_for_document(doc)) == 4      # nothing purged
+        delete_document(doc, log=log, sinks=[("hs", sink)], deleted_at=ING)
+    # Refused before anything is touched: no sink call, not listed, nothing purged.
+    assert sink.deleted == [] and doc in sink.docs
+    assert not log.is_deleted(doc)
+    assert len(log.events_for_document(doc)) == 4
     log.close()
 
 

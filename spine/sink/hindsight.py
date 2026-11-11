@@ -57,6 +57,7 @@ class HindsightSink:
                     status = resp.status
             except urllib.error.HTTPError as exc:
                 status = exc.code
+                exc.close()                # the error carries the open response body
             # 404: already deleted, or a branch Hindsight never received -> done either way.
             if status != 404 and not 200 <= status < 300:
                 raise RuntimeError(f"delete failed for {document_id}: HTTP {status}")

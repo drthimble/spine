@@ -57,7 +57,7 @@ recall) lives inside the brains. The Spine only normalizes, stores, and moves da
 | `spine/normalizer/` | `base.py` = `Normalizer` Protocol; `perplexity.py` / `chatgpt.py` / `claude_code.py` = the per-source impls; `__init__.py` = `NORMALIZERS` registry. |
 | `spine/ingest.py` | Generic ingest engine: drives a normalizer, threads `prev_id` per file, per-file atomicity, idempotent append. |
 | `spine/export.py` | JSONL export + import (round-trip restore — the only way to correct events under append-only). A dump starts with one `{"kind": "deleted", "document_id", "branch_ids", "deleted_at"}` record per chat on the delete list, then the events by offset; event lines have no `kind` key, so a V1 dump (events only) imports unchanged. Import recomputes and checks every event id and skips events of listed chats. |
-| `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine; `cursor.py`/`branches.py`/`render.py` = generic helpers; providers: `hindsight.py` (Hindsight bank, one transcript per branch) and `radar.py` (news radar `/intake`, the user's own turns of each branch, no attachments); `__init__.py` = `SINK_BUILDERS` registry. |
+| `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine; `cursor.py`/`branches.py`/`render.py` = generic helpers; `preconditions.py` = `Precondition` Protocol + `TagsSettled` (what a conversation needs before a sink may receive it); providers: `hindsight.py` (Hindsight bank, one transcript per branch) and `radar.py` (news radar `/intake`, the user's own turns of each branch, no attachments); `__init__.py` = `SINK_BUILDERS` registry. |
 | `spine/tagger/` | Optional LLM tagging. `taxonomy.py` loads `tags.txt`; `classify.py` = `Classifier` Protocol + local-LLM `LLMClassifier` + `FakeClassifier`; `store.py` = `TagStore` (mutable sidecar tables, never in `events`); `runner.py` = `TagRunner` (stale-only classification). Tags pass through to the brain's native tags field at sync. |
 | `spine/cli.py` | `ingest` / `export` / `import` / `stats` / `sync` / `run` / `tag` / `docs` / `delete` (and `--tag` on `run`/`ingest`/`import`). |
 
@@ -155,11 +155,12 @@ A sink with a `tags` filter **defers** a conversation until its tags are *settle
 sync cursor advances unconditionally and tagging appends no events — pushing un-settled tags would
 mis-route a conversation permanently. A filter therefore needs a `[tagger]` with a `taxonomy`:
 without one, `sync` prints `sink '<name>': filters by tags but no [tagger] is configured (non-LLM
-mode) — …`, skips that sink (rc 2) and still runs the others. Each sink keeps its own cursor,
-keyed by `(provider, bank)` — so give every sink a distinct bank (two sinks sharing a bank share a
-cursor, and `sync` warns). `sync`/`run` hit every sink by default; `--sink NAME` targets one. With
-more than one sink defined, the override flags (`--bank`, `--tags`, …) require `--sink NAME`,
-since they patch a single sink.
+mode) — …`, skips that sink (rc 2) and still runs the others. The same holds when the
+`[tagger]` taxonomy file cannot be read: every sink that filters by or uses tags reports it, the
+rest still run. Each sink keeps its own cursor, keyed by `(provider, bank)` — so give every sink a
+distinct bank (two sinks sharing a bank share a cursor, and `sync` warns). `sync`/`run` hit every
+sink by default; `--sink NAME` targets one. With more than one sink defined, the override flags
+(`--bank`, `--tags`, …) require `--sink NAME`, since they patch a single sink.
 
 If nothing is tagged yet, sync defers everything and prints a warning telling you to run
 `spine tag` (it is not treated as a failure); deferred conversations are revisited on every sync.
@@ -181,7 +182,8 @@ python -m spine delete perplexity:3f2a… --yes  # delete; prints one status per
 `spine docs` lists every chat, newest activity first; `--match TEXT` searches the title and the
 `document_id` (any case), `--source NAME` keeps one source. `spine delete` reads its sinks from
 the `[[sink]]` tables in `spine.toml` only (it takes no sink flags and refuses to run without a
-`[[sink]]`); `--sink NAME` limits it to one of them.
+`[[sink]]`); `--sink NAME` limits it to one of them, and afterwards names the other sinks that
+could delete but were not touched (`not touched: … — re-run without --sink to delete there too`).
 
 With `--yes`, in this order:
 
@@ -202,6 +204,8 @@ What deletion does **not** reach (accepted limits):
   refreshed.
 - git history and backups (older `spine export` dumps, copies of `spine.db`) keep what they
   already hold.
+- The raw source exports (`knowledge/<source>/…`, `~/.claude/projects`) still contain the chat;
+  only the delete list keeps it out of the SSOT.
 
 ### Getting the data to import
 

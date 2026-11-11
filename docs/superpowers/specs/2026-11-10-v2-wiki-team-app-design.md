@@ -233,6 +233,10 @@ In V2 gilt:
 - Der Runner liefert einen Chat erst dann an einen Sink aus, wenn die vorausgesetzte Anreicherung
   aktuell ist. Das ersetzt `require_tags`, „settled“ und das Zurückstellen über `sink_failures`;
   `sink_failures` bleibt reine Fehlerliste.
+- Übergang in M0: Ein Chat, dessen Voraussetzung noch nicht erfüllt ist, wird weiter auf
+  `sink_failures` zurückgestellt und bei jedem Lauf neu geprüft. M1 ersetzt das durch die
+  fortlaufende Nummer der Anreicherung (§5.1); erst danach ist `sink_failures` wieder reine
+  Fehlerliste.
 - Neue optionale Haken am Sink: **`finish()`** am Ende eines Laufs, analog zum optionalen `render`,
   das der radar-Sink eingeführt hat; **`delete()`** für das Löschen (§5.7).
 - **`approval = "auto" | "manual"` ist ein Schalter jedes Sinks**, nicht nur der Wiki. In Projekt 1
@@ -436,9 +440,10 @@ Die Überschriften stehen in der konfigurierten Sprache.
 
 - Fehlt die LLM-Konfiguration, läuft die Anreicherung nicht. Die Pipeline verhält sich wie V1 ohne
   `[tagger]`.
-- Ist ein Sink konfiguriert, der eine Anreicherung voraussetzt, bricht `spine` beim Laden der
-  Konfiguration mit einer klaren Meldung ab. Kein stilles Zurückhalten mehr wie heute bei
-  `require_tags` ohne Tagger.
+- Ist ein Sink konfiguriert, der eine Anreicherung voraussetzt, die keine konfigurierte Stufe
+  liefert, meldet `sync` bzw. `run` das beim Start für diesen Sink: klare Meldung, rc 2, der Sink
+  wird übersprungen, die anderen Sinks laufen. `ingest`, `delete` und `tag` blockiert das nicht.
+  Kein stilles Zurückhalten mehr wie heute bei `require_tags` ohne Tagger.
 - Hindsight und radar laufen ohne Anreicherung. Die App blendet Themen und Freigaben aus.
 
 ### 5.7 Chats löschen
@@ -481,6 +486,8 @@ und wurde gegen die damaligen Gründe geprüft:
 - Die git-Historie der Wiki und Backups behalten gelöschte Zusammenfassungen.
 - In Team-Wikis entfernt der Befehl nur die eigene geteilte Zusammenfassung (§6). Was schon in
   früheren Fassungen der Team-Seiten stand, bleibt in deren git-Historie.
+- Die Roh-Exporte der Quellen (`knowledge/<quelle>/…`, `~/.claude/projects`) enthalten einen
+  gelöschten Chat weiter; nur die Löschliste hält ihn aus der SSOT heraus.
 
 Echtes Tilgen (Historie umschreiben) wird erst nötig, wenn etwa HR dazukommt. Bis dahin hilft vor
 allem, Heikles gar nicht erst hineinzulassen: Bereiche lassen sich per Filter aus der Wiki heraushalten

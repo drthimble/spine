@@ -123,6 +123,13 @@ class EventLog:
             "ORDER BY deleted_at, document_id")
         return [_row_to_deleted(row) for row in cur]
 
+    def has_v1_delete_trigger(self) -> bool:
+        """True for a V1 SSOT opened directly: it still carries V1's unconditional DELETE
+        trigger next to the V2 one, so no chat can be purged from it."""
+        return self._con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'events_no_delete'"
+        ).fetchone() is not None
+
     def purge_document(self, document_id: str) -> int:
         """Delete all events of a listed chat; returns how many. For an unlisted chat the
         trigger raises sqlite3.IntegrityError and nothing is deleted."""

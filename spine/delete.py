@@ -1,7 +1,6 @@
 # spine/delete.py
 from __future__ import annotations
 
-import sqlite3
 from dataclasses import dataclass
 
 from spine.log import EventLog
@@ -24,6 +23,13 @@ class DeleteReport:
         return not any(status.startswith("failed") for status in self.sinks.values())
 
 
+def refuse_v1_database(log: EventLog) -> None:
+    """Raise RuntimeError for a V1 SSOT opened directly. Its trigger would refuse the purge only
+    after the sinks had deleted, so a deletion (and its preview) checks first."""
+    if log.has_v1_delete_trigger():
+        raise RuntimeError(_V1_TRIGGER_MESSAGE)
+
+
 def branch_ids_to_delete(document_id: str, log: EventLog) -> tuple[str, ...]:
     """The provider-side branch ids a deletion of this chat removes. For a chat already on the
     delete list these are the ids stored there (its events may be gone already); otherwise they
@@ -42,7 +48,10 @@ def delete_document(document_id: str, *, log: EventLog, sinks: list[tuple[str, o
     """Delete one whole chat: list it, delete its branch documents in every sink that can,
     purge its events, then drop its tags. The order matters: listing first records the branch
     ids while the events still exist and stops ingest and sync from bringing the chat back, so a
-    run that fails halfway (a sink down, the purge refused) can simply be re-run."""
+    run that fails halfway (a sink down, the purge failing) can simply be re-run. A V1 SSOT is
+    refused before anything is touched."""
+    refuse_v1_database(log)
+
     # 1. Put it on the delete list. A re-run finds it there and reuses the stored branch ids;
     #    mark_deleted keeps the first entry, so calling it again changes nothing.
     branch_ids = branch_ids_to_delete(document_id, log)
@@ -62,11 +71,8 @@ def delete_document(document_id: str, *, log: EventLog, sinks: list[tuple[str, o
         else:
             statuses[name] = "deleted"
 
-    # 3. Remove the events. A V1 SSOT opened directly still has the unconditional trigger.
-    try:
-        n_purged = log.purge_document(document_id)
-    except sqlite3.IntegrityError as exc:
-        raise RuntimeError(_V1_TRIGGER_MESSAGE) from exc
+    # 3. Remove the events.
+    n_purged = log.purge_document(document_id)
 
     # 4. Tags of chats that are no longer in the log (this one included).
     if tag_store is not None:

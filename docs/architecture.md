@@ -129,7 +129,9 @@ the runner checks per conversation:
   conversation's tags are *settled* — its tag state still matches both its content fingerprint
   and the current taxonomy fingerprint, i.e. `spine tag` would not re-tag it (an empty tagging
   counts). A sink that only *uses* areas waits too, so a new chat is not sent first without tags
-  and right after with them.
+  and right after with them. `sync` reads the taxonomy once (`cli._taxonomy_fingerprint`); if
+  the file cannot be read, each of these sinks gets that as its error (printed, recorded,
+  skipped, rc 2) and the sinks that need nothing still run.
 - Otherwise → no preconditions; the sink receives every conversation at once.
 
 Why wait instead of pushing: the cursor advances unconditionally and tagging appends no events,
@@ -173,8 +175,9 @@ early (bad flags or sink config, strict abort, unknown chat, failed tagging) rec
 the CLI printed as a top-level `error`; one that raises records `"<ExceptionType>: <message>"`
 and rc 1. `cli.main` writes the row around the command, so `run` (which syncs internally) is one
 entry; a row without an end is a run still going on or one that was killed. A config error is
-not recorded (the DB path may come from the config). `spine stats` prints the last run; `export`
-does not dump the run log (it is operational state, like the cursors).
+not recorded (the DB path may come from the config). `spine stats` prints the last run, a delete
+preview (rc 2 by design) marked `(preview)`; `export` does not dump the run log (it is
+operational state, like the cursors).
 
 ## Invariants & gotchas (read before changing things)
 

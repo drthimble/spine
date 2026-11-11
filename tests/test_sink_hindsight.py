@@ -1,4 +1,5 @@
 # tests/test_sink_hindsight.py
+import io
 import urllib.error
 
 import pytest
@@ -32,6 +33,21 @@ def test_hindsight_delete_encodes_ids_and_tolerates_404(monkeypatch):
     assert [m for m, _ in seen] == ["DELETE", "DELETE"]
     assert seen[0][1] == "http://h:1/v1/default/banks/kb/documents/perplexity%3Aabc"
     assert seen[1][1].endswith("/documents/perplexity%3Aabc%23" + "0" * 16)
+
+
+def test_hindsight_delete_closes_the_error_response(monkeypatch):
+    # Keep the errors alive: a garbage-collected HTTPError closes its body on its own, which
+    # would hide a missing close().
+    errors = []
+
+    def fake_urlopen(req, timeout):
+        errors.append(urllib.error.HTTPError(req.full_url, 404, "nf", {},
+                                             io.BytesIO(b"not found")))
+        raise errors[-1]
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    HindsightSink("http://h:1", "kb").delete(["perplexity:abc", "perplexity:def"])
+    assert len(errors) == 2 and all(err.fp.closed for err in errors)
 
 
 def test_hindsight_delete_raises_on_server_error(monkeypatch):

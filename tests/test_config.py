@@ -223,7 +223,7 @@ def test_require_tags_key_is_rejected_with_hint(tmp_path):
 
 
 def test_require_tags_false_is_rejected_too(tmp_path):
-    # Any value is rejected: `false` used to switch the gate off, which no longer exists.
+    # Any value is rejected, `false` included.
     p = _write(tmp_path, '[[sink]]\nname = "main"\nrequire_tags = false\n')
     with pytest.raises(ConfigError, match=r"\[\[sink\]\] 'main': require_tags was removed"):
         load_config(p)

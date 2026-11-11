@@ -656,7 +656,9 @@ def test_cli_preconditions_follow_requires_uses_and_tagger(tmp_path):
 
     def pre(sink, tags=(), cfg=None):
         args = argparse.Namespace(_config=cfg, tags=tags, sink_name="s")
-        return cli._preconditions_for(args, sink, log, store)
+        taxonomy_fp, taxonomy_error = cli._taxonomy_fingerprint(args)
+        return cli._preconditions_for(args, sink, log, store, taxonomy_fp=taxonomy_fp,
+                                      taxonomy_error=taxonomy_error)
 
     assert pre(radar) == ([], None)                        # needs nothing, uses nothing
     assert pre(radar, cfg=tagger) == ([], None)            # the radar does not use areas
@@ -670,6 +672,13 @@ def test_cli_preconditions_follow_requires_uses_and_tagger(tmp_path):
     assert pre(_RequiresAreas())[1] == _NON_LLM_MSG.format(name="s")
     no_taxonomy = Config(tagger=TaggerConfig(base_url="http://x", model="m"))
     assert pre(radar, tags=("IT",), cfg=no_taxonomy)[1] == _NON_LLM_MSG.format(name="s")
+    gone = tmp_path / "gone.txt"                           # configured, but cannot be read
+    unreadable = Config(tagger=TaggerConfig(taxonomy=str(gone)))
+    gone_msg = f"sink 's': the [tagger] taxonomy {str(gone)!r} cannot be read ("
+    assert pre(radar, cfg=unreadable) == ([], None)        # needs nothing: unaffected
+    assert pre(hindsight, cfg=unreadable)[0] == []
+    assert pre(hindsight, cfg=unreadable)[1].startswith(gone_msg)
+    assert pre(radar, tags=("IT",), cfg=unreadable)[1].startswith(gone_msg)
     log.close(); store.close()
 
 
@@ -1161,16 +1170,20 @@ def test_cli_delete_unknown_document_errors(tmp_path, monkeypatch, capsys):
 def test_cli_delete_v1_database_errors(tmp_path, monkeypatch, capsys):
     import sqlite3
     from spine.sink.base import FakeSink
-    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink())
+    fake = FakeSink()
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, fake)
     con = sqlite3.connect(str(db))
     con.execute("CREATE TRIGGER events_no_delete BEFORE DELETE ON events "
                 "BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;")
     con.commit()
     con.close()
     capsys.readouterr()
+    assert main(["delete", doc, "--config", str(cfg)]) == 2           # the preview refuses too
+    assert "fresh V2 database" in capsys.readouterr().out
     assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
     assert "fresh V2 database" in capsys.readouterr().out
-    assert _log_state(db, doc)[0] == 4
+    assert fake.deleted == []                                        # no sink was called
+    assert _log_state(db, doc) == (4, False)                         # all events, not listed
 
 
 def test_cli_delete_without_sink_config_errors(tmp_path, monkeypatch, capsys):
@@ -1190,6 +1203,49 @@ def test_cli_delete_unknown_sink_name_errors(tmp_path, monkeypatch, capsys):
     assert main(["delete", doc, "--yes", "--sink", "nope", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.startswith("delete: unknown --sink 'nope'")
     assert _log_state(db, doc) == (4, False)
+
+
+class _NoDeleteSink:
+    """A sink without the optional delete hook (like RadarSink)."""
+    namespace = "r"
+
+    def upsert(self, doc, *, async_=False):
+        pass
+
+
+def test_cli_delete_with_sink_names_the_deleting_sinks_it_did_not_touch(tmp_path, monkeypatch,
+                                                                         capsys):
+    from spine import cli
+    from spine.sink.base import FakeSink
+    three = _ONE_SINK + """
+[[sink]]
+name = "team"
+provider = "hindsight"
+base_url = "http://x"
+bank = "team"
+
+[[sink]]
+name = "radar"
+provider = "radar"
+base_url = "http://x"
+bank = "r"
+"""
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml=three)
+    by_bank = {"knowledge": FakeSink(), "team": FakeSink(), "r": _NoDeleteSink()}
+    monkeypatch.setattr(cli, "_build_sink", lambda args: by_bank[args.bank])
+    hint = "not touched: team — re-run without --sink to delete there too"
+    capsys.readouterr()
+    assert main(["delete", doc, "--yes", "--sink", "main", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == hint                       # the radar cannot delete, so it is not named
+    assert by_bank["knowledge"].deleted == [doc] and by_bank["team"].deleted == []
+
+    assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 0      # every sink: no hint
+    assert hint not in capsys.readouterr().out
+    assert by_bank["team"].deleted == [doc]
+    assert main(["delete", doc, "--yes", "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "not touched: main — re-run without --sink to delete there too")
 
 
 def test_cli_docs_lists_matching_chats(tmp_path, capsys):
@@ -1330,8 +1386,28 @@ def test_cli_stats_prints_last_run(tmp_path, monkeypatch, capsys):
     assert len(_runs(db)) == 2
 
 
+def test_cli_stats_marks_a_delete_preview(tmp_path, monkeypatch, capsys):
+    from spine.sink.base import FakeSink
+
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink())
+    assert main(["delete", doc, "--config", str(cfg)]) == 2           # a preview ends with rc 2
+    capsys.readouterr()
+    assert main(["stats", "--db", str(db)]) == 0
+    preview = _runs(db)[0]
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"last_run: delete {preview.started_at} rc=2 (preview)")
+
+    # A preview that fails is a failure, not a preview.
+    assert main(["delete", "perplexity:nope", "--config", str(cfg)]) == 2
+    failed = _runs(db)[0]
+    assert failed.details == {"error": "delete: unknown document: perplexity:nope"}
+    capsys.readouterr()
+    assert main(["stats", "--db", str(db)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"last_run: delete {failed.started_at} rc=2")
+
+
 def test_cli_fan_out_sync_records_an_unresolvable_sink_and_counts_the_other(tmp_path, monkeypatch):
-    from spine import cli
     from spine.sink.base import FakeSink
 
     db, doc, _ = _delete_setup(tmp_path, monkeypatch, FakeSink())
@@ -1349,6 +1425,42 @@ bank = "other"
         "error": "sync: unknown sink provider 'bogus'; valid: hindsight, radar"}
     assert set(r.details["sinks"]["main"]) == _SINK_COUNTS
     assert r.details["sinks"]["main"]["n_items"] == 1
+
+
+def test_cli_unreadable_taxonomy_skips_only_the_sinks_that_need_areas(tmp_path, monkeypatch,
+                                                                       capsys):
+    from spine import cli
+    from spine.sink import SINK_BUILDERS
+    from spine.sink.base import FakeSink
+
+    db, doc, _ = _delete_setup(tmp_path, monkeypatch, FakeSink())
+    radar = FakeSink()                 # needs nothing; the real HindsightSink uses areas
+    monkeypatch.setattr(cli, "_build_sink", lambda args: radar if args.provider == "radar"
+                        else SINK_BUILDERS[args.provider](args))
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + """
+[[sink]]
+name = "radar"
+provider = "radar"
+base_url = "http://x"
+bank = "r"
+
+[tagger]
+taxonomy = "does-not-exist.txt"
+base_url = "http://x"
+model = "m"
+""", name="missing-tax.toml")
+    missing = cfg.resolve().parent / "does-not-exist.txt"     # anchored at the config's folder
+    msg = (f"sink 'main': the [tagger] taxonomy {str(missing)!r} cannot be read "
+           f"(No such file or directory)")
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.count(msg) == 1
+    assert radar.calls == 1                                # the radar still ran
+    (r,) = _runs(db)
+    assert (r.command, r.rc) == ("sync", 2)
+    assert set(r.details) == {"sinks"}
+    assert r.details["sinks"]["main"] == {"error": msg}
+    assert set(r.details["sinks"]["radar"]) == _SINK_COUNTS
 
 
 class _FailingUpsertSink:
