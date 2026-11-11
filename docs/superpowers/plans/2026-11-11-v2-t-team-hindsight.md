@@ -617,6 +617,51 @@ oben (Autor je Instanz, `with_author`, `reject` zieht zurück, Freigaben nicht i
 Befund zur Zuordnung. Mit OK des Nutzers die Banken `t_own_test` und `t_team_test` löschen
 (`DELETE …/banks/<bank>`) und `rm -rf "$W"` (enthält SSOT-Kopie und Token).
 
+Ergebnis vom 2026-11-11. Die Pipeline lief auf dem Laptop aus dem Worktree (`spine.__file__` unter
+`.claude/worktrees/`) gegen Hindsight unter `http://192.0.2.10:30007`. Die Wegwerf-Banken
+waren `t_own_test` (Sink `own`, auto) und `t_team_test` (Sink `team`, manual, `with_author`,
+`author = "tcgoellnitz"`); beide gab es vorher nicht (404). Die Zwei-Chat-SSOT meldete
+`imported events=5 deleted=0`.
+
+- **Step 3, Tor (a) Teil 1: bestanden.** `own`: `new_events=5 conversations=2 items=3 deferred=0
+  excluded=0 failed=0 unapproved=0`. `team`: `conversations=2 items=0 … unapproved=2` und
+  `2 conversation(s) await approval: spine approvals --sink team`; rc 0. `t_team_test` existierte
+  danach weiterhin nicht (404).
+- **Step 4: bestanden.** `approvals` listet A und B mit `new`, Schlusszeile `2 open for team`.
+  `--show "$A"` zeigt zwei Zweige, jeweils mit `context: Conversation between tcgoellnitz ("User")
+  and an AI assistant: SKILLs in agentischen Systemen` und `tags: (none)`.
+- **Step 5, Tor (b): bestanden.** `approve` meldet `next sync delivers 1 chat(s) to team`. Der Sync
+  ergab `own` mit `conversations=0` und `team` mit `conversations=1 items=2 failed=0`.
+  `GET …/t_team_test/documents` zeigt `total` 2, genau die beiden Zweig-IDs von A. `GET` je ID:
+
+  | ID | `t_team_test` | `t_own_test` |
+  |---|---|---|
+  | `…2a21698805195c577c94d3598c245269` (A) | 200 | 200 |
+  | `…2a21698805195c577c94d3598c245269#aab0ab865de2e386` (A) | 200 | 200 |
+  | `…85ed2d0345dc8c7dbd20858954bd1356` (B) | 404 | 200 |
+
+  Ein Recall in `t_team_test` (`types` world/experience) lieferte 11 Fakten, alle mit einer
+  `document_id` von A und alle mit dem Namen im `context`.
+- **Zuordnung: kein Befund.** Hindsight schreibt die Fakten dem Namen zu, nicht „the user“. Drei
+  der 11 Fakten nennen die Person, alle mit Namen: „User tcgoellnitz fragt nach dem Nutzen und den
+  Anwendungsfällen von SKILLs …“, „tcgoellnitz hat Hintergrundwissen in LLMs, MCP, ReAct und
+  Multi-Agent-Systemen“, jeweils mit `Involving: tcgoellnitz (User)`. Auch die Observations nennen
+  den Namen. Zum Vergleich `t_own_test`, wo der `context` nur der Titel ist: „User has a technical
+  background involving LLMs, MCP, ReAct …“ mit `Involving: user`. Ein Sprecher-Label in den Turns
+  ist damit nicht nötig.
+- **Step 6: bestanden.** `reject` meldete `rejected claude-chat:2a21…5269: removed from team`, rc 0.
+  Beide Zweig-IDs von A lieferten danach in `t_team_test` 404 und in `t_own_test` 200. Der folgende
+  Sync stellte `team` nichts zu (`conversations=0`, `total` 0); ein Recall in `t_team_test` fand 0
+  Treffer, auch keine Observations. `--all` zeigte A als `rejected` und `1 open for team`. Nach
+  erneutem `approve` und Sync (`team` mit `items=2`) waren beide Zweig-IDs wieder in `t_team_test`.
+- **Step 7, Tor (c): bestanden.** `delete "$A" --yes` meldete `events_purged=3 branches=2`,
+  `own: deleted`, `team: deleted`, rc 0. Beide Zweig-IDs von A lieferten danach in beiden Banken
+  404. `--all` listete nur noch B. Der erneute Import meldete `imported events=0`, der Sync stellte
+  nichts zu, `t_team_test` blieb bei `total` 0 mit 0 Recall-Treffern, und die Tabelle `approvals`
+  war leer.
+- **Zusatz:** `spine approvals --sink team` auf einer V2-Kopie der ganzen SSOT (15138 Events) listet
+  736 offene Chats in 0,10 s.
+
 - [ ] **Step 9: Commit**
 
 ```bash
