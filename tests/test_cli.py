@@ -1130,14 +1130,25 @@ def test_cli_delete_without_yes_previews_and_aborts(tmp_path, monkeypatch, capsy
 
 
 def test_cli_delete_with_yes_deletes_everywhere(tmp_path, monkeypatch, capsys):
+    from spine.enrich.store import EnrichStore
+    from spine.log import EventLog
     from spine.sink.base import FakeSink
+    from tests.enrich_helpers import put_enrichment
     fake = FakeSink()
     db, doc, cfg = _delete_setup(tmp_path, monkeypatch, fake)
+    log = EventLog(db)
+    put_enrichment(db, log, doc)
+    log.close()
     capsys.readouterr()
     rc = main(["delete", doc, "--yes", "--config", str(cfg)])
     assert rc == 0
     assert "  main: deleted" in capsys.readouterr().out.splitlines()
     assert _log_state(db, doc) == (0, True) and fake.deleted == [doc]
+    store = EnrichStore(db)
+    try:
+        assert store.get(doc) is None                    # its enrichment is dropped too
+    finally:
+        store.close()
 
 
 def test_cli_delete_failed_sink_rc2_then_rerun_resumes(tmp_path, monkeypatch, capsys):

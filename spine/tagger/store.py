@@ -1,9 +1,11 @@
 # spine/tagger/store.py
 from __future__ import annotations
 
-import hashlib
 import sqlite3
 from pathlib import Path
+
+# Re-exported: spine.tagger and its runner import it from here.
+from spine.log import content_fingerprint
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS document_tag_state (
@@ -19,13 +21,6 @@ CREATE TABLE IF NOT EXISTS document_tags (
   PRIMARY KEY (document_id, tag)
 );
 """
-
-
-def content_fingerprint(event_ids: list[str]) -> str:
-    """Replay-stable fingerprint of a conversation's content: a hash of its ordered event-ids.
-    Event-ids are themselves content-hashes, so any edit/new turn changes this; it survives
-    export/import round-trips and DB rebuilds (unlike offsets or timestamps)."""
-    return hashlib.sha256("\n".join(event_ids).encode("utf-8")).hexdigest()
 
 
 class TagStore:

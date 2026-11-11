@@ -1,0 +1,113 @@
+# spine/enrich/store.py
+"""The stored enrichments: one row per chat in the `enrichments` table of the SSOT file. It is
+derived state, rebuilt by re-enriching, and not part of `spine export`."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass
+from pathlib import Path
+
+from spine.enrich.schema import ENRICH_VERSION
+
+_DDL = """
+CREATE TABLE IF NOT EXISTS enrichments (
+  document_id    TEXT PRIMARY KEY,
+  content_fp     TEXT NOT NULL,     -- content_fingerprint the result was made from
+  enrich_version INTEGER NOT NULL,  -- ENRICH_VERSION (prompts + schema) of the result
+  chat_date      TEXT NOT NULL,     -- ts of the last turn of the enriched branch
+  model          TEXT NOT NULL,
+  enriched_at    TEXT NOT NULL,
+  parts          INTEGER NOT NULL,  -- 1, or the number of parts of a split chat
+  input_tokens   INTEGER,           -- summed over every call; NULL if the endpoint reports none
+  output_tokens  INTEGER,
+  seconds        REAL NOT NULL,     -- wall time of the calls for this chat
+  result         TEXT NOT NULL      -- the validated result (spec §5.2) as JSON
+);
+"""
+
+_COLUMNS = ("document_id", "content_fp", "enrich_version", "chat_date", "model", "enriched_at",
+            "parts", "input_tokens", "output_tokens", "seconds", "result")
+
+
+@dataclass(frozen=True)
+class Enrichment:
+    """The enrichment of one chat: the validated result and what it was made from and cost."""
+    document_id: str
+    content_fp: str
+    enrich_version: int
+    chat_date: str
+    model: str
+    enriched_at: str
+    parts: int
+    input_tokens: int | None
+    output_tokens: int | None
+    seconds: float
+    result: dict
+
+    @property
+    def areas(self) -> tuple[str, ...]:
+        return tuple(self.result["areas"])
+
+    @property
+    def title(self) -> str:
+        return self.result["title"]
+
+
+def is_current(e: Enrichment | None, content_fp: str) -> bool:
+    """True when `e` exists and was made from this content (`content_fp`) with the current
+    prompts and schema (ENRICH_VERSION). A different model does not make it stale."""
+    # ENRICH_VERSION is read from this module at call time, so a test can raise it.
+    return e is not None and e.content_fp == content_fp and e.enrich_version == ENRICH_VERSION
+
+
+class EnrichStore:
+    """The enrichments, keyed by document_id, in a separate, MUTABLE table of the SSOT file (the
+    CursorStore pattern; the events table stays append-only). A new enrichment replaces the
+    old one."""
+
+    def __init__(self, db_path: str | Path):
+        self._con = sqlite3.connect(str(db_path))
+        self._con.execute("PRAGMA journal_mode=WAL")
+        self._con.executescript(_DDL)
+        self._con.commit()
+
+    def get(self, document_id: str) -> Enrichment | None:
+        row = self._con.execute(
+            f"SELECT {', '.join(_COLUMNS)} FROM enrichments WHERE document_id = ?",
+            (document_id,)).fetchone()
+        return None if row is None else _row_to_enrichment(row)
+
+    def put(self, e: Enrichment) -> None:
+        self._con.execute(
+            f"INSERT OR REPLACE INTO enrichments ({', '.join(_COLUMNS)}) "
+            f"VALUES ({', '.join('?' * len(_COLUMNS))})",
+            (e.document_id, e.content_fp, e.enrich_version, e.chat_date, e.model, e.enriched_at,
+             e.parts, e.input_tokens, e.output_tokens, e.seconds,
+             json.dumps(e.result, ensure_ascii=False)))
+        self._con.commit()
+
+    def areas(self, document_id: str) -> tuple[str, ...]:
+        """The areas of the chat's stored enrichment, current or not; () without one."""
+        e = self.get(document_id)
+        return () if e is None else e.areas
+
+    def forget(self, document_id: str) -> int:
+        """Drop the chat's enrichment (it was deleted); returns the number of rows removed."""
+        cur = self._con.execute("DELETE FROM enrichments WHERE document_id = ?", (document_id,))
+        self._con.commit()
+        return cur.rowcount
+
+    def all(self) -> list[Enrichment]:
+        cur = self._con.execute(
+            f"SELECT {', '.join(_COLUMNS)} FROM enrichments ORDER BY document_id")
+        return [_row_to_enrichment(row) for row in cur]
+
+    def close(self) -> None:
+        self._con.close()
+
+
+def _row_to_enrichment(row) -> Enrichment:
+    d = dict(zip(_COLUMNS, row))
+    d["result"] = json.loads(d["result"])
+    return Enrichment(**d)

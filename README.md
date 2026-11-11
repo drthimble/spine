@@ -197,8 +197,8 @@ With `--yes`, in this order:
    delivers it again.
 2. Every sink with a `delete` hook removes those branch documents (Hindsight does; status
    `deleted`). A sink without one, like the radar, is reported as `unsupported`.
-3. The chat's events are removed from the SSOT, then its cached tags and its approvals for
-   every sink.
+3. The chat's events are removed from the SSOT, then its cached tags, its enrichment and its
+   approvals for every sink.
 
 If a sink fails (`failed: <reason>`, rc 2), simply run the same command again: the chat is
 already on the delete list, so the stored branch ids are reused even though the events are gone,

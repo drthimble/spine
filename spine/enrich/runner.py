@@ -1,0 +1,124 @@
+# spine/enrich/runner.py
+"""The enrich run: enriches every candidate chat whose stored enrichment is missing or stale,
+newest chat first. A current chat costs no LLM call."""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from typing import Callable, Sequence
+
+from spine.enrich import store as store_module
+from spine.enrich.enricher import EnrichError, Enricher
+from spine.enrich.store import EnrichStore, Enrichment, is_current
+from spine.log import EventLog, content_fingerprint
+
+# progress(index, total, document_id, status, detail); status is "enriched", "skipped" (current,
+# no LLM call) or "failed". detail: what the enrichment took for "enriched", the error for
+# "failed", empty for "skipped". A chat left over by `limit` gets no call.
+ProgressFn = Callable[[int, int, str, str, str], None]
+
+
+@dataclass
+class EnrichSummary:
+    n_total: int = 0        # candidates: n_enriched + n_skipped + n_failed + n_left
+    n_enriched: int = 0     # enriched and stored this run
+    n_skipped: int = 0      # current -> no LLM call
+    n_failed: int = 0       # EnrichError; nothing stored, retried next run
+    n_left: int = 0         # stale, but past `limit`
+    n_split: int = 0        # enriched in more than one part
+    n_repaired: int = 0     # enriched after at least one repair round
+    input_tokens: int = 0   # over every call, failed chats included
+    output_tokens: int = 0
+    seconds: float = 0.0    # wall time of the run
+    failed: list[tuple[str, str]] = field(default_factory=list)   # (document_id, reason)
+
+
+class EnrichRunner:
+    """Enriches the stale chats among the candidates into the EnrichStore. Stale means no stored
+    enrichment, or one made from other content or with another ENRICH_VERSION; `force` treats
+    every candidate as stale. Candidates are `document_ids` in the given order, else every chat
+    of the log, newest activity first; deleted chats drop out, and with `since` (YYYY-MM-DD) so
+    does every chat whose last turn is before that date. `limit` caps the chats sent to the LLM
+    (a failed one counts); the stale chats after it are left for the next run."""
+
+    def __init__(self, log: EventLog, store: EnrichStore, enricher: Enricher, *,
+                 force: bool = False, document_ids: Sequence[str] = (),
+                 since: str | None = None, limit: int | None = None,
+                 progress: ProgressFn | None = None):
+        self.log = log
+        self.store = store
+        self.enricher = enricher
+        self.force = force
+        self.document_ids = tuple(document_ids)
+        self.since = since
+        self.limit = limit
+        self.progress = progress
+
+    def _candidates(self) -> list[str]:
+        """Raises LookupError for an ID in `document_ids` the SSOT does not know."""
+        last_ts = {info.document_id: info.last_ts for info in self.log.document_overview()}
+        if self.document_ids:
+            ids = [d for d in self.document_ids if not self.log.is_deleted(d)]
+            for d in ids:
+                if d not in last_ts:
+                    raise LookupError(f"unknown document: {d}")
+        else:
+            ids = [d for d in last_ts if not self.log.is_deleted(d)]    # newest first
+        if self.since is not None:
+            # ISO timestamps compared as text, as everywhere in the log.
+            ids = [d for d in ids if last_ts[d] >= self.since]
+        return ids
+
+    def run(self, now: str) -> EnrichSummary:
+        started = time.monotonic()
+        candidates = self._candidates()
+        total = len(candidates)
+        summary = EnrichSummary(n_total=total)
+        sent = 0
+        for i, document_id in enumerate(candidates, start=1):
+            events = self.log.events_for_document(document_id)
+            content_fp = content_fingerprint([e.id for e in events])
+            if not self.force and is_current(self.store.get(document_id), content_fp):
+                summary.n_skipped += 1
+                self._report(i, total, document_id, "skipped", "")
+                continue
+            if self.limit is not None and sent >= self.limit:
+                summary.n_left += 1
+                continue
+            sent += 1
+            t0 = time.monotonic()
+            try:
+                outcome = self.enricher.enrich(events)
+            except EnrichError as exc:              # isolate: nothing stored -> retried
+                summary.input_tokens += exc.input_tokens or 0
+                summary.output_tokens += exc.output_tokens or 0
+                summary.n_failed += 1
+                summary.failed.append((document_id, str(exc)))
+                self._report(i, total, document_id, "failed", str(exc))
+                continue
+            seconds = time.monotonic() - t0
+            self.store.put(Enrichment(
+                document_id=document_id, content_fp=content_fp,
+                enrich_version=store_module.ENRICH_VERSION,    # the name is_current reads
+                chat_date=outcome.chat_date, model=self.enricher.model, enriched_at=now,
+                parts=outcome.parts, input_tokens=outcome.input_tokens,
+                output_tokens=outcome.output_tokens, seconds=seconds, result=outcome.result))
+            summary.input_tokens += outcome.input_tokens or 0
+            summary.output_tokens += outcome.output_tokens or 0
+            summary.n_enriched += 1
+            if outcome.parts > 1:
+                summary.n_split += 1
+            if outcome.repairs > 0:
+                summary.n_repaired += 1
+            detail = (f"parts={outcome.parts} repairs={outcome.repairs} "
+                      f"in={outcome.input_tokens} out={outcome.output_tokens} s={seconds:.0f}")
+            if outcome.repair_errors:
+                detail += f"; repaired: {outcome.repair_errors[0]}"
+            self._report(i, total, document_id, "enriched", detail)
+        summary.seconds = time.monotonic() - started
+        return summary
+
+    def _report(self, index: int, total: int, document_id: str, status: str,
+                detail: str) -> None:
+        if self.progress is not None:
+            self.progress(index, total, document_id, status, detail)

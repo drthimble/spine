@@ -5,6 +5,7 @@ from spine.export import export_jsonl
 from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.schema import RawEvent, finalize
+from tests.enrich_helpers import put_enrichment
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -52,4 +53,16 @@ def test_export_writes_delete_records_before_events(tmp_path):
     assert first == {"kind": "deleted", "document_id": "perplexity:b",
                      "branch_ids": ["perplexity:b", "perplexity:b#1"], "deleted_at": DEL_AT}
     assert "kind" not in second and second["document_id"] == "perplexity:a"
+    log.close()
+
+
+def test_export_leaves_the_enrichment_out(tmp_path):
+    log = EventLog(tmp_path / "db")
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
+    (doc,) = log.document_ids()
+    before, after = tmp_path / "before.jsonl", tmp_path / "after.jsonl"
+    assert export_jsonl(log, before) == (4, 0)
+    put_enrichment(tmp_path / "db", log, doc)
+    assert export_jsonl(log, after) == (4, 0)
+    assert after.read_bytes() == before.read_bytes()
     log.close()

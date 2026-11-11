@@ -5,8 +5,7 @@ import pytest
 
 from spine.approvals import Approval, ApprovalGate, ApprovalStore
 from spine.ingest import ingest_path
-from spine.log import EventLog
-from spine.tagger.store import content_fingerprint
+from spine.log import EventLog, content_fingerprint
 
 FIX = Path("tests/fixtures/perplexity")
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"

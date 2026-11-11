@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from spine.log import EventLog
-from spine.tagger.store import TagStore, content_fingerprint
+from spine.log import EventLog, content_fingerprint
+from spine.tagger.store import TagStore
 
 
 class Precondition(Protocol):

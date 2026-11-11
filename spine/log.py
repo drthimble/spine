@@ -1,6 +1,7 @@
 # spine/log.py
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from dataclasses import dataclass
@@ -58,6 +59,13 @@ class DocumentInfo:
     title: str
     n_events: int
     last_ts: str
+
+
+def content_fingerprint(event_ids: list[str]) -> str:
+    """Replay-stable fingerprint of a conversation's content: a hash of its ordered event-ids.
+    Event-ids are themselves content-hashes, so any edit/new turn changes this; it survives
+    export/import round-trips and DB rebuilds (unlike offsets or timestamps)."""
+    return hashlib.sha256("\n".join(event_ids).encode("utf-8")).hexdigest()
 
 
 def document_title(meta: dict, content: str) -> str:

@@ -1,0 +1,275 @@
+import json
+from pathlib import Path
+
+import pytest
+
+from spine.enrich import runner as runner_module
+from spine.enrich import store as store_module
+from spine.enrich.enricher import Enricher
+from spine.enrich.llm import Completion, FakeChatClient
+from spine.enrich.runner import EnrichRunner, EnrichSummary
+from spine.enrich.schema import ENRICH_VERSION, validate_result
+from spine.enrich.store import EnrichStore, Enrichment
+from spine.ingest import ingest_path
+from spine.log import EventLog, content_fingerprint
+from spine.schema import RawEvent, finalize
+from tests.enrich_helpers import AREAS, valid_result
+
+FIX = Path("tests/fixtures/perplexity")
+BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
+GROW = "Wie kann ich aus Perplexity meine Chats exportiere-2.md"
+LORA = "How Creating a LoRA for Image Generating AI Works.md"
+OLD = "2026-06-01T00:00:00+00:00"        # the synthetic third chat
+ING = "2026-06-06T00:00:00+00:00"        # BASE
+LATER = "2026-06-08T00:00:00+00:00"      # LORA, so the newest chat
+GREW = "2026-06-09T00:00:00+00:00"       # BASE grows (GROW)
+NOW = "2026-11-11T00:00:00+00:00"
+VALID = json.dumps(valid_result())
+RESULT = validate_result(valid_result(), AREAS)
+
+
+class _Clock:
+    """Stands in for the `time` module of the runner: monotonic() reads `now`, which only moves
+    when a test moves it. Frozen, every chat takes s=0, so progress details are exact."""
+
+    def __init__(self):
+        self.now = 100.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    clock = _Clock()
+    monkeypatch.setattr(runner_module, "time", clock)
+    return clock
+
+
+class _SlowClient(FakeChatClient):
+    """Every call takes 7 seconds on the test clock."""
+
+    def __init__(self, replies, clock):
+        super().__init__(replies)
+        self._clock = clock
+
+    def complete(self, messages, response_format):
+        self._clock.now += 7.0
+        return super().complete(messages, response_format)
+
+
+def _ssot(tmp_path):
+    """BASE (last turn at ING) and LORA (last turn at LATER, the newest chat) in a fresh SSOT;
+    returns (log, store, base, lora)."""
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (base,) = log.document_ids()
+    ingest_path(FIX / LORA, source="perplexity", log=log, now=LATER)
+    (lora,) = set(log.document_ids()) - {base}
+    return log, EnrichStore(db), base, lora
+
+
+def _old_chat(log) -> str:
+    """A third chat, older than BASE and LORA."""
+    q = finalize(RawEvent("perplexity", "perplexity:old", "user", "Which port?", OLD, "original",
+                          {"title": "Old"}), prev_id=None, ingested_at=OLD)
+    a = finalize(RawEvent("perplexity", "perplexity:old", "assistant", "30009", OLD, "original",
+                          {}), prev_id=q.id, ingested_at=OLD)
+    log.append([q, a])
+    return "perplexity:old"
+
+
+def _run(log, store, replies, *, now=NOW, max_input_tokens=100_000, **kwargs):
+    """One enrich run; `replies` is a list for a FakeChatClient or a client. Returns
+    (summary, client, progress calls)."""
+    client = FakeChatClient(replies) if isinstance(replies, list) else replies
+    progress = []
+    runner = EnrichRunner(log, store, Enricher(client, AREAS, max_input_tokens=max_input_tokens),
+                          progress=lambda *call: progress.append(call), **kwargs)
+    return runner.run(now), client, progress
+
+
+def _counts(s: EnrichSummary) -> tuple[int, int, int, int, int]:
+    return s.n_total, s.n_enriched, s.n_skipped, s.n_failed, s.n_left
+
+
+def _statuses(progress) -> list[tuple[int, int, str, str]]:
+    """The progress calls without their detail."""
+    return [call[:4] for call in progress]
+
+
+def test_first_run_enriches_every_chat_and_a_rerun_skips_them(tmp_path, clock):
+    log, store, base, lora = _ssot(tmp_path)
+    summary, client, progress = _run(log, store, _SlowClient([VALID, VALID], clock))
+    assert _counts(summary) == (2, 2, 0, 0, 0) and len(client.calls) == 2
+    assert (summary.n_split, summary.n_repaired, summary.failed) == (0, 0, [])
+    assert (summary.input_tokens, summary.output_tokens, summary.seconds) == (200, 20, 14.0)
+    assert progress == [(1, 2, lora, "enriched", "parts=1 repairs=0 in=100 out=10 s=7"),
+                        (2, 2, base, "enriched", "parts=1 repairs=0 in=100 out=10 s=7")]
+    assert store.get(lora) == Enrichment(
+        document_id=lora, content_fp=content_fingerprint(log.event_ids_for_document(lora)),
+        enrich_version=ENRICH_VERSION, chat_date=LATER, model="fake-model", enriched_at=NOW,
+        parts=1, input_tokens=100, output_tokens=10, seconds=7.0, result=RESULT)
+    assert store.get(base).chat_date == ING
+
+    summary, client, progress = _run(log, store, [])
+    assert _counts(summary) == (2, 0, 2, 0, 0) and client.calls == []
+    assert (summary.input_tokens, summary.output_tokens, summary.seconds) == (0, 0, 0.0)
+    assert progress == [(1, 2, lora, "skipped", ""), (2, 2, base, "skipped", "")]
+
+
+def test_grown_chat_is_reenriched(tmp_path):
+    log, store, base, lora = _ssot(tmp_path)
+    _run(log, store, [VALID, VALID])
+    ingest_path(FIX / GROW, source="perplexity", log=log, now=GREW)
+    summary, client, progress = _run(log, store, [VALID], now="2026-11-12T00:00:00+00:00")
+    assert _counts(summary) == (2, 1, 1, 0, 0) and len(client.calls) == 1
+    assert _statuses(progress) == [(1, 2, base, "enriched"), (2, 2, lora, "skipped")]
+    grown = store.get(base)
+    assert grown.content_fp == content_fingerprint(log.event_ids_for_document(base))
+    assert grown.chat_date == GREW and grown.enriched_at == "2026-11-12T00:00:00+00:00"
+    assert store.get(lora).enriched_at == NOW
+
+
+def test_version_bump_makes_every_enrichment_stale(tmp_path, monkeypatch):
+    log, store, base, lora = _ssot(tmp_path)
+    _run(log, store, [VALID, VALID])
+    monkeypatch.setattr(store_module, "ENRICH_VERSION", ENRICH_VERSION + 1)
+    summary, client, _ = _run(log, store, [VALID, VALID])
+    assert _counts(summary) == (2, 2, 0, 0, 0) and len(client.calls) == 2
+    # Stored with the version is_current reads, so the next run skips both.
+    assert [e.enrich_version for e in store.all()] == [ENRICH_VERSION + 1] * 2
+    summary, client, _ = _run(log, store, [])
+    assert _counts(summary) == (2, 0, 2, 0, 0) and client.calls == []
+
+
+def test_force_reenriches_current_chats(tmp_path):
+    log, store, base, lora = _ssot(tmp_path)
+    _run(log, store, [VALID, VALID])
+    summary, client, progress = _run(log, store, [VALID, VALID], now="2026-11-12", force=True)
+    assert _counts(summary) == (2, 2, 0, 0, 0) and len(client.calls) == 2
+    assert [e.enriched_at for e in store.all()] == ["2026-11-12"] * 2
+    # Only among the candidates: with IDs or since, just those chats.
+    summary, _, _ = _run(log, store, [VALID], now="2026-11-13", force=True, document_ids=[base])
+    assert _counts(summary) == (1, 1, 0, 0, 0)
+    assert (store.get(base).enriched_at, store.get(lora).enriched_at) == ("2026-11-13",
+                                                                          "2026-11-12")
+    summary, _, _ = _run(log, store, [VALID], now="2026-11-14", force=True, since="2026-06-07")
+    assert _counts(summary) == (1, 1, 0, 0, 0)
+    assert (store.get(base).enriched_at, store.get(lora).enriched_at) == ("2026-11-13",
+                                                                          "2026-11-14")
+
+
+def test_limit_takes_the_newest_stale_chats_and_counts_the_rest(tmp_path):
+    log, store, base, lora = _ssot(tmp_path)
+    old = _old_chat(log)
+    summary, client, progress = _run(log, store, [VALID], limit=1)
+    assert _counts(summary) == (3, 1, 0, 0, 2) and len(client.calls) == 1
+    assert _statuses(progress) == [(1, 3, lora, "enriched")]      # no line for the left ones
+    assert store.get(base) is None and store.get(old) is None
+    # A failed chat went to the LLM too, so it counts toward the limit.
+    summary, _, progress = _run(log, store, [RuntimeError("HTTP 500")], limit=1)
+    assert _counts(summary) == (3, 0, 1, 1, 1)
+    assert _statuses(progress) == [(1, 3, lora, "skipped"), (2, 3, base, "failed")]
+    # Past the limit a current chat still counts as skipped, not as left.
+    _run(log, store, [VALID], document_ids=[old])
+    summary, _, progress = _run(log, store, [VALID], limit=1)
+    assert _counts(summary) == (3, 1, 2, 0, 0)
+    assert _statuses(progress) == [(1, 3, lora, "skipped"), (2, 3, base, "enriched"),
+                                   (3, 3, old, "skipped")]
+
+
+def test_since_keeps_chats_active_on_or_after_the_date(tmp_path):
+    log, store, base, lora = _ssot(tmp_path)
+    summary, _, progress = _run(log, store, [VALID], since="2026-06-07")
+    assert _counts(summary) == (1, 1, 0, 0, 0)
+    assert _statuses(progress) == [(1, 1, lora, "enriched")]
+    assert store.get(base) is None
+    # A chat whose last turn falls on the date itself is kept.
+    summary, _, progress = _run(log, store, [VALID], since=ING[:10])
+    assert _counts(summary) == (2, 1, 1, 0, 0)
+    assert _statuses(progress) == [(1, 2, lora, "skipped"), (2, 2, base, "enriched")]
+    summary, client, progress = _run(log, store, [], since="2026-06-09")
+    assert _counts(summary) == (0, 0, 0, 0, 0) and progress == [] and client.calls == []
+
+
+def test_explicit_ids_enrich_only_those(tmp_path):
+    log, store, base, lora = _ssot(tmp_path)
+    old = _old_chat(log)
+    summary, _, progress = _run(log, store, [VALID, VALID], document_ids=[base, old])
+    assert _counts(summary) == (2, 2, 0, 0, 0)
+    # In the given order, not newest first.
+    assert _statuses(progress) == [(1, 2, base, "enriched"), (2, 2, old, "enriched")]
+    assert store.get(lora) is None
+    summary, _, progress = _run(log, store, [VALID], document_ids=[lora, base])
+    assert _counts(summary) == (2, 1, 1, 0, 0)
+    assert _statuses(progress) == [(1, 2, lora, "enriched"), (2, 2, base, "skipped")]
+    # since narrows the IDs further: OLD's last turn is before it.
+    summary, _, progress = _run(log, store, [], document_ids=[old, base], since=ING[:10])
+    assert _counts(summary) == (1, 0, 1, 0, 0)
+    assert _statuses(progress) == [(1, 1, base, "skipped")]
+    # An ID the SSOT does not know fails before any chat goes to the LLM.
+    before = store.get(old)
+    with pytest.raises(LookupError, match="unknown document: perplexity:nope"):
+        _run(log, store, [VALID], now="2026-11-12", document_ids=[old, "perplexity:nope"],
+             force=True)
+    assert store.get(old) == before
+
+
+def test_failed_chat_is_reported_the_others_continue_and_a_rerun_retries(tmp_path):
+    log, store, base, lora = _ssot(tmp_path)
+    summary, client, progress = _run(log, store, ["not json", "still not json", VALID])
+    assert _counts(summary) == (2, 1, 0, 1, 0) and len(client.calls) == 3
+    ((doc, reason),) = summary.failed
+    assert doc == lora and reason.startswith("invalid result after 2 attempts: ")
+    assert progress[0] == (1, 2, lora, "failed", reason)
+    assert _statuses(progress)[1] == (2, 2, base, "enriched")
+    # The failed chat's two attempts cost tokens too.
+    assert (summary.input_tokens, summary.output_tokens) == (300, 30)
+    assert summary.n_repaired == 0                       # repaired, but it failed in the end
+    assert store.get(lora) is None and store.get(base) is not None
+
+    summary, _, progress = _run(log, store, [VALID])
+    assert _counts(summary) == (2, 1, 1, 0, 0) and summary.failed == []
+    assert _statuses(progress) == [(1, 2, lora, "enriched"), (2, 2, base, "skipped")]
+
+    # An endpoint error reports no tokens; a failed re-enrichment keeps the stored row.
+    kept = store.get(lora)
+    no_usage = Completion(VALID, "stop", None, None)
+    summary, _, progress = _run(log, store, [RuntimeError("HTTP 500"), no_usage],
+                                now="2026-11-12", force=True)
+    assert _counts(summary) == (2, 1, 0, 1, 0) and summary.failed == [(lora, "HTTP 500")]
+    assert progress == [(1, 2, lora, "failed", "HTTP 500"),
+                        (2, 2, base, "enriched", "parts=1 repairs=0 in=None out=None s=0")]
+    assert (summary.input_tokens, summary.output_tokens) == (0, 0)
+    assert store.get(lora) == kept
+    assert (store.get(base).input_tokens, store.get(base).output_tokens) == (None, None)
+
+
+def test_deleted_chat_is_never_enriched(tmp_path):
+    log, store, base, lora = _ssot(tmp_path)
+    log.mark_deleted(lora, [lora], ING)      # on the delete list, its events still there
+    assert log.events_for_document(lora)
+    summary, _, progress = _run(log, store, [VALID])
+    assert _counts(summary) == (1, 1, 0, 0, 0)
+    assert _statuses(progress) == [(1, 1, base, "enriched")]
+    summary, client, _ = _run(log, store, [], document_ids=[lora], force=True)
+    assert _counts(summary) == (0, 0, 0, 0, 0) and client.calls == []
+    assert store.get(lora) is None
+
+
+def test_split_and_repaired_chats_are_counted(tmp_path):
+    log, store, base, lora = _ssot(tmp_path)
+    # At 2000 tokens (6000 characters) LORA splits into two parts, BASE fits in one.
+    summary, client, progress = _run(log, store, [VALID, VALID, VALID, "not json", VALID],
+                                     max_input_tokens=2000)
+    assert _counts(summary) == (2, 2, 0, 0, 0) and len(client.calls) == 5
+    assert (summary.n_split, summary.n_repaired) == (1, 1)
+    assert (summary.input_tokens, summary.output_tokens) == (500, 50)
+    assert progress == [
+        (1, 2, lora, "enriched", "parts=2 repairs=0 in=300 out=30 s=0"),
+        (2, 2, base, "enriched", "parts=1 repairs=1 in=200 out=20 s=0; "
+                                 "repaired: Expecting value: line 1 column 1 (char 0)"),
+    ]
+    assert (store.get(lora).parts, store.get(base).parts) == (2, 1)

@@ -1,0 +1,97 @@
+from pathlib import Path
+
+from spine.enrich import store as store_module
+from spine.enrich.schema import ENRICH_VERSION
+from spine.enrich.store import EnrichStore, Enrichment, is_current
+from spine.ingest import ingest_path
+from spine.log import EventLog, content_fingerprint
+from tests.enrich_helpers import put_enrichment, valid_result
+
+FIX = Path("tests/fixtures/perplexity")
+BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
+LORA = "How Creating a LoRA for Image Generating AI Works.md"
+ING = "2026-06-06T00:00:00+00:00"
+
+
+def _enrichment(document_id="perplexity:a", **overrides) -> Enrichment:
+    fields = dict(document_id=document_id, content_fp="cfp", enrich_version=ENRICH_VERSION,
+                  chat_date=ING, model="m1", enriched_at="2026-11-11T00:00:00+00:00", parts=1,
+                  input_tokens=None, output_tokens=None, seconds=12.5,
+                  result=valid_result(areas=["homelab"], title="Ports", topics=[]))
+    fields.update(overrides)
+    return Enrichment(**fields)
+
+
+def _ssot(tmp_path):
+    """A fresh SSOT holding BASE and LORA; returns (db, log, [base, lora])."""
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (base,) = log.document_ids()
+    ingest_path(FIX / LORA, source="perplexity", log=log, now=ING)
+    (lora,) = set(log.document_ids()) - {base}
+    return db, log, [base, lora]
+
+
+def test_put_get_roundtrip_and_replace(tmp_path):
+    store = EnrichStore(tmp_path / "t.db")
+    assert store.get("perplexity:a") is None
+    first = _enrichment()
+    store.put(first)
+    store.close()
+
+    store = EnrichStore(tmp_path / "t.db")                 # survives reopening the file
+    got = store.get("perplexity:a")
+    assert got == first and got.input_tokens is None and got.output_tokens is None
+    assert got.areas == ("homelab",) and got.title == "Ports"
+
+    second = _enrichment(content_fp="cfp2", model="m2", parts=3, input_tokens=900,
+                         output_tokens=90, seconds=0.25,
+                         result=valid_result(areas=["ai", "homelab"], title="Ü", topics=[]))
+    store.put(second)                                      # replaces, no second row
+    store.put(_enrichment("perplexity:0"))
+    assert store.get("perplexity:a") == second
+    assert store.get("perplexity:a").title == "Ü"
+    assert [e.document_id for e in store.all()] == ["perplexity:0", "perplexity:a"]
+    store.close()
+
+
+def test_is_current_needs_fingerprint_and_version(tmp_path, monkeypatch):
+    db, log, (base, lora) = _ssot(tmp_path)
+    fp = content_fingerprint(log.event_ids_for_document(base))
+    e = put_enrichment(db, log, base)
+    assert e.content_fp == fp and e.enrich_version == ENRICH_VERSION
+    assert is_current(e, fp)
+    assert not is_current(None, fp)
+    assert not is_current(e, content_fingerprint(log.event_ids_for_document(lora)))
+    assert not is_current(put_enrichment(db, log, base, version=ENRICH_VERSION - 1), fp)
+    monkeypatch.setattr(store_module, "ENRICH_VERSION", ENRICH_VERSION + 1)
+    assert not is_current(e, fp)                           # the version is read at call time
+    log.close()
+
+
+def test_areas_of_an_unenriched_chat_is_empty(tmp_path):
+    db, log, (base, lora) = _ssot(tmp_path)
+    store = EnrichStore(db)
+    assert store.areas(base) == () and store.areas("perplexity:nope") == ()
+    put_enrichment(db, log, base, areas=("ai", "homelab"))
+    put_enrichment(db, log, lora, areas=(), content_fp="stale")
+    assert store.areas(base) == ("ai", "homelab")
+    assert store.areas(lora) == ()                         # enriched, no area fits
+    put_enrichment(db, log, lora, areas=("homelab",), content_fp="stale")
+    assert store.areas(lora) == ("homelab",)               # stale rows still answer
+    store.close()
+    log.close()
+
+
+def test_forget_removes_the_row(tmp_path):
+    db, log, (base, lora) = _ssot(tmp_path)
+    put_enrichment(db, log, base)
+    kept = put_enrichment(db, log, lora)
+    store = EnrichStore(db)
+    assert store.forget(base) == 1
+    assert store.get(base) is None and store.areas(base) == ()
+    assert store.get(lora) == kept
+    assert store.forget(base) == 0
+    store.close()
+    log.close()

@@ -255,10 +255,10 @@ operational state, like the cursors).
   a listed chat is never appended again, even when a later export brings it back grown (ingest
   counts those events as `n_deleted`). `spine delete` (`delete.py`) works in a fixed order —
   list the chat with the ids of all its branch documents, delete those in every sink with a
-  `delete` hook, purge the events, drop orphaned tags and the chat's approvals — so a run that
-  stops halfway (a sink down) is resumed by running it again: the stored branch ids are reused
-  after the events are gone. Correcting events still means `export → edit → import` into a
-  fresh DB.
+  `delete` hook, purge the events, drop orphaned tags, the chat's enrichment and its approvals —
+  so a run that stops halfway (a sink down) is resumed by running it again: the stored branch ids
+  are reused after the events are gone. Correcting events still means `export → edit → import`
+  into a fresh DB.
 - **`SyncSummary.n_conversations`** = conversations *processed* this run (new + retried
   failures); **`n_items`** = branch documents upserted (they differ when a conversation has
   forks, and a retried-only run has `n_new_events == 0` but `n_conversations > 0`).

@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from spine.approvals import ApprovalStore
+from spine.enrich.store import EnrichStore
 from spine.log import EventLog
 from spine.sink.branches import enumerate_branches
 from spine.tagger.store import TagStore
@@ -46,12 +47,13 @@ def branch_ids_to_delete(document_id: str, log: EventLog) -> tuple[str, ...]:
 
 def delete_document(document_id: str, *, log: EventLog, sinks: list[tuple[str, object]],
                     deleted_at: str, tag_store: TagStore | None = None,
+                    enrichments: EnrichStore | None = None,
                     approvals: ApprovalStore | None = None) -> DeleteReport:
     """Delete one whole chat: list it, delete its branch documents in every sink that can,
-    purge its events, then drop its tags and its approvals. The order matters: listing first
-    records the branch ids while the events still exist and stops ingest and sync from bringing
-    the chat back, so a run that fails halfway (a sink down, the purge failing) can simply be
-    re-run. A V1 SSOT is refused before anything is touched."""
+    purge its events, then drop its tags, its enrichment and its approvals. The order matters:
+    listing first records the branch ids while the events still exist and stops ingest and sync
+    from bringing the chat back, so a run that fails halfway (a sink down, the purge failing) can
+    simply be re-run. A V1 SSOT is refused before anything is touched."""
     refuse_v1_database(log)
 
     # 1. Put it on the delete list. A re-run finds it there and reuses the stored branch ids;
@@ -80,7 +82,11 @@ def delete_document(document_id: str, *, log: EventLog, sinks: list[tuple[str, o
     if tag_store is not None:
         tag_store.prune_orphans(set(log.document_ids()))
 
-    # 5. Its approvals, for every sink.
+    # 5. Its enrichment.
+    if enrichments is not None:
+        enrichments.forget(document_id)
+
+    # 6. Its approvals, for every sink.
     if approvals is not None:
         approvals.forget(document_id)
 

@@ -5,6 +5,7 @@ import pytest
 
 from spine.approvals import Approval, ApprovalStore
 from spine.delete import DeleteReport, delete_document
+from spine.enrich.store import EnrichStore
 from spine.ingest import ingest_path
 from spine.log import DocumentInfo, EventLog
 from spine.schema import RawEvent, finalize
@@ -12,6 +13,7 @@ from spine.sink.base import FakeSink
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
 from spine.tagger.store import TagStore
+from tests.enrich_helpers import put_enrichment
 
 FIX = Path("tests/fixtures/perplexity")
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -153,6 +155,19 @@ def test_delete_forgets_the_approvals_of_the_chat(tmp_path):
     store.close()
     log.close()
 
+
+
+def test_delete_forgets_the_chats_enrichment(tmp_path):
+    log, sink = _synced(tmp_path, BASE, LORA)
+    doc, other = log.document_ids()
+    put_enrichment(tmp_path / "t.db", log, doc)
+    kept = put_enrichment(tmp_path / "t.db", log, other)
+    store = EnrichStore(tmp_path / "t.db")
+    delete_document(doc, log=log, sinks=[("hs", sink)], deleted_at=ING, enrichments=store)
+    assert store.get(doc) is None and store.areas(doc) == ()
+    assert store.get(other) == kept
+    store.close()
+    log.close()
 
 # --- document overview (spine docs) ---------------------------------------------------------
 

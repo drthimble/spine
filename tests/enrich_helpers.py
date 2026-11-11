@@ -2,7 +2,12 @@
 """Shared fixtures for the enrichment tests."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from spine.enrich.areas import AreaList
+from spine.enrich.schema import ENRICH_VERSION
+from spine.enrich.store import EnrichStore, Enrichment
+from spine.log import EventLog, content_fingerprint
 
 AREAS = AreaList(("ai", "homelab"), "- ai\n- homelab")
 
@@ -32,3 +37,25 @@ def valid_result(**overrides) -> dict:
     }
     result.update(overrides)
     return result
+
+
+def put_enrichment(db: str | Path, log: EventLog, document_id: str, *,
+                   areas: tuple[str, ...] = ("ai",), title: str = "T",
+                   version: int = ENRICH_VERSION, content_fp: str | None = None) -> Enrichment:
+    """Store an enrichment of `document_id` in the SSOT file `db` as `spine enrich` would, current
+    unless told otherwise: the chat's content fingerprint of today (or `content_fp`) and
+    `version`. Its result has exactly `areas` and no topics (it is not run through
+    validate_result, which would add the areas of the topics)."""
+    if content_fp is None:
+        content_fp = content_fingerprint(log.event_ids_for_document(document_id))
+    enrichment = Enrichment(
+        document_id=document_id, content_fp=content_fp, enrich_version=version,
+        chat_date="2026-06-06T00:00:00+00:00", model="fake-model",
+        enriched_at="2026-11-11T00:00:00+00:00", parts=1, input_tokens=100, output_tokens=10,
+        seconds=1.0, result=valid_result(areas=list(areas), title=title, topics=[]))
+    store = EnrichStore(db)
+    try:
+        store.put(enrichment)
+    finally:
+        store.close()
+    return enrichment

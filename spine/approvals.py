@@ -4,8 +4,7 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
-from spine.log import EventLog
-from spine.tagger.store import content_fingerprint
+from spine.log import EventLog, content_fingerprint
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS approvals (

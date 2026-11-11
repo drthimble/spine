@@ -10,6 +10,7 @@ from pathlib import Path
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import Config, ConfigError, SinkConfig, load_config, resolve_routing
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
+from spine.enrich.store import EnrichStore
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
 from spine.log import EventLog, document_title
@@ -398,6 +399,7 @@ def _cmd_delete(args) -> int:
     db = _resolve_db(args)
     log = EventLog(db)
     tag_store = TagStore(db)
+    enrichments = EnrichStore(db)
     approvals = ApprovalStore(db)
     try:
         if not args.yes:
@@ -406,11 +408,13 @@ def _cmd_delete(args) -> int:
             return rc
         report = delete_document(args.document_id, log=log, sinks=sinks,
                                  deleted_at=datetime.now(timezone.utc).isoformat(),
-                                 tag_store=tag_store, approvals=approvals)
+                                 tag_store=tag_store, enrichments=enrichments,
+                                 approvals=approvals)
     except (LookupError, RuntimeError) as exc:
         return _error(args, f"delete: {exc}")
     finally:
         approvals.close()
+        enrichments.close()
         tag_store.close()
         log.close()
     args._run_details["delete"] = {"document_id": report.document_id,
