@@ -158,12 +158,13 @@ In V2 gilt:
   gibt es ein ausdrückliches „alles neu anreichern“.
 - **Chats mit Forks:** Angereichert wird der Zweig mit dem jüngsten Blatt, also der aktuelle Stand
   des Gesprächs. Die Alternativen bleiben in Hindsight (every-fork-wins).
-- **Neue Anreicherung zählt wie neue Events.** Jede neue oder geänderte Anreicherung bekommt eine
-  fortlaufende Nummer. Der Sink-Runner behandelt „neue Events“ und „neue Anreicherung“ gleich: Ein
-  Chat, dessen Anreicherung sich geändert hat, geht beim nächsten Sync erneut an jeden Sink, der
-  diese Anreicherung nutzt. So kommt auch ein neu bestimmter Bereich bei Hindsight an. Ein Sink
-  bekommt einen Chat aber nur dann neu, wenn sich die Teile geändert haben, die er nutzt (Hindsight:
-  die Bereiche).
+- **Neue Anreicherung braucht keine eigene Nummer** (entschieden am 2026-11-11). Ein erweiterter
+  Chat bringt neue Events mit und geht damit ohnehin neu an die Sinks. Ein Chat, dessen Anreicherung
+  beim Sync noch nicht aktuell ist, wartet auf der Wiederholliste (§5.4). Eine Neu-Anreicherung ohne
+  Chat-Änderung (`spine enrich --all` nach Modell- oder Prompt-Wechsel, geänderte Bereichsliste)
+  lädt der Nutzer ausdrücklich hoch: `spine sync --replay --sink NAME`. Doppelt zustellen schadet
+  nicht. Verworfen wurden eine fortlaufende Nummer je Anreicherung mit zweitem Cursor je Sink und
+  eine append-only-Tabelle für Änderungen.
 - **Lange Chats:** Der Endpunkt hinter LiteLLM hatte zuletzt 262K Tokens Kontext (Stand September,
   kann sich ändern). Der größte bekannte Chat hat grob 165–190K Tokens. Aufteilen und Zusammenführen
   gibt es nur als Reserve oberhalb einer konfigurierbaren Schwelle.
@@ -173,8 +174,8 @@ In V2 gilt:
   endgültig, wird er gemeldet und beim nächsten Lauf erneut versucht; die anderen Chats laufen
   weiter.
 - **Sprache:** Struktur immer Englisch (JSON-Schlüssel, Slugs, Front Matter, Dateinamen). Aller
-  Fließtext steht in einer konfigurierbaren Sprache. Ein späterer Wechsel bedeutet Neuaufbau, daher
-  vor dem ersten großen Lauf festlegen.
+  Fließtext steht in einer konfigurierbaren Sprache (`[enrich] language`, Standard Deutsch). Ein
+  späterer Wechsel bedeutet Neuaufbau, daher vor dem ersten großen Lauf festlegen.
 - **Fremdinhalte:** Web-Inhalte in Assistentenantworten werden als extern gekennzeichnet und nur dann
   Entscheidung oder Stand, wenn der Nutzer sie im Gespräch aufgreift. Aus dem Gedächtnis
   zurückgerufene Inhalte gelten nicht als neue Entscheidung.
@@ -209,6 +210,8 @@ In V2 gilt:
 - `hard_facts` enthält nur Nachschlagewerte (Ports, Pfade, Versionen, Konfigwerte) und speist
   später die Facts-Wiki (Projekt 2).
 - Zielgröße 1–2k Tokens pro Chat.
+- `known` setzt der Code aus dem Vokabular, nicht das LLM. Es kommt mit dem Vokabular in M2; in M1
+  gibt es nur Roh-Labels.
 
 ### 5.3 Bereiche statt Tags
 
@@ -231,12 +234,10 @@ In V2 gilt:
   Ist eine Anreicherung konfiguriert, wartet auch ein Sink, der sie nur nutzt, bis sie aktuell ist.
   Sonst ginge ein neuer Chat erst ohne und gleich darauf noch einmal mit Bereichen hinaus.
 - Der Runner liefert einen Chat erst dann an einen Sink aus, wenn die vorausgesetzte Anreicherung
-  aktuell ist. Das ersetzt `require_tags`, „settled“ und das Zurückstellen über `sink_failures`;
-  `sink_failures` bleibt reine Fehlerliste.
-- Übergang in M0: Ein Chat, dessen Voraussetzung noch nicht erfüllt ist, wird weiter auf
-  `sink_failures` zurückgestellt und bei jedem Lauf neu geprüft. M1 ersetzt das durch die
-  fortlaufende Nummer der Anreicherung (§5.1); erst danach ist `sink_failures` wieder reine
-  Fehlerliste.
+  aktuell ist. Das ersetzt `require_tags` und „settled“.
+- Ein Chat, dessen Voraussetzung noch nicht erfüllt ist, wartet auf der Wiederholliste
+  (`sink_failures`) und wird bei jedem Lauf neu geprüft, ebenso ein freigegebener Chat (§6). Die
+  Liste enthält also gescheiterte und wartende Chats (entschieden am 2026-11-11, §5.1).
 - Neue optionale Haken am Sink: **`finish()`** am Ende eines Laufs, analog zum optionalen `render`,
   das der radar-Sink eingeführt hat; **`delete()`** für das Löschen (§5.7).
 - **`approval = "auto" | "manual"` ist ein Schalter jedes Sinks**, nicht nur der Wiki. In Projekt 1
@@ -316,7 +317,7 @@ Vier Schichten wie im Konzept, mit einer Änderung:
 1. Feste oberste Ebene ist die Bereichsliste (§5.3).
 2. Kontrolliertes Vokabular im Prompt: alle kanonischen Themen mit Aliases werden mitgegeben, das LLM
    wählt primär daraus und darf neue vorschlagen.
-3. **Kein Embedding-Abgleich in der ersten Fassung.** Erst in M1 messen, ob die Schichten 1, 2 und 4
+3. **Kein Embedding-Abgleich in der ersten Fassung.** Erst nach M2 messen, ob die Schichten 1, 2 und 4
    tragen. Ein Embedding-Endpunkt kommt nur dazu, wenn nötig, dann als Adapter.
 4. Menschliche Korrektur in `_meta/topics.toml`: kanonische Themen, Aliases, Overrides, Bereich je
    Thema, „siehe auch“-Links. Sie gewinnt immer gegen die automatischen Zuordnungen in
@@ -528,13 +529,15 @@ allem, Heikles gar nicht erst hineinzulassen: Bereiche lassen sich per Filter au
 |---|---|---|
 | M0 | Zweig `v2/develop`; V1-Import; Stufenmodell mit `finish()`, `delete()` und „setzt voraus“-Angaben; Löschen samt Löschliste und Hindsight; Laufprotokoll; Nicht-LLM-Modus | Import der echten SSOT-Kopie ohne ID-Abweichung; Hindsight- und radar-Sink rendern bitgleichen Inhalt wie V1 (Tags fehlen bis M1); ein gelöschter Chat ist aus der Test-Bank verschwunden und kommt beim nächsten Einlesen nicht zurück; an einer Test-Bank geklärt, ob Hindsight bei reiner Tag-Änderung neu extrahiert |
 | T | Team-Hindsight-Probe, vorgezogen aus Projekt 2 (§6): Freigabe einzelner Chats (`approval = "manual"`, Befehle zum Auflisten und Freigeben), Name des Autors im `context`, Team-Bank mit ganzen Chats; bei Bedarf der OpenWebUI-Pull | Ein nicht freigegebener Chat erreicht die Team-Bank nie; ein freigegebener kommt mit Autor an; der Lösch-Befehl entfernt ihn dort wieder |
-| M1 | Anreicherung ersetzt den Tagger; Lauf zuerst über 30–50 Chats, dann über die letzten zwei Monate | JSON verlässlich; Stichprobe von 50 Zusammenfassungen überzeugt; Label-Verteilung zeigt, dass sich Themen einpendeln und der Long Tail beherrschbar bleibt; Kosten gemessen |
-| M2 | Chat-Dateien im Repo, Themen-Mapping, Promotion, `topics.toml`/`mapping.toml`, Index, `review.md`; noch keine Seiten. Danach kann das Team-Hindsight auch nur Zusammenfassungen bekommen | Der Nutzer würde die Themenliste so übernehmen |
+| M1 | Anreicherung ersetzt den Tagger; Lauf zuerst über 30–50 Chats, dann über die letzten zwei Monate | JSON verlässlich; Stichprobe von 50 Zusammenfassungen überzeugt; Label-Verteilung ohne Vokabular als Ausgangswert festgehalten; Kosten gemessen |
+| M2 | Chat-Dateien im Repo, Themen-Mapping, Promotion, `topics.toml`/`mapping.toml`, Index, `review.md`; noch keine Seiten. Danach kann das Team-Hindsight auch nur Zusammenfassungen bekommen | Der Nutzer würde die Themenliste so übernehmen; die Label-Verteilung zeigt, dass sich Themen mit Vokabular einpendeln und der Long Tail beherrschbar bleibt |
 | M3 | Seiten fortschreiben und neu erzeugen, eigene Seiten und „siehe auch“, Validator, Backfill nach `chat_date`, Löschen in der Wiki, Forgejo-Push mit Bearbeiten-Links, Lesen über den knowledge-proxy | Stand stimmt; Quellenlinks führen zum richtigen Chat; eine bearbeitete Zusammenfassung fließt ein und überlebt einen Lauf ohne Chat-Änderung |
 | M4 | Neuerzeugung als Prüfung, Verdichtung des Verlaufs; läuft schon produktiv (§5.10) | Abweichungen landen nachvollziehbar in `review.md` |
 
-Das Tor nach M1 ist das wichtigste: Es prüft die größte Sorge, die Themen, mit einem Bruchteil des
-Aufwands. Scheitert es, wird nachgesteuert (Vokabular, Bereiche, Schwellen), bevor Seiten entstehen.
+Die größte Sorge, die Themen, prüft das Tor nach M2, sobald die Wiki das Vokabular liefert und noch
+bevor Seiten entstehen (entschieden am 2026-11-11; in M1 gibt es noch kein Vokabular). Scheitert es,
+wird nachgesteuert (Vokabular, Bereiche, Schwellen). Das Tor nach M1 prüft vorher JSON,
+Zusammenfassungen und Kosten.
 
 ### 5.10 Entwicklung und Umstieg
 
@@ -725,8 +728,8 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
 - Der Inhalt des Hindsight-Renderings bleibt bitgleich zu V1.
 - Ein Commit pro Lauf in die Wiki.
 - Die Bereichsliste wird bereinigt statt neben den Tags geführt.
-- Ist eine Anreicherung konfiguriert, wartet auch Hindsight auf sie; ein Sink bekommt einen Chat nur
-  neu, wenn sich die Teile geändert haben, die er nutzt.
+- Ist eine Anreicherung konfiguriert, wartet auch Hindsight auf sie. Eine Neu-Anreicherung ohne
+  Chat-Änderung lädt der Nutzer per Replay hoch (vom Nutzer am 2026-11-11 so entschieden).
 - Themen-ID ist der Pfad mit Bereich; automatische Zuordnung über ID, Alias und Pfad ohne Bereich.
   Unterthemen zählen für das Elternthema mit.
 - Das Vokabular liefert genau eine Wiki über eine Tabelle in der SSOT-Datei.
@@ -746,7 +749,7 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
 
 | Risiko | Einschätzung | Wie geprüft oder begrenzt |
 |---|---|---|
-| Themen pendeln sich nicht ein | hoch, größte Sorge | Tor nach M1; Overrides in `topics.toml` |
+| Themen pendeln sich nicht ein | hoch, größte Sorge | Tor nach M2; Overrides in `topics.toml` |
 | JSON vom gehosteten LLM unzuverlässig | mittel | Spike zu Beginn von M1; Validierung und Wiederholen |
 | Ein Fehler im „Aktuellen Stand“ verfestigt sich | mittel | Quellenlinks je Aussage; Neuerzeugung als Prüfung; Korrektur an der Zusammenfassung |
 | Durchsicht wird zur Last | mittel | Automatisierung erst erhöhen, wenn Vorschläge sich bewähren; Bericht kurz halten |
@@ -760,5 +763,4 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
 - Format von `mapping.toml` und des Front Matters der Chat-Dateien, soweit §5.5.3 nichts festlegt.
 - Prompt-Formulierungen, Zahl der Wiederholungen, Schwelle fürs Aufteilen langer Chats.
 - CLI-Namen (etwa `spine enrich`, `spine delete`, der Befehl zum Neuerzeugen einer Seite).
-- Wie die fortlaufende Nummer der Anreicherung technisch aussieht, solange §5.1 gilt.
 - Aufbau von `review.md` und der Index-Seiten.
