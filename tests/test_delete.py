@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from spine.approvals import Approval, ApprovalStore
 from spine.delete import DeleteReport, delete_document
 from spine.ingest import ingest_path
 from spine.log import DocumentInfo, EventLog
@@ -136,6 +137,19 @@ def test_delete_prunes_the_chats_tags(tmp_path):
     delete_document(doc, log=log, sinks=[("hs", sink)], deleted_at=ING, tag_store=store)
     assert store.get_state(doc) is None and store.get_tags(doc) == ()
     assert store.get_tags(other) == ("IT",)
+    store.close()
+    log.close()
+
+
+def test_delete_forgets_the_approvals_of_the_chat(tmp_path):
+    log, sink = _synced(tmp_path, BASE, LORA)
+    store = ApprovalStore(tmp_path / "t.db")
+    doc, other = log.document_ids()
+    for d in (doc, other):
+        store.set(Approval("team", d, "approved", "cfp", ING))
+    delete_document(doc, log=log, sinks=[("hs", sink)], deleted_at=ING, approvals=store)
+    assert store.get("team", doc) is None
+    assert store.get("team", other) == Approval("team", other, "approved", "cfp", ING)
     store.close()
     log.close()
 

@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import argparse
+import json
+from contextlib import ExitStack, closing
 from datetime import datetime, timezone
 from pathlib import Path
 
+from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import Config, ConfigError, SinkConfig, load_config, resolve_routing
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.export import export_jsonl, import_jsonl
@@ -13,7 +16,7 @@ from spine.log import EventLog, document_title
 from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
-from spine.sink import CursorStore, SINK_BUILDERS, SinkRunner
+from spine.sink import AUTHOR_PROVIDERS, CursorStore, SINK_BUILDERS, SinkDocument, SinkRunner
 from spine.sink.preconditions import Precondition, TagsSettled
 from spine.tagger import LLMClassifier, TagRunner, TagStore, load_taxonomy
 
@@ -175,6 +178,9 @@ _SINK_OVERRIDE_FLAGS = {
     "include_untagged": "--include-untagged",
 }
 _SINK_BOOL_FLAGS = {"include_untagged"}   # store_true (default False); rest default None
+# For the commands that take no override flags (delete, approvals, approve, reject): every
+# attribute _sink_flag_snapshot reads starts empty, so a sink resolves from its [[sink]] alone.
+_NO_SINK_OVERRIDES = {n: (False if n in _SINK_BOOL_FLAGS else None) for n in _SINK_OVERRIDE_FLAGS}
 
 
 def _flag_given(name: str, value) -> bool:
@@ -227,11 +233,12 @@ def _select_sinks(args, cmd: str = "sync") -> tuple[list[SinkConfig], int | None
 
 def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") -> str | None:
     """Resolve provider/base_url/bank/api_key/timeout/routing for ONE sink (precedence
-    flag > this sink's config) and write them onto args for _build_sink + SinkRunner. Returns
-    the error message (not yet printed; the caller prints and records it) if a required field
-    (provider/base_url/bank) is unresolved or the routing invariant is violated, else None. In
-    fan-out the override flags are gated out (so they're empty here and `pick` falls through to
-    the sink's config)."""
+    flag > this sink's config) and write them onto args for _build_sink + SinkRunner, plus
+    args.author: the top-level `author` for a `with_author` sink, else None. Returns the error
+    message (not yet printed; the caller prints and records it) if a required field
+    (provider/base_url/bank) is unresolved, `with_author` is set on a provider that cannot carry
+    the author, or the routing invariant is violated, else None. In fan-out the override flags
+    are gated out (so they're empty here and `pick` falls through to the sink's config)."""
     def pick(key, attr):
         fv = flags[key]
         return fv if fv is not None else getattr(sink, attr)
@@ -244,6 +251,8 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     _timeout = pick("timeout", "timeout")
     args.timeout = _timeout if _timeout is not None else 120.0
     args.async_sources = tuple(sink.async_sources)
+    cfg = getattr(args, "_config", None)     # None only on the flags path: with_author is False
+    args.author = cfg.author if sink.with_author else None
 
     missing = [n for n, v in (("provider", args.provider), ("base-url", args.base_url),
                               ("bank", args.bank)) if v is None]
@@ -253,6 +262,9 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     if args.provider not in SINK_BUILDERS:
         return (f"{cmd}: unknown sink provider {args.provider!r}; "
                 f"valid: {', '.join(sorted(SINK_BUILDERS))}")
+    if sink.with_author and args.provider not in AUTHOR_PROVIDERS:
+        return (f"{cmd}: sink {sink.name!r}: with_author is only supported by provider(s): "
+                f"{', '.join(sorted(AUTHOR_PROVIDERS))}")
 
     # Routing keys (flag > config), then enforce the invariant.
     tags = tuple(flags["tags"]) if flags["tags"] is not None else tuple(sink.tags)
@@ -264,6 +276,34 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     return None
 
 
+def _runner_for(args, sink_cfg: SinkConfig, flags: dict, *, log: EventLog, cursor: CursorStore,
+                tag_store: TagStore, approval_store: ApprovalStore, taxonomy_fp: str | None,
+                taxonomy_error: str | None, cmd: str = "sync",
+                progress=None) -> tuple[SinkRunner | None, str | None]:
+    """Resolve, build and gate ONE sink: (runner, None), or (None, the error message) — not yet
+    printed or recorded; the caller does that. The resolved fields stay on args, as
+    _resolve_one_sink leaves them. The runner's cursor and retry list are keyed by the provider
+    (and the sink's namespace); its approvals by the [[sink]] name, and only a sink with
+    approval = "manual" gets an ApprovalGate."""
+    error = _resolve_one_sink(args, sink_cfg, flags, cmd)
+    if error is not None:
+        return None, error
+    sink = _build_sink(args)
+    preconditions, error = _preconditions_for(args, sink, log, tag_store,
+                                              taxonomy_fp=taxonomy_fp,
+                                              taxonomy_error=taxonomy_error)
+    if error is not None:
+        return None, error
+    min_conf, max_tags = _resolve_tagger_read_knobs(args)
+    approvals = (ApprovalGate(log, approval_store, sink_cfg.name)
+                 if sink_cfg.approval == "manual" else None)
+    return SinkRunner(log, cursor, sink, sink_name=args.provider, progress=progress,
+                      async_sources=set(args.async_sources),
+                      tag_store=tag_store, tag_min_confidence=min_conf, tag_max_tags=max_tags,
+                      preconditions=preconditions, tags_filter=args.tags,
+                      include_untagged=args.include_untagged, approvals=approvals), None
+
+
 def _cmd_sync(args) -> int:
     sinks, rc = _select_sinks(args)
     if rc is not None:
@@ -273,7 +313,7 @@ def _cmd_sync(args) -> int:
     log = EventLog(db)
     cursor = CursorStore(db)
     tag_store = TagStore(db)
-    min_conf, max_tags = _resolve_tagger_read_knobs(args)
+    approval_store = ApprovalStore(db)
     taxonomy_fp, taxonomy_error = _taxonomy_fingerprint(args)    # read once for every sink
     multi = len(sinks) > 1
 
@@ -285,12 +325,10 @@ def _cmd_sync(args) -> int:
     for sink_cfg in sinks:
         if multi:                            # attribute output to the sink when fanning out
             print(f"--- sink: {sink_cfg.name} ---")
-        error = _resolve_one_sink(args, sink_cfg, flags)
-        if error is None:
-            sink = _build_sink(args)
-            preconditions, error = _preconditions_for(args, sink, log, tag_store,
-                                                      taxonomy_fp=taxonomy_fp,
-                                                      taxonomy_error=taxonomy_error)
+        runner, error = _runner_for(args, sink_cfg, flags, log=log, cursor=cursor,
+                                    tag_store=tag_store, approval_store=approval_store,
+                                    taxonomy_fp=taxonomy_fp, taxonomy_error=taxonomy_error,
+                                    progress=_progress)
         if error is not None:
             print(error)
             args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": error}
@@ -305,17 +343,12 @@ def _cmd_sync(args) -> int:
                   f"likely projects nothing for it (give it a distinct bank)")
         else:
             seen_targets[target] = sink_cfg.name
-        runner = SinkRunner(log, cursor, sink, sink_name=args.provider, progress=_progress,
-                            async_sources=set(args.async_sources),
-                            tag_store=tag_store, tag_min_confidence=min_conf, tag_max_tags=max_tags,
-                            preconditions=preconditions, tags_filter=args.tags,
-                            include_untagged=args.include_untagged)
         summary = runner.replay() if args.replay else runner.sync()
         counts = {
             "n_new_events": summary.n_new_events, "n_conversations": summary.n_conversations,
             "n_items": summary.n_items, "n_deferred": summary.n_deferred,
-            "n_excluded": summary.n_excluded, "n_failed": summary.n_failed,
-            "finish_error": summary.finish_error}
+            "n_excluded": summary.n_excluded, "n_unapproved": summary.n_unapproved,
+            "n_failed": summary.n_failed, "finish_error": summary.finish_error}
         if summary.failed:
             counts["failed"] = [[document_id, reason] for document_id, reason in summary.failed]
         if summary.warnings:
@@ -323,7 +356,11 @@ def _cmd_sync(args) -> int:
         args._run_details.setdefault("sinks", {})[sink_cfg.name] = counts
         print(f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
               f"items={summary.n_items} deferred={summary.n_deferred} "
-              f"excluded={summary.n_excluded} failed={summary.n_failed}")
+              f"excluded={summary.n_excluded} failed={summary.n_failed} "
+              f"unapproved={summary.n_unapproved}")
+        if summary.n_unapproved:
+            print(f"  {summary.n_unapproved} conversation(s) await approval: "
+                  f"spine approvals --sink {sink_cfg.name}")
         for w in summary.warnings:
             print(f"  WARNING: {w}")
         for document_id, reason in summary.failed:
@@ -333,6 +370,7 @@ def _cmd_sync(args) -> int:
         if summary.finish_error is not None:
             print(f"  FINISH FAILED: {summary.finish_error}")
             overall_rc = 2
+    approval_store.close()
     tag_store.close()
     cursor.close()
     log.close()
@@ -360,6 +398,7 @@ def _cmd_delete(args) -> int:
     db = _resolve_db(args)
     log = EventLog(db)
     tag_store = TagStore(db)
+    approvals = ApprovalStore(db)
     try:
         if not args.yes:
             rc = _preview_delete(args.document_id, log, sinks)
@@ -367,10 +406,11 @@ def _cmd_delete(args) -> int:
             return rc
         report = delete_document(args.document_id, log=log, sinks=sinks,
                                  deleted_at=datetime.now(timezone.utc).isoformat(),
-                                 tag_store=tag_store)
+                                 tag_store=tag_store, approvals=approvals)
     except (LookupError, RuntimeError) as exc:
         return _error(args, f"delete: {exc}")
     finally:
+        approvals.close()
         tag_store.close()
         log.close()
     args._run_details["delete"] = {"document_id": report.document_id,
@@ -417,6 +457,165 @@ def _preview_delete(document_id: str, log: EventLog, sinks: list[tuple[str, obje
                                 for name, sink in sinks))
     print("re-run with --yes to delete")
     return 2
+
+
+def _with_manual_sink(args, cmd: str, action) -> int:
+    """The frame of approvals/approve/reject: the one --sink NAME, which must have
+    approval = "manual", built into a SinkRunner over the stores of the SSOT file. Returns
+    action(args, runner, log, sink_name)'s rc; the stores are closed on every path."""
+    sinks, rc = _select_sinks(args, cmd=cmd)
+    if rc is not None:
+        return rc
+    (sink_cfg,) = sinks                      # --sink is required: exactly one, or an error
+    if sink_cfg.approval != "manual":
+        return _error(args, f'{cmd}: sink {sink_cfg.name!r} has approval = "auto"; only sinks '
+                            f'with approval = "manual" take approvals')
+    db = _resolve_db(args)
+    with ExitStack() as stack:
+        log = stack.enter_context(closing(EventLog(db)))
+        cursor = stack.enter_context(closing(CursorStore(db)))
+        tag_store = stack.enter_context(closing(TagStore(db)))
+        approval_store = stack.enter_context(closing(ApprovalStore(db)))
+        taxonomy_fp, taxonomy_error = _taxonomy_fingerprint(args)
+        runner, error = _runner_for(args, sink_cfg, _sink_flag_snapshot(args), log=log,
+                                    cursor=cursor, tag_store=tag_store,
+                                    approval_store=approval_store, taxonomy_fp=taxonomy_fp,
+                                    taxonomy_error=taxonomy_error, cmd=cmd)
+        if error is not None:
+            return _error(args, error)
+        return action(args, runner, log, sink_cfg.name)
+
+
+def _chat_error(cmd: str, document_id: str, log: EventLog) -> str | None:
+    """Why `cmd` cannot take this chat, or None. "Deleted" is checked first: a deleted chat
+    whose events are purged already is not unknown."""
+    if log.is_deleted(document_id):
+        return f"{cmd}: {document_id} is deleted"
+    if not log.event_ids_for_document(document_id):
+        return f"{cmd}: unknown document: {document_id}"
+    return None
+
+
+def _chat_title(log: EventLog, document_id: str) -> str:
+    first = log.events_for_document(document_id)[0]
+    return document_title(first.meta, first.content)
+
+
+def _cmd_approvals(args) -> int:
+    misused = [flag for flag, given in (("--all", args.all), ("--match", args.match is not None),
+                                        ("--source", args.source is not None)) if given]
+    if args.show is not None and misused:
+        return _error(args, f"approvals: {' and '.join(misused)} cannot be combined with --show")
+    return _with_manual_sink(args, "approvals",
+                             _show_chat if args.show is not None else _list_approvals)
+
+
+def _list_approvals(args, runner: SinkRunner, log: EventLog, name: str) -> int:
+    """The chats waiting for a decision (`new`, `changed`), newest first; --all adds the decided
+    ones (`approved`, `rejected`). Deleted, deferred and excluded chats are never listed."""
+    n_open = 0
+    for info in log.document_overview(match=args.match, source=args.source):
+        verdict, _ = runner.gate(info.document_id)
+        if verdict not in ("unapproved", "deliver"):
+            continue
+        status = runner.approvals.status(info.document_id)
+        is_open = verdict == "unapproved" and status in ("new", "changed")
+        if not (is_open or args.all):
+            continue
+        n_open += is_open
+        print(f"{info.document_id}  {info.source}  {info.last_ts}  {info.n_events}  {status}  "
+              f"{info.title}")
+    print(f"{n_open} open for {name}")
+    return 0
+
+
+def _show_chat(args, runner: SinkRunner, log: EventLog, name: str) -> int:
+    """Exactly what the sink would get for the chat, item by item (one per branch)."""
+    error = _chat_error("approvals", args.show, log)
+    if error is not None:
+        return _error(args, error)
+    _, tags = runner.gate(args.show)
+    for i, item in enumerate(runner.documents(args.show, tags)):
+        if i:
+            print()
+        if isinstance(item, SinkDocument):
+            print(f"=== {item.document_id} ===\ncontext: {item.context}\n"
+                  f"timestamp: {item.timestamp}\ntags: {', '.join(item.tags) or '(none)'}\n\n"
+                  f"{item.content}")
+        else:
+            print(json.dumps(item, ensure_ascii=False, indent=2))
+    return 0
+
+
+def _cmd_approve(args) -> int:
+    return _with_manual_sink(args, "approve", _approve)
+
+
+def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
+    """Validate every id first, so one bad id writes nothing; then approve each chat as it is
+    now and put it on the sink's retry list, so the next sync delivers it — or, while its tags
+    are not settled ("deferred"), the first sync after they are. No network."""
+    ids = list(dict.fromkeys(args.document_ids))
+    errors = []
+    verdicts = {}
+    for document_id in ids:
+        error = _chat_error("approve", document_id, log)
+        if error is None:
+            verdicts[document_id] = runner.gate(document_id)[0]
+            if verdicts[document_id] == "excluded":
+                error = (f"approve: {document_id} is excluded by the tags filter of sink "
+                         f"{name!r} and would never be delivered")
+        if error is not None:
+            errors.append(error)
+    if errors:
+        print("\n".join(errors))
+        return 2
+    now = datetime.now(timezone.utc).isoformat()
+    n_next = 0
+    for document_id in ids:
+        runner.approvals.decide(document_id, "approved", now)
+        runner.enqueue(document_id)
+        waits = verdicts[document_id] == "deferred"
+        n_next += not waits
+        print(f"approved {document_id}  {_chat_title(log, document_id)}"
+              + ("  (waits for settled tags)" if waits else ""))
+    print(f"next sync delivers {n_next} chat(s) to {name}")
+    return 0
+
+
+def _cmd_reject(args) -> int:
+    return _with_manual_sink(args, "reject", _reject)
+
+
+def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
+    """Reject each chat, then remove it from this sink only (the SSOT and the other sinks keep
+    it). The removal runs on every reject, also for a chat never delivered (an id the bank does
+    not have counts as done), so a re-run retries a failed removal without any record of it."""
+    ids = list(dict.fromkeys(args.document_ids))
+    errors = [e for e in (_chat_error("reject", d, log) for d in ids) if e is not None]
+    if errors:
+        print("\n".join(errors))
+        return 2
+    now = datetime.now(timezone.utc).isoformat()
+    delete = getattr(runner.sink, "delete", None)
+    failed = False
+    for document_id in ids:
+        # The decision comes first, so a removal that fails can never be followed by a delivery.
+        runner.approvals.decide(document_id, "rejected", now)
+        if delete is None:
+            print(f"rejected {document_id}: {name} cannot delete; a delivered copy stays")
+            continue
+        try:
+            delete(list(branch_ids_to_delete(document_id, log)))
+        except Exception as exc:
+            failed = True
+            print(f"rejected {document_id}: removal failed: {str(exc) or type(exc).__name__}")
+        else:
+            print(f"rejected {document_id}: removed from {name}")
+    if failed:
+        print("re-run reject to retry the removal (the chat stays rejected)")
+        return 2
+    return 0
 
 
 def _cmd_docs(args) -> int:
@@ -709,10 +908,33 @@ def main(argv=None) -> int:
     pd.add_argument("--sink", default=None, metavar="NAME",
                     help="delete from just this [[sink]] (default: every defined sink)")
     add_common(pd)
-    # delete takes no sink override flags: every attribute _sink_flag_snapshot reads starts
-    # empty, so _resolve_one_sink resolves each sink from its [[sink]] table alone.
-    pd.set_defaults(func=_cmd_delete,
-                    **{n: (False if n in _SINK_BOOL_FLAGS else None) for n in _SINK_OVERRIDE_FLAGS})
+    pd.set_defaults(func=_cmd_delete, **_NO_SINK_OVERRIDES)     # no sink override flags
+
+    def add_manual_sink(sp, func):
+        sp.add_argument("--sink", required=True, metavar="NAME",
+                        help='the [[sink]] with approval = "manual"')
+        add_common(sp)
+        sp.set_defaults(func=func, **_NO_SINK_OVERRIDES)        # no sink override flags
+
+    pa = sub.add_parser("approvals", help='list the chats a sink with approval = "manual" '
+                                          'waits to have decided')
+    pa.add_argument("--match", default=None, metavar="TEXT",
+                    help="only chats whose title or document_id contains TEXT (any case)")
+    pa.add_argument("--source", default=None, choices=sorted(NORMALIZERS))
+    pa.add_argument("--all", action="store_true",
+                    help="also list the decided chats (approved, rejected)")
+    pa.add_argument("--show", default=None, metavar="DOCUMENT_ID",
+                    help="print exactly what the sink would get for this chat")
+    add_manual_sink(pa, _cmd_approvals)
+
+    pv = sub.add_parser("approve", help="let chats reach a manual sink (as they are now) with "
+                                        "the next sync")
+    pv.add_argument("document_ids", nargs="+", metavar="DOCUMENT_ID")
+    add_manual_sink(pv, _cmd_approve)
+
+    pj = sub.add_parser("reject", help="keep chats out of a manual sink and remove them from it")
+    pj.add_argument("document_ids", nargs="+", metavar="DOCUMENT_ID")
+    add_manual_sink(pj, _cmd_reject)
 
     pc = sub.add_parser("docs", help="list chats: document_id, source, last ts, events, title")
     pc.add_argument("--match", default=None, metavar="TEXT",

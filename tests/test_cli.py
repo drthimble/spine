@@ -1248,6 +1248,140 @@ bank = "r"
         "not touched: main — re-run without --sink to delete there too")
 
 
+def test_cli_delete_removes_the_chat_from_every_sink_and_forgets_approvals(tmp_path, monkeypatch,
+                                                                            capsys):
+    from spine import cli
+    from spine.approvals import Approval, ApprovalStore
+    from spine.sink.base import FakeSink
+    two = _ONE_SINK + """
+[[sink]]
+name = "team"
+provider = "hindsight"
+base_url = "http://x"
+bank = "team"
+approval = "manual"
+"""
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml=two)
+    by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team")}
+    monkeypatch.setattr(cli, "_build_sink", lambda args: by_name[args.sink_name])
+    store = ApprovalStore(db)
+    store.set(Approval("team", doc, "approved", "cfp", "2026-06-06T00:00:00+00:00"))
+    store.close()
+    capsys.readouterr()
+    assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert "  main: deleted" in out and "  team: deleted" in out
+    assert by_name["main"].deleted == [doc] and by_name["team"].deleted == [doc]
+    assert _log_state(db, doc) == (0, True)
+    store = ApprovalStore(db)
+    try:
+        assert store.get("team", doc) is None
+    finally:
+        store.close()
+
+
+def test_cli_sync_holds_back_unapproved_chats_for_a_manual_sink_only(tmp_path, monkeypatch,
+                                                                       capsys):
+    from spine import cli
+    from spine.approvals import ApprovalGate, ApprovalStore
+    from spine.log import EventLog
+    from spine.sink.base import FakeSink
+    from spine.sink.cursor import CursorStore
+    two = _ONE_SINK + """
+[[sink]]
+name = "team"
+provider = "hindsight"
+base_url = "http://x"
+bank = "team"
+approval = "manual"
+"""
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml=two)
+    by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team")}
+    monkeypatch.setattr(cli, "_build_sink", lambda args: by_name[args.sink_name])
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert set(by_name["main"].docs) == {doc} and by_name["team"].calls == 0
+    assert out == [
+        "--- sink: main ---",
+        f"[1/1] {doc} -> 1 items",
+        "new_events=4 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0",
+        "--- sink: team ---",
+        f"[1/1] {doc} -> 0 items",
+        "new_events=4 conversations=1 items=0 deferred=0 excluded=0 failed=0 unapproved=1",
+        "  1 conversation(s) await approval: spine approvals --sink team"]
+    (r,) = _runs(db)
+    assert r.details["sinks"]["team"]["n_unapproved"] == 1
+    assert r.details["sinks"]["main"]["n_unapproved"] == 0
+
+    # An approval is kept per [[sink]] name; the retry list per (provider, bank).
+    log, store, cursor = EventLog(db), ApprovalStore(db), CursorStore(db)
+    ApprovalGate(log, store, "team").decide(doc, "approved", "2026-06-07T00:00:00+00:00")
+    cursor.failures_add("hindsight", "team", doc)
+    log.close(); store.close(); cursor.close()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert set(by_name["team"].docs) == {doc}
+
+
+def test_cli_with_author_on_a_radar_sink_is_an_error(tmp_path, capsys):
+    """Review Focus 5: a sink whose provider cannot carry the author fails loud (rc 2) instead of
+    syncing the chats without the name. The resolved provider counts, so --provider too."""
+    db = tmp_path / "r.db"
+    head = f'db = "{db}"\nauthor = "Ada Example"\n'
+    radar = _toml(tmp_path, head + '[[sink]]\nname = "news"\nprovider = "radar"\n'
+                                   'base_url = "http://x"\nbank = "radar"\nwith_author = true\n')
+    capsys.readouterr()
+    assert main(["sync", "--config", str(radar)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sync: sink 'news': with_author is only supported by provider(s): hindsight"]
+    (r,) = _runs(db)
+    assert r.details["sinks"]["news"] == {
+        "error": "sync: sink 'news': with_author is only supported by provider(s): hindsight"}
+
+    team = _toml(tmp_path, head + '[[sink]]\nname = "team"\nprovider = "hindsight"\n'
+                                  'base_url = "http://x"\nbank = "team"\nwith_author = true\n',
+                 name="team.toml")
+    assert main(["sync", "--config", str(team), "--provider", "radar"]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sync: sink 'team': with_author is only supported by provider(s): hindsight"]
+
+
+def test_cli_with_author_hands_the_instance_author_to_the_builder(tmp_path, monkeypatch):
+    """`author` reaches only the with_author sink; the sink after it gets None, not a leftover.
+    The real hindsight builder turns it into the author context."""
+    from spine import cli
+    from spine.log import EventLog
+    from spine.sink import SINK_BUILDERS
+    from spine.sink.base import FakeSink
+    from spine.sink.branches import enumerate_branches
+    from spine.sink.render import author_context, render_branch
+    team_first = 'author = "Ada Example"\n' + """
+[[sink]]
+name = "team"
+provider = "hindsight"
+base_url = "http://x"
+bank = "team"
+with_author = true
+""" + _ONE_SINK
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml=team_first)
+    authors, built = {}, {}
+
+    def fake_build(args):
+        authors[args.sink_name] = args.author
+        built[args.sink_name] = SINK_BUILDERS[args.provider](args)   # real, never posted to
+        return FakeSink(args.bank)
+
+    monkeypatch.setattr(cli, "_build_sink", fake_build)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert authors == {"team": "Ada Example", "main": None}
+    log = EventLog(db)
+    (branch,) = enumerate_branches(log.events_for_document(doc))
+    log.close()
+    plain = render_branch(branch)
+    assert built["team"].render(branch).context == author_context("Ada Example", plain.context)
+    assert built["main"].render(branch) == plain
+
+
 def test_cli_docs_lists_matching_chats(tmp_path, capsys):
     from spine.ingest import ingest_path
     from spine.log import EventLog
@@ -1279,7 +1413,7 @@ def test_cli_docs_lists_matching_chats(tmp_path, capsys):
 
 _INGEST_COUNTS = {"n_files", "n_new", "n_duplicate", "n_skipped", "n_rejected", "n_deleted"}
 _SINK_COUNTS = {"n_new_events", "n_conversations", "n_items", "n_deferred", "n_excluded",
-                "n_failed", "finish_error"}
+                "n_unapproved", "n_failed", "finish_error"}
 
 
 def _runs(db, n=10):
@@ -1378,7 +1512,7 @@ def test_cli_stats_prints_last_run(tmp_path, monkeypatch, capsys):
     assert (sync.command, sync.rc) == ("sync", 0)
     assert sync.details == {"sinks": {"(flags)": {
         "n_new_events": 4, "n_conversations": 1, "n_items": 1, "n_deferred": 0,
-        "n_excluded": 0, "n_failed": 0, "finish_error": None}}}
+        "n_excluded": 0, "n_unapproved": 0, "n_failed": 0, "finish_error": None}}}
 
     capsys.readouterr()
     assert main(["stats", "--db", str(db)]) == 0           # stats itself is not recorded

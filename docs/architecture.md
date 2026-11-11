@@ -87,13 +87,25 @@ parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
    list) — it is never delivered, even while its events still exist. Sources listed in
    `[[sink]].async_sources` are ordered **last** (a synchronous upsert must not contend with
    another source's background extraction).
-3. For each conversation: if one of the sink's **preconditions** is not ready (see below), defer
-   it — put it on the retry list, count it in `n_deferred`, push nothing. Otherwise read its tags;
-   with a `[[sink]]` `tags` filter that it does not match, it is *excluded* (`n_excluded`, dropped
-   from the retry list). Then `events_for_document` → `enumerate_branches` → for each branch,
-   `render_branch` → `Sink.upsert(SinkDocument, async_=…)` — or, if the sink has its own
-   `render`, `Sink.upsert(sink.render(branch, tags), async_=…)`. On failure, add the id to the
-   retry list; on success (incl. zero-branch), remove it.
+3. For each conversation, read its events (`events_for_document`) **first**, then
+   `SinkRunner.gate(document_id)` decides; the first check that applies wins, in this order:
+   - *deleted* — on the delete list: dropped in step 2, or listed since by a concurrent
+     `spine delete` — pushed nothing, dropped from the retry list;
+   - *deferred* — one of the sink's **preconditions** is not ready (see below): put it on the
+     retry list, count it in `n_deferred`, push nothing;
+   - *excluded* — its tags miss the `[[sink]]` `tags` filter: `n_excluded`, dropped from the
+     retry list;
+   - *unapproved* — the sink has `approval = "manual"` and no approval matches the chat's current
+     content (see below): `n_unapproved`, dropped from the retry list;
+   - else *deliver*: the events read first → `enumerate_branches` → for each branch
+     `render_branch` (a `SinkDocument`) — or, if the sink has its own `render`,
+     `sink.render(branch, tags)` — and each item goes to `Sink.upsert(item, async_=…)`
+     (`SinkRunner.documents(document_id, tags)` renders the same from a fresh read). On failure,
+     add the id to the retry list; on success (incl. zero-branch), remove it.
+
+   The read comes before the checks on purpose: the log is append-only, so the events read are
+   a prefix of what the checks saw. Turns ingested meanwhile by another process were not
+   checked (approval, settled tags) and are delivered only after a later sync has checked them.
 4. Advance `cursor.set(sink_name, head)` **unconditionally** — failures are tracked per-document
    (step 3), so one bad conversation never wedges the read window or re-sends the healthy ones.
 5. If the sink has `finish()`, call it once — after the cursor, so a failing `finish` re-sends
@@ -106,7 +118,9 @@ event-sourcing payoff.
 
 **Fan-out.** A config declares one or more named `[[sink]]` tables; `sync`/`run` run the loop
 above once per sink (declaration order, isolated — one sink's failure doesn't abort the rest),
-each with its own `(provider, namespace)` cursor and tag-routing. `--sink NAME` narrows to one;
+each with its own `(provider, namespace)` cursor and tag-routing. Two sinks on the same provider
+and bank share that cursor and retry list: `sync` warns, and `load_config` rejects it when one of
+them has `approval = "manual"` (the other would consume its approvals). `--sink NAME` narrows to one;
 the field/routing override flags (`--bank`, `--tags`, …) require it once more than one sink is
 defined. With no `[[sink]]` at all, a single sink is built straight from the flags.
 
@@ -143,6 +157,34 @@ conversations and pushed nothing warns to run `spine tag`.
 **Non-LLM mode** = no `[tagger]`: no sink waits, Hindsight and the radar get each conversation at
 once (without tags), and a sink with a `tags` filter is the config error above.
 
+### Manual approval
+
+A `[[sink]]` with `approval = "manual"` (default `"auto"`) gets an `ApprovalGate`
+(`approvals.py`, keyed by the `[[sink]]` name) as the last stage of `gate`: a chat reaches that
+sink only when its approval for exactly this sink matches the chat's current content (the
+`content_fingerprint` of its event ids). A chat that grows or forks after its approval reads
+`changed` and waits for a new approval; the version delivered before stays in the bank. A
+rejected chat is never delivered, also not from the retry list, and `replay` delivers only the
+chats approved now. Because the approval is checked last, *unapproved* means exactly "would be
+delivered once approved". `sync` prints `unapproved=<n>` and, when there are any,
+`<n> conversation(s) await approval: spine approvals --sink <name>`; the run log counts
+`n_unapproved`. A sink with `approval = "auto"` never looks at approvals.
+
+An approval appends no events, so an incremental sync would never revisit the chat. Approving it
+therefore also puts it on the sink's retry list (`SinkRunner.enqueue`, the `(provider, namespace)`
+key the sync loop reads), and the next sync delivers it. Like the parking of deferred
+conversations, this is a stopgap until M1 replaces it with the enrichment sequence number.
+
+The CLI builds the sink's `SinkRunner` exactly as `sync` does and reads its `gate`:
+`spine approvals --sink <name>` lists the *unapproved* chats whose status is `new` or `changed`
+(`--all` adds the *deliver* and the rejected ones), and `--show` prints `runner.documents` — what
+`upsert` would get. `spine approve` refuses an *excluded* chat (it would never be delivered) and
+writes nothing unless every id is valid; it approves a *deferred* one too, marks it `(waits for
+settled tags)` and leaves it out of `next sync delivers <n> chat(s)`. `spine reject` stores
+`rejected` **before** it calls the sink's `delete` with the chat's branch ids, so a removal that
+fails can never be followed by a delivery; it removes on every call, so a re-run retries without
+any record of what the bank holds. None of the three writes a run record.
+
 ### Branches & the fork-doc-id
 
 `enumerate_branches(events)` walks the tree and returns one `Branch` (root→leaf path) per leaf,
@@ -159,7 +201,11 @@ each with a **growth-stable** `fork_doc_id`:
 `document_id` + optional title/timestamp). The provider's `upsert` writes it. A sink that needs
 another shape renders the branch itself: `RadarSink.render` returns the branch's user turns
 without attachments (`id` = the Event's content hash, `content`, `ts`) for the news radar's
-`/intake`.
+`/intake`. `HindsightSink.render` returns `render_branch`'s document; for a `[[sink]]` with
+`with_author = true` it only replaces the `context` with `author_context(author, title)`
+(`Conversation between <author> ("User") and an AI assistant: <title>`), the transcript stays
+`User:`/`Assistant:`. `with_author` on a provider outside `AUTHOR_PROVIDERS` (the radar) is an
+error (rc 2).
 
 ## Run log
 
@@ -209,9 +255,10 @@ operational state, like the cursors).
   a listed chat is never appended again, even when a later export brings it back grown (ingest
   counts those events as `n_deleted`). `spine delete` (`delete.py`) works in a fixed order —
   list the chat with the ids of all its branch documents, delete those in every sink with a
-  `delete` hook, purge the events, drop orphaned tags — so a run that stops halfway (a sink
-  down) is resumed by running it again: the stored branch ids are reused after the events are
-  gone. Correcting events still means `export → edit → import` into a fresh DB.
+  `delete` hook, purge the events, drop orphaned tags and the chat's approvals — so a run that
+  stops halfway (a sink down) is resumed by running it again: the stored branch ids are reused
+  after the events are gone. Correcting events still means `export → edit → import` into a
+  fresh DB.
 - **`SyncSummary.n_conversations`** = conversations *processed* this run (new + retried
   failures); **`n_items`** = branch documents upserted (they differ when a conversation has
   forks, and a retried-only run has `n_new_events == 0` but `n_conversations > 0`).

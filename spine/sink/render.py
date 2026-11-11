@@ -18,3 +18,10 @@ def render_branch(branch: Branch, tags: tuple[str, ...] = ()) -> SinkDocument:
         timestamp=timestamp,
         tags=tuple(tags),
     )
+
+
+def author_context(author: str, title: str | None) -> str:
+    """The `context` of a document whose sink names the instance's author (`with_author`): who
+    talked to the AI, then the chat's title if it has one."""
+    who = f'Conversation between {author} ("User") and an AI assistant'
+    return f"{who}: {title}" if title else who

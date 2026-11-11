@@ -613,7 +613,32 @@ kommen. Deshalb wird dieser Teil aus Projekt 2 vorgezogen, direkt nach M0 (§5.9
 entschieden): Freigabe
 einzelner Chats, Autorname, Team-Bank mit ganzen Chats. Der Modus `summary` folgt, sobald die eigene
 Wiki Chat-Dateien schreibt (M2). Was genau das Team bekommt, ist noch offen. Der OpenWebUI-Pull
-(§8.1) ist ein normaler Normalizer und kann bei Bedarf in T mitkommen.
+(§8.1) ist ein normaler Normalizer; er gehört nicht zu T und bekommt einen eigenen Plan
+(entschieden am 2026-11-11).
+
+Die Tore von T sind am 2026-11-11 bestanden, auf dem Laptop gegen Wegwerf-Banken im Hindsight auf
+dem Mini (Plan `2026-11-11-v2-t-team-hindsight.md`, Task 6). Ein nicht freigegebener Chat erreichte
+die Team-Bank nie. Ein freigegebener kam mit Autor an: Alle 11 Fakten trugen den Namen im
+`context`. `spine delete` entfernte ihn aus der eigenen und der Team-Bank, und beim erneuten
+Einlesen kam er nicht zurück. Umgesetzt und entschieden:
+- **Autorname einmal je Instanz** oben in `spine.toml` (`author = "…"`). Ein Sink verlangt ihn mit
+  `with_author = true`; das kann bisher nur der Hindsight-Sink. Der Name steht nur im `context`, die
+  Turns bleiben `User:` und `Assistant:`. Team-Wikis nutzen später denselben Namen.
+- **Freigaben** liegen in der Tabelle `approvals` der SSOT-Datei, je `[[sink]]`-Name und Chat, mit
+  dem Fingerprint des Inhalts zum Zeitpunkt der Entscheidung. Sie gehören nicht in den Export. Nach
+  einem Neubau erreicht nichts die Team-Bank, bis es erneut freigegeben ist.
+- **Befehle** `spine approvals` (mit `--all` und `--show`), `spine approve`, `spine reject`.
+  `approve` gibt den Chat so frei, wie er in dem Moment ist; wächst er danach, wird er erneut
+  gefragt. Eine Bindung an die per `--show` gezeigte Fassung wurde verworfen: Einlesen und Freigeben
+  macht derselbe Nutzer, und der Aufwand stünde in keinem Verhältnis.
+- **`spine reject` zieht zurück:** Ein schon zugestellter Chat wird nur aus dieser Team-Bank
+  gelöscht; SSOT und andere Sinks bleiben unberührt.
+- **Unbekannte Schlüssel in `spine.toml` sind ein Konfigurationsfehler.** Sonst machte ein
+  vertipptes `approval` den Team-Sink still zu `auto`. Ein Sink mit `approval = "manual"` braucht
+  eine eigene Bank.
+- **Zuordnung:** Hindsight schreibt die Fakten dem Namen aus dem `context` zu („User tcgoellnitz
+  fragt …“, `Involving: tcgoellnitz (User)`). In der eigenen Bank ohne Namen heißt es „User …“. Ein
+  Sprecher-Label in den Turns ist nicht nötig.
 
 Nahtstellen, die Projekt 1 offenhalten muss: Schreibmodi und Freigabe in der Konfiguration jedes
 Sinks (§5.4, §5.5.4); Freigaben pro Chat und Ziel in der SSOT-Datei; Chat-Dateien, die auch unter

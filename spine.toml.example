@@ -8,6 +8,10 @@
 # run commands from the repo root, or use absolute paths.
 db = "knowledge/spine.db"
 
+# Optional: your name as the author of this instance's chats. Only sinks with
+# `with_author = true` send it (see the team sink below); every other sink ignores it.
+# author = "Your Name"
+
 # Knowledge folders to import. Each entry: a path (folder or file) + its format.
 # A folder is scanned by the format's discovery glob (perplexity: *.md,
 # chatgpt: conversations.json, claude-code: **/*.jsonl, claude-chat: claude-export*.json,
@@ -77,16 +81,31 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # Add more [[sink]] tables to route into several banks in ONE `sync`/`run`. Each carries its own
 # bank + filter, so a single fan-out projects each conversation to the right place. Give every
 # sink a DISTINCT (provider, bank): the cursor is keyed by that pair, so two sinks sharing it
-# share one cursor (the second projects nothing, and `sync` warns). The `main` sink above has no
-# filter, so it still receives everything — including the Medical conversations the sink below
-# also takes. Adding a filtered sink does NOT retract already-pushed docs (the sink is cleanup-
-# only) — point it at a FRESH bank (or `sync --replay` to rebuild) for clean routing.
+# share one cursor (the second projects nothing, and `sync` warns; if one of them has
+# approval = "manual", the config is rejected). The `main` sink above has no filter, so it
+# still receives everything — including the Medical conversations the sink below also takes.
+# Adding a filtered sink does NOT retract already-pushed docs (the sink is cleanup-only) —
+# point it at a FRESH bank (or `sync --replay` to rebuild) for clean routing.
 # [[sink]]
 # name     = "med"
 # provider = "hindsight"
 # base_url = "http://192.0.2.10:8989"
 # bank     = "med"
 # tags     = ["Medical"]                  # needs [tagger] + `spine tag`
+
+# A team bank shared with others: `approval = "manual"` holds every chat back until you approve
+# it for this sink. `spine approvals --sink team` lists the waiting chats (`--show ID` prints what
+# the bank would get), `spine approve ID… --sink team` lets the next sync deliver them, and
+# `spine reject ID… --sink team` keeps them out and removes them from this bank. Approvals are not
+# part of `spine export`. `with_author = true` needs the top-level `author` above and works with
+# provider = "hindsight" only (anywhere else it is an error).
+# [[sink]]
+# name        = "team"
+# provider    = "hindsight"
+# base_url    = "http://192.0.2.10:8989"
+# bank        = "team"
+# approval    = "manual"   # only chats approved with `spine approve` reach this bank
+# with_author = true       # puts the top-level `author` into each document's context
 
 # Optional: LLM tagging (run `spine tag`, or pass --tag to run/ingest/import).
 # Computes coarse domain tags once in the Spine and caches them; sync attaches
