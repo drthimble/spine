@@ -129,7 +129,7 @@ Die Projekte werden in dieser Reihenfolge gebaut: 1 Anreicherung und eigene Wiki
 beschrieben), 2 Team-Wikis (§6), 3 lokale App (§7). Für 2 und 3 hält dieses Dokument fest, was
 entschieden ist und welche Nahtstellen Projekt 1 offenhalten muss. Beide werden vor dem Bau eigens
 durchgesprochen. Ausnahme: Die Team-Hindsight-Probe aus Projekt 2 wird vorgezogen und kommt direkt
-nach M0 (§5.9, Zeile T).
+nach M0, vor der Anreicherung (§5.9, Zeile T; entschieden).
 
 ## 5. Projekt 1: Anreicherung und eigene Wiki
 
@@ -586,7 +586,8 @@ kann V1 schon. Zwei Dinge kommen dazu:
 Gelöschte Chats entfernt der Lösch-Befehl auch aus dem Team-Hindsight (§5.7).
 
 **Team-Hindsight-Probe.** Die Probe liegt beim Nutzer, und dieses Werkzeug soll dafür zum Einsatz
-kommen. Deshalb wird dieser Teil aus Projekt 2 vorgezogen, direkt nach M0 (§5.9, Zeile T): Freigabe
+kommen. Deshalb wird dieser Teil aus Projekt 2 vorgezogen, direkt nach M0 (§5.9, Zeile T;
+entschieden): Freigabe
 einzelner Chats, Autorname, Team-Bank mit ganzen Chats. Der Modus `summary` folgt, sobald die eigene
 Wiki Chat-Dateien schreibt (M2). Was genau das Team bekommt, ist noch offen. Der OpenWebUI-Pull
 (§8.1) ist ein normaler Normalizer und kann bei Bedarf in T mitkommen.
@@ -692,7 +693,6 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
 - Die eigene Wiki ist die Heimat aller Zusammenfassungen; wer Zusammenfassungen weitergibt, liest sie
   von dort.
 - Hindsight-Sinks bekommen standardmäßig ganze Chats; `content = "summary"` ist die Alternative.
-- Die Team-Hindsight-Probe (Zeile T) kommt direkt nach M0, vor der Anreicherung.
 
 ## 10. Risiken und offene Fragen
 
