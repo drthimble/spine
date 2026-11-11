@@ -23,8 +23,9 @@ class HindsightSink:
     replaces on document_id (verified — see spike/RESULTS.md). delete => refuses while an async
     operation for one of the documents is still open, else one DELETE per document."""
 
-    # Uses the conversation's areas (tags) when they exist: with a [tagger] configured it waits
-    # for settled tags, so a new chat is not sent first without tags and again right after.
+    # Uses the conversation's areas (as tags) when they exist: with [enrich] configured it waits
+    # for a current enrichment, so a new chat is not sent first without areas and again right
+    # after with them.
     uses = frozenset({"areas"})
 
     def __init__(self, base_url: str, bank: str, api_key: str | None = None,

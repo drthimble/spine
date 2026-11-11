@@ -37,8 +37,7 @@ class SinkRunner:
     def __init__(self, log: EventLog, cursor: CursorStore, sink: Sink,
                  *, sink_name: str = "default", progress: ProgressFn | None = None,
                  async_sources: set[str] | None = None,
-                 tag_store=None, tag_min_confidence: float = 0.0,
-                 tag_max_tags: int | None = None,
+                 areas_of: Callable[[str], tuple[str, ...]] | None = None,
                  preconditions: Sequence[Precondition] = (),
                  tags_filter: tuple[str, ...] = (), include_untagged: bool = False,
                  approvals: ApprovalGate | None = None):
@@ -48,9 +47,7 @@ class SinkRunner:
         self.sink_name = sink_name
         self.progress = progress
         self.async_sources = async_sources or set()   # sources to submit with async_=True
-        self.tag_store = tag_store
-        self.tag_min_confidence = tag_min_confidence
-        self.tag_max_tags = tag_max_tags
+        self.areas_of = areas_of                        # document_id -> its areas (the tags)
         # Gate: a document reaches the sink only once every precondition is ready (the CLI
         # wires them from the sink type's requires/uses and its tags filter).
         self.preconditions = tuple(preconditions)
@@ -63,19 +60,17 @@ class SinkRunner:
         "deleted" (on the delete list), "deferred" (a precondition is not ready), "excluded" (the
         tags filter routes it elsewhere), "unapproved" (approval = "manual" and no approval for
         its current content), else "deliver". The approval comes last, so "unapproved" means
-        exactly: would be delivered once approved. `tags` are the ones a delivery carries (empty
-        while the chat is deleted or deferred: its tags are not read then)."""
+        exactly: would be delivered once approved. `tags` are the ones a delivery carries: the
+        chat's areas, read with `areas_of` (empty without it, and while the chat is deleted or
+        deferred: its areas are not read then)."""
         if self.log.is_deleted(document_id):
             return "deleted", ()
         if not all(p.ready(document_id) for p in self.preconditions):
             return "deferred", ()
-        tags = ()
-        if self.tag_store is not None:
-            tags = self.tag_store.get_tags(document_id, self.tag_min_confidence,
-                                           self.tag_max_tags)
-        # Filter: a [[sink]] tags include-filter pushes only documents whose (read-time
-        # filtered) tags overlap it — or, with include_untagged, documents that ended up with
-        # no tags. The CLI always pairs a filter with TagsSettled, so these tags are settled.
+        tags = self.areas_of(document_id) if self.areas_of is not None else ()
+        # Filter: a [[sink]] tags include-filter pushes only documents whose areas overlap it —
+        # or, with include_untagged, documents that ended up without areas. The CLI always pairs
+        # a filter with EnrichmentCurrent, so these areas come from a current enrichment.
         if self.tags_filter and not self._matches(tags):
             return "excluded", tags
         if self.approvals is not None and not self.approvals.approved(document_id):
@@ -94,7 +89,7 @@ class SinkRunner:
 
     def enqueue(self, document_id: str) -> None:
         """Put the chat on this sink's retry list, so the next sync looks at it although no new
-        event touched it (an approval appends none). Transitional, like the deferral parking."""
+        event touched it (an approval appends none)."""
         self.cursor.failures_add(self.sink_name, self.sink.namespace, document_id)
 
     def sync(self) -> SyncSummary:
@@ -127,10 +122,10 @@ class SinkRunner:
                 # and not pending either.
                 self.cursor.failures_remove(self.sink_name, ns, document_id)
             elif verdict == "deferred":
-                # Hold a document back until every precondition is ready (e.g. its tags are
-                # settled). Pushing it early would be final — the cursor advances unconditionally
+                # Hold a document back until every precondition is ready (its enrichment is
+                # current). Pushing it early would be final — the cursor advances unconditionally
                 # and an enrichment appends no events, so an incremental sync never revisits it.
-                # For now a deferred document is parked on the retry list (revisited every run).
+                # So a deferred document waits on the retry list, revisited every run.
                 self.cursor.failures_add(self.sink_name, ns, document_id)
                 summary.n_deferred += 1
             elif verdict == "excluded":
@@ -178,12 +173,12 @@ class SinkRunner:
                 summary.finish_error = str(exc) or type(exc).__name__
         if summary.n_deferred and summary.n_items == 0:
             summary.warnings.append(
-                f"{summary.n_deferred} conversation(s) deferred awaiting settled tags and none "
-                f"were pushed — run `spine tag` (or check [tagger]).")
+                f"{summary.n_deferred} conversation(s) wait for a current enrichment and none "
+                f"were pushed — run `spine enrich` (or `run --enrich`).")
         return summary
 
     def _matches(self, tags: tuple[str, ...]) -> bool:
-        """Routing match: any overlap with the include-filter, or (include_untagged) no tags."""
+        """Routing match: any overlap with the include-filter, or (include_untagged) no areas."""
         if set(tags) & set(self.tags_filter):
             return True
         return self.include_untagged and not tags

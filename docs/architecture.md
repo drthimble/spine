@@ -93,7 +93,7 @@ parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
      `spine delete` — pushed nothing, dropped from the retry list;
    - *deferred* — one of the sink's **preconditions** is not ready (see below): put it on the
      retry list, count it in `n_deferred`, push nothing;
-   - *excluded* — its tags miss the `[[sink]]` `tags` filter: `n_excluded`, dropped from the
+   - *excluded* — its areas miss the `[[sink]]` `tags` filter: `n_excluded`, dropped from the
      retry list;
    - *unapproved* — the sink has `approval = "manual"` and no approval matches the chat's current
      content (see below): `n_unapproved`, dropped from the retry list;
@@ -103,9 +103,14 @@ parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
      (`SinkRunner.documents(document_id, tags)` renders the same from a fresh read). On failure,
      add the id to the retry list; on success (incl. zero-branch), remove it.
 
+   The `tags` a delivery carries are the chat's **areas**: past the preconditions, `gate` reads
+   them with the runner's `areas_of` (the CLI passes `EnrichStore.areas`, the areas of the
+   chat's stored enrichment; without `areas_of`, none).
+
    The read comes before the checks on purpose: the log is append-only, so the events read are
    a prefix of what the checks saw. Turns ingested meanwhile by another process were not
-   checked (approval, settled tags) and are delivered only after a later sync has checked them.
+   checked (approval, current enrichment) and are delivered only after a later sync has checked
+   them.
 4. Advance `cursor.set(sink_name, head)` **unconditionally** — failures are tracked per-document
    (step 3), so one bad conversation never wedges the read window or re-sends the healthy ones.
 5. If the sink has `finish()`, call it once — after the cursor, so a failing `finish` re-sends
@@ -118,44 +123,58 @@ event-sourcing payoff.
 
 **Fan-out.** A config declares one or more named `[[sink]]` tables; `sync`/`run` run the loop
 above once per sink (declaration order, isolated — one sink's failure doesn't abort the rest),
-each with its own `(provider, namespace)` cursor and tag-routing. Two sinks on the same provider
-and bank share that cursor and retry list: `sync` warns, and `load_config` rejects it when one of
-them has `approval = "manual"` (the other would consume its approvals). `--sink NAME` narrows to one;
-the field/routing override flags (`--bank`, `--tags`, …) require it once more than one sink is
-defined. With no `[[sink]]` at all, a single sink is built straight from the flags.
+each with its own `(provider, namespace)` cursor and its own `tags` filter (area routing). Two
+sinks on the same provider and bank share that cursor and retry list: `sync` warns, and
+`load_config` rejects it when one of them has `approval = "manual"` (the other would consume its
+approvals). `--sink NAME` narrows to one; the field/routing override flags (`--bank`, `--tags`,
+…) require it once more than one sink is defined. With no `[[sink]]` at all, a single sink is
+built straight from the flags.
 
 ### Preconditions & the non-LLM mode
 
-A sink type declares which enrichments it depends on, as optional class attributes (read with
-`getattr`, default empty): `requires` — it cannot work without them — and `uses` — it uses them
-when they exist. The only enrichment so far is `"areas"`, the tagger's tags; `HindsightSink.uses =
+A sink type declares which parts of the enrichment it depends on, as optional class attributes
+(read with `getattr`, default empty): `requires` — it cannot work without them — and `uses` — it
+uses them when they exist. The parts are `ENRICHMENT_PARTS` (`enrich/schema.py`): `"areas"`,
+`"topics"` and `"summary"`, all from the same LLM call per chat. `HindsightSink.uses =
 {"areas"}` (it attaches them as Hindsight tags), the radar declares nothing.
 
 `cli._preconditions_for` turns that into the list of `Precondition`s (`sink/preconditions.py`)
 the runner checks per conversation:
 
 - needed = the sink's `requires`, plus `"areas"` when the sink has a `tags` filter; used = its
-  `uses`. `"areas"` is available when `[tagger]` names a `taxonomy`.
-- Needed but not available → a config error for that sink (`sink '<name>': filters by tags but
-  no [tagger] is configured (non-LLM mode) — …`): `sync` prints it, records it as the sink's
-  `{"error": …}` in the run log, skips the sink with rc 2 and runs the others.
-- Needed or used, and available → `TagsSettled(log, tag_store, taxonomy_fp)`: ready once the
-  conversation's tags are *settled* — its tag state still matches both its content fingerprint
-  and the current taxonomy fingerprint, i.e. `spine tag` would not re-tag it (an empty tagging
-  counts). A sink that only *uses* areas waits too, so a new chat is not sent first without tags
-  and right after with them. `sync` reads the taxonomy once (`cli._taxonomy_fingerprint`); if
-  the file cannot be read, each of these sinks gets that as its error (printed, recorded,
-  skipped, rc 2) and the sinks that need nothing still run.
+  `uses`. Available are all of `ENRICHMENT_PARTS` when `[enrich]` is configured, none without it.
+- Needed but not available → a config error for that sink: `sync` prints it, records it as the
+  sink's `{"error": …}` in the run log, skips the sink with rc 2 and runs the others. Without
+  `[enrich]` it reads `sink '<name>': needs areas from the enrichment but no [enrich] is
+  configured (non-LLM mode)`; with `[enrich]`, a part the enrichment does not have (a typo in
+  `requires`) reads `sink '<name>': needs <parts>, which the enrichment does not provide`.
+- A `tags` filter must name areas of the `[enrich]` area list. `sync` reads the list once
+  (`cli._area_list`); if it cannot be read or is invalid, every sink with a filter gets that as
+  its error, and a filter naming an area the list does not have is that sink's error too
+  (`tags filter names unknown area(s): …; areas: …`) — each printed, recorded, skipped, rc 2.
+  The list matters only for a filter: a sink that just uses areas runs without it.
+- Needed or used, and available → `EnrichmentCurrent(log, enrich_store)`: ready once the
+  conversation's stored enrichment is *current* — made from its content as it is now (the
+  `content_fingerprint` of its event ids) with the current `ENRICH_VERSION` (prompts and schema;
+  a different model does not matter), an enrichment without any area included. A sink that only
+  *uses* a part waits too, so a new chat is not sent first without areas and right after with
+  them.
 - Otherwise → no preconditions; the sink receives every conversation at once.
 
-Why wait instead of pushing: the cursor advances unconditionally and tagging appends no events,
-so a conversation pushed with un-settled tags is never revisited by an incremental sync — a
-filtered sink would mis-route it for good. A deferred conversation is parked on the retry list
-(`sink_failures`, shared with failed upserts) and re-checked every run; a run that deferred
-conversations and pushed nothing warns to run `spine tag`.
+Why wait instead of pushing: the cursor advances unconditionally and an enrichment appends no
+events, so a conversation pushed before its enrichment is current is never revisited by an
+incremental sync — a filtered sink would mis-route it for good. A deferred conversation waits on
+the retry list (`sink_failures`, shared with failed upserts) and is re-checked every run; a run
+that deferred conversations and pushed nothing warns to run `spine enrich` (or `run --enrich`).
+A chat that grows after delivery is touched by its new events, waits until it is re-enriched and
+then goes out again, grown and with its new areas. A new enrichment of an unchanged chat
+(`spine enrich --all`, a changed area list) appends no events and touches nothing, so it reaches
+a sink only with `spine sync --replay --sink NAME`; delivering a chat twice is harmless, since
+the sink replaces on `document_id`.
 
-**Non-LLM mode** = no `[tagger]`: no sink waits, Hindsight and the radar get each conversation at
-once (without tags), and a sink with a `tags` filter is the config error above.
+**Non-LLM mode** = no `[enrich]`: no sink waits, Hindsight and the radar get each conversation at
+once (without tags), and a sink that needs a part of the enrichment — any sink with a `tags`
+filter — is the config error above.
 
 ### Manual approval
 
@@ -172,15 +191,17 @@ delivered once approved". `sync` prints `unapproved=<n>` and, when there are any
 
 An approval appends no events, so an incremental sync would never revisit the chat. Approving it
 therefore also puts it on the sink's retry list (`SinkRunner.enqueue`, the `(provider, namespace)`
-key the sync loop reads), and the next sync delivers it. Like the parking of deferred
-conversations, this is a stopgap until M1 replaces it with the enrichment sequence number.
+key the sync loop reads), and the next sync delivers it — the same list deferred conversations
+wait on.
 
 The CLI builds the sink's `SinkRunner` exactly as `sync` does and reads its `gate`:
 `spine approvals --sink <name>` lists the *unapproved* chats whose status is `new` or `changed`
 (`--all` adds the *deliver* and the rejected ones), and `--show` prints `runner.documents` — what
-`upsert` would get. `spine approve` refuses an *excluded* chat (it would never be delivered) and
-writes nothing unless every id is valid; it approves a *deferred* one too, marks it `(waits for
-settled tags)` and leaves it out of `next sync delivers <n> chat(s)`. `spine reject` stores
+`upsert` would get; for a *deferred* chat its tags line reads `(waiting for the enrichment)`.
+`spine approve` refuses an *excluded* chat (it would never be delivered) and writes nothing unless
+every id is valid; it approves a *deferred* one too, marks it `(waits for its enrichment)` and
+leaves it out of `next sync delivers <n> chat(s)`: the first sync after its enrichment is current
+delivers it, unless its areas then miss the sink's `tags` filter. `spine reject` stores
 `rejected` **before** it calls the sink's `delete` with the chat's branch ids, so a removal that
 fails can never be followed by a delivery; it removes on every call, so a re-run retries without
 any record of what the bank holds. None of the three writes a run record.

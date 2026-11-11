@@ -9,6 +9,7 @@ from spine.log import EventLog, document_title
 from spine.runlog import RunLog
 from spine.sink.base import FakeSink
 from spine.sink.cursor import CursorStore
+from tests.enrich_helpers import put_enrichment
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -87,6 +88,29 @@ def _title(db, doc):
 
 def _rows(out):
     return [line.split("  ") for line in out.splitlines() if line.startswith("perplexity:")]
+
+
+def _enrich(tmp_path, areas="ai\nmedical\ngarden\n"):
+    """An [enrich] table (to append as team_extra) whose area list `areas.txt` sits next to the
+    spine.toml and holds `areas`."""
+    (tmp_path / "areas.txt").write_text(areas, encoding="utf-8")
+    return '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n'
+
+
+def _enrich_now(db, areas, *document_ids):
+    """Store a current enrichment with `areas` for each chat, as `spine enrich` would."""
+    log = EventLog(db)
+    try:
+        for document_id in document_ids:
+            put_enrichment(db, log, document_id, areas=areas)
+    finally:
+        log.close()
+
+
+class _UsesAreasSink(FakeSink):
+    """A FakeSink that uses areas, as HindsightSink does: with [enrich] configured, a chat waits
+    until its enrichment is current."""
+    uses = frozenset({"areas"})
 
 
 def test_approvals_lists_open_chats_and_approve_lets_the_next_sync_deliver(tmp_path, monkeypatch,
@@ -202,14 +226,9 @@ def test_approvals_show_prints_every_branch_and_other_items_as_json(tmp_path, mo
     """Every branch is shown, each with the tags a delivery would carry; an item that is no
     SinkDocument (a sink rendering its own shape) is printed as JSON."""
     import json
-    from spine.tagger.classify import FakeClassifier
-    tax = tmp_path / "tags.txt"
-    tax.write_text("Medical\nAI\n", encoding="utf-8")
-    tagger = f'\n[tagger]\ntaxonomy = "{tax}"\nbase_url = "http://x"\nmodel = "m"\n'
-    db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch, team_extra=tagger)
-    monkeypatch.setattr(cli, "_build_classifier",
-                        lambda args: FakeClassifier(lambda text, t: [("AI", 0.8),
-                                                                     ("Medical", 0.9)]))
+    db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch,
+                                                    team_extra=_enrich(tmp_path))
+    sinks["team"] = _UsesAreasSink("team")
     log = EventLog(db)
     for name in (GROW, FIX / "Wie kann ich aus Perplexity meine Chats exportiere-3.md"):
         ingest_path(name, source="perplexity", log=log, now=ING)   # grown, then forked
@@ -219,13 +238,14 @@ def test_approvals_show_prints_every_branch_and_other_items_as_json(tmp_path, mo
     out = capsys.readouterr().out.splitlines()
     headers = [l for l in out if l.startswith("=== ")]
     assert len(headers) == 2 and headers[0] == f"=== {base_doc} ==="
-    assert [l for l in out if l.startswith("tags: ")] == ["tags: (none)"] * 2   # not tagged yet
+    assert [l for l in out if l.startswith("tags: ")] == [
+        "tags: (waiting for the enrichment)"] * 2                   # not enriched yet
 
-    assert main(["tag", "--config", str(cfg)]) == 0
+    _enrich_now(db, ("medical", "ai"), base_doc, lora_doc)
     capsys.readouterr()
     assert main(["approvals", "--sink", "team", "--show", base_doc, "--config", str(cfg)]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert [l for l in out if l.startswith("tags: ")] == ["tags: Medical, AI"] * 2
+    assert [l for l in out if l.startswith("tags: ")] == ["tags: medical, ai"] * 2
 
     class _TurnsSink(FakeSink):
         def render(self, branch, tags=()):
@@ -237,8 +257,39 @@ def test_approvals_show_prints_every_branch_and_other_items_as_json(tmp_path, mo
     first = log.events_for_document(lora_doc)[0]
     log.close()
     assert capsys.readouterr().out == json.dumps(
-        [{"id": first.id, "content": first.content, "tags": ["Medical", "AI"]}],
+        [{"id": first.id, "content": first.content, "tags": ["medical", "ai"]}],
         ensure_ascii=False, indent=2) + "\n"
+
+
+def test_approvals_show_says_when_the_enrichment_is_pending(tmp_path, monkeypatch, capsys):
+    """With [enrich], the real HindsightSink (it uses areas) waits for a current enrichment:
+    --show says so instead of `(none)`, and never shows the areas of a stale enrichment."""
+    from spine.sink import hindsight
+
+    def _no_network(req, timeout):
+        raise AssertionError("approvals contacted the bank")
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", _no_network)
+    db, cfg, base_doc, _ = _ssot(tmp_path, team_extra=_enrich(tmp_path))
+
+    def tags_lines():
+        capsys.readouterr()
+        assert main(["approvals", "--sink", "team", "--show", base_doc,
+                     "--config", str(cfg)]) == 0
+        return [l for l in capsys.readouterr().out.splitlines() if l.startswith("tags: ")]
+
+    assert tags_lines() == ["tags: (waiting for the enrichment)"]
+    assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == ["0 open for team"]   # waiting: not listed
+
+    _enrich_now(db, ("ai",), base_doc)
+    assert tags_lines() == ["tags: ai"]
+    log = EventLog(db)
+    ingest_path(GROW, source="perplexity", log=log, now=ING)    # the stored areas are stale now
+    log.close()
+    assert tags_lines() == ["tags: (waiting for the enrichment)"]
+    _enrich_now(db, (), base_doc)                                # current, but without areas
+    assert tags_lines() == ["tags: (none)"]
 
 
 def test_approve_with_one_unknown_id_writes_nothing(tmp_path, monkeypatch, capsys):
@@ -253,15 +304,9 @@ def test_approve_with_one_unknown_id_writes_nothing(tmp_path, monkeypatch, capsy
 
 
 def test_approve_excluded_chat_is_an_error(tmp_path, monkeypatch, capsys):
-    from spine.tagger.classify import FakeClassifier
-    tax = tmp_path / "tags.txt"
-    tax.write_text("Medical\nGardening\n", encoding="utf-8")
-    team_extra = (f'tags = ["Gardening"]\n\n'
-                  f'[tagger]\ntaxonomy = "{tax}"\nbase_url = "http://x"\nmodel = "m"\n')
-    db, cfg, sinks, base_doc, _ = _two_sinks(tmp_path, monkeypatch, team_extra=team_extra)
-    monkeypatch.setattr(cli, "_build_classifier",
-                        lambda args: FakeClassifier(lambda text, t: [("Medical", 0.9)]))
-    assert main(["tag", "--config", str(cfg)]) == 0              # settled, and not Gardening
+    team_extra = 'tags = ["garden"]\n' + _enrich(tmp_path)
+    db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch, team_extra=team_extra)
+    _enrich_now(db, ("medical",), base_doc, lora_doc)            # current, and not garden
     capsys.readouterr()
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
@@ -270,33 +315,27 @@ def test_approve_excluded_chat_is_an_error(tmp_path, monkeypatch, capsys):
     assert _status(db, base_doc) == "new" and _retry_list(db) == set()
 
 
-def test_approve_says_which_chats_wait_for_settled_tags(tmp_path, monkeypatch, capsys):
-    """A chat whose tags are not settled is approved, but the next sync does not deliver it yet:
-    its line says so, and the count covers only the others."""
-    from spine.tagger.classify import FakeClassifier
-    tax = tmp_path / "tags.txt"
-    tax.write_text("Medical\n", encoding="utf-8")
-    team_extra = (f'tags = ["Medical"]\n\n'
-                  f'[tagger]\ntaxonomy = "{tax}"\nbase_url = "http://x"\nmodel = "m"\n')
+def test_approve_says_which_chats_wait_for_their_enrichment(tmp_path, monkeypatch, capsys):
+    """A chat whose enrichment is not current is approved, but the next sync does not deliver it
+    yet: its line says so, and the count covers only the others."""
+    team_extra = 'tags = ["medical"]\n' + _enrich(tmp_path)
     db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch, team_extra=team_extra)
-    monkeypatch.setattr(cli, "_build_classifier",
-                        lambda args: FakeClassifier(lambda text, t: [("Medical", 0.9)]))
-    assert main(["tag", "--config", str(cfg)]) == 0
+    _enrich_now(db, ("medical",), base_doc, lora_doc)
     log = EventLog(db)
-    ingest_path(GROW, source="perplexity", log=log, now=ING)    # base_doc's tags are stale now
+    ingest_path(GROW, source="perplexity", log=log, now=ING)    # base_doc's enrichment is stale
     log.close()
     capsys.readouterr()
 
     assert main(["approve", base_doc, lora_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"approved {base_doc}  {_title(db, base_doc)}  (waits for settled tags)",
+        f"approved {base_doc}  {_title(db, base_doc)}  (waits for its enrichment)",
         f"approved {lora_doc}  {_title(db, lora_doc)}",
         "next sync delivers 1 chat(s) to team"]
     assert _status(db, base_doc) == "approved" and _retry_list(db) == {base_doc, lora_doc}
 
     assert main(["sync", "--config", str(cfg)]) == 0
-    assert set(sinks["team"].docs) == {lora_doc}               # base_doc waits for its tags
-    assert main(["tag", "--config", str(cfg)]) == 0
+    assert set(sinks["team"].docs) == {lora_doc}               # base_doc waits for its enrichment
+    _enrich_now(db, ("medical",), base_doc)                    # `spine enrich`
     assert main(["sync", "--config", str(cfg)]) == 0
     assert set(sinks["team"].docs) == {base_doc, lora_doc}
 

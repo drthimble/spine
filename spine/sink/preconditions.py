@@ -3,30 +3,29 @@ from __future__ import annotations
 
 from typing import Protocol
 
+from spine.enrich.store import EnrichStore, is_current
 from spine.log import EventLog, content_fingerprint
-from spine.tagger.store import TagStore
 
 
 class Precondition(Protocol):
-    """Something a conversation needs before a sink may receive it. `name` is the enrichment it
-    stands for (a sink type lists those names in its `requires`/`uses`); `ready` says whether
-    that enrichment is current for one conversation. SinkRunner defers a conversation while any
-    of its preconditions is not ready."""
+    """Something a conversation needs before a sink may receive it. `name` says what it waits
+    for; `ready` says whether that is there for one conversation. SinkRunner defers a
+    conversation while any of its preconditions is not ready."""
     name: str
     def ready(self, document_id: str) -> bool: ...
 
 
-class TagsSettled:
-    """The conversation's tags ("areas") are settled: the tagger would not re-tag it, because its
-    state row still matches both the content fingerprint and the current taxonomy fingerprint.
-    A settled tagging may be empty (no tags at all)."""
-    name = "areas"
+class EnrichmentCurrent:
+    """The conversation's enrichment is current: it was made from the conversation as it is now
+    (its content fingerprint) with the current prompts and schema (ENRICH_VERSION). One call
+    yields every part a sink may require or use (ENRICHMENT_PARTS), so this one precondition
+    stands for all of them. An enrichment without any areas is current too."""
+    name = "enrichment"
 
-    def __init__(self, log: EventLog, tag_store: TagStore, taxonomy_fp: str) -> None:
+    def __init__(self, log: EventLog, store: EnrichStore) -> None:
         self.log = log
-        self.tag_store = tag_store
-        self.taxonomy_fp = taxonomy_fp
+        self.store = store
 
     def ready(self, document_id: str) -> bool:
         content_fp = content_fingerprint(self.log.event_ids_for_document(document_id))
-        return self.tag_store.is_settled(document_id, content_fp, self.taxonomy_fp)
+        return is_current(self.store.get(document_id), content_fp)

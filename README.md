@@ -58,8 +58,8 @@ recall) lives inside the brains. The Spine only normalizes, stores, and moves da
 | `spine/normalizer/` | `base.py` = `Normalizer` Protocol; `perplexity.py` / `chatgpt.py` / `claude_code.py` / `claude_chat.py` / `hermes.py` = the per-source impls; `__init__.py` = `NORMALIZERS` registry. |
 | `spine/ingest.py` | Generic ingest engine: drives a normalizer, threads `prev_id` per file, per-file atomicity, idempotent append. |
 | `spine/export.py` | JSONL export + import (round-trip restore — the only way to correct events under append-only). A dump starts with one `{"kind": "deleted", "document_id", "branch_ids", "deleted_at"}` record per chat on the delete list, then the events by offset; event lines have no `kind` key, so a V1 dump (events only) imports unchanged. Import recomputes and checks every event id and skips events of listed chats. |
-| `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine (`gate`: deleted → deferred → excluded → unapproved → deliver); `cursor.py`/`branches.py` = generic helpers; `render.py` = `render_branch` + `author_context` (the `context` of a `with_author` sink); `preconditions.py` = `Precondition` Protocol + `TagsSettled` (what a conversation needs before a sink may receive it); providers: `hindsight.py` (Hindsight bank, one transcript per branch; with an `author` it names them in the `context`) and `radar.py` (news radar `/intake`, the user's own turns of each branch, no attachments); `__init__.py` = `SINK_BUILDERS` registry + `AUTHOR_PROVIDERS` (the providers that take `with_author`). |
-| `spine/tagger/` | Optional LLM tagging. `taxonomy.py` loads `tags.txt`; `classify.py` = `Classifier` Protocol + local-LLM `LLMClassifier` + `FakeClassifier`; `store.py` = `TagStore` (mutable sidecar tables, never in `events`); `runner.py` = `TagRunner` (stale-only classification). Tags pass through to the brain's native tags field at sync. |
+| `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine (`gate`: deleted → deferred → excluded → unapproved → deliver); `cursor.py`/`branches.py` = generic helpers; `render.py` = `render_branch` + `author_context` (the `context` of a `with_author` sink); `preconditions.py` = `Precondition` Protocol + `EnrichmentCurrent` (what a conversation needs before a sink may receive it: a current enrichment, whose areas a delivery carries as its tags); providers: `hindsight.py` (Hindsight bank, one transcript per branch; with an `author` it names them in the `context`) and `radar.py` (news radar `/intake`, the user's own turns of each branch, no attachments); `__init__.py` = `SINK_BUILDERS` registry + `AUTHOR_PROVIDERS` (the providers that take `with_author`). |
+| `spine/tagger/` | Optional LLM tagging. `taxonomy.py` loads `tags.txt`; `classify.py` = `Classifier` Protocol + local-LLM `LLMClassifier` + `FakeClassifier`; `store.py` = `TagStore` (mutable sidecar tables, never in `events`); `runner.py` = `TagRunner` (stale-only classification). Sync does not read these tags. |
 | `spine/cli.py` | `ingest` / `export` / `import` / `stats` / `sync` / `run` / `tag` / `docs` / `delete` / `approvals` / `approve` / `reject` (and `--tag` on `run`/`ingest`/`import`). |
 
 Two symmetric extension seams: **normalizers** (a per-source `Normalizer`) and **sinks** (a
@@ -109,8 +109,8 @@ table's header, never silently falls back to a default.
 ### Tagging (optional)
 
 Classify each conversation into coarse domain tags (e.g. `IT`, `Gardening`, `Medical`, `AI`) with
-a small local LLM, cached in the SSOT DB and passed through to the brain's `tags` field at sync.
-Tags are brain-agnostic and replay-stable — they survive onto any future brain.
+a small local LLM, cached in the SSOT DB. Sync does not read them: the tags a sink receives are the
+areas of the chat's enrichment (see the next section).
 
 ```bash
 # define your taxonomy once (copy the example)
@@ -129,46 +129,60 @@ python -m spine run --tag          # ingest -> tag -> sync
 python -m spine ingest <path> --source <name> --tag   # intake, then tag
 ```
 
-Tagging is fully optional: without a `[tagger]` block (the **non-LLM mode**) nothing waits for
-tags — Hindsight and the radar receive each conversation at once, without tags. With a `[tagger]`
-configured, a Hindsight sink waits until a conversation's tags are *settled* (tagged **and**
-current), so it is not sent first without tags and again right after with them; tag before you
-sync (`run --tag`). Read-time `min_confidence`/`max_tags` knobs are re-tunable without re-running
-the LLM (just re-sync). Per-sink tag routing builds on this — see the next section.
+Tagging is fully optional, and sync does not depend on it.
 
-### Tag-routing into separate banks
+### Area routing into separate banks
 
-Tags also let one SSOT feed several banks. Declare several `[[sink]]` tables — each with its own
-`bank` and `tags` filter — and a single `sync`/`run` **fans out** to all of them, projecting each
-conversation into the sink(s) it matches:
+With `[enrich]` configured (see `spine.toml.example`), every chat gets an LLM enrichment: one call
+yields its `areas` (from the area list, e.g. `ai`, `homelab`, `medai`), `topics` and `summary`. A
+delivery carries the chat's areas as its tags — Hindsight stores them as document tags — and a
+sink waits until the chat's enrichment is *current* (made from the chat as it is now, with the
+current prompts) whenever it uses or needs the enrichment: a Hindsight sink always does (it uses
+the areas), so a new chat is not sent first without areas and again right after with them. A
+waiting chat stays on the sink's retry list and is checked again on every sync. Without
+`[enrich]` (the **non-LLM mode**) nothing waits: Hindsight and the radar receive each
+conversation at once, without tags.
+
+The areas also let one SSOT feed several banks. Declare several `[[sink]]` tables — each with its
+own `bank` and `tags` filter — and a single `sync`/`run` **fans out** to all of them, projecting
+each conversation into the sink(s) it matches:
 
     [[sink]]
     name = "med"
     provider = "hindsight"
     base_url = "http://HOST:PORT"
     bank = "med"
-    tags = ["Medical"]        # only Medical conversations
+    tags = ["medai"]          # only conversations in the medai area
 
     [[sink]]
     name = "all"
     provider = "hindsight"
     base_url = "http://HOST:PORT"
-    bank = "all"              # no filter -> full catch-all (incl. Medical)
+    bank = "all"              # no filter -> full catch-all (incl. medai)
 
-A sink with a `tags` filter **defers** a conversation until its tags are *settled*, because the
-sync cursor advances unconditionally and tagging appends no events — pushing un-settled tags would
-mis-route a conversation permanently. A filter therefore needs a `[tagger]` with a `taxonomy`:
-without one, `sync` prints `sink '<name>': filters by tags but no [tagger] is configured (non-LLM
-mode) — …`, skips that sink (rc 2) and still runs the others. The same holds when the
-`[tagger]` taxonomy file cannot be read: every sink that filters by or uses tags reports it, the
-rest still run. Each sink keeps its own cursor, keyed by `(provider, bank)` — so give every sink a
-distinct bank (two sinks sharing a bank share a cursor, and `sync` warns; when one of them has
-`approval = "manual"` it is a config error). `sync`/`run` hit every sink by default; `--sink
-NAME` targets one. With more than one sink defined, the override flags (`--bank`, `--tags`, …)
-require `--sink NAME`, since they patch a single sink.
+A `tags` filter names areas of the `[enrich]` area list (the keys stay `tags` and
+`include_untagged`, because the areas arrive as Hindsight tags); `include_untagged = true` also
+takes the chats whose enrichment has no area. A sink with a filter **defers** a conversation until
+its enrichment is current, because the sync cursor advances unconditionally and an enrichment
+appends no events — routing by stale or missing areas would mis-route a conversation for good. A
+filter therefore needs `[enrich]`: without it, `sync` prints `sink '<name>': needs areas from the
+enrichment but no [enrich] is configured (non-LLM mode)`, skips that sink (rc 2) and still runs the
+others. The same holds for a filter that names an area the list does not have (`sink '<name>':
+tags filter names unknown area(s): Medical; areas: ai, homelab, …`) and for an area list that
+cannot be read or is invalid: only the sinks with a filter report it; the others still run, and a
+Hindsight sink among them still waits for the enrichment. Each sink keeps its own cursor, keyed by
+`(provider, bank)` — so give every sink a distinct bank (two sinks sharing a bank share a cursor,
+and `sync` warns; when one of them has `approval = "manual"` it is a config error). `sync`/`run`
+hit every sink by default; `--sink NAME` targets one. With more than one sink defined, the
+override flags (`--bank`, `--tags`, …) require `--sink NAME`, since they patch a single sink.
 
-If nothing is tagged yet, sync defers everything and prints a warning telling you to run
-`spine tag` (it is not treated as a failure); deferred conversations are revisited on every sync.
+If nothing is enriched yet, sync defers everything and warns ``<n> conversation(s) wait for a
+current enrichment and none were pushed — run `spine enrich` (or `run --enrich`).`` (it is not
+treated as a failure). A chat that grows after it was delivered waits again until it is
+re-enriched; then the grown chat goes out with its new areas. A new enrichment of an *unchanged*
+chat — after `spine enrich --all`, or after a change to the area list — appends no events, so an
+incremental sync does not pick it up: run `spine sync --replay --sink NAME` to bring the new areas
+to that sink. Delivering a chat twice is harmless (the sink replaces it on its `document_id`).
 Adding a filtered sink never retracts already-pushed conversations (the sink is cleanup-only);
 point it at a fresh bank — or `sync --replay` to rebuild — for clean routing.
 
@@ -248,14 +262,16 @@ python -m spine sync                                    # delivers them
 - `approvals` lists the chats waiting for a decision (status `new`, or `changed`), newest first,
   and ends with `<n> open for team`. `--match TEXT` and `--source NAME` filter as in `spine docs`;
   `--all` adds the decided chats (`approved`, `rejected`). A chat a `tags` filter routes
-  elsewhere, or one still waiting for settled tags, is not listed.
+  elsewhere, or one still waiting for its enrichment, is not listed.
 - `--show DOCUMENT_ID` prints what the sink would get, one block per branch: the document id,
-  `context` (with the author), `timestamp`, `tags` (`(none)` without any) and the transcript.
+  `context` (with the author), `timestamp`, `tags` (the chat's areas; `(none)` without any,
+  `(waiting for the enrichment)` while its enrichment is not current) and the transcript.
 - `approve` approves the chat **as it is at that moment**, so `--show` right before is the check
   of what you share. It sends nothing itself: it puts the chat on the sink's retry list, and the
-  next `sync` delivers it. A chat whose tags are not settled yet gets `(waits for settled tags)`
-  on its line: the first sync after `spine tag` delivers it, and the closing `next sync delivers
-  <n> chat(s)` counts only the others. If one id is unknown, deleted, or excluded by the sink's
+  next `sync` delivers it. A chat whose enrichment is not current yet gets `(waits for its
+  enrichment)` on its line: the first sync after it is current delivers it — unless its areas
+  then miss the sink's `tags` filter — and the closing `next sync delivers <n> chat(s)` counts
+  only the others. If one id is unknown, deleted, or excluded by the sink's
   `tags` filter (it would never be delivered), nothing is approved (rc 2).
 - A chat that grows or forks after its approval (a continued Claude Code session, say) is asked
   again: it reads `changed`, its new turns do not reach the bank, and the version delivered

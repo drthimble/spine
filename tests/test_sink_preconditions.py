@@ -1,8 +1,11 @@
 # tests/test_sink_preconditions.py
+from spine.enrich import store as store_module
+from spine.enrich.schema import ENRICH_VERSION
+from spine.enrich.store import EnrichStore
 from spine.log import EventLog
 from spine.schema import RawEvent, finalize
-from spine.sink.preconditions import TagsSettled
-from spine.tagger.store import TagStore, content_fingerprint
+from spine.sink.preconditions import EnrichmentCurrent
+from tests.enrich_helpers import put_enrichment
 
 TS = "2026-01-01T00:00:00+00:00"
 
@@ -12,31 +15,27 @@ def _turn(content, prev_id=None):
                              ts_source="original", meta={"title": "T"}), prev_id, TS)
 
 
-def test_tags_settled_ready_only_when_fingerprints_match(tmp_path):
+def test_enrichment_current_follows_fingerprint_and_version(tmp_path, monkeypatch):
     db = tmp_path / "t.db"
     log = EventLog(db)
     first = _turn("hi")
     log.append([first])
-    store = TagStore(db)
-    gate = TagsSettled(log, store, "TF")
-    assert gate.name == "areas"
-    assert gate.ready("s:x") is False                          # never tagged
+    store = EnrichStore(db)
+    gate = EnrichmentCurrent(log, store)
+    assert gate.name == "enrichment"
+    assert gate.ready("s:x") is False                          # never enriched
 
-    cfp = content_fingerprint(log.event_ids_for_document("s:x"))
-    store.set_tags("s:x", [("IT", 0.9)], cfp, "TF", TS)
-    assert gate.ready("s:x") is True                           # both fingerprints match
-    assert TagsSettled(log, store, "NEW").ready("s:x") is False   # the taxonomy moved on
+    put_enrichment(db, log, "s:x", areas=())
+    assert gate.ready("s:x") is True                           # current, even without areas
+    put_enrichment(db, log, "s:x", content_fp="other content")
+    assert gate.ready("s:x") is False                          # made from other content
+
+    put_enrichment(db, log, "s:x")
+    monkeypatch.setattr(store_module, "ENRICH_VERSION", ENRICH_VERSION + 1)
+    assert gate.ready("s:x") is False                          # the prompts or schema moved on
+    monkeypatch.undo()
+    assert gate.ready("s:x") is True
 
     log.append([_turn("more", prev_id=first.id)])              # the chat grew: content drift
     assert gate.ready("s:x") is False
-    log.close(); store.close()
-
-
-def test_tags_settled_ready_for_a_settled_empty_tagging(tmp_path):
-    db = tmp_path / "t.db"
-    log = EventLog(db)
-    log.append([_turn("hi")])
-    store = TagStore(db)
-    store.set_tags("s:x", [], content_fingerprint(log.event_ids_for_document("s:x")), "TF", TS)
-    assert TagsSettled(log, store, "TF").ready("s:x") is True   # tagged, just with no tags
     log.close(); store.close()

@@ -72,8 +72,8 @@ class Config:
 def resolve_routing(tags: tuple[str, ...],
                     include_untagged: bool) -> tuple[tuple[str, ...], bool]:
     """Enforce the [[sink]] routing invariant and return (tags, include_untagged). Raises
-    ConfigError on a contradiction. (That a tags filter waits for settled tags is wired by the
-    CLI as a precondition, not here.)"""
+    ConfigError on a contradiction. (That a tags filter names known areas and waits for a current
+    enrichment is checked and wired by the CLI, not here.)"""
     if include_untagged and not tags:
         raise ConfigError("[[sink]] include_untagged = true needs a non-empty `tags` filter")
     return tags, include_untagged
@@ -109,7 +109,7 @@ def _parse_sink(i: int, s: dict) -> SinkConfig:
         raise ConfigError(f"[[sink]] #{i} needs a non-empty string `name`")
     if "require_tags" in s:
         raise ConfigError(f"[[sink]] {name!r}: require_tags was removed — a tags filter always "
-                          f"waits for settled tags; delete the key")
+                          f"waits for a current enrichment; delete the key")
     _reject_unknown_keys(s, _SINK_KEYS, f"[[sink]] {name!r}: unknown key(s)")
     async_sources = s.get("async_sources", [])
     if not isinstance(async_sources, list) or not all(isinstance(x, str) for x in async_sources):

@@ -112,13 +112,15 @@ advanced. If it raises, the run's documents are not re-sent: `spine sync` prints
 keeps itself.
 
 **Optional: declare the enrichment it depends on.** Two class attributes, both
-`frozenset[str]` and empty when absent, name enrichments by their precondition name (so far only
-`"areas"`, the tagger's tags): `requires` — the sink cannot work without them, so with no
-`[tagger]` the CLI refuses to sync it (non-LLM mode) — and `uses` — it uses them when they
-exist, so with a `[tagger]` configured each conversation waits until its tags are settled.
-`HindsightSink` declares `uses = frozenset({"areas"})` (it attaches the tags); `RadarSink`
-declares neither. A `tags` filter on a `[[sink]]` adds `"areas"` to what that sink needs,
-whatever its type. See "Preconditions & the non-LLM mode" in
+`frozenset[str]` and empty when absent, name parts of the enrichment from `ENRICHMENT_PARTS`
+(`spine/enrich/schema.py`: `"areas"`, `"topics"`, `"summary"`): `requires` — the sink cannot work
+without them, so with no `[enrich]` the CLI refuses to sync it (non-LLM mode), and a name outside
+`ENRICHMENT_PARTS` is an error for that sink — and `uses` — it uses them when they exist, so with
+`[enrich]` configured each conversation waits until its enrichment is current. One LLM call per
+chat yields every part, so either way the sink waits for the same thing: a current enrichment.
+`HindsightSink` declares `uses = frozenset({"areas"})` (the runner hands the chat's areas to
+`render`/`upsert` as `tags`); `RadarSink` declares neither. A `tags` filter on a `[[sink]]` adds
+`"areas"` to what that sink needs, whatever its type. See "Preconditions & the non-LLM mode" in
 [architecture.md](architecture.md).
 
 `namespace` is the provider's cursor sub-identity — the named sub-target *within* this provider

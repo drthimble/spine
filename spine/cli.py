@@ -10,6 +10,8 @@ from pathlib import Path
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import Config, ConfigError, SinkConfig, load_config, resolve_routing
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
+from spine.enrich.areas import AreaList, AreaListError, load_areas
+from spine.enrich.schema import ENRICHMENT_PARTS
 from spine.enrich.store import EnrichStore
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
@@ -18,7 +20,7 @@ from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
 from spine.sink import AUTHOR_PROVIDERS, CursorStore, SINK_BUILDERS, SinkDocument, SinkRunner
-from spine.sink.preconditions import Precondition, TagsSettled
+from spine.sink.preconditions import EnrichmentCurrent, Precondition
 from spine.tagger import LLMClassifier, TagRunner, TagStore, load_taxonomy
 
 DEFAULT_DB = "knowledge/spine.db"
@@ -278,29 +280,27 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
 
 
 def _runner_for(args, sink_cfg: SinkConfig, flags: dict, *, log: EventLog, cursor: CursorStore,
-                tag_store: TagStore, approval_store: ApprovalStore, taxonomy_fp: str | None,
-                taxonomy_error: str | None, cmd: str = "sync",
+                enrich_store: EnrichStore, approval_store: ApprovalStore,
+                area_list: AreaList | None, area_error: str | None, cmd: str = "sync",
                 progress=None) -> tuple[SinkRunner | None, str | None]:
     """Resolve, build and gate ONE sink: (runner, None), or (None, the error message) — not yet
     printed or recorded; the caller does that. The resolved fields stay on args, as
     _resolve_one_sink leaves them. The runner's cursor and retry list are keyed by the provider
     (and the sink's namespace); its approvals by the [[sink]] name, and only a sink with
-    approval = "manual" gets an ApprovalGate."""
+    approval = "manual" gets an ApprovalGate. A delivery carries the chat's areas as its tags.
+    `area_list`/`area_error` come from _area_list, read once per command."""
     error = _resolve_one_sink(args, sink_cfg, flags, cmd)
     if error is not None:
         return None, error
     sink = _build_sink(args)
-    preconditions, error = _preconditions_for(args, sink, log, tag_store,
-                                              taxonomy_fp=taxonomy_fp,
-                                              taxonomy_error=taxonomy_error)
+    preconditions, error = _preconditions_for(args, sink, log, enrich_store,
+                                              area_list=area_list, area_error=area_error)
     if error is not None:
         return None, error
-    min_conf, max_tags = _resolve_tagger_read_knobs(args)
     approvals = (ApprovalGate(log, approval_store, sink_cfg.name)
                  if sink_cfg.approval == "manual" else None)
     return SinkRunner(log, cursor, sink, sink_name=args.provider, progress=progress,
-                      async_sources=set(args.async_sources),
-                      tag_store=tag_store, tag_min_confidence=min_conf, tag_max_tags=max_tags,
+                      async_sources=set(args.async_sources), areas_of=enrich_store.areas,
                       preconditions=preconditions, tags_filter=args.tags,
                       include_untagged=args.include_untagged, approvals=approvals), None
 
@@ -313,9 +313,9 @@ def _cmd_sync(args) -> int:
     db = _resolve_db(args)
     log = EventLog(db)
     cursor = CursorStore(db)
-    tag_store = TagStore(db)
+    enrich_store = EnrichStore(db)
     approval_store = ApprovalStore(db)
-    taxonomy_fp, taxonomy_error = _taxonomy_fingerprint(args)    # read once for every sink
+    area_list, area_error = _area_list(args)     # read once for every sink
     multi = len(sinks) > 1
 
     def _progress(i, n, document_id, items):
@@ -327,8 +327,8 @@ def _cmd_sync(args) -> int:
         if multi:                            # attribute output to the sink when fanning out
             print(f"--- sink: {sink_cfg.name} ---")
         runner, error = _runner_for(args, sink_cfg, flags, log=log, cursor=cursor,
-                                    tag_store=tag_store, approval_store=approval_store,
-                                    taxonomy_fp=taxonomy_fp, taxonomy_error=taxonomy_error,
+                                    enrich_store=enrich_store, approval_store=approval_store,
+                                    area_list=area_list, area_error=area_error,
                                     progress=_progress)
         if error is not None:
             print(error)
@@ -372,7 +372,7 @@ def _cmd_sync(args) -> int:
             print(f"  FINISH FAILED: {summary.finish_error}")
             overall_rc = 2
     approval_store.close()
-    tag_store.close()
+    enrich_store.close()
     cursor.close()
     log.close()
     return overall_rc
@@ -478,13 +478,13 @@ def _with_manual_sink(args, cmd: str, action) -> int:
     with ExitStack() as stack:
         log = stack.enter_context(closing(EventLog(db)))
         cursor = stack.enter_context(closing(CursorStore(db)))
-        tag_store = stack.enter_context(closing(TagStore(db)))
+        enrich_store = stack.enter_context(closing(EnrichStore(db)))
         approval_store = stack.enter_context(closing(ApprovalStore(db)))
-        taxonomy_fp, taxonomy_error = _taxonomy_fingerprint(args)
+        area_list, area_error = _area_list(args)
         runner, error = _runner_for(args, sink_cfg, _sink_flag_snapshot(args), log=log,
-                                    cursor=cursor, tag_store=tag_store,
-                                    approval_store=approval_store, taxonomy_fp=taxonomy_fp,
-                                    taxonomy_error=taxonomy_error, cmd=cmd)
+                                    cursor=cursor, enrich_store=enrich_store,
+                                    approval_store=approval_store, area_list=area_list,
+                                    area_error=area_error, cmd=cmd)
         if error is not None:
             return _error(args, error)
         return action(args, runner, log, sink_cfg.name)
@@ -534,18 +534,21 @@ def _list_approvals(args, runner: SinkRunner, log: EventLog, name: str) -> int:
 
 
 def _show_chat(args, runner: SinkRunner, log: EventLog, name: str) -> int:
-    """Exactly what the sink would get for the chat, item by item (one per branch)."""
+    """Exactly what the sink would get for the chat, item by item (one per branch). While the
+    chat waits for its enrichment ("deferred"), its tags are not known yet, and the tags line
+    says so."""
     error = _chat_error("approvals", args.show, log)
     if error is not None:
         return _error(args, error)
-    _, tags = runner.gate(args.show)
+    verdict, tags = runner.gate(args.show)
     for i, item in enumerate(runner.documents(args.show, tags)):
         if i:
             print()
         if isinstance(item, SinkDocument):
+            shown = ("(waiting for the enrichment)" if verdict == "deferred"
+                     else ", ".join(item.tags) or "(none)")
             print(f"=== {item.document_id} ===\ncontext: {item.context}\n"
-                  f"timestamp: {item.timestamp}\ntags: {', '.join(item.tags) or '(none)'}\n\n"
-                  f"{item.content}")
+                  f"timestamp: {item.timestamp}\ntags: {shown}\n\n{item.content}")
         else:
             print(json.dumps(item, ensure_ascii=False, indent=2))
     return 0
@@ -557,8 +560,9 @@ def _cmd_approve(args) -> int:
 
 def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     """Validate every id first, so one bad id writes nothing; then approve each chat as it is
-    now and put it on the sink's retry list, so the next sync delivers it — or, while its tags
-    are not settled ("deferred"), the first sync after they are. No network."""
+    now and put it on the sink's retry list, so the next sync delivers it. While its enrichment
+    is not current ("deferred"), the first sync after it is delivers it — unless its areas then
+    miss the sink's tags filter. No network."""
     ids = list(dict.fromkeys(args.document_ids))
     errors = []
     verdicts = {}
@@ -582,7 +586,7 @@ def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
         waits = verdicts[document_id] == "deferred"
         n_next += not waits
         print(f"approved {document_id}  {_chat_title(log, document_id)}"
-              + ("  (waits for settled tags)" if waits else ""))
+              + ("  (waits for its enrichment)" if waits else ""))
     print(f"next sync delivers {n_next} chat(s) to {name}")
     return 0
 
@@ -649,55 +653,58 @@ def _cmd_run(args) -> int:
     return _cmd_sync(args)    # re-opens the db; resolves + validates sink args itself
 
 
-def _resolve_tagger_read_knobs(args) -> tuple[float, int | None]:
-    """Read-time tag filter (min_confidence, max_tags) for sync. From [tagger] or defaults.
-    Never errors — sync works with or without a [tagger] block."""
+def _area_list(args) -> tuple[AreaList | None, str | None]:
+    """The [enrich] area list as (list, error); (None, None) without [enrich]. A file that cannot
+    be read, or whose content is not a valid area list, gives the error message (not yet printed)
+    instead: every sink with a tags filter reports it as its own error, the others still run."""
     cfg = getattr(args, "_config", None)
-    t = cfg.tagger if cfg is not None else None
-    if t is None:
-        return 0.0, None
-    return t.min_confidence, t.max_tags
-
-
-def _taxonomy_fingerprint(args) -> tuple[str | None, str | None]:
-    """The [tagger] taxonomy's fingerprint as (fingerprint, error); (None, None) when no taxonomy
-    is configured. A file that cannot be read gives the error message (not yet printed) instead:
-    every sink that needs or uses areas reports it as its own error, the others still run."""
-    cfg = getattr(args, "_config", None)
-    tagger = cfg.tagger if cfg is not None else None
-    if tagger is None or tagger.taxonomy is None:
+    enrich = cfg.enrich if cfg is not None else None
+    if enrich is None:
         return None, None
     try:
-        return load_taxonomy(tagger.taxonomy).fingerprint, None
+        return load_areas(enrich.areas), None
     except (OSError, UnicodeDecodeError) as exc:
         reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
-        return None, f"the [tagger] taxonomy {tagger.taxonomy!r} cannot be read ({reason})"
+        return None, f"the [enrich] area list {enrich.areas!r} cannot be read ({reason})"
+    except AreaListError as exc:
+        return None, f"the [enrich] area list is invalid: {exc}"
 
 
-def _preconditions_for(args, sink, log: EventLog, tag_store: TagStore, *,
-                       taxonomy_fp: str | None,
-                       taxonomy_error: str | None) -> tuple[list[Precondition], str | None]:
+def _preconditions_for(args, sink, log: EventLog, enrich_store: EnrichStore, *,
+                       area_list: AreaList | None,
+                       area_error: str | None) -> tuple[list[Precondition], str | None]:
     """The preconditions SinkRunner checks for this (built) sink, or an error message (not yet
     printed). Needed = the sink type's `requires`, plus "areas" when a tags filter is set; used =
-    its `uses`. "areas" is available when [tagger] names a taxonomy. A needed but unavailable
-    enrichment is the non-LLM-mode config error; a needed or used, available one becomes a
-    precondition (a sink that only uses it waits too, so a chat is not sent without and right
-    after with it). Without a [tagger], a sink that only uses areas pushes at once.
-    `taxonomy_fp`/`taxonomy_error` come from _taxonomy_fingerprint, read once per sync."""
+    its `uses`. Available are the ENRICHMENT_PARTS when [enrich] is configured, else nothing. A
+    needed part that is not available is a config error (without [enrich]: the non-LLM mode).
+    A tags filter must name areas of the area list, so it needs the list readable and valid. A
+    needed or used, available part makes the sink wait for a current enrichment (a sink that only
+    uses it waits too, so a chat is not sent without and right after with it). Without [enrich],
+    a sink that only uses areas pushes at once. `area_list`/`area_error` come from _area_list."""
+    name = args.sink_name
     needed = set(getattr(sink, "requires", frozenset()))
     if args.tags:
         needed.add("areas")
     used = set(getattr(sink, "uses", frozenset()))
     cfg = getattr(args, "_config", None)
-    tagger = cfg.tagger if cfg is not None else None
-    areas_available = tagger is not None and tagger.taxonomy is not None
-    if "areas" in needed and not areas_available:
-        return [], (f"sink {args.sink_name!r}: filters by tags but no [tagger] is configured "
-                    f"(non-LLM mode) — remove the tags filter or configure [tagger]")
-    if "areas" in needed | used and areas_available:
-        if taxonomy_error is not None:
-            return [], f"sink {args.sink_name!r}: {taxonomy_error}"
-        return [TagsSettled(log, tag_store, taxonomy_fp)], None
+    enrich = cfg.enrich if cfg is not None else None
+    available = ENRICHMENT_PARTS if enrich is not None else frozenset()
+    missing = needed - available
+    if missing:
+        if enrich is None:
+            return [], (f"sink {name!r}: needs {', '.join(sorted(missing))} from the enrichment "
+                        f"but no [enrich] is configured (non-LLM mode)")
+        return [], (f"sink {name!r}: needs {', '.join(sorted(missing))}, which the enrichment "
+                    f"does not provide")
+    if args.tags:
+        if area_error is not None:
+            return [], f"sink {name!r}: {area_error}"
+        unknown = set(args.tags) - set(area_list.names)
+        if unknown:
+            return [], (f"sink {name!r}: tags filter names unknown area(s): "
+                        f"{', '.join(sorted(unknown))}; areas: {', '.join(area_list.names)}")
+    if (needed | used) & available:
+        return [EnrichmentCurrent(log, enrich_store)], None
     return [], None
 
 
@@ -838,11 +845,12 @@ def main(argv=None) -> int:
         sp.add_argument("--model", default=None)
 
     def add_routing_opts(sp):
-        sp.add_argument("--tags", action="append", default=None, metavar="TAG",
-                        help="push only conversations with this tag (repeatable; waits until "
-                             "their tags are settled; needs [tagger])")
+        sp.add_argument("--tags", action="append", default=None, metavar="AREA",
+                        help="push only conversations in this area of the [enrich] area list "
+                             "(repeatable; waits until their enrichment is current; needs "
+                             "[enrich])")
         sp.add_argument("--include-untagged", action="store_true",
-                        help="with --tags: also push conversations that ended up untagged")
+                        help="with --tags: also push conversations that ended up without areas")
 
     pi = sub.add_parser("ingest", help="normalize + append source files")
     pi.add_argument("path", nargs="?", default=None)

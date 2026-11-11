@@ -4,15 +4,16 @@ from pathlib import Path
 import pytest
 
 from spine.approvals import ApprovalGate, ApprovalStore
+from spine.enrich.store import EnrichStore
 from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.sink.base import FakeSink
 from spine.sink.cursor import CursorStore
-from spine.sink.preconditions import TagsSettled
+from spine.sink.preconditions import EnrichmentCurrent
 from spine.sink.runner import SinkRunner
 from spine.schema import compute_document_id
 from spine.schema import finalize, RawEvent
-from spine.tagger.store import TagStore, content_fingerprint
+from tests.enrich_helpers import put_enrichment
 
 FIX = Path("tests/fixtures/perplexity")
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -248,32 +249,7 @@ def test_async_sources_are_submitted_after_sync_sources(tmp_path):
     log.close()
 
 
-# --- SinkRunner attaches tags from a TagStore (read-time filtered) ---
-
-def test_sync_attaches_tags_from_store(tmp_path):
-    from spine.log import EventLog
-    from spine.schema import finalize, RawEvent
-    from spine.sink.base import FakeSink
-    from spine.sink.cursor import CursorStore
-    from spine.sink.runner import SinkRunner
-    from spine.tagger.store import TagStore
-
-    db = tmp_path / "t.db"
-    log = EventLog(db)
-    e = finalize(RawEvent(source="s", document_id="s:x", role="user", content="hi",
-                          ts="2026-01-01T00:00:00+00:00", ts_source="original",
-                          meta={"title": "T"}), None, "2026-01-01T00:00:00+00:00")
-    log.append([e])
-    tags = TagStore(db)
-    tags.set_tags("s:x", [("IT", 0.9), ("AI", 0.4)], "cfp", "tfp", "2026-06-18T00:00:00+00:00")
-
-    fake = FakeSink()
-    runner = SinkRunner(log, CursorStore(db), fake, sink_name="hindsight",
-                        tag_store=tags, tag_min_confidence=0.5)
-    runner.sync()
-    assert fake.tags_by_doc["s:x"] == ("IT",)        # AI filtered out by min_confidence
-    log.close()
-
+# --- SinkRunner attaches the chat's areas (from its enrichment) as tags ---
 
 def _one_doc(db):
     """Append one linear conversation (document_id 's:x') and return its EventLog."""
@@ -283,6 +259,77 @@ def _one_doc(db):
                           meta={"title": "T"}), None, "2026-01-01T00:00:00+00:00")
     log.append([e])
     return log
+
+
+def test_sync_attaches_the_chats_areas(tmp_path):
+    db = tmp_path / "t.db"
+    log = _one_doc(db)
+    put_enrichment(db, log, "s:x", areas=("ai", "homelab"))
+    store = EnrichStore(db)
+    fake = FakeSink()
+    SinkRunner(log, CursorStore(db), fake, sink_name="hindsight", areas_of=store.areas).sync()
+    assert fake.tags_by_doc["s:x"] == ("ai", "homelab")
+    log.close(); store.close()
+
+
+def _enriched_runner(db, log, sink, **kw):
+    """A SinkRunner that waits for a current enrichment and attaches the chat's areas, as the
+    CLI wires a sink that uses areas while [enrich] is configured."""
+    store = EnrichStore(db)
+    return SinkRunner(log, CursorStore(db), sink, sink_name="hindsight", areas_of=store.areas,
+                      preconditions=[EnrichmentCurrent(log, store)], **kw)
+
+
+def test_grown_chat_waits_for_reenrichment_then_is_redelivered(tmp_path):
+    """Review Focus 1: a chat grows after it was enriched and delivered."""
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    put_enrichment(db, log, doc, areas=("ai",))
+    sink = FakeSink()
+    runner = _enriched_runner(db, log, sink)
+    assert runner.sync().n_items == 1
+    delivered = dict(sink.docs)
+    assert sink.tags_by_doc == {doc: ("ai",)}
+
+    ingest_path(FIX / GROW, source="perplexity", log=log, now=ING)    # the chat goes on
+    s = runner.sync()
+    assert (s.n_deferred, s.n_items) == (1, 0)
+    assert runner.cursor.failures_get("hindsight", "") == {doc}       # parked on the retry list
+    assert sink.docs == delivered and sink.calls == 1                 # the sink is unchanged
+    assert runner.sync().n_deferred == 1                              # still waiting
+
+    put_enrichment(db, log, doc, areas=("homelab",))                  # `spine enrich`
+    s = runner.sync()
+    assert (s.n_new_events, s.n_deferred, s.n_items) == (0, 0, 1)     # via the retry list alone
+    (grown,) = runner.documents(doc, ("homelab",))
+    assert grown.content != delivered[doc]
+    assert sink.docs == {doc: grown.content}                          # the grown chat ...
+    assert sink.tags_by_doc == {doc: ("homelab",)}                    # ... with its new areas
+    assert runner.cursor.failures_get("hindsight", "") == set()
+    log.close()
+
+
+def test_reenrichment_of_an_unchanged_chat_needs_a_replay(tmp_path):
+    """A new enrichment of the same content (`enrich --all`, a changed area list) appends no
+    events, so an incremental sync does not revisit the chat; a replay brings the new areas."""
+    db = tmp_path / "t.db"
+    log = _one_doc(db)
+    put_enrichment(db, log, "s:x", areas=("ai",))
+    sink = FakeSink()
+    runner = _enriched_runner(db, log, sink)
+    runner.sync()
+    assert (sink.calls, sink.tags_by_doc) == (1, {"s:x": ("ai",)})
+
+    put_enrichment(db, log, "s:x", areas=("homelab",))                # same fingerprint
+    s = runner.sync()
+    assert s.n_conversations == 0 and sink.calls == 1                 # not looked at again
+    assert sink.tags_by_doc == {"s:x": ("ai",)}
+
+    runner.replay()
+    assert (sink.calls, sink.tags_by_doc) == (2, {"s:x": ("homelab",)})
+    log.close()
 
 
 class _Gate:
@@ -318,7 +365,7 @@ def test_deferred_chat_is_pushed_once_ready(tmp_path):
     cur = CursorStore(db)
     gate = _Gate()
     SinkRunner(log, cur, FakeSink(), sink_name="hindsight", preconditions=[gate]).sync()
-    gate.ready_ids.add("s:x")                              # e.g. `spine tag` settled its tags
+    gate.ready_ids.add("s:x")                              # e.g. `spine enrich` enriched it
     fake = FakeSink()
     s = SinkRunner(log, cur, fake, sink_name="hindsight", preconditions=[gate]).sync()
     assert s.n_new_events == 0                             # reached via the revisit set alone
@@ -332,8 +379,8 @@ def test_no_preconditions_pushes_immediately(tmp_path):
     log = _one_doc(db)
     cur = CursorStore(db)
     fake = FakeSink()
-    s = SinkRunner(log, cur, fake, sink_name="hindsight", tag_store=TagStore(db),
-                   preconditions=()).sync()                # never tagged, but nothing waits
+    s = SinkRunner(log, cur, fake, sink_name="hindsight", areas_of=EnrichStore(db).areas,
+                   preconditions=()).sync()                # never enriched, but nothing waits
     assert set(fake.docs) == {"s:x"} and s.n_deferred == 0
     assert cur.failures_get("hindsight", "") == set()
     log.close(); cur.close()
@@ -363,69 +410,51 @@ def _two_docs(db):
 def test_tags_filter_pushes_match_excludes_nonmatch(tmp_path):
     db = tmp_path / "t.db"
     log = _two_docs(db)
-    tags = TagStore(db)
-    tags.set_tags("s:med", [("Medical", 0.9)],
-                  content_fingerprint(log.event_ids_for_document("s:med")), "TF", "2026-06-18T00:00:00+00:00")
-    tags.set_tags("s:gar", [("Gardening", 0.9)],
-                  content_fingerprint(log.event_ids_for_document("s:gar")), "TF", "2026-06-18T00:00:00+00:00")
-    cur = CursorStore(db)
+    put_enrichment(db, log, "s:med", areas=("medical",))
+    put_enrichment(db, log, "s:gar", areas=("garden",))
     fake = FakeSink()
-    s = SinkRunner(log, cur, fake, sink_name="hindsight", tag_store=tags,
-                   preconditions=[TagsSettled(log, tags, "TF")],
-                   tags_filter=("Medical",)).sync()
-    assert set(fake.docs) == {"s:med"}          # only the Medical doc pushed
+    runner = _enriched_runner(db, log, fake, tags_filter=("medical",))
+    cur = runner.cursor
+    s = runner.sync()
+    assert set(fake.docs) == {"s:med"}          # only the medical doc pushed
     assert s.n_excluded == 1 and s.n_items == 1
     assert cur.failures_get("hindsight", "") == set()   # excluded doc is NOT left pending
     log.close(); cur.close()
 
 
-def test_include_untagged_routes_zero_tag_settled_docs(tmp_path):
-    def _settled_zero_tag(db):                     # one doc, settled vs "TF", zero tags
+def test_include_untagged_routes_enriched_docs_without_areas(tmp_path):
+    def _enriched_without_areas(db):               # one doc, current enrichment, zero areas
         log = _one_doc(db)
-        tags = TagStore(db)
-        tags.set_tags("s:x", [], content_fingerprint(log.event_ids_for_document("s:x")),
-                      "TF", "2026-06-18T00:00:00+00:00")
-        return log, tags
+        put_enrichment(db, log, "s:x", areas=())
+        return log
     # without include_untagged: excluded (own DB -> independent of the run below)
-    log1, tags1 = _settled_zero_tag(tmp_path / "a.db")
+    log1 = _enriched_without_areas(tmp_path / "a.db")
     f1 = FakeSink()
-    s1 = SinkRunner(log1, CursorStore(tmp_path / "a.db"), f1, sink_name="hindsight", tag_store=tags1,
-                    preconditions=[TagsSettled(log1, tags1, "TF")],
-                    tags_filter=("Medical",)).sync()
+    s1 = _enriched_runner(tmp_path / "a.db", log1, f1, tags_filter=("medical",)).sync()
     assert f1.calls == 0 and s1.n_excluded == 1
     # with include_untagged: pushed (the uncategorized sweep)
-    log2, tags2 = _settled_zero_tag(tmp_path / "b.db")
+    log2 = _enriched_without_areas(tmp_path / "b.db")
     f2 = FakeSink()
-    s2 = SinkRunner(log2, CursorStore(tmp_path / "b.db"), f2, sink_name="hindsight", tag_store=tags2,
-                    preconditions=[TagsSettled(log2, tags2, "TF")],
-                    tags_filter=("Medical",), include_untagged=True).sync()
+    s2 = _enriched_runner(tmp_path / "b.db", log2, f2, tags_filter=("medical",),
+                          include_untagged=True).sync()
     assert set(f2.docs) == {"s:x"} and s2.n_excluded == 0
     log1.close(); log2.close()
 
 
-def test_excluded_settled_doc_is_dropped_from_revisit_set(tmp_path):
+def test_excluded_enriched_doc_is_dropped_from_revisit_set(tmp_path):
     db = tmp_path / "t.db"
     log = _one_doc(db)
-    cur = CursorStore(db)
+    put_enrichment(db, log, "s:x", areas=("garden",))
+    runner = _enriched_runner(db, log, FakeSink(), tags_filter=("medical",))
+    cur = runner.cursor
     cur.failures_add("hindsight", "", "s:x")    # pretend it was deferred on a prior run
-    tags = TagStore(db)
-    tags.set_tags("s:x", [("Gardening", 0.9)],
-                  content_fingerprint(log.event_ids_for_document("s:x")), "TF", "2026-06-18T00:00:00+00:00")
-    s = SinkRunner(log, cur, FakeSink(), sink_name="hindsight", tag_store=tags,
-                   preconditions=[TagsSettled(log, tags, "TF")],
-                   tags_filter=("Medical",)).sync()
+    s = runner.sync()
     assert s.n_excluded == 1
-    assert cur.failures_get("hindsight", "") == set()   # settled-but-excluded -> removed
+    assert cur.failures_get("hindsight", "") == set()   # enriched-but-excluded -> removed
     log.close(); cur.close()
 
 
-def test_sync_without_tag_store_attaches_nothing(tmp_path):
-    from spine.log import EventLog
-    from spine.schema import finalize, RawEvent
-    from spine.sink.base import FakeSink
-    from spine.sink.cursor import CursorStore
-    from spine.sink.runner import SinkRunner
-
+def test_sync_without_areas_of_attaches_nothing(tmp_path):
     db = tmp_path / "t.db"
     log = EventLog(db)
     e = finalize(RawEvent(source="s", document_id="s:x", role="user", content="hi",
@@ -441,11 +470,10 @@ def test_sync_without_tag_store_attaches_nothing(tmp_path):
 def test_warns_when_everything_deferred(tmp_path):
     db = tmp_path / "t.db"
     log = _one_doc(db)
-    tags = TagStore(db)                                        # nothing tagged yet
-    s = SinkRunner(log, CursorStore(db), FakeSink(), sink_name="hindsight", tag_store=tags,
-                   preconditions=[TagsSettled(log, tags, "TF")]).sync()
+    s = _enriched_runner(db, log, FakeSink()).sync()          # nothing enriched yet
     assert s.n_deferred == 1 and s.n_items == 0
-    assert any("spine tag" in w for w in s.warnings)
+    assert s.warnings == ["1 conversation(s) wait for a current enrichment and none were pushed "
+                          "— run `spine enrich` (or `run --enrich`)."]
     log.close()
 
 
@@ -460,14 +488,11 @@ def test_no_warning_when_routing_off(tmp_path):
 def test_mixed_deferred_and_failed_coexist_in_revisit_set(tmp_path):
     db = tmp_path / "t.db"
     log = _two_docs(db)                         # s:med, s:gar
-    tags = TagStore(db)
-    tags.set_tags("s:med", [("Medical", 0.9)],   # s:med settled; s:gar never tagged (unsettled)
-                  content_fingerprint(log.event_ids_for_document("s:med")), "TF",
-                  "2026-06-18T00:00:00+00:00")
-    cur = CursorStore(db)
-    # _FlakySink 500s on s:med (the settled doc that WOULD push) -> failed; s:gar -> deferred
-    s = SinkRunner(log, cur, _FlakySink("s:med"), sink_name="hindsight", tag_store=tags,
-                   preconditions=[TagsSettled(log, tags, "TF")]).sync()
+    put_enrichment(db, log, "s:med", areas=("medical",))   # s:gar never enriched (waits)
+    # _FlakySink 500s on s:med (the enriched doc that WOULD push) -> failed; s:gar -> deferred
+    runner = _enriched_runner(db, log, _FlakySink("s:med"))
+    cur = runner.cursor
+    s = runner.sync()
     assert s.n_failed == 1 and s.n_deferred == 1            # disjoint causes, one each
     assert s.failed[0][0] == "s:med"
     assert cur.failures_get("hindsight", "") == {"s:med", "s:gar"}   # both parked in the one set
@@ -510,11 +535,11 @@ def test_sink_with_render_receives_its_own_rendering(tmp_path):
 def test_sink_render_gets_the_documents_tags(tmp_path):
     db = tmp_path / "t.db"
     log = _one_doc(db)
-    tags = TagStore(db)
-    tags.set_tags("s:x", [("IT", 0.9)], "cfp", "tfp", "2026-06-18T00:00:00+00:00")
+    put_enrichment(db, log, "s:x", areas=("ai",))
     sink = _SelfRenderingSink()
-    SinkRunner(log, CursorStore(db), sink, sink_name="radar", tag_store=tags).sync()
-    assert sink.rendered_tags == [("IT",)]
+    SinkRunner(log, CursorStore(db), sink, sink_name="radar",
+               areas_of=EnrichStore(db).areas).sync()
+    assert sink.rendered_tags == [("ai",)]
     log.close()
 
 
@@ -546,15 +571,14 @@ def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypat
     log = EventLog(db)
     ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
     (doc_id,) = {e.document_id for e in log.read(0)}
-    tags = TagStore(db)
-    tags.set_tags(doc_id, [("IT", 0.9)], "cfp", "tfp", "2026-06-18T00:00:00+00:00")
+    put_enrichment(db, log, doc_id, areas=("ai",))
     SinkRunner(log, CursorStore(db), hindsight.HindsightSink("http://h", "knowledge"),
-               sink_name="hindsight", tag_store=tags).sync()
+               sink_name="hindsight", areas_of=EnrichStore(db).areas).sync()
     (branch,) = enumerate_branches(log.events_for_document(doc_id))
-    doc = render_branch(branch, tags=("IT",))
+    doc = render_branch(branch, tags=("ai",))
     assert posted == [{"async": False, "items": [
         {"content": doc.content, "document_id": doc.document_id,
-         "context": doc.context, "timestamp": doc.timestamp, "tags": ["IT"]}]}]
+         "context": doc.context, "timestamp": doc.timestamp, "tags": ["ai"]}]}]
     log.close()
 
 
@@ -576,18 +600,17 @@ def test_runner_posts_the_author_context_to_hindsight(tmp_path, monkeypatch):
     log = EventLog(db)
     ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
     (doc_id,) = {e.document_id for e in log.read(0)}
-    tags = TagStore(db)
-    tags.set_tags(doc_id, [("IT", 0.9)], "cfp", "tfp", "2026-06-18T00:00:00+00:00")
+    put_enrichment(db, log, doc_id, areas=("ai",))
     SinkRunner(log, CursorStore(db), hindsight.HindsightSink("http://h", "team",
                                                              author="Ada Example"),
-               sink_name="hindsight", tag_store=tags).sync()
+               sink_name="hindsight", areas_of=EnrichStore(db).areas).sync()
     (branch,) = enumerate_branches(log.events_for_document(doc_id))
-    doc = render_branch(branch, tags=("IT",))
+    doc = render_branch(branch, tags=("ai",))
     assert doc.context                                  # the chat's title
     assert posted == [{"async": False, "items": [
         {"content": doc.content, "document_id": doc.document_id,
          "context": author_context("Ada Example", doc.context), "timestamp": doc.timestamp,
-         "tags": ["IT"]}]}]
+         "tags": ["ai"]}]}]
     log.close()
 
 
@@ -787,15 +810,10 @@ def test_replay_delivers_only_approved_chats(tmp_path):
 def test_gate_reports_excluded_before_unapproved(tmp_path):
     db = tmp_path / "t.db"
     log = _one_doc(db)
-    tags = TagStore(db)
-    tags.set_tags("s:x", [("Gardening", 0.9)],
-                  content_fingerprint(log.event_ids_for_document("s:x")), "TF",
-                  "2026-06-18T00:00:00+00:00")
-    runner = SinkRunner(log, CursorStore(db), FakeSink("team"), sink_name="hindsight",
-                        tag_store=tags, preconditions=[TagsSettled(log, tags, "TF")],
-                        tags_filter=("Medical",),
-                        approvals=ApprovalGate(log, ApprovalStore(db), "team"))
-    assert runner.gate("s:x") == ("excluded", ("Gardening",))
+    put_enrichment(db, log, "s:x", areas=("garden",))
+    runner = _enriched_runner(db, log, FakeSink("team"), tags_filter=("medical",),
+                              approvals=ApprovalGate(log, ApprovalStore(db), "team"))
+    assert runner.gate("s:x") == ("excluded", ("garden",))
     s = runner.sync()
     assert (s.n_excluded, s.n_unapproved) == (1, 0)
     log.close()

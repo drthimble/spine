@@ -95,6 +95,26 @@ def _toml(tmp_path, text, name="spine.toml"):
     return p
 
 
+def _enrich_block(tmp_path, areas="ai\nhomelab\nmedical\ngarden\n"):
+    """An [enrich] table whose area list (`areas.txt` in tmp_path) holds `areas`."""
+    area_file = tmp_path / "areas.txt"
+    area_file.write_text(areas, encoding="utf-8")
+    return f'[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "{area_file}"\n'
+
+
+def _enrich_all(db, areas):
+    """Store a current enrichment with `areas` for every chat in the SSOT, as `spine enrich`
+    would."""
+    from spine.log import EventLog
+    from tests.enrich_helpers import put_enrichment
+    log = EventLog(db)
+    try:
+        for document_id in log.document_ids():
+            put_enrichment(db, log, document_id, areas=areas)
+    finally:
+        log.close()
+
+
 def test_cli_explicit_missing_config_is_hard_error(tmp_path, capsys):
     rc = main(["stats", "--config", str(tmp_path / "nope.toml")])
     assert rc == 2
@@ -370,41 +390,6 @@ def test_cli_tag_missing_config_errors(tmp_path):
     assert rc == 2
 
 
-def test_cli_run_with_tag_orders_ingest_tag_sync(tmp_path, monkeypatch):
-    from spine import cli
-    from spine.sink.base import FakeSink
-    from spine.tagger.classify import FakeClassifier
-
-    db = tmp_path / "t.db"
-    tax = tmp_path / "tags.txt"
-    tax.write_text("IT\nGardening\nMedical\nAI\n", encoding="utf-8")
-    cfgfile = tmp_path / "spine.toml"
-    cfgfile.write_text(f'''
-db = "{db}"
-[[knowledge]]
-path = "{BASE}"
-format = "perplexity"
-[[sink]]
-name = "main"
-provider = "hindsight"
-base_url = "http://x"
-bank = "knowledge"
-[tagger]
-taxonomy = "{tax}"
-base_url = "http://x"
-model = "m"
-''', encoding="utf-8")
-
-    fake = FakeSink()
-    monkeypatch.setattr(cli, "_build_sink", lambda args: fake)
-    monkeypatch.setattr(cli, "_build_classifier",
-                        lambda args: FakeClassifier(lambda text, t: [("IT", 0.95)]))
-    rc = cli.main(["run", "--tag", "--config", str(cfgfile)])
-    assert rc == 0
-    # tag pass ran BEFORE sync, so the sink received the IT tag
-    assert all(t == ("IT",) for t in fake.tags_by_doc.values())
-
-
 def test_cli_import_with_tag(tmp_path, monkeypatch):
     from spine import cli
     from spine.log import EventLog
@@ -459,11 +444,8 @@ def test_cli_ingest_with_tag_no_sink_needed(tmp_path, monkeypatch):
 def test_cli_sync_tags_filter_routes(tmp_path, monkeypatch):
     from spine import cli
     from spine.sink.base import FakeSink
-    from spine.tagger.classify import FakeClassifier
 
     db = tmp_path / "t.db"
-    tax = tmp_path / "tags.txt"
-    tax.write_text("Medical\nGardening\nIT\n", encoding="utf-8")
     cfg = _toml(tmp_path, f"""
 db = "{db}"
 [[knowledge]]
@@ -474,24 +456,18 @@ name = "main"
 provider = "hindsight"
 base_url = "http://x"
 bank = "knowledge"
-[tagger]
-taxonomy = "{tax}"
-base_url = "http://x"
-model = "m"
-""")
-    monkeypatch.setattr(cli, "_build_classifier",
-                        lambda args: FakeClassifier(lambda text, t: [("Medical", 0.9)]))
+""" + _enrich_block(tmp_path))
     assert cli.main(["ingest", "--config", str(cfg)]) == 0
-    assert cli.main(["tag", "--config", str(cfg)]) == 0          # doc now settled as Medical
+    _enrich_all(db, ("medical",))                                # doc now enriched as medical
 
     med = FakeSink()
     monkeypatch.setattr(cli, "_build_sink", lambda args: med)
-    rc = cli.main(["sync", "--config", str(cfg), "--bank", "med", "--tags", "Medical"])
+    rc = cli.main(["sync", "--config", str(cfg), "--bank", "med", "--tags", "medical"])
     assert rc == 0 and med.calls >= 1                            # matching filter -> pushed
 
     gard = FakeSink()
     monkeypatch.setattr(cli, "_build_sink", lambda args: gard)
-    rc = cli.main(["sync", "--config", str(cfg), "--bank", "garden", "--tags", "Gardening"])
+    rc = cli.main(["sync", "--config", str(cfg), "--bank", "garden", "--tags", "garden"])
     assert rc == 0 and gard.calls == 0                           # non-match -> excluded
 
 
@@ -517,11 +493,11 @@ def test_cli_require_tags_flag_is_gone(capsys):
     assert "unrecognized arguments: --require-tags" in capsys.readouterr().err
 
 
-_NON_LLM_MSG = ("sink {name!r}: filters by tags but no [tagger] is configured (non-LLM mode) — "
-                "remove the tags filter or configure [tagger]")
+_NON_LLM_MSG = ("sink {name!r}: needs areas from the enrichment but no [enrich] is configured "
+                "(non-LLM mode)")
 
 
-def test_cli_tags_filter_without_tagger_is_a_config_error(tmp_path, monkeypatch, capsys):
+def test_cli_tags_filter_without_enrich_is_a_config_error(tmp_path, monkeypatch, capsys):
     from spine import cli
     from spine.sink.base import FakeSink
     from spine.sink.cursor import CursorStore
@@ -534,7 +510,7 @@ name = "med"
 provider = "hindsight"
 base_url = "http://x"
 bank = "med"
-tags = ["Medical"]
+tags = ["medical"]
 [[sink]]
 name = "all"
 provider = "hindsight"
@@ -559,18 +535,18 @@ bank = "all"
     assert r.details["sinks"]["all"]["n_items"] == 1
 
 
-def test_cli_tags_flag_without_tagger_is_a_config_error(tmp_path, monkeypatch, capsys):
+def test_cli_tags_flag_without_enrich_is_a_config_error(tmp_path, monkeypatch, capsys):
     from spine import cli
     from spine.sink.base import FakeSink
 
     db = _ingest_one(tmp_path)
     (tmp_path / "empty").mkdir()
-    monkeypatch.chdir(tmp_path / "empty")                  # no ./spine.toml -> no [tagger]
+    monkeypatch.chdir(tmp_path / "empty")                  # no ./spine.toml -> no [enrich]
     fake = FakeSink()
     monkeypatch.setattr(cli, "_build_sink", lambda args: fake)
     capsys.readouterr()
     assert main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
-                 "--base-url", "http://x", "--tags", "Medical"]) == 2
+                 "--base-url", "http://x", "--tags", "medical"]) == 2
     assert _NON_LLM_MSG.format(name="(flags)") in capsys.readouterr().out.splitlines()
     assert fake.calls == 0
 
@@ -600,27 +576,20 @@ def _hindsight_posts(monkeypatch) -> list:
     return posted
 
 
-def test_cli_hindsight_waits_for_settled_tags_when_tagger_configured(tmp_path, monkeypatch):
-    from spine import cli
-    from spine.tagger.classify import FakeClassifier
-
+def test_cli_hindsight_waits_for_a_current_enrichment_when_enrich_configured(tmp_path,
+                                                                            monkeypatch):
     db = tmp_path / "t.db"
-    tax = tmp_path / "tags.txt"
-    tax.write_text("IT\n", encoding="utf-8")
     cfg = _toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
-                          + _ONE_SINK
-                          + f'[tagger]\ntaxonomy = "{tax}"\nbase_url = "http://x"\nmodel = "m"\n')
+                          + _ONE_SINK + _enrich_block(tmp_path))
     posted = _hindsight_posts(monkeypatch)
     assert main(["ingest", "--config", str(cfg)]) == 0
     assert main(["sync", "--config", str(cfg)]) == 0
-    assert posted == []                                    # not tagged yet: Hindsight waits
+    assert posted == []                                    # not enriched yet: Hindsight waits
     assert _runs(db)[0].details["sinks"]["main"]["n_deferred"] == 1
 
-    monkeypatch.setattr(cli, "_build_classifier",
-                        lambda args: FakeClassifier(lambda text, t: [("IT", 0.9)]))
-    assert main(["tag", "--config", str(cfg)]) == 0
+    _enrich_all(db, ("ai",))
     assert main(["sync", "--config", str(cfg)]) == 0
-    assert [item["tags"] for item in posted] == [["IT"]]   # pushed once, already with its tags
+    assert [item["tags"] for item in posted] == [["ai"]]   # pushed once, already with its areas
 
 
 def test_cli_hindsight_pushes_immediately_without_tagger(tmp_path, monkeypatch):
@@ -633,21 +602,33 @@ def test_cli_hindsight_pushes_immediately_without_tagger(tmp_path, monkeypatch):
     assert _runs(db)[0].details["sinks"]["main"]["n_deferred"] == 0
 
 
-def test_cli_preconditions_follow_requires_uses_and_tagger(tmp_path):
+def _pre(log, store, sink, tags=(), cfg=None):
+    """cli._preconditions_for for `sink` (named 's') as `sync` calls it."""
     import argparse
     from spine import cli
-    from spine.config import Config, TaggerConfig
+    args = argparse.Namespace(_config=cfg, tags=tags, sink_name="s")
+    area_list, area_error = cli._area_list(args)
+    return cli._preconditions_for(args, sink, log, store, area_list=area_list,
+                                  area_error=area_error)
+
+
+def _enrich_cfg(areas):
+    from spine.config import Config, EnrichConfig
+    return Config(enrich=EnrichConfig(base_url="http://x", model="m", areas=str(areas)))
+
+
+def test_cli_preconditions_follow_requires_uses_and_enrich(tmp_path):
+    from spine.enrich.store import EnrichStore
     from spine.log import EventLog
     from spine.sink.hindsight import HindsightSink
-    from spine.sink.preconditions import TagsSettled
+    from spine.sink.preconditions import EnrichmentCurrent
     from spine.sink.radar import RadarSink
-    from spine.tagger import TagStore, load_taxonomy
 
-    tax = tmp_path / "tags.txt"
-    tax.write_text("IT\n", encoding="utf-8")
+    areas = tmp_path / "areas.txt"
+    areas.write_text("ai\nhomelab\n", encoding="utf-8")
     db = tmp_path / "t.db"
-    log, store = EventLog(db), TagStore(db)
-    tagger = Config(tagger=TaggerConfig(taxonomy=str(tax)))
+    log, store = EventLog(db), EnrichStore(db)
+    enrich = _enrich_cfg(areas)
     hindsight, radar = HindsightSink("http://x", "k"), RadarSink("http://x", "r")
 
     class _RequiresAreas:                                  # a sink type that cannot do without
@@ -655,34 +636,74 @@ def test_cli_preconditions_follow_requires_uses_and_tagger(tmp_path):
         requires = frozenset({"areas"})
 
     def pre(sink, tags=(), cfg=None):
-        args = argparse.Namespace(_config=cfg, tags=tags, sink_name="s")
-        taxonomy_fp, taxonomy_error = cli._taxonomy_fingerprint(args)
-        return cli._preconditions_for(args, sink, log, store, taxonomy_fp=taxonomy_fp,
-                                      taxonomy_error=taxonomy_error)
+        return _pre(log, store, sink, tags, cfg)
 
     assert pre(radar) == ([], None)                        # needs nothing, uses nothing
-    assert pre(radar, cfg=tagger) == ([], None)            # the radar does not use areas
-    assert pre(hindsight) == ([], None)                    # uses areas, but no tagger: at once
-    (gate,), error = pre(hindsight, cfg=tagger)            # uses areas and a tagger exists
-    assert error is None and isinstance(gate, TagsSettled)
-    assert gate.taxonomy_fp == load_taxonomy(tax).fingerprint
-    (gate,), error = pre(radar, tags=("IT",), cfg=tagger)  # a tags filter needs areas
-    assert error is None and isinstance(gate, TagsSettled)
-    assert pre(radar, tags=("IT",)) == ([], _NON_LLM_MSG.format(name="s"))
-    assert pre(_RequiresAreas())[1] == _NON_LLM_MSG.format(name="s")
-    no_taxonomy = Config(tagger=TaggerConfig(base_url="http://x", model="m"))
-    assert pre(radar, tags=("IT",), cfg=no_taxonomy)[1] == _NON_LLM_MSG.format(name="s")
+    assert pre(radar, cfg=enrich) == ([], None)            # the radar uses no enrichment
+    assert pre(hindsight) == ([], None)                    # uses areas, but no [enrich]: at once
+    (gate,), error = pre(hindsight, cfg=enrich)            # uses areas and [enrich] exists
+    assert error is None and isinstance(gate, EnrichmentCurrent) and gate.store is store
+    (gate,), error = pre(radar, tags=("ai",), cfg=enrich)  # a tags filter needs areas
+    assert error is None and isinstance(gate, EnrichmentCurrent)
+    assert pre(radar, tags=("ai",)) == ([], _NON_LLM_MSG.format(name="s"))
+    assert pre(_RequiresAreas()) == ([], _NON_LLM_MSG.format(name="s"))
+    (gate,), error = pre(_RequiresAreas(), cfg=enrich)
+    assert error is None and isinstance(gate, EnrichmentCurrent)
+
     gone = tmp_path / "gone.txt"                           # configured, but cannot be read
-    unreadable = Config(tagger=TaggerConfig(taxonomy=str(gone)))
-    gone_msg = f"sink 's': the [tagger] taxonomy {str(gone)!r} cannot be read ("
+    unreadable = _enrich_cfg(gone)
+    gone_msg = (f"sink 's': the [enrich] area list {str(gone)!r} cannot be read "
+                f"(No such file or directory)")
     assert pre(radar, cfg=unreadable) == ([], None)        # needs nothing: unaffected
-    assert pre(hindsight, cfg=unreadable)[0] == []
-    assert pre(hindsight, cfg=unreadable)[1].startswith(gone_msg)
-    assert pre(radar, tags=("IT",), cfg=unreadable)[1].startswith(gone_msg)
+    (gate,), error = pre(hindsight, cfg=unreadable)        # only uses areas: waits, no error
+    assert error is None and isinstance(gate, EnrichmentCurrent)
+    assert pre(radar, tags=("ai",), cfg=unreadable) == ([], gone_msg)   # the filter needs it
+
+    invalid = tmp_path / "invalid.txt"                     # readable, but not an area list
+    invalid.write_text("Medical\n", encoding="utf-8")
+    assert pre(radar, tags=("ai",), cfg=_enrich_cfg(invalid)) == ([], (
+        f"sink 's': the [enrich] area list is invalid: {invalid}:1: area 'Medical' is not a "
+        f"lowercase slug (a-z, 0-9, '-')"))
+    (gate,), error = pre(hindsight, cfg=_enrich_cfg(invalid))
+    assert error is None and isinstance(gate, EnrichmentCurrent)
     log.close(); store.close()
 
 
-def test_cli_sync_warns_when_nothing_tagged_yet(tmp_path, monkeypatch, capsys):
+def test_cli_requires_summary_waits_and_requires_unknown_is_an_error(tmp_path):
+    from spine.enrich.store import EnrichStore
+    from spine.log import EventLog
+    from spine.sink.preconditions import EnrichmentCurrent
+
+    areas = tmp_path / "areas.txt"
+    areas.write_text("ai\n", encoding="utf-8")
+    db = tmp_path / "t.db"
+    log, store = EventLog(db), EnrichStore(db)
+    enrich = _enrich_cfg(areas)
+
+    def sink(**declared):
+        return type("_Sink", (), {"namespace": "", **declared})()
+
+    (gate,), error = _pre(log, store, sink(requires=frozenset({"summary"})), cfg=enrich)
+    assert error is None and isinstance(gate, EnrichmentCurrent)
+    (gate,), error = _pre(log, store, sink(uses=frozenset({"topics"})), cfg=enrich)
+    assert error is None and isinstance(gate, EnrichmentCurrent)
+    assert _pre(log, store, sink(requires=frozenset({"bogus", "summary"})), cfg=enrich) == (
+        [], "sink 's': needs bogus, which the enrichment does not provide")
+    assert _pre(log, store, sink(requires=frozenset({"summary"}))) == (
+        [], "sink 's': needs summary from the enrichment but no [enrich] is configured "
+            "(non-LLM mode)")
+    assert _pre(log, store, sink(requires=frozenset({"summary"})), tags=("ai",)) == (
+        [], "sink 's': needs areas, summary from the enrichment but no [enrich] is configured "
+            "(non-LLM mode)")
+    assert _pre(log, store, sink(uses=frozenset({"summary"}))) == ([], None)   # non-LLM: at once
+    log.close(); store.close()
+
+
+_WAITING_WARNING = ("  WARNING: 1 conversation(s) wait for a current enrichment and none were "
+                    "pushed — run `spine enrich` (or `run --enrich`).")
+
+
+def test_cli_sync_warns_when_nothing_enriched_yet(tmp_path, monkeypatch, capsys):
     from spine import cli
     from spine.sink.base import FakeSink
     from spine.ingest import ingest_path
@@ -692,8 +713,6 @@ def test_cli_sync_warns_when_nothing_tagged_yet(tmp_path, monkeypatch, capsys):
     log = EventLog(db)
     ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     log.close()
-    tax = tmp_path / "tags.txt"
-    tax.write_text("Medical\n", encoding="utf-8")
     cfg = _toml(tmp_path, f"""
 db = "{db}"
 [[sink]]
@@ -701,61 +720,22 @@ name = "main"
 provider = "hindsight"
 base_url = "http://x"
 bank = "knowledge"
-tags = ["Medical"]
-[tagger]
-taxonomy = "{tax}"
-base_url = "http://x"
-model = "m"
-""")
+tags = ["medical"]
+""" + _enrich_block(tmp_path))
     fake = FakeSink()
     monkeypatch.setattr(cli, "_build_sink", lambda args: fake)
     rc = cli.main(["sync", "--config", str(cfg)])
     assert rc == 0                                  # deferral is NOT a failure
     out = capsys.readouterr().out
-    assert "WARNING" in out and "spine tag" in out
+    assert _WAITING_WARNING in out.splitlines()
     assert "deferred=1" in out and fake.calls == 0
-
-
-def test_cli_run_with_routing_filter(tmp_path, monkeypatch):
-    from spine import cli
-    from spine.sink.base import FakeSink
-    from spine.tagger.classify import FakeClassifier
-
-    db = tmp_path / "t.db"
-    tax = tmp_path / "tags.txt"
-    tax.write_text("Medical\nGardening\n", encoding="utf-8")
-    cfg = _toml(tmp_path, f"""
-db = "{db}"
-[[knowledge]]
-path = "{BASE}"
-format = "perplexity"
-[[sink]]
-name = "main"
-provider = "hindsight"
-base_url = "http://x"
-bank = "knowledge"
-[tagger]
-taxonomy = "{tax}"
-base_url = "http://x"
-model = "m"
-""")
-    fake = FakeSink()
-    monkeypatch.setattr(cli, "_build_sink", lambda args: fake)
-    monkeypatch.setattr(cli, "_build_classifier",
-                        lambda args: FakeClassifier(lambda text, t: [("Medical", 0.9)]))
-    # run --tag does ingest -> tag -> sync; --tags Medical filters at the sync stage
-    rc = cli.main(["run", "--tag", "--config", str(cfg), "--tags", "Medical"])
-    assert rc == 0 and fake.calls >= 1          # routing flags reached sync via the run path
 
 
 def test_cli_sync_tags_flag_overrides_config(tmp_path, monkeypatch):
     from spine import cli
     from spine.sink.base import FakeSink
-    from spine.tagger.classify import FakeClassifier
 
     db = tmp_path / "t.db"
-    tax = tmp_path / "tags.txt"
-    tax.write_text("Medical\nGardening\n", encoding="utf-8")
     cfg = _toml(tmp_path, f"""
 db = "{db}"
 [[knowledge]]
@@ -766,21 +746,15 @@ name = "main"
 provider = "hindsight"
 base_url = "http://x"
 bank = "knowledge"
-tags = ["Gardening"]
-[tagger]
-taxonomy = "{tax}"
-base_url = "http://x"
-model = "m"
-""")
-    monkeypatch.setattr(cli, "_build_classifier",
-                        lambda args: FakeClassifier(lambda text, t: [("Medical", 0.9)]))
+tags = ["garden"]
+""" + _enrich_block(tmp_path))
     assert cli.main(["ingest", "--config", str(cfg)]) == 0
-    assert cli.main(["tag", "--config", str(cfg)]) == 0
+    _enrich_all(db, ("medical",))
     fake = FakeSink()
     monkeypatch.setattr(cli, "_build_sink", lambda args: fake)
-    # config filter is Gardening (would exclude the Medical-tagged doc); --tags Medical must
+    # config filter is garden (would exclude the medical doc); --tags medical must
     # OVERRIDE config -> the doc matches -> pushed.
-    rc = cli.main(["sync", "--config", str(cfg), "--bank", "med", "--tags", "Medical"])
+    rc = cli.main(["sync", "--config", str(cfg), "--bank", "med", "--tags", "medical"])
     assert rc == 0 and fake.calls >= 1          # flag wins over config tags
 
 
@@ -875,41 +849,32 @@ def test_cli_run_fans_out_to_all_sinks(tmp_path, monkeypatch):
 
 
 def test_cli_sync_fanout_applies_per_sink_routing(tmp_path, monkeypatch):
-    # One Medical-tagged doc, two routed sinks in ONE fan-out run: the Medical sink takes it,
-    # the Gardening sink excludes it. This is the multi-bank routing workflow in a single command.
+    # One medical doc, two routed sinks in ONE fan-out run: the medical sink takes it, the
+    # garden sink excludes it. This is the multi-bank routing workflow in a single command.
     from spine import cli
     from spine.sink.base import FakeSink
-    from spine.tagger.classify import FakeClassifier
 
     db = tmp_path / "t.db"
-    tax = tmp_path / "tags.txt"
-    tax.write_text("Medical\nGardening\n", encoding="utf-8")
     cfg = _toml(tmp_path, f"""
 db = "{db}"
 [[knowledge]]
 path = "{BASE}"
 format = "perplexity"
-[tagger]
-taxonomy = "{tax}"
-base_url = "http://x"
-model = "m"
 [[sink]]
 name = "med"
 provider = "hindsight"
 base_url = "http://x"
 bank = "med-bank"
-tags = ["Medical"]
+tags = ["medical"]
 [[sink]]
 name = "garden"
 provider = "hindsight"
 base_url = "http://x"
 bank = "garden-bank"
-tags = ["Gardening"]
-""")
-    monkeypatch.setattr(cli, "_build_classifier",
-                        lambda args: FakeClassifier(lambda text, t: [("Medical", 0.9)]))
+tags = ["garden"]
+""" + _enrich_block(tmp_path))
     assert cli.main(["ingest", "--config", str(cfg)]) == 0
-    assert cli.main(["tag", "--config", str(cfg)]) == 0          # doc settled as Medical
+    _enrich_all(db, ("medical",))                                # doc enriched as medical
 
     by_bank = {}
 
@@ -920,7 +885,7 @@ tags = ["Gardening"]
     monkeypatch.setattr(cli, "_build_sink", build)
     rc = cli.main(["sync", "--config", str(cfg)])
     assert rc == 0
-    assert by_bank["med-bank"].calls >= 1        # Medical matched the med filter
+    assert by_bank["med-bank"].calls >= 1        # medical matched the med filter
     assert by_bank["garden-bank"].calls == 0     # excluded from the garden sink
 
 
@@ -1572,40 +1537,102 @@ bank = "other"
     assert r.details["sinks"]["main"]["n_items"] == 1
 
 
-def test_cli_unreadable_taxonomy_skips_only_the_sinks_that_need_areas(tmp_path, monkeypatch,
-                                                                       capsys):
+def test_cli_tags_filter_naming_an_unknown_area_is_a_sink_error(tmp_path, monkeypatch, capsys):
+    """Review Focus 4: an old `tags = ["Medical"]` after the switch to areas."""
+    from spine import cli
+    from spine.sink.base import FakeSink
+    from spine.sink.cursor import CursorStore
+
+    db = _ingest_one(tmp_path)
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + """
+[[sink]]
+name = "med"
+provider = "hindsight"
+base_url = "http://x"
+bank = "med"
+tags = ["Medical"]
+[[sink]]
+name = "main"
+provider = "hindsight"
+base_url = "http://x"
+bank = "knowledge"
+""" + _enrich_block(tmp_path, areas="ai\nhomelab\n"))
+    sinks = {}
+    monkeypatch.setattr(cli, "_build_sink",
+                        lambda args: sinks.setdefault(args.bank, FakeSink(namespace=args.bank)))
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    msg = "sink 'med': tags filter names unknown area(s): Medical; areas: ai, homelab"
+    assert capsys.readouterr().out.splitlines().count(msg) == 1
+    cur = CursorStore(db)
+    assert cur.get("hindsight", "med") == 0                # the filtered sink did not run at all
+    cur.close()
+    assert sinks["knowledge"].calls == 1                   # main still synced
+    r = _runs(db)[0]
+    assert (r.command, r.rc) == ("sync", 2)
+    assert r.details["sinks"]["med"] == {"error": msg}
+    assert r.details["sinks"]["main"]["n_items"] == 1
+
+
+def test_cli_missing_area_list_skips_only_the_filter_sinks(tmp_path, monkeypatch, capsys):
+    """Review Focus 5: the area list is missing, then invalid. Only the sink with a tags filter
+    needs it: it reports the error and is skipped (rc 2). The real Hindsight sink, which only
+    uses areas, still runs and parks the chat; the radar, which needs nothing, delivers."""
     from spine import cli
     from spine.sink import SINK_BUILDERS
     from spine.sink.base import FakeSink
 
     db, doc, _ = _delete_setup(tmp_path, monkeypatch, FakeSink())
     radar = FakeSink()                 # needs nothing; the real HindsightSink uses areas
-    monkeypatch.setattr(cli, "_build_sink", lambda args: radar if args.provider == "radar"
-                        else SINK_BUILDERS[args.provider](args))
+    filtered = FakeSink()
+    monkeypatch.setattr(cli, "_build_sink", lambda args: (
+        radar if args.provider == "radar" else filtered if args.sink_name == "med"
+        else SINK_BUILDERS[args.provider](args)))
+    posted = _hindsight_posts(monkeypatch)
     cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + """
+[[sink]]
+name = "med"
+provider = "hindsight"
+base_url = "http://x"
+bank = "med"
+tags = ["medical"]
+
 [[sink]]
 name = "radar"
 provider = "radar"
 base_url = "http://x"
 bank = "r"
 
-[tagger]
-taxonomy = "does-not-exist.txt"
+[enrich]
 base_url = "http://x"
 model = "m"
-""", name="missing-tax.toml")
+areas = "does-not-exist.txt"
+""", name="missing-areas.toml")
     missing = cfg.resolve().parent / "does-not-exist.txt"     # anchored at the config's folder
-    msg = (f"sink 'main': the [tagger] taxonomy {str(missing)!r} cannot be read "
+    msg = (f"sink 'med': the [enrich] area list {str(missing)!r} cannot be read "
            f"(No such file or directory)")
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.count(msg) == 1
+    out = capsys.readouterr().out
+    assert out.splitlines().count(msg) == 1 and "Traceback" not in out
+    assert filtered.calls == 0                             # the filter sink was skipped
+    assert posted == []                                    # Hindsight waits for the enrichment
     assert radar.calls == 1                                # the radar still ran
     (r,) = _runs(db)
     assert (r.command, r.rc) == ("sync", 2)
     assert set(r.details) == {"sinks"}
-    assert r.details["sinks"]["main"] == {"error": msg}
+    assert r.details["sinks"]["med"] == {"error": msg}
+    assert r.details["sinks"]["main"]["n_deferred"] == 1   # parked, not an error
+    assert "error" not in r.details["sinks"]["main"]
     assert set(r.details["sinks"]["radar"]) == _SINK_COUNTS
+
+    missing.write_text("Medical\n", encoding="utf-8")      # now readable, but invalid
+    assert main(["sync", "--config", str(cfg)]) == 2
+    msg = (f"sink 'med': the [enrich] area list is invalid: {missing}:1: area 'Medical' is not "
+           f"a lowercase slug (a-z, 0-9, '-')")
+    assert msg in capsys.readouterr().out.splitlines()
+    assert _runs(db)[0].details["sinks"]["med"] == {"error": msg}
+    assert filtered.calls == 0 and posted == []
 
 
 class _FailingUpsertSink:
@@ -1628,17 +1655,15 @@ def test_cli_sync_records_failed_documents_and_warnings(tmp_path, monkeypatch):
     assert (counts["n_failed"], counts["failed"]) == (1, [[doc, "HTTP 500"]])
     assert "warnings" not in counts
 
-    # Behind a tags filter with nothing tagged yet, the chat is deferred and the run warns.
-    tax = tmp_path / "tags.txt"
-    tax.write_text("Medical\n", encoding="utf-8")
+    # Behind a tags filter with nothing enriched yet, the chat is deferred and the run warns.
     cfg = _toml(tmp_path, f'db = "{db}"\n[[sink]]\nname = "med"\nprovider = "hindsight"\n'
-                          f'base_url = "http://x"\nbank = "k"\ntags = ["Medical"]\n'
-                          f'[tagger]\ntaxonomy = "{tax}"\n', name="routed.toml")
+                          f'base_url = "http://x"\nbank = "k"\ntags = ["medical"]\n'
+                          + _enrich_block(tmp_path), name="routed.toml")
     monkeypatch.setattr(cli, "_build_sink", lambda args: FakeSink())
     assert main(["sync", "--config", str(cfg)]) == 0     # all deferred + warned, not a failure
     counts = _runs(db)[0].details["sinks"]["med"]
     assert counts["n_deferred"] == 1 and "failed" not in counts
-    assert any("spine tag" in w for w in counts["warnings"])
+    assert counts["warnings"] == [_WAITING_WARNING.removeprefix("  WARNING: ")]
 
 
 def test_cli_delete_preview_and_unknown_chat_are_recorded(tmp_path, monkeypatch):
