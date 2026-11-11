@@ -1,5 +1,6 @@
 # tests/test_sink_runner.py
 from pathlib import Path
+from spine.approvals import ApprovalGate, ApprovalStore
 from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.sink.base import FakeSink
@@ -14,6 +15,7 @@ FIX = Path("tests/fixtures/perplexity")
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
 GROW = "Wie kann ich aus Perplexity meine Chats exportiere-2.md"
 FORK = "Wie kann ich aus Perplexity meine Chats exportiere-3.md"
+LORA = "How Creating a LoRA for Image Generating AI Works.md"
 ING = "2026-06-06T00:00:00+00:00"
 
 
@@ -634,3 +636,131 @@ def test_fake_sink_delete_records_ids_and_tolerates_missing():
     sink.delete(["s:a", "s:never-sent"])              # a missing id counts as done
     assert sink.docs == {"s:a#b": "y"}
     assert sink.deleted == ["s:a", "s:never-sent"]
+
+
+# --- approval = "manual": the approval is the last gate stage ---
+
+def _manual(tmp_path):
+    db = tmp_path / "t.db"
+    log, cursor, sink = EventLog(db), CursorStore(db), FakeSink("team")
+    gate = ApprovalGate(log, ApprovalStore(db), "team")
+    runner = SinkRunner(log, cursor, sink, sink_name="hindsight", approvals=gate)
+    return log, runner, sink, gate, cursor
+
+
+def test_manual_sink_delivers_nothing_without_approval(tmp_path):
+    log, runner, sink, gate, cursor = _manual(tmp_path)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    s = runner.sync()
+    assert (s.n_unapproved, s.n_items, sink.calls) == (1, 0, 0)
+    assert cursor.failures_get("hindsight", "team") == set()
+    log.close()
+
+
+def test_approved_and_enqueued_chat_is_delivered_on_the_next_sync(tmp_path):
+    log, runner, sink, gate, cursor = _manual(tmp_path)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    runner.sync()
+    gate.decide(doc, "approved", ING)
+    runner.enqueue(doc)
+    assert cursor.failures_get("hindsight", "team") == {doc}     # the key sync reads
+    s = runner.sync()
+    assert (s.n_new_events, s.n_items, s.n_unapproved) == (0, 1, 0)
+    assert set(sink.docs) == {doc}
+    assert cursor.failures_get("hindsight", "team") == set()
+    log.close()
+
+
+def test_grown_chat_after_approval_waits_for_a_new_approval(tmp_path):
+    log, runner, sink, gate, cursor = _manual(tmp_path)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    gate.decide(doc, "approved", ING)
+    runner.enqueue(doc)
+    assert runner.sync().n_items == 1
+    delivered = dict(sink.docs)
+    ingest_path(FIX / GROW, source="perplexity", log=log, now=ING)    # the chat goes on
+    s = runner.sync()
+    assert (s.n_unapproved, s.n_items) == (1, 0)
+    assert sink.docs == delivered                    # the approved version stays, no new turns
+    assert gate.status(doc) == "changed"
+    log.close()
+
+
+def test_rejected_chat_on_the_retry_list_is_never_delivered(tmp_path):
+    log, runner, sink, gate, cursor = _manual(tmp_path)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    gate.decide(doc, "approved", ING)
+    runner.enqueue(doc)
+    flaky = SinkRunner(log, cursor, _FlakySink(doc, namespace="team"), sink_name="hindsight",
+                       approvals=gate)
+    assert flaky.sync().n_failed == 1
+    assert cursor.failures_get("hindsight", "team") == {doc}       # waiting for its retry
+    gate.decide(doc, "rejected", ING)
+    healthy = FakeSink("team")
+    s = SinkRunner(log, cursor, healthy, sink_name="hindsight", approvals=gate).sync()
+    assert healthy.calls == 0 and s.n_unapproved == 1
+    assert cursor.failures_get("hindsight", "team") == set()
+    log.close()
+
+
+def test_replay_delivers_only_approved_chats(tmp_path):
+    log, runner, sink, gate, cursor = _manual(tmp_path)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (base_doc,) = log.document_ids()
+    ingest_path(FIX / LORA, source="perplexity", log=log, now=ING)
+    runner.sync()
+    gate.decide(base_doc, "approved", ING)
+    fresh = FakeSink("team")                          # e.g. a new, empty team bank
+    s = SinkRunner(log, cursor, fresh, sink_name="hindsight", approvals=gate).replay()
+    assert set(fresh.docs) == {base_doc}
+    assert (s.n_items, s.n_unapproved) == (1, 1)
+    log.close()
+
+
+def test_gate_reports_excluded_before_unapproved(tmp_path):
+    db = tmp_path / "t.db"
+    log = _one_doc(db)
+    tags = TagStore(db)
+    tags.set_tags("s:x", [("Gardening", 0.9)],
+                  content_fingerprint(log.event_ids_for_document("s:x")), "TF",
+                  "2026-06-18T00:00:00+00:00")
+    runner = SinkRunner(log, CursorStore(db), FakeSink("team"), sink_name="hindsight",
+                        tag_store=tags, preconditions=[TagsSettled(log, tags, "TF")],
+                        tags_filter=("Medical",),
+                        approvals=ApprovalGate(log, ApprovalStore(db), "team"))
+    assert runner.gate("s:x") == ("excluded", ("Gardening",))
+    s = runner.sync()
+    assert (s.n_excluded, s.n_unapproved) == (1, 0)
+    log.close()
+
+
+def test_gate_reports_deleted_and_deferred_before_unapproved(tmp_path):
+    db = tmp_path / "t.db"
+    log = _one_doc(db)
+    ready = _Gate()                                        # s:x not ready
+    gate = ApprovalGate(log, ApprovalStore(db), "team")
+    runner = SinkRunner(log, CursorStore(db), FakeSink("team"), sink_name="hindsight",
+                        preconditions=[ready], approvals=gate)
+    assert runner.gate("s:x") == ("deferred", ())
+    ready.ready_ids.add("s:x")
+    assert runner.gate("s:x") == ("unapproved", ())
+    gate.decide("s:x", "approved", ING)
+    assert runner.gate("s:x") == ("deliver", ())
+    log.mark_deleted("s:x", ["s:x"], ING)
+    assert runner.gate("s:x") == ("deleted", ())
+    log.close()
+
+
+def test_auto_sink_ignores_approvals(tmp_path):
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    ApprovalGate(log, ApprovalStore(db), "team").decide(doc, "rejected", ING)
+    sink = FakeSink("team")
+    s = SinkRunner(log, CursorStore(db), sink, sink_name="hindsight").sync()
+    assert set(sink.docs) == {doc} and s.n_unapproved == 0
+    log.close()

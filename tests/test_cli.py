@@ -1280,6 +1280,49 @@ approval = "manual"
         store.close()
 
 
+def test_cli_sync_holds_back_unapproved_chats_for_a_manual_sink_only(tmp_path, monkeypatch,
+                                                                       capsys):
+    from spine import cli
+    from spine.approvals import ApprovalGate, ApprovalStore
+    from spine.log import EventLog
+    from spine.sink.base import FakeSink
+    from spine.sink.cursor import CursorStore
+    two = _ONE_SINK + """
+[[sink]]
+name = "team"
+provider = "hindsight"
+base_url = "http://x"
+bank = "team"
+approval = "manual"
+"""
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml=two)
+    by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team")}
+    monkeypatch.setattr(cli, "_build_sink", lambda args: by_name[args.sink_name])
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert set(by_name["main"].docs) == {doc} and by_name["team"].calls == 0
+    assert out == [
+        "--- sink: main ---",
+        f"[1/1] {doc} -> 1 items",
+        "new_events=4 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0",
+        "--- sink: team ---",
+        f"[1/1] {doc} -> 0 items",
+        "new_events=4 conversations=1 items=0 deferred=0 excluded=0 failed=0 unapproved=1",
+        "  1 conversation(s) await approval: spine approvals --sink team"]
+    (r,) = _runs(db)
+    assert r.details["sinks"]["team"]["n_unapproved"] == 1
+    assert r.details["sinks"]["main"]["n_unapproved"] == 0
+
+    # An approval is kept per [[sink]] name; the retry list per (provider, bank).
+    log, store, cursor = EventLog(db), ApprovalStore(db), CursorStore(db)
+    ApprovalGate(log, store, "team").decide(doc, "approved", "2026-06-07T00:00:00+00:00")
+    cursor.failures_add("hindsight", "team", doc)
+    log.close(); store.close(); cursor.close()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert set(by_name["team"].docs) == {doc}
+
+
 def test_cli_docs_lists_matching_chats(tmp_path, capsys):
     from spine.ingest import ingest_path
     from spine.log import EventLog
@@ -1311,7 +1354,7 @@ def test_cli_docs_lists_matching_chats(tmp_path, capsys):
 
 _INGEST_COUNTS = {"n_files", "n_new", "n_duplicate", "n_skipped", "n_rejected", "n_deleted"}
 _SINK_COUNTS = {"n_new_events", "n_conversations", "n_items", "n_deferred", "n_excluded",
-                "n_failed", "finish_error"}
+                "n_unapproved", "n_failed", "finish_error"}
 
 
 def _runs(db, n=10):
@@ -1410,7 +1453,7 @@ def test_cli_stats_prints_last_run(tmp_path, monkeypatch, capsys):
     assert (sync.command, sync.rc) == ("sync", 0)
     assert sync.details == {"sinks": {"(flags)": {
         "n_new_events": 4, "n_conversations": 1, "n_items": 1, "n_deferred": 0,
-        "n_excluded": 0, "n_failed": 0, "finish_error": None}}}
+        "n_excluded": 0, "n_unapproved": 0, "n_failed": 0, "finish_error": None}}}
 
     capsys.readouterr()
     assert main(["stats", "--db", str(db)]) == 0           # stats itself is not recorded

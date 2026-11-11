@@ -5,7 +5,7 @@ import argparse
 from datetime import datetime, timezone
 from pathlib import Path
 
-from spine.approvals import ApprovalStore
+from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import Config, ConfigError, SinkConfig, load_config, resolve_routing
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.export import export_jsonl, import_jsonl
@@ -265,6 +265,34 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     return None
 
 
+def _runner_for(args, sink_cfg: SinkConfig, flags: dict, *, log: EventLog, cursor: CursorStore,
+                tag_store: TagStore, approval_store: ApprovalStore, taxonomy_fp: str | None,
+                taxonomy_error: str | None, cmd: str = "sync",
+                progress=None) -> tuple[SinkRunner | None, str | None]:
+    """Resolve, build and gate ONE sink: (runner, None), or (None, the error message) — not yet
+    printed or recorded; the caller does that. The resolved fields stay on args, as
+    _resolve_one_sink leaves them. The runner's cursor and retry list are keyed by the provider
+    (and the sink's namespace); its approvals by the [[sink]] name, and only a sink with
+    approval = "manual" gets an ApprovalGate."""
+    error = _resolve_one_sink(args, sink_cfg, flags, cmd)
+    if error is not None:
+        return None, error
+    sink = _build_sink(args)
+    preconditions, error = _preconditions_for(args, sink, log, tag_store,
+                                              taxonomy_fp=taxonomy_fp,
+                                              taxonomy_error=taxonomy_error)
+    if error is not None:
+        return None, error
+    min_conf, max_tags = _resolve_tagger_read_knobs(args)
+    approvals = (ApprovalGate(log, approval_store, sink_cfg.name)
+                 if sink_cfg.approval == "manual" else None)
+    return SinkRunner(log, cursor, sink, sink_name=args.provider, progress=progress,
+                      async_sources=set(args.async_sources),
+                      tag_store=tag_store, tag_min_confidence=min_conf, tag_max_tags=max_tags,
+                      preconditions=preconditions, tags_filter=args.tags,
+                      include_untagged=args.include_untagged, approvals=approvals), None
+
+
 def _cmd_sync(args) -> int:
     sinks, rc = _select_sinks(args)
     if rc is not None:
@@ -274,7 +302,7 @@ def _cmd_sync(args) -> int:
     log = EventLog(db)
     cursor = CursorStore(db)
     tag_store = TagStore(db)
-    min_conf, max_tags = _resolve_tagger_read_knobs(args)
+    approval_store = ApprovalStore(db)
     taxonomy_fp, taxonomy_error = _taxonomy_fingerprint(args)    # read once for every sink
     multi = len(sinks) > 1
 
@@ -286,12 +314,10 @@ def _cmd_sync(args) -> int:
     for sink_cfg in sinks:
         if multi:                            # attribute output to the sink when fanning out
             print(f"--- sink: {sink_cfg.name} ---")
-        error = _resolve_one_sink(args, sink_cfg, flags)
-        if error is None:
-            sink = _build_sink(args)
-            preconditions, error = _preconditions_for(args, sink, log, tag_store,
-                                                      taxonomy_fp=taxonomy_fp,
-                                                      taxonomy_error=taxonomy_error)
+        runner, error = _runner_for(args, sink_cfg, flags, log=log, cursor=cursor,
+                                    tag_store=tag_store, approval_store=approval_store,
+                                    taxonomy_fp=taxonomy_fp, taxonomy_error=taxonomy_error,
+                                    progress=_progress)
         if error is not None:
             print(error)
             args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": error}
@@ -306,17 +332,12 @@ def _cmd_sync(args) -> int:
                   f"likely projects nothing for it (give it a distinct bank)")
         else:
             seen_targets[target] = sink_cfg.name
-        runner = SinkRunner(log, cursor, sink, sink_name=args.provider, progress=_progress,
-                            async_sources=set(args.async_sources),
-                            tag_store=tag_store, tag_min_confidence=min_conf, tag_max_tags=max_tags,
-                            preconditions=preconditions, tags_filter=args.tags,
-                            include_untagged=args.include_untagged)
         summary = runner.replay() if args.replay else runner.sync()
         counts = {
             "n_new_events": summary.n_new_events, "n_conversations": summary.n_conversations,
             "n_items": summary.n_items, "n_deferred": summary.n_deferred,
-            "n_excluded": summary.n_excluded, "n_failed": summary.n_failed,
-            "finish_error": summary.finish_error}
+            "n_excluded": summary.n_excluded, "n_unapproved": summary.n_unapproved,
+            "n_failed": summary.n_failed, "finish_error": summary.finish_error}
         if summary.failed:
             counts["failed"] = [[document_id, reason] for document_id, reason in summary.failed]
         if summary.warnings:
@@ -324,7 +345,11 @@ def _cmd_sync(args) -> int:
         args._run_details.setdefault("sinks", {})[sink_cfg.name] = counts
         print(f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
               f"items={summary.n_items} deferred={summary.n_deferred} "
-              f"excluded={summary.n_excluded} failed={summary.n_failed}")
+              f"excluded={summary.n_excluded} failed={summary.n_failed} "
+              f"unapproved={summary.n_unapproved}")
+        if summary.n_unapproved:
+            print(f"  {summary.n_unapproved} conversation(s) await approval: "
+                  f"spine approvals --sink {sink_cfg.name}")
         for w in summary.warnings:
             print(f"  WARNING: {w}")
         for document_id, reason in summary.failed:
@@ -334,6 +359,7 @@ def _cmd_sync(args) -> int:
         if summary.finish_error is not None:
             print(f"  FINISH FAILED: {summary.finish_error}")
             overall_rc = 2
+    approval_store.close()
     tag_store.close()
     cursor.close()
     log.close()
