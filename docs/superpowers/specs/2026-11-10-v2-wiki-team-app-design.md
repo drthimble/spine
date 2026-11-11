@@ -21,11 +21,12 @@ Drei Dinge fehlen der Pipeline heute.
 2. **Teilen im Team, ohne die Kontrolle abzugeben.** Jeder Nutzer bleibt Herr seiner eigenen Daten,
    bis hin zum Löschen einzelner Chats. Geteilt wird nur, was er ausdrücklich freigibt, in Team-Wikis
    oder einem Team-Hindsight.
-3. **Etwas Sichtbares.** Ohne aufgeräumte Oberfläche probiert kaum jemand so ein Werkzeug aus. Trotzdem muss
-   alles ohne Oberfläche nutzbar bleiben.
+3. **Etwas Sichtbares.** Ohne aufgeräumte Oberfläche probiert kaum jemand so ein Werkzeug aus.
+   Trotzdem muss alles ohne Oberfläche nutzbar bleiben.
 
-Geplant wird primär für einen Nutzer, aber so, dass andere eine eigene Instanz
-bekommen können.
+Geplant wird primär für einen Nutzer, aber so, dass andere eine eigene Instanz bekommen können.
+Wahrscheinlich bleibt es ein Werkzeug für einzelne Nutzer; ein zentraler Betrieb für eine ganze
+Organisation wäre Version 3.
 
 ## 2. Ziele, Nicht-Ziele, Anti-Ziele
 
@@ -45,9 +46,9 @@ bekommen können.
 - Autoritative Fakten speichern (das bleibt die Facts-Wiki) und Zeitpunkt-Abfragen der Art „Was galt
   am 3. März?“.
 - Chats bearbeiten. Löschen ja, Bearbeiten nein.
-- Mehrbenutzerfähigkeit im Kern. Mehrere Nutzer heißt mehrere Einzelinstanzen, lokal oder später
-  nebeneinander auf einem Server (§8.2). Gruppen und Rechte sind die Rechte an git-Projekten.
-- Copilot-Import vor der Ausbaustufe Server und ohne jemanden, der ihn testen kann. Bilder in
+- Mehrbenutzerfähigkeit im Kern und ein zentraler Server. Mehrere Nutzer heißt mehrere
+  Einzelinstanzen (§8.2, entschieden). Gruppen und Rechte sind die Rechte an git-Projekten.
+- Copilot-Import: Er braucht einen zentralen Server und gehört damit zu Version 3. Bilder in
   Inhalten.
 
 **Anti-Ziele: Fehlschlag, selbst wenn es technisch läuft**
@@ -84,12 +85,12 @@ bekommen können.
 
 ## 4. Gesamtbild
 
-Jeder Nutzer hat eine eigene Instanz: auf seinem Rechner oder später nebeneinander mit anderen auf
-einem Server (§8.2). Außerhalb liegen nur git-Repos, das LLM und die optionalen Gedächtnis-Dienste.
+Jeder Nutzer hat eine eigene Instanz auf seinem Rechner (§8.2). Außerhalb liegen nur git-Repos, das
+LLM und die optionalen Gedächtnis-Dienste.
 
 ```mermaid
 flowchart LR
-  subgraph inst["Instanz pro Nutzer (lokal oder auf einem Server)"]
+  subgraph inst["Instanz pro Nutzer (lokal)"]
     src["Quellen<br/>Claude Code, claude.ai, ChatGPT,<br/>Perplexity, Hermes, OpenWebUI"] --> ingest["einlesen<br/>(Normalizer)"]
     ingest --> ssot[("SSOT<br/>spine.db")]
     ssot --> enrich["anreichern<br/>(optional, LLM)"]
@@ -568,25 +569,26 @@ in Projekt 3 entschieden.
 - Claude Code lokal wie in V1, claude.ai über das Konsolen-Snippet, ChatGPT über den Export.
 - **Microsoft Copilot:** Es gibt keine Nutzer-Tokens. Nötig ist eine registrierte App mit Zugriff auf
   die Chats aller Nutzer, die jeden Chat dem richtigen Nutzer zuordnet. Das geht nur mit einem
-  Server, und sei es nur als Verteiler (§8.2). Der Nutzer hat selbst kein Copilot und kann nicht
-  testen; gebaut wird es erst mit einem Tester. Eine zentrale App mit Zugriff auf alle Copilot-Chats
-  ist unabhängig von der Architektur ein Thema für den Datenschutz.
+  zentralen Server, und sei es nur als Verteiler; Copilot gehört damit zu Version 3 (§8.2). Der Nutzer
+  hat selbst kein Copilot und kann nicht testen. Eine zentrale App mit Zugriff auf alle Copilot-Chats
+  wirft zudem Fragen zum Datenschutz auf.
 
-### 8.2 Mehrere Nutzer, Ausbaustufe Server
+### 8.2 Mehrere Nutzer: Einzelinstanzen (entschieden)
 
-- **Eine Instanz gehört genau einer Person** und hat ihre eigene SSOT. Der Kern bleibt
-  einbenutzerfähig; es gibt keine Eigentümer-Spalte.
-- Instanzen laufen entweder lokal oder später zu mehreren nebeneinander auf einem Server. Lokal und
-  zentral läuft derselbe Code.
-- **Der Server ergänzt nur, was zentral sein muss:** die Anmeldung für die App (wer darf welche
-  Instanz sehen), den Copilot-Verteiler (eine App-Registrierung, die jeden Chat in die richtige
-  Instanz legt) und optional den OpenWebUI-Pull für alle. Ein Team-Hindsight ist ohnehin ein
-  gemeinsames Ziel.
-- Warum so: Löschen und Datenschutz bleiben pro Person einfach, denn die Daten einer Person liegen in
-  einem Verzeichnis. Die Alternative aus dem September-Dokument (`owner` und `hub` im
-  Identitäts-Hash) griffe viel tiefer in den Kern ein. Der Preis, ein paar MB und ein eigener Lauf
-  pro Instanz, fällt bei Teamgröße nicht ins Gewicht.
-- Der Server ist eine Ausbaustufe nach den Projekten 1–3 und wird eigens durchgesprochen.
+- **Eine Instanz gehört genau einer Person**, läuft auf ihrem Rechner und hat ihre eigene SSOT. Der
+  Kern bleibt einbenutzerfähig; es gibt keine Eigentümer-Spalte.
+- Warum so:
+  - Jeder ist Herr seiner Chats; die bleiben lokal. Nur Zusammenfassungen liegen in git und werden
+    gegebenenfalls geteilt.
+  - Eine lokale Einheit braucht es ohnehin, schon für den direkten Zugriff auf Claude-Code-Projekte.
+  - Geht jemand aus dem Team, gehen seine Chats; die Team-Zusammenfassungen bleiben.
+  - Löschen und Datenschutz bleiben pro Person einfach. Die Alternative aus dem September-Dokument
+    (`owner` und `hub` im Identitäts-Hash) griffe viel tiefer in den Kern ein.
+  - Wahrscheinlich bleibt es ohnehin ein Werkzeug für einzelne Nutzer.
+- **Version 3:** Soll es zentral für eine ganze Organisation laufen, kommt ein zentraler Server dazu: Anmeldung,
+  Copilot-Verteiler, gegebenenfalls ein zentraler OpenWebUI-Pull. Der Kern muss dafür nicht
+  umgebaut werden, weil Einzelinstanzen auch nebeneinander auf einem Server laufen könnten. Mehr
+  wird für Version 3 jetzt nicht vorbereitet.
 
 ## 9. Entscheidungen aus dem Brainstorming, die beim Lesen zu prüfen sind
 
@@ -619,7 +621,6 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
   Chat, ausdrücklicher Befehl). „Nie automatisch ersetzen“ gilt nur für die Neuerzeugung als Prüfung.
 - Laufprotokoll in der SSOT-Datei; der Zeitplan bleibt bis Projekt 3 extern.
 - Freigabe-Warteschlange als gemeinsamer Speicher im Kern; Sprache je Wiki.
-- Mehrere Nutzer als Einzelinstanzen; ein Server ist eine spätere Ausbaustufe.
 
 ## 10. Risiken und offene Fragen
 
@@ -631,7 +632,7 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
 | Durchsicht wird zur Last | mittel | Automatisierung erst erhöhen, wenn Vorschläge sich bewähren; Bericht kurz halten |
 | Seiten werden nicht genutzt | erst spät sichtbar | Nutzung über die Logs des knowledge-proxy zählen |
 | Gelöschtes bleibt in git-Historie und Backups | akzeptiert für technische Nutzer | echtes Tilgen, bevor etwa HR dazukommt; Heikles per Bereichsfilter heraushalten |
-| Copilot braucht eine zentrale App | offen | nur mit Server-Ausbaustufe, Tester und Klärung des Datenschutzes |
+| Copilot braucht eine zentrale App | verschoben | Version 3, mit Tester und Klärung des Datenschutzes |
 
 ## 11. Dem Bauenden überlassen
 
