@@ -1,5 +1,8 @@
 # tests/test_sink_runner.py
 from pathlib import Path
+
+import pytest
+
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.ingest import ingest_path
 from spine.log import EventLog
@@ -732,7 +735,11 @@ def test_turns_ingested_right_after_the_gate_check_are_not_delivered(tmp_path):
 
     def gate_then_ingest(document_id):          # another process ingests during the sync
         verdict = checked(document_id)
-        ingest_path(FIX / GROW, source="perplexity", log=EventLog(tmp_path / "t.db"), now=ING)
+        other = EventLog(tmp_path / "t.db")
+        try:
+            ingest_path(FIX / GROW, source="perplexity", log=other, now=ING)
+        finally:
+            other.close()
         return verdict
 
     runner.gate = gate_then_ingest
@@ -820,4 +827,40 @@ def test_auto_sink_ignores_approvals(tmp_path):
     sink = FakeSink("team")
     s = SinkRunner(log, CursorStore(db), sink, sink_name="hindsight").sync()
     assert set(sink.docs) == {doc} and s.n_unapproved == 0
+    log.close()
+
+
+def test_chat_deleted_during_the_sync_is_not_delivered_and_leaves_the_retry_list(tmp_path):
+    """A concurrent `spine delete` lists the chat after the pre-check: the gate says "deleted"."""
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    cur = CursorStore(db)
+    cur.failures_add("hindsight", "", doc)            # waiting for a retry
+    sink = FakeSink()
+    progress = []
+    runner = SinkRunner(log, cur, sink, sink_name="hindsight",
+                        progress=lambda i, n, d, items: progress.append((i, n, d, items)))
+    checked = runner.gate
+
+    def delete_then_gate(document_id):
+        log.mark_deleted(document_id, [document_id], ING)
+        return checked(document_id)
+
+    runner.gate = delete_then_gate
+    s = runner.sync()
+    assert sink.calls == 0 and (s.n_items, s.n_failed) == (0, 0)
+    assert cur.failures_get("hindsight", "") == set()
+    assert progress == [(1, 1, doc, 0)]
+    log.close(); cur.close()
+
+
+def test_an_unknown_gate_verdict_is_an_error(tmp_path):
+    log, runner, sink = _runner(tmp_path)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    runner.gate = lambda document_id: ("bogus", ())
+    with pytest.raises(ValueError, match="unknown gate verdict 'bogus'"):
+        runner.sync()
+    assert sink.calls == 0
     log.close()

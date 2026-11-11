@@ -89,7 +89,8 @@ parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
    another source's background extraction).
 3. For each conversation, read its events (`events_for_document`) **first**, then
    `SinkRunner.gate(document_id)` decides; the first check that applies wins, in this order:
-   - *deleted* — on the delete list (already dropped in step 2);
+   - *deleted* — on the delete list: dropped in step 2, or listed since by a concurrent
+     `spine delete` — pushed nothing, dropped from the retry list;
    - *deferred* — one of the sink's **preconditions** is not ready (see below): put it on the
      retry list, count it in `n_deferred`, push nothing;
    - *excluded* — its tags miss the `[[sink]]` `tags` filter: `n_excluded`, dropped from the

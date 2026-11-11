@@ -107,7 +107,8 @@ class SinkRunner:
         # to contend with another source's background extraction (and risk a timeout).
         touched = {e.document_id for e in new_events} | self.cursor.failures_get(self.sink_name, ns)
         # A chat on the delete list is never delivered, not even while its events still exist
-        # (a deletion that stopped before the purge). Drop it from the retry list as well.
+        # (a deletion that stopped before the purge). Drop it from the retry list as well. (One
+        # deleted concurrently, after this check, gets the gate's "deleted" below.)
         for document_id in [d for d in touched if self.log.is_deleted(d)]:
             self.cursor.failures_remove(self.sink_name, ns, document_id)
             touched.discard(document_id)
@@ -116,12 +117,16 @@ class SinkRunner:
         for i, document_id in enumerate(ordered, start=1):
             # Read the events BEFORE the gate checks them and deliver exactly these: the log is
             # append-only, so they are a prefix of what the checks saw. Turns ingested meanwhile
-            # (another process) were neither approved nor tagged, and reach the sink only once
-            # a later sync has checked them.
+            # (another process) were not checked, and reach the sink only once a later sync has
+            # checked them.
             events = self.log.events_for_document(document_id)
-            verdict, tags = self.gate(document_id)      # never "deleted": dropped above
+            verdict, tags = self.gate(document_id)
             conv_items = 0
-            if verdict == "deferred":
+            if verdict == "deleted":
+                # Deleted by a concurrent `spine delete` since the check above: never delivered,
+                # and not pending either.
+                self.cursor.failures_remove(self.sink_name, ns, document_id)
+            elif verdict == "deferred":
                 # Hold a document back until every precondition is ready (e.g. its tags are
                 # settled). Pushing it early would be final — the cursor advances unconditionally
                 # and an enrichment appends no events, so an incremental sync never revisits it.
@@ -155,6 +160,8 @@ class SinkRunner:
                 else:
                     # Fully upserted (or no branches) -> clear any prior failure for this document.
                     self.cursor.failures_remove(self.sink_name, ns, document_id)
+            else:
+                raise ValueError(f"unknown gate verdict {verdict!r}")
             summary.n_items += conv_items
             if self.progress is not None:
                 self.progress(i, len(ordered), document_id, conv_items)
