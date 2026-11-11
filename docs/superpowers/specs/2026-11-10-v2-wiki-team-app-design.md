@@ -527,6 +527,8 @@ Aufwands. Scheitert es, wird nachgesteuert (Vokabular, Bereiche, Schwellen), bev
 
 - Bis zum Umstieg läuft V2 nur gegen SSOT-Kopien, Test-Banken in Hindsight und Test-Repos für die
   Wiki. V1 schreibt weiter in die produktiven Banken.
+- Getestet wird V2 auf dem Entwicklungs-Laptop mit einer eigenen Hindsight-Instanz, nicht auf dem
+  Mini. So bleiben beide Versionen klar getrennt (entschieden).
 - V1 und V2 schreiben nie gleichzeitig in dieselbe Bank; sie würden sich gegenseitig die Tags
   überschreiben.
 - Der Umstieg auf dem Mini geschieht einmal, **nach M3**: Ab dann ist die Wiki fertig und lesbar.
