@@ -169,8 +169,10 @@ class Assignment:
 
 def canonical(target: str, topics: TopicsFile) -> str:
     """Where the topic `target` (normalised) lives now: the id it names in topics.toml; for a
-    subtopic whose parent was renamed (is an alias), the same subtopic under the new id; else
-    `target`. This is how pinned targets and their subtopics follow a rename."""
+    subtopic whose parent was renamed (is an alias), the same subtopic under the new id (or the
+    id that path is an alias of); else `target`. This is how pinned targets and their subtopics
+    follow a rename. For a topic path from a parsed topics.toml, the result is never an alias
+    and has at most three segments."""
     found = topics.lookup(target)
     if found is not None:
         return found
@@ -179,7 +181,9 @@ def canonical(target: str, topics: TopicsFile) -> str:
         parent = "/".join(segments[:2])
         moved = topics.lookup(parent)
         if moved is not None and moved != parent:
-            return _under(moved, segments[2])
+            # The moved path may itself be an alias; lookup always yields an id, so once is enough.
+            path = _under(moved, segments[2])
+            return topics.lookup(path) or path
     return target
 
 

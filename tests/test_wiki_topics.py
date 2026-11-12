@@ -1,5 +1,8 @@
+import random
+
 import pytest
 
+from spine.enrich.schema import TOPIC_PATH
 from spine.wiki.topics import (
     Assignment,
     TopicEntry,
@@ -343,6 +346,41 @@ def test_canonical():
     assert canonical("homelab/reverse-proxy/tls", RENAMED) == "homelab/reverse-proxy/tls"
     assert canonical("ai/caddy/tls", RENAMED) == "ai/caddy/tls"
     assert canonical("ai/caddy", RENAMED) == "ai/caddy"
+
+
+def test_canonical_resolves_a_moved_path_that_is_an_alias():
+    # homelab/caddy was renamed, and the subtopic path it moves to is itself an alias.
+    topics = parse_topics('[topics."homelab/reverse-proxy"]\naliases = ["homelab/caddy"]\n'
+                          '[topics."ai/tls"]\naliases = ["homelab/reverse-proxy/tls"]\n')
+    assert canonical("homelab/caddy/tls", topics) == "ai/tls"
+    a = assign_labels([record("c:1", "2026-05-01", "homelab/caddy/tls")], topics,
+                      {"homelab/caddy/tls": "homelab/caddy/tls"})
+    assert topics_of(a) == {"homelab/caddy/tls": ("ai/tls", "mapping")}
+    assert '"homelab/caddy/tls" = "ai/tls"' in render_mapping(a).splitlines()
+
+
+def test_no_target_is_an_alias_or_deeper_than_three_segments():
+    # Every label over a small alphabet; a topics.toml with a rename (b/x), a topic and a
+    # subtopic label folded into a subtopic (b/y, a/x/t) and a moved subtopic path that is an
+    # alias (b/x/s -> a/y/s); random, partly stale mappings; random chat orders. Every target,
+    # and the parent of every subtopic target, is a topic path that no alias names.
+    topics = parse_topics('[topics."a/y"]\naliases = ["b/x"]\n'
+                          '[topics."c/x/s"]\naliases = ["a/x/t", "b/y"]\n'
+                          '[topics."c/y"]\naliases = ["a/y/s"]\n')
+    labels = [f"{area}/{name}" for area in "abc" for name in "xy"]
+    labels += [f"{label}/{sub}" for label in labels for sub in "st"]
+    rng = random.Random(20261112)
+    for _ in range(300):
+        mapping = {label: rng.choice(labels)
+                   for label in rng.sample(labels, rng.randrange(len(labels)))}
+        chats = [record(f"c:{i}", f"2026-05-{rng.randrange(1, 29):02d}",
+                        *rng.sample(labels, rng.randrange(1, 4))) for i in range(12)]
+        for x in assign_labels(chats, topics, mapping).values():
+            assert TOPIC_PATH.fullmatch(x.topic), (x, mapping)
+            assert topics.lookup(x.topic) in (None, x.topic), (x, mapping)
+            if x.topic.count("/") == 2:
+                parent = x.topic.rsplit("/", 1)[0]
+                assert topics.lookup(parent) in (None, parent), (x, mapping)
 
 
 def test_a_parent_renamed_to_a_subtopic_takes_its_subtopics_in():
