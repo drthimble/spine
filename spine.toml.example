@@ -61,9 +61,9 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # permanently; it waits on the retry list. A Hindsight sink also waits for a current enrichment
 # (it attaches the areas as tags) whenever [enrich] is configured. A filter needs [enrich] and
 # must name areas of its area list (below): otherwise `sync` reports this sink as a config error
-# and skips it, and the other sinks still run. A changed area list (or `language`, or model)
-# re-enriches nothing by itself: run `spine enrich --all`, then bring the new areas to a sink
-# with `spine sync --replay --sink NAME`.
+# and skips it, and the other sinks still run. A changed area list (or `language`, or model, or
+# a prompt file) re-enriches nothing by itself: run `spine enrich --all`, then bring the new
+# areas to a sink with `spine sync --replay --sink NAME`.
 # tags = ["medai"]                        # only conversations in the medai area; needs [enrich]
 # include_untagged = false                # with `tags`: also push conversations without areas
 

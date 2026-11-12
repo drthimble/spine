@@ -509,6 +509,26 @@ def test_enrich_rejects_bad_numbers(tmp_path):
         _write(tmp_path, _enrich_block(chars_per_token="3.7"))).enrich.chars_per_token == 3.7
 
 
+_BUDGET = "[enrich] max_input_tokens * chars_per_token must be at least 1 character and finite"
+
+
+def test_enrich_split_budget_below_one_character_is_an_error(tmp_path):
+    # A budget of 0 characters would crash splitting the first chat.
+    assert (_config_error(tmp_path, _enrich_block(max_input_tokens="1", chars_per_token="0.5"))
+            == _BUDGET)
+    # The default max_input_tokens (100_000) counts too: 100_000 * 1e-6 = 0.1.
+    assert _config_error(tmp_path, _enrich_block(chars_per_token="1e-6")) == _BUDGET
+    e = load_config(_write(tmp_path, _enrich_block(max_input_tokens="2",
+                                                   chars_per_token="0.5"))).enrich
+    assert (e.max_input_tokens, e.chars_per_token) == (2, 0.5)          # exactly 1: fine
+
+
+def test_enrich_infinite_split_budget_is_an_error(tmp_path):
+    # 100_000 * 1e308 overflows to inf, which int() cannot take.
+    assert _config_error(tmp_path, _enrich_block(chars_per_token="1e308")) == _BUDGET
+    assert load_config(_write(tmp_path, _enrich_block(chars_per_token="1e300"))).enrich
+
+
 def test_enrich_rejects_bad_types(tmp_path):
     assert _config_error(tmp_path, "enrich = 3\n") == "[enrich] must be a table"
     assert (_config_error(tmp_path, _enrich_block(api_key="3"))

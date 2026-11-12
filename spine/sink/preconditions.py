@@ -17,7 +17,8 @@ class Precondition(Protocol):
 
 class EnrichmentCurrent:
     """The conversation's enrichment is current: it was made from the conversation as it is now
-    (its content fingerprint) with the current prompts and schema (ENRICH_VERSION). One call
+    (its content fingerprint) with the current code version (ENRICH_VERSION: what the code
+    decides; a changed prompt file is configuration and needs `spine enrich --all`). One call
     yields every part a sink may require or use (ENRICHMENT_PARTS), so this one precondition
     stands for all of them. An enrichment without any areas is current too."""
     name = "enrichment"

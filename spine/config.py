@@ -170,7 +170,12 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     for key in ("timeout", "chars_per_token"):
         if key in e:
             values[key] = float(e[key])
-    return EnrichConfig(**values)
+    cfg = EnrichConfig(**values)
+    # The split budget in characters (given or default values): 0 or inf would crash the Enricher.
+    if not 1 <= cfg.max_input_tokens * cfg.chars_per_token < math.inf:
+        raise ConfigError("[enrich] max_input_tokens * chars_per_token must be at least "
+                          "1 character and finite")
+    return cfg
 
 
 def load_config(path) -> Config:

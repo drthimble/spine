@@ -131,8 +131,9 @@ the SSOT file, never in `events`.
    of a split chat), `merge_prompt` for merging the parts. Without the keys the shipped defaults
    `spine/enrich/prompts/enrich.md` and `merge.md` are used. To adapt one — another LLM, or other
    emphases in the summary such as which customer was affected — copy the default next to
-   `spine.toml`, edit it and set `prompt = "enrich.md"` (or `merge_prompt`; relative to the config
-   file's directory), then run `spine enrich --all` and `spine sync --replay --sink NAME`.
+   `spine.toml` (say as `enrich-prompt.md`), edit it and set `prompt = "enrich-prompt.md"` (or
+   `merge_prompt`; relative to the config file's directory), then run `spine enrich --all` and
+   `spine sync --replay --sink NAME`.
    Placeholders: `$areas` (required: the model must see the area list) and `$language`
    (optional), `$$` for a literal `$`; braces need no escaping, so JSON examples can stand as
    they are. Any other placeholder, or a `$` that starts none, is an error (rc 2 before the first
@@ -236,7 +237,7 @@ If nothing is enriched yet, sync defers everything and warns ``<n> conversation(
 current enrichment and none were pushed — run `spine enrich` (or `run --enrich`).`` (it is not
 treated as a failure). A chat that grows after it was delivered waits again until it is
 re-enriched; then the grown chat goes out with its new areas. A changed area list (or `language`,
-or model) re-enriches nothing by itself: run `spine enrich --all`, then
+or model, or a prompt file) re-enriches nothing by itself: run `spine enrich --all`, then
 `spine sync --replay --sink NAME` — a new enrichment of an *unchanged* chat appends no events, so
 an incremental sync does not pick it up. Delivering a chat twice is harmless (the sink replaces it on its `document_id`).
 Adding a filtered sink never retracts already-pushed conversations (the sink is cleanup-only);

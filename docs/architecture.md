@@ -214,11 +214,11 @@ incremental sync — a filtered sink would mis-route it for good. A deferred con
 the retry list (`sink_failures`, shared with failed upserts) and is re-checked every run; a run
 that deferred conversations and pushed nothing warns to run `spine enrich` (or `run --enrich`).
 A chat that grows after delivery is touched by its new events, waits until it is re-enriched and
-then goes out again, grown and with its new areas. A changed area list (or `language`, or model)
-re-enriches nothing by itself: it takes `spine enrich --all`, and the new enrichment of an
-unchanged chat appends no events and touches nothing, so it reaches a sink only with
-`spine sync --replay --sink NAME`; delivering a chat twice is harmless, since the sink replaces
-on `document_id`.
+then goes out again, grown and with its new areas. A changed area list (or `language`, or model,
+or a prompt file) re-enriches nothing by itself: it takes `spine enrich --all`, and the new
+enrichment of an unchanged chat appends no events and touches nothing, so it reaches a sink only
+with `spine sync --replay --sink NAME`; delivering a chat twice is harmless, since the sink
+replaces on `document_id`.
 
 **Non-LLM mode** = no `[enrich]`: nothing is enriched (`spine enrich` and `--enrich` say so,
 rc 2), no sink waits, Hindsight and the radar get each conversation at once (without tags), and a

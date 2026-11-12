@@ -14,7 +14,7 @@ _DDL = """
 CREATE TABLE IF NOT EXISTS enrichments (
   document_id    TEXT PRIMARY KEY,
   content_fp     TEXT NOT NULL,     -- content_fingerprint the result was made from
-  enrich_version INTEGER NOT NULL,  -- ENRICH_VERSION (prompts + schema) of the result
+  enrich_version INTEGER NOT NULL,  -- the code version (ENRICH_VERSION) of the result
   chat_date      TEXT NOT NULL,     -- ts of the last turn of the enriched branch
   model          TEXT NOT NULL,
   enriched_at    TEXT NOT NULL,
@@ -55,8 +55,9 @@ class Enrichment:
 
 
 def is_current(e: Enrichment | None, content_fp: str) -> bool:
-    """True when `e` exists and was made from this content (`content_fp`) with the current
-    prompts and schema (ENRICH_VERSION). A different model does not make it stale."""
+    """True when `e` exists and was made from this content (`content_fp`) with the current code
+    version (ENRICH_VERSION: what the code decides). A different model does not make it stale,
+    nor does a changed prompt file (configuration: that needs `spine enrich --all`)."""
     # ENRICH_VERSION is read from this module at call time, so a test can raise it.
     return e is not None and e.content_fp == content_fp and e.enrich_version == ENRICH_VERSION
 
