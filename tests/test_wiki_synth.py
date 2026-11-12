@@ -5,8 +5,9 @@ from string import Template
 import pytest
 
 from spine.enrich.llm import Completion, FakeChatClient
-from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, Dated, PageContent, Rejection, Section,
-                                 Statement, load_page_template, path_of, template_headings)
+from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, Dated, PageContent, PageContext, PageData,
+                                 Rejection, Section, Statement, load_page_template, page_path,
+                                 path_of, render_page, template_headings, validate_page)
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, PAGE_PROMPT_REQUIRED, LLMTally, PageError,
                               PageResultError, PageWriter, PromptFileError, SourceChat,
                               load_wiki_prompt, page_format, validate_page_content)
@@ -15,7 +16,8 @@ from spine.wiki.topics import ChatRecord
 TOPIC = "ai/hermes-agent"
 LENGTH_ERROR = "output cut off (finish_reason=length); raise [enrich] max_output_tokens"
 REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."
-RESERVED = template_headings(load_page_template(DEFAULT_PAGE_TEMPLATE))
+TEMPLATE = load_page_template(DEFAULT_PAGE_TEMPLATE)
+RESERVED = template_headings(TEMPLATE)
 
 
 def _record(ref: str, day: str, title: str = "") -> ChatRecord:
@@ -244,6 +246,19 @@ def test_one_repair_can_save_the_batch():
     assert client.calls[1][0][-1]["content"].startswith("Your reply was not valid: Expecting value")
 
 
+def test_template_headings_are_reserved_in_a_fold():
+    taken = _page("2026/a", sections=[{"heading": "Quellen", "text": "t"}])
+    good = _page("2026/a")
+    client = FakeChatClient([json.dumps(taken), json.dumps(good)])
+    tally = LLMTally()
+    result = PageWriter(client, reserved=("Quellen",)).fold(
+        TOPIC, None, {}, [_chat("2026/a", "2026-01-01")], tally)
+    assert result == _content(good)
+    assert (tally.calls, tally.repairs) == (2, 1)
+    assert client.calls[1][0][-1]["content"] == REPAIR.format(
+        error="sections[0].heading: 'Quellen' is taken by the page template")
+
+
 def test_length_cut_is_a_page_error():
     cut = Completion('{"title": "Herm', "length", 500, 8192)
     message, client, tally = _fold_error([cut], [_chat("2026/a", "2026-01-01")])
@@ -301,12 +316,58 @@ def test_citation_markers_in_text_are_checked():
             ("rejected", [{"option": "K", "reason": "laut [2026/x]", "sources": ["2026/a"]}],
              "rejected[0].reason"),
             ("history", [{"date": "2026-01-01", "text": "[2026/x] neu", "sources": ["2026/b"]}],
-             "history[0].text"),
-            ("title", "Hermes [2026/x]", "title")]:
+             "history[0].text")]:
         assert _invalid(_page("2026/a", **{key: value}), allowed) == (
             f"{where}: '2026/x' is not a source of this page")
-    # Markers of the page's sources are fine anywhere.
+    # Markers of the page's sources are fine in every text.
     validate_page_content(_page("2026/a", overview="[2026/b] und [2026/a]."), allowed, ())
+
+
+def test_source_markers_are_not_allowed_in_title_description_and_headings():
+    # render_page links no marker there; one of the page's own sources is refused too.
+    for override, where in [({"title": "Hermes [2026/a]"}, "title"),
+                            ({"description": "Ein Satz [2026/x]."}, "description"),
+                            ({"sections": [{"heading": "Betrieb [2026/a]", "text": "t"}]},
+                             "sections[0].heading")]:
+        assert _invalid(_page("2026/a", **override)) == f"{where}: no source markers here"
+    # Brackets that are no marker are fine.
+    validate_page_content(_page("2026/a", title="Hermes [Agent]", description="Teil [1/2]."),
+                          ["2026/a"], RESERVED)
+
+
+LINK_ERROR = "no relative links or anchors in the text (cite sources with markers)"
+
+
+def test_relative_links_and_anchors_in_the_text_are_invalid():
+    for override, where in [
+            ({"overview": "Siehe [Notiz](notes/hermes.md)."}, "overview"),
+            ({"overview": "Siehe [oben](#aktueller-stand)."}, "overview"),
+            ({"overview": "Siehe [Web](//example.com/x)."}, "overview"),
+            ({"overview": "Siehe [leer]()."}, "overview"),
+            ({"sections": [{"heading": "B", "text": "Bild: ![b](bild.png)"}]},
+             "sections[0].text"),
+            ({"sections": [{"heading": "B", "text": "[x](< ../chats/2026/a.md >)"}]},
+             "sections[0].text"),
+            ({"state": [{"text": "[x](ftp://host/x)", "sources": ["2026/a"]}]},
+             "state[0].text"),
+            ({"decisions": [{"date": "2026-01-01", "text": "[x](a.md)", "sources": ["2026/a"]}]},
+             "decisions[0].text"),
+            ({"rejected": [{"option": "[K](k.md)", "reason": "r", "sources": ["2026/a"]}]},
+             "rejected[0].option"),
+            ({"rejected": [{"option": "K", "reason": "[r](#r)", "sources": ["2026/a"]}]},
+             "rejected[0].reason"),
+            ({"history": [{"date": "2026-01-01", "text": "[x](x)", "sources": ["2026/a"]}]},
+             "history[0].text"),
+            ({"title": "[Hermes](hermes.md)"}, "title"),
+            ({"sections": [{"heading": "[B](b.md)", "text": "t"}]}, "sections[0].heading")]:
+        assert _invalid(_page("2026/a", **override)) == f"{where}: {LINK_ERROR}"
+    # Web and mail links are fine, and so is a marker before parentheses (render links the
+    # marker, so the parentheses become plain text).
+    validate_page_content(_page("2026/a", overview=(
+        "[Docs](https://example.com/a), [alt](HTTP://example.com), ![b](https://x/b.png), "
+        "[Mail](mailto:a@example.com), [Web]( <https://example.com/b>), "
+        "läuft [2026/a](seit Mai) und [2026/a] (mehr).")),
+        ["2026/a"], RESERVED)
 
 
 @pytest.mark.parametrize("override, message", [
@@ -357,6 +418,11 @@ def test_headings_and_newlines_in_items_are_invalid():
         ({"overview": "# Zweiter Titel"}, "overview: no headings inside the text"),
         ({"overview": "Gut.\n   ### Eingerückt"}, "overview: no headings inside the text"),
         ({"overview": "Gut.\n#\nleer"}, "overview: no headings inside the text"),
+        ({"overview": "Gut.\n#\u00a0Zweiter Titel"}, "overview: no headings inside the text"),
+        ({"sections": [{"heading": "B", "text": "a\n##\u2003Quellen"}]},
+         "sections[0].text: no headings inside the text"),
+        ({"history": [{"date": "2026-01-01", "text": "###\u00a0x", "sources": ["2026/a"]}]},
+         "history[0].text: no headings inside the text"),
         ({"sections": [{"heading": "B", "text": "a\n\n###### tief"}]},
          "sections[0].text: no headings inside the text"),
         ({"state": [{"text": "## Stand", "sources": ["2026/a"]}]},
@@ -386,12 +452,20 @@ def test_headings_and_newlines_in_items_are_invalid():
 
 def test_section_heading_may_not_take_a_template_heading():
     assert "Aktueller Stand" in RESERVED and "Quellen" in RESERVED
-    for heading in ("Aktueller Stand", "quellen", "  Aktueller   stand "):
+    for heading in ("Aktueller Stand", "quellen", "  Aktueller   stand ", "Quellen #",
+                    "Aktueller Stand ##", "Verlauf\u00a0#  "):
         assert _invalid(_page("2026/a", sections=[{"heading": heading, "text": "t"}])) == (
             f"sections[0].heading: {heading!r} is taken by the page template")
     two = [{"heading": "Betrieb", "text": "a"}, {"heading": "BETRIEB", "text": "b"}]
     assert _invalid(_page("2026/a", sections=two)) == (
         "sections[1].heading: 'BETRIEB' repeats sections[0].heading")
+    two = [{"heading": "Betrieb ##", "text": "a"}, {"heading": "betrieb", "text": "b"}]
+    assert _invalid(_page("2026/a", sections=two)) == (
+        "sections[1].heading: 'betrieb' repeats sections[0].heading")
+    # A `#` without a blank before it is part of the heading.
+    validate_page_content(_page("2026/a", sections=[{"heading": "C", "text": "a"},
+                                                    {"heading": "C#", "text": "b"}]),
+                          ["2026/a"], RESERVED)
     assert _invalid(_page("2026/a", sections=[{"heading": " ", "text": "t"}])) == (
         "sections[0].heading: must not be empty")
     assert _invalid(_page("2026/a", sections=[{"heading": "x" * 201, "text": "t"}])) == (
@@ -467,3 +541,47 @@ def test_shipped_page_prompt_uses_only_language():
     text = DEFAULT_PAGE_PROMPT.read_text(encoding="utf-8")
     assert set(Template(text).get_identifiers()) == {"language"}
     assert load_wiki_prompt(DEFAULT_PAGE_PROMPT, required=PAGE_PROMPT_REQUIRED) == text
+
+
+# --- valid content renders a valid page ---
+
+def _findings(data: dict) -> list[str]:
+    """What validate_page finds on the page rendered from `data`, taken as it is (unchecked)."""
+    refs = ("2026/a", "2026/b")
+    page = PageData(TOPIC, _content(data), {ref: "fp" for ref in refs}, "2026-11-13", "new", 0)
+    ctx = PageContext("topic", None, (), (), (),
+                      {ref: _record(ref, f"2026-01-0{i}") for i, ref in enumerate(refs, 1)})
+    exists = {path_of(ref) for ref in refs}.__contains__
+    return validate_page(render_page(page, ctx, TEMPLATE), RESERVED, exists, page_path(TOPIC))
+
+
+@pytest.mark.parametrize("override", [
+    {"overview": "Gut.\n#\u00a0Zweiter Titel"},
+    {"sections": [{"heading": "B", "text": "a\n##\u2003Quellen"}]},
+    {"sections": [{"heading": "Quellen #", "text": "t"}]},
+    {"sections": [{"heading": "Aktueller Stand ##", "text": "t"}]},
+    {"sections": [{"heading": "B", "text": "```\ncode"}]},
+    {"overview": "Siehe [Notiz](notes/hermes.md)."},
+    {"overview": "Siehe [dort](#nirgends)."},
+    {"state": [{"text": "![b](bild.png)", "sources": ["2026/a"]}]},
+    {"title": "[Hermes](hermes.md)"},
+    {"sections": [{"heading": "[B](b.md)", "text": "t"}]},
+])
+def test_what_would_break_the_rendered_page_is_rejected(override):
+    data = _page("2026/a", **override)
+    assert _findings(data)
+    with pytest.raises(PageResultError):
+        validate_page_content(data, ["2026/a", "2026/b"], RESERVED)
+
+
+def test_accepted_edge_cases_render_a_valid_page():
+    data = _page("2026/a", "2026/b",
+                 title="C# und #hashtags",
+                 overview=("Gut [2026/a] [2026/b].\n\n[Docs](https://example.com/a) und "
+                           "[Mail](mailto:a@example.com); [2026/a](seit Mai).\n\n```\nx\n```"),
+                 sections=[{"heading": "C", "text": "a [2026/b]"},
+                           {"heading": "C#", "text": "~~~\nb\n~~~"},
+                           {"heading": "Quellen der Daten", "text": "c"}])
+    content = validate_page_content(data, ["2026/a", "2026/b"], RESERVED)
+    assert content.title == "C# und #hashtags"
+    assert _findings(data) == []

@@ -35,8 +35,17 @@ LENGTH_ERROR = "output cut off (finish_reason=length); raise [enrich] max_output
 
 # At most one fence around the whole reply: ``` or ```json.
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
-# A line that Markdown (or the knowledge-proxy) could read as an ATX heading.
-_HEADING_LINE = re.compile(r"^ {0,3}#{1,6}(?:[ \t]|$)", re.MULTILINE)
+# A line that Markdown or pagefile's reader (any blank after the `#`s, NBSP included) could take
+# for an ATX heading.
+_HEADING_LINE = re.compile(r"^ {0,3}#{1,6}(?:[^\S\n]|$)", re.MULTILINE)
+# A section heading as pagefile reads it back from its `## ` line: a closing run of `#` after a
+# blank is not part of it.
+_CLOSED = re.compile(r"(.+?)(?:\s+#+)?\s*")
+# A Markdown link or image: `](` and its target. Wider than pagefile's reader (no escapes, no
+# closing parenthesis needed), so nothing it would check gets through.
+_LINK = re.compile(r"\]\(\s*<?([^)\s>]*)")
+# The link targets a page may have: the web and mail. Files and anchors are left to the code.
+_WEB = ("http://", "https://", "mailto:")
 # A line that opens or closes a code block, as pagefile reads it.
 _CODE_FENCE = re.compile(r"\s{0,3}(```|~~~)")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -141,13 +150,17 @@ def validate_page_content(data: object, allowed: Collection[str],
       character or is longer than MAX_LINE characters; an entry's text that is not one line or
       has a control character; `overview` or a section text with a control character other than
       line end and tab;
-    - a line of `overview`, a section text or an entry that starts like a heading (`## `), or a
-      code block left open;
-    - an empty `sources` list, a ref in it or a marker `[ref]` in any text that is not in
-      `allowed`;
+    - a line of `overview`, a section text or an entry that starts like a heading (`## `, any
+      blank after the `#`s), or a code block left open;
+    - a link or image in any text whose target is not `http://`, `https://` or `mailto:`
+      (a file, an anchor `#…`);
+    - an empty `sources` list, a ref in it or a marker `[ref]` in any other text that is not in
+      `allowed`; any marker in `title`, `description` or a section heading;
     - a date that is no `YYYY-MM-DD`;
-    - a section heading used twice or taken by the template (case and blanks ignored).
-    `data` is not changed."""
+    - a section heading used twice or taken by the template, compared as pagefile reads it back
+      (blanks made one, a closing run of `#` dropped) and ignoring case.
+    So valid content always renders into a page that pagefile.validate_page accepts. `data` is
+    not changed."""
     if not isinstance(data, dict):
         raise PageResultError("page: not a JSON object")
     check = _Check(frozenset(allowed))
@@ -318,8 +331,9 @@ class _Check:
         self._allowed = allowed
 
     def line(self, value, where: str) -> str:
-        """A title, description or heading: one line, not empty, at most MAX_LINE characters."""
-        text = self._text(value, where)
+        """A title, description or heading: one line, not empty, at most MAX_LINE characters,
+        no source marker (render_page links none there)."""
+        text = self._text(value, where, cite=False)
         if not text.strip():
             raise PageResultError(f"{where}: must not be empty")
         self._single_line(text, where)
@@ -352,13 +366,23 @@ class _Check:
             self._ref(ref, where)
         return tuple(dict.fromkeys(refs))
 
-    def _text(self, value, where: str) -> str:
-        """A string whose markers all cite `allowed`."""
+    def _text(self, value, where: str, *, cite: bool = True) -> str:
+        """A string without links other than to the web or mail, whose markers all cite
+        `allowed` (`cite`) or that has no marker at all."""
         if not isinstance(value, str):
             raise PageResultError(f"{where}: must be a string")
         if _SURROGATE.search(value):
             raise PageResultError(f"{where}: lone surrogates are not allowed")
-        for ref in CITE.findall(value):
+        # render_page turns every marker into a link of its own, so brackets around it or
+        # parentheses after it cannot make a link with it.
+        for target in _LINK.findall(CITE.sub(" ", value)):
+            if not target.lower().startswith(_WEB):
+                raise PageResultError(f"{where}: no relative links or anchors in the text "
+                                      f"(cite sources with markers)")
+        refs = CITE.findall(value)
+        if refs and not cite:
+            raise PageResultError(f"{where}: no source markers here")
+        for ref in refs:
             self._ref(ref, where)
         return value
 
@@ -402,8 +426,11 @@ def _date(value, where: str) -> str:
 
 
 def _heading_key(heading: str) -> str:
-    """A heading as compared with others: blanks made one, case ignored."""
-    return " ".join(heading.split()).casefold()
+    """A heading as compared with others: as pagefile reads it from the page (on one line,
+    without a closing run of `#`), case ignored."""
+    line = " ".join(heading.split())
+    match = _CLOSED.fullmatch(line)
+    return (match.group(1) if match else line).casefold()
 
 
 def _one_line(s: str) -> str:

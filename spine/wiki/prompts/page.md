@@ -17,11 +17,14 @@ Rules:
 - A later chat supersedes an earlier one, unless what it proposes was explicitly rejected. What is
   superseded leaves the current state and the decisions and goes into the history.
 - Use only what the summaries say. Invent nothing; leave out what is unclear.
+- A chat may be about more than this topic: take from each chat only what concerns this topic;
+  its labels say why it is here.
 - Every statement carries its sources. A source is a ref in square brackets, such as
   [2026/hermes-c80d2500]. In overview and section texts put the markers right after the statement
   they support; in state, decisions, rejected and history list the refs in the entry's sources
   (at least one). Only the refs of the sources already on the page and of the new chats exist;
-  any other ref makes the page invalid.
+  any other ref makes the page invalid. No markers in title, description or headings. Link only
+  to the web (https://…); never link to files or anchors, cite with markers instead.
 - title: the name of the topic, a few words. description: one sentence, at most 200 characters.
 - overview: two to four sentences for a small topic, up to three paragraphs for a large one.
 - sections: the aspects of the topic (such as setup, operation, problems), each with a short
