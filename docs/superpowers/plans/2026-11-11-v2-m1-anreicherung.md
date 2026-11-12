@@ -1002,6 +1002,78 @@ git commit -m "feat(cli): spine enrich and --enrich replace the tagger"
 
 ---
 
+### Task 10: Prompts und Schätzverhältnis als Konfiguration (Nachtrag 2026-11-12)
+
+**Warum (Entscheidung des Nutzers, 2026-11-12, während des Tors):** Was später optimiert wird,
+gehört in die Konfiguration, nicht in den Code. Wechselt das LLM oder setzt ein Team andere
+Schwerpunkte in der Zusammenfassung (etwa „welcher Kunde war betroffen“), darf das keine
+Code-Änderung brauchen. Die Token-Grenzen stehen schon in `[enrich]`; im Code standen noch die
+Prompt-Texte und `CHARS_PER_TOKEN`. Gewählt wurde Variante A von drei:
+- **A (gewählt):** Prompt-Dateien, auf die `[enrich]` zeigt, mit mitgelieferten Vorgaben. Eine
+  geänderte Prompt-Datei macht Anreicherungen nicht von selbst veraltet; wie bei Modell, Sprache
+  und Bereichsliste folgen ausdrücklich `spine enrich --all` und `spine sync --replay --sink NAME`.
+- Verworfen B: ein Hash der Prompt-Dateien in jeder Anreicherung, der sie automatisch veralten
+  lässt. Schon ein Tippfehler-Fix löste still eine Neu-Anreicherung aller Chats aus (6–9 Mio.
+  Tokens) und bräche mit der Regel für die übrigen Einstellungen.
+- Verworfen C (vorerst): frei konfigurierbare Felder im Ergebnis-Schema. Wiki und Prüfung hängen an
+  den festen Feldern; „welcher Kunde“ lässt sich über den Prompt in Zusammenfassung und
+  Entscheidungen bringen. Eigene Felder erst, wenn ein Team sie braucht (Projekt 2).
+
+**Files:**
+- Create: `spine/enrich/prompts/enrich.md`, `spine/enrich/prompts/merge.md` (die heutigen Texte
+  von `SYSTEM` und `MERGE_SYSTEM`, mit `$language`/`$areas` statt `{language}`/`{areas}`)
+- Modify: `spine/enrich/enricher.py`, `spine/config.py`, `spine/cli.py` (`_enrich_setup`),
+  `spine/enrich/schema.py` (Kommentar zu `ENRICH_VERSION`), `pyproject.toml` (package-data),
+  `spine.toml.example`, `README.md` (Abschnitt „Enrichment (optional)“), `docs/architecture.md`
+- Test: `tests/test_enrich_enricher.py`, `tests/test_config.py`, `tests/test_cli_enrich.py`
+
+**Interfaces:**
+- Platzhalter nach `string.Template`: `$language` und `$areas` (bzw. `${…}`), `$$` für ein `$`.
+  So stören geschweifte Klammern in JSON-Beispielen eines Prompts nicht. `$areas` ist Pflicht,
+  `$language` optional; andere Platzhalter sind ein Fehler.
+- In `spine/enrich/enricher.py`:
+  - `class PromptError(ValueError)`
+  - `DEFAULT_PROMPT`, `DEFAULT_MERGE_PROMPT`: Pfade der mitgelieferten Dateien
+    (`Path(__file__).parent / "prompts" / …`)
+  - `load_prompt(path) -> str`: liest UTF-8, prüft die Platzhalter
+    (`Template.is_valid()`, `get_identifiers()`). `OSError`/`UnicodeDecodeError` gehen unverändert
+    nach oben. Fehler, wörtlich:
+    - `f"{path}: invalid placeholder (use $language, $areas; $$ for a literal $)"`
+    - `f"{path}: unknown placeholder(s): {', '.join(sorted(unknown))}; allowed: $areas, $language"`
+    - `f"{path}: $areas is missing (the model must see the area list)"`
+  - `Enricher(client, areas, *, language="German", max_input_tokens=100_000, chars_per_token=3.0, prompt: str | None = None, merge_prompt: str | None = None)`:
+    `None` heißt mitgelieferte Vorgabe. Budget = `int(max_input_tokens * chars_per_token)`.
+    `SYSTEM`, `MERGE_SYSTEM` und `CHARS_PER_TOKEN` entfallen.
+- In `spine/config.py`: `EnrichConfig.prompt: str | None = None`, `merge_prompt: str | None = None`
+  (Pfade, am Verzeichnis der Config verankert wie `areas`), `chars_per_token: float = 3.0`.
+  Fehler: `f"[enrich] {key} must be a non-empty string"` für die Pfade,
+  `"[enrich] chars_per_token must be a positive number"`.
+- In `spine/cli.py`, `_enrich_setup`: liest beide Prompts vor jedem LLM-Aufruf. Fehler (rc 2,
+  nichts angereichert): `f"{cmd}: the [enrich] prompt {path!r} cannot be read ({reason})"` und
+  `f"{cmd}: the [enrich] prompt is invalid: {exc}"`.
+- Die mitgelieferten Vorgaben ergeben byte-gleich dieselben Systemnachrichten wie bisher. Deshalb
+  bleibt `ENRICH_VERSION = 1`, und die Anreicherungen aus dem Tor bleiben aktuell. Der Kommentar
+  zu `ENRICH_VERSION` sagt: Sie deckt ab, was der Code bestimmt (Schema, Aufbau der Nachrichten,
+  Zweigwahl, Prüfung). Geänderte Prompt-Dateien verlangen `spine enrich --all`.
+- `PART_HINT` und `REPAIR` bleiben im Code (Mechanik, keine Schwerpunkte).
+- README, Abschnitt „Enrichment (optional)“: die neuen Schlüssel; Prompt anpassen heißt die
+  Vorgabe kopieren, `prompt = "…"` setzen, dann `spine enrich --all` und Replay. Dazu ein Satz aus
+  dem Tor: Scheitert ein Chat bei `spine enrich --all`, behält er sein bisheriges Ergebnis, und das
+  gilt weiter als aktuell; die IDs aus den `FAILED`-Zeilen dann erneut mit `--all` anreichern.
+
+- [ ] **Step 1: Write the failing tests** (Auswahl):
+  - Die Vorgaben rendern byte-gleich zu den bisherigen Texten (einmalig gegen eine Kopie der alten
+    Konstanten im Test geprüft).
+  - Eine eigene Prompt-Datei wird mit eingesetzten Platzhaltern als Systemnachricht verschickt;
+    `$$` wird zu `$`; JSON-Klammern bleiben stehen.
+  - Unbekannter Platzhalter, ungültiger Platzhalter und fehlendes `$areas` ergeben die Fehler oben;
+    über die CLI rc 2 ohne LLM-Aufruf. Eine unlesbare Prompt-Datei ebenso.
+  - `chars_per_token` steuert das Aufteilen; Konfigurationsfehler für `0`, `-1`, `true`, `"x"`.
+- [ ] **Step 2–4:** fehlschlagen sehen, umsetzen, volle Suite grün.
+- [ ] **Step 5: Commit** `feat(enrich): prompts and chars_per_token come from the configuration`
+
+---
+
 ### Task 9: Tor von M1 gegen echte Daten
 
 Keine neue Produktivlogik. Nachweis des Tors aus Spec §5.9, Zeile M1: JSON verlässlich, eine
