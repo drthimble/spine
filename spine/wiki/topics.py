@@ -291,13 +291,15 @@ class Rules:
     """The thresholds of the topic model, set at the wiki sink. A topic is promoted at
     `promote_chats` chats over at least `promote_days` days, and dormant when its last chat lies
     more than `dormant_days` days back. The vocabulary takes every topic with at least
-    `vocabulary_chats` chats. A merge is suggested from a share of `merge_overlap` common chats.
-    `review_limit` caps each section of review.md."""
+    `vocabulary_chats` chats. A merge is suggested from a share of `merge_overlap` common chats,
+    and only from `merge_min_shared` of them (small topics overlap easily). `review_limit` caps
+    each section of review.md."""
     promote_chats: int = 3
     promote_days: int = 14
     dormant_days: int = 182
     vocabulary_chats: int = 2
     merge_overlap: float = 0.6
+    merge_min_shared: int = 5
     review_limit: int = 30
 
 
@@ -339,9 +341,9 @@ def build_model(chats: Sequence[ChatRecord], topics: TopicsFile, mapping: Mappin
     date of the first of its chats, in order, at which it has `promote_chats` chats and lies
     `promote_days` days after the first; a promoted topic whose last chat lies more than
     `dormant_days` days before `today` (YYYY-MM-DD) is dormant. A merge is suggested for two
-    promoted or dormant topics, neither the parent of the other, whose common chats make at least
-    `merge_overlap` of the smaller one's. Topics with chats group by their path without the area;
-    a group of more than one is a same-path entry."""
+    promoted or dormant topics, neither the parent of the other, with at least `merge_min_shared`
+    common chats that make at least `merge_overlap` of the smaller one's. Topics with chats group
+    by their path without the area; a group of more than one is a same-path entry."""
     assignments = assign_labels(chats, topics, mapping)
     ids = set(topics.entries) | {assignment.topic for assignment in assignments.values()}
     ids |= {parent for parent in map(_parent, ids) if parent is not None}
@@ -417,7 +419,7 @@ def _merges(topics: Iterable[Topic], rules: Rules) -> tuple[tuple[str, str, int,
                 continue
             shared = len(chats[a.id] & chats[b.id])
             ratio = shared / min(len(a.chats), len(b.chats))
-            if ratio >= rules.merge_overlap:
+            if shared >= rules.merge_min_shared and ratio >= rules.merge_overlap:
                 found.append((a.id, b.id, shared, ratio))
     return tuple(sorted(found, key=lambda merge: (-merge[3], merge[0], merge[1])))
 

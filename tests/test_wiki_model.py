@@ -125,7 +125,9 @@ def test_merge_suggested_for_overlapping_topics():
                    ("ai/x", "homelab/y", "garden/z"), ("ai/x", "homelab/y", "garden/z"),
                    ("ai/x", "homelab/y"), ("homelab/y", "web/w"), ("homelab/y", "web/w"),
                    ("web/w",), ("web/w",))
-    model = build_model(chats, TopicsFile({}), {}, Rules(), "2026-06-15")
+    # From 3 shared chats on, so that the share alone decides here.
+    rules = Rules(merge_min_shared=3)
+    model = build_model(chats, TopicsFile({}), {}, rules, "2026-06-15")
     assert {i: t.status for i, t in model.topics.items()} == {
         "ai/x": "topic", "garden/z": "topic", "homelab/y": "topic", "web/v": "candidate",
         "web/w": "topic"}
@@ -137,19 +139,35 @@ def test_merge_suggested_for_overlapping_topics():
         ("garden/z", "homelab/y", 3, 0.75),
     )
     # Dormant topics count as well.
-    model = build_model(chats, TopicsFile({}), {}, Rules(), "2027-06-01")
+    model = build_model(chats, TopicsFile({}), {}, rules, "2027-06-01")
     assert {t.status for t in model.topics.values()} == {"dormant", "candidate"}
     assert [m[:2] for m in model.merges] == [
         ("ai/x", "garden/z"), ("ai/x", "homelab/y"), ("garden/z", "homelab/y")]
 
 
-def test_no_merge_between_parent_and_subtopic():
-    chats = spaced(*[("ai/x/a", "ai/x/b")] * 4)
+def test_merge_needs_a_minimum_of_shared_chats():
+    # Two topics with the same 4 chats: all of the smaller one's, but fewer than 5 shared chats.
+    chats = spaced(*[("ai/x", "homelab/y")] * 4)
     model = build_model(chats, TopicsFile({}), {}, Rules(), "2026-06-01")
     assert {i: (t.status, len(t.chats)) for i, t in model.topics.items()} == {
-        "ai/x": ("topic", 4), "ai/x/a": ("topic", 4), "ai/x/b": ("topic", 4)}
+        "ai/x": ("topic", 4), "homelab/y": ("topic", 4)}
+    assert model.merges == ()
+    rules = Rules(merge_min_shared=4)
+    assert build_model(chats, TopicsFile({}), {}, rules, "2026-06-01").merges == (
+        ("ai/x", "homelab/y", 4, 1.0),)
+    # A fifth shared chat is enough at the default.
+    chats = spaced(*[("ai/x", "homelab/y")] * 5)
+    assert build_model(chats, TopicsFile({}), {}, Rules(), "2026-06-01").merges == (
+        ("ai/x", "homelab/y", 5, 1.0),)
+
+
+def test_no_merge_between_parent_and_subtopic():
+    chats = spaced(*[("ai/x/a", "ai/x/b")] * 5)
+    model = build_model(chats, TopicsFile({}), {}, Rules(), "2026-06-01")
+    assert {i: (t.status, len(t.chats)) for i, t in model.topics.items()} == {
+        "ai/x": ("topic", 5), "ai/x/a": ("topic", 5), "ai/x/b": ("topic", 5)}
     # ai/x shares every chat with both subtopics; only the two siblings are suggested.
-    assert model.merges == (("ai/x/a", "ai/x/b", 4, 1.0),)
+    assert model.merges == (("ai/x/a", "ai/x/b", 5, 1.0),)
 
 
 def test_rules_come_from_the_arguments():
@@ -158,14 +176,14 @@ def test_rules_come_from_the_arguments():
              record("c:3", "2026-05-01T10:00:00Z", "homelab/y")]
     assert build_model(chats, TopicsFile({}), {}, Rules(), "2026-05-11").topics[
         "ai/x"].status == "candidate"
-    rules = Rules(promote_chats=2, promote_days=0)
+    rules = Rules(promote_chats=2, promote_days=0, merge_min_shared=1)
     model = build_model(chats, TopicsFile({}), {}, rules, "2026-05-11")
     t = model.topics["ai/x"]
     assert (t.status, t.promoted_on) == ("topic", "2026-05-01")
     # 1 of 2 shared: 0.5 is below the default overlap ...
     assert model.merges == ()
     # ... and enough for a lower one.
-    rules = Rules(promote_chats=2, promote_days=0, merge_overlap=0.5)
+    rules = Rules(promote_chats=2, promote_days=0, merge_overlap=0.5, merge_min_shared=1)
     assert build_model(chats, TopicsFile({}), {}, rules, "2026-05-11").merges == (
         ("ai/x", "homelab/y", 1, 0.5),)
     rules = Rules(promote_chats=2, promote_days=0, dormant_days=9)

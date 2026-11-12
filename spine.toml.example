@@ -129,6 +129,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # dormant_days     = 182                  # a topic without a chat for longer turns dormant
 # vocabulary_chats = 2                    # topics with this many chats go into the vocabulary
 # merge_overlap    = 0.6                  # suggest a merge from this share of shared chats (above 0, at most 1)
+# merge_min_shared = 5                    # ... and only from this many shared chats
 # review_limit     = 30                   # lines per section of _meta/review.md
 
 # Optional: LLM enrichment. One call per chat (the whole chat, one model) against an

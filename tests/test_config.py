@@ -299,8 +299,9 @@ def test_with_author_without_top_level_author_is_an_error(tmp_path):  # Review F
 # --- unknown keys are an error: a misspelled key must not silently change what a sink does ---
 
 _SINK_VALID = ("api_key, approval, async_sources, bank, base_url, chat_template, dormant_days, "
-               "include_untagged, merge_overlap, name, promote_chats, promote_days, provider, "
-               "repo, review_limit, tags, timeout, vocabulary_chats, with_author")
+               "include_untagged, merge_min_shared, merge_overlap, name, promote_chats, "
+               "promote_days, provider, repo, review_limit, tags, timeout, vocabulary_chats, "
+               "with_author")
 
 
 def test_misspelled_approval_in_a_sink_is_an_error(tmp_path):
@@ -372,7 +373,8 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     assert (wiki.provider, wiki.repo, wiki.chat_template) == (
         "wiki", str(Path.home() / "wiki"), str(tmp_path / "chat-template.md"))
     assert wiki.wiki_rules == {"promote_chats": 3, "promote_days": 14, "dormant_days": 182,
-                               "vocabulary_chats": 2, "merge_overlap": 0.6, "review_limit": 30}
+                               "vocabulary_chats": 2, "merge_overlap": 0.6,
+                               "merge_min_shared": 5, "review_limit": 30}
     from spine.wiki.topics import Rules
     assert Rules(**wiki.wiki_rules) == Rules()          # the example documents the defaults
     e = cfg.enrich
@@ -434,12 +436,13 @@ def test_wiki_sink_parses_repo_template_and_rules(tmp_path):
     p = _write(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki-repo"\n'
                          'chat_template = "~/chat.md"\npromote_chats = 4\npromote_days = 0\n'
                          'dormant_days = 90\nvocabulary_chats = 1\nmerge_overlap = 1\n'
-                         'review_limit = 10\n')
+                         'merge_min_shared = 2\nreview_limit = 10\n')
     sink = load_config(p).sinks["wiki"]
     assert sink.repo == str(tmp_path / "wiki-repo")             # relative: next to the config
     assert sink.chat_template == str(Path.home() / "chat.md")   # ~ expanded, not anchored
     assert sink.wiki_rules == {"promote_chats": 4, "promote_days": 0, "dormant_days": 90,
-                               "vocabulary_chats": 1, "merge_overlap": 1.0, "review_limit": 10}
+                               "vocabulary_chats": 1, "merge_overlap": 1.0,
+                               "merge_min_shared": 2, "review_limit": 10}
     assert type(sink.wiki_rules["merge_overlap"]) is float      # TOML int 1 -> 1.0
 
     # Only the thresholds given; an absolute path is kept.
@@ -473,7 +476,7 @@ def test_wiki_rule_errors(tmp_path):
             == "[[sink]] 'wiki': merge_overlap must be a number above 0 and at most 1")
     assert (error("promote_days = -1\n")
             == "[[sink]] 'wiki': promote_days must be a non-negative integer")
-    for key in ("promote_chats", "vocabulary_chats", "review_limit"):
+    for key in ("promote_chats", "vocabulary_chats", "merge_min_shared", "review_limit"):
         for bad in ("0", "-2", "1.5", "true", '"3"'):
             assert error(f"{key} = {bad}\n") == f"[[sink]] 'wiki': {key} must be a positive integer"
     for key in ("promote_days", "dormant_days"):
@@ -489,11 +492,11 @@ def test_wiki_rule_errors(tmp_path):
             assert (error(f"{key} = {bad}\n")
                     == f"[[sink]] 'wiki': {key} must be a non-empty string")
     # The smallest and largest legal values load.
-    sink = load_config(_write(tmp_path, '[[sink]]\nname = "wiki"\npromote_chats = 1\n'
-                                        'promote_days = 0\ndormant_days = 0\n'
-                                        'merge_overlap = 1e-9\n')).sinks["wiki"]
+    text = ('[[sink]]\nname = "wiki"\npromote_chats = 1\npromote_days = 0\ndormant_days = 0\n'
+            'merge_overlap = 1e-9\nmerge_min_shared = 1\n')
+    sink = load_config(_write(tmp_path, text)).sinks["wiki"]
     assert sink.wiki_rules == {"promote_chats": 1, "promote_days": 0, "dormant_days": 0,
-                               "merge_overlap": 1e-9}
+                               "merge_overlap": 1e-9, "merge_min_shared": 1}
 
 
 def test_second_wiki_sink_is_an_error(tmp_path):

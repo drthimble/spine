@@ -81,13 +81,14 @@ _KNOWLEDGE_KEYS = frozenset({"path", "format"})
 _SINK_KEYS = frozenset({"name", "provider", "base_url", "bank", "api_key", "async_sources",
                         "timeout", "tags", "include_untagged", "approval", "with_author",
                         "repo", "chat_template", "promote_chats", "promote_days", "dormant_days",
-                        "vocabulary_chats", "merge_overlap", "review_limit"})
+                        "vocabulary_chats", "merge_overlap", "merge_min_shared",
+                        "review_limit"})
 # The wiki's thresholds (keywords of spine.wiki.topics.Rules), in its order. Those in
 # _WIKI_POSITIVE are integers of at least 1, merge_overlap a number in (0, 1], the rest integers
 # of at least 0.
-_WIKI_POSITIVE = ("promote_chats", "vocabulary_chats", "review_limit")
+_WIKI_POSITIVE = ("promote_chats", "vocabulary_chats", "merge_min_shared", "review_limit")
 _WIKI_RULES = ("promote_chats", "promote_days", "dormant_days", "vocabulary_chats",
-               "merge_overlap", "review_limit")
+               "merge_overlap", "merge_min_shared", "review_limit")
 _ENRICH_KEYS = frozenset({"base_url", "model", "areas", "provider", "api_key", "language",
                           "max_input_tokens", "max_output_tokens", "timeout", "extra_body",
                           "prompt", "merge_prompt", "chars_per_token"})

@@ -162,7 +162,8 @@ of shared chats and "Unreadable chat files" by path, and their lines carry no da
 - **Mapped by path without area** — labels placed by rule 4 (another area, the same path);
 - **Same path in several areas** — topics in different areas with the same rest of the path;
   merge them in `topics.toml` if they mean one thing;
-- **Merge?** — two promoted topics sharing at least `merge_overlap` of the smaller one's chats;
+- **Merge?** — two promoted topics sharing at least `merge_min_shared` chats and at least
+  `merge_overlap` of the smaller one's chats;
 - **New candidates (2+ chats)** — candidates by the day they reached their second chat;
 - **Dormant** — topics without a chat for more than `dormant_days` days;
 - **Unreadable chat files** — every one, with the reason (no cap).
@@ -177,7 +178,8 @@ Set at the wiki's `[[sink]]`; the defaults:
 | `promote_days` | 14 | … spread over at least this many days |
 | `dormant_days` | 182 | a topic whose last chat lies more days back is dormant (it stays in the index) |
 | `vocabulary_chats` | 2 | a topic with at least this many chats goes into the vocabulary |
-| `merge_overlap` | 0.6 | a merge is suggested from this share of shared chats (above 0, at most 1) |
+| `merge_overlap` | 0.6 | a merge is suggested from this share of shared chats (above 0, at most 1) … |
+| `merge_min_shared` | 5 | … and only from this many shared chats |
 | `review_limit` | 30 | lines per section of `review.md` |
 
 ## The vocabulary for the enrichment

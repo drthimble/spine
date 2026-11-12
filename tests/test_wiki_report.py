@@ -194,11 +194,12 @@ def test_index_link_text_cannot_become_html_or_code():
 
 def test_review_sections_in_order_with_counts():
     chats = review_chats()
-    model = build_model(chats, TOPICS, {}, Rules(), TODAY)
+    rules = Rules(merge_min_shared=3)            # ai/z and homelab/x share 3 chats
+    model = build_model(chats, TOPICS, {}, rules, TODAY)
     unreadable = [("chats/2026/bad.md", "no front matter")]
     # A candidate is dated by its second chat, the day it became one, so web/late comes first;
     # a dormant topic by its first dormant day, 183 days after its last chat.
-    assert render_review(model, chats, unreadable, Rules()) == (
+    assert render_review(model, chats, unreadable, rules) == (
         "# Review\n"
         "\n"
         "Latest chat 2026-05-14. Corrections go into _meta/topics.toml; it always wins.\n"
