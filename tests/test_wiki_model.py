@@ -64,22 +64,24 @@ def test_same_path_groups_topics_across_areas():
     # Pinned in the mapping, so none joins another by its path.
     pinned = {label: label for label in ("ai/x", "homelab/x", "garden/x", "ai/y", "homelab/y")}
     chats = [record("c:1", "2026-05-03", "ai/x"), record("c:2", "2026-05-01", "homelab/x"),
-             record("c:3", "2026-05-02", "garden/x"), record("c:4", "2026-04-10", "homelab/y"),
+             record("c:3", "2026-05-02", "garden/x"), record("c:4", "2026-05-10", "homelab/y"),
              record("c:5", "2026-04-01", "ai/y"), record("c:6", "2026-04-20", "ai/z")]
     # web/x is listed but has no chat: it is in no group.
     model = build_model(chats, parse_topics('[topics."web/x"]\n'), pinned, Rules(), "2026-06-01")
-    # One group per rest with more than one topic, with the earliest first; newest first.
+    # One group per rest with more than one topic, dated by the newest first date among them
+    # (when the group last gained a member); newest first. y formed last, though ai/y is the
+    # oldest topic of all.
     assert model.same_path == (
-        ("x", ("ai/x", "garden/x", "homelab/x"), "2026-05-01"),
-        ("y", ("ai/y", "homelab/y"), "2026-04-01"),
+        ("y", ("ai/y", "homelab/y"), "2026-05-10"),
+        ("x", ("ai/x", "garden/x", "homelab/x"), "2026-05-03"),
     )
     # The rest is all of the path after the area, also for subtopics.
     chats = [record("c:1", "2026-05-01", "ai/x/s"), record("c:2", "2026-05-02", "homelab/x/s")]
     model = build_model(chats, TopicsFile({}), {"homelab/x/s": "homelab/x/s"}, Rules(),
                         "2026-06-01")
     assert model.same_path == (
-        ("x", ("ai/x", "homelab/x"), "2026-05-01"),
-        ("x/s", ("ai/x/s", "homelab/x/s"), "2026-05-01"),
+        ("x", ("ai/x", "homelab/x"), "2026-05-02"),
+        ("x/s", ("ai/x/s", "homelab/x/s"), "2026-05-02"),
     )
 
 

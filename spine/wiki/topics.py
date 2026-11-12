@@ -321,8 +321,8 @@ class Topic:
 @dataclass(frozen=True)
 class TopicModel:
     """The topics of a wiki by id, sorted; the assignment of every label (see assign_labels);
-    the topics with the same path in several areas as (rest of the path, ids, earliest first
-    date), newest first; and the merge suggestions as (a, b, shared chats, ratio), highest ratio
+    the topics with the same path in several areas as (rest of the path, ids, newest first date
+    among them), newest first; and the merge suggestions as (a, b, shared chats, ratio), highest ratio
     first."""
     topics: dict[str, Topic]
     assignments: dict[str, Assignment]
@@ -391,13 +391,14 @@ def _topic(topic_id: str, chats: Iterable[ChatRecord], listed: bool, rules: Rule
 
 def _same_path(topics: Iterable[Topic]) -> tuple[tuple[str, tuple[str, ...], str], ...]:
     """The groups of topics with chats that share their path without the area, as (rest, ids,
-    earliest first date); the newest group first, then by rest."""
+    newest first date among them, i.e. when the group last gained a member); the newest group
+    first, then by rest."""
     groups: dict[str, list[Topic]] = {}
     for topic in topics:
         if topic.chats:
             groups.setdefault(topic.id.split("/", 1)[1], []).append(topic)
     found = sorted((rest, tuple(sorted(topic.id for topic in group)),
-                    min(topic.first for topic in group))
+                    max(topic.first for topic in group))
                    for rest, group in groups.items() if len(group) > 1)
     return tuple(sorted(found, key=lambda entry: entry[2], reverse=True))
 
