@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from string import Template
 from typing import Any
@@ -112,8 +113,10 @@ def read_front_matter(text: str) -> dict:
     that, `[a, b]` is a list of the unquoted items and anything else the text as a string, so
     YAML-style hand edits stay readable. Raises FrontMatterError, naming the key or label, on no
     front matter, a line that is no `key: value`, a missing `chat_id`, `chat_date`,
-    `content_fingerprint` or `topics`, one of these (or `title`) that is no string, `topics`
-    that is no list of strings, or a label that does not normalise to a topic path."""
+    `content_fingerprint` or `topics`, one of these (or `title`) that is no string, a
+    `chat_date` whose first 10 characters are no ISO date (the topic model counts days between
+    chat dates), `topics` that is no list of strings, or a label that does not normalise to a
+    topic path."""
     lines = text.split("\n")
     end = next((i for i, line in enumerate(lines) if i and line.rstrip() == "---"), None)
     if lines[0].rstrip() != "---" or end is None:
@@ -132,6 +135,10 @@ def read_front_matter(text: str) -> dict:
     for key in _STRINGS:
         if key in front and not isinstance(front[key], str):
             raise FrontMatterError(f"{key}: must be a string")
+    try:
+        date.fromisoformat(front["chat_date"][:10])
+    except ValueError:
+        raise FrontMatterError("chat_date: not an ISO date") from None
     topics = front["topics"]
     if not isinstance(topics, list) or not all(isinstance(label, str) for label in topics):
         raise FrontMatterError("topics: must be a list of strings")

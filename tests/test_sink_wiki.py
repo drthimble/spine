@@ -225,6 +225,28 @@ def test_unreadable_existing_file_is_not_overwritten(wiki):
     assert wiki.cursor.failures_get("wiki", wiki.sink.namespace) == {doc}
 
 
+def test_existing_file_with_a_bad_chat_date_fails_loudly_and_is_not_overwritten(wiki):
+    """A chat_date broken by hand makes the file unreadable: the chat fails, the file stays, the
+    run's finish still writes the review (the date never reaches the topic model)."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    (item,) = wiki.sink.render_chat(doc, wiki.log.events_for_document(doc))
+    broken = item.text.replace('chat_date: "2026-06-06T00:00:00+00:00"',
+                               'chat_date: "06.06.2026"')
+    assert broken != item.text
+    (wiki.repo / item.path).parent.mkdir(parents=True)
+    (wiki.repo / item.path).write_text(broken, encoding="utf-8")
+
+    summary = wiki.runner.sync()
+    assert summary.failed == [(doc, f"{item.path}: cannot read its front matter (chat_date: not "
+                                    f"an ISO date); fix or delete the file")]
+    assert wiki.text(item.path) == broken
+    assert summary.finish_error is None
+    details = summary.finish_details
+    assert (details["chats"], details["unreadable"]) == (0, 1)
+    assert f"- {item.path}: chat_date: not an ISO date" in wiki.text("_meta/review.md")
+
+
 def test_broken_topics_toml_fails_finish_and_writes_nothing_derived(wiki):
     """Review Focus 3: a broken topics.toml stops finish before it writes anything; the chat
     files of the run are committed by the next run."""

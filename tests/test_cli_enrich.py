@@ -740,3 +740,27 @@ def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
     assert main(["enrich", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [error]
     assert client.calls == [] and _stored(db) == {}
+
+
+@_needs_git
+def test_enrich_with_a_bad_chat_date_in_the_wiki_runs(tmp_path, monkeypatch, capsys):
+    """A chat file whose chat_date was broken by hand is unreadable: it does not count for the
+    vocabulary, and `spine enrich` runs instead of ending in a traceback (with three chats the
+    topic model compares their dates for the promotion)."""
+    from tests.wiki_helpers import init_repo
+    repo = init_repo(tmp_path / "wiki")
+    (repo / "chats" / "2026").mkdir(parents=True)
+    for name, chat_date in (("perplexity-aaaaaaaa.md", "06.06.2026"),
+                            ("perplexity-bbbbbbbb.md", "2026-06-07"),
+                            ("perplexity-cccccccc.md", "2026-06-08")):
+        (repo / "chats" / "2026" / name).write_text(
+            f'---\nchat_id: "perplexity:{name[11:19]}"\nchat_date: "{chat_date}"\n'
+            f'content_fingerprint: "fp"\ntopics: ["ai/hindsight"]\n---\n', encoding="utf-8")
+    db, _, base, lora = _ssot(tmp_path)
+    cfg = _config(tmp_path, f'db = "{db}"\n' + _WIKI)
+    client = _client(monkeypatch, [AI, AI])
+    assert main(["enrich", "--config", str(cfg)]) == 0
+    systems = _system_messages(client)
+    assert len(systems) == 2
+    assert f"{_KNOWN}- ai/hindsight\n{_REUSE}" in systems[0]   # the two readable chats
+    assert set(_stored(db)) == {base, lora}

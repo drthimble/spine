@@ -193,6 +193,14 @@ def test_front_matter_errors():
             read_front_matter(_front_matter(**{**GOOD, "topics": topics}))
     with pytest.raises(FrontMatterError, match="chat_date: must be a string"):
         read_front_matter(_front_matter(**{**GOOD, "chat_date": "2026"}))
+    # The topic model counts days between chat dates: a date it cannot read makes the file
+    # unreadable here, never a ValueError later.
+    for chat_date in ('"yesterday"', '"2026-13-01"', '"2026-07"', '""'):
+        with pytest.raises(FrontMatterError) as exc:
+            read_front_matter(_front_matter(**{**GOOD, "chat_date": chat_date}))
+        assert str(exc.value) == "chat_date: not an ISO date"
+    assert read_front_matter(_front_matter(**{**GOOD, "chat_date": "2026-07-14"}))["chat_date"] \
+        == "2026-07-14"
     with pytest.raises(FrontMatterError, match="line 3"):
         read_front_matter('---\nchat_id: "perplexity:abc"\n  - ai/x\n---\n')
 
@@ -215,6 +223,18 @@ def test_scan_lists_records_and_unreadable_files(tmp_path):
     assert [path for path, _ in unreadable] == ["chats/2025/bad.md", "chats/2026/broken.md"]
     assert "utf-8" in unreadable[0][1]
     assert "no front matter" in unreadable[1][1]
+
+
+def test_scan_lists_a_file_with_a_bad_chat_date_as_unreadable(tmp_path):
+    chats = tmp_path / "chats" / "2026"
+    chats.mkdir(parents=True)
+    (chats / "a.md").write_text(_front_matter(**{**GOOD, "chat_date": '"not a date"'}),
+                                encoding="utf-8")
+    (chats / "b.md").write_text(
+        _front_matter(**{**GOOD, "chat_id": '"perplexity:b"'}), encoding="utf-8")
+    records, unreadable = scan_chats(tmp_path)
+    assert [record.path for record in records] == ["chats/2026/b.md"]
+    assert unreadable == [("chats/2026/a.md", "chat_date: not an ISO date")]
 
 
 def test_scan_never_returns_a_label_that_is_no_topic_path(tmp_path):
