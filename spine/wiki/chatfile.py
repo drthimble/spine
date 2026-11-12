@@ -1,0 +1,202 @@
+"""Chat files of the wiki: `chats/<year>/<source>-<8 chars>.md`, one per chat (spec §5.5, §5.5.3).
+The code writes the front matter, one `key: <JSON>` line per key (valid YAML); the body comes from
+a template file. Reading the front matter back is tolerant of YAML-style hand edits and checks
+what the topic model relies on, so a broken file is reported, never half read."""
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from string import Template
+from typing import Any
+
+from spine.enrich.schema import TOPIC_PATH
+from spine.enrich.store import Enrichment
+from spine.schema import Event
+from spine.wiki.topics import ChatRecord, normalize_label
+
+DEFAULT_CHAT_TEMPLATE = Path(__file__).parent / "templates" / "chat.md"
+
+# The placeholders of a chat template, in the order of the shipped one; $summary is required.
+_PLACEHOLDERS = ("title", "source", "chat_date", "summary", "decisions", "state_changes",
+                 "rejected", "open_questions", "hard_facts")
+# The keys a chat file must have; those besides `topics` (and `title`, if present) are strings.
+_REQUIRED = ("chat_id", "chat_date", "content_fingerprint", "topics")
+_STRINGS = ("chat_id", "chat_date", "content_fingerprint", "title")
+# An empty list in the body.
+_NONE = "—"
+
+
+class FrontMatterError(ValueError):
+    """Raised on a chat file without a front matter or with one the wiki cannot use; the message
+    names the key or label."""
+
+
+class ChatTemplateError(ValueError):
+    """Raised on a chat template whose placeholders are wrong (not on an unreadable file)."""
+
+
+@dataclass(frozen=True)
+class ChatFile:
+    """A rendered chat file: its path relative to the repo (with `/`), the chat, the content
+    fingerprint it was made from, and its whole text."""
+    path: str
+    chat_id: str
+    content_fp: str
+    text: str
+
+
+def load_chat_template(path) -> str:
+    """Read a chat template (UTF-8) and check its string.Template placeholders: `$title`,
+    `$source`, `$chat_date`, `$summary`, `$decisions`, `$state_changes`, `$rejected`,
+    `$open_questions` and `$hard_facts` (or `${title}` ...) are allowed, `$summary` must be used;
+    `$$` is a literal `$`; braces need no escaping. Returns the text as written, placeholders not
+    yet filled in. Raises ChatTemplateError on a `$` that starts no placeholder, an unknown
+    placeholder or a missing `$summary`; OSError and UnicodeDecodeError from reading the file
+    propagate as-is."""
+    template = Template(Path(path).read_text(encoding="utf-8"))
+    if not template.is_valid():
+        raise ChatTemplateError(
+            f"{path}: invalid placeholder (use $summary, $title, …; $$ for a literal $)")
+    found = set(template.get_identifiers())
+    unknown = sorted(f"${name}" for name in found - set(_PLACEHOLDERS))
+    if unknown:
+        names = ", ".join(unknown)
+        allowed = ", ".join(f"${name}" for name in _PLACEHOLDERS)
+        raise ChatTemplateError(f"{path}: unknown placeholder(s): {names}; allowed: {allowed}")
+    if "summary" not in found:
+        raise ChatTemplateError(f"{path}: $summary is missing")
+    return template.template
+
+
+def chat_path(document_id: str, first_ts: str) -> str:
+    """The chat file of `document_id` (`source:rest`), relative to the repo: the year of
+    `first_ts` (the chat's oldest event, so the path stays when the chat grows), the source and
+    the first 8 characters of the rest."""
+    source, sep, rest = document_id.partition(":")
+    if not sep:
+        raise ValueError(f"{document_id!r} is not a document id source:id")
+    return f"chats/{first_ts[:4]}/{source}-{rest[:8]}.md"
+
+
+def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatFile:
+    """The chat file of `e` and the chat's (non-empty) `events`: the front matter, a blank line,
+    then `template` (a checked chat template text) filled in. The topics are the enrichment's
+    raw labels, the primary ones first; `$chat_date` is the date only; every list becomes one
+    line per entry, or `—` when it is empty."""
+    result = e.result
+    source = events[0].source
+    topics = ([t["raw"] for t in result["topics"] if t["role"] == "primary"]
+              + [t["raw"] for t in result["topics"] if t["role"] != "primary"])
+    front = {"type": "chat", "chat_id": e.document_id, "source": source, "title": e.title,
+             "chat_date": e.chat_date, "content_fingerprint": e.content_fp,
+             "areas": list(e.areas), "topics": topics}
+    head = "".join(f"{key}: {json.dumps(value, ensure_ascii=False)}\n"
+                   for key, value in front.items())
+    body = Template(template).substitute(
+        title=e.title, source=source, chat_date=e.chat_date[:10], summary=result["summary"],
+        decisions=_lines(result["decisions"], _decision),
+        state_changes=_lines(result["state_changes"], _state_change),
+        rejected=_lines(result["rejected"], _rejected),
+        open_questions=_lines(result["open_questions"], lambda question: f"- {question}"),
+        hard_facts=_lines(result["hard_facts"], _hard_fact))
+    return ChatFile(chat_path(e.document_id, min(event.ts for event in events)),
+                    e.document_id, e.content_fp, f"---\n{head}---\n\n{body}")
+
+
+def read_front_matter(text: str) -> dict:
+    """The front matter of a chat file: the `key: value` lines between a first line `---` and the
+    next line `---` (blank lines and `#` comments skipped). A value is read as JSON; failing
+    that, `[a, b]` is a list of the unquoted items and anything else the text as a string, so
+    YAML-style hand edits stay readable. Raises FrontMatterError, naming the key or label, on no
+    front matter, a line that is no `key: value`, a missing `chat_id`, `chat_date`,
+    `content_fingerprint` or `topics`, one of these (or `title`) that is no string, `topics`
+    that is no list of strings, or a label that does not normalise to a topic path."""
+    lines = text.split("\n")
+    end = next((i for i, line in enumerate(lines) if i and line.rstrip() == "---"), None)
+    if lines[0].rstrip() != "---" or end is None:
+        raise FrontMatterError("no front matter (a line --- at the top, closed by another ---)")
+    front: dict = {}
+    for number, line in enumerate(lines[1:end], start=2):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        key, sep, value = line.partition(":")
+        if not sep or not key.strip():
+            raise FrontMatterError(f"line {number}: {line.strip()!r} is not key: value")
+        front[key.strip()] = _value(value.strip())
+    for key in _REQUIRED:
+        if key not in front:
+            raise FrontMatterError(f"{key}: missing")
+    for key in _STRINGS:
+        if key in front and not isinstance(front[key], str):
+            raise FrontMatterError(f"{key}: must be a string")
+    topics = front["topics"]
+    if not isinstance(topics, list) or not all(isinstance(label, str) for label in topics):
+        raise FrontMatterError("topics: must be a list of strings")
+    for label in topics:
+        if not TOPIC_PATH.fullmatch(normalize_label(label)):
+            raise FrontMatterError(
+                f"topics: {label!r} is not a topic path area/topic[/subtopic]")
+    return front
+
+
+def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
+    """Every chat file `chats/**/*.md` of `repo`, sorted by path: the records of the readable
+    ones and `(path, reason)` for the others (FrontMatterError, OSError, UnicodeDecodeError);
+    none of these stops the scan. Paths are relative to `repo`, with `/`; a reason never names a
+    path. Every label of a record normalises to a topic path (read_front_matter checks it);
+    labels are kept as written, a missing title is ""."""
+    repo = Path(repo)
+    records: list[ChatRecord] = []
+    unreadable: list[tuple[str, str]] = []
+    for file in sorted(repo.glob("chats/**/*.md")):
+        path = file.relative_to(repo).as_posix()
+        try:
+            front = read_front_matter(file.read_text(encoding="utf-8"))
+        except OSError as exc:
+            # strerror alone: the path is already in the tuple, and no machine path goes into
+            # review.md.
+            unreadable.append((path, exc.strerror or str(exc)))
+            continue
+        except (FrontMatterError, UnicodeDecodeError) as exc:
+            unreadable.append((path, str(exc)))
+            continue
+        records.append(ChatRecord(chat_id=front["chat_id"], path=path,
+                                  title=front.get("title", ""), chat_date=front["chat_date"],
+                                  labels=tuple(front["topics"])))
+    return records, unreadable
+
+
+def _value(written: str):
+    try:
+        return json.loads(written)
+    except ValueError:
+        pass
+    if written.startswith("[") and written.endswith("]"):
+        inner = written[1:-1].strip()
+        return [item.strip() for item in inner.split(",")] if inner else []
+    return written
+
+
+def _lines(items: list, line: Callable[[Any], str]) -> str:
+    return "\n".join(line(item) for item in items) or _NONE
+
+
+def _decision(d: dict) -> str:
+    supersedes = f" (~~{d['supersedes']}~~)" if d["supersedes"] else ""
+    return f"- `{d['topic']}` {d['text']}{supersedes}"
+
+
+def _state_change(s: dict) -> str:
+    return f"- `{s['topic']}` ~~{s['before']}~~ → {s['after']}"
+
+
+def _rejected(r: dict) -> str:
+    return f"- `{r['topic']}` ~~{r['option']}~~: {r['reason']}"
+
+
+def _hard_fact(f: dict) -> str:
+    context = "; ".join([f["kind"], *([f["scope"]] if f["scope"] else []), f["status"],
+                         f["origin"]])
+    return f"- `{f['topic']}` {f['key']}: `{f['value']}` ({context})"

@@ -11,9 +11,10 @@ spine = "spine.cli:main"
 [tool.setuptools.packages.find]
 include = ["spine*"]
 
-# The default enrichment prompts are data files of spine.enrich, not code.
+# The default enrichment prompts and the chat template are data files, not code.
 [tool.setuptools.package-data]
 "spine.enrich" = ["prompts/*.md"]
+"spine.wiki" = ["templates/*.md"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

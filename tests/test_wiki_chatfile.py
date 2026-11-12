@@ -1,0 +1,268 @@
+import dataclasses
+import re
+from pathlib import Path
+
+import pytest
+
+from spine.ingest import ingest_path
+from spine.log import EventLog
+from spine.wiki.chatfile import (
+    DEFAULT_CHAT_TEMPLATE,
+    ChatFile,
+    ChatTemplateError,
+    FrontMatterError,
+    chat_path,
+    load_chat_template,
+    read_front_matter,
+    render_chat_file,
+    scan_chats,
+)
+from spine.wiki.topics import ChatRecord
+from tests.enrich_helpers import put_enrichment
+
+FIX = Path("tests/fixtures/perplexity")
+BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
+ING = "2026-06-06T00:00:00+00:00"
+DOC = "perplexity:bfaa551494dd34aa5b7b9c4364d8f952"
+
+
+def _chat(tmp_path, **kwargs):
+    """The fixture chat's id, its events and a stored enrichment with topics ("ai/x",) unless
+    `kwargs` say otherwise."""
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    events = log.events_for_document(doc)
+    enrichment = put_enrichment(db, log, doc, **{"topics": ("ai/x",), **kwargs})
+    log.close()
+    return doc, events, enrichment
+
+
+def _default():
+    return load_chat_template(DEFAULT_CHAT_TEMPLATE)
+
+
+def _front_matter(**values) -> str:
+    lines = [f"{key}: {value}" for key, value in values.items()]
+    return "---\n" + "\n".join(lines) + "\n---\n\nbody\n"
+
+
+GOOD = dict(chat_id='"perplexity:abc"', chat_date='"2026-07-14T09:12:00Z"',
+            content_fingerprint='"fp"', topics='["ai/x"]')
+
+
+def test_chat_path_uses_the_first_event_year_and_eight_chars(tmp_path):
+    assert chat_path("claude-chat:2a21698805195c577c94d3598c245269", "2025-12-31T23:00:00Z") \
+        == "chats/2025/claude-chat-2a216988.md"
+    doc, events, enrichment = _chat(tmp_path)
+    # The year comes from the smallest ts, wherever that event stands.
+    events = [dataclasses.replace(events[0], ts="2026-01-02T00:00:00+00:00"),
+              dataclasses.replace(events[1], ts="2024-12-31T23:59:59+00:00"),
+              *events[2:]]
+    cf = render_chat_file(enrichment, events, _default())
+    assert cf.path == "chats/2024/perplexity-bfaa5514.md"
+
+
+def test_rendered_file_roundtrips_through_read_front_matter(tmp_path):
+    doc, events, enrichment = _chat(tmp_path, title="Chats exportieren – Übersicht")
+    cf = render_chat_file(enrichment, events, load_chat_template(DEFAULT_CHAT_TEMPLATE))
+    assert isinstance(cf, ChatFile)
+    assert (cf.path, cf.chat_id, cf.content_fp) == (
+        "chats/2026/perplexity-bfaa5514.md", doc, enrichment.content_fp)
+    assert cf.text.startswith(
+        "---\n"
+        'type: "chat"\n'
+        f'chat_id: "{DOC}"\n'
+        'source: "perplexity"\n'
+        'title: "Chats exportieren – Übersicht"\n'
+        'chat_date: "2026-06-06T00:00:00+00:00"\n'
+        f'content_fingerprint: "{enrichment.content_fp}"\n'
+        'areas: ["ai"]\n'
+        'topics: ["ai/x"]\n'
+        "---\n\n# Chats exportieren – Übersicht\n")
+    fm = read_front_matter(cf.text)
+    assert (fm["chat_id"], fm["content_fingerprint"], fm["topics"]) == (
+        doc, enrichment.content_fp, ["ai/x"])
+    assert (fm["type"], fm["source"], fm["chat_date"], fm["areas"]) == (
+        "chat", "perplexity", "2026-06-06T00:00:00+00:00", ["ai"])
+    # A title with line breaks (JSON keeps U+2028 as is) stays on its front matter line.
+    odd = dataclasses.replace(
+        enrichment, result={**enrichment.result, "title": "a\nb c: ---\r\n---"})
+    assert read_front_matter(render_chat_file(odd, events, _default()).text)["title"] \
+        == "a\nb c: ---\r\n---"
+
+
+def test_primary_topics_come_first(tmp_path):
+    doc, events, enrichment = _chat(tmp_path)
+    topics = [{"raw": "ai/b", "role": "secondary", "known": False},
+              {"raw": "ai/a", "role": "primary", "known": True},
+              {"raw": "homelab/c", "role": "secondary", "known": False},
+              {"raw": "ai/d", "role": "primary", "known": False}]
+    enrichment = dataclasses.replace(enrichment, result={**enrichment.result, "topics": topics})
+    fm = read_front_matter(render_chat_file(enrichment, events, _default()).text)
+    assert fm["topics"] == ["ai/a", "ai/d", "ai/b", "homelab/c"]
+
+
+def test_body_lines_and_empty_lists(tmp_path):
+    doc, events, enrichment = _chat(tmp_path)
+    fact = {"topic": "ai/x", "kind": "port", "key": "llama.cpp reranker", "value": "30009",
+            "scope": "", "status": "confirmed", "origin": "observed"}
+    result = {**enrichment.result,
+              "decisions": [{"topic": "ai/x", "text": "Summaries live in git",
+                             "supersedes": "Own database"},
+                            {"topic": "ai/x", "text": "Second", "supersedes": None}],
+              "rejected": [],
+              "hard_facts": [fact, {**fact, "value": "30010", "scope": "mini",
+                                    "status": "discussed", "origin": "user"}]}
+    cf = render_chat_file(dataclasses.replace(enrichment, result=result), events, _default())
+    body = cf.text.split("\n---\n\n", 1)[1]
+    assert body == (
+        "# T\n"
+        "\n"
+        "perplexity · 2026-06-06\n"
+        "\n"
+        "## Zusammenfassung\n"
+        "\n"
+        "Prose, 150-400 words, chronological within the chat.\n"
+        "\n"
+        "## Entscheidungen\n"
+        "\n"
+        "- `ai/x` Summaries live in git (~~Own database~~)\n"
+        "- `ai/x` Second\n"
+        "\n"
+        "## Zustandsänderungen\n"
+        "\n"
+        "- `ai/x` ~~Knowledge Pages planned~~ → replaced by the wiki\n"
+        "\n"
+        "## Verworfen\n"
+        "\n"
+        "—\n"
+        "\n"
+        "## Offene Fragen\n"
+        "\n"
+        "- How stable is topic normalisation?\n"
+        "\n"
+        "## Harte Fakten\n"
+        "\n"
+        "- `ai/x` llama.cpp reranker: `30009` (port; confirmed; observed)\n"
+        "- `ai/x` llama.cpp reranker: `30010` (port; mini; discussed; user)\n")
+
+
+def test_yaml_style_hand_edits_are_read():
+    fm = read_front_matter(
+        "---\n"
+        "type: chat\n"
+        'chat_id: "perplexity:abc"\n'
+        "title: Plain text\n"
+        "chat_date: 2026-07-14\n"
+        'content_fingerprint: "fp"\n'
+        "areas: [ai, homelab]\n"
+        "topics: [ai/x, homelab/y]\n"
+        "---\n"
+        "\n"
+        "# Plain text\n")
+    assert fm == {"type": "chat", "chat_id": "perplexity:abc", "title": "Plain text",
+                  "chat_date": "2026-07-14", "content_fingerprint": "fp",
+                  "areas": ["ai", "homelab"], "topics": ["ai/x", "homelab/y"]}
+    # Raw labels are kept as written; they only have to normalise to a topic path.
+    fm = read_front_matter(_front_matter(**{**GOOD, "topics": "[Homelab/Reverse_Proxy, ai/x]"}))
+    assert fm["topics"] == ["Homelab/Reverse_Proxy", "ai/x"]
+    assert read_front_matter(_front_matter(**{**GOOD, "topics": "[]"}))["topics"] == []
+    assert read_front_matter(_front_matter(**{**GOOD, "topics": "[ ]"}))["topics"] == []
+
+
+def test_front_matter_errors():
+    # Review Focus 4: a front matter destroyed by hand fails with a reason, never silently.
+    with pytest.raises(FrontMatterError, match="no front matter"):
+        read_front_matter("# Only a body\n")
+    with pytest.raises(FrontMatterError, match="no front matter"):
+        read_front_matter('---\nchat_id: "perplexity:abc"\n')       # never closed
+    with pytest.raises(FrontMatterError, match="no front matter"):
+        read_front_matter('\n---\nchat_id: "perplexity:abc"\n---\n')  # not at the top
+    for key in ("chat_id", "chat_date", "content_fingerprint", "topics"):
+        values = {k: v for k, v in GOOD.items() if k != key}
+        with pytest.raises(FrontMatterError, match=f"{key}: missing"):
+            read_front_matter(_front_matter(**values))
+    with pytest.raises(FrontMatterError, match="ai/a/b/c"):
+        read_front_matter(_front_matter(**{**GOOD, "topics": '["ai/x", "ai/a/b/c"]'}))
+    with pytest.raises(FrontMatterError, match="'ai'"):
+        read_front_matter(_front_matter(**{**GOOD, "topics": "[ai]"}))   # one segment
+    for topics in ('"ai/x"', "[1, 2]", "ai/x"):
+        with pytest.raises(FrontMatterError, match="topics: must be a list of strings"):
+            read_front_matter(_front_matter(**{**GOOD, "topics": topics}))
+    with pytest.raises(FrontMatterError, match="chat_date: must be a string"):
+        read_front_matter(_front_matter(**{**GOOD, "chat_date": "2026"}))
+    with pytest.raises(FrontMatterError, match="line 3"):
+        read_front_matter('---\nchat_id: "perplexity:abc"\n  - ai/x\n---\n')
+
+
+def test_scan_lists_records_and_unreadable_files(tmp_path):
+    doc, events, enrichment = _chat(tmp_path)
+    repo = tmp_path / "wiki"
+    cf = render_chat_file(enrichment, events, _default())
+    (repo / cf.path).parent.mkdir(parents=True)
+    (repo / cf.path).write_text(cf.text, encoding="utf-8")
+    (repo / "chats/2026/broken.md").write_text("# no front matter\n", encoding="utf-8")
+    (repo / "chats/2025").mkdir()
+    (repo / "chats/2025/bad.md").write_bytes(b"---\nchat_id: \xff\n---\n")
+    (repo / "chats/2026/notes.txt").write_text("not a chat file", encoding="utf-8")
+    (repo / "notes").mkdir()
+    (repo / "notes/x.md").write_text("# by hand\n", encoding="utf-8")
+    records, unreadable = scan_chats(repo)
+    assert records == [ChatRecord(chat_id=doc, path="chats/2026/perplexity-bfaa5514.md",
+                                  title="T", chat_date=ING, labels=("ai/x",))]
+    assert [path for path, _ in unreadable] == ["chats/2025/bad.md", "chats/2026/broken.md"]
+    assert "utf-8" in unreadable[0][1]
+    assert "no front matter" in unreadable[1][1]
+
+
+def test_scan_never_returns_a_label_that_is_no_topic_path(tmp_path):
+    # The topic model indexes labels by their path without the area; a one-segment label must
+    # make its file unreadable, never reach a record. A label that normalises to a topic path is
+    # kept as written. A missing title is "".
+    chats = tmp_path / "chats" / "2026"
+    chats.mkdir(parents=True)
+    (chats / "a.md").write_text(_front_matter(**{**GOOD, "topics": "[ai]"}), encoding="utf-8")
+    (chats / "b.md").write_text(
+        _front_matter(**{**GOOD, "topics": "[Homelab/Reverse_Proxy]"}), encoding="utf-8")
+    (chats / "c.md").mkdir()       # an OSError: listed without the machine path in its reason
+    records, unreadable = scan_chats(tmp_path)
+    assert records == [ChatRecord(chat_id="perplexity:abc", path="chats/2026/b.md", title="",
+                                  chat_date="2026-07-14T09:12:00Z",
+                                  labels=("Homelab/Reverse_Proxy",))]
+    assert [path for path, _ in unreadable] == ["chats/2026/a.md", "chats/2026/c.md"]
+    assert "'ai'" in unreadable[0][1]
+    assert unreadable[1][1] == "Is a directory"
+    assert scan_chats(tmp_path / "nothing-here") == ([], [])
+
+
+def test_chat_template_errors(tmp_path):
+    path = tmp_path / "chat.md"
+    path.write_text("$summary $foo $bar\n", encoding="utf-8")
+    allowed = ("$title, $source, $chat_date, $summary, $decisions, $state_changes, $rejected, "
+               "$open_questions, $hard_facts")
+    with pytest.raises(ChatTemplateError, match=re.escape(
+            f"{path}: unknown placeholder(s): $bar, $foo; allowed: {allowed}")):
+        load_chat_template(path)
+    path.write_text("# $title\n\n$decisions\n", encoding="utf-8")
+    with pytest.raises(ChatTemplateError, match=re.escape(f"{path}: $summary is missing")):
+        load_chat_template(path)
+    path.write_text("$summary costs $ 5\n", encoding="utf-8")
+    with pytest.raises(ChatTemplateError, match=re.escape(
+            f"{path}: invalid placeholder (use $summary, $title, …; $$ for a literal $)")):
+        load_chat_template(path)
+    # ${name}, $$ and braces are fine; the text comes back as written.
+    path.write_text("${summary} costs $$5 {x}\n", encoding="utf-8")
+    assert load_chat_template(path) == "${summary} costs $$5 {x}\n"
+
+
+def test_custom_template_is_used(tmp_path):
+    doc, events, enrichment = _chat(tmp_path)
+    path = tmp_path / "mine.md"
+    path.write_text("$title|$source|$chat_date|$summary|$open_questions|$$\n", encoding="utf-8")
+    cf = render_chat_file(enrichment, events, load_chat_template(path))
+    assert cf.text.endswith(
+        "\n---\n\nT|perplexity|2026-06-06|Prose, 150-400 words, chronological within the chat."
+        "|- How stable is topic normalisation?|$\n")
+    assert read_front_matter(cf.text)["chat_id"] == doc
