@@ -22,6 +22,16 @@ def test_check_repo_accepts_the_top_of_a_work_tree(tmp_path):
     assert check_repo(str(repo)) == repo.resolve()
 
 
+def test_check_repo_accepts_the_path_in_another_letter_case(tmp_path):
+    # macOS: a case-insensitive file system takes `~/wiki` for `~/Wiki`; git names the top as
+    # stored, which is still the same folder.
+    repo = init_repo(tmp_path / "Wiki")
+    other = tmp_path / "wiki"
+    if not other.exists():
+        pytest.skip("the file system is case-sensitive")
+    assert check_repo(other) == other.resolve()
+
+
 def test_check_repo_refuses_a_missing_or_plain_folder(tmp_path, monkeypatch):
     # Git must not find a repo above tmp_path, whatever lies there.
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
@@ -76,7 +86,8 @@ def test_commit_all_commits_only_wiki_paths_and_not_topics_toml(tmp_path):
     assert git(repo, "diff", "--cached", "--name-only").stdout.split() == ["_meta/topics.toml"]
     assert git(repo, "status", "--porcelain").stdout.splitlines() == ["A  _meta/topics.toml",
                                                                       "?? notes/"]
-    assert set(WIKI_PATHS) == {"chats", "README.md", "_meta/mapping.toml", "_meta/review.md"}
+    assert set(WIKI_PATHS) == {":(glob)chats/**/*.md", "README.md", "_meta/mapping.toml",
+                               "_meta/review.md"}
 
 
 def test_commit_all_commits_a_changed_and_a_deleted_chat_file(tmp_path):
@@ -138,6 +149,39 @@ def test_commit_all_skips_an_empty_chats_folder(tmp_path):
     _write(repo, "README.md")
     assert commit_all(repo, "spine: no chats yet") is True
     assert committed_files(repo) == ["README.md"]
+
+
+def test_commit_all_skips_a_chats_folder_with_only_ignored_files(tmp_path):
+    # A Finder `.DS_Store` (ignored) is the only file below chats/: nothing git would commit
+    # there, so chats/ is left out instead of failing `git commit -- <it>`.
+    repo = init_repo(tmp_path / "wiki")
+    (repo / ".git" / "info" / "exclude").write_text(".DS_Store\n", encoding="utf-8")
+    _write(repo, "chats/.DS_Store")
+    _write(repo, "chats/2026/.DS_Store")
+    _write(repo, "README.md")
+    assert commit_all(repo, "spine: no chats yet") is True
+    assert committed_files(repo) == ["README.md"]
+    # A chat file deleted by hand next to an ignored file is still committed: the index holds it.
+    _write(repo, "chats/2026/a.md")
+    assert commit_all(repo, "spine: one chat") is True
+    (repo / "chats/2026/a.md").unlink()
+    assert commit_all(repo, "spine: deleted") is True
+    assert committed_files(repo) == ["chats/2026/a.md"]
+    assert git(repo, "ls-tree", "-r", "--name-only", "HEAD").stdout.split() == ["README.md"]
+
+
+def test_commit_all_commits_only_chat_files_below_chats(tmp_path):
+    # Stray files below chats/ that git does not ignore (a .DS_Store without a global ignore, an
+    # editor's swap file) are not the wiki's: only chats/**/*.md is committed.
+    repo = init_repo(tmp_path / "wiki")
+    git(repo, "config", "core.excludesFile", str(tmp_path / "no-global-ignores"))
+    for path in ("chats/2026/a.md", "chats/b.md", "chats/2026/.DS_Store",
+                 "chats/2026/.a.md.swp", "chats/notes.txt"):
+        _write(repo, path)
+    assert commit_all(repo, "spine: chats") is True
+    assert committed_files(repo) == ["chats/2026/a.md", "chats/b.md"]
+    assert git(repo, "status", "--porcelain", "-uall").stdout.splitlines() == [
+        "?? chats/2026/.DS_Store", "?? chats/2026/.a.md.swp", "?? chats/notes.txt"]
 
 
 def test_commit_all_reports_a_failing_git(tmp_path):

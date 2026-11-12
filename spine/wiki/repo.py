@@ -8,8 +8,10 @@ import os
 import subprocess
 from pathlib import Path
 
-# What spine writes and commits; never topics.toml or notes/, even when the user staged them.
-WIKI_PATHS = ("chats", "README.md", "_meta/mapping.toml", "_meta/review.md")
+# What spine writes and commits, as git pathspecs: the chat files (only `*.md` below chats/, not
+# a stray .DS_Store or swap file there) and the generated files; never topics.toml or notes/, even
+# when the user staged them.
+WIKI_PATHS = (":(glob)chats/**/*.md", "README.md", "_meta/mapping.toml", "_meta/review.md")
 
 # Variables that would point git at another repo, work tree or index than `-C <repo>`.
 _REDIRECTS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
@@ -31,21 +33,23 @@ def check_repo(path: str | Path) -> Path:
         raise WikiRepoError(f"wiki repo {path} is not a git work tree (git init or clone it first)")
     top = done.stdout.strip()
     resolved = Path(path).resolve()
-    if Path(top).resolve() != resolved:
+    # samefile: on a case-insensitive file system (macOS) git names the top in the case it is
+    # stored in, which need not be the case of `path`.
+    if Path(top).resolve() != resolved and not Path(top).samefile(resolved):
         raise WikiRepoError(
             f"wiki repo {path} is not the top of a git work tree (it lies inside {top})")
     return resolved
 
 
 def commit_all(repo: Path, message: str) -> bool:
-    """Stage and commit the WIKI_PATHS present in `repo` (new, changed and deleted files below
-    them) as one commit with `message`; False, without a commit, when nothing changed. Every git
-    command names these paths, so whatever else the user staged (topics.toml) stays staged and
-    out of the commit. A path is present when it has a file in the working tree or tracked files
-    in the index (so files deleted by hand are committed too); an empty untracked folder is not,
-    since `git commit -- <it>` would fail. Raises WikiRepoError when git fails."""
-    paths = [path for path in WIKI_PATHS
-             if _has_files(Path(repo) / path) or _tracked(repo, path)]
+    """Stage and commit the WIKI_PATHS present in `repo` (new, changed and deleted files) as one
+    commit with `message`; False, without a commit, when nothing changed. Every git command names
+    these pathspecs, so whatever else the user staged (topics.toml) stays staged and out of the
+    commit. A pathspec is present when the index tracks a file it matches (so files deleted by
+    hand are committed too) or the working tree has an untracked, not ignored one; one without
+    (an empty folder, chats/ with only ignored files) is left out, since `git commit -- <it>`
+    would fail. Raises WikiRepoError when git fails."""
+    paths = [path for path in WIKI_PATHS if _present(repo, path)]
     if not paths:
         # `git add -A --` without a path would stage the whole work tree.
         return False
@@ -59,16 +63,11 @@ def commit_all(repo: Path, message: str) -> bool:
     return True
 
 
-def _has_files(path: Path) -> bool:
-    """Whether `path` is a file, or a folder with a file somewhere below it."""
-    if path.is_dir():
-        return any(child.is_file() for child in path.rglob("*"))
-    return path.is_file()
-
-
-def _tracked(repo, path: str) -> bool:
-    """Whether the index of `repo` holds files at or below `path`."""
-    return bool(_git(repo, "ls-files", "--", path).stdout.strip())
+def _present(repo, pathspec: str) -> bool:
+    """Whether `pathspec` matches a file the index of `repo` tracks or an untracked one that git
+    does not ignore."""
+    return bool(_git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "--",
+                     pathspec).stdout.strip())
 
 
 def _git(repo, *args: str) -> subprocess.CompletedProcess:
