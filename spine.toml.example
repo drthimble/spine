@@ -137,9 +137,10 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # timeout  = 900                          # per-call HTTP timeout in seconds (default 900)
 # The system prompts, as files relative to the config file's directory. Leave them out for the
 # shipped defaults, spine/enrich/prompts/enrich.md and merge.md; to adapt one, copy it next to
-# this file, edit it and point here. Placeholders: $areas (required: the area list) and
-# $language (optional); write $$ for a literal $; braces need no escaping. Another placeholder is
-# an error. After a change: `spine enrich --all`, then `spine sync --replay --sink NAME`.
+# this file, edit it and point here. Placeholders: $areas (required: the area list), $topics
+# (the known topics; required in prompt, optional in merge_prompt) and $language (optional);
+# write $$ for a literal $; braces need no escaping. Another placeholder is an error. After a
+# change: `spine enrich --all`, then `spine sync --replay --sink NAME`.
 # prompt       = "enrich-prompt.md"       # each chat, or each part of a split chat
 # merge_prompt = "merge-prompt.md"        # merges the parts of a split chat into one result
 # Merged into every request body as-is and wins over the default fields (model, messages,

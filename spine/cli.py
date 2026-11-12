@@ -12,8 +12,9 @@ from spine.config import (Config, ConfigError, EnrichConfig, SinkConfig, load_co
                           resolve_routing)
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
-                          AreaList, AreaListError, ChatClient, EnrichRunner, EnrichStore,
-                          Enricher, PromptError, load_areas, load_prompt)
+                          MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, AreaList, AreaListError,
+                          ChatClient, EnrichRunner, EnrichStore, Enricher, PromptError, load_areas,
+                          load_prompt)
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
 from spine.log import EventLog, document_title
@@ -746,10 +747,11 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None]:
     if area_error is not None:
         return None, f"{cmd}: {area_error}"
     prompts = []
-    for path in (enrich.prompt or str(DEFAULT_PROMPT),
-                 enrich.merge_prompt or str(DEFAULT_MERGE_PROMPT)):
+    for path, required in ((enrich.prompt or str(DEFAULT_PROMPT), PROMPT_REQUIRED),
+                           (enrich.merge_prompt or str(DEFAULT_MERGE_PROMPT),
+                            MERGE_PROMPT_REQUIRED)):
         try:
-            prompts.append(load_prompt(path))
+            prompts.append(load_prompt(path, required=required))
         except (OSError, UnicodeDecodeError) as exc:
             return None, f"{cmd}: the [enrich] prompt {path!r} cannot be read ({_reason(exc)})"
         except PromptError as exc:

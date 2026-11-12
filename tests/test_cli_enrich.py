@@ -230,9 +230,11 @@ def test_an_unreadable_or_invalid_prompt_is_rc2_before_anything_is_sent(tmp_path
              f"the [enrich] prompt {str(prompt)!r} cannot be read ('utf-8' codec can't decode "
              f"byte 0xfc in position 2: invalid start byte)"),
             (b"Areas: $areas, cost $5",
-             f"{invalid}: invalid placeholder (use $language, $areas; $$ for a literal $)"),
+             f"{invalid}: invalid placeholder (use $language, $areas, $topics; "
+             f"$$ for a literal $)"),
             (b"Areas: $areas for $customer",
-             f"{invalid}: unknown placeholder(s): $customer; allowed: $areas, $language"),
+             f"{invalid}: unknown placeholder(s): $customer; allowed: $areas, $language, "
+             f"$topics"),
             (b"Write in $language.",
              f"{invalid}: $areas is missing (the model must see the area list)")]:
         if content is not None:
@@ -245,6 +247,34 @@ def test_an_unreadable_or_invalid_prompt_is_rc2_before_anything_is_sent(tmp_path
     assert _n_events(db) == 0 and _stored(db) == {}
 
 
+def test_custom_prompt_without_topics_is_rc2_before_any_call(tmp_path, monkeypatch, capsys):
+    """$topics is required in `prompt`, not in `merge_prompt`."""
+    knowledge = tmp_path / "ppx"
+    knowledge.mkdir()
+    shutil.copy(BASE, knowledge)
+    db = tmp_path / "t.db"
+    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+                            f'format = "perplexity"\n' + _HINDSIGHT)
+    _enrich_keys(cfg, 'prompt = "my-prompt.md"\n')
+    prompt = tmp_path / "my-prompt.md"
+    prompt.write_text("Areas: $areas, in $language", encoding="utf-8")
+    client = _client(monkeypatch, [AI])
+    error = (f"the [enrich] prompt is invalid: {prompt}: $topics is missing "
+             f"(the model must see the known topics)")
+    for argv in (["enrich"], ["run", "--enrich"], ["ingest", "--enrich"]):
+        assert main([*argv, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [f"{argv[0]}: {error}"]
+        assert _last_run(db).details == {"error": f"{argv[0]}: {error}"}
+    assert client.calls == []
+    assert _n_events(db) == 0 and _stored(db) == {}
+
+    # The same text as merge_prompt is fine.
+    cfg.write_text(cfg.read_text(encoding="utf-8").replace("prompt = ", "merge_prompt = "),
+                   encoding="utf-8")
+    assert main(["ingest", "--enrich", "--config", str(cfg)]) == 0
+    assert len(client.calls) == 1 and len(_stored(db)) == 1
+
+
 def test_enrich_sends_the_configured_prompts_and_sizes_by_chars_per_token(tmp_path, monkeypatch,
                                                                           capsys):
     db = tmp_path / "t.db"
@@ -254,8 +284,8 @@ def test_enrich_sends_the_configured_prompts_and_sizes_by_chars_per_token(tmp_pa
     log.close()
     cfg = _config(tmp_path, f'db = "{db}"\n')
     (tmp_path / "prompts").mkdir()
-    (tmp_path / "prompts" / "enrich.md").write_text("Per chat, in $language:\n$areas\n",
-                                                    encoding="utf-8")
+    (tmp_path / "prompts" / "enrich.md").write_text(
+        "Per chat, in $language:\n$areas\nKnown topics:\n$topics\n", encoding="utf-8")
     (tmp_path / "prompts" / "merge.md").write_text('Merge like {"title": "..."}, $$0:\n$areas\n',
                                                    encoding="utf-8")
     # 600 tokens at the default 3 characters each: BASE (4119 characters) takes three parts.
@@ -265,7 +295,7 @@ def test_enrich_sends_the_configured_prompts_and_sizes_by_chars_per_token(tmp_pa
     client = _client(monkeypatch, parts + [AI])
     assert main(["enrich", "--config", str(cfg)]) == 0
     assert [messages[0]["content"] for messages, _ in client.calls] == (
-        ["Per chat, in German:\n- ai\n- homelab\n"] * 3
+        ["Per chat, in German:\n- ai\n- homelab\nKnown topics:\n(none yet)\n"] * 3
         + ['Merge like {"title": "..."}, $0:\n- ai\n- homelab\n'])
     assert capsys.readouterr().out.splitlines()[0] == (
         f"[1/1] {doc} -> enriched parts=3 repairs=0 in=400 out=40 s=0")

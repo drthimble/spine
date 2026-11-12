@@ -4,11 +4,12 @@ import re
 
 import pytest
 
-from spine.enrich.schema import (ENRICHMENT_PARTS, SCHEMA_VERSION, ResultError, response_format,
-                                 validate_result)
+from spine.enrich.schema import (ENRICHMENT_PARTS, FACT_ORIGIN, FACT_STATUS, SCHEMA_VERSION,
+                                 ResultError, response_format, validate_result)
+from spine.enrich.vocabulary import Vocabulary
 from tests.enrich_helpers import AREAS, valid_result
 
-SLUG_PATH = "is not a lowercase slug path area/topic[/subtopic]"
+SLUG_PATH = "is not a lowercase slug path area/topic[/subtopic] (at most three segments)"
 
 
 def _raises(data, message):
@@ -17,12 +18,19 @@ def _raises(data, message):
         validate_result(data, AREAS)
 
 
+def _known(topics: list[dict], known: bool = False) -> list[dict]:
+    """`topics` as validate_result returns them: each with `known`."""
+    return [{**topic, "known": known} for topic in topics]
+
+
 def test_valid_result_is_normalised_in_schema_order():
     out = validate_result(valid_result(), AREAS)
     assert list(out) == ["schema_version", "title", "areas", "topics", "summary", "decisions",
                          "state_changes", "rejected", "open_questions", "hard_facts"]
-    assert out["schema_version"] == SCHEMA_VERSION
-    assert {k: v for k, v in out.items() if k != "schema_version"} == valid_result()
+    assert out["schema_version"] == SCHEMA_VERSION == 2
+    expected = valid_result()
+    expected["topics"] = _known(expected["topics"])
+    assert {k: v for k, v in out.items() if k != "schema_version"} == expected
     # The order comes from the schema, not from the answer; a schema_version from the LLM is
     # ignored.
     shuffled = dict(reversed(list(valid_result(schema_version=99).items())))
@@ -62,16 +70,21 @@ def test_topic_must_be_a_slug_path():
     _raises(valid_result(topics=[{"raw": 3, "role": "primary"}]), f"topics[0].raw: 3 {SLUG_PATH}")
     topics = [{"raw": "ai/x", "role": "primary"},
               {"raw": "homelab/llama-cpp/v2", "role": "primary"}]
-    assert validate_result(valid_result(topics=topics), AREAS)["topics"] == topics
+    assert validate_result(valid_result(topics=topics), AREAS)["topics"] == _known(topics)
+
+
+def test_four_segments_say_at_most_three():
+    with pytest.raises(ResultError, match=re.escape("(at most three segments)") + "$"):
+        validate_result(valid_result(topics=[{"raw": "ai/a/b/c", "role": "primary"}]), AREAS)
 
 
 def test_unknown_keys_are_dropped():
     data = valid_result(mood="curious")
-    data["topics"][0]["known"] = False
+    data["topics"][0]["weight"] = 0.9
     data["decisions"][0]["confidence"] = "high"
     out = validate_result(data, AREAS)
     assert "mood" not in out
-    assert out["topics"][0] == {"raw": "ai/topic-layer", "role": "primary"}
+    assert out["topics"][0] == {"raw": "ai/topic-layer", "role": "primary", "known": False}
     assert out["decisions"][0] == {"topic": "ai/topic-layer",
                                    "text": "Summaries live in git, no own database",
                                    "supersedes": None}
@@ -135,14 +148,107 @@ def test_duplicates_are_dropped():
     assert out["areas"] == ["homelab", "ai"]
     topics = [{"raw": "ai/x", "role": "secondary"}, {"raw": "ai/y", "role": "primary"},
               {"raw": "ai/x", "role": "primary"}]
-    assert validate_result(valid_result(topics=topics), AREAS)["topics"] == [
-        {"raw": "ai/x", "role": "secondary"}, {"raw": "ai/y", "role": "primary"}]
+    assert validate_result(valid_result(topics=topics), AREAS)["topics"] == _known([
+        {"raw": "ai/x", "role": "secondary"}, {"raw": "ai/y", "role": "primary"}])
 
 
 def test_empty_areas_and_topics_are_valid():
-    # A chat no area fits; the topics of decisions and facts do not add areas.
+    # A chat no area fits; its records have the topic "".
     out = validate_result(valid_result(areas=[], topics=[]), AREAS)
     assert out["areas"] == [] and out["topics"] == []
+
+
+# --- known, record topics, facts with context ---
+
+def test_known_is_set_from_the_vocabulary():
+    vocab = Vocabulary((("ai/topic-layer", ("ai/topics",)),))
+    out = validate_result(valid_result(), AREAS, vocab)
+    assert [t["known"] for t in out["topics"]] == [True, False]
+    # An alias is known as well.
+    topics = [{"raw": "ai/topics", "role": "primary"}, {"raw": "ai/x", "role": "secondary"}]
+    out = validate_result(valid_result(topics=topics), AREAS, vocab)
+    assert [t["known"] for t in out["topics"]] == [True, False]
+
+
+def test_known_from_the_llm_is_ignored_and_false_without_vocabulary():
+    data = valid_result()
+    data["topics"][0]["known"] = True
+    data["topics"][1]["known"] = "yes"
+    assert [t["known"] for t in validate_result(data, AREAS)["topics"]] == [False, False]
+    assert [t["known"] for t in validate_result(data, AREAS, Vocabulary())["topics"]] == [
+        False, False]
+    vocab = Vocabulary((("ai/hindsight", ()),))
+    assert [t["known"] for t in validate_result(data, AREAS, vocab)["topics"]] == [False, True]
+
+
+def test_record_topic_must_be_one_of_the_chats_topics():
+    for key in ("decisions", "state_changes", "rejected", "hard_facts"):
+        data = valid_result()
+        data[key][0]["topic"] = "honcho/ports"
+        _raises(data, f"{key}[0].topic: 'honcho/ports' is not one of this chat's topics")
+        data[key][0]["topic"] = ""
+        _raises(data, f"{key}[0].topic: '' is not one of this chat's topics")
+    # A duplicate topic still counts; the check uses the raw path, not an alias.
+    data = valid_result(topics=[{"raw": "ai/x", "role": "primary"},
+                                {"raw": "ai/y", "role": "secondary"},
+                                {"raw": "ai/x", "role": "secondary"}])
+    data["decisions"][0]["topic"] = "ai/y"
+    assert validate_result(data, AREAS)["decisions"][0]["topic"] == "ai/y"
+    data["rejected"][0]["topic"] = "ai/topics"
+    with pytest.raises(ResultError, match=r"^rejected\[0\]\.topic: 'ai/topics' is not one"):
+        validate_result(data, AREAS, Vocabulary((("ai/x", ("ai/topics",)),)))
+
+
+def test_record_topic_is_empty_when_the_chat_has_no_topics():
+    data = valid_result(areas=["ai"], topics=[])
+    assert all(data[key][0]["topic"] == "" for key in
+               ("decisions", "state_changes", "rejected", "hard_facts"))
+    out = validate_result(data, AREAS)
+    assert [out[key][0]["topic"] for key in
+            ("decisions", "state_changes", "rejected", "hard_facts")] == ["", "", "", ""]
+    data["state_changes"][0]["topic"] = "ai/x"
+    _raises(data, "state_changes[0].topic: 'ai/x' is not one of this chat's topics")
+
+
+def test_fact_status_and_origin_are_checked():
+    assert FACT_STATUS == ("confirmed", "discussed")
+    assert FACT_ORIGIN == ("observed", "user", "assistant", "recalled")
+    for status in ("maybe", "Confirmed", None, 1):
+        data = valid_result()
+        data["hard_facts"][0]["status"] = status
+        _raises(data, "hard_facts[0].status: must be 'confirmed' or 'discussed'")
+    for origin in ("web", "", None):
+        data = valid_result()
+        data["hard_facts"][0]["origin"] = origin
+        _raises(data, "hard_facts[0].origin: must be one of observed, user, assistant, recalled")
+    for field in ("scope", "status", "origin"):
+        data = valid_result()
+        del data["hard_facts"][0][field]
+        _raises(data, f"hard_facts[0].{field}: missing")
+    data = valid_result()
+    data["hard_facts"][0]["scope"] = None
+    _raises(data, "hard_facts[0].scope: must be a string")
+    data["hard_facts"][0]["scope"] = ""                     # unclear: empty is fine
+    fact = validate_result(data, AREAS)["hard_facts"][0]
+    assert fact == {"topic": "ai/hindsight", "kind": "port", "key": "llama.cpp reranker",
+                    "value": "30009", "scope": "", "status": "confirmed", "origin": "observed"}
+    for status in FACT_STATUS:
+        for origin in ("observed", "user", "assistant"):
+            data["hard_facts"][0].update(status=status, origin=origin)
+            assert validate_result(data, AREAS)["hard_facts"][0]["origin"] == origin
+
+
+def test_recalled_facts_are_dropped():
+    recalled = {"topic": "ai/hindsight", "kind": "port", "key": "hindsight api", "value": "8888",
+                "scope": "mini", "status": "confirmed", "origin": "recalled"}
+    data = valid_result()
+    data["hard_facts"].insert(0, recalled)
+    out = validate_result(data, AREAS)
+    assert [f["key"] for f in out["hard_facts"]] == ["llama.cpp reranker"]
+    assert len(data["hard_facts"]) == 2                    # the input is not changed
+    # A recalled fact is still checked before it is dropped.
+    data["hard_facts"][0]["topic"] = "ai/elsewhere"
+    _raises(data, "hard_facts[0].topic: 'ai/elsewhere' is not one of this chat's topics")
 
 
 def _objects(node):
@@ -182,8 +288,18 @@ def test_response_format_constrains_areas_and_roles():
     assert {k: list(props[k]["items"]["properties"])
             for k in ("state_changes", "rejected", "hard_facts")} == {
         "state_changes": ["topic", "before", "after"], "rejected": ["topic", "option", "reason"],
-        "hard_facts": ["topic", "kind", "key", "value"]}
-    for key in ("state_changes", "rejected", "hard_facts"):
+        "hard_facts": ["topic", "kind", "key", "value", "scope", "status", "origin"]}
+    for key in ("state_changes", "rejected"):
         assert all(v == {"type": "string"} for v in props[key]["items"]["properties"].values())
     assert props["title"] == props["summary"] == {"type": "string"}
     assert props["open_questions"] == {"type": "array", "items": {"type": "string"}}
+
+
+def test_response_format_has_fact_enums():
+    fact = response_format(AREAS)["json_schema"]["schema"]["properties"]["hard_facts"]["items"]
+    assert fact["properties"] == {
+        "topic": {"type": "string"}, "kind": {"type": "string"}, "key": {"type": "string"},
+        "value": {"type": "string"}, "scope": {"type": "string"},
+        "status": {"type": "string", "enum": ["confirmed", "discussed"]},
+        "origin": {"type": "string", "enum": ["observed", "user", "assistant", "recalled"]}}
+    assert fact["required"] == list(fact["properties"])

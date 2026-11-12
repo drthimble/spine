@@ -103,11 +103,13 @@ no request is sent.
    whole chat, its turns labelled as the sink renders them, in one request through the
    `ChatClient`, with a strict structured-output schema built from the area list. The system
    message is the prompt file (`[enrich] prompt`, default `enrich/prompts/enrich.md`) with
-   `$areas` and `$language` filled in (`string.Template`); the merge call below uses
-   `merge_prompt` (default `enrich/prompts/merge.md`). The part hint and the repair message stay
-   in code. The answer is validated by hand (`enrich/schema.py`): unknown keys are dropped; a
-   wrong type, an unknown area or a topic outside the list is invalid and gets exactly one repair
-   round with the error; `finish_reason = "length"` fails at once. A chat above
+   `$areas`, `$language` and `$topics` (the topic vocabulary, `enrich/vocabulary.py`, narrowed
+   to the area list) filled in (`string.Template`); the merge call below uses `merge_prompt`
+   (default `enrich/prompts/merge.md`). The part hint and the repair message stay in code. The
+   answer is validated by hand (`enrich/schema.py`): unknown keys are dropped, `known` is set
+   from the vocabulary, recalled hard facts are dropped; a wrong type, an unknown area, a topic
+   outside the list or a record whose `topic` is not one of the chat's topics is invalid and gets
+   exactly one repair round with the error; `finish_reason = "length"` fails at once. A chat above
    `max_input_tokens` (characters / `chars_per_token`, default 3; no tokenizer) is split at turn
    boundaries — a turn larger than a part is cut — with one call per part and one call that
    merges the partial results.

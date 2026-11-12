@@ -15,7 +15,9 @@ AREAS = AreaList(("ai", "homelab"), "- ai\n- homelab")
 def valid_result(**overrides) -> dict:
     """A valid LLM answer for one enrichment call: the spec's §5.2 example with areas ["ai"],
     without `known` (set by code, not the LLM) and without `schema_version` (set by
-    validate_result). Keyword arguments replace or add top-level keys. Every call returns a fresh
+    validate_result). Keyword arguments replace or add top-level keys. When `topics` is replaced
+    but a list of records is not, the `topic` of each of its entries becomes the first `raw` of
+    the new topics ("" without topics), so the result stays valid. Every call returns a fresh
     dict, so a test may change it in place."""
     result = {
         "title": "Topic layer for the knowledge-pipeline",
@@ -32,10 +34,18 @@ def valid_result(**overrides) -> dict:
         "rejected": [{"topic": "ai/topic-layer", "option": "Trust level 2",
                       "reason": "violates never-better-than-source"}],
         "open_questions": ["How stable is topic normalisation?"],
-        "hard_facts": [{"topic": "homelab/reranker", "kind": "port", "key": "llama.cpp reranker",
-                        "value": "30009"}],
+        "hard_facts": [{"topic": "ai/hindsight", "kind": "port", "key": "llama.cpp reranker",
+                        "value": "30009", "scope": "mini", "status": "confirmed",
+                        "origin": "observed"}],
     }
     result.update(overrides)
+    topics = overrides.get("topics")
+    if isinstance(topics, list):     # malformed topics (error tests) fail before the records
+        raws = [t["raw"] for t in topics if isinstance(t, dict) and "raw" in t]
+        for key in ("decisions", "state_changes", "rejected", "hard_facts"):
+            if key not in overrides:
+                for record in result[key]:
+                    record["topic"] = raws[0] if raws else ""
     return result
 
 

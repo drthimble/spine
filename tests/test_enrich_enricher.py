@@ -1,15 +1,17 @@
 # tests/test_enrich_enricher.py
 import json
 from pathlib import Path
+from string import Template
 
 import pytest
 
 from spine.enrich.areas import AreaList
 from spine.enrich.enricher import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, MAX_ATTEMPTS,
-                                   EnrichError, Enricher, PromptError, load_prompt,
-                                   newest_branch, split_parts)
+                                   MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, EnrichError, Enricher,
+                                   PromptError, load_prompt, newest_branch, split_parts)
 from spine.enrich.llm import Completion, FakeChatClient
 from spine.enrich.schema import response_format, validate_result
+from spine.enrich.vocabulary import Vocabulary
 from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.schema import RawEvent, finalize
@@ -271,6 +273,13 @@ def _part_replies():
     return [json.dumps(valid_result(title=t)) for t in ("Part one", "Part two", "Part three")]
 
 
+def _merge_input(result: dict) -> dict:
+    """A partial result as the merge call lists it: without what the code sets."""
+    out = {k: v for k, v in result.items() if k != "schema_version"}
+    out["topics"] = [{"raw": t["raw"], "role": t["role"]} for t in result["topics"]]
+    return out
+
+
 def test_long_chat_is_split_and_merged(tmp_path):                # Review Focus 3
     events = _base_events(tmp_path)
     turns = [label_turn(e) for e in events]
@@ -302,8 +311,8 @@ def test_long_chat_is_split_and_merged(tmp_path):                # Review Focus 
     assert "German" in merge[0]["content"] and AREAS.prompt_block in merge[0]["content"]
     assert merge[1]["content"].startswith(head)
     listed = json.loads(merge[1]["content"].rsplit("\n", 1)[1])
-    assert listed == [{k: v for k, v in validate_result(json.loads(r), AREAS).items()
-                       if k != "schema_version"} for r in _part_replies()]
+    assert listed == [_merge_input(validate_result(json.loads(r), AREAS))
+                      for r in _part_replies()]
     assert [p["title"] for p in listed] == ["Part one", "Part two", "Part three"]
 
 
@@ -338,48 +347,6 @@ def test_a_failed_split_chat_names_every_repair_of_the_chat(tmp_path):
 
 # --- the prompts: files the configuration points to, with shipped defaults ---
 
-# The system prompts as code constants up to ENRICH_VERSION 1 (copied from enricher.py before they
-# moved into spine/enrich/prompts/), kept as test data: the shipped defaults must render byte for
-# byte the same system messages, so the stored enrichments stay current without a version bump.
-OLD_SYSTEM = """\
-You enrich one chat between a user and an AI assistant for a personal knowledge base.
-Reply ONLY with one JSON object that matches the schema. No prose, no code fences.
-JSON keys and slugs are English; all free text (title, summary, decisions, ...) is in {language}.
-
-Rules:
-- areas: zero or more areas from this list only (several are allowed):
-{areas}
-  If no area fits, areas and topics are both empty.
-- topics: each raw is a path area/topic[/subtopic] in English kebab-case; its first segment is an
-  area from the list. role is "primary" for the main topic, otherwise "secondary".
-- summary: prose, 150-400 words, chronological within the chat. The whole reply aims at 1-2k tokens.
-- decisions, state_changes, rejected: only what the user decided, confirmed or rejected.
-  supersedes names the earlier decision this one replaces, or is null.
-- Web content in the assistant's answers is external; it becomes a decision or a state only if the
-  user takes it up. Content recalled from a memory system is not a new decision.
-- hard_facts: lookup values only (ports, paths, versions, config values).
-"""
-
-OLD_MERGE_SYSTEM = """\
-You merge the partial results of one chat between a user and an AI assistant into one result
-for a personal knowledge base. The chat was too long for one request, so each part was described
-on its own; the user message lists the partial results as JSON, in chat order.
-Reply ONLY with one JSON object that matches the schema. No prose, no code fences.
-JSON keys and slugs are English; all free text (title, summary, decisions, ...) is in {language}.
-
-Rules:
-- One result for the whole chat: title and summary describe the whole chat. summary: prose,
-  150-400 words, chronological within the chat. The whole reply aims at 1-2k tokens.
-- areas: the union of the parts' areas, from this list only:
-{areas}
-- topics: the union of the parts' topics; each raw is a path area/topic[/subtopic] whose first
-  segment is an area from the list. role is "primary" for the main topic of the whole chat,
-  otherwise "secondary".
-- decisions, state_changes, rejected, open_questions, hard_facts: combine the parts' entries and
-  drop duplicates. If a later part replaces a decision of an earlier part, list only the later
-  decision, with supersedes naming the earlier one. Drop open questions a later part answers.
-"""
-
 # Hints with `$` and braces: a filled-in value is never read as a placeholder again.
 HINTED = AreaList(("ai", "homelab"), "- ai: models, {json} and $cost\n- homelab: servers")
 
@@ -394,36 +361,46 @@ def _split_systems(tmp_path, **kwargs) -> tuple[str, str]:
     return client.calls[0][0][0]["content"], client.calls[3][0][0]["content"]
 
 
+def _default(path, language="German", areas=AREAS, topics="(none yet)") -> str:
+    """A shipped prompt file with its placeholders filled in."""
+    return Template(path.read_text(encoding="utf-8")).substitute(
+        language=language, areas=areas.prompt_block, topics=topics)
+
+
 @pytest.mark.parametrize("language", ["German", "French"])
-def test_default_prompts_render_the_old_system_messages_byte_for_byte(tmp_path, language):
+def test_default_prompts_are_the_shipped_files_filled_in(tmp_path, language):
     system, merge = _split_systems(tmp_path, areas=HINTED, language=language)
-    assert system == OLD_SYSTEM.format(language=language, areas=HINTED.prompt_block)
-    assert merge == OLD_MERGE_SYSTEM.format(language=language, areas=HINTED.prompt_block)
+    assert system == _default(DEFAULT_PROMPT, language, HINTED)
+    assert merge == _default(DEFAULT_MERGE_PROMPT, language, HINTED)
     # The defaults are the shipped files; passing them explicitly changes nothing.
     assert _split_systems(tmp_path / "again", areas=HINTED, language=language,
-                          prompt=load_prompt(DEFAULT_PROMPT),
-                          merge_prompt=load_prompt(DEFAULT_MERGE_PROMPT)) == (system, merge)
+                          prompt=load_prompt(DEFAULT_PROMPT, required=PROMPT_REQUIRED),
+                          merge_prompt=load_prompt(DEFAULT_MERGE_PROMPT,
+                                                   required=MERGE_PROMPT_REQUIRED)
+                          ) == (system, merge)
 
 
-def test_shipped_prompts_are_the_old_texts_with_template_placeholders():
-    for path, old in ((DEFAULT_PROMPT, OLD_SYSTEM), (DEFAULT_MERGE_PROMPT, OLD_MERGE_SYSTEM)):
-        assert path.read_bytes() == (old.replace("{language}", "$language")
-                                     .replace("{areas}", "$areas").encode("utf-8"))
-        assert load_prompt(path) == path.read_text(encoding="utf-8")
+def test_shipped_prompts_have_all_placeholders_and_load_as_the_main_prompt():
+    assert PROMPT_REQUIRED == frozenset({"areas", "topics"})
+    assert MERGE_PROMPT_REQUIRED == frozenset({"areas"})
+    for path in (DEFAULT_PROMPT, DEFAULT_MERGE_PROMPT):
+        text = path.read_text(encoding="utf-8")
+        assert set(Template(text).get_identifiers()) == {"areas", "language", "topics"}
+        assert load_prompt(path, required=PROMPT_REQUIRED) == text
 
 
 def test_a_custom_prompt_is_sent_with_its_placeholders_filled_in(tmp_path):
     (tmp_path / "chats").mkdir()
     prompt = tmp_path / "enrich.md"
-    prompt.write_text('In ${language}, areas:\n$areas\nCosts in $$, e.g. $$5. Reply like '
-                      '{"title": "...", "areas": ["ai"]}.\n', encoding="utf-8")
+    prompt.write_text('In ${language}, areas:\n$areas\nTopics: ${topics}\nCosts in $$, e.g. '
+                      '$$5. Reply like {"title": "...", "areas": ["ai"]}.\n', encoding="utf-8")
     merge = tmp_path / "merge.md"
     merge.write_text("Merge the parts. Areas:\n$areas\n", encoding="utf-8")   # no $language
     system, merge_system = _split_systems(tmp_path / "chats", language="French",
-                                          prompt=load_prompt(prompt),
+                                          prompt=load_prompt(prompt, required=PROMPT_REQUIRED),
                                           merge_prompt=load_prompt(merge))
-    assert system == ('In French, areas:\n- ai\n- homelab\nCosts in $, e.g. $5. Reply like '
-                      '{"title": "...", "areas": ["ai"]}.\n')
+    assert system == ('In French, areas:\n- ai\n- homelab\nTopics: (none yet)\nCosts in $, e.g. '
+                      '$5. Reply like {"title": "...", "areas": ["ai"]}.\n')
     assert merge_system == "Merge the parts. Areas:\n- ai\n- homelab\n"
 
 
@@ -432,15 +409,15 @@ def test_one_custom_prompt_keeps_the_other_default(tmp_path):
     merge = tmp_path / "merge.md"
     merge.write_text("Merge:\n$areas\n", encoding="utf-8")
     system, merge_system = _split_systems(tmp_path / "chats", merge_prompt=load_prompt(merge))
-    assert system == OLD_SYSTEM.format(language="German", areas=AREAS.prompt_block)
+    assert system == _default(DEFAULT_PROMPT)
     assert merge_system == "Merge:\n- ai\n- homelab\n"
 
 
-def _prompt_error(tmp_path, text: str) -> str:
+def _prompt_error(tmp_path, text: str, **kwargs) -> str:
     p = tmp_path / "p.md"
     p.write_text(text, encoding="utf-8")
     with pytest.raises(PromptError) as info:
-        load_prompt(p)
+        load_prompt(p, **kwargs)
     return str(info.value)
 
 
@@ -452,22 +429,46 @@ def _prompt_error(tmp_path, text: str) -> str:
 ], ids=["dollar-digit", "trailing-dollar", "unclosed-brace", "spaced-brace"])
 def test_invalid_placeholder_is_an_error(tmp_path, text):
     assert _prompt_error(tmp_path, text) == (
-        f"{tmp_path / 'p.md'}: invalid placeholder (use $language, $areas; $$ for a literal $)")
+        f"{tmp_path / 'p.md'}: invalid placeholder (use $language, $areas, $topics; "
+        f"$$ for a literal $)")
 
 
 def test_unknown_placeholders_are_an_error(tmp_path):
     assert _prompt_error(tmp_path, "$areas for $customer and ${team}, $customer again") == (
         f"{tmp_path / 'p.md'}: unknown placeholder(s): $customer, $team; "
-        f"allowed: $areas, $language")
+        f"allowed: $areas, $language, $topics")
     # Placeholders are case-sensitive.
-    assert _prompt_error(tmp_path, "$Areas") == (
-        f"{tmp_path / 'p.md'}: unknown placeholder(s): $Areas; allowed: $areas, $language")
+    assert _prompt_error(tmp_path, "$Areas $topics") == (
+        f"{tmp_path / 'p.md'}: unknown placeholder(s): $Areas; "
+        f"allowed: $areas, $language, $topics")
 
 
 def test_missing_areas_placeholder_is_an_error(tmp_path):
     for text in ("Write in $language.", "No placeholder; $$areas is a literal."):
         assert _prompt_error(tmp_path, text) == (
             f"{tmp_path / 'p.md'}: $areas is missing (the model must see the area list)")
+
+
+def test_main_prompt_without_topics_is_an_error(tmp_path):
+    for text in ("Areas: $areas in $language.", "$areas; $$topics is a literal."):
+        assert _prompt_error(tmp_path, text, required=PROMPT_REQUIRED) == (
+            f"{tmp_path / 'p.md'}: $topics is missing (the model must see the known topics)")
+    # Both missing: $areas is named first.
+    assert _prompt_error(tmp_path, "Write in $language.", required=PROMPT_REQUIRED) == (
+        f"{tmp_path / 'p.md'}: $areas is missing (the model must see the area list)")
+    p = tmp_path / "p.md"
+    p.write_text("$areas\n$topics", encoding="utf-8")
+    assert load_prompt(p, required=PROMPT_REQUIRED) == "$areas\n$topics"
+
+
+def test_merge_prompt_may_omit_topics(tmp_path):
+    p = tmp_path / "p.md"
+    for text in ("Merge:\n$areas\n", "Merge:\n$areas\nPrefer:\n$topics\n"):
+        p.write_text(text, encoding="utf-8")
+        assert load_prompt(p, required=MERGE_PROMPT_REQUIRED) == text
+        assert load_prompt(p) == text                    # the default asks for $areas only
+    assert _prompt_error(tmp_path, "$topics", required=MERGE_PROMPT_REQUIRED) == (
+        f"{tmp_path / 'p.md'}: $areas is missing (the model must see the area list)")
 
 
 def test_language_is_optional_and_braced_form_works(tmp_path):
@@ -505,3 +506,64 @@ def test_chars_per_token_sets_the_split_budget(tmp_path):
     reference = FakeChatClient(_part_replies() + [VALID])
     Enricher(reference, AREAS, max_input_tokens=600).enrich(events)
     assert client.calls == reference.calls
+
+
+# --- the topic vocabulary ---
+
+VOCAB = Vocabulary((("ai/hindsight", ("ai/memory",)),
+                    ("homelab/reverse-proxy", ("homelab/caddy",))))
+
+
+def test_topics_placeholder_gets_the_vocabulary(tmp_path):
+    assert VOCAB.prompt_block == ("- ai/hindsight (also: ai/memory)\n"
+                                  "- homelab/reverse-proxy (also: homelab/caddy)")
+    client = FakeChatClient([VALID])
+    out = Enricher(client, AREAS, vocabulary=VOCAB).enrich(_base_events(tmp_path))
+    assert VOCAB.prompt_block in client.calls[0][0][0]["content"]
+    assert client.calls[0][0][0]["content"] == _default(DEFAULT_PROMPT, topics=VOCAB.prompt_block)
+    # ai/topic-layer is new, ai/hindsight is known.
+    assert [(t["raw"], t["known"]) for t in out.result["topics"]] == [
+        ("ai/topic-layer", False), ("ai/hindsight", True)]
+    assert out.result == validate_result(valid_result(), AREAS, VOCAB)
+    # The merge prompt gets it as well.
+    system, merge = _split_systems(tmp_path / "split", vocabulary=VOCAB)
+    assert VOCAB.prompt_block in system and VOCAB.prompt_block in merge
+
+
+def test_without_vocabulary_topics_says_none_yet(tmp_path):
+    client = FakeChatClient([VALID])
+    out = Enricher(client, AREAS).enrich(_base_events(tmp_path))
+    system = client.calls[0][0][0]["content"]
+    assert "(none yet)" in system and "$topics" not in system
+    assert [t["known"] for t in out.result["topics"]] == [False, False]
+    # An empty vocabulary is the same as none.
+    empty = FakeChatClient([VALID])
+    assert Enricher(empty, AREAS, vocabulary=Vocabulary()).enrich(
+        _base_events(tmp_path / "again")).result == out.result
+    assert empty.calls == client.calls
+
+
+def test_vocabulary_outside_the_area_list_is_left_out(tmp_path):
+    vocab = Vocabulary((("ai/hindsight", ("garden/hindsight",)),
+                        ("garden/x", ("ai/topic-layer",))))
+    client = FakeChatClient([VALID])
+    out = Enricher(client, AREAS, vocabulary=vocab).enrich(_base_events(tmp_path))
+    system = client.calls[0][0][0]["content"]
+    assert "- ai/hindsight\n" in system
+    assert "garden/" not in system and "ai/topic-layer" not in system
+    # ai/topic-layer is only an alias of garden/x, which the area list leaves out.
+    assert [(t["raw"], t["known"]) for t in out.result["topics"]] == [
+        ("ai/topic-layer", False), ("ai/hindsight", True)]
+
+
+def test_merge_input_has_no_known(tmp_path):
+    client = FakeChatClient(_part_replies() + [VALID])
+    out = Enricher(client, AREAS, max_input_tokens=600, vocabulary=VOCAB).enrich(
+        _base_events(tmp_path))
+    merge_user = client.calls[3][0][1]["content"]
+    listed = json.loads(merge_user.rsplit("\n", 1)[1])
+    assert '"known"' not in merge_user and '"schema_version"' not in merge_user
+    assert [p["topics"] for p in listed] == [valid_result()["topics"]] * 3
+    assert listed[0]["hard_facts"] == valid_result()["hard_facts"]   # facts keep their context
+    # The merged result gets `known` from the vocabulary again.
+    assert [t["known"] for t in out.result["topics"]] == [False, True]

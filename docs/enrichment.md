@@ -23,10 +23,11 @@ the SSOT file, never in `events`.
    `spine.toml` (say as `enrich-prompt.md`), edit it and set `prompt = "enrich-prompt.md"` (or
    `merge_prompt`; relative to the config file's directory), then run `spine enrich --all` and
    `spine sync --replay --sink NAME`.
-   Placeholders: `$areas` (required: the model must see the area list) and `$language`
-   (optional), `$$` for a literal `$`; braces need no escaping, so JSON examples can stand as
-   they are. Any other placeholder, or a `$` that starts none, is an error (rc 2 before the first
-   LLM call). The result fields stay fixed; steer through the prompt what goes into them.
+   Placeholders: `$areas` (required: the model must see the area list), `$topics` (the known
+   topics; required in `prompt`, optional in `merge_prompt`) and `$language` (optional), `$$`
+   for a literal `$`; braces need no escaping, so JSON examples can stand as they are. Any other
+   placeholder, a `$` that starts none, or a missing required one is an error (rc 2 before the
+   first LLM call). The result fields stay fixed; steer through the prompt what goes into them.
 4. **Run it:**
 
 ```bash
@@ -40,12 +41,15 @@ python -m spine run --enrich                  # ingest -> enrich -> sync (also: 
 
 An enrichment is **current** when it was made from the chat as it is now (its content
 fingerprint) with the current code version (`ENRICH_VERSION`: schema, message layout, branch
-choice, validation). `spine enrich` skips a current chat without an LLM call, so re-running it is
-cheap; a chat that grows becomes stale and is enriched again. A **different model does not make
-an enrichment stale**, and neither does a change to `language`, to the area list or to a prompt
-file: after changing any of them, run `spine enrich --all` (narrowed with `--since` or ids, if
-you like), then `spine sync --replay --sink NAME` to bring the new areas to each sink — a new
-enrichment of an unchanged chat appends no events, so an incremental sync does not pick it up.
+choice, validation). Raising it makes every stored enrichment stale once, so the next
+`spine enrich` sends every chat again; version 2 (topic vocabulary, `known`, checked record
+topics, facts with context) did that. `spine enrich` skips a current chat without an LLM call,
+so re-running it is cheap; a chat that grows becomes stale and is enriched again. A **different
+model does not make an enrichment stale**, and neither does a change to `language`, to the area
+list or to a prompt file: after changing any of them, run `spine enrich --all` (narrowed with
+`--since` or ids, if you like), then `spine sync --replay --sink NAME` to bring the new areas to
+each sink — a new enrichment of an unchanged chat appends no events, so an incremental sync does
+not pick it up.
 If a chat fails during `spine enrich --all`, it keeps its previous result, and that still counts
 as current: enrich the ids from the `FAILED` lines again with `--all`.
 
@@ -77,3 +81,26 @@ at once without tags, and a sink with a `tags` filter is a config error.
 
 The enrichments are derived state, rebuilt by re-enriching, and **not part of `spine export`**:
 after an `import` into a fresh database, run `spine enrich` (or `import --enrich`) again.
+
+## Topics, known topics and hard facts
+
+Each topic is a path `area/topic[/subtopic]` of at most three segments; its first segment is an
+area from the list. **`$topics`** shows the model the topic vocabulary, one line per topic with
+its aliases (`- homelab/reverse-proxy (also: homelab/caddy)`), so it reuses a fitting topic
+instead of inventing a new name for it. The vocabulary comes from the wiki (see
+[The wiki](wiki.md)): what its last run wrote is what the next `spine enrich` sees. Topics whose
+area is not in the area list are left out; without a vocabulary the model sees `(none yet)`.
+Every topic of a result carries **`known`**: `true` if its raw label is an id or an alias of the
+vocabulary. The code sets it; a `known` from the model is ignored. It records the vocabulary of
+the moment the chat was enriched: a grown vocabulary does not make an enrichment stale.
+
+The `topic` of every decision, state change, rejected option and hard fact must be one of the
+chat's own topics (`""` for a chat without topics); anything else is an invalid answer and gets
+the repair round. Every **hard fact** carries its context besides `kind`, `key` and `value`:
+
+- `scope`: where the value holds (a host, an instance, a project); empty if unclear.
+- `status`: `confirmed` (seen in output or a file, or stated by the user as the current state)
+  or `discussed` (proposed, planned, unchecked).
+- `origin`: `observed`, `user`, `assistant` or `recalled` (from a memory system, the facts wiki
+  or earlier notes). A recalled fact is not this chat's own finding: the code drops it after the
+  check, so it is never stored.

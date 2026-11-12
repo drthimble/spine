@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 
 from spine.enrich.areas import AreaList
+from spine.enrich.vocabulary import Vocabulary
 
 # Covers what the code decides: the schema (response_format), the message layout (user message,
 # part hint, repair round, merge input), the branch choice and turn labels, and the validation
@@ -13,22 +14,34 @@ from spine.enrich.areas import AreaList
 # stale. The prompt files are configuration and not covered, the shipped defaults included: a
 # changed prompt file asks for `spine enrich --all` (then `spine sync --replay --sink NAME`), like
 # a change of model, language or area list.
-ENRICH_VERSION = 1
+ENRICH_VERSION = 2
 # Shape of the stored result; a change also bumps ENRICH_VERSION.
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 # The names sinks may list in `requires`/`uses`; all of them come from the same call.
 ENRICHMENT_PARTS = frozenset({"areas", "topics", "summary"})
 # area/topic[/subtopic], each segment a lowercase slug; the first segment is an area.
 TOPIC_PATH = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*){1,2}$")
 
+# A hard fact's status: seen in output or a file, or stated by the user as the current state
+# ("confirmed"); proposed, planned or unchecked ("discussed").
+FACT_STATUS = ("confirmed", "discussed")
+# Where a hard fact comes from. "recalled" (from a memory, the facts wiki or earlier notes) is
+# not this chat's own finding: such facts are dropped after the check.
+FACT_ORIGIN = ("observed", "user", "assistant", "recalled")
+
 _ROLES = ("primary", "secondary")
 # The lists of records and their fields, in schema order. Every field is a string, except that
-# `supersedes` may be null and `text` must not be blank.
+# `supersedes` may be null, `text` must not be blank, `topic` must be one of the chat's topics
+# and `status` and `origin` are enums (_ENUMS).
 _RECORDS = {
     "decisions": ("topic", "text", "supersedes"),
     "state_changes": ("topic", "before", "after"),
     "rejected": ("topic", "option", "reason"),
-    "hard_facts": ("topic", "kind", "key", "value"),
+    "hard_facts": ("topic", "kind", "key", "value", "scope", "status", "origin"),
+}
+_ENUMS = {
+    "status": (FACT_STATUS, "must be 'confirmed' or 'discussed'"),
+    "origin": (FACT_ORIGIN, f"must be one of {', '.join(FACT_ORIGIN)}"),
 }
 
 
@@ -36,23 +49,30 @@ class ResultError(ValueError):
     """Raised on an LLM answer that does not fit the schema; the message names the field."""
 
 
-def validate_result(data: object, areas: AreaList) -> dict:
+def validate_result(data: object, areas: AreaList, vocabulary: Vocabulary | None = None) -> dict:
     """Check an LLM answer (parsed JSON) and return it normalised: keys in schema order, led by
     `schema_version`; unknown keys dropped at every level; duplicate areas and topics dropped
-    (first wins); the area of every topic added to `areas`; a numeric `hard_facts` value turned
-    into a string. Raises ResultError with the first problem found. `data` is not changed."""
+    (first wins); every topic marked `known` if its raw label is in `vocabulary` (never without
+    one; a `known` from the LLM is ignored); the area of every topic added to `areas`; a numeric
+    `hard_facts` value turned into a string; recalled hard facts dropped once checked. The `topic`
+    of every record must be one of the chat's raw topics ("" if it has none). Raises ResultError
+    with the first problem found. `data` is not changed."""
     if not isinstance(data, dict):
         raise ResultError("result: not a JSON object")
+    labels = vocabulary.labels if vocabulary is not None else frozenset()
     out = {"schema_version": SCHEMA_VERSION}
     out["title"] = _non_empty(_get(data, "title"), "title")
     out["areas"] = _areas(_list(data, "areas"), areas)
-    out["topics"] = _topics(_list(data, "topics"), areas)
+    out["topics"] = _topics(_list(data, "topics"), areas, labels)
+    # A chat without topics files its records under "".
+    own = {topic["raw"] for topic in out["topics"]} or {""}
     out["summary"] = _non_empty(_get(data, "summary"), "summary")
-    out["decisions"] = _records(data, "decisions")
-    out["state_changes"] = _records(data, "state_changes")
-    out["rejected"] = _records(data, "rejected")
+    out["decisions"] = _records(data, "decisions", own)
+    out["state_changes"] = _records(data, "state_changes", own)
+    out["rejected"] = _records(data, "rejected", own)
     out["open_questions"] = _strings(data, "open_questions")
-    out["hard_facts"] = _records(data, "hard_facts")
+    out["hard_facts"] = [fact for fact in _records(data, "hard_facts", own)
+                         if fact["origin"] != "recalled"]
     for topic in out["topics"]:
         area = topic["raw"].split("/", 1)[0]
         if area not in out["areas"]:
@@ -62,17 +82,23 @@ def validate_result(data: object, areas: AreaList) -> dict:
 
 def response_format(areas: AreaList) -> dict:
     """The `response_format` of a chat completion request: a strict JSON schema of the result
-    without `schema_version`. Under `strict` every object, nested ones included, requires all its
-    keys and allows no others."""
+    without `schema_version`, and without `known` (set by code). Under `strict` every object,
+    nested ones included, requires all its keys and allows no others."""
     def string():
         return {"type": "string"}
 
     def array(items):
         return {"type": "array", "items": items}
 
+    def field_schema(field):
+        if field == "supersedes":
+            return {"type": ["string", "null"]}
+        if field in _ENUMS:
+            return {"type": "string", "enum": list(_ENUMS[field][0])}
+        return string()
+
     def record(key):
-        return _object({field: {"type": ["string", "null"]} if field == "supersedes" else string()
-                        for field in _RECORDS[key]})
+        return _object({field: field_schema(field) for field in _RECORDS[key]})
 
     schema = _object({
         "title": string(),
@@ -124,7 +150,7 @@ def _areas(value: list, areas: AreaList) -> list[str]:
     return out
 
 
-def _topics(value: list, areas: AreaList) -> list[dict]:
+def _topics(value: list, areas: AreaList, labels: frozenset[str]) -> list[dict]:
     out: list[dict] = []
     for i, item in enumerate(value):
         if not isinstance(item, dict):
@@ -132,8 +158,8 @@ def _topics(value: list, areas: AreaList) -> list[dict]:
         raw = _get(item, "raw", f"topics[{i}].raw")
         # fullmatch, not match: `$` would also match before a trailing newline.
         if not isinstance(raw, str) or not TOPIC_PATH.fullmatch(raw):
-            raise ResultError(
-                f"topics[{i}].raw: {raw!r} is not a lowercase slug path area/topic[/subtopic]")
+            raise ResultError(f"topics[{i}].raw: {raw!r} is not a lowercase slug path "
+                              f"area/topic[/subtopic] (at most three segments)")
         segment = raw.split("/", 1)[0]
         if segment not in areas.names:
             raise ResultError(f"topics[{i}].raw: {segment!r} is not an area")
@@ -141,11 +167,12 @@ def _topics(value: list, areas: AreaList) -> list[dict]:
         if not isinstance(role, str) or role not in _ROLES:
             raise ResultError(f"topics[{i}].role: must be 'primary' or 'secondary'")
         if all(raw != seen["raw"] for seen in out):
-            out.append({"raw": raw, "role": role})
+            out.append({"raw": raw, "role": role, "known": raw in labels})
     return out
 
 
-def _records(data: dict, key: str) -> list[dict]:
+def _records(data: dict, key: str, topics: set[str]) -> list[dict]:
+    """The records of `key`; `topics` are the raw paths a record's `topic` may name."""
     out: list[dict] = []
     for i, item in enumerate(_list(data, key)):
         if not isinstance(item, dict):
@@ -157,6 +184,10 @@ def _records(data: dict, key: str) -> list[dict]:
             if field == "supersedes":
                 if value is not None and not isinstance(value, str):
                     raise ResultError(f"{where}: must be a string or null")
+            elif field in _ENUMS:
+                allowed, message = _ENUMS[field]
+                if not isinstance(value, str) or value not in allowed:
+                    raise ResultError(f"{where}: {message}")
             elif (field == "value" and isinstance(value, (int, float))
                   and not isinstance(value, bool)):
                 value = str(value)
@@ -164,6 +195,8 @@ def _records(data: dict, key: str) -> list[dict]:
                 raise ResultError(f"{where}: must be a string")
             elif field == "text":
                 value = _non_empty(value, where)
+            elif field == "topic" and value not in topics:
+                raise ResultError(f"{where}: {value!r} is not one of this chat's topics")
             record[field] = value
         out.append(record)
     return out

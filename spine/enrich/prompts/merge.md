@@ -9,9 +9,15 @@ Rules:
   150-400 words, chronological within the chat. The whole reply aims at 1-2k tokens.
 - areas: the union of the parts' areas, from this list only:
 $areas
-- topics: the union of the parts' topics; each raw is a path area/topic[/subtopic] whose first
-  segment is an area from the list. role is "primary" for the main topic of the whole chat,
-  otherwise "secondary".
+- topics: the union of the parts' topics; each raw is a path area/topic[/subtopic] of at most
+  three segments whose first segment is an area from the list. Where parts name the same topic
+  differently, keep one path and prefer a known topic (other names in parentheses):
+$topics
+  role is "primary" for the main topic of the whole chat, otherwise "secondary".
+- The topic of every entry in decisions, state_changes, rejected and hard_facts is one of the
+  merged topics, written exactly as its raw; "" if there are none.
 - decisions, state_changes, rejected, open_questions, hard_facts: combine the parts' entries and
   drop duplicates. If a later part replaces a decision of an earlier part, list only the later
   decision, with supersedes naming the earlier one. Drop open questions a later part answers.
+- hard_facts: keep each fact with its scope, status and origin. If parts give the same fact, keep
+  it once, as "confirmed" if any part confirmed it.
