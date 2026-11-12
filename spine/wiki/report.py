@@ -18,8 +18,8 @@ _SEVERAL = 2
 def render_index(model: TopicModel, chats: Sequence[ChatRecord]) -> str:
     """README.md: a head line with the counts; per area (alphabetically, only areas with one) the
     topics and dormant topics by id, each with its chats newest first as links relative to the
-    repo root; then the candidates with 2+ chats and, folded, the single-chat candidates.
-    `chats` are the chats `model` was built from."""
+    repo root; then, under `## Candidates`, the candidates with 2+ chats and, folded, the
+    single-chat candidates. `chats` are the chats `model` was built from."""
     by_id = {chat.chat_id: chat for chat in chats}
     topics = sorted(model.topics.values(), key=lambda topic: topic.id)
     promoted = [topic for topic in topics if topic.status != "candidate"]
@@ -37,7 +37,7 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord]) -> str:
             lines.extend(f"  - {_link(by_id[chat_id])}" for chat_id in reversed(topic.chats))
         parts.append(f"## {area}\n\n" + "\n".join(lines) + "\n")
     named = ", ".join(f"`{topic.id}` ({len(topic.chats)})" for topic in several) or "none"
-    parts.append(f"Candidates (2+ chats): {named}\n")
+    parts.append(f"## Candidates\n\nCandidates (2+ chats): {named}\n")
     ids = "\n".join(f"- `{topic.id}`" for topic in single) or "- none"
     parts.append(f"<details><summary>Single-chat candidates ({len(single)})</summary>\n\n"
                  f"{ids}\n\n</details>\n")
@@ -48,11 +48,13 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
                   unreadable: Sequence[tuple[str, str]], rules: Rules) -> str:
     """_meta/review.md: the dated state of what wants a look, one section each, newest first:
     promoted topics, labels mapped by their path without the area, topics with the same path in
-    several areas, merge suggestions (by ratio), candidates with 2+ chats, dormant topics, and
-    the unreadable chat files `(path, reason)`, by path. Every section but the last shows at most
+    several areas, merge suggestions (by ratio), candidates with 2+ chats (dated by the chat that
+    made them one), dormant topics (dated by their first dormant day), and the unreadable chat
+    files `(path, reason)`, by path. Every section but the last shows at most
     `rules.review_limit` lines. All of it comes from the end state of `model`, not from how a
     label was assigned in this run, so an entry stays as long as its cause does. `chats` are the
     chats `model` was built from."""
+    by_id = {chat.chat_id: chat for chat in chats}
     topics = sorted(model.topics.values(), key=lambda topic: topic.id)
     promoted = [(topic.promoted_on, topic.id,
                  f"- {topic.promoted_on} **{topic.id}** ({len(topic.chats)} chats)")
@@ -68,14 +70,16 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
                  for rest, ids, day in model.same_path]
     merges = [f"- **{a}** + **{b}**: {shared} shared chats ({ratio:.0%} of the smaller)"
               for a, b, shared, ratio in model.merges]
-    candidates = [(topic.first, topic.id,
-                   f"- {topic.first} **{topic.id}** ({len(topic.chats)} chats)")
-                  for topic in topics
-                  if topic.status == "candidate" and len(topic.chats) >= _SEVERAL]
-    dormant = []
+    candidates, dormant = [], []
     for topic in topics:
-        if topic.status == "dormant":
-            since = _after(topic.last, rules.dormant_days)
+        if topic.status == "candidate" and len(topic.chats) >= _SEVERAL:
+            # topic.chats are in date order: the chat with which it reached _SEVERAL chats.
+            since = by_id[topic.chats[_SEVERAL - 1]].chat_date[:10]
+            candidates.append(
+                (since, topic.id, f"- {since} **{topic.id}** ({len(topic.chats)} chats)"))
+        elif topic.status == "dormant":
+            # build_model: dormant once more than dormant_days days lie after the last chat.
+            since = _after(topic.last, rules.dormant_days + 1)
             dormant.append((since, topic.id, f"- {since} **{topic.id}** (last chat {topic.last})"))
     files = [f"- {path}: {_one_line(reason)}" for path, reason in sorted(unreadable)]
     limit = rules.review_limit

@@ -48,8 +48,12 @@ def review_chats():
         # y in three areas: two listed, web/y on its own.
         record("c:21", "2026-05-05", "ai/y"), record("c:22", "2026-05-06", "garden/y"),
         record("c:23", "2026-05-07", "web/y"),
-        # web/c: a candidate with two chats; ai/dns goes to homelab/dns by topics.toml.
+        # web/c: a candidate since its second chat on 05-12 (three chats within 14 days);
+        # ai/dns goes to homelab/dns by topics.toml.
         record("c:31", "2026-05-10", "web/c", "ai/dns"), record("c:32", "2026-05-12", "web/c"),
+        record("c:33", "2026-05-13", "web/c"),
+        # web/late: first chat long ago, a candidate only since its second chat on 05-14.
+        record("c:41", "2026-01-15", "web/late"), record("c:42", "2026-05-14", "web/late"),
     ]
 
 
@@ -68,7 +72,7 @@ def test_index_lists_topics_by_area_with_their_chats():
     model = build_model(chats, TopicsFile({}), {}, Rules(), TODAY)
     # Areas alphabetically, only those with a topic; in each the topics and dormant topics by
     # id, each with all its chats (ai/v also with its subtopic's), newest first. web has only a
-    # candidate, ai/v/s is one.
+    # candidate, ai/v/s is one. The candidates follow under a heading of their own.
     assert render_index(model, chats) == (
         "# Wiki index\n"
         "\n"
@@ -99,6 +103,8 @@ def test_index_lists_topics_by_area_with_their_chats():
         "  - [2026-04-20 c:13](chats/2026/c-13.md)\n"
         "  - [2026-04-10 c:12](chats/2026/c-12.md)\n"
         "  - [2026-04-01 c:11](chats/2026/c-11.md)\n"
+        "\n"
+        "## Candidates\n"
         "\n"
         "Candidates (2+ chats): `web/c` (2)\n"
         "\n"
@@ -142,6 +148,8 @@ def test_index_counts_candidates_and_single_labels():
         "Latest chat none · 0 chats · 0 topics · 0 candidates with 2+ chats"
         " · 0 single-chat candidates\n"
         "\n"
+        "## Candidates\n"
+        "\n"
         "Candidates (2+ chats): none\n"
         "\n"
         "<details><summary>Single-chat candidates (0)</summary>\n"
@@ -175,10 +183,12 @@ def test_review_sections_in_order_with_counts():
     chats = review_chats()
     model = build_model(chats, TOPICS, {}, Rules(), TODAY)
     unreadable = [("chats/2026/bad.md", "no front matter")]
+    # A candidate is dated by its second chat, the day it became one, so web/late comes first;
+    # a dormant topic by its first dormant day, 183 days after its last chat.
     assert render_review(model, chats, unreadable, Rules()) == (
         "# Review\n"
         "\n"
-        "Latest chat 2026-05-12. Corrections go into _meta/topics.toml; it always wins.\n"
+        "Latest chat 2026-05-14. Corrections go into _meta/topics.toml; it always wins.\n"
         "\n"
         "## Promoted (3)\n"
         "\n"
@@ -199,13 +209,14 @@ def test_review_sections_in_order_with_counts():
         "\n"
         "- **ai/z** + **homelab/x**: 3 shared chats (100% of the smaller)\n"
         "\n"
-        "## New candidates (2+ chats) (1)\n"
+        "## New candidates (2+ chats) (2)\n"
         "\n"
-        "- 2026-05-10 **web/c** (2 chats)\n"
+        "- 2026-05-14 **web/late** (2 chats)\n"
+        "- 2026-05-12 **web/c** (3 chats)\n"
         "\n"
         "## Dormant (1)\n"
         "\n"
-        "- 2025-07-21 **garden/old** (last chat 2025-01-20)\n"
+        "- 2025-07-22 **garden/old** (last chat 2025-01-20)\n"
         "\n"
         "## Unreadable chat files (1)\n"
         "\n"
@@ -251,7 +262,8 @@ def test_review_is_newest_first_and_capped():
     chats = [record("c:1", "2026-05-01", "ai/a"), record("c:2", "2026-05-03", "ai/b"),
              record("c:3", "2026-05-02", "ai/c")]
     rules = Rules(promote_chats=1, promote_days=0, review_limit=2)
-    # Promoted on the day of their chat; half a year later all three are dormant.
+    # Promoted on the day of their chat; half a year later all three are dormant, each from
+    # the 183rd day after its last chat on.
     model = build_model(chats, TopicsFile({}), {}, rules, "2027-01-01")
     text = render_review(model, chats, [], rules)
     assert "## Promoted (3)\n" in text
@@ -262,8 +274,8 @@ def test_review_is_newest_first_and_capped():
     ]
     assert "## Dormant (3)\n" in text
     assert section(text, "Dormant") == [
-        "- 2026-11-01 **ai/b** (last chat 2026-05-03)",
-        "- 2026-10-31 **ai/c** (last chat 2026-05-02)",
+        "- 2026-11-02 **ai/b** (last chat 2026-05-03)",
+        "- 2026-11-01 **ai/c** (last chat 2026-05-02)",
         "- … and 1 more",
     ]
     # The same date: by id.
