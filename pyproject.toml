@@ -7,6 +7,10 @@ requires-python = ">=3.11"
 [project.scripts]
 spine = "spine.cli:main"
 
+# Only the spine package ships; spike/ and knowledge/ sit next to it in the flat layout.
+[tool.setuptools.packages.find]
+include = ["spine*"]
+
 # The default enrichment prompts are data files of spine.enrich, not code.
 [tool.setuptools.package-data]
 "spine.enrich" = ["prompts/*.md"]
