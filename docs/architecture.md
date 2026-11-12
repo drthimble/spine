@@ -85,25 +85,32 @@ parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
 `spine enrich` — or `--enrich` on `ingest`/`import`/`run`, after the intake and, for `run`,
 before the sync — drives `EnrichRunner` (`enrich/runner.py`); without `[enrich]` (the non-LLM
 mode) it stops with rc 2 before anything else. The CLI first checks `[enrich]`, its provider
-(`LLM_PROVIDERS`) and the area list (`enrich/areas.py`), and for `spine enrich` also `--since`,
-`--limit` and every id; a problem is a message and rc 2, and no request is sent.
+(`LLM_PROVIDERS`), the area list (`enrich/areas.py`) and both prompt files (`load_prompt`), and
+for `spine enrich` also `--since`, `--limit` and every id; a problem is a message and rc 2, and
+no request is sent.
 
 1. Candidates: the given ids in order (each once), else every chat of the log, newest activity
    first. Deleted chats drop out; `--since` drops the chats whose last turn is older.
 2. A chat whose stored enrichment is **current** — made from its content as it is now (the
-   `content_fingerprint` of its event ids) with the current `ENRICH_VERSION` (prompts and
-   schema) — is skipped without a call, unless `--all` (`force`). The model and the area list
-   are not part of it: after changing either (or `language`), run `spine enrich --all`, then
-   `spine sync --replay --sink NAME` (see the end of this section).
+   `content_fingerprint` of its event ids) with the current `ENRICH_VERSION` (what the code
+   decides: schema, message layout, branch choice, validation) — is skipped without a call,
+   unless `--all` (`force`). The model, the area list and the prompt files are not part of it:
+   after changing any of them (or `language`), run `spine enrich --all`, then
+   `spine sync --replay --sink NAME` (see the end of this section). A chat that fails in that run
+   keeps its previous enrichment, which still counts as current; enrich its id again with `--all`.
    `--limit` caps the chats sent to the LLM; the stale chats after it count as `left`.
 3. `Enricher.enrich` (`enrich/enricher.py`) takes the branch with the newest turn and sends the
    whole chat, its turns labelled as the sink renders them, in one request through the
-   `ChatClient`, with a strict structured-output schema built from the area list. The answer is
-   validated by hand (`enrich/schema.py`): unknown keys are dropped; a wrong type, an unknown
-   area or a topic outside the list is invalid and gets exactly one repair round with the error;
-   `finish_reason = "length"` fails at once. A chat above `max_input_tokens` (characters / 3,
-   no tokenizer) is split at turn boundaries — a turn larger than a part is cut — with one call
-   per part and one call that merges the partial results.
+   `ChatClient`, with a strict structured-output schema built from the area list. The system
+   message is the prompt file (`[enrich] prompt`, default `enrich/prompts/enrich.md`) with
+   `$areas` and `$language` filled in (`string.Template`); the merge call below uses
+   `merge_prompt` (default `enrich/prompts/merge.md`). The part hint and the repair message stay
+   in code. The answer is validated by hand (`enrich/schema.py`): unknown keys are dropped; a
+   wrong type, an unknown area or a topic outside the list is invalid and gets exactly one repair
+   round with the error; `finish_reason = "length"` fails at once. A chat above
+   `max_input_tokens` (characters / `chars_per_token`, default 3; no tokenizer) is split at turn
+   boundaries — a turn larger than a part is cut — with one call per part and one call that
+   merges the partial results.
 4. The validated result is stored in the `enrichments` table (`EnrichStore`: one mutable row per
    chat in the SSOT file, never in `events`, not exported), with what it was made from (content
    fingerprint, `ENRICH_VERSION`, model) and what it cost (parts, tokens, seconds). A failed chat
@@ -195,10 +202,10 @@ the runner checks per conversation:
   The list matters only for a filter: a sink that just uses areas runs without it.
 - Needed or used, and available → `EnrichmentCurrent(log, enrich_store)`: ready once the
   conversation's stored enrichment is *current* — made from its content as it is now (the
-  `content_fingerprint` of its event ids) with the current `ENRICH_VERSION` (prompts and schema;
-  a different model does not matter), an enrichment without any area included. A sink that only
-  *uses* a part waits too, so a new chat is not sent first without areas and right after with
-  them.
+  `content_fingerprint` of its event ids) with the current `ENRICH_VERSION` (schema, message
+  layout, branch choice, validation; a different model or prompt file does not matter), an
+  enrichment without any area included. A sink that only *uses* a part waits too, so a new chat
+  is not sent first without areas and right after with them.
 - Otherwise → no preconditions; the sink receives every conversation at once.
 
 Why wait instead of pushing: the cursor advances unconditionally and an enrichment appends no

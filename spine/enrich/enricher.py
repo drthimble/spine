@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
+from string import Template
 
 from spine.enrich.areas import AreaList
 from spine.enrich.llm import ChatClient, Completion
@@ -15,53 +17,19 @@ from spine.schema import Event
 from spine.sink.branches import Branch, enumerate_branches
 from spine.sink.render import label_turn
 
-# Tokens are estimated without a tokenizer: characters / 3.
-CHARS_PER_TOKEN = 3
 # Per call: the answer plus one repair round.
 MAX_ATTEMPTS = 2
 
-# A change to the prompt texts below bumps ENRICH_VERSION: see its comment in
-# spine/enrich/schema.py for what else does.
-SYSTEM = """\
-You enrich one chat between a user and an AI assistant for a personal knowledge base.
-Reply ONLY with one JSON object that matches the schema. No prose, no code fences.
-JSON keys and slugs are English; all free text (title, summary, decisions, ...) is in {language}.
+# The system prompts are configuration: `[enrich] prompt` (each chat, or each part of a split
+# one) and `merge_prompt` (merges the parts) name files that replace these shipped defaults.
+# ENRICH_VERSION does not cover their text (see its comment in spine/enrich/schema.py).
+DEFAULT_PROMPT = Path(__file__).parent / "prompts" / "enrich.md"
+DEFAULT_MERGE_PROMPT = Path(__file__).parent / "prompts" / "merge.md"
+# string.Template placeholders a prompt may use; `$areas` is required.
+_PLACEHOLDERS = frozenset({"areas", "language"})
 
-Rules:
-- areas: zero or more areas from this list only (several are allowed):
-{areas}
-  If no area fits, areas and topics are both empty.
-- topics: each raw is a path area/topic[/subtopic] in English kebab-case; its first segment is an
-  area from the list. role is "primary" for the main topic, otherwise "secondary".
-- summary: prose, 150-400 words, chronological within the chat. The whole reply aims at 1-2k tokens.
-- decisions, state_changes, rejected: only what the user decided, confirmed or rejected.
-  supersedes names the earlier decision this one replaces, or is null.
-- Web content in the assistant's answers is external; it becomes a decision or a state only if the
-  user takes it up. Content recalled from a memory system is not a new decision.
-- hard_facts: lookup values only (ports, paths, versions, config values).
-"""
-
+# Mechanics, not emphasis, so they stay in code (and under ENRICH_VERSION).
 PART_HINT = "This is part {i} of {n} of one chat; describe only this part."
-
-MERGE_SYSTEM = """\
-You merge the partial results of one chat between a user and an AI assistant into one result
-for a personal knowledge base. The chat was too long for one request, so each part was described
-on its own; the user message lists the partial results as JSON, in chat order.
-Reply ONLY with one JSON object that matches the schema. No prose, no code fences.
-JSON keys and slugs are English; all free text (title, summary, decisions, ...) is in {language}.
-
-Rules:
-- One result for the whole chat: title and summary describe the whole chat. summary: prose,
-  150-400 words, chronological within the chat. The whole reply aims at 1-2k tokens.
-- areas: the union of the parts' areas, from this list only:
-{areas}
-- topics: the union of the parts' topics; each raw is a path area/topic[/subtopic] whose first
-  segment is an area from the list. role is "primary" for the main topic of the whole chat,
-  otherwise "secondary".
-- decisions, state_changes, rejected, open_questions, hard_facts: combine the parts' entries and
-  drop duplicates. If a later part replaces a decision of an earlier part, list only the later
-  decision, with supersedes naming the earlier one. Drop open questions a later part answers.
-"""
 
 REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."
 
@@ -97,6 +65,30 @@ class EnrichError(Exception):
         self.calls = calls
         self.input_tokens = input_tokens
         self.output_tokens = output_tokens
+
+
+class PromptError(ValueError):
+    """Raised on a prompt file whose placeholders are wrong (not on an unreadable file)."""
+
+
+def load_prompt(path) -> str:
+    """Read a prompt file (UTF-8) and check its string.Template placeholders: `$areas` (or
+    `${areas}`) is required, `$language` optional, `$$` is a literal `$`; braces need no escaping.
+    Returns the text as written, placeholders not yet filled in. Raises PromptError on a `$` that
+    starts no placeholder, an unknown placeholder or a missing `$areas`; OSError and
+    UnicodeDecodeError from reading the file propagate as-is."""
+    template = Template(Path(path).read_text(encoding="utf-8"))
+    if not template.is_valid():
+        raise PromptError(
+            f"{path}: invalid placeholder (use $language, $areas; $$ for a literal $)")
+    found = set(template.get_identifiers())
+    unknown = {f"${name}" for name in found - _PLACEHOLDERS}
+    if unknown:
+        raise PromptError(f"{path}: unknown placeholder(s): {', '.join(sorted(unknown))}; "
+                          f"allowed: $areas, $language")
+    if "areas" not in found:
+        raise PromptError(f"{path}: $areas is missing (the model must see the area list)")
+    return template.template
 
 
 def newest_branch(events: list[Event]) -> Branch:
@@ -135,17 +127,24 @@ def split_parts(turns: list[str], budget_chars: int) -> list[str]:
 
 class Enricher:
     """Enriches one chat per `enrich` call through `client`. `max_input_tokens` bounds the
-    conversation text of one call (estimated at CHARS_PER_TOKEN characters per token); a longer
-    chat is split and merged."""
+    conversation text of one call, estimated without a tokenizer at `chars_per_token` characters
+    per token; a longer chat is split and merged. `prompt` and `merge_prompt` are prompt texts as
+    load_prompt returns them; None means the shipped default."""
 
     def __init__(self, client: ChatClient, areas: AreaList, *, language: str = "German",
-                 max_input_tokens: int = 100_000):
+                 max_input_tokens: int = 100_000, chars_per_token: float = 3.0,
+                 prompt: str | None = None, merge_prompt: str | None = None):
         self._client = client
         self._areas = areas
-        self._budget_chars = max_input_tokens * CHARS_PER_TOKEN
+        self._budget_chars = int(max_input_tokens * chars_per_token)
         self._format = response_format(areas)
-        self._system = SYSTEM.format(language=language, areas=areas.prompt_block)
-        self._merge_system = MERGE_SYSTEM.format(language=language, areas=areas.prompt_block)
+        values = {"language": language, "areas": areas.prompt_block}
+        if prompt is None:
+            prompt = load_prompt(DEFAULT_PROMPT)
+        if merge_prompt is None:
+            merge_prompt = load_prompt(DEFAULT_MERGE_PROMPT)
+        self._system = Template(prompt).substitute(values)
+        self._merge_system = Template(merge_prompt).substitute(values)
 
     @property
     def model(self) -> str:

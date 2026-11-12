@@ -203,6 +203,81 @@ def test_enrich_with_a_missing_area_list_is_rc2_without_traceback(tmp_path, caps
     assert _n_events(db) == 0
 
 
+def _enrich_keys(cfg: Path, keys: str) -> None:
+    """Append `keys` (TOML lines) to the [enrich] block that ends `cfg`."""
+    cfg.write_text(cfg.read_text(encoding="utf-8") + keys, encoding="utf-8")
+
+
+@pytest.mark.parametrize("key", ["prompt", "merge_prompt"])
+def test_an_unreadable_or_invalid_prompt_is_rc2_before_anything_is_sent(tmp_path, monkeypatch,
+                                                                        capsys, key):
+    """A prompt file that cannot be read or whose placeholders are wrong stops `spine enrich`
+    and `--enrich` with a message and rc 2: no LLM call, nothing read in, nothing stored."""
+    knowledge = tmp_path / "ppx"
+    knowledge.mkdir()
+    shutil.copy(BASE, knowledge)
+    db = tmp_path / "t.db"
+    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+                            f'format = "perplexity"\n' + _HINDSIGHT)
+    _enrich_keys(cfg, f'{key} = "my-prompt.md"\n')          # next to the config file
+    prompt = tmp_path / "my-prompt.md"
+    client = _client(monkeypatch, [AI] * 4)
+    invalid = "the [enrich] prompt is invalid: " + str(prompt)
+    for content, error in [
+            (None, f"the [enrich] prompt {str(prompt)!r} cannot be read "
+                   f"(No such file or directory)"),
+            ("Gr\u00fc\u00dfe $areas".encode("latin-1"),
+             f"the [enrich] prompt {str(prompt)!r} cannot be read ('utf-8' codec can't decode "
+             f"byte 0xfc in position 2: invalid start byte)"),
+            (b"Areas: $areas, cost $5",
+             f"{invalid}: invalid placeholder (use $language, $areas; $$ for a literal $)"),
+            (b"Areas: $areas for $customer",
+             f"{invalid}: unknown placeholder(s): $customer; allowed: $areas, $language"),
+            (b"Write in $language.",
+             f"{invalid}: $areas is missing (the model must see the area list)")]:
+        if content is not None:
+            prompt.write_bytes(content)
+        for argv in (["enrich"], ["run", "--enrich"], ["ingest", "--enrich"]):
+            assert main([*argv, "--config", str(cfg)]) == 2
+            assert capsys.readouterr().out.splitlines() == [f"{argv[0]}: {error}"]
+            assert _last_run(db).details == {"error": f"{argv[0]}: {error}"}
+    assert client.calls == []
+    assert _n_events(db) == 0 and _stored(db) == {}
+
+
+def test_enrich_sends_the_configured_prompts_and_sizes_by_chars_per_token(tmp_path, monkeypatch,
+                                                                          capsys):
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    log.close()
+    cfg = _config(tmp_path, f'db = "{db}"\n')
+    (tmp_path / "prompts").mkdir()
+    (tmp_path / "prompts" / "enrich.md").write_text("Per chat, in $language:\n$areas\n",
+                                                    encoding="utf-8")
+    (tmp_path / "prompts" / "merge.md").write_text('Merge like {"title": "..."}, $$0:\n$areas\n',
+                                                   encoding="utf-8")
+    # 600 tokens at the default 3 characters each: BASE (4119 characters) takes three parts.
+    _enrich_keys(cfg, 'prompt = "prompts/enrich.md"\nmerge_prompt = "prompts/merge.md"\n'
+                      'max_input_tokens = 600\n')
+    parts = [json.dumps(valid_result(title=t)) for t in ("One", "Two", "Three")]
+    client = _client(monkeypatch, parts + [AI])
+    assert main(["enrich", "--config", str(cfg)]) == 0
+    assert [messages[0]["content"] for messages, _ in client.calls] == (
+        ["Per chat, in German:\n- ai\n- homelab\n"] * 3
+        + ['Merge like {"title": "..."}, $0:\n- ai\n- homelab\n'])
+    assert capsys.readouterr().out.splitlines()[0] == (
+        f"[1/1] {doc} -> enriched parts=3 repairs=0 in=400 out=40 s=0")
+
+    # At 7 characters per token the same 600 tokens hold the whole chat: one call.
+    _enrich_keys(cfg, "chars_per_token = 7.0\n")
+    client = _client(monkeypatch, [AI])
+    assert main(["enrich", "--all", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == _enriched(1, 1, doc)
+    assert len(client.calls) == 1
+
+
 def test_enrich_reports_tokens_and_records_the_run(tmp_path, monkeypatch, capsys):
     db, cfg, base, lora = _ssot(tmp_path)
     client = _client(monkeypatch, [AI, HOMELAB])

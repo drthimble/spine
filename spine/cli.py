@@ -11,8 +11,9 @@ from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import (Config, ConfigError, EnrichConfig, SinkConfig, load_config,
                           resolve_routing)
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
-from spine.enrich import (ENRICHMENT_PARTS, LLM_PROVIDERS, AreaList, AreaListError, ChatClient,
-                          EnrichRunner, EnrichStore, Enricher, load_areas)
+from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
+                          AreaList, AreaListError, ChatClient, EnrichRunner, EnrichStore,
+                          Enricher, PromptError, load_areas, load_prompt)
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
 from spine.log import EventLog, document_title
@@ -675,10 +676,14 @@ def _area_list(args) -> tuple[AreaList | None, str | None]:
     try:
         return load_areas(enrich.areas), None
     except (OSError, UnicodeDecodeError) as exc:
-        reason = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
-        return None, f"the [enrich] area list {enrich.areas!r} cannot be read ({reason})"
+        return None, f"the [enrich] area list {enrich.areas!r} cannot be read ({_reason(exc)})"
     except AreaListError as exc:
         return None, f"the [enrich] area list is invalid: {exc}"
+
+
+def _reason(exc: OSError | UnicodeDecodeError) -> str:
+    """Why a file could not be read: the OS's message without the path, else the error text."""
+    return exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
 
 
 def _preconditions_for(args, sink, log: EventLog, enrich_store: EnrichStore, *,
@@ -727,8 +732,9 @@ def _build_llm_client(cfg: EnrichConfig) -> ChatClient:
 
 def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None]:
     """The Enricher for `[enrich]`, or the error message (not yet printed; `cmd` starts it): no
-    [enrich] (the non-LLM mode), an unknown provider, or an area list that cannot be read or is
-    invalid. Sends nothing, so it runs before anything is read in or sent to the LLM."""
+    [enrich] (the non-LLM mode), an unknown provider, an area list or a prompt file (configured
+    or shipped) that cannot be read or is invalid. Sends nothing, so it runs before anything is
+    read in or sent to the LLM."""
     cfg = getattr(args, "_config", None)
     enrich = cfg.enrich if cfg is not None else None
     if enrich is None:
@@ -739,8 +745,20 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None]:
     area_list, area_error = _area_list(args)
     if area_error is not None:
         return None, f"{cmd}: {area_error}"
+    prompts = []
+    for path in (enrich.prompt or str(DEFAULT_PROMPT),
+                 enrich.merge_prompt or str(DEFAULT_MERGE_PROMPT)):
+        try:
+            prompts.append(load_prompt(path))
+        except (OSError, UnicodeDecodeError) as exc:
+            return None, f"{cmd}: the [enrich] prompt {path!r} cannot be read ({_reason(exc)})"
+        except PromptError as exc:
+            return None, f"{cmd}: the [enrich] prompt is invalid: {exc}"
+    prompt, merge_prompt = prompts
     return Enricher(_build_llm_client(enrich), area_list, language=enrich.language,
-                    max_input_tokens=enrich.max_input_tokens), None
+                    max_input_tokens=enrich.max_input_tokens,
+                    chars_per_token=enrich.chars_per_token, prompt=prompt,
+                    merge_prompt=merge_prompt), None
 
 
 def _intake_enricher(args) -> tuple[Enricher | None, int | None]:

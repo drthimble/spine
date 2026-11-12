@@ -373,6 +373,8 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
         "openai", "German", 100_000, 8192, 900.0)
     assert e.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
     assert e.api_key is not None
+    assert (e.prompt, e.merge_prompt, e.chars_per_token) == (
+        str(tmp_path / "enrich-prompt.md"), str(tmp_path / "merge-prompt.md"), 3.0)
 
 
 def test_approval_must_be_a_string_value(tmp_path):
@@ -443,6 +445,13 @@ def test_enrich_block_parses_with_defaults(tmp_path):
             e.extra_body) == ("openai", "German", 100_000, 8192, 900.0, {})
     assert e.areas == str(tmp_path / "areas.txt")
     assert (e.base_url, e.model, e.api_key) == ("http://llm/v1", "m", None)
+    assert (e.prompt, e.merge_prompt, e.chars_per_token) == (None, None, 3.0)
+
+
+def test_enrich_prompt_paths_expand_the_home_directory(tmp_path):
+    e = load_config(_write(tmp_path, _enrich_block(prompt='"~/p.md"',
+                                                   merge_prompt='"~/m.md"'))).enrich
+    assert (e.prompt, e.merge_prompt) == (str(Path.home() / "p.md"), str(Path.home() / "m.md"))
 
 
 def test_enrich_block_reads_every_key(tmp_path):
@@ -450,12 +459,16 @@ def test_enrich_block_reads_every_key(tmp_path):
     p = _write(tmp_path, _enrich_block(
         areas='"/abs/areas.txt"', provider='"other"', api_key='"tok"', language='"English"',
         max_input_tokens="241_664", max_output_tokens="4096", timeout="60",
-        extra_body="{ temperature = 0.2 }"))
+        extra_body="{ temperature = 0.2 }", prompt='"prompts/enrich.md"',
+        merge_prompt='"/abs/merge.md"', chars_per_token="4"))
     assert load_config(p).enrich == EnrichConfig(
         base_url="http://llm/v1", model="m", areas="/abs/areas.txt",   # absolute: kept
         provider="other", api_key="tok", language="English", max_input_tokens=241_664,
-        max_output_tokens=4096, timeout=60.0, extra_body={"temperature": 0.2})
+        max_output_tokens=4096, timeout=60.0, extra_body={"temperature": 0.2},
+        prompt=str(tmp_path / "prompts" / "enrich.md"),   # relative: next to the config
+        merge_prompt="/abs/merge.md", chars_per_token=4.0)
     assert type(load_config(p).enrich.timeout) is float           # TOML int 60 -> 60.0
+    assert type(load_config(p).enrich.chars_per_token) is float   # TOML int 4 -> 4.0
 
 
 def test_enrich_extra_body_is_passed_through(tmp_path):
@@ -473,7 +486,7 @@ def test_enrich_string_keys_must_be_non_empty_strings(tmp_path):
     for key in ("base_url", "areas"):                      # the other two required keys
         assert (_config_error(tmp_path, _enrich_block(**{key: None}))
                 == f"[enrich] {key} must be a non-empty string")
-    for key in ("base_url", "model", "areas", "provider", "language"):
+    for key in ("base_url", "model", "areas", "provider", "language", "prompt", "merge_prompt"):
         for bad in ('""', '"  "', "3"):
             assert (_config_error(tmp_path, _enrich_block(**{key: bad}))
                     == f"[enrich] {key} must be a non-empty string")
@@ -489,6 +502,11 @@ def test_enrich_rejects_bad_numbers(tmp_path):
         assert (_config_error(tmp_path, _enrich_block(timeout=bad))
                 == "[enrich] timeout must be a positive number (seconds)")
     assert load_config(_write(tmp_path, _enrich_block(timeout="2.5"))).enrich.timeout == 2.5
+    for bad in ("0", "-1", "0.0", "true", '"x"', "inf", "nan"):
+        assert (_config_error(tmp_path, _enrich_block(chars_per_token=bad))
+                == "[enrich] chars_per_token must be a positive number")
+    assert load_config(
+        _write(tmp_path, _enrich_block(chars_per_token="3.7"))).enrich.chars_per_token == 3.7
 
 
 def test_enrich_rejects_bad_types(tmp_path):
@@ -499,8 +517,9 @@ def test_enrich_rejects_bad_types(tmp_path):
             == "[enrich] extra_body must be a table")
 
 
-_ENRICH_VALID = ("api_key, areas, base_url, extra_body, language, max_input_tokens, "
-                 "max_output_tokens, model, provider, timeout")
+_ENRICH_VALID = ("api_key, areas, base_url, chars_per_token, extra_body, language, "
+                 "max_input_tokens, max_output_tokens, merge_prompt, model, prompt, provider, "
+                 "timeout")
 
 
 def test_enrich_unknown_key_is_an_error(tmp_path):

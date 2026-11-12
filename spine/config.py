@@ -1,6 +1,7 @@
 # spine/config.py
 from __future__ import annotations
 
+import math
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -41,10 +42,13 @@ class EnrichConfig:
     provider: str = "openai"          # LLM adapter; checked when the client is built
     api_key: str | None = None
     language: str = "German"          # language of all prose; structure stays English
-    max_input_tokens: int = 100_000   # chats above this (estimated as chars / 3) are split
+    max_input_tokens: int = 100_000   # chats above this (estimated by chars_per_token) are split
     max_output_tokens: int = 8192
     timeout: float = 900.0            # per-call HTTP timeout in seconds
     extra_body: dict = field(default_factory=dict)   # merged into every request; wins
+    prompt: str | None = None         # prompt file, anchored like areas; None = shipped default
+    merge_prompt: str | None = None   # prompt file for merging the parts of a split chat
+    chars_per_token: float = 3.0      # the token estimate: characters per token
 
 
 @dataclass(frozen=True)
@@ -74,7 +78,8 @@ _KNOWLEDGE_KEYS = frozenset({"path", "format"})
 _SINK_KEYS = frozenset({"name", "provider", "base_url", "bank", "api_key", "async_sources",
                         "timeout", "tags", "include_untagged", "approval", "with_author"})
 _ENRICH_KEYS = frozenset({"base_url", "model", "areas", "provider", "api_key", "language",
-                          "max_input_tokens", "max_output_tokens", "timeout", "extra_body"})
+                          "max_input_tokens", "max_output_tokens", "timeout", "extra_body",
+                          "prompt", "merge_prompt", "chars_per_token"})
 
 
 def _reject_unknown_keys(table: dict, valid: frozenset, what: str) -> None:
@@ -130,13 +135,14 @@ def _parse_sink(i: int, s: dict) -> SinkConfig:
 
 def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     """Validate the [enrich] table into an EnrichConfig. Required: base_url, model and areas;
-    a relative `areas` is anchored to `config_dir` (~ expanded, absolute kept). The provider
-    name is not checked here but where the client is built, as for a sink."""
+    a relative `areas`, `prompt` or `merge_prompt` is anchored to `config_dir` (~ expanded,
+    absolute kept). The provider name is not checked here but where the client is built, as for
+    a sink; the files are not read here either."""
     if not isinstance(e, dict):
         raise ConfigError("[enrich] must be a table")
     _reject_unknown_keys(e, _ENRICH_KEYS, "[enrich]: unknown key(s)")
     required = ("base_url", "model", "areas")
-    for key in required + ("provider", "language"):
+    for key in required + ("provider", "language", "prompt", "merge_prompt"):
         v = e.get(key)
         if (key in required or key in e) and (not isinstance(v, str) or not v.strip()):
             raise ConfigError(f"[enrich] {key} must be a non-empty string")
@@ -151,12 +157,19 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
         raise ConfigError("[enrich] timeout must be a positive number (seconds)")
     if "extra_body" in e and not isinstance(e["extra_body"], dict):
         raise ConfigError("[enrich] extra_body must be a table")
+    cpt = e.get("chars_per_token")
+    if "chars_per_token" in e and (isinstance(cpt, bool) or not isinstance(cpt, (int, float))
+                                   or not math.isfinite(cpt) or cpt <= 0):
+        raise ConfigError("[enrich] chars_per_token must be a positive number")
     # _ENRICH_KEYS are exactly EnrichConfig's fields: an absent key keeps its dataclass default.
     values = dict(e)
-    qa = Path(e["areas"]).expanduser()
-    values["areas"] = str(qa if qa.is_absolute() else config_dir / qa)
-    if "timeout" in e:
-        values["timeout"] = float(tt)
+    for key in ("areas", "prompt", "merge_prompt"):
+        if key in e:
+            q = Path(e[key]).expanduser()
+            values[key] = str(q if q.is_absolute() else config_dir / q)
+    for key in ("timeout", "chars_per_token"):
+        if key in e:
+            values[key] = float(e[key])
     return EnrichConfig(**values)
 
 

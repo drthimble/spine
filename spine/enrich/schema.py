@@ -7,9 +7,12 @@ import re
 
 from spine.enrich.areas import AreaList
 
-# Bump on anything that changes what is sent to the LLM (prompts, message layout, branch choice,
-# turn labels, response_format) or what is stored (validator normalisation); that makes every
-# stored enrichment stale.
+# Covers what the code decides: the schema (response_format), the message layout (user message,
+# part hint, repair round, merge input), the branch choice and turn labels, and the validation
+# (validator normalisation). Bump on a change to any of them; that makes every stored enrichment
+# stale. The prompt files are configuration and not covered, the shipped defaults included: a
+# changed prompt file asks for `spine enrich --all` (then `spine sync --replay --sink NAME`), like
+# a change of model, language or area list.
 ENRICH_VERSION = 1
 # Shape of the stored result; a change also bumps ENRICH_VERSION.
 SCHEMA_VERSION = 1

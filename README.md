@@ -60,7 +60,7 @@ the optional [enrichment](#enrichment-optional), a separate run whose areas rout
 | `spine/ingest.py` | Generic ingest engine: drives a normalizer, threads `prev_id` per file, per-file atomicity, idempotent append. |
 | `spine/export.py` | JSONL export + import (round-trip restore — the only way to correct events under append-only). A dump starts with one `{"kind": "deleted", "document_id", "branch_ids", "deleted_at"}` record per chat on the delete list, then the events by offset; event lines have no `kind` key, so a V1 dump (events only) imports unchanged. Import recomputes and checks every event id and skips events of listed chats. |
 | `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine (`gate`: deleted → deferred → excluded → unapproved → deliver); `cursor.py`/`branches.py` = generic helpers; `render.py` = `render_branch` + `author_context` (the `context` of a `with_author` sink); `preconditions.py` = `Precondition` Protocol + `EnrichmentCurrent` (what a conversation needs before a sink may receive it: a current enrichment, whose areas a delivery carries as its tags); providers: `hindsight.py` (Hindsight bank, one transcript per branch; with an `author` it names them in the `context`) and `radar.py` (news radar `/intake`, the user's own turns of each branch, no attachments); `__init__.py` = `SINK_BUILDERS` registry + `AUTHOR_PROVIDERS` (the providers that take `with_author`). |
-| `spine/enrich/` | Optional LLM enrichment, one call per chat. `areas.py` = the area list (`load_areas`); `schema.py` = `ENRICH_VERSION`, `ENRICHMENT_PARTS`, the hand-written `validate_result` and the structured-output `response_format`; `llm.py` = `ChatClient` Protocol + `OpenAIChatClient` + `FakeChatClient` + `LLM_PROVIDERS` registry; `enricher.py` = `Enricher` (the branch with the newest turn, the prompt, one repair round, split and merge of long chats); `store.py` = `EnrichStore` (the mutable `enrichments` table, never in `events`, not exported) + `is_current`; `runner.py` = `EnrichRunner` (missing or stale chats only, newest first). |
+| `spine/enrich/` | Optional LLM enrichment, one call per chat. `areas.py` = the area list (`load_areas`); `schema.py` = `ENRICH_VERSION`, `ENRICHMENT_PARTS`, the hand-written `validate_result` and the structured-output `response_format`; `llm.py` = `ChatClient` Protocol + `OpenAIChatClient` + `FakeChatClient` + `LLM_PROVIDERS` registry; `enricher.py` = `Enricher` (the branch with the newest turn, the prompt files via `load_prompt`, one repair round, split and merge of long chats); `prompts/` = the shipped default prompts; `store.py` = `EnrichStore` (the mutable `enrichments` table, never in `events`, not exported) + `is_current`; `runner.py` = `EnrichRunner` (missing or stale chats only, newest first). |
 | `spine/cli.py` | `ingest` / `export` / `import` / `stats` / `sync` / `run` / `enrich` / `docs` / `delete` / `approvals` / `approve` / `reject` (and `--enrich` on `run`/`ingest`/`import`). |
 
 Three extension seams: **normalizers** (a per-source `Normalizer`), **sinks** (a per-provider
@@ -125,8 +125,19 @@ the SSOT file, never in `events`.
 2. **`[enrich]` in `spine.toml`** (see `spine.toml.example`): `base_url`, `model` and `areas` are
    required; `provider` (default `openai`: any OpenAI-compatible `/chat/completions`, such as a
    LiteLLM proxy, vLLM or Ollama), `api_key`, `language` (default `German`), `max_input_tokens`,
-   `max_output_tokens`, `timeout` and `extra_body` are optional. There are no CLI flags for it.
-3. **Run it:**
+   `chars_per_token` (default `3.0`), `max_output_tokens`, `timeout`, `extra_body`, `prompt` and
+   `merge_prompt` are optional. There are no CLI flags for it.
+3. **The prompts (optional).** The system prompts are files: `prompt` for each chat (or each part
+   of a split chat), `merge_prompt` for merging the parts. Without the keys the shipped defaults
+   `spine/enrich/prompts/enrich.md` and `merge.md` are used. To adapt one — another LLM, or other
+   emphases in the summary such as which customer was affected — copy the default next to
+   `spine.toml`, edit it and set `prompt = "enrich.md"` (or `merge_prompt`; relative to the config
+   file's directory), then run `spine enrich --all` and `spine sync --replay --sink NAME`.
+   Placeholders: `$areas` (required: the model must see the area list) and `$language`
+   (optional), `$$` for a literal `$`; braces need no escaping, so JSON examples can stand as
+   they are. Any other placeholder, or a `$` that starts none, is an error (rc 2 before the first
+   LLM call). The result fields stay fixed; steer through the prompt what goes into them.
+4. **Run it:**
 
 ```bash
 python -m spine enrich                        # every chat whose enrichment is missing or stale, newest first
@@ -138,13 +149,15 @@ python -m spine run --enrich                  # ingest -> enrich -> sync (also: 
 ```
 
 An enrichment is **current** when it was made from the chat as it is now (its content
-fingerprint) with the current prompts and schema (`ENRICH_VERSION`). `spine enrich` skips a
-current chat without an LLM call, so re-running it is cheap; a chat that grows becomes stale and
-is enriched again. A **different model does not make an enrichment stale**, and neither does a
-change to `language` or to the area list: after changing any of them, run `spine enrich --all`
-(narrowed with `--since` or ids, if you like), then `spine sync --replay --sink NAME` to bring
-the new areas to each sink — a new enrichment of an unchanged chat appends no events, so an
-incremental sync does not pick it up.
+fingerprint) with the current code version (`ENRICH_VERSION`: schema, message layout, branch
+choice, validation). `spine enrich` skips a current chat without an LLM call, so re-running it is
+cheap; a chat that grows becomes stale and is enriched again. A **different model does not make
+an enrichment stale**, and neither does a change to `language`, to the area list or to a prompt
+file: after changing any of them, run `spine enrich --all` (narrowed with `--since` or ids, if
+you like), then `spine sync --replay --sink NAME` to bring the new areas to each sink — a new
+enrichment of an unchanged chat appends no events, so an incremental sync does not pick it up.
+If a chat fails during `spine enrich --all`, it keeps its previous result, and that still counts
+as current: enrich the ids from the `FAILED` lines again with `--all`.
 
 Each chat sent to the LLM prints `[i/n] <document_id> -> enriched parts=… repairs=… in=… out=… s=…`
 (after repair rounds followed by `; repaired: ` and every error that triggered one, joined by
@@ -156,14 +169,14 @@ does not match the schema gets one repair round with the error; a chat that stil
 whose answer was cut off at `max_output_tokens` — is listed as `FAILED <document_id>: <reason>`,
 nothing is stored for it, the others go on, the next run retries it, and the command ends with
 rc 2. A chat above
-`max_input_tokens` (estimated as characters / 3) is split at turn boundaries, one call per part
-plus one call that merges the parts. `run --enrich` still syncs when single chats failed (they
-wait there) and then ends with rc 2. `spine enrich` checks `[enrich]`, the provider, the area
-list, `--since`, `--limit` and every id before the first LLM call; `--enrich` checks the first
-three before anything is read in. A problem is a message and rc 2, and nothing is enriched (or
-read in). `enrich` writes a run record like `ingest` and `sync`: the counts, the tokens and the
-failed chats. `import --enrich` enriches as well, but `import` is not a recorded command and
-writes no run record.
+`max_input_tokens` (estimated as characters / `chars_per_token`) is split at turn boundaries, one
+call per part plus one call that merges the parts. `run --enrich` still syncs when single chats
+failed (they wait there) and then ends with rc 2. `spine enrich` checks `[enrich]`, the provider,
+the area list, both prompt files, `--since`, `--limit` and every id before the first LLM call;
+`--enrich` checks the first four before anything is read in. A problem is a message and rc 2,
+and nothing is enriched (or read in). `enrich` writes a run record like `ingest` and `sync`: the
+counts, the tokens and the failed chats. `import --enrich` enriches as well, but `import` is not
+a recorded command and writes no run record.
 
 With `[enrich]` configured, a sink that uses or needs the enrichment waits until a chat's
 enrichment is current: a Hindsight sink always does (the chat's areas become its Hindsight tags),
