@@ -159,7 +159,8 @@ In V2 gilt:
 - **Prompts sind Konfiguration** (entschieden am 2026-11-12). Was später optimiert wird, gehört nicht
   in den Code: Wechselt das LLM oder setzt ein Team andere Schwerpunkte (etwa „welcher Kunde war
   betroffen“), ändert man eine Datei, keinen Code. `[enrich]` zeigt auf die Prompt-Dateien
-  (`prompt`, `merge_prompt`, Platzhalter `$language` und `$areas`); ohne Angabe gelten die
+  (`prompt`, `merge_prompt`, Platzhalter `$language`, `$areas` und seit M2 `$topics` für das
+  Vokabular, im Hauptprompt Pflicht); ohne Angabe gelten die
   mitgelieferten Vorgaben. Auch das Schätzverhältnis `chars_per_token` steht dort. Eine geänderte
   Prompt-Datei macht Anreicherungen nicht von selbst veraltet; wie bei Modell, Sprache und
   Bereichsliste folgen `spine enrich --all` und das Replay. Verworfen: ein Hash der Prompts, der
@@ -193,7 +194,7 @@ In V2 gilt:
 
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "title": "Topic layer for the knowledge-pipeline",
   "areas": ["ai"],
   "topics": [
@@ -205,7 +206,8 @@ In V2 gilt:
   "state_changes": [{"topic": "ai/hindsight", "before": "Knowledge Pages planned", "after": "replaced by the wiki"}],
   "rejected": [{"topic": "ai/topic-layer", "option": "Trust level 2", "reason": "violates never-better-than-source"}],
   "open_questions": ["How stable is topic normalisation?"],
-  "hard_facts": [{"topic": "homelab/reranker", "kind": "port", "key": "llama.cpp reranker", "value": "30009"}]
+  "hard_facts": [{"topic": "ai/hindsight", "kind": "port", "key": "llama.cpp reranker", "value": "30009",
+                  "scope": "mini", "status": "confirmed", "origin": "observed"}]
 }
 ```
 
@@ -216,8 +218,20 @@ In V2 gilt:
   mitgegebenen Themenliste stammt.
 - `decisions`, `state_changes` und `rejected` tragen das Zeitliche; daraus schreibt die Wiki Stand und
   Verlauf fort. Verworfenes wird festgehalten, damit es nicht später wieder als Stand auftaucht.
-- `hard_facts` enthält nur Nachschlagewerte (Ports, Pfade, Versionen, Konfigwerte) und speist
-  später die Facts-Wiki (Projekt 2).
+- `hard_facts` enthält nur Nachschlagewerte (Ports, Pfade, Versionen, Konfigwerte), die der Chat
+  selbst festhält, und speist später die Facts-Wiki (Projekt 2). Seit M2 (entschieden am
+  2026-11-12) trägt jeder Fakt Kontext:
+  - `scope`: wo der Wert gilt (Host, Instanz, Projekt), leer, wenn unklar;
+  - `status`: `confirmed` (in Ausgabe oder Datei gesehen oder vom Nutzer als Ist-Stand genannt)
+    oder `discussed` (vorgeschlagen, geplant, ungeprüft);
+  - `origin`: `observed`, `user`, `assistant` oder `recalled`. `recalled` heißt: aus einem
+    Gedächtnis, der Facts-Wiki oder früheren Notizen. Solche Fakten verwirft der Code.
+
+  Commit-Hashes und andere Einmal-IDs schließt der Prompt aus.
+- Das `topic` jedes Eintrags in `decisions`, `state_changes`, `rejected` und `hard_facts` ist eines
+  der Themen des Chats, bei einem Chat ohne Themen `""`; sonst gilt die Antwort als ungültig (seit
+  M2).
+- Ein Themenpfad hat höchstens drei Segmente; der Prompt sagt das seit M2 ausdrücklich.
 - Zielgröße 1–2k Tokens pro Chat.
 - `known` setzt der Code aus dem Vokabular, nicht das LLM. Es kommt mit dem Vokabular in M2; in M1
   gibt es nur Roh-Labels.
@@ -345,12 +359,21 @@ Neuerzeugung der betroffenen Seiten.
 - **Unterthemen:** Ein Unterthema ist von Anfang an ein eigener Kandidat. Seine Chats zählen auch
   für die Promotion des Elternthemas und fließen in dessen Seite ein, bis das Unterthema selbst eine
   Seite bekommt.
-- **Woher das Vokabular kommt:** Die Anreicherung läuft vor allen Sinks und kennt kein Wiki-Repo.
-  Deshalb veröffentlicht die Wiki, die das Vokabular liefert, nach jedem `finish` ihre kanonischen
-  Themen samt Aliases in eine Tabelle der SSOT-Datei. Die Anreicherung liest beim nächsten Lauf diese
-  Tabelle; ein Lauf Verzögerung ist in Ordnung. Genau eine Wiki liefert das Vokabular, festgelegt in
-  der Konfiguration; in Projekt 1 ist es die eigene. Team-Wikis ordnen Roh-Labels über ihre eigene
-  `topics.toml` zu. Ohne Wiki bekommt die Anreicherung kein Vokabular und liefert nur Roh-Labels.
+- **Woher das Vokabular kommt** (entschieden am 2026-11-12, Plan
+  `2026-11-12-v2-m2-wiki-themen.md`):
+  - **Wie:** Beim Start der Anreicherung liest die CLI die Arbeitskopie der eigenen Wiki
+    (`topics.toml`, `mapping.toml`, Chat-Dateien) und rechnet daraus das Vokabular. Sie gibt es
+    der Anreicherung als Daten mit; `spine/enrich` kennt kein Wiki-Repo. Was der letzte Wiki-Lauf
+    geschrieben hat, sieht also die nächste Anreicherung; ein Lauf Verzögerung ist in Ordnung.
+  - **Verworfen:** eine Tabelle in der SSOT-Datei, die die Wiki nach jedem `finish` schreibt (neuer
+    abgeleiteter Zustand für dieselbe Information), und ein Vokabular aus den Roh-Labels der
+    Anreicherungen (Korrekturen aus `topics.toml` erreichten das LLM nie).
+  - **Was hineinkommt:** jedes Thema aus `topics.toml` und jedes Thema mit mindestens 2 Chats
+    (konfigurierbar), mit den Aliasen aus `topics.toml`.
+  - **Welche Wiki:** Genau eine Wiki liefert das Vokabular; in Projekt 1 ist es die eigene, und bis
+    Projekt 2 ist nur ein Wiki-Sink erlaubt. Team-Wikis ordnen Roh-Labels über ihre eigene
+    `topics.toml` zu.
+  - **Ohne Wiki** bekommt die Anreicherung kein Vokabular und liefert nur Roh-Labels.
 
 - **Promotion:** Ein Thema bekommt eine Seite ab 3 verschiedenen Chats über mindestens 14 Tage
   (Startwerte, konfigurierbar). Darunter bleibt es Kandidat: gezählt, im Index sichtbar, ohne Seite.
@@ -359,6 +382,9 @@ Neuerzeugung der betroffenen Seiten.
   Tokens überschreitet.
 - **Merge:** Vorschlag, wenn zwei Seiten einen großen Teil ihrer Quell-Chats teilen.
 - Splits und Merges sind anfangs nur Vorschläge in `review.md`. Umgesetzt wird in `topics.toml`.
+- **`review.md` ist eine datierte Stand-Ansicht** (entschieden am 2026-11-12). Sie wird bei jedem
+  Lauf neu erzeugt; je Abschnitt stehen die neuesten Einträge zuerst, jede Zeile hat ein Datum, und
+  die Länge ist gekappt. Nichts muss abgehakt werden, damit die Durchsicht keine Dauerlast wird.
 
 #### 5.5.2 Themenseiten
 
@@ -779,7 +805,8 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
   Chat-Änderung lädt der Nutzer per Replay hoch (vom Nutzer am 2026-11-11 so entschieden).
 - Themen-ID ist der Pfad mit Bereich; automatische Zuordnung über ID, Alias und Pfad ohne Bereich.
   Unterthemen zählen für das Elternthema mit.
-- Das Vokabular liefert genau eine Wiki über eine Tabelle in der SSOT-Datei.
+- Das Vokabular liefert genau eine Wiki; die CLI rechnet es beim Start der Anreicherung aus deren
+  Arbeitskopie (vom Nutzer am 2026-11-12 so entschieden, statt einer Tabelle in der SSOT-Datei).
 - In vier Fällen wird eine Seite automatisch neu erzeugt (geänderter Chat, später Chat, gelöschter
   Chat, ausdrücklicher Befehl). „Nie automatisch ersetzen“ gilt nur für die Neuerzeugung als Prüfung.
 - Laufprotokoll in der SSOT-Datei; der Zeitplan bleibt bis Projekt 3 extern.
