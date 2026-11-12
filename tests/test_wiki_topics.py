@@ -1,4 +1,5 @@
 import random
+import re
 
 import pytest
 
@@ -150,10 +151,10 @@ def test_load_topics_and_mapping(tmp_path):
     # Messages name the file as given; bytes that are not UTF-8 are invalid TOML, not a crash.
     topics_path.write_text('[topics."ai"]\n', encoding="utf-8")
     with pytest.raises(TopicsFileError,
-                       match=rf"^{tmp_path / 'topics.toml'}: 'ai' is not a topic path"):
+                       match=rf"^{re.escape(str(topics_path))}: 'ai' is not a topic path"):
         load_topics(topics_path)
     mapping_path.write_bytes(b'[labels]\n"ai/x" = "ai/\xff"\n')
-    with pytest.raises(TopicsFileError, match=rf"^{tmp_path / 'mapping.toml'}: invalid TOML: "):
+    with pytest.raises(TopicsFileError, match=rf"^{re.escape(str(mapping_path))}: invalid TOML: "):
         load_mapping(mapping_path)
 
 
@@ -291,6 +292,14 @@ def test_implied_parent_is_known_for_the_path_rule():
         "ai/hindsight/tags": ("ai/hindsight/tags", "new"),
         "homelab/hindsight": ("ai/hindsight", "path"),
     }
+
+
+def test_parent_of_a_listed_subtopic_is_known_from_the_start():
+    # topics.toml names only ai/x/y; its parent ai/x is a known topic before any chat, so
+    # homelab/x joins it by its path.
+    topics = parse_topics('[topics."ai/x/y"]\n')
+    a = assign_labels([record("c:1", "2026-05-01", "homelab/x")], topics, {})
+    assert topics_of(a) == {"homelab/x": ("ai/x", "path")}
 
 
 def test_mapping_is_sticky():

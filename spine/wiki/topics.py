@@ -197,7 +197,7 @@ def assign_labels(chats: Sequence[ChatRecord], topics: TopicsFile,
     the area fits no known topic, under the topic of its parent label (its assignment so far, else
     found by the same rules without an assignment of its own), made canonical; else a new topic,
     the label made canonical. Known topics are the ids of topics.toml and every target so far,
-    with the parent of a subtopic. Every label must normalise to a topic path."""
+    each with its parent if it is a subtopic. Every label must normalise to a topic path."""
     known = _Known(topics.entries)
     assignments: dict[str, Assignment] = {}
     for chat in sorted(chats, key=lambda chat: (chat.chat_date, chat.chat_id)):
@@ -218,10 +218,10 @@ class _Known:
         self.ids: set[str] = set()
         self._by_rest: dict[str, set[str]] = {}
         for topic_id in ids:
-            self._put(topic_id)
+            self.add(topic_id)
 
     def add(self, topic: str) -> None:
-        """An assignment's target, and the parent of a subtopic."""
+        """A topic, and the parent of a subtopic."""
         self._put(topic)
         if topic.count("/") == 2:
             self._put(topic.rsplit("/", 1)[0])
