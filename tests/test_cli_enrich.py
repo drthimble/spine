@@ -600,7 +600,7 @@ def test_tag_command_and_flag_are_gone(capsys):
 _needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
 
 _KNOWN = "- Known topics (other names for the same topic in parentheses):\n"
-_REUSE = "  If a known topic fits, reuse its path exactly."
+_REUSE = "  Reuse a known topic only if it names what the chat is about"
 
 _WIKI = """
 [[sink]]
