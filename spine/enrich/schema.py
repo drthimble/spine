@@ -14,7 +14,7 @@ from spine.enrich.vocabulary import Vocabulary
 # stale. The prompt files are configuration and not covered, the shipped defaults included: a
 # changed prompt file asks for `spine enrich --all` (then `spine sync --replay --sink NAME`), like
 # a change of model, language or area list.
-ENRICH_VERSION = 2
+ENRICH_VERSION = 3
 # Shape of the stored result; a change also bumps ENRICH_VERSION.
 SCHEMA_VERSION = 2
 # The names sinks may list in `requires`/`uses`; all of them come from the same call.
@@ -28,6 +28,15 @@ FACT_STATUS = ("confirmed", "discussed")
 # Where a hard fact comes from. "recalled" (from a memory, the facts wiki or earlier notes) is
 # not this chat's own finding: such facts are dropped after the check.
 FACT_ORIGIN = ("observed", "user", "assistant", "recalled")
+
+
+def _names_commit(kind: str) -> bool:
+    """A hard fact's kind that names a commit (commit, commit_hash, Commit-Hash, git commit,
+    commit sha): such facts are dropped after the check. A commit hash is a one-off id, not a
+    value anyone looks up, and the prompt alone does not keep them out. The kind is normalised
+    (lowercase, `-` and blanks as `_`) before the test."""
+    return "commit" in re.sub(r"[\s-]+", "_", kind.lower())
+
 
 _ROLES = ("primary", "secondary")
 # The lists of records and their fields, in schema order. Every field is a string, except that
@@ -54,9 +63,10 @@ def validate_result(data: object, areas: AreaList, vocabulary: Vocabulary | None
     `schema_version`; unknown keys dropped at every level; duplicate areas and topics dropped
     (first wins); every topic marked `known` if its raw label is in `vocabulary` (never without
     one; a `known` from the LLM is ignored); the area of every topic added to `areas`; a numeric
-    `hard_facts` value turned into a string; recalled hard facts dropped once checked. The `topic`
-    of every record must be one of the chat's raw topics ("" if it has none). Raises ResultError
-    with the first problem found. `data` is not changed."""
+    `hard_facts` value turned into a string; recalled hard facts and those whose kind names a
+    commit (_names_commit) dropped once checked. The `topic` of every record must be one of the
+    chat's raw topics ("" if it has none). Raises ResultError with the first problem found.
+    `data` is not changed."""
     if not isinstance(data, dict):
         raise ResultError("result: not a JSON object")
     labels = vocabulary.labels if vocabulary is not None else frozenset()
@@ -72,7 +82,7 @@ def validate_result(data: object, areas: AreaList, vocabulary: Vocabulary | None
     out["rejected"] = _records(data, "rejected", own)
     out["open_questions"] = _strings(data, "open_questions")
     out["hard_facts"] = [fact for fact in _records(data, "hard_facts", own)
-                         if fact["origin"] != "recalled"]
+                         if fact["origin"] != "recalled" and not _names_commit(fact["kind"])]
     for topic in out["topics"]:
         area = topic["raw"].split("/", 1)[0]
         if area not in out["areas"]:

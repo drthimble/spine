@@ -251,6 +251,24 @@ def test_recalled_facts_are_dropped():
     _raises(data, "hard_facts[0].topic: 'ai/elsewhere' is not one of this chat's topics")
 
 
+def test_commit_facts_are_dropped():
+    def fact(kind: str, key: str) -> dict:
+        return {"topic": "ai/topic-layer", "kind": kind, "key": key, "value": "7b2b3c4",
+                "scope": "knowledge-pipeline", "status": "confirmed", "origin": "observed"}
+
+    data = valid_result()
+    commits = ("commit", "Commit-Hash", "git commit", "commit_hash", "commit sha")
+    data["hard_facts"][:0] = [fact(kind, f"merge {i}") for i, kind in enumerate(commits)]
+    # A hex-looking value alone drops nothing: the kind decides.
+    data["hard_facts"].append(fact("version", "release"))
+    out = validate_result(data, AREAS)
+    assert [f["kind"] for f in out["hard_facts"]] == ["port", "version"]
+    assert len(data["hard_facts"]) == 7                    # the input is not changed
+    # A commit fact is still checked before it is dropped.
+    data["hard_facts"][1]["status"] = "maybe"
+    _raises(data, "hard_facts[1].status: must be 'confirmed' or 'discussed'")
+
+
 def _objects(node):
     """Every object schema inside a JSON schema."""
     if isinstance(node, dict):

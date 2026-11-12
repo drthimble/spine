@@ -107,12 +107,12 @@ no request is sent.
    to the area list) filled in (`string.Template`); the merge call below uses `merge_prompt`
    (default `enrich/prompts/merge.md`). The part hint and the repair message stay in code. The
    answer is validated by hand (`enrich/schema.py`): unknown keys are dropped, `known` is set
-   from the vocabulary, recalled hard facts are dropped; a wrong type, an unknown area, a topic
-   outside the list or a record whose `topic` is not one of the chat's topics is invalid and gets
-   exactly one repair round with the error; `finish_reason = "length"` fails at once. A chat above
-   `max_input_tokens` (characters / `chars_per_token`, default 3; no tokenizer) is split at turn
-   boundaries — a turn larger than a part is cut — with one call per part and one call that
-   merges the partial results.
+   from the vocabulary, recalled and commit hard facts are dropped; a wrong type, an unknown
+   area, a topic outside the list or a record whose `topic` is not one of the chat's topics is
+   invalid and gets exactly one repair round with the error; `finish_reason = "length"` fails at
+   once. A chat above `max_input_tokens` (characters / `chars_per_token`, default 3; no
+   tokenizer) is split at turn boundaries — a turn larger than a part is cut — with one call per
+   part and one call that merges the partial results.
 4. The validated result is stored in the `enrichments` table (`EnrichStore`: one mutable row per
    chat in the SSOT file, never in `events`, not exported), with what it was made from (content
    fingerprint, `ENRICH_VERSION`, model) and what it cost (parts, tokens, seconds). A failed chat
