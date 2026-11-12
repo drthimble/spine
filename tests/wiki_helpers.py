@@ -8,12 +8,15 @@ from pathlib import Path
 from spine.wiki.topics import ChatRecord
 
 
-def record(chat_id: str, chat_date: str, *labels: str) -> ChatRecord:
+def record(chat_id: str, chat_date: str, *labels: str, content_fp: str = "") -> ChatRecord:
     """A chat as the wiki reads it back from its chat file: `labels` are its raw topic labels in
-    their order, the title is the chat id."""
+    their order, the title is the chat id. The path is `chats/<year>/<name>.md`, the name the
+    chat id with `:` made `-`, cut to 20 characters. For an id of lowercase letters, digits, `-`
+    and `:` that starts with a letter or digit (all tests use such ids, like `c:1`), that is a
+    chat file whose ref fits `pagefile.REF` (`2026/c-1`)."""
     return ChatRecord(chat_id=chat_id,
                       path=f"chats/{chat_date[:4]}/{chat_id.replace(':', '-')[:20]}.md",
-                      title=chat_id, chat_date=chat_date, labels=labels)
+                      title=chat_id, chat_date=chat_date, labels=labels, content_fp=content_fp)
 
 
 def git(repo, *args: str, check: bool = True) -> subprocess.CompletedProcess:
