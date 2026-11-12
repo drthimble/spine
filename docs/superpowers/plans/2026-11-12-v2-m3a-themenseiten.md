@@ -337,8 +337,10 @@ git commit -m "fix(wiki): atomic writes, longer names on a collision, pathspec e
     `ai/hindsight/tags` zu `homelab/hindsight/tags/x`.
   - **`canonical(target, topics)`:** Erst kommt `topics.lookup(target)`. Sonst wird der längste
     echte Präfix mit mindestens zwei Segmenten gesucht, der ein Alias ist (`lookup(p)` nicht
-    `None` und ungleich `p`). Gibt es ihn, ist das Ziel `lookup(p) + Rest`, und darauf folgt noch
-    einmal `lookup(…) or …`. Sonst bleibt `target`.
+    `None` und ungleich `p`). Gibt es ihn, ist das Ergebnis `canonical(lookup(p) + Rest)`, also
+    rekursiv: Ein verschobener tiefer Pfad kann sonst unter einem weiteren Alias landen. Die
+    Rekursion endet, weil `parse_topics` keinen Vorfahren einer ID als Alias zulässt. Sonst bleibt
+    `target`. (So umgesetzt in Task 2; im Review bestätigt.)
   - **`parse_topics`:** Eine ID, deren *irgendein* Vorfahr ein Alias ist, ist ein Fehler:
     `f"{where}: {topic_id!r} sits under {ancestor!r}, which is an alias of {owner!r}"`.
   - **`_merges`:** Paare, von denen eines Vorfahr des anderen ist, entfallen.
