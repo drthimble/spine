@@ -1,0 +1,126 @@
+# Sinks and routing
+
+## Area routing into separate banks
+
+With `[enrich]` configured (see [Enrichment](enrichment.md)), a delivery carries the
+chat's areas (from the area list, e.g. `ai`, `homelab`, `medai`) as its tags — Hindsight stores
+them as document tags — and a sink waits until the chat's enrichment is *current* whenever it
+uses or needs the enrichment: a Hindsight sink always does (it uses the areas), so a new chat is
+not sent first without areas and again right after with them. A waiting chat stays on the sink's
+retry list and is checked again on every sync. Without `[enrich]` (the **non-LLM mode**) nothing
+waits: Hindsight and the radar receive each conversation at once, without tags — also where an
+enrichment is still stored.
+
+The areas also let one SSOT feed several banks. Declare several `[[sink]]` tables — each with its
+own `bank` and `tags` filter — and a single `sync`/`run` **fans out** to all of them, projecting
+each conversation into the sink(s) it matches:
+
+    [[sink]]
+    name = "med"
+    provider = "hindsight"
+    base_url = "http://HOST:PORT"
+    bank = "med"
+    tags = ["medai"]          # only conversations in the medai area
+
+    [[sink]]
+    name = "all"
+    provider = "hindsight"
+    base_url = "http://HOST:PORT"
+    bank = "all"              # no filter -> full catch-all (incl. medai)
+
+A `tags` filter names areas of the `[enrich]` area list (the keys stay `tags` and
+`include_untagged`, because the areas arrive as Hindsight tags); `include_untagged = true` also
+takes the chats whose enrichment has no area. A sink with a filter **defers** a conversation until
+its enrichment is current, because the sync cursor advances unconditionally and an enrichment
+appends no events — routing by stale or missing areas would mis-route a conversation for good. A
+filter therefore needs `[enrich]`: without it, `sync` prints `sink '<name>': needs areas from the
+enrichment but no [enrich] is configured (non-LLM mode)`, skips that sink (rc 2) and still runs the
+others. The same holds for a filter that names an area the list does not have (`sink '<name>':
+tags filter names unknown area(s): Medical; areas: ai, homelab, …`) and for an area list that
+cannot be read or is invalid: only the sinks with a filter report it; the others still run, and a
+Hindsight sink among them still waits for the enrichment. Each sink keeps its own cursor, keyed by
+`(provider, bank)` — so give every sink a distinct bank (two sinks sharing a bank share a cursor,
+and `sync` warns; when one of them has `approval = "manual"` it is a config error). `sync`/`run`
+hit every sink by default; `--sink NAME` targets one. With more than one sink defined, the
+override flags (`--bank`, `--tags`, …) require `--sink NAME`, since they patch a single sink.
+
+If nothing is enriched yet, sync defers everything and warns ``<n> conversation(s) wait for a
+current enrichment and none were pushed — run `spine enrich` (or `run --enrich`).`` (it is not
+treated as a failure). A chat that grows after it was delivered waits again until it is
+re-enriched; then the grown chat goes out with its new areas. A changed area list (or `language`,
+or model, or a prompt file) re-enriches nothing by itself: run `spine enrich --all`, then
+`spine sync --replay --sink NAME` — a new enrichment of an *unchanged* chat appends no events, so
+an incremental sync does not pick it up. Delivering a chat twice is harmless (the sink replaces it on its `document_id`).
+Adding a filtered sink never retracts already-pushed conversations (the sink is cleanup-only);
+point it at a fresh bank — or `sync --replay` to rebuild — for clean routing.
+
+## Sharing chats with a team bank
+
+A `[[sink]]` with `approval = "manual"` receives only the chats you approved for exactly this
+sink — for a Hindsight bank you share with others. Every other sink keeps `approval = "auto"`
+(the default) and receives everything as before.
+
+```toml
+author = "Ada Example"        # top level: your name, as the author of this instance's chats
+
+[[sink]]
+name        = "team"
+provider    = "hindsight"
+base_url    = "http://HOST:PORT"
+bank        = "team"
+approval    = "manual"        # only approved chats reach this bank
+with_author = true            # context: Conversation between Ada Example ("User") and an AI assistant: <title>
+```
+
+`with_author = true` needs the top-level `author` and works with `provider = "hindsight"` only
+(anywhere else it is an error, rc 2); it replaces only the document's `context`, the transcript
+stays `User:`/`Assistant:`. Sinks without `with_author` ignore `author`.
+
+The workflow:
+
+```bash
+python -m spine sync                                    # team: unapproved=2, "… await approval: spine approvals --sink team"
+python -m spine approvals --sink team                   # document_id  source  last_ts  n_events  status  title
+python -m spine approvals --sink team --show perplexity:3f2a…   # exactly what the bank would get
+python -m spine approve perplexity:3f2a… --sink team    # approve one or more chats
+python -m spine sync                                    # delivers them
+```
+
+- `approvals` lists the chats waiting for a decision (status `new`, or `changed`), newest first,
+  and ends with `<n> open for team`. `--match TEXT` and `--source NAME` filter as in `spine docs`;
+  `--all` adds the decided chats (`approved`, `rejected`). A chat a `tags` filter routes
+  elsewhere, or one still waiting for its enrichment, is not listed.
+- `--show DOCUMENT_ID` prints what the sink would get, one block per branch: the document id,
+  `context` (with the author), `timestamp`, `tags` (the chat's areas; `(none)` without any,
+  `(waiting for the enrichment)` while its enrichment is not current) and the transcript.
+- `approve` approves the chat **as it is at that moment**, so `--show` right before is the check
+  of what you share. It sends nothing itself: it puts the chat on the sink's retry list, and the
+  next `sync` delivers it. A chat whose enrichment is not current yet gets `(waits for its
+  enrichment)` on its line: the first sync after it is current delivers it — unless its areas
+  then miss the sink's `tags` filter — and the closing `next sync delivers <n> chat(s)` counts
+  only the others. If one id is unknown, deleted, or excluded by the sink's
+  `tags` filter (it would never be delivered), nothing is approved (rc 2).
+- A chat that grows or forks after its approval (a continued Claude Code session, say) is asked
+  again: it reads `changed`, its new turns do not reach the bank, and the version delivered
+  before stays there until you approve the chat again (which replaces it) or reject it.
+- `spine reject DOCUMENT_ID… --sink team` withdraws a chat: it is marked `rejected` first, then
+  its branch documents are removed from **this sink only** (`rejected <id>: removed from team`);
+  the SSOT and the other sinks keep it. The removal runs on every reject, also for a chat that was
+  never delivered (documents the bank does not have count as done). If it fails — Hindsight
+  refuses while it is still extracting an async upload of the chat — reject prints
+  `removal failed: <reason>` and rc 2; the chat stays rejected, so no sync delivers it, and
+  running the same `reject` again retries the removal. A sink that cannot delete reports
+  `cannot delete; a delivered copy stays`. A rejected chat that changes later is asked about
+  again (`changed`). The team bank's Knowledge Pages and Mental Models keep what they took from
+  the chat until their next update — the same limit as for deleting (see "What deletion does
+  not reach" under [Deleting a chat](deleting.md)).
+- `spine delete` removes a chat from the SSOT and from every sink, the team bank included, and
+  drops its approvals (see [Deleting a chat](deleting.md)).
+- A `sync` that was already running when `reject` (or `delete`) ran can still finish its upload
+  afterwards, which puts the chat back into the team bank. If a sync was running, run `reject`
+  (or `delete`) again after it finished; later syncs never deliver a rejected chat.
+
+`approvals`, `approve` and `reject` take `--sink NAME` (required) and no sink flags; a sink with
+`approval = "auto"` is an error (rc 2). They write no run record. The approvals live in the SSOT
+file next to the sync cursors and are **not part of `spine export`**: after a rebuild from a dump
+(`import` into a fresh database) nothing reaches the team bank until you approve it again.

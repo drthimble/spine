@@ -1,0 +1,40 @@
+# Deleting a chat
+
+A rare special case, not an everyday tool: `spine delete` removes one **whole** chat — every
+branch of it — from the SSOT and from every configured `[[sink]]` that can delete. Find the
+chat's `document_id` with `spine docs` first:
+
+```bash
+python -m spine docs --match "export"          # document_id  source  last_ts  n_events  title
+python -m spine delete perplexity:3f2a…        # preview: title, events, branches, sinks (rc 2)
+python -m spine delete perplexity:3f2a… --yes  # delete; prints one status per sink
+```
+
+`spine docs` lists every chat, newest activity first; `--match TEXT` searches the title and the
+`document_id` (any case), `--source NAME` keeps one source. `spine delete` reads its sinks from
+the `[[sink]]` tables in `spine.toml` only (it takes no sink flags and refuses to run without a
+`[[sink]]`); `--sink NAME` limits it to one of them, and afterwards names the other sinks that
+could delete but were not touched (`not touched: … — re-run without --sink to delete there too`).
+
+With `--yes`, in this order:
+
+1. The chat goes on the **delete list**, together with the ids of all its branch documents.
+   From then on ingest skips it, even when a later export brings it back grown, and sync never
+   delivers it again.
+2. Every sink with a `delete` hook removes those branch documents (Hindsight does; status
+   `deleted`). A sink without one, like the radar, is reported as `unsupported`.
+3. The chat's events are removed from the SSOT, then its enrichment and its approvals for every
+   sink.
+
+If a sink fails (`failed: <reason>`, rc 2), simply run the same command again: the chat is
+already on the delete list, so the stored branch ids are reused even though the events are gone,
+and documents a sink no longer has count as done.
+
+What deletion does **not** reach (accepted limits):
+
+- Hindsight's Knowledge Pages and Mental Models keep the information until they are next
+  refreshed.
+- git history and backups (older `spine export` dumps, copies of `spine.db`) keep what they
+  already hold.
+- The raw source exports (`knowledge/<source>/…`, `~/.claude/projects`) still contain the chat;
+  only the delete list keeps it out of the SSOT.
