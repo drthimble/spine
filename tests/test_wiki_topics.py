@@ -265,6 +265,21 @@ def test_composed_subtopic_target_is_made_canonical():
     assert '"ai/hindsight/tags" = "ai/tagging"' in render_mapping(a).splitlines()
 
 
+def test_new_label_under_an_alias_parent_lands_under_the_canonical_parent():
+    # homelab/caddy/tls shares its rest with two known topics, so it is a topic of its own; its
+    # parent homelab/caddy is an alias, so it opens under homelab/reverse-proxy instead, and
+    # the alias never becomes a known topic (web/caddy would join it by its path).
+    topics = parse_topics('[topics."homelab/reverse-proxy"]\naliases = ["homelab/caddy"]\n'
+                          '[topics."ai/caddy/tls"]\n[topics."garden/caddy/tls"]\n')
+    a = assign_labels([record("c:1", "2026-05-01", "homelab/caddy/tls"),
+                       record("c:2", "2026-05-02", "web/caddy")], topics, {})
+    assert topics_of(a) == {
+        "homelab/caddy/tls": ("homelab/reverse-proxy/tls", "new"),
+        "web/caddy": ("web/caddy", "new"),
+    }
+    assert '"homelab/caddy/tls" = "homelab/reverse-proxy/tls"' in render_mapping(a).splitlines()
+
+
 def test_implied_parent_is_known_for_the_path_rule():
     a = assign_labels([record("c:1", "2026-05-01", "ai/hindsight/tags"),
                        record("c:2", "2026-05-02", "homelab/hindsight")], TopicsFile({}), {})

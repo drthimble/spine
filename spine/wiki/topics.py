@@ -191,9 +191,9 @@ def assign_labels(chats: Sequence[ChatRecord], topics: TopicsFile,
     topics.toml; pinned in `mapping` (its target made canonical); naming a known topic; the path
     without the area equal to that of exactly one known topic; for a subtopic whose path without
     the area fits no known topic, under the topic of its parent label (its assignment so far, else
-    found by the same rules without an assignment of its own), made canonical; else a new topic.
-    Known topics are the ids of topics.toml and every target so far, with the parent of a
-    subtopic. Every label must normalise to a topic path."""
+    found by the same rules without an assignment of its own), made canonical; else a new topic,
+    the label made canonical. Known topics are the ids of topics.toml and every target so far,
+    with the parent of a subtopic. Every label must normalise to a topic path."""
     known = _Known(topics.entries)
     assignments: dict[str, Assignment] = {}
     for chat in sorted(chats, key=lambda chat: (chat.chat_date, chat.chat_id)):
@@ -250,7 +250,8 @@ def _assign(label: str, topics: TopicsFile, mapping: Mapping[str, str], known: _
         topic = canonical(_under(parent_topic, segments[2]), topics)
         if topic != label:
             return topic, "subtopic"
-    return label, "new"
+    # A subtopic of a renamed topic opens under the new id, never under the alias.
+    return canonical(label, topics), "new"
 
 
 def _match(label: str, topics: TopicsFile, mapping: Mapping[str, str],
