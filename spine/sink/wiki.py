@@ -2,8 +2,9 @@
 chat file into a local git repo; at the end of every run it maps the topic labels to topics,
 writes the index, `_meta/mapping.toml` and `_meta/review.md`, and commits once.
 
-From spine.enrich this module imports submodules only, never `from spine.enrich import ...`:
-spine.enrich imports spine.sink, which exports this sink."""
+spine.sink does not import this module (spine.enrich imports spine.sink, and this module imports
+spine.wiki, which imports spine.enrich): import it as `spine.sink.wiki`. From spine.enrich it
+imports submodules only, never `from spine.enrich import ...`."""
 from __future__ import annotations
 
 from collections.abc import Callable

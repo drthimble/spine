@@ -118,6 +118,19 @@ def test_commit_all_without_changes_makes_no_commit(tmp_path):
     assert commits(repo) == ["spine: first"]
 
 
+def test_commit_all_commits_hand_deleted_chat_files(tmp_path):
+    # The only chat file is deleted by hand: chats/ has no file left, but git still tracks it.
+    repo = init_repo(tmp_path / "wiki")
+    _write(repo, "chats/2026/a.md")
+    _write(repo, "README.md")
+    commit_all(repo, "first")
+    (repo / "chats/2026/a.md").unlink()
+    assert commit_all(repo, "second") is True
+    assert committed_files(repo) == ["chats/2026/a.md"]
+    assert git(repo, "ls-tree", "-r", "--name-only", "HEAD").stdout.split() == ["README.md"]
+    assert git(repo, "status", "--porcelain").stdout == ""
+
+
 def test_commit_all_skips_an_empty_chats_folder(tmp_path):
     # An empty folder is nothing git knows: naming it would make `git commit -- chats` fail.
     repo = init_repo(tmp_path / "wiki")

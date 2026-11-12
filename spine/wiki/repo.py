@@ -38,12 +38,14 @@ def check_repo(path: str | Path) -> Path:
 
 
 def commit_all(repo: Path, message: str) -> bool:
-    """Stage and commit the WIKI_PATHS that exist in `repo` (new, changed and deleted files below
+    """Stage and commit the WIKI_PATHS present in `repo` (new, changed and deleted files below
     them) as one commit with `message`; False, without a commit, when nothing changed. Every git
     command names these paths, so whatever else the user staged (topics.toml) stays staged and
-    out of the commit. A folder without a file below it does not count as existing: git does not
-    know it, and `git commit -- <it>` would fail. Raises WikiRepoError when git fails."""
-    paths = [path for path in WIKI_PATHS if _has_files(Path(repo) / path)]
+    out of the commit. A path is present when it has a file in the working tree or tracked files
+    in the index (so files deleted by hand are committed too); an empty untracked folder is not,
+    since `git commit -- <it>` would fail. Raises WikiRepoError when git fails."""
+    paths = [path for path in WIKI_PATHS
+             if _has_files(Path(repo) / path) or _tracked(repo, path)]
     if not paths:
         # `git add -A --` without a path would stage the whole work tree.
         return False
@@ -62,6 +64,11 @@ def _has_files(path: Path) -> bool:
     if path.is_dir():
         return any(child.is_file() for child in path.rglob("*"))
     return path.is_file()
+
+
+def _tracked(repo, path: str) -> bool:
+    """Whether the index of `repo` holds files at or below `path`."""
+    return bool(_git(repo, "ls-files", "--", path).stdout.strip())
 
 
 def _git(repo, *args: str) -> subprocess.CompletedProcess:
