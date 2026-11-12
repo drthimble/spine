@@ -98,7 +98,8 @@ def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatF
     head = "".join(f"{key}: {json.dumps(value, ensure_ascii=False)}\n"
                    for key, value in front.items())
     body = Template(template).substitute(
-        title=" ".join(e.title.split()), source=source, chat_date=e.chat_date[:10], summary=result["summary"],
+        title=" ".join(e.title.split()), source=source, chat_date=e.chat_date[:10],
+        summary=result["summary"],
         decisions=_lines(result["decisions"], _decision),
         state_changes=_lines(result["state_changes"], _state_change),
         rejected=_lines(result["rejected"], _rejected),
