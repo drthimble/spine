@@ -2,11 +2,13 @@
 the whole id when another chat holds the name; spec §5.5, §5.5.3). The code writes the front
 matter, one `key: <JSON>` line per key (valid YAML); the body comes from a template file. Reading
 the front matter back is tolerant of YAML-style hand edits; for a chat file it checks what the
-topic model relies on, so a broken file is reported, never half read."""
+topic model relies on, so a broken file is reported, never half read. Splitting a page changes the
+labels of its chats: only the `topics` line is rewritten (rewrite_topics, split_labels), and a
+chat file written anew keeps the labels a split gave it (keep_split_labels)."""
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -126,10 +128,7 @@ def parse_front_matter(text: str) -> dict:
     `[a, b]` is a list of the unquoted items and anything else the text as a string, so
     YAML-style hand edits stay readable. No key is required. Raises FrontMatterError on no front
     matter or a line that is no `key: value` (naming the line)."""
-    lines = text.split("\n")
-    end = next((i for i, line in enumerate(lines) if i and line.rstrip() == "---"), None)
-    if lines[0].rstrip() != "---" or end is None:
-        raise FrontMatterError("no front matter (a line --- at the top, closed by another ---)")
+    lines, end = _front_matter(text)
     front: dict = {}
     for number, line in enumerate(lines[1:end], start=2):
         if not line.strip() or line.lstrip().startswith("#"):
@@ -139,6 +138,59 @@ def parse_front_matter(text: str) -> dict:
             raise FrontMatterError(f"line {number}: {line.strip()!r} is not key: value")
         front[key.strip()] = _value(value.strip())
     return front
+
+
+def rewrite_topics(text: str, labels: Sequence[str]) -> str:
+    """`text` (a file with front matter) with its `topics` line made
+    `topics: <labels as JSON>`; every other byte stays, line ends (CRLF too), YAML-style lines and
+    the body included. Read the file with `read_bytes().decode()`: `read_text` turns CRLF into
+    LF. A front matter with more than one `topics` line (parse_front_matter reads the last) has
+    each rewritten. Raises FrontMatterError on what parse_front_matter refuses or a front matter
+    without a `topics` line."""
+    if "topics" not in parse_front_matter(text):
+        raise FrontMatterError("topics: missing")
+    line = f"topics: {json.dumps(list(labels), ensure_ascii=False)}"
+    lines, end = _front_matter(text)
+    for i in range(1, end):
+        # A comment's key starts with `#`, so it is never `topics`.
+        key, sep, _ = lines[i].partition(":")
+        if sep and key.strip() == "topics":
+            lines[i] = line + ("\r" if lines[i].endswith("\r") else "")
+    return "\n".join(lines)
+
+
+def split_labels(labels: Sequence[str], replaced: Collection[str], new: str) -> list[str]:
+    """`labels` with those in `replaced` gone and `new` in the place of the first of them, each
+    label once (the first time it occurs). Without a label in `replaced` there is no place for
+    `new`: the labels stay."""
+    out: list[str] = []
+    for label in labels:
+        label = new if label in replaced else label
+        if label not in out:
+            out.append(label)
+    return out
+
+
+def keep_split_labels(new: Sequence[str], old: Sequence[str],
+                      topic_of: Callable[[str], str]) -> list[str]:
+    """The labels `new` (from the enrichment), each replaced by the first label of `old` (the chat
+    file's) not used yet whose topic lies below its topic: `topic_of(o)` starts with
+    `topic_of(n) + "/"`. Each old label is used at most once and stays as written; the result
+    keeps the order of `new`, each label once. So a split, which moved a chat to a subtopic by
+    its labels, survives the chat file being written anew from the enrichment."""
+    old_topics = [topic_of(label) for label in old]
+    used: set[int] = set()
+    out: list[str] = []
+    for label in new:
+        below = f"{topic_of(label)}/"
+        deeper = next((i for i, topic in enumerate(old_topics)
+                       if i not in used and topic.startswith(below)), None)
+        if deeper is not None:
+            used.add(deeper)
+            label = old[deeper]
+        if label not in out:
+            out.append(label)
+    return out
 
 
 def read_front_matter(text: str) -> dict:
@@ -205,6 +257,16 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
                                   labels=tuple(front["topics"]),
                                   content_fp=front["content_fingerprint"]))
     return records, unreadable
+
+
+def _front_matter(text: str) -> tuple[list[str], int]:
+    """The lines of `text` (split at `\\n`, so `\\r` stays on them) and the index of the line `---`
+    that closes its front matter. Raises FrontMatterError without a front matter."""
+    lines = text.split("\n")
+    end = next((i for i, line in enumerate(lines) if i and line.rstrip() == "---"), None)
+    if lines[0].rstrip() != "---" or end is None:
+        raise FrontMatterError("no front matter (a line --- at the top, closed by another ---)")
+    return lines, end
 
 
 def _value(written: str):

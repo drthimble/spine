@@ -1,11 +1,12 @@
-"""The LLM side of topic pages (spec §5.5.2): PageWriter folds chat files onto a page. It sends
-the current page (JSON) and the next chats, oldest first and as many as fit a token budget, and
-gets the whole new page back as JSON, which is validated before it counts; an invalid answer gets
-one repair round. Building a page from scratch is the same fold from no page over all its
-sources.
+"""The LLM side of topic pages (spec §5.5.1, §5.5.2). PageWriter folds chat files onto a page. It
+sends the current page (JSON) and the next chats, oldest first and as many as fit a token budget,
+and gets the whole new page back as JSON, which is validated before it counts; an invalid answer
+gets one repair round. Building a page from scratch is the same fold from no page over all its
+sources. Splitter asks, in one call, how the chats of a page too large group into subtopics;
+its answer is checked the same way.
 
-The prompt is configuration (a file); the message layout, the repair round and the response schema
-are mechanics and stay here."""
+The prompts are configuration (files); the message layout, the repair round and the response
+schemas are mechanics and stay here."""
 from __future__ import annotations
 
 import json
@@ -15,14 +16,18 @@ from dataclasses import asdict, dataclass
 from datetime import date
 from pathlib import Path
 from string import Template
+from typing import TypeVar
 
 from spine.enrich.llm import ChatClient, Completion
 from spine.wiki.pagefile import CITE, Dated, PageContent, Rejection, Section, Statement
 from spine.wiki.topics import ChatRecord
 
 DEFAULT_PAGE_PROMPT = Path(__file__).parent / "prompts" / "page.md"
+DEFAULT_SPLIT_PROMPT = Path(__file__).parent / "prompts" / "split.md"
 # The placeholders a page prompt must use.
 PAGE_PROMPT_REQUIRED = frozenset({"language"})
+# A split prompt must use none: the answer is structure, slugs and refs.
+SPLIT_PROMPT_REQUIRED: frozenset[str] = frozenset()
 # The string.Template placeholders a wiki prompt may use.
 _PLACEHOLDERS = frozenset({"language"})
 
@@ -48,6 +53,8 @@ _LINK = re.compile(r"\]\(\s*<?([^)\s>]*)")
 _WEB = ("http://", "https://", "mailto:")
 # A line that opens or closes a code block, as pagefile reads it.
 _CODE_FENCE = re.compile(r"\s{0,3}(```|~~~)")
+# A subtopic's slug: one segment of a topic path.
+_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 # Control characters (Unicode category Cc); prose may keep its line ends and tabs.
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
@@ -69,12 +76,12 @@ class PromptFileError(ValueError):
 
 
 class PageError(Exception):
-    """A page could not be written: a call failed, the output was cut off, or the answer stayed
-    invalid after the repair round. The message is the reason."""
+    """A page could not be written or split: a call failed, the output was cut off, or the answer
+    stayed invalid after the repair round. The message is the reason."""
 
 
 class PageResultError(ValueError):
-    """Raised on an LLM answer that is no valid page; the message names the place."""
+    """Raised on an LLM answer that is no valid page (or split); the message names the place."""
 
 
 @dataclass(frozen=True)
@@ -249,7 +256,10 @@ class PageWriter:
         for batch in self._batches(chats):
             on_page_now = on_page + [(chat.ref, chat.record) for chat in batch]
             allowed = frozenset(ref for ref, _ in on_page_now)
-            content = self._ask(tally, _message(topic, content, on_page, batch), allowed)
+            content = _ask(self._client, self._system, _message(topic, content, on_page, batch),
+                           self._format, tally,
+                           lambda data: validate_page_content(data, allowed, self._reserved),
+                           "page")
             on_page = on_page_now
             folded += [chat.ref for chat in batch]
             if checkpoint is not None:
@@ -270,35 +280,137 @@ class PageWriter:
                 size = len(chat.body)
         return batches
 
-    def _ask(self, tally: LLMTally, user: str, allowed: frozenset[str]) -> PageContent:
-        """One call with up to MAX_ATTEMPTS attempts; returns the validated page."""
-        messages = [{"role": "system", "content": self._system},
-                    {"role": "user", "content": user}]
-        repaired: list[str] = []
-        for attempt in range(1, MAX_ATTEMPTS + 1):
-            tally.calls += 1
-            try:
-                reply = self._client.complete(messages, self._format)
-            except Exception as exc:                 # a failed request is not repeated
-                raise PageError(str(exc) or type(exc).__name__) from exc
-            tally.count(reply)
-            if reply.finish_reason == "length":
-                raise PageError(LENGTH_ERROR)
-            try:
-                return validate_page_content(_parse(reply.content), allowed, self._reserved)
-            # ValueError covers JSONDecodeError, PageResultError and an integer above the digit
-            # limit; RecursionError is nesting too deep for json.loads.
-            except (ValueError, RecursionError) as exc:
-                error = exc
-            if attempt < MAX_ATTEMPTS:
-                tally.repairs += 1
-                repaired.append(str(error))
-                messages = [*messages, {"role": "assistant", "content": reply.content},
-                            {"role": "user", "content": REPAIR.format(error=error)}]
-        message = f"invalid page after {MAX_ATTEMPTS} attempts: {error}"
-        if repaired:
-            message += f" (repaired: {' | '.join(repaired)})"
-        raise PageError(message)
+class Splitter:
+    """Proposes subtopics for a page grown too large, through `client`, in one call. `prompt` is
+    a prompt text as load_wiki_prompt returns it (None: the shipped DEFAULT_SPLIT_PROMPT), with
+    `$language` (if it uses it) filled in with `language`. Each chat is shown with the first
+    `excerpt_chars` characters of its chat file without front matter (surrounding whitespace
+    removed first)."""
+
+    def __init__(self, client: ChatClient, *, language: str = "German", prompt: str | None = None,
+                 excerpt_chars: int = 600):
+        self._client = client
+        if prompt is None:
+            prompt = load_wiki_prompt(DEFAULT_SPLIT_PROMPT, required=SPLIT_PROMPT_REQUIRED)
+        self._system = Template(prompt).substitute(language=language)
+        self._excerpt_chars = excerpt_chars
+        self._format = _split_format()
+
+    def propose(self, topic: str, content: PageContent, chats: Sequence[SourceChat],
+                existing: Sequence[tuple[str, str]], tally: LLMTally) -> dict[str, tuple[str, ...]]:
+        """The groups the LLM forms of `chats`, the chats of the page `topic` whose content is
+        `content`: slug -> refs, in the order of the answer, each ref in at most one group (a
+        group may be empty; a chat in none stays on the page). `existing` are the direct
+        subtopics of `topic`, `(id, description)`, the description "" for one without a page;
+        the model may reuse their slugs. Without chats there is nothing to group: {} without a
+        call. `tally` counts every call. Raises PageError when the call fails, the output is cut
+        off, or the answer stays invalid after the repair round (see _validate_split)."""
+        if not chats:
+            return {}
+        allowed = frozenset(chat.ref for chat in chats)
+        user = _split_message(topic, content, chats, existing, self._excerpt_chars)
+        return _ask(self._client, self._system, user, self._format, tally,
+                    lambda data: _validate_split(data, allowed), "split")
+
+
+_T = TypeVar("_T")
+
+
+def _ask(client: ChatClient, system: str, user: str, response_format: dict, tally: LLMTally,
+         validate: Callable[[object], _T], what: str) -> _T:
+    """One call with up to MAX_ATTEMPTS attempts: the reply is parsed and `validate`d (which
+    raises ValueError on an invalid answer); an invalid answer gets the repair round. Returns what
+    `validate` returns. Raises PageError when the call fails (not repeated), the output is cut off,
+    or the answer stays invalid (`invalid <what> after …`)."""
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+    repaired: list[str] = []
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        tally.calls += 1
+        try:
+            reply = client.complete(messages, response_format)
+        except Exception as exc:                 # a failed request is not repeated
+            raise PageError(str(exc) or type(exc).__name__) from exc
+        tally.count(reply)
+        if reply.finish_reason == "length":
+            raise PageError(LENGTH_ERROR)
+        try:
+            return validate(_parse(reply.content))
+        # ValueError covers JSONDecodeError, PageResultError and an integer above the digit
+        # limit; RecursionError is nesting too deep for json.loads.
+        except (ValueError, RecursionError) as exc:
+            error = exc
+        if attempt < MAX_ATTEMPTS:
+            tally.repairs += 1
+            repaired.append(str(error))
+            messages = [*messages, {"role": "assistant", "content": reply.content},
+                        {"role": "user", "content": REPAIR.format(error=error)}]
+    message = f"invalid {what} after {MAX_ATTEMPTS} attempts: {error}"
+    if repaired:
+        message += f" (repaired: {' | '.join(repaired)})"
+    raise PageError(message)
+
+
+def _split_format() -> dict:
+    """The `response_format` of a split call, strict:
+    {"subtopics": [{"slug": …, "chats": [ref, …]}]}."""
+    string = {"type": "string"}
+    group = _object({"slug": string, "chats": {"type": "array", "items": string}})
+    schema = _object({"subtopics": {"type": "array", "items": group}})
+    return {"type": "json_schema",
+            "json_schema": {"name": "wiki_split", "strict": True, "schema": schema}}
+
+
+def _split_message(topic: str, content: PageContent, chats: Sequence[SourceChat],
+                   existing: Sequence[tuple[str, str]], excerpt_chars: int) -> str:
+    """The user message of a split: the topic, the page's overview, the existing subtopics by
+    slug (with their description, if any) and the chats, oldest first, each with the start of
+    its chat file."""
+    subtopics = [f"- {topic_id.rsplit('/', 1)[-1]}"
+                 + (f" · {_one_line(description)}" if description.strip() else "")
+                 for topic_id, description in existing]
+    ordered = sorted(chats, key=lambda chat: (chat.record.chat_date, chat.record.chat_id,
+                                              chat.ref))
+    blocks = [f"### {chat.ref} · {chat.record.chat_date[:10]} · {_one_line(chat.record.title)}\n"
+              f"{chat.body.strip()[:excerpt_chars]}" for chat in ordered]
+    return "\n".join([f"Topic: {topic}", "Overview of the page:",
+                      content.overview.strip() or "none",
+                      "Existing subtopics (slug · description):", "\n".join(subtopics) or "none",
+                      "Chats of the page, oldest first "
+                      "(ref · date · title, then the start of the chat file):",
+                      "\n\n".join(blocks)])
+
+
+def _validate_split(data: object, allowed: frozenset[str]) -> dict[str, tuple[str, ...]]:
+    """Check a split answer (parsed JSON) and return its groups, slug -> refs; unknown keys are
+    dropped, a ref repeated within a group too. Raises PageResultError, naming the place
+    (`subtopics[1].chats`), on a missing key or a value of the wrong type, a slug that is no
+    kebab-case segment or that repeats, a ref that is not in `allowed` or that is in an earlier
+    group. An empty list is valid: the page is not split."""
+    if not isinstance(data, dict):
+        raise PageResultError("split: not a JSON object")
+    groups: dict[str, tuple[str, ...]] = {}
+    slug_at: dict[str, str] = {}   # slug -> where it is
+    group_of: dict[str, str] = {}  # ref -> where its group is
+    for i, entry in enumerate(_list(_get(data, "subtopics", "subtopics"), "subtopics")):
+        at = f"subtopics[{i}]"
+        if not isinstance(entry, dict):
+            raise PageResultError(f"{at}: must be an object")
+        slug = _get(entry, "slug", f"{at}.slug")
+        if not isinstance(slug, str) or not _SLUG.fullmatch(slug):
+            raise PageResultError(
+                f"{at}.slug: {slug!r} is not one kebab-case segment (a-z, 0-9, single -)")
+        if slug in slug_at:
+            raise PageResultError(f"{at}.slug: {slug!r} repeats {slug_at[slug]}.slug")
+        slug_at[slug] = at
+        refs = _list(_get(entry, "chats", f"{at}.chats"), f"{at}.chats")
+        for ref in refs:
+            if not isinstance(ref, str) or ref not in allowed:
+                raise PageResultError(f"{at}.chats: {ref!r} is not a chat of this page")
+            if group_of.get(ref, at) != at:
+                raise PageResultError(f"{at}.chats: {ref!r} is already in {group_of[ref]}")
+            group_of[ref] = at
+        groups[slug] = tuple(dict.fromkeys(refs))
+    return groups
 
 
 def _message(topic: str, current: PageContent | None, on_page: list[tuple[str, ChatRecord]],
