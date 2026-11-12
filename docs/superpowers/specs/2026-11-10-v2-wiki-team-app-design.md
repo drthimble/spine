@@ -227,7 +227,8 @@ In V2 gilt:
   - `origin`: `observed`, `user`, `assistant` oder `recalled`. `recalled` heißt: aus einem
     Gedächtnis, der Facts-Wiki oder früheren Notizen. Solche Fakten verwirft der Code.
 
-  Commit-Hashes und andere Einmal-IDs schließt der Prompt aus.
+  Commit-Hashes und andere Einmal-IDs schließt der Prompt aus. Weil das im Tor von M2 nicht genügte,
+  verwirft der Code zusätzlich jeden Fakt, dessen Art einen Commit nennt.
 - Das `topic` jedes Eintrags in `decisions`, `state_changes`, `rejected` und `hard_facts` ist eines
   der Themen des Chats, bei einem Chat ohne Themen `""`; sonst gilt die Antwort als ungültig (seit
   M2).
@@ -380,7 +381,9 @@ Neuerzeugung der betroffenen Seiten.
   Ohne Aktivität über 6 Monate wird es `dormant`; die Seite bleibt.
 - **Split:** dieselbe Regel rekursiv; zusätzlich ein Vorschlag im Bericht, wenn eine Seite etwa 4k
   Tokens überschreitet.
-- **Merge:** Vorschlag, wenn zwei Seiten einen großen Teil ihrer Quell-Chats teilen.
+- **Merge:** Vorschlag, wenn zwei Seiten einen großen Teil ihrer Quell-Chats teilen, mindestens
+  aber 5 (`merge_min_shared`, konfigurierbar; seit dem Tor von M2, weil kleine Themen sonst Rauschen
+  erzeugen).
 - Splits und Merges sind anfangs nur Vorschläge in `review.md`. Umgesetzt wird in `topics.toml`.
 - **`review.md` ist eine datierte Stand-Ansicht** (entschieden am 2026-11-12). Sie wird bei jedem
   Lauf neu erzeugt; je Abschnitt stehen die neuesten Einträge zuerst, jede Zeile hat ein Datum, und
@@ -610,6 +613,41 @@ Zusammenfassungen und Kosten.
 - **Weg bis Hindsight:** Ein Chat wartet zuerst (`deferred`), nach `spine enrich` kommt er an, mit
   den Bereichen als Tags.
 
+**Das Tor von M2 ist am 2026-11-12 bestanden.** Geprüft wurde auf dem Laptop gegen dieselbe
+SSOT-Kopie und dasselbe gehostete LLM wie in M1 (Plan `2026-11-12-v2-m2-wiki-themen.md`, Task 8). Die
+350 Chats seit April liefen in fünf Monatsfenstern, nach jedem Fenster ein Wiki-Lauf in eine
+Test-Wiki. So wuchs das Vokabular wie im Betrieb. Es gab zwei Läufe: a mit dem Prompt aus M2, b nach
+dem Nachschärfen.
+- **Einpendeln:** Auf denselben 112 Chats wie in M1 gab es in Lauf b statt 293 Roh-Labels noch 106,
+  statt 265 Einmal-Labels noch 76; Themen mit Seite: 20 (M1: 22). Ab dem zweiten Fenster stammen
+  59–78 % der Labels aus dem Vokabular; je Chat kommen 0,5–0,9 neue Labels hinzu. Lauf a pendelte
+  sich enger ein (65 Roh-Labels, 0,2–0,4 neue je Chat), aber auf Kosten des Inhalts (unten).
+- **Themenliste:** Der Nutzer übernimmt die Liste aus Lauf b mit drei Korrekturen in `topics.toml`
+  (Backup zusammengelegt, die beiden LLM-Vergleichsthemen zusammengelegt, `homelab/hermes` zu
+  `ai/hermes-agent`): 37 Themen über 350 Chats.
+- **Was das Nachschärfen änderte** (entschieden: Lauf b gilt):
+  - Lauf a ließ den Ort zum Thema werden: `ai/hermes-agent` stand auf 56 von 84 Hermes-Chats,
+    `ai/claude-code` auf 15 von 56 Claude-Code-Chats.
+  - In Lauf a verschluckten breite Themen spezifische: Hindsight ging in `ai/llm-wiki` auf.
+  - Der geschärfte Prompt sagt: Themen nennen den Gegenstand, nicht den Ort; ein nur verwandtes
+    bekanntes Thema passt nicht.
+  - In Lauf b ist Hindsight ein eigenes Thema (38 Chats), `ai/llm-wiki` hat Unterthemen, und
+    `ai/claude-code` steht noch auf 5 Chats. Die 52 Hermes-Chats mit `ai/hermes-agent` handeln laut
+    Stichprobe fast alle wirklich von Hermes.
+- **Harte Fakten:**
+  - höchstens 10 je Chat, im Mittel 5;
+  - der Ort fehlt bei 9 %;
+  - Werte, die nur der Assistent nennt, sind häufiger `discussed`.
+  - Commit-Hashes hielt der Prompt nicht fern; seitdem verwirft der Code Fakten der Art `commit`
+    (§5.2).
+- **Vorschläge zum Zusammenlegen** waren bei kleinen Themen Rauschen. Sie brauchen jetzt mindestens
+  5 gemeinsame Chats (§5.5.1).
+- **Kosten:** je Lauf etwa 5,3 Mio. Input- und 0,5 Mio. Output-Tokens, 33–76 min (je nach Last am
+  Endpunkt). Der Block mit dem Vokabular kostet je Aufruf 160–320 Tokens.
+- **Offen für später:** ein von Hand gestarteter Relabel-Befehl (Wunsch des Nutzers, vor allem am
+  Anfang hilfreich). Er reichert alle Chats mit dem gewachsenen Vokabular neu an und frischt nur die
+  Themen im Front Matter der Chat-Dateien auf; der bearbeitete Text bleibt.
+
 ### 5.10 Entwicklung und Umstieg
 
 - Bis zum Umstieg läuft V2 nur gegen SSOT-Kopien, Test-Banken in Hindsight und Test-Repos für die
@@ -823,7 +861,7 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
 
 | Risiko | Einschätzung | Wie geprüft oder begrenzt |
 |---|---|---|
-| Themen pendeln sich nicht ein | hoch, größte Sorge | Tor nach M2; Overrides in `topics.toml` |
+| Themen pendeln sich nicht ein | im Tor von M2 eingependelt (auf 112 Chats 293 → 106 Roh-Labels); Long Tail 0,5–0,9 neue Labels je Chat | Overrides in `topics.toml`; später ein Relabel-Befehl (§5.9) |
 | JSON vom gehosteten LLM unzuverlässig | im Tor von M1 nicht eingetreten | Validierung und eine Reparatur-Runde reichten (7 von ~230); offen bleibt die seltene Leerzeichen-Schleife (§5.9) |
 | Ein Chat scheitert dauerhaft und erreicht Hindsight nie | gering, vor dem Umstieg klären | Heute: bei jedem Lauf neuer Versuch, `deferred` im Sync; denkbar: nach N Fehlschlägen aussetzen bis `--all` |
 | Ein Fehler im „Aktuellen Stand“ verfestigt sich | mittel | Quellenlinks je Aussage; Neuerzeugung als Prüfung; Korrektur an der Zusammenfassung |

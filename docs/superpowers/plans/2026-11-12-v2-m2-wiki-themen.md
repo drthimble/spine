@@ -247,7 +247,7 @@ Regeln, die die mitgelieferten Prompts zusätzlich enthalten (Wortlaut frei, Eng
 - `merge.md`: Themen vereinigen und dabei bekannte Themen (`$topics`) bevorzugen; Fakten mit
   Kontext übernehmen.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_enrich_vocabulary.py
@@ -299,12 +299,12 @@ def test_merge_prompt_may_omit_topics(tmp_path): ...
 def test_custom_prompt_without_topics_is_rc2_before_any_call(tmp_path, monkeypatch, capsys): ...
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `pytest tests/test_enrich_vocabulary.py tests/test_enrich_schema.py tests/test_enrich_enricher.py tests/test_cli_enrich.py -v`
 Expected: FAIL (`ModuleNotFoundError: No module named 'spine.enrich.vocabulary'`)
 
-- [ ] **Step 3: Implement** the interfaces and the prompt rules. `_enrich_setup` lädt `prompt` mit
+- [x] **Step 3: Implement** the interfaces and the prompt rules. `_enrich_setup` lädt `prompt` mit
   `PROMPT_REQUIRED`, `merge_prompt` mit `MERGE_PROMPT_REQUIRED`. Die Fehlermeldung für einen
   fehlenden Pflicht-Platzhalter lautet `f"{path}: ${name} is missing ({why})"`. `why` heißt für
   `areas` wie bisher „the model must see the area list“, für `topics` „the model must see the known
@@ -314,12 +314,12 @@ Expected: FAIL (`ModuleNotFoundError: No module named 'spine.enrich.vocabulary'`
   - die neuen Felder der Fakten und dass `recalled` entfällt;
   - dass `ENRICH_VERSION` 2 jede Anreicherung einmal veralten lässt.
 
-- [ ] **Step 4: Run the full suite**
+- [x] **Step 4: Run the full suite**
 
 Run: `pytest -q`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/enrich/ spine/cli.py tests/ docs/enrichment.md
@@ -416,7 +416,7 @@ Zuordnung (`assign_labels`), deterministisch:
       ist dann `eltern + "/" + letztes Segment`. Weicht es vom Label ab → `"subtopic"`.
    6. Sonst ist das Label selbst ein neues Thema → `"new"`.
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_wiki_topics.py`.
+- [x] **Step 1: Write the failing tests** in `tests/test_wiki_topics.py`.
   `tests/wiki_helpers.py` bekommt `record(chat_id, chat_date, *labels) -> ChatRecord`, mit
   `path = f"chats/{chat_date[:4]}/{chat_id.replace(':', '-')[:20]}.md"` und `title = chat_id`.
 
@@ -445,19 +445,19 @@ def test_rename_via_alias_moves_every_label(): ...       # Review Focus 5:
 def test_order_is_by_chat_date_then_chat_id(): ...
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `pytest tests/test_wiki_topics.py -v`
 Expected: FAIL (`ModuleNotFoundError: No module named 'spine.wiki'`)
 
-- [ ] **Step 3: Implement** `spine/wiki/topics.py` by the rules above (`tomllib` zum Lesen).
+- [x] **Step 3: Implement** `spine/wiki/topics.py` by the rules above (`tomllib` zum Lesen).
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `pytest tests/test_wiki_topics.py -v`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/wiki/ tests/wiki_helpers.py tests/test_wiki_topics.py
@@ -508,7 +508,7 @@ Regeln:
 - **Vokabular:** jedes Thema, das `listed` ist oder mindestens `vocabulary_chats` Chats hat, mit den
   Aliasen aus `topics.toml`, nach ID sortiert.
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_wiki_model.py`
+- [x] **Step 1: Write the failing tests** in `tests/test_wiki_model.py`
 
 ```python
 def test_three_chats_over_fourteen_days_promote():
@@ -528,20 +528,20 @@ def test_vocabulary_has_listed_and_two_chat_topics_with_aliases(): ...
 def test_vocabulary_drops_a_renamed_old_id(): ...        # Review Focus 5
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `pytest tests/test_wiki_model.py -v`
 Expected: FAIL (`ImportError: cannot import name 'build_model'`)
 
-- [ ] **Step 3: Implement** `Rules`, `Topic`, `TopicModel`, `build_model`, `vocabulary_of`.
+- [x] **Step 3: Implement** `Rules`, `Topic`, `TopicModel`, `build_model`, `vocabulary_of`.
   `build_model` ruft `assign_labels` auf.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `pytest tests/test_wiki_topics.py tests/test_wiki_model.py -v`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/wiki/topics.py tests/test_wiki_model.py
@@ -618,7 +618,7 @@ topics: ["ai/topic-layer", "ai/hindsight"]
   und die Abschnitte `## Zusammenfassung`, `## Entscheidungen`, `## Zustandsänderungen`,
   `## Verworfen`, `## Offene Fragen`, `## Harte Fakten`.
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_wiki_chatfile.py` (Events über
+- [x] **Step 1: Write the failing tests** in `tests/test_wiki_chatfile.py` (Events über
   `ingest_path` aus den Perplexity-Fixtures wie in `tests/test_sink_runner.py`, Anreicherung über
   `put_enrichment(..., topics=("ai/x",))`)
 
@@ -637,19 +637,19 @@ def test_chat_template_errors(tmp_path): ...     # unknown $foo, missing $summar
 def test_custom_template_is_used(tmp_path): ...
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `pytest tests/test_wiki_chatfile.py -v`
 Expected: FAIL (`ModuleNotFoundError: No module named 'spine.wiki.chatfile'`)
 
-- [ ] **Step 3: Implement** `spine/wiki/chatfile.py` and the template.
+- [x] **Step 3: Implement** `spine/wiki/chatfile.py` and the template.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `pytest tests/test_wiki_chatfile.py -v`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/wiki/ pyproject.toml tests/enrich_helpers.py tests/test_wiki_chatfile.py
@@ -702,7 +702,7 @@ Datum des neuesten Chats.
 - Abschnitte 1–6 zeigen höchstens `rules.review_limit` Zeilen, danach
   `f"- … and {rest} more"`. Ein leerer Abschnitt zeigt `- none`.
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_wiki_report.py` (Modelle über
+- [x] **Step 1: Write the failing tests** in `tests/test_wiki_report.py` (Modelle über
   `build_model` aus `record(...)`)
 
 ```python
@@ -719,19 +719,19 @@ def test_review_lists_every_unreadable_file(): ...
 def test_review_says_none_for_empty_sections(): ...
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `pytest tests/test_wiki_report.py -v`
 Expected: FAIL (`ModuleNotFoundError`)
 
-- [ ] **Step 3: Implement** `spine/wiki/report.py`.
+- [x] **Step 3: Implement** `spine/wiki/report.py`.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `pytest tests/test_wiki_report.py -v`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/wiki/report.py tests/test_wiki_report.py
@@ -817,7 +817,7 @@ git commit -m "feat(wiki): index and the dated review view"
    Die Zähler gehen in einem `finally` auf 0 zurück, auch wenn `finish` scheitert, damit die
    nächste Commit-Nachricht nicht doppelt zählt.
 
-- [ ] **Step 1: Write the failing tests.** `tests/wiki_helpers.py` bekommt
+- [x] **Step 1: Write the failing tests.** `tests/wiki_helpers.py` bekommt
   `init_repo(path) -> Path`: `git init -q`, dazu `user.name` und `user.email` lokal gesetzt. Alle
   git-Tests laufen nur, wenn `shutil.which("git")` etwas findet (`pytest.mark.skipif`).
 
@@ -850,21 +850,21 @@ def test_broken_topics_toml_fails_finish_and_writes_nothing_derived(tmp_path): .
 def test_load_vocabulary_reads_the_working_copy(tmp_path): ...          # two chats with ai/x -> "ai/x" in labels
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `pytest tests/test_wiki_repo.py tests/test_sink_wiki.py tests/test_sink_runner.py -v`
 Expected: FAIL (`ModuleNotFoundError: No module named 'spine.wiki.repo'`)
 
-- [ ] **Step 3: Implement** the interfaces. git always runs as `subprocess.run(["git", "-C", str(repo), …], capture_output=True, text=True)`.
+- [x] **Step 3: Implement** the interfaces. git always runs as `subprocess.run(["git", "-C", str(repo), …], capture_output=True, text=True)`.
   In `spine/sink/base.py`, the Sink docstring describes `render_chat` and the return value of
   `finish`.
 
-- [ ] **Step 4: Run the full suite**
+- [x] **Step 4: Run the full suite**
 
 Run: `pytest -q`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/wiki/ spine/sink/ tests/
@@ -933,7 +933,7 @@ git commit -m "feat(wiki): wiki sink – chat files, index, mapping and review i
     - **Fehler** (rc 2, kein LLM-Aufruf): `f"{cmd}: {exc}"` für `WikiRepoError`,
       `f"{cmd}: the wiki's topics are invalid: {exc}"` für `TopicsFileError`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_config.py
@@ -966,12 +966,12 @@ def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys): 
   `--provider wiki` ohne Konfiguration endet mit der Meldung „needs repo“; ein Flag `--repo` gibt
   es nicht.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `pytest tests/test_config.py tests/test_cli.py tests/test_cli_enrich.py -v`
 Expected: FAIL
 
-- [ ] **Step 3: Implement** the interfaces. `docs/wiki.md` beschreibt:
+- [x] **Step 3: Implement** the interfaces. `docs/wiki.md` beschreibt:
   - Aufbau des Repos (Layout aus Spec §5.5.3, soweit M2 es schreibt) und den Konfigurationsblock;
   - Format und Regeln von `topics.toml` (Aliase für Override, Umbenennen, Zusammenlegen,
     Aufteilen);
@@ -985,12 +985,12 @@ Expected: FAIL
   - eigene Vorlage über `chat_template`;
   - was erst mit M3 kommt (Seiten, Push, Löschen).
 
-- [ ] **Step 4: Run the full suite**
+- [x] **Step 4: Run the full suite**
 
 Run: `pytest -q`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/ tests/ docs/ README.md spine.toml.example
@@ -1013,12 +1013,12 @@ Den Lauf führt der Controller mit dem Nutzer durch. Die Pipeline läuft aus dem
 `m1.toml` und die Tokens. Lange Läufe gehen mit `nohup` in ein Log. Hilfsskripte liegen in `$W`,
 nicht im Repo.
 
-- [ ] **Step 1: Full suite green**
+- [x] **Step 1: Full suite green**
 
 Run: `pytest -q`
 Expected: PASS
 
-- [ ] **Step 2: SSOT, Wiki-Repo und Konfiguration**
+- [x] **Step 2: SSOT, Wiki-Repo und Konfiguration**
 
 ```bash
 sqlite3 "$W/m1.db" ".backup '$W/m2.db'"
@@ -1038,7 +1038,7 @@ Skript in Step 3 meldet, wie viele davon in keinem Fenster liegen (etwa die zwei
 sie vor April enden). Verglichen wird dann auf der Schnittmenge, und der Ausgangswert aus M1 wird
 für dieselbe Schnittmenge aus `$W/m1.db` neu gezählt.
 
-- [ ] **Step 3: Fenster**
+- [x] **Step 3: Fenster**
 
 Ein Skript `$W/windows.py` schreibt je Fenster die nicht gelöschten Chats, deren `last_ts` darin
 liegt (wie `document_overview`), nach `$W/w<i>.ids`:
@@ -1051,7 +1051,7 @@ liegt (wie `document_overview`), nach `$W/w<i>.ids`:
 | 4 | August | 57 |
 | 5 | September (bis 10.09.) | 26 |
 
-- [ ] **Step 4: Je Fenster anreichern, dann Wiki-Lauf**
+- [x] **Step 4: Je Fenster anreichern, dann Wiki-Lauf**
 
 Ein Skript `$W/window.sh <i>` erledigt ein Fenster:
 1. `export SSL_CERT_FILE=/etc/ssl/cert.pem`, `cd "$WT"`.
@@ -1084,7 +1084,7 @@ Expected:
 Nach Fenster 5 einmal `spine sync --sink wiki` ohne Änderung: Erwartet `committed=False`, kein
 neuer Commit.
 
-- [ ] **Step 5: Label-Verteilung**
+- [x] **Step 5: Label-Verteilung**
 
 Ein Skript `$W/m2stats.py` liest `m2.db`, `wiki/` (über `spine.wiki.state.read_state`) und die Logs
 und schreibt `$W/m2stats.md`:
@@ -1101,14 +1101,14 @@ Erwartung, ohne harte Schwelle; der Nutzer urteilt:
 - Verschiedene Labels und Einmal-Labels auf den 112 Chats liegen deutlich unter 293 und 265.
 - Kein Thema verklumpt: Die Chats des größten Themas sieht der Nutzer stichprobenartig durch.
 
-- [ ] **Step 6: Durchsicht der Themenliste**
+- [x] **Step 6: Durchsicht der Themenliste**
 
 Der Nutzer liest `$W/wiki/README.md` und `$W/wiki/_meta/review.md`. Die Frage: „Würde ich diese
 Themenliste so übernehmen?“ Korrekturen in `_meta/topics.toml` sind der vorgesehene Weg (Spec
 §5.5.1, Schicht 4); sie werden gezählt. Danach `spine sync --sink wiki` (ohne LLM) und die Wirkung
 in Index und `review.md` prüfen. Festhalten: Zahl und Art der Korrekturen und das Urteil.
 
-- [ ] **Step 7: Harte Fakten und Kosten**
+- [x] **Step 7: Harte Fakten und Kosten**
 
 `m2stats.py` zählt die Fakten je Chat (Mittel, Maximum) und die Verteilung von `status`,
 `origin` und leerem `scope`. Es schreibt 10 zufällige Chats (`random.Random(20261112)`) mit ihren
@@ -1121,16 +1121,111 @@ Kosten je Fenster und gesamt (Tokens, Sekunden) aus den Laufprotokollen. Gesonde
 wie viele Input-Tokens der `$topics`-Block je Aufruf kostet (Zeichen des `prompt_block` geteilt
 durch `chars_per_token`), weil er mit dem Vokabular wächst.
 
-- [ ] **Step 8: Ergebnisse festhalten und aufräumen**
+- [x] **Step 8: Ergebnisse festhalten und aufräumen**
 
 Die Ergebnisse kommen unter diesen Task. In Spec §5.9 wird das Tor von M2 als bestanden vermerkt,
 mit Datum, Zahlen und Befunden. Scheitert es, entscheidet der Nutzer, was nachgesteuert wird
 (Vokabular-Regeln, `vocabulary_chats`, Prompt, Bereiche, Schwellen), bevor M3 beginnt. Ob `$W` für
 M3 bleibt oder gelöscht wird (`rm -rf "$W"`, enthält Tokens), entscheidet der Nutzer.
 
-- [ ] **Step 9: Commit**
+- [x] **Step 9: Commit**
 
 ```bash
 git add docs/superpowers/specs/2026-11-10-v2-wiki-team-app-design.md docs/superpowers/plans/2026-11-12-v2-m2-wiki-themen.md
 git commit -m "docs(spec): Tor von M2 gegen echte Daten"
 ```
+
+**Ergebnis (2026-11-12): Tor bestanden.** Zusammenfassung in Spec §5.9. Hier die Einzelheiten.
+
+**Ablauf.** Alles lief aus dem Worktree, mit `$W = ~/m1-gate`, dem gehosteten LLM wie in M1 und den
+mitgelieferten Prompts.
+
+- **Fenster:** Die Fenster aus Step 3 ergaben genau die erwarteten Zahlen (94/131/42/57/26). Alle
+  112 Chats aus M1 liegen darin, verglichen wird also auf allen 112.
+- **Lauf a** mit dem Prompt aus Task 1:
+  - SSOT-Kopie `m2.db`, Wiki `~/m1-gate/wiki`.
+  - Danach: Prompt geschärft (Commit b716c17).
+- **Lauf b** mit dem geschärften Prompt, auf Wunsch des Nutzers alle fünf Fenster neu:
+  - frische Kopie `m2b.db`, frische Wiki `~/m1-gate/wiki2`.
+  - Fenster 1 hatte das Start-Vokabular gebildet und hätte die Klumpen sonst weitergetragen.
+
+| Lauf | angereichert | gescheitert, im Nachlauf behoben | Reparaturen | Input / Output | s |
+|---|---|---|---|---|---|
+| a | 350 | 3 (2 × Timeout am Endpunkt, 1 × `length`) | 2 (beide `topic`-Prüfung) | 5,32M / 0,49M | 4.563 |
+| b | 350 | 1 | 5 (3 × vier Segmente, 2 × `topic`-Prüfung) | 5,36M / 0,50M | 1.963 |
+
+Ein Wiki-Lauf ohne Änderung erzeugte in beiden Läufen keinen Commit.
+
+**Label-Verteilung:**
+
+| | M1 (ohne Vokabular) | Lauf a | Lauf b |
+|---|---|---|---|
+| Labels aus dem Vokabular (`known`), Fenster 2–5 | – | 89 / 78 / 86 / 87 % | 59 / 61 / 78 / 72 % |
+| neue Labels je Chat, Fenster 2–5 | – | 0,19 / 0,36 / 0,28 / 0,31 | 0,81 / 0,93 / 0,47 / 0,73 |
+| Vokabular im Prompt, Fenster 2–5 | – | 22 → 34 Themen, ≈ 140–210 Tokens | 23 → 49 Themen, ≈ 160–320 Tokens |
+| 112 M1-Chats: verschiedene Roh-Labels / davon einmal / Themen | 293 / 265 / 22 | 65 / 39 / 20 | 106 / 76 / 20 |
+| ganze Wiki: Themen / Kandidaten 2+ / Einzel-Kandidaten | – | 31 / 3 / 202 | 40 / 11 / 324 |
+| nach drei Korrekturen in `topics.toml` | – | 28 Themen | 37 Themen |
+
+**Befunde aus Lauf a:**
+- **Der Ort wurde zum Thema.** `ai/hermes-agent` stand auf 56 von 84 Hermes-Chats, bei 73 Chats
+  als Hauptthema. `ai/claude-code` stand auf 15 von 56 Claude-Code-Chats.
+- **Das Vokabular verschluckte Themen.** Ein Thema für Hindsight oder die knowledge-pipeline gab
+  es nicht mehr; `ai/llm-wiki` hatte 75 Chats ohne Unterthemen.
+- **Backup zersplitterte** in `backup`, `backup-mac`, `backup-script`, `backup-strategy` und
+  `backup-verify`.
+- **Harte Fakten:** 23 Commit-Hashes standen noch darin, 687 Fakten mit Herkunft `assistant`
+  galten als `confirmed`.
+
+Darauf wurde der Prompt geschärft:
+- Themen nennen den Gegenstand, nicht den Ort.
+- Ein nur verwandtes bekanntes Thema passt nicht.
+- Commit-Hashes und andere Einmal-IDs sind keine Fakten.
+- Was nur der Assistent sagt, ist `discussed`.
+
+**Befunde aus Lauf b:**
+- **Hindsight** ist ein eigenes Thema (`ai/hindsight`, 38 Chats).
+- **`ai/llm-wiki`** hat Unterthemen (`sink`, `normalizer`, `hindsight-sink`, `read-gateway`).
+- **`ai/claude-code`** steht nur noch auf 5 von 56 Claude-Code-Chats.
+- **`ai/hermes-agent`** steht auf 52 von 84 Hermes-Chats. Laut Stichprobe handeln sie fast alle
+  wirklich von Hermes: Konfiguration, Updates, Skills, Desktop.
+- **Preis:** ein längerer Long Tail, 0,5–0,9 neue Labels je Chat statt 0,2–0,4.
+- **Harte Fakten:** 14 Fakten der Art `commit` blieben; als `confirmed` mit Herkunft `assistant`
+  galten 544 statt 687.
+- **Zusammenlegen:** Die Vorschläge in `review.md` waren bei kleinen Themen Rauschen. Von 9
+  Vorschlägen hatten die meisten 2–4 gemeinsame Chats, etwa `crowdsec` und `jellyfin`.
+
+**Entscheidungen des Nutzers:**
+- **Lauf b gilt:** Der geschärfte Prompt bleibt die Vorgabe. Die Themenliste übernimmt der Nutzer
+  mit den drei Korrekturen in `topics.toml`:
+  - `homelab/backup` mit Alias `backup-strategy`;
+  - `ai/llm-models` mit `llm-comparison` und `llm-model-eval`;
+  - `homelab/hermes` → `ai/hermes-agent`.
+- **Fakten der Art `commit`** verwirft der Code, wie schon `recalled`. `ENRICH_VERSION` steigt
+  auf 3. Commit: e5919f6.
+- **Vorschläge zum Zusammenlegen** brauchen mindestens `merge_min_shared` gemeinsame Chats
+  (Vorgabe 5, am Sink einstellbar). Commit: 8fc0f58.
+
+**Offen für später** (nicht M2):
+- **Relabel-Befehl, von Hand gestartet** (Idee des Nutzers, sinnvoll vor allem am Anfang): alle
+  Chats mit dem gewachsenen Vokabular neu anreichern und nur die Themen im Front Matter der
+  Chat-Dateien auffrischen. Der bearbeitete Text bleibt.
+- **`ai/hermes-agent`** ist mit 86 Chats groß. Aufteilen schlägt erst M3 anhand der Seitengröße
+  vor; Unterthemen entstehen schon.
+- **`GIT_LITERAL_PATHSPECS=1`** in der Umgebung ließe Chat-Dateien still unkommittet (aus dem
+  Gesamt-Review): beim nächsten Wiki-Commit wie `GIT_DIR` entfernen.
+- **Testbestand:** `$W` (`~/m1-gate`, mit SSOT-Kopien und Tokens) bleibt vorerst bestehen. Ob er für M3 bleibt, entscheidet der Nutzer.
+
+**Abweichungen vom Plan**, jeweils mit Grund:
+- **Arbeitszweig:** `claude/nice-williams-a85675` statt `v2/wiki-topics`. Den Worktree verwaltet
+  die App; in M1 war es ebenso.
+- **Step 4:** Je Fenster lief ein Skript `$W/window.sh` (bzw. `window-b.sh`): erst anreichern,
+  dann die gescheiterten Chats einmal nachholen, dann der Wiki-Lauf.
+- **Zweiter Lauf b:** Er kam nach dem Nachschärfen des Prompts hinzu (Entscheidung des Nutzers,
+  siehe oben).
+- **Umsetzung:** Die Abweichungen der Umsetzung vom Planwortlaut sind im Ledger der Ausführung als
+  Entscheidungen festgehalten und wurden im Abschluss-Review geprüft, zum Beispiel:
+  - unter `chats/` werden nur `*.md`-Dateien committet;
+  - Gruppen mit gleichem Pfad stehen unter ihrem neuesten Mitglied;
+  - neue Kandidaten tragen das Datum ihres zweiten Chats;
+  - Unterthemen unter einem Alias-Elternthema sind in `topics.toml` ein Fehler.
