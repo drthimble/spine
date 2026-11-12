@@ -19,8 +19,13 @@ ENRICH_VERSION = 3
 SCHEMA_VERSION = 2
 # The names sinks may list in `requires`/`uses`; all of them come from the same call.
 ENRICHMENT_PARTS = frozenset({"areas", "topics", "summary"})
-# area/topic[/subtopic], each segment a lowercase slug; the first segment is an area.
-TOPIC_PATH = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*){1,2}$")
+# area/topic[/subtopic...]: an area, then one or more segments, each a lowercase slug. Any depth
+# is a topic path; how deep the enrichment may go is NEW_TOPIC_SEGMENTS.
+TOPIC_PATH = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)+$")
+# The most segments of a topic the enrichment names on its own. The wiki's topics may be deeper
+# (topics.toml, split topic pages; spec §5.5.1); the enrichment may use such a path only as a
+# label of the vocabulary.
+NEW_TOPIC_SEGMENTS = 3
 
 # A hard fact's status: seen in output or a file, or stated by the user as the current state
 # ("confirmed"); proposed, planned or unchecked ("discussed").
@@ -62,7 +67,8 @@ def validate_result(data: object, areas: AreaList, vocabulary: Vocabulary | None
     """Check an LLM answer (parsed JSON) and return it normalised: keys in schema order, led by
     `schema_version`; unknown keys dropped at every level; duplicate areas and topics dropped
     (first wins); every topic marked `known` if its raw label is in `vocabulary` (never without
-    one; a `known` from the LLM is ignored); the area of every topic added to `areas`; a numeric
+    one; a `known` from the LLM is ignored); a topic with more than NEW_TOPIC_SEGMENTS segments
+    valid only if it is known; the area of every topic added to `areas`; a numeric
     `hard_facts` value turned into a string; recalled hard facts and those whose kind names a
     commit (_names_commit) dropped once checked. The `topic` of every record must be one of the
     chat's raw topics ("" if it has none). Raises ResultError with the first problem found.
@@ -170,6 +176,9 @@ def _topics(value: list, areas: AreaList, labels: frozenset[str]) -> list[dict]:
         if not isinstance(raw, str) or not TOPIC_PATH.fullmatch(raw):
             raise ResultError(f"topics[{i}].raw: {raw!r} is not a lowercase slug path "
                               f"area/topic[/subtopic] (at most three segments)")
+        if len(raw.split("/")) > NEW_TOPIC_SEGMENTS and raw not in labels:
+            raise ResultError(f"topics[{i}].raw: {raw!r} is not a topic path area/topic[/subtopic] "
+                              f"(at most three segments; deeper only for a known topic)")
         segment = raw.split("/", 1)[0]
         if segment not in areas.names:
             raise ResultError(f"topics[{i}].raw: {segment!r} is not an area")

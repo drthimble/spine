@@ -73,7 +73,7 @@ def parse_topics(text: str, where: str = "_meta/topics.toml") -> TopicsFile:
     id. Raises TopicsFileError, the message starting with `where`, on invalid TOML, an unknown
     key, an id or alias that is no topic path, a value that is no list of strings, a label that
     names two topics (an alias at two topics, an alias that is another topic's id, two tables
-    with the same id), or a subtopic id whose parent is an alias."""
+    with the same id), or a subtopic id with an ancestor that is an alias."""
     table = _toml(text, where, "topics").get("topics", {})
     if not isinstance(table, dict) or not all(isinstance(body, dict) for body in table.values()):
         raise TopicsFileError(f"{where}: [topics] must map topic paths to tables")
@@ -101,10 +101,10 @@ def parse_topics(text: str, where: str = "_meta/topics.toml") -> TopicsFile:
                 raise TopicsFileError(
                     f"{where}: {alias!r} names both {owner[alias]!r} and {topic_id!r}")
     for topic_id in entries:
-        parent = topic_id.rsplit("/", 1)[0]
-        if topic_id.count("/") == 2 and owner.get(parent, parent) != parent:
-            raise TopicsFileError(f"{where}: {topic_id!r} sits under {parent!r}, which is an "
-                                  f"alias of {owner[parent]!r}")
+        for ancestor in ancestors(topic_id):
+            if owner.get(ancestor, ancestor) != ancestor:
+                raise TopicsFileError(f"{where}: {topic_id!r} sits under {ancestor!r}, which is "
+                                      f"an alias of {owner[ancestor]!r}")
     return TopicsFile(entries)
 
 
@@ -174,23 +174,28 @@ class Assignment:
     first_seen: str
 
 
+def ancestors(topic_id: str) -> tuple[str, ...]:
+    """The topics above `topic_id`, from the nearest down to the one with two segments, without
+    `topic_id` itself: ("ai/a/b", "ai/a") for "ai/a/b/c", () for "ai/a"."""
+    segments = topic_id.split("/")
+    return tuple("/".join(segments[:n]) for n in range(len(segments) - 1, 1, -1))
+
+
 def canonical(target: str, topics: TopicsFile) -> str:
     """Where the topic `target` (normalised) lives now: the id it names in topics.toml; for a
-    subtopic whose parent was renamed (is an alias), the same subtopic under the new id (or the
-    id that path is an alias of); else `target`. This is how pinned targets and their subtopics
-    follow a rename. For a topic path from a parsed topics.toml, the result is never an alias
-    and has at most three segments."""
+    subtopic below a renamed topic (the longest ancestor that is an alias), the same path below
+    the new id, made canonical in turn (it may be an alias, or lie below one); else `target`.
+    This is how pinned targets and their subtopics, at any depth, follow a rename. For a topic
+    path and a parsed topics.toml, the result is never an alias and lies below none."""
     found = topics.lookup(target)
     if found is not None:
         return found
-    segments = target.split("/")
-    if len(segments) == 3:
-        parent = "/".join(segments[:2])
-        moved = topics.lookup(parent)
-        if moved is not None and moved != parent:
-            # The moved path may itself be an alias; lookup always yields an id, so once is enough.
-            path = _under(moved, segments[2])
-            return topics.lookup(path) or path
+    for ancestor in ancestors(target):
+        moved = topics.lookup(ancestor)
+        if moved is not None and moved != ancestor:
+            # Ends: no ancestor of an id is an alias (parse_topics), so a further step can only
+            # move a part below `moved`, and that part is shorter each time.
+            return canonical(moved + target[len(ancestor):], topics)
     return target
 
 
@@ -200,11 +205,12 @@ def assign_labels(chats: Sequence[ChatRecord], topics: TopicsFile,
     The chats are taken by (chat_date, chat_id), the labels of each in their order; a label
     already assigned is skipped. Each label goes by the first rule that fits: listed in
     topics.toml; pinned in `mapping` (its target made canonical); naming a known topic; the path
-    without the area equal to that of exactly one known topic; for a subtopic whose path without
-    the area fits no known topic, under the topic of its parent label (its assignment so far, else
-    found by the same rules without an assignment of its own), made canonical; else a new topic,
-    the label made canonical. Known topics are the ids of topics.toml and every target so far,
-    each with its parent if it is a subtopic. Every label must normalise to a topic path."""
+    without the area equal to that of exactly one known topic; for a subtopic (three segments or
+    more) whose path without the area fits no known topic, under the topic of its parent label,
+    the label without its last segment (its assignment so far, else found by the same rules,
+    this one included, without an assignment of its own), made canonical; else a new topic, the
+    label made canonical. Known topics are the ids of topics.toml and every target so far, each
+    with all its ancestors. Every label must normalise to a topic path."""
     known = _Known(topics.entries)
     assignments: dict[str, Assignment] = {}
     for chat in sorted(chats, key=lambda chat: (chat.chat_date, chat.chat_id)):
@@ -228,10 +234,9 @@ class _Known:
             self.add(topic_id)
 
     def add(self, topic: str) -> None:
-        """A topic, and the parent of a subtopic."""
-        self._put(topic)
-        if topic.count("/") == 2:
-            self._put(topic.rsplit("/", 1)[0])
+        """A topic and all its ancestors."""
+        for known in (topic, *ancestors(topic)):
+            self._put(known)
 
     def same_path(self, label: str) -> set[str]:
         """The known topics whose path without the area is that of `label`."""
@@ -248,17 +253,18 @@ def _assign(label: str, topics: TopicsFile, mapping: Mapping[str, str], known: _
     found = _match(label, topics, mapping, known)
     if found is not None:
         return found
-    segments = label.split("/")
-    # Under the parent only if no known topic shares the path without the area: with several,
-    # nothing is guessed and the label is a topic of its own.
-    if len(segments) == 3 and not known.same_path(label):
-        parent = "/".join(segments[:2])
+    parent, _, last = label.rpartition("/")
+    # A subtopic (three segments or more) goes under its parent label's topic, but only if no
+    # known topic shares its path without the area: with several, nothing is guessed and the
+    # label is a topic of its own.
+    if "/" in parent and not known.same_path(label):
         if parent in assignments:
             parent_topic = assignments[parent].topic
         else:
-            parent_found = _match(parent, topics, mapping, known)
-            parent_topic = parent_found[0] if parent_found else parent
-        topic = canonical(_under(parent_topic, segments[2]), topics)
+            # By all the rules, this one included, so that a deep label finds its way through
+            # every level of parents; the recursion ends at two segments.
+            parent_topic = _assign(parent, topics, mapping, known, assignments)[0]
+        topic = canonical(f"{parent_topic}/{last}", topics)
         if topic != label:
             return topic, "subtopic"
     # A subtopic of a renamed topic opens under the new id, never under the alias.
@@ -282,12 +288,6 @@ def _match(label: str, topics: TopicsFile, mapping: Mapping[str, str],
     return None
 
 
-def _under(parent: str, last: str) -> str:
-    """The subtopic `last` of `parent`. A parent with three segments takes it in itself: a topic
-    path has three segments at most."""
-    return parent if parent.count("/") == 2 else f"{parent}/{last}"
-
-
 @dataclass(frozen=True)
 class Rules:
     """The thresholds of the topic model, set at the wiki sink. A topic is promoted at
@@ -307,11 +307,12 @@ class Rules:
 
 @dataclass(frozen=True)
 class Topic:
-    """One topic of the wiki. `area` is the first segment of the id, `parent` the topic above a
-    subtopic (else None). `chats` are the ids of the chats of the topic and of its subtopics, by
-    (chat_date, chat_id). `first`, `last` and `promoted_on` are dates YYYY-MM-DD, None without
-    chats or promotion. `status` is "topic" (promoted), "dormant" (promoted, but no chat for
-    longer than the rules allow) or "candidate". `listed` says that topics.toml names the id."""
+    """One topic of the wiki. `area` is the first segment of the id, `parent` the nearest topic
+    above a subtopic (else None). `chats` are the ids of the chats of the topic and of all topics
+    below it, by (chat_date, chat_id). `first`, `last` and `promoted_on` are dates YYYY-MM-DD,
+    None without chats or promotion. `status` is "topic" (promoted), "dormant" (promoted, but no
+    chat for longer than the rules allow) or "candidate". `listed` says that topics.toml names
+    the id."""
     id: str
     area: str
     parent: str | None
@@ -338,24 +339,23 @@ class TopicModel:
 def build_model(chats: Sequence[ChatRecord], topics: TopicsFile, mapping: Mapping[str, str],
                 rules: Rules, today: str) -> TopicModel:
     """The topic model of `chats` (spec §5.5.1). The topics are every assignment target, every
-    id of topics.toml (with or without chats) and the parent of every subtopic. A chat counts once
-    for the topic of each of its labels and for that topic's parent. A topic is promoted on the
+    id of topics.toml (with or without chats) and every ancestor of these. A chat counts once for
+    the topic of each of its labels and for every ancestor of it. A topic is promoted on the
     date of the first of its chats, in order, at which it has `promote_chats` chats and lies
     `promote_days` days after the first; a promoted topic whose last chat lies more than
     `dormant_days` days before `today` (YYYY-MM-DD) is dormant. A merge is suggested for two
-    promoted or dormant topics, neither the parent of the other, with at least `merge_min_shared`
+    promoted or dormant topics, neither an ancestor of the other, with at least `merge_min_shared`
     common chats that make at least `merge_overlap` of the smaller one's. Topics with chats group
     by their path without the area; a group of more than one is a same-path entry."""
     assignments = assign_labels(chats, topics, mapping)
     ids = set(topics.entries) | {assignment.topic for assignment in assignments.values()}
-    ids |= {parent for parent in map(_parent, ids) if parent is not None}
+    ids |= {ancestor for topic_id in ids for ancestor in ancestors(topic_id)}
     members: dict[str, dict[str, ChatRecord]] = {topic_id: {} for topic_id in ids}
     for chat in chats:
         for raw in chat.labels:
             topic = assignments[normalize_label(raw)].topic
-            for topic_id in (topic, _parent(topic)):
-                if topic_id is not None:
-                    members[topic_id][chat.chat_id] = chat
+            for topic_id in (topic, *ancestors(topic)):
+                members[topic_id][chat.chat_id] = chat
     model = {topic_id: _topic(topic_id, members[topic_id].values(), topic_id in topics.entries,
                               rules, today)
              for topic_id in sorted(ids)}
@@ -409,15 +409,15 @@ def _same_path(topics: Iterable[Topic]) -> tuple[tuple[str, tuple[str, ...], str
 
 
 def _merges(topics: Iterable[Topic], rules: Rules) -> tuple[tuple[str, str, int, float], ...]:
-    """The merge suggestions among promoted and dormant topics, as (a, b, shared, ratio) with
-    a < b; the highest ratio first, then by ids."""
+    """The merge suggestions among promoted and dormant topics, neither an ancestor of the other,
+    as (a, b, shared, ratio) with a < b; the highest ratio first, then by ids."""
     promoted = sorted((topic for topic in topics if topic.status != "candidate"),
                       key=lambda topic: topic.id)
     chats = {topic.id: set(topic.chats) for topic in promoted}
     found = []
     for i, a in enumerate(promoted):
         for b in promoted[i + 1:]:
-            if a.id == b.parent or b.id == a.parent:
+            if a.id in ancestors(b.id) or b.id in ancestors(a.id):
                 continue
             shared = len(chats[a.id] & chats[b.id])
             ratio = shared / min(len(a.chats), len(b.chats))
@@ -427,8 +427,9 @@ def _merges(topics: Iterable[Topic], rules: Rules) -> tuple[tuple[str, str, int,
 
 
 def _parent(topic_id: str) -> str | None:
-    """The topic above the subtopic `topic_id`; None for a topic with two segments."""
-    return topic_id.rsplit("/", 1)[0] if topic_id.count("/") == 2 else None
+    """The nearest topic above the subtopic `topic_id`; None for a topic with two segments."""
+    found = ancestors(topic_id)
+    return found[0] if found else None
 
 
 def _days(earlier: str, later: str) -> int:

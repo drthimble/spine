@@ -193,6 +193,9 @@ def test_yaml_style_hand_edits_are_read():
     fm = read_front_matter(_front_matter(**{**GOOD, "topics": "[Homelab/Reverse_Proxy, ai/x]"}))
     assert fm["topics"] == ["Homelab/Reverse_Proxy", "ai/x"]
     assert read_front_matter(_front_matter(**{**GOOD, "topics": "[]"}))["topics"] == []
+    # A topic path may be of any depth.
+    fm = read_front_matter(_front_matter(**{**GOOD, "topics": "[ai/x, ai/a/b/c/d]"}))
+    assert fm["topics"] == ["ai/x", "ai/a/b/c/d"]
     assert read_front_matter(_front_matter(**{**GOOD, "topics": "[ ]"}))["topics"] == []
 
 
@@ -208,8 +211,8 @@ def test_front_matter_errors():
         values = {k: v for k, v in GOOD.items() if k != key}
         with pytest.raises(FrontMatterError, match=f"{key}: missing"):
             read_front_matter(_front_matter(**values))
-    with pytest.raises(FrontMatterError, match="ai/a/b/c"):
-        read_front_matter(_front_matter(**{**GOOD, "topics": '["ai/x", "ai/a/b/c"]'}))
+    with pytest.raises(FrontMatterError, match="ai/a/c[+][+]"):
+        read_front_matter(_front_matter(**{**GOOD, "topics": '["ai/x", "ai/a/c++"]'}))
     with pytest.raises(FrontMatterError, match="'ai'"):
         read_front_matter(_front_matter(**{**GOOD, "topics": "[ai]"}))   # one segment
     for topics in ('"ai/x"', "[1, 2]", "ai/x"):

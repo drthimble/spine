@@ -7,8 +7,10 @@ Rules:
 $areas
   If no area fits, areas and topics are both empty.
 - topics: each raw is a path area/topic[/subtopic] in English kebab-case; its first segment is an
-  area from the list. A path has at most three segments, never deeper: finer detail belongs in
-  the summary. role is "primary" for the main topic, otherwise "secondary".
+  area from the list. A path you write has at most three segments: finer detail belongs in the
+  summary. A known topic (below) may be deeper; reuse it exactly as written, but never invent a
+  deeper path yourself, not even below a known topic. role is "primary" for the main topic,
+  otherwise "secondary".
 - Topics say what the chat is about, not where it took place. The Source line names the tool the
   chat was held in; that tool (or the assistant or agent answering) is a topic only if the chat
   is about the tool itself, such as its setup, configuration or a bug in it.

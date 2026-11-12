@@ -4,18 +4,21 @@ import re
 
 import pytest
 
-from spine.enrich.schema import (ENRICHMENT_PARTS, FACT_ORIGIN, FACT_STATUS, SCHEMA_VERSION,
-                                 ResultError, response_format, validate_result)
+from spine.enrich.schema import (ENRICHMENT_PARTS, FACT_ORIGIN, FACT_STATUS,
+                                 NEW_TOPIC_SEGMENTS, SCHEMA_VERSION, ResultError,
+                                 response_format, validate_result)
 from spine.enrich.vocabulary import Vocabulary
 from tests.enrich_helpers import AREAS, valid_result
 
 SLUG_PATH = "is not a lowercase slug path area/topic[/subtopic] (at most three segments)"
+TOO_DEEP = ("is not a topic path area/topic[/subtopic] "
+            "(at most three segments; deeper only for a known topic)")
 
 
-def _raises(data, message):
+def _raises(data, message, vocabulary: Vocabulary | None = None):
     """validate_result rejects `data` with exactly `message`."""
     with pytest.raises(ResultError, match=f"^{re.escape(message)}$"):
-        validate_result(data, AREAS)
+        validate_result(data, AREAS, vocabulary)
 
 
 def _known(topics: list[dict], known: bool = False) -> list[dict]:
@@ -63,19 +66,45 @@ def test_topic_outside_the_area_list_is_an_error():
 
 def test_topic_must_be_a_slug_path():
     # "ai/x\n" guards against `$` matching before a trailing newline.
-    for raw in ("AI/Topic Layer", "ai", "ai/a/b/c", "ai/x\n", "ai/topic_layer", "ai//x", "ai/-x",
-                "/ai/x", "ai/x/", ""):
+    for raw in ("AI/Topic Layer", "ai", "ai/x\n", "ai/topic_layer", "ai//x", "ai/-x",
+                "/ai/x", "ai/x/", "ai/a/b/c/", "ai/a/B/c", ""):
         _raises(valid_result(topics=[{"raw": raw, "role": "primary"}]),
                 f"topics[0].raw: {raw!r} {SLUG_PATH}")
     _raises(valid_result(topics=[{"raw": 3, "role": "primary"}]), f"topics[0].raw: 3 {SLUG_PATH}")
     topics = [{"raw": "ai/x", "role": "primary"},
               {"raw": "homelab/llama-cpp/v2", "role": "primary"}]
     assert validate_result(valid_result(topics=topics), AREAS)["topics"] == _known(topics)
+    # Four segments are a slug path, but too deep for a topic without a vocabulary.
+    _raises(valid_result(topics=[{"raw": "ai/a/b/c", "role": "primary"}]),
+            f"topics[0].raw: 'ai/a/b/c' {TOO_DEEP}")
 
 
 def test_four_segments_say_at_most_three():
-    with pytest.raises(ResultError, match=re.escape("(at most three segments)") + "$"):
+    assert NEW_TOPIC_SEGMENTS == 3
+    with pytest.raises(ResultError, match=re.escape(
+            "(at most three segments; deeper only for a known topic)") + "$"):
         validate_result(valid_result(topics=[{"raw": "ai/a/b/c", "role": "primary"}]), AREAS)
+
+
+def test_known_deep_topic_is_valid():
+    # Deeper paths come from splitting a topic page; the enrichment may reuse them as written.
+    vocab = Vocabulary((("ai/a/b/c", ()), ("homelab/x", ("homelab/y/z/w/v",))))
+    topics = [{"raw": "ai/a/b/c", "role": "primary"},
+              {"raw": "homelab/y/z/w/v", "role": "secondary"},
+              {"raw": "ai/a/b", "role": "secondary"}]
+    out = validate_result(valid_result(topics=topics), AREAS, vocab)
+    assert out["topics"] == _known(topics[:2], True) + _known(topics[2:])
+
+
+def test_unknown_deep_topic_is_invalid():
+    vocab = Vocabulary((("ai/a/b/c", ()),))
+    # Below a known topic, beside it or in another area: an invented deeper path is unknown.
+    for raw in ("ai/a/b/c/d", "ai/a/b/x", "homelab/a/b/c"):
+        _raises(valid_result(topics=[{"raw": raw, "role": "primary"}]),
+                f"topics[0].raw: {raw!r} {TOO_DEEP}", vocab)
+    # The topic is named by its place in the answer.
+    topics = [{"raw": "ai/a/b/c", "role": "primary"}, {"raw": "ai/a/b/d", "role": "secondary"}]
+    _raises(valid_result(topics=topics), f"topics[1].raw: 'ai/a/b/d' {TOO_DEEP}", vocab)
 
 
 def test_unknown_keys_are_dropped():

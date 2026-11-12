@@ -60,6 +60,28 @@ def test_subtopic_chats_count_for_the_parent():
     assert list(model.topics) == ["ai/x", "ai/x/a", "ai/x/b", "ai/x/c"]
 
 
+def test_deep_chats_count_for_every_ancestor():
+    chats = [record(f"c:{i}", d, "ai/x/a/b")
+             for i, d in enumerate(["2026-05-01", "2026-05-05", "2026-05-15"])]
+    model = build_model(chats, TopicsFile({}), {}, Rules(), "2026-06-01")
+    # Neither ai/x/a nor ai/x has a label of its own; the chats make both topics and promote them.
+    assert list(model.topics) == ["ai/x", "ai/x/a", "ai/x/a/b"]
+    assert {i: (t.parent, t.chats, t.status) for i, t in model.topics.items()} == {
+        "ai/x": (None, ("c:0", "c:1", "c:2"), "topic"),
+        "ai/x/a": ("ai/x", ("c:0", "c:1", "c:2"), "topic"),
+        "ai/x/a/b": ("ai/x/a", ("c:0", "c:1", "c:2"), "topic"),
+    }
+    # A chat with labels at several depths of one branch counts once for each topic.
+    model = build_model([record("c:1", "2026-05-01", "ai/x/a/b", "ai/x/a", "ai/x/c")],
+                        TopicsFile({}), {}, Rules(), "2026-06-01")
+    assert {i: t.chats for i, t in model.topics.items()} == {
+        "ai/x": ("c:1",), "ai/x/a": ("c:1",), "ai/x/a/b": ("c:1",), "ai/x/c": ("c:1",)}
+    # A listed deep topic brings all its ancestors, with or without chats.
+    model = build_model([], parse_topics('[topics."ai/x/y/z"]\n'), {}, Rules(), "2026-06-01")
+    assert {i: (t.parent, t.listed) for i, t in model.topics.items()} == {
+        "ai/x": (None, False), "ai/x/y": ("ai/x", False), "ai/x/y/z": ("ai/x/y", True)}
+
+
 def test_same_path_groups_topics_across_areas():
     # Pinned in the mapping, so none joins another by its path.
     pinned = {label: label for label in ("ai/x", "homelab/x", "garden/x", "ai/y", "homelab/y")}
@@ -168,6 +190,17 @@ def test_no_merge_between_parent_and_subtopic():
         "ai/x": ("topic", 5), "ai/x/a": ("topic", 5), "ai/x/b": ("topic", 5)}
     # ai/x shares every chat with both subtopics; only the two siblings are suggested.
     assert model.merges == (("ai/x/a", "ai/x/b", 5, 1.0),)
+
+
+def test_no_merge_between_ancestor_and_descendant():
+    chats = spaced(*[("ai/x/a/b", "ai/x/c")] * 5)
+    model = build_model(chats, TopicsFile({}), {}, Rules(), "2026-06-01")
+    assert {i: (t.status, len(t.chats)) for i, t in model.topics.items()} == {
+        "ai/x": ("topic", 5), "ai/x/a": ("topic", 5), "ai/x/a/b": ("topic", 5),
+        "ai/x/c": ("topic", 5)}
+    # Every topic shares all its chats with every other; ai/x/a/b with its grandparent ai/x as
+    # well. Only the pairs on different branches are suggested.
+    assert model.merges == (("ai/x/a", "ai/x/c", 5, 1.0), ("ai/x/a/b", "ai/x/c", 5, 1.0))
 
 
 def test_rules_come_from_the_arguments():

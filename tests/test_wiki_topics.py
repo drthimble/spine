@@ -10,6 +10,7 @@ from spine.wiki.topics import (
     TopicsFile,
     TopicsFileError,
     assign_labels,
+    ancestors,
     canonical,
     load_mapping,
     load_topics,
@@ -87,8 +88,6 @@ def test_topics_file_errors():
          f"{t}: [topics.'ai/x'] unknown key(s): alias, see; valid: aliases, see_also"),
         (parse_topics, '[topics."Homelab"]\n',
          f"{t}: 'Homelab' is not a topic path area/topic[/subtopic]"),
-        (parse_topics, '[topics."ai/x"]\naliases = ["ai/x/y/z"]\n',
-         f"{t}: 'ai/x/y/z' is not a topic path area/topic[/subtopic]"),
         (parse_topics, '[topics."ai/x"]\naliases = ["ai/c++"]\n',
          f"{t}: 'ai/c++' is not a topic path area/topic[/subtopic]"),
         (parse_mapping, '[labels]\n"ai" = "ai/x"\n',
@@ -131,11 +130,41 @@ def test_topics_file_errors():
         with pytest.raises(TopicsFileError) as err:
             parse(text)
         assert str(err.value) == message, text
+    # A path may be of any depth.
+    assert parse_topics('[topics."ai/x"]\naliases = ["AI/X/Y/Z"]\n[topics."ai/a/b/c/d"]\n') \
+        == TopicsFile({"ai/x": TopicEntry("ai/x", ("ai/x/y/z",)),
+                       "ai/a/b/c/d": TopicEntry("ai/a/b/c/d")})
+    assert parse_mapping('[labels]\n"ai/x/y/z" = "ai/a/b/c/d"\n') == {"ai/x/y/z": "ai/a/b/c/d"}
     # The same label mapped twice to the same topic is fine.
     assert parse_mapping('[labels]\n"ai/x" = "ai/y"\n"AI/X" = "AI/Y"\n') == {"ai/x": "ai/y"}
     # `where` names the file in every message.
     with pytest.raises(TopicsFileError, match=r"^wiki/_meta/topics\.toml: 'ai' is not"):
         parse_topics('[topics."ai"]\n', where="wiki/_meta/topics.toml")
+
+
+def test_topics_file_refuses_an_id_under_an_alias_ancestor():
+    # Not only the parent: any ancestor that is an alias puts the id below the wrong topic.
+    cases = [
+        # The grandparent is an alias.
+        ('[topics."homelab/reverse-proxy"]\naliases = ["homelab/caddy"]\n'
+         '[topics."homelab/caddy/tls/acme"]\n',
+         "'homelab/caddy/tls/acme' sits under 'homelab/caddy', which is an alias of "
+         "'homelab/reverse-proxy'"),
+        # Two ancestors are aliases: the nearest one is named.
+        ('[topics."homelab/reverse-proxy"]\naliases = ["homelab/caddy", "homelab/caddy/tls"]\n'
+         '[topics."homelab/caddy/tls/acme/v2"]\n',
+         "'homelab/caddy/tls/acme/v2' sits under 'homelab/caddy/tls', which is an alias of "
+         "'homelab/reverse-proxy'"),
+    ]
+    for text, message in cases:
+        with pytest.raises(TopicsFileError) as err:
+            parse_topics(text)
+        assert str(err.value) == f"_meta/topics.toml: {message}"
+    # Below an id (or below nothing listed) is fine at any depth.
+    assert list(parse_topics('[topics."homelab/reverse-proxy"]\naliases = ["homelab/caddy"]\n'
+                             '[topics."homelab/reverse-proxy/tls/acme"]\n'
+                             '[topics."homelab/caddyfile/x/y"]\n').entries) == [
+        "homelab/reverse-proxy", "homelab/reverse-proxy/tls/acme", "homelab/caddyfile/x/y"]
 
 
 def test_load_topics_and_mapping(tmp_path):
@@ -260,6 +289,37 @@ def test_subtopic_follows_its_mapped_parent():
     assert topics_of(a)["ai/hindsight/tags"] == ("homelab/hindsight/tags", "subtopic")
 
 
+def test_deep_subtopic_follows_its_mapped_ancestor():
+    # Only the grandparent is pinned: the parent label goes by the subtopic rule as well, so the
+    # label finds its way through ai/hindsight/tags.
+    a = assign_labels([record("c:1", "2026-05-01", "ai/hindsight/tags/x")],
+                      TopicsFile({}), {"ai/hindsight": "homelab/hindsight"})
+    assert topics_of(a) == {"ai/hindsight/tags/x": ("homelab/hindsight/tags/x", "subtopic")}
+    # As deep as it goes, and with the parent label placed by its path in this run.
+    a = assign_labels([record("c:1", "2026-05-01", "homelab/a"),
+                       record("c:2", "2026-05-02", "ai/a/b/c/d")], TopicsFile({}), {})
+    assert topics_of(a)["ai/a/b/c/d"] == ("homelab/a/b/c/d", "subtopic")
+    # A parent label with an assignment of its own goes there.
+    a = assign_labels([record("c:1", "2026-05-01", "ai/hindsight/tags"),
+                       record("c:2", "2026-05-02", "ai/hindsight/tags/x")], TopicsFile({}),
+                      {"ai/hindsight": "homelab/hindsight", "ai/hindsight/tags": "ai/tagging"})
+    assert topics_of(a) == {
+        "ai/hindsight/tags": ("ai/tagging", "mapping"),
+        "ai/hindsight/tags/x": ("ai/tagging/x", "subtopic"),
+    }
+
+
+def test_subtopic_of_a_three_segment_topic_gets_four_segments():
+    # ai/caddy went to a topic with three segments; its subtopic goes below it, not into it.
+    a = assign_labels([record("c:1", "2026-05-01", "ai/caddy", "ai/caddy/acme")],
+                      TopicsFile({}), {"ai/caddy": "homelab/proxy/caddy"})
+    assert topics_of(a) == {
+        "ai/caddy": ("homelab/proxy/caddy", "mapping"),
+        "ai/caddy/acme": ("homelab/proxy/caddy/acme", "subtopic"),
+    }
+    assert parse_mapping(render_mapping(a)) == {label: x.topic for label, x in a.items()}
+
+
 def test_subtopic_follows_its_parent_label_after_its_path_became_ambiguous():
     # garden/x joined homelab/x by its path; then ai/x, pinned to itself, made the path "x"
     # ambiguous. garden/x/y still goes where its parent label went.
@@ -309,6 +369,22 @@ def test_implied_parent_is_known_for_the_path_rule():
         "ai/hindsight/tags": ("ai/hindsight/tags", "new"),
         "homelab/hindsight": ("ai/hindsight", "path"),
     }
+
+
+def test_every_ancestor_of_a_deep_topic_is_known_for_the_path_rule():
+    a = assign_labels([record("c:1", "2026-05-01", "ai/hindsight/tags/x"),
+                       record("c:2", "2026-05-02", "homelab/hindsight", "homelab/hindsight/tags")],
+                      TopicsFile({}), {})
+    # Neither ai/hindsight/tags nor ai/hindsight has a label of its own.
+    assert topics_of(a) == {
+        "ai/hindsight/tags/x": ("ai/hindsight/tags/x", "new"),
+        "homelab/hindsight": ("ai/hindsight", "path"),
+        "homelab/hindsight/tags": ("ai/hindsight/tags", "path"),
+    }
+    # The same for the ancestors of a listed topic, before any chat.
+    a = assign_labels([record("c:1", "2026-05-01", "homelab/x")],
+                      parse_topics('[topics."ai/x/y/z"]\n'), {})
+    assert topics_of(a) == {"homelab/x": ("ai/x", "path")}
 
 
 def test_parent_of_a_listed_subtopic_is_known_from_the_start():
@@ -374,6 +450,46 @@ def test_canonical():
     assert canonical("ai/caddy", RENAMED) == "ai/caddy"
 
 
+def test_ancestors():
+    assert ancestors("ai/a/b/c") == ("ai/a/b", "ai/a")
+    assert ancestors("ai/a/b") == ("ai/a",)
+    assert ancestors("ai/a") == ()
+
+
+def test_canonical_at_any_depth():
+    assert canonical("homelab/caddy/tls/acme/v2", RENAMED) == "homelab/reverse-proxy/tls/acme/v2"
+    # Prefixes are whole segments.
+    assert canonical("homelab/caddyfile/tls/acme", RENAMED) == "homelab/caddyfile/tls/acme"
+    # The longest prefix that is an alias decides.
+    topics = parse_topics('[topics."homelab/reverse-proxy"]\naliases = ["homelab/caddy"]\n'
+                          '[topics."ai/tls"]\naliases = ["homelab/caddy/tls"]\n')
+    assert canonical("homelab/caddy/tls/acme", topics) == "ai/tls/acme"
+    assert canonical("homelab/caddy/x/acme", topics) == "homelab/reverse-proxy/x/acme"
+    # The moved path is made canonical again: here a prefix below the new id is an alias.
+    topics = parse_topics('[topics."homelab/reverse-proxy"]\naliases = ["homelab/caddy"]\n'
+                          '[topics."ai/tls"]\naliases = ["homelab/reverse-proxy/tls"]\n')
+    assert canonical("homelab/caddy/tls/acme", topics) == "ai/tls/acme"
+
+
+def test_rename_moves_deep_subtopics():
+    # The last run pinned a deep label at itself; now topics.toml renames its grandparent.
+    mapping = {"homelab/caddy/tls/acme": "homelab/caddy/tls/acme"}
+    chats = [record("c:1", "2026-05-01", "homelab/caddy/tls/acme"),
+             record("c:2", "2026-05-02", "homelab/caddy/tls/x/y")]
+    a = assign_labels(chats, RENAMED, mapping)
+    # A new deep label of the old id opens below the new one too.
+    assert topics_of(a) == {
+        "homelab/caddy/tls/acme": ("homelab/reverse-proxy/tls/acme", "mapping"),
+        "homelab/caddy/tls/x/y": ("homelab/reverse-proxy/tls/x/y", "subtopic"),
+    }
+    text = render_mapping(a)
+    assert '"homelab/caddy/tls/acme" = "homelab/reverse-proxy/tls/acme"' in text.splitlines()
+    # The next run places every label the same, now by the mapping.
+    again = assign_labels(chats, RENAMED, parse_mapping(text))
+    assert {label: x.topic for label, x in again.items()} == {
+        label: x.topic for label, x in a.items()}
+
+
 def test_canonical_resolves_a_moved_path_that_is_an_alias():
     # homelab/caddy was renamed, and the subtopic path it moves to is itself an alias.
     topics = parse_topics('[topics."homelab/reverse-proxy"]\naliases = ["homelab/caddy"]\n'
@@ -385,16 +501,18 @@ def test_canonical_resolves_a_moved_path_that_is_an_alias():
     assert '"homelab/caddy/tls" = "ai/tls"' in render_mapping(a).splitlines()
 
 
-def test_no_target_is_an_alias_or_deeper_than_three_segments():
-    # Every label over a small alphabet; a topics.toml with a rename (b/x), a topic and a
-    # subtopic label folded into a subtopic (b/y, a/x/t) and a moved subtopic path that is an
-    # alias (b/x/s -> a/y/s); random, partly stale mappings; random chat orders. Every target,
-    # and the parent of every subtopic target, is a topic path that no alias names.
+def test_no_target_is_an_alias_or_below_one():
+    # Every label over a small alphabet, down to four segments; a topics.toml with a rename (b/x),
+    # a topic and a subtopic label folded into a subtopic (b/y, a/x/t), a moved subtopic path
+    # that is an alias (b/x/s -> a/y/s), a deep alias below an alias (b/y/s/u); random, partly
+    # stale mappings; random chat orders. Every target and each of its ancestors is a topic path
+    # that no alias names.
     topics = parse_topics('[topics."a/y"]\naliases = ["b/x"]\n'
                           '[topics."c/x/s"]\naliases = ["a/x/t", "b/y"]\n'
-                          '[topics."c/y"]\naliases = ["a/y/s"]\n')
+                          '[topics."c/y"]\naliases = ["a/y/s", "b/y/s/u"]\n')
     labels = [f"{area}/{name}" for area in "abc" for name in "xy"]
     labels += [f"{label}/{sub}" for label in labels for sub in "st"]
+    labels += [f"{label}/{sub}" for label in labels if label.count("/") == 2 for sub in "uv"]
     rng = random.Random(20261112)
     for _ in range(300):
         mapping = {label: rng.choice(labels)
@@ -403,26 +521,23 @@ def test_no_target_is_an_alias_or_deeper_than_three_segments():
                         *rng.sample(labels, rng.randrange(1, 4))) for i in range(12)]
         for x in assign_labels(chats, topics, mapping).values():
             assert TOPIC_PATH.fullmatch(x.topic), (x, mapping)
-            assert topics.lookup(x.topic) in (None, x.topic), (x, mapping)
-            if x.topic.count("/") == 2:
-                parent = x.topic.rsplit("/", 1)[0]
-                assert topics.lookup(parent) in (None, parent), (x, mapping)
+            for topic in (x.topic, *ancestors(x.topic)):
+                assert topics.lookup(topic) in (None, topic), (x, mapping)
 
 
-def test_a_parent_renamed_to_a_subtopic_takes_its_subtopics_in():
-    # homelab/caddy became a subtopic; a path has three segments at most, so its subtopics
-    # fold into it instead of becoming homelab/reverse-proxy/caddy/tls.
+def test_a_parent_renamed_to_a_subtopic_takes_its_subtopics_along():
+    # homelab/caddy became a subtopic; its subtopics move below it and get four segments.
     topics = parse_topics('[topics."homelab/reverse-proxy/caddy"]\naliases = ["homelab/caddy"]\n')
-    assert canonical("homelab/caddy/tls", topics) == "homelab/reverse-proxy/caddy"
+    assert canonical("homelab/caddy/tls", topics) == "homelab/reverse-proxy/caddy/tls"
     # A pinned subtopic, a subtopic of a parent pinned there and a new subtopic of the renamed
-    # id all land on it.
+    # id all land below it.
     mapping = {"homelab/caddy/tls": "homelab/caddy/tls", "ai/caddy": "homelab/reverse-proxy/caddy"}
     a = assign_labels([record("c:1", "2026-05-01", "homelab/caddy/tls", "ai/caddy/acme",
                               "homelab/caddy/acme")], topics, mapping)
     assert topics_of(a) == {
-        "homelab/caddy/tls": ("homelab/reverse-proxy/caddy", "mapping"),
-        "ai/caddy/acme": ("homelab/reverse-proxy/caddy", "subtopic"),
-        "homelab/caddy/acme": ("homelab/reverse-proxy/caddy", "id"),
+        "homelab/caddy/tls": ("homelab/reverse-proxy/caddy/tls", "mapping"),
+        "ai/caddy/acme": ("homelab/reverse-proxy/caddy/acme", "subtopic"),
+        "homelab/caddy/acme": ("homelab/reverse-proxy/caddy/acme", "id"),
     }
-    # Every written target stays a valid topic path.
-    assert parse_mapping(render_mapping(a)) == {label: "homelab/reverse-proxy/caddy" for label in a}
+    # Every written target is a valid topic path.
+    assert parse_mapping(render_mapping(a)) == {label: x.topic for label, x in a.items()}

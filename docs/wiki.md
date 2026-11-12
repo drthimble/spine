@@ -101,7 +101,10 @@ is committed by the next run.
 ## Topics
 
 A topic is a path `area/topic[/subtopic]` below an area of the area list, such as
-`homelab/reverse-proxy`; the path is its id. Each label of a chat file goes to a topic by the
+`homelab/reverse-proxy`; the path is its id. A path may be of any depth
+(`homelab/reverse-proxy/tls/acme`), in chat files, `topics.toml` and `mapping.toml`; the
+enrichment names new topics with at most three segments and goes deeper only for a topic of the
+vocabulary (see [Enrichment](enrichment.md)). Each label of a chat file goes to a topic by the
 first rule that fits:
 
 1. it is an id or an alias in `topics.toml`;
@@ -109,14 +112,16 @@ first rule that fits:
 3. it is a known topic;
 4. its path without the area is that of exactly one known topic (so `ai/hindsight` lands at an
    existing `homelab/hindsight` instead of opening a second topic);
-5. a subtopic goes below the topic its parent label went to (`ai/hindsight/tags` becomes
-   `homelab/hindsight/tags`);
+5. a subtopic goes below the topic its parent label (the label without its last segment) went
+   to, at any depth (`ai/hindsight/tags` becomes `homelab/hindsight/tags`, and
+   `ai/hindsight/tags/x` follows it to `homelab/hindsight/tags/x`);
 6. else it is a new candidate.
 
 Labels are compared normalised (lowercase, kebab-case). Where the path without the area fits
 several topics, nothing is guessed: the label stays a candidate of its own, and the topics show up
-in `review.md` under "Same path in several areas". A subtopic's chats count for its parent too; a
-parent exists as soon as a subtopic needs it.
+in `review.md` under "Same path in several areas". A subtopic's chats count for every topic above
+it too (its parent, the parent's parent and so on); each of them exists as soon as a subtopic
+needs it.
 
 ### `_meta/topics.toml`
 
@@ -137,18 +142,20 @@ Aliases are the one kind of correction; with them you
 
 - **override**: a raw label goes to a topic — add it as an alias of that topic;
 - **rename**: give the topic its new id and keep the old id as an alias; its labels, its
-  subtopics and the entries of `mapping.toml` follow, and the old id disappears from the index
-  and the vocabulary;
+  subtopics at any depth (`homelab/caddy/tls/acme` becomes `homelab/reverse-proxy/tls/acme`) and
+  the entries of `mapping.toml` follow, and the old id disappears from the index and the
+  vocabulary;
 - **merge**: make the other topic's id (and its aliases) aliases of the one that stays, and
   delete the other table;
 - **split**: add single raw labels as aliases of the new topic.
 
 A `topics.toml` with invalid TOML, an unknown key, an id or alias that is no topic path, an alias
 at two topics (or one that is another topic's id), two tables with the same id, or a subtopic
-below an alias is invalid: the wiki run ends with `FINISH FAILED: <file>: <reason>`, and
-`spine enrich` stops with `enrich: the wiki's topics are invalid: <file>: <reason>`, rc 2, before
-anything is sent to the LLM. The same holds for a `topics.toml` or `mapping.toml` that cannot be
-read (a missing permission, a directory of that name): `<file>: cannot be read (<reason>)`.
+with an alias anywhere above it is invalid: the wiki run ends with
+`FINISH FAILED: <file>: <reason>`, and `spine enrich` stops with
+`enrich: the wiki's topics are invalid: <file>: <reason>`, rc 2, before anything is sent to the
+LLM. The same holds for a `topics.toml` or `mapping.toml` that cannot be read (a missing
+permission, a directory of that name): `<file>: cannot be read (<reason>)`.
 
 ### Generated: `mapping.toml` and `README.md`
 
@@ -181,7 +188,7 @@ Set at the wiki's `[[sink]]`; the defaults:
 
 | Key | Default | Meaning |
 |---|---|---|
-| `promote_chats` | 3 | a candidate becomes a topic at this many chats (its subtopics' included) … |
+| `promote_chats` | 3 | a candidate becomes a topic at this many chats (all topics below it included) … |
 | `promote_days` | 14 | … spread over at least this many days |
 | `dormant_days` | 182 | a topic whose last chat lies more days back is dormant (it stays in the index) |
 | `vocabulary_chats` | 2 | a topic with at least this many chats goes into the vocabulary |

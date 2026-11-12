@@ -85,10 +85,14 @@ after an `import` into a fresh database, run `spine enrich` (or `import --enrich
 
 ## Topics, known topics and hard facts
 
-Each topic is a path `area/topic[/subtopic]` of at most three segments; its first segment is an
-area from the list. **`$topics`** shows the model the topic vocabulary, one line per topic with
-its aliases (`- homelab/reverse-proxy (also: homelab/caddy)`), so it reuses a fitting topic
-instead of inventing a new name for it. The vocabulary comes from the wiki (see
+Each topic is a path `area/topic[/subtopic]` whose first segment is an area from the list. A path
+the model makes up has at most three segments. The wiki's topics may be deeper (see
+[The wiki](wiki.md)); the model may use a deeper path only as it stands in the vocabulary, as an
+id or an alias, and never invents one. Any other path of more than three segments is an invalid
+answer (`… (at most three segments; deeper only for a known topic)`) and gets the repair round.
+**`$topics`** shows the model the topic vocabulary, one line per topic with its aliases
+(`- homelab/reverse-proxy (also: homelab/caddy)`), so it reuses a fitting topic instead of
+inventing a new name for it. The vocabulary comes from the wiki (see
 [The wiki](wiki.md)): what its last run wrote is what the next `spine enrich` sees. Topics whose
 area is not in the area list are left out; without a vocabulary the model sees `(none yet)`.
 Every topic of a result carries **`known`**: `true` if its raw label is an id or an alias of the
