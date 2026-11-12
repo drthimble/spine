@@ -710,6 +710,14 @@ def test_enrich_with_broken_topics_toml_is_rc2_before_any_call(tmp_path, monkeyp
             if not reason.endswith(": "):
                 assert line == f"{argv[0]}: {invalid}{reason}"
             assert _last_run(db).details == {"error": line}
+
+    # A topics.toml that cannot be read at all (here a directory of that name): no traceback.
+    topics.unlink()
+    topics.mkdir()
+    for argv in (["enrich"], ["run", "--enrich"], ["ingest", "--enrich"]):
+        assert main([*argv, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [
+            f"{argv[0]}: {invalid}cannot be read (Is a directory)"]
     assert client.calls == []
     assert _n_events(db) == 0 and _stored(db) == {}
 

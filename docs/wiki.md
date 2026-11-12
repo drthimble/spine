@@ -32,8 +32,8 @@ python -m spine sync --sink wiki
   the wiki (rc 2) and still runs the other sinks. The same for a repo that does not exist.
 - The wiki takes `repo`, `chat_template`, the thresholds and, like every sink, a `tags` filter;
   `base_url`, `bank`, `api_key`, `async_sources` and `timeout` are an error for it (`… not used
-  by provider 'wiki'`), and the wiki keys are an error on any other sink (`… only apply to
-  provider 'wiki'`). There is one wiki sink, with `approval = "auto"`; a second one or
+  by provider 'wiki'`), and the wiki keys are an error on any other sink (`only provider 'wiki'
+  takes …`). There is one wiki sink, with `approval = "auto"`; a second one or
   `approval = "manual"` comes with team wikis (project 2) and is a config error until then.
 - Without `[enrich]` (the non-LLM mode) `sync` skips the wiki with `sink 'wiki': needs summary,
   topics from the enrichment but no [enrich] is configured (non-LLM mode)`, rc 2. With it, a
@@ -139,7 +139,8 @@ A `topics.toml` with invalid TOML, an unknown key, an id or alias that is no top
 at two topics (or one that is another topic's id), two tables with the same id, or a subtopic
 below an alias is invalid: the wiki run ends with `FINISH FAILED: <file>: <reason>`, and
 `spine enrich` stops with `enrich: the wiki's topics are invalid: <file>: <reason>`, rc 2, before
-anything is sent to the LLM.
+anything is sent to the LLM. The same holds for a `topics.toml` or `mapping.toml` that cannot be
+read (a missing permission, a directory of that name): `<file>: cannot be read (<reason>)`.
 
 ### Generated: `mapping.toml` and `README.md`
 

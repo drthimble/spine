@@ -110,7 +110,7 @@ def parse_topics(text: str, where: str = "_meta/topics.toml") -> TopicsFile:
 
 def load_topics(path) -> TopicsFile:
     """parse_topics on the file at `path`, named as given in messages; a missing file is an
-    empty topics.toml."""
+    empty topics.toml, one that cannot be read a TopicsFileError."""
     text = _read(path)
     return TopicsFile({}) if text is None else parse_topics(text, str(path))
 
@@ -133,7 +133,7 @@ def parse_mapping(text: str, where: str = "_meta/mapping.toml") -> dict[str, str
 
 def load_mapping(path) -> dict[str, str]:
     """parse_mapping on the file at `path`, named as given in messages; a missing file is an
-    empty mapping."""
+    empty mapping, one that cannot be read a TopicsFileError."""
     text = _read(path)
     return {} if text is None else parse_mapping(text, str(path))
 
@@ -462,12 +462,15 @@ def _strings(body: dict, key: str, name: str, where: str) -> list[str]:
 
 
 def _read(path) -> str | None:
-    """The text of the file at `path`, None if there is none. Bytes that are not UTF-8 are
-    invalid TOML."""
+    """The text of the file at `path`, None if there is none. A file that cannot be read (a
+    missing permission, a directory of that name) is a TopicsFileError with the OS's reason, so
+    the CLI reports it like an invalid file; bytes that are not UTF-8 are invalid TOML."""
     try:
         data = Path(path).read_bytes()
     except FileNotFoundError:
         return None
+    except OSError as exc:
+        raise TopicsFileError(f"{path}: cannot be read ({exc.strerror or exc})") from exc
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError as exc:

@@ -158,6 +158,23 @@ def test_load_topics_and_mapping(tmp_path):
         load_mapping(mapping_path)
 
 
+def test_unreadable_topics_or_mapping_file_is_a_topics_file_error(tmp_path):
+    """A file that exists but cannot be read (here: a directory of that name; also a missing
+    permission) is a TopicsFileError naming the file and the OS reason, not an OSError."""
+    meta = tmp_path / "_meta"
+    for name, load in (("topics.toml", load_topics), ("mapping.toml", load_mapping)):
+        (meta / name).mkdir(parents=True)
+        with pytest.raises(TopicsFileError) as exc:
+            load(meta / name)
+        assert str(exc.value) == f"{meta / name}: cannot be read (Is a directory)"
+    # `_meta` a file: the path below it cannot be read either.
+    blocked = tmp_path / "blocked"
+    blocked.write_text("", encoding="utf-8")
+    with pytest.raises(TopicsFileError) as exc:
+        load_topics(blocked / "topics.toml")
+    assert str(exc.value) == f"{blocked / 'topics.toml'}: cannot be read (Not a directory)"
+
+
 def test_mapping_roundtrip():
     a = assign_labels([record("c:1", "2026-05-01", "homelab/hindsight", "homelab/caddy"),
                        record("c:2", "2026-05-02", "ai/hindsight", "ai/hindsight/tags")],

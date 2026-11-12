@@ -299,7 +299,7 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
         wiki_only = ([key for key in ("repo", "chat_template") if getattr(sink, key) is not None]
                      + list(sink.wiki_rules))
         if wiki_only:
-            return f"{cmd}: sink {name!r}: {', '.join(wiki_only)} only apply to provider 'wiki'"
+            return f"{cmd}: sink {name!r}: only provider 'wiki' takes {', '.join(wiki_only)}"
     if sink.with_author and args.provider not in AUTHOR_PROVIDERS:
         return (f"{cmd}: sink {sink.name!r}: with_author is only supported by provider(s): "
                 f"{', '.join(sorted(AUTHOR_PROVIDERS))}")

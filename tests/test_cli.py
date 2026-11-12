@@ -1741,13 +1741,13 @@ def test_cli_wiki_with_bank_or_hindsight_with_repo_is_an_error(tmp_path, capsys)
         "sync: sink '(flags)': provider 'wiki' needs repo (set it in [[sink]])"]
 
     assert sync(_ONE_SINK + 'repo = "wiki"\n') == [
-        "sync: sink 'main': repo only apply to provider 'wiki'"]
+        "sync: sink 'main': only provider 'wiki' takes repo"]
     assert sync(_ONE_SINK + 'chat_template = "chat.md"\npromote_chats = 2\n'
                             'merge_overlap = 0.5\n') == [
-        "sync: sink 'main': chat_template, promote_chats, merge_overlap only apply to provider "
-        "'wiki'"]
+        "sync: sink 'main': only provider 'wiki' takes chat_template, promote_chats, "
+        "merge_overlap"]
     assert sync(_WIKI + 'base_url = "http://x"\nbank = "r"\n', "--provider", "radar") == [
-        "sync: sink 'wiki': repo only apply to provider 'wiki'"]
+        "sync: sink 'wiki': only provider 'wiki' takes repo"]
     # The other providers keep their required fields and messages.
     assert sync(_WIKI, "--provider", "hindsight") == [
         "sync: missing required sink config: base-url, bank (set [[sink]] in spine.toml or "
