@@ -1,0 +1,137 @@
+"""The wiki's git repo: the work-tree check and the commit of the wiki paths only."""
+import shutil
+
+import pytest
+
+from spine.sink.wiki import WikiSink
+from spine.wiki.repo import WIKI_PATHS, WikiRepoError, check_repo, commit_all
+from tests.wiki_helpers import commits, committed_files, git, init_repo
+
+pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
+
+
+def _write(repo, path, text="x\n"):
+    file = repo / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(text, encoding="utf-8")
+
+
+def test_check_repo_accepts_the_top_of_a_work_tree(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    assert check_repo(repo) == repo.resolve()
+    assert check_repo(str(repo)) == repo.resolve()
+
+
+def test_check_repo_refuses_a_missing_or_plain_folder(tmp_path, monkeypatch):
+    # Git must not find a repo above tmp_path, whatever lies there.
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    missing = tmp_path / "missing"
+    with pytest.raises(WikiRepoError) as exc:
+        check_repo(missing)
+    assert str(exc.value) == f"wiki repo {missing} does not exist (git init or clone it first)"
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    with pytest.raises(WikiRepoError) as exc:
+        check_repo(plain)
+    assert str(exc.value) == (f"wiki repo {plain} is not a git work tree "
+                              f"(git init or clone it first)")
+
+
+def test_check_repo_refuses_a_folder_inside_another_repo(tmp_path):
+    """Review Focus 1: the wiki repo lies inside another repo (a checkout, dotfiles in $HOME)."""
+    outer = init_repo(tmp_path / "outer")
+    inner = outer / "wiki"
+    inner.mkdir()
+    with pytest.raises(WikiRepoError) as exc:
+        check_repo(inner)
+    assert str(exc.value) == (f"wiki repo {inner} is not the top of a git work tree "
+                              f"(it lies inside {outer.resolve()})")
+    # The sink checks before it writes or commits anything: nothing lands in the other repo.
+    sink = WikiSink(inner, enrichment_of=lambda document_id: None)
+    with pytest.raises(WikiRepoError):
+        sink.finish()
+    assert commits(outer) == []
+    assert list(inner.iterdir()) == []
+
+
+def test_check_repo_without_git_on_path(tmp_path, monkeypatch):
+    repo = init_repo(tmp_path / "wiki")
+    monkeypatch.setenv("PATH", str(tmp_path / "no-bin"))
+    with pytest.raises(WikiRepoError) as exc:
+        check_repo(repo)
+    assert str(exc.value) == "git not found on PATH (the wiki needs the git command line)"
+
+
+def test_commit_all_commits_only_wiki_paths_and_not_topics_toml(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    for path in ("chats/2026/claude-chat-aaaaaaaa.md", "README.md", "_meta/mapping.toml",
+                 "_meta/review.md", "_meta/topics.toml", "notes/mine.md"):
+        _write(repo, path)
+    git(repo, "add", "_meta/topics.toml")                  # staged by hand, not by spine
+    assert commit_all(repo, "spine: test") is True
+    assert commits(repo) == ["spine: test"]
+    assert committed_files(repo) == ["README.md", "_meta/mapping.toml", "_meta/review.md",
+                                     "chats/2026/claude-chat-aaaaaaaa.md"]
+    # topics.toml stays staged as the user left it; notes/ stays untracked.
+    assert git(repo, "diff", "--cached", "--name-only").stdout.split() == ["_meta/topics.toml"]
+    assert git(repo, "status", "--porcelain").stdout.splitlines() == ["A  _meta/topics.toml",
+                                                                      "?? notes/"]
+    assert set(WIKI_PATHS) == {"chats", "README.md", "_meta/mapping.toml", "_meta/review.md"}
+
+
+def test_commit_all_commits_a_changed_and_a_deleted_chat_file(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    _write(repo, "chats/2026/a.md")
+    _write(repo, "chats/2026/b.md")
+    _write(repo, "README.md")
+    commit_all(repo, "first")
+    _write(repo, "chats/2026/a.md", "changed\n")
+    (repo / "chats/2026/b.md").unlink()
+    assert commit_all(repo, "second") is True
+    assert committed_files(repo) == ["chats/2026/a.md", "chats/2026/b.md"]
+    assert git(repo, "status", "--porcelain").stdout == ""
+
+
+def test_git_env_variables_do_not_redirect_the_repo(tmp_path, monkeypatch):
+    other = init_repo(tmp_path / "other")
+    repo = init_repo(tmp_path / "wiki")
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(other))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(other / ".git" / "index"))
+    assert check_repo(repo) == repo.resolve()
+    _write(repo, "README.md")
+    assert commit_all(repo, "spine: here") is True
+    assert commits(repo) == ["spine: here"]                # the helpers drop the variables too
+    assert commits(other) == []
+
+
+def test_commit_all_without_changes_makes_no_commit(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    _write(repo, "notes/mine.md")
+    # No wiki path exists yet: nothing is added (not even notes/) and nothing committed.
+    assert commit_all(repo, "spine: nothing") is False
+    assert commits(repo) == []
+    assert git(repo, "status", "--porcelain").stdout.splitlines() == ["?? notes/"]
+    _write(repo, "README.md")
+    assert commit_all(repo, "spine: first") is True
+    assert commit_all(repo, "spine: again") is False
+    assert commits(repo) == ["spine: first"]
+
+
+def test_commit_all_skips_an_empty_chats_folder(tmp_path):
+    # An empty folder is nothing git knows: naming it would make `git commit -- chats` fail.
+    repo = init_repo(tmp_path / "wiki")
+    (repo / "chats" / "2026").mkdir(parents=True)
+    _write(repo, "README.md")
+    assert commit_all(repo, "spine: no chats yet") is True
+    assert committed_files(repo) == ["README.md"]
+
+
+def test_commit_all_reports_a_failing_git(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    _write(repo, "README.md")
+    (repo / ".git" / "index.lock").write_text("")          # another git process holds the index
+    with pytest.raises(WikiRepoError) as exc:
+        commit_all(repo, "spine: locked")
+    assert str(exc.value).startswith("git add failed: ")
+    assert "index.lock" in str(exc.value)

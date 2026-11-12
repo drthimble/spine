@@ -27,12 +27,17 @@ class Sink(Protocol):
       per branch; the runner then hands upsert whatever render returns (RadarSink: the branch's
       user turns) instead of a SinkDocument. It may also return render_branch's SinkDocument
       with one field changed (HindsightSink with an author: the context).
+    - `render_chat(document_id, events, tags) -> list`: a sink that takes the whole chat instead
+      of one item per branch (WikiSink: one chat file per chat). The runner hands it all of the
+      chat's events and hands upsert each item it returns; it wins over `render`. A raise counts
+      the chat as failed, like a failed upsert.
     - `delete(document_ids: list[str]) -> None`: remove these provider documents (branch ids). An
       id the provider does not have counts as done; raise on a real failure. Called by deletion,
       never by the sync runner.
-    - `finish() -> None`: called once at the end of every SinkRunner.sync()/replay(), after the
-      cursor has advanced. A raise is reported (SyncSummary.finish_error), not retried here; the
-      sink catches up on its next run.
+    - `finish() -> dict | None`: called once at the end of every SinkRunner.sync()/replay(),
+      after the cursor has advanced. A dict it returns (WikiSink: the counts of the run) lands in
+      SyncSummary.finish_details. A raise is reported (SyncSummary.finish_error), not retried
+      here; the sink catches up on its next run.
     Optional class attributes (read with getattr, default: empty) naming the parts of the
     enrichment the sink type depends on, from ENRICHMENT_PARTS ("areas", "topics", "summary"):
     - `requires: frozenset[str]`: the sink cannot work without them; with no [enrich]

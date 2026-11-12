@@ -1,6 +1,10 @@
 """Shared fixtures for the wiki tests."""
 from __future__ import annotations
 
+import os
+import subprocess
+from pathlib import Path
+
 from spine.wiki.topics import ChatRecord
 
 
@@ -10,3 +14,35 @@ def record(chat_id: str, chat_date: str, *labels: str) -> ChatRecord:
     return ChatRecord(chat_id=chat_id,
                       path=f"chats/{chat_date[:4]}/{chat_id.replace(':', '-')[:20]}.md",
                       title=chat_id, chat_date=chat_date, labels=labels)
+
+
+def git(repo, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    """Run git in `repo` for a test, with GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE removed from
+    the environment (a test may set them to check that the wiki ignores them)."""
+    env = {key: value for key, value in os.environ.items()
+           if key not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                          env=env, check=check)
+
+
+def init_repo(path) -> Path:
+    """A fresh git work tree at `path` (created if missing) with a local user name and email, so
+    a commit does not depend on the global git configuration; commit signing is off."""
+    path = Path(path)
+    path.mkdir(parents=True, exist_ok=True)
+    git(path, "init", "-q")
+    git(path, "config", "user.name", "Spine Test")
+    git(path, "config", "user.email", "spine-test@example.invalid")
+    git(path, "config", "commit.gpgsign", "false")
+    return path
+
+
+def commits(repo) -> list[str]:
+    """The subjects of the commits of `repo`, newest first; [] without a commit."""
+    done = git(repo, "log", "--format=%s", check=False)
+    return done.stdout.splitlines() if done.returncode == 0 else []
+
+
+def committed_files(repo, rev: str = "HEAD") -> list[str]:
+    """The paths the commit `rev` touched, sorted."""
+    return sorted(git(repo, "show", "--name-only", "--format=", rev).stdout.split())

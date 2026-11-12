@@ -28,6 +28,7 @@ class SyncSummary:
     failed: list[tuple[str, str]] = field(default_factory=list)  # (document_id, reason)
     warnings: list[str] = field(default_factory=list)            # surfaced misconfig notices
     finish_error: str | None = None   # the sink's optional finish() raised (cursor still advanced)
+    finish_details: dict | None = None   # what the sink's finish() returned, if it is a dict
 
 
 class SinkRunner:
@@ -80,10 +81,14 @@ class SinkRunner:
     def documents(self, document_id: str, tags: tuple[str, ...]) -> list:
         """What `upsert` receives for this chat, one item per branch. A sink that needs another
         shape than one transcript per branch renders the branch itself (e.g. RadarSink: the user
-        turns); otherwise it is render_branch's SinkDocument."""
-        return self._render(self.log.events_for_document(document_id), tags)
+        turns); otherwise it is render_branch's SinkDocument. A sink with `render_chat` renders
+        the whole chat instead (WikiSink: one chat file per chat)."""
+        return self._render(document_id, self.log.events_for_document(document_id), tags)
 
-    def _render(self, events: list, tags: tuple[str, ...]) -> list:
+    def _render(self, document_id: str, events: list, tags: tuple[str, ...]) -> list:
+        render_chat = getattr(self.sink, "render_chat", None)
+        if render_chat is not None:
+            return render_chat(document_id, events, tags)
         render = getattr(self.sink, "render", render_branch)
         return [render(branch, tags=tags) for branch in enumerate_branches(events)]
 
@@ -142,7 +147,7 @@ class SinkRunner:
                 source = events[0].source if events else document_id.split(":", 1)[0]
                 async_ = source in self.async_sources
                 try:
-                    for item in self._render(events, tags):
+                    for item in self._render(document_id, events, tags):
                         self.sink.upsert(item, async_=async_)
                         conv_items += 1
                 except Exception as exc:
@@ -164,13 +169,17 @@ class SinkRunner:
         # always moves forward and healthy documents are projected exactly once.
         self.cursor.set(self.sink_name, ns, head)
         # Optional end-of-run hook, after the cursor: a failing finish() must not re-deliver the
-        # documents above. It is reported, and the sink catches up on its next run.
+        # documents above. It is reported, and the sink catches up on its next run. What it
+        # returns, if a dict (WikiSink: its counts), goes into the summary.
         finish = getattr(self.sink, "finish", None)
         if finish is not None:
             try:
-                finish()
+                details = finish()
             except Exception as exc:
                 summary.finish_error = str(exc) or type(exc).__name__
+            else:
+                if isinstance(details, dict):
+                    summary.finish_details = details
         if summary.n_deferred and summary.n_items == 0:
             summary.warnings.append(
                 f"{summary.n_deferred} conversation(s) wait for a current enrichment and none "

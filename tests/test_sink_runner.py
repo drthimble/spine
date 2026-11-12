@@ -543,6 +543,41 @@ def test_sink_render_gets_the_documents_tags(tmp_path):
     log.close()
 
 
+class _ChatRenderingSink(_SelfRenderingSink):
+    """The WikiSink shape: render_chat(document_id, events, tags) builds the items of a whole
+    chat; it wins over render."""
+
+    def __init__(self, namespace=""):
+        super().__init__(namespace=namespace)
+        self.chats: list = []
+
+    def render_chat(self, document_id, events, tags=()):
+        self.chats.append((document_id, [e.id for e in events], tags))
+        return [f"chat {document_id}"]
+
+
+def test_render_chat_hook_gives_one_item_per_chat(tmp_path):
+    from spine.sink.branches import enumerate_branches
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    for name in (BASE, GROW, FORK):                  # one chat with two branches
+        ingest_path(FIX / name, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    events = log.events_for_document(doc)
+    assert len(enumerate_branches(events)) == 2
+    put_enrichment(db, log, doc, areas=("ai",))
+    sink = _ChatRenderingSink()
+    runner = SinkRunner(log, CursorStore(db), sink, sink_name="wiki",
+                        areas_of=EnrichStore(db).areas)
+    summary = runner.sync()
+    assert sink.received == [f"chat {doc}"]          # one upsert for the chat
+    assert summary.n_items == 1 and summary.n_failed == 0
+    assert sink.chats == [(doc, [e.id for e in events], ("ai",))]   # all events, its tags
+    assert sink.rendered_tags == []                  # render is not used
+    assert runner.documents(doc, ("ai",)) == [f"chat {doc}"]
+    log.close()
+
+
 class _Resp:
     status = 200
 
@@ -655,7 +690,26 @@ def test_finish_error_is_reported_and_cursor_still_advances(tmp_path):
     assert summary.finish_error == "boom"
     assert cursor_at_finish == [head] and cur.get("hindsight", "") == head
     assert sink.calls == 1 and summary.n_failed == 0      # the upserts themselves succeeded
+    assert summary.finish_details is None
     log.close(); cur.close()
+
+
+def test_finish_details_are_in_the_summary(tmp_path):
+    class _CountingSink(FakeSink):
+        def finish(self):
+            super().finish()
+            return {"chats_new": self.calls, "committed": True}
+
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    summary = SinkRunner(log, CursorStore(db), _CountingSink(), sink_name="wiki").sync()
+    assert summary.finish_details == {"chats_new": 1, "committed": True}
+    assert summary.finish_error is None
+    # A finish() that returns None (FakeSink) leaves the field empty.
+    summary = SinkRunner(log, CursorStore(db), FakeSink("other"), sink_name="hindsight").sync()
+    assert summary.finish_details is None
+    log.close()
 
 
 def test_runner_never_upserts_a_listed_chat(tmp_path):

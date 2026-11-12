@@ -5,6 +5,7 @@ from spine.sink.hindsight import HindsightSink
 from spine.sink.radar import RadarSink
 from spine.sink.render import render_branch
 from spine.sink.runner import SinkRunner, SyncSummary
+from spine.sink.wiki import WikiSink
 
 # Provider registry (analog of normalizer.NORMALIZERS). Maps a --provider name to a
 # builder that constructs a Sink from CLI args. Add new providers here + their CLI args.
@@ -21,5 +22,5 @@ SINK_BUILDERS = {
 AUTHOR_PROVIDERS = frozenset({"hindsight"})
 
 __all__ = ["Sink", "SinkDocument", "FakeSink", "CursorStore", "SinkRunner",
-           "SyncSummary", "HindsightSink", "RadarSink", "render_branch", "SINK_BUILDERS",
-           "AUTHOR_PROVIDERS"]
+           "SyncSummary", "HindsightSink", "RadarSink", "WikiSink", "render_branch",
+           "SINK_BUILDERS", "AUTHOR_PROVIDERS"]
