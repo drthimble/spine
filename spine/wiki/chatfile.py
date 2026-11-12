@@ -173,24 +173,41 @@ def split_labels(labels: Sequence[str], replaced: Collection[str], new: str) -> 
 
 def keep_split_labels(new: Sequence[str], old: Sequence[str],
                       topic_of: Callable[[str], str]) -> list[str]:
-    """The labels `new` (from the enrichment), each replaced by the first label of `old` (the chat
-    file's) not used yet whose topic lies below its topic: `topic_of(o)` starts with
-    `topic_of(n) + "/"`. Each old label is used at most once and stays as written; the result
-    keeps the order of `new`, each label once. So a split, which moved a chat to a subtopic by
-    its labels, survives the chat file being written anew from the enrichment."""
+    """The labels `new` (from the enrichment) with the splits of `old` (the chat file's labels)
+    kept, decided per topic of `new`, the deepest first ("below" means `topic_of(o)` starts with
+    the topic + "/"):
+    - a topic the file has stays: no split moved it;
+    - else it takes the nearest label of `old` below it (fewest segments, then the first in
+      `old`) that no other topic took and whose topic no new label has: its split label;
+    - else, if a topic of `new` below it stayed or took a label, it follows the nearest of them:
+      a split put it there (a split may reuse an existing subtopic, so the labels merged);
+    - else it keeps its labels.
+    Every new label of a topic that took or followed a label becomes that label, as written in
+    `old`. The result keeps the order of `new`, each label once. So the splits that moved a chat
+    (split_labels) survive its chat file being written anew from the enrichment."""
+    new_topics = [topic_of(label) for label in new]
     old_topics = [topic_of(label) for label in old]
-    used: set[int] = set()
-    out: list[str] = []
-    for label in new:
-        below = f"{topic_of(label)}/"
-        deeper = next((i for i, topic in enumerate(old_topics)
-                       if i not in used and topic.startswith(below)), None)
-        if deeper is not None:
-            used.add(deeper)
-            label = old[deeper]
-        if label not in out:
-            out.append(label)
-    return out
+    in_file, given = set(old_topics), set(new_topics)
+    moved: dict[str, str] = {}      # topic -> the label of `old` its new labels become
+    anchors: dict[str, str] = {}    # topic -> its label, for a topic that stayed or took one
+    taken: set[int] = set()
+    # Deepest first: a subtopic takes its own split label before its parent looks below it.
+    for topic in sorted(given, key=lambda t: (-t.count("/"), t)):
+        if topic in in_file:
+            anchors[topic] = new[new_topics.index(topic)]
+            continue
+        below = f"{topic}/"
+        free = [i for i, t in enumerate(old_topics)
+                if i not in taken and t not in given and t.startswith(below)]
+        if free:
+            best = min(free, key=lambda i: (old_topics[i].count("/"), i))
+            taken.add(best)
+            moved[topic] = anchors[topic] = old[best]
+            continue
+        deeper = [t for t in anchors if t.startswith(below)]
+        if deeper:
+            moved[topic] = anchors[topic] = anchors[min(deeper, key=lambda t: t.count("/"))]
+    return list(dict.fromkeys(moved.get(topic, label) for label, topic in zip(new, new_topics)))
 
 
 def read_front_matter(text: str) -> dict:

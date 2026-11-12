@@ -277,8 +277,62 @@ def test_keep_split_labels_keeps_deeper_file_labels():
     # Each old label once, in the order of `new`; every new label finds its own.
     assert keep_split_labels(["ai/a", "ai/b"], ["ai/b/y", "ai/a/x"], topic_of) == [
         "ai/a/x", "ai/b/y"]
+    # Two labels of one topic (a split made them one label): both take the same split label.
     assert keep_split_labels(["ai/hermes-agent", "ai/hermes"], ["ai/hermes-agent/skills"],
-                             topic_of) == ["ai/hermes-agent/skills", "ai/hermes"]
-    # No duplicates.
+                             topic_of) == ["ai/hermes-agent/skills"]
+    # Where a file label may be the enrichment's own or a split's, the split wins.
     assert keep_split_labels(["ai/x", "ai/x/sub"], ["ai/x/sub"], topic_of) == ["ai/x/sub"]
     assert keep_split_labels(["ai/x", "ai/x"], [], topic_of) == ["ai/x"]
+
+
+def test_keep_split_labels_with_a_topic_and_its_subtopic():
+    def same(label: str) -> str:
+        return label
+
+    # Unchanged labels stay unchanged: a topic the file still has was moved by no split.
+    for labels in (["ai/a", "ai/a/b"], ["ai/a/b", "ai/a"], ["ai/a", "ai/a/b", "ai/a/b/c"]):
+        assert keep_split_labels(labels, labels, same) == labels
+        # A file without splits below them changes nothing either.
+        assert keep_split_labels(labels, [], same) == labels
+        assert keep_split_labels(labels, ["homelab/mini"], same) == labels
+    # The page ai/a/b was split: ai/a stays, ai/a/b takes its split label.
+    assert keep_split_labels(["ai/a", "ai/a/b"], ["ai/a", "ai/a/b/c"], same) == [
+        "ai/a", "ai/a/b/c"]
+    # The page ai/a was split: a split label wins over a label the enrichment gives itself.
+    assert keep_split_labels(["ai/a/b", "ai/a"], ["ai/a/b", "ai/a/x"], same) == [
+        "ai/a/b", "ai/a/x"]
+    assert keep_split_labels(["ai/a", "ai/a/b"], ["ai/a/b", "ai/a/x/y"], same) == [
+        "ai/a/x/y", "ai/a/b"]
+    # Both were split: the deeper topic takes its own first, the order of `new` stays.
+    assert keep_split_labels(["ai/a", "ai/a/b"], ["ai/a/b/c", "ai/a/x"], same) == [
+        "ai/a/x", "ai/a/b/c"]
+    # Of several split labels below a topic, the nearest.
+    assert keep_split_labels(["ai/a"], ["ai/a/b/c", "ai/a/x"], same) == ["ai/a/x"]
+
+
+def test_relabel_with_the_same_enrichment_keeps_every_split():
+    aliases = {"ai/hermes": "ai/hermes-agent"}
+
+    def topic_of(label: str) -> str:
+        return aliases.get(normalize_label(label), normalize_label(label))
+
+    # (labels from the enrichment, splits in order: the labels into the page, the new label)
+    histories = [
+        (["ai/a", "ai/a/b"], [(["ai/a"], "ai/a/x"), (["ai/a/b"], "ai/a/b/c")]),
+        (["ai/a", "ai/a/b"], [(["ai/a/b"], "ai/a/b/c"), (["ai/a"], "ai/a/x")]),
+        (["ai/a/b", "ai/a"], [(["ai/a"], "ai/a/x")]),
+        (["ai/a", "ai/a/b"], [(["ai/a/b"], "ai/a/b/c"), (["ai/a/b/c"], "ai/a/b/c/d")]),
+        # A split may reuse an existing subtopic: ai/a goes into ai/a/b, which is split later.
+        (["ai/a", "ai/a/b"], [(["ai/a"], "ai/a/b")]),
+        (["ai/a", "ai/a/b"], [(["ai/a"], "ai/a/b"), (["ai/a/b"], "ai/a/b/c")]),
+        # The deeper topic takes its own split label first, the parent the one of its chain.
+        (["ai/a", "ai/a/b"], [(["ai/a"], "ai/a/x"), (["ai/a/x"], "ai/a/x/y"),
+                              (["ai/a/x/y"], "ai/a/x/y/z"), (["ai/a/b"], "ai/a/b/c")]),
+        (["homelab/mini", "ai/hermes-agent", "AI/Hermes"],
+         [(["ai/hermes-agent", "AI/Hermes"], "ai/hermes-agent/skills")]),
+    ]
+    for new, splits in histories:
+        labels = list(new)
+        for replaced, label in splits:
+            labels = split_labels(labels, replaced, label)
+        assert keep_split_labels(new, labels, topic_of) == labels, (new, splits)
