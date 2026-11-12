@@ -1,5 +1,7 @@
-"""Topics of the wiki: `_meta/topics.toml` (by hand), `_meta/mapping.toml` (written by spine) and
-the deterministic assignment of the chats' raw topic labels to topics (spec §5.5.1).
+"""Topics of the wiki: `_meta/topics.toml` (by hand), `_meta/mapping.toml` (written by spine),
+the deterministic assignment of the chats' raw topic labels to topics, and the topic model on top
+of it: promotion, dormant topics, merge suggestions, topics with the same path in several areas
+and the vocabulary for the enrichment (spec §5.5.1).
 
 Raw labels are never changed. topics.toml names topics and the labels (aliases) that mean them,
 and it always wins; mapping.toml pins where every other label went, so a label stays where it was
@@ -11,10 +13,12 @@ import re
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 from functools import cached_property
 from pathlib import Path
 
 from spine.enrich.schema import TOPIC_PATH
+from spine.enrich.vocabulary import Vocabulary
 
 _TOPIC_KEYS = ("aliases", "see_also")
 _MAPPING_HEADER = (
@@ -279,6 +283,151 @@ def _under(parent: str, last: str) -> str:
     """The subtopic `last` of `parent`. A parent with three segments takes it in itself: a topic
     path has three segments at most."""
     return parent if parent.count("/") == 2 else f"{parent}/{last}"
+
+
+@dataclass(frozen=True)
+class Rules:
+    """The thresholds of the topic model, set at the wiki sink. A topic is promoted at
+    `promote_chats` chats over at least `promote_days` days, and dormant when its last chat lies
+    more than `dormant_days` days back. The vocabulary takes every topic with at least
+    `vocabulary_chats` chats. A merge is suggested from a share of `merge_overlap` common chats.
+    `review_limit` caps each section of review.md."""
+    promote_chats: int = 3
+    promote_days: int = 14
+    dormant_days: int = 182
+    vocabulary_chats: int = 2
+    merge_overlap: float = 0.6
+    review_limit: int = 30
+
+
+@dataclass(frozen=True)
+class Topic:
+    """One topic of the wiki. `area` is the first segment of the id, `parent` the topic above a
+    subtopic (else None). `chats` are the ids of the chats of the topic and of its subtopics, by
+    (chat_date, chat_id). `first`, `last` and `promoted_on` are dates YYYY-MM-DD, None without
+    chats or promotion. `status` is "topic" (promoted), "dormant" (promoted, but no chat for
+    longer than the rules allow) or "candidate". `listed` says that topics.toml names the id."""
+    id: str
+    area: str
+    parent: str | None
+    chats: tuple[str, ...]
+    first: str | None
+    last: str | None
+    status: str
+    promoted_on: str | None
+    listed: bool
+
+
+@dataclass(frozen=True)
+class TopicModel:
+    """The topics of a wiki by id, sorted; the assignment of every label (see assign_labels);
+    the topics with the same path in several areas as (rest of the path, ids, earliest first
+    date), newest first; and the merge suggestions as (a, b, shared chats, ratio), highest ratio
+    first."""
+    topics: dict[str, Topic]
+    assignments: dict[str, Assignment]
+    same_path: tuple[tuple[str, tuple[str, ...], str], ...]
+    merges: tuple[tuple[str, str, int, float], ...]
+
+
+def build_model(chats: Sequence[ChatRecord], topics: TopicsFile, mapping: Mapping[str, str],
+                rules: Rules, today: str) -> TopicModel:
+    """The topic model of `chats` (spec §5.5.1). The topics are every assignment target, every
+    id of topics.toml (with or without chats) and the parent of every subtopic. A chat counts once
+    for the topic of each of its labels and for that topic's parent. A topic is promoted on the
+    date of the first of its chats, in order, at which it has `promote_chats` chats and lies
+    `promote_days` days after the first; a promoted topic whose last chat lies more than
+    `dormant_days` days before `today` (YYYY-MM-DD) is dormant. A merge is suggested for two
+    promoted or dormant topics, neither the parent of the other, whose common chats make at least
+    `merge_overlap` of the smaller one's. Topics with chats group by their path without the area;
+    a group of more than one is a same-path entry."""
+    assignments = assign_labels(chats, topics, mapping)
+    ids = set(topics.entries) | {assignment.topic for assignment in assignments.values()}
+    ids |= {parent for parent in map(_parent, ids) if parent is not None}
+    members: dict[str, dict[str, ChatRecord]] = {topic_id: {} for topic_id in ids}
+    for chat in chats:
+        for raw in chat.labels:
+            topic = assignments[normalize_label(raw)].topic
+            for topic_id in (topic, _parent(topic)):
+                if topic_id is not None:
+                    members[topic_id][chat.chat_id] = chat
+    model = {topic_id: _topic(topic_id, members[topic_id].values(), topic_id in topics.entries,
+                              rules, today)
+             for topic_id in sorted(ids)}
+    return TopicModel(model, assignments, _same_path(model.values()),
+                      _merges(model.values(), rules))
+
+
+def vocabulary_of(model: TopicModel, topics: TopicsFile, rules: Rules) -> Vocabulary:
+    """The vocabulary for the enrichment: every topic of `model` that topics.toml lists or that
+    has at least `vocabulary_chats` chats, with its aliases from `topics`, by id."""
+    def aliases(topic_id: str) -> tuple[str, ...]:
+        entry = topics.entries.get(topic_id)
+        return entry.aliases if entry is not None else ()
+
+    return Vocabulary(tuple((topic.id, aliases(topic.id)) for topic in model.topics.values()
+                            if topic.listed or len(topic.chats) >= rules.vocabulary_chats))
+
+
+def _topic(topic_id: str, chats: Iterable[ChatRecord], listed: bool, rules: Rules,
+           today: str) -> Topic:
+    """The Topic `topic_id` with `chats` (each once, in any order); see build_model."""
+    ordered = sorted(chats, key=lambda chat: (chat.chat_date, chat.chat_id))
+    days = [chat.chat_date[:10] for chat in ordered]
+    promoted_on = next((day for count, day in enumerate(days, 1)
+                        if count >= rules.promote_chats
+                        and _days(days[0], day) >= rules.promote_days), None)
+    if promoted_on is None:
+        status = "candidate"
+    elif _days(days[-1], today) > rules.dormant_days:
+        status = "dormant"
+    else:
+        status = "topic"
+    return Topic(id=topic_id, area=topic_id.split("/", 1)[0], parent=_parent(topic_id),
+                 chats=tuple(chat.chat_id for chat in ordered),
+                 first=days[0] if days else None, last=days[-1] if days else None,
+                 status=status, promoted_on=promoted_on, listed=listed)
+
+
+def _same_path(topics: Iterable[Topic]) -> tuple[tuple[str, tuple[str, ...], str], ...]:
+    """The groups of topics with chats that share their path without the area, as (rest, ids,
+    earliest first date); the newest group first, then by rest."""
+    groups: dict[str, list[Topic]] = {}
+    for topic in topics:
+        if topic.chats:
+            groups.setdefault(topic.id.split("/", 1)[1], []).append(topic)
+    found = sorted((rest, tuple(sorted(topic.id for topic in group)),
+                    min(topic.first for topic in group))
+                   for rest, group in groups.items() if len(group) > 1)
+    return tuple(sorted(found, key=lambda entry: entry[2], reverse=True))
+
+
+def _merges(topics: Iterable[Topic], rules: Rules) -> tuple[tuple[str, str, int, float], ...]:
+    """The merge suggestions among promoted and dormant topics, as (a, b, shared, ratio) with
+    a < b; the highest ratio first, then by ids."""
+    promoted = sorted((topic for topic in topics if topic.status != "candidate"),
+                      key=lambda topic: topic.id)
+    chats = {topic.id: set(topic.chats) for topic in promoted}
+    found = []
+    for i, a in enumerate(promoted):
+        for b in promoted[i + 1:]:
+            if a.id == b.parent or b.id == a.parent:
+                continue
+            shared = len(chats[a.id] & chats[b.id])
+            ratio = shared / min(len(a.chats), len(b.chats))
+            if ratio >= rules.merge_overlap:
+                found.append((a.id, b.id, shared, ratio))
+    return tuple(sorted(found, key=lambda merge: (-merge[3], merge[0], merge[1])))
+
+
+def _parent(topic_id: str) -> str | None:
+    """The topic above the subtopic `topic_id`; None for a topic with two segments."""
+    return topic_id.rsplit("/", 1)[0] if topic_id.count("/") == 2 else None
+
+
+def _days(earlier: str, later: str) -> int:
+    """The days from the date of `earlier` to that of `later`, both ISO dates or timestamps."""
+    return (date.fromisoformat(later[:10]) - date.fromisoformat(earlier[:10])).days
 
 
 def _toml(text: str, where: str, valid: str) -> dict:
