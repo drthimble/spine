@@ -109,6 +109,11 @@ def test_topics_file_errors():
          f"{m}: 'ai/x' names both 'ai/y' and 'ai/z'"),
         (parse_mapping, 'labels = ["ai/x"]\n',
          f"{m}: [labels] must map labels to topic paths"),
+        # A subtopic under an alias: its id belongs under the topic the alias names.
+        (parse_topics, '[topics."homelab/reverse-proxy"]\naliases = ["homelab/caddy"]\n'
+                       '[topics."Homelab/Caddy/TLS"]\n',
+         f"{t}: 'homelab/caddy/tls' sits under 'homelab/caddy', which is an alias of "
+         "'homelab/reverse-proxy'"),
         (parse_mapping, '[labels]\n"ai/x" = 1\n',
          f"{m}: [labels] must map labels to topic paths"),
         (parse_mapping, '[labels]\nai.x = "ai/y"\n',
@@ -232,6 +237,32 @@ def test_subtopic_follows_its_mapped_parent():
     a = assign_labels([record("c:1", "2026-05-01", "homelab/hindsight"),
                        record("c:2", "2026-05-02", "ai/hindsight/tags")], TopicsFile({}), {})
     assert topics_of(a)["ai/hindsight/tags"] == ("homelab/hindsight/tags", "subtopic")
+
+
+def test_subtopic_follows_its_parent_label_after_its_path_became_ambiguous():
+    # garden/x joined homelab/x by its path; then ai/x, pinned to itself, made the path "x"
+    # ambiguous. garden/x/y still goes where its parent label went.
+    a = assign_labels([record("c:1", "2026-05-01", "homelab/x"),
+                       record("c:2", "2026-05-02", "garden/x"),
+                       record("c:3", "2026-05-03", "ai/x"),
+                       record("c:4", "2026-05-04", "garden/x/y")],
+                      TopicsFile({}), {"ai/x": "ai/x"})
+    assert topics_of(a) == {
+        "homelab/x": ("homelab/x", "new"),
+        "garden/x": ("homelab/x", "path"),
+        "ai/x": ("ai/x", "mapping"),
+        "garden/x/y": ("homelab/x/y", "subtopic"),
+    }
+
+
+def test_composed_subtopic_target_is_made_canonical():
+    # ai/hindsight/tags would go under homelab/hindsight, but topics.toml names
+    # homelab/hindsight/tags an alias of ai/tagging.
+    topics = parse_topics('[topics."ai/tagging"]\naliases = ["homelab/hindsight/tags"]\n')
+    a = assign_labels([record("c:1", "2026-05-01", "homelab/hindsight"),
+                       record("c:2", "2026-05-02", "ai/hindsight/tags")], topics, {})
+    assert topics_of(a)["ai/hindsight/tags"] == ("ai/tagging", "subtopic")
+    assert '"ai/hindsight/tags" = "ai/tagging"' in render_mapping(a).splitlines()
 
 
 def test_implied_parent_is_known_for_the_path_rule():

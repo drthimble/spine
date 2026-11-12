@@ -67,9 +67,9 @@ def parse_topics(text: str, where: str = "_meta/topics.toml") -> TopicsFile:
     """Parse topics.toml: `[topics."id"]` tables with optional `aliases` and `see_also` lists.
     Ids and aliases are normalised; an alias repeated or equal to its own id is kept once, as the
     id. Raises TopicsFileError, the message starting with `where`, on invalid TOML, an unknown
-    key, an id or alias that is no topic path, a value that is no list of strings, or a label
-    that names two topics (an alias at two topics, an alias that is another topic's id, two
-    tables with the same id)."""
+    key, an id or alias that is no topic path, a value that is no list of strings, a label that
+    names two topics (an alias at two topics, an alias that is another topic's id, two tables
+    with the same id), or a subtopic id whose parent is an alias."""
     table = _toml(text, where, "topics").get("topics", {})
     if not isinstance(table, dict) or not all(isinstance(body, dict) for body in table.values()):
         raise TopicsFileError(f"{where}: [topics] must map topic paths to tables")
@@ -96,6 +96,11 @@ def parse_topics(text: str, where: str = "_meta/topics.toml") -> TopicsFile:
             if owner.setdefault(alias, topic_id) != topic_id:
                 raise TopicsFileError(
                     f"{where}: {alias!r} names both {owner[alias]!r} and {topic_id!r}")
+    for topic_id in entries:
+        parent = topic_id.rsplit("/", 1)[0]
+        if topic_id.count("/") == 2 and owner.get(parent, parent) != parent:
+            raise TopicsFileError(f"{where}: {topic_id!r} sits under {parent!r}, which is an "
+                                  f"alias of {owner[parent]!r}")
     return TopicsFile(entries)
 
 
@@ -185,10 +190,10 @@ def assign_labels(chats: Sequence[ChatRecord], topics: TopicsFile,
     already assigned is skipped. Each label goes by the first rule that fits: listed in
     topics.toml; pinned in `mapping` (its target made canonical); naming a known topic; the path
     without the area equal to that of exactly one known topic; for a subtopic whose path without
-    the area fits no known topic, under the topic of its parent (found by the same rules, without
-    an assignment of its own); else a new topic. Known topics are the ids of topics.toml and
-    every target so far, with the parent of a subtopic. Every label must normalise to a topic
-    path."""
+    the area fits no known topic, under the topic of its parent label (its assignment so far, else
+    found by the same rules without an assignment of its own), made canonical; else a new topic.
+    Known topics are the ids of topics.toml and every target so far, with the parent of a
+    subtopic. Every label must normalise to a topic path."""
     known = _Known(topics.entries)
     assignments: dict[str, Assignment] = {}
     for chat in sorted(chats, key=lambda chat: (chat.chat_date, chat.chat_id)):
@@ -196,7 +201,7 @@ def assign_labels(chats: Sequence[ChatRecord], topics: TopicsFile,
             label = normalize_label(raw)
             if label in assignments:
                 continue
-            topic, how = _assign(label, topics, mapping, known)
+            topic, how = _assign(label, topics, mapping, known, assignments)
             assignments[label] = Assignment(label, topic, how, chat.chat_date[:10])
             known.add(topic)
     return assignments
@@ -226,8 +231,8 @@ class _Known:
         self._by_rest.setdefault(topic.split("/", 1)[1], set()).add(topic)
 
 
-def _assign(label: str, topics: TopicsFile, mapping: Mapping[str, str],
-            known: _Known) -> tuple[str, str]:
+def _assign(label: str, topics: TopicsFile, mapping: Mapping[str, str], known: _Known,
+            assignments: Mapping[str, Assignment]) -> tuple[str, str]:
     """The topic of `label` and how it was found (see assign_labels)."""
     found = _match(label, topics, mapping, known)
     if found is not None:
@@ -237,8 +242,12 @@ def _assign(label: str, topics: TopicsFile, mapping: Mapping[str, str],
     # nothing is guessed and the label is a topic of its own.
     if len(segments) == 3 and not known.same_path(label):
         parent = "/".join(segments[:2])
-        parent_found = _match(parent, topics, mapping, known)
-        topic = _under(parent_found[0] if parent_found else parent, segments[2])
+        if parent in assignments:
+            parent_topic = assignments[parent].topic
+        else:
+            parent_found = _match(parent, topics, mapping, known)
+            parent_topic = parent_found[0] if parent_found else parent
+        topic = canonical(_under(parent_topic, segments[2]), topics)
         if topic != label:
             return topic, "subtopic"
     return label, "new"
