@@ -370,7 +370,7 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     assert cfg.sinks["team"].approval == "manual" and cfg.author == "Your Name"
     wiki = cfg.sinks["wiki"]
     assert (wiki.provider, wiki.repo, wiki.chat_template) == (
-        "wiki", str(tmp_path / "wiki"), str(tmp_path / "chat-template.md"))
+        "wiki", str(Path.home() / "wiki"), str(tmp_path / "chat-template.md"))
     assert wiki.wiki_rules == {"promote_chats": 3, "promote_days": 14, "dormant_days": 182,
                                "vocabulary_chats": 2, "merge_overlap": 0.6, "review_limit": 30}
     from spine.wiki.topics import Rules

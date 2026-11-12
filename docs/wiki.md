@@ -82,13 +82,14 @@ were enriched; `mapping.toml` and `topics.toml` place them. To give every chat f
 **your edits to chat files are lost**.
 
 Every run ends with `finish`: it reads `topics.toml`, `mapping.toml` and every chat file, maps
-the labels onto topics, writes `mapping.toml`, `README.md` and `review.md`, and commits `chats/`,
-`README.md`, `_meta/mapping.toml` and `_meta/review.md` — never `topics.toml` or `notes/`, even
-when you staged them; commit those yourself. A run without changes makes no commit: the index and
-`review.md` carry the date of the newest chat, not today's. If `finish` fails, `sync` prints
-`FINISH FAILED: <reason>` and ends with rc 2; a broken `topics.toml` stops it before it writes any
-of the three files. What that run left uncommitted (its chat files) is committed by the next
-run.
+the labels onto topics, writes `mapping.toml`, `README.md` and `review.md`, and commits them with
+the chat files. Only `chats/**/*.md`, `README.md`, `_meta/mapping.toml` and `_meta/review.md` are
+committed: never `topics.toml` or `notes/`, even when you staged them (commit those yourself), and
+no other file below `chats/` (a `.DS_Store`, an editor's swap file). A run without changes makes
+no commit: the index and `review.md` carry the date of the newest chat, not today's. If `finish`
+fails, `sync` prints `FINISH FAILED: <reason>` and ends with rc 2; a broken `topics.toml` or
+`mapping.toml` stops it before it writes any of the three files. What that run left uncommitted
+(its chat files) is committed by the next run.
 
 ## Topics
 
@@ -153,7 +154,9 @@ folded, the single-chat candidates. Do not edit either; correct in `topics.toml`
 ### `_meta/review.md`
 
 A dated view of the wiki as it is now, rebuilt on every run; nothing needs to be ticked off. Each
-section lists the newest entries first, each line with its date, at most `review_limit` lines:
+section shows at most `review_limit` lines, except "Unreadable chat files", which shows all. Most
+sections list the newest entries first, each line with its date; "Merge?" is sorted by the share
+of shared chats and "Unreadable chat files" by path, and their lines carry no date:
 
 - **Promoted** — topics that became topics, on the day they did;
 - **Mapped by path without area** — labels placed by rule 4 (another area, the same path);
@@ -188,7 +191,8 @@ topic of a result `known` when its raw label is an id or an alias of it (see
 `spine enrich` sees; an edit to `topics.toml` counts from the next `spine enrich` on. Without a
 wiki sink there is no vocabulary (`(none yet)`).
 
-A repo that is missing or not the top of a git work tree, or an invalid `topics.toml`, stops
+A wiki sink without `repo`, a repo that is missing or not the top of a git work tree, an invalid
+`topics.toml`, or a broken `_meta/mapping.toml` (which stops the wiki's `finish` too) stops
 `spine enrich` with rc 2 before the first LLM call. A grown vocabulary makes no enrichment stale:
 `spine enrich --all` re-enriches, but the chat files of unchanged chats keep their labels (see
 above for rewriting them).

@@ -121,7 +121,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # [[sink]]
 # name          = "wiki"
 # provider      = "wiki"
-# repo          = "wiki"                  # the wiki's git repo, relative to the config file's directory
+# repo          = "~/wiki"                # the wiki's own git repo, not inside another one; a relative path is below the config file's directory
 # chat_template = "chat-template.md"      # optional: your copy of spine/wiki/templates/chat.md
 # Thresholds of the topic model (the defaults shown):
 # promote_chats    = 3                    # a candidate becomes a topic at this many chats ...
@@ -135,10 +135,11 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # OpenAI-compatible endpoint yields its title, areas, topics, summary and facts. JSON keys and
 # slugs stay English; all prose is written in `language`. `spine enrich` (and `--enrich` on
 # run/ingest/import) enriches with this block; there are no CLI flags for it. With [enrich]
-# configured, a sink that uses or needs the enrichment (Hindsight; any sink with a `tags` filter)
-# waits until a chat's enrichment is current, and a delivery carries the chat's areas as its tags.
-# Leave the whole block out for the non-LLM mode: nothing is enriched (`spine enrich` says so),
-# nothing waits, and a sink with a `tags` filter is a config error.
+# configured, a sink that uses or needs the enrichment (Hindsight; the wiki, which needs the
+# summary and topics; any sink with a `tags` filter) waits until a chat's enrichment is current,
+# and a delivery carries the chat's areas as its tags. Leave the whole block out for the non-LLM
+# mode: nothing is enriched (`spine enrich` says so), nothing waits, and the wiki and a sink with
+# a `tags` filter are a config error.
 # [enrich]
 # base_url = "http://localhost:4000/v1"   # OpenAI-compatible endpoint (a LiteLLM proxy, vLLM, Ollama, ...)
 # model    = "qwen3-32b"                  # the model name the endpoint expects; after a change: `spine enrich --all`, then `spine sync --replay --sink NAME`

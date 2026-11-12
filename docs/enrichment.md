@@ -74,10 +74,11 @@ a recorded command and writes no run record.
 
 With `[enrich]` configured, a sink that uses or needs the enrichment waits until a chat's
 enrichment is current: a Hindsight sink always does (the chat's areas become its Hindsight tags),
-and so does any sink with a `tags` filter (see [Sinks and routing](sinks.md)). **Non-LLM mode**: without
+the wiki sink always does (it needs the summary and the topics; see [The wiki](wiki.md)), and so
+does any sink with a `tags` filter (see [Sinks and routing](sinks.md)). **Non-LLM mode**: without
 `[enrich]` nothing is enriched (`spine enrich` and `--enrich` stop with `no [enrich] in
 spine.toml (non-LLM mode)`, rc 2), nothing waits, Hindsight and the radar get each conversation
-at once without tags, and a sink with a `tags` filter is a config error.
+at once without tags, and the wiki sink and a sink with a `tags` filter are a config error.
 
 The enrichments are derived state, rebuilt by re-enriching, and **not part of `spine export`**:
 after an `import` into a fresh database, run `spine enrich` (or `import --enrich`) again.
