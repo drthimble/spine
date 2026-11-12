@@ -232,7 +232,9 @@ In V2 gilt:
 - Das `topic` jedes Eintrags in `decisions`, `state_changes`, `rejected` und `hard_facts` ist eines
   der Themen des Chats, bei einem Chat ohne Themen `""`; sonst gilt die Antwort als ungültig (seit
   M2).
-- Ein Themenpfad hat höchstens drei Segmente; der Prompt sagt das seit M2 ausdrücklich.
+- Ein neuer Themenpfad hat höchstens drei Segmente; der Prompt sagt das seit M2 ausdrücklich. Seit
+  M3a darf die Anreicherung tiefere Pfade nutzen, aber nur solche aus dem Vokabular (sie entstehen
+  beim Aufteilen, §5.5.1).
 - Zielgröße 1–2k Tokens pro Chat.
 - `known` setzt der Code aus dem Vokabular, nicht das LLM. Es kommt mit dem Vokabular in M2; in M1
   gibt es nur Roh-Labels.
@@ -307,6 +309,9 @@ allen Sinks, die von ihr lesen.
 
 **Ablauf eines Laufs**
 
+Vor dem Lauf holt die Instanz den Stand aus der Forge (`git fetch`, dann `git merge`; seit M3b),
+damit Korrekturen aus Forgejo da sind, bevor etwas geschrieben wird. Dann:
+
 1. `upsert` je ausgeliefertem Chat: Die Chat-Datei `chats/<jahr>/<source>-<kurz-id>.md` wird nur
    geschrieben, wenn es sie noch nicht gibt oder der Fingerprint in ihrem Front Matter nicht mehr zum
    Chat passt, der Chat sich also geändert hat. Sonst bleibt sie unangetastet, auch nach einer neuen
@@ -316,21 +321,24 @@ allen Sinks, die von ihr lesen.
       Einträge in `topics.toml` gewinnen immer.
    2. Roh-Labels auf Themen abbilden. Die Promotion zählt bei jedem Lauf aus den Chat-Dateien; ein
       paar tausend kleine Dateien sind dafür kein Aufwand.
-   3. Betroffene Themenseiten fortschreiben, streng in `chat_date`-Reihenfolge, bei Gleichstand nach
-      SSOT-Offset. (Das betrifft etwa alle 346 Perplexity-Chats, die denselben Zeitstempel
-      `2025-01-01T00:00:00` tragen; sie sind alt, eine Sonderbehandlung braucht es nicht.)
+   3. Betroffene Themenseiten fortschreiben oder neu erzeugen, streng in `chat_date`-Reihenfolge,
+      bei Gleichstand nach `chat_id` (die Wiki kennt keine SSOT-Offsets). (Das betrifft etwa alle
+      346 Perplexity-Chats, die denselben Zeitstempel `2025-01-01T00:00:00` tragen; sie sind alt,
+      eine Sonderbehandlung braucht es nicht.) Zu große Seiten teilt das LLM auf (§5.5.1).
    4. Seiten validieren: Front Matter, Pflichtabschnitte, Links zeigen auf existierende
       Zusammenfassungen. Eine Seite mit totem Quellenlink wird neu erzeugt (§5.5.2).
-   5. Index-Seiten, `_meta/mapping.toml` und `_meta/review.md` aktualisieren.
-   6. Ein Commit pro Lauf, Push über den Forge-Adapter.
+   5. Index-Seiten, `_meta/mapping.toml`, `_meta/review.md`, `SCHEMA.md` und `wiki-schema.toml`
+      aktualisieren.
+   6. Ein Commit pro Lauf, Push über den Forge-Adapter (§5.5.4).
 3. Scheitert `finish`, holt der nächste Lauf nach. Welche Chats schon in eine Seite eingeflossen
-   sind, steht in deren Quellen.
+   sind, steht in deren Quellen: im JSON neben der Seite (`_meta/pages/<thema>.json`, seit M3a),
+   mit dem Fingerprint je Chat.
 
 **Bearbeiten.** Zusammenfassungen werden in Forgejo oder GitLab bearbeitet; die App und `review.md`
 bieten dafür direkte Bearbeiten-Links. Bearbeitetes fließt beim nächsten Fortschreiben oder
 Neuerzeugen gleichberechtigt mit allem anderen ein. Überschrieben wird eine Chat-Datei erst, wenn sich
 der Chat selbst ändert. Wer eine Korrektur sofort auf der Themenseite sehen will, lässt die Seite neu
-erzeugen (ein Befehl). Korrigiert wird an der Quelle, also an der Zusammenfassung oder in
+erzeugen (`spine wiki regen <thema>`). Korrigiert wird an der Quelle, also an der Zusammenfassung oder in
 `topics.toml`. Handänderungen an generierten Seiten gehen beim nächsten Erzeugen verloren; dafür gibt
 es eigene Seiten (§5.5.2).
 
@@ -347,8 +355,10 @@ Vier Schichten wie im Konzept, mit einer Änderung:
    Thema, „siehe auch“-Links. Sie gewinnt immer gegen die automatischen Zuordnungen in
    `_meta/mapping.toml`.
 
-Roh-Labels werden nie verändert. Split, Merge und Umbenennen sind Änderungen am Mapping plus
-Neuerzeugung der betroffenen Seiten.
+Merge und Umbenennen sind Änderungen am Mapping plus Neuerzeugung der betroffenen Seiten. Roh-Labels
+in den Chat-Dateien ändern nur zwei Wege (seit M3a; bis M2 galt „Roh-Labels werden nie verändert“):
+das automatische Aufteilen und der Relabel-Befehl. Die Originale bleiben in der SSOT als
+Zwischenspeicher der Anreicherung.
 
 - **Identität eines Themas:** Die ID ist der kanonische Pfad einschließlich Bereich, etwa
   `homelab/reverse-proxy`. Der Bereich eines Themas ist damit das erste Segment; geändert wird er
@@ -379,50 +389,81 @@ Neuerzeugung der betroffenen Seiten.
 - **Promotion:** Ein Thema bekommt eine Seite ab 3 verschiedenen Chats über mindestens 14 Tage
   (Startwerte, konfigurierbar). Darunter bleibt es Kandidat: gezählt, im Index sichtbar, ohne Seite.
   Ohne Aktivität über 6 Monate wird es `dormant`; die Seite bleibt.
-- **Split:** dieselbe Regel rekursiv; zusätzlich ein Vorschlag im Bericht, wenn eine Seite etwa 4k
-  Tokens überschreitet.
+- **Split:** dieselbe Regel rekursiv. Zusätzlich teilt das LLM eine Seite **automatisch** auf, wenn
+  ihr Inhalt etwa 4k Tokens überschreitet (`split_tokens`; entschieden am 2026-11-12). Ein Aufruf
+  bildet aus den Chats der Seite Gruppen. Gruppen, die nach den Promotion-Regeln keine Seite
+  bekämen, verwirft der Code. In den übrigen Chat-Dateien ersetzt er das Label, das den Chat auf die
+  Seite bringt, durch `<thema>/<slug>`. Die Tiefe ist offen. Ein neuer Versuch folgt erst, wenn die
+  Seite um `promote_chats` Quellen gewachsen ist.
+- **Relabel** (von Hand gestartet, seit M3a): Nach `spine enrich --all` schreibt
+  `spine wiki relabel` die Themen im Front Matter jeder Chat-Datei aus der aktuellen Anreicherung
+  neu. Der bearbeitete Text bleibt.
 - **Merge:** Vorschlag, wenn zwei Seiten einen großen Teil ihrer Quell-Chats teilen, mindestens
   aber 5 (`merge_min_shared`, konfigurierbar; seit dem Tor von M2, weil kleine Themen sonst Rauschen
   erzeugen).
-- Splits und Merges sind anfangs nur Vorschläge in `review.md`. Umgesetzt wird in `topics.toml`.
+- Merges sind nur Vorschläge in `review.md`. Umgesetzt wird in `topics.toml`. Splits macht das LLM
+  selbst (oben); `review.md` zeigt sie, und `topics.toml` korrigiert.
 - **`review.md` ist eine datierte Stand-Ansicht** (entschieden am 2026-11-12). Sie wird bei jedem
   Lauf neu erzeugt; je Abschnitt stehen die neuesten Einträge zuerst, jede Zeile hat ein Datum, und
   die Länge ist gekappt. Nichts muss abgehakt werden, damit die Durchsicht keine Dauerlast wird.
 
 #### 5.5.2 Themenseiten
 
+Eine Themenseite ist eine **Zusammenfassung der Zusammenfassungen** (entschieden am 2026-11-12):
+Chats und ihre Zusammenfassungen überschneiden sich so stark, dass man nicht jede einzeln lesen soll.
+Den Kern bildet Fließtext in Abschnitten nach Gesichtspunkten, die das LLM je Thema wählt. Oben
+stehen ein Überblick, dessen Länge sich nach dem Thema richtet, „Hängt zusammen mit“ und ein
+Inhaltsverzeichnis. Elternseiten verweisen auf ihre Unterseiten nur mit einem Satz und dem Link.
+
 ```markdown
 ---
-type: topic
-topic_id: homelab/reverse-proxy
-title: Reverse Proxy
-area: homelab
-updated: 2026-11-10
-status: active
+type: "topic"
+topic_id: "ai/hermes-agent"
+title: "Hermes Agent"
+description: "Der selbst gehostete Agent auf dem Mini: Betrieb, Gedächtnis, Skills."
+area: "ai"
+parent: null
+status: "active"
+updated: "2026-09-10"
 synthesized: true
-sources: 9
+sources: 89
 sources_since_regen: 3
-parent: homelab
+regenerated: "2026-11-13"
+regen_reason: "new"
 ---
-# Reverse Proxy
+# Hermes Agent
+
+<Überblick, Länge je nach Thema>
+
+89 Chats · 2026-05-27 – 2026-09-10
+
+**Hängt zusammen mit:** [Hindsight](hindsight.md) (14) · [LiteLLM](../homelab/litellm.md) (6)
+
+**Inhalt:** [Aktueller Stand](#aktueller-stand) (6) · [Betrieb](#betrieb) · … · [Quellen](#quellen) (89)
 
 ## Aktueller Stand
-- Caddy ersetzt nginx als Reverse Proxy ([2026-11-10](../../chats/2026/claude-code-1a2b3c4d.md))
+- Hermes läuft als Container auf dem Mini ([2026-08-31](../../chats/2026/hermes-c80d2500.md))
 
-## Geltende Entscheidungen
+## Betrieb                ← Abschnitte nach Gesichtspunkten, vom LLM gewählt, Fließtext
+## Unterthemen            ← je Unterseite: [Titel](…): ein Satz (Zahl der Chats)
+## Entscheidungen
 ## Verworfen
-## Verlauf
-## Unterthemen
-## Siehe auch
-## Quellen
+## Verlauf                ← neueste zuerst
+## Quellen                ← je Chat Datum, Titel, Link (seit M3b mit Bearbeiten-Link)
 ```
 
-Die Überschriften stehen in der konfigurierten Sprache.
+Die Überschriften kommen aus einer Vorlage in der konfigurierten Sprache. Was das LLM schreibt
+(Titel, Beschreibung, Überblick, Stand, Abschnitte, Entscheidungen, Verworfenes, Verlauf), liegt als
+JSON neben der Seite in `_meta/pages/<thema>.json`, zusammen mit den Quellen und dem Fingerprint je
+Chat. Die Markdown-Seite rendert der Code bei jedem Lauf daraus. Verbindungen, Unterseiten,
+Inhaltsverzeichnis und Quellen sind damit immer aktuell, ohne dass das LLM sie bewahren muss.
 
-- **Fortschreiben:** Eingabe sind die aktuelle Seite, die themenrelevanten Teile einer neuen
-  Zusammenfassung (aus der Chat-Datei im Repo) und deren Datum. Regel: Späteres löst Früheres ab,
-  außer es wird ausdrücklich verworfen; Ablösungen kommen in den Verlauf. Jede Aussage im Stand
-  verlinkt ihre Zusammenfassung.
+- **Fortschreiben und Neuerzeugen sind ein Verfahren** (seit M3a): Das LLM bekommt die aktuelle
+  Seite und die nächsten Chat-Dateien in Datumsreihenfolge, so viele, wie in ein Token-Budget
+  passen, und gibt die ganze neue Seite zurück. Neuerzeugen ist dasselbe ab einer leeren Seite über
+  alle Quellen; der Backfill ist der erste Lauf. Regel: Späteres löst Früheres ab, außer es wird
+  ausdrücklich verworfen; Ablösungen kommen in den Verlauf. Jede Aussage zitiert ihre
+  Zusammenfassung; eine Marke auf eine fremde Quelle macht die Antwort ungültig.
 - **Gewolltes Vergessen:** Der Verlauf behält die letzten 10 Einträge ausführlich. Ältere werden
   quartalsweise zu einer datierten Kurzfassung verdichtet.
 - **Neuerzeugung als Prüfung:** Nach 10 neuen Quellen (`sources_since_regen`) oder periodisch wird
@@ -430,57 +471,74 @@ Die Überschriften stehen in der konfigurierten Sprache.
   Abweichung nur im Verlauf: nichts tun. Abweichung im Stand oder bei Entscheidungen: Eintrag in
   `review.md`, der Nutzer entscheidet. Bei dieser Prüfung wird nie automatisch ersetzt.
 - **Wenn sich Quellen nicht nur anhängen:** Fortgeschrieben wird nur im Normalfall, also bei einem
-  neuen Chat, dessen Datum nicht vor der jüngsten Quelle der Seite liegt. In vier Fällen wird die
-  Seite stattdessen aus all ihren Zusammenfassungen in Datumsreihenfolge neu erzeugt und ersetzt:
-  wenn sich ein Chat ändert, der schon eingeflossen ist (fortgesetztes Gespräch); wenn ein älterer
-  Chat nachträglich dazukommt (später Import); wenn ein Quell-Chat gelöscht wurde (toter Link, §5.7);
-  auf ausdrücklichen Befehl. Der Unterschied zur vorigen Fassung steht in `review.md`. Fortschreiben
-  würde in diesen Fällen Aussagen doppeln oder „Späteres löst Früheres ab“ verletzen.
+  neuen Chat, dessen Datum nicht vor der jüngsten Quelle der Seite liegt. Sonst wird die Seite aus
+  all ihren Zusammenfassungen in Datumsreihenfolge neu erzeugt und ersetzt:
+  - ein Chat ändert sich, der schon eingeflossen ist (fortgesetztes Gespräch);
+  - ein älterer Chat kommt nachträglich dazu (später Import);
+  - ein Quell-Chat gehört nicht mehr zur Seite: gelöscht (toter Link, §5.7), umbenannt oder
+    zusammengelegt in `topics.toml`, aufgeteilt oder relabelt;
+  - auf ausdrücklichen Befehl (`spine wiki regen`).
+
+  `review.md` nennt jede neu erzeugte Seite mit Grund; den Unterschied zur vorigen Fassung zeigt
+  die git-Historie der Seite (seit M3b als Link in `review.md`). Fortschreiben würde in diesen
+  Fällen Aussagen doppeln oder „Späteres löst Früheres ab“ verletzen.
+- **Scheitert der LLM-Aufruf einer Seite,** bleibt sie, wie sie war; der Lauf meldet das, und der
+  nächste versucht es erneut.
 - **Eigene Seiten:** Seiten ohne `synthesized: true` fasst die Pipeline nie an. Dort schreibt der
-  Nutzer selbst, was nicht aus der KI stammt und nicht überschrieben werden soll. Verlinkt werden sie
-  über „siehe auch“-Einträge je Thema in `topics.toml`; der Generator hängt sie mechanisch unter
-  „Siehe auch“ an, ohne dass das LLM etwas bewahren muss.
+  Nutzer selbst, was nicht aus der KI stammt und nicht überschrieben werden soll, am besten in
+  `notes/`. Verlinkt werden sie über „siehe auch“-Einträge je Thema in `topics.toml`; der Generator
+  setzt sie mechanisch unter „Hängt zusammen mit“, ohne dass das LLM etwas bewahren muss.
 
 #### 5.5.3 Repo-Layout
 
 ```text
 <wiki-repo>/
-├── README.md              # Index: alle Themen, Status, Aktivität
-├── SCHEMA.md              # Konventionen im Stil der Facts-Wiki
-├── wiki-schema.toml       # Seitentypen topic und chat, für den knowledge-proxy
+├── README.md              # Index: Baum der Seiten je Bereich, Kandidaten
+├── SCHEMA.md              # Konventionen im Stil der Facts-Wiki, schreibt die Pipeline
+├── wiki-schema.toml       # Seitentypen topic und chat, für den knowledge-proxy, schreibt die Pipeline
 ├── _meta/
 │   ├── topics.toml        # von Hand gepflegt, gewinnt immer
 │   ├── mapping.toml       # automatische Zuordnungen, schreibt die Pipeline
-│   └── review.md          # neue Mappings, Kandidaten, Split/Merge, Abweichungen
-├── pages/<bereich>/<thema>.md      # generiert (synthesized: true)
+│   ├── review.md          # neue Mappings, Kandidaten, Merge, geschriebene und aufgeteilte Seiten
+│   └── pages/<thema>.json # Inhalt und Quellen jeder generierten Seite
+├── pages/<bereich>/<thema>[/<unterthema>…].md   # generiert (synthesized: true), Tiefe offen
 ├── notes/…                         # von Hand, nie angefasst
-└── chats/<jahr>/<source>-<kurz-id>.md
+└── chats/<jahr>/README.md, chats/<jahr>/<source>-<kurz-id>.md
 ```
 
 - Das Front Matter jeder Chat-Datei trägt `chat_id`, `source`, `chat_date`, `content_fingerprint`,
   `areas` und die Roh-Labels der Themen. Daraus zählt die Promotion, und daran erkennt `upsert`, ob
-  sich der Chat geändert hat.
+  sich der Chat geändert hat. Ist der Name `<source>-<8 Zeichen>.md` von einem anderen Chat belegt,
+  nimmt der Chat 12 Zeichen, dann die ganze ID.
 - Konventionen der Facts-Wiki: kebab-case, relative Links, Front Matter. Der knowledge-proxy liest das
-  Repo als weitere Quelle vom Typ `wiki` (Trust `conversational`, nur lesen); dafür braucht das Repo
-  eine gültige `wiki-schema.toml`.
+  Repo für Agenten als weitere Quelle vom Typ `wiki` (Trust `conversational`, nur lesen); spine selbst
+  liest nie über den Proxy. Dafür braucht das Repo eine gültige `wiki-schema.toml`, und jede Datei ist
+  von einem `README.md` aus verlinkt.
 
 #### 5.5.4 Forge-Adapter und Schreibmodi
 
 - git über die Kommandozeile (`subprocess`), Forge-API über `urllib`. Registry `FORGES` wie im
   knowledge-proxy (`src/knowledge_proxy/sources/wiki/forge.py`). Erster Adapter: **Forgejo**. GitLab
   folgt in Projekt 2. Jeder Adapter kennt das URL-Schema seiner Bearbeiten-Links.
-- Jede Wiki ist ein `[[sink]]` mit `provider = "wiki"`, Repo-URL, Token-Quelle (Umgebungsvariable oder
-  Datei, wie im knowledge-proxy), Bereichsfilter und zwei Schaltern:
-  - `mode = "direct_write" | "pr_only"` (die Begriffe des knowledge-proxy). **Ohne Angabe erkennt die
-    Instanz den Weg selbst:** Sie fragt die Forge-API, ob ihr Token auf `main` schreiben darf, und
-    pusht dann direkt, sonst stellt sie einen Merge Request bzw. Pull Request. Eine ausdrückliche
-    Angabe gewinnt immer, etwa wenn ein Team Merge Requests will, obwohl Pushen erlaubt wäre. Steht
-    ausdrücklich `direct_write` da und `main` ist geschützt, gibt es eine klare Fehlermeldung statt
-    eines stillen Ausweichens.
-  - `approval = "auto" | "manual"`.
-- In Projekt 1 gibt es nur die eigene Wiki mit `direct_write` und `auto`. Die übrigen Kombinationen
-  sind Projekt 2; die Konfiguration kennt sie trotzdem von Anfang an und weist sie bis dahin mit
-  klarer Meldung ab.
+- Jede Wiki ist ein `[[sink]]` mit `provider = "wiki"`, lokalem Klon, `forge`, `web_url`,
+  Token-Quelle (`token_env` oder `token_file`, wie im knowledge-proxy; einer je Sink, mehrere dürfen
+  denselben nennen), Bereichsfilter und den Schaltern (entschieden am 2026-11-12, Plan
+  `2026-11-12-v2-m3b-forgejo.md`):
+  - `mode = "direct_write" | "pr_only"` (die Begriffe des knowledge-proxy), **vom Nutzer eingestellt,
+    Vorgabe `direct_write`**. Ausprobiert oder per API erkannt wird nichts. `pr_only` pusht auf einen
+    eigenen Zweig `spine/<sink-name>` und stellt einen Pull Request (ein offener wird nur
+    aktualisiert).
+  - **Rückfall:** Ist `direct_write` eingestellt und verweigert Forgejo den Push, weil `main`
+    geschützt ist (die API bestätigt das nach dem Fehlschlag), geht derselbe Stand als Pull Request
+    hinaus. Der Lauf meldet das deutlich. Jeder andere Push-Fehler bleibt ein Fehler.
+  - `approval = "auto" | "manual"` und `maintain_pages` (Vorgabe `true`) sind Schalter **jeder**
+    Wiki. Eigene Wiki und Team-Wiki sind dieselbe Implementierung (§6).
+- Geholt wird vor jedem Lauf per `git merge`, nicht per Rebase: Nach einem Rückfall per Squash
+  gemergte Commits ließen einen Rebase scheitern; ein Merge erkennt die gleichen Änderungen. Ein
+  Konflikt bricht den Merge ab, und die Wiki wird mit klarer Meldung übersprungen.
+- Der Token gelangt nie in eine URL, eine Kommandozeile oder `.git/config`, sondern über die
+  Umgebung als `http.extraHeader` zu git.
+- Bis zum Meilenstein „mehrere Wikis“ (§5.9) gibt es einen Wiki-Sink.
 
 ### 5.6 Nicht-LLM-Modus
 
@@ -569,7 +627,9 @@ allem, Heikles gar nicht erst hineinzulassen: Bereiche lassen sich per Filter au
 | T | Team-Hindsight-Probe, vorgezogen aus Projekt 2 (§6): Freigabe einzelner Chats (`approval = "manual"`, Befehle zum Auflisten und Freigeben), Name des Autors im `context`, Team-Bank mit ganzen Chats; bei Bedarf der OpenWebUI-Pull | Ein nicht freigegebener Chat erreicht die Team-Bank nie; ein freigegebener kommt mit Autor an; der Lösch-Befehl entfernt ihn dort wieder |
 | M1 | Anreicherung ersetzt den Tagger; Lauf zuerst über 30–50 Chats, dann über die letzten zwei Monate | JSON verlässlich; Stichprobe von 50 Zusammenfassungen überzeugt; Label-Verteilung ohne Vokabular als Ausgangswert festgehalten; Kosten gemessen |
 | M2 | Chat-Dateien im Repo, Themen-Mapping, Promotion, `topics.toml`/`mapping.toml`, Index, `review.md`; noch keine Seiten. Danach kann das Team-Hindsight auch nur Zusammenfassungen bekommen | Der Nutzer würde die Themenliste so übernehmen; die Label-Verteilung zeigt, dass sich Themen mit Vokabular einpendeln und der Long Tail beherrschbar bleibt |
-| M3 | Seiten fortschreiben und neu erzeugen, eigene Seiten und „siehe auch“, Validator, Backfill nach `chat_date`, Löschen in der Wiki, Forgejo-Push mit Bearbeiten-Links, Lesen über den knowledge-proxy | Stand stimmt; Quellenlinks führen zum richtigen Chat; eine bearbeitete Zusammenfassung fließt ein und überlebt einen Lauf ohne Chat-Änderung |
+| M3a | Seiten fortschreiben und neu erzeugen (ein Verfahren in Stapeln), eigene Seiten und „siehe auch“, Validator, Backfill nach `chat_date`, automatisches Aufteilen durch das LLM mit offener Tiefe, Relabel, Löschen in der Wiki, Repo lesbar für den knowledge-proxy (`wiki-schema.toml`) | Stand stimmt; Quellenlinks führen zum richtigen Chat; eine bearbeitete Zusammenfassung fließt ein und überlebt einen Lauf ohne Chat-Änderung; `kp validate` ohne Fehler |
+| M3b | Forgejo: Holen per Merge, Push, `mode` (`direct_write`, `pr_only`), Rückfall auf einen Pull Request bei geschütztem `main`, Token je Sink, Bearbeiten-Links; `approval` und `maintain_pages` als Schalter jeder Wiki | Push und Pull Request gegen ein Forgejo-Test-Repo; eine Bearbeitung in Forgejo fließt in die Seite ein; der Rückfall greift |
+| Mehrere Wikis | Mehrere Wiki-Sinks nebeneinander: Heimat der Zusammenfassungen (die eigene Wiki), gemeinsames Vokabular aller Wikis, Wiederholschleife bei gleichzeitigen Pushes; getrennt wird über Bereiche (`tags`) | wird vor dem Bau geplant |
 | M4 | Neuerzeugung als Prüfung, Verdichtung des Verlaufs; läuft schon produktiv (§5.10) | Abweichungen landen nachvollziehbar in `review.md` |
 
 Die größte Sorge, die Themen, prüft das Tor nach M2, sobald die Wiki das Vokabular liefert und noch
@@ -665,16 +725,19 @@ dem Nachschärfen.
 
 Entschieden ist:
 
+- **Eigene Wiki und Team-Wiki sind dieselbe Implementierung** (entschieden am 2026-11-12): derselbe
+  Wiki-Sink, andere Schalter. `mode`, `approval` und `maintain_pages` hat jede Wiki seit M3b.
 - Team-Wikis und die Facts-Wiki sind weitere `[[sink]]`-Ziele mit `approval = "manual"` und
   `mode = "direct_write"` oder `"pr_only"`, je nachdem, was das Projekt erlaubt. Die Facts-Wiki ist ein
   Ziel mit `pr_only`, dessen Inhalt nur harte Fakten sind. Der Sonderweg „Fakten-Vorschläge“ aus dem
   Konzept entfällt.
 - **Geteilt werden einzelne Zusammenfassungen**, und zwar die Dateien aus der eigenen Wiki (§5.5).
   Freigegeben wird pro Chat und Team-Wiki: Der Autor sieht den Text der Zusammenfassung und
-  entscheidet einmal. Die Instanz legt freigegebene
-  Zusammenfassungen im Team-Repo unter einem Ordner pro Autor ab (`chats/<autor>/<jahr>/…`). Diese
-  Dateien kollidieren nie, weil jeder nur seinen eigenen Ordner schreibt. Bei `pr_only` entscheidet
-  danach das Team im Merge Request.
+  entscheidet einmal. Die Instanz legt freigegebene Zusammenfassungen im Team-Repo wie in der eigenen
+  Wiki unter `chats/<jahr>/…` ab, mit `author` im Front Matter. Ein Autor-Ordner entfällt
+  (entschieden am 2026-11-12): Eine Namenskollision weicht auf einen längeren Namen aus (§5.5.3), und
+  welche Dateien einer Instanz gehören, sagt `author`. Bei `pr_only` entscheidet danach das Team im
+  Merge Request.
 - **Freigaben** liegen in der SSOT-Datei der Instanz (privat, nie in einem Team-Repo): was wartet,
   was für welches Ziel freigegeben oder abgelehnt ist. Ein abgelehnter Chat kommt nicht wieder;
   ändert er sich, wird erneut gefragt. Bei `approval = "auto"` entscheidet allein der Bereichsfilter.
@@ -753,9 +816,9 @@ Einlesen kam er nicht zurück. Umgesetzt und entschieden:
   Sprecher-Label in den Turns ist nicht nötig.
 
 Nahtstellen, die Projekt 1 offenhalten muss: Schreibmodi und Freigabe in der Konfiguration jedes
-Sinks (§5.4, §5.5.4); Freigaben pro Chat und Ziel in der SSOT-Datei; Chat-Dateien, die auch unter
-einem Autor-Ordner liegen können; ein Seiten-Generator, der Zusammenfassungen aus allen Ordnern eines
-Repos liest; die Forge-Registry; eine Sprachangabe je Wiki.
+Sinks (§5.4, §5.5.4); Freigaben pro Chat und Ziel in der SSOT-Datei; Chat-Dateien mit `author` im
+Front Matter; ein Seiten-Generator, der alle Chat-Dateien eines Repos liest; die Forge-Registry; eine
+Sprachangabe je Wiki.
 
 ## 7. Projekt 3: Lokale App
 
@@ -849,13 +912,23 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
   Chat, ausdrücklicher Befehl). „Nie automatisch ersetzen“ gilt nur für die Neuerzeugung als Prüfung.
 - Laufprotokoll in der SSOT-Datei; der Zeitplan bleibt bis Projekt 3 extern.
 - Freigaben pro Chat und Ziel in der SSOT-Datei; Sprache je Wiki.
-- Ohne `mode` erkennt die Instanz den Schreibweg über die Forge-API; eine ausdrückliche Angabe gewinnt.
+- ~~Ohne `mode` erkennt die Instanz den Schreibweg über die Forge-API~~: Seit 2026-11-12 stellt der
+  Nutzer `mode` ein (Vorgabe `direct_write`), mit Rückfall auf einen Pull Request bei geschütztem
+  `main` (vom Nutzer so entschieden).
 - Genau eine Instanz pflegt die Seiten einer Team-Wiki (Schalter am `[[sink]]`); die Konfliktschleife
   bleibt nur Sicherheitsnetz.
 - Der Lösch-Befehl entfernt auch die eigene geteilte Zusammenfassung aus Team-Repos.
 - Die eigene Wiki ist die Heimat aller Zusammenfassungen; wer Zusammenfassungen weitergibt, liest sie
   von dort.
 - Hindsight-Sinks bekommen standardmäßig ganze Chats; `content = "summary"` ist die Alternative.
+- Fortschreiben, Neuerzeugen und Backfill einer Seite sind ein Verfahren (Stapel nach Token-Budget);
+  die LLM-Inhalte einer Seite liegen als JSON in `_meta/pages/`, die Markdown-Seite wird jeden Lauf
+  gerendert (2026-11-12, Plan M3a).
+- Neu erzeugt wird eine Seite, wenn ihre Quellen nicht mehr passen; das schließt Umbenennen,
+  Zusammenlegen, Aufteilen und Relabel ein. Gleichstand im Datum entscheidet `chat_id`.
+- Quellen zitiert das LLM über Marken; eine Marke auf eine fremde Quelle macht die Antwort ungültig.
+- Holen per Merge statt Rebase; Rückfall auf einen Pull Request nur bei geschütztem Zweig, von einem
+  festen Zweig `spine/<sink-name>` (2026-11-12, Plan M3b).
 
 ## 10. Risiken und offene Fragen
 
