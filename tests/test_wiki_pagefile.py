@@ -1,0 +1,414 @@
+import dataclasses
+import json
+import re
+import tomllib
+
+import pytest
+
+from spine.wiki.chatfile import parse_front_matter
+from spine.wiki.pagefile import (
+    CITE,
+    DEFAULT_PAGE_TEMPLATE,
+    SCHEMA_MD,
+    WIKI_SCHEMA,
+    Dated,
+    Link,
+    PageContent,
+    PageContext,
+    PageData,
+    PageDataError,
+    PageTemplateError,
+    Rejection,
+    Section,
+    Statement,
+    content_chars,
+    data_path,
+    dump_page_data,
+    load_page_template,
+    page_path,
+    parse_page_data,
+    path_of,
+    ref_of,
+    render_page,
+    slug,
+    template_headings,
+    validate_page,
+)
+from spine.wiki.topics import ChatRecord
+
+WHERE = "_meta/pages/ai/hermes-agent.json"
+
+
+def _record(ref: str, day: str, title: str = "") -> ChatRecord:
+    return ChatRecord(chat_id=f"hermes:{ref[5:]}", path=path_of(ref), title=title,
+                      chat_date=f"{day}T10:00:00Z", labels=("ai/hermes-agent",),
+                      content_fp=f"fp-{ref[5:]}")
+
+
+A = _record("2026/a", "2026-08-31", "Hindsight Memory")
+B = _record("2026/b", "2026-09-06", "Update")
+CHATS = {"2026/a": A, "2026/b": B}
+
+CONTENT = PageContent(
+    title="Hermes Agent",
+    description="Der Agent auf dem Mini.",
+    overview="Hermes läuft auf dem Mini [2026/a] [2026/b].",
+    state=(Statement("Läuft als Container", ("2026/a",)),),
+    sections=(Section("Betrieb", "Docker Compose [2026/b]."),),
+    decisions=(Dated("2026-07-14", "Compose statt Kubernetes", ("2026/a",)),),
+    rejected=(Rejection("Kubernetes", "zu schwer", ("2026/a",)),),
+    history=(Dated("2026-08-31", "Umzug auf den Mini", ("2026/a",)),
+             Dated("2026-09-06", "Update auf 0.9", ("2026/b",))),
+)
+
+
+def _data(topic="ai/hermes-agent", content=CONTENT, **kwargs) -> PageData:
+    fields = dict(topic=topic, content=content, sources={"2026/a": "fp-a", "2026/b": "fp-b"},
+                  regenerated="2026-11-13", reason="new", since_regen=3)
+    return PageData(**{**fields, **kwargs})
+
+
+def _ctx(**kwargs) -> PageContext:
+    fields = dict(status="topic", parent=None, see_also=(), related=(), subtopics=(),
+                  chats=CHATS)
+    return PageContext(**{**fields, **kwargs})
+
+
+def _template() -> str:
+    return load_page_template(DEFAULT_PAGE_TEMPLATE)
+
+
+def _body(text: str) -> str:
+    return text.split("\n---\n", 1)[1]
+
+
+def test_paths_and_refs():
+    assert ref_of("chats/2026/hermes-c80d2500.md") == "2026/hermes-c80d2500"
+    assert path_of("2026/hermes-c80d2500") == "chats/2026/hermes-c80d2500.md"
+    assert page_path("ai/hermes-agent") == "pages/ai/hermes-agent.md"
+    assert data_path("ai/x/y") == "_meta/pages/ai/x/y.json"
+    for path in ("notes/x.md", "chats/2026/sub/x.md", "chats/2026/X.md", "chats/2026/x.txt"):
+        with pytest.raises(ValueError, match="not a chat file"):
+            ref_of(path)
+    assert CITE.findall("a [2026/a] b [2026/x-1][x] [26/a]") == ["2026/a", "2026/x-1"]
+
+
+def test_empty_content_and_content_chars():
+    empty = PageContent.empty("ai/hermes-agent/long-term-memory")
+    assert empty == PageContent("Long Term Memory", "", "", (), (), (), (), ())
+    assert content_chars(empty) == len("Long Term Memory")
+    small = PageContent("ab", "c", "de", (Statement("fgh", ("2026/a",)),), (Section("i", "jk"),),
+                        (Dated("2026-01-02", "l", ("2026/a",)),),
+                        (Rejection("m", "no", ("2026/a",)),), ())
+    # every text field counts, the source refs do not
+    assert content_chars(small) == 2 + 1 + 2 + 3 + 1 + 2 + 10 + 1 + 1 + 2
+
+
+def test_page_data_roundtrip():
+    data = _data(split_checked=12, split_on="2026-11-12", split_into=("ai/hermes-agent/memory",))
+    text = dump_page_data(data)
+    assert text.startswith('{\n "topic": "ai/hermes-agent",\n "content": {\n  "title": ')
+    assert text.endswith("}\n") and not text.endswith("\n\n")
+    assert "läuft" in text
+    parsed = json.loads(text)
+    assert list(parsed) == ["topic", "content", "sources", "regenerated", "reason",
+                            "since_regen", "split_checked", "split_on", "split_into"]
+    assert list(parsed["content"]) == ["title", "description", "overview", "state", "sections",
+                                       "decisions", "rejected", "history"]
+    assert parsed["content"]["history"][0] == {
+        "date": "2026-08-31", "text": "Umzug auf den Mini", "sources": ["2026/a"]}
+    assert parsed["sources"] == {"2026/a": "fp-a", "2026/b": "fp-b"}
+    assert parse_page_data(text, WHERE) == data
+    plain = _data(content=PageContent.empty("ai/hermes-agent"), sources={})
+    assert parse_page_data(dump_page_data(plain), WHERE) == plain
+
+
+def _broken(change) -> str:
+    raw = json.loads(dump_page_data(_data()))
+    change(raw)
+    return json.dumps(raw)
+
+
+@pytest.mark.parametrize("text, problem", [
+    ("{", "not valid JSON"),
+    ("[]", "a JSON object"),
+    (_broken(lambda raw: raw.pop("reason")), "reason"),
+    (_broken(lambda raw: raw.update(extra=1)), "extra"),
+    (_broken(lambda raw: raw["sources"].update(x="fp")), "'x'"),
+    (_broken(lambda raw: raw["content"]["state"][0].update(sources=["x"])), "'x'"),
+    (_broken(lambda raw: raw["content"]["history"][1].update(date="2026-13-01")), "2026-13-01"),
+    (_broken(lambda raw: raw.update(regenerated="20261113")), "20261113"),
+    (_broken(lambda raw: raw.update(since_regen=True)), "since_regen"),
+    (_broken(lambda raw: raw.update(topic="AI Hermes")), "topic"),
+    (_broken(lambda raw: raw["content"].update(title=None)), "title"),
+    (_broken(lambda raw: raw["content"]["sections"][0].pop("text")), "sections[0]"),
+])
+def test_page_data_errors_name_the_file(text, problem):
+    with pytest.raises(PageDataError) as caught:
+        parse_page_data(text, WHERE)
+    message = str(caught.value)
+    assert message.startswith(f"{WHERE}: ")
+    assert problem in message
+
+
+def test_render_front_matter_and_template_order():
+    text = render_page(_data(), _ctx(), _template())
+    front = parse_front_matter(text)
+    assert list(front.items()) == [
+        ("type", "topic"), ("topic_id", "ai/hermes-agent"), ("title", "Hermes Agent"),
+        ("description", "Der Agent auf dem Mini."), ("area", "ai"), ("parent", None),
+        ("status", "active"), ("updated", "2026-09-06"), ("synthesized", True), ("sources", 2),
+        ("sources_since_regen", 3), ("regenerated", "2026-11-13"), ("regen_reason", "new")]
+    assert text.startswith('---\ntype: "topic"\ntopic_id: "ai/hermes-agent"\n')
+    body = _body(text)
+    assert body.startswith("\n# Hermes Agent\n\nHermes läuft auf dem Mini (")
+    assert "\n\n2 Chats · 2026-08-31 – 2026-09-06\n\n" in body
+    order = [body.index(f"\n## {heading}\n") for heading in (
+        "Aktueller Stand", "Betrieb", "Unterthemen", "Entscheidungen", "Verworfen", "Verlauf",
+        "Quellen")]
+    assert order == sorted(order)
+    assert "## Betrieb\n\nDocker Compose ([2026-09-06](../../chats/2026/b.md)).\n" in body
+    assert "\n- 2026-07-14 Compose statt Kubernetes ([2026-08-31](../../chats/2026/a.md))\n" \
+        in body
+    assert "\n- ~~Kubernetes~~: zu schwer ([2026-08-31](../../chats/2026/a.md))\n" in body
+    assert body.endswith("## Quellen\n\n- 2026-09-06 [Update](../../chats/2026/b.md)\n"
+                         "- 2026-08-31 [Hindsight Memory](../../chats/2026/a.md)\n")
+    assert "\n\n\n" not in text
+
+
+def test_front_matter_of_a_dormant_subtopic():
+    text = render_page(_data(topic="ai/hermes-agent/memory"), _ctx(status="dormant"),
+                       _template())
+    front = parse_front_matter(text)
+    assert (front["area"], front["parent"], front["status"]) == ("ai", "ai/hermes-agent",
+                                                                 "dormant")
+
+
+def test_citations_become_links_relative_to_the_page():
+    text = render_page(_data(topic="ai/x/y"), _ctx(), _template())
+    assert ("Hermes läuft auf dem Mini ([2026-08-31](../../../chats/2026/a.md), "
+            "[2026-09-06](../../../chats/2026/b.md)).") in text
+    assert "\n- Läuft als Container ([2026-08-31](../../../chats/2026/a.md))\n" in text
+    # A citation at the start of a line gets no leading blank; adjacent ones form one group.
+    content = dataclasses.replace(CONTENT, overview="[2026/a][2026/b] am Anfang.")
+    text = render_page(_data(content=content), _ctx(), _template())
+    assert ("\n([2026-08-31](../../chats/2026/a.md), [2026-09-06](../../chats/2026/b.md)) "
+            "am Anfang.\n") in text
+    # A run of markers stays within its line: paragraphs are not joined.
+    content = dataclasses.replace(CONTENT, overview="Eins [2026/a]\n\n[2026/b] zwei.")
+    text = render_page(_data(content=content), _ctx(), _template())
+    assert ("\nEins ([2026-08-31](../../chats/2026/a.md))\n\n"
+            "([2026-09-06](../../chats/2026/b.md)) zwei.\n") in text
+
+
+def test_empty_lists_render_a_dash_and_no_sections_render_nothing():
+    data = _data(content=PageContent.empty("ai/hermes-agent"), sources={})
+    text = render_page(data, _ctx(chats={}), _template())
+    body = _body(text)
+    assert body.startswith("\n# Hermes Agent\n\n")
+    assert "\n0 Chats · — – —\n" in body
+    assert "\n**Hängt zusammen mit:** —\n" in body
+    assert "\n## Aktueller Stand\n\n—\n\n## Unterthemen\n\n—\n\n## Entscheidungen\n\n—\n\n" \
+           "## Verworfen\n\n—\n\n## Verlauf\n\n—\n\n## Quellen\n\n—\n" in body
+    assert body.endswith("## Quellen\n\n—\n")
+    assert parse_front_matter(text)["updated"] is None
+
+
+def test_history_is_newest_first():
+    history = (Dated("2026-08-31", "erstens", ("2026/a",)),
+               Dated("2026-09-06", "zweitens", ("2026/b",)),
+               Dated("2026-08-31", "drittens", ("2026/a",)))
+    content = dataclasses.replace(CONTENT, history=history)
+    body = _body(render_page(_data(content=content), _ctx(), _template()))
+    section = body.split("## Verlauf\n\n", 1)[1].split("\n\n", 1)[0]
+    assert [line.split(" (")[0] for line in section.split("\n")] == [
+        "- 2026-09-06 zweitens", "- 2026-08-31 erstens", "- 2026-08-31 drittens"]
+
+
+def test_slug_like_forgejo():
+    seen: dict[str, int] = {}
+    assert slug("Aktueller Stand", seen) == "aktueller-stand"
+    assert slug("Überblick: C++ & Co.", seen) == "überblick-c-co"
+    assert slug("Aktueller  Stand!", seen) == "aktueller-stand-1"
+    assert slug("aktueller stand", seen) == "aktueller-stand-2"
+
+
+def test_contents_lists_headings_with_counts_and_forgejo_anchors():
+    content = dataclasses.replace(
+        CONTENT, sections=(Section("Überblick", "Prosa.\n\n- keine Liste"),
+                           Section("Hermes Agent", "Der Name wiederholt die H1.")))
+    body = _body(render_page(_data(content=content), _ctx(), _template()))
+    assert ("\n**Inhalt:** [Aktueller Stand](#aktueller-stand) (1) · [Überblick](#überblick) · "
+            "[Hermes Agent](#hermes-agent-1) · [Unterthemen](#unterthemen) (0) · "
+            "[Entscheidungen](#entscheidungen) (1) · [Verworfen](#verworfen) (1) · "
+            "[Verlauf](#verlauf) (2) · [Quellen](#quellen) (2)\n") in body
+
+
+def test_related_line_parent_see_also_related_and_subtopics():
+    ctx = _ctx(parent=Link("X", "pages/ai/x.md"),
+               see_also=(Link("Notiz", "notes/hermes.md"),
+                         Link("LiteLLM", "pages/homelab/litellm.md")),
+               related=(Link("Hindsight", "pages/ai/hindsight.md", "(14)"),
+                        Link("Docker Hosts", "pages/homelab/docker hosts.md", "(2)")),
+               subtopics=(Link("Gedächtnis", "pages/ai/x/y/memory.md",
+                               "Wie Hermes sich erinnert. (5)"),
+                          Link("Skills", "pages/ai/x/y/skills.md", "Fähigkeiten. (3)")))
+    body = _body(render_page(_data(topic="ai/x/y"), ctx, _template()))
+    assert ("\n**Hängt zusammen mit:** ↑ [X](../x.md) · [Notiz](../../../notes/hermes.md) · "
+            "[LiteLLM](../../homelab/litellm.md) · [Hindsight](../hindsight.md) (14) · "
+            "[Docker Hosts](../../homelab/docker%20hosts.md) (2)\n") in body
+    assert ("\n## Unterthemen\n\n- [Gedächtnis](y/memory.md): Wie Hermes sich erinnert. (5)\n"
+            "- [Skills](y/skills.md): Fähigkeiten. (3)\n") in body
+
+
+def test_link_without_path_is_plain_text():
+    ctx = _ctx(parent=Link("Elter", None), related=(Link("Fremd", None, "(3)"),),
+               subtopics=(Link("Skills", None, "Fähigkeiten. (3)"),),
+               see_also=(Link("A [b] <c> `d` \\e", "notes/x.md"),))
+    body = _body(render_page(_data(), ctx, _template()))
+    assert ("\n**Hängt zusammen mit:** ↑ Elter · [A \\[b\\] \\<c\\> \\`d\\` \\\\e]"
+            "(../../notes/x.md) · Fremd (3)\n") in body
+    assert "\n## Unterthemen\n\n- Skills: Fähigkeiten. (3)\n" in body
+
+
+def test_dollar_signs_in_llm_text_survive_rendering():
+    content = dataclasses.replace(
+        CONTENT, overview="Kostet $5, siehe $title und ${sources} [2026/a].",
+        sections=(Section("Kosten in $", "Mehr als $$10 $state."),))
+    body = _body(render_page(_data(content=content), _ctx(), _template()))
+    assert "\nKostet $5, siehe $title und ${sources} ([2026-08-31](../../chats/2026/a.md)).\n" \
+        in body
+    assert "\n## Kosten in $\n\nMehr als $$10 $state.\n" in body
+    assert "[Kosten in $](#kosten-in) · " in body
+
+
+def test_page_template_errors(tmp_path):
+    path = tmp_path / "page.md"
+    allowed = ("$title, $overview, $chat_count, $first, $last, $related, $contents, $state, "
+               "$sections, $subtopics, $decisions, $rejected, $history, $sources")
+    path.write_text("$overview $state $sections $sources $foo $bar\n", encoding="utf-8")
+    with pytest.raises(PageTemplateError, match=re.escape(
+            f"{path}: unknown placeholder(s): $bar, $foo; allowed: {allowed}")):
+        load_page_template(path)
+    path.write_text("$overview $state $sections\n", encoding="utf-8")
+    with pytest.raises(PageTemplateError, match=re.escape(f"{path}: $sources is missing")):
+        load_page_template(path)
+    path.write_text("$overview $sources\n", encoding="utf-8")
+    with pytest.raises(PageTemplateError, match=re.escape(f"{path}: $state is missing")):
+        load_page_template(path)
+    path.write_text("$overview $state $sections $sources costs $ 5\n", encoding="utf-8")
+    with pytest.raises(PageTemplateError, match=re.escape(
+            f"{path}: invalid placeholder (use $overview, $state, …; $$ for a literal $)")):
+        load_page_template(path)
+    path.write_text("${overview} $state $sections $sources $$5 {x}\n", encoding="utf-8")
+    assert load_page_template(path) == "${overview} $state $sections $sources $$5 {x}\n"
+
+
+def test_template_headings_are_the_literal_h2_lines():
+    assert template_headings(_template()) == (
+        "Aktueller Stand", "Unterthemen", "Entscheidungen", "Verworfen", "Verlauf", "Quellen")
+    assert template_headings("# $title\n## A\n### B\n##C\n## Kosten in $$\n $sections\n") == (
+        "A", "Kosten in $")
+
+
+PAGE = "pages/ai/hermes-agent.md"
+FRONT = '---\ntype: "topic"\ntitle: "T"\nsynthesized: true\n---\n'
+
+
+def test_validate_page_finds_missing_heading_dead_link_and_bad_anchor():
+    text = FRONT + (
+        "# T\n\n"
+        "[ok](../../chats/2026/a.md) [dead](../../chats/2026/zzz.md) [web](https://x.y/z) "
+        "`[code](nowhere.md)` [mail](mailto:a@b.c) [up](../../../outside.md)\n\n"
+        "[top](#aktueller-stand) [repeat](#aktueller-stand-1) [bad](#nope) "
+        "[file anchor](../../chats/2026/a.md#x)\n\n"
+        "## Aktueller Stand\n\n- x\n\n## Aktueller Stand\n\n- y\n\n"
+        "```\n## Quellen\n```\n")
+    exists = {"chats/2026/a.md"}.__contains__
+    findings = validate_page(text, ("Aktueller Stand", "Quellen"), exists, PAGE)
+    assert findings == [
+        "heading '## Aktueller Stand' occurs 2 times, want once",
+        "heading '## Quellen' occurs 0 times, want once",
+        "link target missing: chats/2026/zzz.md",
+        "link leaves the repository: ../../../outside.md",
+        "anchor #nope not found",
+    ]
+
+
+def test_validate_page_wants_one_h1_first():
+    exists = {"x"}.__contains__
+    assert validate_page(FRONT + "# T\n\n## A\n", ("A",), exists, PAGE) == []
+    assert validate_page(FRONT + "## A\n\n# T\n", ("A",), exists, PAGE) == [
+        "the H1 is not the first heading"]
+    assert validate_page(FRONT + "# T\n\n# U\n\n## A\n", ("A",), exists, PAGE) == [
+        "expected exactly one H1, found 2"]
+    assert validate_page(FRONT + "## A\n", ("A",), exists, PAGE) == [
+        "expected exactly one H1, found 0"]
+    assert validate_page("# T\n", (), exists, PAGE) == [
+        "no front matter (a line --- at the top, closed by another ---)"]
+    other = '---\ntype: "chat"\nsynthesized: false\n---\n# T\n'
+    assert validate_page(other, (), exists, PAGE) == [
+        "type is 'chat', want 'topic'", "synthesized is False, want true"]
+    assert validate_page('---\ntitle: "T"\n---\n# T\n', (), exists, PAGE) == [
+        "type is None, want 'topic'", "synthesized is None, want true"]
+
+
+def _exists(*paths):
+    return {*paths, A.path, B.path}.__contains__
+
+
+def test_rendered_page_is_valid():
+    content = dataclasses.replace(
+        CONTENT, sections=(Section("Hermes Agent", "Wie die H1."), *CONTENT.sections))
+    ctx = _ctx(parent=Link("X", "pages/ai/x.md"), see_also=(Link("Notiz", "notes/n.md"),),
+               related=(Link("Hindsight", "pages/ai/hindsight.md", "(4)"),),
+               subtopics=(Link("Gedächtnis", "pages/ai/x/y/memory.md", "Satz. (5)"),))
+    template = _template()
+    text = render_page(_data(topic="ai/x/y", content=content), ctx, template)
+    exists = _exists("pages/ai/x.md", "notes/n.md", "pages/ai/hindsight.md",
+                     "pages/ai/x/y/memory.md")
+    assert validate_page(text, template_headings(template), exists, page_path("ai/x/y")) == []
+    empty = _data(content=PageContent.empty("ai/hermes-agent"), sources={})
+    text = render_page(empty, _ctx(chats={}), template)
+    assert validate_page(text, template_headings(template), _exists(),
+                         page_path("ai/hermes-agent")) == []
+
+
+def test_cited_ref_without_record_renders_and_is_reported():
+    content = dataclasses.replace(CONTENT, overview="Neu [2026/zzz] und alt [2026/a].")
+    data = _data(content=content, sources={"2026/a": "fp-a", "2026/zzz": "fp-z"})
+    text = render_page(data, _ctx(), _template())
+    assert ("Neu ([2026/zzz](../../chats/2026/zzz.md)) und alt "
+            "([2026-08-31](../../chats/2026/a.md)).") in text
+    # The page counts the source without a record in the front matter, but has no date for it.
+    front = parse_front_matter(text)
+    assert (front["sources"], front["updated"]) == (2, "2026-08-31")
+    assert "\n1 Chats · 2026-08-31 – 2026-08-31\n" in text
+    assert text.endswith("- 2026-08-31 [Hindsight Memory](../../chats/2026/a.md)\n"
+                         "- [2026/zzz](../../chats/2026/zzz.md)\n")
+    findings = validate_page(text, template_headings(_template()), _exists(),
+                             page_path("ai/hermes-agent"))
+    assert findings == ["link target missing: chats/2026/zzz.md"]
+
+
+def test_chat_title_falls_back_to_the_ref_in_sources():
+    untitled = dataclasses.replace(A, title="  ")
+    text = render_page(_data(), _ctx(chats={"2026/a": untitled, "2026/b": B}), _template())
+    assert "\n- 2026-08-31 [2026/a](../../chats/2026/a.md)\n" in text
+
+
+def test_shipped_schema_files_parse():
+    schema = tomllib.loads(WIKI_SCHEMA.read_text(encoding="utf-8"))
+    assert schema["base"] == 1
+    assert schema["ignore"] == ["_meta/**", "SCHEMA.md", "notes/**"]
+    assert schema["types"]["chat"]["paths"] == ["chats/*/*.md"]
+    assert schema["types"]["chat"]["frontmatter"]["required"] == [
+        "type", "chat_id", "source", "chat_date", "content_fingerprint", "topics"]
+    assert schema["types"]["topic"] == {
+        "paths": ["pages/**/*.md"],
+        "frontmatter": {"required": ["type", "title"],
+                        "properties": {"type": {"const": "topic"}}}}
+    text = SCHEMA_MD.read_text(encoding="utf-8")
+    assert text.startswith("# ")
+    for word in ("notes/", "topics.toml", "pages/", "chats/", "[2026/"):
+        assert word in text

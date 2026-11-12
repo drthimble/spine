@@ -1,0 +1,581 @@
+"""Topic pages of the wiki (spec §5.5.2): the page data the LLM writes
+(`_meta/pages/<topic>.json`), the page template, the Markdown page `pages/<topic>.md` rendered
+from both on every run, and the check of a rendered page. Nothing here writes a file or calls the
+LLM.
+
+Page data cites its sources with markers like `[2026/hermes-c80d2500]`: a ref, the path of the
+chat file without `chats/` and `.md`. Rendering turns every run of markers into links named by
+the chat's date. Heading anchors are built as Forgejo and the knowledge-proxy build them."""
+from __future__ import annotations
+
+import json
+import posixpath
+import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import asdict, dataclass, fields
+from datetime import date
+from itertools import count
+from pathlib import Path
+from string import Template
+from urllib.parse import quote, unquote
+
+from spine.enrich.schema import TOPIC_PATH
+from spine.wiki.chatfile import FrontMatterError, parse_front_matter
+from spine.wiki.topics import ChatRecord, ancestors
+
+_TEMPLATES = Path(__file__).parent / "templates"
+DEFAULT_PAGE_TEMPLATE = _TEMPLATES / "page.md"
+# Both are copied into the wiki repo as they are.
+SCHEMA_MD = _TEMPLATES / "SCHEMA.md"
+WIKI_SCHEMA = _TEMPLATES / "wiki-schema.toml"
+
+# A ref: the year, `/`, the name of the chat file without `.md` (chat_paths makes such names).
+REF = r"\d{4}/[a-z0-9][a-z0-9-]*"
+# A source marker in a text of the page data.
+CITE = re.compile(rf"\[({REF})\]")
+# A run of markers on one line, separated by nothing but blanks, with the blanks before it.
+_RUN = re.compile(rf"[ \t]*\[{REF}\](?:[ \t]*\[{REF}\])*")
+_CHAT_FILE = re.compile(rf"chats/({REF})\.md")
+_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+# The placeholders of a page template, in the order of the shipped one, and the required ones.
+_PLACEHOLDERS = ("title", "overview", "chat_count", "first", "last", "related", "contents",
+                 "state", "sections", "subtopics", "decisions", "rejected", "history", "sources")
+_REQUIRED = ("overview", "state", "sections", "sources")
+# An empty list, an empty related line, an unknown date.
+_NONE = "—"
+# Topic.status -> the page's status.
+_STATUS = {"topic": "active"}
+
+# Markdown as the knowledge-proxy reads it: an ATX heading (a closing run of `#` needs a blank
+# before it), a line that opens or closes a code block, a code span, a link's destination.
+_HEADING = re.compile(r"(#{1,6})\s+(.+?)(?:\s+#+)?\s*")
+_FENCE = re.compile(r"\s{0,3}(```|~~~)")
+_CODE_SPAN = re.compile(r"(?<!\\)`[^`]*`")
+_LINK = re.compile(r"(?<!\\)\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+
+
+class PageDataError(ValueError):
+    """Raised on page data that cannot be read; the message starts with the file."""
+
+
+class PageTemplateError(ValueError):
+    """Raised on a page template whose placeholders are wrong (not on an unreadable file)."""
+
+
+@dataclass(frozen=True)
+class Statement:
+    text: str
+    sources: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Dated:
+    date: str
+    text: str
+    sources: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Rejection:
+    option: str
+    reason: str
+    sources: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Section:
+    heading: str
+    text: str
+
+
+@dataclass(frozen=True)
+class PageContent:
+    """What the LLM writes for a page. `sources` of an entry and markers in any text are refs."""
+    title: str
+    description: str
+    overview: str
+    state: tuple[Statement, ...]
+    sections: tuple[Section, ...]
+    decisions: tuple[Dated, ...]
+    rejected: tuple[Rejection, ...]
+    history: tuple[Dated, ...]
+
+    @classmethod
+    def empty(cls, topic_id: str) -> PageContent:
+        """A page without content, titled by the last segment of `topic_id` (`-` made a blank,
+        every word capitalised)."""
+        words = topic_id.rsplit("/", 1)[-1].split("-")
+        return cls(" ".join(word[:1].upper() + word[1:] for word in words), "", "",
+                   (), (), (), (), ())
+
+
+@dataclass(frozen=True)
+class PageData:
+    """The page data file: the content, the sources folded into it (ref -> the chat's content
+    fingerprint), when and why the page was last built from scratch, the chats folded since, and
+    the state of splitting it (the source count at the last check, the day and the subtopics of
+    the last split)."""
+    topic: str
+    content: PageContent
+    sources: dict[str, str]
+    regenerated: str
+    reason: str
+    since_regen: int
+    split_checked: int | None = None
+    split_on: str | None = None
+    split_into: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Link:
+    """A link on a page: `path` relative to the repo, or None for plain text without a link.
+    `note` follows the link: after a blank under related topics (`(14)`), after `: ` in the
+    list of subtopics (`One sentence. (5)`)."""
+    title: str
+    path: str | None
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class PageContext:
+    """What a page shows besides its data: the topic's status from the model (`topic` or
+    `dormant`), the parent topic, the `see_also` entries, related topics, subtopics, and the
+    record of every source by ref."""
+    status: str
+    parent: Link | None
+    see_also: tuple[Link, ...]
+    related: tuple[Link, ...]
+    subtopics: tuple[Link, ...]
+    chats: Mapping[str, ChatRecord]
+
+
+def ref_of(path: str) -> str:
+    """The ref of a chat file: `"chats/2026/x.md"` -> `"2026/x"`. Raises ValueError on a path
+    that is no chat file `chats/<year>/<name>.md` with a name like chat_paths makes."""
+    match = _CHAT_FILE.fullmatch(path)
+    if match is None:
+        raise ValueError(f"{path!r} is not a chat file chats/<year>/<name>.md")
+    return match.group(1)
+
+
+def path_of(ref: str) -> str:
+    """The chat file of a ref, relative to the repo."""
+    return f"chats/{ref}.md"
+
+
+def page_path(topic_id: str) -> str:
+    return f"pages/{topic_id}.md"
+
+
+def data_path(topic_id: str) -> str:
+    return f"_meta/pages/{topic_id}.json"
+
+
+def dump_page_data(data: PageData) -> str:
+    """The page data file: JSON, the keys in the order of the fields, one line end at the end."""
+    return json.dumps(asdict(data), ensure_ascii=False, indent=1) + "\n"
+
+
+def parse_page_data(text: str, where: str) -> PageData:
+    """Read a page data file (as dump_page_data writes it; the split keys may be missing).
+    Raises PageDataError, the message starting with `where` and naming the key, on invalid JSON,
+    a missing or unknown key, a value of the wrong type, a ref that is no `REF`, a topic that is
+    no topic path, or a date that is no `YYYY-MM-DD`."""
+    try:
+        raw = json.loads(text)
+    except ValueError as exc:
+        raise PageDataError(f"{where}: not valid JSON ({exc})") from None
+    try:
+        return _page_data(raw)
+    except _Invalid as exc:
+        raise PageDataError(f"{where}: {exc}") from None
+
+
+def content_chars(content: PageContent) -> int:
+    """The length of all texts of `content` (dates included, refs not): the measure of its size
+    for splitting."""
+    texts = [content.title, content.description, content.overview]
+    texts += [s.text for s in content.state]
+    texts += [part for s in content.sections for part in (s.heading, s.text)]
+    texts += [part for d in content.decisions + content.history for part in (d.date, d.text)]
+    texts += [part for r in content.rejected for part in (r.option, r.reason)]
+    return sum(map(len, texts))
+
+
+def load_page_template(path) -> str:
+    """Read a page template (UTF-8) and check its string.Template placeholders: `$title`,
+    `$overview`, `$chat_count`, `$first`, `$last`, `$related`, `$contents`, `$state`,
+    `$sections`, `$subtopics`, `$decisions`, `$rejected`, `$history` and `$sources` (or
+    `${title}` ...) are allowed; `$overview`, `$state`, `$sections` and `$sources` must be used;
+    `$$` is a literal `$`. Returns the text as written. Raises PageTemplateError on a `$` that
+    starts no placeholder, an unknown placeholder or a missing required one; OSError and
+    UnicodeDecodeError from reading the file propagate as-is."""
+    template = Template(Path(path).read_text(encoding="utf-8"))
+    if not template.is_valid():
+        raise PageTemplateError(
+            f"{path}: invalid placeholder (use $overview, $state, …; $$ for a literal $)")
+    found = set(template.get_identifiers())
+    unknown = sorted(f"${name}" for name in found - set(_PLACEHOLDERS))
+    if unknown:
+        names = ", ".join(unknown)
+        allowed = ", ".join(f"${name}" for name in _PLACEHOLDERS)
+        raise PageTemplateError(f"{path}: unknown placeholder(s): {names}; allowed: {allowed}")
+    for name in _REQUIRED:
+        if name not in found:
+            raise PageTemplateError(f"{path}: ${name} is missing")
+    return template.template
+
+
+def template_headings(template: str) -> tuple[str, ...]:
+    """The text of every `## …` line of `template` (`$$` read as `$`), in order: the headings
+    every page has once. A placeholder in such a line is taken literally, so it fails
+    validate_page; keep placeholders out of `## ` lines."""
+    headings = (_HEADING.fullmatch(line) for line in template.split("\n"))
+    return tuple(match.group(2).replace("$$", "$") for match in headings
+                 if match and match.group(1) == "##")
+
+
+def slug(heading: str, seen: dict[str, int]) -> str:
+    """The anchor of `heading` as Forgejo and the knowledge-proxy make it: its word characters
+    joined by `-`, lowercase. `seen` counts the anchors of the page's headings so far (H1
+    included, in order) and is updated; a repeat gets `-1`, `-2`, …"""
+    base = "-".join(re.findall(r"\w+", heading)).lower()
+    n = seen.get(base, 0)
+    seen[base] = n + 1
+    return f"{base}-{n}" if n else base
+
+
+def render_page(data: PageData, ctx: PageContext, template: str) -> str:
+    """The page of `data`: the front matter, a blank line, then `template` (a checked page
+    template text) filled in once, `$contents` last (a second pass over the LLM's text would
+    replace `$title` in it). Markers become links relative to the page, named by the chat's date
+    (or the ref, linked to path_of(ref), for a ref without a record in `ctx.chats`). Lists are one
+    line per entry, `—` when empty; the history is newest first; three or more line ends become
+    two, and the page ends with one."""
+    at = posixpath.dirname(page_path(data.topic))
+    content = data.content
+    records = sorted(((ref, ctx.chats[ref]) for ref in data.sources if ref in ctx.chats),
+                     key=lambda pair: (pair[1].chat_date, pair[1].chat_id))
+    days = [record.chat_date[:10] for _, record in records]
+    front = {"type": "topic", "topic_id": data.topic, "title": content.title,
+             "description": content.description, "area": data.topic.split("/")[0],
+             "parent": next(iter(ancestors(data.topic)), None),
+             "status": _STATUS.get(ctx.status, ctx.status), "updated": max(days, default=None),
+             "synthesized": True, "sources": len(data.sources),
+             "sources_since_regen": data.since_regen, "regenerated": data.regenerated,
+             "regen_reason": data.reason}
+    head = "".join(f"{key}: {json.dumps(value, ensure_ascii=False)}\n"
+                   for key, value in front.items())
+
+    def cites(refs: Iterable[str]) -> str:
+        links = (f"[{_escape(ctx.chats[ref].chat_date[:10] if ref in ctx.chats else ref)}]"
+                 f"({_href(path_of(ref), at)})" for ref in refs)
+        return f"({', '.join(links)})"
+
+    def cite(text: str) -> str:
+        def run(match: re.Match) -> str:
+            start = match.start()
+            lead = " " if start and text[start - 1] != "\n" else ""
+            return lead + cites(CITE.findall(match.group()))
+        return _RUN.sub(run, text)
+
+    def item(text: str, sources: tuple[str, ...]) -> str:
+        line = cite(_one_line(text))
+        return f"{line} {cites(sources)}" if sources else line
+
+    related = ([f"↑ {_link(ctx.parent, at, ' ')}"] if ctx.parent else []) + [
+        _link(link, at, " ") for link in ctx.see_also + ctx.related]
+    newest = sorted(content.history, key=lambda d: d.date, reverse=True)
+    sources = [f"- {record.chat_date[:10]} [{_escape(record.title) or ref}]"
+               f"({_href(path_of(ref), at)})" for ref, record in reversed(records)]
+    sources += [f"- [{ref}]({_href(path_of(ref), at)})"
+                for ref in data.sources if ref not in ctx.chats]
+    values = {
+        "title": _one_line(content.title),
+        "overview": cite(content.overview),
+        "chat_count": str(len(records)),
+        "first": days[0] if days else _NONE,
+        "last": days[-1] if days else _NONE,
+        "related": " · ".join(related) or _NONE,
+        "state": _lines(f"- {item(s.text, s.sources)}" for s in content.state),
+        "sections": "\n\n".join(f"## {_one_line(s.heading)}\n\n{cite(s.text)}"
+                                for s in content.sections),
+        "subtopics": _lines(f"- {_link(link, at, ': ')}" for link in ctx.subtopics),
+        "decisions": _lines(f"- {d.date} {item(d.text, d.sources)}" for d in content.decisions),
+        "rejected": _lines(f"- {_struck(r.option)}: {item(r.reason, r.sources)}"
+                           for r in content.rejected),
+        "history": _lines(f"- {d.date} {item(d.text, d.sources)}" for d in newest),
+        "sources": _lines(sources),
+    }
+    mark = _mark(template, *values.values())
+    body = Template(template).substitute(values, contents=mark)
+    body = body.replace(mark, _contents(body))
+    text = re.sub(r"\n{3,}", "\n\n", f"---\n{head}---\n\n{body}")
+    return text.rstrip("\n") + "\n"
+
+
+def validate_page(text: str, headings: Sequence[str], exists: Callable[[str], bool],
+                  page: str) -> list[str]:
+    """The findings on the rendered page `text` at `page` (its path relative to the repo); none
+    means valid: no front matter, `type` other than `topic`, `synthesized` other than true; not
+    exactly one H1, or an H1 that is not the first heading; a heading of `headings` that is not
+    exactly once a `## ` line; a relative link that leaves the repo or whose target (relative to
+    the repo) `exists` does not know; an anchor `#…` that no heading of the page makes. Links
+    with a scheme (`https:` …) and anchors into other files are not checked."""
+    findings = []
+    try:
+        front = parse_front_matter(text)
+    except FrontMatterError as exc:
+        findings.append(str(exc))
+    else:
+        if front.get("type") != "topic":
+            findings.append(f"type is {front.get('type')!r}, want 'topic'")
+        if front.get("synthesized") is not True:
+            findings.append(f"synthesized is {front.get('synthesized')!r}, want true")
+    body = _body(text)
+    outline = _outline(body)
+    levels = [level for level, _, _ in outline]
+    if levels.count(1) != 1:
+        findings.append(f"expected exactly one H1, found {levels.count(1)}")
+    elif levels[0] != 1:
+        findings.append("the H1 is not the first heading")
+    second = [heading for level, heading, _ in outline if level == 2]
+    findings += [f"heading '## {heading}' occurs {second.count(heading)} times, want once"
+                 for heading in headings if second.count(heading) != 1]
+    seen: dict[str, int] = {}
+    anchors = {slug(heading, seen) for _, heading, _ in outline}
+    for href in _hrefs(body):
+        if _SCHEME.match(href) or href.startswith("//"):
+            continue
+        raw, _, anchor = href.partition("#")
+        raw = unquote(raw.partition("?")[0])
+        if not raw:
+            if anchor and unquote(anchor) not in anchors:
+                findings.append(f"anchor #{anchor} not found")
+            continue
+        base = "" if raw.startswith("/") else posixpath.dirname(page)
+        path = posixpath.normpath(posixpath.join(base, raw.lstrip("/")))
+        if path == ".." or path.startswith("../"):
+            findings.append(f"link leaves the repository: {href}")
+        elif not exists(path):
+            findings.append(f"link target missing: {path}")
+    return list(dict.fromkeys(findings))
+
+
+class _Invalid(Exception):
+    """A problem in page data, the message naming the key."""
+
+
+def _page_data(raw) -> PageData:
+    split = ("split_checked", "split_on", "split_into")
+    obj = _object(raw, "", ("topic", "content", "sources", "regenerated", "reason",
+                            "since_regen"), split)
+    sources = obj["sources"]
+    if not isinstance(sources, dict):
+        raise _Invalid("sources: must be an object (ref -> content fingerprint)")
+    for ref, fingerprint in sources.items():
+        _ref(ref, "sources")
+        _str(fingerprint, f"sources[{ref!r}]")
+    checked = obj.get("split_checked")
+    if checked is not None:
+        _count(checked, "split_checked")
+    split_on = obj.get("split_on")
+    if split_on is not None:
+        _date(split_on, "split_on")
+    into = obj.get("split_into", [])
+    return PageData(
+        topic=_topic(obj["topic"], "topic"), content=_content(obj["content"]),
+        sources=dict(sources), regenerated=_date(obj["regenerated"], "regenerated"),
+        reason=_str(obj["reason"], "reason"), since_regen=_count(obj["since_regen"], "since_regen"),
+        split_checked=checked, split_on=split_on,
+        split_into=_list(into, "split_into", _topic))
+
+
+def _content(raw) -> PageContent:
+    at = "content"
+    obj = _object(raw, at, ("title", "description", "overview", "state", "sections",
+                            "decisions", "rejected", "history"))
+    return PageContent(
+        title=_str(obj["title"], f"{at}.title"),
+        description=_str(obj["description"], f"{at}.description"),
+        overview=_str(obj["overview"], f"{at}.overview"),
+        state=_list(obj["state"], f"{at}.state", _entry_of(Statement)),
+        sections=_list(obj["sections"], f"{at}.sections", _entry_of(Section)),
+        decisions=_list(obj["decisions"], f"{at}.decisions", _entry_of(Dated)),
+        rejected=_list(obj["rejected"], f"{at}.rejected", _entry_of(Rejection)),
+        history=_list(obj["history"], f"{at}.history", _entry_of(Dated)))
+
+
+def _entry_of(cls) -> Callable:
+    """A reader of one list entry of `cls`: an object with exactly its fields, each checked."""
+    def read(raw, at: str):
+        names = tuple(field.name for field in fields(cls))
+        obj = _object(raw, at, names)
+        return cls(**{name: _FIELDS[name](obj[name], f"{at}.{name}") for name in names})
+    return read
+
+
+def _object(raw, at: str, keys: Sequence[str], optional: Sequence[str] = ()) -> dict:
+    where = at or "the file"
+    if not isinstance(raw, dict):
+        raise _Invalid(f"{where}: must be a JSON object")
+    missing = [key for key in keys if key not in raw]
+    if missing:
+        raise _Invalid(f"{_key(at, missing[0])}: missing")
+    unknown = sorted(set(raw) - set(keys) - set(optional))
+    if unknown:
+        raise _Invalid(f"{where}: unknown key(s): {', '.join(unknown)}")
+    return raw
+
+
+def _key(at: str, key: str) -> str:
+    return f"{at}.{key}" if at else key
+
+
+def _list(raw, at: str, read: Callable) -> tuple:
+    if not isinstance(raw, list):
+        raise _Invalid(f"{at}: must be a list")
+    return tuple(read(entry, f"{at}[{i}]") for i, entry in enumerate(raw))
+
+
+def _str(raw, at: str) -> str:
+    if not isinstance(raw, str):
+        raise _Invalid(f"{at}: must be a string")
+    return raw
+
+
+def _count(raw, at: str) -> int:
+    if not isinstance(raw, int) or isinstance(raw, bool) or raw < 0:
+        raise _Invalid(f"{at}: must be a whole number >= 0")
+    return raw
+
+
+def _date(raw, at: str) -> str:
+    try:
+        if _DATE.fullmatch(_str(raw, at)):
+            date.fromisoformat(raw)
+            return raw
+    except ValueError:
+        pass
+    raise _Invalid(f"{at}: {raw!r} is not a date YYYY-MM-DD")
+
+
+def _ref(raw, at: str) -> str:
+    if not isinstance(raw, str) or not re.fullmatch(REF, raw):
+        raise _Invalid(f"{at}: {raw!r} is not a ref like 2026/hermes-c80d2500")
+    return raw
+
+
+def _topic(raw, at: str) -> str:
+    if not isinstance(raw, str) or not TOPIC_PATH.fullmatch(raw):
+        raise _Invalid(f"{at}: {raw!r} is not a topic path area/topic[/subtopic…]")
+    return raw
+
+
+# How each field of a list entry is read.
+_FIELDS = {"text": _str, "heading": _str, "option": _str, "reason": _str, "date": _date,
+           "sources": lambda raw, at: _list(raw, at, _ref)}
+
+
+def _one_line(s: str) -> str:
+    """`s` with every whitespace run, newlines included, made one space."""
+    return " ".join(s.split())
+
+
+def _escape(s: str) -> str:
+    """`s` on one line as link text, with `\\ [ ] < >` and the backtick escaped (as
+    report._link), so it becomes no link, raw HTML or code span."""
+    return re.sub(r"([\\\[\]<>`])", r"\\\1", _one_line(s))
+
+
+def _href(path: str, at: str) -> str:
+    """`path` (relative to the repo) relative to the folder `at`, URL-encoded."""
+    return quote(posixpath.relpath(path, at))
+
+
+def _link(link: Link, at: str, sep: str) -> str:
+    """`link` as a link from the folder `at` (its title alone without a path), then `sep` and
+    its note, if it has one."""
+    text = _escape(link.title)
+    shown = text if link.path is None else f"[{text}]({_href(link.path, at)})"
+    note = _one_line(link.note)
+    return f"{shown}{sep}{note}" if note else shown
+
+
+def _lines(lines: Iterable[str]) -> str:
+    return "\n".join(lines) or _NONE
+
+
+def _struck(text: str) -> str:
+    """`text` struck through; `—` when it is empty (`~~~~` would open a code fence)."""
+    text = _one_line(text)
+    return f"~~{text}~~" if text else _NONE
+
+
+def _mark(*texts: str) -> str:
+    """A text that occurs in none of `texts`, to hold the place of `$contents`."""
+    joined = "\n".join(texts)
+    return next(mark for n in count() if (mark := f"\x00contents-{n}\x00") not in joined)
+
+
+def _contents(body: str) -> str:
+    """The contents line of `body`: per `## ` heading, in order, a link to its anchor, with the
+    count of top-level `- ` lines if the section is a list or `—`; joined by ` · `."""
+    seen: dict[str, int] = {}
+    entries = []
+    for level, heading, lines in _outline(body):
+        anchor = slug(heading, seen)
+        if level == 2:
+            n = _list_count(lines)
+            entries.append(f"[{_escape(heading)}](#{anchor})" + ("" if n is None else f" ({n})"))
+    return " · ".join(entries) or _NONE
+
+
+def _list_count(lines: Sequence[str]) -> int | None:
+    """The count of top-level `- ` lines if `lines` are a list (`—` is an empty one); else
+    None."""
+    filled = [line for line in lines if line.strip()]
+    if [line.strip() for line in filled] == [_NONE]:
+        return 0
+    if filled and filled[0].startswith("- ") and all(
+            line.startswith(("- ", " ", "\t")) for line in filled):
+        return sum(line.startswith("- ") for line in filled)
+    return None
+
+
+def _outline(body: str) -> list[tuple[int, str, list[str]]]:
+    """Per heading of `body` outside code blocks, in order: its level, its text and the lines
+    below it up to the next heading."""
+    outline: list[tuple[int, str, list[str]]] = []
+    fenced = False
+    for line in body.split("\n"):
+        if _FENCE.match(line):
+            fenced = not fenced
+        elif not fenced and (match := _HEADING.fullmatch(line)):
+            outline.append((len(match.group(1)), match.group(2), []))
+            continue
+        if outline:
+            outline[-1][2].append(line)
+    return outline
+
+
+def _hrefs(body: str) -> Iterable[str]:
+    """The destination of every link of `body` outside code blocks and code spans."""
+    fenced = False
+    for line in body.split("\n"):
+        if _FENCE.match(line):
+            fenced = not fenced
+        elif not fenced:
+            yield from (match.group(1) for match in _LINK.finditer(_CODE_SPAN.sub("", line)))
+
+
+def _body(text: str) -> str:
+    """`text` without its front matter (closed as parse_front_matter reads it), if it has one."""
+    lines = text.split("\n")
+    if lines[0].rstrip() == "---":
+        end = next((i for i, line in enumerate(lines) if i and line.rstrip() == "---"), None)
+        if end is not None:
+            return "\n".join(lines[end + 1:])
+    return text

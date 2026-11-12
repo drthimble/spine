@@ -1,0 +1,81 @@
+# Wiki conventions
+
+spine writes this wiki from AI chats: one file per chat with its summary, and one generated page
+per topic that summarises the summaries. spine rewrites this file and `wiki-schema.toml` on every
+run; edits to them are lost.
+
+## Layout
+
+```text
+README.md                       index: the topic pages per area as a tree, the topic candidates
+SCHEMA.md                       this file
+wiki-schema.toml                page types for the knowledge-proxy's wiki check
+chats/<year>/README.md          the chats of a year, newest first
+chats/<year>/<source>-<id>.md   one file per chat (the first 8 characters of its id; 12 or the
+                                whole id when another chat holds the name)
+pages/<area>/<topic>[/<subtopic>…].md   one generated page per topic, any depth
+notes/…                         your own pages; spine never touches them
+_meta/topics.toml               topics by hand; always wins
+_meta/mapping.toml              where spine put every other topic label
+_meta/review.md                 what wants a look: new topics, merges, pages written, problems
+_meta/pages/<topic>.json        the content and the sources of each generated page
+```
+
+All names are kebab-case, all links relative. Front matter is one `key: <JSON>` line per key,
+which is valid YAML. Every `README.md` is an index page without front matter.
+
+## Chat files
+
+A chat file holds the chat's summary, decisions, state changes, rejected options, open questions
+and hard facts. Its front matter has `type: "chat"`, `chat_id`, `source`, `title`, `chat_date`,
+`content_fingerprint`, `areas` and `topics`, the chat's topic labels.
+
+spine writes a chat file once and rewrites it only when the chat itself changes (a new
+`content_fingerprint`). Until then the file is yours to edit: correct a summary here, and the
+correction reaches the topic pages the next time they are rebuilt, at once with
+`spine wiki regen <topic>`. spine also rewrites the `topics` line when it splits a page into
+subpages or relabels a chat.
+
+## Topic pages
+
+A page under `pages/` with `synthesized: true` is generated. Its content lies in
+`_meta/pages/<topic>.json`; spine renders the Markdown page from it and from the topics on every
+run, so links, subpages, the contents line and the sources are always current. Hand changes to a
+generated page are lost on the next run: correct the summaries in the chat files, or the topics
+in `_meta/topics.toml`, instead.
+
+The front matter of a page has `type: "topic"`, `topic_id`, `title`, `description`, `area`,
+`parent` (the topic above, or `null`), `status` (`active` or `dormant`), `updated` (the date of
+the newest source), `synthesized: true`, `sources` (the number of chats), `sources_since_regen`,
+`regenerated` and `regen_reason` (when and why the page was last built from scratch).
+
+Your own pages belong in `notes/`. A page under `pages/` without `synthesized: true` is left
+alone as well, but spine then writes no page for that topic.
+
+## Topics: `_meta/topics.toml`
+
+Only you write this file, and it always wins over what spine assigns. Each table names a topic
+by its path (`area/topic[/subtopic…]`, lowercase, kebab-case):
+
+```toml
+[topics."ai/hermes-agent"]
+aliases = ["homelab/hermes"]                                # labels that mean this topic
+see_also = ["notes/hermes-setup.md", "homelab/litellm"]     # a file, or a topic with a page
+```
+
+An alias moves every chat with that label to the topic; renaming a topic is an alias from the old
+path. `see_also` entries join the line of related topics at the top of the topic's page; a `.md`
+entry is a path relative to the repo, any other entry a topic.
+
+## Citing sources
+
+Every statement on a topic page cites the chats it comes from. In the page data a source is a
+marker such as `[2026/hermes-c80d2500]`: the path of the chat file without `chats/` and `.md`.
+The rendered page turns each run of markers into one parenthesis of links named by the chat's
+date, relative to the page:
+
+```markdown
+Hermes runs on the Mini ([2026-08-31](../../chats/2026/hermes-c80d2500.md), [2026-09-06](../../chats/2026/hermes-2c592a4e.md)).
+```
+
+The sources section at the end of a page lists every chat of the page, newest first.
