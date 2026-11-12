@@ -179,6 +179,19 @@ def test_index_links_are_relative_to_the_repo_root():
     assert "](/" not in text and "](./" not in text
 
 
+def test_index_link_text_cannot_become_html_or_code():
+    # A backslash before ASCII punctuation is a literal in CommonMark: `<div>` stays text in
+    # README.md, a backtick opens no code span.
+    chats = [ChatRecord(chat_id="claude:1", path="chats/2026/claude-1.md",
+                        title="How to center a <div> with `flex` \\o/", chat_date="2026-05-15",
+                        labels=("ai/x",))]
+    model = build_model(chats, TopicsFile({}), {}, Rules(promote_chats=1, promote_days=0),
+                        TODAY)
+    text = render_index(model, chats)
+    assert ("  - [2026-05-15 How to center a \\<div\\> with \\`flex\\` \\\\o/]"
+            "(chats/2026/claude-1.md)\n") in text
+
+
 def test_review_sections_in_order_with_counts():
     chats = review_chats()
     model = build_model(chats, TOPICS, {}, Rules(), TODAY)

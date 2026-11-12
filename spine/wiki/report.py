@@ -103,8 +103,10 @@ def _latest(chats: Iterable[ChatRecord]) -> str:
 
 def _link(chat: ChatRecord) -> str:
     """A link to the chat file, relative to the repo root (where README.md lies): the date and
-    the title on one line, brackets escaped, as text; the path URL-encoded."""
-    title = re.sub(r"([\\\[\]])", r"\\\1", _one_line(chat.title))
+    the title on one line as text, with `\\ [ ] < >` and the backtick escaped (CommonMark takes a
+    backslash before ASCII punctuation as a literal), so no title becomes a link, raw HTML or a
+    code span; the path URL-encoded."""
+    title = re.sub(r"([\\\[\]<>`])", r"\\\1", _one_line(chat.title))
     text = f"{chat.chat_date[:10]} {title}" if title else chat.chat_date[:10]
     return f"[{text}]({quote(chat.path)})"
 

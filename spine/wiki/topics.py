@@ -163,8 +163,9 @@ class Assignment:
     """Where a normalised label went. `how` names the rule: "listed" (an id or alias in
     topics.toml), "mapping" (pinned in mapping.toml), "id" (names a known topic), "path" (same
     path without the area as exactly one known topic), "subtopic" (under its parent's topic) or
-    "new"; it is for tests and debugging only. `first_seen` is the date (YYYY-MM-DD) of the first
-    chat with the label."""
+    "new". render_mapping and render_review leave out the "listed" labels (topics.toml covers
+    them); the other values serve tests and debugging. `first_seen` is the date (YYYY-MM-DD) of
+    the first chat with the label."""
     label: str
     topic: str
     how: str
