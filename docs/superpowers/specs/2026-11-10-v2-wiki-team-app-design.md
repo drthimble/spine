@@ -153,9 +153,18 @@ In V2 gilt:
   kostet. Maßgeblich für die Zusammenfassung ist die Datei in git (§5.5), nicht dieser
   Zwischenspeicher.
 - **Aktualität:** Eine Anreicherung ist aktuell, wenn ihr `content_fingerprint` (Hash der geordneten
-  Event-IDs, `spine/tagger/store.py`; übersteht Export, Import und Neubau) und ihre `enrich_version`
-  (Version von Prompt und Schema) zu heute passen. Ein Modellwechsel macht sie nicht veraltet; dafür
-  gibt es ein ausdrückliches „alles neu anreichern“.
+  Event-IDs, `spine/log.py`; übersteht Export, Import und Neubau) und ihre `enrich_version` (was der
+  Code festlegt: Schema, Aufbau der Nachrichten, Zweigwahl, Prüfung) zu heute passen. Ein
+  Modellwechsel macht sie nicht veraltet; dafür gibt es ein ausdrückliches „alles neu anreichern“.
+- **Prompts sind Konfiguration** (entschieden am 2026-11-12). Was später optimiert wird, gehört nicht
+  in den Code: Wechselt das LLM oder setzt ein Team andere Schwerpunkte (etwa „welcher Kunde war
+  betroffen“), ändert man eine Datei, keinen Code. `[enrich]` zeigt auf die Prompt-Dateien
+  (`prompt`, `merge_prompt`, Platzhalter `$language` und `$areas`); ohne Angabe gelten die
+  mitgelieferten Vorgaben. Auch das Schätzverhältnis `chars_per_token` steht dort. Eine geänderte
+  Prompt-Datei macht Anreicherungen nicht von selbst veraltet; wie bei Modell, Sprache und
+  Bereichsliste folgen `spine enrich --all` und das Replay. Verworfen: ein Hash der Prompts, der
+  automatisch veralten lässt (schon ein Tippfehler-Fix löste still eine Neu-Anreicherung aller
+  Chats aus), und frei konfigurierbare Felder im Schema (erst, wenn ein Team sie braucht).
 - **Chats mit Forks:** Angereichert wird der Zweig mit dem jüngsten Blatt, also der aktuelle Stand
   des Gesprächs. Die Alternativen bleiben in Hindsight (every-fork-wins).
 - **Neue Anreicherung braucht keine eigene Nummer** (entschieden am 2026-11-11). Ein erweiterter
@@ -539,6 +548,42 @@ bevor Seiten entstehen (entschieden am 2026-11-11; in M1 gibt es noch kein Vokab
 wird nachgesteuert (Vokabular, Bereiche, Schwellen). Das Tor nach M1 prüft vorher JSON,
 Zusammenfassungen und Kosten.
 
+**Das Tor von M1 ist am 2026-11-12 bestanden**, auf dem Laptop gegen die SSOT-Kopie vom 10.09.
+(736 Chats) und das gehostete LLM hinter LiteLLM (Qwen auf vLLM, 262K Kontext, Denken aus; Plan
+`2026-11-11-v2-m1-anreicherung.md`, Task 1 und Task 9):
+- **JSON verlässlich.** Angereichert wurden die 40 neuesten Chats, dann alle 110 seit dem 10.07.,
+  dann dieselben 110 noch einmal mit der erweiterten Bereichsliste, dazu die zwei längsten Chats.
+  Ungültig waren 7 von rund 230 Antworten, fast alle Themenpfade mit vier Segmenten; die eine
+  Reparatur-Runde hat jede behoben. Gescheitert sind Chats nur an zwei Dingen, die nicht am JSON
+  liegen: an Verbindungsabbrüchen (`Connection reset by peer`, etwa 3 % der Aufrufe; der Client
+  wiederholt seitdem einmal) und an einer Leerzeichen-Schleife der Schema-Decodierung bis
+  `max_output_tokens` (etwa 1,3 %; der nächste Lauf holt den Chat nach, entschieden: so lassen).
+  Jeder gescheiterte Chat ging beim nächsten Versuch durch.
+- **Lange Chats:** Die zwei längsten (159K und 149K Tokens) passen ganz in den Kontext. Künstlich
+  in je drei Teile geteilt und zusammengeführt liefen sie ohne Reparatur, bei etwa 3 % mehr Input,
+  dreifachem Output und doppelter Laufzeit.
+- **Stichprobe:** Der Nutzer hat einen Teil der 50 Zusammenfassungen gelesen; sie überzeugen
+  („sehen soweit gut aus, ganz ok“), Fließtext durchweg auf Deutsch, Median 192 Wörter. Die
+  `hard_facts` sind knapp, ihnen fehlt aber für die Facts-Wiki der Kontext: wo der Wert gilt (Host,
+  Instanz), ob er bestätigter Ist-Stand oder nur besprochen ist, und woher er stammt
+  (Zurückgerufenes aus der Wiki selbst, Commit-Hashes). Entschieden: mit M2 nachziehen, ebenso eine
+  Grenze von drei Segmenten für Themenpfade; das Vokabular erhöht dort ohnehin `enrich_version`.
+- **Bereiche:** Mit `homelab`, `ai`, `garden`, `medai`, `baking` blieben 21 von 112 Chats ohne
+  Bereich (Spiele, Heimwerken). Die Bereichsliste des Tors ist deshalb `homelab`, `ai`, `garden`,
+  `baking`, `gaming`, `diy`; danach blieb ein Chat ohne Bereich. `medai` entfiel, weil er in den 110
+  Chats nicht vorkam. Vor dem Umstieg auf dem Mini prüfen: Ein Sink-Filter `tags = ["medai"]` wird
+  dort ohne den Bereich zum Konfigurationsfehler.
+- **Label-Verteilung ohne Vokabular (Ausgangswert für das Tor nach M2):** 112 Chats, 293
+  verschiedene Roh-Labels, 265 davon nur einmal; 3 Themen je Chat im Median. Nach den Regeln aus
+  §5.5.1 bekämen 14 Themen eine Seite, wenn nur gleiche Labels zählen, 21 mit Unterthemen und 22
+  zusätzlich mit dem Abgleich ohne Bereich.
+- **Kosten:** je Chat im Median 3,5K Input- und 1,3K Output-Tokens, 5 s. Alle 8 Läufe des Tors
+  zusammen: 3,3 Mio. Input, 355K Output, 33 min. Hochgerechnet auf alle 736 Chats: 6–9 Mio. Input,
+  1,1 Mio. Output, etwa 70 min. Eine Woche mit 10–15 neuen Chats: 130–190K Input, 15–22K Output,
+  unter 2 min.
+- **Weg bis Hindsight:** Ein Chat wartet zuerst (`deferred`), nach `spine enrich` kommt er an, mit
+  den Bereichen als Tags.
+
 ### 5.10 Entwicklung und Umstieg
 
 - Bis zum Umstieg läuft V2 nur gegen SSOT-Kopien, Test-Banken in Hindsight und Test-Repos für die
@@ -721,7 +766,9 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
 - Löschen ist ein eigener Befehl; der Trigger erlaubt `DELETE` nur für Chats auf der Löschliste.
 - Der V2-Export enthält Events und Löschliste, nicht die Anreicherung.
 - Bei Forks wird der Zweig mit dem jüngsten Blatt angereichert.
-- `enrich_version` macht Anreicherungen veraltet, ein Modellwechsel nicht.
+- `enrich_version` macht Anreicherungen veraltet, ein Modellwechsel nicht, eine geänderte
+  Prompt-Datei auch nicht.
+- Prompts und das Schätzverhältnis Zeichen/Token sind Konfiguration, nicht Code (2026-11-12).
 - Kein Embedding-Abgleich in der ersten Fassung.
 - `_meta/topics.toml` statt `topics.yaml`.
 - Paketnamen `spine/wiki/` und `spine/sink/wiki.py`; Zweignamen `v2/develop` und `v2/<thema>`.
@@ -750,7 +797,8 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
 | Risiko | Einschätzung | Wie geprüft oder begrenzt |
 |---|---|---|
 | Themen pendeln sich nicht ein | hoch, größte Sorge | Tor nach M2; Overrides in `topics.toml` |
-| JSON vom gehosteten LLM unzuverlässig | mittel | Spike zu Beginn von M1; Validierung und Wiederholen |
+| JSON vom gehosteten LLM unzuverlässig | im Tor von M1 nicht eingetreten | Validierung und eine Reparatur-Runde reichten (7 von ~230); offen bleibt die seltene Leerzeichen-Schleife (§5.9) |
+| Ein Chat scheitert dauerhaft und erreicht Hindsight nie | gering, vor dem Umstieg klären | Heute: bei jedem Lauf neuer Versuch, `deferred` im Sync; denkbar: nach N Fehlschlägen aussetzen bis `--all` |
 | Ein Fehler im „Aktuellen Stand“ verfestigt sich | mittel | Quellenlinks je Aussage; Neuerzeugung als Prüfung; Korrektur an der Zusammenfassung |
 | Durchsicht wird zur Last | mittel | Automatisierung erst erhöhen, wenn Vorschläge sich bewähren; Bericht kurz halten |
 | Seiten werden nicht genutzt | erst spät sichtbar | Nutzung über die Logs des knowledge-proxy zählen |

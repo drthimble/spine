@@ -261,7 +261,7 @@ Festgelegte Werte für `[enrich]` (Task 9):
     - `"[enrich] extra_body must be a table"`
   - Der Provider wird hier nicht geprüft, sondern beim Bau des Clients (Task 8), wie bei den Sinks.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_enrich_areas.py
@@ -300,12 +300,12 @@ def test_no_enrich_block_means_none(tmp_path): ...
 Bestehend anpassen: `test_unknown_top_level_key_is_an_error` erwartet jetzt
 `"valid: author, db, enrich, knowledge, sink, tagger"`.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `pytest tests/test_enrich_areas.py tests/test_config.py -v`
 Expected: FAIL (`ModuleNotFoundError: No module named 'spine.enrich'`)
 
-- [ ] **Step 3: Implement.** Den Parser von `load_areas` aus `spine/tagger/taxonomy.py`
+- [x] **Step 3: Implement.** Den Parser von `load_areas` aus `spine/tagger/taxonomy.py`
   übernehmen; das Original bleibt bis Task 8. `areas.txt.example` zeigt den Aufbau mit den Bereichen
   aus §5.3 (`homelab`, `ai`, `garden`, `medai`, `baking`, je mit Hinweis). Der Kopf erklärt: ein
   Bereich je Zeile, Slug, optionaler Hinweis, etwa 8–12 Einträge, mehrere Bereiche je Chat erlaubt.
@@ -315,12 +315,12 @@ Expected: FAIL (`ModuleNotFoundError: No module named 'spine.enrich'`)
   größere Chats werden aufgeteilt. Bei `extra_body` steht das Qwen-Beispiel
   `{ chat_template_kwargs = { enable_thinking = false } }`.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `pytest tests/test_enrich_areas.py tests/test_config.py -v`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/enrich/ spine/config.py spine.toml.example areas.txt.example tests/test_enrich_areas.py tests/test_config.py
@@ -380,7 +380,7 @@ Regeln von `validate_result`. Das Ergebnis hat die Schlüssel in dieser Reihenfo
 - `open_questions`: Liste von Strings, sonst `f"open_questions[{i}]: must be a string"`.
 - Jeder andere Typfehler auf oberster Ebene → `f"{key}: must be a list"`.
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_enrich_schema.py`
+- [x] **Step 1: Write the failing tests** in `tests/test_enrich_schema.py`
 
 ```python
 def test_valid_result_is_normalised_in_schema_order():
@@ -407,19 +407,19 @@ def test_response_format_constrains_areas_and_roles():
     assert s["additionalProperties"] is False and "schema_version" not in s["required"]
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `pytest tests/test_enrich_schema.py -v`
 Expected: FAIL (`ModuleNotFoundError: No module named 'spine.enrich.schema'`)
 
-- [ ] **Step 3: Implement** `spine/enrich/schema.py` by the rules above.
+- [x] **Step 3: Implement** `spine/enrich/schema.py` by the rules above.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `pytest tests/test_enrich_schema.py -v`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/enrich/schema.py tests/enrich_helpers.py tests/test_enrich_schema.py
@@ -458,7 +458,7 @@ git commit -m "feat(enrich): result schema with a hand-written validator"
   - `LLM_PROVIDERS: dict[str, Callable[[EnrichConfig], ChatClient]] = {"openai": ...}`, der Builder
     reicht alle Felder aus `EnrichConfig` durch.
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_enrich_llm.py`
+- [x] **Step 1: Write the failing tests** in `tests/test_enrich_llm.py`
 
 ```python
 def test_payload_has_defaults_and_extra_body_wins():
@@ -484,21 +484,21 @@ def test_openai_provider_is_registered(): ...                   # LLM_PROVIDERS[
 
 `_ok(content, finish="stop")` builds `{"choices": [{"message": {"content": content}, "finish_reason": finish}], "usage": {"prompt_tokens": 7, "completion_tokens": 3}}`.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `pytest tests/test_enrich_llm.py -v`
 Expected: FAIL (`ModuleNotFoundError`)
 
-- [ ] **Step 3: Implement** `spine/enrich/llm.py`. The HTTP part follows today's
+- [x] **Step 3: Implement** `spine/enrich/llm.py`. The HTTP part follows today's
   `LLMClassifier._http`. `docs/extending.md`: a provider is a `ChatClient` plus an entry in
   `LLM_PROVIDERS`; `[enrich] provider` picks it.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `pytest tests/test_enrich_llm.py -v`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/enrich/llm.py docs/extending.md tests/test_enrich_llm.py
@@ -573,7 +573,7 @@ Die Systemnachricht enthält mindestens diese Regeln (Wortlaut frei, Englisch):
   Entscheidung.
 - `hard_facts` nur Nachschlagewerte (Ports, Pfade, Versionen, Konfigwerte).
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_enrich_enricher.py`. Die Events kommen über
+- [x] **Step 1: Write the failing tests** in `tests/test_enrich_enricher.py`. Die Events kommen über
   `ingest_path` aus den Perplexity-Fixtures wie in `tests/test_sink_runner.py`; zwei Zweige mit
   gleichem Zeitstempel ergeben erst BASE, GROW und FORK zusammen (8 Events). Eigene Zeitstempel
   entstehen über `finalize(RawEvent(...))` wie in `tests/test_log_deletions.py`.
@@ -609,19 +609,19 @@ def test_long_chat_is_split_and_merged(tmp_path):                # Review Focus 
     # contains the 3 partial results in order; outcome.parts == 3; result == the validated merge reply
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `pytest tests/test_enrich_enricher.py -v`
 Expected: FAIL (`ModuleNotFoundError`)
 
-- [ ] **Step 3: Implement** `spine/enrich/enricher.py` and `label_turn`.
+- [x] **Step 3: Implement** `spine/enrich/enricher.py` and `label_turn`.
 
-- [ ] **Step 4: Run the full suite**
+- [x] **Step 4: Run the full suite**
 
 Run: `pytest -q`
 Expected: PASS, including `tests/test_sink_render.py` unchanged (rendering bit-identical)
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/enrich/enricher.py spine/sink/render.py tests/test_enrich_enricher.py tests/test_sink_render.py
@@ -699,7 +699,7 @@ CREATE TABLE IF NOT EXISTS enrichments (
 - `limit` begrenzt die Chats, die ans LLM gehen. Was danach übrig ist, zählt `n_left`.
 - `seconds` misst die Laufzeit mit `time.monotonic()`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 `tests/enrich_helpers.py` bekommt `put_enrichment(db, log, document_id, *, areas=("ai",), title="T", version=ENRICH_VERSION, content_fp=None) -> Enrichment`.
 Es schreibt eine Zeile mit dem heutigen Fingerprint (oder `content_fp`) und
@@ -728,21 +728,21 @@ def test_split_and_repaired_chats_are_counted(tmp_path): ...
 In `tests/test_delete.py`: `test_delete_forgets_the_chats_enrichment`. In `tests/test_export.py`:
 `test_export_leaves_the_enrichment_out` (Export mit und ohne angereicherten Chat ist bytegleich).
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `pytest tests/test_enrich_store.py tests/test_enrich_runner.py tests/test_delete.py tests/test_export.py -v`
 Expected: FAIL (`ModuleNotFoundError: No module named 'spine.enrich.store'`)
 
-- [ ] **Step 3: Implement** the interfaces. `_cmd_delete` opens an `EnrichStore(db)` next to the
+- [x] **Step 3: Implement** the interfaces. `_cmd_delete` opens an `EnrichStore(db)` next to the
   `TagStore` and closes it in the same `finally`. README, section „Deleting a chat“: the chat's
   enrichment is dropped too.
 
-- [ ] **Step 4: Run the full suite**
+- [x] **Step 4: Run the full suite**
 
 Run: `pytest -q`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/enrich/ spine/log.py spine/tagger/store.py spine/approvals.py spine/sink/preconditions.py spine/delete.py spine/cli.py README.md tests/
@@ -801,7 +801,7 @@ git commit -m "feat(enrich): enrichments table and the enrich run (stale, force,
   - `_show_chat`: Bei Verdict `"deferred"` lautet die Zeile `tags: (waiting for the enrichment)`
     statt `tags: (none)`. (Restpunkt aus T.)
 
-- [ ] **Step 1: Write the failing tests.** Tests, die heute `TagStore`, `TagsSettled`, `[tagger]`
+- [x] **Step 1: Write the failing tests.** Tests, die heute `TagStore`, `TagsSettled`, `[tagger]`
   oder `spine tag` für den Sink-Pfad aufsetzen, werden auf `[enrich]` und `put_enrichment`
   umgestellt, mit derselben Aussage. Filter nennen dann Bereiche als Slugs (`"Medical"` →
   `"medical"`). Betroffen sind:
@@ -861,23 +861,23 @@ def test_approvals_show_says_when_the_enrichment_is_pending(tmp_path, monkeypatc
 def test_approve_says_which_chats_wait_for_their_enrichment(tmp_path, monkeypatch, capsys): ...  # renamed
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `pytest tests/test_sink_preconditions.py tests/test_sink_runner.py tests/test_cli.py tests/test_cli_approvals.py -v`
 Expected: FAIL (`ImportError: cannot import name 'EnrichmentCurrent'`)
 
-- [ ] **Step 3: Implement** the interfaces. In the docs: the enrichment provides `areas`,
+- [x] **Step 3: Implement** the interfaces. In the docs: the enrichment provides `areas`,
   `topics` and `summary` (`ENRICHMENT_PARTS`); a sink that only uses one waits while `[enrich]`
   is configured. A waiting chat stays on the retry list. After `spine enrich --all` or an area-list
   change, `spine sync --replay --sink NAME` brings the new areas to a sink. Delivering a chat twice
   is harmless.
 
-- [ ] **Step 4: Run the full suite**
+- [x] **Step 4: Run the full suite**
 
 Run: `pytest -q`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/sink/ spine/cli.py README.md docs/ spine.toml.example tests/
@@ -933,7 +933,7 @@ git commit -m "feat(sink): delivery waits for a current enrichment; areas become
     altes `spine run --tag medical` still als `--tags medical` lesen, also als Filter.
   - `delete_document(..., enrichments=..., approvals=...)` ohne `tag_store`.
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_cli_enrich.py` (`_build_llm_client` liefert
+- [x] **Step 1: Write the failing tests** in `tests/test_cli_enrich.py` (`_build_llm_client` liefert
   einen `FakeChatClient`; SSOT mit BASE und LORA wie in `tests/test_delete.py`)
 
 ```python
@@ -964,12 +964,12 @@ Tests, die nur `[tagger]` oder `spine tag` prüfen, entfallen, darunter
 `test_sink_key_that_lands_in_tagger_is_an_error`. Der Kommentar „tagger read helpers“ in
 `tests/test_log_append.py` wird neutral formuliert.
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `pytest tests/test_cli_enrich.py tests/test_config.py -v`
 Expected: FAIL (`SystemExit: 2`, argparse: invalid choice `'enrich'`)
 
-- [ ] **Step 3: Implement.** Dann löschen und prüfen, dass kein Verweis bleibt:
+- [x] **Step 3: Implement.** Dann löschen und prüfen, dass kein Verweis bleibt:
 
 Run: `git grep -n -P "tagger|TagStore|TagsSettled|taxonomy|spine tag\b|--tag\b|tags\.txt" -- spine README.md docs/architecture.md docs/extending.md spine.toml.example`
 Expected: keine Treffer
@@ -988,12 +988,12 @@ README section „Enrichment (optional)“ covers:
   `spine sync --replay --sink NAME`;
 - that the enrichment is not part of `spine export`.
 
-- [ ] **Step 4: Run the full suite**
+- [x] **Step 4: Run the full suite**
 
 Run: `pytest -q`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add -A spine tests README.md docs/ spine.toml.example tags.txt.example
@@ -1061,7 +1061,7 @@ Prompt-Texte und `CHARS_PER_TOKEN`. Gewählt wurde Variante A von drei:
   dem Tor: Scheitert ein Chat bei `spine enrich --all`, behält er sein bisheriges Ergebnis, und das
   gilt weiter als aktuell; die IDs aus den `FAILED`-Zeilen dann erneut mit `--all` anreichern.
 
-- [ ] **Step 1: Write the failing tests** (Auswahl):
+- [x] **Step 1: Write the failing tests** (Auswahl):
   - Die Vorgaben rendern byte-gleich zu den bisherigen Texten (einmalig gegen eine Kopie der alten
     Konstanten im Test geprüft).
   - Eine eigene Prompt-Datei wird mit eingesetzten Platzhaltern als Systemnachricht verschickt;
@@ -1069,8 +1069,8 @@ Prompt-Texte und `CHARS_PER_TOKEN`. Gewählt wurde Variante A von drei:
   - Unbekannter Platzhalter, ungültiger Platzhalter und fehlendes `$areas` ergeben die Fehler oben;
     über die CLI rc 2 ohne LLM-Aufruf. Eine unlesbare Prompt-Datei ebenso.
   - `chars_per_token` steuert das Aufteilen; Konfigurationsfehler für `0`, `-1`, `true`, `"x"`.
-- [ ] **Step 2–4:** fehlschlagen sehen, umsetzen, volle Suite grün.
-- [ ] **Step 5: Commit** `feat(enrich): prompts and chars_per_token come from the configuration`
+- [x] **Step 2–4:** fehlschlagen sehen, umsetzen, volle Suite grün.
+- [x] **Step 5: Commit** `feat(enrich): prompts and chars_per_token come from the configuration`
 
 ---
 
@@ -1084,12 +1084,12 @@ SSOT-Kopie in `$W` und eine Wegwerf-Bank `m1_areas_test` auf dem Mini (`http://1
 Die Tokens legt der Nutzer selbst in `$W/.llm-token` und `$W/.token` ab. Lange Läufe gehen mit
 `nohup` in ein Log.
 
-- [ ] **Step 1: Full suite green**
+- [x] **Step 1: Full suite green**
 
 Run: `pytest -q`
 Expected: PASS
 
-- [ ] **Step 2: V2-SSOT und Bereichsliste**
+- [x] **Step 2: V2-SSOT und Bereichsliste**
 
 ```bash
 (cd "$MAIN" && PYTHONPATH=$PWD python3 -m spine export "$W/v1.jsonl" --db "$W/spine-new.db")
@@ -1108,7 +1108,7 @@ mit den Werten aus Task 1 (`language = "German"`, `areas = "areas.txt"`). `[enri
 `api_key = "$(cat "$W/.llm-token")"`, wie in T der Hindsight-Token in `t.toml` kam; die Datei
 bleibt in `$W` (`chmod 600`).
 
-- [ ] **Step 3: Lauf 1, die 40 neuesten Chats**
+- [x] **Step 3: Lauf 1, die 40 neuesten Chats**
 
 ```bash
 cd "$WT" && PYTHONPATH=$PWD nohup python3 -u -m spine enrich --limit 40 --config "$W/m1.toml" > "$W/run1.log" 2>&1 &
@@ -1119,12 +1119,12 @@ Sekunden. **JSON verlässlich** heißt: `failed` = 0, und `repaired` ist klein g
 Nutzer den Aufwand akzeptiert. Jeden Fehlgrund (`FAILED`-Zeilen) und jede Reparatur (`repaired:` in
 der Zeile des Chats) sieht der Controller im Log an.
 
-- [ ] **Step 4: Lauf 2, die letzten zwei Monate**
+- [x] **Step 4: Lauf 2, die letzten zwei Monate**
 
 `spine enrich --since 2026-07-10 …` (110 Chats, 40 davon schon aktuell) wie in Step 3, Log
 `$W/run2.log`. Expected: `total=110 skipped=40`, Rest wie in Step 3.
 
-- [ ] **Step 5: Lange Chats, aufgeteilt und ganz**
+- [x] **Step 5: Lange Chats, aufgeteilt und ganz**
 
 Die zwei längsten Chats (`claude-chat:be0ea724e8da352f2d6f157ac5f5cc29`,
 `claude-chat:ba260ee0f5bdfab08c4b274b5c4ac6f1`, ~216K und ~203K geschätzte Tokens):
@@ -1138,7 +1138,7 @@ Expected: In 1 gilt `split=0`, wenn sie in den Kontext passen (sonst `split=2`).
 `split=2`, je 3 Teile. Der Nutzer liest beide Fassungen nebeneinander (`$W/long.md`). Festhalten:
 taugt die zusammengeführte Fassung, und was kostet sie gegenüber der ganzen?
 
-- [ ] **Step 6: Stichprobe von 50 Zusammenfassungen**
+- [x] **Step 6: Stichprobe von 50 Zusammenfassungen**
 
 Ein Skript in `$W` (nicht im Repo) zieht 50 angereicherte Chats per
 `random.Random(20261111).sample(sorted(ids), 50)` aus allen aktuellen Anreicherungen außer den zwei
@@ -1148,7 +1148,7 @@ die ersten 300 Zeichen der ersten Nutzernachricht zur Orientierung. Der Nutzer b
 mit „gut / schwach / falsch“ und einer kurzen Notiz. Festhalten: die Zählung und die auffälligen
 Muster (Sprache, Länge, Fremdinhalte als Entscheidung, falsche Bereiche).
 
-- [ ] **Step 7: Label-Verteilung als Ausgangswert und Kosten**
+- [x] **Step 7: Label-Verteilung als Ausgangswert und Kosten**
 
 Ein Skript zählt über alle Anreicherungen:
 - verschiedene Roh-Labels, wie viele davon nur einmal vorkommen, die 20 häufigsten;
@@ -1158,7 +1158,7 @@ Bei den Kosten zählt es Input- und Output-Tokens gesamt und je Chat (Median, Ma
 Sekunden je Chat (Spalte `seconds`). Daraus hochrechnen: einmal alles anreichern (736 Chats) und die Wochenlast
 (10–15 neue Chats). Das Einpendeln der Themen misst erst das Tor nach M2.
 
-- [ ] **Step 8: Weg bis Hindsight (kurz)**
+- [x] **Step 8: Weg bis Hindsight (kurz)**
 
 Ein-Chat-SSOT, damit nur ein Dokument die Bank erreicht. Der Chat ist
 `B = claude-chat:85ed2d0345dc8c7dbd20858954bd1356` (2 Events, 1 Zweig, synchron, aus T bekannt):
@@ -1184,7 +1184,7 @@ Expected:
 - Lauf 3: `items=1 failed=0`. `GET …/banks/m1_areas_test/documents/<B>` zeigt `tags` gleich den
   Bereichen der Anreicherung.
 
-- [ ] **Step 9: Ergebnisse festhalten und aufräumen**
+- [x] **Step 9: Ergebnisse festhalten und aufräumen**
 
 Ergebnisse unter diesem Task eintragen. In Spec §5.9, Zeile M1, das Tor als bestanden vermerken,
 mit Datum, Zahlen und den Befunden aus Step 6. Bei einem Befund entscheidet der Nutzer, was
@@ -1192,9 +1192,66 @@ nachgesteuert wird (Prompt, Bereiche, Modell), bevor M2 beginnt. Mit OK des Nutz
 `m1_areas_test` löschen (`DELETE …/banks/m1_areas_test`) und `rm -rf "$W"` (enthält SSOT-Kopie und
 Tokens).
 
-- [ ] **Step 10: Commit**
+- [x] **Step 10: Commit**
 
 ```bash
 git add docs/superpowers/specs/2026-11-10-v2-wiki-team-app-design.md docs/superpowers/plans/2026-11-11-v2-m1-anreicherung.md
 git commit -m "docs(spec): Tor von M1 gegen echte Daten nachgewiesen"
 ```
+
+**Ergebnis (2026-11-11/12): Tor bestanden.** Zusammenfassung mit allen Zahlen in Spec §5.9. Hier
+die Einzelheiten der Läufe (alle aus dem Worktree, `SSL_CERT_FILE=/etc/ssl/cert.pem`, `$W/m1.toml`
+mit den Werten aus Task 1):
+
+| Lauf | Bereiche | total | enriched | skipped | failed | repaired | Input / Output | s |
+|---|---|---|---|---|---|---|---|---|
+| Step 3: `--limit 40` | erste Liste | 736 | 39 | 0 | 1 (Reset) | 0 | 481K / 55K | 258 |
+| Step 4: `--since 2026-07-10` | erste Liste | 110 | 68 | 39 | 3 (2× Reset, 1× `length`) | 1 | 541K / 94K | 905 |
+| Nachlauf der 3 | erste Liste | 3 | 3 | 0 | 0 | 0 | 108K / 6K | 22 |
+| Step 5.1: zwei lange Chats ganz | erste Liste | 2 | 2 | 0 | 0 | 0 | 308K / 5K | 31 |
+| Step 5.2: geteilt (`max_input_tokens = 80000`) | erste Liste | 2 | 2 (je 3 Teile) | 0 | 0 | 0 | 319K / 16K | 68 |
+| `--all --since 2026-07-10` | neue Liste | 110 | 108 | 0 | 2 (`length`) | 6 | 1,11M / 168K | 630 |
+| zwei lange Chats ganz | neue Liste | 2 | 2 | 0 | 0 | 0 | 308K / 6K | 37 |
+| Nachlauf der 2 mit `--all` | neue Liste | 2 | 2 | 0 | 0 | 0 | 130K / 5K | 18 |
+
+Abweichungen vom Plan, jeweils mit Grund:
+- Step 2: Export aus dem Worktree statt aus `$MAIN` (der Export ist auf dem Zweig unverändert;
+  Prüfungen laufen nur im Worktree). Ergebnis wie erwartet: 15.138 Events, 736 Chats, 110 seit dem
+  10.07.
+- Step 3/4: Der Zähler zeigt `total=736` bei `--limit 40`, weil alle Chats Kandidaten sind und
+  `--limit` nur begrenzt, wie viele ans LLM gehen (`left=696`). Step 4 zeigt `skipped=39` statt 40,
+  weil der in Step 3 gescheiterte Chat erneut drankam und diesmal durchging.
+- Bereichsliste (Step 2): erst `homelab`, `ai`, `garden`, `medai`, `baking`; nach den Läufen ließ
+  der Nutzer `gaming` und `diy` ergänzen und `medai` streichen (21 → 1 Chat ohne Bereich). Danach
+  wurden alle 112 Chats mit `--all` neu angereichert und die Stichprobe neu gezogen (dieselben 50
+  Chats, Seed 20261111).
+- Step 6: Der Nutzer hat einen Teil der Stichprobe gelesen und keine Einzelzählung gemacht
+  („einige gelesen, sehen soweit gut aus, Zusammenfassungen ganz ok“); das gilt als Ergebnis.
+- Step 9: Bank `m1_areas_test` gelöscht (2026-11-12). `$W` bleibt auf Wunsch des Nutzers als
+  Testbestand für M2 (SSOT-Kopie, 112 Anreicherungen, Tokens; `chmod 700`).
+
+Befunde und Entscheidungen des Nutzers:
+- `Connection reset by peer` bei etwa 3 % der Aufrufe, vorübergehend → der Client wiederholt einen
+  Aufruf einmal bei einem Verbindungsabbruch, nicht bei HTTP-Fehlern oder Timeouts (Plan-Änderung
+  an Task 4, Commit `ae81fc3`).
+- `finish_reason=length` durch eine Leerzeichen-Schleife der Schema-Decodierung (6.946 Tabs in
+  11.131 Zeichen), nicht deterministisch, etwa 1,3 % → so lassen; der nächste Lauf holt den Chat nach.
+  Geprüft und verworfen: vLLMs `structured_outputs` mit `disable_any_whitespace` (kommt durch
+  LiteLLM, ersetzt aber das Schema aus `response_format`; bräuchte provider-spezifischen Code).
+- Reparaturen fast nur wegen Themenpfaden mit vier Segmenten (`gaming/world-of-warcraft/wotlk/…`)
+  → Prompt in M2 schärfen.
+- `hard_facts`: im Schnitt 6 je Chat, Ausreißer bis 99 in einem Versuch; ihnen fehlen Ort (Host,
+  Instanz), Status (Ist-Stand oder besprochen) und Herkunft; Zurückgerufenes aus der Facts-Wiki
+  und Commit-Hashes landen darin; `topic` wird nicht geprüft (`honcho/ports`) → mit M2 nachziehen.
+- Scheitert ein Chat bei `spine enrich --all` nach einer Änderung der Bereichsliste, behält er sein
+  altes, weiter aktuelles Ergebnis; die IDs aus den `FAILED`-Zeilen erneut mit `--all` anreichern
+  (steht seit Task 10 in der README).
+- Prompts und `chars_per_token` gehören in die Konfiguration → Task 10 (Variante A).
+
+Offen für später (nicht M1):
+- vor dem Umstieg: Sink-Filter `medai` auf dem Mini; ein dauerhaft scheiternder Chat erreicht
+  Hindsight nie (Spec §10);
+- `pip install .` scheitert an den drei Top-Level-Paketen (`spine`, `spike`, `knowledge`); erst mit
+  `[tool.setuptools.packages.find] include = ["spine*"]` landen die mitgelieferten Prompt-Dateien
+  im Wheel;
+- die README sollte aufgeteilt werden.
