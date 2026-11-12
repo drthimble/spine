@@ -84,7 +84,8 @@ def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatF
     """The chat file of `e` and the chat's (non-empty) `events`: the front matter, a blank line,
     then `template` (a checked chat template text) filled in. The topics are the enrichment's
     raw labels, the primary ones first; `$chat_date` is the date only; every list becomes one
-    line per entry, or `—` when it is empty."""
+    line per entry (whitespace runs in its fields made one space; no topic prefix for a record
+    whose topic is ""), or `—` when it is empty."""
     result = e.result
     source = events[0].source
     topics = ([t["raw"] for t in result["topics"] if t["role"] == "primary"]
@@ -144,12 +145,15 @@ def read_front_matter(text: str) -> dict:
 def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
     """Every chat file `chats/**/*.md` of `repo`, sorted by path: the records of the readable
     ones and `(path, reason)` for the others (FrontMatterError, OSError, UnicodeDecodeError);
-    none of these stops the scan. Paths are relative to `repo`, with `/`; a reason never names a
-    path. Every label of a record normalises to a topic path (read_front_matter checks it);
-    labels are kept as written, a missing title is ""."""
+    none of these stops the scan. A chat_id makes one record, from the first readable file in
+    path order; every later file with it is unreadable as a duplicate. Paths are relative to
+    `repo`, with `/`; a reason never names a machine path. Every label of a record normalises
+    to a topic path (read_front_matter checks it); labels are kept as written, a missing title
+    is ""."""
     repo = Path(repo)
     records: list[ChatRecord] = []
     unreadable: list[tuple[str, str]] = []
+    first: dict[str, str] = {}  # chat_id -> the path of its record
     for file in sorted(repo.glob("chats/**/*.md")):
         path = file.relative_to(repo).as_posix()
         try:
@@ -162,7 +166,12 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
         except (FrontMatterError, UnicodeDecodeError) as exc:
             unreadable.append((path, str(exc)))
             continue
-        records.append(ChatRecord(chat_id=front["chat_id"], path=path,
+        chat_id = front["chat_id"]
+        if chat_id in first:
+            unreadable.append((path, f"duplicate chat_id of {first[chat_id]}"))
+            continue
+        first[chat_id] = path
+        records.append(ChatRecord(chat_id=chat_id, path=path,
                                   title=front.get("title", ""), chat_date=front["chat_date"],
                                   labels=tuple(front["topics"])))
     return records, unreadable
@@ -180,23 +189,36 @@ def _value(written: str):
 
 
 def _lines(items: list, line: Callable[[Any], str]) -> str:
-    return "\n".join(line(item) for item in items) or _NONE
+    """One line per item, `—` without items. Every whitespace run in a field, newlines included,
+    becomes one space first, so an item stays one bullet."""
+    return "\n".join(line(_one_line(item)) for item in items) or _NONE
+
+
+def _one_line(item):
+    if isinstance(item, dict):
+        return {key: _one_line(value) for key, value in item.items()}
+    return " ".join(item.split()) if isinstance(item, str) else item
+
+
+def _bullet(topic: str, rest: str) -> str:
+    """A list line; a record of a chat without topics (topic "") has no topic prefix."""
+    return f"- `{topic}` {rest}" if topic else f"- {rest}"
 
 
 def _decision(d: dict) -> str:
     supersedes = f" (~~{d['supersedes']}~~)" if d["supersedes"] else ""
-    return f"- `{d['topic']}` {d['text']}{supersedes}"
+    return _bullet(d["topic"], f"{d['text']}{supersedes}")
 
 
 def _state_change(s: dict) -> str:
-    return f"- `{s['topic']}` ~~{s['before']}~~ → {s['after']}"
+    return _bullet(s["topic"], f"~~{s['before']}~~ → {s['after']}")
 
 
 def _rejected(r: dict) -> str:
-    return f"- `{r['topic']}` ~~{r['option']}~~: {r['reason']}"
+    return _bullet(r["topic"], f"~~{r['option']}~~: {r['reason']}")
 
 
 def _hard_fact(f: dict) -> str:
     context = "; ".join([f["kind"], *([f["scope"]] if f["scope"] else []), f["status"],
                          f["origin"]])
-    return f"- `{f['topic']}` {f['key']}: `{f['value']}` ({context})"
+    return _bullet(f["topic"], f"{f['key']}: `{f['value']}` ({context})")

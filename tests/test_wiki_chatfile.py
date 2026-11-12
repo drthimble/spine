@@ -266,3 +266,53 @@ def test_custom_template_is_used(tmp_path):
         "\n---\n\nT|perplexity|2026-06-06|Prose, 150-400 words, chronological within the chat."
         "|- How stable is topic normalisation?|$\n")
     assert read_front_matter(cf.text)["chat_id"] == doc
+
+
+def test_records_without_a_topic_have_no_topic_prefix(tmp_path):
+    doc, events, enrichment = _chat(tmp_path, topics=())     # every record's topic is ""
+    cf = render_chat_file(enrichment, events, _default())
+    assert read_front_matter(cf.text)["topics"] == []
+    assert "``" not in cf.text
+    for line in ("- Summaries live in git, no own database\n",
+                 "- ~~Knowledge Pages planned~~ → replaced by the wiki\n",
+                 "- ~~Trust level 2~~: violates never-better-than-source\n",
+                 "- llama.cpp reranker: `30009` (port; mini; confirmed; observed)\n"):
+        assert line in cf.text
+
+
+def test_list_items_stay_one_line(tmp_path):
+    doc, events, enrichment = _chat(tmp_path)
+    result = {**enrichment.result,
+              "decisions": [{"topic": "ai/x", "text": "Summaries live\n  in git\t\tnow\n",
+                             "supersedes": "Own\r\ndatabase"},
+                            {"topic": "ai/x", "text": "Kept", "supersedes": " \n "}],
+              "state_changes": [{"topic": "ai/x", "before": "a\nb", "after": "c\n\nd"}],
+              "rejected": [{"topic": "ai/x", "option": "x\ny", "reason": "because\nof z"}],
+              "open_questions": ["Why\nnot?"],
+              "hard_facts": [{"topic": "ai/x", "kind": "command", "key": "run\nit",
+                              "value": "a`b\n  c", "scope": "\n", "status": "confirmed",
+                              "origin": "user"}]}
+    cf = render_chat_file(dataclasses.replace(enrichment, result=result), events, _default())
+    for line in ("\n- `ai/x` Summaries live in git now (~~Own database~~)\n- `ai/x` Kept\n",
+                 "\n- `ai/x` ~~a b~~ → c d\n",
+                 "\n- `ai/x` ~~x y~~: because of z\n",
+                 "\n- Why not?\n",
+                 # Backticks inside a value stay as they are; a blank scope is dropped.
+                 "\n- `ai/x` run it: `a`b c` (command; confirmed; user)\n"):
+        assert line in cf.text
+
+
+def test_scan_keeps_the_first_file_of_a_chat_id(tmp_path):
+    chats = tmp_path / "chats"
+    for path, title in (("2025/a.md", '"First"'), ("2026/b.md", '"Copy"'),
+                        ("2026/c.md", '"Another copy"')):
+        (chats / path).parent.mkdir(parents=True, exist_ok=True)
+        (chats / path).write_text(_front_matter(**GOOD, title=title), encoding="utf-8")
+    (chats / "2024").mkdir()
+    (chats / "2024/broken.md").write_text("---\nchat_id: \"perplexity:abc\"\n---\n",
+                                          encoding="utf-8")     # unreadable: claims nothing
+    records, unreadable = scan_chats(tmp_path)
+    assert [(r.path, r.title) for r in records] == [("chats/2025/a.md", "First")]
+    assert unreadable[1:] == [("chats/2026/b.md", "duplicate chat_id of chats/2025/a.md"),
+                              ("chats/2026/c.md", "duplicate chat_id of chats/2025/a.md")]
+    assert unreadable[0][0] == "chats/2024/broken.md"
