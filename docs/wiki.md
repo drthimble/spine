@@ -65,14 +65,19 @@ chat files in the repo, `topics` the promoted and dormant topics, `candidates` t
 ```
 
 A **chat file** is named by the year of the chat's oldest turn (so the path stays when the chat
-grows), its source and the first 8 characters of its id after the `:`. Its front matter, written
-by spine as one `key: <JSON>` line per key (valid YAML), holds `type`, `chat_id`, `source`,
-`title`, `chat_date`, `content_fingerprint`, `areas` and `topics` (the raw labels of the
-enrichment, the primary ones first); the body is the chat template filled in. If another chat's
-file already lies under the name, or the front matter cannot be read, the chat fails loudly
-(`FAILED <document_id>: <path> …`, rc 2), nothing is overwritten, and the next sync tries it
-again. A file whose front matter you broke is listed under "Unreadable chat files" in
-`review.md` and does not count; fix or delete it.
+grows), its source and the first 8 characters of its id after the `:`. If another chat's file
+already lies under that name, the chat takes 12 characters, and if that name is taken too, its
+whole id (`claude-chat-2a216988.md`, `claude-chat-2a2169880519.md`,
+`claude-chat-2a21698805195c577c94d3598c245269.md`). Spine looks for a chat's file under all three
+names, in this order, so a chat keeps the longer name it got even after the other file is gone.
+Its front matter, written by spine as one `key: <JSON>` line per key (valid YAML), holds `type`,
+`chat_id`, `source`, `title`, `chat_date`, `content_fingerprint`, `areas` and `topics` (the raw
+labels of the enrichment, the primary ones first); the body is the chat template filled in. If
+the front matter under one of the names cannot be read, or other chats hold all three names, the
+chat fails loudly (`FAILED <document_id>: <path> …`, rc 2), nothing is overwritten, and the next
+sync tries it again. A file whose front matter you broke is listed under "Unreadable chat files"
+in `review.md` and does not count; fix or delete it. A `README.md` below `chats/` is not a chat
+file.
 
 **A chat file is written once and rewritten only when the chat itself changes** (its content
 fingerprint), so your edits stay — also through `spine enrich --all`, a new `ENRICH_VERSION` or a
@@ -83,13 +88,15 @@ were enriched; `mapping.toml` and `topics.toml` place them. To give every chat f
 
 Every run ends with `finish`: it reads `topics.toml`, `mapping.toml` and every chat file, maps
 the labels onto topics, writes `mapping.toml`, `README.md` and `review.md`, and commits them with
-the chat files. Only `chats/**/*.md`, `README.md`, `_meta/mapping.toml` and `_meta/review.md` are
-committed: never `topics.toml` or `notes/`, even when you staged them (commit those yourself), and
-no other file below `chats/` (a `.DS_Store`, an editor's swap file). A run without changes makes
-no commit: the index and `review.md` carry the date of the newest chat, not today's. If `finish`
-fails, `sync` prints `FINISH FAILED: <reason>` and ends with rc 2; a broken `topics.toml` or
-`mapping.toml` stops it before it writes any of the three files. What that run left uncommitted
-(its chat files) is committed by the next run.
+the chat files. Spine writes every file atomically (a temp file in the same folder, then a
+rename), so an aborted run leaves no half-written file, and only when its content changes. Only
+`chats/**/*.md`, `README.md`, `_meta/mapping.toml` and `_meta/review.md` are committed: never
+`topics.toml` or `notes/`, even when you staged them (commit those yourself), and no other file
+below `chats/` (a `.DS_Store`, an editor's swap file). A run without changes makes no commit: the
+index and `review.md` carry the date of the newest chat, not today's. If `finish` fails, `sync`
+prints `FINISH FAILED: <reason>` and ends with rc 2; a broken `topics.toml` or `mapping.toml`
+stops it before it writes any of the three files. What that run left uncommitted (its chat files)
+is committed by the next run.
 
 ## Topics
 

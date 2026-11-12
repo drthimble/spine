@@ -1,10 +1,13 @@
-"""The wiki's git repo: the work-tree check and the commit of the wiki paths only."""
+"""The wiki's git repo: the work-tree check, the commit of the wiki paths only, and atomic
+writes."""
+import os
 import shutil
+import stat
 
 import pytest
 
 from spine.sink.wiki import WikiSink
-from spine.wiki.repo import WIKI_PATHS, WikiRepoError, check_repo, commit_all
+from spine.wiki.repo import WIKI_PATHS, WikiRepoError, check_repo, commit_all, write_file
 from tests.wiki_helpers import commits, committed_files, git, init_repo
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
@@ -116,6 +119,18 @@ def test_git_env_variables_do_not_redirect_the_repo(tmp_path, monkeypatch):
     assert commits(other) == []
 
 
+def test_pathspec_magic_variables_are_ignored(tmp_path, monkeypatch):
+    # GIT_LITERAL_PATHSPECS=1 (set by some tools for their git calls) would read
+    # `:(glob)chats/**/*.md` as a file name: no chat file would ever be committed.
+    repo = init_repo(tmp_path / "wiki")
+    monkeypatch.setenv("GIT_LITERAL_PATHSPECS", "1")
+    _write(repo, "README.md")
+    _write(repo, "chats/2026/x.md")
+    assert commit_all(repo, "spine: literal") is True
+    assert committed_files(repo) == ["README.md", "chats/2026/x.md"]
+    assert git(repo, "status", "--porcelain").stdout == ""
+
+
 def test_commit_all_without_changes_makes_no_commit(tmp_path):
     repo = init_repo(tmp_path / "wiki")
     _write(repo, "notes/mine.md")
@@ -192,3 +207,45 @@ def test_commit_all_reports_a_failing_git(tmp_path):
         commit_all(repo, "spine: locked")
     assert str(exc.value).startswith("git add failed: ")
     assert "index.lock" in str(exc.value)
+
+
+def test_write_file_skips_identical_text(tmp_path):
+    path = tmp_path / "chats" / "2026" / "x.md"
+    assert write_file(path, "one\n") is True                 # missing folders are made
+    assert path.read_text(encoding="utf-8") == "one\n"
+    before = path.stat()
+    assert write_file(path, "one\n") is False
+    after = path.stat()
+    assert (after.st_mtime_ns, after.st_ino) == (before.st_mtime_ns, before.st_ino)
+    assert write_file(path, "two\n") is True
+    assert path.read_text(encoding="utf-8") == "two\n"
+    assert [file.name for file in path.parent.iterdir()] == ["x.md"]   # no temp file left
+
+
+def test_write_file_keeps_the_old_file_when_replace_fails(tmp_path, monkeypatch):
+    path = tmp_path / "x.md"
+    path.write_text("old\n", encoding="utf-8")
+
+    def replace(src, dst):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(os, "replace", replace)
+    with pytest.raises(OSError, match="No space left"):
+        write_file(path, "new\n")
+    assert path.read_text(encoding="utf-8") == "old\n"
+    assert [file.name for file in tmp_path.iterdir()] == ["x.md"]
+
+
+def test_write_file_keeps_the_mode_of_the_file(tmp_path):
+    # The temp file is made private (0600); the written file must not be, or a reader running
+    # as another user (a container on the wiki repo) loses it.
+    path = tmp_path / "x.md"
+    path.write_text("old\n", encoding="utf-8")
+    path.chmod(0o640)
+    assert write_file(path, "new\n") is True
+    assert stat.S_IMODE(path.stat().st_mode) == 0o640
+    plain = tmp_path / "plain.md"
+    plain.write_text("x\n", encoding="utf-8")                 # the mode under this umask
+    assert write_file(tmp_path / "new.md", "x\n") is True
+    assert stat.S_IMODE((tmp_path / "new.md").stat().st_mode) \
+        == stat.S_IMODE(plain.stat().st_mode)

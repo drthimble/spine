@@ -1,7 +1,8 @@
-"""Chat files of the wiki: `chats/<year>/<source>-<8 chars>.md`, one per chat (spec §5.5, §5.5.3).
-The code writes the front matter, one `key: <JSON>` line per key (valid YAML); the body comes from
-a template file. Reading the front matter back is tolerant of YAML-style hand edits and checks
-what the topic model relies on, so a broken file is reported, never half read."""
+"""Chat files of the wiki: `chats/<year>/<source>-<8 chars>.md`, one per chat (12 characters or
+the whole id when another chat holds the name; spec §5.5, §5.5.3). The code writes the front
+matter, one `key: <JSON>` line per key (valid YAML); the body comes from a template file. Reading
+the front matter back is tolerant of YAML-style hand edits; for a chat file it checks what the
+topic model relies on, so a broken file is reported, never half read."""
 from __future__ import annotations
 
 import json
@@ -30,8 +31,8 @@ _NONE = "—"
 
 
 class FrontMatterError(ValueError):
-    """Raised on a chat file without a front matter or with one the wiki cannot use; the message
-    names the key or label."""
+    """Raised on a file without a front matter or a chat file with one the wiki cannot use; the
+    message names the line, key or label."""
 
 
 class ChatTemplateError(ValueError):
@@ -41,11 +42,13 @@ class ChatTemplateError(ValueError):
 @dataclass(frozen=True)
 class ChatFile:
     """A rendered chat file: its path relative to the repo (with `/`), the chat, the content
-    fingerprint it was made from, and its whole text."""
+    fingerprint it was made from, its whole text, and the longer names it takes when another
+    chat's file lies under `path` (see chat_paths)."""
     path: str
     chat_id: str
     content_fp: str
     text: str
+    fallbacks: tuple[str, ...] = ()
 
 
 def load_chat_template(path) -> str:
@@ -71,14 +74,21 @@ def load_chat_template(path) -> str:
     return template.template
 
 
-def chat_path(document_id: str, first_ts: str) -> str:
-    """The chat file of `document_id` (`source:rest`), relative to the repo: the year of
-    `first_ts` (the chat's oldest event, so the path stays when the chat grows), the source and
-    the first 8 characters of the rest."""
+def chat_paths(document_id: str, first_ts: str) -> tuple[str, ...]:
+    """The names of the chat file of `document_id` (`source:rest`), relative to the repo, in the
+    order they are tried: the year of `first_ts` (the chat's oldest event, so the path stays when
+    the chat grows), the source and the first 8 characters of the rest, then 12, then the whole
+    rest; a short rest gives each name once."""
     source, sep, rest = document_id.partition(":")
     if not sep:
         raise ValueError(f"{document_id!r} is not a document id source:id")
-    return f"chats/{first_ts[:4]}/{source}-{rest[:8]}.md"
+    names = (f"chats/{first_ts[:4]}/{source}-{part}.md" for part in (rest[:8], rest[:12], rest))
+    return tuple(dict.fromkeys(names))
+
+
+def chat_path(document_id: str, first_ts: str) -> str:
+    """The first name of the chat file of `document_id` (see chat_paths)."""
+    return chat_paths(document_id, first_ts)[0]
 
 
 def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatFile:
@@ -105,20 +115,17 @@ def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatF
         rejected=_lines(result["rejected"], _rejected),
         open_questions=_lines(result["open_questions"], lambda question: f"- {question}"),
         hard_facts=_lines(result["hard_facts"], _hard_fact))
-    return ChatFile(chat_path(e.document_id, min(event.ts for event in events)),
-                    e.document_id, e.content_fp, f"---\n{head}---\n\n{body}")
+    path, *fallbacks = chat_paths(e.document_id, min(event.ts for event in events))
+    return ChatFile(path, e.document_id, e.content_fp, f"---\n{head}---\n\n{body}",
+                    tuple(fallbacks))
 
 
-def read_front_matter(text: str) -> dict:
-    """The front matter of a chat file: the `key: value` lines between a first line `---` and the
-    next line `---` (blank lines and `#` comments skipped). A value is read as JSON; failing
-    that, `[a, b]` is a list of the unquoted items and anything else the text as a string, so
-    YAML-style hand edits stay readable. Raises FrontMatterError, naming the key or label, on no
-    front matter, a line that is no `key: value`, a missing `chat_id`, `chat_date`,
-    `content_fingerprint` or `topics`, one of these (or `title`) that is no string, a
-    `chat_date` whose first 10 characters are no ISO date (the topic model counts days between
-    chat dates), `topics` that is no list of strings, or a label that does not normalise to a
-    topic path."""
+def parse_front_matter(text: str) -> dict:
+    """The front matter of a file: the `key: value` lines between a first line `---` and the next
+    line `---` (blank lines and `#` comments skipped). A value is read as JSON; failing that,
+    `[a, b]` is a list of the unquoted items and anything else the text as a string, so
+    YAML-style hand edits stay readable. No key is required. Raises FrontMatterError on no front
+    matter or a line that is no `key: value` (naming the line)."""
     lines = text.split("\n")
     end = next((i for i, line in enumerate(lines) if i and line.rstrip() == "---"), None)
     if lines[0].rstrip() != "---" or end is None:
@@ -131,6 +138,17 @@ def read_front_matter(text: str) -> dict:
         if not sep or not key.strip():
             raise FrontMatterError(f"line {number}: {line.strip()!r} is not key: value")
         front[key.strip()] = _value(value.strip())
+    return front
+
+
+def read_front_matter(text: str) -> dict:
+    """The front matter of a chat file, read by parse_front_matter and checked. Raises
+    FrontMatterError, naming the line, key or label, on what parse_front_matter refuses, a
+    missing `chat_id`, `chat_date`, `content_fingerprint` or `topics`, one of these (or
+    `title`) that is no string, a `chat_date` whose first 10 characters are no ISO date (the
+    topic model counts days between chat dates), `topics` that is no list of strings, or a label
+    that does not normalise to a topic path."""
+    front = parse_front_matter(text)
     for key in _REQUIRED:
         if key not in front:
             raise FrontMatterError(f"{key}: missing")
@@ -152,18 +170,20 @@ def read_front_matter(text: str) -> dict:
 
 
 def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
-    """Every chat file `chats/**/*.md` of `repo`, sorted by path: the records of the readable
-    ones and `(path, reason)` for the others (FrontMatterError, OSError, UnicodeDecodeError);
-    none of these stops the scan. A chat_id makes one record, from the first readable file in
-    path order; every later file with it is unreadable as a duplicate. Paths are relative to
-    `repo`, with `/`; a reason never names a machine path. Every label of a record normalises
-    to a topic path (read_front_matter checks it); labels are kept as written, a missing title
-    is ""."""
+    """Every chat file `chats/**/*.md` of `repo` (a `README.md` there is none), sorted by path:
+    the records of the readable ones and `(path, reason)` for the others (FrontMatterError,
+    OSError, UnicodeDecodeError); none of these stops the scan. A chat_id makes one record, from
+    the first readable file in path order; every later file with it is unreadable as a
+    duplicate. Paths are relative to `repo`, with `/`; a reason never names a machine path.
+    Every label of a record normalises to a topic path (read_front_matter checks it); labels are
+    kept as written, a missing title is ""."""
     repo = Path(repo)
     records: list[ChatRecord] = []
     unreadable: list[tuple[str, str]] = []
     first: dict[str, str] = {}  # chat_id -> the path of its record
     for file in sorted(repo.glob("chats/**/*.md")):
+        if file.name == "README.md":
+            continue
         path = file.relative_to(repo).as_posix()
         try:
             front = read_front_matter(file.read_text(encoding="utf-8"))
@@ -182,7 +202,8 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
         first[chat_id] = path
         records.append(ChatRecord(chat_id=chat_id, path=path,
                                   title=front.get("title", ""), chat_date=front["chat_date"],
-                                  labels=tuple(front["topics"])))
+                                  labels=tuple(front["topics"]),
+                                  content_fp=front["content_fingerprint"]))
     return records, unreadable
 
 

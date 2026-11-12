@@ -13,7 +13,8 @@ $areas
   three segments whose first segment is an area from the list. Where parts name the same topic
   differently, keep one path and prefer a known topic (other names in parentheses):
 $topics
-  role is "primary" for the main topic of the whole chat, otherwise "secondary".
+  A known topic fits only if it names what the chat is about; one that is merely related does
+  not. role is "primary" for the main topic of the whole chat, otherwise "secondary".
 - The topic of every entry in decisions, state_changes, rejected and hard_facts is one of the
   merged topics, written exactly as its raw; "" if there are none.
 - decisions, state_changes, rejected, open_questions, hard_facts: combine the parts' entries and

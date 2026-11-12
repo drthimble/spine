@@ -186,23 +186,92 @@ def test_chat_waits_while_its_enrichment_is_stale(wiki):
     assert (wiki.repo / wiki.path_of(doc)).exists()
 
 
-def test_other_chat_on_the_same_path_fails_loudly(wiki):
-    """Review Focus 4: two chats share the file name (same 8 characters)."""
+def _collide(wiki):
+    """A fresh enriched chat whose 8-character name holds another chat's file; returns the
+    chat's id, its chat file item and the other chat's text."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
     (item,) = wiki.sink.render_chat(doc, wiki.log.events_for_document(doc))
-    path = item.path
     taken = item.text.replace(f'chat_id: "{doc}"', 'chat_id: "perplexity:other"')
     assert read_front_matter(taken)["chat_id"] == "perplexity:other"
-    (wiki.repo / path).parent.mkdir(parents=True)
-    (wiki.repo / path).write_text(taken, encoding="utf-8")
+    (wiki.repo / item.path).parent.mkdir(parents=True)
+    (wiki.repo / item.path).write_text(taken, encoding="utf-8")
+    return doc, item, taken
+
+
+def test_colliding_chat_gets_the_longer_name(wiki):
+    """Review Focus 4 (M2): two chats share the file name (same 8 characters)."""
+    doc, item, taken = _collide(wiki)
+    longer = item.fallbacks[0]
+    assert longer == f"chats/2026/{doc.replace(':', '-')[:23]}.md"      # 12 characters
 
     summary = wiki.runner.sync()
-    assert summary.failed == [(doc, f"{path} belongs to perplexity:other, not {doc}")]
-    assert wiki.text(path) == taken                   # nothing overwritten
+    assert (summary.n_items, summary.n_failed) == (1, 0)
+    assert wiki.text(item.path) == taken              # the other chat's file stays
+    assert read_front_matter(wiki.text(longer))["chat_id"] == doc
+    details = summary.finish_details
+    assert (details["chats_new"], details["chats"], details["unreadable"]) == (1, 2, 0)
+    assert committed_files(wiki.repo) == sorted([item.path, longer, *DERIVED])
+    assert wiki.cursor.failures_get("wiki", wiki.sink.namespace) == set()
+
+    summary = wiki.runner.replay()                    # the chat again: found under its name
+    details = summary.finish_details
+    assert (details["chats_new"], details["chats_rewritten"], details["chats_unchanged"],
+            details["committed"]) == (0, 0, 1, False)
+    assert wiki.text(item.path) == taken
+
+
+def test_chat_is_found_under_its_longer_name_after_the_short_one_is_gone(wiki):
+    """The other chat's file is deleted: the chat keeps its longer name, no second copy is
+    written under the short one, and a grown chat is rewritten there."""
+    doc, item, taken = _collide(wiki)
+    longer = item.fallbacks[0]
+    wiki.runner.sync()
+    (wiki.repo / item.path).unlink()
+
+    summary = wiki.runner.replay()
+    details = summary.finish_details
+    assert (details["chats_new"], details["chats_rewritten"], details["chats_unchanged"],
+            details["chats"]) == (0, 0, 1, 1)
+    assert not (wiki.repo / item.path).exists()
+
+    assert wiki.ingest(GROW) is None                  # the chat goes on
+    grown = wiki.enrich(doc, "ai/x", title="Grown")
+    summary = wiki.runner.sync()
+    details = summary.finish_details
+    assert (details["chats_new"], details["chats_rewritten"]) == (0, 1)
+    assert not (wiki.repo / item.path).exists()
+    front = read_front_matter(wiki.text(longer))
+    assert (front["chat_id"], front["content_fingerprint"]) == (doc, grown.content_fp)
+
+
+def test_every_name_taken_by_other_chats_fails_loudly(wiki):
+    doc, item, taken = _collide(wiki)
+    names = (item.path, *item.fallbacks)
+    assert len(names) == 3
+    for number, name in enumerate(item.fallbacks):
+        (wiki.repo / name).write_text(
+            taken.replace('"perplexity:other"', f'"perplexity:other{number}"'), encoding="utf-8")
+
+    summary = wiki.runner.sync()
+    assert summary.failed == [
+        (doc, f"{item.path}: every name is taken by another chat ({', '.join(names)})")]
+    assert wiki.text(item.path) == taken              # nothing overwritten
     assert wiki.cursor.failures_get("wiki", wiki.sink.namespace) == {doc}
     assert summary.finish_details["chats_new"] == 0
     assert wiki.runner.sync().n_failed == 1           # tried again on the next run
+
+
+def test_unreadable_name_before_the_chats_file_fails_loudly(wiki):
+    """The names are tried in order: an unreadable file under the short name stops the chat even
+    though its file lies under the longer one (the broken file may be this chat's)."""
+    doc, item, taken = _collide(wiki)
+    wiki.runner.sync()
+    (wiki.repo / item.path).write_text("no front matter here\n", encoding="utf-8")
+    with pytest.raises(RuntimeError) as exc:
+        wiki.sink.upsert(item)
+    assert str(exc.value).startswith(f"{item.path}: cannot read its front matter (")
+    assert wiki.text(item.path) == "no front matter here\n"
 
 
 def test_unreadable_existing_file_is_not_overwritten(wiki):

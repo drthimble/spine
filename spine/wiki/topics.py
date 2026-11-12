@@ -150,12 +150,14 @@ def render_mapping(assignments: Mapping[str, Assignment]) -> str:
 @dataclass(frozen=True)
 class ChatRecord:
     """A chat as the wiki reads it back from its chat file. `path` is relative to the repo, with
-    `/`; `labels` are the chat's raw topic labels in their order."""
+    `/`; `labels` are the chat's raw topic labels in their order; `content_fp` is the file's
+    content fingerprint."""
     chat_id: str
     path: str
     title: str
     chat_date: str
     labels: tuple[str, ...]
+    content_fp: str = ""
 
 
 @dataclass(frozen=True)

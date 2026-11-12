@@ -14,7 +14,7 @@ from spine.enrich.store import Enrichment
 from spine.schema import Event
 from spine.wiki.chatfile import (DEFAULT_CHAT_TEMPLATE, ChatFile, FrontMatterError,
                                  load_chat_template, read_front_matter, render_chat_file)
-from spine.wiki.repo import check_repo, commit_all
+from spine.wiki.repo import check_repo, commit_all, write_file
 from spine.wiki.report import render_index, render_review
 from spine.wiki.state import read_state, utc_today
 from spine.wiki.topics import Rules, render_mapping
@@ -58,47 +58,55 @@ class WikiSink:
         return [render_chat_file(enrichment, events, self._template)]
 
     def upsert(self, item: ChatFile, *, async_: bool = False) -> None:
-        """Write the chat file unless it is there for the same content: a missing file is written
-        ("new"); an existing one of the same chat is rewritten only when its content fingerprint
-        differs, i.e. the chat has grown ("rewritten"), and else left as it is, hand edits and
-        all ("unchanged"). A file that cannot be read or belongs to another chat is never
-        overwritten: RuntimeError, and the runner retries the chat on the next run."""
-        file = self.repo / item.path
-        if not file.exists():
-            file.parent.mkdir(parents=True, exist_ok=True)
-            file.write_text(item.text, encoding="utf-8")
-            self._counts["new"] += 1
+        """Write the chat file unless it is there for the same content. Its names (`path`, then
+        the `fallbacks`) are tried in order: a file of this chat under one of them is its file,
+        rewritten only when its content fingerprint differs, i.e. the chat has grown
+        ("rewritten"), and else left as it is, hand edits and all ("unchanged"); a name holding
+        another chat's file is skipped. Without a file of the chat, it is written under the first
+        free name ("new"). A file that cannot be read is never overwritten, nor another chat's:
+        RuntimeError on an unreadable name (before any later name) or when every name is taken,
+        and the runner retries the chat on the next run."""
+        names = (item.path, *item.fallbacks)
+        free = None
+        for name in names:
+            file = self.repo / name
+            if not file.exists():
+                if free is None:
+                    free = name
+                continue
+            try:
+                front = read_front_matter(file.read_text(encoding="utf-8"))
+            except (FrontMatterError, OSError, UnicodeDecodeError) as exc:
+                raise RuntimeError(f"{name}: cannot read its front matter ({exc}); "
+                                   f"fix or delete the file") from exc
+            if front["chat_id"] != item.chat_id:
+                continue
+            if front["content_fingerprint"] == item.content_fp:
+                self._counts["unchanged"] += 1
+            else:
+                write_file(file, item.text)
+                self._counts["rewritten"] += 1
             return
-        try:
-            front = read_front_matter(file.read_text(encoding="utf-8"))
-        except (FrontMatterError, OSError, UnicodeDecodeError) as exc:
-            raise RuntimeError(f"{item.path}: cannot read its front matter ({exc}); "
-                               f"fix or delete the file") from exc
-        other = front["chat_id"]
-        if other != item.chat_id:
-            raise RuntimeError(f"{item.path} belongs to {other}, not {item.chat_id}")
-        if front["content_fingerprint"] == item.content_fp:
-            self._counts["unchanged"] += 1
-            return
-        file.write_text(item.text, encoding="utf-8")
-        self._counts["rewritten"] += 1
+        if free is None:
+            raise RuntimeError(
+                f"{item.path}: every name is taken by another chat ({', '.join(names)})")
+        write_file(self.repo / free, item.text)
+        self._counts["new"] += 1
 
     def finish(self) -> dict:
         """Once per run: check the repo, read its state (a broken topics.toml or mapping.toml
-        raises here, before anything is written), write mapping.toml, README.md and review.md,
-        and commit the wiki paths if anything changed. Returns the counts of this run and of the
-        wiki. The chat counts start again at 0 after every finish, failed or not."""
+        raises here, before anything is written), write mapping.toml, README.md and review.md
+        (each atomically and only when it changes), and commit the wiki paths if anything
+        changed. Returns the counts of this run and of the wiki. The chat counts start again at
+        0 after every finish, failed or not."""
         try:
             root = check_repo(self.repo)
             state = read_state(root, self.rules, self._today())
             model = state.model
-            (root / "_meta").mkdir(exist_ok=True)
-            (root / "_meta" / "mapping.toml").write_text(render_mapping(model.assignments),
-                                                         encoding="utf-8")
-            (root / "README.md").write_text(render_index(model, state.chats), encoding="utf-8")
-            (root / "_meta" / "review.md").write_text(
-                render_review(model, state.chats, state.unreadable, self.rules),
-                encoding="utf-8")
+            write_file(root / "_meta" / "mapping.toml", render_mapping(model.assignments))
+            write_file(root / "README.md", render_index(model, state.chats))
+            write_file(root / "_meta" / "review.md",
+                       render_review(model, state.chats, state.unreadable, self.rules))
             topics = sum(1 for topic in model.topics.values() if topic.status in _PROMOTED)
             candidates = len(model.topics) - topics
             new, rewritten = self._counts["new"], self._counts["rewritten"]

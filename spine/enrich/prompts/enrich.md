@@ -17,7 +17,8 @@ $topics
   Reuse a known topic only if it names what the chat is about, and then write its path exactly.
   A broader known topic that is merely related does not fit: give the specific subject its own
   path instead (a chat about one product gets that product's path, not the path of a larger
-  project it is used in). Never force a chat into a known topic.
+  project it is used in). Never force a chat into a known topic. If the chat is about one part
+  of a known topic, a subtopic area/topic/subtopic below it is better than a new path.
 - summary: prose, 150-400 words, chronological within the chat. The whole reply aims at 1-2k tokens.
 - decisions, state_changes, rejected: only what the user decided, confirmed or rejected.
   supersedes names the earlier decision this one replaces, or is null.

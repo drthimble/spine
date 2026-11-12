@@ -12,7 +12,9 @@ from spine.wiki.chatfile import (
     ChatTemplateError,
     FrontMatterError,
     chat_path,
+    chat_paths,
     load_chat_template,
+    parse_front_matter,
     read_front_matter,
     render_chat_file,
     scan_chats,
@@ -62,6 +64,28 @@ def test_chat_path_uses_the_first_event_year_and_eight_chars(tmp_path):
               *events[2:]]
     cf = render_chat_file(enrichment, events, _default())
     assert cf.path == "chats/2024/perplexity-bfaa5514.md"
+
+
+def test_chat_paths_grow_8_12_full(tmp_path):
+    doc = "claude-chat:2a21698805195c577c94d3598c245269"
+    assert chat_paths(doc, "2026-03-01T10:00:00Z") == (
+        "chats/2026/claude-chat-2a216988.md",
+        "chats/2026/claude-chat-2a2169880519.md",
+        "chats/2026/claude-chat-2a21698805195c577c94d3598c245269.md")
+    assert chat_path(doc, "2026-03-01T10:00:00Z") == "chats/2026/claude-chat-2a216988.md"
+    # A short rest gives each name once.
+    assert chat_paths("src:abc", "2026-03-01T10:00:00Z") == ("chats/2026/src-abc.md",)
+    assert chat_paths("src:abcdefghij", "2026-03-01T10:00:00Z") == (
+        "chats/2026/src-abcdefgh.md", "chats/2026/src-abcdefghij.md")
+    with pytest.raises(ValueError):
+        chat_paths("no-source", "2026-03-01T10:00:00Z")
+    # A rendered chat file carries the longer names as its fallbacks.
+    doc, events, enrichment = _chat(tmp_path)
+    cf = render_chat_file(enrichment, events, _default())
+    assert (cf.path, cf.fallbacks) == (
+        "chats/2026/perplexity-bfaa5514.md",
+        ("chats/2026/perplexity-bfaa551494dd.md",
+         "chats/2026/perplexity-bfaa551494dd34aa5b7b9c4364d8f952.md"))
 
 
 def test_rendered_file_roundtrips_through_read_front_matter(tmp_path):
@@ -219,7 +243,8 @@ def test_scan_lists_records_and_unreadable_files(tmp_path):
     (repo / "notes/x.md").write_text("# by hand\n", encoding="utf-8")
     records, unreadable = scan_chats(repo)
     assert records == [ChatRecord(chat_id=doc, path="chats/2026/perplexity-bfaa5514.md",
-                                  title="T", chat_date=ING, labels=("ai/x",))]
+                                  title="T", chat_date=ING, labels=("ai/x",),
+                                  content_fp=enrichment.content_fp)]
     assert [path for path, _ in unreadable] == ["chats/2025/bad.md", "chats/2026/broken.md"]
     assert "utf-8" in unreadable[0][1]
     assert "no front matter" in unreadable[1][1]
@@ -250,11 +275,50 @@ def test_scan_never_returns_a_label_that_is_no_topic_path(tmp_path):
     records, unreadable = scan_chats(tmp_path)
     assert records == [ChatRecord(chat_id="perplexity:abc", path="chats/2026/b.md", title="",
                                   chat_date="2026-07-14T09:12:00Z",
-                                  labels=("Homelab/Reverse_Proxy",))]
+                                  labels=("Homelab/Reverse_Proxy",), content_fp="fp")]
     assert [path for path, _ in unreadable] == ["chats/2026/a.md", "chats/2026/c.md"]
     assert "'ai'" in unreadable[0][1]
     assert unreadable[1][1] == "Is a directory"
     assert scan_chats(tmp_path / "nothing-here") == ([], [])
+
+
+def test_scan_skips_readme_files(tmp_path):
+    # A README.md below chats/ (a year's list of chats) is no chat file: neither a record nor
+    # unreadable.
+    chats = tmp_path / "chats" / "2026"
+    chats.mkdir(parents=True)
+    (tmp_path / "chats" / "README.md").write_text("# Chats\n", encoding="utf-8")
+    (chats / "README.md").write_text("# 2026\n\n- [a](a.md)\n", encoding="utf-8")
+    (chats / "a.md").write_text(_front_matter(**GOOD), encoding="utf-8")
+    records, unreadable = scan_chats(tmp_path)
+    assert [record.path for record in records] == ["chats/2026/a.md"]
+    assert unreadable == []
+
+
+def test_records_carry_the_content_fingerprint(tmp_path):
+    chats = tmp_path / "chats" / "2026"
+    chats.mkdir(parents=True)
+    (chats / "a.md").write_text(_front_matter(**GOOD), encoding="utf-8")
+    (chats / "b.md").write_text(_front_matter(**{**GOOD, "chat_id": '"perplexity:b"',
+                                                 "content_fingerprint": '"other-fp"'}),
+                                encoding="utf-8")
+    records, _ = scan_chats(tmp_path)
+    assert [(record.path, record.content_fp) for record in records] == [
+        ("chats/2026/a.md", "fp"), ("chats/2026/b.md", "other-fp")]
+
+
+def test_parse_front_matter_has_no_chat_checks():
+    # The reading a page shares with a chat file: no chat keys required.
+    assert parse_front_matter('---\ntype: "topic"\n---\n') == {"type": "topic"}
+    assert parse_front_matter("---\ntitle: Plain\nsee: [a, b]\n# note\n\n---\nbody\n") == {
+        "title": "Plain", "see": ["a", "b"]}
+    with pytest.raises(FrontMatterError, match="no front matter"):
+        parse_front_matter("# Only a body\n")
+    with pytest.raises(FrontMatterError, match="line 2"):
+        parse_front_matter("---\n- x\n---\n")
+    # read_front_matter still checks the chat keys.
+    with pytest.raises(FrontMatterError, match="chat_id: missing"):
+        read_front_matter('---\ntype: "topic"\n---\n')
 
 
 def test_chat_template_errors(tmp_path):

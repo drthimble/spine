@@ -1,11 +1,14 @@
-"""The wiki's git repo (spec §5.5, §5.5.3): check that a path is the top of a git work tree, and
-commit the paths spine writes, once per run. Local only in M2: no push, no forge. git runs as the
-command line through subprocess, with GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE removed from its
-environment, so `-C <repo>` really means that repo."""
+"""The wiki's git repo (spec §5.5, §5.5.3): check that a path is the top of a git work tree,
+write files atomically, and commit the paths spine writes, once per run. Local only: no push, no
+forge. git runs as the command line through subprocess, without the variables that would point it
+at another repo or change how it reads pathspecs, so `-C <repo>` really means that repo and
+WIKI_PATHS mean what they say."""
 from __future__ import annotations
 
 import os
+import stat
 import subprocess
+import tempfile
 from pathlib import Path
 
 # What spine writes and commits, as git pathspecs: the chat files (only `*.md` below chats/, not
@@ -13,8 +16,11 @@ from pathlib import Path
 # when the user staged them.
 WIKI_PATHS = (":(glob)chats/**/*.md", "README.md", "_meta/mapping.toml", "_meta/review.md")
 
-# Variables that would point git at another repo, work tree or index than `-C <repo>`.
-_REDIRECTS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+# Variables removed from git's environment: those that would point it at another repo, work tree
+# or index than `-C <repo>`, and those that change how it reads pathspecs (literal would take
+# `:(glob)chats/**/*.md` as a file name and never commit a chat file).
+_IGNORED_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_LITERAL_PATHSPECS",
+                "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
 
 
 class WikiRepoError(Exception):
@@ -39,6 +45,37 @@ def check_repo(path: str | Path) -> Path:
         raise WikiRepoError(
             f"wiki repo {path} is not the top of a git work tree (it lies inside {top})")
     return resolved
+
+
+def write_file(path: Path, text: str) -> bool:
+    """Write `text` (UTF-8) to `path`, making missing folders: into a temp file in the same
+    folder, then `os.replace`, so a reader or an aborted run never sees a half-written file.
+    False, without writing, when the file already holds exactly this text. A file that is
+    replaced keeps its mode; a new one gets the mode the umask gives. When writing fails, the old
+    file stays as it was, no temp file is left, and the error propagates."""
+    path = Path(path)
+    data = text.encode("utf-8")
+    try:
+        if path.read_bytes() == data:
+            return False
+        mode = stat.S_IMODE(path.stat().st_mode)
+    except FileNotFoundError:
+        mode = 0o666 & ~_umask()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Not `*.md`: a temp file left by a killed process is no chat file and never committed.
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+        os.chmod(temp, mode)               # mkstemp makes the file private (0600)
+        os.replace(temp, path)
+    except BaseException:
+        try:
+            os.unlink(temp)
+        except OSError:
+            pass
+        raise
+    return True
 
 
 def commit_all(repo: Path, message: str) -> bool:
@@ -70,6 +107,13 @@ def _present(repo, pathspec: str) -> bool:
                      pathspec).stdout.strip())
 
 
+def _umask() -> int:
+    """The process's umask (reading it means setting it; spine runs no threads)."""
+    mask = os.umask(0o022)
+    os.umask(mask)
+    return mask
+
+
 def _git(repo, *args: str) -> subprocess.CompletedProcess:
     """git `args` in `repo`; raises WikiRepoError when it fails."""
     done = _run(repo, *args)
@@ -79,9 +123,9 @@ def _git(repo, *args: str) -> subprocess.CompletedProcess:
 
 
 def _run(repo, *args: str) -> subprocess.CompletedProcess:
-    """git `args` in `repo`, without the variables that would redirect it; raises WikiRepoError
-    when there is no git on PATH."""
-    env = {key: value for key, value in os.environ.items() if key not in _REDIRECTS}
+    """git `args` in `repo`, without the variables of _IGNORED_ENV; raises WikiRepoError when
+    there is no git on PATH."""
+    env = {key: value for key, value in os.environ.items() if key not in _IGNORED_ENV}
     try:
         return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
                               env=env)
