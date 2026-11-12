@@ -10,7 +10,8 @@ Rules:
 - areas: the union of the parts' areas, from this list only:
 $areas
 - topics: the union of the parts' topics; each raw is a path area/topic[/subtopic] of at most
-  three segments whose first segment is an area from the list. Where parts name the same topic
+  three segments whose first segment is an area from the list. A known topic may be deeper; keep
+  it exactly as written, but never invent a deeper path. Where parts name the same topic
   differently, keep one path and prefer a known topic (other names in parentheses):
 $topics
   A known topic fits only if it names what the chat is about; one that is merely related does
