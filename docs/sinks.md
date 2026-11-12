@@ -124,3 +124,10 @@ python -m spine sync                                    # delivers them
 `approval = "auto"` is an error (rc 2). They write no run record. The approvals live in the SSOT
 file next to the sync cursors and are **not part of `spine export`**: after a rebuild from a dump
 (`import` into a fresh database) nothing reaches the team bank until you approve it again.
+
+## Your own wiki
+
+A `[[sink]]` with `provider = "wiki"` writes one Markdown file per chat into a local git repo,
+maps the chats' topic labels onto topics (an index and a review view included), commits once per
+run and gives `spine enrich` its topic vocabulary. It needs `[enrich]` and takes `repo` instead
+of `base_url` and `bank`. See [The wiki](wiki.md).

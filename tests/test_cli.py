@@ -1,5 +1,9 @@
 # tests/test_cli.py
+import shutil
 from pathlib import Path
+
+import pytest
+
 from spine.cli import main
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
@@ -1427,7 +1431,7 @@ bank = "other"
     (r,) = _runs(db)
     assert set(r.details) == {"sinks"}                     # no top-level error: per sink only
     assert r.details["sinks"]["broken"] == {
-        "error": "sync: unknown sink provider 'bogus'; valid: hindsight, radar"}
+        "error": "sync: unknown sink provider 'bogus'; valid: hindsight, radar, wiki"}
     assert set(r.details["sinks"]["main"]) == _SINK_COUNTS
     assert r.details["sinks"]["main"]["n_items"] == 1
 
@@ -1597,3 +1601,200 @@ def test_cli_ingest_errors_are_recorded(tmp_path, monkeypatch):
     (doc,) = [d for d, _ in r.details["enrich"]["failed"]]
     assert r.details["enrich"]["failed"] == [[doc, "LLM down"]]
     assert (r.details["enrich"]["n_failed"], r.details["ingest"]["n_new"]) == (1, 4)
+
+
+# --- the wiki sink -----------------------------------------------------------------------------
+
+_needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
+
+_WIKI = """
+[[sink]]
+name = "wiki"
+provider = "wiki"
+repo = "wiki"
+"""
+
+
+def _wiki_ssot(tmp_path, *, enriched: bool = True):
+    """BASE in a fresh SSOT, with a current enrichment whose one topic is ai/topic-layer (none
+    with enriched=False); returns (db, doc)."""
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+    from tests.enrich_helpers import put_enrichment
+    db = tmp_path / "w.db"
+    log = EventLog(db)
+    try:
+        ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+        (doc,) = log.document_ids()
+        if enriched:
+            put_enrichment(db, log, doc, topics=("ai/topic-layer",))
+    finally:
+        log.close()
+    return db, doc
+
+
+@_needs_git
+def test_cli_sync_wiki_writes_and_prints_finish_details(tmp_path, monkeypatch, capsys):
+    """The CLI builds the wiki sink from its [[sink]] (a relative repo lies next to the config
+    file, whatever the working directory): the chat file lands in the repo with one commit, and
+    the counts finish returns are printed after the summary line and recorded as "finish". The
+    sink's thresholds reach the wiki: one chat on one day promotes its topic."""
+    from tests.wiki_helpers import commits, init_repo
+    db, doc = _wiki_ssot(tmp_path)
+    repo = init_repo(tmp_path / "wiki")
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _WIKI + "promote_chats = 1\npromote_days = 0\n"
+                          + _enrich_block(tmp_path))
+    (tmp_path / "elsewhere").mkdir()
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"[1/1] {doc} -> 1 items",
+        "new_events=4 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0",
+        "  finish: chats_new=1 chats_rewritten=0 chats_unchanged=0 chats=1 unreadable=0 "
+        "topics=1 candidates=0 committed=True"]
+    (path,) = (repo / "chats").rglob("*.md")
+    assert f"chat_id: \"{doc}\"" in path.read_text(encoding="utf-8")
+    assert len(commits(repo)) == 1
+    counts = _runs(db)[0].details["sinks"]["wiki"]
+    assert counts["n_items"] == 1 and counts["finish_error"] is None
+    assert counts["finish"] == {"chats_new": 1, "chats_rewritten": 0, "chats_unchanged": 0,
+                                "chats": 1, "unreadable": 0, "topics": 1, "candidates": 0,
+                                "committed": True}
+
+    # A replay delivers the chat again: its file is unchanged, and there is no new commit.
+    assert main(["sync", "--replay", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "  finish: chats_new=0 chats_rewritten=0 chats_unchanged=1 chats=1 unreadable=0 "
+        "topics=1 candidates=0 committed=False")
+    assert len(commits(repo)) == 1
+
+
+@_needs_git
+def test_cli_wiki_without_enrich_is_the_non_llm_error(tmp_path, capsys):
+    """Spec §5.6: without [enrich] the wiki sink is skipped with the existing non-LLM message
+    (rc 2). The repo is checked first, so this one is a valid repo; nothing is written to it."""
+    from tests.wiki_helpers import commits, init_repo
+    db, _ = _wiki_ssot(tmp_path, enriched=False)
+    repo = init_repo(tmp_path / "wiki")
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _WIKI)
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    error = ("sink 'wiki': needs summary, topics from the enrichment but no [enrich] is "
+             "configured (non-LLM mode)")
+    assert capsys.readouterr().out.splitlines() == [error]
+    assert _runs(db)[0].details == {"sinks": {"wiki": {"error": error}}}
+    assert [p.name for p in repo.iterdir()] == [".git"] and commits(repo) == []
+
+
+@_needs_git
+def test_cli_wiki_repo_inside_another_repo_skips_only_the_wiki(tmp_path, capsys):
+    """Review Focus 1: a repo path inside another git repo (the pipeline's checkout, a dotfiles
+    repo under $HOME) is an error for the wiki sink alone: rc 2, nothing written or committed
+    in the other repo, and the other sink still runs."""
+    from tests.wiki_helpers import commits, git, init_repo
+    db, doc = _wiki_ssot(tmp_path, enriched=False)
+    outer = init_repo(tmp_path / "outer")
+    (outer / "wiki").mkdir()
+    wiki = _WIKI.replace('repo = "wiki"', 'repo = "outer/wiki"')
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + wiki + _ONE_SINK + _enrich_block(tmp_path))
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    error = (f"sink 'wiki': wiki repo {outer / 'wiki'} is not the top of a git work tree "
+             f"(it lies inside {outer})")
+    out = capsys.readouterr().out.splitlines()
+    assert out[:5] == [
+        "--- sink: wiki ---", error, "--- sink: main ---", f"[1/1] {doc} -> 0 items",
+        "new_events=4 conversations=1 items=0 deferred=1 excluded=0 failed=0 unapproved=0"]
+    sinks = _runs(db)[0].details["sinks"]
+    assert sinks["wiki"] == {"error": error} and sinks["main"]["n_deferred"] == 1
+    assert list((outer / "wiki").iterdir()) == [] and commits(outer) == []
+    assert git(outer, "status", "--porcelain").stdout == ""
+
+
+def test_cli_wiki_with_bank_or_hindsight_with_repo_is_an_error(tmp_path, capsys):
+    """The required and the allowed keys depend on the provider: a wiki needs repo and takes no
+    base_url, bank, api_key, async_sources or timeout (from its [[sink]] or a flag); repo,
+    chat_template and the thresholds only apply to a wiki. The resolved provider counts."""
+    db = tmp_path / "k.db"
+
+    def sync(sinks_toml: str, *flags: str) -> list[str]:
+        cfg = _toml(tmp_path, f'db = "{db}"\n' + sinks_toml)
+        assert main(["sync", "--config", str(cfg), *flags]) == 2
+        return capsys.readouterr().out.splitlines()
+
+    assert sync(_WIKI + 'bank = "knowledge"\n') == [
+        "sync: sink 'wiki': bank not used by provider 'wiki'"]
+    assert sync(_WIKI + 'base_url = "http://x"\napi_key = "tok"\n'
+                        'async_sources = ["claude-code"]\ntimeout = 60\n') == [
+        "sync: sink 'wiki': base_url, api_key, async_sources, timeout not used by provider "
+        "'wiki'"]
+    assert sync(_WIKI, "--timeout", "60") == [
+        "sync: sink 'wiki': timeout not used by provider 'wiki'"]
+    assert sync(_WIKI, "--bank", "k", "--base-url", "http://x") == [
+        "sync: sink 'wiki': base_url, bank not used by provider 'wiki'"]
+    assert sync(_WIKI.replace('repo = "wiki"\n', "")) == [
+        "sync: sink 'wiki': provider 'wiki' needs repo (set it in [[sink]])"]
+    assert sync(_ONE_SINK, "--provider", "wiki") == [
+        "sync: sink 'main': provider 'wiki' needs repo (set it in [[sink]])"]
+    assert sync("", "--provider", "wiki") == [          # no [[sink]]: everything from flags
+        "sync: sink '(flags)': provider 'wiki' needs repo (set it in [[sink]])"]
+
+    assert sync(_ONE_SINK + 'repo = "wiki"\n') == [
+        "sync: sink 'main': repo only apply to provider 'wiki'"]
+    assert sync(_ONE_SINK + 'chat_template = "chat.md"\npromote_chats = 2\n'
+                            'merge_overlap = 0.5\n') == [
+        "sync: sink 'main': chat_template, promote_chats, merge_overlap only apply to provider "
+        "'wiki'"]
+    assert sync(_WIKI + 'base_url = "http://x"\nbank = "r"\n', "--provider", "radar") == [
+        "sync: sink 'wiki': repo only apply to provider 'wiki'"]
+    # The other providers keep their required fields and messages.
+    assert sync(_WIKI, "--provider", "hindsight") == [
+        "sync: missing required sink config: base-url, bank (set [[sink]] in spine.toml or "
+        "pass --base-url)"]
+
+
+@_needs_git
+def test_cli_wiki_bad_chat_template_is_a_sink_error(tmp_path, capsys):
+    """A chat template that cannot be read or whose placeholders are wrong skips the wiki sink
+    (rc 2) before anything is written; once it is fixed, the chat files use it."""
+    from tests.wiki_helpers import commits, init_repo
+    db, _ = _wiki_ssot(tmp_path)
+    repo = init_repo(tmp_path / "wiki")
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _WIKI + 'chat_template = "chat.md"\n'
+                          + _enrich_block(tmp_path))
+    template = tmp_path / "chat.md"
+    for content, error in [
+            (None, f"sink 'wiki': the chat template {str(template)!r} cannot be read "
+                   f"(No such file or directory)"),
+            ("Grüße $summary".encode("latin-1"),
+             f"sink 'wiki': the chat template {str(template)!r} cannot be read ('utf-8' codec "
+             f"can't decode byte 0xfc in position 2: invalid start byte)"),
+            (b"# $title\n", f"sink 'wiki': the chat template is invalid: {template}: "
+                            f"$summary is missing")]:
+        if content is not None:
+            template.write_bytes(content)
+        capsys.readouterr()
+        assert main(["sync", "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [error]
+        assert _runs(db)[0].details == {"sinks": {"wiki": {"error": error}}}
+    assert [p.name for p in repo.iterdir()] == [".git"] and commits(repo) == []
+
+    template.write_text("$summary\n\n(my template)\n", encoding="utf-8")
+    assert main(["sync", "--config", str(cfg)]) == 0
+    (path,) = (repo / "chats").rglob("*.md")
+    assert path.read_text(encoding="utf-8").endswith("(my template)\n")
+
+
+def test_cli_delete_lists_the_wiki_as_cannot_delete(tmp_path, capsys):
+    """Deleting in the wiki comes with M3: the preview names the wiki as a sink that cannot
+    delete, a --yes run reports it unsupported, and the chat file stays."""
+    db, doc = _wiki_ssot(tmp_path)
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + _WIKI)
+    capsys.readouterr()
+    assert main(["delete", doc, "--config", str(cfg)]) == 2
+    assert "sinks: main, wiki (cannot delete)" in capsys.readouterr().out.splitlines()
+    assert main(["delete", doc, "--yes", "--sink", "wiki", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        "  wiki: unsupported", "not touched: main — re-run without --sink to delete there too"]
+    assert _log_state(db, doc) == (0, True)

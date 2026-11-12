@@ -23,6 +23,10 @@ from spine.runlog import RunLog
 from spine.schema import NormalizationError
 from spine.sink import AUTHOR_PROVIDERS, CursorStore, SINK_BUILDERS, SinkDocument, SinkRunner
 from spine.sink.preconditions import EnrichmentCurrent, Precondition
+from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, ChatTemplateError, load_chat_template
+from spine.wiki.repo import WikiRepoError, check_repo
+from spine.wiki.state import load_vocabulary
+from spine.wiki.topics import Rules, TopicsFileError
 
 DEFAULT_DB = "knowledge/spine.db"
 DEFAULT_CONFIG = "spine.toml"
@@ -246,16 +250,20 @@ def _select_sinks(args, cmd: str = "sync") -> tuple[list[SinkConfig], int | None
 def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") -> str | None:
     """Resolve provider/base_url/bank/api_key/timeout/routing for ONE sink (precedence
     flag > this sink's config) and write them onto args for _build_sink + SinkRunner, plus
-    args.author: the top-level `author` for a `with_author` sink, else None. Returns the error
-    message (not yet printed; the caller prints and records it) if a required field
-    (provider/base_url/bank) is unresolved, `with_author` is set on a provider that cannot carry
-    the author, or the routing invariant is violated, else None. In fan-out the override flags
-    are gated out (so they're empty here and `pick` falls through to the sink's config)."""
+    args.author: the top-level `author` for a `with_author` sink, else None, and the wiki keys
+    args.repo, args.chat_template_path and args.wiki_rules (from the config only). Returns the
+    error message (not yet printed; the caller prints and records it) if a field the provider
+    needs is unresolved (a wiki: repo; any other: provider/base_url/bank), a key is given that
+    the provider does not take (a wiki: base_url/bank/api_key/async_sources/timeout; any other:
+    the wiki keys), `with_author` is set on a provider that cannot carry the author, or the
+    routing invariant is violated, else None. In fan-out the override flags are gated out (so
+    they're empty here and `pick` falls through to the sink's config)."""
     def pick(key, attr):
         fv = flags[key]
         return fv if fv is not None else getattr(sink, attr)
 
-    args.sink_name = sink.name               # names the sink in later error messages
+    name = sink.name
+    args.sink_name = name                    # names the sink in later error messages
     args.provider = pick("provider", "provider")
     args.base_url = pick("base_url", "base_url")
     args.bank = pick("bank", "bank")
@@ -263,17 +271,35 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     _timeout = pick("timeout", "timeout")
     args.timeout = _timeout if _timeout is not None else 120.0
     args.async_sources = tuple(sink.async_sources)
+    args.repo = sink.repo
+    args.chat_template_path = sink.chat_template
+    args.wiki_rules = dict(sink.wiki_rules)
     cfg = getattr(args, "_config", None)     # None only on the flags path: with_author is False
     args.author = cfg.author if sink.with_author else None
 
-    missing = [n for n, v in (("provider", args.provider), ("base-url", args.base_url),
-                              ("bank", args.bank)) if v is None]
-    if missing:
-        return (f"{cmd}: missing required sink config: {', '.join(missing)} "
-                f"(set [[sink]] in spine.toml or pass --{missing[0]})")
-    if args.provider not in SINK_BUILDERS:
-        return (f"{cmd}: unknown sink provider {args.provider!r}; "
-                f"valid: {', '.join(sorted(SINK_BUILDERS))}")
+    if args.provider == "wiki":
+        if sink.repo is None:
+            return _wiki_needs_repo(cmd, name)
+        unused = [key for key, value in (("base_url", args.base_url), ("bank", args.bank),
+                                         ("api_key", args.api_key),
+                                         ("async_sources", sink.async_sources or None),
+                                         ("timeout", _timeout))   # as given: before the default
+                  if value is not None]
+        if unused:
+            return f"{cmd}: sink {name!r}: {', '.join(unused)} not used by provider 'wiki'"
+    else:
+        missing = [n for n, v in (("provider", args.provider), ("base-url", args.base_url),
+                                  ("bank", args.bank)) if v is None]
+        if missing:
+            return (f"{cmd}: missing required sink config: {', '.join(missing)} "
+                    f"(set [[sink]] in spine.toml or pass --{missing[0]})")
+        if args.provider not in SINK_BUILDERS:
+            return (f"{cmd}: unknown sink provider {args.provider!r}; "
+                    f"valid: {', '.join(sorted(SINK_BUILDERS))}")
+        wiki_only = ([key for key in ("repo", "chat_template") if getattr(sink, key) is not None]
+                     + list(sink.wiki_rules))
+        if wiki_only:
+            return f"{cmd}: sink {name!r}: {', '.join(wiki_only)} only apply to provider 'wiki'"
     if sink.with_author and args.provider not in AUTHOR_PROVIDERS:
         return (f"{cmd}: sink {sink.name!r}: with_author is only supported by provider(s): "
                 f"{', '.join(sorted(AUTHOR_PROVIDERS))}")
@@ -288,6 +314,32 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     return None
 
 
+def _wiki_needs_repo(cmd: str, name: str) -> str:
+    return f"{cmd}: sink {name!r}: provider 'wiki' needs repo (set it in [[sink]])"
+
+
+def _prepare_wiki(args, enrich_store: EnrichStore) -> str | None:
+    """Check a resolved wiki sink before it is built and put what its builder takes onto args:
+    the repo must be the top of a git work tree (never a folder inside another repo, where its
+    commit would land), the chat template (configured or shipped) readable and valid, and the
+    chat files come from the stored enrichments. Returns the error message (not yet printed),
+    else None."""
+    name = args.sink_name
+    try:
+        check_repo(args.repo)
+    except WikiRepoError as exc:
+        return f"sink {name!r}: {exc}"
+    path = args.chat_template_path or str(DEFAULT_CHAT_TEMPLATE)
+    try:
+        args.chat_template_text = load_chat_template(path)
+    except (OSError, UnicodeDecodeError) as exc:
+        return f"sink {name!r}: the chat template {path!r} cannot be read ({_reason(exc)})"
+    except ChatTemplateError as exc:
+        return f"sink {name!r}: the chat template is invalid: {exc}"
+    args.enrichment_of = enrich_store.get
+    return None
+
+
 def _runner_for(args, sink_cfg: SinkConfig, flags: dict, *, log: EventLog, cursor: CursorStore,
                 enrich_store: EnrichStore, approval_store: ApprovalStore,
                 area_list: AreaList | None, area_error: str | None, cmd: str = "sync",
@@ -298,10 +350,15 @@ def _runner_for(args, sink_cfg: SinkConfig, flags: dict, *, log: EventLog, curso
     (and the sink's namespace); its approvals by the [[sink]] name, and only a sink with
     approval = "manual" gets an ApprovalGate. With [enrich], a delivery carries the chat's areas
     as its tags; without it (the non-LLM mode) none, even where an enrichment is stored.
-    `area_list`/`area_error` come from _area_list, read once per command."""
+    `area_list`/`area_error` come from _area_list, read once per command. A wiki sink is checked
+    before it is built (_prepare_wiki)."""
     error = _resolve_one_sink(args, sink_cfg, flags, cmd)
     if error is not None:
         return None, error
+    if args.provider == "wiki":
+        error = _prepare_wiki(args, enrich_store)
+        if error is not None:
+            return None, error
     sink = _build_sink(args)
     preconditions, error = _preconditions_for(args, sink, log, enrich_store,
                                               area_list=area_list, area_error=area_error)
@@ -366,11 +423,16 @@ def _cmd_sync(args) -> int:
             counts["failed"] = [[document_id, reason] for document_id, reason in summary.failed]
         if summary.warnings:
             counts["warnings"] = list(summary.warnings)
+        details = summary.finish_details     # what the sink's finish() returned (the wiki's counts)
+        if details:
+            counts["finish"] = dict(details)
         args._run_details.setdefault("sinks", {})[sink_cfg.name] = counts
         print(f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
               f"items={summary.n_items} deferred={summary.n_deferred} "
               f"excluded={summary.n_excluded} failed={summary.n_failed} "
               f"unapproved={summary.n_unapproved}")
+        if details:
+            print("  finish: " + " ".join(f"{k}={v}" for k, v in details.items()))
         if summary.n_unapproved:
             print(f"  {summary.n_unapproved} conversation(s) await approval: "
                   f"spine approvals --sink {sink_cfg.name}")
@@ -734,8 +796,10 @@ def _build_llm_client(cfg: EnrichConfig) -> ChatClient:
 def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None]:
     """The Enricher for `[enrich]`, or the error message (not yet printed; `cmd` starts it): no
     [enrich] (the non-LLM mode), an unknown provider, an area list or a prompt file (configured
-    or shipped) that cannot be read or is invalid. Sends nothing, so it runs before anything is
-    read in or sent to the LLM."""
+    or shipped) that cannot be read or is invalid, or a wiki whose vocabulary cannot be read.
+    The vocabulary comes from the working copy of the wiki [[sink]] (at most one), as its last
+    run left it; without a wiki there is none. Sends nothing, so it runs before anything is read
+    in or sent to the LLM."""
     cfg = getattr(args, "_config", None)
     enrich = cfg.enrich if cfg is not None else None
     if enrich is None:
@@ -757,10 +821,21 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None]:
         except PromptError as exc:
             return None, f"{cmd}: the [enrich] prompt is invalid: {exc}"
     prompt, merge_prompt = prompts
+    vocabulary = None
+    wiki = next((s for s in cfg.sinks.values() if s.provider == "wiki"), None)
+    if wiki is not None:
+        if wiki.repo is None:
+            return None, _wiki_needs_repo(cmd, wiki.name)
+        try:
+            vocabulary = load_vocabulary(wiki.repo, Rules(**wiki.wiki_rules))
+        except WikiRepoError as exc:
+            return None, f"{cmd}: {exc}"
+        except TopicsFileError as exc:
+            return None, f"{cmd}: the wiki's topics are invalid: {exc}"
     return Enricher(_build_llm_client(enrich), area_list, language=enrich.language,
                     max_input_tokens=enrich.max_input_tokens,
                     chars_per_token=enrich.chars_per_token, prompt=prompt,
-                    merge_prompt=merge_prompt), None
+                    merge_prompt=merge_prompt, vocabulary=vocabulary), None
 
 
 def _intake_enricher(args) -> tuple[Enricher | None, int | None]:

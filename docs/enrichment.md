@@ -42,8 +42,7 @@ python -m spine run --enrich                  # ingest -> enrich -> sync (also: 
 An enrichment is **current** when it was made from the chat as it is now (its content
 fingerprint) with the current code version (`ENRICH_VERSION`: schema, message layout, branch
 choice, validation). Raising it makes every stored enrichment stale once, so the next
-`spine enrich` sends every chat again; version 2 (topic vocabulary, `known`, checked record
-topics, facts with context) did that. `spine enrich` skips a current chat without an LLM call,
+`spine enrich` sends every chat again. `spine enrich` skips a current chat without an LLM call,
 so re-running it is cheap; a chat that grows becomes stale and is enriched again. A **different
 model does not make an enrichment stale**, and neither does a change to `language`, to the area
 list or to a prompt file: after changing any of them, run `spine enrich --all` (narrowed with
@@ -66,8 +65,9 @@ rc 2. A chat above
 `max_input_tokens` (estimated as characters / `chars_per_token`) is split at turn boundaries, one
 call per part plus one call that merges the parts. `run --enrich` still syncs when single chats
 failed (they wait there) and then ends with rc 2. `spine enrich` checks `[enrich]`, the provider,
-the area list, both prompt files, `--since`, `--limit` and every id before the first LLM call;
-`--enrich` checks the first four before anything is read in. A problem is a message and rc 2,
+the area list, both prompt files, the wiki's vocabulary (its repo and `topics.toml`, with a wiki
+sink), `--since`, `--limit` and every id before the first LLM call; `--enrich` checks the first
+five before anything is read in. A problem is a message and rc 2,
 and nothing is enriched (or read in). `enrich` writes a run record like `ingest` and `sync`: the
 counts, the tokens and the failed chats. `import --enrich` enriches as well, but `import` is not
 a recorded command and writes no run record.

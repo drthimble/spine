@@ -593,3 +593,142 @@ def test_tag_command_and_flag_are_gone(capsys):
         main(["run", "--tag", "medical"])
     assert exc.value.code == 2
     assert "unrecognized arguments: --tag medical" in capsys.readouterr().err
+
+
+# --- the wiki's vocabulary -------------------------------------------------------------------
+
+_needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
+
+_KNOWN = "- Known topics (other names for the same topic in parentheses):\n"
+_REUSE = "  If a known topic fits, reuse its path exactly."
+
+_WIKI = """
+[[sink]]
+name = "wiki"
+provider = "wiki"
+repo = "wiki"
+"""
+
+
+def _system_messages(client) -> list[str]:
+    return [messages[0]["content"] for messages, _ in client.calls]
+
+
+def _known(db, document_id: str) -> list[tuple[str, bool]]:
+    """(raw, known) of every topic of the stored enrichment of `document_id`."""
+    store = EnrichStore(db)
+    try:
+        return [(t["raw"], t["known"]) for t in store.get(document_id).result["topics"]]
+    finally:
+        store.close()
+
+
+@_needs_git
+def test_enrich_sends_the_wikis_vocabulary(tmp_path, monkeypatch):
+    """The CLI reads the vocabulary from the wiki's working copy: the topics of topics.toml with
+    their aliases, and every topic with at least the sink's vocabulary_chats chats. The system
+    message lists it (topics outside the area list left out), and a raw label among its ids and
+    aliases is stored as known."""
+    from tests.wiki_helpers import init_repo
+    repo = init_repo(tmp_path / "wiki")
+    (repo / "_meta").mkdir()
+    (repo / "_meta" / "topics.toml").write_text(
+        '[topics."ai/topic-layer"]\naliases = ["ai/topics"]\n\n[topics."garden/roses"]\n',
+        encoding="utf-8")
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    log.close()
+    cfg = _config(tmp_path, f'db = "{db}"\n' + _WIKI)
+    client = _client(monkeypatch, [AI])
+    assert main(["enrich", "--config", str(cfg)]) == 0
+    (system,) = _system_messages(client)
+    assert f"{_KNOWN}- ai/topic-layer (also: ai/topics)\n{_REUSE}" in system
+    assert "garden/roses" not in system                       # garden is not an area
+    assert _known(db, doc) == [("ai/topic-layer", True), ("ai/hindsight", False)]
+
+    # The wiki writes the chat file; ai/hindsight has one chat, below the default of 2.
+    assert main(["sync", "--config", str(cfg)]) == 0
+    client = _client(monkeypatch, [AI])
+    assert main(["enrich", "--all", "--config", str(cfg)]) == 0
+    (system,) = _system_messages(client)
+    assert f"{_KNOWN}- ai/topic-layer (also: ai/topics)\n{_REUSE}" in system
+
+    # vocabulary_chats = 1 at the sink: one chat is enough.
+    cfg = _config(tmp_path, f'db = "{db}"\n' + _WIKI + "vocabulary_chats = 1\n")
+    client = _client(monkeypatch, [AI])
+    assert main(["enrich", "--all", "--config", str(cfg)]) == 0
+    (system,) = _system_messages(client)
+    assert f"{_KNOWN}- ai/hindsight\n- ai/topic-layer (also: ai/topics)\n{_REUSE}" in system
+    assert _known(db, doc) == [("ai/topic-layer", True), ("ai/hindsight", True)]
+
+
+def test_enrich_without_wiki_says_none_yet(tmp_path, monkeypatch):
+    """Without a wiki sink (a Hindsight sink does not count) the shipped prompt shows `(none yet)`
+    under the known topics, and no topic is known."""
+    db, _, base, lora = _ssot(tmp_path)
+    cfg = _config(tmp_path, f'db = "{db}"\n' + _HINDSIGHT)
+    client = _client(monkeypatch, [AI, AI])
+    assert main(["enrich", "--config", str(cfg)]) == 0
+    systems = _system_messages(client)
+    assert len(systems) == 2
+    for system in systems:
+        assert f"{_KNOWN}(none yet)\n{_REUSE}" in system
+    assert _known(db, base) == _known(db, lora) == [("ai/topic-layer", False),
+                                                    ("ai/hindsight", False)]
+
+
+@_needs_git
+def test_enrich_with_broken_topics_toml_is_rc2_before_any_call(tmp_path, monkeypatch, capsys):
+    """Review Focus 3: a broken topics.toml (invalid TOML, an alias at two topics, an unknown
+    key) stops `spine enrich` and `--enrich` with the file and the reason, rc 2, before anything
+    is read in or sent to the LLM."""
+    from tests.wiki_helpers import init_repo
+    knowledge = tmp_path / "ppx"
+    knowledge.mkdir()
+    shutil.copy(BASE, knowledge)
+    db = tmp_path / "t.db"
+    repo = init_repo(tmp_path / "wiki")
+    (repo / "_meta").mkdir()
+    topics = repo / "_meta" / "topics.toml"
+    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+                            f'format = "perplexity"\n' + _WIKI)
+    client = _client(monkeypatch, [AI] * 9)
+    invalid = f"the wiki's topics are invalid: {topics}: "
+    for content, reason in [
+            ('[topics."ai/a"\n', "invalid TOML: "),
+            ('[topics."ai/a"]\naliases = ["ai/x"]\n[topics."ai/b"]\naliases = ["ai/x"]\n',
+             "'ai/x' names both 'ai/a' and 'ai/b'"),
+            ('[topics."ai/a"]\nalias = ["ai/x"]\n',
+             "[topics.'ai/a'] unknown key(s): alias; valid: aliases, see_also")]:
+        topics.write_text(content, encoding="utf-8")
+        for argv in (["enrich"], ["run", "--enrich"], ["ingest", "--enrich"]):
+            assert main([*argv, "--config", str(cfg)]) == 2
+            (line,) = capsys.readouterr().out.splitlines()
+            assert line.startswith(f"{argv[0]}: {invalid}{reason}")
+            if not reason.endswith(": "):
+                assert line == f"{argv[0]}: {invalid}{reason}"
+            assert _last_run(db).details == {"error": line}
+    assert client.calls == []
+    assert _n_events(db) == 0 and _stored(db) == {}
+
+
+def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
+    """A wiki repo that does not exist (or a wiki sink without repo) stops `spine enrich` and
+    `--enrich` with rc 2 before any LLM call: without it the vocabulary would silently be
+    empty."""
+    db, _, _, _ = _ssot(tmp_path)
+    client = _client(monkeypatch, [AI] * 4)
+    cfg = _config(tmp_path, f'db = "{db}"\n' + _WIKI)
+    error = f"wiki repo {tmp_path / 'wiki'} does not exist (git init or clone it first)"
+    for argv in (["enrich"], ["run", "--enrich"]):
+        assert main([*argv, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [f"{argv[0]}: {error}"]
+        assert _last_run(db).details == {"error": f"{argv[0]}: {error}"}
+
+    cfg = _config(tmp_path, f'db = "{db}"\n' + _WIKI.replace('repo = "wiki"\n', ""))
+    error = "enrich: sink 'wiki': provider 'wiki' needs repo (set it in [[sink]])"
+    assert main(["enrich", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [error]
+    assert client.calls == [] and _stored(db) == {}

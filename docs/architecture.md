@@ -125,7 +125,8 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
 ## Sink path
 
 `SinkRunner.sync()` (`sink/runner.py`) is the generic engine; the provider only implements
-`Sink.upsert(doc)` (and, optionally, `Sink.render(branch, tags)`, `Sink.finish()` and
+`Sink.upsert(doc)` (and, optionally, `Sink.render(branch, tags)`,
+`Sink.render_chat(document_id, events, tags)`, `Sink.finish()` and
 `Sink.delete(document_ids)` — the last one only for deleting a chat, never during sync):
 
 1. `from_offset = cursor.get(sink_name)`; capture `head = log.stats()["max_offset"]` **first**.
@@ -148,8 +149,11 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
    - else *deliver*: the events read first → `enumerate_branches` → for each branch
      `render_branch` (a `SinkDocument`) — or, if the sink has its own `render`,
      `sink.render(branch, tags)` — and each item goes to `Sink.upsert(item, async_=…)`
-     (`SinkRunner.documents(document_id, tags)` renders the same from a fresh read). On failure,
-     add the id to the retry list; on success (incl. zero-branch), remove it.
+     (`SinkRunner.documents(document_id, tags)` renders the same from a fresh read). A sink with
+     `render_chat` takes the whole chat instead: `sink.render_chat(document_id, events, tags)`
+     (winning over `render`) returns the items for `upsert` — the wiki: one chat file per chat.
+     On failure (of a render or an upsert), add the id to the retry list; on success (incl.
+     zero-branch), remove it.
 
    The `tags` a delivery carries are the chat's **areas**: past the preconditions, `gate` reads
    them with the runner's `areas_of`. The CLI passes `EnrichStore.areas` (the areas of the
@@ -164,7 +168,9 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
    (step 3), so one bad conversation never wedges the read window or re-sends the healthy ones.
 5. If the sink has `finish()`, call it once — after the cursor, so a failing `finish` re-sends
    nothing. Its exception lands in `SyncSummary.finish_error` (`spine sync`: `FINISH FAILED`,
-   rc 2); the sink catches up on its next run.
+   rc 2); the sink catches up on its next run. A dict it returns (the wiki's counts) lands in
+   `SyncSummary.finish_details`: `spine sync` prints it after the summary line as
+   `  finish: key=value …`, and the run log keeps it as the sink's `finish`.
 
 `replay()` = set the cursor to 0 and `sync()` → rebuild a fresh/empty brain from scratch.
 **Replay and incremental sync converge to the same end state** (verified) — that's the
@@ -179,13 +185,31 @@ approvals). `--sink NAME` narrows to one; the field/routing override flags (`--b
 …) require it once more than one sink is defined. With no `[[sink]]` at all, a single sink is
 built straight from the flags.
 
+**The wiki sink** (`sink/wiki.py`, a thin adapter over the `wiki/` package; see
+[The wiki](wiki.md)) writes one Markdown file per chat into a local git repo. It `requires`
+`summary` and `topics`, so it waits for a current enrichment and is a config error in the non-LLM
+mode. Its `render_chat` renders the chat file from the chat's stored enrichment, its `upsert`
+writes the file only when it is missing or the chat's content fingerprint changed (hand edits
+stay), and its `finish` reads `_meta/topics.toml`, `_meta/mapping.toml` and every chat file back,
+maps the raw labels onto topics (`wiki/topics.py`), writes `mapping.toml`, the index `README.md`
+and `_meta/review.md` (`wiki/report.py`) and commits the paths spine writes once (`wiki/repo.py`,
+git through `subprocess`); it returns the run's counts. Its cursor namespace is the repo's
+resolved path. The CLI resolves a wiki `[[sink]]` by its own keys (`repo` required;
+`base_url`/`bank`/`api_key`/`async_sources`/`timeout` refused) and, before building it, checks
+that `repo` is the top of a git work tree (never a folder inside another repo) and that the chat
+template is valid — a failing check skips only that sink (rc 2). `spine/sink/__init__.py` imports
+`sink/wiki.py` lazily, inside the wiki builder: `wiki/` imports `enrich/`, which imports `sink/`.
+The same working copy gives the enrichment its topic vocabulary: `cli._enrich_setup` computes it
+with `wiki.state.load_vocabulary` when `spine enrich` starts (`enrich/` knows no wiki repo).
+
 ### Preconditions & the non-LLM mode
 
 A sink type declares which parts of the enrichment it depends on, as optional class attributes
 (read with `getattr`, default empty): `requires` — it cannot work without them — and `uses` — it
 uses them when they exist. The parts are `ENRICHMENT_PARTS` (`enrich/schema.py`): `"areas"`,
 `"topics"` and `"summary"`, all from the same LLM call per chat. `HindsightSink.uses =
-{"areas"}` (it attaches them as Hindsight tags), the radar declares nothing.
+{"areas"}` (it attaches them as Hindsight tags), `WikiSink.requires = {"summary", "topics"}`
+(its chat files are made from them), the radar declares nothing.
 
 `cli._preconditions_for` turns that into the list of `Precondition`s (`sink/preconditions.py`)
 the runner checks per conversation:
@@ -224,8 +248,8 @@ replaces on `document_id`.
 
 **Non-LLM mode** = no `[enrich]`: nothing is enriched (`spine enrich` and `--enrich` say so,
 rc 2), no sink waits, Hindsight and the radar get each conversation at once (without tags), and a
-sink that needs a part of the enrichment — any sink with a `tags` filter — is the config error
-above.
+sink that needs a part of the enrichment — the wiki, any sink with a `tags` filter — is the
+config error above.
 
 ### Manual approval
 
@@ -287,7 +311,8 @@ like the cursors, never in `events`):
 command, start, end, rc and a JSON `details` object with one key per stage that ran — `ingest`
 (the TOTAL counts), `enrich` (the `EnrichSummary` counts, tokens and seconds, plus `failed` as
 `[document_id, reason]` pairs), `sinks` (per `[[sink]]` name: the `SyncSummary` counts and
-`finish_error`, plus `failed` (`[document_id, reason]` pairs) and `warnings` when there are any;
+`finish_error`, plus `failed` (`[document_id, reason]` pairs), `warnings` and `finish` (what the
+sink's `finish` returned, e.g. the wiki's counts) when there are any;
 a sink that could not be resolved, or whose preconditions cannot be met, gets only
 `{"error": <message>}`), `delete` (document_id, events purged, status per sink; a preview
 without `--yes` records `{"document_id", "preview": true}`). A command that stops early (bad flags or sink

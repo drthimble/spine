@@ -111,6 +111,26 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # approval    = "manual"   # only chats approved with `spine approve` reach this bank
 # with_author = true       # puts the top-level `author` into each document's context
 
+# Your own wiki (see docs/wiki.md): one Markdown file per chat in a local git repo, the chats'
+# topic labels mapped onto topics, an index (README.md) and a review view (_meta/review.md), and
+# one commit per run (no push yet). It needs [enrich] (the chat files are its summaries; without
+# it `sync` skips this sink as a config error) and gives `spine enrich` its topic vocabulary.
+# `repo` must be the top of a git work tree (git init it first). One wiki sink only; it takes
+# no base_url, bank, api_key, async_sources or timeout, and no approval = "manual" (both come
+# with team wikis). repo, chat_template and the thresholds below apply to provider = "wiki" only.
+# [[sink]]
+# name          = "wiki"
+# provider      = "wiki"
+# repo          = "wiki"                  # the wiki's git repo, relative to the config file's directory
+# chat_template = "chat-template.md"      # optional: your copy of spine/wiki/templates/chat.md
+# Thresholds of the topic model (the defaults shown):
+# promote_chats    = 3                    # a candidate becomes a topic at this many chats ...
+# promote_days     = 14                   # ... spread over at least this many days
+# dormant_days     = 182                  # a topic without a chat for longer turns dormant
+# vocabulary_chats = 2                    # topics with this many chats go into the vocabulary
+# merge_overlap    = 0.6                  # suggest a merge from this share of shared chats (above 0, at most 1)
+# review_limit     = 30                   # lines per section of _meta/review.md
+
 # Optional: LLM enrichment. One call per chat (the whole chat, one model) against an
 # OpenAI-compatible endpoint yields its title, areas, topics, summary and facts. JSON keys and
 # slugs stay English; all prose is written in `language`. `spine enrich` (and `--enrich` on

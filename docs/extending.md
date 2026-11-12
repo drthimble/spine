@@ -95,6 +95,14 @@ this for a sink with `with_author = true`: the builder passes the top-level `aut
 `spine/sink/render.py` — `Conversation between <author> ("User") and an AI assistant: <title>`.
 Without an `author` it returns `render_branch`'s document unchanged.
 
+**Optional: take the whole chat.** If your provider wants one item per chat rather than per
+branch, give the sink a `render_chat(document_id, events, tags) -> list` method. The runner then
+hands it all of the chat's events (in offset order; `tags` are the chat's areas) instead of
+enumerating branches — it wins over `render` — and hands `upsert` each item of the list it
+returns. A raise counts the chat as failed, like a failed `upsert`: it goes on the retry list.
+`spine/sink/wiki.py` (`WikiSink`) is the example: one chat file per chat, rendered from the
+chat's stored enrichment.
+
 **Optional: delete documents.** To let a deleted chat disappear from your provider, give the sink
 a `delete(document_ids: list[str]) -> None` method. It receives the provider-side ids of all the
 chat's branches — `fork_doc_id`s, so they contain `:` and `#`; encode them when they go into a
@@ -105,11 +113,13 @@ chat (`spine delete`, `spine/delete.py`) calls it; sync never does — the runne
 delivers a chat on the delete list. A sink without `delete` is reported as `unsupported`.
 
 **Optional: finish a run.** For work that belongs to the whole run rather than to one document
-(e.g. one commit per run), give the sink a `finish() -> None` method. `SinkRunner` calls it once
-at the end of every `sync()`/`replay()` — also when nothing changed — after the cursor has
-advanced. If it raises, the run's documents are not re-sent: `spine sync` prints
-`FINISH FAILED: <reason>` and exits 2, and the sink has to catch up on its next run from state it
-keeps itself.
+(e.g. one commit per run), give the sink a `finish() -> dict | None` method. `SinkRunner` calls it
+once at the end of every `sync()`/`replay()` — also when nothing changed — after the cursor has
+advanced. A dict it returns lands in `SyncSummary.finish_details`: `spine sync` prints it after
+the summary line as `  finish: key=value …` and the run log keeps it as the sink's `finish`
+(`WikiSink` returns its counts). If it raises, the run's documents are not re-sent: `spine sync`
+prints `FINISH FAILED: <reason>` and exits 2, and the sink has to catch up on its next run from
+state it keeps itself.
 
 **Optional: declare the enrichment it depends on.** Two class attributes, both
 `frozenset[str]` and empty when absent, name parts of the enrichment from `ENRICHMENT_PARTS`
@@ -139,6 +149,7 @@ SINK_BUILDERS = {
                                             author=getattr(args, "author", None)),
     "radar":     lambda args: RadarSink(args.base_url, args.bank, api_key=args.api_key,
                                         timeout=args.timeout),
+    "wiki":      _build_wiki,      # imports spine.sink.wiki inside, to avoid an import cycle
     "honcho":    lambda args: HonchoSink(args.base_url, ...),
 }
 AUTHOR_PROVIDERS = frozenset({"hindsight"})
@@ -149,8 +160,13 @@ Only the providers in `AUTHOR_PROVIDERS` take it; the CLI refuses `with_author` 
 provider (rc 2) instead of sending the documents without the name. Add yours there once its
 builder passes `author` on.
 
-The CLI requires `provider`, `base_url` and `bank` for every sink. A provider without banks
-still takes `bank` as its `namespace`: it only names the sync cursor (`bank = "radar"`).
+The CLI requires `provider`, `base_url` and `bank` for every sink but the wiki. A provider without
+banks still takes `bank` as its `namespace`: it only names the sync cursor (`bank = "radar"`). The
+wiki is the exception (`_resolve_one_sink` in `spine/cli.py`): it needs `repo` instead, refuses
+`base_url`, `bank`, `api_key`, `async_sources` and `timeout`, and its keys (`repo`,
+`chat_template`, the thresholds) are refused on every other provider. A provider with keys of its
+own needs the same: its keys in `_SINK_KEYS` and `SinkConfig` (`spine/config.py`) and a branch in
+`_resolve_one_sink`.
 
 The CLI `--provider` choices come from this dict automatically. If your provider needs CLI args
 the others don't, add them to the `sync` subparser in `spine/cli.py`.

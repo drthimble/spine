@@ -298,8 +298,9 @@ def test_with_author_without_top_level_author_is_an_error(tmp_path):  # Review F
 
 # --- unknown keys are an error: a misspelled key must not silently change what a sink does ---
 
-_SINK_VALID = ("api_key, approval, async_sources, bank, base_url, include_untagged, name, "
-               "provider, tags, timeout, with_author")
+_SINK_VALID = ("api_key, approval, async_sources, bank, base_url, chat_template, dormant_days, "
+               "include_untagged, merge_overlap, name, promote_chats, promote_days, provider, "
+               "repo, review_limit, tags, timeout, vocabulary_chats, with_author")
 
 
 def test_misspelled_approval_in_a_sink_is_an_error(tmp_path):
@@ -365,8 +366,15 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     text = re.sub(rf"(?m)^# (?=\w+\s*=\s*{value}\s*(#.*)?$|\[)", "",
                   _example().read_text(encoding="utf-8"))
     cfg = load_config(_write(tmp_path, text))
-    assert list(cfg.sinks) == ["main", "radar", "med", "team"]
+    assert list(cfg.sinks) == ["main", "radar", "med", "team", "wiki"]
     assert cfg.sinks["team"].approval == "manual" and cfg.author == "Your Name"
+    wiki = cfg.sinks["wiki"]
+    assert (wiki.provider, wiki.repo, wiki.chat_template) == (
+        "wiki", str(tmp_path / "wiki"), str(tmp_path / "chat-template.md"))
+    assert wiki.wiki_rules == {"promote_chats": 3, "promote_days": 14, "dormant_days": 182,
+                               "vocabulary_chats": 2, "merge_overlap": 0.6, "review_limit": 30}
+    from spine.wiki.topics import Rules
+    assert Rules(**wiki.wiki_rules) == Rules()          # the example documents the defaults
     e = cfg.enrich
     assert e is not None and e.areas == str(tmp_path / "areas.txt")
     assert (e.provider, e.language, e.max_input_tokens, e.max_output_tokens, e.timeout) == (
@@ -418,6 +426,82 @@ def test_manual_sink_with_its_own_provider_or_bank_loads(tmp_path):
                          '[[sink]]\nname = "flags"\napproval = "manual"\n'   # resolved from flags
                          '[[sink]]\nname = "flags2"\napproval = "manual"\n')
     assert list(load_config(p).sinks) == ["main", "team", "other", "flags", "flags2"]
+
+
+# --- the wiki sink: repo, chat template and thresholds ---
+
+def test_wiki_sink_parses_repo_template_and_rules(tmp_path):
+    p = _write(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki-repo"\n'
+                         'chat_template = "~/chat.md"\npromote_chats = 4\npromote_days = 0\n'
+                         'dormant_days = 90\nvocabulary_chats = 1\nmerge_overlap = 1\n'
+                         'review_limit = 10\n')
+    sink = load_config(p).sinks["wiki"]
+    assert sink.repo == str(tmp_path / "wiki-repo")             # relative: next to the config
+    assert sink.chat_template == str(Path.home() / "chat.md")   # ~ expanded, not anchored
+    assert sink.wiki_rules == {"promote_chats": 4, "promote_days": 0, "dormant_days": 90,
+                               "vocabulary_chats": 1, "merge_overlap": 1.0, "review_limit": 10}
+    assert type(sink.wiki_rules["merge_overlap"]) is float      # TOML int 1 -> 1.0
+
+    # Only the thresholds given; an absolute path is kept.
+    p = _write(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "/abs/wiki"\n'
+                         'chat_template = "templates/chat.md"\nmerge_overlap = 0.5\n')
+    sink = load_config(p).sinks["wiki"]
+    assert (sink.repo, sink.chat_template, sink.wiki_rules) == (
+        "/abs/wiki", str(tmp_path / "templates" / "chat.md"), {"merge_overlap": 0.5})
+
+    # A sink without the keys: None and no thresholds.
+    sink = load_config(_write(tmp_path, '[[sink]]\nname = "main"\n')).sinks["main"]
+    assert (sink.repo, sink.chat_template, sink.wiki_rules) == (None, None, {})
+
+
+def test_wiki_rule_errors(tmp_path):
+    def error(keys: str) -> str:
+        return _config_error(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\n' + keys)
+
+    assert (error("promote_chats = 0\n")
+            == "[[sink]] 'wiki': promote_chats must be a positive integer")
+    assert (error("merge_overlap = 1.5\n")
+            == "[[sink]] 'wiki': merge_overlap must be a number above 0 and at most 1")
+    assert (error("promote_days = -1\n")
+            == "[[sink]] 'wiki': promote_days must be a non-negative integer")
+    for key in ("promote_chats", "vocabulary_chats", "review_limit"):
+        for bad in ("0", "-2", "1.5", "true", '"3"'):
+            assert error(f"{key} = {bad}\n") == f"[[sink]] 'wiki': {key} must be a positive integer"
+    for key in ("promote_days", "dormant_days"):
+        for bad in ("-1", "0.5", "false", '"14"'):
+            assert (error(f"{key} = {bad}\n")
+                    == f"[[sink]] 'wiki': {key} must be a non-negative integer")
+    # 0 would let a merge be suggested for two topics without a shared chat.
+    for bad in ("0", "0.0", "-0.1", "1.01", "true", '"0.6"', "nan", "inf"):
+        assert (error(f"merge_overlap = {bad}\n")
+                == "[[sink]] 'wiki': merge_overlap must be a number above 0 and at most 1")
+    for key in ("repo", "chat_template"):
+        for bad in ('""', '"  "', "3", "[]"):
+            assert (error(f"{key} = {bad}\n")
+                    == f"[[sink]] 'wiki': {key} must be a non-empty string")
+    # The smallest and largest legal values load.
+    sink = load_config(_write(tmp_path, '[[sink]]\nname = "wiki"\npromote_chats = 1\n'
+                                        'promote_days = 0\ndormant_days = 0\n'
+                                        'merge_overlap = 1e-9\n')).sinks["wiki"]
+    assert sink.wiki_rules == {"promote_chats": 1, "promote_days": 0, "dormant_days": 0,
+                               "merge_overlap": 1e-9}
+
+
+def test_second_wiki_sink_is_an_error(tmp_path):
+    text = ('[[sink]]\nname = "own"\nprovider = "wiki"\nrepo = "a"\n'
+            '[[sink]]\nname = "main"\nprovider = "hindsight"\n'
+            '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "b"\n')
+    assert (_config_error(tmp_path, text)
+            == "[[sink]] 'team': only one wiki sink until team wikis (project 2); already 'own'")
+
+
+def test_manual_wiki_is_an_error(tmp_path):
+    text = '[[sink]]\nname = "own"\nprovider = "wiki"\nrepo = "a"\napproval = "manual"\n'
+    assert (_config_error(tmp_path, text)
+            == '[[sink]] \'own\': approval = "manual" for a wiki comes with team wikis '
+               '(project 2)')
+    # approval = "auto" is the default and fine.
+    assert load_config(_write(tmp_path, text.replace("manual", "auto"))).sinks["own"].repo
 
 
 # --- [enrich]: the LLM enrichment block ---

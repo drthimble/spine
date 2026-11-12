@@ -32,6 +32,9 @@ class SinkConfig:
     include_untagged: bool = False        # with a filter: also push docs that ended up untagged
     approval: str = "auto"                # "auto" | "manual" (only approved chats reach the sink)
     with_author: bool = False             # render the top-level Config.author into each document
+    repo: str | None = None               # wiki: the git repo, anchored to the config's directory
+    chat_template: str | None = None      # wiki: chat file template, anchored like repo
+    wiki_rules: dict = field(default_factory=dict)   # wiki: the thresholds given (Rules keywords)
 
 
 @dataclass(frozen=True)
@@ -76,7 +79,15 @@ def resolve_routing(tags: tuple[str, ...],
 _TOP_LEVEL_KEYS = frozenset({"db", "author", "knowledge", "sink", "enrich"})
 _KNOWLEDGE_KEYS = frozenset({"path", "format"})
 _SINK_KEYS = frozenset({"name", "provider", "base_url", "bank", "api_key", "async_sources",
-                        "timeout", "tags", "include_untagged", "approval", "with_author"})
+                        "timeout", "tags", "include_untagged", "approval", "with_author",
+                        "repo", "chat_template", "promote_chats", "promote_days", "dormant_days",
+                        "vocabulary_chats", "merge_overlap", "review_limit"})
+# The wiki's thresholds (keywords of spine.wiki.topics.Rules), in its order. Those in
+# _WIKI_POSITIVE are integers of at least 1, merge_overlap a number in (0, 1], the rest integers
+# of at least 0.
+_WIKI_POSITIVE = ("promote_chats", "vocabulary_chats", "review_limit")
+_WIKI_RULES = ("promote_chats", "promote_days", "dormant_days", "vocabulary_chats",
+               "merge_overlap", "review_limit")
 _ENRICH_KEYS = frozenset({"base_url", "model", "areas", "provider", "api_key", "language",
                           "max_input_tokens", "max_output_tokens", "timeout", "extra_body",
                           "prompt", "merge_prompt", "chars_per_token"})
@@ -90,10 +101,41 @@ def _reject_unknown_keys(table: dict, valid: frozenset, what: str) -> None:
                           f"valid: {', '.join(sorted(valid))}")
 
 
-def _parse_sink(i: int, s: dict) -> SinkConfig:
+def _anchor(value: str, config_dir: Path) -> str:
+    """A path from the config: ~ expanded, an absolute one kept, a relative one put below
+    `config_dir`."""
+    q = Path(value).expanduser()
+    return str(q if q.is_absolute() else config_dir / q)
+
+
+def _parse_wiki_rules(name: str, s: dict) -> dict:
+    """The wiki thresholds the [[sink]] table `s` gives, checked, in Rules order."""
+    rules = {}
+    for key in _WIKI_RULES:
+        if key not in s:
+            continue
+        v = s[key]
+        if key == "merge_overlap":
+            # Above 0: a merge is never suggested for two topics without a shared chat.
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 1:
+                raise ConfigError(
+                    f"[[sink]] {name!r}: merge_overlap must be a number above 0 and at most 1")
+            v = float(v)
+        else:
+            positive = key in _WIKI_POSITIVE
+            if isinstance(v, bool) or not isinstance(v, int) or v < (1 if positive else 0):
+                kind = "positive" if positive else "non-negative"
+                raise ConfigError(f"[[sink]] {name!r}: {key} must be a {kind} integer")
+        rules[key] = v
+    return rules
+
+
+def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     """Validate one [[sink]] table into a SinkConfig. `i` is its 1-based position (for errors
     before a name is known). Required: a non-empty string `name`. Everything else is optional
-    here — the CLI resolves provider/base_url/bank (from flags or this table) when it runs."""
+    here — the CLI resolves provider/base_url/bank (from flags or this table) when it runs, and
+    checks which keys the provider takes. A relative `repo` or `chat_template` is anchored to
+    `config_dir` (~ expanded, absolute kept), like the [enrich] files."""
     name = s.get("name")
     if not isinstance(name, str) or not name.strip():
         raise ConfigError(f"[[sink]] #{i} needs a non-empty string `name`")
@@ -125,12 +167,25 @@ def _parse_sink(i: int, s: dict) -> SinkConfig:
     with_author = s.get("with_author", False)
     if not isinstance(with_author, bool):
         raise ConfigError(f"[[sink]] {name!r}: with_author must be a boolean")
+    paths = {}
+    for key in ("repo", "chat_template"):
+        if key in s:
+            v = s[key]
+            if not isinstance(v, str) or not v.strip():
+                raise ConfigError(f"[[sink]] {name!r}: {key} must be a non-empty string")
+            paths[key] = _anchor(v, config_dir)
+    wiki_rules = _parse_wiki_rules(name, s)
+    if s.get("provider") == "wiki" and approval == "manual":
+        raise ConfigError(f'[[sink]] {name!r}: approval = "manual" for a wiki comes with team '
+                          f'wikis (project 2)')
     return SinkConfig(name=name, provider=s.get("provider"), base_url=s.get("base_url"),
                       bank=s.get("bank"), api_key=s.get("api_key"),
                       async_sources=tuple(async_sources),
                       timeout=float(timeout) if timeout is not None else None,
                       tags=tuple(tags), include_untagged=include_untagged,
-                      approval=approval, with_author=with_author)
+                      approval=approval, with_author=with_author,
+                      repo=paths.get("repo"), chat_template=paths.get("chat_template"),
+                      wiki_rules=wiki_rules)
 
 
 def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
@@ -165,8 +220,7 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     values = dict(e)
     for key in ("areas", "prompt", "merge_prompt"):
         if key in e:
-            q = Path(e[key]).expanduser()
-            values[key] = str(q if q.is_absolute() else config_dir / q)
+            values[key] = _anchor(e[key], config_dir)
     for key in ("timeout", "chars_per_token"):
         if key in e:
             values[key] = float(e[key])
@@ -181,8 +235,9 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
 def load_config(path) -> Config:
     """Parse + validate a spine.toml. Raises ConfigError on a missing file, malformed TOML,
     an unknown key in any table, an incomplete [[knowledge]] entry, an unknown format, a
-    sink with approval = "manual" sharing its provider + bank, or an incomplete or mistyped
-    [enrich] table (the area list itself is not read here). No CLI/IO side effects beyond
+    mistyped [[sink]] key, a sink with approval = "manual" sharing its provider + bank, a wiki
+    sink with approval = "manual" or a second one, or an incomplete or mistyped [enrich] table
+    (the area list, the wiki repo and its files are not read here). No CLI/IO side effects beyond
     reading the file. Empty/absent sections are legal: db, [[sink]], and [[knowledge]] are all
     optional here (the CLI decides what a given command actually requires)."""
     p = Path(path)
@@ -201,8 +256,7 @@ def load_config(path) -> Config:
         # The SSOT is state that belongs next to its config: resolve a relative `db`
         # against the config file's directory (~ expanded, absolute kept) so spine.toml
         # is cwd-independent. ([[knowledge]] paths stay as-given — see spine.toml.example.)
-        q = Path(db).expanduser()
-        db = str(q if q.is_absolute() else p.resolve().parent / q)
+        db = _anchor(db, p.resolve().parent)
 
     author = data.get("author")
     if author is not None:
@@ -235,10 +289,15 @@ def load_config(path) -> Config:
         if not isinstance(raw, list) or not all(isinstance(x, dict) for x in raw):
             raise ConfigError("[[sink]] must be a table (use `[[sink]]` with a `name`)")
         for i, s in enumerate(raw, start=1):
-            sink = _parse_sink(i, s)
+            sink = _parse_sink(i, s, p.resolve().parent)
             if sink.name in sinks:
                 raise ConfigError(f"[[sink]] duplicate name {sink.name!r}")
             sinks[sink.name] = sink
+    # One wiki: it gives the enrichment its vocabulary (spine.cli._enrich_setup).
+    wikis = [sink.name for sink in sinks.values() if sink.provider == "wiki"]
+    if len(wikis) > 1:
+        raise ConfigError(f"[[sink]] {wikis[1]!r}: only one wiki sink until team wikis "
+                          f"(project 2); already {wikis[0]!r}")
     # The sync cursor and the retry list are keyed by (provider, bank), not by sink name. Another
     # sink on the bank of a manual one would consume its approvals (an approval only puts the chat
     # on that retry list) — and, with approval = "auto", deliver every chat into the shared bank.
