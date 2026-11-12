@@ -454,6 +454,15 @@ def test_wiki_sink_parses_repo_template_and_rules(tmp_path):
     assert (sink.repo, sink.chat_template, sink.wiki_rules) == (None, None, {})
 
 
+def test_wiki_rule_keys_are_the_rules_fields():
+    # spine.config keeps its own list of the thresholds: a field added to or renamed in Rules
+    # must not go unnoticed there.
+    import dataclasses
+    from spine.config import _WIKI_RULES
+    from spine.wiki.topics import Rules
+    assert set(_WIKI_RULES) == {f.name for f in dataclasses.fields(Rules)}
+
+
 def test_wiki_rule_errors(tmp_path):
     def error(keys: str) -> str:
         return _config_error(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\n' + keys)

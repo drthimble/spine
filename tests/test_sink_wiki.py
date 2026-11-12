@@ -1,5 +1,6 @@
 """The wiki sink over a real log: chat files per chat, then index, mapping and review and one
 commit per run (spec §5.5)."""
+import os
 import shutil
 from pathlib import Path
 
@@ -245,6 +246,52 @@ def test_existing_file_with_a_bad_chat_date_fails_loudly_and_is_not_overwritten(
     details = summary.finish_details
     assert (details["chats"], details["unreadable"]) == (0, 1)
     assert f"- {item.path}: chat_date: not an ISO date" in wiki.text("_meta/review.md")
+
+
+def test_render_chat_without_events_or_enrichment(wiki):
+    doc = wiki.ingest(BASE)
+    assert wiki.sink.render_chat(doc, []) == []          # nothing to write, nothing asked
+    with pytest.raises(RuntimeError) as exc:              # not enriched yet
+        wiki.sink.render_chat(doc, wiki.log.events_for_document(doc))
+    assert str(exc.value) == f"{doc}: no enrichment to write"
+
+
+def _existing(wiki, content: bytes):
+    """The chat file item of a fresh enriched chat, with `content` already lying at its path."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    (item,) = wiki.sink.render_chat(doc, wiki.log.events_for_document(doc))
+    (wiki.repo / item.path).parent.mkdir(parents=True)
+    (wiki.repo / item.path).write_bytes(content)
+    return item
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0,
+                    reason="needs a file the user cannot read")
+def test_upsert_over_a_file_that_cannot_be_read_fails_loudly(wiki):
+    item = _existing(wiki, b"kept\n")
+    file = wiki.repo / item.path
+    file.chmod(0o200)                                     # writable, but not readable
+    try:
+        with pytest.raises(RuntimeError) as exc:
+            wiki.sink.upsert(item)
+    finally:
+        file.chmod(0o600)
+    message = str(exc.value)
+    assert message.startswith(f"{item.path}: cannot read its front matter ([Errno 13] ")
+    assert message.endswith("); fix or delete the file")
+    assert file.read_bytes() == b"kept\n"                # not overwritten
+
+
+def test_upsert_over_a_file_that_is_not_utf8_fails_loudly(wiki):
+    content = b"---\nchat_id: \xff\n---\n"
+    item = _existing(wiki, content)
+    with pytest.raises(RuntimeError) as exc:
+        wiki.sink.upsert(item)
+    message = str(exc.value)
+    assert message.startswith(f"{item.path}: cannot read its front matter ('utf-8' codec ")
+    assert message.endswith("); fix or delete the file")
+    assert (wiki.repo / item.path).read_bytes() == content
 
 
 def test_broken_topics_toml_fails_finish_and_writes_nothing_derived(wiki):
