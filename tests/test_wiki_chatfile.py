@@ -322,6 +322,28 @@ def test_list_items_stay_one_line(tmp_path):
         assert line in cf.text
 
 
+def test_empty_struck_through_fields_render_a_dash(tmp_path):
+    # `~~~~` would open a code fence in CommonMark (at the line start: without a topic) and
+    # swallow the rest of the file; an empty field is `—`, not struck through.
+    doc, events, enrichment = _chat(tmp_path)
+    for topic, prefix in (("ai/x", "- `ai/x` "), ("", "- ")):
+        result = {**enrichment.result,
+                  "state_changes": [{"topic": topic, "before": " \n", "after": "now"}],
+                  "rejected": [{"topic": topic, "option": "", "reason": "never offered"}]}
+        cf = render_chat_file(dataclasses.replace(enrichment, result=result), events, _default())
+        assert "~~~~" not in cf.text
+        assert f"\n{prefix}— → now\n" in cf.text
+        assert f"\n{prefix}—: never offered\n" in cf.text
+
+
+def test_title_heading_stays_one_line(tmp_path):
+    # The body's `# $title` takes the title on one line; the front matter keeps it verbatim.
+    doc, events, enrichment = _chat(tmp_path, title="Two\nlines \r\n  here")
+    cf = render_chat_file(enrichment, events, _default())
+    assert "\n---\n\n# Two lines here\n\nperplexity · 2026-06-06\n" in cf.text
+    assert read_front_matter(cf.text)["title"] == "Two\nlines \r\n  here"
+
+
 def test_scan_keeps_the_first_file_of_a_chat_id(tmp_path):
     chats = tmp_path / "chats"
     for path, title in (("2025/a.md", '"First"'), ("2026/b.md", '"Copy"'),

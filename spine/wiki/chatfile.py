@@ -84,9 +84,10 @@ def chat_path(document_id: str, first_ts: str) -> str:
 def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatFile:
     """The chat file of `e` and the chat's (non-empty) `events`: the front matter, a blank line,
     then `template` (a checked chat template text) filled in. The topics are the enrichment's
-    raw labels, the primary ones first; `$chat_date` is the date only; every list becomes one
-    line per entry (whitespace runs in its fields made one space; no topic prefix for a record
-    whose topic is ""), or `—` when it is empty."""
+    raw labels, the primary ones first; `$title` is on one line (whitespace runs made one space;
+    the front matter keeps the title as it is); `$chat_date` is the date only; every list becomes
+    one line per entry (whitespace runs in its fields made one space; no topic prefix for a
+    record whose topic is ""; an empty struck-through field is `—`), or `—` when it is empty."""
     result = e.result
     source = events[0].source
     topics = ([t["raw"] for t in result["topics"] if t["role"] == "primary"]
@@ -97,7 +98,7 @@ def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatF
     head = "".join(f"{key}: {json.dumps(value, ensure_ascii=False)}\n"
                    for key, value in front.items())
     body = Template(template).substitute(
-        title=e.title, source=source, chat_date=e.chat_date[:10], summary=result["summary"],
+        title=" ".join(e.title.split()), source=source, chat_date=e.chat_date[:10], summary=result["summary"],
         decisions=_lines(result["decisions"], _decision),
         state_changes=_lines(result["state_changes"], _state_change),
         rejected=_lines(result["rejected"], _rejected),
@@ -217,12 +218,17 @@ def _decision(d: dict) -> str:
     return _bullet(d["topic"], f"{d['text']}{supersedes}")
 
 
+def _struck(text: str) -> str:
+    """`text` struck through; `—` when it is empty (`~~~~` would open a code fence)."""
+    return f"~~{text}~~" if text else _NONE
+
+
 def _state_change(s: dict) -> str:
-    return _bullet(s["topic"], f"~~{s['before']}~~ → {s['after']}")
+    return _bullet(s["topic"], f"{_struck(s['before'])} → {s['after']}")
 
 
 def _rejected(r: dict) -> str:
-    return _bullet(r["topic"], f"~~{r['option']}~~: {r['reason']}")
+    return _bullet(r["topic"], f"{_struck(r['option'])}: {r['reason']}")
 
 
 def _hard_fact(f: dict) -> str:
