@@ -1,0 +1,79 @@
+# Enrichment (optional)
+
+One LLM call per chat — the whole chat, on the branch with the newest turn, one model — yields
+its title, `areas`, `topics`, a `summary` (prose, 150–400 words, chronological), the decisions,
+state changes, rejected options, open questions and hard facts. JSON keys and slugs stay English;
+all prose is in `[enrich] language`. The result is stored per chat in the `enrichments` table of
+the SSOT file, never in `events`.
+
+1. **The area list.** Copy `areas.txt.example` to `areas.txt`: one area per line, a lowercase
+   slug (`a-z`, `0-9`, `-`), optionally with a steering hint after a colon
+   (`homelab: servers, network, self-hosting`); blank lines and `#` lines are skipped. The areas
+   are the fixed top level, around 8–12 broad domains. A chat may get several areas or none, and
+   each topic is a path `area/topic[/subtopic]` below one of them.
+2. **`[enrich]` in `spine.toml`** (see `spine.toml.example`): `base_url`, `model` and `areas` are
+   required; `provider` (default `openai`: any OpenAI-compatible `/chat/completions`, such as a
+   LiteLLM proxy, vLLM or Ollama), `api_key`, `language` (default `German`), `max_input_tokens`,
+   `chars_per_token` (default `3.0`), `max_output_tokens`, `timeout`, `extra_body`, `prompt` and
+   `merge_prompt` are optional. There are no CLI flags for it.
+3. **The prompts (optional).** The system prompts are files: `prompt` for each chat (or each part
+   of a split chat), `merge_prompt` for merging the parts. Without the keys the shipped defaults
+   `spine/enrich/prompts/enrich.md` and `merge.md` are used. To adapt one — another LLM, or other
+   emphases in the summary such as which customer was affected — copy the default next to
+   `spine.toml` (say as `enrich-prompt.md`), edit it and set `prompt = "enrich-prompt.md"` (or
+   `merge_prompt`; relative to the config file's directory), then run `spine enrich --all` and
+   `spine sync --replay --sink NAME`.
+   Placeholders: `$areas` (required: the model must see the area list) and `$language`
+   (optional), `$$` for a literal `$`; braces need no escaping, so JSON examples can stand as
+   they are. Any other placeholder, or a `$` that starts none, is an error (rc 2 before the first
+   LLM call). The result fields stay fixed; steer through the prompt what goes into them.
+4. **Run it:**
+
+```bash
+python -m spine enrich                        # every chat whose enrichment is missing or stale, newest first
+python -m spine enrich --limit 40             # at most 40 chats to the LLM; the rest waits for the next run
+python -m spine enrich --since 2026-07-10     # only chats whose last turn is on or after that day
+python -m spine enrich perplexity:3f2a… claude-code:9b1c…   # only these chats
+python -m spine enrich --all                  # re-enrich every chat, current or not (narrow it with ids or --since)
+python -m spine run --enrich                  # ingest -> enrich -> sync (also: ingest --enrich, import --enrich)
+```
+
+An enrichment is **current** when it was made from the chat as it is now (its content
+fingerprint) with the current code version (`ENRICH_VERSION`: schema, message layout, branch
+choice, validation). `spine enrich` skips a current chat without an LLM call, so re-running it is
+cheap; a chat that grows becomes stale and is enriched again. A **different model does not make
+an enrichment stale**, and neither does a change to `language`, to the area list or to a prompt
+file: after changing any of them, run `spine enrich --all` (narrowed with `--since` or ids, if
+you like), then `spine sync --replay --sink NAME` to bring the new areas to each sink — a new
+enrichment of an unchanged chat appends no events, so an incremental sync does not pick it up.
+If a chat fails during `spine enrich --all`, it keeps its previous result, and that still counts
+as current: enrich the ids from the `FAILED` lines again with `--all`.
+
+Each chat sent to the LLM prints `[i/n] <document_id> -> enriched parts=… repairs=… in=… out=… s=…`
+(after repair rounds followed by `; repaired: ` and every error that triggered one, joined by
+` | `) or `-> FAILED: <reason>` (a current chat prints nothing), then the totals
+`total=… enriched=… skipped=… failed=… left=… split=… repaired=… input_tokens=… output_tokens=… seconds=…`
+(`left`: stale chats past `--limit`). A call whose connection dropped (e.g. `Connection reset by
+peer`) is sent once more right away; an HTTP error or a timeout is not retried. An answer that
+does not match the schema gets one repair round with the error; a chat that still fails — or
+whose answer was cut off at `max_output_tokens` — is listed as `FAILED <document_id>: <reason>`,
+nothing is stored for it, the others go on, the next run retries it, and the command ends with
+rc 2. A chat above
+`max_input_tokens` (estimated as characters / `chars_per_token`) is split at turn boundaries, one
+call per part plus one call that merges the parts. `run --enrich` still syncs when single chats
+failed (they wait there) and then ends with rc 2. `spine enrich` checks `[enrich]`, the provider,
+the area list, both prompt files, `--since`, `--limit` and every id before the first LLM call;
+`--enrich` checks the first four before anything is read in. A problem is a message and rc 2,
+and nothing is enriched (or read in). `enrich` writes a run record like `ingest` and `sync`: the
+counts, the tokens and the failed chats. `import --enrich` enriches as well, but `import` is not
+a recorded command and writes no run record.
+
+With `[enrich]` configured, a sink that uses or needs the enrichment waits until a chat's
+enrichment is current: a Hindsight sink always does (the chat's areas become its Hindsight tags),
+and so does any sink with a `tags` filter (see [Sinks and routing](sinks.md)). **Non-LLM mode**: without
+`[enrich]` nothing is enriched (`spine enrich` and `--enrich` stop with `no [enrich] in
+spine.toml (non-LLM mode)`, rc 2), nothing waits, Hindsight and the radar get each conversation
+at once without tags, and a sink with a `tags` filter is a config error.
+
+The enrichments are derived state, rebuilt by re-enriching, and **not part of `spine export`**:
+after an `import` into a fresh database, run `spine enrich` (or `import --enrich`) again.
