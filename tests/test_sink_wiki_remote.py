@@ -38,12 +38,12 @@ loopback = test_wiki_remote.loopback
 class FakeForge:
     """The forge's API: the same rights on every branch, and pull requests kept in `open`
     ((head, base) -> web URL): find_pull gives the open one, open_pull opens the next. `calls`
-    notes each API call, `opened` each opened pull request with its title and body. With `fail`
-    (a ForgeError) every API call raises it."""
+    notes each API call, `opened` each opened pull request with its title and body. `fail` maps
+    a method's name to the ForgeError it raises."""
 
     def __init__(self, rights=(False, True)):
         self.rights = rights
-        self.fail: ForgeError | None = None
+        self.fail: dict[str, ForgeError] = {}
         self.open: dict[tuple[str, str], str] = {}
         self.opened: list[tuple[str, str, str, str]] = []
         self.calls: list[tuple[str, ...]] = []
@@ -71,8 +71,8 @@ class FakeForge:
 
     def _call(self, *call):
         self.calls.append(call)
-        if self.fail is not None:
-            raise self.fail
+        if call[0] in self.fail:
+            raise self.fail[call[0]]
 
 
 class _Forged(_Wiki):
@@ -242,6 +242,10 @@ def test_pull_needs_origin_and_the_configured_branch(wiki, tmp_path):
     wiki.enrich(doc, "ai/x")
     assert wiki.runner.sync().finish_details["pushed"] == "main"
     assert wiki.remote() == wiki.head()
+    # A tag named like the branch makes its short name "heads/main"; the branch is still main.
+    git(wiki.repo, "tag", "main")
+    assert wiki.sink.pull() == "up to date"
+    git(wiki.repo, "tag", "-d", "main")
 
     # Another branch is an error before anything is committed or fetched.
     git(wiki.repo, "checkout", "-q", "-b", "other")
@@ -604,23 +608,64 @@ def test_direct_write_without_news_pushes_nothing(wiki, monkeypatch):
 
 
 def test_publish_error_is_a_detail_not_an_exception(wiki):
+    """A failing API call after a refused push keeps git's report of the push."""
     _base(wiki)
     wiki.protect()
-    wiki.forge.fail = ForgeError("Forgejo API GET /api/v1/repos/o/wiki/branches/main: HTTP 500")
+    api = "Forgejo API GET /api/v1/repos/o/wiki/branches/main: HTTP 500"
+    wiki.forge.fail["branch_rights"] = ForgeError(api)
     lora = wiki.ingest(LORA)
     wiki.enrich(lora, "ai/y")
     summary = wiki.run()
     assert summary.finish_error is None
     details = summary.finish_details
-    assert details["publish_error"] == (
-        "Forgejo API GET /api/v1/repos/o/wiki/branches/main: HTTP 500")
+    error = details["publish_error"]
+    assert error.startswith("git push to main failed: ")
+    assert "refs/heads/main is protected" in error and "pre-receive hook declined" in error
+    assert error.endswith(f"; reading the branch's protection failed: {api}")
+    assert "(check the token" not in error
     # The counts of the run stay.
     assert (details["chats_new"], details["chats"], details["committed"],
             details["page_failures"]) == (1, 2, True, [])
     assert TOKEN not in repr(details)
-    # publish itself raises.
-    with pytest.raises(ForgeError):
+    # publish itself raises a WikiRepoError, never the ForgeError.
+    with pytest.raises(WikiRepoError) as exc:
         wiki.sink.publish(UPDATE, "body")
+    assert str(exc.value) == error
+
+
+def test_forge_api_refusals_name_the_token_source(wiki):
+    """The forge's API refusing the token (401, 403) names its source like git's refusals do; a
+    ForgeError of any API call is a WikiRepoError."""
+    _base(wiki)
+    wiki.protect()
+    refused = ('Forgejo API GET /api/v1/repos/o/wiki/branches/main: HTTP 401: '
+               '{"message":"token is invalid"}')
+    wiki.forge.fail["branch_rights"] = ForgeError(refused)
+    lora = wiki.ingest(LORA)
+    wiki.enrich(lora, "ai/y")
+    error = wiki.run().finish_details["publish_error"]
+    assert error.startswith("git push to main failed: ")
+    assert error.endswith(f"; reading the branch's protection failed: {refused} "
+                          f"(check the token in {SOURCE})")
+
+    # The pull request route: the branch is pushed, the pull request fails.
+    wiki.unprotect()
+    wiki.use(mode="pr_only")
+    wiki.forge.fail = {"open_pull": ForgeError(
+        "Forgejo API POST /api/v1/repos/o/wiki/pulls: HTTP 403: forbidden")}
+    with pytest.raises(WikiRepoError) as exc:
+        wiki.sink.publish(UPDATE, "body")
+    assert str(exc.value) == (
+        "pushed spine/wiki, but the pull request into main failed: Forgejo API POST "
+        f"/api/v1/repos/o/wiki/pulls: HTTP 403: forbidden (check the token in {SOURCE})")
+    assert wiki.remote("spine/wiki") == wiki.head()
+    wiki.forge.fail = {"find_pull": ForgeError(
+        "Forgejo API GET /api/v1/repos/o/wiki/pulls?state=open&limit=50: HTTP 500")}
+    with pytest.raises(WikiRepoError) as exc:
+        wiki.sink.publish(UPDATE, "body")
+    assert str(exc.value) == (
+        "pushed spine/wiki, but the pull request into main failed: Forgejo API GET "
+        "/api/v1/repos/o/wiki/pulls?state=open&limit=50: HTTP 500")
 
 
 def test_delete_publishes(wiki):
@@ -743,9 +788,11 @@ def test_auth_failures_name_the_token_source(wiki, monkeypatch):
     refused = "fatal: Authentication failed for 'https://forge.invalid/o/wiki.git/'"
     monkeypatch.setattr(wiki_module, "push", lambda *args, **kw: Pushed(False, refused))
     git(wiki.repo, "commit", "-q", "--allow-empty", "-m", "news")
+    wiki.forge.calls.clear()
     with pytest.raises(WikiRepoError) as exc:
         wiki.sink.publish(UPDATE, "body")
     assert str(exc.value) == f"git push to main failed: {refused} (check the token in {SOURCE})"
+    assert wiki.forge.calls == []                     # the token, not the branch's protection
 
 
 @pytest.mark.usefixtures("loopback")

@@ -158,13 +158,16 @@ class WikiSink:
         - "direct_write": {} when HEAD is origin/`branch` already, else push to `branch`:
           {"pushed": branch}. When the push fails on a branch the forge reports protected with
           no push right for the token, the pull request route (below) plus "fallback": True;
-          any other failure raises WikiRepoError with git's report.
+          any other failure raises WikiRepoError with git's report (a push refused for the
+          token without asking the forge about the branch).
         - "pr_only": the pull request route.
         The pull request route: {"pull_request": ""} when HEAD's tree is origin/`branch`'s (a
         squash-merged pull request leaves HEAD commits ahead with the same tree); else HEAD is
         pushed with force to `spine/<name>`, and the open pull request from there into `branch`
         is reused ({"pull_request": url, "updated": True}) or one is opened with `title` and
-        `body` ({"pull_request": url}). Raises WikiRepoError (git) or ForgeError (the API)."""
+        `body` ({"pull_request": url}). Every failure is a WikiRepoError, one of the forge's
+        API too (its message after git's report of a refused push); a refusal of the token
+        (401, 403) names token_source."""
         if self._forge is None:
             return {}
         root = check_repo(self.repo)
@@ -180,9 +183,19 @@ class WikiSink:
         pushed = push(root, self._branch, self._token)
         if pushed.ok:
             return {"pushed": self._branch}
-        if self._forge.branch_rights(self._branch) == (True, False):
+        failure = f"git push to {self._branch} failed: {pushed.stderr}"
+        if _AUTH_FAILURE.search(failure):
+            # The forge refused the token, not a push to a protected branch.
+            raise WikiRepoError(self._hinted(failure))
+        try:
+            rights = self._forge.branch_rights(self._branch)
+        except ForgeError as exc:
+            # Keep git's report: it says what failed, the API's error only why we cannot tell.
+            raise WikiRepoError(self._hinted(
+                f"{failure}; reading the branch's protection failed: {exc}")) from None
+        if rights == (True, False):
             return {**self._pull_request(root, title, body), "fallback": True}
-        raise WikiRepoError(self._hinted(f"git push to {self._branch} failed: {pushed.stderr}"))
+        raise WikiRepoError(self._hinted(failure))
 
     def render_chat(self, document_id: str, events: list[Event],
                     tags: tuple[str, ...] = ()) -> list[ChatFile]:
@@ -324,7 +337,7 @@ class WikiSink:
         # Always: a call with nothing left to remove publishes what an earlier one could not.
         try:
             self.publish(_DELETE_TITLE, message)
-        except (WikiRepoError, ForgeError) as exc:
+        except WikiRepoError as exc:
             raise RuntimeError(f"publish failed: {exc}") from None
 
     def _finish(self, force: Collection[str] | object) -> dict:
@@ -335,8 +348,7 @@ class WikiSink:
         exist after the run, `pages_failed` the pages that failed (each once). Then come the
         values of publish (titled `spine: wiki update`, the commit message as its body; none
         without a forge or with nothing to publish), or `publish_error`, the message of its
-        WikiRepoError or ForgeError: a failed publish keeps the counts and is retried by the
-        next run."""
+        WikiRepoError: a failed publish keeps the counts and is retried by the next run."""
         try:
             root = check_repo(self.repo)
             today = self._day()
@@ -373,7 +385,7 @@ class WikiSink:
             # A failure is reported, not raised, so the counts of the run stay.
             try:
                 details.update(self.publish(_UPDATE_TITLE, message))
-            except (WikiRepoError, ForgeError) as exc:
+            except WikiRepoError as exc:
                 details["publish_error"] = str(exc)
             return details
         finally:
@@ -413,10 +425,15 @@ class WikiSink:
         pushed = push(root, head, self._token, force=True)
         if not pushed.ok:
             raise WikiRepoError(self._hinted(f"git push to {head} failed: {pushed.stderr}"))
-        url = self._forge.find_pull(head, self._branch)
-        if url is not None:
-            return {"pull_request": url, "updated": True}
-        return {"pull_request": self._forge.open_pull(head, self._branch, title, body)}
+        try:
+            url = self._forge.find_pull(head, self._branch)
+            if url is not None:
+                return {"pull_request": url, "updated": True}
+            return {"pull_request": self._forge.open_pull(head, self._branch, title, body)}
+        except ForgeError as exc:
+            raise WikiRepoError(self._hinted(
+                f"pushed {head}, but the pull request into {self._branch} failed: "
+                f"{exc}")) from None
 
     def _fetch(self, root: Path) -> None:
         """Fetch origin with the token; a refused token's message names its source."""
@@ -427,7 +444,8 @@ class WikiSink:
         self._fetched = True
 
     def _hinted(self, message: str) -> str:
-        """git's `message`, with a hint at the token when the forge refused it."""
+        """`message` (git's, or the forge API's), with a hint at the token when the forge
+        refused it."""
         if not _AUTH_FAILURE.search(message):
             return message
         if self._token_source:

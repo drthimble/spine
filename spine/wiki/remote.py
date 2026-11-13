@@ -60,17 +60,19 @@ def check_branch(repo: Path, branch: str) -> None:
     no such branch exists, which moves nothing; the first commit then lands on `branch`. Another
     branch (an orphan one beside an existing `branch` too) or a detached HEAD is a
     WikiRepoError."""
-    done = _local(repo, "symbolic-ref", "-q", "--short", "HEAD")
+    # The full ref: the short name of refs/heads/main is "heads/main" while a tag main exists.
+    done = _local(repo, "symbolic-ref", "-q", "HEAD")
     if done.returncode not in (0, 1):
         raise WikiRepoError(f"git symbolic-ref failed: {_message(done)}")
     if done.returncode == 1:
         raise WikiRepoError(f"wiki repo {repo} has a detached HEAD, not branch {branch!r}")
-    name = done.stdout.strip()
-    if name == branch:
+    ref, wanted = done.stdout.strip(), f"refs/heads/{branch}"
+    if ref == wanted:
         return
-    if head_commit(repo) is None and _commit_of(repo, f"refs/heads/{branch}") is None:
-        _git(repo, "symbolic-ref", "HEAD", f"refs/heads/{branch}", extra_env=auth_env(None))
+    if head_commit(repo) is None and _commit_of(repo, wanted) is None:
+        _git(repo, "symbolic-ref", "HEAD", wanted, extra_env=auth_env(None))
         return
+    name = ref.removeprefix("refs/heads/")
     raise WikiRepoError(f"wiki repo {repo} is on branch {name!r}, not {branch!r}")
 
 
