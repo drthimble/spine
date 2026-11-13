@@ -133,11 +133,11 @@ _COMMON_SINK_KEYS = frozenset({"name", "provider", "tags", "include_untagged", "
 # The keys each provider takes beside them. The providers are those of spine.sink.SINK_BUILDERS,
 # which cannot be imported here (spine.sink loads the wiki, which loads spine.enrich.llm, which
 # imports this module); tests/test_config.py holds both equal. with_author belongs to the
-# providers whose builder hands the author on.
+# providers whose builder hands the author on, async_sources to those with an async mode.
 SINK_PROVIDER_KEYS = {
     "hindsight": frozenset({"base_url", "bank", "api_key", "async_sources", "timeout",
                             "with_author"}),
-    "radar": frozenset({"base_url", "bank", "api_key", "async_sources", "timeout"}),
+    "radar": frozenset({"base_url", "bank", "api_key", "timeout"}),
     "wiki": frozenset({*WIKI_PATH_KEYS, *_WIKI_RULES, *PAGE_RULE_KEYS, *WIKI_FORGE_KEYS,
                        "with_author"}),
 }

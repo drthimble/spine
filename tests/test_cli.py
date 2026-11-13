@@ -1782,8 +1782,7 @@ def test_cli_a_sink_config_error_stops_every_command(tmp_path, capsys, argv):
     assert main([*argv, "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
         "config error: [[sink]] 'news': not taken by provider 'radar': with_author; valid: "
-        "api_key, approval, async_sources, bank, base_url, include_untagged, name, provider, "
-        "tags, timeout"]
+        "api_key, approval, bank, base_url, include_untagged, name, provider, tags, timeout"]
 
 
 # --- the wiki sink -----------------------------------------------------------------------------

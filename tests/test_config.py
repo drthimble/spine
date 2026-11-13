@@ -334,21 +334,23 @@ def test_every_sink_names_a_known_provider(tmp_path, line, message):
      "home, maintain_pages, push_attempts"),
     ("hindsight", 'page_template = "p.md"\npromote_chats = 2\n', "page_template, promote_chats"),
     ("radar", "with_author = false\n", "with_author"),
+    ("radar", 'async_sources = ["claude-code"]\n', "async_sources"),
     ("wiki", 'base_url = "http://x"\nbank = "k"\ntimeout = 60\n', "bank, base_url, timeout"),
     ("wiki", 'api_key = "t"\nasync_sources = []\n', "api_key, async_sources"),
 ])
 def test_a_key_the_provider_does_not_take_is_an_error(tmp_path, provider, keys, refused):
     """Whether a key stands there counts, not its value: with_author = false on a radar and an
-    empty async_sources on a wiki are refused too."""
+    empty async_sources on a wiki are refused too. The radar has no async mode, so it takes no
+    async_sources."""
     own = 'repo = "w"\n' if provider == "wiki" else 'base_url = "http://x"\nbank = "k"\n'
     message = _config_error(tmp_path, f'[[sink]]\nname = "s"\nprovider = "{provider}"\n'
                                       + own + keys)
     assert message.startswith(f"[[sink]] 's': not taken by provider {provider!r}: {refused}; "
                               f"valid: "), message
     if provider == "radar":
-        assert message == ("[[sink]] 's': not taken by provider 'radar': with_author; valid: "
-                           "api_key, approval, async_sources, bank, base_url, include_untagged, "
-                           "name, provider, tags, timeout")
+        assert message == (f"[[sink]] 's': not taken by provider 'radar': {refused}; valid: "
+                           f"api_key, approval, bank, base_url, include_untagged, name, provider, "
+                           f"tags, timeout")
 
 
 @pytest.mark.parametrize("line, key", [

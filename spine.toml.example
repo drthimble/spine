@@ -72,8 +72,9 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # attachments left out) at POST <base_url>/intake and its weekly run (Monday 07:00) proposes new questions from
 # them — so sync before Monday morning. The radar skips a turn it already stores, so re-sending
 # a grown conversation is harmless. `bank` only names this sink's sync cursor (the radar has no
-# banks). The radar listens on mcp_host:mcp_port (default 127.0.0.1:8765): to reach it from
-# another machine its mcp_host must not be 127.0.0.1.
+# banks), and it takes no async_sources (the radar has no async mode). The radar listens on
+# mcp_host:mcp_port (default 127.0.0.1:8765): to reach it from another machine its mcp_host must
+# not be 127.0.0.1.
 # [[sink]]
 # name     = "radar"
 # provider = "radar"

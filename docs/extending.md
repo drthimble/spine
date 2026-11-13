@@ -85,7 +85,9 @@ class Sink(Protocol):
 
 `upsert` writes/replaces one document keyed by `doc.document_id`. Model it on
 `spine/sink/hindsight.py` (`HindsightSink` — a ~20-line `urllib` POST). `async_` is a hint the
-runner sets for `[[sink]].async_sources`; ignore it if your provider has no async mode.
+runner sets for `[[sink]].async_sources`. A provider without an async mode still accepts the
+argument but leaves `async_sources` out of its keys in `SINK_PROVIDER_KEYS` (step 2), as the radar
+does: on its `[[sink]]` the key is then a config error, never silently ignored.
 
 **Optional: render the branch yourself.** If your provider wants another shape than one
 transcript per branch, give the sink a `render(branch, tags)` method. The runner then calls it
