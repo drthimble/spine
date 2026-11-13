@@ -122,7 +122,7 @@ def test_namespace_is_the_bank():
 
 def test_registered_builder_uses_the_sink_args(posted):
     args = Namespace(base_url="http://mini:8765", bank="radar", api_key="k", timeout=30.0)
-    sink = SINK_BUILDERS["radar"](args)
+    sink = SINK_BUILDERS["radar"](args, {})
     sink.upsert([{"id": "a" * 64, "role": "user", "content": "hi", "ts": ING}])
     assert sink.namespace == "radar"
     assert (posted[0]["url"], posted[0]["auth"], posted[0]["timeout"]) == \

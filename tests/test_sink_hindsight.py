@@ -90,7 +90,7 @@ def test_upsert_raises_when_hindsight_refuses(monkeypatch):
 def test_registered_builder_passes_every_sink_arg(posted):
     args = Namespace(base_url="http://h", bank="kb", api_key="k", timeout=30.0,
                      author="Ada Example")
-    sink = SINK_BUILDERS["hindsight"](args)
+    sink = SINK_BUILDERS["hindsight"](args, {})
     assert sink.namespace == "kb"
     sink.upsert(SinkDocument("perplexity:a", "t", None, None))
     assert (posted[0]["url"], posted[0]["auth"], posted[0]["timeout"]) == \

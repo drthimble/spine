@@ -587,7 +587,9 @@ def test_push_attempts_bounds_the_loop(wiki, monkeypatch):
     assert str(exc.value) == "push_attempts must be at least 1, not 0"
     with pytest.raises(ValueError) as exc:
         SINK_BUILDERS["wiki"](Namespace(repo=wiki.repo, wiki_rules={}, page_rules={},
-                                        wiki_push_attempts=0))
+                                        sink_name="wiki", branch="main", mode="direct_write",
+                                        maintain_pages=True, push_attempts=0, home_repo=None,
+                                        author=None), {})
     assert str(exc.value) == "push_attempts must be at least 1, not 0"
 
     _base(wiki)

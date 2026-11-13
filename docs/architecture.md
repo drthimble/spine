@@ -290,6 +290,9 @@ git work tree too (deleting never reads the home wiki, so this check is not in
 `_prepare_wiki_forge`), checks that the chat template (the home wiki's only) and, with
 `maintain_pages`, the page template and the page and split prompts are valid, and builds the
 LLM client from `[enrich]` (`_build_llm_client`) — a failing check skips only that sink (rc 2).
+`_prepare_wiki` returns what it read and built as the sink's keyword arguments (the texts, the
+client, the forge with its token, the enrichment lookup, the progress callback), which the
+builder takes beside the resolved args (`_prepare_wiki_forge` returns the forge's alone).
 `sync` and `run` sort the home wiki before every other sink. Every command that writes
 into the wiki (`sync` and `run` before the runner, `spine wiki regen`/`relabel`, `spine delete`
 before `delete_document`, `spine reject`) calls `pull()` first (`cli._pull_wiki`); a failing

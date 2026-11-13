@@ -128,7 +128,7 @@ class WikiSink:
         self.namespace = str(Path(repo).resolve())
         self.rules = rules
         self.page_rules = page_rules
-        self._enrichment_of = enrichment_of
+        self.enrichment_of = enrichment_of
         self._template = (chat_template if chat_template is not None
                           else load_chat_template(DEFAULT_CHAT_TEMPLATE))
         self._page_template = (page_template if page_template is not None
@@ -299,7 +299,7 @@ class WikiSink:
 
     def _enrichment(self, document_id: str) -> Enrichment:
         """The chat's stored enrichment; RuntimeError without one."""
-        enrichment = self._enrichment_of(document_id)
+        enrichment = self.enrichment_of(document_id)
         if enrichment is None:
             raise RuntimeError(f"{document_id}: no enrichment to write")
         return enrichment
@@ -393,7 +393,7 @@ class WikiSink:
         try:
             root = check_repo(self.repo)
             state = read_state(root, self.rules, self._day())
-            counts = relabel_chats(root, self._enrichment_of, _topic_of(state))
+            counts = relabel_chats(root, self.enrichment_of, _topic_of(state))
         except BaseException:
             self._reset()
             raise

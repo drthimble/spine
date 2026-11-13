@@ -525,8 +525,8 @@ bank = "homelab"
 tags = ["homelab"]
 """)
     sinks = {}
-    monkeypatch.setattr(cli, "_build_sink",
-                        lambda args: sinks.setdefault(args.bank, FakeSink(namespace=args.bank)))
+    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: (
+        sinks.setdefault(args.bank, FakeSink(namespace=args.bank))))
     _client(monkeypatch, _PerChat({"LoRA": AI, "Perplexity": HOMELAB}))
     assert main(["run", "--enrich", "--config", str(cfg)]) == 0
     stored = _stored(db)

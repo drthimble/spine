@@ -271,19 +271,22 @@ def test_a_copy_lands_under_a_longer_name_when_taken(wikis):
 
 
 def test_the_builder_hands_home_and_author_to_the_wiki(wikis):
-    """The CLI sets `wiki_home` and `author` on args (_WIKI_PREPARED); a wiki takes with_author."""
+    """The CLI resolves `home_repo` and `author` onto args for every sink, and the builder hands
+    them to the wiki, the enrichment lookup from `prepared`; a wiki takes with_author."""
     doc = wikis.chat("ai/x")
 
     def build(**kw):
+        resolved = {"sink_name": "wiki", "branch": "main", "mode": "direct_write",
+                    "maintain_pages": True, "push_attempts": 3, "home_repo": None} | kw
         return SINK_BUILDERS["wiki"](Namespace(repo=wikis.home_repo, wiki_rules={},
-                                               page_rules={}, enrichment_of=wikis.store.get,
-                                               **kw))
+                                               page_rules={}, **resolved),
+                                     {"enrichment_of": wikis.store.get})
 
     home = build(author=AUTHOR)
     assert home.home is None
     assert read_front_matter(wikis.render(home, doc).text)["author"] == AUTHOR
     assert "author" not in read_front_matter(wikis.render(build(author=None), doc).text)
-    assert build(wiki_home=wikis.team_repo, author=None).home == wikis.team_repo
+    assert build(home_repo=wikis.team_repo, author=None).home == wikis.team_repo
 
 
 # --- the sync at the end of a run (_sync_from_home) ---------------------------------------------

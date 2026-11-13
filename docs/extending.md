@@ -157,16 +157,20 @@ table in `spine/sink/cursor.py`.
 
 ```python
 SINK_BUILDERS = {
-    "hindsight": lambda args: HindsightSink(args.base_url, args.bank, api_key=args.api_key,
-                                            timeout=args.timeout,
-                                            author=getattr(args, "author", None)),
-    "radar":     lambda args: RadarSink(args.base_url, args.bank, api_key=args.api_key,
-                                        timeout=args.timeout),
+    "hindsight": lambda args, prepared: HindsightSink(args.base_url, args.bank,
+                                                      api_key=args.api_key, timeout=args.timeout,
+                                                      author=getattr(args, "author", None)),
+    "radar":     lambda args, prepared: RadarSink(args.base_url, args.bank, api_key=args.api_key,
+                                                  timeout=args.timeout),
     "wiki":      _build_wiki,
-    "honcho":    lambda args: HonchoSink(args.base_url, ...),
+    "honcho":    lambda args, prepared: HonchoSink(args.base_url, ...),
 }
 ```
 
+A builder takes the resolved CLI `args` and `prepared`, which is empty except for the wiki: its
+preparation (`cli._prepare_wiki`) checks and returns the texts (templates and prompts), the LLM
+client, the forge with its token, the enrichment lookup and the progress callback as `WikiSink`
+keywords.
 `args.author` is the top-level `author` for a `[[sink]]` with `with_author = true`, else `None`.
 
 Register the provider's keys in `SINK_PROVIDER_KEYS` (`spine/config.py`): the keys it takes
