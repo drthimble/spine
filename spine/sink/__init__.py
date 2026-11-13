@@ -17,7 +17,7 @@ _WIKI_PREPARED = {"chat_template": "chat_template_text", "page_template": "page_
                   "token_source": "wiki_token_source", "branch": "wiki_branch",
                   "mode": "wiki_mode", "name": "wiki_name",
                   "maintain_pages": "wiki_maintain_pages", "home": "wiki_home",
-                  "author": "author"}
+                  "author": "author", "push_attempts": "wiki_push_attempts"}
 
 
 def _build_wiki(args):

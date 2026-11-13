@@ -75,7 +75,8 @@ under `sinks.<name>.finish` (with the failures as `page_failures`):
   the pages that failed and `splits` the pages split into subpages.
 - `page_calls`, `page_input_tokens` and `page_output_tokens` are what the pages cost (repair
   rounds included).
-- With a forge, `pushed`, `pull_request` and `fallback` say how the run was published (see
+- With a forge, `pushed`, `pull_request` and `fallback` say how the run was published, and
+  `push_retries` how often a push was tried again after another one came first (see
   [Publishing](#publishing-mode-and-the-fallback)).
 
 A page that failed makes the run end with rc 2; the next run tries it again.
@@ -630,7 +631,7 @@ Whether there is something to publish is decided by the content, in both modes: 
 `HEAD` is that of the forge's branch (say, after you squash-merged spine's pull request), nothing
 is pushed and no pull request opened. A pull request closed without a merge is opened anew by the
 next run, as long as there is something to publish. The run record keeps `pushed`,
-`pull_request`, `fallback` and `updated` under the sink's `finish`.
+`pull_request`, `fallback`, `updated` and `push_retries` under the sink's `finish`.
 
 Switching from `pr_only` to `direct_write`, or lifting the protection of `branch` after a
 fallback, leaves spine's pull request from `spine/<name>` open: spine pushes to `branch` from then

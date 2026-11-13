@@ -5,6 +5,7 @@ repo is the forge's git side (`origin`), a fake forge its API, and a second clon
 editor."""
 import shutil
 import subprocess
+from argparse import Namespace
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ import pytest
 import spine.sink.wiki as wiki_module
 from spine.delete import delete_document
 from spine.enrich.llm import FakeChatClient
+from spine.sink import SINK_BUILDERS
 from spine.sink.wiki import WikiSink
 from spine.wiki.forge import ForgeError
 from spine.wiki.pagefile import page_path, validate_page
@@ -31,7 +33,8 @@ SOURCE = "token_env SPINE_WIKI_TOKEN"
 UPDATE = "spine: wiki update"
 UNFINISHED = "spine: changes from an unfinished run"
 # The keys publish adds to the details of finish.
-PUBLISH_KEYS = {"pushed", "pull_request", "fallback", "updated", "publish_error"}
+PUBLISH_KEYS = {"pushed", "pull_request", "fallback", "updated", "push_retries",
+                "publish_error"}
 # git talks to a loopback server without proxies or the user's configuration (a fixture).
 loopback = test_wiki_remote.loopback
 
@@ -142,6 +145,33 @@ def _git_calls(monkeypatch, repo) -> list[list[str]]:
 
     monkeypatch.setattr(subprocess, "run", recording_run)
     return calls
+
+
+def _steps(calls: list[list[str]]) -> list[str]:
+    """The fetches, merges and pushes among recorded git calls (_git_calls): "fetch", "merge" or
+    "push <branch>"."""
+    return [f"push {args[-1].removeprefix('HEAD:refs/heads/')}" if args[0] == "push" else args[0]
+            for args in calls if args[0] in ("fetch", "merge", "push")]
+
+
+def _race(monkeypatch, wiki, *edits: dict) -> list[dict]:
+    """Another instance pushes first: right before each of spine's next pushes to main, origin's
+    main gets the next of `edits` (files, as web_commit takes them). Returns the edits not used
+    yet (the list shrinks as they are)."""
+    pending = list(edits)
+    real_push = wiki_module.push
+
+    def racing_push(repo, ref, token, **kwargs):
+        if ref == "main" and pending:
+            wiki.web_commit(pending.pop(0), "another instance")
+        return real_push(repo, ref, token, **kwargs)
+
+    monkeypatch.setattr(wiki_module, "push", racing_push)
+    return pending
+
+
+def _parents(repo, rev: str = "HEAD") -> list[str]:
+    return git(repo, "rev-list", "--parents", "-n", "1", rev).stdout.split()[1:]
 
 
 def _base(wiki) -> str:
@@ -516,6 +546,202 @@ def test_other_push_failures_stay_errors(wiki):
     assert str(exc.value).startswith("git push to spine/wiki failed: ")
     assert "refs/heads/spine/wiki is protected" in str(exc.value)
     assert wiki.forge.opened == []
+
+
+# --- the retry loop: origin moved on before the push (§5.5.5) -----------------------------------
+
+def test_a_push_behind_origin_merges_and_pushes_again(wiki, monkeypatch):
+    """Review Focus 4: two instances push at once. Another one pushed after this run fetched:
+    git refuses the push (fetch first), the run fetches, merges and pushes again, and both
+    commits reach origin, without a publish_error."""
+    _base(wiki)
+    lora = wiki.ingest(LORA)
+    wiki.enrich(lora, "ai/y")
+    assert wiki.sink.pull() == "up to date"
+    other = wiki.web_commit({"notes/colleague.md": "a colleague's note\n"}, "another instance")
+    calls = _git_calls(monkeypatch, wiki.repo)
+    summary = wiki.runner.sync()
+    assert summary.finish_error is None
+    details = summary.finish_details
+    assert details["committed"] is True
+    assert _published(details) == {"pushed": "main", "push_retries": 1}
+    assert _steps(calls) == ["push main", "fetch", "merge", "push main"]
+    assert wiki.remote() == wiki.head()
+    ours, theirs = _parents(wiki.repo)
+    assert theirs == other
+    assert git(wiki.repo, "log", "-1", "--format=%s", ours).stdout.startswith("spine: 1 new, ")
+    assert wiki.path_of(lora) in git(wiki.origin, "ls-tree", "-r", "--name-only",
+                                     "main").stdout.split()
+    assert wiki.text("notes/colleague.md") == "a colleague's note\n"
+    assert git(wiki.repo, "status", "--porcelain").stdout == ""
+    assert wiki.forge.calls == []
+    assert TOKEN not in repr(details)
+
+
+def test_push_attempts_bounds_the_loop(wiki, monkeypatch):
+    """origin moves on before every push: the run gives up after push_attempts pushes in all (3
+    by default) with git's report of the last one, having merged what came before each retry.
+    A push_attempts below 1 is a ValueError; the CLI's builder hands it to the sink."""
+    with pytest.raises(ValueError) as exc:
+        wiki.use(push_attempts=0)
+    assert str(exc.value) == "push_attempts must be at least 1, not 0"
+    with pytest.raises(ValueError) as exc:
+        SINK_BUILDERS["wiki"](Namespace(repo=wiki.repo, wiki_rules={}, page_rules={},
+                                        wiki_push_attempts=0))
+    assert str(exc.value) == "push_attempts must be at least 1, not 0"
+
+    _base(wiki)
+    lora = wiki.ingest(LORA)
+    wiki.enrich(lora, "ai/y")
+    wiki.use()
+    assert wiki.sink.pull() == "up to date"
+    pending = _race(monkeypatch, wiki, *({f"notes/{n}.md": f"{n}\n"} for n in range(1, 6)))
+    calls = _git_calls(monkeypatch, wiki.repo)
+    summary = wiki.runner.sync()
+    assert summary.finish_error is None
+    error = summary.finish_details["publish_error"]
+    assert _published(summary.finish_details) == {"publish_error": error}
+    assert error.startswith("git push to main failed: ")
+    assert "! [rejected]" in error and "(fetch first)" in error
+    assert error.endswith(" (origin/main kept moving: 3 attempts)")
+    assert TOKEN not in error
+    assert _steps(calls) == ["push main", "fetch", "merge", "push main", "fetch", "merge",
+                             "push main"]
+    assert len(pending) == 2
+    # Each retry merged what came before it: the first two edits, not the third.
+    assert [(wiki.repo / f"notes/{n}.md").exists() for n in (1, 2, 3)] == [True, True, False]
+    assert wiki.path_of(lora) not in git(wiki.origin, "ls-tree", "-r", "--name-only",
+                                         "main").stdout.split()
+    assert wiki.forge.calls == []
+
+    # One attempt: no retry; the pull before the run is the only fetch.
+    wiki.use(push_attempts=1)
+    calls.clear()
+    summary = wiki.run()
+    error = summary.finish_details["publish_error"]
+    assert error.startswith("git push to main failed: ")
+    assert error.endswith(" (origin/main kept moving: 1 attempts)")
+    assert _steps(calls) == ["fetch", "merge", "push main"]
+    assert len(pending) == 1
+    assert wiki.forge.calls == []
+
+
+def test_a_conflict_in_the_retry_merge_is_a_publish_error(wiki):
+    """origin moved on with an edit of the same line as this run's: the retry's merge aborts,
+    nothing is pushed, the tree is left clean, and the run reports merge_remote's error as its
+    publish_error."""
+    base = _base(wiki)
+    path = wiki.path_of(base)
+    assert wiki.sink.pull() == "up to date"
+    remote = wiki.web_commit({path: lambda text: text.replace("## Zusammenfassung\n\n",
+                                                              "## Zusammenfassung\n\nForge.\n")})
+    local = wiki.text(path).replace("## Zusammenfassung\n\n", "## Zusammenfassung\n\nLocal.\n")
+    (wiki.repo / path).write_text(local, encoding="utf-8")
+    summary = wiki.runner.sync()
+    assert summary.finish_error is None
+    details = summary.finish_details
+    assert details["committed"] is True
+    assert _published(details) == {"publish_error": (
+        f"merging origin/main failed (conflict in {path}); resolve it in {wiki.root} by hand")}
+    assert git(wiki.repo, "status", "--porcelain").stdout == ""
+    assert git(wiki.repo, "rev-parse", "-q", "--verify", "MERGE_HEAD",
+               check=False).returncode != 0
+    assert wiki.text(path) == local
+    assert wiki.remote() == remote                     # nothing pushed
+    assert wiki.forge.calls == []
+
+
+def test_nothing_left_to_publish_after_the_merge(wiki):
+    """While this run went on, someone lifted main's protection and squash-merged spine's pull
+    request of the last run (its fallback): the push is behind, and after the merge HEAD's tree
+    is origin/main's. Nothing is left to push; the details say only push_retries."""
+    _base(wiki)
+    wiki.protect()
+    wiki.forge.rights = (True, False)
+    lora = wiki.ingest(LORA)
+    wiki.enrich(lora, "ai/y")
+    assert _published(wiki.run().finish_details) == {
+        "pull_request": "https://forge.invalid/o/wiki/pulls/1", "fallback": True}
+    wiki.unprotect()
+    wiki.forge.rights = (False, True)
+    wiki.use()
+    assert wiki.sink.pull() == "up to date"
+    squashed = wiki.squash_merge("spine/wiki")
+    wiki.forge.calls.clear()
+    summary = wiki.runner.sync()
+    assert summary.finish_error is None
+    details = summary.finish_details
+    assert details["committed"] is False
+    assert _published(details) == {"push_retries": 1}
+    assert wiki.remote() == squashed
+    assert _parents(wiki.repo)[1] == squashed          # merged: a commit ahead, the same tree
+    assert (git(wiki.repo, "rev-parse", "HEAD^{tree}").stdout
+            == git(wiki.origin, "rev-parse", "main^{tree}").stdout)
+    assert wiki.forge.calls == []
+
+
+def test_a_protected_branch_still_falls_back(wiki, monkeypatch):
+    """A refusal by the remote (`[remote rejected]`, here the hook of the protected main) is not
+    behind: one push to main, no fetch or merge after it, and the fallback without
+    push_retries."""
+    _base(wiki)
+    wiki.protect()
+    wiki.forge.rights = (True, False)
+    lora = wiki.ingest(LORA)
+    wiki.enrich(lora, "ai/y")
+    assert wiki.sink.pull() == "up to date"
+    calls = _git_calls(monkeypatch, wiki.repo)
+    summary = wiki.runner.sync()
+    assert summary.finish_error is None
+    assert _published(summary.finish_details) == {
+        "pull_request": "https://forge.invalid/o/wiki/pulls/1", "fallback": True}
+    assert _steps(calls) == ["push main", "push spine/wiki"]
+    assert wiki.forge.calls == [("branch_rights", "main"), ("find_pull", "spine/wiki", "main"),
+                                ("open_pull", "spine/wiki", "main")]
+
+
+def test_behind_then_protected_merges_and_falls_back(wiki, monkeypatch):
+    """Review Focus 4, the loop meets the fallback: another instance pushed to main after this
+    run fetched, and then main was protected. git refuses the first push itself (fetch first,
+    before the forge's hook runs); after the merge the hook refuses the second, and the merged
+    state goes out as the pull request, with push_retries."""
+    _base(wiki)
+    lora = wiki.ingest(LORA)
+    wiki.enrich(lora, "ai/y")
+    assert wiki.sink.pull() == "up to date"
+    other = wiki.web_commit({"notes/colleague.md": "a colleague's note\n"}, "another instance")
+    wiki.protect()
+    wiki.forge.rights = (True, False)
+    calls = _git_calls(monkeypatch, wiki.repo)
+    summary = wiki.runner.sync()
+    assert summary.finish_error is None
+    assert _published(summary.finish_details) == {
+        "pull_request": "https://forge.invalid/o/wiki/pulls/1", "fallback": True,
+        "push_retries": 1}
+    assert _steps(calls) == ["push main", "fetch", "merge", "push main", "push spine/wiki"]
+    assert wiki.remote() == other
+    assert wiki.remote("spine/wiki") == wiki.head()
+    assert _parents(wiki.repo)[1] == other
+    assert wiki.forge.calls == [("branch_rights", "main"), ("find_pull", "spine/wiki", "main"),
+                                ("open_pull", "spine/wiki", "main")]
+
+
+def test_delete_retries_its_push_too(wiki, monkeypatch):
+    """spine delete publishes through publish, so through the loop: another instance pushed
+    between the fetch of delete's publish and its push. The deletion is merged and pushed
+    again."""
+    base = _base(wiki)
+    path = wiki.path_of(base)
+    wiki.use()                                         # spine delete does not pull
+    pending = _race(monkeypatch, wiki, {"notes/colleague.md": "a colleague's note\n"})
+    report = delete_document(base, log=wiki.log, sinks=[("wiki", wiki.sink)],
+                             deleted_at="2026-11-13T00:00:00+00:00")
+    assert report.sinks["wiki"] == "deleted"
+    assert pending == []
+    assert wiki.sink.last_publish == {"pushed": "main", "push_retries": 1}
+    assert wiki.remote() == wiki.head()
+    assert git(wiki.origin, "cat-file", "-e", f"main:{path}", check=False).returncode != 0
+    assert git(wiki.origin, "show", "main:notes/colleague.md").stdout == "a colleague's note\n"
 
 
 def test_pr_only_pushes_the_spine_branch_and_reuses_an_open_pull(wiki):

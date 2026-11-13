@@ -11,8 +11,8 @@ import threading
 import pytest
 
 from spine.wiki import remote
-from spine.wiki.remote import (Pushed, auth_env, check_origin, commit_pending, differs, fetch,
-                               has_origin, head_commit, merge_remote, push, remote_commit)
+from spine.wiki.remote import (Pushed, auth_env, behind, check_origin, commit_pending, differs,
+                               fetch, has_origin, head_commit, merge_remote, push, remote_commit)
 from spine.wiki.repo import WikiRepoError, _run
 from tests.wiki_helpers import commits, committed_files, git, init_repo
 
@@ -726,6 +726,46 @@ def test_push_reports_a_rejected_push(tmp_path):
     assert push(b, "spine/wiki", None, force=True).ok
     assert _head(origin, "spine/wiki") == _head(b)
     assert remote_commit(b, "spine/wiki") == _head(b)   # the push moved origin/spine/wiki too
+
+
+def test_behind_on_fetch_first_and_non_fast_forward(tmp_path):
+    """Another clone pushed first: git refuses the push as behind, "fetch first" while this repo
+    has not seen origin's new commit, "non-fast-forward" once it has. A fetch and a merge make
+    the next push go through; a push that went through is not behind."""
+    origin, a, b = _base(tmp_path, {"README.md": "base\n"})
+    _commit(a, "remote", {"chats/2026/a.md": "a\n"})
+    assert push(a, "main", None).ok
+    _commit(b, "local", {"chats/2026/b.md": "b\n"})
+    first = push(b, "main", TOKEN)
+    assert not first.ok and "! [rejected]" in first.stderr and "(fetch first)" in first.stderr
+    assert behind(first) is True
+    fetch(b, None)
+    second = push(b, "main", TOKEN)
+    assert not second.ok and "(non-fast-forward)" in second.stderr
+    assert behind(second) is True
+    assert merge_remote(b, "main") == "merged"
+    done = push(b, "main", TOKEN)
+    assert done.ok
+    assert behind(done) is False
+    assert _head(origin, "main") == _head(b)
+
+
+def test_remote_rejected_is_not_behind():
+    """A refusal by the remote is never behind, whatever its hook prints: a hook (a protected
+    branch), or a ref another push held at that moment. Nor is another refusal of git's."""
+    to = "To /srv/o/wiki.git"
+    failed = "error: failed to push some refs to '/srv/o/wiki.git'"
+    for report in (
+            "remote: refs/heads/main is protected\n"
+            "remote:  ! [rejected]        HEAD -> main (fetch first)\n"
+            f"{to}\n ! [remote rejected] HEAD -> main (pre-receive hook declined)\n{failed}",
+            f"{to}\n ! [remote rejected] HEAD -> main (cannot lock ref 'refs/heads/main': is at "
+            f"0123abc but expected 4567def)\n{failed}",
+            f"{to}\n ! [rejected]        HEAD -> main (stale info)\n{failed}",
+            "fatal: '/srv/o/wiki.git' does not appear to be a git repository"):
+        assert behind(Pushed(ok=False, stderr=report)) is False
+    assert behind(Pushed(ok=False, stderr=f"{to}\n ! [rejected]        HEAD -> main "
+                                          f"(fetch first)\n{failed}")) is True
 
 
 def test_differs_compares_trees_not_commits(tmp_path):

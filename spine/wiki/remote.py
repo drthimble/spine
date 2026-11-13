@@ -28,6 +28,11 @@ SSH_OPTIONS = ("-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 
 # which are the user's too; a page below pages/ only when spine wrote it (_written_by_spine).
 _GENERATED = re.compile(r"README\.md|SCHEMA\.md|wiki-schema\.toml|_meta/mapping\.toml"
                         r"|_meta/review\.md|chats/[0-9]{4}/README\.md|pages/.+|_meta/pages/.+")
+# git's status line of a push it refused itself because origin has commits HEAD lacks: "fetch
+# first" while the repo has not seen them, "non-fast-forward" once it has. A line of its own,
+# never one a hook prints ("remote: …"), and never "[remote rejected]".
+_BEHIND = re.compile(r"^\s*! \[rejected\] .*\((?:fetch first|non-fast-forward)\)\s*$",
+                     re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -291,6 +296,14 @@ def push(repo: Path, ref: str, token: str | None, *, force: bool = False) -> Pus
     done = _run(repo, "push", *(["--force"] if force else []), "origin",
                 f"HEAD:refs/heads/{ref}", extra_env=auth_env(token))
     return Pushed(ok=done.returncode == 0, stderr=done.stderr.strip())
+
+
+def behind(pushed: Pushed) -> bool:
+    """Whether git refused the push because origin has commits `HEAD` lacks (another push came
+    first): a line `! [rejected] … (fetch first)` or `(non-fast-forward)` in its report (git runs
+    in the C locale). A refusal by the remote (`[remote rejected]`: a hook, a protected branch,
+    a ref another push held) never is."""
+    return _BEHIND.search(pushed.stderr) is not None
 
 
 def _commit_of(repo: Path, rev: str) -> str | None:
