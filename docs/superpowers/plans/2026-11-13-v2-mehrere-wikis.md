@@ -588,6 +588,11 @@ git commit -m "feat(wiki): retry a push that origin moved past, after a merge"
 **Interfaces:**
 - Consumes: Tasks 1–5 (`home_wiki`, `HomeWikiCurrent`, `SinkRunner(delivery_preconditions=)`,
   `waiting_for`, `WikiSink(home=, author=, push_attempts=)`)
+- Produces (in `spine/sink/runner.py`, Befund aus dem Review von Task 3): `waiting_for` folgt
+  der Reihenfolge von `gate`. Sind `preconditions` nicht bereit, nennt es nur diese; schließt der
+  Filter den Chat aus, `[]`; erst danach die nicht bereiten `delivery_preconditions`. Sonst nennte
+  die Warnung einen noch nicht angereicherten Chat auch als „wartet auf die Hauptwiki“, und
+  `_show_chat` schöbe ein Warten auf die Anreicherung auf die Hauptwiki. Ein Test zeigt das.
 - Produces (in `spine/cli.py`):
   - `_resolve_one_sink`, für eine Wiki: `args.home_name` und `args.home_repo` sind Name und `repo`
     der eigenen Wiki, wenn diese Wiki nicht die eigene ist (`home_wiki(cfg)`), sonst `None`; auf dem
@@ -694,7 +699,12 @@ Inhalt:
   jemand von Hand löst, beim Holen wie in der Schleife; nur erzeugte Dateien löst spine selbst.
   `with_author` an der eigenen Wiki ergänzt `author` nicht in bestehenden, unveränderten Dateien.
   Der Satz „There is one wiki sink; a second one comes with team wikis (project 2) and is a config
-  error until then.“ (`docs/wiki.md`, um Zeile 44) fällt weg.
+  error until then.“ (`docs/wiki.md`, um Zeile 44) fällt weg. Die Liste der Front-Matter-Schlüssel einer Chat-Datei
+  (`docs/wiki.md`, um Zeile 106) nennt `author`. Die Warnung zu Chats, die auf die Hauptwiki
+  warten, erklärt die Fälle, in denen „run spine sync with the home wiki first“ nicht hilft
+  (unlesbare Datei, Hauptwiki mit `approval = "manual"`). Weitere Stellen, die noch von einer
+  einzigen Wiki sprechen: `docs/enrichment.md` (um Zeile 68 und 95), `docs/architecture.md`
+  (um Zeile 246), die Zeile `spine/enrich` in `README.md`.
 - `spine/wiki/templates/SCHEMA.md`: `author` im Front Matter einer Chat-Datei; in einer Wiki, die
   aus einer eigenen Wiki kopiert, ist jede Datei eines Autors die Kopie aus dessen Wiki, und
   Änderungen daran überschreibt dessen nächster Lauf.
