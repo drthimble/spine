@@ -111,7 +111,8 @@ python -m spine wiki regen TOPIC   # rebuild a wiki topic page through the LLM (
 ```
 
 `spine.toml` is auto-read from the cwd (override with `--config PATH`); explicit flags win over it,
-but `--provider` only fills a provider the `[[sink]]` leaves open.
+but `--provider` only fills a provider the `[[sink]]` leaves open (and never with `wiki`: a wiki
+is declared with `provider = "wiki"` in `spine.toml`).
 A key the parser does not know is a config error (rc 2) that names the valid keys — a typo like
 `aproval`, or a key that TOML puts into the following table because it was written below that
 table's header, never silently falls back to a default.

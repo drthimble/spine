@@ -10,7 +10,7 @@ from pathlib import Path
 
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import (PAGE_RULE_KEYS, WIKI_FORGE_KEYS, WIKI_PATH_KEYS, Config, ConfigError,
-                          EnrichConfig, SinkConfig, load_config, resolve_routing)
+                          EnrichConfig, SinkConfig, home_wiki, load_config, resolve_routing)
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
                           MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, AreaList, AreaListError,
@@ -24,7 +24,7 @@ from spine.runlog import RunLog
 from spine.schema import NormalizationError
 from spine.sink import AUTHOR_PROVIDERS, CursorStore, SINK_BUILDERS, SinkDocument, SinkRunner
 from spine.sink.preconditions import EnrichmentCurrent, Precondition
-from spine.sink.wiki import PublishError
+from spine.sink.wiki import HomeWikiCurrent, PublishError
 from spine.wiki.chatfile import (DEFAULT_CHAT_TEMPLATE, ChatFile, ChatTemplateError,
                                  load_chat_template)
 from spine.wiki.forge import FORGES, read_token
@@ -263,27 +263,37 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     args.page_template_path, args.page_prompt_path and args.split_prompt_path, and the
     thresholds args.wiki_rules and args.page_rules, and the forge keys args.forge,
     args.web_url, args.token_env, args.token_file and, with the wiki's defaults where the
-    config has none, args.branch ("main"), args.mode ("direct_write") and args.maintain_pages
-    (True). Returns the error message (not yet printed;
+    config has none, args.branch ("main"), args.mode ("direct_write"), args.maintain_pages
+    (True) and args.push_attempts (3). For another wiki than the home wiki (§5.5.5,
+    home_wiki), args.home_name and args.home_repo are the home wiki's name and repo (as
+    configured, unchecked: _prepare_wiki checks it), else (the home wiki itself, any other
+    provider, the flags path) None. Returns the error message (not yet printed;
     the caller prints and records it) if --provider contradicts the provider of the config (it
-    only fills one the config leaves open), a field the provider needs is unresolved (a wiki: repo;
-    any other: provider/base_url/bank), a key is given that the provider does not take (a wiki:
-    base_url/bank/api_key/async_sources/timeout; any other: the wiki keys, named as in the
-    config), `with_author` is set on a provider that cannot carry the author, or the
-    routing invariant is violated, else None. In fan-out the override flags are gated out (so
-    they're empty here and `pick` falls through to the sink's config)."""
+    only fills one the config leaves open) or is "wiki" for a [[sink]] of the config (a wiki is
+    declared there, so the checks across the wikis see it), a field the provider needs is
+    unresolved (a wiki: repo; any other: provider/base_url/bank), a key is given that the
+    provider does not take (a wiki: base_url/bank/api_key/async_sources/timeout; any other: the
+    wiki keys, named as in the config), `with_author` is set on a provider that cannot carry
+    the author, or the routing invariant is violated, else None. In fan-out the override flags
+    are gated out (so they're empty here and `pick` falls through to the sink's config)."""
     def pick(key, attr):
         fv = flags[key]
         return fv if fv is not None else getattr(sink, attr)
 
     name = sink.name
     args.sink_name = name                    # names the sink in later error messages
+    cfg = getattr(args, "_config", None)     # None only on the flags path
     configured, flag = sink.provider, flags["provider"]
     if configured is not None and flag is not None and flag != configured:
         # The config checked the sink's keys for its own provider (a wiki's forge keys only on
         # a wiki): --provider fills an open provider, it never replaces one.
         return (f"{cmd}: sink {name!r} has provider {configured!r} in spine.toml; "
                 f"--provider {flag!r} contradicts it")
+    if configured is None and flag == "wiki" and cfg is not None and name in cfg.sinks:
+        # A wiki made by a flag would escape load_config's checks across the wikis (the home
+        # wiki, a repo of its own, the areas within the home wiki's).
+        return (f"{cmd}: sink {name!r}: a wiki is declared in spine.toml; give it "
+                f"provider = \"wiki\" there instead of --provider wiki")
     args.provider = pick("provider", "provider")
     args.base_url = pick("base_url", "base_url")
     args.bank = pick("bank", "bank")
@@ -303,8 +313,13 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     args.branch = sink.branch if sink.branch is not None else "main"
     args.mode = sink.mode if sink.mode is not None else "direct_write"
     args.maintain_pages = sink.maintain_pages if sink.maintain_pages is not None else True
-    cfg = getattr(args, "_config", None)     # None only on the flags path: with_author is False
-    args.author = cfg.author if sink.with_author else None
+    args.push_attempts = sink.push_attempts if sink.push_attempts is not None else 3
+    home = home_wiki(cfg) if cfg is not None and args.provider == "wiki" else None
+    if home is not None and home.name != name:
+        args.home_name, args.home_repo = home.name, home.repo
+    else:
+        args.home_name = args.home_repo = None
+    args.author = cfg.author if sink.with_author else None    # the flags path: no with_author
 
     if args.provider == "wiki":
         if sink.repo is None:
@@ -356,8 +371,12 @@ def _prepare_wiki_forge(args) -> str | None:
     forge, its token is read (token_env or token_file: a missing, empty or unreadable source
     names itself, never the token) and the forge built (FORGES[forge](web_url, token)). Puts
     what the builder takes for them onto args: the forge, the token and its source, branch,
-    mode, the sink's name and maintain_pages. No template, prompt or LLM, nothing on the
-    network. Returns the error message (not yet printed), else None."""
+    mode, push_attempts, the sink's name and maintain_pages, and always the home wiki's working
+    copy (args.wiki_home: the home wiki's repo, unchecked, for another wiki; None for the home
+    wiki itself), so a wiki built after another one in the same command never gets the other's
+    values. Deleting never reads the home wiki, so its repo is checked by _prepare_wiki alone.
+    No template, prompt or LLM, nothing on the network. Returns the error message (not yet
+    printed), else None."""
     name = args.sink_name
     try:
         check_repo(args.repo)
@@ -378,28 +397,46 @@ def _prepare_wiki_forge(args) -> str | None:
     args.wiki_forge, args.wiki_token, args.wiki_token_source = forge, token, source
     args.wiki_branch, args.wiki_mode, args.wiki_name = args.branch, args.mode, name
     args.wiki_maintain_pages = args.maintain_pages
+    args.wiki_push_attempts = args.push_attempts
+    args.wiki_home = Path(args.home_repo) if args.home_repo is not None else None
     return None
 
 
-def _prepare_wiki(args, enrich_store: EnrichStore) -> str | None:
+def _prepare_wiki(args, enrich_store: EnrichStore, cmd: str = "sync") -> str | None:
     """Check a resolved wiki sink before it is built and put what its builder takes onto args:
-    the repo and the forge as _prepare_wiki_forge checks them; the chat template and, with
-    maintain_pages, the page template, the page prompt and the split prompt (each configured or
-    shipped) readable and valid, the page template also in the structure of the page it renders
+    the repo and the forge as _prepare_wiki_forge checks them; for another wiki than the home
+    wiki, the home wiki's repo (it copies its chat files from there: a home wiki without a repo
+    is _wiki_needs_repo naming the home wiki, `cmd` first; a repo check_repo refuses is
+    `sink '<name>': the home wiki '<home>': <reason>`); for the home wiki, the chat template
+    (another wiki has none: args.chat_template_text is None) and, with maintain_pages, the page
+    template, the page prompt and the split prompt (each configured or shipped) readable and
+    valid, the page template also in the structure of the page it renders
     (page_template_findings, on an empty page); the chat files come from the stored enrichments.
     With maintain_pages and [enrich], its provider must be known: the pages are written through
     its LLM (args.wiki_client), in its language and with its token estimate; without [enrich]
     the wiki gets no client (sync then skips it: it needs the enrichment). Without
     maintain_pages the page template, the prompts and the LLM are left alone: another instance
-    writes the pages. A progress line is printed per page fold or rebuild and per split check.
-    Returns the error message (not yet printed), else None."""
+    writes the pages. Each of these is set or None for every wiki, so none is carried over from
+    a wiki prepared before in the same command. A progress line is printed per page fold or
+    rebuild and per split check. Returns the error message (not yet printed), else None."""
     error = _prepare_wiki_forge(args)
     if error is not None:
         return error
     name = args.sink_name
-    files = [
-        ("chat template", args.chat_template_path, DEFAULT_CHAT_TEMPLATE, load_chat_template,
-         ChatTemplateError, "chat_template_text")]
+    for attr in ("chat_template_text", "page_template_text", "page_prompt_text",
+                 "split_prompt_text", "wiki_client", "wiki_language", "wiki_chars_per_token"):
+        setattr(args, attr, None)
+    files = []
+    if args.home_name is not None:
+        if args.home_repo is None:
+            return _wiki_needs_repo(cmd, args.home_name)
+        try:
+            check_repo(args.home_repo)
+        except WikiRepoError as exc:
+            return f"sink {name!r}: the home wiki {args.home_name!r}: {exc}"
+    else:
+        files.append(("chat template", args.chat_template_path, DEFAULT_CHAT_TEMPLATE,
+                      load_chat_template, ChatTemplateError, "chat_template_text"))
     if args.maintain_pages:
         files += [
             ("page template", args.page_template_path, DEFAULT_PAGE_TEMPLATE, load_page_template,
@@ -461,12 +498,14 @@ def _runner_for(args, sink_cfg: SinkConfig, flags: dict, *, log: EventLog, curso
     approval = "manual" gets an ApprovalGate. With [enrich], a delivery carries the chat's areas
     as its tags; without it (the non-LLM mode) none, even where an enrichment is stored.
     `area_list`/`area_error` come from _area_list, read once per command. A wiki sink is checked
-    before it is built (_prepare_wiki)."""
+    before it is built (_prepare_wiki). Another wiki than the home wiki (a built sink with a
+    `home`) delivers a chat only once the home wiki has its file for the chat as it is now: its
+    runner gets HomeWikiCurrent as a delivery precondition, checked past the tags filter."""
     error = _resolve_one_sink(args, sink_cfg, flags, cmd)
     if error is not None:
         return None, error
     if args.provider == "wiki":
-        error = _prepare_wiki(args, enrich_store)
+        error = _prepare_wiki(args, enrich_store, cmd)
         if error is not None:
             return None, error
     sink = _build_sink(args)
@@ -474,6 +513,7 @@ def _runner_for(args, sink_cfg: SinkConfig, flags: dict, *, log: EventLog, curso
                                               area_list=area_list, area_error=area_error)
     if error is not None:
         return None, error
+    home = getattr(sink, "home", None)
     approvals = (ApprovalGate(log, approval_store, sink_cfg.name)
                  if sink_cfg.approval == "manual" else None)
     cfg = getattr(args, "_config", None)
@@ -481,13 +521,21 @@ def _runner_for(args, sink_cfg: SinkConfig, flags: dict, *, log: EventLog, curso
     return SinkRunner(log, cursor, sink, sink_name=args.provider, progress=progress,
                       async_sources=set(args.async_sources), areas_of=areas_of,
                       preconditions=preconditions, tags_filter=args.tags,
-                      include_untagged=args.include_untagged, approvals=approvals), None
+                      include_untagged=args.include_untagged, approvals=approvals,
+                      delivery_preconditions=([HomeWikiCurrent(log, home)]
+                                              if home is not None else [])), None
 
 
 def _cmd_sync(args) -> int:
     sinks, rc = _select_sinks(args)
     if rc is not None:
         return rc
+    # The home wiki runs first (§5.5.5): every other wiki copies its chat files from the home
+    # wiki's working copy, so they find this run's. The rest keeps the order of spine.toml.
+    cfg = getattr(args, "_config", None)
+    home = home_wiki(cfg) if cfg is not None else None
+    if home is not None:
+        sinks = sorted(sinks, key=lambda sink_cfg: sink_cfg.name != home.name)
     flags = _sink_flag_snapshot(args)        # snapshot before the loop overwrites args
     db = _resolve_db(args)
     log = EventLog(db)
@@ -501,7 +549,7 @@ def _cmd_sync(args) -> int:
         print(f"[{i}/{n}] {document_id} -> {items} items")
 
     overall_rc = 0
-    seen_targets: dict[tuple, str] = {}      # (provider, bank) -> first sink name that claimed it
+    seen_targets: dict[tuple, str] = {}      # (provider, namespace) -> first sink that claimed it
     for sink_cfg in sinks:
         if multi:                            # attribute output to the sink when fanning out
             print(f"--- sink: {sink_cfg.name} ---")
@@ -516,12 +564,13 @@ def _cmd_sync(args) -> int:
             args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": error}
             overall_rc = 2                   # report + keep going so one bad sink can't block others
             continue
-        # The cursor is keyed by (provider, bank), not sink name — so two sinks pointing at the
-        # same provider+bank share one cursor/retry set, and the second would process nothing.
-        target = (args.provider, args.bank)
+        # The cursor is keyed by (provider, the sink's namespace: a bank, a wiki's repo), not by
+        # the sink's name — so two sinks with the same provider and namespace share one
+        # cursor/retry set, and the second would process nothing.
+        target = (args.provider, runner.sink.namespace)
         if target in seen_targets:
             print(f"  WARNING: sink {sink_cfg.name!r} targets the same {args.provider}/"
-                  f"{args.bank} as {seen_targets[target]!r}; they share one cursor, so this run "
+                  f"{target[1]} as {seen_targets[target]!r}; they share one cursor, so this run "
                   f"likely projects nothing for it (give it a distinct bank)")
         else:
             seen_targets[target] = sink_cfg.name
@@ -591,14 +640,15 @@ def _print_finish(details: dict, branch: str = "main") -> bool:
 
 
 def _wiki_sink(args) -> tuple[SinkConfig | None, str | None]:
-    """The wiki [[sink]] of `spine wiki`: the one named by --sink, else the one wiki sink
-    (load_config allows one); or the error message (not yet printed)."""
+    """The wiki [[sink]] of `spine wiki`: the one named by --sink (any wiki, the home wiki or
+    another), else the home wiki (home_wiki: with several wikis the one with home = true); or
+    the error message (not yet printed)."""
     cfg = getattr(args, "_config", None)
     wikis = [s for s in cfg.sinks.values() if s.provider == "wiki"] if cfg is not None else []
     if not wikis:
         return None, "wiki: no [[sink]] with provider 'wiki' in spine.toml"
     if args.sink is None:
-        return wikis[0], None
+        return home_wiki(cfg), None
     chosen = [s for s in wikis if s.name == args.sink]
     if not chosen:
         return None, (f"wiki: --sink {args.sink!r} is no wiki sink; wiki sinks: "
@@ -610,8 +660,10 @@ def _cmd_wiki(args) -> int:
     """`spine wiki regen` rebuilds the pages of the topics named (--all: every generated page)
     from all their chats; `spine wiki relabel` gives every chat file the labels of its current
     enrichment. Both then finish the wiki run as sync does (the pages, the derived files, one
-    commit). The wiki is resolved and checked like a sync's, and needs [enrich] (its LLM writes
-    the pages) and maintain_pages; every check comes before the first LLM call or write. With a
+    commit; another wiki first makes its copies equal to the home wiki's files). Without --sink
+    the wiki is the home wiki. The wiki is resolved and checked like a sync's (another wiki
+    with the home wiki's repo), and needs [enrich] (its LLM writes the pages) and
+    maintain_pages; every check comes before the first LLM call or write. With a
     forge, the forge's branch is pulled first (a failure is `sink '<name>': <reason>`, rc 2)
     and the run published as sync's is. A broken wiki (its repo, an invalid topics.toml, a file
     that cannot be read) is `FINISH FAILED`, rc 2; so is a page that failed and a publish that
@@ -634,7 +686,7 @@ def _cmd_wiki(args) -> int:
         return _error(args, f"wiki {action}: this wiki does not maintain pages "
                             f"(maintain_pages = false)")
     with closing(EnrichStore(_resolve_db(args))) as enrich_store:
-        error = _prepare_wiki(args, enrich_store)
+        error = _prepare_wiki(args, enrich_store, cmd="wiki")
         if error is not None:
             return _error(args, error)
         sink = _build_sink(args)
@@ -839,18 +891,32 @@ def _list_approvals(args, runner: SinkRunner, log: EventLog, name: str) -> int:
 
 def _show_chat(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     """Exactly what the sink would get for the chat, item by item (one per branch; the wiki's
-    one chat file as its text). While the chat waits for its enrichment ("deferred"), its tags
-    are not known yet, and the tags line says so; a chat file is made from the enrichment
-    alone, so it is not shown then: `(waiting for the enrichment: …)` instead, also when the
-    sink cannot render the chat without an enrichment (RuntimeError, WikiSink.render_chat)."""
+    one chat file as its text, another wiki's its copy of the home wiki's file). A chat that
+    waits ("deferred") is shown as what it waits for (runner.waiting_for). While it waits for
+    its enrichment, its tags are not known yet, and the tags line says so; a chat file is made
+    from the enrichment alone, so it is not shown then: `(waiting for the enrichment: …)`
+    instead, also when the sink cannot render the chat without an enrichment (RuntimeError,
+    WikiSink.render_chat), and for another wiki, whose copy follows the enrichment through the
+    home wiki. While another wiki's chat waits for the home wiki: `(waiting for the home wiki:
+    <reason>)`, the reason render_chat gives (no file there yet, one that cannot be read, or
+    one of an older state of the chat)."""
     error = _chat_error("approvals", args.show, log)
     if error is not None:
         return _error(args, error)
     verdict, tags = runner.gate(args.show)
+    waiting = runner.waiting_for(args.show) if verdict == "deferred" else []
+    if "enrichment" in waiting and getattr(runner.sink, "home", None) is not None:
+        # The copy would fail on the home wiki's file, which waits for the enrichment as well:
+        # name the enrichment's state, as for the home wiki. (args.enrichment_of: _prepare_wiki.)
+        why = ("no enrichment to write" if args.enrichment_of(args.show) is None
+               else "the stored enrichment is not current")
+        print(f"(waiting for the enrichment: {args.show}: {why})")
+        return 0
     try:
         items = runner.documents(args.show, tags)
     except RuntimeError as exc:
-        print(f"(waiting for the enrichment: {exc})")
+        what = "the home wiki" if "home wiki" in waiting else "the enrichment"
+        print(f"(waiting for {what}: {exc})")
         return 0
     for i, item in enumerate(items):
         if i:
@@ -878,9 +944,12 @@ def _cmd_approve(args) -> int:
 
 def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     """Validate every id first, so one bad id writes nothing; then approve each chat as it is
-    now and put it on the sink's retry list, so the next sync delivers it. While its enrichment
-    is not current ("deferred"), the first sync after the enrichment is current delivers it —
-    unless its areas then miss the sink's tags filter. No network."""
+    now and put it on the sink's retry list, so the next sync delivers it. A chat that waits
+    ("deferred") is marked with what it waits for (runner.waiting_for): `(waits for its
+    enrichment)`, delivered by the first sync after the enrichment is current — unless its
+    areas then miss the sink's tags filter — or, for another wiki, `(waits for the home wiki)`,
+    delivered by the first sync after the home wiki has its file for the chat as it is now.
+    No network."""
     ids = list(dict.fromkeys(args.document_ids))
     errors = []
     verdicts = {}
@@ -903,8 +972,11 @@ def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
         runner.enqueue(document_id)
         waits = verdicts[document_id] == "deferred"
         n_next += not waits
-        print(f"approved {document_id}  {_chat_title(log, document_id)}"
-              + ("  (waits for its enrichment)" if waits else ""))
+        note = ""
+        if waits:
+            note = ("  (waits for the home wiki)" if "home wiki" in runner.waiting_for(document_id)
+                    else "  (waits for its enrichment)")
+        print(f"approved {document_id}  {_chat_title(log, document_id)}{note}")
     print(f"next sync delivers {n_next} chat(s) to {name}")
     return 0
 
@@ -1338,7 +1410,7 @@ def main(argv=None) -> int:
     def wiki_command(name, **kwargs):
         sp = wiki_sub.add_parser(name, allow_abbrev=False, **kwargs)
         sp.add_argument("--sink", default=None, metavar="NAME",
-                        help="the wiki [[sink]] (default: the one with provider \"wiki\")")
+                        help="the wiki [[sink]] (default: the home wiki)")
         add_common(sp)
         sp.set_defaults(func=_cmd_wiki, **_NO_SINK_OVERRIDES)   # no sink override flags
         return sp

@@ -1,5 +1,8 @@
 # tests/test_cli_approvals.py
+import shutil
 from pathlib import Path
+
+import pytest
 
 from spine import cli
 from spine.approvals import ApprovalGate, ApprovalStore
@@ -447,3 +450,224 @@ def test_a_misspelled_approval_key_stops_every_command_with_rc2(tmp_path, monkey
     assert capsys.readouterr().out.startswith(
         "config error: [[sink]] 'team': unknown key(s): aproval; valid: ")
     assert sinks["team"].calls == 0 and sinks["main"].calls == 0
+
+
+# --- another wiki, copying from the home wiki (spec §5.5.5) ------------------------------------
+
+_needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
+_AUTHOR = "Ada Example"
+_WIKIS = """
+[[sink]]
+name = "own"
+provider = "wiki"
+repo = "own"
+home = true
+
+[[sink]]
+name = "team"
+provider = "wiki"
+repo = "team"
+approval = "manual"
+with_author = true
+"""
+# A hand correction of the summary in a chat file: (the text as rendered, the corrected text).
+_CORRECTION = ("Prose, 150-400 words, chronological within the chat.",
+               "Corrected by hand: the export runs over the API.")
+
+
+def _wikis(tmp_path, monkeypatch):
+    """An SSOT holding BASE, enriched on ai/topic-layer (a candidate: no page, no LLM call), and
+    LORA, not enriched; the git repos `own` (the home wiki, approval "auto") and `team`
+    (approval "manual", with_author); a spine.toml with author _AUTHOR, both wikis and [enrich].
+    Every LLM client is a FakeChatClient without replies, kept in the returned list:
+    (db, cfg, own, team, base_doc, lora_doc, clients)."""
+    from spine.enrich.llm import FakeChatClient
+    from tests.wiki_helpers import init_repo
+    db = tmp_path / "a.db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now=ING)
+    (base_doc,) = log.document_ids()
+    ingest_path(LORA, source="perplexity", log=log, now=ING)
+    (lora_doc,) = set(log.document_ids()) - {base_doc}
+    put_enrichment(db, log, base_doc, topics=("ai/topic-layer",))
+    log.close()
+    own, team = init_repo(tmp_path / "own"), init_repo(tmp_path / "team")
+    cfg = tmp_path / "spine.toml"
+    cfg.write_text(f'db = "{db}"\nauthor = "{_AUTHOR}"\n' + _WIKIS + _enrich(tmp_path),
+                   encoding="utf-8")
+    clients = []
+    monkeypatch.setattr(cli, "_build_llm_client",
+                        lambda config: clients.append(FakeChatClient([])) or clients[-1])
+    return db, cfg, own, team, base_doc, lora_doc, clients
+
+
+def _chat_files(repo) -> dict:
+    """The readable chat files of the wiki `repo`: chat id -> path."""
+    from spine.wiki.chatfile import scan_chats
+    return {chat.chat_id: repo / chat.path for chat in scan_chats(repo)[0]}
+
+
+def _text(path) -> str:
+    return path.read_bytes().decode("utf-8")
+
+
+def _show(cfg, doc, capsys) -> str:
+    capsys.readouterr()
+    assert main(["approvals", "--sink", "team", "--show", doc, "--config", str(cfg)]) == 0
+    return capsys.readouterr().out
+
+
+@_needs_git
+def test_show_for_a_team_wiki_prints_the_home_file_with_author(tmp_path, monkeypatch, capsys):
+    """`spine approvals --show` for another wiki prints the copy it would get: the home wiki's
+    chat file, a hand edit included, with the instance's author line; the sync after `spine
+    approve` writes exactly that. Showing writes nothing."""
+    from spine.wiki.chatfile import set_author
+    from tests.wiki_helpers import commits
+    db, cfg, own, team, base_doc, _, clients = _wikis(tmp_path, monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    home_file = _chat_files(own)[base_doc]
+    edited = _text(home_file) + "My own note.\n"
+    home_file.write_bytes(edited.encode("utf-8"))
+    before = commits(team)
+    shown = _show(cfg, base_doc, capsys)
+    assert shown == set_author(edited, _AUTHOR) and f'author: "{_AUTHOR}"' in shown
+    assert commits(team) == before and _chat_files(team) == {}
+    assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert _text(_chat_files(team)[base_doc]) == shown
+    assert all(client.calls == [] for client in clients)
+
+
+@_needs_git
+def test_show_and_approve_say_what_a_chat_waits_for(tmp_path, monkeypatch, capsys):
+    """While the home wiki has no file of a chat's current state, `--show` says
+    `(waiting for the home wiki: <reason>)` and `approve` `(waits for the home wiki)`; a chat
+    whose enrichment is not current waits for that (the gate's order), never for the home wiki,
+    as before. Nothing is written into the team wiki."""
+    from spine.wiki.chatfile import set_author
+    db, cfg, own, team, base_doc, lora_doc, clients = _wikis(tmp_path, monkeypatch)
+    assert _show(cfg, base_doc, capsys) == (
+        f"(waiting for the home wiki: {base_doc}: no chat file in the home wiki yet)\n")
+    assert _show(cfg, lora_doc, capsys) == (
+        f"(waiting for the enrichment: {lora_doc}: no enrichment to write)\n")
+    assert main(["approve", base_doc, lora_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"approved {base_doc}  {_title(db, base_doc)}  (waits for the home wiki)",
+        f"approved {lora_doc}  {_title(db, lora_doc)}  (waits for its enrichment)",
+        "next sync delivers 0 chat(s) to team"]
+
+    # The home wiki gets BASE; then BASE grows: first its enrichment is stale, then (enriched
+    # again) the home wiki's file is of the older state.
+    assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
+    log = EventLog(db)
+    ingest_path(GROW, source="perplexity", log=log, now=ING)
+    log.close()
+    assert _show(cfg, base_doc, capsys) == (
+        f"(waiting for the enrichment: {base_doc}: the stored enrichment is not current)\n")
+    _enrich_now(db, ("ai",), base_doc)
+    assert _show(cfg, base_doc, capsys) == (
+        f"(waiting for the home wiki: {base_doc}: the home wiki's chat file is of an older "
+        f"state of the chat)\n")
+    assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[0].endswith("  (waits for the home wiki)")
+    assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
+    assert _show(cfg, base_doc, capsys) == set_author(_text(_chat_files(own)[base_doc]), _AUTHOR)
+    assert _chat_files(team) == {} and all(client.calls == [] for client in clients)
+
+
+@_needs_git
+def test_a_correction_reaches_a_manual_team_wiki_without_approval(tmp_path, monkeypatch,
+                                                                  capsys):
+    """Review Focus 1 with approval = "manual": a correction in the home wiki of a chat that did
+    not change reaches the team wiki with the next sync, without a new approval (the chat stays
+    approved, nothing waits for a decision) and without an LLM call; a second sync changes
+    nothing."""
+    from spine.wiki.chatfile import set_author
+    from tests.wiki_helpers import commits, git
+    db, cfg, own, team, base_doc, _, clients = _wikis(tmp_path, monkeypatch)
+    assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert main(["sync", "--config", str(cfg)]) == 0
+    home_file, copy = _chat_files(own)[base_doc], _chat_files(team)[base_doc]
+    corrected = _text(home_file).replace(*_CORRECTION)
+    assert corrected != _text(home_file)
+    home_file.write_bytes(corrected.encode("utf-8"))
+    git(own, "commit", "-q", "-am", "my correction")
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert [line for line in out if "await approval" in line] == []
+    (team_finish,) = [line for line in out[out.index("--- sink: team ---"):]
+                      if line.startswith("  finish: ")]
+    assert " chats_synced=1 " in team_finish and team_finish.endswith(" committed=True")
+    assert _text(copy) == set_author(corrected, _AUTHOR)
+    assert _status(db, base_doc) == "approved"
+    assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == ["0 open for team"]
+    before = commits(team)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert " chats_synced=0 " in capsys.readouterr().out
+    assert commits(team) == before
+    assert all(client.calls == [] for client in clients)
+
+
+@_needs_git
+def test_a_grown_chat_waits_for_a_new_approval_in_the_team_wiki(tmp_path, monkeypatch, capsys):
+    """Review Focus 2 end to end: a shared chat grows, the home wiki writes its new state, and
+    the team wiki (approval = "manual") keeps the old copy, also through the sync at the end of
+    the run, until the chat is approved again; `--show` shows the new copy (a hand edit of the
+    home wiki's new file included) before that."""
+    from spine.wiki.chatfile import set_author
+    from tests.wiki_helpers import commits
+    db, cfg, own, team, base_doc, _, clients = _wikis(tmp_path, monkeypatch)
+    assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert main(["sync", "--config", str(cfg)]) == 0
+    copy = _chat_files(team)[base_doc]
+    old = _text(copy)
+    log = EventLog(db)
+    ingest_path(GROW, source="perplexity", log=log, now=ING)
+    put_enrichment(db, log, base_doc, topics=("ai/topic-layer",))
+    log.close()
+    team_commits = commits(team)
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert "  1 conversation(s) await approval: spine approvals --sink team" in out
+    (team_finish,) = [line for line in out[out.index("--- sink: team ---"):]
+                      if line.startswith("  finish: ")]
+    assert " chats_synced=0 " in team_finish and team_finish.endswith(" committed=False")
+    home_file = _chat_files(own)[base_doc]
+    assert _text(copy) == old != set_author(_text(home_file), _AUTHOR)
+    assert commits(team) == team_commits and _status(db, base_doc) == "changed"
+
+    edited = _text(home_file) + "My own note.\n"
+    home_file.write_bytes(edited.encode("utf-8"))
+    shown = _show(cfg, base_doc, capsys)
+    assert shown == set_author(edited, _AUTHOR)
+    assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    team_out = capsys.readouterr().out.splitlines()
+    team_out = team_out[team_out.index("--- sink: team ---"):]
+    assert f"{base_doc} -> 1 items" in "\n".join(team_out)        # LORA still waits
+    assert _text(copy) == shown
+    assert all(client.calls == [] for client in clients)
+
+
+@_needs_git
+def test_reject_removes_only_the_copy(tmp_path, monkeypatch, capsys):
+    """`spine reject --sink team` removes the copy from the team wiki only: the home wiki's file
+    stays, and no later sync brings the copy back (the sync at the end of a run creates no
+    file)."""
+    from tests.wiki_helpers import commits
+    db, cfg, own, team, base_doc, _, clients = _wikis(tmp_path, monkeypatch)
+    assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert main(["sync", "--config", str(cfg)]) == 0
+    home_text = _text(_chat_files(own)[base_doc])
+    capsys.readouterr()
+    assert main(["reject", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"rejected {base_doc}: removed from team"]
+    assert _chat_files(team) == {} and commits(team)[0] == "spine: delete 1 chat file(s)"
+    assert _text(_chat_files(own)[base_doc]) == home_text
+    assert main(["sync", "--replay", "--config", str(cfg)]) == 0
+    assert _chat_files(team) == {} and set(_chat_files(own)) == {base_doc}

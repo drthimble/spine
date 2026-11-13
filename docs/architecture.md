@@ -185,13 +185,13 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
 event-sourcing payoff.
 
 **Fan-out.** A config declares one or more named `[[sink]]` tables; `sync`/`run` run the loop
-above once per sink (declaration order, isolated — one sink's failure doesn't abort the rest),
-each with its own `(provider, namespace)` cursor and its own `tags` filter (area routing). Two
-sinks on the same provider and bank share that cursor and retry list: `sync` warns, and
-`load_config` rejects it when one of them has `approval = "manual"` (the other would consume its
-approvals). `--sink NAME` narrows to one; the field/routing override flags (`--bank`, `--tags`,
-…) require it once more than one sink is defined. With no `[[sink]]` at all, a single sink is
-built straight from the flags.
+above once per sink (declaration order, but the home wiki first; isolated — one sink's failure
+doesn't abort the rest), each with its own `(provider, namespace)` cursor and its own `tags`
+filter (area routing). Two sinks on the same provider and namespace (a bank) share that cursor
+and retry list: `sync` warns, and `load_config` rejects it when one of them has
+`approval = "manual"` (the other would consume its approvals). `--sink NAME` narrows to one;
+the field/routing override flags (`--bank`, `--tags`, …) require it once more than one sink is
+defined. With no `[[sink]]` at all, a single sink is built straight from the flags.
 
 **The wiki sink** (`sink/wiki.py`, a thin adapter over the `wiki/` package; see
 [The wiki](wiki.md)) writes one Markdown file per chat into a local git repo and one page per
@@ -321,9 +321,11 @@ wait on.
 The CLI builds the sink's `SinkRunner` exactly as `sync` does and reads its `gate`:
 `spine approvals --sink <name>` lists the *unapproved* chats whose status is `new` or `changed`
 (`--all` adds the *deliver* and the rejected ones), and `--show` prints `runner.documents` — what
-`upsert` would get; for a *deferred* chat its tags line reads `(waiting for the enrichment)`.
+`upsert` would get; for a *deferred* chat its tags line reads `(waiting for the enrichment)`
+(another wiki's chat that waits for the home wiki: `(waiting for the home wiki: <reason>)`).
 `spine approve` refuses an *excluded* chat (it would never be delivered) and writes nothing unless
-every id is valid; it approves a *deferred* one too, marks it `(waits for its enrichment)` and
+every id is valid; it approves a *deferred* one too, marks it with what it waits for
+(`runner.waiting_for`: `(waits for its enrichment)` or `(waits for the home wiki)`) and
 leaves it out of `next sync delivers <n> chat(s)`: the first sync after its enrichment is current
 delivers it, unless its areas then miss the sink's `tags` filter. `spine reject` stores
 `rejected` **before** it calls the sink's `delete` with the chat's branch ids, so a removal that

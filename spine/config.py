@@ -42,7 +42,8 @@ class SinkConfig:
     split_prompt: str | None = None       # wiki: the prompt that splits a page, anchored like repo
     page_rules: dict = field(default_factory=dict)   # wiki: page thresholds (PageRules keywords)
     # The wiki's forge keys and switches (WIKI_FORGE_KEYS): None when absent, also for a wiki,
-    # whose defaults (branch "main", mode "direct_write", maintain_pages true) the CLI sets.
+    # whose defaults (branch "main", mode "direct_write", maintain_pages true, push_attempts 3)
+    # the CLI sets.
     forge: str | None = None              # wiki: a key of spine.wiki.forge.FORGES
     web_url: str | None = None            # wiki: the repo's address http(s)://host/owner/repo
     branch: str | None = None             # wiki: the forge's branch it pulls and publishes

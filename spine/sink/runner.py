@@ -97,10 +97,20 @@ class SinkRunner:
         return "deliver", tags
 
     def waiting_for(self, document_id: str) -> list[str]:
-        """The names of the preconditions, of both lists in their order, that are not ready for
-        this chat ([] when none): what a deferred chat waits for."""
-        return [p.name for p in (*self.preconditions, *self.delivery_preconditions)
-                if not p.ready(document_id)]
+        """What a deferred chat waits for: the names of the preconditions that are not ready for
+        it, in the order of `gate` ([] when none). While one of `preconditions` is not ready,
+        only those (an unenriched chat waits for its enrichment, not also for the home wiki);
+        a chat that is deleted or that the tags filter excludes waits for nothing; else the
+        `delivery_preconditions` that are not ready."""
+        if self.log.is_deleted(document_id):
+            return []
+        waiting = [p.name for p in self.preconditions if not p.ready(document_id)]
+        if waiting:
+            return waiting
+        tags = self.areas_of(document_id) if self.areas_of is not None else ()
+        if self.tags_filter and not self._matches(tags):
+            return []
+        return [p.name for p in self.delivery_preconditions if not p.ready(document_id)]
 
     def documents(self, document_id: str, tags: tuple[str, ...]) -> list:
         """What `upsert` receives for this chat, one item per branch. A sink that needs another

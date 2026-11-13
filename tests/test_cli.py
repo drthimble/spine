@@ -2104,8 +2104,9 @@ def test_cli_wiki_with_bank_or_hindsight_with_repo_is_an_error(tmp_path, capsys)
         "sync: sink 'wiki': base_url, bank not used by provider 'wiki'"]
     assert sync(_WIKI.replace('repo = "wiki"\n', "")) == [
         "sync: sink 'wiki': provider 'wiki' needs repo (set it in [[sink]])"]
-    assert sync(_OPEN_SINK, "--provider", "wiki") == [
-        "sync: sink 'main': provider 'wiki' needs repo (set it in [[sink]])"]
+    assert sync(_OPEN_SINK, "--provider", "wiki") == [  # a wiki is declared in spine.toml
+        "sync: sink 'main': a wiki is declared in spine.toml; give it provider = \"wiki\" there "
+        "instead of --provider wiki"]
     assert sync("", "--provider", "wiki") == [          # no [[sink]]: everything from flags
         "sync: sink '(flags)': provider 'wiki' needs repo (set it in [[sink]])"]
 
@@ -2242,7 +2243,8 @@ def test_cli_bad_page_template_or_prompt_skips_the_wiki(tmp_path, monkeypatch, c
         capsys.readouterr()
         assert main(["sync", "--config", str(cfg)]) == 2
         out = capsys.readouterr().out.splitlines()
-        assert out[0] == "--- sink: main ---" and out[-2:] == ["--- sink: wiki ---", error]
+        # The home wiki runs first, declared after main; main still runs.
+        assert out[:3] == ["--- sink: wiki ---", error, "--- sink: main ---"]
         assert _runs(db)[0].details["sinks"]["wiki"] == {"error": error}
     assert main_sink.calls == 1                  # the main sink ran
     assert [p.name for p in repo.iterdir()] == [".git"] and commits(repo) == []
@@ -2486,8 +2488,7 @@ def test_cli_missing_token_file_skips_the_wiki(tmp_path, monkeypatch, capsys):
         assert main(["sync", "--config", str(w.cfg)]) == 2
         out = capsys.readouterr().out
         error = f"sink 'wiki': the token file {str(token_file)!r} {reason}"
-        assert out.splitlines()[0] == "--- sink: main ---"
-        assert out.splitlines()[-2:] == ["--- sink: wiki ---", error]
+        assert out.splitlines()[:3] == ["--- sink: wiki ---", error, "--- sink: main ---"]
         details = _runs(w.db)[0].details
         assert details["sinks"]["wiki"] == {"error": error}
         assert _TOKEN not in out and _TOKEN not in json.dumps(details)
@@ -2500,7 +2501,7 @@ def test_cli_missing_token_file_skips_the_wiki(tmp_path, monkeypatch, capsys):
         'token_file = "wiki-token"', 'token_env = "SPINE_NO_TOKEN"'), name="env.toml")
     monkeypatch.delenv("SPINE_NO_TOKEN", raising=False)
     assert main(["sync", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines()[-1] == (
+    assert capsys.readouterr().out.splitlines()[1] == (
         "sink 'wiki': token_env SPINE_NO_TOKEN is not set")
 
     # A token: the wiki runs and pushes.
@@ -2526,7 +2527,7 @@ def test_cli_merge_conflict_skips_the_wiki_and_runs_the_others(tmp_path, monkeyp
     out = capsys.readouterr().out.splitlines()
     error = (f"sink 'wiki': merging origin/main failed (conflict in {path}); resolve it in "
              f"{w.repo.resolve()} by hand")
-    assert out[0] == "--- sink: main ---" and out[-2:] == ["--- sink: wiki ---", error]
+    assert out[:3] == ["--- sink: wiki ---", error, "--- sink: main ---"]
     assert _runs(w.db)[0].details["sinks"]["wiki"] == {"error": error}
     assert w.other.finish_calls == 2
     assert git(w.repo, "status", "--porcelain").stdout == ""
@@ -2817,3 +2818,473 @@ def test_print_finish_shows_what_publish_returned(capsys):
     for details, failed, lines in cases:
         assert _print_finish(details, "trunk") is failed
         assert capsys.readouterr().out.splitlines() == lines
+
+
+# --- several wikis (spec §5.5.5) ---------------------------------------------------------------
+
+_AUTHOR = "Ada Example"
+_OWN = '[[sink]]\nname = "own"\nprovider = "wiki"\nrepo = "own"\nhome = true\n'
+_TEAM = '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "team"\nwith_author = true\n'
+_SUMMARY_1 = "new_events=4 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0"
+_HOME_WAITS = ("1 conversation(s) wait for the home wiki (no chat file there for their current "
+               "state): run `spine sync` with the home wiki first.")
+_HOME_WAITING = "  WARNING: " + _HOME_WAITS
+# A hand correction of the summary in a chat file: (the text as rendered, the corrected text).
+_CORRECTION = ("Prose, 150-400 words, chronological within the chat.",
+               "Corrected by hand: the export runs over the API.")
+
+
+def _synced(finish: str, n: int) -> str:
+    """The finish line `finish` of a wiki as another wiki prints it: `chats_synced` after the
+    chat counts."""
+    return finish.replace(" chats=", f" chats_synced={n} chats=", 1)
+
+
+def _wikis_toml(tmp_path, db, *sinks: str, name: str = "spine.toml"):
+    """A spine.toml with the SSOT `db`, author _AUTHOR, the [[sink]] tables `sinks` in this
+    order, and [enrich]."""
+    return _toml(tmp_path, f'db = "{db}"\nauthor = "{_AUTHOR}"\n' + "".join(sinks)
+                 + _enrich_block(tmp_path), name=name)
+
+
+def _two_wikis(tmp_path, team_keys: str = "", team_first: bool = False):
+    """BASE in a fresh SSOT, enriched on ai/topic-layer (which stays a candidate: no page, no
+    LLM call), the fresh git repos `own` (the home wiki) and `team` (with_author), and a
+    spine.toml with both wikis (plus `team_keys` in the team wiki's table), the team wiki first
+    with `team_first`: (db, doc, own, team, cfg)."""
+    from tests.wiki_helpers import init_repo
+    db, doc = _wiki_ssot(tmp_path)
+    own, team = init_repo(tmp_path / "own"), init_repo(tmp_path / "team")
+    sinks = [_OWN, _TEAM + team_keys]
+    cfg = _wikis_toml(tmp_path, db, *(sinks[::-1] if team_first else sinks))
+    return db, doc, own, team, cfg
+
+
+def _chat_files(repo) -> dict:
+    """The readable chat files of the wiki `repo`: chat id -> path."""
+    from spine.wiki.chatfile import scan_chats
+    return {chat.chat_id: repo / chat.path for chat in scan_chats(repo)[0]}
+
+
+def _text(path) -> str:
+    return path.read_bytes().decode("utf-8")
+
+
+def _capture_builds(monkeypatch) -> dict:
+    """Wraps spine.cli._build_sink (as it is now): every sink built is kept by its [[sink]] name,
+    the last one built per name."""
+    from spine import cli
+    built, real_build = {}, cli._build_sink
+
+    def build(args):
+        built[args.sink_name] = sink = real_build(args)
+        return sink
+
+    monkeypatch.setattr(cli, "_build_sink", build)
+    return built
+
+
+@_needs_git
+def test_sync_runs_the_home_wiki_first(tmp_path, monkeypatch, capsys):
+    """The home wiki runs before every other sink, however spine.toml orders them, and the
+    others keep their order: one sync brings a chat into the home wiki and, copied from there,
+    into the team wiki."""
+    from spine import cli
+    from spine.sink.base import FakeSink
+    from tests.wiki_helpers import commits, init_repo
+    db, doc = _wiki_ssot(tmp_path)
+    own, team = init_repo(tmp_path / "own"), init_repo(tmp_path / "team")
+    cfg = _wikis_toml(tmp_path, db, _TEAM, _ONE_SINK, _OWN)
+    real_build, main_sink = cli._build_sink, FakeSink("knowledge")
+    monkeypatch.setattr(cli, "_build_sink", lambda args: (
+        main_sink if args.provider == "hindsight" else real_build(args)))
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "--- sink: own ---", f"[1/1] {doc} -> 1 items", _SUMMARY_1, _FINISH_CANDIDATE,
+        "--- sink: team ---", f"[1/1] {doc} -> 1 items", _SUMMARY_1,
+        _synced(_FINISH_CANDIDATE, 0),
+        "--- sink: main ---", f"[1/1] {doc} -> 1 items", _SUMMARY_1]
+    assert list(_runs(db)[0].details["sinks"]) == ["own", "team", "main"]
+    assert commits(own) == [_CANDIDATE]
+    assert commits(team) == ["spine: 1 new, 0 rewritten, 0 synced chats; 0 pages written; "
+                             "0 topics, 1 candidates"]
+    assert list(_chat_files(team)) == [doc] and main_sink.calls == 1
+
+
+@_needs_git
+def test_sync_copies_into_the_team_wiki_with_author(tmp_path, monkeypatch, capsys):
+    """The team wiki's chat file is the home wiki's, a hand edit included, with the instance's
+    author (with_author) and under the same name: a copy, not rendered from the SSOT. The home
+    wiki, without with_author, has no author line. The CLI hands the home wiki's working copy to
+    the team wiki only, and the default push_attempts (3) to both."""
+    from spine.wiki.chatfile import set_author
+    db, doc, own, team, cfg = _two_wikis(tmp_path)
+    llm = _LLM(monkeypatch)
+    built = _capture_builds(monkeypatch)
+    assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
+    home_file = _chat_files(own)[doc]
+    edited = _text(home_file) + "My own note.\n"
+    home_file.write_bytes(edited.encode("utf-8"))
+    assert "author:" not in edited
+    assert main(["sync", "--sink", "team", "--config", str(cfg)]) == 0
+    copy = _chat_files(team)[doc]
+    assert _text(copy) == set_author(edited, _AUTHOR)
+    assert copy.relative_to(team) == home_file.relative_to(own)
+    assert built["own"].home is None and built["team"].home.resolve() == own.resolve()
+    assert built["own"]._push_attempts == built["team"]._push_attempts == 3
+    assert all(client.calls == [] for client in llm.clients)
+
+
+@_needs_git
+def test_push_attempts_reaches_each_wiki(tmp_path, monkeypatch, capsys):
+    """push_attempts of a wiki's [[sink]] reaches its WikiSink; another wiki built after it in
+    the same run gets its own (the default 3), never the one before it, and the home wiki gets
+    no home."""
+    from tests.wiki_helpers import init_repo
+    w = _ForgeWiki(tmp_path, monkeypatch, sinks='[[sink]]\nname = "team"\nprovider = "wiki"\n'
+                                                'repo = "team"\n',
+                   wiki_keys="home = true\npush_attempts = 5\n")
+    init_repo(tmp_path / "team")
+    built = _capture_builds(monkeypatch)
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    assert (built["wiki"]._push_attempts, built["team"]._push_attempts) == (5, 3)
+    assert built["wiki"].home is None and built["team"].home.resolve() == w.repo.resolve()
+
+
+@_needs_git
+def test_sync_team_alone_defers_chats_the_home_lacks(tmp_path, monkeypatch, capsys):
+    """Review Focus 5: `spine sync --sink team` before the home wiki has the chat: it waits
+    (deferred, on the retry list), nothing is rendered from the SSOT, and the run says what it
+    waits for (rc 0: waiting is no failure). Once the home wiki ran, the next `--sink team`
+    delivers it from the retry list, from the home wiki as its last run left it."""
+    from spine.sink.cursor import CursorStore
+    from spine.wiki.chatfile import set_author
+    db, doc, own, team, cfg = _two_wikis(tmp_path)
+    llm = _LLM(monkeypatch)
+    capsys.readouterr()
+    assert main(["sync", "--sink", "team", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[:2] == [f"[1/1] {doc} -> 0 items",
+                       "new_events=4 conversations=1 items=0 deferred=1 excluded=0 failed=0 "
+                       "unapproved=0"]
+    assert out[2].startswith("  finish: chats_new=0 chats_rewritten=0 chats_unchanged=0 "
+                             "chats_synced=0 chats=0 ")
+    assert out[3:] == [_HOME_WAITING]
+    assert _chat_files(team) == {}
+    counts = _runs(db)[0].details["sinks"]["team"]
+    assert counts["n_deferred"] == 1 and counts["warnings"] == [_HOME_WAITS]
+    cursor = CursorStore(db)
+    assert cursor.failures_get("wiki", str(team.resolve())) == {doc}
+    cursor.close()
+
+    assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
+    capsys.readouterr()
+    assert main(["sync", "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[:2] == [
+        f"[1/1] {doc} -> 1 items",
+        "new_events=0 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0"]
+    assert _text(_chat_files(team)[doc]) == set_author(_text(_chat_files(own)[doc]), _AUTHOR)
+    assert all(client.calls == [] for client in llm.clients)
+
+
+@_needs_git
+def test_a_correction_reaches_the_team_wiki_on_the_next_sync(tmp_path, monkeypatch, capsys):
+    """Review Focus 1 end to end: you correct a shared summary in your own wiki and the chat does
+    not change. The next sync takes the correction into the team wiki (its own commit), without
+    an LLM call; a second sync changes nothing."""
+    from spine.wiki.chatfile import set_author
+    from tests.wiki_helpers import commits, git
+    db, doc, own, team, cfg = _two_wikis(tmp_path)
+    llm = _LLM(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    home_file, copy = _chat_files(own)[doc], _chat_files(team)[doc]
+    corrected = _text(home_file).replace(*_CORRECTION)
+    assert corrected != _text(home_file)
+    home_file.write_bytes(corrected.encode("utf-8"))
+    git(own, "commit", "-q", "-am", "my correction")
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    finish = [line for line in out if line.startswith("  finish: ")]
+    assert finish == [_FINISH_QUIET, _synced(_FINISH_QUIET, 1).replace("committed=False",
+                                                                       "committed=True")]
+    assert _text(copy) == set_author(corrected, _AUTHOR)
+    assert commits(team)[0] == ("spine: 0 new, 0 rewritten, 1 synced chats; 0 pages written; "
+                                "0 topics, 1 candidates")
+    before = commits(team), commits(own)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert [line for line in capsys.readouterr().out.splitlines()
+            if line.startswith("  finish: ")] == [_FINISH_QUIET, _synced(_FINISH_QUIET, 0)]
+    assert (commits(team), commits(own)) == before
+    assert all(client.calls == [] for client in llm.clients)
+
+
+@_needs_git
+def test_wiki_commands_default_to_the_home_wiki(tmp_path, monkeypatch, capsys):
+    """Without --sink, `spine wiki relabel` and `regen` mean the home wiki, also when spine.toml
+    names another wiki first; the other wiki is left alone."""
+    from spine.log import EventLog
+    from tests.enrich_helpers import put_enrichment
+    from tests.wiki_helpers import commits
+    db, doc, own, team, cfg = _two_wikis(tmp_path, team_first=True)
+    _LLM(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    log = EventLog(db)
+    put_enrichment(db, log, doc, topics=("ai/other",))
+    log.close()
+    team_commits = commits(team)
+    capsys.readouterr()
+    assert main(["wiki", "relabel", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == "relabel: relabeled=1 unchanged=0 skipped=0"
+    assert 'topics: ["ai/other"]' in _text(_chat_files(own)[doc])
+    assert 'topics: ["ai/topic-layer"]' in _text(_chat_files(team)[doc])
+    assert _runs(db)[0].details["wiki"]["sink"] == "own"
+    assert main(["wiki", "regen", "--all", "--config", str(cfg)]) == 0
+    assert _runs(db)[0].details["wiki"]["sink"] == "own"
+    assert commits(team) == team_commits
+
+
+@_needs_git
+def test_relabel_and_regen_of_another_wiki(tmp_path, monkeypatch, capsys):
+    """`spine wiki relabel --sink team` gives the team wiki's copy the labels of the chat's
+    enrichment, the split of the team wiki kept (labels belong to each wiki), its author too;
+    `regen --sink team` runs on the team wiki. The home wiki is not touched."""
+    from spine.log import EventLog
+    from spine.wiki.chatfile import rewrite_topics
+    from tests.enrich_helpers import put_enrichment
+    from tests.wiki_helpers import commits, git
+    db, doc, own, team, cfg = _two_wikis(tmp_path)
+    llm = _LLM(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    # The instance that maintains the team wiki split ai/topic-layer: the copy's label moved.
+    copy = _chat_files(team)[doc]
+    copy.write_bytes(rewrite_topics(_text(copy), ["ai/topic-layer/export"]).encode("utf-8"))
+    git(team, "commit", "-q", "-am", "split ai/topic-layer")
+    log = EventLog(db)
+    put_enrichment(db, log, doc, topics=("ai/topic-layer", "ai/other"))
+    log.close()
+    own_commits = commits(own)
+    capsys.readouterr()
+    assert main(["wiki", "relabel", "--sink", "team", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "relabel: relabeled=1 unchanged=0 skipped=0"
+    assert " chats_synced=0 " in out[1] and out[1].endswith(" committed=True")
+    text = _text(copy)
+    assert 'topics: ["ai/topic-layer/export", "ai/other"]' in text
+    assert f'author: "{_AUTHOR}"' in text
+    assert _runs(db)[0].details["wiki"]["sink"] == "team"
+    assert main(["wiki", "regen", "--all", "--sink", "team", "--config", str(cfg)]) == 0
+    record = _runs(db)[0]
+    assert (record.rc, record.details["wiki"]["sink"]) == (0, "team")
+    assert commits(own) == own_commits
+    assert 'topics: ["ai/topic-layer"]' in _text(_chat_files(own)[doc])
+    assert all(client.calls == [] for client in llm.clients)
+
+
+@_needs_git
+def test_shared_cursor_warning_only_for_a_shared_target(tmp_path, monkeypatch, capsys):
+    """The cursor is keyed by (provider, namespace): two wikis on their own repos share nothing
+    and get no warning; two hindsight sinks on one bank still do."""
+    from spine import cli
+    from spine.sink.base import FakeSink
+    from tests.wiki_helpers import init_repo
+    db, doc = _wiki_ssot(tmp_path)
+    init_repo(tmp_path / "own")
+    init_repo(tmp_path / "team")
+    bank = ('[[sink]]\nname = "{}"\nprovider = "hindsight"\nbase_url = "http://x"\n'
+            'bank = "shared"\n')
+    cfg = _wikis_toml(tmp_path, db, _OWN, _TEAM, bank.format("first"), bank.format("second"))
+    real_build = cli._build_sink
+    monkeypatch.setattr(cli, "_build_sink", lambda args: (
+        real_build(args) if args.provider == "wiki" else FakeSink(namespace=args.bank)))
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert [line for line in capsys.readouterr().out.splitlines() if "WARNING" in line] == [
+        "  WARNING: sink 'second' targets the same hindsight/shared as 'first'; they share one "
+        "cursor, so this run likely projects nothing for it (give it a distinct bank)"]
+
+
+@_needs_git
+def test_a_chat_outside_the_team_areas_is_excluded_not_deferred(tmp_path, monkeypatch, capsys):
+    """The team wiki's tags filter comes before the wait for the home wiki: a chat outside its
+    areas is excluded (never on its retry list), also while the home wiki lacks it; a chat in
+    its areas waits for the home wiki and is copied once the home wiki has it."""
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+    from spine.sink.cursor import CursorStore
+    from tests.enrich_helpers import put_enrichment
+    db, doc, own, team, cfg = _two_wikis(tmp_path, team_keys='tags = ["medical"]\n')
+    log = EventLog(db)
+    ingest_path(LORA, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    (lora,) = set(log.document_ids()) - {doc}
+    put_enrichment(db, log, lora, areas=("medical",), topics=("medical/lora",))
+    log.close()
+    _LLM(monkeypatch)
+    capsys.readouterr()
+    assert main(["sync", "--sink", "team", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[2].endswith(" conversations=2 items=0 deferred=1 excluded=1 failed=0 unapproved=0")
+    assert out[-1] == _HOME_WAITING
+    cursor = CursorStore(db)
+    assert cursor.failures_get("wiki", str(team.resolve())) == {lora}
+    cursor.close()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert set(_chat_files(own)) == {doc, lora} and set(_chat_files(team)) == {lora}
+
+
+@_needs_git
+def test_a_home_pull_conflict_defers_the_team_and_gives_rc_2(tmp_path, monkeypatch, capsys):
+    """Review Focus 5 in a full sync: the home wiki's pull hits a conflict and is skipped (rc
+    2); the team wiki still runs, and a new chat, which the home wiki has no file of, waits for
+    it (deferred, with the warning) instead of being rendered from the SSOT."""
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+    from tests.enrich_helpers import put_enrichment
+    from tests.wiki_helpers import git, init_repo
+    w = _ForgeWiki(tmp_path, monkeypatch, sinks='[[sink]]\nname = "team"\nprovider = "wiki"\n'
+                                                'repo = "team"\n', wiki_keys="home = true\n")
+    team = init_repo(tmp_path / "team")
+    w.web_commit({"notes/plan.md": "plan\n"})
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    assert set(_chat_files(team)) == {w.doc}
+    log = EventLog(w.db)
+    ingest_path(LORA, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    (lora,) = set(log.document_ids()) - {w.doc}
+    put_enrichment(w.db, log, lora, topics=("ai/lora",))
+    log.close()
+    w.web_commit({"notes/plan.md": "forge\n"})
+    (w.repo / "notes" / "plan.md").write_text("local\n", encoding="utf-8")
+    git(w.repo, "commit", "-q", "-am", "my note")
+    capsys.readouterr()
+    assert main(["sync", "--config", str(w.cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    error = (f"sink 'wiki': merging origin/main failed (conflict in notes/plan.md); resolve it "
+             f"in {w.repo.resolve()} by hand")
+    assert out[:4] == ["--- sink: wiki ---", error, "--- sink: team ---",
+                       f"[1/1] {lora} -> 0 items"]
+    assert out[4].endswith(" items=0 deferred=1 excluded=0 failed=0 unapproved=0")
+    assert out[5:] == [_synced(_FINISH_QUIET, 0), _HOME_WAITING]
+    sinks = _runs(w.db)[0].details["sinks"]
+    assert sinks["wiki"] == {"error": error} and sinks["team"]["n_deferred"] == 1
+    assert set(_chat_files(team)) == {w.doc} and set(_chat_files(w.repo)) == {w.doc}
+
+
+@_needs_git
+def test_delete_removes_the_chat_file_from_every_wiki(tmp_path, monkeypatch, capsys):
+    """`spine delete` removes the chat file from every wiki, each with its commit. The team
+    wiki is declared first, and the home wiki built after it is built as the home wiki (no
+    home of its own carried over from the team wiki)."""
+    from spine.wiki.chatfile import scan_chats
+    from tests.wiki_helpers import commits
+    db, doc, own, team, cfg = _two_wikis(tmp_path, team_first=True)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    built = _capture_builds(monkeypatch)
+    capsys.readouterr()
+    assert main(["delete", doc, "--config", str(cfg)]) == 2
+    assert "sinks: team, own" in capsys.readouterr().out.splitlines()
+    assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-2:] == ["  team: deleted", "  own: deleted"]
+    for repo in (own, team):
+        assert scan_chats(repo) == ([], [])
+        assert commits(repo)[0] == "spine: delete 1 chat file(s)"
+    assert built["own"].home is None and built["team"].home.resolve() == own.resolve()
+    assert _log_state(db, doc) == (0, True)
+
+
+@_needs_git
+def test_delete_does_not_need_the_home_repo(tmp_path, monkeypatch, capsys):
+    """Deleting never reads the home wiki: `spine delete --sink team` works while the home
+    wiki's repo is gone, or the home wiki has no repo at all."""
+    db, doc, own, team, cfg = _two_wikis(tmp_path)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    shutil.rmtree(own)
+    capsys.readouterr()
+    assert main(["delete", doc, "--yes", "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        "  team: deleted", "not touched: own — re-run without --sink to delete there too"]
+    assert _chat_files(team) == {} and _log_state(db, doc) == (0, True)
+    cfg = _wikis_toml(tmp_path, db, _OWN.replace('repo = "own"\n', ""), _TEAM, name="b.toml")
+    assert main(["delete", doc, "--yes", "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "  team: deleted"
+
+
+def test_home_and_push_attempts_only_for_wiki(tmp_path, capsys):
+    """home and push_attempts are wiki keys: on another provider (in the file or from
+    --provider) the CLI names them, rc 2."""
+    db = tmp_path / "k.db"
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + "home = true\npush_attempts = 2\n")
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sync: sink 'main': only provider 'wiki' takes home, push_attempts"]
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _OPEN_SINK + "home = false\n")
+    assert main(["sync", "--config", str(cfg), "--provider", "radar"]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sync: sink 'main': only provider 'wiki' takes home"]
+
+
+@_needs_git
+def test_provider_flag_cannot_add_a_second_wiki(tmp_path, monkeypatch, capsys):
+    """--provider wiki never makes a [[sink]] of spine.toml a wiki (it would escape every check
+    across the wikis), whether spine.toml has a wiki or not: rc 2. Other providers still fill an
+    open provider, and without any [[sink]] the flags alone still name what is missing."""
+    from spine import cli
+    from spine.sink.base import FakeSink
+    from tests.wiki_helpers import init_repo
+    db = tmp_path / "k.db"
+    init_repo(tmp_path / "own")
+    error = ("sync: sink 'main': a wiki is declared in spine.toml; give it provider = \"wiki\" "
+             "there instead of --provider wiki")
+    open_wiki = '[[sink]]\nname = "main"\nrepo = "team"\n'
+    for sinks, argv in ((_OPEN_SINK, []), (open_wiki, []), (_OWN + open_wiki, ["--sink", "main"])):
+        cfg = _toml(tmp_path, f'db = "{db}"\n' + sinks)
+        capsys.readouterr()
+        assert main(["sync", "--config", str(cfg), *argv, "--provider", "wiki"]) == 2
+        assert capsys.readouterr().out.splitlines() == [error]
+        assert _runs(db)[0].details["sinks"]["main"] == {"error": error}
+    cfg = _toml(tmp_path, f'db = "{db}"\n')
+    assert main(["sync", "--config", str(cfg), "--provider", "wiki"]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sync: sink '(flags)': provider 'wiki' needs repo (set it in [[sink]])"]
+    monkeypatch.setattr(cli, "_build_sink", lambda args: FakeSink())
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _OPEN_SINK)
+    assert main(["sync", "--config", str(cfg), "--provider", "hindsight"]) == 0
+
+
+@_needs_git
+def test_a_broken_or_missing_home_repo_names_the_home(tmp_path, monkeypatch, capsys):
+    """Another wiki needs the home wiki's working copy. A home wiki without a repo is its own
+    `needs repo` message, also at the other wiki; a repo check_repo refuses is `sink '<wiki>':
+    the home wiki '<home>': <reason>`. rc 2 and never a traceback, before anything is written,
+    in sync as in `spine wiki` and the approval commands of the other wiki."""
+    from tests.wiki_helpers import commits, init_repo
+    db, doc = _wiki_ssot(tmp_path)
+    team = init_repo(tmp_path / "team")
+    own = tmp_path / "own"
+    _LLM(monkeypatch)
+    cfg = _wikis_toml(tmp_path, db, _OWN.replace('repo = "own"\n', ""),
+                      _TEAM + 'approval = "manual"\n')
+    needs = "{}: sink 'own': provider 'wiki' needs repo (set it in [[sink]])"
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "--- sink: own ---", needs.format("sync"), "--- sink: team ---", needs.format("sync")]
+    assert _runs(db)[0].details["sinks"]["team"] == {"error": needs.format("sync")}
+    for argv in (["wiki", "relabel", "--sink", "team"], ["approvals", "--sink", "team"]):
+        assert main([*argv, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [needs.format(argv[0])]
+
+    cfg = _wikis_toml(tmp_path, db, _OWN, _TEAM, name="b.toml")
+    for make, reason in ((False, f"wiki repo {own} does not exist (git init or clone it first)"),
+                         (True, f"wiki repo {own} is not a git work tree (git init or clone it "
+                                f"first)")):
+        if make:
+            own.mkdir()
+        assert main(["sync", "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [
+            "--- sink: own ---", f"sink 'own': {reason}",
+            "--- sink: team ---", f"sink 'team': the home wiki 'own': {reason}"]
+        assert main(["wiki", "relabel", "--sink", "team", "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [
+            f"sink 'team': the home wiki 'own': {reason}"]
+    assert commits(team) == [] and list(team.iterdir()) == [team / ".git"]

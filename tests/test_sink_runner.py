@@ -429,18 +429,50 @@ def test_delivery_preconditions_come_after_the_filter(tmp_path):
 
 
 def test_waiting_for_names_the_preconditions_not_ready(tmp_path):
+    """In the order of gate: while one of `preconditions` is not ready, only those (a delivery
+    precondition is not looked at, as gate does not reach it); then the delivery preconditions."""
     db = tmp_path / "t.db"
     log = _one_doc(db)
     a, b, c = _Gate({"s:x"}, "a"), _Gate((), "b"), _Gate((), "c")
+    b2 = _Gate((), "b2")
     runner = SinkRunner(log, CursorStore(db), FakeSink(), sink_name="hindsight",
-                        preconditions=[a, b], delivery_preconditions=[c])
-    assert runner.waiting_for("s:x") == ["b", "c"]                # both lists, in their order
-    c.ready_ids.add("s:x")
-    assert runner.waiting_for("s:x") == ["b"]
+                        preconditions=[a, b, b2], delivery_preconditions=[c])
+    assert runner.waiting_for("s:x") == ["b", "b2"]               # c is not reached yet
     b.ready_ids.add("s:x")
+    b2.ready_ids.add("s:x")
+    assert runner.waiting_for("s:x") == ["c"]
+    c.ready_ids.add("s:x")
     assert runner.waiting_for("s:x") == []
     assert SinkRunner(log, CursorStore(db), FakeSink(),
                       sink_name="hindsight").waiting_for("s:x") == []
+    log.close()
+
+
+def test_waiting_for_follows_the_gate(tmp_path):
+    """Review of Task 3: waiting_for names what gate stops at. A chat that is not enriched waits
+    for the enrichment alone, never also for the home wiki; one the filter excludes waits for
+    nothing (it is "excluded", not "deferred"); a deleted one neither. Only a chat past the
+    filter waits for the home wiki."""
+    db = tmp_path / "t.db"
+    log = _two_docs(db)                                         # s:med, s:gar
+    home = _Gate(name="home wiki")                              # no home file for any chat
+    runner = _enriched_runner(db, log, FakeSink(), tags_filter=("medical",),
+                              delivery_preconditions=[home])
+    for doc in ("s:med", "s:gar"):                               # neither enriched
+        assert runner.gate(doc) == ("deferred", ())
+        assert runner.waiting_for(doc) == ["enrichment"]
+    put_enrichment(db, log, "s:med", areas=("medical",))
+    put_enrichment(db, log, "s:gar", areas=("garden",))
+    assert runner.gate("s:gar") == ("excluded", ("garden",))
+    assert runner.waiting_for("s:gar") == []
+    assert runner.gate("s:med") == ("deferred", ("medical",))
+    assert runner.waiting_for("s:med") == ["home wiki"]
+    home.ready_ids.add("s:med")
+    assert runner.waiting_for("s:med") == []
+    home.ready_ids.clear()
+    log.mark_deleted("s:med", ["s:med"], ING)
+    assert runner.gate("s:med") == ("deleted", ())
+    assert runner.waiting_for("s:med") == []
     log.close()
 
 
@@ -457,10 +489,17 @@ def test_the_warning_names_what_deferred_chats_wait_for(tmp_path):
         "`spine enrich` (or `run --enrich`).",
         "1 conversation(s) wait for the home wiki (no chat file there for their current "
         "state): run `spine sync` with the home wiki first."]
-    # A chat that waits for both counts for both.
+    # A chat that is not enriched waits for its enrichment only, also without a home file (the
+    # gate does not reach the home wiki before the enrichment is current).
     home.ready_ids.clear()
     s = _enriched_runner(db, log, FakeSink(), delivery_preconditions=[home]).sync()
-    assert [w.split(" conversation(s) wait for ")[0] for w in s.warnings] == ["1", "2"]
+    assert [w.split(" conversation(s) wait for ")[0] for w in s.warnings] == ["1", "1"]
+    # Two plain preconditions that are not ready: the chat counts for both.
+    gates = [_Gate(name="a"), _Gate(name="b")]
+    s = SinkRunner(log, CursorStore(db), FakeSink(), sink_name="other",
+                   preconditions=gates).sync()
+    assert s.warnings == ["2 conversation(s) wait for 'a' and none were pushed.",
+                          "2 conversation(s) wait for 'b' and none were pushed."]
     # Only the home wiki: no word of the enrichment.
     put_enrichment(db, log, "s:gar", areas=("garden",))
     s = _enriched_runner(db, log, FakeSink(), delivery_preconditions=[home]).sync()

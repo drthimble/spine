@@ -390,7 +390,7 @@ python -m spine wiki regen --all                # rebuild every generated page
 python -m spine wiki relabel                    # the labels of the current enrichment, then a run
 ```
 
-Both need the wiki `[[sink]]` (`--sink NAME` names it; by default the one wiki sink) and
+Both need the wiki `[[sink]]` (`--sink NAME` names any wiki; by default the home wiki) and
 `[enrich]`; without them they stop with `wiki: no [[sink]] with provider 'wiki' in spine.toml` or
 `wiki: needs [enrich] in spine.toml (the pages are written by the LLM)`, rc 2. A wiki with
 `maintain_pages = false` has no pages to rebuild:
@@ -688,7 +688,9 @@ Two switches of every wiki, your own as well as one shared with a team:
     split moved it, the `topics` line sync writes can differ: it keeps the labels of the split.
   - Approving a chat that still waits for its enrichment (`--show` prints
     `(waiting for the enrichment: …)`) approves a summary nobody has seen: approve after
-    `spine enrich`.
+    `spine enrich`. For another wiki, a chat whose file the home wiki does not have yet (for the
+    chat as it is now) waits for the home wiki: `--show` prints
+    `(waiting for the home wiki: …)` and `spine approve` marks it `(waits for the home wiki)`.
 - **`maintain_pages`** (default `true`). With `false`, another instance maintains the pages:
   this one writes, commits and publishes the chat files only — no topic pages, no
   `mapping.toml`, index, year lists, `review.md` or schema files, no LLM call. It does not read
