@@ -486,7 +486,7 @@ def _one_line(s: str) -> str:
 
 def _escape(s: str) -> str:
     """`s` on one line as link text, with `\\ [ ] < >` and the backtick escaped (as
-    report._link), so it becomes no link, raw HTML or code span."""
+    report._escape), so it becomes no link, raw HTML or code span."""
     return re.sub(r"([\\\[\]<>`])", r"\\\1", _one_line(s))
 
 

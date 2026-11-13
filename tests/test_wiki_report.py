@@ -1,6 +1,7 @@
 from datetime import date
 
-from spine.wiki.report import render_index, render_review
+from spine.wiki.pages import PageStatus
+from spine.wiki.report import render_index, render_review, render_year_index
 from spine.wiki.topics import (
     ChatRecord,
     Rules,
@@ -32,6 +33,19 @@ def section(text: str, name: str) -> list[str]:
     return body
 
 
+def status(topic: str, title: str = "", description: str = "", *, own: bool = False,
+           regenerated: str | None = None, reason: str | None = None,
+           split_on: str | None = None, split_into: tuple[str, ...] = (),
+           tokens: float | None = None, split_checked: int | None = None,
+           behind: int = 0) -> PageStatus:
+    """The status of the page of `topic` after a run; a generated page has page data when it
+    has a `regenerated` date."""
+    return PageStatus(topic=topic, title=title or topic, description=description,
+                      path=f"pages/{topic}.md", own=own, regenerated=regenerated, reason=reason,
+                      split_on=split_on, split_into=split_into, tokens=tokens,
+                      split_checked=split_checked, behind=behind)
+
+
 def review_chats():
     """Chats with an entry in every section of review.md (today 2026-06-01, default rules)."""
     return [
@@ -57,63 +71,77 @@ def review_chats():
     ]
 
 
-def test_index_lists_topics_by_area_with_their_chats():
+def test_index_is_a_tree_of_pages_with_descriptions():
     chats = [
         record("c:01", "2025-01-01", "garden/old"), record("c:02", "2025-01-10", "garden/old"),
         record("c:03", "2025-01-20", "garden/old"),
         record("c:11", "2026-04-01", "homelab/x"), record("c:12", "2026-04-10", "homelab/x"),
         record("c:13", "2026-04-20T09:30:00Z", "homelab/x"),
         record("c:21", "2026-05-01", "ai/v"), record("c:22", "2026-05-08", "ai/v/s"),
-        record("c:23", "2026-05-15", "ai/v"),
+        record("c:23", "2026-05-15", "ai/v"), record("c:24", "2026-05-20", "ai/v/s"),
+        record("c:25", "2026-05-25", "ai/v/s"),
+        record("c:26", "2026-04-02", "ai/v-w"), record("c:27", "2026-04-12", "ai/v-w"),
+        record("c:28", "2026-04-22", "ai/v-w"),
         record("c:31", "2026-05-02", "web/c"), record("c:32", "2026-05-03", "web/c"),
         record("c:41", "2026-03-01", "ai/b"), record("c:42", "2026-03-10", "ai/b"),
         record("c:43", "2026-03-20", "ai/b"),
     ]
     model = build_model(chats, TopicsFile({}), {}, Rules(), TODAY)
-    # Areas alphabetically, only those with a topic; in each the topics and dormant topics by
-    # id, each with all its chats (ai/v also with its subtopic's), newest first. web has only a
-    # candidate, ai/v/s is one. The candidates follow under a heading of their own.
-    assert render_index(model, chats) == (
+    pages = {
+        "ai/b": status("ai/b", behind=3),                     # its first fold failed: no data
+        "ai/v": status("ai/v", "Hermes Agent", "Der Agent auf dem Mini.",
+                       regenerated="2026-05-25", reason="new"),
+        "ai/v/s": status("ai/v/s", "Skills", regenerated="2026-05-25", reason="new"),
+        "ai/v-w": status("ai/v-w", "V [w]", "A <b> line.", regenerated="2026-05-25",
+                         reason="new"),
+        "garden/old": status("garden/old", "Old garden", "Beds.", regenerated="2025-01-20",
+                             reason="new"),
+        "homelab/x": status("homelab/x", "My notes", "Mine.", own=True),
+    }
+    # Per area (alphabetically, only areas with a topic) the tree of the pages, a subpage
+    # indented below its parent (ai/v/s under ai/v, before its sibling ai/v-w): a generated
+    # page with page data by its title and description, an own page by its id, a topic whose
+    # page has no data yet as plain text. The chats are on the pages now. The candidates follow
+    # under a heading of their own.
+    assert render_index(model, chats, pages) == (
         "# Wiki index\n"
         "\n"
-        "Latest chat 2026-05-15 · 14 chats · 4 topics · 1 candidates with 2+ chats"
-        " · 1 single-chat candidates\n"
+        "Latest chat 2026-05-25 · 19 chats · 6 topics · 5 pages · 1 candidates with 2+ chats"
+        " · 0 single-chat candidates\n"
         "\n"
         "## ai\n"
         "\n"
-        "- **ai/b** · topic · 3 chats · 2026-03-01 – 2026-03-20\n"
-        "  - [2026-03-20 c:43](chats/2026/c-43.md)\n"
-        "  - [2026-03-10 c:42](chats/2026/c-42.md)\n"
-        "  - [2026-03-01 c:41](chats/2026/c-41.md)\n"
-        "- **ai/v** · topic · 3 chats · 2026-05-01 – 2026-05-15\n"
-        "  - [2026-05-15 c:23](chats/2026/c-23.md)\n"
-        "  - [2026-05-08 c:22](chats/2026/c-22.md)\n"
-        "  - [2026-05-01 c:21](chats/2026/c-21.md)\n"
+        "- ai/b · 3 chats · 2026-03-01 – 2026-03-20\n"
+        "- [Hermes Agent](pages/ai/v.md) — Der Agent auf dem Mini. · 5 chats"
+        " · 2026-05-01 – 2026-05-25\n"
+        "  - [Skills](pages/ai/v/s.md) · 3 chats · 2026-05-08 – 2026-05-25\n"
+        "- [V \\[w\\]](pages/ai/v-w.md) — A \\<b\\> line. · 3 chats"
+        " · 2026-04-02 – 2026-04-22\n"
         "\n"
         "## garden\n"
         "\n"
-        "- **garden/old** · dormant · 3 chats · 2025-01-01 – 2025-01-20\n"
-        "  - [2025-01-20 c:03](chats/2025/c-03.md)\n"
-        "  - [2025-01-10 c:02](chats/2025/c-02.md)\n"
-        "  - [2025-01-01 c:01](chats/2025/c-01.md)\n"
+        "- [Old garden](pages/garden/old.md) — Beds. · 3 chats · 2025-01-01 – 2025-01-20"
+        " · dormant\n"
         "\n"
         "## homelab\n"
         "\n"
-        "- **homelab/x** · topic · 3 chats · 2026-04-01 – 2026-04-20\n"
-        "  - [2026-04-20 c:13](chats/2026/c-13.md)\n"
-        "  - [2026-04-10 c:12](chats/2026/c-12.md)\n"
-        "  - [2026-04-01 c:11](chats/2026/c-11.md)\n"
+        "- [homelab/x](pages/homelab/x.md)\n"
         "\n"
         "## Candidates\n"
         "\n"
         "Candidates (2+ chats): `web/c` (2)\n"
         "\n"
-        "<details><summary>Single-chat candidates (1)</summary>\n"
+        "<details><summary>Single-chat candidates (0)</summary>\n"
         "\n"
-        "- `ai/v/s`\n"
+        "- none\n"
         "\n"
         "</details>\n"
     )
+    # Without page statuses every topic is plain text.
+    text = render_index(model, chats, {})
+    assert "· 6 topics · 0 pages ·" in text
+    assert "- ai/v · 5 chats · 2026-05-01 – 2026-05-25\n  - ai/v/s · 3 chats" in text
+    assert "](" not in text
 
 
 def test_index_counts_candidates_and_single_labels():
@@ -125,11 +153,11 @@ def test_index_counts_candidates_and_single_labels():
         record("c:8", "2026-05-05", "web/z/y"), record("c:9", "2026-05-06", "web/z/y"),
     ]
     model = build_model(chats, parse_topics('[topics."web/listed"]\n'), {}, Rules(), TODAY)
-    text = render_index(model, chats)
+    text = render_index(model, chats, {})
     # The parent of a subtopic counts on its own (homelab/c, web/z); a listed topic without
     # chats is in no count and not shown.
     assert text.split("\n")[2] == (
-        "Latest chat 2026-05-06 · 9 chats · 1 topics · 3 candidates with 2+ chats"
+        "Latest chat 2026-05-06 · 9 chats · 1 topics · 0 pages · 3 candidates with 2+ chats"
         " · 3 single-chat candidates")
     assert "Candidates (2+ chats): `ai/a` (2), `web/z` (2), `web/z/y` (2)\n" in text
     assert text.endswith(
@@ -142,10 +170,10 @@ def test_index_counts_candidates_and_single_labels():
         "</details>\n")
     assert "web/listed" not in text
     # Without any chat or topic.
-    assert render_index(build_model([], TopicsFile({}), {}, Rules(), TODAY), []) == (
+    assert render_index(build_model([], TopicsFile({}), {}, Rules(), TODAY), [], {}) == (
         "# Wiki index\n"
         "\n"
-        "Latest chat none · 0 chats · 0 topics · 0 candidates with 2+ chats"
+        "Latest chat none · 0 chats · 0 topics · 0 pages · 0 candidates with 2+ chats"
         " · 0 single-chat candidates\n"
         "\n"
         "## Candidates\n"
@@ -161,35 +189,48 @@ def test_index_counts_candidates_and_single_labels():
 
 
 def test_index_links_are_relative_to_the_repo_root():
+    chats = [record("c:1", "2026-05-01", "ai/x y"), record("c:2", "2026-05-02", "ai/x y")]
+    model = build_model(chats, TopicsFile({}), {}, Rules(promote_chats=1, promote_days=0),
+                        TODAY)
+    pages = {"ai/x-y": PageStatus("ai/x-y", "X", "", "pages/ai/my x.md", False, TODAY, "new",
+                                  None, (), None, None, 0)}
+    text = render_index(model, chats, pages)
+    # README.md lies at the repo root, so the page's path relative to the repo is the link,
+    # URL-encoded; a page without a description shows none.
+    assert "- [X](pages/ai/my%20x.md) · 2 chats · 2026-05-01 – 2026-05-02\n" in text
+    assert "](/" not in text and "](./" not in text
+
+
+def test_year_index_lists_every_chat_newest_first():
     chats = [
         ChatRecord(chat_id="claude:1234abcd-0000", path="chats/2026/claude-1234abcd.md",
                    title="Fix [proxy]\n  config", chat_date="2026-05-15T10:00:00Z",
                    labels=("ai/x",)),
         ChatRecord(chat_id="claude:99", path="chats/2026/my notes.md", title="",
                    chat_date="2026-05-14", labels=("ai/x",)),
+        # The year is the folder of the file, not that of its date.
+        ChatRecord(chat_id="claude:7", path="chats/2026/late-import.md", title="Late",
+                   chat_date="2025-12-31", labels=("ai/x",)),
+        ChatRecord(chat_id="claude:8", path="chats/2025/other.md", title="Other",
+                   chat_date="2026-01-02", labels=("ai/x",)),
+        ChatRecord(chat_id="claude:6", path="chats/2026/html.md",
+                   title="How to center a <div> with `flex` \\o/", chat_date="2026-05-14",
+                   labels=("ai/x",)),
     ]
-    model = build_model(chats, TopicsFile({}), {}, Rules(promote_chats=1, promote_days=0),
-                        TODAY)
-    text = render_index(model, chats)
-    # README.md lies at the repo root, so the chat's path relative to the repo is the link.
-    # The text is one line with its brackets escaped; a blank in the path is encoded; a chat
-    # without a title shows its date.
-    assert "  - [2026-05-15 Fix \\[proxy\\] config](chats/2026/claude-1234abcd.md)\n" in text
-    assert "  - [2026-05-14](chats/2026/my%20notes.md)\n" in text
-    assert "](/" not in text and "](./" not in text
-
-
-def test_index_link_text_cannot_become_html_or_code():
-    # A backslash before ASCII punctuation is a literal in CommonMark: `<div>` stays text in
-    # README.md, a backtick opens no code span.
-    chats = [ChatRecord(chat_id="claude:1", path="chats/2026/claude-1.md",
-                        title="How to center a <div> with `flex` \\o/", chat_date="2026-05-15",
-                        labels=("ai/x",))]
-    model = build_model(chats, TopicsFile({}), {}, Rules(promote_chats=1, promote_days=0),
-                        TODAY)
-    text = render_index(model, chats)
-    assert ("  - [2026-05-15 How to center a \\<div\\> with \\`flex\\` \\\\o/]"
-            "(chats/2026/claude-1.md)\n") in text
+    # chats/<year>/README.md links each file by its name; the text is the date and the title on
+    # one line, escaped so it becomes no link, raw HTML or code span (a backslash before ASCII
+    # punctuation is a literal in CommonMark); a chat without a title shows its date; the name
+    # is URL-encoded. The same date: by chat_id, newest first.
+    assert render_year_index("2026", chats) == (
+        "# Chats 2026\n"
+        "\n"
+        "- [2026-05-15 Fix \\[proxy\\] config](claude-1234abcd.md)\n"
+        "- [2026-05-14](my%20notes.md)\n"
+        "- [2026-05-14 How to center a \\<div\\> with \\`flex\\` \\\\o/](html.md)\n"
+        "- [2025-12-31 Late](late-import.md)\n"
+    )
+    assert render_year_index("2025", chats) == "# Chats 2025\n\n- [2026-01-02 Other](other.md)\n"
+    assert render_year_index("2024", chats) == "# Chats 2024\n\n- none\n"
 
 
 def test_review_sections_in_order_with_counts():
@@ -199,7 +240,7 @@ def test_review_sections_in_order_with_counts():
     unreadable = [("chats/2026/bad.md", "no front matter")]
     # A candidate is dated by its second chat, the day it became one, so web/late comes first;
     # a dormant topic by its first dormant day, 183 days after its last chat.
-    assert render_review(model, chats, unreadable, rules) == (
+    assert render_review(model, chats, unreadable, rules, {}, []) == (
         "# Review\n"
         "\n"
         "Latest chat 2026-05-14. Corrections go into _meta/topics.toml; it always wins.\n"
@@ -235,6 +276,26 @@ def test_review_sections_in_order_with_counts():
         "## Unreadable chat files (1)\n"
         "\n"
         "- chats/2026/bad.md: no front matter\n"
+        "\n"
+        "## Pages written (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Split (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Large pages (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Pages behind (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Page problems (0)\n"
+        "\n"
+        "- none\n"
     )
 
 
@@ -245,8 +306,8 @@ def test_review_keeps_path_mappings_and_same_paths_on_the_next_run():
     m2 = build_model(chats, TOPICS, mapping, Rules(), TODAY)
     # The next run finds ai/x, ai/x/tls and web/y in mapping.toml ...
     assert {m2.assignments[label].how for label in ("ai/x", "ai/x/tls", "web/y")} == {"mapping"}
-    first = render_review(m1, chats, [], Rules())
-    second = render_review(m2, chats, [], Rules())
+    first = render_review(m1, chats, [], Rules(), {}, [])
+    second = render_review(m2, chats, [], Rules(), {}, [])
     # ... and review.md still lists them.
     assert section(second, "Mapped by path without area") == [
         "- 2026-05-04 `ai/x/tls` → **homelab/x/tls**",
@@ -263,11 +324,13 @@ def test_unchanged_model_renders_identical_text():
     # Two runs on different days that change no status, the chats in another order.
     m1 = build_model(chats, TOPICS, {}, Rules(), "2026-06-01")
     m2 = build_model(chats[::-1], TOPICS, {}, Rules(), "2026-06-02")
-    assert render_index(m1, chats) == render_index(m2, chats[::-1])
-    assert render_review(m1, chats, unreadable, Rules()) == render_review(
-        m2, chats[::-1], unreadable, Rules())
+    pages = {"ai/z": status("ai/z", "Z", "Zed.", regenerated="2026-05-01", reason="new")}
+    assert render_index(m1, chats, pages) == render_index(m2, chats[::-1], pages)
+    assert render_review(m1, chats, unreadable, Rules(), pages, ["p"]) == render_review(
+        m2, chats[::-1], unreadable, Rules(), pages, ["p"])
     # No date of today anywhere.
-    texts = render_index(m2, chats) + render_review(m2, chats, unreadable, Rules())
+    texts = (render_index(m2, chats, pages)
+             + render_review(m2, chats, unreadable, Rules(), pages, ["p"]))
     for day in ("2026-06-01", "2026-06-02", date.today().isoformat()):
         assert day not in texts
 
@@ -279,7 +342,7 @@ def test_review_is_newest_first_and_capped():
     # Promoted on the day of their chat; half a year later all three are dormant, each from
     # the 183rd day after its last chat on.
     model = build_model(chats, TopicsFile({}), {}, rules, "2027-01-01")
-    text = render_review(model, chats, [], rules)
+    text = render_review(model, chats, [], rules, {}, [])
     assert "## Promoted (3)\n" in text
     assert section(text, "Promoted") == [
         "- 2026-05-03 **ai/b** (1 chats)",
@@ -295,7 +358,7 @@ def test_review_is_newest_first_and_capped():
     # The same date: by id.
     chats = [record("c:1", "2026-05-01", "ai/b"), record("c:2", "2026-05-01", "ai/a")]
     model = build_model(chats, TopicsFile({}), {}, rules, TODAY)
-    assert section(render_review(model, chats, [], rules), "Promoted") == [
+    assert section(render_review(model, chats, [], rules, {}, []), "Promoted") == [
         "- 2026-05-01 **ai/a** (1 chats)", "- 2026-05-01 **ai/b** (1 chats)"]
 
 
@@ -305,7 +368,7 @@ def test_review_lists_every_unreadable_file():
     unreadable = [("chats/2026/c.md", "duplicate chat_id of chats/2026/a.md"),
                   ("chats/2026/a.md", "no front matter"),
                   ("chats/2026/b.md", "topics: 'x' is not a topic path\narea/topic[/subtopic]")]
-    text = render_review(model, chats, unreadable, Rules(review_limit=1))
+    text = render_review(model, chats, unreadable, Rules(review_limit=1), {}, [])
     # Not capped, by path, each on one line.
     assert "## Unreadable chat files (3)\n" in text
     assert section(text, "Unreadable chat files") == [
@@ -317,7 +380,7 @@ def test_review_lists_every_unreadable_file():
 
 def test_review_says_none_for_empty_sections():
     model = build_model([], TopicsFile({}), {}, Rules(), TODAY)
-    assert render_review(model, [], [], Rules()) == (
+    assert render_review(model, [], [], Rules(), {}, []) == (
         "# Review\n"
         "\n"
         "Latest chat none. Corrections go into _meta/topics.toml; it always wins.\n"
@@ -349,4 +412,78 @@ def test_review_says_none_for_empty_sections():
         "## Unreadable chat files (0)\n"
         "\n"
         "- none\n"
+        "\n"
+        "## Pages written (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Split (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Large pages (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Pages behind (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Page problems (0)\n"
+        "\n"
+        "- none\n"
+    )
+
+
+def test_review_has_the_page_sections():
+    model = build_model([], TopicsFile({}), {}, Rules(), TODAY)
+    pages = {
+        "ai/a": status("ai/a", regenerated="2026-05-01", reason="new", split_on="2026-05-01",
+                       split_into=("ai/a/b", "ai/a/c"), tokens=4100.4, split_checked=12,
+                       behind=2),
+        "ai/a/b": status("ai/a/b", regenerated="2026-05-01", reason="new"),
+        "ai/d": status("ai/d", regenerated="2026-05-03", reason="late chat", tokens=5200.0,
+                       behind=1),
+        "homelab/own": status("homelab/own", own=True),
+        "web/e": status("web/e", behind=3),
+    }
+    problems = ["see_also 'x' of 'ai/a': no page for this topic",
+                "_meta/pages/ai/d.json: not valid JSON\n(char 1); the page is rebuilt",
+                "pages/homelab/own.md: cannot read its front matter; spine leaves it alone"]
+    text = render_review(model, [], [], Rules(review_limit=2), pages, problems)
+    # After the seven sections of M2: the pages written (by their last rebuild, newest first),
+    # the splits, the pages too large (largest first; a page not yet checked says so), the
+    # pages behind (most chats missing first), each capped; then every page problem, by text,
+    # on one line.
+    assert text.endswith(
+        "## Unreadable chat files (0)\n"
+        "\n"
+        "- none\n"
+        "\n"
+        "## Pages written (3)\n"
+        "\n"
+        "- 2026-05-03 **ai/d** (late chat)\n"
+        "- 2026-05-01 **ai/a** (new)\n"
+        "- … and 1 more\n"
+        "\n"
+        "## Split (1)\n"
+        "\n"
+        "- 2026-05-01 **ai/a** → ai/a/b, ai/a/c\n"
+        "\n"
+        "## Large pages (2)\n"
+        "\n"
+        "- **ai/d** (~5200 tokens, not checked yet)\n"
+        "- **ai/a** (~4100 tokens, checked at 12 chats)\n"
+        "\n"
+        "## Pages behind (3)\n"
+        "\n"
+        "- **web/e**: 3 chats not yet on the page\n"
+        "- **ai/a**: 2 chats not yet on the page\n"
+        "- … and 1 more\n"
+        "\n"
+        "## Page problems (3)\n"
+        "\n"
+        "- _meta/pages/ai/d.json: not valid JSON (char 1); the page is rebuilt\n"
+        "- pages/homelab/own.md: cannot read its front matter; spine leaves it alone\n"
+        "- see_also 'x' of 'ai/a': no page for this topic\n"
     )

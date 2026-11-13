@@ -104,9 +104,9 @@ class WikiSink:
             state = read_state(root, self.rules, self._today())
             model = state.model
             write_file(root / "_meta" / "mapping.toml", render_mapping(model.assignments))
-            write_file(root / "README.md", render_index(model, state.chats))
+            write_file(root / "README.md", render_index(model, state.chats, {}))
             write_file(root / "_meta" / "review.md",
-                       render_review(model, state.chats, state.unreadable, self.rules))
+                       render_review(model, state.chats, state.unreadable, self.rules, {}, []))
             topics = sum(1 for topic in model.topics.values() if topic.status in _PROMOTED)
             candidates = len(model.topics) - topics
             new, rewritten = self._counts["new"], self._counts["rewritten"]
