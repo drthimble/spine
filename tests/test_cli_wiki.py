@@ -1104,6 +1104,18 @@ def test_the_cli_reads_maintain_pages_as_the_wiki_sink_does(tmp_path, value):
     assert wiring.maintains_pages(config) is built._maintain_pages
 
 
+def test_the_wiki_builder_fails_without_the_prepared_forge_of_a_forge_wiki(tmp_path):
+    """A wiki whose [[sink]] names a forge is built from the forge, token and token source that
+    its preparation returns (wiring._prepare_wiki_forge); without them the builder fails loud (a
+    programming error), never building the wiki without its forge."""
+    from spine.config import SinkConfig
+    from spine.sink import SINK_BUILDERS, ResolvedSink
+    config = SinkConfig(name="wiki", provider="wiki", repo=str(tmp_path), forge="forgejo",
+                        web_url="https://forge.example/owner/wiki", token_env="WIKI_TOKEN")
+    with pytest.raises(KeyError):
+        SINK_BUILDERS["wiki"](ResolvedSink(config), {})
+
+
 @_needs_git
 def test_cli_reject_pulls_first(tmp_path, monkeypatch, capsys):
     """reject removes a chat from a manual wiki like delete: the forge's branch first, then the
