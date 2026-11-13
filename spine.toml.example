@@ -113,17 +113,29 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 
 # Your own wiki (see docs/wiki.md): one Markdown file per chat in a local git repo, the chats'
 # topic labels mapped onto topics, one page per topic that the LLM writes from the chats'
-# summaries, an index (README.md) and a review view (_meta/review.md), and one commit per run (no
-# push yet). It needs [enrich] (the chat files are its summaries, and the pages are written
-# through the [enrich] LLM, in its `language`; without it `sync` skips this sink as a config
-# error) and gives `spine enrich` its topic vocabulary. `repo` must be the top of a git work tree
-# (git init it first). One wiki sink only; it takes no base_url, bank, api_key, async_sources or
-# timeout, and no approval = "manual" (both come with team wikis). repo, the templates, the
-# prompts and the thresholds below apply to provider = "wiki" only.
+# summaries, an index (README.md) and a review view (_meta/review.md), and one commit per run;
+# with a forge, pulled before and published after every run. It needs [enrich] (the chat files
+# are its summaries, and the pages are written through the [enrich] LLM, in its `language`;
+# without it `sync` skips this sink as a config error) and gives `spine enrich` its topic
+# vocabulary. `repo` must be the top of a git work tree (git init it, or clone the forge's repo,
+# first). One wiki sink only (more come with team wikis); it takes no base_url, bank, api_key,
+# async_sources or timeout. repo, the templates, the prompts, the thresholds, the forge keys and
+# maintain_pages below apply to provider = "wiki" only.
 # [[sink]]
 # name          = "wiki"
 # provider      = "wiki"
 # repo          = "~/wiki"                # the wiki's own git repo, not inside another one; a relative path is below the config file's directory
+# approval      = "auto"                  # or "manual": only chats approved with `spine approve` reach the wiki
+# maintain_pages = true                   # false: write and publish the chat files only; another instance writes the pages (no LLM)
+# The forge (see "A forge" in docs/wiki.md): every command that writes into the wiki pulls its
+# branch first (a merge; a conflict skips the wiki) and publishes after. `repo` is then a clone of
+# the forge's repo; the token needs "repository: read and write" and is never printed.
+# forge         = "forgejo"               # Forgejo (and Gitea)
+# web_url       = "https://git.example/you/wiki"   # the repo's address: no ".git", no "/" at the end; use https
+# token_env     = "SPINE_WIKI_TOKEN"      # the environment variable that holds the token, or instead
+#   token_file  = ".forgejo-token"        # a file that holds it (relative to this file's directory)
+# branch        = "main"                  # the branch pulled, published and linked (default main)
+# mode          = "direct_write"          # push to branch (refused on a protected branch: a pull request instead), or "pr_only": always a pull request from the branch spine/<name>
 # chat_template = "chat-template.md"      # optional: your copy of spine/wiki/templates/chat.md
 # page_template = "page-template.md"      # optional: your copy of spine/wiki/templates/page.md
 # page_prompt   = "page-prompt.md"        # optional: your copy of spine/wiki/prompts/page.md

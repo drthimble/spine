@@ -6,6 +6,7 @@ import os
 import subprocess
 from pathlib import Path
 
+from spine.wiki.forge import ForgeError
 from spine.wiki.topics import ChatRecord
 
 
@@ -60,3 +61,43 @@ def page_reply(topic: str, *refs: str, overview: str = "") -> str:
         "overview": " ".join([overview, *(f"[{ref}]" for ref in refs)]).strip(),
         "state": [{"text": f"Fact {ref}", "sources": [ref]} for ref in refs],
         "sections": [], "decisions": [], "rejected": [], "history": []})
+
+
+class FakeForge:
+    """The forge's API: the same rights on every branch, and pull requests kept in `open`
+    ((head, base) -> web URL): find_pull gives the open one, open_pull opens the next. `calls`
+    notes each API call, `opened` each opened pull request with its title and body. `fail` maps
+    a method's name to the ForgeError it raises."""
+
+    def __init__(self, rights=(False, True)):
+        self.rights = rights
+        self.fail: dict[str, ForgeError] = {}
+        self.open: dict[tuple[str, str], str] = {}
+        self.opened: list[tuple[str, str, str, str]] = []
+        self.calls: list[tuple[str, ...]] = []
+
+    def edit_url(self, branch, path):
+        return f"https://forge.invalid/o/wiki/_edit/{branch}/{path}"
+
+    def history_url(self, branch, path):
+        return f"https://forge.invalid/o/wiki/commits/branch/{branch}/{path}"
+
+    def branch_rights(self, branch):
+        self._call("branch_rights", branch)
+        return self.rights
+
+    def find_pull(self, head, base):
+        self._call("find_pull", head, base)
+        return self.open.get((head, base))
+
+    def open_pull(self, head, base, title, body):
+        self._call("open_pull", head, base)
+        url = f"https://forge.invalid/o/wiki/pulls/{len(self.opened) + 1}"
+        self.opened.append((head, base, title, body))
+        self.open[(head, base)] = url
+        return url
+
+    def _call(self, *call):
+        self.calls.append(call)
+        if call[0] in self.fail:
+            raise self.fail[call[0]]

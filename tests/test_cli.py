@@ -2279,3 +2279,474 @@ def test_cli_delete_lists_the_wiki_as_deletable(tmp_path, capsys):
     assert not chat.exists()
     assert commits(repo) == ["spine: delete 1 chat file(s)", "synced"]
     assert _log_state(db, doc) == (0, True)
+
+
+# --- the wiki with a forge ---------------------------------------------------------------------
+
+_TOKEN = "s3cret-T0ken"
+_WEB_URL = "https://forge.invalid/o/wiki"
+_FORGE_KEYS = f'forge = "forgejo"\nweb_url = "{_WEB_URL}"\ntoken_env = "SPINE_TEST_TOKEN"\n'
+_PR = "https://forge.invalid/o/wiki/pulls/1"
+# A sync of BASE whose topic stays a candidate (no page, no LLM call): its commit and counts.
+_CANDIDATE = "spine: 1 new, 0 rewritten chats; 0 pages written; 0 topics, 1 candidates"
+_FINISH_CANDIDATE = (
+    "  finish: chats_new=1 chats_rewritten=0 chats_unchanged=0 chats=1 unreadable=0 topics=0 "
+    "candidates=1 pages=0 pages_new=0 pages_folded=0 pages_rebuilt=0 pages_deleted=0 "
+    "pages_failed=0 splits=0 page_calls=0 page_input_tokens=0 page_output_tokens=0 "
+    "committed=True")
+_FINISH_QUIET = _FINISH_CANDIDATE.replace("chats_new=1 chats_rewritten=0 chats_unchanged=0",
+                                          "chats_new=0 chats_rewritten=0 chats_unchanged=0"
+                                          ).replace("committed=True", "committed=False")
+
+
+class _ForgeWiki:
+    """A wiki [[sink]] with a forge, and nothing that reaches the network. The SSOT holds BASE,
+    enriched on ai/topic-layer, which stays a candidate (no page, no LLM call); the wiki repo
+    (fresh, so its first pull points it at main) has the bare repo `origin` (empty at first,
+    its default branch main) as its origin, and `web`, another clone of origin, stands in for
+    the forge's web editor. FORGES["forgejo"] is patched to build `forge` (a FakeForge; `built`
+    notes the web_url and token of each build), the token is in SPINE_TEST_TOKEN, and every
+    other sink is built as `other` (a FakeSink). The config holds `sinks`, then the wiki
+    [[sink]] with `forge_keys` and `wiki_keys`, then [enrich]."""
+
+    def __init__(self, tmp_path, monkeypatch, wiki_keys="", sinks="", forge_keys=_FORGE_KEYS):
+        from spine import cli
+        from spine.sink.base import FakeSink
+        from spine.wiki.forge import FORGES
+        from tests.wiki_helpers import FakeForge, git, init_repo
+        self.db, self.doc = _wiki_ssot(tmp_path)
+        self.repo = init_repo(tmp_path / "wiki")
+        self.origin = tmp_path / "origin.git"
+        git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(self.origin))
+        git(self.repo, "remote", "add", "origin", str(self.origin))
+        self.web = init_repo(tmp_path / "web")
+        git(self.web, "remote", "add", "origin", str(self.origin))
+        self.forge, self.built = FakeForge(), []
+
+        def build(web_url, token):
+            self.built.append((web_url, token))
+            return self.forge
+
+        monkeypatch.setitem(FORGES, "forgejo", build)
+        monkeypatch.setenv("SPINE_TEST_TOKEN", _TOKEN)
+        self.other = FakeSink()
+        real_build = cli._build_sink
+        monkeypatch.setattr(cli, "_build_sink", lambda args: (
+            real_build(args) if args.provider == "wiki" else self.other))
+        self.cfg = _toml(tmp_path, f'db = "{self.db}"\n' + sinks + _WIKI + forge_keys
+                                   + wiki_keys + _enrich_block(tmp_path))
+
+    def web_commit(self, files: dict, message: str = "edit in the forge") -> str:
+        """An edit in the forge's web editor: `files` (path -> text, or a function of the old
+        text) committed on origin's main; the new commit."""
+        from tests.wiki_helpers import git
+        git(self.web, "fetch", "-q", "origin")
+        if self.remote() is not None:
+            git(self.web, "checkout", "-q", "-B", "main", "origin/main")
+        for path, text in files.items():
+            file = self.web / path
+            if callable(text):
+                text = text(file.read_text(encoding="utf-8"))
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(text, encoding="utf-8")
+        git(self.web, "add", "-A")
+        git(self.web, "commit", "-q", "-m", message)
+        git(self.web, "push", "-q", "origin", "HEAD:refs/heads/main")
+        return self.remote()
+
+    def squash_merge(self, head: str) -> None:
+        """The forge squash-merges the pull request from `head` into main (and closes it)."""
+        from tests.wiki_helpers import git
+        git(self.web, "fetch", "-q", "origin")
+        git(self.web, "checkout", "-q", "-B", "main", "origin/main")
+        git(self.web, "merge", "-q", "--squash", f"origin/{head}")
+        git(self.web, "commit", "-q", "-m", "squash-merged pull request")
+        git(self.web, "push", "-q", "origin", "HEAD:refs/heads/main")
+        self.forge.open.pop((head, "main"), None)
+
+    def remote(self, branch: str = "main") -> str | None:
+        """The commit of `branch` in origin; None without it."""
+        from tests.wiki_helpers import git
+        done = git(self.origin, "rev-parse", "-q", "--verify", f"refs/heads/{branch}^{{commit}}",
+                   check=False)
+        return done.stdout.strip() or None
+
+    def head(self) -> str:
+        from tests.wiki_helpers import git
+        return git(self.repo, "rev-parse", "HEAD").stdout.strip()
+
+    def remote_files(self, branch: str = "main") -> list[str]:
+        from tests.wiki_helpers import git
+        return git(self.origin, "ls-tree", "-r", "--name-only", branch).stdout.split()
+
+    def chat_path(self) -> str:
+        (path,) = (self.repo / "chats" / "2026").glob("perplexity-*.md")
+        return path.relative_to(self.repo).as_posix()
+
+    def protect(self) -> None:
+        """A protected main: origin's pre-receive hook refuses every push to it."""
+        hook = self.origin / "hooks" / "pre-receive"
+        hook.write_text('#!/bin/sh\nwhile read old new ref; do\n  case "$ref" in\n'
+                        '    refs/heads/main) echo "$ref is protected" >&2; exit 1;;\n'
+                        '  esac\ndone\nexit 0\n', encoding="utf-8")
+        hook.chmod(0o755)
+
+    def unreachable(self):
+        """Moves origin away (the forge is down); returns the function that brings it back."""
+        away = self.origin.with_name("away.git")
+        self.origin.rename(away)
+        return lambda: away.rename(self.origin)
+
+
+@_needs_git
+def test_cli_sync_pulls_then_pushes(tmp_path, monkeypatch, capsys):
+    """sync brings the forge's branch in before the runner (the forge's edit is the parent of
+    spine's commit) and publishes after it: `pushed=main` on the finish line and in the run
+    record. The forge is built from web_url and the token of token_env, which is never printed
+    or recorded. A run without news has nothing to push."""
+    import json
+    from tests.wiki_helpers import commits
+    w = _ForgeWiki(tmp_path, monkeypatch)
+    w.web_commit({"notes/remote.md": "remote\n"})
+    capsys.readouterr()
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    out = capsys.readouterr().out
+    assert out.splitlines() == [
+        f"[1/1] {w.doc} -> 1 items",
+        "new_events=4 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0",
+        _FINISH_CANDIDATE + " pushed=main"]
+    assert (w.repo / "notes" / "remote.md").read_text(encoding="utf-8") == "remote\n"
+    assert commits(w.repo) == [_CANDIDATE, "edit in the forge"]
+    assert w.remote() == w.head() and w.chat_path() in w.remote_files()
+    assert w.built == [(_WEB_URL, _TOKEN)]
+    run = _runs(w.db)[0]
+    assert (run.rc, run.details["sinks"]["wiki"]["finish"]["pushed"]) == (0, "main")
+    assert _TOKEN not in out and _TOKEN not in json.dumps(run.details)
+
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == _FINISH_QUIET
+    assert w.remote() == w.head()
+
+    # `run` syncs the same way: it pulls the forge's next edit.
+    (tmp_path / "inbox").mkdir()
+    cfg = _toml(tmp_path, w.cfg.read_text(encoding="utf-8") + f'[[knowledge]]\npath = '
+                          f'"{tmp_path / "inbox"}"\nformat = "perplexity"\n', name="run.toml")
+    w.web_commit({"notes/other.md": "other\n"})
+    assert main(["run", "--config", str(cfg)]) == 0
+    assert (w.repo / "notes" / "other.md").exists() and w.remote() == w.head()
+
+
+@_needs_git
+def test_cli_missing_token_file_skips_the_wiki(tmp_path, monkeypatch, capsys):
+    """Review Focus 3: a token source that is missing, empty or holds no token skips the wiki
+    with a message naming the source, never a token: rc 2, nothing written, committed or
+    pushed, and the other sink still runs."""
+    import json
+    from tests.wiki_helpers import commits
+    w = _ForgeWiki(tmp_path, monkeypatch, sinks=_ONE_SINK, forge_keys=_FORGE_KEYS.replace(
+        'token_env = "SPINE_TEST_TOKEN"', 'token_file = "wiki-token"'))
+    token_file = tmp_path / "wiki-token"
+    for content, reason in ((None, "cannot be read (No such file or directory)"),
+                            (" \n", "is empty"),
+                            (f"{_TOKEN} {_TOKEN}\n", "does not hold a token (one word of "
+                                                     "printable ASCII)")):
+        if content is not None:
+            token_file.write_text(content, encoding="utf-8")
+        capsys.readouterr()
+        assert main(["sync", "--config", str(w.cfg)]) == 2
+        out = capsys.readouterr().out
+        error = f"sink 'wiki': the token file {str(token_file)!r} {reason}"
+        assert out.splitlines()[0] == "--- sink: main ---"
+        assert out.splitlines()[-2:] == ["--- sink: wiki ---", error]
+        details = _runs(w.db)[0].details
+        assert details["sinks"]["wiki"] == {"error": error}
+        assert _TOKEN not in out and _TOKEN not in json.dumps(details)
+    assert w.other.finish_calls == 3                      # the other sink ran every time
+    assert commits(w.repo) == [] and not (w.repo / "chats").exists() and w.remote() is None
+    assert w.built == []
+
+    # The same for token_env.
+    cfg = _toml(tmp_path, w.cfg.read_text(encoding="utf-8").replace(
+        'token_file = "wiki-token"', 'token_env = "SPINE_NO_TOKEN"'), name="env.toml")
+    monkeypatch.delenv("SPINE_NO_TOKEN", raising=False)
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "sink 'wiki': token_env SPINE_NO_TOKEN is not set")
+
+    # A token: the wiki runs and pushes.
+    token_file.write_text(f"  {_TOKEN}\n", encoding="utf-8")
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    assert w.built == [(_WEB_URL, _TOKEN)] and w.remote() == w.head()
+
+
+@_needs_git
+def test_cli_merge_conflict_skips_the_wiki_and_runs_the_others(tmp_path, monkeypatch, capsys):
+    """Review Focus 4: the same line changed here and in the forge. The pull aborts the merge
+    and leaves the tree clean; the message names the file, the wiki is skipped (rc 2) and
+    nothing is pushed; the other sink still runs."""
+    from tests.wiki_helpers import commits, git
+    w = _ForgeWiki(tmp_path, monkeypatch, sinks=_ONE_SINK)
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    path = w.chat_path()
+    remote = w.web_commit({path: lambda text: text + "Forge.\n"})
+    (w.repo / path).write_text((w.repo / path).read_text(encoding="utf-8") + "Local.\n",
+                               encoding="utf-8")
+    capsys.readouterr()
+    assert main(["sync", "--config", str(w.cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    error = (f"sink 'wiki': merging origin/main failed (conflict in {path}); resolve it in "
+             f"{w.repo.resolve()} by hand")
+    assert out[0] == "--- sink: main ---" and out[-2:] == ["--- sink: wiki ---", error]
+    assert _runs(w.db)[0].details["sinks"]["wiki"] == {"error": error}
+    assert w.other.finish_calls == 2
+    assert git(w.repo, "status", "--porcelain").stdout == ""
+    assert commits(w.repo)[0] == "spine: changes from an unfinished run"
+    assert w.remote() == remote                           # nothing pushed
+
+
+@_needs_git
+def test_cli_fallback_prints_the_note(tmp_path, monkeypatch, capsys):
+    """direct_write on a protected main: the same state goes out as a pull request, `finish:`
+    shows pull_request and fallback=True (not `updated`), and a NOTE says so: `opened` the first
+    time, `updated` when the next run finds it open. rc 0; the run record keeps every value."""
+    w = _ForgeWiki(tmp_path, monkeypatch)
+    w.protect()
+    w.forge.rights = (True, False)
+    note = "  NOTE: push to main refused (protected branch); {} pull request " + _PR
+    capsys.readouterr()
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        _FINISH_CANDIDATE + f" pull_request={_PR} fallback=True", note.format("opened")]
+    assert w.remote("spine/wiki") == w.head() and w.remote() is None
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        _FINISH_QUIET + f" pull_request={_PR} fallback=True", note.format("updated")]
+    assert _runs(w.db)[0].details["sinks"]["wiki"]["finish"] == {
+        **_runs(w.db)[0].details["sinks"]["wiki"]["finish"],
+        "pull_request": _PR, "fallback": True, "updated": True}
+    assert len(w.forge.opened) == 1
+
+
+@_needs_git
+def test_cli_pr_only_and_publish_failed(tmp_path, monkeypatch, capsys):
+    """pr_only prints the pull request (left out when there is nothing to publish) and no
+    NOTE. A publish that fails is `PUBLISH FAILED: <error>` after the finish line, which leaves
+    it out, and rc 2; the run record keeps it, and the next run publishes."""
+    w = _ForgeWiki(tmp_path, monkeypatch, wiki_keys='mode = "pr_only"\n')
+    w.web_commit({"notes/welcome.md": "welcome\n"})
+    capsys.readouterr()
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        _FINISH_CANDIDATE + f" pull_request={_PR}")
+    assert w.remote("spine/wiki") == w.head()
+
+    # The forge merged the pull request: nothing to publish, no pull_request on the line.
+    w.squash_merge("spine/wiki")
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == _FINISH_QUIET
+
+    # News (a chat file of the user's); the forge's API fails after the push of spine/wiki.
+    from spine.wiki.forge import ForgeError
+    (w.repo / "chats" / "2026" / "extra.md").write_text("no front matter\n", encoding="utf-8")
+    w.forge.fail["find_pull"] = ForgeError("Forgejo API GET /api/v1/repos/o/wiki/pulls: HTTP 500")
+    assert main(["sync", "--config", str(w.cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    error = ("pushed spine/wiki, but the pull request into main failed: Forgejo API GET "
+             "/api/v1/repos/o/wiki/pulls: HTTP 500")
+    assert out[-2].startswith("  finish: ") and "publish_error" not in out[-2]
+    assert "pull_request" not in out[-2] and out[-1] == f"  PUBLISH FAILED: {error}"
+    run = _runs(w.db)[0]
+    assert run.rc == 2 and run.details["sinks"]["wiki"]["finish"]["publish_error"] == error
+    del w.forge.fail["find_pull"]
+    assert main(["sync", "--config", str(w.cfg)]) == 0      # #1 was closed by its merge
+    assert capsys.readouterr().out.splitlines()[-1].endswith(
+        " committed=False pull_request=https://forge.invalid/o/wiki/pulls/2")
+
+
+@_needs_git
+def test_cli_delete_pulls_first_and_publishes(tmp_path, monkeypatch, capsys):
+    """delete --yes brings the forge's edits in before it removes the chat file, then publishes
+    the deletion (pushed to main); the preview neither pulls nor writes."""
+    from tests.wiki_helpers import commits
+    w = _ForgeWiki(tmp_path, monkeypatch)
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    path = w.chat_path()
+    w.web_commit({"notes/remote.md": "remote\n"})
+    before = commits(w.repo)
+    capsys.readouterr()
+    assert main(["delete", w.doc, "--config", str(w.cfg)]) == 2          # the preview
+    assert "sinks: wiki" in capsys.readouterr().out.splitlines()
+    assert commits(w.repo) == before and not (w.repo / "notes").exists()
+    assert main(["delete", w.doc, "--yes", "--config", str(w.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "  wiki: deleted"
+    assert commits(w.repo) == ["spine: delete 1 chat file(s)", "edit in the forge", _CANDIDATE]
+    assert (w.repo / "notes" / "remote.md").exists() and not (w.repo / path).exists()
+    assert w.remote() == w.head()
+    assert path not in w.remote_files() and "notes/remote.md" in w.remote_files()
+    assert _log_state(w.db, w.doc) == (0, True)
+
+
+@_needs_git
+def test_cli_delete_prints_the_pull_request(tmp_path, monkeypatch, capsys):
+    """A deletion published as a pull request (here: the fallback on a protected main) names
+    it on the wiki's status line."""
+    w = _ForgeWiki(tmp_path, monkeypatch)
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    w.protect()
+    w.forge.rights = (True, False)
+    capsys.readouterr()
+    assert main(["delete", w.doc, "--yes", "--config", str(w.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == f"  wiki: deleted (pull request: {_PR})"
+    assert w.forge.opened[0][2:] == ("spine: delete chat files", "spine: delete 1 chat file(s)")
+    assert _runs(w.db)[0].details["delete"]["sinks"] == {"wiki": "deleted"}
+
+
+@_needs_git
+def test_cli_delete_with_a_missing_token_touches_nothing(tmp_path, monkeypatch, capsys):
+    """delete stops before anything is deleted, in the SSOT or any sink, when the wiki cannot
+    be prepared (the token is missing; the preview too) or pulled (the forge is down)."""
+    from tests.wiki_helpers import commits
+    w = _ForgeWiki(tmp_path, monkeypatch, sinks=_ONE_SINK)
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    head = w.head()
+    monkeypatch.delenv("SPINE_TEST_TOKEN")
+    error = "sink 'wiki': token_env SPINE_TEST_TOKEN is not set"
+    for argv in ([], ["--yes"]):
+        capsys.readouterr()
+        assert main(["delete", w.doc, *argv, "--config", str(w.cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [error]
+        assert _runs(w.db)[0].details == {"error": error}
+    monkeypatch.setenv("SPINE_TEST_TOKEN", _TOKEN)
+    back = w.unreachable()
+    assert main(["delete", w.doc, "--yes", "--config", str(w.cfg)]) == 2
+    assert capsys.readouterr().out.startswith("sink 'wiki': git fetch failed: ")
+    back()
+    assert _log_state(w.db, w.doc) == (4, False) and w.other.deleted == []
+    assert (w.repo / w.chat_path()).exists() and w.head() == head
+    assert commits(w.repo) == [_CANDIDATE]
+
+
+@_needs_git
+def test_cli_wiki_regen_and_relabel_pull_first(tmp_path, monkeypatch, capsys):
+    """spine wiki regen and relabel bring the forge's branch in before they write and publish
+    after; a pull that fails is `sink 'wiki': <reason>`, rc 2, recorded as the run's error."""
+    from spine.log import EventLog
+    from tests.enrich_helpers import put_enrichment
+    from tests.wiki_helpers import commits
+    w = _ForgeWiki(tmp_path, monkeypatch)
+    _LLM(monkeypatch)
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    # regen: a fast-forward to the forge's edit, nothing of its own to push.
+    remote = w.web_commit({"notes/0.md": "remote\n"})
+    capsys.readouterr()
+    assert main(["wiki", "regen", "--all", "--config", str(w.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [_FINISH_QUIET]
+    assert (w.repo / "notes" / "0.md").exists() and w.head() == remote == w.remote()
+    # relabel: the forge's edit first, then the relabelled chat file, pushed.
+    w.web_commit({"notes/1.md": "remote\n"})
+    log = EventLog(w.db)
+    put_enrichment(w.db, log, w.doc, topics=("ai/other",))
+    log.close()
+    assert main(["wiki", "relabel", "--config", str(w.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1].endswith(" committed=True pushed=main")
+    assert commits(w.repo)[1] == "edit in the forge" and w.remote() == w.head()
+    assert 'topics: ["ai/other"]' in (w.repo / w.chat_path()).read_text(encoding="utf-8")
+    back = w.unreachable()
+    for argv in (["regen", "--all"], ["relabel"]):
+        assert main(["wiki", *argv, "--config", str(w.cfg)]) == 2
+        out = capsys.readouterr().out
+        assert out.startswith("sink 'wiki': git fetch failed: ")
+        assert _runs(w.db)[0].details == {"error": out.rstrip("\n")}
+    back()
+
+
+@_needs_git
+def test_cli_wiki_without_maintain_pages(tmp_path, monkeypatch, capsys):
+    """maintain_pages = false: sync writes and publishes the chat files without reading the page
+    template or the prompts and without an LLM client; `spine wiki regen` and `relabel` are an
+    error (rc 2, no traceback) before anything is pulled or written."""
+    from tests.wiki_helpers import committed_files
+    w = _ForgeWiki(tmp_path, monkeypatch, wiki_keys='maintain_pages = false\n'
+                                                    'page_template = "missing.md"\n')
+    llm = _LLM(monkeypatch)
+    capsys.readouterr()
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "  finish: chats_new=1 chats_rewritten=0 chats_unchanged=0 committed=True pushed=main")
+    assert committed_files(w.repo) == [w.chat_path()] and llm.configs == []
+    back = w.unreachable()
+    for action, argv in (("regen", ["regen", "--all"]), ("relabel", ["relabel"])):
+        assert main(["wiki", *argv, "--config", str(w.cfg)]) == 2
+        error = f"wiki {action}: this wiki does not maintain pages (maintain_pages = false)"
+        assert capsys.readouterr().out.splitlines() == [error]
+        assert _runs(w.db)[0].details == {"error": error}
+    back()
+
+
+@_needs_git
+def test_cli_reject_pulls_first(tmp_path, monkeypatch, capsys):
+    """reject removes a chat from a manual wiki like delete: the forge's branch first, then the
+    removal, published; a pull that fails decides nothing."""
+    w = _ForgeWiki(tmp_path, monkeypatch, wiki_keys='approval = "manual"\n')
+    assert main(["approve", w.doc, "--sink", "wiki", "--config", str(w.cfg)]) == 0
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    path = w.chat_path()
+    w.web_commit({"notes/remote.md": "remote\n"})
+    back = w.unreachable()
+    capsys.readouterr()
+    assert main(["reject", w.doc, "--sink", "wiki", "--config", str(w.cfg)]) == 2
+    assert capsys.readouterr().out.startswith("sink 'wiki': git fetch failed: ")
+    back()
+    assert (w.repo / path).exists()
+    assert main(["approvals", "--sink", "wiki", "--all", "--config", str(w.cfg)]) == 0
+    assert "  approved  " in capsys.readouterr().out
+    assert main(["reject", w.doc, "--sink", "wiki", "--config", str(w.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"rejected {w.doc}: removed from wiki"]
+    assert (w.repo / "notes" / "remote.md").exists() and not (w.repo / path).exists()
+    assert w.remote() == w.head() and path not in w.remote_files()
+
+
+def test_non_wiki_sinks_are_not_flagged_by_the_new_defaults(tmp_path, monkeypatch, capsys):
+    """The forge keys are None when absent, so a sink of another provider resolves as before;
+    given there, they are an error like the other wiki keys, named as in the config."""
+    from spine import cli
+    from spine.sink.base import FakeSink
+    db = tmp_path / "k.db"
+    monkeypatch.setattr(cli, "_build_sink", lambda args: FakeSink())
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert "only provider" not in capsys.readouterr().out
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + _FORGE_KEYS
+                          + 'branch = "trunk"\nmode = "pr_only"\nmaintain_pages = false\n')
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sync: sink 'main': only provider 'wiki' takes forge, web_url, branch, mode, token_env, "
+        "maintain_pages"]
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + "maintain_pages = true\n")
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sync: sink 'main': only provider 'wiki' takes maintain_pages"]
+
+
+def test_print_finish_shows_what_publish_returned(capsys):
+    """`updated` is never printed and an empty pull_request is left out; the NOTE needs a pull
+    request and a fallback (not pr_only), so a fallback with nothing to publish prints none;
+    a publish_error is its own line and makes the result True, like a page that failed."""
+    from spine.cli import _print_finish
+    cases = [
+        ({"committed": False, "pull_request": "", "fallback": True}, False,
+         ["  finish: committed=False fallback=True"]),
+        ({"committed": True, "pull_request": "u", "fallback": True, "updated": True}, False,
+         ["  finish: committed=True pull_request=u fallback=True",
+          "  NOTE: push to trunk refused (protected branch); updated pull request u"]),
+        ({"committed": True, "pull_request": "u", "updated": True}, False,
+         ["  finish: committed=True pull_request=u"]),
+        ({"committed": True, "pushed": "trunk"}, False,
+         ["  finish: committed=True pushed=trunk"]),
+        ({"committed": True, "page_failures": ["a/b: x"], "publish_error": "boom"}, True,
+         ["  PAGE FAILED a/b: x", "  finish: committed=True", "  PUBLISH FAILED: boom"]),
+        ({"committed": True, "publish_error": "boom"}, True,
+         ["  finish: committed=True", "  PUBLISH FAILED: boom"])]
+    for details, failed, lines in cases:
+        assert _print_finish(details, "trunk") is failed
+        assert capsys.readouterr().out.splitlines() == lines

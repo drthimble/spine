@@ -1,4 +1,5 @@
 # tests/test_config.py
+import json
 from pathlib import Path
 
 import pytest
@@ -298,11 +299,12 @@ def test_with_author_without_top_level_author_is_an_error(tmp_path):  # Review F
 
 # --- unknown keys are an error: a misspelled key must not silently change what a sink does ---
 
-_SINK_VALID = ("api_key, approval, async_sources, bank, base_url, chat_template, dormant_days, "
-               "include_untagged, merge_min_shared, merge_overlap, name, page_batch_tokens, "
-               "page_prompt, page_template, promote_chats, promote_days, provider, "
-               "related_limit, related_min_shared, repo, review_limit, split_excerpt_chars, "
-               "split_prompt, split_tokens, tags, timeout, vocabulary_chats, with_author")
+_SINK_VALID = ("api_key, approval, async_sources, bank, base_url, branch, chat_template, "
+               "dormant_days, forge, include_untagged, maintain_pages, merge_min_shared, "
+               "merge_overlap, mode, name, page_batch_tokens, page_prompt, page_template, "
+               "promote_chats, promote_days, provider, related_limit, related_min_shared, repo, "
+               "review_limit, split_excerpt_chars, split_prompt, split_tokens, tags, timeout, "
+               "token_env, token_file, vocabulary_chats, web_url, with_author")
 
 
 def test_misspelled_approval_in_a_sink_is_an_error(tmp_path):
@@ -373,6 +375,12 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     wiki = cfg.sinks["wiki"]
     assert (wiki.provider, wiki.repo, wiki.chat_template) == (
         "wiki", str(Path.home() / "wiki"), str(tmp_path / "chat-template.md"))
+    # The forge keys and the switches, at their defaults (token_file is the alternative to
+    # token_env, so the example leaves it commented).
+    assert (wiki.forge, wiki.web_url, wiki.token_env, wiki.token_file, wiki.branch, wiki.mode,
+            wiki.approval, wiki.maintain_pages) == (
+        "forgejo", "https://git.example/you/wiki", "SPINE_WIKI_TOKEN", None, "main",
+        "direct_write", "auto", True)
     assert wiki.wiki_rules == {"promote_chats": 3, "promote_days": 14, "dormant_days": 182,
                                "vocabulary_chats": 2, "merge_overlap": 0.6,
                                "merge_min_shared": 5, "review_limit": 30}
@@ -577,6 +585,92 @@ def test_manual_wiki_is_allowed(tmp_path):
     assert sinks["team"].approval == "manual"
     assert load_config(_write(tmp_path, text.replace("manual", "auto"))).sinks["own"].approval \
         == "auto"
+
+
+# --- the wiki's forge: where it pulls from and publishes to ---
+
+_FORGE_KEYS = ("forge", "web_url", "branch", "mode", "token_env", "token_file", "maintain_pages")
+_FORGE = 'forge = "forgejo"\nweb_url = "https://git.example/Karl/wiki"\n'
+
+
+def _wiki(keys: str, name: str = "wiki") -> str:
+    return f'[[sink]]\nname = "{name}"\nprovider = "wiki"\nrepo = "w"\n' + keys
+
+
+def test_wiki_forge_keys_parse(tmp_path):
+    sink = load_config(_write(tmp_path, _wiki(
+        _FORGE + 'branch = "trunk"\nmode = "pr_only"\ntoken_env = "SPINE_WIKI_TOKEN"\n'
+                 'maintain_pages = false\n'))).sinks["wiki"]
+    assert (sink.forge, sink.web_url, sink.branch, sink.mode, sink.token_env, sink.token_file,
+            sink.maintain_pages) == ("forgejo", "https://git.example/Karl/wiki", "trunk",
+                                     "pr_only", "SPINE_WIKI_TOKEN", None, False)
+    # token_file is a path, anchored like repo: relative below the config's folder, ~ expanded.
+    for given, anchored in ((".forgejo-token", str(tmp_path / ".forgejo-token")),
+                            ("~/tok", str(Path.home() / "tok")), ("/run/tok", "/run/tok")):
+        sink = load_config(_write(tmp_path, _wiki(
+            _FORGE + f'token_file = "{given}"\nmode = "direct_write"\n'
+                     f'maintain_pages = true\n'))).sinks["wiki"]
+        assert (sink.token_file, sink.token_env, sink.mode, sink.maintain_pages) == (
+            anchored, None, "direct_write", True)
+    # Absent: None, also on a wiki (the CLI sets the defaults main, direct_write and true), so
+    # the check `only provider 'wiki' takes …` stays right for every other provider.
+    for text in (_wiki(""), '[[sink]]\nname = "main"\nprovider = "hindsight"\n'):
+        sink = next(iter(load_config(_write(tmp_path, text)).sinks.values()))
+        assert [getattr(sink, key) for key in _FORGE_KEYS] == [None] * 7
+    # Names a branch allows; a forge without a token is legal (a public repo, direct_write).
+    for name in ("team.wiki", "a_b-c", "W1"):
+        assert load_config(_write(tmp_path, _wiki(_FORGE, name))).sinks[name].forge == "forgejo"
+
+
+def test_wiki_forge_key_errors(tmp_path):
+    def error(keys: str, name: str = "wiki") -> str:
+        return _config_error(tmp_path, _wiki(keys, name))
+
+    web = "web_url must be the repository's address http(s)://host/owner/repo"
+    pr_only = 'mode = "pr_only" needs forge, web_url and a token (token_env or token_file)'
+    for keys, message in [
+            ('forge = "gitlab"\nweb_url = "https://g.example/o/r"\n',
+             "unknown forge 'gitlab'; valid: forgejo"),
+            ('forge = 3\nweb_url = "https://g.example/o/r"\n', "unknown forge 3; valid: forgejo"),
+            ('forge = "forgejo"\n', "forge and web_url go together"),
+            ('web_url = "https://g.example/o/r"\n', "forge and web_url go together"),
+            ('forge = "forgejo"\nweb_url = "https://g.example/o/r/"\n', web),
+            ('forge = "forgejo"\nweb_url = "https://g.example/o/r.git"\n', web),
+            ('forge = "forgejo"\nweb_url = "https://g.example/o"\n', web),
+            ('forge = "forgejo"\nweb_url = "ssh://g.example/o/r"\n', web),
+            ('forge = "forgejo"\nweb_url = 3\n', web),
+            (_FORGE + 'mode = "push"\n', 'mode must be "direct_write" or "pr_only"'),
+            (_FORGE + 'mode = true\n', 'mode must be "direct_write" or "pr_only"'),
+            (_FORGE + 'mode = "pr_only"\n', pr_only),
+            ('mode = "pr_only"\ntoken_env = "T"\n', pr_only),
+            (_FORGE + 'token_env = "T"\ntoken_file = "t"\n', "token_env or token_file, not both"),
+            (_FORGE + 'token_env = ""\n', "token_env must be a non-empty string"),
+            (_FORGE + 'token_file = 3\n', "token_file must be a non-empty string"),
+            (_FORGE + 'branch = "a b"\n', "branch 'a b' is not a branch name"),
+            (_FORGE + 'branch = 3\n', "branch 3 is not a branch name"),
+            (_FORGE + 'maintain_pages = "no"\n', "maintain_pages must be a boolean"),
+            # A key that only a forge uses is an error without one (it would be ignored).
+            ('branch = "main"\ntoken_env = "T"\n',
+             "branch, token_env not used without forge and web_url"),
+            ('token_file = "t"\n', "token_file not used without forge and web_url")]:
+        assert error(keys) == f"[[sink]] 'wiki': {message}", keys
+    # What git refuses as a branch name (git check-ref-format --branch).
+    for bad in ("", "-x", "a..b", "a/", "/a", "a//b", ".a", "a/.b", "a.lock", "a/b.lock", "a.",
+                "a~b", "a^b", "a:b", "a?b", "a*b", "a[b", "a\\b", "a@{b", "@", "HEAD", "a\tb",
+                "a\x7fb"):
+        literal = json.dumps(bad).replace("\x7f", "\\u007f")     # a TOML basic string
+        assert error(_FORGE + f"branch = {literal}\n") == (
+            f"[[sink]] 'wiki': branch {bad!r} is not a branch name"), bad
+    for good in ("main", "spine/team", "release-1.0", "feature/a_b", "Wiki"):
+        assert load_config(_write(tmp_path, _wiki(_FORGE + f'branch = "{good}"\n'))).sinks[
+            "wiki"].branch == good
+    # The sink's name names the pull request's branch spine/<name>.
+    named = ("[[sink]] {name!r}: a wiki with a forge needs a name of letters, digits, '.', '_' "
+             "and '-' (it names the branch spine/<name>)")
+    for name in ("my wiki", "wiki/team", "wiki:1", ".wiki", "wiki.lock", "a..b", "wiki."):
+        assert error(_FORGE, name) == named.format(name=name), name
+    # Without a forge the name is free, as for any sink.
+    assert list(load_config(_write(tmp_path, _wiki("", "my wiki"))).sinks) == ["my wiki"]
 
 
 # --- [enrich]: the LLM enrichment block ---

@@ -130,5 +130,6 @@ file next to the sync cursors and are **not part of `spine export`**: after a re
 A `[[sink]]` with `provider = "wiki"` writes one Markdown file per chat into a local git repo,
 maps the chats' topic labels onto topics, writes one page per topic through the `[enrich]` LLM
 (an index and a review view included), commits once per run and gives `spine enrich` its topic
-vocabulary. It needs `[enrich]` and takes `repo` instead of `base_url` and `bank`. See
-[The wiki](wiki.md).
+vocabulary; with a forge (Forgejo) it pulls before every run and publishes after it, pushed or
+as a pull request. It needs `[enrich]` and takes `repo` instead of `base_url` and `bank`;
+`approval = "manual"` works for it as for any sink. See [The wiki](wiki.md).

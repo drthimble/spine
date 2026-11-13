@@ -3,15 +3,19 @@
 The wiki sink writes your own wiki into a local git repo: one Markdown file per chat (its
 enrichment: title, summary, decisions, facts), the chats' topic labels mapped onto topics, one
 page per topic that the LLM writes as a summary of the chats' summaries, an index and a review
-view, and one commit per run. The repo is the wiki's whole state; spine keeps no wiki state
-anywhere else. It needs the [enrichment](enrichment.md) — the chat files are made from it, and
-its LLM writes the pages — and gives the enrichment its topic vocabulary in return.
+view, and one commit per run. With a [forge](#a-forge-forgejo) it pulls the forge's state before
+every run and publishes after it, pushed or as a pull request. The repo is the wiki's whole
+state; spine keeps no wiki state anywhere else. It needs the [enrichment](enrichment.md) — the
+chat files are made from it, and its LLM writes the pages — and gives the enrichment its topic
+vocabulary in return.
 
 ## Setting it up
 
 ```bash
 git init ~/wiki                 # the wiki repo; its git user.name and user.email author the commits
 ```
+
+(For a wiki on a forge, clone the forge's repo instead; see [A forge](#a-forge-forgejo).)
 
 ```toml
 [[sink]]
@@ -33,11 +37,13 @@ python -m spine sync --sink wiki
   prints `sink 'wiki': wiki repo … is not the top of a git work tree (it lies inside …)`, skips
   the wiki (rc 2) and still runs the other sinks. The same for a repo that does not exist.
 - The wiki takes `repo`, the templates and prompts (`chat_template`, `page_template`,
-  `page_prompt`, `split_prompt`), the thresholds and, like every sink, a `tags` filter;
-  `base_url`, `bank`, `api_key`, `async_sources` and `timeout` are an error for it (`… not used
-  by provider 'wiki'`), and the wiki keys are an error on any other sink (`only provider 'wiki'
-  takes …`). There is one wiki sink, with `approval = "auto"`; a second one or
-  `approval = "manual"` comes with team wikis (project 2) and is a config error until then.
+  `page_prompt`, `split_prompt`), the thresholds, the forge keys (`forge`, `web_url`, `branch`,
+  `mode`, `token_env`, `token_file`), the switches `approval` and `maintain_pages` and, like
+  every sink, a `tags` filter; `base_url`, `bank`, `api_key`, `async_sources` and `timeout` are
+  an error for it (`… not used by provider 'wiki'`), and the wiki keys are an error on any other
+  sink (`only provider 'wiki' takes …`). There is one wiki sink; a second one comes with team
+  wikis (project 2) and is a config error until then. `approval` and `maintain_pages` are
+  switches of every wiki, see [Approval and maintain_pages](#approval-and-maintain_pages).
 - Without `[enrich]` (the non-LLM mode) `sync` skips the wiki with `sink 'wiki': needs summary,
   topics from the enrichment but no [enrich] is configured (non-LLM mode)`, rc 2. With it, a
   chat gets its file once its enrichment is current, like any sink that waits for the
@@ -67,6 +73,8 @@ under `sinks.<name>.finish` (with the failures as `page_failures`):
   the pages that failed and `splits` the pages split into subpages.
 - `page_calls`, `page_input_tokens` and `page_output_tokens` are what the pages cost (repair
   rounds included).
+- With a forge, `pushed`, `pull_request` and `fallback` say how the run was published (see
+  [Publishing](#publishing-mode-and-the-fallback)).
 
 A page that failed makes the run end with rc 2; the next run tries it again.
 
@@ -116,9 +124,10 @@ is every split: the chats get the labels of their enrichment again, and the page
 
 Every run ends with `finish`: it reads `topics.toml`, `mapping.toml` and every chat file, maps
 the labels onto topics, writes the pages (see "Topic pages"), then `mapping.toml`, `README.md`,
-the year lists, `review.md`, `SCHEMA.md` and `wiki-schema.toml`, and commits them with the chat
-files. Spine writes every file atomically (a temp file in the same folder, then a rename), so an
-aborted run leaves no half-written file, and only when its content changes. Only
+the year lists, `review.md`, `SCHEMA.md` and `wiki-schema.toml`, commits them with the chat
+files and, with a forge, publishes the commit. Spine writes every file atomically (a temp file
+in the same folder, then a rename), so an aborted run leaves no half-written file, and only when
+its content changes. Only
 `chats/**/*.md`, `pages/**/*.md`, `_meta/pages/**/*.json`, `README.md`, `SCHEMA.md`,
 `wiki-schema.toml`, `_meta/mapping.toml` and `_meta/review.md` are committed: never
 `topics.toml` or `notes/`, even when you staged them (commit those yourself), and no other file
@@ -380,12 +389,16 @@ python -m spine wiki relabel                    # the labels of the current enri
 
 Both need the wiki `[[sink]]` (`--sink NAME` names it; by default the one wiki sink) and
 `[enrich]`; without them they stop with `wiki: no [[sink]] with provider 'wiki' in spine.toml` or
-`wiki: needs [enrich] in spine.toml (the pages are written by the LLM)`, rc 2. The wiki is checked
-as in `sync` (the repo, the templates, the prompts, the LLM provider) before the first call.
-Then they finish a wiki run as `sync` does: the pages that need it, the derived files and one
-commit, with the same `PAGE FAILED` and `finish:` lines and rc 2 when a page failed. A broken
-wiki (an invalid `topics.toml`, a file that cannot be read) ends with `FINISH FAILED: <reason>`,
-rc 2. The run log records them as the command `wiki`.
+`wiki: needs [enrich] in spine.toml (the pages are written by the LLM)`, rc 2. A wiki with
+`maintain_pages = false` has no pages to rebuild:
+`wiki regen: this wiki does not maintain pages (maintain_pages = false)`, rc 2. The wiki is
+checked as in `sync` (the repo, the token and the forge, the templates, the prompts, the LLM
+provider) before the first call; with a forge, its branch is pulled first, as in `sync`. Then
+they finish a wiki run as `sync` does: the pages that need it, the derived files and one commit,
+published with a forge, with the same `PAGE FAILED`, `finish:`, `NOTE` and `PUBLISH FAILED`
+lines and rc 2 when a page or publishing failed. A broken wiki (an invalid `topics.toml`, a file
+that cannot be read) ends with `FINISH FAILED: <reason>`, rc 2. The run log records them as the
+command `wiki`.
 
 - **`regen TOPIC …`** rebuilds the pages of the topics named (written like a label; an alias in
   `topics.toml` works) from all their chats; `--all` rebuilds every generated page. Name topics
@@ -436,8 +449,9 @@ with its aliases, and every topic with at least `vocabulary_chats` chats, leavin
 area is not in the area list. It shows the model this list through `$topics` and marks each
 topic of a result `known` when its raw label is an id or an alias of it (see
 [Enrichment](enrichment.md)). So what the last wiki run wrote is what the next
-`spine enrich` sees; an edit to `topics.toml` counts from the next `spine enrich` on. Without a
-wiki sink there is no vocabulary (`(none yet)`).
+`spine enrich` sees; an edit to `topics.toml` counts from the next `spine enrich` on. With a
+forge, that is the working copy as the last run pulled it: `spine run --enrich` enriches before
+its sync pulls. Without a wiki sink there is no vocabulary (`(none yet)`).
 
 A wiki sink without `repo`, a repo that is missing or not the top of a git work tree, an invalid
 `topics.toml`, or a broken `_meta/mapping.toml` (which stops the wiki's `finish` too) stops
@@ -467,6 +481,16 @@ pages wait for the next run, which rebuilds every page that had the chat as a so
 that file by hand, then re-run. If the commit fails after the file was removed, a re-run reports
 the wiki as `deleted` (there is no file left), and the next sync commits the removal.
 
+`spine delete` (the preview too) first checks the wiki's repo and, with a forge, reads the token
+and builds the forge; with a forge and `--yes` it then pulls the forge's branch. A repo that is
+no git work tree, a missing token or a pull that fails (`sink 'wiki': …`, rc 2) stops the
+command before it touches the SSOT or any sink. The removal is then published like a run
+(titled `spine: delete chat files` as a pull request); a deletion that went out as a pull
+request shows it on the wiki's line, `wiki: deleted (pull request: <url>)`. A publish that fails reports the wiki as
+`failed: publish failed: …`, the file removed and committed; a re-run publishes it, also with
+nothing left to remove. `spine reject` on a manual wiki removes the chat file the same way, after
+a pull; a pull that fails decides nothing.
+
 ## `SCHEMA.md`, `wiki-schema.toml` and the year lists
 
 Spine writes two files on every run, byte for byte from the shipped ones in
@@ -481,11 +505,173 @@ Spine writes two files on every run, byte for byte from the shipped ones in
 With the index and the year lists (`chats/<year>/README.md`), every chat file and page is linked
 from a `README.md`.
 
+## A forge (Forgejo)
+
+With a forge the wiki lives in a repo there too: before every run spine brings the forge's state
+in (a merge), after it publishes its commit, pushed to the branch or as a pull request. You can
+edit the wiki in the forge's web editor (every source on a page links to it); the next run takes
+the edit in.
+
+### Setting it up
+
+1. Create the repo on the forge (private, if your summaries are) and a token for spine with the
+   permission "repository: read and write" (Forgejo: Settings → Applications → Access tokens).
+2. Clone the repo (with your own git credentials); the clone is the wiki's `repo`:
+
+   ```bash
+   git clone https://git.example/you/wiki.git ~/wiki
+   ```
+
+3. Give the wiki `[[sink]]` the forge:
+
+```toml
+[[sink]]
+name       = "wiki"
+provider   = "wiki"
+repo       = "~/wiki"
+forge      = "forgejo"
+web_url    = "https://git.example/you/wiki"   # the repo's address: no ".git", no "/" at the end
+token_file = ".forgejo-token"                  # or token_env = "SPINE_WIKI_TOKEN"
+# branch   = "main"                            # the branch spine pulls, publishes and links
+# mode     = "direct_write"                    # or "pr_only", see "Publishing"
+```
+
+- `forge` names the type of forge: `forgejo` (Forgejo and Gitea; GitLab follows with project 2).
+  `forge` and `web_url` go together; an unknown one is a config error that lists the known ones.
+- `web_url` is the repository's address `http(s)://host/owner/repo`, without credentials, `.git`
+  or a `/` at the end; anything else is a config error. The pages link to it.
+- `token_env` names an environment variable, `token_file` a file (relative to the config file's
+  directory), that holds the token; one of them, not both. Without either, git uses its own
+  credentials (a credential helper, an ssh remote) and the forge's API none. A variable that is
+  not set, a file that is missing, empty or cannot be read, or one that holds no token (one word
+  of printable ASCII) skips the wiki with a message naming the source, never the token —
+  `sink 'wiki': token_env SPINE_WIKI_TOKEN is not set`,
+  `sink 'wiki': the token file '/home/you/.forgejo-token' cannot be read (No such file or
+  directory)` — rc 2; the other sinks still run.
+- `branch` (default `main`) is the forge's branch spine pulls, publishes to and links. The repo
+  must be on it: a fresh clone of an empty repo (or a `git init`) is pointed at it before the
+  first commit; another branch or a detached HEAD skips the wiki.
+- `mode` (default `direct_write`) says how spine publishes, see below.
+- The sink's `name` names spine's own branch `spine/<name>`, so with a forge it may hold
+  letters, digits, `.`, `_` and `-` only.
+- `branch`, `token_env` and `token_file` without a forge are a config error (`… not used without
+  forge and web_url`), and so is `mode = "pr_only"` without forge, web_url and a token.
+
+The token goes to git only in the environment of its commands, as the header of an
+`http.extraHeader` (git's credential helper is off then), and to the forge's API as a header;
+never into a URL, a command line, `.git/config`, a message or the run log. A forge that refuses
+it (401, 403) gives git's or the API's message with `(check the token in token_env
+SPINE_WIKI_TOKEN)` (or the token file) at the end; without a token configured,
+`(no token configured: set token_env or token_file)`. git never asks for anything: no prompt,
+no askpass program, ssh in batch mode.
+
+### Pulling before every run
+
+Every command that writes into the wiki — `sync`, `run`, `spine wiki regen` and `relabel`,
+`spine delete` and `spine reject` — first **pulls**: it checks the repo, its remote `origin` and
+that it is on `branch`; commits what an aborted run left in spine's paths
+(`spine: changes from an unfinished run`); fetches origin and merges `origin/<branch>` with
+`git merge`: a fast-forward when spine has no commit of its own, else a merge commit. Not a
+rebase: after spine's pull request was squash-merged a rebase would fail, while a merge
+recognises the same changes on both sides. Then the command writes, commits and publishes. A
+pull that fails skips the wiki before anything is written or pushed (`sink 'wiki': <reason>`,
+rc 2); `sync` and `run` still run the other sinks.
+
+**A conflict** — the same lines changed here and in the forge, say a summary edited in both —
+aborts the merge and leaves the tree as it was:
+`sink 'wiki': merging origin/main failed (conflict in chats/2026/….md); resolve it in /home/you/wiki by hand`.
+Resolve it in the repo (`git merge origin/main`, fix the files, `git commit`), then run spine
+again: it publishes the merge. A merge left unfinished is
+`wiki repo … has an unfinished merge (conflict in …); resolve it by hand`.
+
+### Publishing: `mode` and the fallback
+
+After every run spine publishes `HEAD`, also when the run made no commit: a run publishes what
+an earlier one could not.
+
+- **`mode = "direct_write"`** pushes to `branch`, unless `HEAD` is the forge's branch already:
+  `pushed=main` on the `finish:` line. When the forge refuses the push, spine asks its API about
+  the branch. If it is protected and the token may not push to it, the same state goes out as a
+  pull request (the **fallback**, below): `pull_request=<url> fallback=True` on the `finish:`
+  line, and
+  `NOTE: push to main refused (protected branch); opened pull request <url>` (`updated` instead
+  of `opened` when that pull request was open already). Every other refused push is an error.
+- **`mode = "pr_only"`** never pushes to `branch` (it needs forge, web_url and a token). It
+  pushes to spine's own branch `spine/<name>`, with `--force` (the branch is spine's alone: what
+  someone else pushes there is overwritten), and opens a pull request from there into `branch`,
+  or updates the open one: `pull_request=<url>` on the `finish:` line.
+
+Whether there is something to propose is decided by the content: when the tree of `HEAD` is that
+of the forge's branch (say, after you squash-merged spine's pull request), nothing is pushed and
+no pull request opened. A pull request closed without a merge is opened anew by the next run, as
+long as there is something to publish. The run record keeps `pushed`, `pull_request`, `fallback`
+and `updated` under the sink's `finish`.
+
+A publish that fails — the forge out of reach, a refused push, a failed API call — prints
+`PUBLISH FAILED: <reason>` after the `finish:` line, and the run ends with rc 2. Its counts and
+its commit stay, the run record keeps the reason as `publish_error`, and the next run publishes
+what this one could not.
+
+### Edit links
+
+With a forge, the pages and `review.md` link to it. Every source on a page gets
+`[✎](https://git.example/you/wiki/_edit/main/chats/2026/….md)` after its date, the chat file in
+the forge's editor: correct the summary there, then `spine wiki regen <topic>` (see
+"Correcting a page"). In `review.md`, every unreadable chat file links its editor and every page
+under "Pages written" its history (`[history](…/commits/branch/main/pages/….md)`). The links
+always point at `branch`, with `pr_only` too: a page that exists only in an open pull request
+gives 404 there until the merge. Turning a forge on, or changing `branch`, rewrites every page
+and `review.md` once (their links), without an LLM call.
+
+### Good to know
+
+- **A local wiki with a history of its own** cannot be pulled into a forge repo: git's
+  `refusing to merge unrelated histories`. Start from a clone of the forge's repo, or push the
+  local wiki to an empty forge repo first (`git push origin main`, with your own credentials).
+- **`pr_only` against an empty forge repo** needs `branch` (`main`) on the forge first: a pull
+  request needs something to go into. Push a first commit there, or start with `direct_write`.
+- **A staged `topics.toml`** can block a merge that is no fast-forward (`git merge failed: …`):
+  commit it or unstage it.
+- **A forge URL that redirects** (http to https, a renamed repo) fails with git's `The requested
+  URL returned error: 301` (or 302): spine never follows a redirect with the token. Use the URL
+  the forge redirects to, as the remote `origin` and as `web_url`.
+- **Your own git configuration wins** where it is scoped to the URL: an `http.<url>.extraHeader`
+  or `http.<url>.followRedirects` in it overrides spine's settings for that remote.
+- **Proxies** in the environment (`HTTPS_PROXY`, …) are honoured, by git and by the API calls.
+  Use an `https://` `web_url` and remote, so the token never goes to a proxy in clear.
+- **Several instances publishing at once**: the later push is refused and reported as
+  `PUBLISH FAILED`; its next run pulls and publishes. A retry within the run comes with team
+  wikis.
+
+## Approval and `maintain_pages`
+
+Two switches of every wiki, your own as well as one shared with a team:
+
+- **`approval = "manual"`** puts the approval gate in front of the wiki, as in front of any sink
+  (see [Sharing chats with a team bank](sinks.md#sharing-chats-with-a-team-bank)): `sync` writes
+  only the chats approved for it. `spine approvals --sink wiki` lists the chats waiting,
+  `--show <id>` prints the chat file the wiki would get, `spine approve <id> --sink wiki` lets
+  the next sync write it, and `spine reject <id> --sink wiki` keeps it out and removes its file
+  (see "Deleting a chat").
+  - `--show` prints the chat file as rendered from the enrichment. For a chat that grew after a
+    split moved it, the `topics` line sync writes can differ: it keeps the labels of the split.
+  - Approving a chat that still waits for its enrichment (`--show` prints
+    `(waiting for the enrichment: …)`) approves a summary nobody has seen: approve after
+    `spine enrich`.
+- **`maintain_pages`** (default `true`). With `false`, another instance maintains the pages:
+  this one writes, commits and publishes the chat files only — no topic pages, no
+  `mapping.toml`, index, year lists, `review.md` or schema files, no LLM call. It does not read
+  the page template or the prompts, and `spine wiki regen` and `relabel` are refused
+  (`wiki regen: this wiki does not maintain pages (maintain_pages = false)`, rc 2). Its
+  `finish:` line holds the chat counts and `committed`, then what publishing did. A rewritten
+  chat file still keeps the labels a split gave it, from the state the maintaining instance
+  committed. It still needs `[enrich]`: the chat files are the enrichment's summaries.
+
 ## Reading the wiki through the knowledge-proxy
 
-Agents read the wiki through the knowledge-proxy (spine itself never does). Push the repo to a
-forge (spine does not push yet), then add it to the proxy's config as a read-only wiki source —
-no `mode`: spine is the wiki's only writer:
+Agents read the wiki through the knowledge-proxy (spine itself never does). Give the wiki a
+forge (or push the repo to one yourself), then add it to the proxy's config as a read-only wiki
+source — no `mode`: spine is the wiki's only writer:
 
 ```toml
 [sources.wiki]
@@ -501,8 +687,7 @@ ignore = ["_meta/**", "SCHEMA.md"]   # spine's bookkeeping, not for search
 
 `kp validate <clone>` checks the wiki against its `wiki-schema.toml`.
 
-## Not yet (M3b)
+## Not yet
 
-Pushing to a forge (Forgejo) and pulling from it, pull requests and edit links on the pages,
-`mode`, `approval = "manual"` and `maintain_pages` for the wiki. Later: several wiki sinks and team
-wikis, regenerating pages as a check, and compacting a page's history.
+Several wiki sinks and team wikis (with a retry when several instances push at once), GitLab as
+a forge, regenerating pages as a check, and compacting a page's history.

@@ -7,21 +7,26 @@ from spine.sink.render import render_branch
 from spine.sink.runner import SinkRunner, SyncSummary
 
 
-# WikiSink keyword -> the args attribute the CLI's check (cli._prepare_wiki) sets it from.
+# WikiSink keyword -> the args attribute the CLI's checks set it from: cli._prepare_wiki_forge
+# (the forge and its settings, also for `spine delete`) and cli._prepare_wiki (the rest).
 _WIKI_PREPARED = {"chat_template": "chat_template_text", "page_template": "page_template_text",
                   "page_prompt": "page_prompt_text", "split_prompt": "split_prompt_text",
                   "client": "wiki_client", "language": "wiki_language",
-                  "chars_per_token": "wiki_chars_per_token", "progress": "wiki_progress"}
+                  "chars_per_token": "wiki_chars_per_token", "progress": "wiki_progress",
+                  "forge": "wiki_forge", "token": "wiki_token",
+                  "token_source": "wiki_token_source", "branch": "wiki_branch",
+                  "mode": "wiki_mode", "name": "wiki_name",
+                  "maintain_pages": "wiki_maintain_pages"}
 
 
 def _build_wiki(args):
     """The WikiSink of a resolved wiki [[sink]]: `args.repo`, the thresholds `args.wiki_rules`
-    and `args.page_rules`, and what the CLI sets before a sync or `spine wiki`: the enrichment
-    lookup, the checked templates and prompts, the LLM client with its language and token
-    estimate, and the progress callback (_WIKI_PREPARED). Without them the sink's defaults hold:
-    the shipped files, no enrichment and no LLM client, which is enough for `spine delete`.
-    Imported here, not at the top: spine.sink.wiki imports spine.wiki, which imports spine.enrich,
-    which imports this package."""
+    and `args.page_rules`, and what the CLI sets before a sync, `spine wiki` or `spine delete`:
+    the forge with its token and settings, the enrichment lookup, the checked templates and
+    prompts, the LLM client with its language and token estimate, and the progress callback
+    (_WIKI_PREPARED). Without them the sink's defaults hold: a local wiki, the shipped files, no
+    enrichment and no LLM client. Imported here, not at the top: spine.sink.wiki imports
+    spine.wiki, which imports spine.enrich, which imports this package."""
     from spine.sink.wiki import WikiSink
     from spine.wiki.plan import PageRules
     from spine.wiki.topics import Rules

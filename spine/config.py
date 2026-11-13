@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 import math
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from spine.normalizer import NORMALIZERS
+from spine.wiki.forge import FORGES, parse_web_url
 
 
 class ConfigError(Exception):
@@ -39,6 +41,15 @@ class SinkConfig:
     page_prompt: str | None = None        # wiki: the prompt that writes a page, anchored like repo
     split_prompt: str | None = None       # wiki: the prompt that splits a page, anchored like repo
     page_rules: dict = field(default_factory=dict)   # wiki: page thresholds (PageRules keywords)
+    # The wiki's forge (WIKI_FORGE_KEYS): None when absent, also for a wiki, whose defaults
+    # (branch "main", mode "direct_write", maintain_pages true) the CLI sets.
+    forge: str | None = None              # wiki: a key of spine.wiki.forge.FORGES
+    web_url: str | None = None            # wiki: the repo's address http(s)://host/owner/repo
+    branch: str | None = None             # wiki: the forge's branch it pulls and publishes
+    mode: str | None = None               # wiki: "direct_write" | "pr_only"
+    token_env: str | None = None          # wiki: the forge token's environment variable ...
+    token_file: str | None = None         # ... or file, anchored like repo
+    maintain_pages: bool | None = None    # wiki: false = write chat files only
 
 
 @dataclass(frozen=True)
@@ -88,9 +99,19 @@ _SINK_KEYS = frozenset({"name", "provider", "base_url", "bank", "api_key", "asyn
                         "vocabulary_chats", "merge_overlap", "merge_min_shared",
                         "review_limit", "page_template", "page_prompt", "split_prompt",
                         "page_batch_tokens", "split_tokens", "related_limit",
-                        "related_min_shared", "split_excerpt_chars"})
+                        "related_min_shared", "split_excerpt_chars", "forge", "web_url",
+                        "branch", "mode", "token_env", "token_file", "maintain_pages"})
 # The wiki's file keys: paths, anchored like `db`, read by the CLI.
 WIKI_PATH_KEYS = ("repo", "chat_template", "page_template", "page_prompt", "split_prompt")
+# The wiki's forge keys, as SinkConfig fields; token_file is a path, anchored like repo.
+WIKI_FORGE_KEYS = ("forge", "web_url", "branch", "mode", "token_env", "token_file",
+                   "maintain_pages")
+_MODES = ("direct_write", "pr_only")
+# What git refuses in a branch name (git check-ref-format --branch): control characters, space,
+# ~ ^ : ? * [ and \.
+_BAD_REF_CHARS = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]")
+# The characters of a wiki's name with a forge: it names the branch spine/<name>.
+_FORGE_NAME = re.compile(r"[A-Za-z0-9._-]+")
 # The wiki's thresholds (keywords of spine.wiki.topics.Rules), in its order. Those in
 # _WIKI_POSITIVE are integers of at least 1, merge_overlap a number in (0, 1], the rest integers
 # of at least 0.
@@ -157,13 +178,76 @@ def _parse_page_rules(name: str, s: dict) -> dict:
     return rules
 
 
+def _is_branch_name(value: object) -> bool:
+    """Whether git takes `value` as a branch name (the rules of git check-ref-format --branch):
+    no component that is empty or starts with "." or ends with ".lock", no "..", "@{" or
+    character of _BAD_REF_CHARS, no "." at the end, no "-" at the start, not "@" or "HEAD"."""
+    if (not isinstance(value, str) or value in ("", "@", "HEAD") or value.startswith("-")
+            or value.endswith(".") or ".." in value or "@{" in value
+            or _BAD_REF_CHARS.search(value)):
+        return False
+    return all(part and not part.startswith(".") and not part.endswith(".lock")
+               for part in value.split("/"))
+
+
+def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
+    """The forge keys (WIKI_FORGE_KEYS) the [[sink]] table `s` gives, checked; a relative
+    token_file anchored to `config_dir`. A key that only a forge uses (branch, token_env,
+    token_file) is an error without one, and so is mode = "pr_only"."""
+    def fail(message: str):
+        raise ConfigError(f"[[sink]] {name!r}: {message}")
+
+    forge, web_url = s.get("forge"), s.get("web_url")
+    if "forge" in s and (not isinstance(forge, str) or forge not in FORGES):
+        fail(f"unknown forge {forge!r}; valid: {', '.join(sorted(FORGES))}")
+    if "web_url" in s:
+        # parse_web_url's message would be the same; it never repeats the value (credentials).
+        try:
+            if not isinstance(web_url, str):
+                raise ValueError
+            parse_web_url(web_url)
+        except ValueError:
+            fail("web_url must be the repository's address http(s)://host/owner/repo")
+    if ("forge" in s) != ("web_url" in s):
+        fail("forge and web_url go together")
+    values = {}
+    for key in ("forge", "web_url", "branch", "mode", "maintain_pages"):
+        if key in s:
+            values[key] = s[key]
+    for key in ("token_env", "token_file"):
+        if key in s:
+            v = s[key]
+            if not isinstance(v, str) or not v.strip():
+                fail(f"{key} must be a non-empty string")
+            values[key] = _anchor(v, config_dir) if key == "token_file" else v
+    if "token_env" in s and "token_file" in s:
+        fail("token_env or token_file, not both")
+    mode = s.get("mode")
+    if "mode" in s and mode not in _MODES:
+        fail('mode must be "direct_write" or "pr_only"')
+    if mode == "pr_only" and not ("forge" in s and ("token_env" in s or "token_file" in s)):
+        fail('mode = "pr_only" needs forge, web_url and a token (token_env or token_file)')
+    if "branch" in s and not _is_branch_name(s["branch"]):
+        fail(f"branch {s['branch']!r} is not a branch name")
+    if "maintain_pages" in s and not isinstance(s["maintain_pages"], bool):
+        fail("maintain_pages must be a boolean")
+    if "forge" not in s:
+        unused = [key for key in ("branch", "token_env", "token_file") if key in s]
+        if unused:
+            fail(f"{', '.join(unused)} not used without forge and web_url")
+    elif not (_FORGE_NAME.fullmatch(name) and _is_branch_name(f"spine/{name}")):
+        fail("a wiki with a forge needs a name of letters, digits, '.', '_' and '-' (it names "
+             "the branch spine/<name>)")
+    return values
+
+
 def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     """Validate one [[sink]] table into a SinkConfig. `i` is its 1-based position (for errors
     before a name is known). Required: a non-empty string `name`. Everything else is optional
     here — the CLI resolves provider/base_url/bank (from flags or this table) when it runs, and
     checks which keys the provider takes. A relative path of WIKI_PATH_KEYS (`repo`, the
-    templates, the prompts) is anchored to `config_dir` (~ expanded, absolute kept), like the
-    [enrich] files."""
+    templates, the prompts) and `token_file` is anchored to `config_dir` (~ expanded, absolute
+    kept), like the [enrich] files. The forge keys are checked by _parse_forge."""
     name = s.get("name")
     if not isinstance(name, str) or not name.strip():
         raise ConfigError(f"[[sink]] #{i} needs a non-empty string `name`")
@@ -204,13 +288,14 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
             paths[key] = _anchor(v, config_dir)
     wiki_rules = _parse_wiki_rules(name, s)
     page_rules = _parse_page_rules(name, s)
+    forge = _parse_forge(name, s, config_dir)
     return SinkConfig(name=name, provider=s.get("provider"), base_url=s.get("base_url"),
                       bank=s.get("bank"), api_key=s.get("api_key"),
                       async_sources=tuple(async_sources),
                       timeout=float(timeout) if timeout is not None else None,
                       tags=tuple(tags), include_untagged=include_untagged,
                       approval=approval, with_author=with_author,
-                      wiki_rules=wiki_rules, page_rules=page_rules, **paths)
+                      wiki_rules=wiki_rules, page_rules=page_rules, **paths, **forge)
 
 
 def _parse_enrich(e, config_dir: Path) -> EnrichConfig:

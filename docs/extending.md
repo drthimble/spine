@@ -1,6 +1,6 @@
 # Extending the Spine
 
-The three extension seams. All follow the same shape: a small **Protocol** + a concrete
+The four extension seams. All follow the same shape: a small **Protocol** + a concrete
 implementation + a one-line **registry** entry; a generic engine does the rest. Keep the
 runtime **stdlib-only**.
 
@@ -118,7 +118,8 @@ once at the end of every `sync()`/`replay()` — also when nothing changed — a
 advanced. A dict it returns lands in `SyncSummary.finish_details`: `spine sync` prints it after
 the summary line as `  finish: key=value …` and the run log keeps it as the sink's `finish`
 (`WikiSink` returns its counts). A `page_failures` list in it is printed as `PAGE FAILED <entry>`
-lines instead and ends the run with rc 2. If it raises, the run's documents are not re-sent:
+lines instead and ends the run with rc 2, and so does a `publish_error` (`PUBLISH FAILED:
+<error>`). If it raises, the run's documents are not re-sent:
 `spine sync` prints `FINISH FAILED: <reason>` and exits 2, and the sink has to catch up on its
 next run from state it keeps itself.
 
@@ -165,9 +166,10 @@ The CLI requires `provider`, `base_url` and `bank` for every sink but the wiki. 
 banks still takes `bank` as its `namespace`: it only names the sync cursor (`bank = "radar"`). The
 wiki is the exception (`_resolve_one_sink` in `spine/cli.py`): it needs `repo` instead, refuses
 `base_url`, `bank`, `api_key`, `async_sources` and `timeout`, and its keys (`repo`, the
-templates and prompts, the thresholds) are refused on every other provider. A provider with keys
-of its own needs the same: its keys in `_SINK_KEYS` and `SinkConfig` (`spine/config.py`) and a
-branch in `_resolve_one_sink`.
+templates and prompts, the thresholds, the forge keys `WIKI_FORGE_KEYS`) are refused on every
+other provider. A provider with keys of its own needs the same: its keys in `_SINK_KEYS` and
+`SinkConfig` (`spine/config.py`), `None` there when absent so that the check can tell a key
+given from one left out (the CLI sets the defaults), and a branch in `_resolve_one_sink`.
 
 The CLI `--provider` choices come from this dict automatically. If your provider needs CLI args
 the others don't, add them to the `sync` subparser in `spine/cli.py`.
@@ -261,3 +263,60 @@ than drop it silently.
 against `FakeChatClient` (`spine/enrich/llm.py`): it replays a list of replies — a `str` becomes
 a `Completion` with `finish_reason` `"stop"`, a `Completion` is returned as is, an exception is
 raised — and `calls` records each request's messages (a copy) and `response_format`.
+
+---
+
+## Adding a forge (a new wiki host)
+
+A wiki `[[sink]]` with a forge pulls from and publishes to a repo there (see
+[A forge](wiki.md#a-forge-forgejo)). The git side — fetch, merge, push — is plain git and the same
+for every forge (`spine/wiki/remote.py`); a forge adapter covers what differs: the web links and
+the API for a branch's protection and for pull requests. Forgejo is built in (`ForgejoForge`,
+which serves Gitea too); GitLab follows with project 2.
+
+**1. Implement the `Forge` Protocol** (`spine/wiki/forge.py`):
+
+```python
+class Forge(Protocol):
+    def edit_url(self, branch: str, path: str) -> str: ...          # the web editor of a file
+    def history_url(self, branch: str, path: str) -> str: ...       # the commits that changed it
+    def branch_rights(self, branch: str) -> tuple[bool, bool]: ...  # (protected, user_can_push)
+    def find_pull(self, head: str, base: str) -> str | None: ...    # an open pull request's URL
+    def open_pull(self, head: str, base: str, title: str, body: str) -> str: ...  # its URL
+```
+
+- The constructor takes `(web_url, token)`: the repository's address from `[[sink]] web_url`,
+  and the token (`None` without one). Raise `ValueError` for a value it cannot use.
+- The links go into the pages and `review.md` as they are: quote the branch and the path
+  (`urllib.parse.quote`).
+- `branch_rights` of a branch that does not exist is `(False, True)`: nothing protects it. The
+  sink falls back to a pull request only for `(True, False)`, after a refused push.
+- `find_pull` returns the open pull request from `head` into `base`, or `None`; the sink then
+  calls `open_pull`, so a match it misses means a second pull request.
+- **Raise `ForgeError` on every failure** — a status outside 2xx, a network failure, an answer
+  of the wrong shape — with a message naming the method, the path and the status, never a
+  header or the token. The sink makes it a `WikiRepoError` (the run's `publish_error`, or the
+  error of a deletion); a message with 401 or 403 as a word of its own gets the hint at the
+  token's source. Any other exception escapes that handling.
+- **The token** goes only into a request header, never into a URL or a message. Follow no
+  redirect, or the token follows it to another host (`ForgejoForge` refuses every one), and
+  blank the token out of an answer you quote (an echoing proxy).
+- HTTP over `urllib` only (stdlib). Give the class an injectable `transport` like
+  `ForgejoForge`'s (`(method, url, body) -> (status, parsed JSON)`) for the tests.
+
+**2. Register it** in `FORGES` (same file):
+
+```python
+FORGES = {"forgejo": ForgejoForge, "gitlab": GitLabForge}
+```
+
+`[[sink]] forge = "gitlab"` picks it: `load_config` checks the name against `FORGES`, and the CLI
+builds the forge with `FORGES[forge](web_url, token)` (`cli._prepare_wiki_forge`), where a
+`ValueError` skips the wiki with its message (rc 2). The config checks `web_url` with
+`parse_web_url` (`http(s)://host/owner/repo`); a forge whose repositories have other addresses
+(GitLab's subgroups) needs that check per forge (`_parse_forge` in `spine/config.py`).
+
+**3. Test** without the network: the adapter through its `transport` (`tests/test_wiki_forge.py`
+records every request), the sink and the CLI with a fake forge (`FakeForge` in
+`tests/wiki_helpers.py`; the CLI tests patch `FORGES` with `monkeypatch.setitem`) and a local
+bare repo as `origin` (`tests/test_sink_wiki_remote.py`, the forge tests in `tests/test_cli.py`).

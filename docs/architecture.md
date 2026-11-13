@@ -172,7 +172,9 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
    `SyncSummary.finish_details`: `spine sync` prints it after the summary line as
    `  finish: key=value …`, and the run log keeps it as the sink's `finish`. A `page_failures`
    list in it (the wiki's) is printed as one `  PAGE FAILED <entry>` line each, before the
-   `finish:` line and left out of it, and makes the run end with rc 2.
+   `finish:` line and left out of it, and makes the run end with rc 2; so does a
+   `publish_error` (the wiki's publish failed), printed as `  PUBLISH FAILED: <error>` after it.
+   Of the other publish values, `updated` is not printed, and a fallback adds a `NOTE` line.
 
 `replay()` = set the cursor to 0 and `sync()` → rebuild a fresh/empty brain from scratch.
 **Replay and incremental sync converge to the same end state** (verified) — that's the
@@ -206,12 +208,36 @@ that fails stays as it was and is reported in `page_failures`. Last, `finish` wr
 `SCHEMA.md` and `wiki-schema.toml`, and commits the paths spine writes once (`wiki/repo.py`, git
 through `subprocess`); it returns the run's counts. `regenerate(topics)` (`spine wiki regen`)
 and `relabel()` (`spine wiki relabel`) end with the same `finish`; `delete` removes a chat's
-file. Its cursor namespace is the repo's resolved path. The CLI resolves a wiki `[[sink]]` by
-its own keys (`repo` required; `base_url`/`bank`/`api_key`/`async_sources`/`timeout` refused)
-and, before building it (`cli._prepare_wiki`), checks that `repo` is the top of a git work tree
-(never a folder inside another repo) and that the chat and page templates and the page and split
-prompts are valid, and builds the LLM client from `[enrich]` (`_build_llm_client`) — a failing
-check skips only that sink (rc 2). `spine/sink/__init__.py` imports `sink/wiki.py` lazily,
+file. Its cursor namespace is the repo's resolved path.
+
+With a **forge** (see [A forge](wiki.md#a-forge-forgejo)) the repo is a clone of the forge's
+repo. `pull()` commits what an aborted run left, fetches and merges `origin/<branch>` (never a
+rebase), and `finish` and `delete` publish their commit (`publish()`): `mode = "direct_write"`
+pushes to the branch and, when the forge refuses that push on a branch its API reports
+protected, falls back to a pull request; `mode = "pr_only"` pushes to spine's own branch
+`spine/<name>` and opens a pull request, or updates the open one. Nothing is proposed when the
+tree of `HEAD` is the branch's. `wiki/remote.py` runs git with `auth_env`: the token only as an
+`http.extraHeader` in the environment, no prompt, no redirect, English messages. `wiki/forge.py`
+is the adapter: the `Forge` protocol (edit and history links, a branch's rights, pull requests),
+the registry `FORGES` (`[[sink]] forge` names the entry; `forgejo` = `ForgejoForge` over
+urllib), `parse_web_url` and `read_token`. A publish that fails is the detail `publish_error`,
+never an exception, so the run's counts stay; the next run publishes. The pages' sources and
+`review.md` link the forge's editor and history on the configured branch. With
+`maintain_pages = false`, `finish` commits and publishes the chat files only (no state read, no
+page, no derived file, no LLM).
+
+The CLI resolves a wiki `[[sink]]` by its own keys (`repo` required;
+`base_url`/`bank`/`api_key`/`async_sources`/`timeout` refused; the forge keys default to branch
+`main`, `direct_write` and `maintain_pages = true`) and, before building it
+(`cli._prepare_wiki`), checks that `repo` is the top of a git work tree (never a folder inside
+another repo), reads the token and builds the forge (`cli._prepare_wiki_forge`, which
+`spine delete` runs alone), checks that the chat template and, with `maintain_pages`, the page
+template and the page and split prompts are valid, and builds the LLM client from `[enrich]`
+(`_build_llm_client`) — a failing check skips only that sink (rc 2). Every command that writes
+into the wiki (`sync` and `run` before the runner, `spine wiki regen`/`relabel`, `spine delete`
+before `delete_document`, `spine reject`) calls `pull()` first (`cli._pull_wiki`); a failing
+pull skips the wiki the same way, and stops `delete` and `reject` before they change anything.
+`spine/sink/__init__.py` imports `sink/wiki.py` lazily,
 inside the wiki builder: `wiki/` imports `enrich/`, which imports `sink/`. The same working copy
 gives the enrichment its topic vocabulary: `cli._enrich_setup` computes it with
 `wiki.state.load_vocabulary` when `spine enrich` starts (`enrich/` knows no wiki repo).

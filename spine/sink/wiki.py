@@ -140,6 +140,9 @@ class WikiSink:
             partial(forge.edit_url, branch), partial(forge.history_url, branch))
         # Whether origin was fetched in this process (by pull, or once by publish itself).
         self._fetched = False
+        # What publish returned in the last delete ({} before one, or when it failed): the CLI
+        # names a pull request of a deletion from it.
+        self.last_publish: dict = {}
         self._reset()
 
     def pull(self) -> str:
@@ -322,7 +325,9 @@ class WikiSink:
         own. Both before anything is removed. Then, with a forge, it publishes (titled `spine:
         delete chat files`), also when nothing was left to remove, so a re-run publishes what a
         failed call could not; a failure there is a RuntimeError "publish failed: …", with the
-        chat file removed and committed."""
+        chat file removed and committed. What publish returned is kept as `last_publish` ({} on
+        any failure)."""
+        self.last_publish = {}
         root = check_repo(self.repo)
         ids = set(document_ids)
         names = {name.rsplit("/", 1)[1]
@@ -349,7 +354,7 @@ class WikiSink:
             commit_all(root, message)
         # Always: a call with nothing left to remove publishes what an earlier one could not.
         try:
-            self.publish(_DELETE_TITLE, message)
+            self.last_publish = self.publish(_DELETE_TITLE, message)
         except WikiRepoError as exc:
             raise RuntimeError(f"publish failed: {exc}") from None
 
