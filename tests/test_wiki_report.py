@@ -37,13 +37,15 @@ def status(topic: str, title: str = "", description: str = "", *, own: bool = Fa
            regenerated: str | None = None, reason: str | None = None,
            split_on: str | None = None, split_into: tuple[str, ...] = (),
            tokens: float | None = None, split_checked: int | None = None,
-           behind: int = 0) -> PageStatus:
+           behind: int = 0, linkable: bool | None = None) -> PageStatus:
     """The status of the page of `topic` after a run; a generated page has page data when it
-    has a `regenerated` date."""
+    has a `regenerated` date, and by default its page exists then."""
+    if linkable is None:
+        linkable = own or regenerated is not None
     return PageStatus(topic=topic, title=title or topic, description=description,
                       path=f"pages/{topic}.md", own=own, regenerated=regenerated, reason=reason,
                       split_on=split_on, split_into=split_into, tokens=tokens,
-                      split_checked=split_checked, behind=behind)
+                      split_checked=split_checked, behind=behind, linkable=linkable)
 
 
 def review_chats():
@@ -85,10 +87,15 @@ def test_index_is_a_tree_of_pages_with_descriptions():
         record("c:31", "2026-05-02", "web/c"), record("c:32", "2026-05-03", "web/c"),
         record("c:41", "2026-03-01", "ai/b"), record("c:42", "2026-03-10", "ai/b"),
         record("c:43", "2026-03-20", "ai/b"),
+        record("c:51", "2026-02-01", "ai/u"), record("c:52", "2026-02-10", "ai/u"),
+        record("c:53", "2026-02-20", "ai/u"),
     ]
     model = build_model(chats, TopicsFile({}), {}, Rules(), TODAY)
     pages = {
         "ai/b": status("ai/b", behind=3),                     # its first fold failed: no data
+        # Its first rebuild failed after a batch: data, but no page yet.
+        "ai/u": status("ai/u", "U", "You.", regenerated="2026-05-25", reason="new",
+                       linkable=False),
         "ai/v": status("ai/v", "Hermes Agent", "Der Agent auf dem Mini.",
                        regenerated="2026-05-25", reason="new"),
         "ai/v/s": status("ai/v/s", "Skills", regenerated="2026-05-25", reason="new"),
@@ -100,18 +107,19 @@ def test_index_is_a_tree_of_pages_with_descriptions():
     }
     # Per area (alphabetically, only areas with a topic) the tree of the pages, a subpage
     # indented below its parent (ai/v/s under ai/v, before its sibling ai/v-w): a generated
-    # page with page data by its title and description, an own page by its id, a topic whose
-    # page has no data yet as plain text. The chats are on the pages now. The candidates follow
-    # under a heading of their own.
+    # page by its title and description, an own page by its id, a topic whose page does not
+    # exist (no data yet, or a first rebuild that failed after a batch) as plain text. The
+    # chats are on the pages now. The candidates follow under a heading of their own.
     assert render_index(model, chats, pages) == (
         "# Wiki index\n"
         "\n"
-        "Latest chat 2026-05-25 · 19 chats · 6 topics · 5 pages · 1 candidates with 2+ chats"
+        "Latest chat 2026-05-25 · 22 chats · 7 topics · 5 pages · 1 candidates with 2+ chats"
         " · 0 single-chat candidates\n"
         "\n"
         "## ai\n"
         "\n"
         "- ai/b · 3 chats · 2026-03-01 – 2026-03-20\n"
+        "- ai/u · 3 chats · 2026-02-01 – 2026-02-20\n"
         "- [Hermes Agent](pages/ai/v.md) — Der Agent auf dem Mini. · 5 chats"
         " · 2026-05-01 – 2026-05-25\n"
         "  - [Skills](pages/ai/v/s.md) · 3 chats · 2026-05-08 – 2026-05-25\n"
@@ -139,7 +147,7 @@ def test_index_is_a_tree_of_pages_with_descriptions():
     )
     # Without page statuses every topic is plain text.
     text = render_index(model, chats, {})
-    assert "· 6 topics · 0 pages ·" in text
+    assert "· 7 topics · 0 pages ·" in text
     assert "- ai/v · 5 chats · 2026-05-01 – 2026-05-25\n  - ai/v/s · 3 chats" in text
     assert "](" not in text
 
@@ -193,7 +201,7 @@ def test_index_links_are_relative_to_the_repo_root():
     model = build_model(chats, TopicsFile({}), {}, Rules(promote_chats=1, promote_days=0),
                         TODAY)
     pages = {"ai/x-y": PageStatus("ai/x-y", "X", "", "pages/ai/my x.md", False, TODAY, "new",
-                                  None, (), None, None, 0)}
+                                  None, (), None, None, 0, True)}
     text = render_index(model, chats, pages)
     # README.md lies at the repo root, so the page's path relative to the repo is the link,
     # URL-encoded; a page without a description shows none.

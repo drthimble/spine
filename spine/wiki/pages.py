@@ -5,9 +5,9 @@ the labels of the chats that move; the page data of a topic without a generated 
 every generated page is rendered from its data and checked before it is written.
 
 A page of the user's own (`pages/<topic>.md` without `synthesized: true`) is never touched. A page
-that fails is reported, keeps what it had (and what its finished batches added), and is tried
-again on the next run; the other pages go on. Every file goes through repo.write_file, so a run
-without changes calls no LLM and writes nothing."""
+that fails is reported and its page file stays as it was (none, for a new one); its page data
+keeps the batches done, so the next run goes on from there. The other pages go on. Every file
+goes through repo.write_file, so a run without changes calls no LLM and writes nothing."""
 from __future__ import annotations
 
 import dataclasses
@@ -15,7 +15,8 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from spine.wiki.chatfile import FrontMatterError, parse_front_matter, rewrite_topics, split_labels
+from spine.wiki.chatfile import (FrontMatterError, parse_front_matter, read_front_matter,
+                                 rewrite_topics, split_labels)
 from spine.wiki.pagefile import (Link, PageContent, PageContext, PageData, PageDataError,
                                  content_chars, data_path, dump_page_data, page_path,
                                  parse_page_data, ref_of, render_page, template_headings,
@@ -41,7 +42,8 @@ class PageStatus:
     data's `regenerated`, `reason`, `split_on`, `split_into` and `split_checked` are None (or
     empty) for an own page and a generated one without data. `tokens` is the estimated size of
     a page larger than `split_tokens`, None for any other. `behind` counts the chats that flow
-    into the page but are not yet among its sources."""
+    into the page but are not yet among its sources. `linkable`: the page file exists after the
+    step (an own page, or a generated one written now or before), so it can be linked."""
     topic: str
     title: str
     description: str
@@ -54,11 +56,7 @@ class PageStatus:
     tokens: float | None
     split_checked: int | None
     behind: int
-
-    @property
-    def linkable(self) -> bool:
-        """Whether the page exists after the run: an own page, or a generated one with data."""
-        return self.own or self.regenerated is not None
+    linkable: bool
 
 
 @dataclass
@@ -86,7 +84,8 @@ def update_pages(root: Path, state: WikiState, rules: Rules, page_rules: PageRul
     every generated page (those in `force`, or all for ALL, are rebuilt), split the pages grown
     too large once (then plan every page again on the state read anew, the split pages rebuilt),
     delete the page data (and generated page) of topics without a generated page, and render
-    every page with data from `template`. `writer` and `splitter` make the LLM calls; without
+    every page with data from `template` (but a page whose fold failed in this run, whose page
+    file stays as it was). `writer` and `splitter` make the LLM calls; without
     them a page that needs one fails with "no LLM client". `today` (YYYY-MM-DD) dates a rebuild
     and a split. `progress` gets a line before every LLM call. Returns the report and the state
     after the step (read anew after a split)."""
@@ -109,9 +108,6 @@ class _View:
     data_topics: set[str]
     want: dict[str, dict[str, ChatRecord]]
 
-    def linkable(self, topic: str) -> bool:
-        return topic in self.own or (topic in self.want and topic in self.datas)
-
 
 class _Step:
     """One run of update_pages."""
@@ -126,6 +122,9 @@ class _Step:
         self.report = PagesReport()
         self.done: dict[str, str] = {}     # page -> "new", "folded" or "rebuilt"
         self.failed: set[str] = set()
+        # The pages whose fold failed in this run: their data may hold only the batches done,
+        # so they are not rendered.
+        self.unfinished: set[str] = set()
 
     def run(self, state: WikiState, force) -> tuple[PagesReport, WikiState]:
         view = self._read(state)
@@ -234,6 +233,7 @@ class _Step:
             checkpoint(PageContent.empty(topic), ())
         elif self.writer is None:
             self._fail(topic, "no LLM client")
+            self.unfinished.add(topic)
             return
         else:
             try:
@@ -245,13 +245,17 @@ class _Step:
                                  checkpoint)
             except (PageError, OSError, UnicodeDecodeError) as exc:
                 self._fail(topic, _reason(exc))
+                self.unfinished.add(topic)
                 return
         self.done[topic] = ("new" if action.reason == "new" else
                             "rebuilt" if rebuild else "folded")
 
-    def _source(self, view: _View, topic: str, chat: ChatRecord) -> SourceChat:
-        """The chat as it goes to the LLM: the body fresh from its file, edits and all."""
-        text = (self.root / chat.path).read_bytes().decode("utf-8")
+    def _source(self, view: _View, topic: str, chat: ChatRecord,
+                text: str | None = None) -> SourceChat:
+        """The chat as it goes to the LLM: the body fresh from its file (`text`, else read),
+        edits and all."""
+        if text is None:
+            text = (self.root / chat.path).read_bytes().decode("utf-8")
         return SourceChat(ref_of(chat.path), chat, _body(text),
                           labels_into(chat, topic, view.state.model, frozenset(view.generated)))
 
@@ -286,29 +290,31 @@ class _Step:
         """Ask for groups and move the chats of those that keep their own page: in each chat
         file, the labels that name the page's topic itself become `<topic>/<slug>`. A label that
         brings the chat here through a subtopic without a page stays (keep_split_labels could not
-        recover a sideways move). Every file is read and rewritten in memory before any is
-        written. The topics split into; () when nothing moves."""
+        recover a sideways move). The labels are those of the file as it is now: an earlier split
+        in this run may have rewritten it. Every file is read and rewritten in memory before any
+        is written. The topics split into; () when nothing moves."""
         model = view.state.model
-        chats = [self._source(view, topic, chat) for chat in want.values()]
+        texts = {ref: (self.root / chat.path).read_bytes().decode("utf-8")
+                 for ref, chat in want.items()}
+        chats = [self._source(view, topic, chat, texts[ref]) for ref, chat in want.items()]
         existing = [(sub.id, self._description(view, sub.id))
                     for sub in model.topics.values() if sub.parent == topic]
         self.progress(f"page {topic}: split check ({len(chats)} chats)")
         groups = self.splitter.propose(topic, data.content, chats, existing, self.report.tally)
-        moving = {chat.ref: {label for label in chat.labels
-                             if model.assignments[normalize_label(label)].topic == topic}
-                  for chat in chats}
+        current = {ref: read_front_matter(text)["topics"] for ref, text in texts.items()}
+        # A label an earlier split wrote has no assignment yet; it names another page's subtopic.
+        moving = {ref: {label for label in labels
+                        if (found := model.assignments.get(normalize_label(label))) is not None
+                        and found.topic == topic}
+                  for ref, labels in current.items()}
         groups = {slug: tuple(ref for ref in refs if moving[ref])
                   for slug, refs in groups.items()}
         kept = keep_promotable(topic, groups, want, self.rules, view.state.topics,
                                frozenset(view.generated))
-        texts: dict[str, str] = {}
-        for slug, refs in kept.items():
-            for ref in refs:
-                chat = want[ref]
-                text = (self.root / chat.path).read_bytes().decode("utf-8")
-                texts[chat.path] = rewrite_topics(
-                    text, split_labels(chat.labels, moving[ref], f"{topic}/{slug}"))
-        for path, text in texts.items():
+        rewritten = {want[ref].path: rewrite_topics(
+                         texts[ref], split_labels(current[ref], moving[ref], f"{topic}/{slug}"))
+                     for slug, refs in kept.items() for ref in refs}
+        for path, text in rewritten.items():
             write_file(self.root / path, text)
         return tuple(canonical(f"{topic}/{slug}", view.state.topics) for slug in kept)
 
@@ -339,9 +345,11 @@ class _Step:
     # --- step 6: render ---
 
     def _render(self, view: _View) -> None:
-        """Render every generated page with data and write it if it passes validate_page; an
-        invalid one fails and its old page stays."""
-        rendered = {page_path(topic) for topic in view.generated if topic in view.datas}
+        """Render every generated page with data whose fold did not fail in this run, and write
+        it if it passes validate_page; an invalid one fails and its old page stays. A page links
+        what exists after the step: files on disk and the pages rendered here."""
+        rendered = {page_path(topic) for topic in view.generated
+                    if topic in view.datas and topic not in self.unfinished}
 
         def exists(path: str) -> bool:
             return path in rendered or (self.root / path).is_file()
@@ -351,7 +359,7 @@ class _Step:
                    if (ref := _ref(chat.path)) is not None}
         for topic in view.generated:
             data = view.datas.get(topic)
-            if data is None:
+            if data is None or topic in self.unfinished:
                 continue
             text = render_page(data, self._context(view, topic, exists, records), self.template)
             findings = validate_page(text, headings, exists, page_path(topic))
@@ -369,22 +377,26 @@ class _Step:
         each linked only if it exists after the run."""
         model, topics = view.state.model, view.state.topics
         with_page = frozenset(view.pages)
+
+        def link(other: str, note: str = "") -> Link:
+            path = page_path(other)
+            return Link(self._title(view, other), path if exists(path) else None, note)
+
         entry = topics.entries.get(topic)
         found, findings = resolve_see_also(topic, entry.see_also if entry else (), topics,
                                            with_page, exists)
         self.report.problems.extend(findings)
         see_also = tuple(Link(self._file_title(target), target) if kind == "file"
-                         else self._link(view, target) for kind, target in found)
+                         else link(target) for kind, target in found)
         named = {target for kind, target in found if kind == "page"}
-        near = tuple(self._link(view, other, f"({shared})") for other, shared
+        near = tuple(link(other, f"({shared})") for other, shared
                      in related(topic, model, with_page, self.page_rules, named))
         subpages = tuple(
-            self._link(view, sub, f"{self._description(view, sub)} "
-                                  f"({len(model.topics[sub].chats)})".strip())
+            link(sub, f"{self._description(view, sub)} ({len(model.topics[sub].chats)})".strip())
             for sub in view.pages if model.topics[sub].parent == topic)
         parent = model.topics[topic].parent
         return PageContext(model.topics[topic].status,
-                           self._link(view, parent) if parent else None, see_also, near,
+                           link(parent) if parent else None, see_also, near,
                            subpages, records)
 
     # --- helpers ---
@@ -401,11 +413,8 @@ class _Step:
             split_into=data.split_into if data else (),
             tokens=size if size is not None and size > self.page_rules.split_tokens else None,
             split_checked=data.split_checked if data else None,
-            behind=sum(ref not in sources for ref in view.want.get(topic, {})))
-
-    def _link(self, view: _View, topic: str, note: str = "") -> Link:
-        return Link(self._title(view, topic),
-                    page_path(topic) if view.linkable(topic) else None, note)
+            behind=sum(ref not in sources for ref in view.want.get(topic, {})),
+            linkable=(self.root / page_path(topic)).is_file())
 
     def _title(self, view: _View, topic: str) -> str:
         return self._about(view, topic, "title") or topic

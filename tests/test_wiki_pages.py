@@ -12,6 +12,7 @@ from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, PageContent, data_path, 
                                  page_path, parse_page_data, template_headings, validate_page)
 from spine.wiki.pages import ALL, PageStatus, update_pages
 from spine.wiki.plan import PageRules
+from spine.wiki.report import render_index
 from spine.wiki.state import read_state
 from spine.wiki.synth import LLMTally, PageWriter, Splitter
 from spine.wiki.topics import Rules
@@ -183,11 +184,12 @@ def test_first_run_writes_page_and_data_for_every_promoted_topic(tmp_path):
         "ai/x": PageStatus(topic="ai/x", title="Page ai/x", description="About ai/x.",
                            path="pages/ai/x.md", own=False, regenerated=TODAY, reason="new",
                            split_on=None, split_into=(), tokens=None, split_checked=None,
-                           behind=0),
+                           behind=0, linkable=True),
         "homelab/y": PageStatus(topic="homelab/y", title="Page homelab/y",
                                 description="About homelab/y.", path="pages/homelab/y.md",
                                 own=False, regenerated=TODAY, reason="new", split_on=None,
-                                split_into=(), tokens=None, split_checked=None, behind=0)}
+                                split_into=(), tokens=None, split_checked=None, behind=0,
+                                linkable=True)}
     assert state.model.topics["ai/x"].status == "topic"
 
 
@@ -507,6 +509,37 @@ def test_split_pass_two_rebuilds_only_the_split_page_and_creates_subpages(tmp_pa
         "split", "new", "command"]
 
 
+def test_two_pages_split_in_one_run_keep_both_moves(tmp_path):
+    # s1–s3 are on ai/x and on homelab/y; each page moves them into a subpage of its own.
+    refs = {}
+    for name, day, *topics in (
+            ("a1", "2026-01-01", "ai/x"), ("y1", "2026-01-02", "homelab/y"),
+            ("s1", "2026-01-05", "ai/x", "homelab/y"), ("a2", "2026-01-10", "ai/x"),
+            ("y2", "2026-01-11", "homelab/y"), ("s2", "2026-01-15", "ai/x", "homelab/y"),
+            ("a3", "2026-01-20", "ai/x"), ("y3", "2026-01-21", "homelab/y"),
+            ("s3", "2026-01-25", "ai/x", "homelab/y")):
+        refs[name] = chat(tmp_path, name, day, *topics)
+    shared = [refs["s1"], refs["s2"], refs["s3"]]
+    bot = PageBot(big={"ai/x", "homelab/y"},
+                  splits={"ai/x": {"skills": shared}, "homelab/y": {"tools": shared}})
+    report, state = run(tmp_path, bot, page_rules=SPLIT)
+    assert report.failures == []
+    assert [labels(tmp_path, ref) for ref in shared] == [["ai/x/skills", "homelab/y/tools"]] * 3
+    assert [(kind, topic) for kind, topic, _ in bot.did()] == [
+        ("page", "ai/x"), ("page", "homelab/y"), ("split", "ai/x"), ("split", "homelab/y"),
+        ("page", "ai/x"), ("page", "ai/x/skills"), ("page", "homelab/y"),
+        ("page", "homelab/y/tools")]
+    assert counts(report) == (2, 0, 2, 0, 2)
+    assert list(data(tmp_path, "ai/x").sources) == [refs["a1"], refs["a2"], refs["a3"]]
+    assert list(data(tmp_path, "homelab/y").sources) == [refs["y1"], refs["y2"], refs["y3"]]
+    for topic, sub in (("ai/x", "ai/x/skills"), ("homelab/y", "homelab/y/tools")):
+        saved = data(tmp_path, topic)
+        assert (saved.reason, saved.split_checked, saved.split_into) == ("split", 3, (sub,))
+        assert list(data(tmp_path, sub).sources) == shared
+        assert state.model.topics[sub].status == "topic"
+        assert valid(tmp_path, topic) == [] and valid(tmp_path, sub) == []
+
+
 def test_page_failed_before_the_split_is_not_tried_again_in_the_run(tmp_path):
     _split_wiki(tmp_path)
     chats(tmp_path, "y", "homelab/y")
@@ -572,7 +605,9 @@ def test_failed_rebuild_keeps_the_batches_done_and_continues_as_fold(tmp_path):
     saved = data(tmp_path, "ai/x")
     assert list(saved.sources) == x[:2]
     assert (saved.regenerated, saved.reason, saved.since_regen) == (TODAY, "new", 0)
-    assert report.statuses["ai/x"].behind == 1
+    # The batches done are in the data; the page waits for a run that finishes it.
+    assert not (tmp_path / page_path("ai/x")).exists()
+    assert (report.statuses["ai/x"].behind, report.statuses["ai/x"].linkable) == (1, False)
     bot = PageBot()
     report, _ = run(tmp_path, bot, page_rules=one_each, today=LATER)
     assert bot.did() == [("page", "ai/x", (x[2],))]
@@ -580,6 +615,25 @@ def test_failed_rebuild_keeps_the_batches_done_and_continues_as_fold(tmp_path):
     assert list(saved.sources) == x
     assert (saved.regenerated, saved.reason, saved.since_regen) == (TODAY, "new", 1)
     assert counts(report) == (0, 1, 0, 0, 0)
+    assert valid(tmp_path, "ai/x") == []
+    # A rebuild of the written page that fails after its first batch leaves the page as it was.
+    early = chat(tmp_path, "x0", "2025-12-20", "ai/x")
+    written = (tmp_path / page_path("ai/x")).read_bytes()
+    bot = PageBot(script={"ai/x": [None, RuntimeError("endpoint down")]})
+    report, _ = run(tmp_path, bot, page_rules=one_each, today=LATER)
+    assert bot.did() == [("page", "ai/x", (early,)), ("page", "ai/x", (x[0],))]
+    assert report.failures == [("ai/x", "endpoint down")]
+    assert (tmp_path / page_path("ai/x")).read_bytes() == written
+    assert list(data(tmp_path, "ai/x").sources) == [early]
+    assert (report.statuses["ai/x"].behind, report.statuses["ai/x"].linkable) == (3, True)
+    # The next run folds the rest onto it, and writes the page.
+    bot = PageBot()
+    report, _ = run(tmp_path, bot, page_rules=one_each, today=LATER)
+    assert bot.did() == [("page", "ai/x", (ref,)) for ref in x]
+    saved = data(tmp_path, "ai/x")
+    assert list(saved.sources) == [early, *x]
+    assert (saved.regenerated, saved.reason, saved.since_regen) == (LATER, "late chat", 3)
+    assert "4 Chats · 2025-12-20 – 2026-01-20" in page(tmp_path, "ai/x")
 
 
 # --- rendering ---
@@ -620,6 +674,23 @@ def test_first_run_links_only_pages_that_exist_after_it(tmp_path):
     assert "↑ [Page ai/x](../x.md)" in page(tmp_path, "ai/x/y")
     assert valid(tmp_path, "ai/x") == [] and valid(tmp_path, "ai/x/y") == []
     assert not (tmp_path / page_path("ai/x/z")).exists()
+
+
+def test_failed_page_never_written_is_text_even_with_batches_done(tmp_path):
+    chats(tmp_path, "x", "ai/x")
+    chats(tmp_path, "z", "ai/x/z", ("2026-01-03", "2026-01-12", "2026-01-22"))
+    bot = PageBot(script={"ai/x/z": [None, RuntimeError("endpoint down")]})
+    report, state = run(tmp_path, bot, page_rules=PageRules(batch_tokens=1))
+    assert report.failures == [("ai/x/z", "endpoint down")]
+    assert list(data(tmp_path, "ai/x/z").sources) == ["2026/z1"]
+    assert not (tmp_path / page_path("ai/x/z")).exists()
+    # Its title is known from the batch done, but there is no page to link.
+    assert "\n## Unterthemen\n\n- Page ai/x/z: About ai/x/z. (3)\n" in page(tmp_path, "ai/x")
+    assert valid(tmp_path, "ai/x") == []
+    assert report.statuses["ai/x/z"].linkable is False
+    index = render_index(state.model, state.chats, report.statuses)
+    assert "\n  - ai/x/z · 3 chats · 2026-01-03 – 2026-01-22\n" in index
+    assert "pages/ai/x/z.md" not in index
 
 
 def test_invalid_page_is_a_failure_and_the_old_page_stays(tmp_path):
