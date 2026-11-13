@@ -93,6 +93,31 @@ def update_pages(root: Path, state: WikiState, rules: Rules, page_rules: PageRul
                  chars_per_token, progress).run(state, force)
 
 
+def read_front(root: Path, path: str) -> dict | None:
+    """The front matter of the file `path` (relative to the repo `root`); None without the file.
+    Raises what reading and parse_front_matter raise."""
+    try:
+        text = (Path(root) / path).read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        return None
+    return parse_front_matter(text)
+
+
+def is_own_page(root: Path, topic: str) -> bool:
+    """Whether the page of `topic` in the repo `root` is the user's own, which the page step never
+    touches: `pages/<topic>.md` exists and its front matter has no `synthesized: true`, or
+    cannot be read."""
+    try:
+        return _own(read_front(root, page_path(topic)))
+    except _READ_ERRORS:
+        return True
+
+
+def _own(front: dict | None) -> bool:
+    """Whether a page with the front matter `front` (None: no page) is an own page."""
+    return front is not None and front.get("synthesized") is not True
+
+
 @dataclass
 class _View:
     """The pages of one state of the wiki: every topic with a page, by id; the own pages with
@@ -169,7 +194,7 @@ class _Step:
                     f"spine leaves it alone")
                 own[topic] = {}
                 continue
-            if front is not None and front.get("synthesized") is not True:
+            if _own(front):
                 own[topic] = front
         generated = [topic for topic in pages if topic not in own]
         datas: dict[str, PageData] = {}
@@ -441,13 +466,7 @@ class _Step:
         return title if isinstance(title, str) and title.strip() else path
 
     def _front(self, path: str) -> dict | None:
-        """The front matter of the file `path` (relative to the repo); None without the file.
-        Raises what reading and parse_front_matter raise."""
-        try:
-            text = (self.root / path).read_bytes().decode("utf-8")
-        except FileNotFoundError:
-            return None
-        return parse_front_matter(text)
+        return read_front(self.root, path)
 
     def _save(self, view: _View, data: PageData) -> None:
         write_file(self.root / data_path(data.topic), dump_page_data(data))

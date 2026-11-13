@@ -23,7 +23,7 @@ from spine.wiki.chatfile import (DEFAULT_CHAT_TEMPLATE, ChatFile, FrontMatterErr
                                  render_chat_file, rewrite_topics)
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, SCHEMA_MD, WIKI_SCHEMA, load_page_template,
                                  template_headings)
-from spine.wiki.pages import ALL, PagesReport, update_pages
+from spine.wiki.pages import ALL, PagesReport, is_own_page, update_pages
 from spine.wiki.plan import PageRules, page_topics
 from spine.wiki.repo import check_repo, commit_all, write_file
 from spine.wiki.report import render_index, render_review, render_year_index
@@ -152,19 +152,23 @@ class WikiSink:
         """Rebuild the pages of `topics` from all their chats (None: every generated page), then
         finish the run as `finish` does. Each topic is normalised like a label and follows
         topics.toml (canonical). Raises ValueError, before any LLM call or write, on a topic
-        without a page."""
+        without a page and on one whose page is the user's own (pages.is_own_page)."""
         if topics is None:
             return self._finish(ALL)
         if isinstance(topics, str):
             raise TypeError("topics must be a sequence of topics, not one string")
         try:
-            state = read_state(check_repo(self.repo), self.rules, self._day())
+            root = check_repo(self.repo)
+            state = read_state(root, self.rules, self._day())
             pages = set(page_topics(state.model))
             force: list[str] = []
             for topic in topics:
                 found = canonical(normalize_label(topic), state.topics)
                 if found not in pages:
                     raise ValueError(f"{topic!r} has no page (only promoted topics have one)")
+                if is_own_page(root, found):
+                    raise ValueError(f"{topic!r} has an own page (no synthesized: true); spine "
+                                     f"does not regenerate it")
                 force.append(found)
         except BaseException:
             self._reset()

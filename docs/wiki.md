@@ -316,8 +316,10 @@ without an LLM call; the edit flows in when the page is next rebuilt — at once
 **Hand edits to a generated page are lost on the next run**: spine renders it anew every time.
 Your own pages belong in `notes/`, which spine never touches; link them from a topic page with
 `see_also`. A page under `pages/` without `synthesized: true` in its front matter is yours as
-well and never touched, but spine then writes no page for that topic: its chats flow into the
+well and never touched (a front matter that cannot be read counts as yours, too, and is listed
+under "Page problems"), but spine then writes no page for that topic: its chats flow into the
 nearest generated page above it, and the index and the parent page still link yours.
+`spine wiki regen` refuses such a topic.
 
 `see_also` entries in `topics.toml` join "Hängt zusammen mit" after the parent: an entry ending
 in `.md` is a file relative to the repo (`notes/hindsight-setup.md`), any other a topic with a
@@ -361,7 +363,10 @@ rc 2. The run log records them as the command `wiki`.
 - **`regen TOPIC …`** rebuilds the pages of the topics named (written like a label; an alias in
   `topics.toml` works) from all their chats; `--all` rebuilds every generated page. Name topics
   or pass `--all`, not both. A topic without a page (unknown, or a candidate) is an error before
-  any call: `wiki regen: 'ai/x' has no page (only promoted topics have one)`.
+  any call: `wiki regen: 'ai/x' has no page (only promoted topics have one)`. So is a topic whose
+  page is your own (no `synthesized: true`, or a front matter that cannot be read):
+  `wiki regen: 'ai/x' has an own page (no synthesized: true); spine does not regenerate it`.
+  `--all` rebuilds the generated pages only.
 - **`relabel`** gives every chat file the labels of its stored enrichment, and only where that
   enrichment is current for the file (the same content fingerprint and the current
   `ENRICH_VERSION`); the others are skipped. Only the `topics` line changes, and the labels a

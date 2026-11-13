@@ -614,6 +614,34 @@ def test_regenerate_unknown_topic_is_an_error_before_any_call(wiki):
     assert (wiki.files(), wiki.head()) == (before, head)
 
 
+def test_regenerate_refuses_a_topic_with_an_own_page(wiki):
+    """A page without `synthesized: true`, or whose front matter cannot be read, is the user's:
+    naming its topic is an error before any LLM call or write, also next to a generated page
+    (the order of the topics does not matter)."""
+    base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
+    wiki.enrich(base, "ai/x")
+    wiki.enrich(lora, "ai/y")
+    b, l = wiki.ref(base), wiki.ref(lora)
+    wiki.use(FakeChatClient([page_reply("ai/x", b), page_reply("ai/y", l)]), rules=PROMOTE)
+    wiki.runner.sync()
+    own = wiki.repo / page_path("ai/y")
+    llm = FakeChatClient([])
+    wiki.use(llm, rules=PROMOTE)
+    for text in ('---\ntype: "topic"\ntitle: "Mine"\n---\n\n# Mine\n',
+                 '---\ntype: "topic"\nsynthesized: false\n---\n# Mine\n',
+                 "no front matter\n"):
+        own.write_text(text, encoding="utf-8")
+        git(wiki.repo, "commit", "-q", "-am", "my page")
+        before, head = wiki.files(), wiki.head()
+        for topics in (["ai/y"], ["ai/x", "AI/Y"]):          # named as given
+            with pytest.raises(ValueError) as exc:
+                wiki.sink.regenerate(topics)
+            assert str(exc.value) == (f"{topics[-1]!r} has an own page (no synthesized: true); "
+                                      f"spine does not regenerate it")
+        assert llm.calls == []
+        assert (wiki.files(), wiki.head()) == (before, head)
+
+
 def test_regenerate_follows_topics_toml_and_all_rebuilds_every_page(wiki):
     base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
     wiki.enrich(base, "ai/x")
