@@ -16,17 +16,19 @@ _WIKI_PREPARED = {"chat_template": "chat_template_text", "page_template": "page_
                   "forge": "wiki_forge", "token": "wiki_token",
                   "token_source": "wiki_token_source", "branch": "wiki_branch",
                   "mode": "wiki_mode", "name": "wiki_name",
-                  "maintain_pages": "wiki_maintain_pages"}
+                  "maintain_pages": "wiki_maintain_pages", "home": "wiki_home",
+                  "author": "author"}
 
 
 def _build_wiki(args):
     """The WikiSink of a resolved wiki [[sink]]: `args.repo`, the thresholds `args.wiki_rules`
     and `args.page_rules`, and what the CLI sets before a sync, `spine wiki` or `spine delete`:
     the forge with its token and settings, the enrichment lookup, the checked templates and
-    prompts, the LLM client with its language and token estimate, and the progress callback
-    (_WIKI_PREPARED). Without them the sink's defaults hold: a local wiki, the shipped files, no
-    enrichment and no LLM client. Imported here, not at the top: spine.sink.wiki imports
-    spine.wiki, which imports spine.enrich, which imports this package."""
+    prompts, the LLM client with its language and token estimate, the progress callback, the
+    home wiki's working copy (another wiki copies from it) and the author of a `with_author` wiki
+    (_WIKI_PREPARED). Without them the sink's defaults hold: a local home wiki, the shipped files,
+    no enrichment, no LLM client and no author. Imported here, not at the top: spine.sink.wiki
+    imports spine.wiki, which imports spine.enrich, which imports this package."""
     from spine.sink.wiki import WikiSink
     from spine.wiki.plan import PageRules
     from spine.wiki.topics import Rules
@@ -51,7 +53,7 @@ SINK_BUILDERS = {
 
 # The providers whose builder hands the instance's author to the sink (`with_author = true`);
 # the CLI refuses `with_author` on any other provider rather than send the documents nameless.
-AUTHOR_PROVIDERS = frozenset({"hindsight"})
+AUTHOR_PROVIDERS = frozenset({"hindsight", "wiki"})
 
 __all__ = ["Sink", "SinkDocument", "FakeSink", "CursorStore", "SinkRunner",
            "SyncSummary", "HindsightSink", "RadarSink", "render_branch", "SINK_BUILDERS",

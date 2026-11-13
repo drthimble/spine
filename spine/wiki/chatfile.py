@@ -5,7 +5,8 @@ the front matter back is tolerant of YAML-style hand edits; for a chat file it c
 topic model relies on, so a broken file is reported, never half read. Splitting a page changes the
 labels of its chats: only the `topics` line is rewritten (rewrite_topics, split_labels), and a
 chat file written anew or relabeled from its enrichment (relabel_chats) keeps the labels a split
-gave it (keep_split_labels)."""
+gave it (keep_split_labels). Another wiki copies the chat file of the home wiki (find_chat_file),
+with its own author line (set_author) and the labels of the enrichment (chat_labels)."""
 from __future__ import annotations
 
 import json
@@ -27,9 +28,10 @@ DEFAULT_CHAT_TEMPLATE = Path(__file__).parent / "templates" / "chat.md"
 # The placeholders of a chat template, in the order of the shipped one; $summary is required.
 _PLACEHOLDERS = ("title", "source", "chat_date", "summary", "decisions", "state_changes",
                  "rejected", "open_questions", "hard_facts")
-# The keys a chat file must have; those besides `topics` (and `title`, if present) are strings.
+# The keys a chat file must have; those besides `topics` (and `title` and `author`, if present)
+# are strings.
 _REQUIRED = ("chat_id", "chat_date", "content_fingerprint", "topics")
-_STRINGS = ("chat_id", "chat_date", "content_fingerprint", "title")
+_STRINGS = ("chat_id", "chat_date", "content_fingerprint", "title", "author")
 # An empty list in the body.
 _NONE = "—"
 
@@ -106,7 +108,7 @@ def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatF
     source = events[0].source
     front = {"type": "chat", "chat_id": e.document_id, "source": source, "title": e.title,
              "chat_date": e.chat_date, "content_fingerprint": e.content_fp,
-             "areas": list(e.areas), "topics": _labels(e)}
+             "areas": list(e.areas), "topics": chat_labels(e)}
     head = "".join(f"{key}: {json.dumps(value, ensure_ascii=False)}\n"
                    for key, value in front.items())
     body = Template(template).substitute(
@@ -149,14 +151,35 @@ def rewrite_topics(text: str, labels: Sequence[str]) -> str:
     without a `topics` line."""
     if "topics" not in parse_front_matter(text):
         raise FrontMatterError("topics: missing")
-    line = f"topics: {json.dumps(list(labels), ensure_ascii=False)}"
-    lines, end = _front_matter(text)
-    for i in range(1, end):
-        # A comment's key starts with `#`, so it is never `topics`.
-        key, sep, _ = lines[i].partition(":")
-        if sep and key.strip() == "topics":
-            lines[i] = line + ("\r" if lines[i].endswith("\r") else "")
-    return "\n".join(lines)
+    return _set_key(text, "topics", list(labels))
+
+
+def set_author(text: str, author: str) -> str:
+    """`text` (a file with front matter) with the front matter line `author: <author as JSON>`:
+    every `author` line there is rewritten (as rewrite_topics rewrites `topics`), and without
+    one, the line is added as the last before the closing `---`, ending as the front matter's
+    lines do (CRLF after a first line `---` with CRLF). Every other byte stays, CRLF included;
+    read the file with `read_bytes().decode()`. Raises FrontMatterError on what
+    parse_front_matter refuses, a missing front matter too."""
+    parse_front_matter(text)
+    return _set_key(text, "author", author)
+
+
+def find_chat_file(repo: Path, document_id: str, first_ts: str) -> tuple[str, str] | None:
+    """The chat file of `document_id` in the wiki at `repo`: of the chat's names (chat_paths of
+    `first_ts`, the chat's oldest event), in their order, the first file whose front matter has
+    `chat_id` `document_id`, as (its path relative to the repo with `/`, its text); None without
+    one. A file is read as bytes and decoded as UTF-8, so CRLF stays. A file under one of the
+    names that cannot be read raises (FrontMatterError, OSError, UnicodeDecodeError) before a
+    later name is tried: it may be the chat's own (as in WikiSink.upsert)."""
+    for name in chat_paths(document_id, first_ts):
+        file = Path(repo) / name
+        if not file.exists():
+            continue
+        text = file.read_bytes().decode("utf-8")
+        if read_front_matter(text)["chat_id"] == document_id:
+            return name, text
+    return None
 
 
 def split_labels(labels: Sequence[str], replaced: Collection[str], new: str) -> list[str]:
@@ -230,7 +253,7 @@ def relabel_chats(root: Path, enrichment_of: Callable[[str], Enrichment | None],
         if e is None or e.content_fp != chat.content_fp or e.enrich_version != ENRICH_VERSION:
             counts["skipped"] += 1
             continue
-        labels = keep_split_labels(_labels(e), chat.labels, topic_of)
+        labels = keep_split_labels(chat_labels(e), chat.labels, topic_of)
         if labels == list(chat.labels):
             counts["unchanged"] += 1
             continue
@@ -243,8 +266,8 @@ def relabel_chats(root: Path, enrichment_of: Callable[[str], Enrichment | None],
 def read_front_matter(text: str) -> dict:
     """The front matter of a chat file, read by parse_front_matter and checked. Raises
     FrontMatterError, naming the line, key or label, on what parse_front_matter refuses, a
-    missing `chat_id`, `chat_date`, `content_fingerprint` or `topics`, one of these (or
-    `title`) that is no string, a `chat_date` whose first 10 characters are no ISO date (the
+    missing `chat_id`, `chat_date`, `content_fingerprint` or `topics`, one of these (or `title`
+    or `author`) that is no string, a `chat_date` whose first 10 characters are no ISO date (the
     topic model counts days between chat dates), `topics` that is no list of strings, or a label
     that does not normalise to a topic path."""
     front = parse_front_matter(text)
@@ -306,11 +329,31 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
     return records, unreadable
 
 
-def _labels(e: Enrichment) -> list[str]:
-    """The raw topic labels of `e`, the primary ones first."""
+def chat_labels(e: Enrichment) -> list[str]:
+    """The raw topic labels of `e`, the primary ones first: the `topics` of its chat file, as
+    render_chat_file writes them."""
     topics = e.result["topics"]
     return ([t["raw"] for t in topics if t["role"] == "primary"]
             + [t["raw"] for t in topics if t["role"] != "primary"])
+
+
+def _set_key(text: str, key: str, value) -> str:
+    """`text` with each front matter line of `key` made `key: <value as JSON>` (its line end
+    kept), or, without one, that line added as the last before the closing `---`, with the line
+    end of the opening `---`. Every other byte stays. Raises FrontMatterError without a front
+    matter."""
+    line = f"{key}: {json.dumps(value, ensure_ascii=False)}"
+    lines, end = _front_matter(text)
+    found = False
+    for i in range(1, end):
+        # A comment's key starts with `#`, so it is never `key`.
+        name, sep, _ = lines[i].partition(":")
+        if sep and name.strip() == key:
+            lines[i] = line + ("\r" if lines[i].endswith("\r") else "")
+            found = True
+    if not found:
+        lines.insert(end, line + ("\r" if lines[0].endswith("\r") else ""))
+    return "\n".join(lines)
 
 
 def _front_matter(text: str) -> tuple[list[str], int]:

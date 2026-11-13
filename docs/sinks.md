@@ -75,9 +75,11 @@ approval    = "manual"        # only approved chats reach this bank
 with_author = true            # context: Conversation between Ada Example ("User") and an AI assistant: <title>
 ```
 
-`with_author = true` needs the top-level `author` and works with `provider = "hindsight"` only
-(anywhere else it is an error, rc 2); it replaces only the document's `context`, the transcript
-stays `User:`/`Assistant:`. Sinks without `with_author` ignore `author`.
+`with_author = true` needs the top-level `author` and works with `provider = "hindsight"` and
+`provider = "wiki"` only (anywhere else it is an error, rc 2). On Hindsight it replaces only the
+document's `context`, the transcript stays `User:`/`Assistant:`; a wiki sets the line
+`author: "<author>"` in the front matter of every chat file it writes. Sinks without
+`with_author` ignore `author`.
 
 The workflow:
 

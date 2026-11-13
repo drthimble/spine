@@ -1,6 +1,7 @@
 # spine/sink/runner.py
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
@@ -14,6 +15,16 @@ from spine.sink.render import render_branch
 
 # progress(index, total, document_id, n_items_for_this_conversation)
 ProgressFn = Callable[[int, int, str, int], None]
+
+# sync's warning when chats wait and none was delivered, one per thing they wait for (the
+# Precondition's name); {n} is the number of chats waiting for it.
+_WAITING = {
+    "enrichment": "{n} conversation(s) wait for a current enrichment and none were pushed — run "
+                  "`spine enrich` (or `run --enrich`).",
+    "home wiki": "{n} conversation(s) wait for the home wiki (no chat file there for their "
+                 "current state): run `spine sync` with the home wiki first.",
+}
+_WAITING_OTHER = "{n} conversation(s) wait for {name!r} and none were pushed."
 
 
 @dataclass
@@ -41,7 +52,8 @@ class SinkRunner:
                  areas_of: Callable[[str], tuple[str, ...]] | None = None,
                  preconditions: Sequence[Precondition] = (),
                  tags_filter: tuple[str, ...] = (), include_untagged: bool = False,
-                 approvals: ApprovalGate | None = None):
+                 approvals: ApprovalGate | None = None,
+                 delivery_preconditions: Sequence[Precondition] = ()):
         self.log = log
         self.cursor = cursor
         self.sink = sink
@@ -52,18 +64,22 @@ class SinkRunner:
         # Gate: a document reaches the sink only once every precondition is ready (the CLI
         # wires them from the sink type's requires/uses and its tags filter).
         self.preconditions = tuple(preconditions)
+        # Checked past the tags filter (a chat the filter routes elsewhere never waits for them),
+        # before the approval: what a delivery needs besides (another wiki: the home wiki's file).
+        self.delivery_preconditions = tuple(delivery_preconditions)
         self.tags_filter = tags_filter                 # [[sink]] tags include-filter ((): no filter)
         self.include_untagged = include_untagged        # with a filter: also push untagged docs
         self.approvals = approvals                      # approval = "manual" (None: "auto")
 
     def gate(self, document_id: str) -> tuple[str, tuple[str, ...]]:
         """What sync does with this chat, as (verdict, tags). The first check that applies wins:
-        "deleted" (on the delete list), "deferred" (a precondition is not ready), "excluded" (the
-        tags filter routes it elsewhere), "unapproved" (approval = "manual" and no approval for
-        its current content), else "deliver". The approval comes last, so "unapproved" means
+        "deleted" (on the delete list), "deferred" (one of `preconditions` is not ready),
+        "excluded" (the tags filter routes it elsewhere), "deferred" (one of
+        `delivery_preconditions` is not ready), "unapproved" (approval = "manual" and no approval
+        for its current content), else "deliver". The approval comes last, so "unapproved" means
         exactly: would be delivered once approved. `tags` are the ones a delivery carries: the
         chat's areas, read with `areas_of` (empty without it, and while the chat is deleted or
-        deferred: its areas are not read then)."""
+        waits for one of `preconditions`: its areas are not read then)."""
         if self.log.is_deleted(document_id):
             return "deleted", ()
         if not all(p.ready(document_id) for p in self.preconditions):
@@ -74,9 +90,17 @@ class SinkRunner:
         # a filter with EnrichmentCurrent, so these areas come from a current enrichment.
         if self.tags_filter and not self._matches(tags):
             return "excluded", tags
+        if not all(p.ready(document_id) for p in self.delivery_preconditions):
+            return "deferred", tags
         if self.approvals is not None and not self.approvals.approved(document_id):
             return "unapproved", tags
         return "deliver", tags
+
+    def waiting_for(self, document_id: str) -> list[str]:
+        """The names of the preconditions, of both lists in their order, that are not ready for
+        this chat ([] when none): what a deferred chat waits for."""
+        return [p.name for p in (*self.preconditions, *self.delivery_preconditions)
+                if not p.ready(document_id)]
 
     def documents(self, document_id: str, tags: tuple[str, ...]) -> list:
         """What `upsert` receives for this chat, one item per branch. A sink that needs another
@@ -114,6 +138,7 @@ class SinkRunner:
             touched.discard(document_id)
         ordered = sorted(touched, key=lambda d: (d.split(":", 1)[0] in self.async_sources, d))
         summary = SyncSummary(n_new_events=len(new_events), n_conversations=len(ordered))
+        deferred: list[str] = []
         for i, document_id in enumerate(ordered, start=1):
             # Read the events BEFORE the gate checks them and deliver exactly these: the log is
             # append-only, so they are a prefix of what the checks saw. Turns ingested meanwhile
@@ -128,11 +153,13 @@ class SinkRunner:
                 self.cursor.failures_remove(self.sink_name, ns, document_id)
             elif verdict == "deferred":
                 # Hold a document back until every precondition is ready (its enrichment is
-                # current). Pushing it early would be final — the cursor advances unconditionally
-                # and an enrichment appends no events, so an incremental sync never revisits it.
-                # So a deferred document waits on the retry list, revisited every run.
+                # current; for another wiki, the home wiki has its file). Pushing it early would
+                # be final — the cursor advances unconditionally and an enrichment appends no
+                # events, so an incremental sync never revisits it. So a deferred document waits
+                # on the retry list, revisited every run.
                 self.cursor.failures_add(self.sink_name, ns, document_id)
                 summary.n_deferred += 1
+                deferred.append(document_id)
             elif verdict == "excluded":
                 # An excluded document belongs to the catch-all / another run; it will never
                 # match here, so drop it from the retry list (resolved for THIS bank, not pending).
@@ -181,10 +208,18 @@ class SinkRunner:
                 if isinstance(details, dict):
                     summary.finish_details = details
         if summary.n_deferred and summary.n_items == 0:
-            summary.warnings.append(
-                f"{summary.n_deferred} conversation(s) wait for a current enrichment and none "
-                f"were pushed — run `spine enrich` (or `run --enrich`).")
+            summary.warnings.extend(self._waiting_warnings(deferred))
         return summary
+
+    def _waiting_warnings(self, deferred: list[str]) -> list[str]:
+        """One warning per thing the `deferred` chats wait for (waiting_for, asked again now), in
+        the order of the preconditions, with the number of chats waiting for it: a chat that
+        waits for two things counts for both."""
+        counts = Counter(name for document_id in deferred
+                         for name in set(self.waiting_for(document_id)))
+        names = [p.name for p in (*self.preconditions, *self.delivery_preconditions)]
+        return [_WAITING.get(name, _WAITING_OTHER).format(n=counts[name], name=name)
+                for name in dict.fromkeys(names) if counts[name]]
 
     def _matches(self, tags: tuple[str, ...]) -> bool:
         """Routing match: any overlap with the include-filter, or (include_untagged) no areas."""

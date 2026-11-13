@@ -154,7 +154,7 @@ SINK_BUILDERS = {
     "wiki":      _build_wiki,      # imports spine.sink.wiki inside, to avoid an import cycle
     "honcho":    lambda args: HonchoSink(args.base_url, ...),
 }
-AUTHOR_PROVIDERS = frozenset({"hindsight"})
+AUTHOR_PROVIDERS = frozenset({"hindsight", "wiki"})
 ```
 
 `args.author` is the top-level `author` for a `[[sink]]` with `with_author = true`, else `None`.

@@ -1208,17 +1208,17 @@ def test_cli_with_author_on_a_radar_sink_is_an_error(tmp_path, capsys):
     capsys.readouterr()
     assert main(["sync", "--config", str(radar)]) == 2
     assert capsys.readouterr().out.splitlines() == [
-        "sync: sink 'news': with_author is only supported by provider(s): hindsight"]
+        "sync: sink 'news': with_author is only supported by provider(s): hindsight, wiki"]
     (r,) = _runs(db)
     assert r.details["sinks"]["news"] == {
-        "error": "sync: sink 'news': with_author is only supported by provider(s): hindsight"}
+        "error": "sync: sink 'news': with_author is only supported by provider(s): hindsight, wiki"}
 
     team = _toml(tmp_path, head + '[[sink]]\nname = "team"\n'
                                   'base_url = "http://x"\nbank = "team"\nwith_author = true\n',
                  name="team.toml")
     assert main(["sync", "--config", str(team), "--provider", "radar"]) == 2
     assert capsys.readouterr().out.splitlines() == [
-        "sync: sink 'team': with_author is only supported by provider(s): hindsight"]
+        "sync: sink 'team': with_author is only supported by provider(s): hindsight, wiki"]
 
 
 def test_cli_with_author_hands_the_instance_author_to_the_builder(tmp_path, monkeypatch):

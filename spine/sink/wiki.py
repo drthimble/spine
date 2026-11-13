@@ -7,7 +7,8 @@ the chat files the labels of their enrichment, and `delete` removes a chat's fil
 (§5.5.4), `pull` brings its branch in before a run and every commit is published to it, pushed
 or as a pull request (spine/wiki/remote.py, spine/wiki/forge.py). With `maintain_pages` false
 the sink writes and commits the chat files only: the pages and the derived files are another
-instance's.
+instance's. Another wiki than the home wiki (§5.5.5, `home`) copies its chat files from the home
+wiki's working copy instead of rendering them, and waits for them there (HomeWikiCurrent).
 
 spine.sink does not import this module (spine.enrich imports spine.sink, and this module imports
 spine.wiki, which imports spine.enrich): import it as `spine.sink.wiki`. From spine.enrich it
@@ -16,16 +17,18 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Sequence
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 
 from spine.enrich.llm import ChatClient
 from spine.enrich.store import Enrichment
+from spine.log import EventLog, content_fingerprint
 from spine.schema import Event
-from spine.wiki.chatfile import (DEFAULT_CHAT_TEMPLATE, ChatFile, FrontMatterError,
-                                 chat_paths, keep_split_labels, load_chat_template,
-                                 parse_front_matter, read_front_matter, relabel_chats,
-                                 render_chat_file, rewrite_topics)
+from spine.wiki.chatfile import (DEFAULT_CHAT_TEMPLATE, ChatFile, FrontMatterError, chat_labels,
+                                 chat_paths, find_chat_file, keep_split_labels,
+                                 load_chat_template, parse_front_matter, read_front_matter,
+                                 relabel_chats, render_chat_file, rewrite_topics, set_author)
 from spine.wiki.forge import Forge, ForgeError
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, SCHEMA_MD, WIKI_SCHEMA, load_page_template,
                                  template_headings)
@@ -92,7 +95,12 @@ class WikiSink:
     With `maintain_pages` false another instance maintains the pages: `finish` commits the chat
     files and publishes, and touches nothing else (no topics.toml read, no page, derived file or
     LLM call); `regenerate` and `relabel` are a ValueError. `upsert` still keeps the labels a
-    split gave a chat file, from the state that instance commits."""
+    split gave a chat file, from the state that instance commits.
+
+    `home` is the working copy of the home wiki (§5.5.5); None means this wiki is the home wiki.
+    With it, `render_chat` copies the chat file from there instead of rendering it (the chat
+    template is not used). `author` (`with_author`) is set in every chat file this wiki writes;
+    without it, a copy keeps the home file's `author` line as it is."""
     requires = frozenset({"summary", "topics"})
 
     def __init__(self, repo: str | Path, *,
@@ -106,7 +114,8 @@ class WikiSink:
                  progress: Callable[[str], None] | None = None,
                  forge: Forge | None = None, token: str | None = None,
                  token_source: str = "", branch: str = "main", mode: str = "direct_write",
-                 name: str = "wiki", maintain_pages: bool = True) -> None:
+                 name: str = "wiki", maintain_pages: bool = True,
+                 home: str | Path | None = None, author: str | None = None) -> None:
         if mode not in _MODES:
             raise ValueError(f'mode must be "direct_write" or "pr_only", not {mode!r}')
         if mode == "pr_only" and forge is None:
@@ -140,6 +149,8 @@ class WikiSink:
         self._mode = mode
         self._name = name
         self._maintain_pages = maintain_pages
+        self.home = Path(home) if home is not None else None
+        self._author = author
         # (edit_url, history_url) of a path on `branch`, as pages and review.md link it.
         self._links = None if forge is None else (
             partial(forge.edit_url, branch), partial(forge.history_url, branch))
@@ -219,15 +230,54 @@ class WikiSink:
 
     def render_chat(self, document_id: str, events: list[Event],
                     tags: tuple[str, ...] = ()) -> list[ChatFile]:
-        """The chat file of the chat, from its stored enrichment; [] without events. `tags` are
-        not used: the areas come from the enrichment. Raises RuntimeError without an enrichment
-        (the runner counts the chat as failed and retries it)."""
+        """The chat file of the chat, from its stored enrichment, with the `author` line when the
+        wiki has an author (set_author); [] without events. `tags` are not used: the areas come
+        from the enrichment. With `home` the chat file is copied from the home wiki (_copy).
+        Raises RuntimeError without an enrichment (the runner counts the chat as failed and
+        retries it)."""
         if not events:
             return []
+        if self.home is not None:
+            return [self._copy(document_id, events)]
+        item = render_chat_file(self._enrichment(document_id), events, self._template)
+        if self._author is not None:
+            item = replace(item, text=set_author(item.text, self._author))
+        return [item]
+
+    def _copy(self, document_id: str, events: list[Event]) -> ChatFile:
+        """The chat file of the chat, copied from the home wiki: the home wiki's file of the chat
+        (find_chat_file) as it is, hand edits and line ends included, with the `topics` line of
+        this wiki's labels (chat_labels of the stored enrichment: labels belong to each wiki)
+        and the wiki's own `author` line, if it has an author (else the file's line stays as it
+        is). Its names are the chat's (chat_paths), not the home file's. Raises RuntimeError when
+        the home wiki has no file of the chat, cannot read one under its names, or has one of an
+        older state of the chat (another content fingerprint than `events`), and without an
+        enrichment."""
+        first_ts = min(event.ts for event in events)
+        content_fp = content_fingerprint([event.id for event in events])
+        try:
+            found = find_chat_file(self.home, document_id, first_ts)
+            front = None if found is None else read_front_matter(found[1])
+        except _READ_ERRORS as exc:
+            raise RuntimeError(
+                f"{document_id}: the home wiki's chat file cannot be read ({exc})") from exc
+        if found is None:
+            raise RuntimeError(f"{document_id}: no chat file in the home wiki yet")
+        if front["content_fingerprint"] != content_fp:
+            raise RuntimeError(
+                f"{document_id}: the home wiki's chat file is of an older state of the chat")
+        text = rewrite_topics(found[1], chat_labels(self._enrichment(document_id)))
+        if self._author is not None:
+            text = set_author(text, self._author)
+        path, *fallbacks = chat_paths(document_id, first_ts)
+        return ChatFile(path, document_id, content_fp, text, tuple(fallbacks))
+
+    def _enrichment(self, document_id: str) -> Enrichment:
+        """The chat's stored enrichment; RuntimeError without one."""
         enrichment = self._enrichment_of(document_id)
         if enrichment is None:
             raise RuntimeError(f"{document_id}: no enrichment to write")
-        return [render_chat_file(enrichment, events, self._template)]
+        return enrichment
 
     def upsert(self, item: ChatFile, *, async_: bool = False) -> None:
         """Write the chat file unless it is there for the same content. Its names (`path`, then
@@ -532,6 +582,32 @@ class WikiSink:
         self._counts = {"new": 0, "rewritten": 0, "unchanged": 0}
         self._today_of_run: str | None = None
         self._topic_of: Callable[[str], str] | None = None
+
+
+class HomeWikiCurrent:
+    """A precondition of another wiki (a WikiSink with `home`, §5.5.5): the home wiki at `home`
+    has the chat's file for the chat as it is now. Ready exactly when find_chat_file finds a
+    file of the chat under its names (chat_paths of its oldest event), the file can be read, and
+    its content fingerprint is the chat's current one. An unreadable file is not ready, never an
+    exception: the chat waits, and render_chat names the reason."""
+    name = "home wiki"
+
+    def __init__(self, log: EventLog, home: Path) -> None:
+        self.log = log
+        self.home = Path(home)
+
+    def ready(self, document_id: str) -> bool:
+        events = self.log.events_for_document(document_id)
+        if not events:
+            return False
+        try:
+            found = find_chat_file(self.home, document_id, min(event.ts for event in events))
+            if found is None:
+                return False
+            front = read_front_matter(found[1])
+        except _READ_ERRORS:
+            return False
+        return front["content_fingerprint"] == content_fingerprint([event.id for event in events])
 
 
 def _topic_of(state: WikiState) -> Callable[[str], str]:

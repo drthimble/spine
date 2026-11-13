@@ -102,7 +102,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # the bank would get), `spine approve ID… --sink team` lets the next sync deliver them, and
 # `spine reject ID… --sink team` keeps them out and removes them from this bank. Approvals are not
 # part of `spine export`. `with_author = true` needs the top-level `author` above and works with
-# provider = "hindsight" only (anywhere else it is an error).
+# provider = "hindsight" and provider = "wiki" only (anywhere else it is an error).
 # [[sink]]
 # name        = "team"
 # provider    = "hindsight"

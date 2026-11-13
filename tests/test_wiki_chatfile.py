@@ -11,13 +11,16 @@ from spine.wiki.chatfile import (
     ChatFile,
     ChatTemplateError,
     FrontMatterError,
+    chat_labels,
     chat_path,
     chat_paths,
+    find_chat_file,
     load_chat_template,
     parse_front_matter,
     read_front_matter,
     render_chat_file,
     scan_chats,
+    set_author,
 )
 from spine.wiki.topics import ChatRecord
 from tests.enrich_helpers import put_enrichment
@@ -126,6 +129,7 @@ def test_primary_topics_come_first(tmp_path):
     enrichment = dataclasses.replace(enrichment, result={**enrichment.result, "topics": topics})
     fm = read_front_matter(render_chat_file(enrichment, events, _default()).text)
     assert fm["topics"] == ["ai/a", "ai/d", "ai/b", "homelab/c"]
+    assert chat_labels(enrichment) == fm["topics"]
 
 
 def test_body_lines_and_empty_lists(tmp_path):
@@ -425,3 +429,77 @@ def test_scan_keeps_the_first_file_of_a_chat_id(tmp_path):
     assert unreadable[1:] == [("chats/2026/b.md", "duplicate chat_id of chats/2025/a.md"),
                               ("chats/2026/c.md", "duplicate chat_id of chats/2025/a.md")]
     assert unreadable[0][0] == "chats/2024/broken.md"
+
+
+TS = "2026-06-06T00:00:00+00:00"
+
+
+def test_find_chat_file_by_name_and_chat_id(tmp_path):
+    short, longer, full = chat_paths(DOC, TS)
+    assert find_chat_file(tmp_path, DOC, TS) is None                  # no file at all
+    (tmp_path / short).parent.mkdir(parents=True)
+    (tmp_path / short).write_text(
+        _front_matter(**{**GOOD, "chat_id": '"perplexity:other"'}), encoding="utf-8")
+    assert find_chat_file(tmp_path, DOC, TS) is None                  # another chat's only
+    # The chat's file under the 12-character name; read as bytes, so CRLF stays.
+    own = _front_matter(**{**GOOD, "chat_id": f'"{DOC}"'}).replace("\n", "\r\n")
+    (tmp_path / longer).write_bytes(own.encode("utf-8"))
+    assert find_chat_file(tmp_path, DOC, TS) == (longer, own)
+    # The names are tried in order: the first file of the chat wins.
+    (tmp_path / full).write_bytes(own.encode("utf-8") + b"later\r\n")
+    assert find_chat_file(tmp_path, DOC, TS) == (longer, own)
+    (tmp_path / longer).unlink()
+    assert find_chat_file(tmp_path, DOC, TS) == (full, own + "later\r\n")
+    # Another year folder holds none of the chat's names.
+    assert find_chat_file(tmp_path, DOC, "2025-12-31T00:00:00+00:00") is None
+
+
+def test_find_chat_file_raises_on_an_unreadable_name(tmp_path):
+    """An unreadable file under an earlier name may be the chat's own: it raises before the
+    chat's file under a later name is found (as WikiSink.upsert does)."""
+    short, longer, _ = chat_paths(DOC, TS)
+    (tmp_path / longer).parent.mkdir(parents=True)
+    (tmp_path / longer).write_text(_front_matter(**{**GOOD, "chat_id": f'"{DOC}"'}),
+                                   encoding="utf-8")
+    (tmp_path / short).write_text("no front matter here\n", encoding="utf-8")
+    with pytest.raises(FrontMatterError, match="no front matter"):
+        find_chat_file(tmp_path, DOC, TS)
+    (tmp_path / short).write_bytes(b"---\nchat_id: \xff\n---\n")
+    with pytest.raises(UnicodeDecodeError):
+        find_chat_file(tmp_path, DOC, TS)
+    (tmp_path / short).unlink()
+    (tmp_path / short).mkdir()
+    with pytest.raises(OSError):
+        find_chat_file(tmp_path, DOC, TS)
+
+
+def test_set_author_adds_or_replaces_and_keeps_bytes():
+    # A hand-edited file with CRLF line ends: the line is added before the closing `---`, with
+    # the front matter's line end; an `author:` in the body is not the front matter's.
+    crlf = ('---\r\ntype: "chat"\r\n# a comment\r\ntopics: [ai/x]  \r\n---\r\n\r\n'
+            "author: not this\r\n---\r\n")
+    added = set_author(crlf, "Ada Example")
+    assert added == crlf.replace("topics: [ai/x]  \r\n---\r\n",
+                                 'topics: [ai/x]  \r\nauthor: "Ada Example"\r\n---\r\n', 1)
+    assert parse_front_matter(added)["author"] == "Ada Example"
+    assert set_author(added, "Ada Example") == added                  # idempotent
+    assert set_author(added, "Zoë") == added.replace('"Ada Example"', '"Zoë"')
+    # An existing line (YAML-style too) is replaced where it stands, every one of them.
+    lf = "---\nauthor: Someone Else\ntopics: []\nauthor: \"x\"\n---\n\nbody\n"
+    assert set_author(lf, "Ada") == '---\nauthor: "Ada"\ntopics: []\nauthor: "Ada"\n---\n\nbody\n'
+    assert set_author("---\ntopics: []\n---\n", "Ada") == '---\ntopics: []\nauthor: "Ada"\n---\n'
+    for broken in ("author: x\n\nbody\n", "---\ntopics: []\n"):
+        with pytest.raises(FrontMatterError, match="^no front matter"):
+            set_author(broken, "Ada")
+    with pytest.raises(FrontMatterError, match="^line 2: 'not key value' is not key: value$"):
+        set_author("---\nnot key value\n---\n", "Ada")
+
+
+def test_author_must_be_a_string():
+    for author in ("5", "null", '["Ada"]'):
+        with pytest.raises(FrontMatterError, match="^author: must be a string$"):
+            read_front_matter(_front_matter(**{**GOOD, "author": author}))
+    assert read_front_matter(_front_matter(**{**GOOD, "author": '"Ada"'}))["author"] == "Ada"
+    assert read_front_matter(_front_matter(**{**GOOD, "author": "Ada Example"}))["author"] \
+        == "Ada Example"
+    assert "author" not in read_front_matter(_front_matter(**GOOD))

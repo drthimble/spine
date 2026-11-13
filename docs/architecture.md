@@ -144,6 +144,10 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
      retry list, count it in `n_deferred`, push nothing;
    - *excluded* — its areas miss the `[[sink]]` `tags` filter: `n_excluded`, dropped from the
      retry list;
+   - *deferred* — one of the runner's **delivery preconditions** is not ready: as above, but
+     checked past the filter, so a chat the filter routes elsewhere never waits for them on the
+     retry list (another wiki's `HomeWikiCurrent`: the home wiki has the chat's file for its
+     current state);
    - *unapproved* — the sink has `approval = "manual"` and no approval matches the chat's current
      content (see below): `n_unapproved`, dropped from the retry list;
    - else *deliver*: the events read first → `enumerate_branches` → for each branch
@@ -281,7 +285,9 @@ Why wait instead of pushing: the cursor advances unconditionally and an enrichme
 events, so a conversation pushed before its enrichment is current is never revisited by an
 incremental sync — a filtered sink would mis-route it for good. A deferred conversation waits on
 the retry list (`sink_failures`, shared with failed upserts) and is re-checked every run; a run
-that deferred conversations and pushed nothing warns to run `spine enrich` (or `run --enrich`).
+that deferred conversations and pushed nothing warns once per thing they wait for
+(`SinkRunner.waiting_for`, the names of the preconditions not ready): to run `spine enrich` (or
+`run --enrich`) for the enrichment, to sync the home wiki first for the home wiki.
 A chat that grows after delivery is touched by its new events, waits until it is re-enriched and
 then goes out again, grown and with its new areas. A changed area list (or `language`, or model,
 or a prompt file) re-enriches nothing by itself: it takes `spine enrich --all`, and the new
@@ -343,8 +349,9 @@ without attachments (`id` = the Event's content hash, `content`, `ts`) for the n
 `/intake`. `HindsightSink.render` returns `render_branch`'s document; for a `[[sink]]` with
 `with_author = true` it only replaces the `context` with `author_context(author, title)`
 (`Conversation between <author> ("User") and an AI assistant: <title>`), the transcript stays
-`User:`/`Assistant:`. `with_author` on a provider outside `AUTHOR_PROVIDERS` (the radar) is an
-error (rc 2).
+`User:`/`Assistant:`. A wiki with `with_author = true` sets the line `author: "<author>"` in
+the front matter of every chat file it writes. `with_author` on a provider outside
+`AUTHOR_PROVIDERS` (the radar) is an error (rc 2).
 
 ## Run log
 

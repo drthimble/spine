@@ -396,6 +396,80 @@ def test_every_precondition_must_be_ready(tmp_path):
     log.close()
 
 
+def test_delivery_preconditions_come_after_the_filter(tmp_path):
+    """A delivery precondition is checked past the tags filter and before the approval: a chat
+    the filter routes elsewhere is excluded, never left waiting on the retry list for good, and a
+    waiting chat is "deferred" with its tags, not "unapproved"."""
+    db = tmp_path / "t.db"
+    log = _two_docs(db)
+    put_enrichment(db, log, "s:med", areas=("medical",))
+    put_enrichment(db, log, "s:gar", areas=("garden",))
+    home = _Gate(name="home wiki")                              # ready for no chat yet
+    approvals = ApprovalGate(log, ApprovalStore(db), "team")
+    fake = FakeSink()
+    runner = _enriched_runner(db, log, fake, tags_filter=("medical",), approvals=approvals,
+                              delivery_preconditions=[home])
+    assert runner.gate("s:gar") == ("excluded", ("garden",))   # not waiting for the home
+    assert runner.gate("s:med") == ("deferred", ("medical",))
+    s = runner.sync()
+    assert (s.n_excluded, s.n_deferred, s.n_unapproved, fake.calls) == (1, 1, 0, 0)
+    assert runner.cursor.failures_get("hindsight", "") == {"s:med"}   # waits on the retry list
+
+    home.ready_ids.add("s:med")
+    assert runner.gate("s:med") == ("unapproved", ("medical",))
+    approvals.decide("s:med", "approved", ING)
+    assert runner.gate("s:med") == ("deliver", ("medical",))
+    s = runner.sync()
+    assert (s.n_items, set(fake.docs)) == (1, {"s:med"})
+    # The plain preconditions still come first: without a current enrichment the chat waits
+    # with no tags read.
+    put_enrichment(db, log, "s:med", areas=("medical",), content_fp="an-older-content")
+    assert runner.gate("s:med") == ("deferred", ())
+    log.close()
+
+
+def test_waiting_for_names_the_preconditions_not_ready(tmp_path):
+    db = tmp_path / "t.db"
+    log = _one_doc(db)
+    a, b, c = _Gate({"s:x"}, "a"), _Gate((), "b"), _Gate((), "c")
+    runner = SinkRunner(log, CursorStore(db), FakeSink(), sink_name="hindsight",
+                        preconditions=[a, b], delivery_preconditions=[c])
+    assert runner.waiting_for("s:x") == ["b", "c"]                # both lists, in their order
+    c.ready_ids.add("s:x")
+    assert runner.waiting_for("s:x") == ["b"]
+    b.ready_ids.add("s:x")
+    assert runner.waiting_for("s:x") == []
+    assert SinkRunner(log, CursorStore(db), FakeSink(),
+                      sink_name="hindsight").waiting_for("s:x") == []
+    log.close()
+
+
+def test_the_warning_names_what_deferred_chats_wait_for(tmp_path):
+    """Review Focus 5: a chat that waits for the home wiki is not blamed on the enrichment."""
+    db = tmp_path / "t.db"
+    log = _two_docs(db)                                         # s:med, s:gar
+    put_enrichment(db, log, "s:med", areas=("medical",))        # s:gar never enriched
+    home = _Gate({"s:gar"}, "home wiki")                        # s:med has no home file yet
+    s = _enriched_runner(db, log, FakeSink(), delivery_preconditions=[home]).sync()
+    assert (s.n_deferred, s.n_items) == (2, 0)
+    assert s.warnings == [
+        "1 conversation(s) wait for a current enrichment and none were pushed — run "
+        "`spine enrich` (or `run --enrich`).",
+        "1 conversation(s) wait for the home wiki (no chat file there for their current "
+        "state): run `spine sync` with the home wiki first."]
+    # A chat that waits for both counts for both.
+    home.ready_ids.clear()
+    s = _enriched_runner(db, log, FakeSink(), delivery_preconditions=[home]).sync()
+    assert [w.split(" conversation(s) wait for ")[0] for w in s.warnings] == ["1", "2"]
+    # Only the home wiki: no word of the enrichment.
+    put_enrichment(db, log, "s:gar", areas=("garden",))
+    s = _enriched_runner(db, log, FakeSink(), delivery_preconditions=[home]).sync()
+    assert s.warnings == [
+        "2 conversation(s) wait for the home wiki (no chat file there for their current "
+        "state): run `spine sync` with the home wiki first."]
+    log.close()
+
+
 def _two_docs(db):
     """Append two linear conversations 's:med' and 's:gar' and return the EventLog."""
     log = EventLog(db)
