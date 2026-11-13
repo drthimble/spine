@@ -1,4 +1,6 @@
+import re
 from datetime import date
+from urllib.parse import quote
 
 from spine.wiki.pages import PageStatus
 from spine.wiki.report import render_index, render_review, render_year_index
@@ -441,6 +443,37 @@ def test_review_says_none_for_empty_sections():
         "\n"
         "- none\n"
     )
+
+
+EDIT = "https://git.example/o/wiki/_edit/main/"
+HISTORY = "https://git.example/o/wiki/commits/branch/main/"
+
+
+def test_review_links_unreadable_files_and_written_pages():
+    model = build_model([], TopicsFile({}), {}, Rules(), TODAY)
+    pages = {
+        "ai/a": status("ai/a", regenerated="2026-05-01", reason="new"),
+        # Page data, but no page file (its first rebuild failed after a batch): no history.
+        "ai/u": status("ai/u", regenerated="2026-05-02", reason="new", linkable=False),
+        "homelab/own": status("homelab/own", own=True),
+        "web/e": status("web/e", behind=3),
+    }
+    unreadable = [("chats/2026/b%c.md", "no front matter"), ("chats/2026/a.md", "bad\ntopics")]
+    links = (lambda path: EDIT + quote(path), lambda path: HISTORY + quote(path))
+    text = render_review(model, [], unreadable, Rules(), pages, ["p"], links=links)
+    # The edit link of a file and the history of a page take its path relative to the repo.
+    assert section(text, "Unreadable chat files") == [
+        f"- chats/2026/a.md: bad topics · [✎]({EDIT}chats/2026/a.md)",
+        f"- chats/2026/b%c.md: no front matter · [✎]({EDIT}chats/2026/b%25c.md)",
+    ]
+    assert section(text, "Pages written") == [
+        "- 2026-05-02 **ai/u** (new)",
+        f"- 2026-05-01 **ai/a** (new) · [history]({HISTORY}pages/ai/a.md)",
+    ]
+    # Nothing else changes; without links review.md is as before.
+    plain = render_review(model, [], unreadable, Rules(), pages, ["p"])
+    assert "](" not in plain
+    assert re.sub(r" · \[(✎|history)\]\([^)]*\)", "", text) == plain
 
 
 def test_review_has_the_page_sections():

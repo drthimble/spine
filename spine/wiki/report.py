@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import posixpath
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 from urllib.parse import quote
@@ -70,7 +70,8 @@ def render_year_index(year: str, chats: Sequence[ChatRecord]) -> str:
 
 def render_review(model: TopicModel, chats: Sequence[ChatRecord],
                   unreadable: Sequence[tuple[str, str]], rules: Rules,
-                  pages: Mapping[str, PageStatus], problems: Sequence[str]) -> str:
+                  pages: Mapping[str, PageStatus], problems: Sequence[str], *,
+                  links: tuple[Callable[[str], str], Callable[[str], str]] | None = None) -> str:
     """_meta/review.md: the dated state of what wants a look, one section each, newest first:
     promoted topics, labels mapped by their path without the area, topics with the same path in
     several areas, merge suggestions (by ratio), candidates with 2+ chats (dated by the chat that
@@ -81,7 +82,11 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
     sorted. The unreadable files and the problems are shown in full, every other section shows
     at most `rules.review_limit` lines. All of it comes from the end state of `model` and the
     pages, not from what this run did, so an entry stays as long as its cause does. `chats` are
-    the chats `model` was built from."""
+    the chats `model` was built from. `links` is (edit_url, history_url) of the forge, each
+    taking a path relative to the repo (None without a forge): then an unreadable file ends with
+    ` · [✎](…)`, the editor of the file, and a page written whose file exists (linkable) with
+    ` · [history](…)`, the commits of its page file."""
+    edit_url, history_url = links or (None, None)
     by_id = {chat.chat_id: chat for chat in chats}
     topics = sorted(model.topics.values(), key=lambda topic: topic.id)
     promoted = [(topic.promoted_on, topic.id,
@@ -109,9 +114,11 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
             # build_model: dormant once more than dormant_days days lie after the last chat.
             since = _after(topic.last, rules.dormant_days + 1)
             dormant.append((since, topic.id, f"- {since} **{topic.id}** (last chat {topic.last})"))
-    files = [f"- {path}: {_one_line(reason)}" for path, reason in sorted(unreadable)]
+    files = [f"- {path}: {_one_line(reason)}" + _web_link("✎", edit_url, path)
+             for path, reason in sorted(unreadable)]
     statuses = sorted(pages.values(), key=lambda status: status.topic)
-    written = [(s.regenerated, s.topic, f"- {s.regenerated} **{s.topic}** ({s.reason})")
+    written = [(s.regenerated, s.topic, f"- {s.regenerated} **{s.topic}** ({s.reason})"
+                + _web_link("history", history_url if s.linkable else None, s.path))
                for s in statuses if s.regenerated is not None]
     splits = [(s.split_on, s.topic, f"- {s.split_on} **{s.topic}** → {', '.join(s.split_into)}")
               for s in statuses if s.split_on is not None]
@@ -163,6 +170,11 @@ def _page_line(topic: Topic, status: PageStatus | None, depth: int) -> str:
     dormant = " · dormant" if topic.status == "dormant" else ""
     return (f"{indent}- {head} · {len(topic.chats)} chats · {topic.first} – {topic.last}"
             f"{dormant}")
+
+
+def _web_link(text: str, url_of: Callable[[str], str] | None, path: str) -> str:
+    """` · [text](url)`, the forge's web page `url_of(path)`; "" without `url_of`."""
+    return f" · [{text}]({url_of(path)})" if url_of else ""
 
 
 def _chat_text(chat: ChatRecord) -> str:

@@ -79,7 +79,8 @@ class PagesReport:
 def update_pages(root: Path, state: WikiState, rules: Rules, page_rules: PageRules, *,
                  writer: PageWriter | None, splitter: Splitter | None, template: str, today: str,
                  chars_per_token: float, force: Collection[str] | object = (),
-                 progress: Callable[[str], None] | None = None) -> tuple[PagesReport, WikiState]:
+                 progress: Callable[[str], None] | None = None,
+                 edit_url: Callable[[str], str] | None = None) -> tuple[PagesReport, WikiState]:
     """The page step on the wiki working copy `root`, whose `state` was just read: fold or rebuild
     every generated page (those in `force`, or all for ALL, are rebuilt), split the pages grown
     too large once, a page whose fold failed included (then plan every page again on the state
@@ -88,10 +89,12 @@ def update_pages(root: Path, state: WikiState, rules: Rules, page_rules: PageRul
     fold failed in this run, whose page file stays as it was). `writer` and `splitter` make the
     LLM calls; without them a page that needs one fails with "no LLM client". `today`
     (YYYY-MM-DD) dates a rebuild and a split. `progress` gets a line per page fold or rebuild
-    and per split check. Returns the report and the state after the step (read anew after a
+    and per split check. `edit_url` (a path relative to the repo -> the forge's editor of the
+    file; None without a forge) gives every source on a page its edit link
+    (PageContext.edit_url). Returns the report and the state after the step (read anew after a
     split)."""
     return _Step(Path(root), rules, page_rules, writer, splitter, template, today,
-                 chars_per_token, progress).run(state, force)
+                 chars_per_token, progress, edit_url).run(state, force)
 
 
 def read_front(root: Path, path: str) -> dict | None:
@@ -140,11 +143,13 @@ class _Step:
 
     def __init__(self, root: Path, rules: Rules, page_rules: PageRules,
                  writer: PageWriter | None, splitter: Splitter | None, template: str, today: str,
-                 chars_per_token: float, progress: Callable[[str], None] | None):
+                 chars_per_token: float, progress: Callable[[str], None] | None,
+                 edit_url: Callable[[str], str] | None):
         self.root, self.rules, self.page_rules = root, rules, page_rules
         self.writer, self.splitter, self.template = writer, splitter, template
         self.today, self.chars_per_token = today, chars_per_token
         self.progress = progress or (lambda line: None)
+        self.edit_url = edit_url
         self.report = PagesReport()
         self.done: dict[str, str] = {}     # page -> "new", "folded" or "rebuilt"
         self.failed: set[str] = set()
@@ -449,7 +454,7 @@ class _Step:
         parent = model.topics[topic].parent
         return PageContext(model.topics[topic].status,
                            link(parent) if parent else None, see_also, near,
-                           subpages, records)
+                           subpages, records, self.edit_url)
 
     # --- helpers ---
 

@@ -416,6 +416,42 @@ def test_chat_title_falls_back_to_the_ref_in_sources():
     assert "\n- 2026-08-31 [2026/a](../../chats/2026/a.md)\n" in text
 
 
+EDIT = "https://git.example/o/wiki/_edit/main/"
+
+
+def test_sources_carry_edit_links_when_given():
+    asked = []
+
+    def edit_url(path: str) -> str:
+        asked.append(path)
+        return EDIT + path
+
+    data = _data(sources={"2026/a": "fp-a", "2026/b": "fp-b", "2026/zzz": "fp-z"})
+    body = _body(render_page(data, _ctx(edit_url=edit_url), _template()))
+    # Every source line ends with a link to the forge's editor of its chat file (the path
+    # relative to the repo, not to the page), a source without a record too.
+    assert body.endswith(
+        "## Quellen\n\n"
+        f"- 2026-09-06 [Update](../../chats/2026/b.md) · [✎]({EDIT}chats/2026/b.md)\n"
+        f"- 2026-08-31 [Hindsight Memory](../../chats/2026/a.md) · [✎]({EDIT}chats/2026/a.md)\n"
+        f"- [2026/zzz](../../chats/2026/zzz.md) · [✎]({EDIT}chats/2026/zzz.md)\n")
+    assert sorted(asked) == ["chats/2026/a.md", "chats/2026/b.md", "chats/2026/zzz.md"]
+    # Only the sources: the citations elsewhere and the counts of the contents line stay.
+    assert body.count("✎") == 3
+    assert "[Quellen](#quellen) (3)\n" in body
+    plain = _body(render_page(data, _ctx(), _template()))
+    assert re.sub(r" · \[✎\]\([^)]*\)", "", body) == plain
+    assert "✎" not in plain
+
+
+def test_page_with_edit_links_is_still_valid():
+    template = _template()
+    text = render_page(_data(), _ctx(edit_url=lambda path: EDIT + path), template)
+    assert f"[✎]({EDIT}chats/2026/a.md)" in text
+    # The edit links have a scheme: validate_page does not look for them as files.
+    assert validate_page(text, template_headings(template), _exists(), PAGE) == []
+
+
 def test_shipped_schema_files_parse():
     schema = tomllib.loads(WIKI_SCHEMA.read_text(encoding="utf-8"))
     assert schema["base"] == 1

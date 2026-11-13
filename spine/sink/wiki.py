@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Sequence
+from functools import partial
 from pathlib import Path
 
 from spine.enrich.llm import ChatClient
@@ -77,7 +78,9 @@ class WikiSink:
     request when the forge refuses the push on a protected branch; with "pr_only" always as a
     pull request from the branch `spine/<name>`, which is spine's own. `token` goes to git and
     `token_source` ("token_env NAME" or "token_file PATH") names it in messages; neither is ever
-    part of one. Without a forge the wiki is local: no fetch, no push."""
+    part of one. The sources on the pages and the unreadable chat files in review.md link the
+    forge's editor, the pages written in review.md their history, always on `branch` (also with
+    "pr_only"). Without a forge the wiki is local: no fetch, no push, no forge links."""
     requires = frozenset({"summary", "topics"})
 
     def __init__(self, repo: str | Path, *,
@@ -124,6 +127,9 @@ class WikiSink:
         self._branch = branch
         self._mode = mode
         self._name = name
+        # (edit_url, history_url) of a path on `branch`, as pages and review.md link it.
+        self._links = None if forge is None else (
+            partial(forge.edit_url, branch), partial(forge.history_url, branch))
         # Whether origin was fetched in this process (by pull, or once by publish itself).
         self._fetched = False
         self._reset()
@@ -338,7 +344,8 @@ class WikiSink:
             report, state = update_pages(
                 root, state, self.rules, self.page_rules, writer=self._writer,
                 splitter=self._splitter, template=self._page_template, today=today,
-                chars_per_token=self._chars_per_token, force=force, progress=self._progress)
+                chars_per_token=self._chars_per_token, force=force, progress=self._progress,
+                edit_url=self._links[0] if self._links else None)
             self._write_derived(root, state, report)
             model = state.model
             topics = sum(1 for topic in model.topics.values() if topic.status in _PROMOTED)
@@ -394,7 +401,7 @@ class WikiSink:
                     pass                      # something else lies there
         write_file(root / "_meta" / "review.md",
                    render_review(model, state.chats, state.unreadable, self.rules,
-                                 report.statuses, report.problems))
+                                 report.statuses, report.problems, links=self._links))
         for name, shipped in (("SCHEMA.md", SCHEMA_MD), ("wiki-schema.toml", WIKI_SCHEMA)):
             write_file(root / name, shipped.read_bytes().decode("utf-8"))
 

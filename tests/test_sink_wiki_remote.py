@@ -11,14 +11,17 @@ import pytest
 
 import spine.sink.wiki as wiki_module
 from spine.delete import delete_document
+from spine.enrich.llm import FakeChatClient
 from spine.sink.wiki import WikiSink
 from spine.wiki.forge import ForgeError
+from spine.wiki.pagefile import page_path, validate_page
 from spine.wiki.remote import Pushed
 from spine.wiki.repo import WikiRepoError
 from tests import test_wiki_remote
-from tests.test_sink_wiki import BASE, GROW, LORA, _Wiki
+from tests.test_sink_wiki import BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, _Wiki
 from tests.test_wiki_remote import _Server, _unauthorized
-from tests.wiki_helpers import commits, committed_files, git, init_repo
+from tests.test_wiki_report import section
+from tests.wiki_helpers import commits, committed_files, git, init_repo, page_reply
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
 
@@ -656,6 +659,46 @@ def test_delete_publishes(wiki):
     assert wiki.remote() == head
     for gone in (path, lora_path):
         assert git(wiki.origin, "cat-file", "-e", f"main:{gone}", check=False).returncode != 0
+
+
+def test_forge_wiki_pages_link_to_the_forge_editor(wiki):
+    """A page's sources and review.md's unreadable chat files link the forge's editor, review.md's
+    pages written their history: on the configured branch, with pr_only too (never on
+    spine/<name>). A run without changes renders the same links: it writes and commits nothing."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    path, page, broken = wiki.path_of(doc), page_path("ai/x"), "chats/2026/broken.md"
+    (wiki.repo / broken).parent.mkdir(parents=True)
+    (wiki.repo / broken).write_text("no front matter\n", encoding="utf-8")
+    edit, history = "https://forge.invalid/o/wiki/_edit/trunk/", (
+        "https://forge.invalid/o/wiki/commits/branch/trunk/")
+    use = {"rules": PROMOTE, "mode": "pr_only", "branch": "trunk"}
+    wiki.use(FakeChatClient([page_reply("ai/x", wiki.ref(doc))]), **use)
+    summary = wiki.run()
+    assert summary.finish_error is None
+    assert summary.finish_details["page_failures"] == []
+    assert summary.finish_details["pull_request"] == "https://forge.invalid/o/wiki/pulls/1"
+
+    text = wiki.text(page)
+    name = path.removeprefix("chats/2026/")
+    assert text.endswith(
+        f"\n## Quellen\n\n- 2026-06-06 [T](../../chats/2026/{name}) · [✎]({edit}{path})\n")
+    assert validate_page(text, HEADINGS, lambda p: (wiki.repo / p).is_file(), page) == []
+    review = wiki.text("_meta/review.md")
+    (line,) = section(review, "Unreadable chat files")
+    assert line.startswith(f"- {broken}: no front matter")
+    assert line.endswith(f" · [✎]({edit}{broken})")
+    assert section(review, "Pages written") == [
+        f"- {TODAY} **ai/x** (new) · [history]({history}{page})"]
+    for written in (text, review):
+        assert "spine/" not in written and "/main/" not in written
+
+    before, head = wiki.files(), wiki.head()
+    wiki.use(FakeChatClient([]), **use)
+    summary = wiki.run()
+    assert summary.finish_details["committed"] is False
+    assert wiki.files() == before
+    assert wiki.head() == head
 
 
 def _failing_fetch(message):
