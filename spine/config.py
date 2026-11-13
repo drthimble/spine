@@ -372,12 +372,15 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
 def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
     """The checks across the wiki sinks, in this order; only those with provider "wiki" in the
     file count (a provider from a flag is the CLI's). Each wiki has a repo of its own (compared
-    resolved; a missing repo, or one that does not resolve, is the CLI's to name). Among
-    several wikis exactly one has home = true; the only one is the home wiki, so home = false on
-    it is an error. Every other wiki copies its chat files from the home wiki, so it has no
-    chat_template; and what the home wiki lacks it cannot copy: when the home wiki has a tags
-    filter, every other wiki needs one within its areas, and include_untagged only if the home
-    wiki has that too. Raises ConfigError on the first violation."""
+    resolved; a missing repo, or one that does not resolve, is the CLI's to name), and a forge
+    branch of its own: two with the same web_url (as given; parse_web_url takes it as it stands)
+    and the same branch ("main" when absent) would be two clones of one branch pushing
+    competing commits and copying between themselves. The same forge repo on another branch is
+    fine. Among several wikis exactly one has home = true; the only one is the home wiki, so
+    home = false on it is an error. Every other wiki copies its chat files from the home wiki,
+    so it has no chat_template; and what the home wiki lacks it cannot copy: when the home wiki
+    has a tags filter, every other wiki needs one within its areas, and include_untagged only if
+    the home wiki has that too. Raises ConfigError on the first violation."""
     wikis = [sink for sink in sinks.values() if sink.provider == "wiki"]
     # The sync cursor and the retry list live in the repo: two wikis on one would share them.
     on_repo: dict[Path, SinkConfig] = {}
@@ -392,6 +395,15 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
         if earlier is not wiki:
             raise ConfigError(f"[[sink]] {wiki.name!r}: same repo as {earlier.name!r}; every "
                               f"wiki needs a repo of its own")
+    on_branch: dict[tuple[str, str], SinkConfig] = {}
+    for wiki in wikis:
+        if wiki.web_url is None:
+            continue
+        branch = wiki.branch if wiki.branch is not None else "main"
+        earlier = on_branch.setdefault((wiki.web_url, branch), wiki)
+        if earlier is not wiki:
+            raise ConfigError(f"[[sink]] {wiki.name!r}: same forge branch as {earlier.name!r} "
+                              f"({wiki.web_url} {branch}); every wiki needs a branch of its own")
     homes = [wiki for wiki in wikis if wiki.home]
     if len(wikis) > 1 and not homes:
         names = ", ".join(repr(wiki.name) for wiki in wikis)
@@ -431,12 +443,13 @@ def load_config(path) -> Config:
     """Parse + validate a spine.toml. Raises ConfigError on a missing file, malformed TOML,
     an unknown key in any table, an incomplete [[knowledge]] entry, an unknown format, a
     mistyped [[sink]] key, a sink with approval = "manual" sharing its provider + bank, two wiki
-    sinks on one repo, several wiki sinks without exactly one home = true, home = false on the
-    only wiki sink, a chat_template on another wiki than the home wiki, another wiki whose tags
-    filter does not lie within the home wiki's, or an incomplete or mistyped [enrich] table
-    (the area list, the wiki repo and its files are not read here). No CLI/IO side effects beyond
-    reading the file. Empty/absent sections are legal: db, [[sink]], and [[knowledge]] are all
-    optional here (the CLI decides what a given command actually requires)."""
+    sinks on one repo or one forge branch, several wiki sinks without exactly one home = true,
+    home = false on the only wiki sink, a chat_template on another wiki than the home wiki,
+    another wiki whose tags filter does not lie within the home wiki's, or an incomplete or
+    mistyped [enrich] table (the area list, the wiki repo and its files are not read here). No
+    CLI/IO side effects beyond reading the file. Empty/absent sections are legal: db, [[sink]],
+    and [[knowledge]] are all optional here (the CLI decides what a given command actually
+    requires)."""
     p = Path(path)
     if not p.is_file():
         raise ConfigError(f"config file not found: {p}")

@@ -793,7 +793,10 @@ The rules, the same for every other wiki:
   wiki, the home of the summaries)`). A single wiki sink is the home wiki without it, and
   `home = false` on it is an error. Every wiki needs a repo of its own, since the sync cursor
   and the retry list are keyed by the repo's path (`config error: [[sink]] 'team-ada': same repo
-  as 'wiki'; every wiki needs a repo of its own`).
+  as 'wiki'; every wiki needs a repo of its own`), and a forge branch of its own: the same
+  `web_url` with the same `branch` (`main` when absent) twice is an error
+  (`config error: [[sink]] 'team-ada': same forge branch as 'wiki' (https://git.example/team/wiki
+  main); every wiki needs a branch of its own`); the same forge repo on another branch is fine.
 - **Coverage.** What is not in the home wiki, no other wiki can get. So the areas of every other
   wiki lie within the home wiki's: when the home wiki has a `tags` filter, every other wiki needs
   one within it, and `include_untagged` only if the home wiki has it too. Else it is a config

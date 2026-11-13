@@ -769,6 +769,34 @@ def test_two_wiki_sinks_on_one_repo_are_refused(tmp_path):
     assert load_config(_write(tmp_path, text)).sinks["team"].repo == str(tmp_path / "x\x00y")
 
 
+def test_two_wiki_sinks_on_one_forge_branch_are_refused(tmp_path):
+    """Two clones of one branch would push competing commits and copy between themselves: the
+    same web_url with the same branch ("main" when absent) is an error, checked after the repos
+    and before the home wiki. The same forge repo on another branch is fine (a local home wiki and
+    a branch `team`), and so is another web_url, a wiki without forge or another provider."""
+    web = _FORGE.replace("Karl/wiki", "team/wiki")
+    message = ("[[sink]] 'team': same forge branch as 'own' (https://git.example/team/wiki {}); "
+               "every wiki needs a branch of its own")
+    for own, team, branch in ((web, web, "main"), (web + 'branch = "main"\n', web, "main"),
+                              (web, web + 'branch = "main"\n', "main"),
+                              (web + 'branch = "team"\n', web + 'branch = "team"\n', "team")):
+        text = _wiki_on("own", "home = true\n" + own) + _wiki_on("team", team)
+        assert _config_error(tmp_path, text) == message.format(branch), (own, team)
+    # Named at the first wiki that repeats one, whatever stands between them; before the home
+    # wiki (no home = true here), after the repos.
+    text = _wiki_on("own", web) + _wiki_on("club") + _wiki_on("team", web)
+    assert _config_error(tmp_path, text) == message.format("main")
+    text = _wiki_on("own", web) + _wiki_on("team", web, repo="own")
+    assert _config_error(tmp_path, text) == (
+        "[[sink]] 'team': same repo as 'own'; every wiki needs a repo of its own")
+    hindsight = ('[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http://x"\n'
+                 + web)
+    for own, team in ((web, web + 'branch = "team"\n'), (web + 'branch = "team"\n', web),
+                      (web, web.replace("team/wiki", "team/other")), ("", web)):
+        text = _wiki_on("own", "home = true\n" + own) + _wiki_on("team", team) + hindsight
+        assert list(load_config(_write(tmp_path, text)).sinks) == ["own", "team", "main"]
+
+
 def test_chat_template_only_on_the_home_wiki(tmp_path):
     """Another wiki copies the home wiki's chat files: a template of its own would go unused."""
     for text in (_wiki_on("own", 'chat_template = "chat.md"\n'),
