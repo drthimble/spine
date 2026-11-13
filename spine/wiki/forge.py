@@ -36,6 +36,9 @@ class Forge(Protocol):
     """A forge hosting the wiki repo. Links point at the forge's web pages; the API methods
     raise ForgeError on any failure."""
 
+    # The repository as owner/repo (web_url's), which the wiki repo's origin must be.
+    full_name: str
+
     def edit_url(self, branch: str, path: str) -> str:
         """The web page that edits `path` (relative to the repo) on `branch`."""
         ...
@@ -140,15 +143,16 @@ def _parse(raw: bytes) -> object:
 
 
 class ForgejoForge:
-    """Forgejo (and Gitea). `web_url` is the repository's address https://host/owner/repo; the
-    API lives at https://host/api/v1/repos/owner/repo. `transport(method, url, body)` returns
-    (status, parsed JSON) for every HTTP status and is injectable for tests; the default goes over
-    urllib with a 15 s timeout, without following redirects, and sends `Authorization: token …`
-    when there is a token."""
+    """Forgejo (and Gitea). `web_url` is the repository's address https://host/owner/repo
+    (`full_name` owner/repo); the API lives at https://host/api/v1/repos/owner/repo.
+    `transport(method, url, body)` returns (status, parsed JSON) for every HTTP status and is
+    injectable for tests; the default goes over urllib with a 15 s timeout, without following
+    redirects, and sends `Authorization: token …` when there is a token."""
 
     def __init__(self, web_url: str, token: str | None, *,
                  transport: Transport | None = None):
         self._api, self._web = parse_web_url(web_url)
+        self.full_name = "/".join(web_url.rsplit("/", 2)[1:])
         if token is not None and not _is_token(token):
             raise ValueError("the forge token is not one word of printable ASCII")
         self._token = token
@@ -180,15 +184,18 @@ class ForgejoForge:
         return rights
 
     def find_pull(self, head: str, base: str) -> str | None:
-        """Reads one page: at most 50 open pull requests (Forgejo's default maximum per page),
-        in the forge's default order. With more open ones, a match beyond them goes unseen."""
+        """Only a pull request whose head lies in the base's repository: a fork's branch of the
+        same name is not spine's. Reads one page: at most 50 open pull requests (Forgejo's
+        default maximum per page), in the forge's default order. With more open ones, a match
+        beyond them goes unseen."""
         url = f"{self._api}/pulls?state=open&limit=50"
         status, data = self._transport("GET", url, None)
         self._check("GET", url, status, data)
         if not isinstance(data, list):
             raise ForgeError(f"{_where('GET', url)}: the answer is not a list of pull requests")
         for pull in data:
-            if _ref(pull, "head") == head and _ref(pull, "base") == base:
+            if (_ref(pull, "head") == head and _ref(pull, "base") == base
+                    and _same_repo(pull)):
                 return self._html_url("GET", url, pull)
         return None
 
@@ -271,8 +278,23 @@ def _send(req: urllib.request.Request) -> tuple[int, object]:
 
 def _ref(pull: object, side: str) -> object:
     """pull[side]["ref"] (the branch of a pull request's head or base), None when absent."""
+    return _field(pull, side, "ref")
+
+
+def _same_repo(pull: object) -> bool:
+    """Whether the head of the pull request lies in the repository of its base: the same `id`
+    or the same `full_name`. False when either is unknown (a fork that was deleted)."""
+    head, base = _field(pull, "head", "repo"), _field(pull, "base", "repo")
+    if not (isinstance(head, dict) and isinstance(base, dict)):
+        return False
+    return any(head.get(key) is not None and head.get(key) == base.get(key)
+               for key in ("id", "full_name"))
+
+
+def _field(pull: object, side: str, key: str) -> object:
+    """pull[side][key], None when absent."""
     branch = pull.get(side) if isinstance(pull, dict) else None
-    return branch.get("ref") if isinstance(branch, dict) else None
+    return branch.get(key) if isinstance(branch, dict) else None
 
 
 # `[[sink]] forge` names the entry; GitLab follows with project 2.

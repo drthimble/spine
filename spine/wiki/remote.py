@@ -7,10 +7,26 @@ from __future__ import annotations
 
 import base64
 import os
+import re
+import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
 from spine.wiki.repo import WikiRepoError, _git, _run, commit_all
+
+# git over http(s) gives up once less than LOW_SPEED_LIMIT bytes a second came for
+# LOW_SPEED_TIME seconds (a forge that accepts the connection and never answers); ssh after
+# SSH_OPTIONS' timeouts. A module constant, so a test can wait less.
+LOW_SPEED_LIMIT = 1000
+LOW_SPEED_TIME = 60
+SSH_OPTIONS = ("-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 "
+               "-o ServerAliveCountMax=4")
+
+# The files spine generates and rewrites (the WIKI_PATHS but the chat files): a merge whose
+# conflicts all lie in them takes spine's side. Never a chat file, _meta/topics.toml or notes/,
+# which are the user's too.
+_GENERATED = re.compile(r"README\.md|SCHEMA\.md|wiki-schema\.toml|_meta/mapping\.toml"
+                        r"|_meta/review\.md|chats/[0-9]{4}/README\.md|pages/.+|_meta/pages/.+")
 
 
 @dataclass(frozen=True)
@@ -23,25 +39,28 @@ class Pushed:
 def auth_env(token: str | None) -> dict[str, str]:
     """The environment entries for spine's git commands:
     - no prompt: none on the terminal, no askpass program (an empty GIT_ASKPASS also hides
-      core.askPass and SSH_ASKPASS, which IDE terminals set), ssh in batch mode (unless the
-      user set his own GIT_SSH_COMMAND);
+      core.askPass and SSH_ASKPASS, which IDE terminals set), ssh in batch mode with timeouts
+      (SSH_OPTIONS; unless the user set his own GIT_SSH_COMMAND);
     - English messages (the C locale), which spine matches on;
     - a trace (GIT_TRACE_CURL) shows no Authorization header, whatever GIT_TRACE_REDACT says;
     - as command-scope configuration, replacing any GIT_CONFIG_* entries of the environment:
       with `token`, the header `Authorization: Basic base64("spine:" + token)` and no credential
       helper (a helper's stale password, the keychain's, never stands in for a wrong token);
       always, no redirects (git would take the new host for the remote and send it the header
-      with its next request)."""
+      with its next request) and the low-speed limit (LOW_SPEED_LIMIT, LOW_SPEED_TIME), so a
+      stalled forge fails the command instead of hanging the run."""
     env = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "GIT_TRACE_REDACT": "1",
            "LC_ALL": "C", "LANGUAGE": "C"}
     if "GIT_SSH_COMMAND" not in os.environ:
-        env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"
+        env["GIT_SSH_COMMAND"] = f"ssh {SSH_OPTIONS}"
     config = []
     if token is not None:
         basic = base64.b64encode(f"spine:{token}".encode("utf-8")).decode("ascii")
         config += [("http.extraHeader", f"Authorization: Basic {basic}"),
                    ("credential.helper", "")]
-    config.append(("http.followRedirects", "false"))
+    config += [("http.followRedirects", "false"),
+               ("http.lowSpeedLimit", str(LOW_SPEED_LIMIT)),
+               ("http.lowSpeedTime", str(LOW_SPEED_TIME))]
     env["GIT_CONFIG_COUNT"] = str(len(config))
     for index, (key, value) in enumerate(config):
         env[f"GIT_CONFIG_KEY_{index}"] = key
@@ -52,6 +71,43 @@ def auth_env(token: str | None) -> dict[str, str]:
 def has_origin(repo: Path) -> bool:
     """Whether `repo` has a remote named origin. Raises WikiRepoError when git fails."""
     return "origin" in _git(repo, "remote", extra_env=auth_env(None)).stdout.splitlines()
+
+
+def check_origin(repo: Path, full_name: str) -> None:
+    """Make sure origin of `repo` is the repository `full_name` (owner/repo, as web_url names
+    it): the URL git fetches from and every URL it pushes to. Only the last two parts of a
+    URL's path count (https, ssh, scp-like `git@host:owner/repo.git`, a local path), in any
+    case and with or without ".git"; the host does not (a clone over an internal name of the
+    same forge). Otherwise a WikiRepoError naming both repositories, never the URL, which may
+    hold credentials. Reads git's configuration only (`git remote get-url`)."""
+    env = auth_env(None)
+    urls = (_git(repo, "remote", "get-url", "origin", extra_env=env).stdout.splitlines()
+            + _git(repo, "remote", "get-url", "--push", "--all", "origin",
+                   extra_env=env).stdout.splitlines())
+    for url in dict.fromkeys(urls):
+        found = _repository_of(url)
+        if found.lower() != full_name.lower():
+            raise WikiRepoError(f"wiki repo {repo}: origin is {found or 'no repository'} but "
+                                f"web_url names {full_name}; clone the repository web_url names")
+
+
+def _repository_of(url: str) -> str:
+    """owner/repo of a remote URL: the last two parts of its path, ".git" dropped. Never the
+    credentials or the host: those of a URL are not in its path, and anything up to an "@"
+    left in the parts (a malformed URL) is dropped too."""
+    if "://" in url:
+        try:
+            path = urllib.parse.urlsplit(url).path
+        except ValueError:                    # a malformed host ("[" without "]")
+            path = ""
+    else:
+        # git's scp-like syntax [user@]host:path, where no "/" comes before the ":"; else a path.
+        scp = re.fullmatch(r"(?:[^@/]*@)?(?:\[[^\]/]*\]|[^:/\[]+):(.*)", url, re.DOTALL)
+        path = scp.group(1) if scp else url
+    parts = [part for part in path.split("/") if part][-2:]
+    if parts:
+        parts[-1] = re.sub(r"\.git$", "", parts[-1], flags=re.IGNORECASE)
+    return "/".join(parts).rpartition("@")[2]
 
 
 def check_branch(repo: Path, branch: str) -> None:
@@ -87,9 +143,11 @@ def fetch(repo: Path, token: str | None) -> None:
 def merge_remote(repo: Path, branch: str) -> str:
     """Merge origin/`branch` (as last fetched) into the current branch of `repo`: "no remote
     branch" when there is none, else "up to date" or "merged" (a fast-forward too). A conflict
-    aborts the merge, leaving the tree as before, and raises WikiRepoError naming the files; so
-    does a merge left unfinished in `repo`, which stays as it is. Any other failure raises
-    WikiRepoError with git's message."""
+    in spine's generated files alone (_GENERATED; after the forge squash-merged an older state
+    of spine's pull request) takes spine's side and commits the merge: "merged". Any other
+    conflict aborts the merge, leaving the tree as before, and raises WikiRepoError naming the
+    files; so does a merge left unfinished in `repo`, which stays as it is. Any other failure
+    raises WikiRepoError with git's message."""
     files = _unfinished_merge(repo)
     if files is not None:
         raise _conflict(repo, branch, files)
@@ -103,6 +161,11 @@ def merge_remote(repo: Path, branch: str) -> str:
         if files is None:
             # Refused before merging (unrelated histories, local changes in the way).
             raise WikiRepoError(f"git merge failed: {_message(done)}")
+        failure = None
+        if files and all(_GENERATED.fullmatch(name) for name in files):
+            failure = _take_ours(repo, files)
+            if failure is None:
+                return "merged"
         abort = _local(repo, "merge", "--abort")
         if abort.returncode != 0:
             raise WikiRepoError(
@@ -111,8 +174,40 @@ def merge_remote(repo: Path, branch: str) -> str:
         if not files:
             # Stopped without a conflict (a hook refused the merge commit).
             raise WikiRepoError(f"git merge failed: {_message(done)}")
+        if failure is not None:
+            raise WikiRepoError(
+                f"merging origin/{branch} failed (conflict in {_names(files)}); taking spine's "
+                f"side failed: {failure}; resolve it in {repo} by hand")
         raise _conflict(repo, branch, files)
     return "up to date" if head_commit(repo) == before else "merged"
+
+
+def _take_ours(repo: Path, files: list[str]) -> str | None:
+    """Resolve the conflict of a merge in `repo` in `files` with the current branch's side
+    (removed where it deleted the file) and commit the merge with git's message; None, or git's
+    message when a step fails (the merge is left to the caller to abort)."""
+    # Each path literally: a page's name may hold a glob character.
+    specs = [f":(literal){name}" for name in files]
+    done = _local(repo, "ls-files", "-u", "-z", "--", *specs)
+    if done.returncode != 0:
+        return _message(done)
+    # "<mode> <object> <stage>\t<path>" per entry; stage 2 is the current branch's side.
+    ours = {entry.split("\t", 1)[1] for entry in done.stdout.split("\0")
+            if entry and entry.split("\t", 1)[0].split()[2] == "2"}
+    kept = [spec for name, spec in zip(files, specs) if name in ours]
+    gone = [spec for name, spec in zip(files, specs) if name not in ours]
+    steps = []
+    if kept:
+        steps += [("checkout", "--ours", "--", *kept), ("add", "--", *kept)]
+    if gone:
+        steps.append(("rm", "-q", "--", *gone))
+    # --cleanup=strip: without it --no-edit keeps git's "# Conflicts:" lines in the message.
+    steps.append(("commit", "-q", "--no-edit", "--cleanup=strip"))
+    for args in steps:
+        done = _local(repo, *args)
+        if done.returncode != 0:
+            return _message(done)
+    return None
 
 
 def head_commit(repo: Path) -> str | None:
@@ -128,15 +223,17 @@ def remote_commit(repo: Path, branch: str) -> str | None:
 def differs(repo: Path, branch: str) -> bool:
     """Whether the tree of `HEAD` differs from that of origin/`branch`: the content, not the
     commits (after a squash-merged pull request HEAD is commits ahead with the same tree). True
-    without the remote branch, False without a commit."""
+    without the remote branch, False without a commit. The trees' ids decide, not `git diff`,
+    which the user's diff tools (diff.external, a textconv) could sway."""
     if head_commit(repo) is None:
         return False
     if remote_commit(repo, branch) is None:
         return True
-    done = _local(repo, "diff", "--quiet", f"origin/{branch}", "HEAD", "--")
-    if done.returncode not in (0, 1):
-        raise WikiRepoError(f"git diff failed: {_message(done)}")
-    return done.returncode == 1
+    done = _local(repo, "rev-parse", "HEAD^{tree}", f"origin/{branch}^{{tree}}")
+    if done.returncode != 0:
+        raise WikiRepoError(f"git rev-parse failed: {_message(done)}")
+    ours, theirs = done.stdout.split()
+    return ours != theirs
 
 
 def commit_pending(repo: Path, message: str) -> bool:

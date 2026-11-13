@@ -43,6 +43,9 @@ Hindsight sink among them still waits for the enrichment. Each sink keeps its ow
 and `sync` warns; when one of them has `approval = "manual"` it is a config error). `sync`/`run`
 hit every sink by default; `--sink NAME` targets one. With more than one sink defined, the
 override flags (`--bank`, `--tags`, …) require `--sink NAME`, since they patch a single sink.
+`--provider` only fills a provider the `[[sink]]` leaves open (or repeats it); one that
+contradicts it is an error (`sink 'main' has provider 'hindsight' in spine.toml; --provider
+'wiki' contradicts it`, rc 2).
 
 If nothing is enriched yet, sync defers everything and warns ``<n> conversation(s) wait for a
 current enrichment and none were pushed — run `spine enrich` (or `run --enrich`).`` (it is not

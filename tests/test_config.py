@@ -652,7 +652,10 @@ def test_wiki_forge_key_errors(tmp_path):
             # A key that only a forge uses is an error without one (it would be ignored).
             ('branch = "main"\ntoken_env = "T"\n',
              "branch, token_env not used without forge and web_url"),
-            ('token_file = "t"\n', "token_file not used without forge and web_url")]:
+            ('token_file = "t"\n', "token_file not used without forge and web_url"),
+            ('mode = "direct_write"\n', "mode not used without forge and web_url"),
+            ('branch = "main"\nmode = "direct_write"\n',
+             "branch, mode not used without forge and web_url")]:
         assert error(keys) == f"[[sink]] 'wiki': {message}", keys
     # What git refuses as a branch name (git check-ref-format --branch).
     for bad in ("", "-x", "a..b", "a/", "/a", "a//b", ".a", "a/.b", "a.lock", "a/b.lock", "a.",

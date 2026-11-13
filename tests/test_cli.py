@@ -1213,7 +1213,7 @@ def test_cli_with_author_on_a_radar_sink_is_an_error(tmp_path, capsys):
     assert r.details["sinks"]["news"] == {
         "error": "sync: sink 'news': with_author is only supported by provider(s): hindsight"}
 
-    team = _toml(tmp_path, head + '[[sink]]\nname = "team"\nprovider = "hindsight"\n'
+    team = _toml(tmp_path, head + '[[sink]]\nname = "team"\n'
                                   'base_url = "http://x"\nbank = "team"\nwith_author = true\n',
                  name="team.toml")
     assert main(["sync", "--config", str(team), "--provider", "radar"]) == 2
@@ -1606,6 +1606,9 @@ def test_cli_ingest_errors_are_recorded(tmp_path, monkeypatch):
 # --- the wiki sink -----------------------------------------------------------------------------
 
 _needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
+
+# _ONE_SINK without its provider, which a flag gives.
+_OPEN_SINK = '[[sink]]\nname = "main"\nbase_url = "http://x"\nbank = "knowledge"\n'
 
 _WIKI = """
 [[sink]]
@@ -2101,7 +2104,7 @@ def test_cli_wiki_with_bank_or_hindsight_with_repo_is_an_error(tmp_path, capsys)
         "sync: sink 'wiki': base_url, bank not used by provider 'wiki'"]
     assert sync(_WIKI.replace('repo = "wiki"\n', "")) == [
         "sync: sink 'wiki': provider 'wiki' needs repo (set it in [[sink]])"]
-    assert sync(_ONE_SINK, "--provider", "wiki") == [
+    assert sync(_OPEN_SINK, "--provider", "wiki") == [
         "sync: sink 'main': provider 'wiki' needs repo (set it in [[sink]])"]
     assert sync("", "--provider", "wiki") == [          # no [[sink]]: everything from flags
         "sync: sink '(flags)': provider 'wiki' needs repo (set it in [[sink]])"]
@@ -2112,10 +2115,37 @@ def test_cli_wiki_with_bank_or_hindsight_with_repo_is_an_error(tmp_path, capsys)
                             'merge_overlap = 0.5\n') == [
         "sync: sink 'main': only provider 'wiki' takes chat_template, promote_chats, "
         "merge_overlap"]
-    assert sync(_WIKI + 'base_url = "http://x"\nbank = "r"\n', "--provider", "radar") == [
-        "sync: sink 'wiki': only provider 'wiki' takes repo"]
+    assert sync(_OPEN_SINK + 'repo = "wiki"\n', "--provider", "radar") == [
+        "sync: sink 'main': only provider 'wiki' takes repo"]
     # The other providers keep their required fields and messages.
-    assert sync(_WIKI, "--provider", "hindsight") == [
+    assert sync('[[sink]]\nname = "main"\nrepo = "wiki"\n', "--provider", "hindsight") == [
+        "sync: missing required sink config: base-url, bank (set [[sink]] in spine.toml or "
+        "pass --base-url)"]
+
+
+@_needs_git
+def test_cli_provider_flag_never_contradicts_the_config(tmp_path, capsys):
+    """--provider fills a provider the [[sink]] leaves open, or repeats the configured one; one
+    that contradicts it is an error (rc 2, no traceback), not an override: the config checked
+    the sink's keys against its own provider (a hindsight sink may carry wiki keys, which the
+    CLI names, while a wiki's forge keys are checked as they combine)."""
+    from tests.wiki_helpers import init_repo
+    db = tmp_path / "k.db"
+    init_repo(tmp_path / "wiki")
+    hindsight = '[[sink]]\nname = "main"\nprovider = "hindsight"\n'
+    for keys, flag in (('repo = "wiki"\nmode = "pr_only"\n', "wiki"),
+                       ('repo = "wiki"\nforge = "forgejo"\n', "wiki"),
+                       ('base_url = "http://x"\nbank = "k"\n', "radar")):
+        cfg = _toml(tmp_path, f'db = "{db}"\n' + hindsight + keys)
+        assert main(["sync", "--config", str(cfg), "--provider", flag]) == 2
+        error = (f"sync: sink 'main' has provider 'hindsight' in spine.toml; --provider "
+                 f"{flag!r} contradicts it")
+        assert capsys.readouterr().out.splitlines() == [error]
+        assert _runs(db)[0].details["sinks"]["main"] == {"error": error}
+    # The configured provider repeated is no contradiction: the sink resolves as configured.
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + hindsight + 'repo = "wiki"\n')
+    assert main(["sync", "--config", str(cfg), "--provider", "hindsight"]) == 2
+    assert capsys.readouterr().out.splitlines() == [
         "sync: missing required sink config: base-url, bank (set [[sink]] in spine.toml or "
         "pass --base-url)"]
 
@@ -2316,7 +2346,7 @@ class _ForgeWiki:
         from tests.wiki_helpers import FakeForge, git, init_repo
         self.db, self.doc = _wiki_ssot(tmp_path)
         self.repo = init_repo(tmp_path / "wiki")
-        self.origin = tmp_path / "origin.git"
+        self.origin = tmp_path / "o" / "wiki.git"      # the repository of web_url
         git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(self.origin))
         git(self.repo, "remote", "add", "origin", str(self.origin))
         self.web = init_repo(tmp_path / "web")
@@ -2703,6 +2733,29 @@ def test_cli_reject_pulls_first(tmp_path, monkeypatch, capsys):
     assert main(["reject", w.doc, "--sink", "wiki", "--config", str(w.cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [f"rejected {w.doc}: removed from wiki"]
     assert (w.repo / "notes" / "remote.md").exists() and not (w.repo / path).exists()
+    assert w.remote() == w.head() and path not in w.remote_files()
+
+
+@_needs_git
+def test_cli_reject_says_removed_when_only_the_publish_failed(tmp_path, monkeypatch, capsys):
+    """The chat file was removed and committed, only publishing it failed: reject says so (rc
+    2), and a re-run publishes the removal."""
+    w = _ForgeWiki(tmp_path, monkeypatch, wiki_keys='approval = "manual"\n')
+    assert main(["approve", w.doc, "--sink", "wiki", "--config", str(w.cfg)]) == 0
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    path, pushed = w.chat_path(), w.remote()
+    w.protect()                                       # refused; the forge says spine may push
+    capsys.readouterr()
+    assert main(["reject", w.doc, "--sink", "wiki", "--config", str(w.cfg)]) == 2
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith(f"rejected {w.doc}: removed, but publish failed: git push to "
+                               f"main failed: ")
+    assert lines[-1] == "re-run reject to retry the removal (the chat stays rejected)"
+    assert "removal failed" not in "\n".join(lines)
+    assert not (w.repo / path).exists() and w.remote() == pushed
+    (w.origin / "hooks" / "pre-receive").unlink()
+    assert main(["reject", w.doc, "--sink", "wiki", "--config", str(w.cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"rejected {w.doc}: removed from wiki"]
     assert w.remote() == w.head() and path not in w.remote_files()
 
 

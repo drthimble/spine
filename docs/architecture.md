@@ -211,13 +211,16 @@ and `relabel()` (`spine wiki relabel`) end with the same `finish`; `delete` remo
 file. Its cursor namespace is the repo's resolved path.
 
 With a **forge** (see [A forge](wiki.md#a-forge-forgejo)) the repo is a clone of the forge's
-repo. `pull()` commits what an aborted run left, fetches and merges `origin/<branch>` (never a
-rebase), and `finish` and `delete` publish their commit (`publish()`): `mode = "direct_write"`
+repo. `pull()` commits what an aborted run left, checks that `origin` is the repository
+`web_url` names (owner/repo, not the host), fetches and merges `origin/<branch>` (never a rebase;
+a conflict in spine's generated files alone takes spine's side), and `finish` and `delete`
+publish their commit (`publish()`): `mode = "direct_write"`
 pushes to the branch and, when the forge refuses that push on a branch its API reports
 protected, falls back to a pull request; `mode = "pr_only"` pushes to spine's own branch
-`spine/<name>` and opens a pull request, or updates the open one. Nothing is proposed when the
+`spine/<name>` and opens a pull request, or updates the open one. Nothing is published when the
 tree of `HEAD` is the branch's. `wiki/remote.py` runs git with `auth_env`: the token only as an
-`http.extraHeader` in the environment, no prompt, no redirect, English messages. `wiki/forge.py`
+`http.extraHeader` in the environment, no prompt, no redirect, a low-speed limit (a stalled
+forge fails the command), English messages. `wiki/forge.py`
 is the adapter: the `Forge` protocol (edit and history links, a branch's rights, pull requests),
 the registry `FORGES` (`[[sink]] forge` names the entry; `forgejo` = `ForgejoForge` over
 urllib), `parse_web_url` and `read_token`. A publish that fails is the detail `publish_error`,

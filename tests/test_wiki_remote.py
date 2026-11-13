@@ -4,13 +4,15 @@ import base64
 import http.server
 import os
 import shutil
+import socket
 import subprocess
 import threading
 
 import pytest
 
-from spine.wiki.remote import (Pushed, auth_env, commit_pending, differs, fetch, has_origin,
-                               head_commit, merge_remote, push, remote_commit)
+from spine.wiki import remote
+from spine.wiki.remote import (Pushed, auth_env, check_origin, commit_pending, differs, fetch,
+                               has_origin, head_commit, merge_remote, push, remote_commit)
 from spine.wiki.repo import WikiRepoError, _run
 from tests.wiki_helpers import commits, committed_files, git, init_repo
 
@@ -98,6 +100,35 @@ class _Server:
         self.server.server_close()
 
 
+class _Stalling:
+    """A loopback port that accepts every connection and never answers: a stalled forge.
+    `held` keeps the accepted connections; close() closes them, which ends a git still
+    waiting."""
+
+    def __init__(self):
+        self.listener = socket.socket()
+        self.listener.bind(("127.0.0.1", 0))
+        self.listener.listen(8)
+        self.listener.settimeout(0.2)
+        self.port = self.listener.getsockname()[1]
+        self.held = []
+        self.stopped = False
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self):
+        while not self.stopped:
+            try:
+                self.held.append(self.listener.accept()[0])
+            except OSError:
+                pass                                   # the timeout: look at `stopped` again
+
+    def close(self):
+        self.stopped = True
+        for connection in self.held:
+            connection.close()
+        self.listener.close()
+
+
 def _unauthorized(handler):
     handler.send_response(401)
     handler.send_header("WWW-Authenticate", 'Basic realm="wiki"')
@@ -143,7 +174,7 @@ def _squash_into_main(a, branch):
 def test_auth_env_carries_the_token_only_as_a_header(tmp_path):
     env = auth_env(TOKEN)
     assert not any(TOKEN in value or f"spine:{TOKEN}" in value for value in env.values())
-    assert env["GIT_CONFIG_COUNT"] == "3"
+    assert env["GIT_CONFIG_COUNT"] == "5"
     assert env["GIT_CONFIG_KEY_0"] == "http.extraHeader"
     prefix = "Authorization: Basic "
     assert env["GIT_CONFIG_VALUE_0"].startswith(prefix)
@@ -164,11 +195,14 @@ def test_auth_env_disables_credential_helpers_and_prompts(tmp_path, monkeypatch,
     for env in (auth_env(None), auth_env(TOKEN)):
         assert env["GIT_TERMINAL_PROMPT"] == "0"
         assert env["GIT_ASKPASS"] == ""            # empty: no askpass, not even SSH_ASKPASS
-        assert env["GIT_SSH_COMMAND"] == "ssh -o BatchMode=yes"
+        # ssh asks nothing and gives up on a forge that does not answer.
+        assert env["GIT_SSH_COMMAND"] == ("ssh -o BatchMode=yes -o ConnectTimeout=15 "
+                                          "-o ServerAliveInterval=15 -o ServerAliveCountMax=4")
         assert env["GIT_TRACE_REDACT"] == "1"      # a trace never shows the header
         assert (env["LC_ALL"], env["LANGUAGE"]) == ("C", "C")   # spine matches git's English
-        assert _run(repo, "config", "--get", "http.followRedirects",
-                    extra_env=env).stdout.strip() == "false"
+        for key, value in (("http.followRedirects", "false"), ("http.lowSpeedLimit", "1000"),
+                           ("http.lowSpeedTime", "60")):
+            assert _run(repo, "config", "--get", key, extra_env=env).stdout.strip() == value
     env = auth_env(TOKEN)
     assert (env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"]) == ("credential.helper", "")
     # Without a token the user's helper stays: it may hold his login to the forge.
@@ -273,6 +307,71 @@ def test_git_follows_no_redirect(tmp_path, loopback, askpass):
         assert TOKEN not in text and BASIC not in text
 
 
+def test_a_stalled_forge_fails_the_fetch_instead_of_hanging(tmp_path, monkeypatch, loopback):
+    """A forge that accepts the connection and never answers: git gives up once less than
+    http.lowSpeedLimit bytes a second came for LOW_SPEED_TIME seconds (lowered here), a
+    WikiRepoError instead of a run that hangs."""
+    monkeypatch.setattr(remote, "LOW_SPEED_TIME", 2)
+    forge = _Stalling()
+    repo = init_repo(tmp_path / "wiki")
+    git(repo, "remote", "add", "origin", f"http://127.0.0.1:{forge.port}/o/wiki.git")
+    outcome = {}
+
+    def run():
+        try:
+            fetch(repo, TOKEN)
+        except WikiRepoError as exc:
+            outcome["error"] = str(exc)
+
+    thread = threading.Thread(target=run, daemon=True)
+    try:
+        thread.start()
+        thread.join(30)
+        hung = thread.is_alive()
+    finally:
+        forge.close()                                  # ends a git that still waits
+        thread.join(10)
+    assert not hung, "git fetch still waits for the stalled forge"
+    assert forge.held                                  # git did connect
+    assert outcome["error"].startswith("git fetch failed: ")
+    assert "Operation too slow" in outcome["error"]
+    assert TOKEN not in outcome["error"] and BASIC not in outcome["error"]
+
+
+def test_check_origin_compares_owner_and_repo_not_the_host(tmp_path):
+    """origin must be the repository web_url names (owner/repo, in any case, ".git" or not), in
+    any form git takes; the host is not compared (a clone over an internal name of the same
+    forge). Only git's configuration is read: nothing goes over the network."""
+    repo = init_repo(tmp_path / "wiki")
+    git(repo, "remote", "add", "origin", "https://git.example/Karl/wiki.git")
+    for url in ("https://git.example/Karl/wiki.git", "https://git.example/Karl/wiki",
+                "https://spine:pa55word@forgejo.lan:3000/karl/WIKI.git/",
+                "http://git.example/sub/path/Karl/wiki.git",
+                "ssh://git@git.example:2222/Karl/wiki.git",
+                "git@git.example:Karl/wiki.git", "git.example:Karl/wiki",
+                "git@[fd00::1]:Karl/wiki.git", "/srv/git/Karl/wiki.git",
+                "file:///srv/git/Karl/wiki.git"):
+        git(repo, "remote", "set-url", "origin", url)
+        check_origin(repo, "Karl/wiki")
+    for url, found in (("https://spine:pa55word@git.example/other/wiki.git", "other/wiki"),
+                       ("git@git.example:Karl/wiki-old.git", "Karl/wiki-old"),
+                       ("ssh://pa55word@git.example/wiki.git", "wiki"),
+                       (str(tmp_path / "origin.git"), f"{tmp_path.name}/origin")):
+        git(repo, "remote", "set-url", "origin", url)
+        with pytest.raises(WikiRepoError) as exc:
+            check_origin(repo, "Karl/wiki")
+        assert str(exc.value) == (f"wiki repo {repo}: origin is {found} but web_url names "
+                                  f"Karl/wiki; clone the repository web_url names"), url
+        assert "pa55word" not in str(exc.value)
+    # Where git pushes counts too: the branch would go to another repository.
+    git(repo, "remote", "set-url", "origin", "https://git.example/Karl/wiki.git")
+    git(repo, "config", "remote.origin.pushurl", "https://spine:pa55word@git.example/fork/wiki")
+    with pytest.raises(WikiRepoError) as exc:
+        check_origin(repo, "Karl/wiki")
+    assert str(exc.value) == (f"wiki repo {repo}: origin is fork/wiki but web_url names "
+                              f"Karl/wiki; clone the repository web_url names")
+
+
 def test_fetch_failure_is_a_wiki_repo_error_with_gits_message(tmp_path):
     repo = init_repo(tmp_path / "wiki")
     assert not has_origin(repo)
@@ -337,10 +436,10 @@ def test_merge_fast_forwards_whatever_the_merge_config_says(tmp_path):
 
 def test_every_git_call_runs_without_prompts_in_the_c_locale(tmp_path, monkeypatch):
     """The local commands too (a partial clone fetches missing objects on its own)."""
-    origin, a, b = _base(tmp_path, {"README.md": "line\n"})
-    _commit(a, "remote", {"README.md": "remote\n"})
+    origin, a, b = _base(tmp_path, {"_meta/topics.toml": "line\n"})
+    _commit(a, "remote", {"_meta/topics.toml": "remote\n"})
     assert push(a, "main", None).ok
-    _commit(b, "local", {"README.md": "local\n"})
+    _commit(b, "local", {"_meta/topics.toml": "local\n"})
     (b / "chats/2026").mkdir(parents=True)
     (b / "chats/2026/c-1.md").write_text("chat\n", encoding="utf-8")
     calls = []
@@ -410,16 +509,18 @@ def test_squashed_changes_merge_without_conflict(tmp_path):
 
 
 def test_conflict_aborts_and_leaves_a_clean_tree(tmp_path):
-    """Review Focus 4: the same lines changed here and in the forge."""
+    """Review Focus 4: the same lines changed here and in the forge, a chat file among them
+    (spine's generated files alone would be resolved, see below)."""
     origin, a, b = _base(tmp_path, {"README.md": "line\n", "SCHEMA.md": "schema\n",
                                     "chats/2026/c-1.md": "chat\n"})
-    _commit(a, "remote", {"README.md": "remote\n", "SCHEMA.md": "remote\n"})
+    _commit(a, "remote", {"README.md": "remote\n", "SCHEMA.md": "remote\n",
+                          "chats/2026/c-1.md": "chat, remote\n"})
     assert push(a, "main", None).ok
     local = _commit(b, "local", {"README.md": "local\n", "SCHEMA.md": "local\n",
                                  "chats/2026/c-1.md": "chat, local\n"})
     fetch(b, None)
-    conflict = (f"merging origin/main failed (conflict in README.md, SCHEMA.md); "
-                f"resolve it in {b} by hand")
+    conflict = (f"merging origin/main failed (conflict in README.md, SCHEMA.md, "
+                f"chats/2026/c-1.md); resolve it in {b} by hand")
     with pytest.raises(WikiRepoError) as exc:
         merge_remote(b, "main")
     assert str(exc.value) == conflict
@@ -434,6 +535,100 @@ def test_conflict_aborts_and_leaves_a_clean_tree(tmp_path):
         merge_remote(b, "main")
     assert str(exc.value) == conflict
     assert _merging(b)
+
+
+# Every file spine generates, as the base of a conflict.
+_GENERATED = {"README.md": "base\n", "SCHEMA.md": "base\n", "wiki-schema.toml": "base\n",
+              "_meta/mapping.toml": "base\n", "_meta/review.md": "base\n",
+              "chats/2026/README.md": "base\n", "pages/ai/x.md": "base\n",
+              "_meta/pages/ai/x.json": "base\n"}
+
+
+def _remove(repo, message, *paths):
+    """Delete `paths` and commit that; the new commit's id."""
+    git(repo, "rm", "-q", "--", *paths)
+    git(repo, "commit", "-q", "-m", message)
+    return _head(repo)
+
+
+def test_conflict_in_generated_files_only_takes_spines_side(tmp_path, monkeypatch):
+    """A conflict in spine's generated files alone (the forge squash-merged an older state of
+    spine's pull request) resolves itself: spine's side wins, also where one side deleted the
+    file, and the merge is committed, with the forge's other changes. The next run rewrites the
+    files anyway."""
+    origin, a, b = _base(tmp_path, {**_GENERATED, "pages/gone.md": "base\n",
+                                    "pages/kept.md": "base\n", "chats/2026/c-1.md": "chat\n"})
+    _commit(a, "remote", {**{path: "remote\n" for path in _GENERATED},
+                          "pages/gone.md": "remote\n", "notes/remote.md": "remote\n",
+                          "chats/2026/c-2.md": "chat 2\n"})
+    remote = _remove(a, "remote removes", "pages/kept.md")
+    assert push(a, "main", None).ok
+    _commit(b, "local", {**{path: "local\n" for path in _GENERATED}, "pages/kept.md": "local\n"})
+    local = _remove(b, "local removes", "pages/gone.md")
+    fetch(b, None)
+    calls = []
+    real_run = subprocess.run
+
+    def recording_run(args, **kwargs):
+        calls.append((list(args), kwargs["env"]))
+        return real_run(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recording_run)
+    assert merge_remote(b, "main") == "merged"
+    monkeypatch.undo()
+    assert git(b, "rev-list", "--parents", "-n", "1", "HEAD").stdout.split()[1:] == [local, remote]
+    assert _status(b) == "" and not _merging(b)
+    for path in [*_GENERATED, "pages/kept.md"]:
+        assert (b / path).read_text(encoding="utf-8") == "local\n", path
+    assert not (b / "pages/gone.md").exists()
+    assert (b / "notes/remote.md").exists() and (b / "chats/2026/c-2.md").exists()
+    assert (b / "chats/2026/c-1.md").read_text(encoding="utf-8") == "chat\n"
+    message = git(b, "log", "-1", "--format=%B").stdout
+    assert message.strip() == "Merge remote-tracking branch 'origin/main'"
+    assert ["merge", "--abort"] not in [args[3:] for args, _ in calls]
+    for args, env in calls:
+        assert (env["GIT_TERMINAL_PROMPT"], env["LC_ALL"]) == ("0", "C"), args
+    assert push(b, "main", None).ok
+
+
+def test_conflict_with_a_users_file_is_never_resolved(tmp_path):
+    """A conflict in _meta/topics.toml, notes/ or a chat file beside generated files aborts the
+    merge, as any conflict did; so does a README.md that is no year list."""
+    for path in ("_meta/topics.toml", "notes/n.md", "chats/2026/c-1.md", "chats/README.md",
+                 "notes/README.md"):
+        base = tmp_path / path.replace("/", "_")
+        base.mkdir()
+        origin, a, b = _base(base, {"README.md": "base\n", path: "base\n"})
+        _commit(a, "remote", {"README.md": "remote\n", path: "remote\n"})
+        assert push(a, "main", None).ok
+        local = _commit(b, "local", {"README.md": "local\n", path: "local\n"})
+        fetch(b, None)
+        with pytest.raises(WikiRepoError) as exc:
+            merge_remote(b, "main")
+        files = ", ".join(sorted(["README.md", path]))
+        assert str(exc.value) == (f"merging origin/main failed (conflict in {files}); "
+                                  f"resolve it in {b} by hand"), path
+        assert head_commit(b) == local and _status(b) == "" and not _merging(b)
+
+
+def test_a_refused_resolution_aborts_the_merge(tmp_path):
+    """Committing the resolved merge fails (a pre-commit hook refuses): the merge is aborted,
+    the tree left as before, and the error says so."""
+    origin, a, b = _base(tmp_path, {"README.md": "base\n"})
+    _commit(a, "remote", {"README.md": "remote\n"})
+    assert push(a, "main", None).ok
+    local = _commit(b, "local", {"README.md": "local\n"})
+    hook = b / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\necho 'no commits today' >&2\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    fetch(b, None)
+    with pytest.raises(WikiRepoError) as exc:
+        merge_remote(b, "main")
+    assert str(exc.value) == (
+        "merging origin/main failed (conflict in README.md); taking spine's side failed: "
+        f"no commits today; resolve it in {b} by hand")
+    assert head_commit(b) == local and _status(b) == "" and not _merging(b)
+    assert (b / "README.md").read_text(encoding="utf-8") == "local\n"
 
 
 def test_commit_pending_refuses_an_unfinished_merge(tmp_path):
@@ -505,6 +700,23 @@ def test_differs_compares_trees_not_commits(tmp_path):
     assert merge_remote(b, "main") == "merged"
     assert head_commit(b) != remote_commit(b, "main")
     assert differs(b, "main") is False
+
+
+def test_differs_ignores_the_users_diff_tools(tmp_path):
+    """The trees' ids decide, not porcelain `git diff`: an external diff tool whose exit code git
+    trusts (or a textconv) could call different trees the same."""
+    origin = _origin(tmp_path)
+    b = _clone(tmp_path, "b", origin)
+    _commit(b, "first", {"README.md": "first\n"})
+    assert push(b, "main", None).ok
+    _commit(b, "chat", {"README.md": "second\n"})
+    same = tmp_path / "same.sh"
+    same.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    same.chmod(0o755)
+    git(b, "config", "diff.external", str(same))
+    git(b, "config", "diff.trustExitCode", "true")
+    assert git(b, "diff", "--quiet", "origin/main", "HEAD", "--", check=False).returncode == 0
+    assert differs(b, "main") is True
 
 
 def test_commit_pending_commits_only_wiki_paths(tmp_path):

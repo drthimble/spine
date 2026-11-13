@@ -24,6 +24,7 @@ from spine.runlog import RunLog
 from spine.schema import NormalizationError
 from spine.sink import AUTHOR_PROVIDERS, CursorStore, SINK_BUILDERS, SinkDocument, SinkRunner
 from spine.sink.preconditions import EnrichmentCurrent, Precondition
+from spine.sink.wiki import PublishError
 from spine.wiki.chatfile import (DEFAULT_CHAT_TEMPLATE, ChatFile, ChatTemplateError,
                                  load_chat_template)
 from spine.wiki.forge import FORGES, read_token
@@ -264,7 +265,8 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     args.web_url, args.token_env, args.token_file and, with the wiki's defaults where the
     config has none, args.branch ("main"), args.mode ("direct_write") and args.maintain_pages
     (True). Returns the error message (not yet printed;
-    the caller prints and records it) if a field the provider needs is unresolved (a wiki: repo;
+    the caller prints and records it) if --provider contradicts the provider of the config (it
+    only fills one the config leaves open), a field the provider needs is unresolved (a wiki: repo;
     any other: provider/base_url/bank), a key is given that the provider does not take (a wiki:
     base_url/bank/api_key/async_sources/timeout; any other: the wiki keys, named as in the
     config), `with_author` is set on a provider that cannot carry the author, or the
@@ -276,6 +278,12 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
 
     name = sink.name
     args.sink_name = name                    # names the sink in later error messages
+    configured, flag = sink.provider, flags["provider"]
+    if configured is not None and flag is not None and flag != configured:
+        # The config checked the sink's keys for its own provider (a wiki's forge keys only on
+        # a wiki): --provider fills an open provider, it never replaces one.
+        return (f"{cmd}: sink {name!r} has provider {configured!r} in spine.toml; "
+                f"--provider {flag!r} contradicts it")
     args.provider = pick("provider", "provider")
     args.base_url = pick("base_url", "base_url")
     args.bank = pick("bank", "bank")
@@ -930,6 +938,9 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
             continue
         try:
             delete(list(branch_ids_to_delete(document_id, log)))
+        except PublishError as exc:
+            failed = True                      # the file is gone here; the forge still has it
+            print(f"rejected {document_id}: removed, but {exc}")
         except Exception as exc:
             failed = True
             print(f"rejected {document_id}: removal failed: {str(exc) or type(exc).__name__}")

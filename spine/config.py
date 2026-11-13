@@ -195,8 +195,8 @@ def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
     token_file anchored to `config_dir`. Each value is checked on every sink, like the
     thresholds. How they combine only on a wiki (provider "wiki", or none yet: it may come from
     a flag): forge and web_url go together, one token source, mode = "pr_only" needs forge,
-    web_url and a token, a key that only a forge uses (branch, token_env, token_file) is an
-    error without one, and the name must name the branch spine/<name>. On any other provider
+    web_url and a token, a key that only a forge uses (branch, mode, token_env, token_file) is
+    an error without one, and the name must name the branch spine/<name>. On any other provider
     the CLI names the keys instead (`only provider 'wiki' takes …`)."""
     def fail(message: str):
         raise ConfigError(f"[[sink]] {name!r}: {message}")
@@ -238,7 +238,7 @@ def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
     if mode == "pr_only" and not ("forge" in s and ("token_env" in s or "token_file" in s)):
         fail('mode = "pr_only" needs forge, web_url and a token (token_env or token_file)')
     if "forge" not in s:
-        unused = [key for key in ("branch", "token_env", "token_file") if key in s]
+        unused = [key for key in ("branch", "mode", "token_env", "token_file") if key in s]
         if unused:
             fail(f"{', '.join(unused)} not used without forge and web_url")
     elif not (_FORGE_NAME.fullmatch(name) and _is_branch_name(f"spine/{name}")):

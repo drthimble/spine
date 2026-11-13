@@ -489,7 +489,9 @@ command before it touches the SSOT or any sink. The removal is then published li
 request shows it on the wiki's line, `wiki: deleted (pull request: <url>)`. A publish that fails reports the wiki as
 `failed: publish failed: …`, the file removed and committed; a re-run publishes it, also with
 nothing left to remove. `spine reject` on a manual wiki removes the chat file the same way, after
-a pull; a pull that fails decides nothing.
+a pull; a pull that fails decides nothing. A publish that fails there prints
+`rejected <id>: removed, but publish failed: …` (rc 2); running the same `reject` again publishes
+the removal.
 
 ## `SCHEMA.md`, `wiki-schema.toml` and the year lists
 
@@ -516,7 +518,8 @@ the edit in.
 
 1. Create the repo on the forge (private, if your summaries are) and a token for spine with the
    permission "repository: read and write" (Forgejo: Settings → Applications → Access tokens).
-2. Clone the repo (with your own git credentials); the clone is the wiki's `repo`:
+2. Clone the repo (with your own git credentials) by the forge's own clone URL; the clone is the
+   wiki's `repo`:
 
    ```bash
    git clone https://git.example/you/wiki.git ~/wiki
@@ -554,16 +557,25 @@ token_file = ".forgejo-token"                  # or token_env = "SPINE_WIKI_TOKE
 - `mode` (default `direct_write`) says how spine publishes, see below.
 - The sink's `name` names spine's own branch `spine/<name>`, so with a forge it may hold
   letters, digits, `.`, `_` and `-` only.
-- `branch`, `token_env` and `token_file` without a forge are a config error (`… not used without
-  forge and web_url`), and so is `mode = "pr_only"` without forge, web_url and a token.
+- `branch`, `mode`, `token_env` and `token_file` without a forge are a config error (`… not used
+  without forge and web_url`), and so is `mode = "pr_only"` without forge, web_url and a token.
+- The repo's remote `origin` must be the repository `web_url` names: spine compares owner and
+  repo (in any case, with or without `.git`), in every form git takes (`https://…`, `ssh://…`,
+  `git@host:owner/repo.git`), and the URLs origin pushes to as well. The host is not compared, so
+  a clone over an internal name of the same forge is fine. Another repository skips the wiki
+  before anything is fetched or pushed:
+  `sink 'wiki': wiki repo /home/you/wiki: origin is other/wiki but web_url names you/wiki; clone the repository web_url names`.
 
 The token goes to git only in the environment of its commands, as the header of an
 `http.extraHeader` (git's credential helper is off then), and to the forge's API as a header;
-never into a URL, a command line, `.git/config`, a message or the run log. A forge that refuses
-it (401, 403) gives git's or the API's message with `(check the token in token_env
-SPINE_WIKI_TOKEN)` (or the token file) at the end; without a token configured,
+never into a URL, a command line, `.git/config`, a message or the run log. git sends it to the
+host of `origin`: use the forge's own clone URL there. A forge that refuses it (401, 403) gives
+git's or the API's message with `(check the token in token_env SPINE_WIKI_TOKEN)` (or the token
+file) at the end; without a token configured,
 `(no token configured: set token_env or token_file)`. git never asks for anything: no prompt,
-no askpass program, ssh in batch mode.
+no askpass program, ssh in batch mode. Nor does it wait for ever: a forge that stops answering
+fails the command like one out of reach — over http(s) after a minute below 1000 bytes a second,
+over ssh after 15 seconds without a connection or a minute without an answer.
 
 ### Pulling before every run
 
@@ -577,8 +589,17 @@ recognises the same changes on both sides. Then the command writes, commits and 
 pull that fails skips the wiki before anything is written or pushed (`sink 'wiki': <reason>`,
 rc 2); `sync` and `run` still run the other sinks.
 
-**A conflict** — the same lines changed here and in the forge, say a summary edited in both —
-aborts the merge and leaves the tree as it was:
+**A conflict** in spine's generated files alone resolves itself: spine takes its own side of
+`README.md`, the year lists `chats/<year>/README.md`, `_meta/mapping.toml`, `_meta/review.md`,
+the pages and their page data (`pages/`, `_meta/pages/`, an own page too), `SCHEMA.md` and
+`wiki-schema.toml`, and commits the merge; a run that maintains the pages rewrites them anyway.
+This happens when the forge squash-merged an older state of spine's pull request (a later run
+of spine's could not push). So merge spine's pull requests with "Create merge commit" rather
+than squash: git then knows spine's commits, and nothing conflicts.
+
+Any other conflict — the same lines changed here and in the forge in a chat file, say a summary
+edited in both, or in `_meta/topics.toml` or `notes/` — needs you. It aborts the merge and leaves
+the tree as it was:
 `sink 'wiki': merging origin/main failed (conflict in chats/2026/….md); resolve it in /home/you/wiki by hand`.
 Resolve it in the repo (`git merge origin/main`, fix the files, `git commit`), then run spine
 again: it publishes the merge. A merge left unfinished is
@@ -589,7 +610,7 @@ again: it publishes the merge. A merge left unfinished is
 After every run spine publishes `HEAD`, also when the run made no commit: a run publishes what
 an earlier one could not.
 
-- **`mode = "direct_write"`** pushes to `branch`, unless `HEAD` is the forge's branch already:
+- **`mode = "direct_write"`** pushes to `branch`, unless there is nothing to publish (below):
   `pushed=main` on the `finish:` line. When the forge refuses the push, spine asks its API about
   the branch. If it is protected and the token may not push to it, the same state goes out as a
   pull request (the **fallback**, below): `pull_request=<url> fallback=True` on the `finish:`
@@ -601,11 +622,16 @@ an earlier one could not.
   someone else pushes there is overwritten), and opens a pull request from there into `branch`,
   or updates the open one: `pull_request=<url>` on the `finish:` line.
 
-Whether there is something to propose is decided by the content: when the tree of `HEAD` is that
-of the forge's branch (say, after you squash-merged spine's pull request), nothing is pushed and
-no pull request opened. A pull request closed without a merge is opened anew by the next run, as
-long as there is something to publish. The run record keeps `pushed`, `pull_request`, `fallback`
-and `updated` under the sink's `finish`.
+Whether there is something to publish is decided by the content, in both modes: when the tree of
+`HEAD` is that of the forge's branch (say, after you squash-merged spine's pull request), nothing
+is pushed and no pull request opened. A pull request closed without a merge is opened anew by the
+next run, as long as there is something to publish. The run record keeps `pushed`,
+`pull_request`, `fallback` and `updated` under the sink's `finish`.
+
+Switching from `pr_only` to `direct_write`, or lifting the protection of `branch` after a
+fallback, leaves spine's pull request from `spine/<name>` open: spine pushes to `branch` from then
+on and never looks at that pull request again. Close it by hand; its changes reach `branch` with
+the next push.
 
 A publish that fails — the forge out of reach, a refused push, a failed API call — prints
 `PUBLISH FAILED: <reason>` after the `finish:` line, and the run ends with rc 2. Its counts and

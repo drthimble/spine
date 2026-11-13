@@ -64,10 +64,12 @@ def page_reply(topic: str, *refs: str, overview: str = "") -> str:
 
 
 class FakeForge:
-    """The forge's API: the same rights on every branch, and pull requests kept in `open`
-    ((head, base) -> web URL): find_pull gives the open one, open_pull opens the next. `calls`
-    notes each API call, `opened` each opened pull request with its title and body. `fail` maps
-    a method's name to the ForgeError it raises."""
+    """The forge's API for the repository o/wiki: the same rights on every branch, and pull
+    requests kept in `open` ((head, base) -> web URL): find_pull gives the open one, open_pull
+    opens the next. `calls` notes each API call, `opened` each opened pull request with its
+    title and body. `fail` maps a method's name to the ForgeError it raises."""
+
+    full_name = "o/wiki"
 
     def __init__(self, rights=(False, True)):
         self.rights = rights

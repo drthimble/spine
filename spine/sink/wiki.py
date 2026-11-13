@@ -31,8 +31,8 @@ from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, SCHEMA_MD, WIKI_SCHEMA, 
                                  template_headings)
 from spine.wiki.pages import ALL, PagesReport, is_own_page, update_pages
 from spine.wiki.plan import PageRules, page_topics
-from spine.wiki.remote import (check_branch, commit_pending, differs, fetch, has_origin,
-                               head_commit, merge_remote, push, remote_commit)
+from spine.wiki.remote import (check_branch, check_origin, commit_pending, differs, fetch,
+                               has_origin, head_commit, merge_remote, push, remote_commit)
 from spine.wiki.repo import WikiRepoError, check_repo, commit_all, write_file
 from spine.wiki.report import render_index, render_review, render_year_index
 from spine.wiki.state import WikiState, read_state, utc_today
@@ -58,6 +58,11 @@ _AUTH_FAILURE = re.compile(
 _UPDATE_TITLE = "spine: wiki update"
 _DELETE_TITLE = "spine: delete chat files"
 _UNFINISHED = "spine: changes from an unfinished run"
+
+
+class PublishError(RuntimeError):
+    """Raised by WikiSink.delete when the chat file was removed and committed, and only
+    publishing that failed: "publish failed: <reason>"."""
 
 
 class WikiSink:
@@ -148,10 +153,12 @@ class WikiSink:
     def pull(self) -> str:
         """Bring the forge's branch in before a run: "local" without a forge. Otherwise check the
         repo, that it has a remote origin and is on `branch` (an unborn HEAD is pointed at it,
-        remote.check_branch), commit what an aborted run left (remote.commit_pending), fetch,
-        and merge origin/`branch`; returns merge_remote's "no remote branch", "up to date" or
-        "merged". Raises WikiRepoError on any failure, a conflict too (the merge is aborted, the
-        tree left clean); a refused token's message names token_source."""
+        remote.check_branch), commit what an aborted run left (remote.commit_pending), check
+        that origin is the forge's repository (remote.check_origin), fetch, and merge
+        origin/`branch`; returns merge_remote's "no remote branch", "up to date" or "merged" (a
+        conflict in spine's generated files alone takes spine's side). Raises WikiRepoError on
+        any failure, any other conflict too (the merge is aborted, the tree left clean); a
+        refused token's message names token_source."""
         if self._forge is None:
             return "local"
         root = check_repo(self.repo)
@@ -165,20 +172,20 @@ class WikiSink:
     def publish(self, title: str, body: str) -> dict:
         """Publish `HEAD` to the forge after a commit, or one that an earlier run could not
         publish; {} without a forge or without a commit. Decides by origin as last fetched (by
-        pull; without pull in this process it fetches once itself).
-        - "direct_write": {} when HEAD is origin/`branch` already, else push to `branch`:
+        pull; without pull in this process it fetches once itself), by the content: there is
+        nothing to publish when HEAD's tree is origin/`branch`'s (a squash-merged pull request
+        leaves HEAD commits ahead with the same tree).
+        - "direct_write": {} with nothing to publish, else push to `branch`:
           {"pushed": branch}. When the push fails on a branch the forge reports protected with
-          no push right for the token, the pull request route (below) plus "fallback": True;
-          any other failure raises WikiRepoError with git's report (a push refused for the
-          token without asking the forge about the branch).
-        - "pr_only": the pull request route.
-        The pull request route: {"pull_request": ""} when HEAD's tree is origin/`branch`'s (a
-        squash-merged pull request leaves HEAD commits ahead with the same tree); else HEAD is
-        pushed with force to `spine/<name>`, and the open pull request from there into `branch`
-        is reused ({"pull_request": url, "updated": True}) or one is opened with `title` and
-        `body` ({"pull_request": url}). Every failure is a WikiRepoError, one of the forge's
-        API too (its message after git's report of a refused push); a refusal of the token
-        (401, 403) names token_source."""
+          no push right for the token, the pull request (below) plus "fallback": True; any
+          other failure raises WikiRepoError with git's report (a push refused for the token
+          without asking the forge about the branch).
+        - "pr_only": {"pull_request": ""} with nothing to publish, else the pull request.
+        The pull request: HEAD is pushed with force to `spine/<name>`, and the open pull
+        request from there into `branch` is reused ({"pull_request": url, "updated": True}) or
+        one is opened with `title` and `body` ({"pull_request": url}). Every failure is a
+        WikiRepoError, one of the forge's API too (its message after git's report of a refused
+        push); a refusal of the token (401, 403) names token_source."""
         if self._forge is None:
             return {}
         root = check_repo(self.repo)
@@ -188,8 +195,10 @@ class WikiSink:
         if not self._fetched:
             self._fetch(root)
         if self._mode == "pr_only":
+            if not differs(root, self._branch):
+                return {"pull_request": ""}
             return self._pull_request(root, title, body)
-        if head == remote_commit(root, self._branch):
+        if head == remote_commit(root, self._branch) or not differs(root, self._branch):
             return {}
         pushed = push(root, self._branch, self._token)
         if pushed.ok:
@@ -324,9 +333,9 @@ class WikiSink:
         of a chat's names (chat_paths, in any year folder) cannot be read: it may be the chat's
         own. Both before anything is removed. Then, with a forge, it publishes (titled `spine:
         delete chat files`), also when nothing was left to remove, so a re-run publishes what a
-        failed call could not; a failure there is a RuntimeError "publish failed: …", with the
-        chat file removed and committed. What publish returned is kept as `last_publish` ({} on
-        any failure)."""
+        failed call could not; a failure there is a PublishError (a RuntimeError) "publish
+        failed: …", with the chat file removed and committed. What publish returned is kept as
+        `last_publish` ({} on any failure)."""
         self.last_publish = {}
         root = check_repo(self.repo)
         ids = set(document_ids)
@@ -356,7 +365,7 @@ class WikiSink:
         try:
             self.last_publish = self.publish(_DELETE_TITLE, message)
         except WikiRepoError as exc:
-            raise RuntimeError(f"publish failed: {exc}") from None
+            raise PublishError(f"publish failed: {exc}") from None
 
     def _finish(self, force: Collection[str] | object) -> dict:
         """The end of a run, with update_pages' `force` (`()`, a list of topic ids, or ALL).
@@ -463,9 +472,8 @@ class WikiSink:
             write_file(root / name, shipped.read_bytes().decode("utf-8"))
 
     def _pull_request(self, root: Path, title: str, body: str) -> dict:
-        """The pull request route of publish."""
-        if not differs(root, self._branch):
-            return {"pull_request": ""}
+        """The pull request of publish, once it has found something to publish: always with the
+        pull request's URL, or a WikiRepoError."""
         head = f"spine/{self._name}"
         pushed = push(root, head, self._token, force=True)
         if not pushed.ok:
@@ -481,7 +489,10 @@ class WikiSink:
                 f"{exc}")) from None
 
     def _fetch(self, root: Path) -> None:
-        """Fetch origin with the token; a refused token's message names its source."""
+        """Fetch origin with the token, once origin is checked to be the forge's repository
+        (remote.check_origin: else the token would go to another one, and publishing split
+        between the two); a refused token's message names its source."""
+        check_origin(root, self._forge.full_name)
         try:
             fetch(root, self._token)
         except WikiRepoError as exc:

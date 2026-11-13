@@ -46,6 +46,12 @@ def test_edit_and_history_urls_quote_the_path():
     assert transport.calls == []    # links need no API call
 
 
+def test_full_name_is_web_urls_owner_and_repo():
+    """What the wiki compares origin with."""
+    assert _forge()[0].full_name == "Karl/wiki"
+    assert ForgejoForge("http://localhost:3000/a-b/c_d.e", None).full_name == "a-b/c_d.e"
+
+
 def test_api_base_from_web_url_and_bad_urls():
     assert parse_web_url(WEB) == (API, WEB)
     assert parse_web_url("http://localhost:3000/a-b/c_d.e") == (
@@ -99,13 +105,22 @@ def test_branch_rights_of_a_missing_branch():
         forge.branch_rights("main")
 
 
+# A branch's side of a pull request in the wiki's repository, and in a fork of it.
+_HERE = {"id": 7, "full_name": "Karl/wiki"}
+_FORK = {"id": 9, "full_name": "Eve/wiki"}
+
+
+def _side(ref, repo=_HERE):
+    return {"ref": ref, "repo": repo}
+
+
 def test_find_pull_matches_head_and_base():
     pulls = [
-        {"head": {"ref": "spine/wiki"}, "base": {"ref": "dev"}, "html_url": f"{WEB}/pulls/1"},
-        {"head": {"ref": "feature"}, "base": {"ref": "main"}, "html_url": f"{WEB}/pulls/2"},
-        {"head": None, "base": {"ref": "main"}, "html_url": f"{WEB}/pulls/3"},
-        {"head": {"ref": "spine/wiki"}, "base": {"ref": "main"}, "html_url": f"{WEB}/pulls/4"},
-        {"head": {"ref": "spine/wiki"}, "base": {"ref": "main"}, "html_url": f"{WEB}/pulls/5"},
+        {"head": _side("spine/wiki"), "base": _side("dev"), "html_url": f"{WEB}/pulls/1"},
+        {"head": _side("feature"), "base": _side("main"), "html_url": f"{WEB}/pulls/2"},
+        {"head": None, "base": _side("main"), "html_url": f"{WEB}/pulls/3"},
+        {"head": _side("spine/wiki"), "base": _side("main"), "html_url": f"{WEB}/pulls/4"},
+        {"head": _side("spine/wiki"), "base": _side("main"), "html_url": f"{WEB}/pulls/5"},
     ]
     forge, transport = _forge((200, pulls), (200, []))
     assert forge.find_pull("spine/wiki", "main") == f"{WEB}/pulls/4"
@@ -115,9 +130,27 @@ def test_find_pull_matches_head_and_base():
     forge, _ = _forge((200, {"message": "?"}))
     with pytest.raises(ForgeError, match=r"pulls\?state=open&limit=50: .*list"):
         forge.find_pull("spine/wiki", "main")
-    forge, _ = _forge((200, [{"head": {"ref": "x"}, "base": {"ref": "main"}, "html_url": None}]))
+    forge, _ = _forge((200, [{"head": _side("x"), "base": _side("main"), "html_url": None}]))
     with pytest.raises(ForgeError, match="html_url"):
         forge.find_pull("x", "main")
+
+
+def test_find_pull_takes_no_pull_request_from_a_fork():
+    """A fork's branch named spine/<name> is not spine's: its pull request is never reused. The
+    head must lie in the base's repository: the same id, or the same full_name."""
+    fork = {"head": _side("spine/wiki", _FORK), "base": _side("main"),
+            "html_url": f"{WEB}/pulls/1"}
+    for pulls, found in (
+            ([fork], None),
+            ([{**fork, "head": _side("spine/wiki", None)}], None),           # fork deleted
+            ([{**fork, "head": {"ref": "spine/wiki"}}], None),                 # no repo given
+            ([fork, {**fork, "head": _side("spine/wiki"), "html_url": f"{WEB}/pulls/2"}],
+             f"{WEB}/pulls/2"),
+            ([{**fork, "head": _side("spine/wiki", {"id": 7})}], f"{WEB}/pulls/1"),
+            ([{**fork, "head": _side("spine/wiki", {"full_name": "Karl/wiki"})}],
+             f"{WEB}/pulls/1")):
+        forge, _ = _forge((200, pulls))
+        assert forge.find_pull("spine/wiki", "main") == found, pulls
 
 
 def test_open_pull_posts_and_returns_the_url():
