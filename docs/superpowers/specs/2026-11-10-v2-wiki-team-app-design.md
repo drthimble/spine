@@ -731,7 +731,7 @@ des Nutzers über Stand, Links und Aufteilung steht aus.
   Relabel mit Neuerzeugung kostete 109 Aufrufe (1,3M / 0,4M) zusätzlich zur Neu-Anreicherung
   (5,6M / 0,5M).
 
-**Das Tor von M3b ist bis auf den Rückfall bestanden** (2026-11-13, Test-Repo
+**Das Tor von M3b ist am 2026-11-13 bestanden** (Test-Repo
 `Karl/testing-pipeline`, Plan `2026-11-12-v2-m3b-forgejo.md`, Task 7):
 - Push auf `main` funktioniert.
 - Eine Bearbeitung in Forgejo floss nach `spine wiki regen` in die Seite ein.
@@ -739,8 +739,9 @@ des Nutzers über Stand, Links und Aufteilung steht aus.
   Konflikt und öffnete keinen leeren.
 - Löschen entfernte die Datei auf `main` und erzeugte die Seiten neu.
 - Kein Lauf gab den Token aus.
-- Den Rückfall bei geschütztem `main` konnte der Token nicht testen (Branch-Schutz setzen braucht
-  Admin-Rechte über die API). Er folgt mit dem Nutzer.
+- Rückfall: Bei einem in der Weboberfläche geschützten `main` wurde der Push abgelehnt, und derselbe
+  Stand ging als Pull Request hinaus, mit deutlicher Meldung. (Über die API darf der Token keinen
+  Branch-Schutz setzen; das braucht Admin-Rechte.)
 
 ### 5.10 Entwicklung und Umstieg
 
