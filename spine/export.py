@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
 
@@ -21,19 +23,40 @@ _KIND_DELETED = "deleted"
 
 
 def export_jsonl(log: EventLog, out_path: str | Path) -> tuple[int, int]:
-    """Write the delete list and all events; returns (n_events, n_deleted)."""
+    """Write the delete list and all events to `out_path`; returns (n_events, n_deleted).
+
+    The dump goes into a temp file next to `out_path`, which replaces `out_path` only once the
+    whole dump is written. So an export that fails leaves no partial dump, an earlier dump at
+    `out_path` as it was, and no temp file; it raises OSError `cannot write <out_path>: <OSError>`.
+    """
+    out_path = Path(out_path)
+    # Not mkstemp, which makes the file private: open() gives the dump the umask's mode. The pid
+    # keeps two exports to the same path apart.
+    temp = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp")
+    try:
+        with open(temp, "w", encoding="utf-8") as fh:
+            counts = _write_dump(log, fh)
+        os.replace(temp, out_path)
+    except OSError as exc:
+        raise OSError(f"cannot write {out_path}: {exc}") from exc
+    finally:
+        with suppress(OSError):
+            temp.unlink(missing_ok=True)        # gone after os.replace
+    return counts
+
+
+def _write_dump(log: EventLog, fh) -> tuple[int, int]:
     n_events = n_deleted = 0
-    with open(out_path, "w", encoding="utf-8") as fh:
-        for d in log.deleted_documents():
-            row = {"kind": _KIND_DELETED, "document_id": d.document_id,
-                   "branch_ids": list(d.branch_ids), "deleted_at": d.deleted_at}
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-            n_deleted += 1
-        for offset, ev in _iter_events_with_offset(log):
-            row = asdict(ev)
-            row["offset"] = offset
-            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
-            n_events += 1
+    for d in log.deleted_documents():
+        row = {"kind": _KIND_DELETED, "document_id": d.document_id,
+               "branch_ids": list(d.branch_ids), "deleted_at": d.deleted_at}
+        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        n_deleted += 1
+    for offset, ev in _iter_events_with_offset(log):
+        row = asdict(ev)
+        row["offset"] = offset
+        fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        n_events += 1
     return n_events, n_deleted
 
 

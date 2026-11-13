@@ -111,6 +111,28 @@ def test_cli_export_into_a_missing_directory_fails_with_rc_2(tmp_path, capsys):
     assert len(lines) == 1
     assert lines[0].startswith("export failed: ") and str(out) in lines[0]
 
+def test_a_failed_export_leaves_the_earlier_dump_as_it_was(tmp_path, monkeypatch, capsys):
+    from spine import export
+
+    db = tmp_path / "db"
+    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    out = tmp_path / "backup" / "dump.jsonl"
+    out.parent.mkdir()
+    assert main(["export", str(out), "--db", str(db)]) == 0
+    before = out.read_bytes()
+    events = export._iter_events_with_offset
+
+    def fail_after_the_first_event(log):
+        yield next(events(log))
+        raise OSError("disk full")
+
+    monkeypatch.setattr(export, "_iter_events_with_offset", fail_after_the_first_event)
+    capsys.readouterr()
+    assert main(["export", str(out), "--db", str(db)]) == 2
+    assert out.read_bytes() == before                 # the earlier dump, byte for byte
+    assert list(out.parent.iterdir()) == [out]        # and no temp file left behind
+    assert capsys.readouterr().out.splitlines() == [f"export failed: cannot write {out}: disk full"]
+
 def test_cli_export_without_a_database_fails_with_rc_2(tmp_path, capsys):
     db = tmp_path / "none.db"
     dump = tmp_path / "dump.jsonl"
