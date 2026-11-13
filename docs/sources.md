@@ -11,3 +11,20 @@
 Each row is either a one-off `python -m spine ingest <path> --source <name>` or a `[[knowledge]]` block in `spine.toml` with that `format` (drop the data under `knowledge/<source>/`).
 
 A file that cannot be read or parsed (not UTF-8, say, or an export of an unexpected shape) is rejected with its reason (`REJECTED <path>: <reason>`): nothing of it is imported, the other files are, and `ingest`/`run` end with rc 2.
+
+## What a Claude Code session becomes
+
+Only the visible conversation becomes events: the text the user and the assistant write.
+Everything else is dropped: the assistant's thinking, tool calls and tool results, and the
+scaffolding Claude Code injects under the user role (skill files, subagent reports, context
+summaries, interrupt notices, slash-command expansions and their output). Two more things
+become events:
+
+- a text file attached to the session becomes a user event, marked `attachment` in its meta;
+- a `.md` file the assistant writes with the Write tool becomes an assistant event of its own,
+  marked `artifact` in its meta and carrying the `file_path`.
+
+The chat stays one line even with artifacts in it: Claude Code writes the assistant's text and
+its tool calls as separate records, so the chat goes on after the artifact. Only a record that
+holds text and a Write at once forks: the chat goes on from the text, the artifact is a leaf,
+and every sink gets it as a branch of its own (the chat up to that point, plus the artifact).

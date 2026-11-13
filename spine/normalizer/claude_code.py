@@ -262,6 +262,9 @@ class ClaudeCodeNormalizer:
                 if first_key is None:
                     first_key = key
                 prev_key = key
+            # Descendants attach to the record's first event. A record holding only a Write
+            # therefore lets the chat go on after its artifact; a record holding text and a
+            # Write forks: the chat goes on from the text, and the artifact is a leaf.
             child_anchor[u] = first_key
 
     def _emit(self, d: dict):

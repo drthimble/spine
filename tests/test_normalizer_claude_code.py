@@ -166,6 +166,26 @@ def test_messy_followup_user_threads_to_assistant_not_artifact():
     assert u2.parent_key == a1_main.key           # descendants attach to the main turn
 
 
+def test_a_write_in_its_own_record_stays_linear():
+    # Claude Code writes the assistant's text and its tool call as separate records.
+    from spine.ingest import build_events
+    from spine.sink.branches import enumerate_branches
+    sid = _sid(20)
+    recs = [_rec(sid, "u1", None, "Write the spec"),
+            _rec(sid, "a1", "u1", [{"type": "text", "text": "Writing it now."}], type_="assistant"),
+            _rec(sid, "a2", "a1", [{"type": "tool_use", "name": "Write",
+                                    "input": {"file_path": "/x/spec.md", "content": "# Spec"}}],
+                 type_="assistant"),
+            _rec(sid, "t1", "a2", [{"type": "tool_result", "content": "ok"}]),
+            _rec(sid, "a3", "t1", "Done.", type_="assistant")]
+    evs = _parse_recs(recs)
+    art = next(e for e in evs if e.meta.get("artifact"))
+    a3 = next(e for e in evs if e.meta["uuid"] == "a3")
+    assert art.parent_key == f"{sid}:a1"
+    assert a3.parent_key == art.key               # the chat goes on after the artifact
+    assert len(enumerate_branches(build_events(evs, "2026-06-05T10:00:00+00:00"))) == 1
+
+
 def test_only_md_writes_become_artifacts_and_chain():
     # negative case (justifies the artifact-extension guard) + multi-artifact chaining, in one
     # self-contained record: a .py Write and an Edit are excluded; two .md Writes chain.
