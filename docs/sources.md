@@ -28,7 +28,9 @@ The chat stays one line even with artifacts in it: Claude Code writes the assist
 its tool calls as separate records, so the chat goes on after the artifact. Only a record that
 yields more than one event (text and a Write, or several Writes) forks: the chat goes on from
 the record's first event, and its other events form a side branch that ends in a leaf.
-Hindsight gets that side branch as a document of its own (the chat up to that point, plus the
-artifacts). The radar takes only the user's turns, so no artifact reaches it. The enrichment,
-and with it the wiki's chat file, follows the branch with the newest turn, the one the chat
-went on in, so a forked artifact is not in them.
+Hindsight gets each branch as a document of its own. The side branch (the chat up to that
+point, plus the artifacts) is written before the chat goes on, so it is the
+[trunk](architecture.md#branches--the-fork-doc-id) and keeps the chat's plain `document_id`;
+the chat that goes on becomes `<document_id>#<hash>`. The radar takes only the user's turns, so
+no artifact reaches it. The enrichment, and with it the wiki's chat file, follows the branch
+with the newest turn, the one the chat went on in, so a forked artifact is not in them.

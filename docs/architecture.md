@@ -7,18 +7,18 @@ describes the system **as built**.
 ## The big picture
 
 ```
-Normalizer ─▶ RawEvent ─▶ [ingest: thread prev_id + finalize + validate] ─▶ Event ─▶ EventLog.append
-                                                                                          │
-                                                                          (append-only SQLite SSOT)
-                                                                                          │
-                                                  EventLog.read(from_offset) / events_for_document
-                                                                                          │
-SinkRunner ─▶ enumerate_branches ─▶ render_branch ─▶ Sink.upsert ─▶ memory brain  ◀───────┤
-   ▲ cursor (per provider + namespace)  (or Sink.render)                                  │
-   ▲ areas + current? (preconditions, areas_of)                                           │
-   └── enrichments table ◀── EnrichRunner ─▶ Enricher ─▶ ChatClient ─▶ LLM                │
-                                    ▲  (optional: `spine enrich`, `--enrich`)             │
-                                    └─────────────────────────────────────────────────────┘
+Normalizer ─▶ RawEvent ─▶ [ingest: parent_key → prev_id + finalize + validate] ─▶ Event ─▶ EventLog.append
+                                                                                                │
+                                                                                (append-only SQLite SSOT)
+                                                                                                │
+                                                        EventLog.read(from_offset) / events_for_document
+                                                                                                │
+SinkRunner ─▶ enumerate_branches ─▶ render_branch ─▶ Sink.upsert ─▶ memory brain  ◀─────────────┤
+   ▲ cursor (per provider + namespace)  (or Sink.render)                                        │
+   ▲ areas + current? (preconditions, areas_of)                                                 │
+   └── enrichments table ◀── EnrichRunner ─▶ Enricher ─▶ ChatClient ─▶ LLM                      │
+                                    ▲  (optional: `spine enrich`, `--enrich`)                   │
+                                    └───────────────────────────────────────────────────────────┘
 ```
 
 Three engines, each driving a pluggable per-X implementation:
@@ -406,27 +406,25 @@ the front matter of every chat file it writes. `with_author` on a provider outsi
 
 Every `ingest`, `sync`, `run`, `enrich`, `delete` and `wiki` invocation (not `import`, also not
 with `--enrich`) writes one row into the `runs` table of the SSOT file (`runlog.py`, `RunLog`;
-mutable like the cursors, never in `events`):
-command, start, end, rc and a JSON `details` object with one key per stage that ran — `ingest`
-(the TOTAL counts, plus `rejected` as `[path, reason]` pairs), `enrich` (the `EnrichSummary`
-counts, tokens and seconds, plus `failed` as `[document_id, reason]` pairs), `sinks` (per
-`[[sink]]` name: the `SyncSummary` counts and
+mutable like the cursors, never in `events`): command, start, end, rc and a JSON `details`
+object with one key per stage that ran — `ingest` (the TOTAL counts, plus `rejected` as
+`[path, reason]` pairs), `enrich` (the `EnrichSummary` counts, tokens and seconds, plus `failed`
+as `[document_id, reason]` pairs), `sinks` (per `[[sink]]` name: the `SyncSummary` counts and
 `finish_error`, plus `failed` (`[document_id, reason]` pairs), `warnings` and `finish` (what the
-sink's `finish` returned, e.g. the wiki's counts) when there are any;
-a sink that could not be resolved, or whose preconditions cannot be met, gets only
-`{"error": <message>}`), `delete` (document_id, events purged, status per sink; a preview
-without `--yes` records `{"document_id", "preview": true}`), `wiki` (the action `regen` or
-`relabel`, the sink, and the `finish` dict or the `finish_error`). A command that stops early
-(bad flags or sink config, strict abort, an `--error-log` that cannot be written, unknown chat, no
-`[enrich]`) records the message the CLI printed as a top-level `error`; one that goes on after a
-warning (another wiki than the home wiki whose vocabulary cannot be read) records the warnings it
-printed as a top-level `warnings` list
-and ends with rc 2; one that raises records `"<ExceptionType>: <message>"` and rc 1. `cli.main`
-writes the row around the command, so `run` (which syncs internally) is one entry; a row without
-an end is a run still going on or one that was killed. A config error is not recorded (the DB
-path may come from the config). `spine stats` prints the last run, a delete preview (rc 2 by
-design) marked `(preview)`; `export` does not dump the run log (it is operational state, like the
-cursors).
+sink's `finish` returned, e.g. the wiki's counts) when there are any; a sink that could not be
+resolved, or whose preconditions cannot be met, gets only `{"error": <message>}`), `delete`
+(document_id, events purged, status per sink; a preview without `--yes` records
+`{"document_id", "preview": true}`), `wiki` (the action `regen` or `relabel`, the sink, and the
+`finish` dict or the `finish_error`). A command that stops early (bad flags or sink config,
+strict abort, an `--error-log` that cannot be written, unknown chat, no `[enrich]`) records the
+message the CLI printed as a top-level `error`; one that goes on after a warning (another wiki
+than the home wiki whose vocabulary cannot be read) records the warnings it printed as a
+top-level `warnings` list and ends with rc 2; one that raises records
+`"<ExceptionType>: <message>"` and rc 1. `cli.main` writes the row around the command, so `run`
+(which syncs internally) is one entry; a row without an end is a run still going on or one that
+was killed. A config error is not recorded (the DB path may come from the config). `spine stats`
+prints the last run, a delete preview (rc 2 by design) marked `(preview)`; `export` does not
+dump the run log (it is operational state, like the cursors).
 
 ## Invariants & gotchas (read before changing things)
 
@@ -469,9 +467,10 @@ cursors).
   delete list and every other chat along; then ingest that chat's source files again with the fixed
   normalizer. What does not come along: the enrichments of all chats (run `spine enrich`, which
   sends every chat to the LLM again), the approvals and the sync cursors, so every sink gets
-  everything anew; documents a sink got from the wrong version stay there until replaced or
-  deleted. Rebuilding from the source exports instead would lose the delete list and every Claude
-  Code session whose log is gone.
+  everything anew — a sink that waits for the enrichment once each chat is enriched again, and an
+  `approval = "manual"` sink only what is approved again; documents a sink got from the wrong
+  version stay there until replaced or deleted. Rebuilding from the source exports instead would
+  lose the delete list and every Claude Code session whose log is gone.
 - **`SyncSummary.n_conversations`** = conversations *processed* this run (new + retried
   failures); **`n_items`** = branch documents upserted (they differ when a conversation has
   forks, and a retried-only run has `n_new_events == 0` but `n_conversations > 0`).

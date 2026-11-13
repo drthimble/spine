@@ -2,14 +2,13 @@
 
 A **local-first, event-sourced knowledge pipeline**. It captures conversations into an
 append-only **system of record (SSOT)** and projects them into pluggable memory "brains"
-(currently [Hindsight](https://github.com/vectorize-io/hindsight)) that an
-agent recalls from — **read-only**. Only the pipeline ever writes to a brain, so every brain
-is a *rebuildable projection* of the log. A second kind of sink feeds the user's own chat turns
-to the news radar (`~/PycharmProjects/radar`, `POST /intake`), which proposes new questions
-from them; a third writes the user's own [wiki](docs/wiki.md), one Markdown file per enriched
-chat in a local git repo, with its topics and one page per topic that an LLM writes from the
-chats' summaries, and any number of other wikis (one shared with colleagues, say) that copy
-their chat files from it.
+(currently [Hindsight](https://github.com/vectorize-io/hindsight)) that an agent recalls from —
+**read-only**. Only the pipeline ever writes to a brain, so every brain is a *rebuildable
+projection* of the log. A second kind of sink feeds the user's own chat turns to the news radar
+(`~/PycharmProjects/radar`, `POST /intake`), which proposes new questions from them; a third
+writes the user's own [wiki](docs/wiki.md), one Markdown file per enriched chat in a local git
+repo, with its topics and one page per topic that an LLM writes from the chats' summaries, and
+any number of other wikis (one shared with colleagues, say) that copy their chat files from it.
 
 > **Status:** V1 (ingest, lineage, the Hindsight and radar sinks) runs in production. V2 —
 > enrichment, the wiki, several wikis, later a local app — is being built on the laptop against
@@ -28,13 +27,13 @@ Two goals drive the design (see [`docs/superpowers/specs/2026-06-03-knowledge-pi
 ## Architecture at a glance
 
 ```
-  source files            ┌─────────────── the Spine (this repo) ───────────────┐
+  source files            ┌──────────────── the Spine (this repo) ────────────────┐
  (Perplexity .md, …)      │                                                       │
         │                 │   Normalizer      Ingest engine     append-only SSOT  │
         └──────────────────▶  (per-format)  ─▶ (validate +    ─▶  SQLite, events  │
-                          │   detect/parse     thread prev_id)    (immutable)      │
-                          │                                          │            │
-                          │                              EventLog.read(offset)     │
+                          │   detect/parse     parent_key →       (immutable)     │
+                          │                    prev_id)              │            │
+                          │                              EventLog.read(offset)    │
                           │                                          │            │
                           │   Sink engine (generic)  ◀───────────────┘            │
                           │   cursor → branches → render → Sink.upsert            │
@@ -133,6 +132,6 @@ Run the tests: `python -m pytest -q`.
 - [`docs/architecture.md`](docs/architecture.md) — the lineage model, the two pipelines, how components communicate, invariants & gotchas.
 - [`docs/extending.md`](docs/extending.md) — how to add a new **normalizer**, **sink**, **LLM provider** or **forge**.
 - [`docs/superpowers/specs/`](docs/superpowers/specs/) — design specs (German), V1 and V2.
-- [`docs/superpowers/plans/`](docs/superpowers/plans/) — executed implementation plans.
+- [`docs/superpowers/plans/`](docs/superpowers/plans/) — implementation plans.
 - [`docs/superpowers/reviews/`](docs/superpowers/reviews/) — code reviews (German).
 - [`spike/RESULTS.md`](spike/RESULTS.md) — Phase-0 spike findings + the live Hindsight verifications (incl. replace-mode + API drift notes).
