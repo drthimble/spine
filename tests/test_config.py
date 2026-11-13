@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from spine.config import Config, ConfigError, KnowledgeEntry, SinkConfig, load_config
+from spine.config import Config, ConfigError, KnowledgeEntry, SinkConfig, home_wiki, load_config
 
 
 def _write(tmp_path, text):
@@ -300,11 +300,12 @@ def test_with_author_without_top_level_author_is_an_error(tmp_path):  # Review F
 # --- unknown keys are an error: a misspelled key must not silently change what a sink does ---
 
 _SINK_VALID = ("api_key, approval, async_sources, bank, base_url, branch, chat_template, "
-               "dormant_days, forge, include_untagged, maintain_pages, merge_min_shared, "
+               "dormant_days, forge, home, include_untagged, maintain_pages, merge_min_shared, "
                "merge_overlap, mode, name, page_batch_tokens, page_prompt, page_template, "
-               "promote_chats, promote_days, provider, related_limit, related_min_shared, repo, "
-               "review_limit, split_excerpt_chars, split_prompt, split_tokens, tags, timeout, "
-               "token_env, token_file, vocabulary_chats, web_url, with_author")
+               "promote_chats, promote_days, provider, push_attempts, related_limit, "
+               "related_min_shared, repo, review_limit, split_excerpt_chars, split_prompt, "
+               "split_tokens, tags, timeout, token_env, token_file, vocabulary_chats, web_url, "
+               "with_author")
 
 
 def test_misspelled_approval_in_a_sink_is_an_error(tmp_path):
@@ -566,14 +567,6 @@ def test_wiki_page_rule_errors(tmp_path):
                     == f"[[sink]] 'wiki': {key} must be a non-empty string")
 
 
-def test_second_wiki_sink_is_an_error(tmp_path):
-    text = ('[[sink]]\nname = "own"\nprovider = "wiki"\nrepo = "a"\n'
-            '[[sink]]\nname = "main"\nprovider = "hindsight"\n'
-            '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "b"\n')
-    assert (_config_error(tmp_path, text)
-            == "[[sink]] 'team': only one wiki sink until team wikis (project 2); already 'own'")
-
-
 def test_manual_wiki_is_allowed(tmp_path):
     """approval is a switch of every wiki: "manual" puts the approval gate in front of it, as in
     front of any sink. A wiki has no bank, so it shares none with a manual sink."""
@@ -589,7 +582,8 @@ def test_manual_wiki_is_allowed(tmp_path):
 
 # --- the wiki's forge: where it pulls from and publishes to ---
 
-_FORGE_KEYS = ("forge", "web_url", "branch", "mode", "token_env", "token_file", "maintain_pages")
+_FORGE_KEYS = ("forge", "web_url", "branch", "mode", "token_env", "token_file", "maintain_pages",
+               "home", "push_attempts")
 _FORGE = 'forge = "forgejo"\nweb_url = "https://git.example/Karl/wiki"\n'
 
 
@@ -616,7 +610,7 @@ def test_wiki_forge_keys_parse(tmp_path):
     # the check `only provider 'wiki' takes …` stays right for every other provider.
     for text in (_wiki(""), '[[sink]]\nname = "main"\nprovider = "hindsight"\n'):
         sink = next(iter(load_config(_write(tmp_path, text)).sinks.values()))
-        assert [getattr(sink, key) for key in _FORGE_KEYS] == [None] * 7
+        assert [getattr(sink, key) for key in _FORGE_KEYS] == [None] * len(_FORGE_KEYS)
     # Names a branch allows; a forge without a token is legal (a public repo, direct_write).
     for name in ("team.wiki", "a_b-c", "W1"):
         assert load_config(_write(tmp_path, _wiki(_FORGE, name))).sinks[name].forge == "forgejo"
@@ -694,6 +688,166 @@ def test_forge_cross_checks_only_on_a_wiki(tmp_path):
     # Without a provider (it may come from --provider wiki) the wiki's checks hold.
     assert _config_error(tmp_path, '[[sink]]\nname = "main"\nbranch = "x"\n') == (
         "[[sink]] 'main': branch not used without forge and web_url")
+
+
+# --- several wikis: the home wiki and any number of others ---
+
+def _wiki_on(name: str, keys: str = "", repo: str | None = None) -> str:
+    """A wiki [[sink]] named `name` on the repo `repo`, by default a folder named like it."""
+    return f'[[sink]]\nname = "{name}"\nprovider = "wiki"\nrepo = "{repo or name}"\n' + keys
+
+
+def test_several_wiki_sinks_with_one_home(tmp_path):
+    """Any number of wikis, one of them the home wiki (home = true), wherever it is declared.
+    Only the sinks with provider "wiki" in the file count: home on another provider is the CLI's
+    to name, and one without a provider gets it from a flag."""
+    text = (_wiki_on("team")
+            + '[[sink]]\nname = "main"\nprovider = "hindsight"\nhome = true\n'
+            + _wiki_on("own", "home = true\n")
+            + '[[sink]]\nname = "later"\nhome = true\n'
+            + _wiki_on("club", "home = false\n"))
+    cfg = load_config(_write(tmp_path, text))
+    assert [(s.name, s.home) for s in cfg.sinks.values()] == [
+        ("team", None), ("main", True), ("own", True), ("later", True), ("club", False)]
+    assert home_wiki(cfg) is cfg.sinks["own"]
+
+
+def test_several_wiki_sinks_need_exactly_one_home(tmp_path):
+    none = ("wiki sinks {}: set home = true on exactly one (your own wiki, the home of the "
+            "summaries)")
+    assert _config_error(tmp_path, _wiki_on("own") + _wiki_on("team")) == (
+        none.format("'own', 'team'"))
+    # home = false marks no home either.
+    text = _wiki_on("own", "home = false\n") + _wiki_on("team") + _wiki_on("club", "home = false\n")
+    assert _config_error(tmp_path, text) == none.format("'own', 'team', 'club'")
+    text = (_wiki_on("own", "home = true\n") + _wiki_on("team")
+            + _wiki_on("club", "home = true\n") + _wiki_on("more", "home = true\n"))
+    assert _config_error(tmp_path, text) == (
+        "[[sink]] 'club': home = true on more than one wiki sink (already 'own')")
+
+
+def test_the_only_wiki_sink_is_the_home(tmp_path):
+    """A single wiki is the home wiki without being told; home = false contradicts that."""
+    main = '[[sink]]\nname = "main"\nprovider = "hindsight"\n'
+    for keys, home in (("", None), ("home = true\n", True)):
+        cfg = load_config(_write(tmp_path, main + _wiki_on("own", keys)))
+        assert cfg.sinks["own"].home is home
+        assert home_wiki(cfg) is cfg.sinks["own"]
+    assert _config_error(tmp_path, main + _wiki_on("own", "home = false\n")) == (
+        "[[sink]] 'own': the only wiki sink is the home wiki; drop home = false")
+
+
+def test_two_wiki_sinks_on_one_repo_are_refused(tmp_path):
+    """They would share the cursor and the retry list, which live in the repo. The paths compare
+    resolved, like the cursor's: relative ones anchored, a symlink as its target. This is checked
+    before the home wiki (neither wiki here has home = true)."""
+    message = "[[sink]] 'team': same repo as 'own'; every wiki needs a repo of its own"
+    (tmp_path / "repo").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "repo")
+    for other in ("repo", "./repo", "sub/../repo", str(tmp_path / "repo"), "link"):
+        text = _wiki_on("own", repo="repo") + _wiki_on("team", repo=other)
+        assert _config_error(tmp_path, text) == message, other
+    # A wiki without a repo (the CLI names it) shares none; neither does another provider or a
+    # sink whose provider comes from a flag.
+    text = ('[[sink]]\nname = "own"\nprovider = "wiki"\nhome = true\n'
+            '[[sink]]\nname = "team"\nprovider = "wiki"\n'
+            '[[sink]]\nname = "main"\nprovider = "hindsight"\nrepo = "repo"\n'
+            '[[sink]]\nname = "later"\nrepo = "repo"\n'
+            + _wiki_on("club", repo="repo"))
+    assert list(load_config(_write(tmp_path, text)).sinks) == [
+        "own", "team", "main", "later", "club"]
+    # A repo no path resolves (a NUL) is the CLI's to name ("does not exist"), not a traceback.
+    text = _wiki_on("own", "home = true\n", repo="repo") + _wiki_on("team", repo="x\\u0000y")
+    assert load_config(_write(tmp_path, text)).sinks["team"].repo == str(tmp_path / "x\x00y")
+
+
+def test_chat_template_only_on_the_home_wiki(tmp_path):
+    """Another wiki copies the home wiki's chat files: a template of its own would go unused."""
+    for text in (_wiki_on("own", 'chat_template = "chat.md"\n'),
+                 _wiki_on("team") + _wiki_on("own", 'home = true\nchat_template = "chat.md"\n')):
+        assert load_config(_write(tmp_path, text)).sinks["own"].chat_template == str(
+            tmp_path / "chat.md")
+    text = _wiki_on("own", "home = true\n") + _wiki_on("team", 'chat_template = "chat.md"\n')
+    assert _config_error(tmp_path, text) == (
+        "[[sink]] 'team': chat_template belongs to the home wiki 'own': this wiki copies its chat "
+        "files")
+
+
+_AI_GARDEN = 'tags = ["ai", "garden"]\n'
+
+
+@pytest.mark.parametrize("home, team, ok", [
+    # Without a filter the home wiki takes every area: every other wiki lies within it.
+    ("", "", True),
+    ("", 'tags = ["baking"]\ninclude_untagged = true\n', True),
+    (_AI_GARDEN, 'tags = ["garden"]\n', True),
+    (_AI_GARDEN, 'tags = ["garden", "ai"]\n', True),
+    (_AI_GARDEN + "include_untagged = true\n", 'tags = ["ai"]\ninclude_untagged = true\n', True),
+    (_AI_GARDEN + "include_untagged = true\n", 'tags = ["ai"]\n', True),
+    (_AI_GARDEN, "",
+     "the home wiki 'own' takes only the areas ai, garden; give this wiki a tags filter within "
+     "them"),
+    (_AI_GARDEN, "tags = []\n",
+     "the home wiki 'own' takes only the areas ai, garden; give this wiki a tags filter within "
+     "them"),
+    (_AI_GARDEN, 'tags = ["ai", "baking"]\n',
+     "areas baking not in the home wiki 'own' (tags ai, garden)"),
+    (_AI_GARDEN, 'tags = ["cooking", "ai", "baking"]\n',
+     "areas cooking, baking not in the home wiki 'own' (tags ai, garden)"),
+    (_AI_GARDEN, 'tags = ["ai"]\ninclude_untagged = true\n',
+     "include_untagged needs include_untagged on the home wiki 'own' too"),
+])
+def test_another_wikis_areas_lie_within_the_home(tmp_path, home, team, ok):
+    """What the home wiki lacks, no other wiki can copy: with a filter on the home wiki, every
+    other wiki needs one within its areas, and include_untagged only if the home wiki has it.
+    Each other wiki is checked ('club' always lies within), whatever the order."""
+    text = (_wiki_on("club", 'tags = ["ai"]\n') + _wiki_on("own", "home = true\n" + home)
+            + _wiki_on("team", team))
+    if ok is True:
+        assert home_wiki(load_config(_write(tmp_path, text))).name == "own"
+    else:
+        assert _config_error(tmp_path, text) == f"[[sink]] 'team': {ok}"
+
+
+def test_home_and_push_attempts_are_checked(tmp_path):
+    """home is a boolean; push_attempts (how often in all a wiki pushes while the forge's branch
+    moves on) an integer of at least 1 that only a forge uses. Each value is checked on every
+    sink; that both belong to a wiki the CLI says, since they are WIKI_FORGE_KEYS."""
+    from spine.config import WIKI_FORGE_KEYS
+    assert {"home", "push_attempts"} <= set(WIKI_FORGE_KEYS)
+    sink = load_config(_write(tmp_path, _wiki(_FORGE + "home = true\npush_attempts = 5\n"))).sinks[
+        "wiki"]
+    assert (sink.home, sink.push_attempts) == (True, 5)
+    positive = "push_attempts must be a positive integer"
+    for keys, message in [
+            ('home = "yes"\n', "home must be a boolean"),
+            ("home = 1\n", "home must be a boolean"),
+            *[(_FORGE + f"push_attempts = {bad}\n", positive)
+              for bad in ("0", "-1", "true", '"3"', "1.5")],
+            ("push_attempts = 3\n", "push_attempts not used without forge and web_url"),
+            ('branch = "main"\npush_attempts = 3\n',
+             "branch, push_attempts not used without forge and web_url")]:
+        assert _config_error(tmp_path, _wiki(keys)) == f"[[sink]] 'wiki': {message}", keys
+    hindsight = '[[sink]]\nname = "main"\nprovider = "hindsight"\n'
+    assert _config_error(tmp_path, hindsight + 'home = "yes"\n') == (
+        "[[sink]] 'main': home must be a boolean")
+    assert _config_error(tmp_path, hindsight + "push_attempts = 0\n") == (
+        f"[[sink]] 'main': {positive}")
+    sink = load_config(_write(tmp_path, hindsight + "home = false\npush_attempts = 3\n")).sinks[
+        "main"]
+    assert (sink.home, sink.push_attempts) == (False, 3)
+
+
+def test_home_wiki_without_wikis_is_none(tmp_path):
+    """No wiki sink in the file, no home wiki: neither another provider nor a sink whose provider
+    comes from a flag is one."""
+    assert home_wiki(Config()) is None
+    text = ('[[sink]]\nname = "main"\nprovider = "hindsight"\nhome = true\n'
+            '[[sink]]\nname = "later"\nrepo = "w"\nhome = true\n')
+    assert home_wiki(load_config(_write(tmp_path, text))) is None
+    # Never a guess among several wikis without home = true (load_config refuses those).
+    wikis = {name: SinkConfig(name=name, provider="wiki") for name in ("a", "b")}
+    assert home_wiki(Config(sinks=wikis)) is None
 
 
 # --- [enrich]: the LLM enrichment block ---

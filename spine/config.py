@@ -41,8 +41,8 @@ class SinkConfig:
     page_prompt: str | None = None        # wiki: the prompt that writes a page, anchored like repo
     split_prompt: str | None = None       # wiki: the prompt that splits a page, anchored like repo
     page_rules: dict = field(default_factory=dict)   # wiki: page thresholds (PageRules keywords)
-    # The wiki's forge (WIKI_FORGE_KEYS): None when absent, also for a wiki, whose defaults
-    # (branch "main", mode "direct_write", maintain_pages true) the CLI sets.
+    # The wiki's forge keys and switches (WIKI_FORGE_KEYS): None when absent, also for a wiki,
+    # whose defaults (branch "main", mode "direct_write", maintain_pages true) the CLI sets.
     forge: str | None = None              # wiki: a key of spine.wiki.forge.FORGES
     web_url: str | None = None            # wiki: the repo's address http(s)://host/owner/repo
     branch: str | None = None             # wiki: the forge's branch it pulls and publishes
@@ -50,6 +50,8 @@ class SinkConfig:
     token_env: str | None = None          # wiki: the forge token's environment variable ...
     token_file: str | None = None         # ... or file, anchored like repo
     maintain_pages: bool | None = None    # wiki: false = write chat files only
+    home: bool | None = None              # wiki: true = the home wiki (see home_wiki)
+    push_attempts: int | None = None      # wiki: pushes in all while the forge's branch moves on
 
 
 @dataclass(frozen=True)
@@ -88,6 +90,14 @@ def resolve_routing(tags: tuple[str, ...],
     return tags, include_untagged
 
 
+def home_wiki(config: Config) -> SinkConfig | None:
+    """The home wiki, your own, the home of the summaries that every other wiki copies: the wiki
+    sink (provider "wiki" in the file) with home = true, else the only wiki sink, else None.
+    Among several wiki sinks load_config makes sure exactly one has home = true."""
+    wikis = [sink for sink in config.sinks.values() if sink.provider == "wiki"]
+    return next((wiki for wiki in wikis if wiki.home), wikis[0] if len(wikis) == 1 else None)
+
+
 # The keys each table may hold: exactly what the parser below reads. Anything else is an error, so
 # a misspelled key (`aproval`, or `approval` that TOML put into a following [enrich]) can never
 # silently fall back to a default.
@@ -100,12 +110,14 @@ _SINK_KEYS = frozenset({"name", "provider", "base_url", "bank", "api_key", "asyn
                         "review_limit", "page_template", "page_prompt", "split_prompt",
                         "page_batch_tokens", "split_tokens", "related_limit",
                         "related_min_shared", "split_excerpt_chars", "forge", "web_url",
-                        "branch", "mode", "token_env", "token_file", "maintain_pages"})
+                        "branch", "mode", "token_env", "token_file", "maintain_pages",
+                        "home", "push_attempts"})
 # The wiki's file keys: paths, anchored like `db`, read by the CLI.
 WIKI_PATH_KEYS = ("repo", "chat_template", "page_template", "page_prompt", "split_prompt")
-# The wiki's forge keys, as SinkConfig fields; token_file is a path, anchored like repo.
+# The wiki's forge keys and switches, as SinkConfig fields; token_file is a path, anchored like
+# repo.
 WIKI_FORGE_KEYS = ("forge", "web_url", "branch", "mode", "token_env", "token_file",
-                   "maintain_pages")
+                   "maintain_pages", "home", "push_attempts")
 _MODES = ("direct_write", "pr_only")
 # What git refuses in a branch name (git check-ref-format --branch): control characters, space,
 # ~ ^ : ? * [ and \.
@@ -191,13 +203,15 @@ def _is_branch_name(value: object) -> bool:
 
 
 def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
-    """The forge keys (WIKI_FORGE_KEYS) the [[sink]] table `s` gives, checked; a relative
-    token_file anchored to `config_dir`. Each value is checked on every sink, like the
-    thresholds. How they combine only on a wiki (provider "wiki", or none yet: it may come from
-    a flag): forge and web_url go together, one token source, mode = "pr_only" needs forge,
-    web_url and a token, a key that only a forge uses (branch, mode, token_env, token_file) is
-    an error without one, and the name must name the branch spine/<name>. On any other provider
-    the CLI names the keys instead (`only provider 'wiki' takes …`)."""
+    """The forge keys and switches (WIKI_FORGE_KEYS) the [[sink]] table `s` gives, checked; a
+    relative token_file anchored to `config_dir`. Each value is checked on every sink, like the
+    thresholds: home and maintain_pages are booleans, push_attempts an integer of at least 1.
+    How they combine only on a wiki (provider "wiki", or none yet: it may come from a flag):
+    forge and web_url go together, one token source, mode = "pr_only" needs forge, web_url and
+    a token, a key that only a forge uses (branch, mode, token_env, token_file, push_attempts)
+    is an error without one, and the name must name the branch spine/<name>. On any other
+    provider the CLI names the keys instead (`only provider 'wiki' takes …`). Which wiki is the
+    home wiki load_config checks across the sinks."""
     def fail(message: str):
         raise ConfigError(f"[[sink]] {name!r}: {message}")
 
@@ -213,7 +227,7 @@ def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
         except ValueError:
             fail("web_url must be the repository's address http(s)://host/owner/repo")
     values = {}
-    for key in ("forge", "web_url", "branch", "mode", "maintain_pages"):
+    for key in ("forge", "web_url", "branch", "mode", "maintain_pages", "home", "push_attempts"):
         if key in s:
             values[key] = s[key]
     for key in ("token_env", "token_file"):
@@ -227,8 +241,13 @@ def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
         fail('mode must be "direct_write" or "pr_only"')
     if "branch" in s and not _is_branch_name(s["branch"]):
         fail(f"branch {s['branch']!r} is not a branch name")
-    if "maintain_pages" in s and not isinstance(s["maintain_pages"], bool):
-        fail("maintain_pages must be a boolean")
+    for key in ("maintain_pages", "home"):
+        if key in s and not isinstance(s[key], bool):
+            fail(f"{key} must be a boolean")
+    attempts = s.get("push_attempts")
+    if "push_attempts" in s and (isinstance(attempts, bool) or not isinstance(attempts, int)
+                                 or attempts < 1):
+        fail("push_attempts must be a positive integer")
     if s.get("provider") not in (None, "wiki"):
         return values
     if ("forge" in s) != ("web_url" in s):
@@ -238,7 +257,8 @@ def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
     if mode == "pr_only" and not ("forge" in s and ("token_env" in s or "token_file" in s)):
         fail('mode = "pr_only" needs forge, web_url and a token (token_env or token_file)')
     if "forge" not in s:
-        unused = [key for key in ("branch", "mode", "token_env", "token_file") if key in s]
+        unused = [key for key in ("branch", "mode", "token_env", "token_file", "push_attempts")
+                  if key in s]
         if unused:
             fail(f"{', '.join(unused)} not used without forge and web_url")
     elif not (_FORGE_NAME.fullmatch(name) and _is_branch_name(f"spine/{name}")):
@@ -348,11 +368,71 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     return cfg
 
 
+def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
+    """The checks across the wiki sinks, in this order; only those with provider "wiki" in the
+    file count (a provider from a flag is the CLI's). Each wiki has a repo of its own (compared
+    resolved; a missing repo, or one that does not resolve, is the CLI's to name). Among
+    several wikis exactly one has home = true; the only one is the home wiki, so home = false on
+    it is an error. Every other wiki copies its chat files from the home wiki, so it has no
+    chat_template; and what the home wiki lacks it cannot copy: when the home wiki has a tags
+    filter, every other wiki needs one within its areas, and include_untagged only if the home
+    wiki has that too. Raises ConfigError on the first violation."""
+    wikis = [sink for sink in sinks.values() if sink.provider == "wiki"]
+    # The sync cursor and the retry list live in the repo: two wikis on one would share them.
+    on_repo: dict[Path, SinkConfig] = {}
+    for wiki in wikis:
+        if wiki.repo is None:
+            continue
+        try:
+            resolved = Path(wiki.repo).resolve()
+        except (OSError, RuntimeError, ValueError):   # a NUL, a symlink loop: the CLI names it
+            continue
+        earlier = on_repo.setdefault(resolved, wiki)
+        if earlier is not wiki:
+            raise ConfigError(f"[[sink]] {wiki.name!r}: same repo as {earlier.name!r}; every "
+                              f"wiki needs a repo of its own")
+    homes = [wiki for wiki in wikis if wiki.home]
+    if len(wikis) > 1 and not homes:
+        names = ", ".join(repr(wiki.name) for wiki in wikis)
+        raise ConfigError(f"wiki sinks {names}: set home = true on exactly one (your own wiki, "
+                          f"the home of the summaries)")
+    if len(homes) > 1:
+        raise ConfigError(f"[[sink]] {homes[1].name!r}: home = true on more than one wiki sink "
+                          f"(already {homes[0].name!r})")
+    if len(wikis) == 1 and wikis[0].home is False:
+        raise ConfigError(f"[[sink]] {wikis[0].name!r}: the only wiki sink is the home wiki; "
+                          f"drop home = false")
+    if len(wikis) < 2:
+        return
+    home = homes[0]                                  # the one, after the checks above
+    others = [wiki for wiki in wikis if wiki is not home]
+    for wiki in others:
+        if wiki.chat_template is not None:
+            raise ConfigError(f"[[sink]] {wiki.name!r}: chat_template belongs to the home wiki "
+                              f"{home.name!r}: this wiki copies its chat files")
+    if not home.tags:
+        return                                       # the home wiki takes every area
+    areas = ", ".join(home.tags)
+    for wiki in others:
+        if not wiki.tags:
+            raise ConfigError(f"[[sink]] {wiki.name!r}: the home wiki {home.name!r} takes only "
+                              f"the areas {areas}; give this wiki a tags filter within them")
+        outside = [tag for tag in wiki.tags if tag not in home.tags]
+        if outside:
+            raise ConfigError(f"[[sink]] {wiki.name!r}: areas {', '.join(outside)} not in the "
+                              f"home wiki {home.name!r} (tags {areas})")
+        if wiki.include_untagged and not home.include_untagged:
+            raise ConfigError(f"[[sink]] {wiki.name!r}: include_untagged needs include_untagged "
+                              f"on the home wiki {home.name!r} too")
+
+
 def load_config(path) -> Config:
     """Parse + validate a spine.toml. Raises ConfigError on a missing file, malformed TOML,
     an unknown key in any table, an incomplete [[knowledge]] entry, an unknown format, a
-    mistyped [[sink]] key, a sink with approval = "manual" sharing its provider + bank, a second
-    wiki sink, or an incomplete or mistyped [enrich] table
+    mistyped [[sink]] key, a sink with approval = "manual" sharing its provider + bank, two wiki
+    sinks on one repo, several wiki sinks without exactly one home = true, home = false on the
+    only wiki sink, a chat_template on another wiki than the home wiki, another wiki whose tags
+    filter does not lie within the home wiki's, or an incomplete or mistyped [enrich] table
     (the area list, the wiki repo and its files are not read here). No CLI/IO side effects beyond
     reading the file. Empty/absent sections are legal: db, [[sink]], and [[knowledge]] are all
     optional here (the CLI decides what a given command actually requires)."""
@@ -409,11 +489,7 @@ def load_config(path) -> Config:
             if sink.name in sinks:
                 raise ConfigError(f"[[sink]] duplicate name {sink.name!r}")
             sinks[sink.name] = sink
-    # One wiki: it gives the enrichment its vocabulary (spine.cli._enrich_setup).
-    wikis = [sink.name for sink in sinks.values() if sink.provider == "wiki"]
-    if len(wikis) > 1:
-        raise ConfigError(f"[[sink]] {wikis[1]!r}: only one wiki sink until team wikis "
-                          f"(project 2); already {wikis[0]!r}")
+    _check_wikis(sinks)
     # The sync cursor and the retry list are keyed by (provider, bank), not by sink name. Another
     # sink on the bank of a manual one would consume its approvals (an approval only puts the chat
     # on that retry list) — and, with approval = "auto", deliver every chat into the shared bank.
