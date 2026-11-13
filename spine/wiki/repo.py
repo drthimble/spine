@@ -1,8 +1,8 @@
 """The wiki's git repo (spec §5.5, §5.5.3): check that a path is the top of a git work tree,
-write files atomically, and commit the paths spine writes, once per run. Local only: no push, no
-forge. git runs as the command line through subprocess, without the variables that would point it
-at another repo or change how it reads pathspecs, so `-C <repo>` really means that repo and
-WIKI_PATHS mean what they say."""
+write files atomically, and commit the paths spine writes, once per run. Local only: fetch,
+merge and push are spine/wiki/remote.py. git runs as the command line through subprocess,
+without the variables that would point it at another repo or change how it reads pathspecs, so
+`-C <repo>` really means that repo and WIKI_PATHS mean what they say."""
 from __future__ import annotations
 
 import os
@@ -125,10 +125,13 @@ def _git(repo, *args: str) -> subprocess.CompletedProcess:
     return done
 
 
-def _run(repo, *args: str) -> subprocess.CompletedProcess:
-    """git `args` in `repo`, without the variables of _IGNORED_ENV; raises WikiRepoError when
-    there is no git on PATH."""
+def _run(repo, *args: str,
+         extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    """git `args` in `repo`, without the variables of _IGNORED_ENV and with those of
+    `extra_env` (the token's header for a remote, spine/wiki/remote.py); raises WikiRepoError
+    when there is no git on PATH."""
     env = {key: value for key, value in os.environ.items() if key not in _IGNORED_ENV}
+    env.update(extra_env or {})
     try:
         return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
                               env=env)
