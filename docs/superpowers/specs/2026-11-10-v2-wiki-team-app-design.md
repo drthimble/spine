@@ -708,6 +708,40 @@ dem Nachschärfen.
   Anfang hilfreich). Er reichert alle Chats mit dem gewachsenen Vokabular neu an und frischt nur die
   Themen im Front Matter der Chat-Dateien auf; der bearbeitete Text bleibt.
 
+**Das Tor von M3a ist in seinen automatischen Teilen am 2026-11-13 bestanden**, gegen dieselbe
+SSOT-Kopie und dasselbe gehostete LLM (Plan `2026-11-12-v2-m3a-themenseiten.md`, Task 10). Das Urteil
+des Nutzers über Stand, Links und Aufteilung steht aus.
+- **Seiten:** Aus der Test-Wiki von M2 (350 Chats, 37 Themen) entstanden 75 Seiten bis in vier
+  Ebenen. Das LLM teilte große Themen selbst auf, etwa `ai/hermes-agent` in sechs Unterseiten.
+  `kp validate` des knowledge-proxy meldet 0 Fehler, und jede Quelle führt zu einer vorhandenen
+  Chat-Datei der Seite.
+- **Bearbeitete Zusammenfassung:** Ein von Hand ergänzter Satz erschien nach `spine wiki regen` auf
+  der Seite, mit Link auf den richtigen Chat. Ein Lauf ohne Chat-Änderung danach rief kein LLM auf,
+  machte keinen Commit und ließ Chat-Datei und Seite byte-gleich. Die Bearbeitung überstand auch
+  Löschen und Relabel.
+- **Fortschreiben und Neuerzeugen:** 26 neue Chats wurden auf 18 Seiten gefaltet. Ein später Chat
+  erzeugte genau seine zwei Seiten neu, ein gelöschter Chat seine Seite.
+- **Relabel** nach `spine enrich --all` gab 288 von 349 Chat-Dateien neue Labels, und die
+  Kandidaten fielen von 327 auf 90.
+- **Befund zu großen Seiten:** Bei `max_output_tokens` 8192 sprengte schon ein Stapel die Ausgabe
+  großer Themen. Seitdem wird auch eine Seite geteilt, deren Falten abgeschnitten wurde. Für große
+  Themen braucht es `max_output_tokens` 16384; `split_tokens` sollte etwa ein Drittel davon sein.
+- **Kosten:** Backfill und Fortsetzung der 37 Themen kosteten etwa 1,2M Input- und 0,36M
+  Output-Tokens. Ein Lauf mit 26 neuen Chats kostete 47 Aufrufe, vor allem durch Aufteilungen.
+  Relabel mit Neuerzeugung kostete 109 Aufrufe (1,3M / 0,4M) zusätzlich zur Neu-Anreicherung
+  (5,6M / 0,5M).
+
+**Das Tor von M3b ist bis auf den Rückfall bestanden** (2026-11-13, Test-Repo
+`Karl/testing-pipeline`, Plan `2026-11-12-v2-m3b-forgejo.md`, Task 7):
+- Push auf `main` funktioniert.
+- Eine Bearbeitung in Forgejo floss nach `spine wiki regen` in die Seite ein.
+- `pr_only` öffnete einen Pull Request; nach dessen Squash-Merge holte der nächste Lauf ohne
+  Konflikt und öffnete keinen leeren.
+- Löschen entfernte die Datei auf `main` und erzeugte die Seiten neu.
+- Kein Lauf gab den Token aus.
+- Den Rückfall bei geschütztem `main` konnte der Token nicht testen (Branch-Schutz setzen braucht
+  Admin-Rechte über die API). Er folgt mit dem Nutzer.
+
 ### 5.10 Entwicklung und Umstieg
 
 - Bis zum Umstieg läuft V2 nur gegen SSOT-Kopien, Test-Banken in Hindsight und Test-Repos für die
