@@ -1483,8 +1483,8 @@ def test_cli_failed_command_is_recorded_with_rc_2(tmp_path, monkeypatch):
     r = _runs(db)[0]
     assert (r.command, r.rc) == ("sync", 2)
     assert r.details == {"sinks": {"(flags)": {"error": (
-        "sync: missing required sink config: provider, base-url, bank "
-        "(set [[sink]] in spine.toml or pass --provider)")}}}
+        "sink '(flags)': missing provider, base_url, bank "
+        "(set in [[sink]] or pass --provider, --base-url, --bank)")}}}
 
 
 def test_cli_command_that_raises_is_recorded_with_rc_1(tmp_path, monkeypatch):
@@ -1564,8 +1564,7 @@ bank = "other"
     (r,) = _runs(db)
     assert set(r.details) == {"sinks"}                     # no top-level error: per sink only
     assert r.details["sinks"]["broken"] == {
-        "error": "sync: missing required sink config: base-url (set [[sink]] in spine.toml or "
-                 "pass --base-url)"}
+        "error": "sink 'broken': missing base_url (set in [[sink]] or pass --base-url)"}
     assert set(r.details["sinks"]["main"]) == _SINK_COUNTS
     assert r.details["sinks"]["main"]["n_items"] == 1
 
@@ -1804,11 +1803,41 @@ def test_cli_a_flag_still_fills_what_the_sink_leaves_open(tmp_path, monkeypatch,
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
-        "sync: missing required sink config: bank (set [[sink]] in spine.toml or pass --bank)"]
+        "sink 'main': missing bank (set in [[sink]] or pass --bank)"]
     assert built == []
     assert main(["sync", "--config", str(cfg), "--bank", "k"]) == 0
     (sink,) = built
     assert sink.namespace == "k" and sink.calls == 1
+
+
+def test_a_missing_value_names_the_flags_only_where_the_command_has_them(tmp_path, monkeypatch,
+                                                                         capsys):
+    """Review §3: a sink's error reads `sink '<name>': …` in every command; the hint at the flags
+    stands only where the command has them (sync, run), not at delete or approvals."""
+    from spine.sink.base import FakeSink
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml="""
+[[sink]]
+name = "main"
+provider = "hindsight"
+base_url = "http://x"
+approval = "manual"
+""")
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sink 'main': missing bank (set in [[sink]] or pass --bank)"]
+    assert main(["delete", doc, "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == ["sink 'main': missing bank (set in [[sink]])"]
+    assert main(["approvals", "--sink", "main", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == ["sink 'main': missing bank (set in [[sink]])"]
+
+    # The routing rule, at the sink of the flags.
+    (tmp_path / "empty").mkdir()
+    monkeypatch.chdir(tmp_path / "empty")                  # no ./spine.toml: the flags alone
+    assert main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
+                 "--base-url", "http://x", "--include-untagged"]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sink '(flags)': [[sink]] include_untagged = true needs a non-empty `tags` filter"]
 
 
 @pytest.mark.parametrize("argv", [["stats"], ["docs"], ["sync"]])
