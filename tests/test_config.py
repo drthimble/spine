@@ -175,20 +175,6 @@ def test_sink_include_untagged_must_be_bool(tmp_path):
         load_config(p)
 
 
-def test_require_tags_key_is_rejected_with_hint(tmp_path):
-    p = tmp_path / "spine.toml"
-    p.write_text('[[sink]]\nname = "main"\nrequire_tags = true\n')
-    with pytest.raises(ConfigError, match="require_tags was removed"):
-        load_config(p)
-
-
-def test_require_tags_false_is_rejected_too(tmp_path):
-    # Any value is rejected, `false` included.
-    p = _write(tmp_path, '[[sink]]\nname = "main"\nrequire_tags = false\n')
-    with pytest.raises(ConfigError, match=r"\[\[sink\]\] 'main': require_tags was removed"):
-        load_config(p)
-
-
 def test_multiple_sinks_parsed_in_declaration_order(tmp_path):
     p = _write(tmp_path, """
 [[sink]]
@@ -233,12 +219,11 @@ def test_sink_requires_non_empty_name(tmp_path):
         load_config(p2)
 
 
-def test_bare_sink_table_points_at_new_syntax(tmp_path):
-    # The pre-multi-sink `[sink]` form parses as a dict, not an array — give a clear migration
-    # message instead of a cryptic type error.
-    p = _write(tmp_path, '[sink]\nprovider = "hindsight"\n')
-    with pytest.raises(ConfigError, match=r"\[\[sink\]\]"):
-        load_config(p)
+def test_sink_must_be_an_array_of_tables(tmp_path):
+    for text in ('[sink]\nprovider = "hindsight"\n', 'sink = 5\n'):
+        with pytest.raises(ConfigError) as exc:
+            load_config(_write(tmp_path, text))
+        assert str(exc.value) == "[[sink]] must be a table (use `[[sink]]` with a `name`)"
 
 
 def test_resolve_routing_passes_valid_routing_through():
@@ -332,26 +317,12 @@ def test_unknown_top_level_key_is_an_error(tmp_path):
                               "valid: author, db, enrich, knowledge, sink")
 
 
-def test_old_tagger_block_is_an_unknown_key(tmp_path):
-    p = _write(tmp_path, '[tagger]\nmodel = "m"\n')
-    with pytest.raises(ConfigError) as exc:
-        load_config(p)
-    assert str(exc.value) == ("unknown top-level key(s): tagger; "
-                              "valid: author, db, enrich, knowledge, sink")
-
-
 def test_unknown_knowledge_key_is_an_error(tmp_path):
     p = _write(tmp_path, '[[knowledge]]\npath = "/a"\nformat = "chatgpt"\n\n'
                          '[[knowledge]]\npath = "/b"\nformat = "chatgpt"\nrecursive = true\n')
     with pytest.raises(ConfigError) as exc:
         load_config(p)
     assert str(exc.value) == "[[knowledge]] #2: unknown key(s): recursive; valid: format, path"
-
-
-def test_require_tags_keeps_its_own_message_next_to_unknown_keys(tmp_path):
-    p = _write(tmp_path, '[[sink]]\nname = "main"\nrequire_tags = true\nbogus = 1\n')
-    with pytest.raises(ConfigError, match="require_tags was removed"):
-        load_config(p)
 
 
 def _example():

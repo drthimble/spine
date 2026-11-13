@@ -446,28 +446,6 @@ bank = "knowledge"
     assert rc == 0 and gard.calls == 0                           # non-match -> excluded
 
 
-def test_cli_old_config_with_require_tags_is_rejected(tmp_path, capsys):
-    cfg = _toml(tmp_path, f"""
-db = "{tmp_path / 's.db'}"
-[[sink]]
-name = "main"
-provider = "hindsight"
-base_url = "http://x"
-bank = "knowledge"
-tags = ["Medical"]
-require_tags = true
-""")
-    assert main(["sync", "--config", str(cfg)]) == 2
-    assert "require_tags was removed" in capsys.readouterr().out
-
-
-def test_cli_require_tags_flag_is_gone(capsys):
-    import pytest
-    with pytest.raises(SystemExit):                  # argparse rejects the removed flag
-        main(["sync", "--require-tags"])
-    assert "unrecognized arguments: --require-tags" in capsys.readouterr().err
-
-
 _NON_LLM_MSG = ("sink {name!r}: needs areas from the enrichment but no [enrich] is configured "
                 "(non-LLM mode)")
 

@@ -239,9 +239,6 @@ _SINK_OVERRIDE_FLAGS = {
     "include_untagged": "--include-untagged",
 }
 _SINK_BOOL_FLAGS = {"include_untagged"}   # store_true (default False); rest default None
-# For the commands that take no override flags (delete, approvals, approve, reject): every
-# attribute _sink_flag_snapshot reads starts empty, so a sink resolves from its [[sink]] alone.
-_NO_SINK_OVERRIDES = {n: (False if n in _SINK_BOOL_FLAGS else None) for n in _SINK_OVERRIDE_FLAGS}
 
 
 def _flag_given(name: str, value) -> bool:
@@ -1436,13 +1433,13 @@ def main(argv=None) -> int:
     pd.add_argument("--sink", default=None, metavar="NAME",
                     help="delete from just this [[sink]] (default: every defined sink)")
     add_common(pd)
-    pd.set_defaults(func=_cmd_delete, **_NO_SINK_OVERRIDES)     # no sink override flags
+    pd.set_defaults(func=_cmd_delete)
 
     def add_manual_sink(sp, func):
         sp.add_argument("--sink", required=True, metavar="NAME",
                         help='the [[sink]] with approval = "manual"')
         add_common(sp)
-        sp.set_defaults(func=func, **_NO_SINK_OVERRIDES)        # no sink override flags
+        sp.set_defaults(func=func)
 
     pa = command("approvals", help='list the chats a sink with approval = "manual" '
                                    'waits to have decided')
@@ -1473,7 +1470,7 @@ def main(argv=None) -> int:
         sp.add_argument("--sink", default=None, metavar="NAME",
                         help="the wiki [[sink]] (default: the home wiki)")
         add_common(sp)
-        sp.set_defaults(func=_cmd_wiki, **_NO_SINK_OVERRIDES)   # no sink override flags
+        sp.set_defaults(func=_cmd_wiki)
         return sp
 
     pg = wiki_command("regen", help="rebuild topic pages from all their chats through the LLM "

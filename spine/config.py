@@ -278,9 +278,6 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     name = s.get("name")
     if not isinstance(name, str) or not name.strip():
         raise ConfigError(f"[[sink]] #{i} needs a non-empty string `name`")
-    if "require_tags" in s:
-        raise ConfigError(f"[[sink]] {name!r}: require_tags was removed — a tags filter always "
-                          f"waits for a current enrichment; delete the key")
     _reject_unknown_keys(s, _SINK_KEYS, f"[[sink]] {name!r}: unknown key(s)")
     async_sources = s.get("async_sources", [])
     if not isinstance(async_sources, list) or not all(isinstance(x, str) for x in async_sources):
@@ -487,16 +484,10 @@ def load_config(path) -> Config:
                 f"valid: {', '.join(sorted(NORMALIZERS))}")
         knowledge.append(KnowledgeEntry(path=entry["path"], format=fmt))
 
-    # Sinks are an array of named tables: [[sink]] (... name = "..."). A single bare [sink]
-    # table is no longer accepted — tomllib parses it as a dict, so catch that and point the
-    # user at the new shape rather than letting a cryptic type error escape.
+    # Sinks are an array of named tables: [[sink]] (... name = "...").
     sinks: dict[str, SinkConfig] = {}
     if "sink" in data:
         raw = data["sink"]
-        if isinstance(raw, dict):
-            raise ConfigError(
-                "[sink] is now [[sink]]: declare one or more [[sink]] tables, each with a "
-                "`name` (e.g. `[[sink]]` then `name = \"main\"`); a bare [sink] is unsupported")
         if not isinstance(raw, list) or not all(isinstance(x, dict) for x in raw):
             raise ConfigError("[[sink]] must be a table (use `[[sink]]` with a `name`)")
         for i, s in enumerate(raw, start=1):

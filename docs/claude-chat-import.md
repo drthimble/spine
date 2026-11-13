@@ -83,7 +83,7 @@ format = "claude-chat"
 ## Step 4 — Project into your memory brain (optional)
 
 ```bash
-python -m spine sync           # uses the [sink] from spine.toml
+python -m spine sync           # uses the `[[sink]]` tables from spine.toml
 # or do both at once:
 python -m spine run            # ingest-all, then sync
 ```

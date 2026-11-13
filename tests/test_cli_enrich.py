@@ -591,14 +591,7 @@ def test_ingest_with_enrich_but_no_block_errors_before_ingesting(tmp_path, monke
     assert _n_events(db) == 0
 
 
-def test_tag_command_and_flag_are_gone(capsys):
-    with pytest.raises(SystemExit) as exc:
-        main(["tag"])
-    assert exc.value.code == 2 and "invalid choice: 'tag'" in capsys.readouterr().err
-    with pytest.raises(SystemExit) as exc:
-        main(["ingest", "x.md", "--source", "perplexity", "--tag"])
-    assert exc.value.code == 2
-    assert "unrecognized arguments: --tag" in capsys.readouterr().err
+def test_a_prefix_of_a_flag_is_not_read_as_it(capsys):
     # Not read as an abbreviation of --tags (a routing filter): every parser has
     # allow_abbrev=False.
     with pytest.raises(SystemExit) as exc:
