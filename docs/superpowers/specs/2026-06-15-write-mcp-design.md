@@ -3,7 +3,7 @@
 > Status: **DESIGN (2026-06-15) — Brainstorm abgeschlossen, vom Nutzer approved-pending-review.**
 > Nächster Schritt: User-Review dieses Dokuments → `writing-plans` → TDD/subagent-driven Bau.
 >
-> **Ablöser (für v1) des OAuth-/Public-Designs** `docs/specs/2026-06-07-mcp-write-ingest-design.md`
+> **Ablöser (für v1) des OAuth-/Public-Designs** `docs/superpowers/specs/2026-06-07-mcp-write-ingest-design.md`
 > (dort jetzt DEPRECATED-Banner). Jenes Dokument bleibt der Plan für die spätere **öffentliche
 > Exposition** (Claude Web/iPhone via OAuth 2.1). Dieses hier ist der **local-first, Bearer-Token,
 > LAN/VPN**-Weg — der pragmatische erste Schritt. Komplementär zum Read-Pfad: Reads laufen bereits

@@ -24,7 +24,7 @@ Bank-Wahl (kann also nie Routing treiben) und wäre **brain-gebunden** (beim Rep
 nicht vorhanden → A/B kaputt). Hindsight hat ein **`tags`-Feld am Upsert** (`spike/RESULTS.md`,
 Upsert-Body: `…"tags?":[]`), das heute leer bleibt, weil die Pipeline es nie füllt — `list_tags` der Live-Bank
 liefert `0`. Das ist die Lücke, die diese Arbeit füllt. Das Tag-Feld war im Ur-Konzept bereits
-vorgesehen (`docs/knowledge-pipeline-concept.md`: `"tags": ["it","garten"]` für „Domänen-Scoping").
+vorgesehen (`docs/superpowers/specs/2026-06-03-knowledge-pipeline-concept.md`: `"tags": ["it","garten"]` für „Domänen-Scoping").
 
 ## 2. Architektur-Einordnung — dritte symmetrische Naht
 

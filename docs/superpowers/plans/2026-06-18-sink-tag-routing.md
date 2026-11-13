@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11+ stdlib only (`sqlite3`, `dataclasses`, `argparse`, `tomllib`), pytest. No new dependencies.
 
-**Spec:** `docs/specs/2026-06-18-sink-tag-routing-design.md` (esp. §4 settled-check, §5 gate+filter loop, §6 persistence).
+**Spec:** `docs/superpowers/specs/2026-06-18-sink-tag-routing-design.md` (esp. §4 settled-check, §5 gate+filter loop, §6 persistence).
 
 ---
 

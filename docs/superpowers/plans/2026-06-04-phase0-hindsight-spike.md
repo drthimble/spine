@@ -10,7 +10,7 @@
 
 **Ausführungsmodell:** Entwicklung auf der Dev-Maschine (dieses Repo); **Ausführung manuell auf dem Mac Mini**. Repo-Artefakte (Skripte/Configs/Templates) werden committet; Runbook-Schritte werden auf dem Mini ausgeführt und Outputs in `spike/RESULTS.md` festgehalten. „Commit"-Schritte betreffen nur Repo-Artefakte.
 
-**Referenz-Spec:** `docs/specs/2026-06-03-knowledge-pipeline-design.md` (§5 Phase 0).
+**Referenz-Spec:** `docs/superpowers/specs/2026-06-03-knowledge-pipeline-design.md` (§5 Phase 0).
 
 ---
 
@@ -36,7 +36,7 @@ knowledge-pipeline/
     bank-snapshot.sh              # Bank-Inhalt dumpen (für Vorher/Nachher-Vergleich, Kriterium 3)
     hermes-hindsight.config.json  # external_local recall-only Template
     RESULTS.md                    # Paste-back-Vorlage: 3 Kriterien + 4 offene Spike-Fragen + Decision Gate
-  docs/plans/2026-06-04-phase0-hindsight-spike.md
+  docs/superpowers/plans/2026-06-04-phase0-hindsight-spike.md
 ```
 
 Jede Datei hat eine Verantwortung: `hindsight.env` = Container-Config, `facts.*` = Testdaten, `seed.sh`/`recall.sh`/`bank-snapshot.sh` = die drei Beweis-Operationen, `hermes-*.json` = Read-Pfad-Config, `RESULTS.md` = Beweis-Protokoll.

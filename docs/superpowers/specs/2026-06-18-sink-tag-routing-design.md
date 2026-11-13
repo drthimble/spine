@@ -6,7 +6,7 @@
 > **Kern-Entscheidung:** Ein Sink kann (a) per Tag **filtern**, welche Konversationen er pusht, und
 > (b) eine Konversation **zurückhalten**, bis ihre Tags *settled* sind (getaggt **und** aktuell).
 > Beides baut auf der bereits ausgelieferten LLM-Tagging-Projektion auf
-> (`docs/specs/2026-06-18-tagging-design.md`, esp. §11, der die Keys `[sink] tags` und
+> (`docs/superpowers/specs/2026-06-18-tagging-design.md`, esp. §11, der die Keys `[sink] tags` und
 > `[sink] include_untagged` reserviert und das Modell „implicit untagged / Teilmengen eines
 > Catch-all" festhält).
 

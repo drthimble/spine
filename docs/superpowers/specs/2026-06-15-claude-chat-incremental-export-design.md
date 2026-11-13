@@ -5,7 +5,7 @@
 >
 > **Kontext/Priorisierung (diese Session):** Bulk-Export ist der **bessere Langzeit-Routinepfad für
 > Quellen mit Export** (claude.ai/ChatGPT/Perplexity) — verbatim Ground Truth, echte Zeitstempel,
-> **kein Drift**. Der Write-MCP (`docs/specs/2026-06-15-write-mcp-design.md`) ist gespect, aber
+> **kein Drift**. Der Write-MCP (`docs/superpowers/specs/2026-06-15-write-mcp-design.md`) ist gespect, aber
 > **danach** sequenziert; seine bleibende Nische sind **export-lose Clients** + selektive Sofort-
 > Saves, nicht claude.ai. Diese Arbeit macht den **wöchentlichen** claude.ai-Bulk nachhaltig.
 

@@ -7,7 +7,7 @@
 > (Plurality der Normalizer). **Keine Schema-/SSOT-Änderung, kein Eingriff in `ingest`/`sink`** —
 > nur ein neues `normalizer/chatgpt.py` + 1 Registry-Zeile.
 >
-> Contract: `docs/specs/2026-06-06-basics-normalizer-sink-design.md`. Anleitung: `docs/extending.md`.
+> Contract: `docs/superpowers/specs/2026-06-06-basics-normalizer-sink-design.md`. Anleitung: `docs/extending.md`.
 
 ## 1. Ziel & Motivation
 

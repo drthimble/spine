@@ -2,7 +2,7 @@
 
 A **local-first, event-sourced knowledge pipeline**. It captures conversations into an
 append-only **system of record (SSOT)** and projects them into pluggable memory "brains"
-(currently [Hindsight](https://github.com/vectorize-io/hindsight); Honcho planned) that an
+(currently [Hindsight](https://github.com/vectorize-io/hindsight)) that an
 agent recalls from — **read-only**. Only the pipeline ever writes to a brain, so every brain
 is a *rebuildable projection* of the log. A second kind of sink feeds the user's own chat turns
 to the news radar (`~/PycharmProjects/radar`, `POST /intake`), which proposes new questions
@@ -11,13 +11,14 @@ chat in a local git repo, with its topics and one page per topic that an LLM wri
 chats' summaries, and any number of other wikis (one shared with colleagues, say) that copy
 their chat files from it.
 
-> **Status:** Phase 0 (Hindsight spike), Phase 1 (Spine), and Phase 2 (lineage model +
-> HindsightSink) are complete and verified. Live project status & next steps:
-> [`docs/STATE.md`](docs/STATE.md).
+> **Status:** V1 (ingest, lineage, the Hindsight and radar sinks) runs in production. V2 —
+> enrichment, the wiki, several wikis, later a local app — is being built on the laptop against
+> SSOT copies, following [the V2 design](docs/superpowers/specs/2026-11-10-v2-wiki-team-app-design.md)
+> (milestones in its §5.9).
 
 ## Why
 
-Two goals drive the design (see [`docs/specs/2026-06-03-knowledge-pipeline-design.md`](docs/specs/2026-06-03-knowledge-pipeline-design.md)):
+Two goals drive the design (see [`docs/superpowers/specs/2026-06-03-knowledge-pipeline-design.md`](docs/superpowers/specs/2026-06-03-knowledge-pipeline-design.md)):
 
 - **Cross-tool memory** — recall knowledge discussed *anywhere*, in any tool.
 - **Experimentation platform** — compare memory systems ("brains") without lock-in. Because
@@ -40,7 +41,7 @@ Two goals drive the design (see [`docs/specs/2026-06-03-knowledge-pipeline-desig
                           └───────────────────┬───────────────────────────────────┘
                                               │ (one document per conversation branch)
                                               ▼
-                              memory brain (Hindsight | Honcho…)
+                                   memory brain (Hindsight)
                                               │ read-only recall
                                               ▼
                                      agent (e.g. Hermes)
@@ -122,7 +123,7 @@ Run the tests: `python -m pytest -q`.
 
 ## Documentation map
 
-- [`docs/STATE.md`](docs/STATE.md) — live project status, environment, next steps (the session anchor).
+- [`docs/superpowers/specs/2026-11-10-v2-wiki-team-app-design.md`](docs/superpowers/specs/2026-11-10-v2-wiki-team-app-design.md) — the V2 design (German), the project's current plan: enrichment, the wiki, several wikis, later a local app; milestones in its §5.9.
 - [`docs/sources.md`](docs/sources.md) — where to get each source's export and how to import it.
 - [`docs/claude-chat-import.md`](docs/claude-chat-import.md) — step-by-step: export claude.ai web chats (browser console) and import them.
 - [`docs/enrichment.md`](docs/enrichment.md) — the optional LLM enrichment: the area list, `[enrich]`, the prompts, `spine enrich`, when an enrichment is current, the non-LLM mode.
@@ -131,6 +132,7 @@ Run the tests: `python -m pytest -q`.
 - [`docs/deleting.md`](docs/deleting.md) — `spine delete`: removing one whole chat from the SSOT and every sink, and what it does not reach.
 - [`docs/architecture.md`](docs/architecture.md) — the lineage model, the two pipelines, how components communicate, invariants & gotchas.
 - [`docs/extending.md`](docs/extending.md) — how to add a new **normalizer**, **sink**, **LLM provider** or **forge**.
-- [`docs/specs/`](docs/specs/) — design specs (German): architecture, Phase-1 spine, Phase-2 lineage+sink, read-only gateway.
-- [`docs/plans/`](docs/plans/) — executed implementation plans (TDD).
+- [`docs/superpowers/specs/`](docs/superpowers/specs/) — design specs (German), V1 and V2.
+- [`docs/superpowers/plans/`](docs/superpowers/plans/) — executed implementation plans.
+- [`docs/superpowers/reviews/`](docs/superpowers/reviews/) — code reviews (German).
 - [`spike/RESULTS.md`](spike/RESULTS.md) — Phase-0 spike findings + the live Hindsight verifications (incl. replace-mode + API drift notes).

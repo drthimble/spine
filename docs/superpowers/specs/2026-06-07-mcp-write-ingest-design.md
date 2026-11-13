@@ -7,7 +7,7 @@
 > OAuth-2.1-/Public-Entscheidung für v1 weg. **Dieses Dokument bleibt der Plan für die spätere
 > öffentliche Exposition** (Claude **Web/iPhone** via OAuth 2.1, die die Developer-Config NICHT haben)
 > — dann hierher zurückkehren. Ablöser-Design (v1, local-first/Bearer):
-> `docs/specs/2026-06-15-write-mcp-design.md`.
+> `docs/superpowers/specs/2026-06-15-write-mcp-design.md`.
 >
 > Status (historisch): **BRAINSTORM IN ARBEIT (2026-06-07) — noch NICHT final, noch nicht approved.**
 > Hält die bisherigen Entscheidungen + den durchdachten Lösungsraum fest, damit nichts verloren
@@ -15,7 +15,7 @@
 > `writing-plans` → subagent-driven Bau. **Foundation only** (Write-API + MCP-`save`-Tool); Passive-
 > Logger, Per-Client-Policy-Matrix, Web-Frontend sind spätere Zyklen.
 >
-> Komplementär zum **Read-Gateway** (`docs/specs/2026-06-05-read-only-memory-gateway.md`): das ist
+> Komplementär zum **Read-Gateway** (`docs/superpowers/specs/2026-06-05-read-only-memory-gateway.md`): das ist
 > die dort benannte **„Ingestion-Ingress"-Fläche** (Schreiben in die SSOT, *nicht* an die Brains).
 
 ## 1. Ziel & Motivation

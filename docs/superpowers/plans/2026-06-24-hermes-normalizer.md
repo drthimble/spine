@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11+ stdlib only (`json`, `pathlib`); `pytest` for tests. Mirrors existing `spine/normalizer/chatgpt.py` + `tests/test_normalizer_chatgpt.py` + `tests/test_ingest_chatgpt.py`.
 
-**Spec:** `docs/specs/2026-06-24-hermes-normalizer-design.md`. Run all tests with `python3 -m pytest -q` from the repo root (worktree root). Baseline: **289 passed**.
+**Spec:** `docs/superpowers/specs/2026-06-24-hermes-normalizer-design.md`. Run all tests with `python3 -m pytest -q` from the repo root (worktree root). Baseline: **289 passed**.
 
 ---
 
@@ -679,8 +679,8 @@ After the Claude-Chat-Normalizer block (it begins around `docs/STATE.md:70`; pla
 
 Code: `spine/normalizer/hermes.py` + `__init__`-Registry + `tests/fixtures/hermes/` +
 `tests/test_normalizer_hermes.py` + `tests/test_ingest_hermes.py`. Spec:
-`docs/specs/2026-06-24-hermes-normalizer-design.md`. Plan:
-`docs/plans/2026-06-24-hermes-normalizer.md`.
+`docs/superpowers/specs/2026-06-24-hermes-normalizer-design.md`. Plan:
+`docs/superpowers/plans/2026-06-24-hermes-normalizer.md`.
 ```
 
 - [ ] **Step 5: Run the full suite**
@@ -735,10 +735,10 @@ Expected: no exception; `documents` ≈ 74 (minus any all-dropped sessions), `ro
 
 - [ ] **Step 2: Record the verification note in the spec**
 
-Add a short "**Verifikations-Ergebnis (2026-06-24, ground truth)**" paragraph to `docs/specs/2026-06-24-hermes-normalizer-design.md` §7 with the printed counts (mirroring the other normalizer specs). Commit:
+Add a short "**Verifikations-Ergebnis (2026-06-24, ground truth)**" paragraph to `docs/superpowers/specs/2026-06-24-hermes-normalizer-design.md` §7 with the printed counts (mirroring the other normalizer specs). Commit:
 
 ```bash
-git add docs/specs/2026-06-24-hermes-normalizer-design.md
+git add docs/superpowers/specs/2026-06-24-hermes-normalizer-design.md
 git commit -m "docs(spec): hermes ground-truth verification note"
 ```
 

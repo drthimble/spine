@@ -113,4 +113,4 @@ claude.ai  ──(tools/claude_chat_export.js, in your browser)──▶  claude
 ```
 
 The normalizer is `spine/normalizer/claude_chat.py`; design rationale and the verified API
-shape are in [`specs/2026-06-11-claude-chat-normalizer-design.md`](specs/2026-06-11-claude-chat-normalizer-design.md).
+shape are in [`superpowers/specs/2026-06-11-claude-chat-normalizer-design.md`](superpowers/specs/2026-06-11-claude-chat-normalizer-design.md).

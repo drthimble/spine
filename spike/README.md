@@ -11,4 +11,4 @@ Ausführung **auf dem Mac Mini**. Reihenfolge:
 
 Alle Outputs in `RESULTS.md` festhalten.
 
-Plan: `../docs/plans/2026-06-04-phase0-hindsight-spike.md`
+Plan: `../docs/superpowers/plans/2026-06-04-phase0-hindsight-spike.md`

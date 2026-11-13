@@ -1,8 +1,8 @@
 # Architecture
 
 How the Spine's components fit together and the invariants that keep it correct. For the *why*
-behind decisions, see the design specs in [`specs/`](specs/); this doc describes the system
-**as built**.
+behind decisions, see the design specs in [`superpowers/specs/`](superpowers/specs/); this doc
+describes the system **as built**.
 
 ## The big picture
 

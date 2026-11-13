@@ -1,7 +1,7 @@
 # Phase 1 — Spine: Design (Brainstorm-Ergebnis)
 
 > Stand: 2026-06-05. Ergebnis der Phase-1-Brainstorming-Session. Baut auf der
-> Architektur-Spec (`docs/specs/2026-06-03-knowledge-pipeline-design.md`) und den
+> Architektur-Spec (`docs/superpowers/specs/2026-06-03-knowledge-pipeline-design.md`) und den
 > *verifizierten* Spike-Ergebnissen (`spike/RESULTS.md`) auf. Definiert den **Spine**:
 > den deterministischen, LLM-freien Datenpfad, der Inhalte normalisiert, gegen ein
 > kanonisches Schema validiert und in den append-only SSOT schreibt.

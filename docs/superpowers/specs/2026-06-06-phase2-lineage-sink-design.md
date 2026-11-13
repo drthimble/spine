@@ -3,15 +3,15 @@
 > **Stand: 2026-06-06. Freigegebener Spec** (Brainstorm-Ergebnis, vom Nutzer bestätigt). Definiert
 > das **Lineage-Speichermodell** + `HindsightSink` für Phase 2.
 > **✅ IMPLEMENTIERT + e2e-verifiziert (2026-06-06):** 68 Tests grün; Plan
-> `docs/plans/2026-06-06-phase2-lineage-sink.md`; Replace-mode + every-fork-wins live gegen die
+> `docs/superpowers/plans/2026-06-06-phase2-lineage-sink.md`; Replace-mode + every-fork-wins live gegen die
 > Mini-`:latest`-Instanz bewiesen (s. `spike/RESULTS.md` §Phase-2-Verifikation).
 >
 > **Amendiert/ersetzt** die Identitäts-/Projektions-Teile des Phase-1-Spine-Designs
-> (`docs/specs/2026-06-05-phase1-spine-design.md`): §4 (Schema), §5 (Idempotenz/latest-wins),
+> (`docs/superpowers/specs/2026-06-05-phase1-spine-design.md`): §4 (Schema), §5 (Idempotenz/latest-wins),
 > §6 (`document_id`/Normalisierung), §12 (Read-Side) → `seq` wird zu `prev_id` (Hash-Kette),
 > **every-fork-wins** statt latest-wins, minimale **NFC**-Normalisierung. Die übrigen
 > Phase-1-Teile (Perplexity-Parsing, append-only/WAL/Immutability-Trigger, CLI,
-> Ingest-Atomarität) gelten **unverändert** weiter. Implementierungsplan: siehe `docs/plans/`.
+> Ingest-Atomarität) gelten **unverändert** weiter. Implementierungsplan: siehe `docs/superpowers/plans/`.
 
 ---
 
@@ -244,7 +244,7 @@ Prozess-Sources; `branches`-Cache-Tabelle (YAGNI).
    whitespace-strip; Anker & fork-doc-id identisch aus kanonischem Content; fork-doc-id-Suffix
    via Lineage-`id`.
 
-## 9. Umsetzungs-Skizze (→ detaillierter Plan in `docs/plans/`)
+## 9. Umsetzungs-Skizze (→ detaillierter Plan in `docs/superpowers/plans/`)
 
 TDD durchgehend; pro Schritt Subagent (Opus) + Reviewer danach (Arbeitsweise-Memory). Reihenfolge
 respektiert „Schema = Schlüsselstein zuerst":
@@ -269,5 +269,5 @@ respektiert „Schema = Schlüsselstein zuerst":
 - Hindsight documents (Upsert/Replace/Delete) — https://hindsight.vectorize.io/developer/api/documents
 - „Document upserting: keeping evolving conversations fresh" — https://nicoloboschi.com/posts/20251222/
 - Hindsight Repo — https://github.com/vectorize-io/hindsight
-- Phase-1-Spine-Design (Identitäts-/Projektions-Teile amendiert, s. Header) — `docs/specs/2026-06-05-phase1-spine-design.md`
+- Phase-1-Spine-Design (Identitäts-/Projektions-Teile amendiert, s. Header) — `docs/superpowers/specs/2026-06-05-phase1-spine-design.md`
 - Spike-Ground-Truth — `spike/RESULTS.md`

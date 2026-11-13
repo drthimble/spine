@@ -73,7 +73,7 @@ Organisation wäre Version 3.
 - **Das SSOT-Schema ist über viele Diskussionen gehärtet.** Die Grundstruktur bleibt: `events`
   append-only, Hash-Identität, `prev_id`-Kette, `document_id` als Anker. Jede Abweichung wird gegen
   die damaligen Gründe geprüft: die Specs zu Phase 1, Phase 2, Basics und SSOT-Rebuild in
-  `docs/specs/` und `docs/superpowers/specs/`, die Diskussionen dazu in Hindsight über den
+  `docs/superpowers/specs/`, die Diskussionen dazu in Hindsight über den
   knowledge-proxy. Dieses Design ändert an `events` nur die Lösch-Regel (§5.7). Alles Neue liegt in
   eigenen Tabellen daneben.
 - **Harte Bedingung: Ein V1-Export lässt sich in V2 importieren.** Der V1-Export (`spine export`,

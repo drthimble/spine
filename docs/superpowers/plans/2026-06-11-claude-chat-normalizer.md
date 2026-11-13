@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11+ stdlib (`json`, `pathlib`), `pytest`; the existing `spine.schema`/`spine.ingest`/`spine.sink` seam; vanilla browser JS (`fetch`) for the export snippet.
 
-**Spec:** [`docs/specs/2026-06-11-claude-chat-normalizer-design.md`](../specs/2026-06-11-claude-chat-normalizer-design.md) (ground-truth-verified against 94 conversations / 1333 messages).
+**Spec:** [`docs/superpowers/specs/2026-06-11-claude-chat-normalizer-design.md`](../specs/2026-06-11-claude-chat-normalizer-design.md) (ground-truth-verified against 94 conversations / 1333 messages).
 
 ---
 

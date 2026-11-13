@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python ≥3.11, **stdlib-only runtime** (`sqlite3`, `hashlib`, `json`, `unicodedata`, `urllib`), `pytest` (dev, `pythonpath=["src"]`). No new runtime dependencies — the Hindsight HTTP client uses `urllib.request`.
 
-**Spec:** `docs/specs/2026-06-06-phase2-lineage-sink-design.md` (amends `docs/specs/2026-06-05-phase1-spine-design.md` §4/§5/§6/§12).
+**Spec:** `docs/superpowers/specs/2026-06-06-phase2-lineage-sink-design.md` (amends `docs/superpowers/specs/2026-06-05-phase1-spine-design.md` §4/§5/§6/§12).
 
 **Commit convention:** every commit message ends with the trailer:
 ```
@@ -1619,7 +1619,7 @@ Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>"
 ### Task B8: Docs + final green
 
 **Files:**
-- Modify: `docs/STATE.md` (mark Phase 2 built), `docs/specs/2026-06-06-phase2-lineage-sink-design.md` (mark implemented)
+- Modify: `docs/STATE.md` (mark Phase 2 built), `docs/superpowers/specs/2026-06-06-phase2-lineage-sink-design.md` (mark implemented)
 
 - [ ] **Step 1: Full suite**
 
@@ -1633,7 +1633,7 @@ In `docs/STATE.md`, change the Phase-2 block heading from "DESIGN ENTSCHIEDEN �
 - [ ] **Step 3: Commit**
 
 ```bash
-git add docs/STATE.md docs/specs/2026-06-06-phase2-lineage-sink-design.md
+git add docs/STATE.md docs/superpowers/specs/2026-06-06-phase2-lineage-sink-design.md
 git commit -m "docs: Phase 2 (lineage + HindsightSink) complete; replace-mode verified
 
 Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>"

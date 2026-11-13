@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python ≥3.11, **stdlib only** at runtime (`sqlite3`, `hashlib`, `json`, `argparse`, `pathlib`, `datetime`, `unicodedata`, `re`). `pytest` as dev dependency. Package under `src/spine/`.
 
-**Spec:** `docs/specs/2026-06-05-phase1-spine-design.md`. **Fixtures:** `examples/Perplexity/` (committed) → copied to `tests/fixtures/perplexity/`.
+**Spec:** `docs/superpowers/specs/2026-06-05-phase1-spine-design.md`. **Fixtures:** `examples/Perplexity/` (committed) → copied to `tests/fixtures/perplexity/`.
 
 **Branch:** `phase1/spine` (already created).
 
@@ -1458,7 +1458,7 @@ Deterministic, LLM-free pipeline: normalize source files → append-only SQLite 
     python -m spine stats [--db spine.db]
 
 Input files are never modified. Re-running is safe (content-hash idempotency). See
-`docs/specs/2026-06-05-phase1-spine-design.md` for the design.
+`docs/superpowers/specs/2026-06-05-phase1-spine-design.md` for the design.
 ```
 
 - [ ] **Step 4: Commit**

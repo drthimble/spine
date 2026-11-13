@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11+ stdlib only (`json`, `pathlib`); `pytest` for tests. Mirrors existing `spine/normalizer/chatgpt.py` + `tests/test_normalizer_chatgpt.py` + `tests/test_ingest_chatgpt.py`.
 
-**Spec:** `docs/specs/2026-06-10-claude-code-normalizer-design.md`. Run all tests with `python3 -m pytest -q` from the repo root (worktree root). Baseline: **130 passed**.
+**Spec:** `docs/superpowers/specs/2026-06-10-claude-code-normalizer-design.md`. Run all tests with `python3 -m pytest -q` from the repo root (worktree root). Baseline: **130 passed**.
 
 ---
 
@@ -915,8 +915,8 @@ Under the section listing completed normalizers (after the ChatGPT block), add:
 
 Code: `spine/normalizer/claude_code.py` + `__init__`-Registry + `tests/fixtures/claude_code/` +
 `tests/test_normalizer_claude_code.py` + `tests/test_ingest_claude_code.py`. Spec:
-`docs/specs/2026-06-10-claude-code-normalizer-design.md`. Plan:
-`docs/plans/2026-06-10-claude-code-normalizer.md`.
+`docs/superpowers/specs/2026-06-10-claude-code-normalizer-design.md`. Plan:
+`docs/superpowers/plans/2026-06-10-claude-code-normalizer.md`.
 ```
 
 - [ ] **Step 4: Run the full suite**
@@ -976,10 +976,10 @@ Expected: `crashes=0`, a plausible `events=` count, `artifacts>0`, and `rejected
 
 - [ ] **Step 2: Record the verification note in the spec**
 
-Add a short "**Verifikations-Ergebnis (2026-06-10, ground truth)**" paragraph to `docs/specs/2026-06-10-claude-code-normalizer-design.md` §7 with the printed counts (mirroring the ChatGPT spec's note). Commit:
+Add a short "**Verifikations-Ergebnis (2026-06-10, ground truth)**" paragraph to `docs/superpowers/specs/2026-06-10-claude-code-normalizer-design.md` §7 with the printed counts (mirroring the ChatGPT spec's note). Commit:
 
 ```bash
-git add docs/specs/2026-06-10-claude-code-normalizer-design.md
+git add docs/superpowers/specs/2026-06-10-claude-code-normalizer-design.md
 git commit -m "docs(spec): claude-code ground-truth verification note"
 ```
 

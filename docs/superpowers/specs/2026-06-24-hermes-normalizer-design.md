@@ -9,10 +9,10 @@
 > Eingriff in `ingest`/`sink`/`cli`** — nur ein neues `normalizer/hermes.py` + 1
 > Registry-Zeile.
 >
-> Contract: `docs/specs/2026-06-06-basics-normalizer-sink-design.md`. Anleitung:
+> Contract: `docs/superpowers/specs/2026-06-06-basics-normalizer-sink-design.md`. Anleitung:
 > `docs/extending.md`. Strukturell die engsten Geschwister:
-> `docs/specs/2026-06-06-chatgpt-normalizer-design.md` (mehrere Konversationen je Datei)
-> und `docs/specs/2026-06-10-claude-code-normalizer-design.md` (JSONL, zeilenweise,
+> `docs/superpowers/specs/2026-06-06-chatgpt-normalizer-design.md` (mehrere Konversationen je Datei)
+> und `docs/superpowers/specs/2026-06-10-claude-code-normalizer-design.md` (JSONL, zeilenweise,
 > defensiv gegen Drift).
 
 ## 1. Ziel & Motivation

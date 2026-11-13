@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3 (stdlib-only core, pytest), browser JavaScript (DevTools console snippet).
 
-**Spec:** `docs/specs/2026-06-15-claude-chat-incremental-export-design.md`
+**Spec:** `docs/superpowers/specs/2026-06-15-claude-chat-incremental-export-design.md`
 
 ---
 
@@ -390,8 +390,8 @@ In `docs/STATE.md`, immediately after the Claude-Chat-Normalizer block (the para
 - ✅ **Ingest-Ordner** (`spine/normalizer/claude_chat.py`): `files_glob = "claude-export*.json"` ⇒
   ein Ordner Wochen-Deltas ingestiert; Wachstum/Forks idempotent (Turn-Content-Hash). **Einzige**
   Spine-Zeile; Schema/SSOT/Sink byte-gleich. Doku + `spine.toml.example` aktualisiert.
-- Spec `docs/specs/2026-06-15-claude-chat-incremental-export-design.md`, Plan
-  `docs/plans/2026-06-15-claude-chat-incremental-export.md`.
+- Spec `docs/superpowers/specs/2026-06-15-claude-chat-incremental-export-design.md`, Plan
+  `docs/superpowers/plans/2026-06-15-claude-chat-incremental-export.md`.
 ```
 
 - [ ] **Step 2: Update the "Nächste Schritte" MCP-Write paragraph (write-MCP is spec'd + deferred)**
@@ -401,9 +401,9 @@ In `docs/STATE.md`, replace the `**MCP-Write / Live-Ingest …**` paragraph that
 
 ```markdown
 **MCP-Write / Live-Ingest — DESIGN finalisiert, BAU VERTAGT hinter Bulk-Inkrementell** (2026-06-15):
-Strategischer Pivot vom OAuth/Public-Design (`docs/specs/2026-06-07-mcp-write-ingest-design.md`,
+Strategischer Pivot vom OAuth/Public-Design (`docs/superpowers/specs/2026-06-07-mcp-write-ingest-design.md`,
 jetzt DEPRECATED) zu **local-first + Bearer + LAN/VPN** auf dem Mini — Spec
-`docs/specs/2026-06-15-write-mcp-design.md` (approved-pending-review). Erkenntnis dieser Session:
+`docs/superpowers/specs/2026-06-15-write-mcp-design.md` (approved-pending-review). Erkenntnis dieser Session:
 **Bulk ist der bessere Langzeit-Routinepfad für Quellen mit Export** (Fidelity, echte Zeitstempel,
 kein Drift) → daher zuerst Bulk-inkrementell (oben, ✅), dann Write-MCP. Bleibende Nische des
 Write-MCP = **export-lose Clients** (OpenWebUI etc.) + selektive Sofort-Saves. **Wiedereinstieg:**

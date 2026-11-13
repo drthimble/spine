@@ -221,7 +221,7 @@ git commit -m "feat(export): V2 dump carries the delete list; V1 dumps still imp
     - `delete(self, document_ids: list[str]) -> None` – entfernt diese Provider-Dokumente; bereits fehlende zählen als erledigt; wirft bei echtem Fehler
     - `finish(self) -> None` – einmal am Ende von `SinkRunner.sync()`/`replay()`
   - `FakeSink.delete` entfernt aus `docs` und hängt die IDs an `self.deleted: list[str]`; `FakeSink.finish` zählt `self.finish_calls: int`
-  - `HindsightSink.delete`: je ID `DELETE {base_url}/v1/default/banks/{bank}/documents/{urllib.parse.quote(id, safe='')}`; 2xx oder 404 = erledigt, sonst `RuntimeError(f"delete failed for {id}: HTTP {status}")`. Pfad gegen die Hindsight-Docs prüfen, die in `docs/specs/2026-06-06-phase2-lineage-sink-design.md` verlinkt sind.
+  - `HindsightSink.delete`: je ID `DELETE {base_url}/v1/default/banks/{bank}/documents/{urllib.parse.quote(id, safe='')}`; 2xx oder 404 = erledigt, sonst `RuntimeError(f"delete failed for {id}: HTTP {status}")`. Pfad gegen die Hindsight-Docs prüfen, die in `docs/superpowers/specs/2026-06-06-phase2-lineage-sink-design.md` verlinkt sind.
   - `SyncSummary.finish_error: str | None = None`
   - Runner: Chats auf der Löschliste werden nie ausgeliefert (aus der Fehlerliste entfernt, übersprungen). Nach der Schleife erst Cursor setzen, dann `finish()` in `try/except`; eine Ausnahme landet in `finish_error`.
 

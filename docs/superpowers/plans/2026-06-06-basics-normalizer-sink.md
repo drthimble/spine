@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11+, stdlib-only runtime, pytest (`pythonpath=["src"]`, `testpaths=["tests"]`). Run all commands from the repo/worktree root.
 
-**Design reference:** spec [`docs/specs/2026-06-06-basics-normalizer-sink-design.md`](../specs/2026-06-06-basics-normalizer-sink-design.md). Pre-v1: **no backwards-compat constraint** — do not add "same ids as before" guards.
+**Design reference:** spec [`docs/superpowers/specs/2026-06-06-basics-normalizer-sink-design.md`](../specs/2026-06-06-basics-normalizer-sink-design.md). Pre-v1: **no backwards-compat constraint** — do not add "same ids as before" guards.
 
 ---
 

@@ -8,9 +8,9 @@
 > **Keine Schema-/SSOT-Änderung, kein Eingriff in `ingest`/`sink`** — nur ein neues
 > `normalizer/claude_code.py` + 1 Registry-Zeile.
 >
-> Contract: `docs/specs/2026-06-06-basics-normalizer-sink-design.md`. Anleitung:
+> Contract: `docs/superpowers/specs/2026-06-06-basics-normalizer-sink-design.md`. Anleitung:
 > `docs/extending.md`. Strukturell das engste Geschwister:
-> `docs/specs/2026-06-06-chatgpt-normalizer-design.md` (uuid→Record-Index, parent-Map,
+> `docs/superpowers/specs/2026-06-06-chatgpt-normalizer-design.md` (uuid→Record-Index, parent-Map,
 > nearest-kept-Threading).
 
 ## 1. Ziel & Motivation
@@ -73,7 +73,7 @@ Je `assistant`-`tool_use` mit `name=="Write"` und `file_path` endet auf `.md` �
 **separates `role=assistant`-Event**, `content = input.content` (volles Markdown), an der
 Stelle der Konversation gethreadet, `meta.artifact=true`. **Edits/MultiEdits werden nicht
 erfasst:** die *Entwicklung* steckt in der Konversation; die *finale* Version liegt final im
-Repo (`docs/specs/`, `docs/plans/`) — das Log liefert den Erstwurf + den Entstehungskontext.
+Repo (`docs/superpowers/specs/`, `docs/superpowers/plans/`) — das Log liefert den Erstwurf + den Entstehungskontext.
 Replay (Write+Edit byte-genau rekonstruieren) wurde als unnötig komplex verworfen. On-disk
 nachlesen scheidet aus: die Writes liefen in ephemeren Worktrees (`.claude/worktrees/…`), die
 längst gelöscht sind — nur der JSONL-Inhalt ist verlässlich. (Tool-/Endungs-Set später

@@ -15,9 +15,9 @@
 >   **Keine Schema-/SSOT-/`ingest`-/`sink`-/`cli`-Änderung, kein Eingriff in Bestandscode** (rein
 >   additiv — die Vereinfachung in §4.6 macht selbst den `claude_code`-Helper-Extrakt unnötig).
 >
-> Contract: `docs/specs/2026-06-06-basics-normalizer-sink-design.md`. Anleitung:
+> Contract: `docs/superpowers/specs/2026-06-06-basics-normalizer-sink-design.md`. Anleitung:
 > `docs/extending.md`. Strukturell engstes Geschwister: **chatgpt**
-> (`docs/specs/2026-06-06-chatgpt-normalizer-design.md` — Array von Konversationen → `parent`/
+> (`docs/superpowers/specs/2026-06-06-chatgpt-normalizer-design.md` — Array von Konversationen → `parent`/
 > `children`-Baum → iterative DFS → `key`/`parent_key`, nearest-kept-Relink, Multi-Root).
 
 ## 1. Ziel & Motivation

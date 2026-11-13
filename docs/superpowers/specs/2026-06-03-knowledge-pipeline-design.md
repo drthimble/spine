@@ -1,7 +1,7 @@
 # Knowledge Pipeline — Design (Brainstorm-Ergebnis)
 
 > Stand: 2026-06-03. Ergebnis der Brainstorming-Session. Verfeinert das Ausgangskonzept
-> (`knowledge-pipeline-concept.md`) und legt **Phase 0 (Spike)** als nächstes
+> (`2026-06-03-knowledge-pipeline-concept.md`) und legt **Phase 0 (Spike)** als nächstes
 > Implementierungsziel fest.
 
 ## 1. Ziele
@@ -62,7 +62,7 @@ nicht aus Datenverlust-Angst.
    nur die Pipeline schreibt — intern, am Gateway vorbei). *Wichtig:* MCP ist JSON-RPC
    (alles `POST` an einen Endpoint), nicht REST → Write-Block braucht **content-aware**
    Filterung: `tools/list` um Write-Tools kürzen **und** `tools/call` darauf ablehnen
-   (sonst „irritierte AI"). Details + Optionen: `docs/specs/2026-06-05-read-only-memory-gateway.md`.
+   (sonst „irritierte AI"). Details + Optionen: `docs/superpowers/specs/2026-06-05-read-only-memory-gateway.md`.
    Bau vertagt (Phase 4-ish), aber Teil der Zielarchitektur.
 
 ## 3. Topologie

@@ -6,7 +6,7 @@
 
 **Architecture:** Drei orthogonale Erweiterungen am Rand, **kein** Eingriff in Schema/SSOT/Idempotenz: (1) ein `files_glob`-Attribut am `Normalizer`-Protocol steuert die Datei-Discovery in `ingest._iter_files`; (2) ein neues, reines `config.py` (stdlib `tomllib`) plus CLI-Auflösung mit Präzedenz *Flag > Config > (nur `db`: Default, sonst Fehler)*; (3) ein optionaler `progress`-Callback im `SinkRunner`, den die CLF zum Drucken nutzt.
 
-**Tech Stack:** Python ≥3.11 (lokal 3.13), stdlib-only Runtime (`tomllib`, `argparse`, `sqlite3`, `urllib`), `pytest` (einzige Dev-Dependency). Spec: `docs/specs/2026-06-08-config-import-sync-ergonomics-design.md`.
+**Tech Stack:** Python ≥3.11 (lokal 3.13), stdlib-only Runtime (`tomllib`, `argparse`, `sqlite3`, `urllib`), `pytest` (einzige Dev-Dependency). Spec: `docs/superpowers/specs/2026-06-08-config-import-sync-ergonomics-design.md`.
 
 **Invariante (nach jeder Task per `git diff` zu wahren):** `schema.py`, `log.py`, `export.py`, `sink/base.py`/`cursor.py`/`branches.py`/`render.py`/`hindsight.py` bleiben **byte-gleich**.
 

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.11, stdlib-only runtime (`json`, `datetime`, `hashlib` via `schema`), pytest. Anchor = `conversation_id`; `document_id = compute_document_id("chatgpt", conv_id)`.
 
-**Spec:** `docs/specs/2026-06-06-chatgpt-normalizer-design.md`. **Contract:** `docs/specs/2026-06-06-basics-normalizer-sink-design.md`. **How-to:** `docs/extending.md`.
+**Spec:** `docs/superpowers/specs/2026-06-06-chatgpt-normalizer-design.md`. **Contract:** `docs/superpowers/specs/2026-06-06-basics-normalizer-sink-design.md`. **How-to:** `docs/extending.md`.
 
 **Conventions for every commit:** end the commit message with the trailer
 `Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>`.
@@ -25,7 +25,7 @@
 - **Create** `tests/fixtures/chatgpt/multiroot.json` — one conversation with an edited first message (two roots).
 - **Create** `tests/test_normalizer_chatgpt.py` — detect + parse (golden, filtering, multimodal, meta, ts).
 - **Create** `tests/test_ingest_chatgpt.py` — forks/splitting/multi-root through `build_events` + `enumerate_branches`; CLI e2e + idempotency.
-- **Modify** `docs/specs/2026-06-06-chatgpt-normalizer-design.md` — append a ground-truth verification note (Task 6).
+- **Modify** `docs/superpowers/specs/2026-06-06-chatgpt-normalizer-design.md` — append a ground-truth verification note (Task 6).
 - **Modify** `docs/STATE.md` — record the normalizer as built (Task 6).
 
 No spine files (`schema.py`, `ingest.py`, `cli.py`, `sink/`) are modified — `--source` choices already derive from `NORMALIZERS`.
@@ -698,7 +698,7 @@ git commit -m "test: chatgpt document_id stability + CLI e2e + idempotency/growt
 Run the normalizer over the **real** (gitignored, never-committed) export, assert the structural facts from the spec, record the result in the spec, update STATE.md, and run the full suite.
 
 **Files:**
-- Modify: `docs/specs/2026-06-06-chatgpt-normalizer-design.md` (verification note)
+- Modify: `docs/superpowers/specs/2026-06-06-chatgpt-normalizer-design.md` (verification note)
 - Modify: `docs/STATE.md`
 - Temp (NOT committed): `/tmp/verify_chatgpt_real.py`
 
@@ -756,7 +756,7 @@ If counts differ, the export contents may differ from the introspected sample �
 
 - [ ] **Step 3: Record the verification note in the spec**
 
-In `docs/specs/2026-06-06-chatgpt-normalizer-design.md`, append to the end of §7 (after the "Ground-Truth-Verifikation" paragraph):
+In `docs/superpowers/specs/2026-06-06-chatgpt-normalizer-design.md`, append to the end of §7 (after the "Ground-Truth-Verifikation" paragraph):
 
 ```markdown
 
@@ -773,7 +773,7 @@ In `docs/specs/2026-06-06-chatgpt-normalizer-design.md`, append to the end of §
 In `docs/STATE.md`, under "## Nächste Schritte", change item 1 from a recommendation to a done-marker. Replace the line that begins `1. **ChatGPT-Normalizer (Bulk-Import)** — *empfohlen.*` with:
 
 ```markdown
-1. ~~**ChatGPT-Normalizer (Bulk-Import)**~~ — ✅ **ABGESCHLOSSEN (2026-06-06):** `src/spine/normalizer/chatgpt.py` + Registry-Zeile; Anker=`conversation_id`, Filter user+sichtbare-Assistant, Trunk=ältester (`create_time`), Splitting/Forks/Multi-Root an synthetischen Fixtures + **realem Export ground-truth-verifiziert** (40 Konversationen / 44 Branches / 3 Fork-Punkte). Keine Spine-Änderung. Spec `docs/specs/2026-06-06-chatgpt-normalizer-design.md`, Plan `docs/plans/2026-06-06-chatgpt-normalizer.md`.
+1. ~~**ChatGPT-Normalizer (Bulk-Import)**~~ — ✅ **ABGESCHLOSSEN (2026-06-06):** `src/spine/normalizer/chatgpt.py` + Registry-Zeile; Anker=`conversation_id`, Filter user+sichtbare-Assistant, Trunk=ältester (`create_time`), Splitting/Forks/Multi-Root an synthetischen Fixtures + **realem Export ground-truth-verifiziert** (40 Konversationen / 44 Branches / 3 Fork-Punkte). Keine Spine-Änderung. Spec `docs/superpowers/specs/2026-06-06-chatgpt-normalizer-design.md`, Plan `docs/superpowers/plans/2026-06-06-chatgpt-normalizer.md`.
 ```
 
 - [ ] **Step 5: Run the full test suite**
@@ -784,7 +784,7 @@ Expected: all tests pass (the prior 80 + the new chatgpt tests), 0 failures.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add docs/specs/2026-06-06-chatgpt-normalizer-design.md docs/STATE.md
+git add docs/superpowers/specs/2026-06-06-chatgpt-normalizer-design.md docs/STATE.md
 git commit -m "docs: chatgpt normalizer ground-truth verification + STATE update" \
   -m "Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>"
 ```
