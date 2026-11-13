@@ -3,11 +3,18 @@ import io
 import json
 import urllib.error
 import urllib.parse
+from argparse import Namespace
 
 import pytest
 
-from spine.sink import hindsight
+from spine.schema import RawEvent, finalize
+from spine.sink import SINK_BUILDERS, hindsight
+from spine.sink.base import SinkDocument
+from spine.sink.branches import Branch
 from spine.sink.hindsight import HindsightSink
+from spine.sink.render import author_context, render_branch
+
+ING = "2026-06-06T00:00:00+00:00"
 
 
 class _Resp:
@@ -28,6 +35,73 @@ class _JsonResp(_Resp):
 
     def read(self, *args):
         return self._body
+
+
+# --- upsert and the registered builder ---
+
+@pytest.fixture
+def posted(monkeypatch):
+    """Stub urlopen in the hindsight module; record (url, headers, body, timeout) per request."""
+    calls = []
+
+    def fake_urlopen(req, timeout):
+        calls.append({"url": req.full_url, "method": req.get_method(),
+                      "auth": req.get_header("Authorization"),
+                      "ctype": req.get_header("Content-type"),
+                      "body": json.loads(req.data), "timeout": timeout})
+        return _Resp(200)
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    return calls
+
+
+def test_upsert_posts_one_item_to_the_banks_memories_with_bearer(posted):
+    sink = HindsightSink("http://h:8888/", "kb", api_key="secret", timeout=7.0)
+    sink.upsert(SinkDocument("perplexity:a", "transcript", "Title", "2026-01-01T10:00:00+00:00",
+                             ("ai", "homelab")), async_=True)
+    assert posted == [{"url": "http://h:8888/v1/default/banks/kb/memories", "method": "POST",
+                       "auth": "Bearer secret", "ctype": "application/json",
+                       "body": {"async": True, "items": [{
+                           "content": "transcript", "document_id": "perplexity:a",
+                           "context": "Title", "timestamp": "2026-01-01T10:00:00+00:00",
+                           "tags": ["ai", "homelab"]}]},
+                       "timeout": 7.0}]
+
+
+def test_upsert_leaves_out_what_is_empty(posted):
+    HindsightSink("http://h", "kb").upsert(SinkDocument("perplexity:a", "t", None, None))
+    (call,) = posted
+    assert call["auth"] is None
+    assert call["body"] == {"async": False,
+                            "items": [{"content": "t", "document_id": "perplexity:a"}]}
+    assert call["timeout"] == 120.0
+
+
+def test_upsert_raises_when_hindsight_refuses(monkeypatch):
+    def refuse(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, 500, "Internal Server Error", {},
+                                     io.BytesIO(b'{"detail": "store unavailable"}'))
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", refuse)
+    with pytest.raises(urllib.error.HTTPError):
+        HindsightSink("http://h", "kb").upsert(SinkDocument("perplexity:a", "t", None, None))
+
+
+def test_registered_builder_passes_every_sink_arg(posted):
+    args = Namespace(base_url="http://h", bank="kb", api_key="k", timeout=30.0,
+                     author="Ada Example")
+    sink = SINK_BUILDERS["hindsight"](args)
+    assert sink.namespace == "kb"
+    sink.upsert(SinkDocument("perplexity:a", "t", None, None))
+    assert (posted[0]["url"], posted[0]["auth"], posted[0]["timeout"]) == \
+        ("http://h/v1/default/banks/kb/memories", "Bearer k", 30.0)
+    event = finalize(RawEvent(source="perplexity", document_id="perplexity:a", role="user",
+                              content="hi", ts="2026-01-01T10:00:00+00:00",
+                              ts_source="original", meta={"title": "T"}),
+                     prev_id=None, ingested_at=ING)
+    branch = Branch(fork_doc_id="perplexity:a", turns=[event])
+    assert sink.render(branch).context == \
+        author_context("Ada Example", render_branch(branch).context)
 
 
 def _no_open_operations(fake_urlopen):
