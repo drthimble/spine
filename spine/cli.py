@@ -22,7 +22,7 @@ from spine.log import EventLog, document_title
 from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
-from spine.sink import CursorStore, SINK_BUILDERS, SinkDocument, SinkRunner
+from spine.sink import CursorStore, DELETING_PROVIDERS, SINK_BUILDERS, SinkDocument, SinkRunner
 from spine.sink.preconditions import EnrichmentCurrent, Precondition
 from spine.sink.wiki import HomeWikiCurrent, PublishError
 from spine.template import TemplateFileError
@@ -792,23 +792,17 @@ def _cmd_delete(args) -> int:
     if not report.ok:
         print("re-run with --yes to retry the failed sinks (the chat stays on the delete list)")
         return 2
-    untouched = _untouched_deleting_sinks(args, cfg, flags, {name for name, _ in sinks})
+    untouched = _untouched_deleting_sinks(cfg, {name for name, _ in sinks})
     if untouched:
         print(f"not touched: {', '.join(untouched)} — re-run without --sink to delete there too")
     return 0
 
 
-def _untouched_deleting_sinks(args, cfg: Config, flags: dict, touched: set[str]) -> list[str]:
-    """The configured sinks outside `touched` (a --sink run) that could have deleted the chat.
-    A sink whose config does not resolve is left out: it cannot be built to tell."""
-    names = []
-    for sink_cfg in cfg.sinks.values():
-        if sink_cfg.name in touched:
-            continue
-        if (_resolve_one_sink(args, sink_cfg, flags, cmd="delete") is None
-                and hasattr(_build_sink(args), "delete")):
-            names.append(sink_cfg.name)
-    return names
+def _untouched_deleting_sinks(cfg: Config, touched: set[str]) -> list[str]:
+    """The configured sinks outside `touched` (a --sink run) that could have deleted the chat,
+    in spine.toml's order: known by their provider (DELETING_PROVIDERS), none is built."""
+    return [name for name, sink_cfg in cfg.sinks.items()
+            if name not in touched and sink_cfg.provider in DELETING_PROVIDERS]
 
 
 def _preview_delete(document_id: str, log: EventLog, sinks: list[tuple[str, object]]) -> int:

@@ -50,4 +50,8 @@ SINK_BUILDERS = {
     "wiki": _build_wiki,
 }
 
-__all__ = ["SINK_BUILDERS", "CursorStore", "SinkDocument", "SinkRunner"]
+# The providers whose sink can delete a chat (`delete`); `spine delete --sink` names those it did
+# not touch without building them.
+DELETING_PROVIDERS = frozenset({"hindsight", "wiki"})
+
+__all__ = ["DELETING_PROVIDERS", "SINK_BUILDERS", "CursorStore", "SinkDocument", "SinkRunner"]

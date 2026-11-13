@@ -3289,6 +3289,21 @@ def test_delete_does_not_need_the_home_repo(tmp_path, monkeypatch, capsys):
 
 
 @_needs_git
+def test_delete_with_sink_builds_only_the_sinks_it_targets(tmp_path, monkeypatch, capsys):
+    """`spine delete --sink team` builds the team wiki alone. The sinks it names as not touched
+    are known by their provider; a build would get the values of the sink built before it (the
+    home wiki as `team`, copying from itself)."""
+    db, doc, own, team, cfg = _two_wikis(tmp_path)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    built = _capture_builds(monkeypatch)
+    capsys.readouterr()
+    assert main(["delete", doc, "--yes", "--sink", "team", "--config", str(cfg)]) == 0
+    assert list(built) == ["team"]
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "not touched: own — re-run without --sink to delete there too")
+
+
+@_needs_git
 def test_a_broken_or_missing_home_repo_names_the_home(tmp_path, monkeypatch, capsys):
     """Another wiki needs the home wiki's working copy: a repo check_repo refuses is
     `sink '<wiki>': the home wiki '<home>': <reason>`. rc 2 and never a traceback, before

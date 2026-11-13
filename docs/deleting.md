@@ -15,6 +15,7 @@ python -m spine delete perplexity:3f2a… --yes  # delete; prints one status per
 the `[[sink]]` tables in `spine.toml` only (it takes no sink flags and refuses to run without a
 `[[sink]]`); `--sink NAME` limits it to one of them, and afterwards names the other sinks that
 could delete but were not touched (`not touched: … — re-run without --sink to delete there too`).
+It knows them by their `provider` (those whose sink can delete); none of them is built for that.
 
 Before anything is deleted, every wiki is checked (its repo; with a forge, its token; the preview
 does this too) and, with `--yes` and a forge, pulled; a failure stops the command there.

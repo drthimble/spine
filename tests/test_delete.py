@@ -76,6 +76,15 @@ def test_sink_without_delete_is_reported_unsupported(tmp_path):
     log.close()
 
 
+def test_deleting_providers_are_the_sinks_that_can_delete():
+    """DELETING_PROVIDERS, which `spine delete --sink` reads instead of building a sink, names
+    exactly the providers whose sink class has the delete hook."""
+    from spine.sink import DELETING_PROVIDERS, SINK_BUILDERS, HindsightSink, RadarSink, WikiSink
+    classes = {"hindsight": HindsightSink, "radar": RadarSink, "wiki": WikiSink}
+    assert set(classes) == set(SINK_BUILDERS)
+    assert DELETING_PROVIDERS == {p for p, cls in classes.items() if hasattr(cls, "delete")}
+
+
 def test_one_failing_sink_does_not_stop_the_others(tmp_path):
     log, sink = _synced(tmp_path, BASE, GROW, FORK)
     (doc,) = log.document_ids()
