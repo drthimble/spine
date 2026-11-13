@@ -130,7 +130,10 @@ des Nutzers.
 - **Das Vokabular jeder Wiki** rechnet `load_vocabulary` wie bisher aus ihrer Arbeitskopie mit ihren
   Schwellen. `merge_vocabularies` vereinigt: jedes Thema einmal, die Aliase zusammengelegt. Die
   Beschränkung auf die eigene Bereichsliste macht der Enricher schon (`within`). Kann eine Wiki
-  nicht gelesen werden, bricht die Anreicherung ab (rc 2) und nennt den Sink.
+  nicht gelesen werden, bricht die Anreicherung ab (rc 2) und nennt den Sink. **Geändert nach dem
+  Gesamt-Review (Entscheidung des Nutzers, 2026-11-13):** Nur eine unlesbare Hauptwiki bricht ab;
+  eine unlesbare Nebenwiki gibt eine Warnung, ihr Vokabular fehlt, der Lauf geht weiter und endet
+  mit rc 2.
 - **Meldungen bei wartenden Chats** nennen, worauf sie warten (`runner.waiting_for`): `spine
   approvals --show` und `spine approve` sagen „home wiki“ oder „enrichment“ statt immer
   „enrichment“.

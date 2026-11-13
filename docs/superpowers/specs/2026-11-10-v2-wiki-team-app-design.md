@@ -602,8 +602,13 @@ die Hauptwiki gemeint, „andere Wiki“ ist jede Nebenwiki.
   rechnet die CLI das Vokabular jeder Wiki aus deren Arbeitskopie (§5.5.1) und vereinigt sie:
   jedes Thema einmal, Aliase zusammengelegt, nur Themen aus Bereichen der eigenen Bereichsliste.
   So landen eigene Chats auf Themen, die andere Nutzer in der Team-Wiki eingeführt oder in deren
-  `topics.toml` festgelegt haben. Kann eine Wiki nicht gelesen werden, bricht die Anreicherung vor
-  dem ersten Aufruf ab (rc 2), wie bisher bei einer Wiki.
+  `topics.toml` festgelegt haben. Kann die Hauptwiki nicht gelesen werden, bricht die Anreicherung
+  vor dem ersten Aufruf ab (rc 2), wie bisher bei einer Wiki. Kann eine Nebenwiki nicht gelesen
+  werden (etwa ein Tippfehler eines anderen Nutzers in ihrer `topics.toml`), fehlt nur ihr Vokabular:
+  eine Warnung, die Anreicherung läuft mit den übrigen Wikis, Einlesen und Sync laufen weiter, der
+  Befehl endet mit rc 2 (entschieden am 2026-11-13, nach dem Gesamt-Review). Der Sync holt die
+  Korrektur, der nächste Lauf ist wieder heil. Sonst hielte ein Fehler in einer geteilten Wiki den
+  Lauf jeder Instanz an, und er heilte nicht von selbst, weil der Pull erst im Sync käme.
 - **Wiederholschleife bei gleichzeitigen Pushes.** Lehnt die Forge einen Push mit `direct_write`
   ab, weil der Zweig inzwischen weiter ist (non-fast-forward), holt die Wiki per Merge wie vor dem
   Lauf (§5.5.4) und pusht erneut. Das geschieht höchstens `push_attempts`-mal insgesamt (Vorgabe 3,
@@ -1051,8 +1056,9 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
   Wiki wartet, geprüft nach dem Bereichsfilter; der Abgleich übernimmt nur bei gleichem
   Fingerprint und lässt die `topics`-Zeile der Kopie stehen; ohne `--sink` meinen `regen` und
   `relabel` die eigene Wiki; die eigene Wiki läuft zuerst; die Wiederholschleife rechnet nicht
-  neu, `push_attempts` (Vorgabe 3) steht in der Konfiguration; eine unlesbare Wiki stoppt die
-  Anreicherung; `with_author` gibt es nun auch für Wikis; der Zweig `spine/<sink-name>` bleibt,
+  neu, `push_attempts` (Vorgabe 3) steht in der Konfiguration; eine unlesbare Hauptwiki stoppt die
+  Anreicherung, eine unlesbare Nebenwiki nur ihr Vokabular (Warnung, rc 2; so vom Nutzer
+  entschieden); `with_author` gibt es nun auch für Wikis; der Zweig `spine/<sink-name>` bleibt,
   mehrere Instanzen brauchen verschiedene Sink-Namen (Doku).
 
 ## 10. Risiken und offene Fragen
