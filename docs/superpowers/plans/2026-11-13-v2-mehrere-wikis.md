@@ -705,7 +705,14 @@ Inhalt:
   warten, erklärt die Fälle, in denen „run spine sync with the home wiki first“ nicht hilft
   (unlesbare Datei, Hauptwiki mit `approval = "manual"`). Weitere Stellen, die noch von einer
   einzigen Wiki sprechen: `docs/enrichment.md` (um Zeile 68 und 95), `docs/architecture.md`
-  (um Zeile 246), die Zeile `spine/enrich` in `README.md`.
+  (um Zeile 246), die Zeile `spine/enrich` in `README.md`. Aus den Reviews von Task 4–6:
+  Schaltet eine Nebenwiki `with_author` ein oder ändert den Namen, gelten ihre alten Kopien als die
+  eines anderen und folgen keinen Korrekturen mehr, bis der Chat wächst. `spine reject --sink
+  <nebenwiki>` braucht das Repo der Hauptwiki (anders als `spine delete`). Ein `--tags` beim
+  Aufruf einer Nebenwiki wird nicht gegen die Bereiche der Hauptwiki geprüft; betroffene Chats
+  warten einen Lauf mit der Warnung zur Hauptwiki und fallen beim nächsten normalen Lauf heraus.
+  `docs/sinks.md` (um Zeile 124) sagt noch, der Cursor gehöre zu `(provider, bank)`; er gehört zu
+  `(provider, namespace)` (die Bank, bei einer Wiki der aufgelöste Repo-Pfad).
 - `spine/wiki/templates/SCHEMA.md`: `author` im Front Matter einer Chat-Datei; in einer Wiki, die
   aus einer eigenen Wiki kopiert, ist jede Datei eines Autors die Kopie aus dessen Wiki, und
   Änderungen daran überschreibt dessen nächster Lauf.
