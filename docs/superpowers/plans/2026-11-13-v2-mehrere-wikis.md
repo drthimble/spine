@@ -108,8 +108,9 @@ des Nutzers.
 - **`spine delete` braucht die eigene Wiki nicht** (Löschen liest sie nie): Die Arbeitskopie der
   eigenen Wiki prüft `_prepare_wiki` (sync, approvals, `spine wiki`), nicht
   `_prepare_wiki_forge`.
-- **`--provider wiki` macht keinen `[[sink]]` ohne `provider` zur Wiki**, wenn `spine.toml` schon
-  einen Wiki-Sink hat: Sonst entginge er allen Prüfungen für mehrere Wikis.
+- **`--provider wiki` macht keinen `[[sink]]` aus `spine.toml` zur Wiki** (eine Wiki steht dort mit
+  `provider = "wiki"`): Sonst entginge er allen Prüfungen für mehrere Wikis, auch wenn die Datei
+  noch keinen Wiki-Sink hat (Review von Task 1).
 - **Keine Absicherung gegen die Datei eines anderen Autors mit derselben `chat_id`** in `upsert` und
   `delete`: Chat-IDs gehören einer Person; zwei Instanzen mit demselben Chat gibt es nur im
   simulierten Tor, und dort hält die Wahl der Bereiche sie auseinander.
@@ -591,9 +592,10 @@ git commit -m "feat(wiki): retry a push that origin moved past, after a merge"
   - `_resolve_one_sink`, für eine Wiki: `args.home_name` und `args.home_repo` sind Name und `repo`
     der eigenen Wiki, wenn diese Wiki nicht die eigene ist (`home_wiki(cfg)`), sonst `None`; auf dem
     Weg ohne Konfiguration `None`. `args.push_attempts = sink.push_attempts` oder 3. Füllt
-    `--provider wiki` einen `[[sink]]` ohne `provider`, während `spine.toml` schon einen
-    Wiki-Sink hat: `f"{cmd}: sink {name!r}: --provider wiki cannot add a wiki next to the wiki
-    sinks of spine.toml; give it provider = \"wiki\" there"`.
+    `--provider wiki` einen `[[sink]]` aus `spine.toml` ohne `provider`:
+    `f"{cmd}: sink {name!r}: a wiki is declared in spine.toml; give it provider = \"wiki\"
+    there instead of --provider wiki"`. (Der Weg ganz ohne Konfiguration bleibt.) Der Kommentar an
+    `SinkConfig` (`spine/config.py`, die Vorgaben, die die CLI setzt) nennt `push_attempts` 3.
   - `_prepare_wiki_forge` (auch für `spine delete`) setzt **immer** `args.wiki_home`
     (`Path(home_repo)` ohne Prüfung, oder `None` für die eigene Wiki) und
     `args.wiki_push_attempts`. So erbt in einer Schleife über mehrere Sinks keiner die Werte des
@@ -691,6 +693,8 @@ Inhalt:
   Kopie um, während diese Instanz die Kopie neu schreibt oder löscht) hält die Wiki an, bis ihn
   jemand von Hand löst, beim Holen wie in der Schleife; nur erzeugte Dateien löst spine selbst.
   `with_author` an der eigenen Wiki ergänzt `author` nicht in bestehenden, unveränderten Dateien.
+  Der Satz „There is one wiki sink; a second one comes with team wikis (project 2) and is a config
+  error until then.“ (`docs/wiki.md`, um Zeile 44) fällt weg.
 - `spine/wiki/templates/SCHEMA.md`: `author` im Front Matter einer Chat-Datei; in einer Wiki, die
   aus einer eigenen Wiki kopiert, ist jede Datei eines Autors die Kopie aus dessen Wiki, und
   Änderungen daran überschreibt dessen nächster Lauf.
