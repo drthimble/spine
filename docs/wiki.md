@@ -7,7 +7,9 @@ view, and one commit per run. With a [forge](#a-forge-forgejo) it pulls the forg
 every run and publishes after it, pushed or as a pull request. The repo is the wiki's whole
 state; spine keeps no wiki state anywhere else. It needs the [enrichment](enrichment.md) — the
 chat files are made from it, and its LLM writes the pages — and gives the enrichment its topic
-vocabulary in return.
+vocabulary in return. Besides your own wiki, the home wiki, spine can write any number of other
+wikis, a wiki you share with colleagues say; they copy their chat files from the home wiki (see
+[Several wikis](#several-wikis)).
 
 ## Setting it up
 
@@ -38,12 +40,13 @@ python -m spine sync --sink wiki
   the wiki (rc 2) and still runs the other sinks. The same for a repo that does not exist.
 - The wiki takes `repo`, the templates and prompts (`chat_template`, `page_template`,
   `page_prompt`, `split_prompt`), the thresholds, the forge keys (`forge`, `web_url`, `branch`,
-  `mode`, `token_env`, `token_file`), the switches `approval` and `maintain_pages` and, like
-  every sink, a `tags` filter; `base_url`, `bank`, `api_key`, `async_sources` and `timeout` are
-  an error for it (`… not used by provider 'wiki'`), and the wiki keys are an error on any other
-  sink (`only provider 'wiki' takes …`). There is one wiki sink; a second one comes with team
-  wikis (project 2) and is a config error until then. `approval` and `maintain_pages` are
-  switches of every wiki, see [Approval and maintain_pages](#approval-and-maintain_pages).
+  `mode`, `token_env`, `token_file`, `push_attempts`), the switches `approval`,
+  `maintain_pages`, `home` and `with_author` and, like every sink, a `tags` filter; `base_url`,
+  `bank`, `api_key`, `async_sources` and `timeout` are an error for it (`… not used by provider
+  'wiki'`), and the wiki keys are an error on any other sink (`only provider 'wiki' takes …`;
+  `with_author` works for Hindsight too). `approval` and `maintain_pages` are switches of every
+  wiki, see [Approval and maintain_pages](#approval-and-maintain_pages); several wiki sinks,
+  one of them the home wiki (`home`), see [Several wikis](#several-wikis).
 - Without `[enrich]` (the non-LLM mode) `sync` skips the wiki with `sink 'wiki': needs summary,
   topics from the enrichment but no [enrich] is configured (non-LLM mode)`, rc 2. With it, a
   chat gets its file once its enrichment is current, like any sink that waits for the
@@ -107,8 +110,11 @@ whole id (`claude-chat-2a216988.md`, `claude-chat-2a2169880519.md`,
 `claude-chat-2a21698805195c577c94d3598c245269.md`). Spine looks for a chat's file under all three
 names, in this order, so a chat keeps the longer name it got even after the other file is gone.
 Its front matter, written by spine as one `key: <JSON>` line per key (valid YAML), holds `type`,
-`chat_id`, `source`, `title`, `chat_date`, `content_fingerprint`, `areas` and `topics` (the raw
-labels of the enrichment, the primary ones first); the body is the chat template filled in. If
+`chat_id`, `source`, `title`, `chat_date`, `content_fingerprint`, `areas`, `topics` (the raw
+labels of the enrichment, the primary ones first) and, in a wiki with `with_author = true`,
+`author` (the top-level `author` of `spine.toml`; a string, else the file cannot be read); the
+body is the chat template filled in. In another wiki than the home wiki, a chat file is a copy
+of the home wiki's (see [Several wikis](#several-wikis)). If
 the front matter under one of the names cannot be read, or other chats hold all three names, the
 chat fails loudly (`FAILED <document_id>: <path> …`, rc 2), nothing is overwritten, and the next
 sync tries it again. A file whose front matter you broke is listed under "Unreadable chat files"
@@ -446,21 +452,27 @@ template applies to every page on the next run; a new prompt to the pages writte
 
 ## The vocabulary for the enrichment
 
-When `spine enrich` (or `--enrich`) starts, it reads the wiki's working copy — `topics.toml`,
-`mapping.toml` and the chat files — and computes the vocabulary: every topic of `topics.toml`
-with its aliases, and every topic with at least `vocabulary_chats` chats, leaving out those whose
-area is not in the area list. It shows the model this list through `$topics` and marks each
-topic of a result `known` when its raw label is an id or an alias of it (see
-[Enrichment](enrichment.md)). So what the last wiki run wrote is what the next
-`spine enrich` sees; an edit to `topics.toml` counts from the next `spine enrich` on. With a
-forge, that is the working copy as the last run pulled it: `spine run --enrich` enriches before
-its sync pulls. Without a wiki sink there is no vocabulary (`(none yet)`).
+When `spine enrich` (or `--enrich`) starts, it reads the working copy of every wiki sink —
+`topics.toml`, `mapping.toml` and the chat files — and computes each wiki's vocabulary with that
+wiki's thresholds: every topic of its `topics.toml` with its aliases, and every topic with at
+least its `vocabulary_chats` chats. The vocabularies of all wikis are merged into one: every
+topic once, with the aliases any wiki gives it. So your chats land on topics that colleagues
+brought into a shared wiki or fixed in its `topics.toml`. (Each wiki still maps the labels with
+its own `topics.toml`; in the merged list an alias of one wiki may stand at two topics, or be
+another wiki's topic.) Topics whose area is not in the area list are left out. The enrichment
+shows the model this list through `$topics` and marks each topic of a result `known` when its
+raw label is an id or an alias of it (see [Enrichment](enrichment.md)). So what the last wiki
+runs wrote is what the next `spine enrich` sees; an edit to a `topics.toml` counts from the next
+`spine enrich` on. With a forge, that is the working copy as the last run pulled it:
+`spine run --enrich` enriches before its sync pulls. Without a wiki sink there is no vocabulary
+(`(none yet)`).
 
-A wiki sink without `repo`, a repo that is missing or not the top of a git work tree, an invalid
-`topics.toml`, or a broken `_meta/mapping.toml` (which stops the wiki's `finish` too) stops
-`spine enrich` with rc 2 before the first LLM call. A grown vocabulary makes no enrichment stale:
-`spine enrich --all` re-enriches, but the chat files of unchanged chats keep their labels until
-`spine wiki relabel`.
+Any wiki sink without `repo`, a repo that is missing or not the top of a git work tree, an
+invalid `topics.toml`, or a broken `_meta/mapping.toml` (which stops that wiki's `finish` too)
+stops `spine enrich` with rc 2 before the first LLM call, the message naming the sink
+(`enrich: sink 'team-ada': …`): a wiki that cannot be read stops the enrichment for every wiki.
+A grown vocabulary makes no enrichment stale: `spine enrich --all` re-enriches, but the chat
+files of unchanged chats keep their labels until `spine wiki relabel`.
 
 ## Your own chat template
 
@@ -472,11 +484,12 @@ Placeholders: `$summary` (required), `$title`, `$source`, `$chat_date`, `$decisi
 front matter is written by spine, not the template. A template that cannot be read or is invalid
 skips the wiki in `sync` (`sink 'wiki': the chat template … cannot be read (…)` or `… is
 invalid: …`, rc 2). A new template applies to the chat files written from then on; to rewrite all
-of them, see above.
+of them, see above. The chat template belongs to the home wiki: every other wiki copies its chat
+files (see [Several wikis](#several-wikis)).
 
 ## Deleting a chat
 
-`spine delete` (see [Deleting a chat](deleting.md)) removes the chat's file from the wiki —
+`spine delete` (see [Deleting a chat](deleting.md)) removes the chat's file from every wiki —
 under any of its names, in any year folder — and commits `spine: delete <n> chat file(s)`. The
 pages wait for the next run, which rebuilds every page that had the chat as a source
 (`source removed`). If a file under one of the chat's names cannot be read, the deletion fails
@@ -484,17 +497,20 @@ pages wait for the next run, which rebuilds every page that had the chat as a so
 that file by hand, then re-run. If the commit fails after the file was removed, a re-run reports
 the wiki as `deleted` (there is no file left), and the next sync commits the removal.
 
-`spine delete` (the preview too) first checks the wiki's repo and, with a forge, reads the token
+`spine delete` (the preview too) first checks each wiki's repo and, with a forge, reads the token
 and builds the forge; with a forge and `--yes` it then pulls the forge's branch. A repo that is
 no git work tree, a missing token or a pull that fails (`sink 'wiki': …`, rc 2) stops the
-command before it touches the SSOT or any sink. The removal is then published like a run
+command before it touches the SSOT or any sink. Deleting never reads the home wiki, so
+`spine delete --sink <another wiki>` works without it. The removal is then published like a run
 (titled `spine: delete chat files` as a pull request); a deletion that went out as a pull
 request shows it on the wiki's line, `wiki: deleted (pull request: <url>)`. A publish that fails reports the wiki as
 `failed: publish failed: …`, the file removed and committed; a re-run publishes it, also with
-nothing left to remove. `spine reject` on a manual wiki removes the chat file the same way, after
-a pull; a pull that fails decides nothing. A publish that fails there prints
-`rejected <id>: removed, but publish failed: …` (rc 2); running the same `reject` again publishes
-the removal.
+nothing left to remove. `spine reject` on a manual wiki removes the chat file the same way, from
+that wiki only, after a pull; a pull that fails decides nothing. On another wiki than the home
+wiki, `reject` (like `approvals` and `approve`) builds the wiki as `sync` does and so needs the
+home wiki's repo (`sink 'team-ada': the home wiki 'wiki': …`, rc 2), although it only removes.
+A publish that fails there prints `rejected <id>: removed, but publish failed: …` (rc 2);
+running the same `reject` again publishes the removal.
 
 ## `SCHEMA.md`, `wiki-schema.toml` and the year lists
 
@@ -558,10 +574,13 @@ token_file = ".forgejo-token"                  # or token_env = "SPINE_WIKI_TOKE
   must be on it: a fresh clone of an empty repo (or a `git init`) is pointed at it before the
   first commit; another branch or a detached HEAD skips the wiki.
 - `mode` (default `direct_write`) says how spine publishes, see below.
+- `push_attempts` (default 3, a positive integer) bounds the pushes of one publish when another
+  push came first, see [Publishing](#publishing-mode-and-the-fallback).
 - The sink's `name` names spine's own branch `spine/<name>`, so with a forge it may hold
   letters, digits, `.`, `_` and `-` only.
-- `branch`, `mode`, `token_env` and `token_file` without a forge are a config error (`… not used
-  without forge and web_url`), and so is `mode = "pr_only"` without forge, web_url and a token.
+- `branch`, `mode`, `token_env`, `token_file` and `push_attempts` without a forge are a config
+  error (`… not used without forge and web_url`), and so is `mode = "pr_only"` without forge,
+  web_url and a token.
 - The repo's remote `origin` must be the repository `web_url` names: spine compares owner and
   repo (in any case, with or without `.git`), in every form git takes (`https://…`, `ssh://…`,
   `git@host:owner/repo.git`), and the URLs origin pushes to as well. The host is not compared, so
@@ -577,8 +596,10 @@ git's or the API's message with `(check the token in token_env SPINE_WIKI_TOKEN)
 file) at the end; without a token configured,
 `(no token configured: set token_env or token_file)`. git never asks for anything: no prompt,
 no askpass program, ssh in batch mode. Nor does it wait for ever: a forge that stops answering
-fails the command like one out of reach — over http(s) after a minute below 1000 bytes a second,
-over ssh after 15 seconds without a connection or a minute without an answer.
+fails the command like one out of reach — over http(s) after a minute below 1000 bytes a second
+(a forge that stalls in the TLS handshake only after curl's connect timeout of 300 seconds, so
+up to five minutes), over ssh after 15 seconds without a connection or a minute without an
+answer.
 
 ### Pulling before every run
 
@@ -633,6 +654,24 @@ is pushed and no pull request opened. A pull request closed without a merge is o
 next run, as long as there is something to publish. The run record keeps `pushed`,
 `pull_request`, `fallback`, `updated` and `push_retries` under the sink's `finish`.
 
+**When another push came first** (another instance writes the same wiki, see
+[Several wikis](#several-wikis)): with `direct_write`, git refuses a push to `branch` once the
+forge's branch has moved on since spine fetched it (`! [rejected] … (fetch first)` or
+`(non-fast-forward)`). Spine then fetches, merges `origin/<branch>` as it does before every run
+(a conflict in spine's generated files alone resolves itself) and pushes again, `push_attempts`
+pushes in all (default 3, set at the wiki's `[[sink]]`). No page is computed again: what came in
+by the merge goes into the pages on the next run. When the merge leaves nothing to publish,
+nothing is pushed. The `finish:` line shows `push_retries=<n>`, how often a push was tried
+again; without a retry the key is missing. Any other conflict in that merge fails the publish
+(`PUBLISH FAILED: merging origin/main failed (conflict in …); resolve it in /home/you/wiki by
+hand`), and so does a last push that is still refused (`PUBLISH FAILED: git push to main failed:
+… (origin/main kept moving: 3 attempts)`); the next run publishes what this one could not. Only
+this refusal is tried again, never one by the forge itself (`[remote rejected]`: a hook, or a
+protected branch, which goes to the fallback). Two pushes at the very same moment are such a
+refusal — git prints `remote: error: cannot lock ref …`, then `! [remote rejected] …
+(incorrect old value provided)` — and end as a `publish_error` too. `pr_only` and the fallback
+push to spine's own branch and need no retry.
+
 Switching from `pr_only` to `direct_write`, or lifting the protection of `branch` after a
 fallback, leaves spine's pull request from `spine/<name>` open: spine pushes to `branch` from then
 on and never looks at that pull request again. Close it by hand; its changes reach `branch` with
@@ -670,13 +709,14 @@ and `review.md` once (their links), without an LLM call.
   or `http.<url>.followRedirects` in it overrides spine's settings for that remote.
 - **Proxies** in the environment (`HTTPS_PROXY`, …) are honoured, by git and by the API calls.
   Use an `https://` `web_url` and remote, so the token never goes to a proxy in clear.
-- **Several instances publishing at once**: the later push is refused and reported as
-  `PUBLISH FAILED`; its next run pulls and publishes. A retry within the run comes with team
-  wikis.
+- **Several instances publishing at once**: with `direct_write` the later push merges and is
+  tried again (see "When another push came first" under
+  [Publishing](#publishing-mode-and-the-fallback)); two pushes at the very same moment end as
+  `PUBLISH FAILED`, and the next run publishes.
 
 ## Approval and `maintain_pages`
 
-Two switches of every wiki, your own as well as one shared with a team:
+Two switches of every wiki, the home wiki as well as any other:
 
 - **`approval = "manual"`** puts the approval gate in front of the wiki, as in front of any sink
   (see [Sharing chats with a team bank](sinks.md#sharing-chats-with-a-team-bank)): `sync` writes
@@ -684,13 +724,19 @@ Two switches of every wiki, your own as well as one shared with a team:
   `--show <id>` prints the chat file the wiki would get, `spine approve <id> --sink wiki` lets
   the next sync write it, and `spine reject <id> --sink wiki` keeps it out and removes its file
   (see "Deleting a chat").
-  - `--show` prints the chat file as rendered from the enrichment. For a chat that grew after a
-    split moved it, the `topics` line sync writes can differ: it keeps the labels of the split.
+  - `--show` prints the chat file as rendered from the enrichment; for another wiki than the
+    home wiki, the copy of the home wiki's file, your edits there included, with this wiki's
+    `topics` line (and `author`, with `with_author`; see [Several wikis](#several-wikis)). For a
+    chat that grew after a split moved it, the `topics` line sync writes can differ: it keeps
+    the labels of the split.
   - Approving a chat that still waits for its enrichment (`--show` prints
     `(waiting for the enrichment: …)`) approves a summary nobody has seen: approve after
     `spine enrich`. For another wiki, a chat whose file the home wiki does not have yet (for the
     chat as it is now) waits for the home wiki: `--show` prints
-    `(waiting for the home wiki: …)` and `spine approve` marks it `(waits for the home wiki)`.
+    `(waiting for the home wiki: <id>: no chat file in the home wiki yet)` (or `… the home
+    wiki's chat file cannot be read (…)`, `… the home wiki's chat file is of an older state of
+    the chat`) and `spine approve` marks it `(waits for the home wiki)`; the first sync after
+    the home wiki has the file delivers it.
 - **`maintain_pages`** (default `true`). With `false`, another instance maintains the pages:
   this one writes, commits and publishes the chat files only — no topic pages, no
   `mapping.toml`, index, year lists, `review.md` or schema files, no LLM call. It does not read
@@ -699,6 +745,174 @@ Two switches of every wiki, your own as well as one shared with a team:
   `finish:` line holds the chat counts and `committed`, then what publishing did. A rewritten
   chat file still keeps the labels a split gave it, from the state the maintaining instance
   committed. It still needs `[enrich]`: the chat files are the enrichment's summaries.
+
+## Several wikis
+
+Spine writes as many wikis as you give it `[[sink]]` tables with `provider = "wiki"`. Exactly
+one of them is the **home wiki**, your own: the home of your chats' summaries, rendered there
+from the enrichment, and the place where you correct them. Every other wiki is the same sink with
+the same keys and switches (`approval`, `maintain_pages`, `mode`, `tags`, `with_author`, …); it
+differs only in that it copies its chat files from the home wiki. What another wiki is for is up
+to its configuration. The first case is a wiki you share with colleagues:
+
+```toml
+author = "Ada Example"                   # top level: your name, for with_author
+
+[[sink]]
+name     = "wiki"
+provider = "wiki"
+repo     = "~/wiki"
+home     = true                          # the home wiki: your own
+
+[[sink]]
+name           = "team-ada"             # with your name in it: it names the branch spine/team-ada
+provider       = "wiki"
+repo           = "~/team-wiki"          # your clone of the shared repo
+forge          = "forgejo"
+web_url        = "https://git.example/team/wiki"
+token_file     = ".team-token"
+branch         = "main"
+tags           = ["homelab", "ai"]      # only the chats of these areas
+approval       = "manual"               # only the chats you approve for it
+with_author    = true                   # author: "Ada Example" in every chat file it writes
+maintain_pages = true                   # your instance writes the pages; a colleague's has false
+```
+
+The rules, the same for every other wiki:
+
+- **The home wiki** has `home = true`. With two or more wiki sinks that is required, on exactly
+  one (`config error: wiki sinks 'wiki', 'team-ada': set home = true on exactly one (your own
+  wiki, the home of the summaries)`). A single wiki sink is the home wiki without it, and
+  `home = false` on it is an error. Every wiki needs a repo of its own, since the sync cursor
+  and the retry list are keyed by the repo's path (`config error: [[sink]] 'team-ada': same repo
+  as 'wiki'; every wiki needs a repo of its own`).
+- **Coverage.** What is not in the home wiki, no other wiki can get. So the areas of every other
+  wiki lie within the home wiki's: when the home wiki has a `tags` filter, every other wiki needs
+  one within it, and `include_untagged` only if the home wiki has it too. Else it is a config
+  error, such as `config error: [[sink]] 'team-ada': areas medai not in the home wiki 'wiki'
+  (tags ai, homelab)`. A home wiki without a filter takes every area.
+- **Copied chat files.** Another wiki renders no chat file from the enrichment: it copies the
+  chat's file from the home wiki's working copy, your edits and its line ends included, under the
+  chat's own name. So it has no chat template (`config error: [[sink]] 'team-ada': chat_template
+  belongs to the home wiki 'wiki': this wiki copies its chat files`), and `--show` prints that
+  copy. Before every run it checks the home wiki's repo; a missing one skips it
+  (`sink 'team-ada': the home wiki 'wiki': wiki repo … does not exist (git init or clone it
+  first)`, rc 2).
+- **`author`.** With `with_author = true` a wiki sets `author: "<author>"` (the top-level
+  `author`) in the front matter of every chat file it writes, the home wiki as well as another.
+  Without it, a copy keeps the `author` line of the home wiki's file as it is, or none. Turning
+  `with_author` on at the home wiki puts no `author` into the chat files that are there already
+  and unchanged; each gets it when its chat grows.
+- **Labels belong to each wiki.** The `topics` line of a copy is not the home wiki's but, as in
+  any wiki, the raw labels of the chat's enrichment. A chat with several areas brings all its
+  labels, also those outside the wiki's areas (as in any wiki with a `tags` filter). A copy
+  written again for a grown chat keeps the labels a split of this wiki gave the old one, and
+  `spine wiki relabel --sink team-ada` gives the copies the labels of their current enrichment
+  (the files of other authors have no enrichment here and are skipped). So a topic that two
+  wikis split differently stays split as each did it.
+- **Waiting for the home wiki.** A chat that passes another wiki's `tags` filter is delivered to
+  it only once the home wiki has the chat's file for the chat as it is now (readable, with the
+  chat's current content fingerprint). Until then it waits on that wiki's retry list
+  (`deferred`), as for its enrichment: the home wiki has not run yet, its pull failed, or it has
+  `approval = "manual"` and the chat is not approved for it — a chat the home wiki does not get,
+  no other wiki gets either. A chat the filter routes elsewhere never waits. While a chat waits,
+  `spine approvals` does not list it; `spine approve` takes it all the same and marks it
+  `(waits for the home wiki)`.
+- **Always like the home wiki.** At the end of every run of another wiki (also with
+  `maintain_pages = false`, and in `spine wiki regen` and `relabel`), it makes its copies equal
+  to the home wiki's files, without a new approval and without an LLM call: every chat file of
+  this wiki whose chat the home wiki has a file of, with the same content fingerprint, gets that
+  file's text, with its own `topics` line (and its `author` line, with `with_author`). So a
+  summary you correct in the home wiki reaches the other wiki on the next run (`chats_synced`
+  on the `finish:` line, `… synced chats` in the commit message), and a change a colleague
+  makes to such a copy is overwritten. The limits:
+  - A chat that changed (another content fingerprint) keeps its old copy until the run delivers
+    the chat; with `approval = "manual"`, after you approve it again.
+  - It never creates or removes a file: that stays with delivering (filter, approval), with
+    `spine delete` and with `spine reject`.
+  - A file whose `author` is another than the one the copy would get is left alone: it is
+    someone else's. So when another wiki turns `with_author` on, or changes the name it sets
+    (the top-level `author`), its old copies count as someone else's and follow no correction
+    until their chat grows.
+  - A file that cannot be read, on either side, is skipped; each wiki's `review.md` lists it.
+- **Order.** `spine sync` and `spine run` run the home wiki before every other sink, whatever the
+  order in `spine.toml`; the rest keeps that order. So the other wikis find this run's chat
+  files. `spine sync --sink team-ada` alone neither runs nor pulls the home wiki: it reads the
+  home wiki's working copy as its last run left it.
+- `spine wiki regen` and `relabel` take any wiki that maintains pages; without `--sink` they
+  mean the home wiki. The vocabulary for the enrichment comes from every wiki (see
+  [The vocabulary for the enrichment](#the-vocabulary-for-the-enrichment)).
+- `spine delete` removes the chat's file from every wiki, `spine reject --sink <wiki>` from that
+  wiki only (see [Deleting a chat](#deleting-a-chat)).
+
+### Chats that wait for the home wiki
+
+A run of another wiki that delivers nothing while chats wait for the home wiki prints
+``WARNING: <n> conversation(s) wait for the home wiki (no chat file there for their current
+state): run `spine sync` with the home wiki first.`` Running the home wiki first helps when it
+has not seen the chat as it is now. It does not help when
+
+- the home wiki's file of the chat cannot be read: fix it (the home wiki's `review.md` lists it
+  under "Unreadable chat files");
+- the home wiki has `approval = "manual"` and the chat is not approved for it, or changed since:
+  approve it there first (`spine approve <id> --sink wiki`);
+- the home wiki's pull failed (a conflict): resolve it by hand (see
+  [Pulling before every run](#pulling-before-every-run));
+- `--tags` on the command line gave another wiki areas outside the home wiki's: the flag is not
+  checked against the home wiki's areas, so those chats wait for that run, with this warning, and
+  drop off with the next run under the configured filter.
+
+`spine approvals --sink team-ada --show <id>` names the reason for one chat (see
+[Approval and maintain_pages](#approval-and-maintain_pages)).
+
+### A conflict in a chat file
+
+Spine resolves a merge conflict in its generated files only, never in a chat file. When the same
+chat file changed in your working copy and on the forge — say the instance that maintains the
+pages split one and rewrote the labels of your copy, while your run rewrote or deleted that copy
+— the merge stops, on the pull before a run as in the retry of a push. The wiki is skipped
+(`sink 'team-ada': merging origin/main failed (conflict in chats/2026/….md); resolve it in
+/home/you/team-wiki by hand`, rc 2), or its publish fails, run after run, until someone resolves
+the conflict by hand (see [Pulling before every run](#pulling-before-every-run)).
+
+### What a colleague sets
+
+A colleague runs a spine of their own (their own SSOT, enrichment and approvals) and gives the
+shared wiki a `[[sink]]` of their own, with the same `web_url` and `branch`:
+
+```toml
+author = "Bob Example"
+
+[[sink]]
+name           = "team-bob"
+provider       = "wiki"
+repo           = "~/team-wiki"
+forge          = "forgejo"
+web_url        = "https://git.example/team/wiki"
+token_file     = ".team-token"         # Bob's own token
+branch         = "main"
+tags           = ["homelab"]
+approval       = "manual"
+with_author    = true
+maintain_pages = false
+```
+
+- **`maintain_pages = false`**: one instance maintains the pages of a wiki, here yours. Every
+  other writes and publishes its chat files only, and the maintaining instance folds them into
+  the pages on its next run.
+- **Their own token**, of their own account on the forge.
+- **Their own `author`**, with `with_author = true`: every chat file says whose it is, and your
+  runs leave their files alone.
+- **A sink name of their own.** The name names the branch `spine/<name>` that `mode = "pr_only"`
+  and the fallback push to with `--force`: two instances under the same name would overwrite each
+  other's pull request. A name with their own name in it (`team-bob`) keeps them apart. Spine
+  cannot check this: one instance does not see the other's configuration.
+
+If the shared wiki is their only wiki, it is their home wiki: their chat files are rendered there
+from their enrichment, not copied, and `with_author` still puts their name in. If they keep a
+wiki of their own besides, that one has `home = true` and the shared wiki copies from it, as
+yours does. Two instances that publish to one branch at once are what the retry of a push is for
+(see "When another push came first" under [Publishing](#publishing-mode-and-the-fallback)).
 
 ## Reading the wiki through the knowledge-proxy
 
@@ -722,5 +936,6 @@ ignore = ["_meta/**", "SCHEMA.md"]   # spine's bookkeeping, not for search
 
 ## Not yet
 
-Several wiki sinks and team wikis (with a retry when several instances push at once), GitLab as
-a forge, regenerating pages as a check, and compacting a page's history.
+A language of its own per wiki, several instances that maintain the pages of one wiki (the retry
+of a push is a safety net; it computes no page again), GitLab as a forge, regenerating pages as a
+check, and compacting a page's history.

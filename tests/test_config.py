@@ -371,7 +371,7 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     text = re.sub(rf"(?m)^# (?=\w+\s*=\s*{value}\s*(#.*)?$|\[)", "",
                   _example().read_text(encoding="utf-8"))
     cfg = load_config(_write(tmp_path, text))
-    assert list(cfg.sinks) == ["main", "radar", "med", "team", "wiki"]
+    assert list(cfg.sinks) == ["main", "radar", "med", "team", "wiki", "team-wiki"]
     assert cfg.sinks["team"].approval == "manual" and cfg.author == "Your Name"
     wiki = cfg.sinks["wiki"]
     assert (wiki.provider, wiki.repo, wiki.chat_template) == (
@@ -379,9 +379,17 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     # The forge keys and the switches, at their defaults (token_file is the alternative to
     # token_env, so the example leaves it commented).
     assert (wiki.forge, wiki.web_url, wiki.token_env, wiki.token_file, wiki.branch, wiki.mode,
-            wiki.approval, wiki.maintain_pages) == (
+            wiki.approval, wiki.maintain_pages, wiki.push_attempts) == (
         "forgejo", "https://git.example/you/wiki", "SPINE_WIKI_TOKEN", None, "main",
-        "direct_write", "auto", True)
+        "direct_write", "auto", True, 3)
+    # The shared wiki beside it: the wiki above is the home wiki, the other copies from it.
+    from spine.config import home_wiki
+    assert wiki.home is True and home_wiki(cfg) is wiki
+    shared = cfg.sinks["team-wiki"]
+    assert (shared.provider, shared.repo, shared.home, shared.chat_template, shared.tags,
+            shared.approval, shared.with_author, shared.maintain_pages, shared.token_file) == (
+        "wiki", str(Path.home() / "team-wiki"), None, None, ("homelab", "ai"), "manual", True,
+        True, str(tmp_path / ".team-wiki-token"))
     assert wiki.wiki_rules == {"promote_chats": 3, "promote_days": 14, "dormant_days": 182,
                                "vocabulary_chats": 2, "merge_overlap": 0.6,
                                "merge_min_shared": 5, "review_limit": 30}

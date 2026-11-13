@@ -65,20 +65,20 @@ rc 2. A chat above
 `max_input_tokens` (estimated as characters / `chars_per_token`) is split at turn boundaries, one
 call per part plus one call that merges the parts. `run --enrich` still syncs when single chats
 failed (they wait there) and then ends with rc 2. `spine enrich` checks `[enrich]`, the provider,
-the area list, both prompt files, the wiki's vocabulary (its repo and `topics.toml`, with a wiki
-sink), `--since`, `--limit` and every id before the first LLM call; `--enrich` checks the first
-five before anything is read in. A problem is a message and rc 2,
+the area list, both prompt files, the vocabulary of every wiki sink (its repo and `topics.toml`),
+`--since`, `--limit` and every id before the first LLM call; `--enrich` checks the first five
+before anything is read in. A problem is a message and rc 2,
 and nothing is enriched (or read in). `enrich` writes a run record like `ingest` and `sync`: the
 counts, the tokens and the failed chats. `import --enrich` enriches as well, but `import` is not
 a recorded command and writes no run record.
 
 With `[enrich]` configured, a sink that uses or needs the enrichment waits until a chat's
 enrichment is current: a Hindsight sink always does (the chat's areas become its Hindsight tags),
-the wiki sink always does (it needs the summary and the topics; see [The wiki](wiki.md)), and so
+a wiki sink always does (it needs the summary and the topics; see [The wiki](wiki.md)), and so
 does any sink with a `tags` filter (see [Sinks and routing](sinks.md)). **Non-LLM mode**: without
 `[enrich]` nothing is enriched (`spine enrich` and `--enrich` stop with `no [enrich] in
 spine.toml (non-LLM mode)`, rc 2), nothing waits, Hindsight and the radar get each conversation
-at once without tags, and the wiki sink and a sink with a `tags` filter are a config error.
+at once without tags, and a wiki sink and a sink with a `tags` filter are a config error.
 
 The enrichments are derived state, rebuilt by re-enriching, and **not part of `spine export`**:
 after an `import` into a fresh database, run `spine enrich` (or `import --enrich`) again.
@@ -92,9 +92,11 @@ id or an alias, and never invents one. Any other path of more than three segment
 answer (`… (at most three segments; deeper only for a known topic)`) and gets the repair round.
 **`$topics`** shows the model the topic vocabulary, one line per topic with its aliases
 (`- homelab/reverse-proxy (also: homelab/caddy)`), so it reuses a fitting topic instead of
-inventing a new name for it. The vocabulary comes from the wiki (see
-[The wiki](wiki.md)): what its last run wrote is what the next `spine enrich` sees. Topics whose
-area is not in the area list are left out; without a vocabulary the model sees `(none yet)`.
+inventing a new name for it. The vocabulary comes from the wikis: the vocabularies of every wiki
+sink, merged into one, every topic once with the aliases any wiki gives it (see
+[The vocabulary for the enrichment](wiki.md#the-vocabulary-for-the-enrichment)); what their last
+runs wrote is what the next `spine enrich` sees. Topics whose area is not in the area list are
+left out; without a vocabulary the model sees `(none yet)`.
 Every topic of a result carries **`known`**: `true` if its raw label is an id or an alias of the
 vocabulary. The code sets it; a `known` from the model is ignored. It records the vocabulary of
 the moment the chat was enriched: a grown vocabulary does not make an enrichment stale.

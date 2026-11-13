@@ -16,8 +16,10 @@ the `[[sink]]` tables in `spine.toml` only (it takes no sink flags and refuses t
 `[[sink]]`); `--sink NAME` limits it to one of them, and afterwards names the other sinks that
 could delete but were not touched (`not touched: … — re-run without --sink to delete there too`).
 
-Before anything is deleted, a wiki is checked (its repo; with a forge, its token; the preview
+Before anything is deleted, every wiki is checked (its repo; with a forge, its token; the preview
 does this too) and, with `--yes` and a forge, pulled; a failure stops the command there.
+Deleting never reads the home wiki (see [Several wikis](wiki.md#several-wikis)), so
+`spine delete --sink <another wiki>` works without it.
 
 With `--yes`, in this order:
 
@@ -25,7 +27,7 @@ With `--yes`, in this order:
    From then on ingest skips it, even when a later export brings it back grown, and sync never
    delivers it again.
 2. Every sink with a `delete` hook removes those branch documents (status `deleted`). Hindsight
-   deletes the documents; the wiki removes the chat's file and commits that, and with a forge
+   deletes the documents; each wiki removes the chat's file and commits that, and with a forge
    publishes it (its pages are rebuilt by the next sync, see
    [The wiki](wiki.md#deleting-a-chat)). A sink without one, like the radar, is reported as
    `unsupported`; the preview lists it as `<name> (cannot delete)`.

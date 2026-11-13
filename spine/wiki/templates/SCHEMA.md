@@ -28,13 +28,19 @@ which is valid YAML. Every `README.md` is an index page without front matter.
 
 A chat file holds the chat's summary, decisions, state changes, rejected options, open questions
 and hard facts. Its front matter has `type: "chat"`, `chat_id`, `source`, `title`, `chat_date`,
-`content_fingerprint`, `areas` and `topics`, the chat's topic labels.
+`content_fingerprint`, `areas`, `topics`, the chat's topic labels, and `author`, the name of the
+person whose chat it is, when their spine sets it.
 
 spine writes a chat file once and rewrites it only when the chat itself changes (a new
 `content_fingerprint`). Until then the file is yours to edit: correct a summary here, and the
 correction reaches the topic pages the next time they are rebuilt, at once with
 `spine wiki regen <topic>`. spine also rewrites the `topics` line when it splits a page into
 subpages or relabels a chat.
+
+spine can write a wiki besides its user's own wiki, and then copies the chat files from the own
+wiki. In a wiki written that way, a file of an author (named by `author`) is the copy of the
+author's file in their own wiki: correct it there. The author's next run makes the copy equal to
+their file again and overwrites changes made to it here, all but the `topics` line.
 
 ## Topic pages
 

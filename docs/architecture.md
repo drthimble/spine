@@ -196,13 +196,24 @@ defined. With no `[[sink]]` at all, a single sink is built straight from the fla
 **The wiki sink** (`sink/wiki.py`, a thin adapter over the `wiki/` package; see
 [The wiki](wiki.md)) writes one Markdown file per chat into a local git repo and one page per
 topic. It `requires` `summary` and `topics`, so it waits for a current enrichment and is a config
-error in the non-LLM mode. Its `render_chat` renders the chat file from the chat's stored
-enrichment, its `upsert` writes the file only when it is missing or the chat's content
-fingerprint changed (hand edits stay; the labels a split gave the file are kept). Its `finish`
-reads `_meta/topics.toml`, `_meta/mapping.toml` and every chat file back and maps the raw labels
-onto topics (`wiki/topics.py`). Then comes **the page step** (`wiki/pages.py`): per promoted
-topic, `wiki/plan.py` decides from the page's JSON (`_meta/pages/<topic>.json`: content and
-sources) whether to fold the new chats onto the page, rebuild it from all of them, or keep it;
+error in the non-LLM mode. There may be several wiki sinks (see
+[Several wikis](wiki.md#several-wikis)): `config.home_wiki` names the home wiki (`home = true`,
+or the only wiki sink), and `load_config` checks them across the sinks (`_check_wikis`: a repo
+of its own each, exactly one home wiki among several, no `chat_template` on another wiki, the
+areas of another wiki within the home wiki's). The home wiki's `render_chat` renders the chat
+file from the chat's stored enrichment; another wiki's (`WikiSink.home`, the home wiki's working
+copy) copies the home wiki's file of the chat instead (`_copy`: its text, the `topics` line of
+this wiki's labels from the enrichment, this wiki's `author` if it has one), and its runner gets
+`HomeWikiCurrent` as a delivery precondition. A wiki with `with_author` sets the `author` line
+in every chat file it writes. Its `upsert` writes the file only when it is missing or the chat's
+content fingerprint changed (hand edits stay; the labels a split gave the file are kept). Its
+`finish` — in another wiki after making its copies equal to the home wiki's files of the same
+content fingerprint (`_sync_from_home`: never a new file, never one of another `author`, no
+LLM) — reads `_meta/topics.toml`, `_meta/mapping.toml` and every chat file back and maps the
+raw labels onto topics (`wiki/topics.py`). Then comes **the page step** (`wiki/pages.py`): per
+promoted topic, `wiki/plan.py` decides from the page's JSON (`_meta/pages/<topic>.json`:
+content and sources) whether to fold the new chats onto the page, rebuild it from all of them,
+or keep it;
 `wiki/synth.py` makes the LLM calls (`PageWriter`: chats in batches of `page_batch_tokens`,
 the page saved after each batch; `Splitter`: subtopics for a page larger than `split_tokens`,
 whose chat files then get the new labels); every page is rendered from its JSON and the topic
@@ -219,12 +230,16 @@ repo. `pull()` commits what an aborted run left, checks that `origin` is the rep
 `web_url` names (owner/repo, not the host), fetches and merges `origin/<branch>` (never a rebase;
 a conflict in spine's generated files alone, own pages never, takes spine's side), and
 `finish` and `delete` publish their commit (`publish()`): `mode = "direct_write"` pushes to the
-branch and, when the forge refuses that push on a branch its API reports
-protected, falls back to a pull request; `mode = "pr_only"` pushes to spine's own branch
+branch; a push git refuses because the branch moved on since the fetch (`remote.behind`:
+`! [rejected] … (fetch first)` or `(non-fast-forward)`, never `[remote rejected]`) is fetched,
+merged as in `pull()` and pushed again, `push_attempts` pushes in all, without computing a page
+again (the detail `push_retries`); when the forge refuses the push on a branch its API reports
+protected, it falls back to a pull request. `mode = "pr_only"` pushes to spine's own branch
 `spine/<name>` and opens a pull request, or updates the open one. Nothing is published when the
 tree of `HEAD` is the branch's. `wiki/remote.py` runs git with `auth_env`: the token only as an
 `http.extraHeader` in the environment, no prompt, no redirect, a low-speed limit (a stalled
-forge fails the command), English messages. `wiki/forge.py`
+forge fails the command; a stall in the TLS handshake only at curl's connect timeout of 300
+seconds), English messages. `wiki/forge.py`
 is the adapter: the `Forge` protocol (edit and history links, a branch's rights, pull requests),
 the registry `FORGES` (`[[sink]] forge` names the entry; `forgejo` = `ForgejoForge` over
 urllib), `parse_web_url` and `read_token`. A publish that fails is the detail `publish_error`,
@@ -235,19 +250,25 @@ page, no derived file, no LLM).
 
 The CLI resolves a wiki `[[sink]]` by its own keys (`repo` required;
 `base_url`/`bank`/`api_key`/`async_sources`/`timeout` refused; the forge keys default to branch
-`main`, `direct_write` and `maintain_pages = true`) and, before building it
+`main`, `direct_write`, `maintain_pages = true` and `push_attempts = 3`) and, before building it
 (`cli._prepare_wiki`), checks that `repo` is the top of a git work tree (never a folder inside
 another repo), reads the token and builds the forge (`cli._prepare_wiki_forge`, which
-`spine delete` runs alone), checks that the chat template and, with `maintain_pages`, the page
-template and the page and split prompts are valid, and builds the LLM client from `[enrich]`
-(`_build_llm_client`) — a failing check skips only that sink (rc 2). Every command that writes
+`spine delete` runs alone), checks for another wiki that the home wiki's repo is the top of a
+git work tree too (deleting never reads the home wiki, so this check is not in
+`_prepare_wiki_forge`), checks that the chat template (the home wiki's only) and, with
+`maintain_pages`, the page template and the page and split prompts are valid, and builds the
+LLM client from `[enrich]` (`_build_llm_client`) — a failing check skips only that sink (rc 2).
+`sync` and `run` sort the home wiki before every other sink. Every command that writes
 into the wiki (`sync` and `run` before the runner, `spine wiki regen`/`relabel`, `spine delete`
 before `delete_document`, `spine reject`) calls `pull()` first (`cli._pull_wiki`); a failing
 pull skips the wiki the same way, and stops `delete` and `reject` before they change anything.
 `spine/sink/__init__.py` imports `sink/wiki.py` lazily,
-inside the wiki builder: `wiki/` imports `enrich/`, which imports `sink/`. The same working copy
-gives the enrichment its topic vocabulary: `cli._enrich_setup` computes it with
-`wiki.state.load_vocabulary` when `spine enrich` starts (`enrich/` knows no wiki repo).
+inside the wiki builder: `wiki/` imports `enrich/`, which imports `sink/`. The working copies
+give the enrichment its topic vocabulary: when `spine enrich` starts, `cli._enrich_setup`
+computes the vocabulary of every wiki sink with `wiki.state.load_vocabulary` (each with its own
+thresholds) and merges them with `enrich.vocabulary.merge_vocabularies` (every topic once, the
+aliases joined); a wiki that cannot be read stops it, naming the sink (`enrich/` knows no wiki
+repo).
 
 ### Preconditions & the non-LLM mode
 

@@ -39,10 +39,13 @@ others. The same holds for a filter that names an area the list does not have (`
 tags filter names unknown area(s): Medical; areas: ai, homelab, …`) and for an area list that
 cannot be read or is invalid: only the sinks with a filter report it; the others still run, and a
 Hindsight sink among them still waits for the enrichment. Each sink keeps its own cursor, keyed by
-`(provider, bank)` — so give every sink a distinct bank (two sinks sharing a bank share a cursor,
-and `sync` warns; when one of them has `approval = "manual"` it is a config error). `sync`/`run`
-hit every sink by default; `--sink NAME` targets one. With more than one sink defined, the
-override flags (`--bank`, `--tags`, …) require `--sink NAME`, since they patch a single sink.
+`(provider, namespace)`, the namespace being its bank (for a wiki, its repo's resolved path) — so
+give every sink a distinct bank (two sinks sharing a bank share a cursor, and `sync` warns; when
+one of them has `approval = "manual"` it is a config error; two wikis on one repo are a config
+error too). `sync`/`run` hit every sink by default, in the order of `spine.toml` but the home
+wiki first (see [Several wikis](wiki.md#several-wikis)); `--sink NAME` targets one. With more
+than one sink defined, the override flags (`--bank`, `--tags`, …) require `--sink NAME`, since
+they patch a single sink.
 `--provider` only fills a provider the `[[sink]]` leaves open (or repeats it); one that
 contradicts it is an error (`sink 'main' has provider 'hindsight' in spine.toml; --provider
 'wiki' contradicts it`, rc 2). It never makes a `[[sink]]` a wiki: a wiki is declared with
@@ -139,4 +142,7 @@ maps the chats' topic labels onto topics, writes one page per topic through the 
 (an index and a review view included), commits once per run and gives `spine enrich` its topic
 vocabulary; with a forge (Forgejo) it pulls before every run and publishes after it, pushed or
 as a pull request. It needs `[enrich]` and takes `repo` instead of `base_url` and `bank`;
-`approval = "manual"` works for it as for any sink. See [The wiki](wiki.md).
+`approval = "manual"` and `with_author = true` work for it as for a Hindsight sink. There may be
+several wiki sinks: one is your own, the home wiki (`home = true`), and every other one — a
+wiki you share with colleagues, say — copies its chat files from it (see
+[Several wikis](wiki.md#several-wikis)). See [The wiki](wiki.md).
