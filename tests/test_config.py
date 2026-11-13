@@ -673,6 +673,26 @@ def test_wiki_forge_key_errors(tmp_path):
     assert list(load_config(_write(tmp_path, _wiki("", "my wiki"))).sinks) == ["my wiki"]
 
 
+def test_forge_cross_checks_only_on_a_wiki(tmp_path):
+    """How the forge keys combine is checked on a wiki and on a sink whose provider comes from a
+    flag; on another provider they load, and the CLI names them (`only provider 'wiki' takes
+    …`) instead of asking for more of them. Each value is checked on every sink."""
+    hindsight = '[[sink]]\nname = "{name}"\nprovider = "hindsight"\n'
+    for keys, name in (('branch = "x"\n', "main"), ('token_env = "T"\n', "main"),
+                       ('mode = "pr_only"\n', "main"), ('forge = "forgejo"\n', "main"),
+                       ('token_env = "T"\ntoken_file = "t"\n', "main"),
+                       (_FORGE, "my bank")):
+        sink = load_config(_write(tmp_path, hindsight.format(name=name) + keys)).sinks[name]
+        assert sink.provider == "hindsight"
+    assert _config_error(tmp_path, hindsight.format(name="main") + 'branch = "a b"\n') == (
+        "[[sink]] 'main': branch 'a b' is not a branch name")
+    assert _config_error(tmp_path, hindsight.format(name="main") + 'mode = "push"\n') == (
+        """[[sink]] 'main': mode must be "direct_write" or "pr_only\"""")
+    # Without a provider (it may come from --provider wiki) the wiki's checks hold.
+    assert _config_error(tmp_path, '[[sink]]\nname = "main"\nbranch = "x"\n') == (
+        "[[sink]] 'main': branch not used without forge and web_url")
+
+
 # --- [enrich]: the LLM enrichment block ---
 
 def _enrich_block(**over):

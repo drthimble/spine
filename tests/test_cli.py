@@ -2726,6 +2726,20 @@ def test_non_wiki_sinks_are_not_flagged_by_the_new_defaults(tmp_path, monkeypatc
     assert main(["sync", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
         "sync: sink 'main': only provider 'wiki' takes maintain_pages"]
+    # Keys a forge combines are named here too, never asked for (the config leaves them to
+    # the CLI on another provider).
+    for keys, named in (('branch = "x"\n', "branch"), ('token_env = "T"\n', "token_env"),
+                        ('mode = "pr_only"\n', "mode"), ('forge = "forgejo"\n', "forge"),
+                        ('token_env = "T"\ntoken_file = "t"\n', "token_env, token_file")):
+        cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + keys)
+        assert main(["sync", "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [
+            f"sync: sink 'main': only provider 'wiki' takes {named}"]
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK.replace('"main"', '"my bank"')
+                          + _FORGE_KEYS)
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sync: sink 'my bank': only provider 'wiki' takes forge, web_url, token_env"]
 
 
 def test_print_finish_shows_what_publish_returned(capsys):

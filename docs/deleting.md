@@ -16,6 +16,9 @@ the `[[sink]]` tables in `spine.toml` only (it takes no sink flags and refuses t
 `[[sink]]`); `--sink NAME` limits it to one of them, and afterwards names the other sinks that
 could delete but were not touched (`not touched: … — re-run without --sink to delete there too`).
 
+Before anything is deleted, a wiki is checked (its repo; with a forge, its token; the preview
+does this too) and, with `--yes` and a forge, pulled; a failure stops the command there.
+
 With `--yes`, in this order:
 
 1. The chat goes on the **delete list**, together with the ids of all its branch documents.
@@ -26,9 +29,6 @@ With `--yes`, in this order:
    publishes it (its pages are rebuilt by the next sync, see
    [The wiki](wiki.md#deleting-a-chat)). A sink without one, like the radar, is reported as
    `unsupported`; the preview lists it as `<name> (cannot delete)`.
-
-Before step 1 a wiki is checked (its repo; with a forge, its token) and, with a forge, pulled;
-a failure stops the command before anything is deleted (the preview checks the wiki too).
 3. The chat's events are removed from the SSOT, then its enrichment and its approvals for every
    sink.
 

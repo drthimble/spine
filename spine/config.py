@@ -192,8 +192,12 @@ def _is_branch_name(value: object) -> bool:
 
 def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
     """The forge keys (WIKI_FORGE_KEYS) the [[sink]] table `s` gives, checked; a relative
-    token_file anchored to `config_dir`. A key that only a forge uses (branch, token_env,
-    token_file) is an error without one, and so is mode = "pr_only"."""
+    token_file anchored to `config_dir`. Each value is checked on every sink, like the
+    thresholds. How they combine only on a wiki (provider "wiki", or none yet: it may come from
+    a flag): forge and web_url go together, one token source, mode = "pr_only" needs forge,
+    web_url and a token, a key that only a forge uses (branch, token_env, token_file) is an
+    error without one, and the name must name the branch spine/<name>. On any other provider
+    the CLI names the keys instead (`only provider 'wiki' takes …`)."""
     def fail(message: str):
         raise ConfigError(f"[[sink]] {name!r}: {message}")
 
@@ -208,8 +212,6 @@ def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
             parse_web_url(web_url)
         except ValueError:
             fail("web_url must be the repository's address http(s)://host/owner/repo")
-    if ("forge" in s) != ("web_url" in s):
-        fail("forge and web_url go together")
     values = {}
     for key in ("forge", "web_url", "branch", "mode", "maintain_pages"):
         if key in s:
@@ -220,17 +222,21 @@ def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
             if not isinstance(v, str) or not v.strip():
                 fail(f"{key} must be a non-empty string")
             values[key] = _anchor(v, config_dir) if key == "token_file" else v
-    if "token_env" in s and "token_file" in s:
-        fail("token_env or token_file, not both")
     mode = s.get("mode")
     if "mode" in s and mode not in _MODES:
         fail('mode must be "direct_write" or "pr_only"')
-    if mode == "pr_only" and not ("forge" in s and ("token_env" in s or "token_file" in s)):
-        fail('mode = "pr_only" needs forge, web_url and a token (token_env or token_file)')
     if "branch" in s and not _is_branch_name(s["branch"]):
         fail(f"branch {s['branch']!r} is not a branch name")
     if "maintain_pages" in s and not isinstance(s["maintain_pages"], bool):
         fail("maintain_pages must be a boolean")
+    if s.get("provider") not in (None, "wiki"):
+        return values
+    if ("forge" in s) != ("web_url" in s):
+        fail("forge and web_url go together")
+    if "token_env" in s and "token_file" in s:
+        fail("token_env or token_file, not both")
+    if mode == "pr_only" and not ("forge" in s and ("token_env" in s or "token_file" in s)):
+        fail('mode = "pr_only" needs forge, web_url and a token (token_env or token_file)')
     if "forge" not in s:
         unused = [key for key in ("branch", "token_env", "token_file") if key in s]
         if unused:
