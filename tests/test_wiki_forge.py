@@ -1,0 +1,297 @@
+import http.client
+import io
+import json
+import re
+import urllib.error
+import urllib.request
+import urllib.response
+
+import pytest
+
+from spine.wiki.forge import FORGES, ForgeError, ForgejoForge, parse_web_url, read_token
+
+WEB = "https://git.example/Karl/wiki"
+API = "https://git.example/api/v1/repos/Karl/wiki"
+TOKEN = "f0rge-t0ken-0123456789abcdef"
+
+
+class _Transport:
+    """A recording fake transport: each call is kept in `calls` and answered with the next of
+    `answers`, (status, parsed json) pairs."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.calls = []
+
+    def __call__(self, method, url, body):
+        self.calls.append((method, url, body))
+        if not self.answers:
+            raise AssertionError("_Transport: no answer left")
+        return self.answers.pop(0)
+
+
+def _forge(*answers, token=TOKEN):
+    transport = _Transport(*answers)
+    return ForgejoForge(WEB, token, transport=transport), transport
+
+
+def test_edit_and_history_urls_quote_the_path():
+    forge, transport = _forge()
+    assert forge.edit_url("main", "chats/2026/a b.md") == f"{WEB}/_edit/main/chats/2026/a%20b.md"
+    assert (forge.history_url("main", "chats/2026/a b.md")
+            == f"{WEB}/commits/branch/main/chats/2026/a%20b.md")
+    # Everything but "/" that a URL treats specially is quoted, umlauts as UTF-8.
+    assert forge.edit_url("main", "topics/ä#?.md") == f"{WEB}/_edit/main/topics/%C3%A4%23%3F.md"
+    assert forge.edit_url("spine/wiki", "index.md") == f"{WEB}/_edit/spine/wiki/index.md"
+    assert transport.calls == []    # links need no API call
+
+
+def test_api_base_from_web_url_and_bad_urls():
+    assert parse_web_url(WEB) == (API, WEB)
+    assert parse_web_url("http://localhost:3000/a-b/c_d.e") == (
+        "http://localhost:3000/api/v1/repos/a-b/c_d.e", "http://localhost:3000/a-b/c_d.e")
+    bad = [WEB + "/", WEB + ".git", "ftp://git.example/Karl/wiki", "https://git.example/Karl",
+           "https://git.example/Karl/wiki/src/branch/main", "git.example/Karl/wiki",
+           "https://spine:pa55word@git.example/Karl/wiki", "https://git.example/Karl/wiki?x=1",
+           "https://git.example/Karl/wi ki", ""]
+    for value in bad:
+        with pytest.raises(ValueError, match=re.escape("http(s)://host/owner/repo")) as exc_info:
+            parse_web_url(value)
+        assert "pa55word" not in str(exc_info.value)
+        with pytest.raises(ValueError):
+            ForgejoForge(value, None, transport=_Transport())
+
+
+def test_branch_rights_reads_protected_and_user_can_push():
+    forge, transport = _forge(
+        (200, {"name": "main", "protected": True, "user_can_push": False}),
+        (200, {"name": "spine/wiki", "protected": False, "user_can_push": True}))
+    assert forge.branch_rights("main") == (True, False)
+    assert forge.branch_rights("spine/wiki") == (False, True)
+    assert transport.calls == [("GET", f"{API}/branches/main", None),
+                               ("GET", f"{API}/branches/spine/wiki", None)]
+    # An answer without the two booleans fails loud instead of guessing.
+    for answer in ({"protected": "yes", "user_can_push": True}, {"protected": True}, [], None):
+        forge, _ = _forge((200, answer))
+        with pytest.raises(ForgeError, match=r"^Forgejo API GET /api/v1/repos/Karl/wiki/"
+                                             r"branches/main: .*protected.*user_can_push"):
+            forge.branch_rights("main")
+
+
+def test_branch_rights_of_a_missing_branch():
+    forge, transport = _forge((404, {"message": "branch does not exist [name: dev]"}), (404, None))
+    assert forge.branch_rights("dev") == (False, True)
+    assert forge.branch_rights("dev") == (False, True)
+    assert transport.calls[0] == ("GET", f"{API}/branches/dev", None)
+    # Any other error status is an error, not a missing branch.
+    forge, _ = _forge((403, {"message": "forbidden"}))
+    with pytest.raises(ForgeError, match="HTTP 403"):
+        forge.branch_rights("main")
+
+
+def test_find_pull_matches_head_and_base():
+    pulls = [
+        {"head": {"ref": "spine/wiki"}, "base": {"ref": "dev"}, "html_url": f"{WEB}/pulls/1"},
+        {"head": {"ref": "feature"}, "base": {"ref": "main"}, "html_url": f"{WEB}/pulls/2"},
+        {"head": None, "base": {"ref": "main"}, "html_url": f"{WEB}/pulls/3"},
+        {"head": {"ref": "spine/wiki"}, "base": {"ref": "main"}, "html_url": f"{WEB}/pulls/4"},
+        {"head": {"ref": "spine/wiki"}, "base": {"ref": "main"}, "html_url": f"{WEB}/pulls/5"},
+    ]
+    forge, transport = _forge((200, pulls), (200, []))
+    assert forge.find_pull("spine/wiki", "main") == f"{WEB}/pulls/4"
+    assert forge.find_pull("spine/wiki", "main") is None
+    assert transport.calls == [("GET", f"{API}/pulls?state=open&limit=50", None)] * 2
+    # Not a list, or a match without a URL: fail loud.
+    forge, _ = _forge((200, {"message": "?"}))
+    with pytest.raises(ForgeError, match=r"pulls\?state=open&limit=50: .*list"):
+        forge.find_pull("spine/wiki", "main")
+    forge, _ = _forge((200, [{"head": {"ref": "x"}, "base": {"ref": "main"}, "html_url": None}]))
+    with pytest.raises(ForgeError, match="html_url"):
+        forge.find_pull("x", "main")
+
+
+def test_open_pull_posts_and_returns_the_url():
+    forge, transport = _forge((201, {"number": 7, "html_url": f"{WEB}/pulls/7"}))
+    url = forge.open_pull("spine/wiki", "main", "spine: wiki update", "3 chats, 1 page")
+    assert url == f"{WEB}/pulls/7"
+    assert transport.calls == [("POST", f"{API}/pulls",
+                                {"head": "spine/wiki", "base": "main",
+                                 "title": "spine: wiki update", "body": "3 chats, 1 page"})]
+    forge, _ = _forge((201, {"number": 8}))
+    with pytest.raises(ForgeError, match=r"^Forgejo API POST /api/v1/repos/Karl/wiki/pulls: "
+                                         r".*html_url"):
+        forge.open_pull("spine/wiki", "main", "t", "b")
+
+
+def test_errors_name_status_and_path_but_never_the_token():
+    # The body echoes the token (a misbehaving proxy, say), spans lines and is long.
+    echo = {"message": f"invalid token {TOKEN}\nsee the docs", "detail": "x" * 600}
+    forge, _ = _forge((401, echo), (502, "<html>\n  <body>Bad Gateway</body>\n</html>\n"),
+                      (409, None))
+    with pytest.raises(ForgeError) as exc_info:
+        forge.open_pull("spine/wiki", "main", "t", "b")
+    message = str(exc_info.value)
+    assert message.startswith("Forgejo API POST /api/v1/repos/Karl/wiki/pulls: HTTP 401: ")
+    assert "invalid token" in message and "see the docs" in message
+    assert TOKEN not in message and TOKEN not in repr(exc_info.value)
+    assert "\n" not in message
+    assert len(message.split("HTTP 401: ", 1)[1]) <= 300
+    # A body that is not JSON comes as text, also on one line; no body, no excerpt.
+    with pytest.raises(ForgeError) as exc_info:
+        forge.find_pull("spine/wiki", "main")
+    assert str(exc_info.value) == ("Forgejo API GET /api/v1/repos/Karl/wiki/pulls?state=open"
+                                   "&limit=50: HTTP 502: <html> <body>Bad Gateway</body> </html>")
+    with pytest.raises(ForgeError) as exc_info:
+        forge.branch_rights("main")
+    assert str(exc_info.value) == "Forgejo API GET /api/v1/repos/Karl/wiki/branches/main: HTTP 409"
+
+
+def test_a_token_that_is_not_one_word_is_refused_without_showing_it():
+    for token in (f"token {TOKEN}", f"{TOKEN}\nx", f"{TOKEN}\x00", f"{TOKEN}ä"):
+        with pytest.raises(ValueError, match="printable ASCII") as exc_info:
+            ForgejoForge(WEB, token, transport=_Transport())
+        assert TOKEN not in str(exc_info.value)
+    with pytest.raises(ValueError, match="printable ASCII"):
+        ForgejoForge(WEB, "", transport=_Transport())
+
+
+def test_read_token_from_env_and_file(tmp_path, monkeypatch):
+    assert read_token(None, None) is None
+    monkeypatch.setenv("SPINE_FORGE_TOKEN", f"  {TOKEN}\n")
+    assert read_token("SPINE_FORGE_TOKEN", None) == TOKEN
+    monkeypatch.setenv("SPINE_FORGE_TOKEN", " \n")
+    with pytest.raises(ValueError, match=r"^token_env SPINE_FORGE_TOKEN is not set$"):
+        read_token("SPINE_FORGE_TOKEN", None)
+    monkeypatch.delenv("SPINE_FORGE_TOKEN")
+    with pytest.raises(ValueError, match=r"^token_env SPINE_FORGE_TOKEN is not set$"):
+        read_token("SPINE_FORGE_TOKEN", None)
+
+    path = tmp_path / ".forgejo-token"
+    path.write_text(f"\n {TOKEN} \n")
+    assert read_token(None, str(path)) == TOKEN
+    path.write_text(" \n")
+    with pytest.raises(ValueError,
+                       match=f"^{re.escape(f'the token file {str(path)!r} is empty')}$"):
+        read_token(None, str(path))
+    missing = tmp_path / "missing"
+    with pytest.raises(ValueError, match="^" + re.escape(
+            f"the token file {str(missing)!r} cannot be read (No such file or directory)") + "$"):
+        read_token(None, str(missing))
+    with pytest.raises(ValueError, match="^" + re.escape(
+            f"the token file {str(tmp_path)!r} cannot be read (Is a directory)") + "$"):
+        read_token(None, str(tmp_path))
+    path.write_bytes(b"\xff\xfe\x00")
+    with pytest.raises(ValueError, match=re.escape("cannot be read (not UTF-8 text)")):
+        read_token(None, str(path))
+
+    # More than one word (a pasted "token abc", a second line) is no token; it is not shown.
+    path.write_text(f"{TOKEN}\nsecond line\n")
+    with pytest.raises(ValueError, match="^" + re.escape(
+            f"the token file {str(path)!r} does not hold a token")) as exc_info:
+        read_token(None, str(path))
+    assert TOKEN not in str(exc_info.value)
+    monkeypatch.setenv("SPINE_FORGE_TOKEN", f"token {TOKEN}")
+    with pytest.raises(ValueError, match=r"^token_env SPINE_FORGE_TOKEN does not hold a token"):
+        read_token("SPINE_FORGE_TOKEN", None)
+    with pytest.raises(ValueError, match=r"^token_env or token_file, not both$"):
+        read_token("SPINE_FORGE_TOKEN", str(path))
+
+
+def test_forges_registry():
+    assert FORGES == {"forgejo": ForgejoForge}
+
+
+# The default transport: urllib's real opener runs (redirect handling, error processing); only
+# the socket level is stubbed, so no test makes a network call.
+
+def _stub_https(monkeypatch, *answers):
+    """Each HTTPS request gets the next of `answers`: (status, body, headers), the body as bytes,
+    str or JSON-able value. Returns the list of requests seen."""
+    seen = []
+
+    def https_open(handler, req):
+        seen.append(req)
+        if len(seen) > len(answers):
+            raise AssertionError("_stub_https: no answer left")
+        status, body, headers = answers[len(seen) - 1]
+        if isinstance(body, str):
+            raw = body.encode("utf-8")
+        elif isinstance(body, bytes):
+            raw = body
+        else:
+            raw = json.dumps(body).encode("utf-8")
+        message = http.client.HTTPMessage()
+        for name, value in headers.items():
+            message[name] = value
+        resp = urllib.response.addinfourl(io.BytesIO(raw), message, req.full_url, status)
+        resp.msg = http.client.responses.get(status, "")
+        return resp
+
+    def http_open(handler, req):
+        raise AssertionError("plain http in a test")
+
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", https_open)
+    monkeypatch.setattr(urllib.request.HTTPHandler, "http_open", http_open)
+    return seen
+
+
+def test_default_transport_sends_token_json_and_timeout(monkeypatch):
+    seen = _stub_https(monkeypatch,
+                       (201, {"html_url": f"{WEB}/pulls/9"}, {}),
+                       (200, {"protected": False, "user_can_push": True}, {}))
+    forge = ForgejoForge(WEB, TOKEN)
+    assert forge.open_pull("spine/wiki", "main", "t", "b") == f"{WEB}/pulls/9"
+    req = seen[0]
+    assert req.get_method() == "POST" and req.full_url == f"{API}/pulls"
+    assert req.get_header("Authorization") == f"token {TOKEN}"
+    assert req.get_header("Accept") == "application/json"
+    assert req.get_header("Content-type") == "application/json"
+    assert json.loads(req.data) == {"head": "spine/wiki", "base": "main", "title": "t", "body": "b"}
+    assert req.timeout == 15
+    # Without a token there is no Authorization header; a GET has no body.
+    assert ForgejoForge(WEB, None).branch_rights("main") == (False, True)
+    assert not seen[1].has_header("Authorization") and seen[1].get_header("Authorization") is None
+    assert seen[1].get_method() == "GET" and seen[1].data is None
+
+
+def test_default_transport_refuses_redirects(monkeypatch):
+    seen = _stub_https(monkeypatch,
+                       (302, "", {"Location": "https://evil.example/api/v1/repos/Karl/wiki/pulls"}),
+                       (201, {"html_url": "https://evil.example/pulls/1"}, {}))
+    forge = ForgejoForge(WEB, TOKEN)
+    with pytest.raises(ForgeError) as exc_info:
+        forge.open_pull("spine/wiki", "main", "t", "b")
+    assert len(seen) == 1    # the redirect target was never asked
+    message = str(exc_info.value)
+    assert message.startswith("Forgejo API POST /api/v1/repos/Karl/wiki/pulls: HTTP 302: ")
+    assert "evil.example" in message and "not followed" in message
+    assert TOKEN not in message
+
+
+def test_default_transport_maps_http_errors_and_network_failures(monkeypatch):
+    _stub_https(monkeypatch,
+                (404, "", {}),                                  # empty body: a missing branch
+                (500, {"message": "internal"}, {}),             # JSON error body
+                (503, "Service Unavailable\n", {}))             # text error body
+    forge = ForgejoForge(WEB, TOKEN)
+    assert forge.branch_rights("dev") == (False, True)
+    with pytest.raises(ForgeError, match=r'^Forgejo API GET /api/v1/repos/Karl/wiki/branches/'
+                                         r'main: HTTP 500: \{"message": "internal"\}$'):
+        forge.branch_rights("main")
+    with pytest.raises(ForgeError, match=r"HTTP 503: Service Unavailable$"):
+        forge.find_pull("a", "main")
+
+    # A failure below HTTP (DNS, refused, timeout) is a ForgeError too, without the token.
+    for error, reason in (
+            (urllib.error.URLError(ConnectionRefusedError(61, "Connection refused")),
+             "Connection refused"),
+            (TimeoutError("timed out"), "timed out"),
+            (http.client.RemoteDisconnected("Remote end closed connection"), "closed connection")):
+        def https_open(handler, req, error=error):
+            raise error
+        monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", https_open)
+        with pytest.raises(ForgeError) as exc_info:
+            forge.branch_rights("main")
+        message = str(exc_info.value)
+        assert message.startswith("Forgejo API GET /api/v1/repos/Karl/wiki/branches/main: ")
+        assert reason in message and TOKEN not in message
