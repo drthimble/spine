@@ -4,11 +4,11 @@ from string import Template
 
 import pytest
 
-from spine.enrich.llm import Completion, FakeChatClient
+from spine.enrich.llm import Completion, FakeChatClient, LLMTally
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, Dated, PageContent, PageContext, PageData,
                                  Rejection, Section, Statement, load_page_template, page_path,
                                  path_of, render_page, template_headings, validate_page)
-from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, PAGE_PROMPT_REQUIRED, LLMTally, PageError,
+from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, PAGE_PROMPT_REQUIRED, PageError,
                               PageResultError, PageWriter, PromptFileError, SourceChat,
                               load_wiki_prompt, page_format, validate_page_content)
 from spine.wiki.topics import ChatRecord
@@ -236,14 +236,14 @@ def test_unknown_source_triggers_one_repair_then_fails():
                             {"role": "user", "content": REPAIR.format(error=error)}]
 
 
-def test_one_repair_can_save_the_batch():
-    good = _page("2026/a")
-    client = FakeChatClient(["not json", f"```json\n{json.dumps(good)}\n```"])
-    tally = LLMTally()
-    result = PageWriter(client).fold(TOPIC, None, {}, [_chat("2026/a", "2026-01-01")], tally)
-    assert result == _content(good)
-    assert (tally.calls, tally.repairs) == (2, 1)
-    assert client.calls[1][0][-1]["content"].startswith("Your reply was not valid: Expecting value")
+def test_a_page_failure_names_only_its_own_repairs():
+    chats = [_chat("2026/c1", "2026-01-01", "x" * 40), _chat("2026/c2", "2026-02-01", "x" * 40)]
+    bad = json.dumps(_page("2026/c2", "2026/zzz"))
+    error = "state[0].sources: '2026/zzz' is not a source of this page"
+    message, _, tally = _fold_error(["not json", json.dumps(_page("2026/c1")), bad, bad], chats,
+                                    batch_tokens=20)
+    assert message == f"invalid page after 2 attempts: {error} (repaired: {error})"
+    assert (tally.calls, tally.repairs) == (4, 2)
 
 
 def test_template_headings_are_reserved_in_a_fold():

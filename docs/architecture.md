@@ -132,10 +132,11 @@ no request is sent.
    answer is validated by hand (`enrich/schema.py`): unknown keys are dropped, `known` is set
    from the vocabulary, recalled and commit hard facts are dropped; a wrong type, an unknown
    area, a topic outside the list or a record whose `topic` is not one of the chat's topics is
-   invalid and gets exactly one repair round with the error; `finish_reason = "length"` fails at
-   once. A chat above `max_input_tokens` (characters / `chars_per_token`, default 3; no
-   tokenizer) is split at turn boundaries — a turn larger than a part is cut — with one call per
-   part and one call that merges the partial results.
+   invalid and gets exactly one repair round with the error (`enrich/llm.py` `ask_json`; the
+   wiki's page and split calls use the same round); `finish_reason = "length"` fails at once. A
+   chat above `max_input_tokens` (characters / `chars_per_token`, default 3; no tokenizer) is
+   split at turn boundaries — a turn larger than a part is cut — with one call per part and one
+   call that merges the partial results.
 4. The validated result is stored in the `enrichments` table (`EnrichStore`: one mutable row per
    chat in the SSOT file, never in `events`, not exported), with what it was made from (content
    fingerprint, `ENRICH_VERSION`, model) and what it cost (parts, tokens, seconds). A failed chat
@@ -240,10 +241,11 @@ raw labels onto topics (`wiki/topics.py`). Then comes **the page step** (`wiki/p
 promoted topic, `wiki/plan.py` decides from the page's JSON (`_meta/pages/<topic>.json`:
 content and sources) whether to fold the new chats onto the page, rebuild it from all of them,
 or keep it;
-`wiki/synth.py` makes the LLM calls (`PageWriter`: chats in batches of `page_batch_tokens`,
-the page saved after each batch; `Splitter`: subtopics for a page larger than `split_tokens`,
-whose chat files then get the new labels); every page is rendered from its JSON and the topic
-model through the page template and checked (`wiki/pagefile.py`) before it is written. A page
+`wiki/synth.py` makes the LLM calls, with the enrichment's repair round (`enrich/llm.py`
+`ask_json`): `PageWriter` folds chats in batches of `page_batch_tokens`, the page saved after
+each batch; `Splitter` proposes subtopics for a page larger than `split_tokens`, whose chat files
+then get the new labels. Every page is rendered from its JSON and the topic model through the
+page template and checked (`wiki/pagefile.py`) before it is written. A page
 that fails stays as it was and is reported in `page_failures`. Last, `finish` writes
 `mapping.toml`, the index `README.md`, the year lists, `_meta/review.md` (`wiki/report.py`),
 `SCHEMA.md` and `wiki-schema.toml`, and commits the paths spine writes once (`wiki/repo.py`, git

@@ -1,24 +1,21 @@
 # spine/enrich/enricher.py
 """The enricher: one LLM call per chat, on the branch with the newest leaf. Every answer is
-validated; an invalid one gets one repair round. A chat above the input budget is split into parts
-at turn boundaries, each part is described on its own, and one more call merges the results."""
+validated; an invalid one gets one repair round (spine.enrich.llm.ask_json). A chat above the input
+budget is split into parts at turn boundaries, each part is described on its own, and one more call
+merges the results."""
 from __future__ import annotations
 
 import json
-import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from string import Template
 
 from spine.branches import Branch, enumerate_branches, label_turn
 from spine.enrich.areas import AreaList
-from spine.enrich.llm import ChatClient, Completion
+from spine.enrich.llm import ChatClient, LLMCallError, LLMTally, ask_json
 from spine.enrich.schema import response_format, validate_result
 from spine.enrich.vocabulary import Vocabulary
 from spine.schema import Event
-
-# Per call: the answer plus one repair round.
-MAX_ATTEMPTS = 2
 
 # The system prompts are configuration: `[enrich] prompt` (each chat, or each part of a split
 # one) and `merge_prompt` (merges the parts) name files that replace these shipped defaults.
@@ -35,15 +32,9 @@ MERGE_PROMPT_REQUIRED = frozenset({"areas"})
 _REQUIRED_WHY = {"areas": "the model must see the area list",
                  "topics": "the model must see the known topics"}
 
-# Mechanics, not emphasis, so they stay in code (and under ENRICH_VERSION).
+# Mechanics, not emphasis, so it stays in code (and under ENRICH_VERSION), like the repair
+# message (REPAIR in spine/enrich/llm.py).
 PART_HINT = "This is part {i} of {n} of one chat; describe only this part."
-
-REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."
-
-LENGTH_ERROR = "output cut off (finish_reason=length); raise [enrich] max_output_tokens"
-
-# At most one fence around the whole reply: ``` or ```json.
-_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -175,51 +166,38 @@ class Enricher:
         head = "\n".join(([f"Title: {title}"] if title else [])
                          + [f"Source: {branch.turns[0].source}", f"Date: {chat_date}"])
         parts = split_parts([label_turn(e) for e in branch.turns], self._budget_chars)
-        tally = _Tally()
+        tally = LLMTally()
+        repaired: list[str] = []          # the errors of every repair round of the chat
         if len(parts) == 1:
-            result = self._ask(tally, self._system, f"{head}\n\nConversation:\n{parts[0]}")
+            result = self._ask(tally, repaired, self._system,
+                               f"{head}\n\nConversation:\n{parts[0]}")
         else:
             n = len(parts)
             partials = []
             for i, part in enumerate(parts, start=1):
                 hint = PART_HINT.format(i=i, n=n)
-                partials.append(self._ask(tally, self._system,
+                partials.append(self._ask(tally, repaired, self._system,
                                           f"{head}\n\n{hint}\n\nConversation:\n{part}"))
             listed = json.dumps([_merge_input(p) for p in partials], ensure_ascii=False)
-            result = self._ask(tally, self._merge_system,
+            result = self._ask(tally, repaired, self._merge_system,
                                f"{head}\n\nPartial results ({n} parts, in chat order):\n{listed}")
         return EnrichOutcome(result=result, chat_date=chat_date, parts=len(parts),
                              calls=tally.calls, repairs=tally.repairs,
-                             repair_errors=tuple(tally.repair_errors),
+                             repair_errors=tuple(repaired),
                              input_tokens=tally.input_tokens, output_tokens=tally.output_tokens)
 
-    def _ask(self, tally: _Tally, system: str, user: str) -> dict:
-        """One call with up to MAX_ATTEMPTS attempts; returns the validated result."""
+    def _ask(self, tally: LLMTally, repaired: list[str], system: str, user: str) -> dict:
+        """One call with its repair round (ask_json); returns the validated result. `repaired`
+        is the chat's list of repair errors, so a failure names every repair of the chat, earlier
+        parts included. Raises EnrichError with the calls and tokens the chat has cost so far."""
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-        for attempt in range(1, MAX_ATTEMPTS + 1):
-            tally.calls += 1
-            try:
-                reply = self._client.complete(messages, self._format)
-            except Exception as exc:                 # a failed request is not repeated
-                raise tally.error(str(exc) or type(exc).__name__) from exc
-            tally.count(reply)
-            if reply.finish_reason == "length":
-                raise tally.error(LENGTH_ERROR)
-            try:
-                return validate_result(_parse(reply.content), self._areas, self._vocabulary)
-            # ValueError covers JSONDecodeError, ResultError and an integer above the digit
-            # limit; RecursionError is nesting too deep for json.loads.
-            except (ValueError, RecursionError) as exc:
-                error = exc
-            if attempt < MAX_ATTEMPTS:
-                tally.repairs += 1
-                tally.repair_errors.append(str(error))
-                messages = [*messages, {"role": "assistant", "content": reply.content},
-                            {"role": "user", "content": REPAIR.format(error=error)}]
-        message = f"invalid result after {MAX_ATTEMPTS} attempts: {error}"
-        if tally.repair_errors:         # every repair of the chat, earlier parts included
-            message += f" (repaired: {' | '.join(tally.repair_errors)})"
-        raise tally.error(message)
+        try:
+            return ask_json(self._client, messages, self._format,
+                            lambda data: validate_result(data, self._areas, self._vocabulary),
+                            tally, what="result", repaired=repaired)
+        except LLMCallError as exc:
+            raise EnrichError(str(exc), calls=tally.calls, input_tokens=tally.input_tokens,
+                              output_tokens=tally.output_tokens) from exc
 
 
 def _merge_input(partial: dict) -> dict:
@@ -229,32 +207,3 @@ def _merge_input(partial: dict) -> dict:
     out["topics"] = [{k: v for k, v in topic.items() if k != "known"}
                      for topic in partial["topics"]]
     return out
-
-
-def _parse(content: str) -> object:
-    """The JSON of a reply: surrounding whitespace and at most one enclosing fence removed."""
-    text = content.strip()
-    fenced = _FENCE.fullmatch(text)
-    return json.loads(fenced.group(1) if fenced else text)
-
-
-def _add(total: int | None, n: int | None) -> int | None:
-    return total if n is None else (total or 0) + n
-
-
-@dataclass
-class _Tally:
-    """What the calls for one chat have spent so far."""
-    calls: int = 0
-    repairs: int = 0
-    repair_errors: list[str] = field(default_factory=list)
-    input_tokens: int | None = None
-    output_tokens: int | None = None
-
-    def count(self, reply: Completion) -> None:
-        self.input_tokens = _add(self.input_tokens, reply.input_tokens)
-        self.output_tokens = _add(self.output_tokens, reply.output_tokens)
-
-    def error(self, message: str) -> EnrichError:
-        return EnrichError(message, calls=self.calls, input_tokens=self.input_tokens,
-                           output_tokens=self.output_tokens)

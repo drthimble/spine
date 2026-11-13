@@ -6,13 +6,13 @@ from string import Template
 
 import pytest
 
-from spine.enrich.llm import Completion, FakeChatClient
+from spine.enrich.llm import Completion, FakeChatClient, LLMTally
 from spine.wiki.chatfile import (FrontMatterError, keep_split_labels, parse_front_matter,
                                  rewrite_topics, split_labels)
 from spine.wiki.pagefile import PageContent, path_of
 from spine.wiki.repo import write_file
-from spine.wiki.synth import (DEFAULT_SPLIT_PROMPT, SPLIT_PROMPT_REQUIRED, LLMTally, PageError,
-                              SourceChat, Splitter, load_wiki_prompt)
+from spine.wiki.synth import (DEFAULT_SPLIT_PROMPT, SPLIT_PROMPT_REQUIRED, PageError, SourceChat,
+                              Splitter, load_wiki_prompt)
 from spine.wiki.topics import ChatRecord, normalize_label
 
 TOPIC = "ai/hermes-agent"

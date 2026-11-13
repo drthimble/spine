@@ -5,8 +5,8 @@ gets one repair round. Building a page from scratch is the same fold from no pag
 sources. Splitter asks, in one call, how the chats of a page too large group into subtopics;
 its answer is checked the same way.
 
-The prompts are configuration (files); the message layout, the repair round and the response
-schemas are mechanics and stay here."""
+The prompts are configuration (files); the message layout and the response schemas are mechanics
+and stay here. The repair round is spine.enrich.llm.ask_json, shared with the enrichment."""
 from __future__ import annotations
 
 import json
@@ -18,7 +18,7 @@ from pathlib import Path
 from string import Template
 from typing import TypeVar
 
-from spine.enrich.llm import ChatClient, Completion
+from spine.enrich.llm import ChatClient, LLMCallError, LLMTally, ask_json, strict_object
 from spine.wiki.pagefile import CITE, Dated, PageContent, Rejection, Section, Statement
 from spine.wiki.topics import ChatRecord
 
@@ -31,13 +31,6 @@ SPLIT_PROMPT_REQUIRED: frozenset[str] = frozenset()
 # The string.Template placeholders a wiki prompt may use.
 _PLACEHOLDERS = frozenset({"language"})
 
-# Per batch: the answer plus one repair round.
-MAX_ATTEMPTS = 2
-REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."
-LENGTH_ERROR = "output cut off (finish_reason=length); raise [enrich] max_output_tokens"
-
-# At most one fence around the whole reply: ``` or ```json.
-_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 # A line that Markdown or pagefile's reader (any blank after the `#`s, NBSP included) could take
 # for an ATX heading.
 _HEADING_LINE = re.compile(r"^ {0,3}#{1,6}(?:[^\S\n]|$)", re.MULTILINE)
@@ -92,19 +85,6 @@ class SourceChat:
     labels: tuple[str, ...]
 
 
-@dataclass
-class LLMTally:
-    """What the calls of the wiki have spent; counts of None are added as 0."""
-    calls: int = 0
-    repairs: int = 0
-    input_tokens: int = 0
-    output_tokens: int = 0
-
-    def count(self, reply: Completion) -> None:
-        self.input_tokens += reply.input_tokens or 0
-        self.output_tokens += reply.output_tokens or 0
-
-
 def load_wiki_prompt(path, *, required: frozenset[str]) -> str:
     """Read a wiki prompt file (UTF-8) and check its string.Template placeholders: only
     `$language` (or `${language}`) is allowed, and it must be used if it is in `required`; `$$` is
@@ -136,10 +116,10 @@ def page_format() -> dict:
 
     field = {"text": string(), "heading": string(), "date": string(), "option": string(),
              "reason": string(), "sources": array(string())}
-    entries = {key: array(_object({name: field[name] for name in names}))
+    entries = {key: array(strict_object({name: field[name] for name in names}))
                for key, names in _ENTRIES.items()}
-    schema = _object({"title": string(), "description": string(), "overview": string(),
-                      **entries})
+    schema = strict_object({"title": string(), "description": string(), "overview": string(),
+                            **entries})
     return {"type": "json_schema",
             "json_schema": {"name": "wiki_page", "strict": True, "schema": schema}}
 
@@ -316,44 +296,23 @@ _T = TypeVar("_T")
 
 def _ask(client: ChatClient, system: str, user: str, response_format: dict, tally: LLMTally,
          validate: Callable[[object], _T], what: str) -> _T:
-    """One call with up to MAX_ATTEMPTS attempts: the reply is parsed and `validate`d (which
-    raises ValueError on an invalid answer); an invalid answer gets the repair round. Returns what
-    `validate` returns. Raises PageError when the call fails (not repeated), the output is cut off,
-    or the answer stays invalid (`invalid <what> after …`)."""
+    """One call with its repair round (spine.enrich.llm.ask_json): the reply is parsed and
+    `validate`d (which raises ValueError on an invalid answer). Returns what `validate` returns.
+    Raises PageError when the call fails (not repeated), the output is cut off, or the answer
+    stays invalid (`invalid <what> after …`, naming the repairs of this call only)."""
     messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-    repaired: list[str] = []
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        tally.calls += 1
-        try:
-            reply = client.complete(messages, response_format)
-        except Exception as exc:                 # a failed request is not repeated
-            raise PageError(str(exc) or type(exc).__name__) from exc
-        tally.count(reply)
-        if reply.finish_reason == "length":
-            raise PageError(LENGTH_ERROR)
-        try:
-            return validate(_parse(reply.content))
-        # ValueError covers JSONDecodeError, PageResultError and an integer above the digit
-        # limit; RecursionError is nesting too deep for json.loads.
-        except (ValueError, RecursionError) as exc:
-            error = exc
-        if attempt < MAX_ATTEMPTS:
-            tally.repairs += 1
-            repaired.append(str(error))
-            messages = [*messages, {"role": "assistant", "content": reply.content},
-                        {"role": "user", "content": REPAIR.format(error=error)}]
-    message = f"invalid {what} after {MAX_ATTEMPTS} attempts: {error}"
-    if repaired:
-        message += f" (repaired: {' | '.join(repaired)})"
-    raise PageError(message)
+    try:
+        return ask_json(client, messages, response_format, validate, tally, what=what)
+    except LLMCallError as exc:
+        raise PageError(str(exc)) from exc
 
 
 def _split_format() -> dict:
     """The `response_format` of a split call, strict:
     {"subtopics": [{"slug": …, "chats": [ref, …]}]}."""
     string = {"type": "string"}
-    group = _object({"slug": string, "chats": {"type": "array", "items": string}})
-    schema = _object({"subtopics": {"type": "array", "items": group}})
+    group = strict_object({"slug": string, "chats": {"type": "array", "items": string}})
+    schema = strict_object({"subtopics": {"type": "array", "items": group}})
     return {"type": "json_schema",
             "json_schema": {"name": "wiki_split", "strict": True, "schema": schema}}
 
@@ -545,15 +504,3 @@ def _heading_key(heading: str) -> str:
 
 def _one_line(s: str) -> str:
     return " ".join(s.split())
-
-
-def _object(properties: dict) -> dict:
-    return {"type": "object", "properties": properties, "required": list(properties),
-            "additionalProperties": False}
-
-
-def _parse(content: str) -> object:
-    """The JSON of a reply: surrounding whitespace and at most one enclosing fence removed."""
-    text = content.strip()
-    fenced = _FENCE.fullmatch(text)
-    return json.loads(fenced.group(1) if fenced else text)

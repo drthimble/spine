@@ -10,7 +10,8 @@ import urllib.request
 import pytest
 
 from spine.config import EnrichConfig
-from spine.enrich.llm import (LLM_PROVIDERS, Completion, FakeChatClient, OpenAIChatClient)
+from spine.enrich.llm import (LLM_PROVIDERS, Completion, FakeChatClient, LLMCallError, LLMTally,
+                              OpenAIChatClient, ask_json, strict_object)
 
 USER = [{"role": "user", "content": "x"}]
 
@@ -306,3 +307,134 @@ def test_openai_provider_is_registered(monkeypatch):
     body = json.loads(req.data)
     assert body["max_tokens"] == 256
     assert body["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+# --- ask_json: one call with a repair round ---
+
+REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."
+LENGTH_ERROR = "output cut off (finish_reason=length); raise [enrich] max_output_tokens"
+MESSAGES = [{"role": "system", "content": "Answer in JSON."}, {"role": "user", "content": "Go."}]
+FORMAT = {"type": "json_object"}
+OK = '{"ok": 1}'
+NOT_JSON = "Expecting value: line 1 column 1 (char 0)"
+# JSON that json.loads rejects with something other than a JSONDecodeError.
+HUGE_INT = '{"title": ' + "1" * 5000 + "}"         # ValueError: above int's digit limit
+DEEP = "[" * 100_000 + "]" * 100_000                # RecursionError
+
+
+def _needs_ok(data):
+    """A validator: the answer must be an object with `ok`; returns its value."""
+    if not isinstance(data, dict) or "ok" not in data:
+        raise ValueError("no ok")
+    return data["ok"]
+
+
+def _ask(replies, repaired=None):
+    """ask_json over `replies` with _needs_ok; returns (what it returned or the LLMCallError it
+    raised, the client, the tally)."""
+    client, tally = FakeChatClient(replies), LLMTally()
+    try:
+        result = ask_json(client, MESSAGES, FORMAT, _needs_ok, tally, what="thing",
+                          repaired=repaired)
+    except LLMCallError as exc:
+        result = exc
+    return result, client, tally
+
+
+def test_ask_json_returns_what_validate_returns():
+    result, client, tally = _ask([OK])
+    assert result == 1
+    assert client.calls == [(MESSAGES, FORMAT)]
+    assert (tally.calls, tally.repairs, tally.input_tokens, tally.output_tokens) == (1, 0, 100, 10)
+
+
+def test_an_invalid_answer_gets_one_repair_round():
+    repaired = []
+    result, client, tally = _ask(["not json", OK], repaired)
+    assert result == 1
+    assert client.calls[1] == ([*MESSAGES, {"role": "assistant", "content": "not json"},
+                                {"role": "user", "content": REPAIR.format(error=NOT_JSON)}],
+                               FORMAT)
+    assert (tally.calls, tally.repairs, tally.input_tokens, tally.output_tokens) == (2, 1, 200, 20)
+    assert repaired == [NOT_JSON]
+    assert len(MESSAGES) == 2                       # the caller's list is not extended
+
+
+def test_an_answer_invalid_twice_names_the_last_error_and_the_repairs():
+    err, client, tally = _ask(["not json", '{"no": 1}', OK])
+    assert isinstance(err, LLMCallError)
+    assert str(err) == f"invalid thing after 2 attempts: no ok (repaired: {NOT_JSON})"
+    assert (tally.calls, tally.repairs, len(client.calls)) == (2, 1, 2)
+
+
+def test_repairs_already_in_the_list_are_named_too():
+    repaired = ["earlier"]
+    err, _, _ = _ask(["not json", "[]"], repaired)
+    assert str(err) == f"invalid thing after 2 attempts: no ok (repaired: earlier | {NOT_JSON})"
+    assert repaired == ["earlier", NOT_JSON]
+
+
+def test_a_cut_off_answer_fails_without_a_repair():
+    err, client, tally = _ask([Completion('{"ok": ', "length", 100, 8192), OK])
+    assert isinstance(err, LLMCallError) and str(err) == LENGTH_ERROR
+    assert (tally.calls, tally.repairs) == (1, 0)
+    assert (tally.input_tokens, tally.output_tokens) == (100, 8192)
+    assert len(client.calls) == 1
+
+
+def test_a_failed_request_is_not_repeated():
+    boom = RuntimeError("LLM endpoint: HTTP 400: x")
+    err, client, tally = _ask([boom, OK])
+    assert isinstance(err, LLMCallError) and str(err) == "LLM endpoint: HTTP 400: x"
+    assert err.__cause__ is boom
+    assert (tally.calls, tally.repairs) == (1, 0)
+    assert (tally.input_tokens, tally.output_tokens) == (None, None)
+    assert len(client.calls) == 1
+    # An error without a text is named by its type.
+    err, client, _ = _ask([TimeoutError(), OK])
+    assert str(err) == "TimeoutError" and len(client.calls) == 1
+
+
+@pytest.mark.parametrize("reply", [
+    "```json\n" + OK + "\n```",
+    "```\n" + OK + "\n```",
+    "\n  ```json\n" + OK + "\n```\n ",
+    "  " + OK + "\n",
+], ids=["json-fence", "bare-fence", "whitespace-around-fence", "no-fence"])
+def test_fenced_json_is_accepted(reply):
+    result, _, tally = _ask([reply])
+    assert result == 1 and (tally.calls, tally.repairs) == (1, 0)
+
+
+def test_only_one_fence_is_removed():
+    repaired = []
+    result, _, tally = _ask(["```json\n```json\n" + OK + "\n```\n```", OK], repaired)
+    assert result == 1 and tally.repairs == 1
+    assert repaired == [NOT_JSON]
+
+
+@pytest.mark.parametrize("reply, error", [
+    (HUGE_INT, "integer string conversion"),
+    (DEEP, "maximum recursion depth exceeded"),
+], ids=["huge-int", "deep"])
+def test_unparsable_json_counts_as_invalid(reply, error):
+    repaired = []
+    result, _, tally = _ask([reply, OK], repaired)
+    assert result == 1 and tally.repairs == 1
+    (repair,) = repaired
+    assert error in repair
+
+
+def test_tally_keeps_none_until_a_reply_reports_usage():
+    tally = LLMTally()
+    tally.count(Completion("", "stop", None, None))
+    assert (tally.input_tokens, tally.output_tokens) == (None, None)
+    tally.count(Completion("", "stop", None, 7))
+    tally.count(Completion("", "stop", 50, None))
+    assert (tally.input_tokens, tally.output_tokens) == (50, 7)
+
+
+def test_strict_object_requires_every_key_and_no_other():
+    assert strict_object({"a": {"type": "string"}}) == {
+        "type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"],
+        "additionalProperties": False}

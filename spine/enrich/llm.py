@@ -1,14 +1,27 @@
-"""The LLM seam of the enrichment: a ChatClient sends one chat completion request and returns the
-answer as a Completion. LLM_PROVIDERS builds the client named by `[enrich] provider`."""
+"""The LLM seam of the enrichment, which the wiki shares: a ChatClient sends one chat completion
+request and returns the answer as a Completion. LLM_PROVIDERS builds the client named by
+`[enrich] provider`. On top of it, ask_json is the JSON call with one repair round that the
+enrichment and the wiki's page and split calls make."""
 from __future__ import annotations
 
 import json
+import re
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from typing import Callable, Protocol
+from typing import Callable, Protocol, TypeVar
 
 from spine.config import EnrichConfig
+
+# The mechanics of ask_json, so they stay in code. REPAIR is part of the enrichment's message
+# layout and so under ENRICH_VERSION (spine/enrich/schema.py).
+# Per call: the answer plus one repair round.
+MAX_ATTEMPTS = 2
+REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."
+LENGTH_ERROR = "output cut off (finish_reason=length); raise [enrich] max_output_tokens"
+
+# At most one fence around the whole reply: ``` or ```json.
+_FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -141,3 +154,90 @@ def _openai(cfg: EnrichConfig) -> ChatClient:
 # `[enrich] provider` names the entry. The rest of EnrichConfig (areas, language,
 # max_input_tokens) belongs to the enricher, not the client.
 LLM_PROVIDERS: dict[str, Callable[[EnrichConfig], ChatClient]] = {"openai": _openai}
+
+
+class LLMCallError(Exception):
+    """A JSON call failed: the request failed, the output was cut off, or the answer stayed
+    invalid after the repair round. The message is the reason."""
+
+
+@dataclass
+class LLMTally:
+    """What the calls of one job (a chat's enrichment, a wiki run's pages) have spent: the
+    requests sent, the repair rounds, and the tokens the endpoint reported, summed. A token count
+    stays None until a reply reports one; after that, a reply without one adds 0."""
+    calls: int = 0
+    repairs: int = 0
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+
+    def count(self, reply: Completion) -> None:
+        """Add the usage of `reply`."""
+        self.input_tokens = _add(self.input_tokens, reply.input_tokens)
+        self.output_tokens = _add(self.output_tokens, reply.output_tokens)
+
+
+def _add(total: int | None, n: int | None) -> int | None:
+    return total if n is None else (total or 0) + n
+
+
+def strict_object(properties: dict) -> dict:
+    """The JSON schema of an object in a strict `response_format`: every key of `properties`
+    required, no other allowed."""
+    return {"type": "object", "properties": properties, "required": list(properties),
+            "additionalProperties": False}
+
+
+_T = TypeVar("_T")
+
+
+def ask_json(client: ChatClient, messages: list[dict], response_format: dict,
+             validate: Callable[[object], _T], tally: LLMTally, *, what: str,
+             repaired: list[str] | None = None) -> _T:
+    """One call with up to MAX_ATTEMPTS attempts: `messages` go to `client` with
+    `response_format`, the reply is parsed (surrounding whitespace and at most one enclosing
+    fence removed) and `validate`d, which raises ValueError on an invalid answer; an invalid
+    answer gets the repair round (the reply and REPAIR with the error, after a copy of
+    `messages`; the caller's list stays as it is). Returns what `validate` returns. `tally`
+    counts every request, repair round and token.
+
+    `repaired` gets the error of every repair round, and a failure names every error in it: a
+    caller that passes one list to several calls (the parts of one chat) has a failure name the
+    repairs of all of them; None is a new list, so the failure names this call's repairs only.
+
+    Raises LLMCallError when the request fails (not repeated; the message is the error's text,
+    or its type's name without one), the output is cut off (LENGTH_ERROR), or the answer stays
+    invalid (`invalid <what> after <MAX_ATTEMPTS> attempts: <error> (repaired: <error> | …)`)."""
+    if repaired is None:
+        repaired = []
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        tally.calls += 1
+        try:
+            reply = client.complete(messages, response_format)
+        except Exception as exc:                 # a failed request is not repeated
+            raise LLMCallError(str(exc) or type(exc).__name__) from exc
+        tally.count(reply)
+        if reply.finish_reason == "length":
+            raise LLMCallError(LENGTH_ERROR)
+        try:
+            return validate(_parse_reply(reply.content))
+        # ValueError covers JSONDecodeError, the validator's errors and an integer above the
+        # digit limit; RecursionError is nesting too deep for json.loads.
+        except (ValueError, RecursionError) as exc:
+            error = exc
+        if attempt < MAX_ATTEMPTS:
+            tally.repairs += 1
+            repaired.append(str(error))
+            messages = [*messages, {"role": "assistant", "content": reply.content},
+                        {"role": "user", "content": REPAIR.format(error=error)}]
+    message = f"invalid {what} after {MAX_ATTEMPTS} attempts: {error}"
+    if repaired:
+        message += f" (repaired: {' | '.join(repaired)})"
+    raise LLMCallError(message)
+
+
+def _parse_reply(content: str) -> object:
+    """The JSON of a reply: surrounding whitespace and at most one enclosing fence removed."""
+    text = content.strip()
+    fenced = _FENCE.fullmatch(text)
+    return json.loads(fenced.group(1) if fenced else text)

@@ -7,10 +7,10 @@ import pytest
 
 from spine.branches import enumerate_branches, label_turn
 from spine.enrich.areas import AreaList
-from spine.enrich.enricher import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, MAX_ATTEMPTS,
-                                   MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, EnrichError, Enricher,
-                                   PromptError, load_prompt, newest_branch, split_parts)
-from spine.enrich.llm import Completion, FakeChatClient
+from spine.enrich.enricher import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, MERGE_PROMPT_REQUIRED,
+                                   PROMPT_REQUIRED, EnrichError, Enricher, PromptError,
+                                   load_prompt, newest_branch, split_parts)
+from spine.enrich.llm import MAX_ATTEMPTS, Completion, FakeChatClient
 from spine.enrich.schema import response_format, validate_result
 from spine.enrich.vocabulary import Vocabulary
 from spine.ingest import ingest_path
@@ -144,22 +144,6 @@ def test_model_is_the_clients():
 
 # --- repair, errors, usage ---
 
-def test_invalid_json_is_repaired_once(tmp_path):
-    events = _base_events(tmp_path)
-    client = FakeChatClient(["not json", VALID])
-    out = Enricher(client, AREAS).enrich(events)
-    assert (out.calls, out.repairs, out.input_tokens, out.output_tokens) == (2, 1, 200, 20)
-    (error,) = out.repair_errors
-    assert error.startswith("Expecting value")
-    first, second = client.calls[0][0], client.calls[1][0]
-    assert second[:2] == first
-    assert second[2] == {"role": "assistant", "content": "not json"}
-    assert second[3] == {"role": "user", "content":
-                         f"Your reply was not valid: {error}. "
-                         "Reply with the corrected JSON object only."}
-    assert out.result == validate_result(valid_result(), AREAS)
-
-
 def test_two_invalid_replies_raise_with_the_tokens_spent(tmp_path):
     err, client = _enrich_raises(_base_events(tmp_path),
                                  ["not json", json.dumps(valid_result(areas=["cooking"])), VALID])
@@ -194,59 +178,11 @@ def test_client_error_fails_without_retry(tmp_path):
     assert len(client.calls) == 1
 
 
-# JSON that json.loads rejects with something other than a JSONDecodeError.
-HUGE_INT = '{"title": ' + "1" * 5000 + "}"         # ValueError: above int's digit limit
-DEEP = "[" * 100_000 + "]" * 100_000                # RecursionError
-
-
-def test_too_long_integer_counts_as_invalid(tmp_path):
-    client = FakeChatClient([HUGE_INT, VALID])
-    out = Enricher(client, AREAS).enrich(_base_events(tmp_path))
-    assert (out.calls, out.repairs) == (2, 1)
-    (error,) = out.repair_errors
-    assert "integer string conversion" in error
-    assert out.result == validate_result(valid_result(), AREAS)
-
-
-def test_too_deeply_nested_reply_counts_as_invalid(tmp_path):
-    err, client = _enrich_raises(_base_events(tmp_path), [DEEP, DEEP, VALID])
-    assert str(err).startswith(
-        f"invalid result after {MAX_ATTEMPTS} attempts: maximum recursion depth exceeded")
-    assert err.calls == 2 and len(client.calls) == 2
-
-
-@pytest.mark.parametrize("reply", [
-    "```json\n" + VALID + "\n```",
-    "```\n" + VALID + "\n```",
-    "\n  ```json\n" + VALID + "\n```\n ",
-    "  " + VALID + "\n",
-], ids=["json-fence", "bare-fence", "whitespace-around-fence", "no-fence"])
-def test_fenced_json_is_accepted(tmp_path, reply):
-    client = FakeChatClient([reply])
-    out = Enricher(client, AREAS).enrich(_base_events(tmp_path))
-    assert (out.calls, out.repairs) == (1, 0)
-    assert out.result == validate_result(valid_result(), AREAS)
-
-
-def test_only_one_fence_is_removed(tmp_path):
-    twice = "```json\n```json\n" + VALID + "\n```\n```"
-    client = FakeChatClient([twice, VALID])
-    out = Enricher(client, AREAS).enrich(_base_events(tmp_path))
-    assert out.repairs == 1
-
-
 def test_usage_none_everywhere_gives_none_tokens(tmp_path):
     client = FakeChatClient([Completion("not json", "stop", None, None),
                              Completion(VALID, "stop", None, None)])
     out = Enricher(client, AREAS).enrich(_base_events(tmp_path))
     assert (out.calls, out.input_tokens, out.output_tokens) == (2, None, None)
-
-
-def test_usage_of_some_calls_is_summed_with_none_as_zero(tmp_path):
-    client = FakeChatClient([Completion("not json", "stop", None, 7),
-                             Completion(VALID, "stop", 50, None)])
-    out = Enricher(client, AREAS).enrich(_base_events(tmp_path))
-    assert (out.input_tokens, out.output_tokens) == (50, 7)
 
 
 # --- long chats: split and merge ---

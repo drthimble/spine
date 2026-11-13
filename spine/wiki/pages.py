@@ -15,6 +15,7 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from spine.enrich.llm import LLMTally
 from spine.wiki.chatfile import (FrontMatterError, parse_front_matter, read_front_matter,
                                  rewrite_topics, split_labels)
 from spine.wiki.pagefile import (Link, PageContent, PageContext, PageData, PageDataError,
@@ -25,7 +26,7 @@ from spine.wiki.plan import (Action, PageRules, keep_promotable, labels_into, or
                              page_topics, plan_page, related, resolve_see_also, split_due, wanted)
 from spine.wiki.repo import write_file
 from spine.wiki.state import WikiState, read_state
-from spine.wiki.synth import LLMTally, PageError, PageWriter, SourceChat, Splitter
+from spine.wiki.synth import PageError, PageWriter, SourceChat, Splitter
 from spine.wiki.topics import ChatRecord, Rules, canonical, normalize_label
 
 # `force` for every generated page (`spine wiki regen --all`).

@@ -487,8 +487,8 @@ class WikiSink:
                        "pages_rebuilt": report.rebuilt, "pages_deleted": report.deleted,
                        "pages_failed": len({topic for topic, _ in report.failures}),
                        "splits": report.splits, "page_calls": tally.calls,
-                       "page_input_tokens": tally.input_tokens,
-                       "page_output_tokens": tally.output_tokens, "committed": committed,
+                       "page_input_tokens": tally.input_tokens or 0,
+                       "page_output_tokens": tally.output_tokens or 0, "committed": committed,
                        "page_failures": [f"{topic}: {reason}"
                                          for topic, reason in report.failures]}
             return self._published(details, message)

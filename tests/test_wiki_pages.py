@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from spine.enrich.llm import Completion
+from spine.enrich.llm import Completion, LLMTally
 from spine.wiki.chatfile import parse_front_matter
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, PageContent, data_path, load_page_template,
                                  page_path, parse_page_data, template_headings, validate_page)
@@ -15,7 +15,7 @@ from spine.wiki.pages import ALL, PageStatus, update_pages
 from spine.wiki.plan import PageRules
 from spine.wiki.report import render_index
 from spine.wiki.state import read_state
-from spine.wiki.synth import LLMTally, PageWriter, Splitter
+from spine.wiki.synth import PageWriter, Splitter
 from spine.wiki.topics import Rules
 
 TODAY = "2026-03-01"

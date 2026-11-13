@@ -77,7 +77,7 @@ under `sinks.<name>.finish` (with the failures as `page_failures`):
   pages written in it, `pages_deleted` the pages of topics that lost their page, `pages_failed`
   the pages that failed and `splits` the pages split into subpages.
 - `page_calls`, `page_input_tokens` and `page_output_tokens` are what the pages cost (repair
-  rounds included).
+  rounds included); the token counts are 0 when the endpoint reports no usage.
 - With a forge, `pushed`, `pull_request` and `fallback` say how the run was published, and
   `push_retries` how often a push was tried again after another one came first (see
   [Publishing](#publishing-mode-and-the-fallback)).

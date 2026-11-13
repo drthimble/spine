@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from spine.enrich.llm import FakeChatClient
+from spine.enrich.llm import Completion, FakeChatClient
 from spine.enrich.schema import ENRICH_VERSION
 from spine.enrich.store import EnrichStore
 from spine.ingest import ingest_path
@@ -492,6 +492,17 @@ def test_sync_writes_pages_index_year_lists_schema_files_and_commits(wiki):
     assert committed_files(wiki.repo) == sorted([path, page, data_path(topic), *DERIVED])
     assert git(wiki.repo, "status", "--porcelain").stdout == ""
     assert wiki.today_calls == 1                      # the date of the run, asked once
+
+
+def test_page_tokens_are_zero_when_the_endpoint_reports_no_usage(wiki):
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/perplexity-export", title="Perplexity export")
+    topic, ref = "ai/perplexity-export", wiki.ref(doc)
+    wiki.use(FakeChatClient([Completion(page_reply(topic, ref), "stop", None, None)]),
+             rules=PROMOTE)
+    details = wiki.runner.sync().finish_details
+    assert (details["page_calls"], details["page_input_tokens"],
+            details["page_output_tokens"]) == (1, 0, 0)
 
 
 def test_second_sync_without_changes_calls_no_llm_and_commits_nothing(wiki):

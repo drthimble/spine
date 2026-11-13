@@ -6,6 +6,7 @@ from __future__ import annotations
 import re
 
 from spine.enrich.areas import AreaList
+from spine.enrich.llm import strict_object
 from spine.enrich.vocabulary import Vocabulary
 
 # Covers what the code decides: the schema (response_format), the message layout (user message,
@@ -114,13 +115,13 @@ def response_format(areas: AreaList) -> dict:
         return string()
 
     def record(key):
-        return _object({field: field_schema(field) for field in _RECORDS[key]})
+        return strict_object({field: field_schema(field) for field in _RECORDS[key]})
 
-    schema = _object({
+    schema = strict_object({
         "title": string(),
         "areas": array({"type": "string", "enum": list(areas.names)}),
-        "topics": array(_object({"raw": string(),
-                                 "role": {"type": "string", "enum": list(_ROLES)}})),
+        "topics": array(strict_object({"raw": string(),
+                                       "role": {"type": "string", "enum": list(_ROLES)}})),
         "summary": string(),
         "decisions": array(record("decisions")),
         "state_changes": array(record("state_changes")),
@@ -130,11 +131,6 @@ def response_format(areas: AreaList) -> dict:
     })
     return {"type": "json_schema",
             "json_schema": {"name": "chat_enrichment", "strict": True, "schema": schema}}
-
-
-def _object(properties: dict) -> dict:
-    return {"type": "object", "properties": properties, "required": list(properties),
-            "additionalProperties": False}
 
 
 def _get(obj: dict, key: str, where: str | None = None):
