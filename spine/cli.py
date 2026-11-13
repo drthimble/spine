@@ -24,7 +24,8 @@ from spine.runlog import RunLog
 from spine.schema import NormalizationError
 from spine.sink import AUTHOR_PROVIDERS, CursorStore, SINK_BUILDERS, SinkDocument, SinkRunner
 from spine.sink.preconditions import EnrichmentCurrent, Precondition
-from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, ChatTemplateError, load_chat_template
+from spine.wiki.chatfile import (DEFAULT_CHAT_TEMPLATE, ChatFile, ChatTemplateError,
+                                 load_chat_template)
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, PageTemplateError, load_page_template,
                                  page_template_findings)
 from spine.wiki.repo import WikiRepoError, check_repo
@@ -729,14 +730,21 @@ def _list_approvals(args, runner: SinkRunner, log: EventLog, name: str) -> int:
 
 
 def _show_chat(args, runner: SinkRunner, log: EventLog, name: str) -> int:
-    """Exactly what the sink would get for the chat, item by item (one per branch). While the
-    chat waits for its enrichment ("deferred"), its tags are not known yet, and the tags line
-    says so."""
+    """Exactly what the sink would get for the chat, item by item (one per branch; the wiki's
+    one chat file as its text). While the chat waits for its enrichment ("deferred"), its tags
+    are not known yet, and the tags line says so; a chat file is made from the enrichment
+    alone, so it is not shown then: `(waiting for the enrichment: …)` instead, also when the
+    sink cannot render the chat without an enrichment (RuntimeError, WikiSink.render_chat)."""
     error = _chat_error("approvals", args.show, log)
     if error is not None:
         return _error(args, error)
     verdict, tags = runner.gate(args.show)
-    for i, item in enumerate(runner.documents(args.show, tags)):
+    try:
+        items = runner.documents(args.show, tags)
+    except RuntimeError as exc:
+        print(f"(waiting for the enrichment: {exc})")
+        return 0
+    for i, item in enumerate(items):
         if i:
             print()
         if isinstance(item, SinkDocument):
@@ -744,6 +752,13 @@ def _show_chat(args, runner: SinkRunner, log: EventLog, name: str) -> int:
                      else ", ".join(item.tags) or "(none)")
             print(f"=== {item.document_id} ===\ncontext: {item.context}\n"
                   f"timestamp: {item.timestamp}\ntags: {shown}\n\n{item.content}")
+        elif isinstance(item, ChatFile):
+            if verdict == "deferred":
+                # Made from the stored enrichment, which is stale: never its old summary.
+                print(f"(waiting for the enrichment: {item.chat_id}: the stored enrichment is "
+                      f"not current)")
+            else:
+                print(item.text, end="" if item.text.endswith("\n") else "\n")
         else:
             print(json.dumps(item, ensure_ascii=False, indent=2))
     return 0

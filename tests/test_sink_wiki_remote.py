@@ -809,3 +809,37 @@ def test_a_refused_token_names_its_source(wiki):
     assert message.startswith("git fetch failed: ")
     assert message.endswith(f" (check the token in {SOURCE})")
     assert TOKEN not in message
+
+
+def test_maintain_pages_false_pulls_and_publishes_only_chat_files(wiki):
+    """Review Focus 5 with a forge: the maintaining instance pushed its page, review.md,
+    mapping.toml and index; the instance with maintain_pages = false pulls them, commits only
+    its chat file and pushes it to main, and the maintained files on main stay as they were,
+    without an LLM call. The pull request route (on a protected main) works the same."""
+    maintained = {page_path("ai/x"): "maintained page\n", "_meta/review.md": "review\n",
+                  "_meta/mapping.toml": "# mapping\n", "README.md": "index\n"}
+    wiki.web_commit(maintained, "the maintaining instance")
+    llm = FakeChatClient([])
+    wiki.use(llm, rules=PROMOTE, maintain_pages=False)
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    summary = wiki.run()
+    assert summary.finish_error is None
+    assert summary.finish_details == {"chats_new": 1, "chats_rewritten": 0,
+                                      "chats_unchanged": 0, "committed": True, "pushed": "main"}
+    assert wiki.remote() == wiki.head()
+    assert commits(wiki.repo)[0] == "spine: 1 new, 0 rewritten chats"
+    assert committed_files(wiki.repo) == [wiki.path_of(doc)]
+    for path, text in maintained.items():
+        assert git(wiki.origin, "show", f"main:{path}").stdout == text
+
+    wiki.protect()
+    wiki.forge.rights = (True, False)
+    lora = wiki.ingest(LORA)
+    wiki.enrich(lora, "ai/y")
+    wiki.use(llm, rules=PROMOTE, maintain_pages=False)
+    details = wiki.run().finish_details
+    assert _published(details) == {"pull_request": "https://forge.invalid/o/wiki/pulls/1",
+                                   "fallback": True}
+    assert committed_files(wiki.repo) == [wiki.path_of(lora)]
+    assert llm.calls == []

@@ -865,3 +865,93 @@ def test_delete_with_an_unreadable_file_of_the_chat_fails(wiki):
     wiki.sink.delete([doc])
     assert not (wiki.repo / item.path).exists()
     assert other.read_text(encoding="utf-8") == "no front matter\n"
+
+
+# --- maintain_pages = false (M3b) --------------------------------------------------------------
+
+_CHATS_ONLY = "this wiki does not maintain pages (maintain_pages = false)"
+
+
+def test_maintain_pages_false_writes_only_chat_files(wiki):
+    """Review Focus 5: with maintain_pages = false finish commits the chat files and nothing
+    else: no page, no review.md, no mapping.toml, no index, year list or schema file, and no
+    LLM call, although the rules promote both topics. It reads no topics.toml (a broken one
+    fails nothing) and asks for no date."""
+    topics = wiki.repo / "_meta" / "topics.toml"
+    topics.parent.mkdir()
+    topics.write_text('[topics."ai/x"\n', encoding="utf-8")       # invalid TOML
+    base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
+    wiki.enrich(base, "ai/x")
+    wiki.enrich(lora, "ai/x", "ai/y")
+    llm = FakeChatClient([])
+    wiki.use(llm, rules=PROMOTE, maintain_pages=False)
+    summary = wiki.runner.sync()
+    assert (summary.n_items, summary.n_failed, summary.finish_error) == (2, 0, None)
+    assert summary.finish_details == {"chats_new": 2, "chats_rewritten": 0,
+                                      "chats_unchanged": 0, "committed": True}
+    paths = sorted([wiki.path_of(base), wiki.path_of(lora)])
+    assert sorted(wiki.files()) == sorted([*paths, "_meta/topics.toml"])
+    assert commits(wiki.repo) == ["spine: 2 new, 0 rewritten chats"]
+    assert committed_files(wiki.repo) == paths
+    assert (llm.calls, wiki.today_calls) == ([], 0)
+
+    # Delivered again: the files stay, nothing to commit.
+    summary = wiki.runner.replay()
+    assert summary.finish_details == {"chats_new": 0, "chats_rewritten": 0,
+                                      "chats_unchanged": 2, "committed": False}
+    assert len(commits(wiki.repo)) == 1 and llm.calls == []
+
+
+def test_maintain_pages_false_leaves_the_maintained_files_alone(wiki):
+    """Review Focus 5, next to a maintaining instance (here the same repo, first built with
+    maintain_pages = true): the chat grows and its file is rewritten; the page, now behind its
+    chat, review.md, mapping.toml, the index and the year list stay as the maintaining instance
+    wrote them, the commit holds the chat file only, and no LLM is called. The maintaining
+    instance then folds the grown chat into the page."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    ref, path = wiki.ref(doc), wiki.path_of(doc)
+    wiki.use(FakeChatClient([page_reply("ai/x", ref)]), rules=PROMOTE)
+    wiki.runner.sync()
+    before = wiki.files()
+    assert {page_path("ai/x"), *DERIVED} <= set(before)
+
+    llm = FakeChatClient([])
+    wiki.use(llm, rules=PROMOTE, maintain_pages=False)
+    assert wiki.ingest(GROW) is None
+    grown = wiki.enrich(doc, "ai/x", title="Grown")
+    summary = wiki.runner.sync()
+    assert summary.finish_details == {"chats_new": 0, "chats_rewritten": 1,
+                                      "chats_unchanged": 0, "committed": True}
+    after = wiki.files()
+    assert read_front_matter(after[path].decode("utf-8"))["content_fingerprint"] == grown.content_fp
+    del before[path], after[path]
+    assert after == before
+    assert commits(wiki.repo)[0] == "spine: 0 new, 1 rewritten chats"
+    assert committed_files(wiki.repo) == [path]
+    assert llm.calls == []
+
+    wiki.use(FakeChatClient([page_reply("ai/x", ref)]), rules=PROMOTE)
+    details = wiki.runner.sync().finish_details
+    assert (details["pages_folded"] + details["pages_rebuilt"], details["committed"]) == (1, True)
+    assert wiki.data("ai/x").sources == {ref: grown.content_fp}
+
+
+def test_regenerate_without_maintain_pages_is_an_error(wiki):
+    """regenerate and relabel are page work: with maintain_pages = false each is a ValueError
+    before anything is read, written or asked of the LLM."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.use(FakeChatClient([page_reply("ai/x", wiki.ref(doc))]), rules=PROMOTE)
+    wiki.runner.sync()
+    wiki.enrich(doc, "ai/y")                   # same content, new labels: relabel would act
+    before, head = wiki.files(), wiki.head()
+    llm = FakeChatClient([])
+    wiki.use(llm, rules=PROMOTE, maintain_pages=False)
+    for call in (lambda: wiki.sink.regenerate(None), lambda: wiki.sink.regenerate(["ai/x"]),
+                 wiki.sink.relabel):
+        with pytest.raises(ValueError) as exc:
+            call()
+        assert str(exc.value) == _CHATS_ONLY
+    assert (llm.calls, wiki.today_calls) == ([], 1)   # the date of the first run only
+    assert (wiki.files(), wiki.head()) == (before, head)

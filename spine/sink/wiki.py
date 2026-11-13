@@ -5,7 +5,9 @@ the LLM), writes the index, the year lists, `_meta/mapping.toml`, `_meta/review.
 and `wiki-schema.toml`, and commits once. `regenerate` rebuilds pages on request, `relabel` gives
 the chat files the labels of their enrichment, and `delete` removes a chat's file. With a forge
 (§5.5.4), `pull` brings its branch in before a run and every commit is published to it, pushed
-or as a pull request (spine/wiki/remote.py, spine/wiki/forge.py).
+or as a pull request (spine/wiki/remote.py, spine/wiki/forge.py). With `maintain_pages` false
+the sink writes and commits the chat files only: the pages and the derived files are another
+instance's.
 
 spine.sink does not import this module (spine.enrich imports spine.sink, and this module imports
 spine.wiki, which imports spine.enrich): import it as `spine.sink.wiki`. From spine.enrich it
@@ -80,7 +82,12 @@ class WikiSink:
     `token_source` ("token_env NAME" or "token_file PATH") names it in messages; neither is ever
     part of one. The sources on the pages and the unreadable chat files in review.md link the
     forge's editor, the pages written in review.md their history, always on `branch` (also with
-    "pr_only"). Without a forge the wiki is local: no fetch, no push, no forge links."""
+    "pr_only"). Without a forge the wiki is local: no fetch, no push, no forge links.
+
+    With `maintain_pages` false another instance maintains the pages: `finish` commits the chat
+    files and publishes, and touches nothing else (no topics.toml read, no page, derived file or
+    LLM call); `regenerate` and `relabel` are a ValueError. `upsert` still keeps the labels a
+    split gave a chat file, from the state that instance commits."""
     requires = frozenset({"summary", "topics"})
 
     def __init__(self, repo: str | Path, *,
@@ -94,7 +101,7 @@ class WikiSink:
                  progress: Callable[[str], None] | None = None,
                  forge: Forge | None = None, token: str | None = None,
                  token_source: str = "", branch: str = "main", mode: str = "direct_write",
-                 name: str = "wiki") -> None:
+                 name: str = "wiki", maintain_pages: bool = True) -> None:
         if mode not in _MODES:
             raise ValueError(f'mode must be "direct_write" or "pr_only", not {mode!r}')
         if mode == "pr_only" and forge is None:
@@ -127,6 +134,7 @@ class WikiSink:
         self._branch = branch
         self._mode = mode
         self._name = name
+        self._maintain_pages = maintain_pages
         # (edit_url, history_url) of a path on `branch`, as pages and review.md link it.
         self._links = None if forge is None else (
             partial(forge.edit_url, branch), partial(forge.history_url, branch))
@@ -253,15 +261,18 @@ class WikiSink:
         raises here, before anything is written), run the page step, write the derived files
         (each atomically and only when it changes), commit the wiki paths if anything changed,
         and publish (with a forge). Returns the counts of this run and of the wiki and what
-        publish returned (see _finish). The per-run state (chat counts, the date, the topics of
-        labels) starts again after every finish, failed or not."""
+        publish returned (see _finish). With maintain_pages false it checks the repo, commits and
+        publishes, nothing else (see _commit_chats). The per-run state (chat counts, the date,
+        the topics of labels) starts again after every finish, failed or not."""
         return self._finish(())
 
     def regenerate(self, topics: Sequence[str] | None) -> dict:
         """Rebuild the pages of `topics` from all their chats (None: every generated page), then
         finish the run as `finish` does. Each topic is normalised like a label and follows
         topics.toml (canonical). Raises ValueError, before any LLM call or write, on a topic
-        without a page and on one whose page is the user's own (pages.is_own_page)."""
+        without a page, on one whose page is the user's own (pages.is_own_page), and with
+        maintain_pages false."""
+        self._require_pages()
         if topics is None:
             return self._finish(ALL)
         if isinstance(topics, str):
@@ -287,7 +298,9 @@ class WikiSink:
     def relabel(self) -> dict:
         """Give every chat file the labels of its current enrichment, splits kept (relabel_chats;
         only the `topics` line changes), then finish the run as `finish` does. The result has
-        the counts of finish and `relabeled`, `relabel_unchanged` and `relabel_skipped`."""
+        the counts of finish and `relabeled`, `relabel_unchanged` and `relabel_skipped`. Raises
+        ValueError with maintain_pages false, before anything is read or written."""
+        self._require_pages()
         try:
             root = check_repo(self.repo)
             state = read_state(root, self.rules, self._day())
@@ -348,9 +361,13 @@ class WikiSink:
         exist after the run, `pages_failed` the pages that failed (each once). Then come the
         values of publish (titled `spine: wiki update`, the commit message as its body; none
         without a forge or with nothing to publish), or `publish_error`, the message of its
-        WikiRepoError: a failed publish keeps the counts and is retried by the next run."""
+        WikiRepoError: a failed publish keeps the counts and is retried by the next run. With
+        maintain_pages false the details are the chat counts of the run and `committed`, then
+        publish's (see _commit_chats)."""
         try:
             root = check_repo(self.repo)
+            if not self._maintain_pages:
+                return self._commit_chats(root)
             today = self._day()
             state = read_state(root, self.rules, today)
             report, state = update_pages(
@@ -381,15 +398,38 @@ class WikiSink:
                        "page_output_tokens": tally.output_tokens, "committed": committed,
                        "page_failures": [f"{topic}: {reason}"
                                          for topic, reason in report.failures]}
-            # Always, also without a new commit: a run publishes what an earlier one could not.
-            # A failure is reported, not raised, so the counts of the run stay.
-            try:
-                details.update(self.publish(_UPDATE_TITLE, message))
-            except WikiRepoError as exc:
-                details["publish_error"] = str(exc)
-            return details
+            return self._published(details, message)
         finally:
             self._reset()
+
+    def _commit_chats(self, root: Path) -> dict:
+        """The end of a run with maintain_pages false: commit the wiki paths (commit_all; in
+        effect the chat files of the run, since the pages and derived files come in committed
+        from the maintaining instance) and publish as _finish does. No state is read (no
+        topics.toml, no date), nothing else written, no LLM called."""
+        new, rewritten = self._counts["new"], self._counts["rewritten"]
+        message = f"spine: {new} new, {rewritten} rewritten chats"
+        details = {"chats_new": new, "chats_rewritten": rewritten,
+                   "chats_unchanged": self._counts["unchanged"],
+                   "committed": commit_all(root, message)}
+        return self._published(details, message)
+
+    def _published(self, details: dict, message: str) -> dict:
+        """`details` with the values of publish (the commit `message` as its body), or
+        `publish_error`. Always, also without a new commit: a run publishes what an earlier one
+        could not. A failure is reported, not raised, so the counts of the run stay."""
+        try:
+            details.update(self.publish(_UPDATE_TITLE, message))
+        except WikiRepoError as exc:
+            details["publish_error"] = str(exc)
+        return details
+
+    def _require_pages(self) -> None:
+        """Page work (regenerate, relabel) needs maintain_pages: a ValueError without it. The
+        per-run state starts again, as after a failed finish."""
+        if not self._maintain_pages:
+            self._reset()
+            raise ValueError("this wiki does not maintain pages (maintain_pages = false)")
 
     def _write_derived(self, root: Path, state: WikiState, report: PagesReport) -> None:
         """mapping.toml, the index, the year lists, review.md and the schema files, from the

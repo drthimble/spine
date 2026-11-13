@@ -566,13 +566,17 @@ def test_second_wiki_sink_is_an_error(tmp_path):
             == "[[sink]] 'team': only one wiki sink until team wikis (project 2); already 'own'")
 
 
-def test_manual_wiki_is_an_error(tmp_path):
-    text = '[[sink]]\nname = "own"\nprovider = "wiki"\nrepo = "a"\napproval = "manual"\n'
-    assert (_config_error(tmp_path, text)
-            == '[[sink]] \'own\': approval = "manual" for a wiki comes with team wikis '
-               '(project 2)')
-    # approval = "auto" is the default and fine.
-    assert load_config(_write(tmp_path, text.replace("manual", "auto"))).sinks["own"].repo
+def test_manual_wiki_is_allowed(tmp_path):
+    """approval is a switch of every wiki: "manual" puts the approval gate in front of it, as in
+    front of any sink. A wiki has no bank, so it shares none with a manual sink."""
+    text = ('[[sink]]\nname = "own"\nprovider = "wiki"\nrepo = "a"\napproval = "manual"\n'
+            '[[sink]]\nname = "team"\nprovider = "hindsight"\nbank = "team"\n'
+            'approval = "manual"\n')
+    sinks = load_config(_write(tmp_path, text)).sinks
+    assert (sinks["own"].approval, sinks["own"].repo) == ("manual", str(tmp_path.resolve() / "a"))
+    assert sinks["team"].approval == "manual"
+    assert load_config(_write(tmp_path, text.replace("manual", "auto"))).sinks["own"].approval \
+        == "auto"
 
 
 # --- [enrich]: the LLM enrichment block ---

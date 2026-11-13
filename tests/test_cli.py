@@ -1768,6 +1768,63 @@ def test_cli_sync_prints_page_failed_and_returns_2(tmp_path, monkeypatch, capsys
 
 
 @_needs_git
+def test_cli_manual_wiki_waits_for_approval_and_shows_the_chat_file(tmp_path, monkeypatch,
+                                                                     capsys):
+    """approval = "manual" puts the approval gate of every sink in front of the wiki: sync
+    holds the chat back, `spine approvals --show` prints exactly the chat file the wiki gets,
+    and the sync after `spine approve` writes it. A chat that waits for its enrichment shows
+    that instead of a chat file, without one at all and with a stale one (never its old
+    summary); approvals and --show write nothing into the wiki and call no LLM."""
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+    from tests.wiki_helpers import commits
+    db, doc, repo, cfg = _wiki_setup(tmp_path, wiki_keys='approval = "manual"\n')
+    llm = _LLM(monkeypatch)
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert ("new_events=4 conversations=1 items=0 deferred=0 excluded=0 failed=0 unapproved=1"
+            in out)
+    assert "  1 conversation(s) await approval: spine approvals --sink wiki" in out
+    assert not (repo / "chats").exists()
+    before = commits(repo)
+
+    assert main(["approvals", "--sink", "wiki", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith(f"{doc}  perplexity  ") and out[0].split("  ")[4] == "new"
+    assert out[1:] == ["1 open for wiki"]
+    assert main(["approvals", "--sink", "wiki", "--show", doc, "--config", str(cfg)]) == 0
+    shown = capsys.readouterr().out
+    assert shown.startswith(f'---\ntype: "chat"\nchat_id: "{doc}"\n')
+    assert main(["approve", doc, "--sink", "wiki", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "next sync delivers 1 chat(s) to wiki"
+    assert commits(repo) == before
+
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert ("new_events=0 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0"
+            in capsys.readouterr().out.splitlines())
+    (path,) = (repo / "chats" / "2026").glob("perplexity-*.md")
+    assert path.read_text(encoding="utf-8") == shown
+
+    # Waiting for the enrichment: LORA has none, BASE grew past its enrichment.
+    log = EventLog(db)
+    try:
+        ingest_path(LORA, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+        (lora,) = set(log.document_ids()) - {doc}
+        ingest_path(FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md",
+                    source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    finally:
+        log.close()
+    before = commits(repo)
+    for chat, why in ((lora, "no enrichment to write"),
+                      (doc, "the stored enrichment is not current")):
+        assert main(["approvals", "--sink", "wiki", "--show", chat, "--config", str(cfg)]) == 0
+        assert capsys.readouterr().out == f"(waiting for the enrichment: {chat}: {why})\n"
+    assert commits(repo) == before and path.read_text(encoding="utf-8") == shown
+    assert [client.calls for client in llm.clients] == [[]] * len(llm.clients)
+
+
+@_needs_git
 def test_cli_wiki_regen_all_and_one_topic(tmp_path, monkeypatch, capsys):
     """`spine wiki regen --all` rebuilds every generated page, `spine wiki regen TOPIC` the page
     of one topic (normalised like a label); each prints the progress and the finish line like

@@ -204,9 +204,6 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
             paths[key] = _anchor(v, config_dir)
     wiki_rules = _parse_wiki_rules(name, s)
     page_rules = _parse_page_rules(name, s)
-    if s.get("provider") == "wiki" and approval == "manual":
-        raise ConfigError(f'[[sink]] {name!r}: approval = "manual" for a wiki comes with team '
-                          f'wikis (project 2)')
     return SinkConfig(name=name, provider=s.get("provider"), base_url=s.get("base_url"),
                       bank=s.get("bank"), api_key=s.get("api_key"),
                       async_sources=tuple(async_sources),
@@ -263,8 +260,8 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
 def load_config(path) -> Config:
     """Parse + validate a spine.toml. Raises ConfigError on a missing file, malformed TOML,
     an unknown key in any table, an incomplete [[knowledge]] entry, an unknown format, a
-    mistyped [[sink]] key, a sink with approval = "manual" sharing its provider + bank, a wiki
-    sink with approval = "manual" or a second one, or an incomplete or mistyped [enrich] table
+    mistyped [[sink]] key, a sink with approval = "manual" sharing its provider + bank, a second
+    wiki sink, or an incomplete or mistyped [enrich] table
     (the area list, the wiki repo and its files are not read here). No CLI/IO side effects beyond
     reading the file. Empty/absent sections are legal: db, [[sink]], and [[knowledge]] are all
     optional here (the CLI decides what a given command actually requires)."""
