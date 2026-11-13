@@ -9,14 +9,13 @@ from pathlib import Path
 
 import pytest
 
-import spine.sink.wiki as wiki_module
-from spine.config import SinkConfig
+import spine.wiki.publish as publish_module
 from spine.delete import delete_document
 from spine.enrich.llm import FakeChatClient
-from spine.sink import SINK_BUILDERS, ResolvedSink
 from spine.sink.wiki import WikiSink
 from spine.wiki.forge import ForgeError
 from spine.wiki.pagefile import page_path, validate_page
+from spine.wiki.publish import Publisher
 from spine.wiki.remote import Pushed
 from spine.wiki.repo import WikiRepoError
 from tests import test_wiki_remote
@@ -56,8 +55,16 @@ class _Forged(_Wiki):
         git(self.web, "remote", "add", "origin", str(self.origin))
 
     def use(self, client=None, **kw) -> None:
-        super().use(client, **{"forge": self.forge, "token": TOKEN, "token_source": SOURCE,
-                               **kw})
+        """The sink built anew: the Publisher's keywords among `kw` build its Publisher on
+        `forge` (the fake forge unless given; None: no Publisher), with `token` TOKEN and
+        `token_source` SOURCE unless given; the rest go to the WikiSink."""
+        keys = ("forge", "token", "token_source", "branch", "mode", "name", "push_attempts")
+        publishing = {key: value for key, value in kw.items() if key in keys}
+        rest = {key: value for key, value in kw.items() if key not in keys}
+        forge = publishing.pop("forge", self.forge)
+        publisher = None if forge is None else Publisher(
+            self.repo, forge, **{"token": TOKEN, "token_source": SOURCE, **publishing})
+        super().use(client, publisher=publisher, **rest)
 
     def run(self):
         """What the CLI does for a wiki sync: pull, then the runner (its finish publishes)."""
@@ -159,14 +166,14 @@ def _race(monkeypatch, wiki, *edits: dict) -> list[dict]:
     main gets the next of `edits` (files, as web_commit takes them). Returns the edits not used
     yet (the list shrinks as they are)."""
     pending = list(edits)
-    real_push = wiki_module.push
+    real_push = publish_module.push
 
     def racing_push(repo, ref, token, **kwargs):
         if ref == "main" and pending:
             wiki.web_commit(pending.pop(0), "another instance")
         return real_push(repo, ref, token, **kwargs)
 
-    monkeypatch.setattr(wiki_module, "push", racing_push)
+    monkeypatch.setattr(publish_module, "push", racing_push)
     return pending
 
 
@@ -206,14 +213,11 @@ def test_unknown_mode_is_an_error(wiki):
     with pytest.raises(ValueError) as exc:
         wiki.use(mode="push_only")
     assert str(exc.value) == 'mode must be "direct_write" or "pr_only", not \'push_only\''
-    with pytest.raises(ValueError) as exc:
-        wiki.use(forge=None, mode="pr_only")
-    assert str(exc.value) == 'mode "pr_only" needs a forge'
 
 
 def test_pull_needs_origin_and_the_configured_branch(wiki, tmp_path):
     missing = WikiSink(tmp_path / "missing", enrichment_of=lambda document_id: None,
-                       forge=FakeForge())
+                       publisher=Publisher(tmp_path / "missing", FakeForge()))
     with pytest.raises(WikiRepoError) as exc:
         missing.pull()                                # check_repo first
     assert "does not exist" in str(exc.value)
@@ -581,13 +585,9 @@ def test_a_push_behind_origin_merges_and_pushes_again(wiki, monkeypatch):
 def test_push_attempts_bounds_the_loop(wiki, monkeypatch):
     """origin moves on before every push: the run gives up after push_attempts pushes in all (3
     by default) with git's report of the last one, having merged what came before each retry.
-    A push_attempts below 1 is a ValueError; the CLI's builder hands it to the sink."""
+    A push_attempts below 1 is a ValueError."""
     with pytest.raises(ValueError) as exc:
         wiki.use(push_attempts=0)
-    assert str(exc.value) == "push_attempts must be at least 1, not 0"
-    with pytest.raises(ValueError) as exc:
-        SINK_BUILDERS["wiki"](ResolvedSink(SinkConfig(name="wiki", provider="wiki",
-                                                      repo=str(wiki.repo), push_attempts=0)), {})
     assert str(exc.value) == "push_attempts must be at least 1, not 0"
 
     _base(wiki)
@@ -1064,7 +1064,7 @@ def test_auth_failures_name_the_token_source(wiki, monkeypatch):
                 "fatal: could not read Username for 'https://forge.invalid': terminal prompts "
                 "disabled"]
     for message in messages:
-        monkeypatch.setattr(wiki_module, "fetch", _failing_fetch(message))
+        monkeypatch.setattr(publish_module, "fetch", _failing_fetch(message))
         with pytest.raises(WikiRepoError) as exc:
             wiki.sink.pull()
         assert str(exc.value) == f"git fetch failed: {message} (check the token in {SOURCE})"
@@ -1075,7 +1075,7 @@ def test_auth_failures_name_the_token_source(wiki, monkeypatch):
     # Other failures, and 401/403 as digits of a path or a commit, get no hint.
     for message in ("fatal: '/tmp/pytest-403/origin.git' does not appear to be a git repository",
                     "fatal: bad object a401b2c"):
-        monkeypatch.setattr(wiki_module, "fetch", _failing_fetch(message))
+        monkeypatch.setattr(publish_module, "fetch", _failing_fetch(message))
         with pytest.raises(WikiRepoError) as exc:
             wiki.sink.pull()
         assert str(exc.value) == f"git fetch failed: {message}"
@@ -1087,7 +1087,7 @@ def test_auth_failures_name_the_token_source(wiki, monkeypatch):
     wiki.enrich(doc, "ai/x")
     wiki.run()
     refused = "fatal: Authentication failed for 'https://forge.invalid/o/wiki.git/'"
-    monkeypatch.setattr(wiki_module, "push", lambda *args, **kw: Pushed(False, refused))
+    monkeypatch.setattr(publish_module, "push", lambda *args, **kw: Pushed(False, refused))
     (wiki.repo / "notes").mkdir()
     (wiki.repo / "notes" / "news.md").write_text("news\n", encoding="utf-8")
     git(wiki.repo, "add", "notes/news.md")

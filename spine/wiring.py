@@ -222,10 +222,10 @@ def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None
     git work tree (never a folder inside another repo, where its commit would land); with a
     forge, its token is read (token_env or token_file: a missing, empty or unreadable source
     names itself, never the token) and the forge built (FORGES[forge](web_url, token)). Returns
-    (the WikiSink keywords for them, None): {} without a forge, else the forge, the token and
-    its source (`forge`, `token`, `token_source`); or (None, the error message, not yet
-    printed). Deleting never reads the home wiki, so its repo is checked by _prepare_wiki alone.
-    No template, prompt or LLM, nothing on the network."""
+    (the Publisher's keywords, None): {} without a forge, else the forge, the token and its
+    source (`forge`, `token`, `token_source`); or (None, the error message, not yet printed).
+    Deleting never reads the home wiki, so its repo is checked by _prepare_wiki alone. No
+    template, prompt or LLM, nothing on the network."""
     c = resolved.config
     try:
         check_repo(c.repo)
@@ -253,22 +253,23 @@ def maintains_pages(sink: SinkConfig) -> bool:
 
 def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
                   enrich_store: EnrichStore) -> tuple[dict | None, str | None]:
-    """Check a resolved wiki sink before it is built and return (the WikiSink keywords its
-    builder takes besides the resolved sink, None), or (None, the error message, not yet
-    printed): the repo and the forge as _prepare_wiki_forge checks them (its keywords); for
-    another wiki than the home wiki, the home wiki's repo (it copies its chat files from there:
-    a repo check_repo refuses is `sink '<name>': the home wiki '<home>': <reason>`); for the
-    home wiki, the chat template (`chat_template`; another wiki has none) and, with
-    maintain_pages (maintains_pages), the page template, the page prompt and the split prompt
-    (`page_template`, `page_prompt`, `split_prompt`; each configured or shipped) readable and
-    valid, the page template also in the structure of the page it renders
-    (page_template_findings, on an empty page); the chat files come from the stored enrichments
-    (`enrichment_of`). With maintain_pages and [enrich] (`enrich`), its provider must be known:
-    the pages are written through its LLM (`client`), in its `language` and with its token
-    estimate (`chars_per_token`); without [enrich] the wiki gets no client (sync then skips it:
-    it needs the enrichment). Without maintain_pages the page template, the prompts and the LLM
-    are left alone: another instance writes the pages. A progress line is printed per page fold
-    or rebuild and per split check (`progress`)."""
+    """Check a resolved wiki sink before it is built and return (the keywords its builder takes
+    besides the resolved sink, None), or (None, the error message, not yet printed): the repo
+    and the forge as _prepare_wiki_forge checks them (its keywords, which build the Publisher;
+    every other one is a WikiSink keyword); for another wiki than the home wiki, the home
+    wiki's repo (it copies its chat files from there: a repo check_repo refuses is
+    `sink '<name>': the home wiki '<home>': <reason>`); for the home wiki, the chat template
+    (`chat_template`; another wiki has none) and, with maintain_pages (maintains_pages), the
+    page template, the page prompt and the split prompt (`page_template`, `page_prompt`,
+    `split_prompt`; each configured or shipped) readable and valid, the page template also in
+    the structure of the page it renders (page_template_findings, on an empty page); the chat
+    files come from the stored enrichments (`enrichment_of`). With maintain_pages and [enrich]
+    (`enrich`), its provider must be known: the pages are written through its LLM (`client`),
+    in its `language` and with its token estimate (`chars_per_token`); without [enrich] the
+    wiki gets no client (sync then skips it: it needs the enrichment). Without maintain_pages
+    the page template, the prompts and the LLM are left alone: another instance writes the
+    pages. A progress line is printed per page fold or rebuild and per split check
+    (`progress`)."""
     prepared, error = _prepare_wiki_forge(resolved)
     if error is not None:
         return None, error

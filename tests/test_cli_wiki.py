@@ -1276,7 +1276,7 @@ def test_sync_copies_into_the_team_wiki_with_author(tmp_path, monkeypatch, capsy
     """The team wiki's chat file is the home wiki's, a hand edit included, with the instance's
     author (with_author) and under the same name: a copy, not rendered from the SSOT. The home
     wiki, without with_author, has no author line. The CLI hands the home wiki's working copy to
-    the team wiki only, and the default push_attempts (3) to both."""
+    the team wiki only, and a Publisher to neither (no forge)."""
     from spine.wiki.chatfile import set_author
     db, doc, own, team, cfg = _two_wikis(tmp_path)
     llm = _LLM(monkeypatch)
@@ -1291,15 +1291,15 @@ def test_sync_copies_into_the_team_wiki_with_author(tmp_path, monkeypatch, capsy
     assert _text(copy) == set_author(edited, _AUTHOR)
     assert copy.relative_to(team) == home_file.relative_to(own)
     assert built["own"].home is None and built["team"].home.resolve() == own.resolve()
-    assert built["own"]._push_attempts == built["team"]._push_attempts == 3
+    assert built["own"].publisher is None and built["team"].publisher is None
     assert all(client.calls == [] for client in llm.clients)
 
 
 @_needs_git
 def test_push_attempts_reaches_each_wiki(tmp_path, monkeypatch, capsys):
-    """push_attempts of a wiki's [[sink]] reaches its WikiSink; another wiki built after it in
-    the same run gets its own (the default 3), never the one before it, nor its forge, and the
-    home wiki gets no home."""
+    """push_attempts of a wiki's [[sink]] reaches its Publisher; another wiki built after it in
+    the same run, without a forge, gets no Publisher (neither the push_attempts before it nor
+    its forge), and the home wiki gets no home."""
     from tests.wiki_helpers import init_repo
     w = _ForgeWiki(tmp_path, monkeypatch, sinks='[[sink]]\nname = "team"\nprovider = "wiki"\n'
                                                 'repo = "team"\n',
@@ -1307,9 +1307,9 @@ def test_push_attempts_reaches_each_wiki(tmp_path, monkeypatch, capsys):
     init_repo(tmp_path / "team")
     built = _capture_builds(monkeypatch)
     assert main(["sync", "--config", str(w.cfg)]) == 0
-    assert (built["wiki"]._push_attempts, built["team"]._push_attempts) == (5, 3)
+    assert built["wiki"].publisher._push_attempts == 5
     assert built["wiki"].home is None and built["team"].home.resolve() == w.repo.resolve()
-    assert built["wiki"]._forge is not None and built["team"]._forge is None
+    assert built["team"].publisher is None
 
 
 @_needs_git
@@ -1580,6 +1580,27 @@ def test_delete_with_sink_builds_only_the_sinks_it_targets(tmp_path, monkeypatch
     assert list(built) == ["team"]
     assert capsys.readouterr().out.splitlines()[-1] == (
         "not touched: own — re-run without --sink to delete there too")
+
+
+@_needs_git
+def test_delete_publishes_only_from_the_wiki_with_a_forge(tmp_path, monkeypatch, capsys):
+    """`spine delete` with the home wiki on a forge and a team wiki without one: only the wiki
+    with the forge gets a Publisher and publishes its deletion; the team wiki deletes and commits
+    locally."""
+    from tests.wiki_helpers import commits, init_repo
+    w = _ForgeWiki(tmp_path, monkeypatch, sinks='[[sink]]\nname = "team"\nprovider = "wiki"\n'
+                                                'repo = "team"\n', wiki_keys="home = true\n")
+    team = init_repo(tmp_path / "team")
+    assert main(["sync", "--config", str(w.cfg)]) == 0
+    assert list(_chat_files(team)) == [w.doc]
+    built = _capture_builds(monkeypatch)
+    capsys.readouterr()
+    assert main(["delete", w.doc, "--yes", "--config", str(w.cfg)]) == 0
+    assert built["wiki"].publisher is not None and built["team"].publisher is None
+    for repo in (w.repo, team):
+        assert commits(repo)[0] == "spine: delete 1 chat file(s)"
+    assert w.remote() == w.head()
+    assert capsys.readouterr().out.splitlines()[-2:] == ["  team: deleted", "  wiki: deleted"]
 
 
 @_needs_git

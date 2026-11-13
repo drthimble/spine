@@ -11,6 +11,7 @@ from spine.sink.radar import RadarSink
 from spine.sink.runner import SinkRunner
 from spine.sink.wiki import WikiSink
 from spine.wiki.plan import PageRules
+from spine.wiki.publish import Publisher
 from spine.wiki.topics import Rules
 
 
@@ -49,26 +50,33 @@ def _build_radar(resolved: ResolvedSink, prepared: dict) -> RadarSink:
 
 def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
     """The WikiSink of a resolved wiki [[sink]]: from its config the repo, the thresholds
-    `wiki_rules` and `page_rules`, the sink's name and, where given, `branch`, `mode`,
-    `maintain_pages` and `push_attempts`; the home wiki's working copy (`resolved.home`'s repo:
-    another wiki copies from it; None for the home wiki) and the author of a `with_author` wiki;
-    the rest from `prepared`, the WikiSink keywords wiring._prepare_wiki returns
-    (wiring._prepare_wiki_forge for `spine delete`): the forge with its token, the enrichment
-    lookup, the checked templates and prompts, the LLM client with its language and token
-    estimate, the progress callback. A keyword it lacks keeps the sink's default (no enrichment:
-    _no_enrichment)."""
+    `wiki_rules` and `page_rules` and, where given, `maintain_pages`; the home wiki's working
+    copy (`resolved.home`'s repo: another wiki copies from it; None for the home wiki) and the
+    author of a `with_author` wiki; the rest from `prepared`, what wiring._prepare_wiki returns
+    (wiring._prepare_wiki_forge for `spine delete`). Its `forge`, `token` and `token_source`
+    (a wiki with a forge only) build the Publisher, with the sink's name and, where given,
+    `branch`, `mode` and `push_attempts` from the config; without a forge the wiki has none.
+    Every other key is a WikiSink keyword: the enrichment lookup, the checked templates and
+    prompts, the LLM client with its language and token estimate, the progress callback. A
+    keyword it lacks keeps the default (no enrichment: _no_enrichment)."""
     c = resolved.config
+    keywords = {"enrichment_of": _no_enrichment} | prepared
+    publisher = None
+    if "forge" in keywords:
+        publisher = Publisher(c.repo, keywords.pop("forge"), token=keywords.pop("token"),
+                              token_source=keywords.pop("token_source"), name=c.name,
+                              **_given(branch=c.branch, mode=c.mode,
+                                       push_attempts=c.push_attempts))
     return WikiSink(c.repo, rules=Rules(**c.wiki_rules), page_rules=PageRules(**c.page_rules),
-                    name=c.name, home=resolved.home.repo if resolved.home is not None else None,
-                    author=resolved.author,
-                    **_given(branch=c.branch, mode=c.mode, maintain_pages=c.maintain_pages,
-                             push_attempts=c.push_attempts),
-                    **({"enrichment_of": _no_enrichment} | prepared))
+                    publisher=publisher,
+                    home=resolved.home.repo if resolved.home is not None else None,
+                    author=resolved.author, **_given(maintain_pages=c.maintain_pages),
+                    **keywords)
 
 
 # Provider registry (analog of normalizer.NORMALIZERS). Maps a provider name (a [[sink]]'s
 # `provider`, or --provider) to a builder that constructs a Sink from the resolved sink and what
-# the CLI prepared for it (`prepared`: the wiki's keywords from wiring._prepare_wiki, {} for every
+# the CLI prepared for it (`prepared`: what wiring._prepare_wiki returns for a wiki, {} for every
 # other provider). Add new providers here + the keys they take in spine.config.SINK_PROVIDER_KEYS.
 SINK_BUILDERS = {
     "hindsight": _build_hindsight,

@@ -11,8 +11,9 @@ import threading
 import pytest
 
 from spine.wiki import remote
-from spine.wiki.remote import (Pushed, auth_env, behind, check_origin, commit_pending, differs,
-                               fetch, has_origin, head_commit, merge_remote, push, remote_commit)
+from spine.wiki.remote import (Pushed, auth_env, auth_refused, behind, check_origin,
+                               commit_pending, differs, fetch, has_origin, head_commit,
+                               merge_remote, push, remote_commit)
 from spine.wiki.repo import WikiRepoError, _run
 from tests.wiki_helpers import commits, committed_files, git, init_repo
 
@@ -766,6 +767,18 @@ def test_remote_rejected_is_not_behind():
         assert behind(Pushed(ok=False, stderr=report)) is False
     assert behind(Pushed(ok=False, stderr=f"{to}\n ! [rejected]        HEAD -> main "
                                           f"(fetch first)\n{failed}")) is True
+
+
+@pytest.mark.parametrize("message, refused", [
+    ("fatal: unable to access 'https://h/o/r.git/': The requested URL returned error: 403", True),
+    ("remote: HTTP 401\nfatal: Authentication failed for 'https://h/o/r.git/'", True),
+    ("fatal: could not read Username for 'https://h': terminal prompts disabled", True),
+    ("error: failed to push some refs to '/tmp/pytest-403/o/wiki.git'", False),
+    ("fatal: '/tmp/pytest-403' does not appear to be a git repository", False),
+    ("! [remote rejected] main -> main (pre-receive hook declined) 4031abc", False),
+])
+def test_auth_refused_reads_a_status_of_its_own(message, refused):
+    assert auth_refused(message) is refused
 
 
 def test_differs_compares_trees_not_commits(tmp_path):

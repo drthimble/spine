@@ -258,33 +258,37 @@ and `relabel()` (`spine wiki relabel`) end with the same `finish`; `delete` remo
 file. Its cursor namespace is the repo's resolved path.
 
 With a **forge** (see [A forge](wiki.md#a-forge-forgejo)) the repo is a clone of the forge's
-repo. `pull()` commits what an aborted run left, checks that `origin` is the repository
-`web_url` names (owner/repo, not the host), fetches and merges `origin/<branch>` (never a rebase;
-a conflict in spine's generated files alone, own pages never, takes spine's side), and
-`finish` and `delete` publish their commit (`publish()`): `mode = "direct_write"` pushes to the
-branch; a push git refuses because the branch moved on since the fetch (`remote.behind`:
-`! [rejected] … (fetch first)` or `(non-fast-forward)`, never `[remote rejected]`) is fetched,
-merged as in `pull()` and pushed again, `push_attempts` pushes in all, without computing a page
-again (the detail `push_retries`); when the forge refuses the push on a branch its API reports
-protected, it falls back to a pull request. `mode = "pr_only"` pushes to spine's own branch
-`spine/<name>` and opens a pull request, or updates the open one. Nothing is published when the
-tree of `HEAD` is the branch's. `wiki/remote.py` runs git with `auth_env`: the token only as an
-`http.extraHeader` in the environment, no prompt, no redirect, a low-speed limit (a stalled
-forge fails the command; a stall in the TLS handshake only at curl's connect timeout of 300
-seconds), English messages. `wiki/forge.py`
-is the adapter: the `Forge` protocol (edit and history links, a branch's rights, pull requests),
-the registry `FORGES` (`[[sink]] forge` names the entry; `forgejo` = `ForgejoForge` over
-urllib), `parse_web_url` and `read_token`. A publish that fails is the detail `publish_error`,
-never an exception, so the run's counts stay; the next run publishes. The pages' sources and
-`review.md` link the forge's editor and history on the configured branch. With
-`maintain_pages = false`, `finish` commits and publishes the chat files only (no state read, no
-page, no derived file, no LLM).
+repo, and the sink publishes through a `Publisher` (`wiki/publish.py`), which the wiki builder
+builds only for a wiki with a forge; `WikiSink.pull()` and `publish()` pass through to it
+(`"local"` and `{}` without one). Its `pull()` commits what an aborted run left, checks that
+`origin` is the repository `web_url` names (owner/repo, not the host), fetches and merges
+`origin/<branch>` (never a rebase; a conflict in spine's generated files alone, own pages never,
+takes spine's side), and `finish` and `delete` publish their commit through its `publish()`:
+`mode = "direct_write"` pushes to the branch; a push git refuses because the branch moved on
+since the fetch (`remote.behind`: `! [rejected] … (fetch first)` or `(non-fast-forward)`, never
+`[remote rejected]`) is fetched, merged as in `pull()` and pushed again, `push_attempts` pushes
+in all, without computing a page again (the detail `push_retries`); when the forge refuses the
+push on a branch its API reports protected, it falls back to a pull request. `mode = "pr_only"`
+pushes to spine's own branch `spine/<name>` and opens a pull request, or updates the open one.
+Nothing is published when the tree of `HEAD` is the branch's. `wiki/remote.py` runs git with
+`auth_env`: the token only as an `http.extraHeader` in the environment, no prompt, no redirect,
+a low-speed limit (a stalled forge fails the command; a stall in the TLS handshake only at
+curl's connect timeout of 300 seconds), English messages; a message that says the forge refused
+the token (`remote.auth_refused`: 401, 403, git's words for a refused login) names the token's
+source. `wiki/forge.py` is the adapter: the `Forge` protocol (edit and history links, a branch's
+rights, pull requests), the registry `FORGES` (`[[sink]] forge` names the entry; `forgejo` =
+`ForgejoForge` over urllib), `parse_web_url` and `read_token`. A publish that fails is the
+detail `publish_error`, never an exception, so the run's counts stay; the next run publishes.
+The pages' sources and `review.md` link the forge's editor and history on the configured branch.
+With `maintain_pages = false`, `finish` commits and publishes the chat files only (no state
+read, no page, no derived file, no LLM).
 
 `spine.toml` has checked a wiki's keys when it is loaded (`repo` required, only the wiki's
-keys). The CLI resolves a wiki `[[sink]]` (a forge key or switch it leaves out keeps
-`WikiSink`'s default, which the CLI does not repeat: the branch `DEFAULT_BRANCH = "main"` of
-`wiki/forge.py`, `direct_write`, `DEFAULT_MAINTAIN_PAGES = True` of `sink/wiki.py`,
-`push_attempts = 3`; the CLI reads the two constants where it needs their value) and, before
+keys). The CLI resolves a wiki `[[sink]]` (a forge key or switch it leaves out keeps the
+default of the `Publisher` or the `WikiSink`, which the CLI does not repeat: the `Publisher`'s
+branch `DEFAULT_BRANCH = "main"` of `wiki/forge.py`, `direct_write` and `push_attempts = 3`,
+`DEFAULT_MAINTAIN_PAGES = True` of `sink/wiki.py`; the CLI reads the two constants where it
+needs their value) and, before
 building it (`wiring._prepare_wiki`), checks that `repo` is the top of a git work tree (never a
 folder inside another repo), reads the token and builds the forge (`wiring._prepare_wiki_forge`,
 which `spine delete` runs alone), checks for another wiki that the home wiki's repo is the top
@@ -292,10 +296,10 @@ of a git work tree too (deleting never reads the home wiki, so this check is not
 `_prepare_wiki_forge`), checks that the chat template (the home wiki's only) and, with
 `maintain_pages`, the page template and the page and split prompts are valid, and builds the
 LLM client from `[enrich]` (`wiring.build_llm_client`) — a failing check skips only that sink
-(rc 2). `_prepare_wiki` returns what it read and built as the sink's keyword arguments (the
-texts, the client, the forge with its token, the enrichment lookup, the progress callback),
-which the builder takes beside the resolved sink (`ResolvedSink`; `_prepare_wiki_forge` returns
-the forge's alone).
+(rc 2). `_prepare_wiki` returns what it read and built as keyword arguments (the forge, its
+token and the token's source for the `Publisher`; the texts, the client, the enrichment lookup,
+the progress callback for the `WikiSink`), which the builder takes beside the resolved sink
+(`ResolvedSink`; `_prepare_wiki_forge` returns the forge's alone).
 `sync` and `run` sort the home wiki before every other sink. Every command that writes
 into the wiki (`sync` and `run` before the runner, `spine wiki regen`/`relabel`, `spine delete`
 before `delete_document`, `spine reject`) calls the sink's `pull()` hook first (`wiring.pull`,

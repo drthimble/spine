@@ -33,6 +33,12 @@ _GENERATED = re.compile(r"README\.md|SCHEMA\.md|wiki-schema\.toml|_meta/mapping\
 # never one a hook prints ("remote: …"), and never "[remote rejected]".
 _BEHIND = re.compile(r"^\s*! \[rejected\] .*\((?:fetch first|non-fast-forward)\)\s*$",
                      re.MULTILINE)
+# git's words when the forge refuses the token: the HTTP status 401 or 403 (a number of its
+# own, not digits inside a path such as a temp folder pytest-403, or inside a commit id),
+# "Authentication failed", and "could not read Username" (the forge asked for a login git may
+# not prompt for).
+_AUTH_FAILURE = re.compile(
+    r"(?<![\w./-])40[13](?![\w./-])|Authentication failed|could not read Username")
 
 
 @dataclass(frozen=True)
@@ -304,6 +310,12 @@ def behind(pushed: Pushed) -> bool:
     in the C locale). A refusal by the remote (`[remote rejected]`: a hook, a protected branch,
     a ref another push held) never is."""
     return _BEHIND.search(pushed.stderr) is not None
+
+
+def auth_refused(message: str) -> bool:
+    """Whether `message` (git's report, or the forge API's error) says the forge refused the
+    token (_AUTH_FAILURE)."""
+    return _AUTH_FAILURE.search(message) is not None
 
 
 def _commit_of(repo: Path, rev: str) -> str | None:

@@ -181,13 +181,15 @@ SINK_BUILDERS = {
 A builder takes `(resolved: ResolvedSink, prepared: dict)`. `resolved.config` is the sink's
 `[[sink]]` (a `SinkConfig`) with the override flags applied; a value neither gives is `None`.
 `_given` leaves those out, so the sink's constructor keeps its own default: that is the only
-place a default lives (`HindsightSink`'s timeout, `WikiSink`'s branch). A default the CLI needs
-too is a constant beside the sink that both read (`DEFAULT_BRANCH`, `DEFAULT_MAINTAIN_PAGES`).
+place a default lives (`HindsightSink`'s timeout, the wiki `Publisher`'s branch). A default the
+CLI needs too is a constant beside the sink that both read (`DEFAULT_BRANCH`,
+`DEFAULT_MAINTAIN_PAGES`).
 `resolved.author` is the top-level `author` for a `[[sink]]` with `with_author = true`, else
 `None`; `resolved.home` is the home wiki's `[[sink]]` for another wiki. `prepared` is empty except
-for the wiki: its preparation (`wiring._prepare_wiki`) checks and returns the texts (templates and
-prompts), the LLM client, the forge with its token, the enrichment lookup and the progress
-callback as `WikiSink` keywords.
+for the wiki: its preparation (`wiring._prepare_wiki`) checks and returns the forge with its
+token and the token's source, from which the builder builds the `Publisher`, and the texts
+(templates and prompts), the LLM client, the enrichment lookup and the progress callback as
+`WikiSink` keywords.
 
 Register the provider's keys in `SINK_PROVIDER_KEYS` (`spine/config.py`): the keys it takes
 beside the common ones (`COMMON_SINK_KEYS`: `name`, `provider`, `tags`, `include_untagged`,
@@ -306,8 +308,9 @@ raised — and `calls` records each request's messages (a copy) and `response_fo
 
 A wiki `[[sink]]` with a forge pulls from and publishes to a repo there (see
 [A forge](wiki.md#a-forge-forgejo)). The git side — fetch, merge, push — is plain git and the same
-for every forge (`spine/wiki/remote.py`); a forge adapter covers what differs: the web links and
-the API for a branch's protection and for pull requests. Forgejo is built in (`ForgejoForge`,
+for every forge (`spine/wiki/remote.py`), and so is the `Publisher` that pulls and publishes
+with it (`spine/wiki/publish.py`); a forge adapter covers what differs: the web links and the API
+for a branch's protection and for pull requests. Forgejo is built in (`ForgejoForge`,
 which serves Gitea too); GitLab follows with project 2.
 
 **1. Implement the `Forge` Protocol** (`spine/wiki/forge.py`):
@@ -326,14 +329,15 @@ class Forge(Protocol):
 - The links go into the pages and `review.md` as they are: quote the branch and the path
   (`urllib.parse.quote`).
 - `branch_rights` of a branch that does not exist is `(False, True)`: nothing protects it. The
-  sink falls back to a pull request only for `(True, False)`, after a refused push.
-- `find_pull` returns the open pull request from `head` into `base`, or `None`; the sink then
-  calls `open_pull`, so a match it misses means a second pull request.
+  `Publisher` falls back to a pull request only for `(True, False)`, after a refused push.
+- `find_pull` returns the open pull request from `head` into `base`, or `None`; the `Publisher`
+  then calls `open_pull`, so a match it misses means a second pull request.
 - **Raise `ForgeError` on every failure** — a status outside 2xx, a network failure, an answer
   of the wrong shape — with a message naming the method, the path and the status, never a
-  header or the token. The sink makes it a `WikiRepoError` (the run's `publish_error`, or the
-  error of a deletion); a message with 401 or 403 as a word of its own gets the hint at the
-  token's source. Any other exception escapes that handling.
+  header or the token. The `Publisher` makes it a `WikiRepoError` (the run's `publish_error`,
+  or the error of a deletion); a message with 401 or 403 as a word of its own
+  (`remote.auth_refused`) gets the hint at the token's source. Any other exception escapes that
+  handling.
 - **The token** goes only into a request header, never into a URL or a message. Follow no
   redirect, or the token follows it to another host (`ForgejoForge` refuses every one), and
   blank the token out of an answer you quote (an echoing proxy).
@@ -346,9 +350,10 @@ class Forge(Protocol):
 FORGES = {"forgejo": ForgejoForge, "gitlab": GitLabForge}
 ```
 
-`[[sink]] forge = "gitlab"` picks it: `load_config` checks the name against `FORGES`, and the CLI
-builds the forge with `FORGES[forge](web_url, token)` (`wiring._prepare_wiki_forge`), where a
-`ValueError` skips the wiki with its message (rc 2). The config checks `web_url` with
+`[[sink]] forge = "gitlab"` picks it: `load_config` checks the name against `FORGES`, the CLI
+builds the forge with `FORGES[forge](web_url, token)` (`wiring._prepare_wiki_forge`, where a
+`ValueError` skips the wiki with its message, rc 2), and the wiki builder (`_build_wiki`) builds
+the `Publisher` around it. The config checks `web_url` with
 `parse_web_url` (`http(s)://host/owner/repo`); a forge whose repositories have other addresses
 (GitLab's subgroups) needs that check per forge (`_parse_forge` in `spine/config.py`).
 
