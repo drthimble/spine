@@ -829,6 +829,23 @@ gehostete LLM (Plan `2026-11-12-v2-m3a-themenseiten.md`, Task 10).
   Stand ging als Pull Request hinaus, mit deutlicher Meldung. (Über die API darf der Token keinen
   Branch-Schutz setzen; das braucht Admin-Rechte.)
 
+**Das Tor von „Mehrere Wikis“ ist am 2026-11-13 bestanden** (Plan `2026-11-13-v2-mehrere-wikis.md`,
+Task 8). Zwei Instanzen auf dem Laptop, die zweite als anderer Nutzer mit eigener SSOT-Kopie und eigenem
+`author`, teilten eine Nebenwiki auf dem Zweig `team` des Test-Repos `Karl/testing-pipeline`. Automatische
+Prüfungen genügten (entschieden).
+- Ein nicht freigegebener Chat kam nie an; ein freigegebener kam mit `author` an, bis auf `author` und
+  `topics` byte-gleich zur Datei der Hauptwiki.
+- Eine Korrektur in der Hauptwiki zog ohne LLM-Aufruf und ohne neue Freigabe nach; die Änderung eines
+  anderen Nutzers an der Kopie überschrieb der nächste Lauf. Ein gewachsener Chat wartete auf die erneute
+  Freigabe, und der Abgleich ließ die alte Kopie stehen.
+- Ein Thema, das nur die `topics.toml` der Team-Wiki kannte, stand im Vokabular. Eine kaputte
+  `topics.toml` der Nebenwiki ergab nur eine Warnung (rc 2), die Anreicherung lief weiter.
+- Gleichzeitige Pushes: Der spätere wurde als „behind“ abgelehnt, per Merge geholt und erneut gepusht
+  (`push_retries=1`), ohne `publish_error`.
+- Chats außerhalb der Team-Bereiche kamen nie an; `spine delete` entfernte den Chat aus beiden Wikis.
+- `kp validate` meldete auf der Team-Wiki 0 Fehler. Kein Lauf gab Token oder `api_key` aus.
+- Kosten: 8 LLM-Aufrufe, etwa 41K Input- und 17K Output-Tokens.
+
 ### 5.10 Entwicklung und Umstieg
 
 - Bis zum Umstieg läuft V2 nur gegen SSOT-Kopien, Test-Banken in Hindsight und Test-Repos für die

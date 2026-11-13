@@ -247,7 +247,7 @@ des Nutzers.
          `[[sink]] 'team': include_untagged needs include_untagged on the home wiki 'own' too`.
   - Der Docstring von `load_config` nennt die neuen Fehler statt „a second wiki sink“.
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_config.py`
+- [x] **Step 1: Write the failing tests** in `tests/test_config.py`
 
 ```python
 def test_several_wiki_sinks_with_one_home(tmp_path): ...     # two wikis, home on the second; home_wiki() is it
@@ -261,19 +261,19 @@ def test_home_and_push_attempts_are_checked(tmp_path): ...   # home "yes", push_
 def test_home_wiki_without_wikis_is_none(tmp_path): ...
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python3 -m pytest tests/test_config.py -q`
 Expected: FAIL
 
-- [ ] **Step 3: Implement** the keys, the checks and `home_wiki`.
+- [x] **Step 3: Implement** the keys, the checks and `home_wiki`.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python3 -m pytest tests/test_config.py tests/test_cli.py -q`
 Expected: PASS (ein CLI-Test, der heute an „only one wiki sink“ hängt, wird angepasst)
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/config.py tests/
@@ -301,7 +301,7 @@ git commit -m "feat(config): several wiki sinks, one of them the home wiki"
     ohne `repo` bleibt `_wiki_needs_repo`.
   - Der Docstring von `_enrich_setup` sagt „every wiki [[sink]]“ statt „at most one“.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_enrich_vocabulary.py
@@ -312,19 +312,19 @@ def test_enrich_gets_the_vocabulary_of_every_wiki(tmp_path, ...): ...   # a topi
 def test_enrich_stops_on_an_unreadable_second_wiki(tmp_path, ...): ...  # rc 2, names the sink, no LLM call
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python3 -m pytest tests/test_enrich_vocabulary.py tests/test_cli_enrich.py -q`
 Expected: FAIL
 
-- [ ] **Step 3: Implement** `merge_vocabularies` and the loop in `_enrich_setup`.
+- [x] **Step 3: Implement** `merge_vocabularies` and the loop in `_enrich_setup`.
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python3 -m pytest tests/test_enrich_vocabulary.py tests/test_cli_enrich.py -q`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/enrich/vocabulary.py spine/cli.py tests/
@@ -404,7 +404,7 @@ git commit -m "feat(enrich): the vocabulary of every wiki"
 - Produces (in `spine/sink/__init__.py`): `AUTHOR_PROVIDERS = {"hindsight", "wiki"}`;
   `_WIKI_PREPARED` bekommt `"home": "wiki_home"` und `"author": "author"`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_wiki_chatfile.py
@@ -426,19 +426,19 @@ def test_the_home_wiki_with_author_writes_the_author_line(tmp_path): ...
 def test_a_copy_lands_under_a_longer_name_when_taken(tmp_path): ...   # another author's chat holds the 8-char name
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python3 -m pytest tests/test_wiki_chatfile.py tests/test_sink_wiki_home.py -q`
 Expected: FAIL
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python3 -m pytest tests/test_wiki_chatfile.py tests/test_sink_wiki_home.py tests/test_sink_wiki.py -q` und die Tests des Runners
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/wiki/chatfile.py spine/sink/ tests/
@@ -476,7 +476,7 @@ git commit -m "feat(wiki): another wiki copies the home wiki's chat file, with t
   - Der Abgleich ruft nie das LLM und liest weder `topics.toml` noch `mapping.toml`. Ein Lauf, in
     dem nur abgeglichen wird, faltet keine Seite neu (der Fingerprint ist gleich).
 
-- [ ] **Step 1: Write the failing tests** in `tests/test_sink_wiki_home.py`
+- [x] **Step 1: Write the failing tests** in `tests/test_sink_wiki_home.py`
 
 ```python
 def test_a_correction_in_the_home_is_synced_without_a_call(tmp_path): ...   # Review Focus 1; the chat is on a
@@ -491,19 +491,19 @@ def test_unreadable_files_are_skipped(tmp_path): ...
 def test_the_home_itself_does_not_sync(tmp_path): ...                       # no home: chats_synced absent
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python3 -m pytest tests/test_sink_wiki_home.py -q`
 Expected: FAIL
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python3 -m pytest tests/test_sink_wiki_home.py tests/test_sink_wiki.py tests/test_sink_wiki_remote.py -q`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/sink/wiki.py tests/
@@ -544,7 +544,7 @@ git commit -m "feat(wiki): another wiki follows the home wiki's corrections"
 - Produces (in `spine/sink/__init__.py`): `_WIKI_PREPARED` bekommt
   `"push_attempts": "wiki_push_attempts"`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_wiki_remote.py
@@ -561,19 +561,19 @@ def test_behind_then_protected_merges_and_falls_back(tmp_path): ...  # Review Fo
 def test_delete_retries_its_push_too(tmp_path): ...
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python3 -m pytest tests/test_wiki_remote.py tests/test_sink_wiki_remote.py -q`
 Expected: FAIL
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
-- [ ] **Step 4: Run the tests to verify they pass**
+- [x] **Step 4: Run the tests to verify they pass**
 
 Run: `python3 -m pytest tests/test_wiki_remote.py tests/test_sink_wiki_remote.py tests/test_sink_wiki.py -q`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/wiki/remote.py spine/sink/ tests/
@@ -627,7 +627,7 @@ git commit -m "feat(wiki): retry a push that origin moved past, after a merge"
   - `_print_finish` braucht nichts Neues: `chats_synced` und `push_retries` erscheinen als
     `key=value`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # tests/test_cli.py
@@ -653,19 +653,19 @@ def test_a_grown_chat_waits_for_a_new_approval_in_the_team_wiki(tmp_path, ...): 
 def test_reject_removes_only_the_copy(tmp_path, ...): ...            # home file stays
 ```
 
-- [ ] **Step 2: Run the tests to verify they fail**
+- [x] **Step 2: Run the tests to verify they fail**
 
 Run: `python3 -m pytest tests/test_cli.py tests/test_cli_approvals.py -q`
 Expected: FAIL
 
-- [ ] **Step 3: Implement**
+- [x] **Step 3: Implement**
 
-- [ ] **Step 4: Run the full suite**
+- [x] **Step 4: Run the full suite**
 
 Run: `python3 -m pytest -q`
 Expected: PASS
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add spine/cli.py spine/sink/runner.py tests/
@@ -724,12 +724,12 @@ Inhalt:
 - `docs/architecture.md`: der Wiki-Abschnitt nennt mehrere Wikis, die Heimat und den Abgleich.
 - `spine.toml.example`: `home`, `push_attempts` und eine auskommentierte Team-Wiki.
 
-- [ ] **Step 1: Write the docs**
+- [x] **Step 1: Write the docs**
 
-- [ ] **Step 2: Check the docs against the code** (Schlüssel, Meldungen, Vorgaben) und
+- [x] **Step 2: Check the docs against the code** (Schlüssel, Meldungen, Vorgaben) und
   `python3 -m pytest -q` (ein Test vergleicht `SCHEMA.md` womöglich wörtlich).
 
-- [ ] **Step 3: Commit**
+- [x] **Step 3: Commit**
 
 ```bash
 git add docs/ spine.toml.example spine/wiki/templates/SCHEMA.md README.md
@@ -764,12 +764,12 @@ Den Lauf führt der Controller durch:
   stammen. Zwei der vier Back-Chats tragen auch `garden`: A gibt keinen Chat mit `baking` frei.
   Step 2 listet diese Chats, Step 10 prüft, dass keine `chat_id` zweimal vorkommt.
 
-- [ ] **Step 1: Full suite green**
+- [x] **Step 1: Full suite green**
 
 Run: `python3 -m pytest -q`
 Expected: PASS
 
-- [ ] **Step 2: Daten, Klone, Konfiguration**
+- [x] **Step 2: Daten, Klone, Konfiguration**
 
 SSOT-Kopien per `sqlite3 … ".backup …"`, die Heimat-Wikis per `git clone --no-hardlinks` aus
 `wiki3` (dazu `_meta/topics.toml` kopieren, das nie committet wurde, und `origin` entfernen). Die
@@ -778,7 +778,7 @@ Team-Klone: `git clone` des Test-Repos, dann `git switch --orphan team`. `mw-a.t
 Team-Bereiche nicht in der eigenen Wiki liegen (`tags = ["ai"]` an der eigenen,
 `["garden"]` am Team), muss mit rc 2 und der Meldung aus Task 1 scheitern.
 
-- [ ] **Step 3: Nicht freigegeben kommt nie an.** A: `spine sync`. Expected: Die eigene Wiki
+- [x] **Step 3: Nicht freigegeben kommt nie an.** A: `spine sync`. Expected: Die eigene Wiki
   läuft zuerst; `team` meldet `unapproved=N` (die Garten-Chats) und schreibt keine Chat-Datei;
   `spine approvals --sink team` listet sie; `--show` druckt die Datei aus `mw-home-a` mit
   `author: "tcgoellnitz"`. Zu erwarten und keine Abweichung: Rund 386 der 734 Chats in `m3.db`
@@ -786,29 +786,29 @@ Team-Bereiche nicht in der eigenen Wiki liegen (`tags = ["ai"]` an der eigenen,
   Der erste Lauf von `team` pusht einen Commit nur mit den erzeugten Dateien (`README.md`,
   `SCHEMA.md`, `_meta/review.md` …) und legt damit den Zweig `team` an.
 
-- [ ] **Step 4: Freigeben.** A gibt etwa acht Garten-Chats ohne `baking` frei und lehnt einen ab,
+- [x] **Step 4: Freigeben.** A gibt etwa acht Garten-Chats ohne `baking` frei und lehnt einen ab,
   dann `spine sync`. Expected: genau diese acht Dateien auf `origin/team`, jede mit
   `author: "tcgoellnitz"`; ohne die Zeilen `author` und `topics` ist jede byte-gleich zur Datei in
   `mw-home-a`, und `topics` sind `chat_labels` der gespeicherten Anreicherung (Prüfskript). Team-
   Seiten entstehen, sobald ein Thema befördert ist; der abgelehnte Chat fehlt.
 
-- [ ] **Step 5: Der andere Nutzer liefert.** B: `spine sync`. Expected: Die Back-Chats kommen mit
+- [x] **Step 5: Der andere Nutzer liefert.** B: `spine sync`. Expected: Die Back-Chats kommen mit
   `author: "nutzer-b"` auf `origin/team`; B schreibt keine Seite und ruft kein LLM. Danach A:
   `spine sync`. Expected: A holt Bs Chats per Merge und arbeitet sie in die Team-Seiten ein.
 
-- [ ] **Step 6: Korrektur zieht nach.** In `mw-home-a` wird in einem freigegebenen Chat ein Satz
+- [x] **Step 6: Korrektur zieht nach.** In `mw-home-a` wird in einem freigegebenen Chat ein Satz
   ergänzt und committet. A: `spine sync`. Expected: `team` meldet `chats_synced=1`,
   `page_calls=0`; die Kopie auf `origin/team` hat den Satz. Ein zweiter `spine sync`:
   `chats_synced=0`, kein Commit. Eine Änderung, die „B“ an derselben Kopie im Team-Repo macht,
   überschreibt As nächster Lauf.
 
-- [ ] **Step 7: Ein gewachsener Chat wartet.** `$W/grow.py` hängt an einen freigegebenen
+- [x] **Step 7: Ein gewachsener Chat wartet.** `$W/grow.py` hängt an einen freigegebenen
   Garten-Chat in `mwa.db` ein weiteres Turn-Paar an (über `EventLog.append`, wie ein Normalizer).
   A: `spine enrich`, dann `spine sync`. Expected: Die eigene Wiki schreibt die Datei neu; `team`
   meldet den Chat als `unapproved` (`changed`), die Kopie bleibt die alte und der Abgleich lässt
   sie stehen. Nach `spine approve` und `spine sync` ist die neue Fassung auf `origin/team`.
 
-- [ ] **Step 8: Gemeinsames Vokabular.** B trägt ein Thema, das A nicht kennt (etwa
+- [x] **Step 8: Gemeinsames Vokabular.** B trägt ein Thema, das A nicht kennt (etwa
   `garden/team-beet` mit einem Alias), in `_meta/topics.toml` von `mw-team-b` ein und committet es
   von Hand (`topics.toml` gehört nicht zu den Pfaden, die spine committet); Bs nächster
   `spine sync` pusht es mit (publish pusht `HEAD`), niemand fasst den Token an. A: `spine sync`
@@ -816,7 +816,7 @@ Team-Bereiche nicht in der eigenen Wiki liegen (`tags = ["ai"]` an der eigenen,
   Expected: Das Thema steht darin. Die `spine enrich` aus Step 7 lief schon mit dem Vokabular
   beider Wikis.
 
-- [ ] **Step 9: Gleichzeitige Pushes.** A startet `spine wiki regen --sink team <ein Thema mit
+- [x] **Step 9: Gleichzeitige Pushes.** A startet `spine wiki regen --sink team <ein Thema mit
   Seite>` (holt, ruft das LLM, veröffentlicht). Sobald As Log die erste Fortschrittszeile des
   Neuerzeugens zeigt, startet B `spine sync --sink team-b` mit etwas Schnellem zu
   veröffentlichen (eine Korrektur in `mw-home-b`, die der Abgleich überträgt). Expected: B pusht
@@ -824,26 +824,62 @@ Team-Bereiche nicht in der eigenen Wiki liegen (`tags = ["ai"]` an der eigenen,
   `origin/team`. Gibt die Zeitfolge das nicht her, wird sie wiederholt, bis A wirklich hinter
   `origin` lag.
 
-- [ ] **Step 10: Bereiche.** Prüfskript: Jede Chat-Datei auf `origin/team` mit
+- [x] **Step 10: Bereiche.** Prüfskript: Jede Chat-Datei auf `origin/team` mit
   `author: "tcgoellnitz"` hat den Bereich `garden`, jede mit `author: "nutzer-b"` den Bereich
   `baking`; nichts ohne `author`; keine `chat_id` kommt zweimal vor.
 
-- [ ] **Step 11: Löschen.** A: `spine delete <einer der geteilten Chats> --yes`. Expected: Die
+- [x] **Step 11: Löschen.** A: `spine delete <einer der geteilten Chats> --yes`. Expected: Die
   Datei verschwindet aus `mw-home-a` und von `origin/team`; der nächste `spine sync` erzeugt die
   betroffene Team-Seite neu.
 
-- [ ] **Step 12: Prüfen.** `kp validate` auf einem frischen Klon des Zweigs `team`: 0 Fehler.
+- [x] **Step 12: Prüfen.** `kp validate` auf einem frischen Klon des Zweigs `team`: 0 Fehler.
   `m3check.py` (oder ein Gegenstück) über die Team-Wiki: jede Quellenmarke zeigt auf eine
   vorhandene Chat-Datei. Kein Log enthält den Token oder den `api_key`.
 
-- [ ] **Step 13: Ergebnisse festhalten** unter diesem Task (Ablauf, Zahlen, Kosten, Befunde,
+- [x] **Step 13: Ergebnisse festhalten** unter diesem Task (Ablauf, Zahlen, Kosten, Befunde,
   Abweichungen) und in Spec §5.9 („Das Tor von ‚Mehrere Wikis‘ ist … bestanden“). Eine kurze
   Stichprobe für den Nutzer (Links auf `origin/team`, zwei Kopien mit Autor, eine Team-Seite, die
   Korrektur) liegt in `$W/mw-sample.md`.
 
-- [ ] **Step 14: Commit**
+- [x] **Step 14: Commit**
 
 ```bash
 git add docs/superpowers/specs/2026-11-10-v2-wiki-team-app-design.md docs/superpowers/plans/2026-11-13-v2-mehrere-wikis.md
 git commit -m "docs(spec): Tor von „Mehrere Wikis“ gegen echte Daten und Forgejo"
 ```
+
+**Ergebnis (2026-11-13): Tor bestanden.** Automatische Prüfungen genügen (Entscheidung des Nutzers); die
+Stichprobe liegt in `$W/mw-sample.md`.
+
+**Ablauf.** `$W = ~/m1-gate`. Die Läufe kamen aus einer festen Kopie des Codes (`git archive` von 56e6da0,
+nach der Fix-Welle des Gesamt-Reviews), mit `PYTHONPATH=$W/code-56e6da0`. Instanz A: `mwa.db` (Kopie von
+`m3.db`), Hauptwiki `mw-home-a` (Klon von `wiki3`), Nebenwiki `team` mit `tags = ["garden"]`,
+`approval = "manual"`, `with_author = true`, pflegt die Seiten. Instanz B: `mwb.db`, Hauptwiki `mw-home-b`
+(`maintain_pages = false`), Nebenwiki `team-b` mit `tags = ["baking"]`, `approval = "auto"`,
+`maintain_pages = false`. Beide auf dem frischen Zweig `team` in `Karl/testing-pipeline`.
+
+| Schritt | Ergebnis | LLM-Aufrufe (Input / Output) |
+|---|---|---|
+| 2 Konfiguration | beide laden; Hauptwiki mit `tags = ["ai"]`, Nebenwiki `garden`: `config error: [[sink]] 'team': areas garden not in the home wiki 'own' (tags ai)`, rc 2 | – |
+| 3 nicht freigegeben | Hauptwiki zuerst; `team`: `unapproved=19`, keine Chat-Datei; der erste Commit (nur erzeugte Dateien) legt `origin/team` an; `--show` = Datei der Hauptwiki mit `author` | – |
+| 4 freigeben | 8 Garten-Chats frei, 1 abgelehnt: genau 8 Dateien, alle `author: "tcgoellnitz"`, ohne `author`/`topics` byte-gleich zur Hauptwiki, `topics` = Labels der Anreicherung; Seite `garden/blueberries` neu | 1 (3,3K / 2,0K) |
+| 5 anderer Nutzer | B: 4 Back-Chats mit `author: "nutzer-b"`, keine Seite, kein LLM; A holt sie per Merge (12 Chats) | – |
+| 6 Korrektur | Satz in As Hauptwiki → `chats_synced=1`, `page_calls=0`, auf `origin/team`; nächster Lauf `synced=0`, kein Commit. Bs Änderung an As Kopie: Bs Abgleich lässt sie stehen, As nächster Lauf überschreibt sie | – |
+| 7 gewachsener Chat | zwei Turns angehängt, `spine enrich` des Chats; Hauptwiki schreibt neu, `team` meldet `changed`, die Kopie bleibt alt; nach `approve` die neue Fassung, Team-Seite neu | 4 (30,3K / 10,4K) |
+| 8 Vokabular | `garden/team-beet` (mit Alias) aus Bs `topics.toml` der Team-Wiki steht in As Vokabular (85 Themen, 84 aus der Hauptwiki); kaputte `topics.toml` der Nebenwiki: `WARNING: enrich: sink 'team': … enriching without its topics`, rc 2, die Anreicherung läuft weiter | – |
+| 9 gleichzeitige Pushes | B pusht während As `spine wiki regen`: A meldet `push_retries=1`, kein `publish_error`, Merge-Commit auf `origin/team` | 2 (6,9K / 4,7K) |
+| 10 Bereiche | `teamcheck.py`: A nur `garden`, B nur `baking`, jede Datei mit `author`, keine `chat_id` doppelt, 0 Befunde | – |
+| 11 Löschen | `spine delete --yes`: Datei aus Hauptwiki und `origin/team` entfernt; Seite der Hauptwiki neu („source removed“); die Team-Seite fiel unter die Beförderung (2 Chats) und wurde gelöscht; kein Verweis bleibt | 1 (3,7K / 2,0K) |
+| 12 Prüfen | `kp validate`: Team-Wiki 0 Fehler, 0 Warnungen (auch im Stand mit Seite); Hauptwiki 0 Fehler, 4 Warnungen (Platzhalter, wie in M3a); `m3check.py`: 0 Befunde; kein Log enthält Token oder `api_key` | – |
+
+Zusammen 8 LLM-Aufrufe, etwa 41K Input- und 17K Output-Tokens.
+
+**Abweichungen vom Plan:**
+- Schritt 9 brauchte zwei Versuche. Die Fortschrittszeile des Neuerzeugens erscheint erst nach dem
+  LLM-Aufruf; im ersten Versuch hatte A schon gepusht, als B startete (lineare Historie). Im zweiten startete
+  B nach fester Pause mitten im Aufruf.
+- Schritt 11: Statt neu erzeugt wurde die Team-Seite gelöscht, weil ihr Thema mit zwei Chats nicht mehr
+  befördert ist; das folgt den Regeln aus §5.5.1.
+- Zusätzlich zum Plan lief Schritt 8 die Entscheidung aus dem Gesamt-Review live (Nebenwiki unlesbar → nur
+  Warnung). Das Hilfsskript `vocab.py` folgt der neuen Rückgabe von `_enrich_setup`.
+- Im ersten Lauf committete die Hauptwiki einmal, weil `SCHEMA.md` neu ist.
