@@ -5,6 +5,7 @@ import tomllib
 
 import pytest
 
+from spine.template import TemplateFileError
 from spine.wiki.chatfile import parse_front_matter
 from spine.wiki.pagefile import (
     CITE,
@@ -17,7 +18,6 @@ from spine.wiki.pagefile import (
     PageContext,
     PageData,
     PageDataError,
-    PageTemplateError,
     Rejection,
     Section,
     Statement,
@@ -288,17 +288,17 @@ def test_page_template_errors(tmp_path):
     allowed = ("$title, $overview, $chat_count, $first, $last, $related, $contents, $state, "
                "$sections, $subtopics, $decisions, $rejected, $history, $sources")
     path.write_text("$overview $state $sections $sources $foo $bar\n", encoding="utf-8")
-    with pytest.raises(PageTemplateError, match=re.escape(
+    with pytest.raises(TemplateFileError, match=re.escape(
             f"{path}: unknown placeholder(s): $bar, $foo; allowed: {allowed}")):
         load_page_template(path)
     path.write_text("$overview $state $sections\n", encoding="utf-8")
-    with pytest.raises(PageTemplateError, match=re.escape(f"{path}: $sources is missing")):
+    with pytest.raises(TemplateFileError, match=re.escape(f"{path}: $sources is missing")):
         load_page_template(path)
     path.write_text("$overview $sources\n", encoding="utf-8")
-    with pytest.raises(PageTemplateError, match=re.escape(f"{path}: $state is missing")):
+    with pytest.raises(TemplateFileError, match=re.escape(f"{path}: $state is missing")):
         load_page_template(path)
     path.write_text("$overview $state $sections $sources costs $ 5\n", encoding="utf-8")
-    with pytest.raises(PageTemplateError, match=re.escape(
+    with pytest.raises(TemplateFileError, match=re.escape(
             f"{path}: invalid placeholder (use $overview, $state, …; $$ for a literal $)")):
         load_page_template(path)
     path.write_text("${overview} $state $sections $sources $$5 {x}\n", encoding="utf-8")

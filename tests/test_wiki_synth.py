@@ -5,12 +5,13 @@ from string import Template
 import pytest
 
 from spine.enrich.llm import Completion, FakeChatClient, LLMTally
+from spine.template import TemplateFileError
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, Dated, PageContent, PageContext, PageData,
                                  Rejection, Section, Statement, load_page_template, page_path,
                                  path_of, render_page, template_headings, validate_page)
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, PAGE_PROMPT_REQUIRED, PageError,
-                              PageResultError, PageWriter, PromptFileError, SourceChat,
-                              load_wiki_prompt, page_format, validate_page_content)
+                              PageResultError, PageWriter, SourceChat, load_wiki_prompt,
+                              page_format, validate_page_content)
 from spine.wiki.topics import ChatRecord
 
 TOPIC = "ai/hermes-agent"
@@ -513,7 +514,7 @@ def test_page_format_is_a_strict_schema_of_every_key():
 def _prompt_error(tmp_path, text: str, required=PAGE_PROMPT_REQUIRED) -> str:
     p = tmp_path / "p.md"
     p.write_text(text, encoding="utf-8")
-    with pytest.raises(PromptFileError) as info:
+    with pytest.raises(TemplateFileError) as info:
         load_wiki_prompt(p, required=required)
     return str(info.value)
 
@@ -521,7 +522,6 @@ def _prompt_error(tmp_path, text: str, required=PAGE_PROMPT_REQUIRED) -> str:
 def test_page_prompt_placeholders(tmp_path):
     p = tmp_path / "p.md"
     assert PAGE_PROMPT_REQUIRED == frozenset({"language"})
-    assert issubclass(PromptFileError, ValueError)
     for text in ("Costs $5 in $language.", "In $language, then a lone $", "${language"):
         assert _prompt_error(tmp_path, text) == (
             f"{p}: invalid placeholder (use $language; $$ for a literal $)")

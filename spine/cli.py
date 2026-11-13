@@ -14,8 +14,8 @@ from spine.config import (PAGE_RULE_KEYS, WIKI_FORGE_KEYS, WIKI_PATH_KEYS, Confi
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
                           MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, AreaList, AreaListError,
-                          ChatClient, EnrichRunner, EnrichStore, Enricher, PromptError, Vocabulary,
-                          load_areas, load_prompt, merge_vocabularies)
+                          ChatClient, EnrichRunner, EnrichStore, Enricher, Vocabulary, load_areas,
+                          load_prompt, merge_vocabularies)
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
 from spine.log import EventLog, document_title
@@ -25,15 +25,14 @@ from spine.schema import NormalizationError
 from spine.sink import AUTHOR_PROVIDERS, CursorStore, SINK_BUILDERS, SinkDocument, SinkRunner
 from spine.sink.preconditions import EnrichmentCurrent, Precondition
 from spine.sink.wiki import HomeWikiCurrent, PublishError
-from spine.wiki.chatfile import (DEFAULT_CHAT_TEMPLATE, ChatFile, ChatTemplateError,
-                                 load_chat_template)
+from spine.template import TemplateFileError
+from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, ChatFile, load_chat_template
 from spine.wiki.forge import FORGES, read_token
-from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, PageTemplateError, load_page_template,
-                                 page_template_findings)
+from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE, load_page_template, page_template_findings
 from spine.wiki.repo import WikiRepoError, check_repo
 from spine.wiki.state import load_vocabulary
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
-                              SPLIT_PROMPT_REQUIRED, PromptFileError, load_wiki_prompt)
+                              SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
 from spine.wiki.topics import Rules, TopicsFileError
 
 DEFAULT_DB = "knowledge/spine.db"
@@ -473,24 +472,22 @@ def _prepare_wiki(args, enrich_store: EnrichStore, cmd: str = "sync") -> str | N
             return f"sink {name!r}: the home wiki {args.home_name!r}: {exc}"
     else:
         files.append(("chat template", args.chat_template_path, DEFAULT_CHAT_TEMPLATE,
-                      load_chat_template, ChatTemplateError, "chat_template_text"))
+                      load_chat_template, "chat_template_text"))
     if args.maintain_pages:
         files += [
             ("page template", args.page_template_path, DEFAULT_PAGE_TEMPLATE, load_page_template,
-             PageTemplateError, "page_template_text"),
+             "page_template_text"),
             ("page prompt", args.page_prompt_path, DEFAULT_PAGE_PROMPT,
-             partial(load_wiki_prompt, required=PAGE_PROMPT_REQUIRED), PromptFileError,
-             "page_prompt_text"),
+             partial(load_wiki_prompt, required=PAGE_PROMPT_REQUIRED), "page_prompt_text"),
             ("split prompt", args.split_prompt_path, DEFAULT_SPLIT_PROMPT,
-             partial(load_wiki_prompt, required=SPLIT_PROMPT_REQUIRED), PromptFileError,
-             "split_prompt_text")]
-    for what, path, shipped, load, invalid, attr in files:
+             partial(load_wiki_prompt, required=SPLIT_PROMPT_REQUIRED), "split_prompt_text")]
+    for what, path, shipped, load, attr in files:
         path = path or str(shipped)
         try:
             setattr(args, attr, load(path))
         except (OSError, UnicodeDecodeError) as exc:
             return f"sink {name!r}: the {what} {path!r} cannot be read ({_reason(exc)})"
-        except invalid as exc:
+        except TemplateFileError as exc:
             return f"sink {name!r}: the {what} is invalid: {exc}"
     args.enrichment_of = enrich_store.get
     args.wiki_progress = print
@@ -1187,7 +1184,7 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
         except (OSError, UnicodeDecodeError) as exc:
             return None, (f"{cmd}: the [enrich] prompt {path!r} cannot be read "
                           f"({_reason(exc)})"), []
-        except PromptError as exc:
+        except TemplateFileError as exc:
             return None, f"{cmd}: the [enrich] prompt is invalid: {exc}", []
     prompt, merge_prompt = prompts
     home = home_wiki(cfg)

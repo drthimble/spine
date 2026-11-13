@@ -20,6 +20,7 @@ from string import Template
 from urllib.parse import quote, unquote
 
 from spine.enrich.schema import TOPIC_PATH
+from spine.template import load_template
 from spine.wiki.chatfile import FrontMatterError, parse_front_matter
 from spine.wiki.topics import ChatRecord, ancestors
 
@@ -58,10 +59,6 @@ _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
 
 class PageDataError(ValueError):
     """Raised on page data that cannot be read; the message starts with the file."""
-
-
-class PageTemplateError(ValueError):
-    """Raised on a page template whose placeholders are wrong (not on an unreadable file)."""
 
 
 @dataclass(frozen=True)
@@ -211,23 +208,11 @@ def load_page_template(path) -> str:
     `$overview`, `$chat_count`, `$first`, `$last`, `$related`, `$contents`, `$state`,
     `$sections`, `$subtopics`, `$decisions`, `$rejected`, `$history` and `$sources` (or
     `${title}` ...) are allowed; `$overview`, `$state`, `$sections` and `$sources` must be used;
-    `$$` is a literal `$`. Returns the text as written. Raises PageTemplateError on a `$` that
-    starts no placeholder, an unknown placeholder or a missing required one; OSError and
-    UnicodeDecodeError from reading the file propagate as-is."""
-    template = Template(Path(path).read_text(encoding="utf-8"))
-    if not template.is_valid():
-        raise PageTemplateError(
-            f"{path}: invalid placeholder (use $overview, $state, …; $$ for a literal $)")
-    found = set(template.get_identifiers())
-    unknown = sorted(f"${name}" for name in found - set(_PLACEHOLDERS))
-    if unknown:
-        names = ", ".join(unknown)
-        allowed = ", ".join(f"${name}" for name in _PLACEHOLDERS)
-        raise PageTemplateError(f"{path}: unknown placeholder(s): {names}; allowed: {allowed}")
-    for name in _REQUIRED:
-        if name not in found:
-            raise PageTemplateError(f"{path}: ${name} is missing")
-    return template.template
+    `$$` is a literal `$`. Returns the text as written. Raises TemplateFileError (spine.template)
+    on a `$` that starts no placeholder, an unknown placeholder or a missing required one;
+    OSError and UnicodeDecodeError from reading the file propagate as-is."""
+    return load_template(path, allowed=_PLACEHOLDERS, required=_REQUIRED,
+                         hint="$overview, $state, …")
 
 
 def template_headings(template: str) -> tuple[str, ...]:

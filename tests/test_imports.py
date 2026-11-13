@@ -49,5 +49,11 @@ def test_the_enrichment_and_the_wiki_never_load_the_sinks(loaded):
     assert {name: mods for name, mods in sinks.items() if mods} == {}
 
 
-def test_branches_is_a_core_module(loaded):
-    assert loaded["spine.branches"] == ["spine.branches", "spine.schema"]
+@pytest.mark.parametrize("name, modules", [
+    ("spine.schema", ["spine.schema"]),
+    ("spine.log", ["spine.log", "spine.schema"]),
+    ("spine.branches", ["spine.branches", "spine.schema"]),
+    ("spine.template", ["spine.template"]),
+], ids=["schema", "log", "branches", "template"])
+def test_a_core_module_loads_only_core_modules(loaded, name, modules):
+    assert loaded[name] == modules

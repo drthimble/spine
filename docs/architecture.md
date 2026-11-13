@@ -290,8 +290,8 @@ LLM client from `[enrich]` (`_build_llm_client`) — a failing check skips only 
 into the wiki (`sync` and `run` before the runner, `spine wiki regen`/`relabel`, `spine delete`
 before `delete_document`, `spine reject`) calls `pull()` first (`cli._pull_wiki`); a failing
 pull skips the wiki the same way, and stops `delete` and `reject` before they change anything.
-The modules import without a cycle: `schema.py`, `log.py` and `branches.py` import none of
-`enrich/`, `wiki/` and `sink/`, and `enrich/` and `wiki/` never load `sink/`
+The modules import without a cycle: `schema.py`, `log.py`, `branches.py` and `template.py` import
+none of `enrich/`, `wiki/` and `sink/`, and `enrich/` and `wiki/` never load `sink/`
 (`tests/test_imports.py`). The working copies
 give the enrichment its topic vocabulary: when `spine enrich` starts, `cli._enrich_setup`
 computes the vocabulary of every wiki sink with `wiki.state.load_vocabulary` (each with its own

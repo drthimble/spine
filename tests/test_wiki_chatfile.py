@@ -6,10 +6,10 @@ import pytest
 
 from spine.ingest import ingest_path
 from spine.log import EventLog
+from spine.template import TemplateFileError
 from spine.wiki.chatfile import (
     DEFAULT_CHAT_TEMPLATE,
     ChatFile,
-    ChatTemplateError,
     FrontMatterError,
     chat_labels,
     chat_path,
@@ -333,14 +333,14 @@ def test_chat_template_errors(tmp_path):
     path.write_text("$summary $foo $bar\n", encoding="utf-8")
     allowed = ("$title, $source, $chat_date, $summary, $decisions, $state_changes, $rejected, "
                "$open_questions, $hard_facts")
-    with pytest.raises(ChatTemplateError, match=re.escape(
+    with pytest.raises(TemplateFileError, match=re.escape(
             f"{path}: unknown placeholder(s): $bar, $foo; allowed: {allowed}")):
         load_chat_template(path)
     path.write_text("# $title\n\n$decisions\n", encoding="utf-8")
-    with pytest.raises(ChatTemplateError, match=re.escape(f"{path}: $summary is missing")):
+    with pytest.raises(TemplateFileError, match=re.escape(f"{path}: $summary is missing")):
         load_chat_template(path)
     path.write_text("$summary costs $ 5\n", encoding="utf-8")
-    with pytest.raises(ChatTemplateError, match=re.escape(
+    with pytest.raises(TemplateFileError, match=re.escape(
             f"{path}: invalid placeholder (use $summary, $title, …; $$ for a literal $)")):
         load_chat_template(path)
     # ${name}, $$ and braces are fine; the text comes back as written.

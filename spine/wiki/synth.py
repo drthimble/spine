@@ -19,6 +19,7 @@ from string import Template
 from typing import TypeVar
 
 from spine.enrich.llm import ChatClient, LLMCallError, LLMTally, ask_json, strict_object
+from spine.template import load_template
 from spine.wiki.pagefile import CITE, Dated, PageContent, Rejection, Section, Statement
 from spine.wiki.topics import ChatRecord
 
@@ -29,7 +30,7 @@ PAGE_PROMPT_REQUIRED = frozenset({"language"})
 # A split prompt must use none: the answer is structure, slugs and refs.
 SPLIT_PROMPT_REQUIRED: frozenset[str] = frozenset()
 # The string.Template placeholders a wiki prompt may use.
-_PLACEHOLDERS = frozenset({"language"})
+_PLACEHOLDERS = ("language",)
 
 # A line that Markdown or pagefile's reader (any blank after the `#`s, NBSP included) could take
 # for an ATX heading.
@@ -62,10 +63,6 @@ _ENTRIES = {"state": ("text", "sources"), "sections": ("heading", "text"),
             "history": ("date", "text", "sources")}
 
 
-class PromptFileError(ValueError):
-    """Raised on a prompt file whose placeholders are wrong (not on an unreadable file)."""
-
-
 class PageError(Exception):
     """A page could not be written or split: a call failed, the output was cut off, or the answer
     stayed invalid after the repair round. The message is the reason."""
@@ -88,21 +85,12 @@ class SourceChat:
 def load_wiki_prompt(path, *, required: frozenset[str]) -> str:
     """Read a wiki prompt file (UTF-8) and check its string.Template placeholders: only
     `$language` (or `${language}`) is allowed, and it must be used if it is in `required`; `$$` is
-    a literal `$`. Returns the text as written. Raises PromptFileError on a `$` that starts no
-    placeholder, an unknown placeholder or a missing required one; OSError and UnicodeDecodeError
-    from reading the file propagate as-is."""
-    template = Template(Path(path).read_text(encoding="utf-8"))
-    if not template.is_valid():
-        raise PromptFileError(f"{path}: invalid placeholder (use $language; $$ for a literal $)")
-    found = set(template.get_identifiers())
-    unknown = sorted(f"${name}" for name in found - _PLACEHOLDERS)
-    if unknown:
-        names = ", ".join(unknown)
-        raise PromptFileError(f"{path}: unknown placeholder(s): {names}; allowed: $language")
-    if "language" in required and "language" not in found:
-        raise PromptFileError(
-            f"{path}: $language is missing (the model must know the language of the page)")
-    return template.template
+    a literal `$`. Returns the text as written. Raises TemplateFileError (spine.template) on a `$`
+    that starts no placeholder, an unknown placeholder or a missing required one; OSError and
+    UnicodeDecodeError from reading the file propagate as-is."""
+    return load_template(path, allowed=_PLACEHOLDERS, hint="$language",
+                         required=("language",) if "language" in required else (),
+                         why={"language": "the model must know the language of the page"})
 
 
 def page_format() -> dict:

@@ -8,14 +8,15 @@ import pytest
 from spine.branches import enumerate_branches, label_turn
 from spine.enrich.areas import AreaList
 from spine.enrich.enricher import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, MERGE_PROMPT_REQUIRED,
-                                   PROMPT_REQUIRED, EnrichError, Enricher, PromptError,
-                                   load_prompt, newest_branch, split_parts)
+                                   PROMPT_REQUIRED, EnrichError, Enricher, load_prompt,
+                                   newest_branch, split_parts)
 from spine.enrich.llm import MAX_ATTEMPTS, Completion, FakeChatClient
 from spine.enrich.schema import response_format, validate_result
 from spine.enrich.vocabulary import Vocabulary
 from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.schema import RawEvent, finalize
+from spine.template import TemplateFileError
 from tests.enrich_helpers import AREAS, valid_result
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
@@ -351,19 +352,14 @@ def test_one_custom_prompt_keeps_the_other_default(tmp_path):
 def _prompt_error(tmp_path, text: str, **kwargs) -> str:
     p = tmp_path / "p.md"
     p.write_text(text, encoding="utf-8")
-    with pytest.raises(PromptError) as info:
+    with pytest.raises(TemplateFileError) as info:
         load_prompt(p, **kwargs)
     return str(info.value)
 
 
-@pytest.mark.parametrize("text", [
-    "$areas costs $5",            # `$` before a digit
-    "$areas, then a lone $",      # `$` at the end
-    "${areas",                    # unclosed brace
-    "$areas and ${ language }",   # spaces inside the braces
-], ids=["dollar-digit", "trailing-dollar", "unclosed-brace", "spaced-brace"])
-def test_invalid_placeholder_is_an_error(tmp_path, text):
-    assert _prompt_error(tmp_path, text) == (
+def test_invalid_placeholder_is_an_error(tmp_path):
+    # `$` before a digit; the message names the placeholders a prompt may use.
+    assert _prompt_error(tmp_path, "$areas costs $5") == (
         f"{tmp_path / 'p.md'}: invalid placeholder (use $language, $areas, $topics; "
         f"$$ for a literal $)")
 
@@ -404,21 +400,6 @@ def test_merge_prompt_may_omit_topics(tmp_path):
         assert load_prompt(p) == text                    # the default asks for $areas only
     assert _prompt_error(tmp_path, "$topics", required=MERGE_PROMPT_REQUIRED) == (
         f"{tmp_path / 'p.md'}: $areas is missing (the model must see the area list)")
-
-
-def test_language_is_optional_and_braced_form_works(tmp_path):
-    p = tmp_path / "p.md"
-    p.write_text("Areas: ${areas}", encoding="utf-8")
-    assert load_prompt(p) == "Areas: ${areas}"         # returned as written, not yet filled in
-
-
-def test_unreadable_prompt_file_raises_as_is(tmp_path):
-    with pytest.raises(FileNotFoundError):
-        load_prompt(tmp_path / "missing.md")
-    latin = tmp_path / "latin.md"
-    latin.write_bytes("Grüße $areas".encode("latin-1"))
-    with pytest.raises(UnicodeDecodeError):
-        load_prompt(latin)
 
 
 def test_chars_per_token_sets_the_split_budget(tmp_path):

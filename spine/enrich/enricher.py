@@ -16,14 +16,16 @@ from spine.enrich.llm import ChatClient, LLMCallError, LLMTally, ask_json
 from spine.enrich.schema import response_format, validate_result
 from spine.enrich.vocabulary import Vocabulary
 from spine.schema import Event
+from spine.template import load_template
 
 # The system prompts are configuration: `[enrich] prompt` (each chat, or each part of a split
 # one) and `merge_prompt` (merges the parts) name files that replace these shipped defaults.
 # ENRICH_VERSION does not cover their text (see its comment in spine/enrich/schema.py).
 DEFAULT_PROMPT = Path(__file__).parent / "prompts" / "enrich.md"
 DEFAULT_MERGE_PROMPT = Path(__file__).parent / "prompts" / "merge.md"
-# string.Template placeholders a prompt may use.
-_PLACEHOLDERS = frozenset({"areas", "language", "topics"})
+# The string.Template placeholders a prompt may use, in the order the error on an unknown one
+# lists them.
+_PLACEHOLDERS = ("areas", "language", "topics")
 # The placeholders a prompt must use: the main prompt must show the known topics, or a
 # vocabulary would go unused; the merge prompt may (it merges topics the parts already chose).
 PROMPT_REQUIRED = frozenset({"areas", "topics"})
@@ -65,31 +67,17 @@ class EnrichError(Exception):
         self.output_tokens = output_tokens
 
 
-class PromptError(ValueError):
-    """Raised on a prompt file whose placeholders are wrong (not on an unreadable file)."""
-
-
 def load_prompt(path, *, required: frozenset[str] = frozenset({"areas"})) -> str:
     """Read a prompt file (UTF-8) and check its string.Template placeholders: `$areas`,
     `$language` and `$topics` (or `${areas}` ...) are allowed, those in `required` (a subset of
     `areas` and `topics`; PROMPT_REQUIRED for the main prompt, MERGE_PROMPT_REQUIRED for the merge
     prompt) must be used; `$$` is a literal `$`; braces need no escaping. Returns the text as
-    written, placeholders not yet filled in. Raises PromptError on a `$` that starts no
-    placeholder, an unknown placeholder or a missing required one (the first of `$areas`,
-    `$topics`); OSError and UnicodeDecodeError from reading the file propagate as-is."""
-    template = Template(Path(path).read_text(encoding="utf-8"))
-    if not template.is_valid():
-        raise PromptError(
-            f"{path}: invalid placeholder (use $language, $areas, $topics; $$ for a literal $)")
-    found = set(template.get_identifiers())
-    unknown = {f"${name}" for name in found - _PLACEHOLDERS}
-    if unknown:
-        raise PromptError(f"{path}: unknown placeholder(s): {', '.join(sorted(unknown))}; "
-                          f"allowed: $areas, $language, $topics")
-    for name, why in _REQUIRED_WHY.items():
-        if name in required and name not in found:
-            raise PromptError(f"{path}: ${name} is missing ({why})")
-    return template.template
+    written, placeholders not yet filled in. Raises TemplateFileError (spine.template) on a `$`
+    that starts no placeholder, an unknown placeholder or a missing required one (the first of
+    `$areas`, `$topics`); OSError and UnicodeDecodeError from reading the file propagate as-is."""
+    return load_template(path, allowed=_PLACEHOLDERS, hint="$language, $areas, $topics",
+                         required=[name for name in _REQUIRED_WHY if name in required],
+                         why=_REQUIRED_WHY)
 
 
 def newest_branch(events: list[Event]) -> Branch:

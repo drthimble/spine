@@ -20,6 +20,7 @@ from typing import Any
 from spine.enrich.schema import ENRICH_VERSION, TOPIC_PATH
 from spine.enrich.store import Enrichment
 from spine.schema import Event
+from spine.template import load_template
 from spine.wiki.repo import write_file
 from spine.wiki.topics import ChatRecord, normalize_label
 
@@ -41,10 +42,6 @@ class FrontMatterError(ValueError):
     message names the line, key or label."""
 
 
-class ChatTemplateError(ValueError):
-    """Raised on a chat template whose placeholders are wrong (not on an unreadable file)."""
-
-
 @dataclass(frozen=True)
 class ChatFile:
     """A rendered chat file: its path relative to the repo (with `/`), the chat, the content
@@ -62,22 +59,11 @@ def load_chat_template(path) -> str:
     `$source`, `$chat_date`, `$summary`, `$decisions`, `$state_changes`, `$rejected`,
     `$open_questions` and `$hard_facts` (or `${title}` ...) are allowed, `$summary` must be used;
     `$$` is a literal `$`; braces need no escaping. Returns the text as written, placeholders not
-    yet filled in. Raises ChatTemplateError on a `$` that starts no placeholder, an unknown
-    placeholder or a missing `$summary`; OSError and UnicodeDecodeError from reading the file
-    propagate as-is."""
-    template = Template(Path(path).read_text(encoding="utf-8"))
-    if not template.is_valid():
-        raise ChatTemplateError(
-            f"{path}: invalid placeholder (use $summary, $title, …; $$ for a literal $)")
-    found = set(template.get_identifiers())
-    unknown = sorted(f"${name}" for name in found - set(_PLACEHOLDERS))
-    if unknown:
-        names = ", ".join(unknown)
-        allowed = ", ".join(f"${name}" for name in _PLACEHOLDERS)
-        raise ChatTemplateError(f"{path}: unknown placeholder(s): {names}; allowed: {allowed}")
-    if "summary" not in found:
-        raise ChatTemplateError(f"{path}: $summary is missing")
-    return template.template
+    yet filled in. Raises TemplateFileError (spine.template) on a `$` that starts no placeholder,
+    an unknown placeholder or a missing `$summary`; OSError and UnicodeDecodeError from reading
+    the file propagate as-is."""
+    return load_template(path, allowed=_PLACEHOLDERS, required=("summary",),
+                         hint="$summary, $title, …")
 
 
 def chat_paths(document_id: str, first_ts: str) -> tuple[str, ...]:
