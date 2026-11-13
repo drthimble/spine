@@ -1,10 +1,11 @@
 # The wiki
 
 The wiki sink writes your own wiki into a local git repo: one Markdown file per chat (its
-enrichment: title, summary, decisions, facts), the chats' topic labels mapped onto topics, an
-index and a review view, and one commit per run. The repo is the wiki's whole state; spine keeps
-no wiki state anywhere else. It needs the [enrichment](enrichment.md) — the chat files are made
-from it — and gives the enrichment its topic vocabulary in return.
+enrichment: title, summary, decisions, facts), the chats' topic labels mapped onto topics, one
+page per topic that the LLM writes as a summary of the chats' summaries, an index and a review
+view, and one commit per run. The repo is the wiki's whole state; spine keeps no wiki state
+anywhere else. It needs the [enrichment](enrichment.md) — the chat files are made from it, and
+its LLM writes the pages — and gives the enrichment its topic vocabulary in return.
 
 ## Setting it up
 
@@ -18,6 +19,7 @@ name     = "wiki"
 provider = "wiki"
 repo     = "~/wiki"             # relative paths are anchored to the config file's directory
 # chat_template = "chat-template.md"   # optional, see "Your own chat template"
+# page_template = "page-template.md"   # optional, see "Your own page template and prompts"
 # promote_chats = 3             # the thresholds, see below
 ```
 
@@ -30,7 +32,8 @@ python -m spine sync --sink wiki
   checkout, a dotfiles repo in your home) is refused — the commit would land in that repo: `sync`
   prints `sink 'wiki': wiki repo … is not the top of a git work tree (it lies inside …)`, skips
   the wiki (rc 2) and still runs the other sinks. The same for a repo that does not exist.
-- The wiki takes `repo`, `chat_template`, the thresholds and, like every sink, a `tags` filter;
+- The wiki takes `repo`, the templates and prompts (`chat_template`, `page_template`,
+  `page_prompt`, `split_prompt`), the thresholds and, like every sink, a `tags` filter;
   `base_url`, `bank`, `api_key`, `async_sources` and `timeout` are an error for it (`… not used
   by provider 'wiki'`), and the wiki keys are an error on any other sink (`only provider 'wiki'
   takes …`). There is one wiki sink, with `approval = "auto"`; a second one or
@@ -38,30 +41,51 @@ python -m spine sync --sink wiki
 - Without `[enrich]` (the non-LLM mode) `sync` skips the wiki with `sink 'wiki': needs summary,
   topics from the enrichment but no [enrich] is configured (non-LLM mode)`, rc 2. With it, a
   chat gets its file once its enrichment is current, like any sink that waits for the
-  enrichment.
+  enrichment. The pages are written through the `[enrich]` LLM (`base_url`, `model`,
+  `max_output_tokens`, …), in its `language`; an unknown `[enrich] provider` skips the wiki
+  (`sink 'wiki': unknown LLM provider …`, rc 2).
+- A template or prompt file that cannot be read or is invalid skips the wiki before anything is
+  written (`sink 'wiki': the page template … cannot be read (…)`,
+  `sink 'wiki': the page prompt is invalid: …`), rc 2; the other sinks still run.
 - The wiki's sync cursor is keyed by the repo's path: another `repo` starts from the first chat.
 
-After the summary line, `sync` prints the wiki's counts, which the run record keeps under
-`sinks.<name>.finish`:
+During the run, `sync` prints a line before every LLM call of the pages
+(`page homelab/caddy: fold (2 chats)`). After the summary line it prints a `PAGE FAILED <topic>:
+<reason>` line for every page that failed, then the wiki's counts, which the run record keeps
+under `sinks.<name>.finish` (with the failures as `page_failures`):
 
 ```text
-  finish: chats_new=3 chats_rewritten=1 chats_unchanged=0 chats=212 unreadable=0 topics=18 candidates=140 committed=True
+  finish: chats_new=3 chats_rewritten=1 chats_unchanged=0 chats=212 unreadable=0 topics=18 candidates=140 pages=18 pages_new=1 pages_folded=4 pages_rebuilt=0 pages_deleted=0 pages_failed=0 splits=0 page_calls=6 page_input_tokens=41210 page_output_tokens=9876 committed=True
 ```
 
-`chats_*` are this run's chat files (written, rewritten, left as they were), `chats` the readable
-chat files in the repo, `topics` the promoted and dormant topics, `candidates` the rest.
+- `chats_*` are this run's chat files (written, rewritten, left as they were), `chats` the
+  readable chat files in the repo, `topics` the promoted and dormant topics, `candidates` the
+  rest.
+- `pages` are the topic pages after the run, `pages_new`, `pages_folded` and `pages_rebuilt` the
+  pages written in it, `pages_deleted` the pages of topics that lost their page, `pages_failed`
+  the pages that failed and `splits` the pages split into subpages.
+- `page_calls`, `page_input_tokens` and `page_output_tokens` are what the pages cost (repair
+  rounds included).
+
+A page that failed makes the run end with rc 2; the next run tries it again.
 
 ## The repo
 
 ```text
 <repo>/
 ├── README.md               # the index, generated
+├── SCHEMA.md               # the wiki's conventions, generated
+├── wiki-schema.toml        # page types for the knowledge-proxy's wiki check, generated
 ├── _meta/
 │   ├── topics.toml         # by hand; always wins
 │   ├── mapping.toml        # where every other label went, generated
-│   └── review.md           # the review view, generated
+│   ├── review.md           # the review view, generated
+│   └── pages/<topic>.json  # the content and the sources of each generated page
+├── pages/<area>/<topic>[/<subtopic>…].md   # one generated page per topic
 ├── notes/…                 # by hand, never touched
-└── chats/<year>/<source>-<8 chars>.md
+└── chats/<year>/
+    ├── README.md           # the chats of the year, generated
+    └── <source>-<8 chars>.md
 ```
 
 A **chat file** is named by the year of the chat's oldest turn (so the path stays when the chat
@@ -81,22 +105,25 @@ file.
 
 **A chat file is written once and rewritten only when the chat itself changes** (its content
 fingerprint), so your edits stay — also through `spine enrich --all`, a new `ENRICH_VERSION` or a
-`sync --replay`. Edits to chat files go into the next spine commit. Its raw labels stay as they
-were enriched; `mapping.toml` and `topics.toml` place them. To give every chat file the labels
-(and text) of its current enrichment, delete `chats/` and run `spine sync --replay --sink NAME`;
-**your edits to chat files are lost**.
+`sync --replay`. Edits to chat files go into the next spine commit. Its `topics` line changes in
+two cases only: a split moves the chat to a subtopic (see "Splitting a page"), and
+`spine wiki relabel` gives it the labels of its current enrichment. A rewritten chat file keeps
+the labels a split gave it. To give every chat file the text of its current enrichment, delete
+`chats/` and run `spine sync --replay --sink NAME`; **your edits to chat files are lost**.
 
 Every run ends with `finish`: it reads `topics.toml`, `mapping.toml` and every chat file, maps
-the labels onto topics, writes `mapping.toml`, `README.md` and `review.md`, and commits them with
-the chat files. Spine writes every file atomically (a temp file in the same folder, then a
-rename), so an aborted run leaves no half-written file, and only when its content changes. Only
-`chats/**/*.md`, `README.md`, `_meta/mapping.toml` and `_meta/review.md` are committed: never
+the labels onto topics, writes the pages (see "Topic pages"), then `mapping.toml`, `README.md`,
+the year lists, `review.md`, `SCHEMA.md` and `wiki-schema.toml`, and commits them with the chat
+files. Spine writes every file atomically (a temp file in the same folder, then a rename), so an
+aborted run leaves no half-written file, and only when its content changes. Only
+`chats/**/*.md`, `pages/**/*.md`, `_meta/pages/**/*.json`, `README.md`, `SCHEMA.md`,
+`wiki-schema.toml`, `_meta/mapping.toml` and `_meta/review.md` are committed: never
 `topics.toml` or `notes/`, even when you staged them (commit those yourself), and no other file
-below `chats/` (a `.DS_Store`, an editor's swap file). A run without changes makes no commit: the
-index and `review.md` carry the date of the newest chat, not today's. If `finish` fails, `sync`
+(a `.DS_Store`, an editor's swap file). A run without changes makes no LLM call and no commit:
+the generated files carry the dates of chats and pages, not today's. If `finish` fails, `sync`
 prints `FINISH FAILED: <reason>` and ends with rc 2; a broken `topics.toml` or `mapping.toml`
-stops it before it writes any of the three files. What that run left uncommitted (its chat files)
-is committed by the next run.
+stops it before it writes anything. What that run left uncommitted (its chat files) is committed
+by the next run.
 
 ## Topics
 
@@ -104,8 +131,8 @@ A topic is a path `area/topic[/subtopic]` below an area of the area list, such a
 `homelab/reverse-proxy`; the path is its id. A path may be of any depth
 (`homelab/reverse-proxy/tls/acme`), in chat files, `topics.toml` and `mapping.toml`; the
 enrichment names new topics with at most three segments and goes deeper only for a topic of the
-vocabulary (see [Enrichment](enrichment.md)). Each label of a chat file goes to a topic by the
-first rule that fits:
+vocabulary (see [Enrichment](enrichment.md)), and a split makes deeper ones. Each label of a
+chat file goes to a topic by the first rule that fits:
 
 1. it is an id or an alias in `topics.toml`;
 2. `mapping.toml` pins it (a label stays where it was placed once);
@@ -135,7 +162,7 @@ aliases = ["homelab/caddy", "homelab/nginx-proxy"]
 [topics."ai/knowledge-pipeline"]            # a table without keys: a canonical topic
 
 [topics."homelab/hindsight"]
-see_also = ["ai/knowledge-pipeline"]        # read and checked; used by the topic pages (M3)
+see_also = ["ai/knowledge-pipeline", "notes/hindsight-setup.md"]   # see "Topic pages"
 ```
 
 Aliases are the one kind of correction; with them you
@@ -157,20 +184,25 @@ with an alias anywhere above it is invalid: the wiki run ends with
 LLM. The same holds for a `topics.toml` or `mapping.toml` that cannot be read (a missing
 permission, a directory of that name): `<file>: cannot be read (<reason>)`.
 
-### Generated: `mapping.toml` and `README.md`
+### Generated: `mapping.toml`, `README.md` and the year lists
 
 `_meta/mapping.toml` lists `"label" = "topic"` for every label of the chat files that
 `topics.toml` does not cover, rewritten on every run with each label's topic as it is now (after
-a rename, the new id). `README.md` is the index: a line with the counts, per area its topics
-(promoted and dormant) with their chats newest first, then the candidates with 2+ chats and,
-folded, the single-chat candidates. Do not edit either; correct in `topics.toml`.
+a rename, the new id). `README.md` is the index: a line with the counts, per area the tree of its
+topics (promoted and dormant, each subtopic below its parent), a topic with a page linked by the
+page's title and description, then the candidates with 2+ chats and, folded, the single-chat
+candidates. `chats/<year>/README.md` lists every chat of the year, newest first. So every file
+is linked from a `README.md`. A year list lies only in a year folder (four digits): a
+`README.md` in any other folder below `chats/` is yours. Do not edit the generated files;
+correct in `topics.toml`.
 
 ### `_meta/review.md`
 
 A dated view of the wiki as it is now, rebuilt on every run; nothing needs to be ticked off. Each
-section shows at most `review_limit` lines, except "Unreadable chat files", which shows all. Most
-sections list the newest entries first, each line with its date; "Merge?" is sorted by the share
-of shared chats and "Unreadable chat files" by path, and their lines carry no date:
+section shows at most `review_limit` lines, except "Unreadable chat files" and "Page problems",
+which show all. Most sections list the newest entries first, each line with its date; "Merge?"
+is sorted by the share of shared chats, "Large pages" by size, "Pages behind" by the chats
+missing, "Unreadable chat files" by path, and their lines carry no date:
 
 - **Promoted** — topics that became topics, on the day they did;
 - **Mapped by path without area** — labels placed by rule 4 (another area, the same path);
@@ -180,7 +212,16 @@ of shared chats and "Unreadable chat files" by path, and their lines carry no da
   `merge_overlap` of the smaller one's chats;
 - **New candidates (2+ chats)** — candidates by the day they reached their second chat;
 - **Dormant** — topics without a chat for more than `dormant_days` days;
-- **Unreadable chat files** — every one, with the reason (no cap).
+- **Unreadable chat files** — every one, with the reason (no cap);
+- **Pages written** — every generated page by the day it was last built from scratch, with the
+  reason (`new`, `source removed`, `changed chat`, `late chat`, `command`, `split`,
+  `invalid data`);
+- **Split** — the pages split, and into which subtopics;
+- **Large pages** — pages larger than `split_tokens`, with their size and when a split was last
+  checked;
+- **Pages behind** — pages that do not yet hold all their chats (a page that failed);
+- **Page problems** — what the page step found: page data or an own page that cannot be read, a
+  `see_also` entry that leads nowhere, a chat file under a name that is no chat file (no cap).
 
 ### Thresholds
 
@@ -195,6 +236,162 @@ Set at the wiki's `[[sink]]`; the defaults:
 | `merge_overlap` | 0.6 | a merge is suggested from this share of shared chats (above 0, at most 1) … |
 | `merge_min_shared` | 5 | … and only from this many shared chats |
 | `review_limit` | 30 | lines per section of `review.md` |
+| `page_batch_tokens` | 20000 | the chats folded onto a page in one LLM call, in tokens |
+| `split_tokens` | 4000 | a page whose content is larger is split into subpages |
+| `related_limit` | 5 | at most this many related topics on a page … |
+| `related_min_shared` | 2 | … each sharing at least this many chats with it |
+| `split_excerpt_chars` | 600 | the characters of each chat that the split call sees |
+
+Tokens are estimated as characters divided by `[enrich] chars_per_token`. The page thresholds
+are positive integers.
+
+## Topic pages
+
+Every promoted topic (status topic or dormant) has a page, `pages/<topic>.md`, at any depth. A
+page is a summary of the summaries: the chats of a topic overlap so much that nobody wants to
+read each one. Its content is written by the LLM, in `[enrich] language`, and lies as JSON in
+`_meta/pages/<topic>.json`, together with its sources (each chat with its content fingerprint),
+when and why the page was last built from scratch and the state of splitting it. Spine renders
+the Markdown page from that JSON and the topics on every run, so the mechanical parts are always
+current: the related topics, the subpages, the contents line and the sources.
+
+A page (the shipped template `spine/wiki/templates/page.md` has German headings) shows, in this
+order: the title; an overview whose length fits the topic; the number of chats and their dates;
+**Hängt zusammen mit** (related to): the parent topic, the `see_also` entries of `topics.toml`,
+then up to `related_limit` topics with a page that share at least `related_min_shared` chats
+(ancestors and descendants left out); **Inhalt**, the contents; **Aktueller Stand** (the current
+state); the sections the LLM chooses for the topic; **Unterthemen**, one sentence and a link per
+subpage (a parent page only points to its subpages: its own text comes from its own chats and
+those of subtopics without a page); **Entscheidungen**, **Verworfen**, **Verlauf** (decisions,
+rejected options, the history, newest first); **Quellen**, every chat of the page, newest first.
+The fixed sections are always there; without content they show `—`. Every statement cites its
+chats: the LLM writes a marker such as `[2026/hermes-c80d2500]` (the chat file's path without
+`chats/` and `.md`), and spine turns each run of markers into links named by the chat's date. A
+link is made only to what exists after the run, so even the first run leaves no dead links.
+
+The front matter of a page holds `type: "topic"`, `topic_id`, `title`, `description`, `area`,
+`parent`, `status` (`active` or `dormant`), `updated` (the date of the newest source),
+`synthesized: true`, `sources` (the number of chats), `sources_since_regen`, `regenerated` and
+`regen_reason`.
+
+### When a page is written
+
+The chats that flow into a page are those whose labels lead to its topic, or to a subtopic
+without a page of its own. They are folded onto the page in date order (ties by `chat_id`), in
+batches of at most `page_batch_tokens`: one LLM call per batch gets the page as it is (as JSON,
+empty for a new page) and the next chat files (their body, your edits included) and returns the
+whole new page. Each run, per page, the first case that fits:
+
+- the page is new (it has no JSON): built from all its chats (`new`);
+- a source is gone (the chat was deleted, relabelled or moved by a split): rebuilt from all
+  (`source removed`);
+- a source changed (its content fingerprint: the chat grew): rebuilt from all (`changed chat`);
+- a new chat lies before the newest source: rebuilt from all (`late chat`);
+- `spine wiki regen` names it: rebuilt from all (`command`); a split rebuilds it too (`split`),
+  and so does page JSON that cannot be read (`invalid data`, listed under "Page problems");
+- new chats after the newest source: folded onto the page;
+- else the page is left as it is, without a call.
+
+After every batch the page's JSON is written with the chats folded so far, so a run that stops
+halfway (the LLM is gone, the process is killed) goes on from there next time, as a plain fold;
+no source is folded twice. An answer that is no valid page (invalid JSON, a missing field, a
+marker that cites no chat of the page) gets one repair round; if that fails too, or the call
+fails, or the output is cut off at `[enrich] max_output_tokens`, the page fails: `PAGE FAILED
+<topic>: <reason>`, its page file stays as it was (none, for a new page), the other pages go on,
+the run ends with rc 2, and the next run tries it again. Before it is written, every page is
+checked (its front matter, one H1, every heading of the template once, every link inside the
+repo leads to a file or a heading); a page that fails the check fails the same way.
+
+A topic that is no longer promoted (its chats moved elsewhere) loses its page: the next run
+deletes its JSON and the generated page (`pages_deleted`).
+
+### Correcting a page
+
+**Correct at the source**: edit the summary in the chat file (or the topics in
+`_meta/topics.toml`), then run `spine wiki regen <topic>`. A plain `sync` does not pick up an
+edit to a chat file (the chat itself did not change), and it leaves the page and the file alone,
+without an LLM call; the edit flows in when the page is next rebuilt — at once with
+`spine wiki regen`, and from then on it stays.
+
+**Hand edits to a generated page are lost on the next run**: spine renders it anew every time.
+Your own pages belong in `notes/`, which spine never touches; link them from a topic page with
+`see_also`. A page under `pages/` without `synthesized: true` in its front matter is yours as
+well and never touched, but spine then writes no page for that topic: its chats flow into the
+nearest generated page above it, and the index and the parent page still link yours.
+
+`see_also` entries in `topics.toml` join "Hängt zusammen mit" after the parent: an entry ending
+in `.md` is a file relative to the repo (`notes/hindsight-setup.md`), any other a topic with a
+page (an alias works). An entry that leads nowhere is left out and listed under "Page problems".
+
+### Splitting a page
+
+When a page's content grows larger than `split_tokens`, one LLM call proposes subtopics: it gets
+the page's overview, the existing subtopics and every chat of the page (its title and the first
+`split_excerpt_chars` characters of its chat file), and groups the chats under new slugs. **This
+one call carries every chat of the page**, so a very large page means one large request;
+`split_excerpt_chars` makes it smaller. A group whose topic would not be promoted
+(`promote_chats` chats over `promote_days` days) is dropped, unless its topic has a page already;
+so is one that `topics.toml` sends elsewhere. In the chat files of the groups kept, the labels
+that name the page's topic become `<topic>/<slug>` (the `topics` line only; the original labels
+stay in the SSOT's enrichment). The page and its new subpages are then rebuilt in the same run.
+The depth is open: a subpage that grows too large is split in turn.
+
+A page is checked once per run at most; if nothing was split, the next try waits until the page
+has grown by `promote_chats` chats ("Large pages" in `review.md` shows it meanwhile). A failed
+split call is a failure of the page (`PAGE FAILED`), tried again next run. `topics.toml` always
+wins: an alias moves a split label wherever you want it.
+
+### `spine wiki regen` and `spine wiki relabel`
+
+```bash
+python -m spine wiki regen homelab/caddy        # rebuild these pages from all their chats
+python -m spine wiki regen --all                # rebuild every generated page
+python -m spine wiki relabel                    # the labels of the current enrichment, then a run
+```
+
+Both need the wiki `[[sink]]` (`--sink NAME` names it; by default the one wiki sink) and
+`[enrich]`; without them they stop with `wiki: no [[sink]] with provider 'wiki' in spine.toml` or
+`wiki: needs [enrich] in spine.toml (the pages are written by the LLM)`, rc 2. The wiki is checked
+as in `sync` (the repo, the templates, the prompts, the LLM provider) before the first call.
+Then they finish a wiki run as `sync` does: the pages that need it, the derived files and one
+commit, with the same `PAGE FAILED` and `finish:` lines and rc 2 when a page failed. A broken
+wiki (an invalid `topics.toml`, a file that cannot be read) ends with `FINISH FAILED: <reason>`,
+rc 2. The run log records them as the command `wiki`.
+
+- **`regen TOPIC …`** rebuilds the pages of the topics named (written like a label; an alias in
+  `topics.toml` works) from all their chats; `--all` rebuilds every generated page. Name topics
+  or pass `--all`, not both. A topic without a page (unknown, or a candidate) is an error before
+  any call: `wiki regen: 'ai/x' has no page (only promoted topics have one)`.
+- **`relabel`** gives every chat file the labels of its stored enrichment, and only where that
+  enrichment is current for the file (the same content fingerprint and the current
+  `ENRICH_VERSION`); the others are skipped. Only the `topics` line changes, and the labels a
+  split gave the file are kept. It prints `relabel: relabeled=… unchanged=… skipped=…` first.
+  Use it after `spine enrich --all` with a new vocabulary or prompt.
+
+**What it costs:** a rebuild sends every chat of the page again, in batches of
+`page_batch_tokens`, plus the page as it grows. `regen --all` does that for every page — about
+as many input tokens as all chat files together, more where a chat is on several pages — and a
+relabel that moves many chats rebuilds every page that lost or gained one. The `finish:` line
+shows what a run cost (`page_calls`, `page_input_tokens`, `page_output_tokens`).
+
+### Your own page template and prompts
+
+The page template (`spine/wiki/templates/page.md`), the prompt that writes a page
+(`spine/wiki/prompts/page.md`) and the prompt that proposes a split
+(`spine/wiki/prompts/split.md`) are files. To change one, copy it, edit it and set
+`page_template`, `page_prompt` or `split_prompt` at the wiki's `[[sink]]` (relative to the config
+file's directory).
+
+- The template's placeholders are `$title`, `$overview`, `$chat_count`, `$first`, `$last`,
+  `$related`, `$contents`, `$state`, `$sections`, `$subtopics`, `$decisions`, `$rejected`,
+  `$history` and `$sources`; `$overview`, `$state`, `$sections` and `$sources` are required. Its
+  `## ` headings are the fixed sections every page has once; keep placeholders out of those
+  lines. The front matter is written by spine, not the template.
+- A prompt may use `$language` (the page prompt must); write `$$` for a literal `$`.
+
+A file that cannot be read or is invalid skips the wiki (rc 2), see "Setting it up". A new
+template applies to every page on the next run; a new prompt to the pages written from then on
+(`spine wiki regen --all` to rewrite all of them).
 
 ## The vocabulary for the enrichment
 
@@ -210,8 +407,8 @@ wiki sink there is no vocabulary (`(none yet)`).
 A wiki sink without `repo`, a repo that is missing or not the top of a git work tree, an invalid
 `topics.toml`, or a broken `_meta/mapping.toml` (which stops the wiki's `finish` too) stops
 `spine enrich` with rc 2 before the first LLM call. A grown vocabulary makes no enrichment stale:
-`spine enrich --all` re-enriches, but the chat files of unchanged chats keep their labels (see
-above for rewriting them).
+`spine enrich --all` re-enriches, but the chat files of unchanged chats keep their labels until
+`spine wiki relabel`.
 
 ## Your own chat template
 
@@ -227,11 +424,50 @@ of them, see above.
 
 ## Deleting a chat
 
-`spine delete` lists the wiki as `wiki (cannot delete)` and reports it `unsupported`: its chat
-file stays. Delete the file by hand; the next wiki run commits the removal.
+`spine delete` (see [Deleting a chat](deleting.md)) removes the chat's file from the wiki —
+under any of its names, in any year folder — and commits `spine: delete <n> chat file(s)`. The
+pages wait for the next run, which rebuilds every page that had the chat as a source
+(`source removed`). If a file under one of the chat's names cannot be read, the deletion fails
+(`failed: chats/…: cannot read its front matter; …`) before anything is removed: fix or delete
+that file by hand, then re-run. If the commit fails after the file was removed, a re-run reports
+the wiki as `deleted` (there is no file left), and the next sync commits the removal.
 
-## Not yet (M3)
+## `SCHEMA.md`, `wiki-schema.toml` and the year lists
 
-Topic pages (`pages/`) with their updating, regeneration and validation, "see also" in pages,
-deleting in the wiki, pushing to a forge (Forgejo) with edit links, `mode`, `SCHEMA.md` and
-`wiki-schema.toml`, and reading the wiki through the knowledge-proxy.
+Spine writes two files on every run, byte for byte from the shipped ones in
+`spine/wiki/templates/`, so edits to them are lost:
+
+- `SCHEMA.md` tells a reader (a person or an agent) the wiki's conventions: the layout, the chat
+  files, the topic pages, `topics.toml` and how sources are cited.
+- `wiki-schema.toml` gives the knowledge-proxy's wiki check (`kp validate`) the page types
+  `chat` (`chats/*/*.md`) and `topic` (`pages/**/*.md`), with the front matter each requires;
+  `_meta/**`, `SCHEMA.md` and `notes/**` are not checked.
+
+With the index and the year lists (`chats/<year>/README.md`), every chat file and page is linked
+from a `README.md`.
+
+## Reading the wiki through the knowledge-proxy
+
+Agents read the wiki through the knowledge-proxy (spine itself never does). Push the repo to a
+forge (spine does not push yet), then add it to the proxy's config as a read-only wiki source —
+no `mode`: spine is the wiki's only writer:
+
+```toml
+[sources.wiki]
+type = "wiki"
+purpose = """Your own wiki, written by spine from your AI chats: one summary per chat and one \
+page per topic that summarises them. Conversational: check hard facts in facts_wiki."""
+repo_url = "https://git.example/you/wiki.git"
+web_url = "https://git.example/you/wiki/src/branch/main/"
+trust = "conversational"
+ignore = ["_meta/**", "SCHEMA.md"]   # spine's bookkeeping, not for search
+# token_file = "/run/secrets/wiki_token"   # read:repository, for a private repo
+```
+
+`kp validate <clone>` checks the wiki against its `wiki-schema.toml`.
+
+## Not yet (M3b)
+
+Pushing to a forge (Forgejo) and pulling from it, pull requests and edit links on the pages,
+`mode`, `approval = "manual"` and `maintain_pages` for the wiki. Later: several wiki sinks and team
+wikis, regenerating pages as a check, and compacting a page's history.

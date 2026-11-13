@@ -117,9 +117,10 @@ delivers a chat on the delete list. A sink without `delete` is reported as `unsu
 once at the end of every `sync()`/`replay()` — also when nothing changed — after the cursor has
 advanced. A dict it returns lands in `SyncSummary.finish_details`: `spine sync` prints it after
 the summary line as `  finish: key=value …` and the run log keeps it as the sink's `finish`
-(`WikiSink` returns its counts). If it raises, the run's documents are not re-sent: `spine sync`
-prints `FINISH FAILED: <reason>` and exits 2, and the sink has to catch up on its next run from
-state it keeps itself.
+(`WikiSink` returns its counts). A `page_failures` list in it is printed as `PAGE FAILED <entry>`
+lines instead and ends the run with rc 2. If it raises, the run's documents are not re-sent:
+`spine sync` prints `FINISH FAILED: <reason>` and exits 2, and the sink has to catch up on its
+next run from state it keeps itself.
 
 **Optional: declare the enrichment it depends on.** Two class attributes, both
 `frozenset[str]` and empty when absent, name parts of the enrichment from `ENRICHMENT_PARTS`
@@ -163,10 +164,10 @@ builder passes `author` on.
 The CLI requires `provider`, `base_url` and `bank` for every sink but the wiki. A provider without
 banks still takes `bank` as its `namespace`: it only names the sync cursor (`bank = "radar"`). The
 wiki is the exception (`_resolve_one_sink` in `spine/cli.py`): it needs `repo` instead, refuses
-`base_url`, `bank`, `api_key`, `async_sources` and `timeout`, and its keys (`repo`,
-`chat_template`, the thresholds) are refused on every other provider. A provider with keys of its
-own needs the same: its keys in `_SINK_KEYS` and `SinkConfig` (`spine/config.py`) and a branch in
-`_resolve_one_sink`.
+`base_url`, `bank`, `api_key`, `async_sources` and `timeout`, and its keys (`repo`, the
+templates and prompts, the thresholds) are refused on every other provider. A provider with keys
+of its own needs the same: its keys in `_SINK_KEYS` and `SinkConfig` (`spine/config.py`) and a
+branch in `_resolve_one_sink`.
 
 The CLI `--provider` choices come from this dict automatically. If your provider needs CLI args
 the others don't, add them to the `sync` subparser in `spine/cli.py`.

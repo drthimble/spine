@@ -1633,50 +1633,326 @@ def _wiki_ssot(tmp_path, *, enriched: bool = True):
     return db, doc
 
 
-@_needs_git
-def test_cli_sync_wiki_writes_and_prints_finish_details(tmp_path, monkeypatch, capsys):
-    """The CLI builds the wiki sink from its [[sink]] (a relative repo lies next to the config
-    file, whatever the working directory): the chat file lands in the repo with one commit, and
-    the counts finish returns are printed after the summary line and recorded as "finish". The
-    sink's thresholds reach the wiki: one chat on one day promotes its topic, whose page needs
-    an LLM client the sink is not given here."""
-    from tests.wiki_helpers import commits, init_repo
+class _LLM:
+    """Patches spine.cli._build_llm_client: every client it builds is a FakeChatClient with the
+    replies queued in `replies` (which then starts empty again). `configs` are the [enrich]
+    tables it was built from, `clients` the clients."""
+
+    def __init__(self, monkeypatch):
+        from spine import cli
+        self.replies: list = []
+        self.configs: list = []
+        self.clients: list = []
+        monkeypatch.setattr(cli, "_build_llm_client", self._build)
+
+    def _build(self, cfg):
+        from spine.enrich.llm import FakeChatClient
+        client = FakeChatClient(self.replies)
+        self.replies = []
+        self.configs.append(cfg)
+        self.clients.append(client)
+        return client
+
+
+def _ref(doc: str) -> str:
+    """The ref of the chat file of `doc` (a chat of 2026), as a page cites it."""
+    from spine.wiki.chatfile import chat_paths
+    from spine.wiki.pagefile import ref_of
+    return ref_of(chat_paths(doc, "2026")[0])
+
+
+_PROMOTE = "promote_chats = 1\npromote_days = 0\n"     # one chat promotes its topic
+
+
+def _wiki_setup(tmp_path, wiki_keys: str = _PROMOTE, enrich_keys: str = ""):
+    """An SSOT with BASE enriched on ai/topic-layer, a fresh wiki repo and a spine.toml with the
+    wiki [[sink]] (plus `wiki_keys`) and [enrich] (plus `enrich_keys`): (db, doc, repo, cfg)."""
+    from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
     repo = init_repo(tmp_path / "wiki")
-    cfg = _toml(tmp_path, f'db = "{db}"\n' + _WIKI + "promote_chats = 1\npromote_days = 0\n"
-                          + _enrich_block(tmp_path))
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _WIKI + wiki_keys + _enrich_block(tmp_path)
+                          + enrich_keys)
+    return db, doc, repo, cfg
+
+
+_TOPIC = "ai/topic-layer"
+_FINISH_NEW = ("  finish: chats_new=1 chats_rewritten=0 chats_unchanged=0 chats=1 unreadable=0 "
+               "topics=1 candidates=0 pages=1 pages_new=1 pages_folded=0 pages_rebuilt=0 "
+               "pages_deleted=0 pages_failed=0 splits=0 page_calls=1 page_input_tokens=100 "
+               "page_output_tokens=10 committed=True")
+
+
+@_needs_git
+def test_cli_sync_writes_pages_and_prints_finish(tmp_path, monkeypatch, capsys):
+    """The CLI builds the wiki sink from its [[sink]] (a relative repo lies next to the config
+    file, whatever the working directory) and its LLM client from [enrich], with [enrich]
+    language: the chat file and the page land in the repo with one commit, the progress line of
+    the page call is printed, and the counts finish returns are printed after the summary line
+    (without page_failures) and recorded as "finish". The sink's thresholds reach the wiki: one
+    chat on one day promotes its topic."""
+    from tests.wiki_helpers import commits, page_reply
+    db, doc, repo, cfg = _wiki_setup(tmp_path, enrich_keys='language = "English"\n')
+    llm = _LLM(monkeypatch)
+    llm.replies = [page_reply(_TOPIC, _ref(doc))]
     (tmp_path / "elsewhere").mkdir()
     monkeypatch.chdir(tmp_path / "elsewhere")
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
         f"[1/1] {doc} -> 1 items",
+        f"page {_TOPIC}: rebuild new (1 chats)",
         "new_events=4 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0",
-        "  finish: chats_new=1 chats_rewritten=0 chats_unchanged=0 chats=1 unreadable=0 "
-        "topics=1 candidates=0 pages=0 pages_new=0 pages_folded=0 pages_rebuilt=0 "
-        "pages_deleted=0 pages_failed=1 splits=0 page_calls=0 page_input_tokens=0 "
-        "page_output_tokens=0 committed=True page_failures=['ai/topic-layer: no LLM client']"]
+        _FINISH_NEW]
+    (config,) = llm.configs
+    assert (config.base_url, config.model, config.language) == ("http://x", "m", "English")
+    system = llm.clients[0].calls[0][0][0]["content"]
+    assert "all text is in English" in system
     (path,) = (repo / "chats" / "2026").glob("perplexity-*.md")
     assert f"chat_id: \"{doc}\"" in path.read_text(encoding="utf-8")
+    assert f"Fact {_ref(doc)}" in (repo / "pages" / "ai" / "topic-layer.md").read_text(
+        encoding="utf-8")
     assert len(commits(repo)) == 1
     counts = _runs(db)[0].details["sinks"]["wiki"]
     assert counts["n_items"] == 1 and counts["finish_error"] is None
     assert counts["finish"] == {"chats_new": 1, "chats_rewritten": 0, "chats_unchanged": 0,
                                 "chats": 1, "unreadable": 0, "topics": 1, "candidates": 0,
-                                "pages": 0, "pages_new": 0, "pages_folded": 0,
-                                "pages_rebuilt": 0, "pages_deleted": 0, "pages_failed": 1,
-                                "splits": 0, "page_calls": 0, "page_input_tokens": 0,
-                                "page_output_tokens": 0, "committed": True,
-                                "page_failures": ["ai/topic-layer: no LLM client"]}
+                                "pages": 1, "pages_new": 1, "pages_folded": 0,
+                                "pages_rebuilt": 0, "pages_deleted": 0, "pages_failed": 0,
+                                "splits": 0, "page_calls": 1, "page_input_tokens": 100,
+                                "page_output_tokens": 10, "committed": True,
+                                "page_failures": []}
 
-    # A replay delivers the chat again: its file is unchanged, and there is no new commit.
+    # A replay delivers the chat again: its file and the page are unchanged, there is no LLM
+    # call and no new commit.
     assert main(["sync", "--replay", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == (
         "  finish: chats_new=0 chats_rewritten=0 chats_unchanged=1 chats=1 unreadable=0 "
-        "topics=1 candidates=0 pages=0 pages_new=0 pages_folded=0 pages_rebuilt=0 "
-        "pages_deleted=0 pages_failed=1 splits=0 page_calls=0 page_input_tokens=0 "
-        "page_output_tokens=0 committed=False page_failures=['ai/topic-layer: no LLM client']")
-    assert len(commits(repo)) == 1
+        "topics=1 candidates=0 pages=1 pages_new=0 pages_folded=0 pages_rebuilt=0 "
+        "pages_deleted=0 pages_failed=0 splits=0 page_calls=0 page_input_tokens=0 "
+        "page_output_tokens=0 committed=False")
+    assert llm.clients[1].calls == [] and len(commits(repo)) == 1
+
+
+@_needs_git
+def test_cli_sync_prints_page_failed_and_returns_2(tmp_path, monkeypatch, capsys):
+    """A page whose LLM answer stays invalid: `PAGE FAILED <topic>: <reason>` before the finish
+    line, which leaves page_failures out, and rc 2. The chat file is committed all the same, the
+    run log keeps the failures, and the next run writes the page."""
+    from tests.wiki_helpers import commits, page_reply
+    db, doc, repo, cfg = _wiki_setup(tmp_path)
+    llm = _LLM(monkeypatch)
+    llm.replies = ["no json", "still no json"]
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert out[:3] == [f"[1/1] {doc} -> 1 items", f"page {_TOPIC}: rebuild new (1 chats)",
+                       "new_events=4 conversations=1 items=1 deferred=0 excluded=0 failed=0 "
+                       "unapproved=0"]
+    (failed,) = [line for line in out if "PAGE FAILED" in line]
+    assert failed.startswith(f"  PAGE FAILED {_TOPIC}: ")
+    assert out[3:] == [failed,
+                       "  finish: chats_new=1 chats_rewritten=0 chats_unchanged=0 chats=1 "
+                       "unreadable=0 topics=1 candidates=0 pages=0 pages_new=0 pages_folded=0 "
+                       "pages_rebuilt=0 pages_deleted=0 pages_failed=1 splits=0 page_calls=2 "
+                       "page_input_tokens=200 page_output_tokens=20 committed=True"]
+    assert not (repo / "pages").exists() and len(commits(repo)) == 1
+    run = _runs(db)[0]
+    assert run.rc == 2
+    assert run.details["sinks"]["wiki"]["finish"]["page_failures"] == [
+        failed.removeprefix("  PAGE FAILED ")]
+
+    llm.replies = [page_reply(_TOPIC, _ref(doc))]
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert (repo / "pages" / "ai" / "topic-layer.md").is_file()
+    assert "PAGE FAILED" not in capsys.readouterr().out
+
+
+@_needs_git
+def test_cli_wiki_regen_all_and_one_topic(tmp_path, monkeypatch, capsys):
+    """`spine wiki regen --all` rebuilds every generated page, `spine wiki regen TOPIC` the page
+    of one topic (normalised like a label); each prints the progress and the finish line like
+    sync and is recorded as the command `wiki`."""
+    from tests.wiki_helpers import commits, page_reply
+    db, doc, repo, cfg = _wiki_setup(tmp_path)
+    llm = _LLM(monkeypatch)
+    llm.replies = [page_reply(_TOPIC, _ref(doc))]
+    assert main(["sync", "--config", str(cfg)]) == 0
+    page = repo / "pages" / "ai" / "topic-layer.md"
+    finish = ("  finish: chats_new=0 chats_rewritten=0 chats_unchanged=0 chats=1 unreadable=0 "
+              "topics=1 candidates=0 pages=1 pages_new=0 pages_folded=0 pages_rebuilt=1 "
+              "pages_deleted=0 pages_failed=0 splits=0 page_calls=1 page_input_tokens=100 "
+              "page_output_tokens=10 committed=True")
+    for i, argv in enumerate((["--all"], ["AI/Topic Layer"])):
+        llm.replies = [page_reply(_TOPIC, _ref(doc), overview=f"Run {i}.")]
+        capsys.readouterr()
+        assert main(["wiki", "regen", *argv, "--config", str(cfg)]) == 0
+        assert capsys.readouterr().out.splitlines() == [
+            f"page {_TOPIC}: rebuild command (1 chats)", finish]
+        assert f"Run {i}." in page.read_text(encoding="utf-8")
+        run = _runs(db)[0]
+        assert (run.command, run.rc) == ("wiki", 0)
+        assert run.details["wiki"]["action"] == "regen"
+        assert run.details["wiki"]["sink"] == "wiki"
+        assert run.details["wiki"]["finish"]["pages_rebuilt"] == 1
+    assert len(commits(repo)) == 3
+
+
+@_needs_git
+def test_cli_wiki_regen_unknown_topic_is_rc2(tmp_path, monkeypatch, capsys):
+    """A topic without a page (unknown, or a candidate) is an error before any LLM call or
+    write."""
+    from tests.wiki_helpers import commits
+    db, doc, repo, cfg = _wiki_setup(tmp_path, wiki_keys="")      # the topic stays a candidate
+    llm = _LLM(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    before = commits(repo)
+    for topic in (_TOPIC, "ai/nope"):
+        capsys.readouterr()
+        assert main(["wiki", "regen", topic, "--config", str(cfg)]) == 2
+        error = f"wiki regen: {topic!r} has no page (only promoted topics have one)"
+        assert capsys.readouterr().out.splitlines() == [error]
+        assert _runs(db)[0].details == {"error": error}
+    assert all(client.calls == [] for client in llm.clients)
+    assert commits(repo) == before
+
+
+def test_cli_wiki_regen_needs_topics_or_all(tmp_path, capsys):
+    db = tmp_path / "k.db"
+    cfg = _toml(tmp_path, f'db = "{db}"\n')
+    for argv in ([], ["ai/x", "--all"]):
+        capsys.readouterr()
+        assert main(["wiki", "regen", *argv, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == ["wiki regen: name topics or pass --all"]
+        assert _runs(db)[0].details == {"error": "wiki regen: name topics or pass --all"}
+
+
+def test_cli_wiki_without_a_wiki_sink_is_rc2(tmp_path, monkeypatch, capsys):
+    db = tmp_path / "k.db"
+    error = "wiki: no [[sink]] with provider 'wiki' in spine.toml"
+    for text in (f'db = "{db}"\n', f'db = "{db}"\n' + _ONE_SINK):
+        cfg = _toml(tmp_path, text)
+        for argv in (["regen", "--all"], ["relabel"]):
+            capsys.readouterr()
+            assert main(["wiki", *argv, "--config", str(cfg)]) == 2
+            assert capsys.readouterr().out.splitlines() == [error]
+    (tmp_path / "empty").mkdir()
+    monkeypatch.chdir(tmp_path / "empty")                  # no spine.toml at all
+    assert main(["wiki", "relabel", "--db", str(db)]) == 2
+    assert capsys.readouterr().out.splitlines() == [error]
+    # --sink must name the wiki sink.
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + _WIKI)
+    for name in ("main", "nope"):
+        assert main(["wiki", "relabel", "--sink", name, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [
+            f"wiki: --sink {name!r} is no wiki sink; wiki sinks: wiki"]
+
+
+def test_cli_wiki_without_enrich_is_rc2(tmp_path, capsys):
+    db = tmp_path / "k.db"
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _WIKI)
+    for argv in (["regen", "--all"], ["relabel"], ["relabel", "--sink", "wiki"]):
+        capsys.readouterr()
+        assert main(["wiki", *argv, "--config", str(cfg)]) == 2
+        error = "wiki: needs [enrich] in spine.toml (the pages are written by the LLM)"
+        assert capsys.readouterr().out.splitlines() == [error]
+        assert _runs(db)[0].details == {"error": error}
+
+
+@_needs_git
+def test_cli_wiki_relabel_prints_counts(tmp_path, monkeypatch, capsys):
+    """relabel gives the chat file the labels of its current enrichment, then runs the wiki: the
+    relabel counts come first, then the page lines and the finish line like sync."""
+    from spine.log import EventLog
+    from tests.enrich_helpers import put_enrichment
+    from tests.wiki_helpers import commits, page_reply
+    db, doc, repo, cfg = _wiki_setup(tmp_path)
+    llm = _LLM(monkeypatch)
+    llm.replies = [page_reply(_TOPIC, _ref(doc))]
+    assert main(["sync", "--config", str(cfg)]) == 0
+    log = EventLog(db)
+    put_enrichment(db, log, doc, topics=("ai/other",))
+    log.close()
+    llm.replies = [page_reply("ai/other", _ref(doc))]
+    capsys.readouterr()
+    assert main(["wiki", "relabel", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "page ai/other: rebuild new (1 chats)",
+        "relabel: relabeled=1 unchanged=0 skipped=0",
+        "  finish: chats_new=0 chats_rewritten=0 chats_unchanged=0 chats=1 unreadable=0 "
+        "topics=1 candidates=0 pages=1 pages_new=1 pages_folded=0 pages_rebuilt=0 "
+        "pages_deleted=1 pages_failed=0 splits=0 page_calls=1 page_input_tokens=100 "
+        "page_output_tokens=10 committed=True"]
+    (path,) = (repo / "chats" / "2026").glob("perplexity-*.md")
+    assert 'topics: ["ai/other"]' in path.read_text(encoding="utf-8")
+    assert (repo / "pages" / "ai" / "other.md").is_file()
+    assert not (repo / "pages" / "ai" / "topic-layer.md").exists()
+    assert len(commits(repo)) == 2
+    run = _runs(db)[0]
+    assert (run.command, run.rc, run.details["wiki"]["action"]) == ("wiki", 0, "relabel")
+    assert run.details["wiki"]["finish"]["relabeled"] == 1
+
+    # A page that fails: rc 2, after the counts.
+    llm.replies = ["no json", "still no json"]
+    assert main(["wiki", "regen", "--all", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert out[1].startswith("  PAGE FAILED ai/other: ") and out[2].startswith("  finish: ")
+
+
+@_needs_git
+def test_cli_wiki_regen_repo_error_is_finish_failed(tmp_path, monkeypatch, capsys):
+    """What regenerate or relabel raises for a broken wiki (an invalid topics.toml, a file that
+    cannot be read) is `FINISH FAILED: <reason>` and rc 2, never a traceback; an OSError names no
+    machine path."""
+    from spine.sink.wiki import WikiSink
+    from tests.wiki_helpers import commits
+    db, doc, repo, cfg = _wiki_setup(tmp_path, wiki_keys="")
+    _LLM(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    before = commits(repo)
+    (repo / "_meta" / "topics.toml").write_text("[topics\n", encoding="utf-8")
+    for argv in (["regen", "--all"], ["regen", "ai/x"], ["relabel"]):
+        capsys.readouterr()
+        assert main(["wiki", *argv, "--config", str(cfg)]) == 2
+        (line,) = capsys.readouterr().out.splitlines()
+        assert line.startswith("  FINISH FAILED: ") and "topics.toml: invalid TOML" in line
+        run = _runs(db)[0]
+        assert (run.command, run.rc) == ("wiki", 2)
+        assert run.details["wiki"]["finish_error"] == line.removeprefix("  FINISH FAILED: ")
+    assert commits(repo) == before
+
+    def raise_(exc):
+        def method(self, *args):
+            raise exc
+        return method
+
+    for exc, reason in ((PermissionError(13, "Permission denied", "/home/me/wiki/x.md"),
+                         "Permission denied"),
+                        (UnicodeDecodeError("utf-8", b"\xfc", 0, 1, "invalid start byte"),
+                         "'utf-8' codec can't decode byte 0xfc in position 0: invalid start "
+                         "byte")):
+        monkeypatch.setattr(WikiSink, "regenerate", raise_(exc))
+        monkeypatch.setattr(WikiSink, "relabel", raise_(exc))
+        for argv in (["regen", "--all"], ["relabel"]):
+            assert main(["wiki", *argv, "--config", str(cfg)]) == 2
+            assert capsys.readouterr().out.splitlines() == [f"  FINISH FAILED: {reason}"]
+
+
+@_needs_git
+def test_cli_wiki_unknown_llm_provider_is_rc2(tmp_path, capsys):
+    """An unknown [enrich] provider skips the wiki in sync and stops the wiki command, with a
+    message instead of a KeyError."""
+    from tests.wiki_helpers import commits
+    db, doc, repo, cfg = _wiki_setup(tmp_path, enrich_keys='provider = "nope"\n')
+    error = "sink 'wiki': unknown LLM provider 'nope'; valid: openai"
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [error]
+    assert _runs(db)[0].details == {"sinks": {"wiki": {"error": error}}}
+    for argv in (["regen", "--all"], ["relabel"]):
+        assert main(["wiki", *argv, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [error]
+        assert _runs(db)[0].details == {"error": error}
+    assert [p.name for p in repo.iterdir()] == [".git"] and commits(repo) == []
 
 
 @_needs_git
@@ -1793,6 +2069,105 @@ def test_cli_wiki_bad_chat_template_is_a_sink_error(tmp_path, capsys):
     assert main(["sync", "--config", str(cfg)]) == 0
     (path,) = (repo / "chats" / "2026").glob("perplexity-*.md")
     assert path.read_text(encoding="utf-8").endswith("(my template)\n")
+
+
+@_needs_git
+def test_cli_bad_page_template_or_prompt_skips_the_wiki(tmp_path, monkeypatch, capsys):
+    """A page template, page prompt or split prompt that cannot be read or is invalid skips the
+    wiki sink (rc 2) before anything is written; the other sinks still run. Once the files are
+    fixed, the pages use them, and the page thresholds reach the wiki: with split_tokens = 1 the
+    new page is checked for a split at once."""
+    import json
+    from spine import cli
+    from spine.sink.base import FakeSink
+    from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE
+    from spine.wiki.synth import DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT
+    from tests.wiki_helpers import commits, init_repo, page_reply
+    db, doc = _wiki_ssot(tmp_path)
+    repo = init_repo(tmp_path / "wiki")
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + _WIKI + _PROMOTE
+                          + 'page_template = "page.md"\npage_prompt = "page-prompt.md"\n'
+                            'split_prompt = "split-prompt.md"\nsplit_tokens = 1\n'
+                          + _enrich_block(tmp_path))
+    real_build, main_sink = cli._build_sink, FakeSink()
+    monkeypatch.setattr(cli, "_build_sink", lambda args: (
+        main_sink if args.provider == "hindsight" else real_build(args)))
+    llm = _LLM(monkeypatch)
+    template, page_prompt, split_prompt = (tmp_path / name for name in (
+        "page.md", "page-prompt.md", "split-prompt.md"))
+    shipped = {file: default.read_text(encoding="utf-8") for file, default in (
+        (template, DEFAULT_PAGE_TEMPLATE), (page_prompt, DEFAULT_PAGE_PROMPT),
+        (split_prompt, DEFAULT_SPLIT_PROMPT))}
+    cases = [
+        (template, None, f"sink 'wiki': the page template {str(template)!r} cannot be read "
+                         f"(No such file or directory)"),
+        (template, "Grüße $overview".encode("latin-1"),
+         f"sink 'wiki': the page template {str(template)!r} cannot be read ('utf-8' codec "
+         f"can't decode byte 0xfc in position 2: invalid start byte)"),
+        (template, b"# $title\n\n$state\n$sections\n$sources\n",
+         f"sink 'wiki': the page template is invalid: {template}: $overview is missing"),
+        (page_prompt, None, f"sink 'wiki': the page prompt {str(page_prompt)!r} cannot be read "
+                            f"(No such file or directory)"),
+        (page_prompt, b"Write the page.\n",
+         f"sink 'wiki': the page prompt is invalid: {page_prompt}: $language is missing (the "
+         f"model must know the language of the page)"),
+        (split_prompt, None, f"sink 'wiki': the split prompt {str(split_prompt)!r} cannot be "
+                             f"read (No such file or directory)"),
+        (split_prompt, b"Split $page.\n",
+         f"sink 'wiki': the split prompt is invalid: {split_prompt}: unknown placeholder(s): "
+         f"$page; allowed: $language")]
+    for file, content, error in cases:
+        for other in shipped:                    # the others valid
+            if other != file:
+                other.write_text(shipped[other], encoding="utf-8")
+        if content is None:
+            file.unlink(missing_ok=True)
+        else:
+            file.write_bytes(content)
+        capsys.readouterr()
+        assert main(["sync", "--config", str(cfg)]) == 2
+        out = capsys.readouterr().out.splitlines()
+        assert out[0] == "--- sink: main ---" and out[-2:] == ["--- sink: wiki ---", error]
+        assert _runs(db)[0].details["sinks"]["wiki"] == {"error": error}
+    assert main_sink.calls == 1                  # the main sink ran
+    assert [p.name for p in repo.iterdir()] == [".git"] and commits(repo) == []
+
+    # Fixed: an own template and prompt are used.
+    template.write_text(shipped[template].replace("$overview", "$overview\n\n(my template)"),
+                        encoding="utf-8")
+    split_prompt.write_text("My split.\n", encoding="utf-8")
+    page_prompt.write_text("My prompt, in $language.\n", encoding="utf-8")
+    llm.replies = [page_reply(_TOPIC, _ref(doc)), json.dumps({"subtopics": []})]
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert [line for line in out if line.startswith("page ")] == [
+        f"page {_TOPIC}: rebuild new (1 chats)", f"page {_TOPIC}: split check (1 chats)"]
+    assert "(my template)" in (repo / "pages" / "ai" / "topic-layer.md").read_text(
+        encoding="utf-8")
+    page_call, split_call = llm.clients[-1].calls
+    assert page_call[0][0]["content"] == "My prompt, in German.\n"
+    assert split_call[0][0]["content"] == "My split.\n"
+
+
+def test_cli_page_keys_on_another_provider_are_an_error(tmp_path, capsys):
+    """The page keys apply to a wiki only, like the other wiki keys; the message names them as
+    written in the config."""
+    db = tmp_path / "k.db"
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK
+                          + 'page_template = "page.md"\nsplit_prompt = "s.md"\n'
+                            'page_batch_tokens = 1000\nsplit_excerpt_chars = 100\n')
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sync: sink 'main': only provider 'wiki' takes page_template, split_prompt, "
+        "page_batch_tokens, split_excerpt_chars"]
+
+
+def test_cli_delete_preview_names_a_sink_that_cannot_delete(tmp_path, monkeypatch, capsys):
+    db, doc, cfg = _delete_setup(tmp_path, monkeypatch, _NoDeleteSink())
+    capsys.readouterr()
+    assert main(["delete", doc, "--config", str(cfg)]) == 2
+    assert "sinks: main (cannot delete)" in capsys.readouterr().out.splitlines()
 
 
 @_needs_git

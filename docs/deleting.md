@@ -21,20 +21,25 @@ With `--yes`, in this order:
 1. The chat goes on the **delete list**, together with the ids of all its branch documents.
    From then on ingest skips it, even when a later export brings it back grown, and sync never
    delivers it again.
-2. Every sink with a `delete` hook removes those branch documents (Hindsight does; status
-   `deleted`). A sink without one, like the radar, is reported as `unsupported`.
+2. Every sink with a `delete` hook removes those branch documents (status `deleted`). Hindsight
+   deletes the documents; the wiki removes the chat's file and commits that (its pages are
+   rebuilt by the next sync, see [The wiki](wiki.md#deleting-a-chat)). A sink without one, like
+   the radar, is reported as `unsupported`; the preview lists it as `<name> (cannot delete)`.
 3. The chat's events are removed from the SSOT, then its enrichment and its approvals for every
    sink.
 
 If a sink fails (`failed: <reason>`, rc 2), simply run the same command again: the chat is
 already on the delete list, so the stored branch ids are reused even though the events are gone,
-and documents a sink no longer has count as done.
+and documents a sink no longer has count as done. If the wiki's commit fails after its file was
+removed, a re-run reports the wiki as `deleted` (the file is gone), and the next sync commits the
+removal.
 
 What deletion does **not** reach (accepted limits):
 
 - Hindsight's Knowledge Pages and Mental Models keep the information until they are next
   refreshed.
 - git history and backups (older `spine export` dumps, copies of `spine.db`) keep what they
-  already hold.
+  already hold — the wiki's git history and its clones (a forge, the knowledge-proxy's mirror)
+  too.
 - The raw source exports (`knowledge/<source>/…`, `~/.claude/projects`) still contain the chat;
   only the delete list keeps it out of the SSOT.

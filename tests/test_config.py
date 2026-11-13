@@ -299,9 +299,10 @@ def test_with_author_without_top_level_author_is_an_error(tmp_path):  # Review F
 # --- unknown keys are an error: a misspelled key must not silently change what a sink does ---
 
 _SINK_VALID = ("api_key, approval, async_sources, bank, base_url, chat_template, dormant_days, "
-               "include_untagged, merge_min_shared, merge_overlap, name, promote_chats, "
-               "promote_days, provider, repo, review_limit, tags, timeout, vocabulary_chats, "
-               "with_author")
+               "include_untagged, merge_min_shared, merge_overlap, name, page_batch_tokens, "
+               "page_prompt, page_template, promote_chats, promote_days, provider, "
+               "related_limit, related_min_shared, repo, review_limit, split_excerpt_chars, "
+               "split_prompt, split_tokens, tags, timeout, vocabulary_chats, with_author")
 
 
 def test_misspelled_approval_in_a_sink_is_an_error(tmp_path):
@@ -377,6 +378,13 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
                                "merge_min_shared": 5, "review_limit": 30}
     from spine.wiki.topics import Rules
     assert Rules(**wiki.wiki_rules) == Rules()          # the example documents the defaults
+    assert (wiki.page_template, wiki.page_prompt, wiki.split_prompt) == (
+        str(tmp_path / "page-template.md"), str(tmp_path / "page-prompt.md"),
+        str(tmp_path / "split-prompt.md"))
+    from spine.wiki.plan import PageRules
+    assert wiki.page_rules == {"batch_tokens": 20000, "split_tokens": 4000, "related_limit": 5,
+                               "related_min_shared": 2, "split_excerpt_chars": 600}
+    assert PageRules(**wiki.page_rules) == PageRules()  # the defaults, too
     e = cfg.enrich
     assert e is not None and e.areas == str(tmp_path / "areas.txt")
     assert (e.provider, e.language, e.max_input_tokens, e.max_output_tokens, e.timeout) == (
@@ -497,6 +505,57 @@ def test_wiki_rule_errors(tmp_path):
     sink = load_config(_write(tmp_path, text)).sinks["wiki"]
     assert sink.wiki_rules == {"promote_chats": 1, "promote_days": 0, "dormant_days": 0,
                                "merge_overlap": 1e-9, "merge_min_shared": 1}
+
+
+def test_wiki_page_keys_parse_and_anchor(tmp_path):
+    p = _write(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki-repo"\n'
+                         'page_template = "page.md"\npage_prompt = "~/page-prompt.md"\n'
+                         'split_prompt = "/abs/split.md"\npage_batch_tokens = 30000\n'
+                         'split_tokens = 5000\nrelated_limit = 3\nrelated_min_shared = 1\n'
+                         'split_excerpt_chars = 400\n')
+    sink = load_config(p).sinks["wiki"]
+    assert (sink.page_template, sink.page_prompt, sink.split_prompt) == (
+        str(tmp_path / "page.md"), str(Path.home() / "page-prompt.md"), "/abs/split.md")
+    # Under the names of PageRules (page_batch_tokens -> batch_tokens), in its order.
+    assert list(sink.page_rules.items()) == [
+        ("batch_tokens", 30000), ("split_tokens", 5000), ("related_limit", 3),
+        ("related_min_shared", 1), ("split_excerpt_chars", 400)]
+    from spine.wiki.plan import PageRules
+    assert PageRules(**sink.page_rules) == PageRules(30000, 5000, 3, 1, 400)
+
+    # Only the values given; without the keys: None and no page rules.
+    p = _write(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\nsplit_tokens = 1\n')
+    sink = load_config(p).sinks["wiki"]
+    assert (sink.page_template, sink.page_prompt, sink.split_prompt, sink.page_rules) == (
+        None, None, None, {"split_tokens": 1})
+    sink = load_config(_write(tmp_path, '[[sink]]\nname = "main"\n')).sinks["main"]
+    assert (sink.page_template, sink.page_prompt, sink.split_prompt, sink.page_rules) == (
+        None, None, None, {})
+
+
+def test_page_rule_keys_are_the_page_rules_fields():
+    # spine.config keeps its own list of the page thresholds: a field added to or renamed in
+    # PageRules must not go unnoticed there.
+    import dataclasses
+    from spine.config import PAGE_RULE_KEYS
+    from spine.wiki.plan import PageRules
+    assert list(PAGE_RULE_KEYS.values()) == [f.name for f in dataclasses.fields(PageRules)]
+
+
+def test_wiki_page_rule_errors(tmp_path):
+    def error(keys: str) -> str:
+        return _config_error(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\n' + keys)
+
+    assert error("split_tokens = 0\n") == "[[sink]] 'wiki': split_tokens must be a positive integer"
+    assert error('page_prompt = ""\n') == "[[sink]] 'wiki': page_prompt must be a non-empty string"
+    for key in ("page_batch_tokens", "split_tokens", "related_limit", "related_min_shared",
+                "split_excerpt_chars"):
+        for bad in ("0", "-2", "1.5", "true", '"3"'):
+            assert error(f"{key} = {bad}\n") == f"[[sink]] 'wiki': {key} must be a positive integer"
+    for key in ("page_template", "page_prompt", "split_prompt"):
+        for bad in ('""', '"  "', "3", "[]"):
+            assert (error(f"{key} = {bad}\n")
+                    == f"[[sink]] 'wiki': {key} must be a non-empty string")
 
 
 def test_second_wiki_sink_is_an_error(tmp_path):

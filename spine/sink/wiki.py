@@ -10,6 +10,7 @@ spine.wiki, which imports spine.enrich): import it as `spine.sink.wiki`. From sp
 imports submodules only, never `from spine.enrich import ...`."""
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 
@@ -35,6 +36,8 @@ from spine.wiki.topics import Rules, canonical, normalize_label, render_mapping
 _PROMOTED = ("topic", "dormant")
 # What reading a chat file can raise.
 _READ_ERRORS = (FrontMatterError, OSError, UnicodeDecodeError)
+# A year folder below chats/: only there does spine write (and remove) a year list README.md.
+_YEAR = re.compile(r"\d{4}")
 
 
 class WikiSink:
@@ -103,11 +106,12 @@ class WikiSink:
         rewritten only when its content fingerprint differs, i.e. the chat has grown
         ("rewritten"), and else left as it is, hand edits and all ("unchanged"); a name holding
         another chat's file is skipped. A rewritten file keeps the labels a split gave the old
-        one (keep_split_labels; the first rewrite of a run reads the wiki's state for the topics
-        of the labels, and a broken topics.toml fails the chat). Without a file of the chat, it
-        is written under the first free name ("new"). A file that cannot be read is never
-        overwritten, nor another chat's: RuntimeError on an unreadable name (before any later
-        name) or when every name is taken, and the runner retries the chat on the next run."""
+        one (keep_split_labels; the first rewrite of a run whose labels changed reads the wiki's
+        state for the topics of the labels, and a broken topics.toml fails the chat). Without a
+        file of the chat, it is written under the first free name ("new"). A file that cannot be
+        read is never overwritten, nor another chat's: RuntimeError on an unreadable name (before
+        any later name) or when every name is taken, and the runner retries the chat on the next
+        run."""
         names = (item.path, *item.fallbacks)
         free = None
         for name in names:
@@ -256,17 +260,19 @@ class WikiSink:
 
     def _write_derived(self, root: Path, state: WikiState, report: PagesReport) -> None:
         """mapping.toml, the index, the year lists, review.md and the schema files, from the
-        state after the page step. A year list is written for every year folder with chat files
-        (readable or not) and removed, with its folder if that is empty then, for one without."""
+        state after the page step. A year list is written for every year folder (four digits)
+        with chat files (readable or not) and removed, with its folder if that is empty then,
+        for one without. A README.md in any other folder below chats/ is the user's."""
         model = state.model
         write_file(root / "_meta" / "mapping.toml", render_mapping(model.assignments))
         write_file(root / "README.md", render_index(model, state.chats, report.statuses))
         paths = [chat.path for chat in state.chats] + [path for path, _ in state.unreadable]
-        years = {parts[1] for parts in (path.split("/") for path in paths) if len(parts) > 2}
+        years = {parts[1] for parts in (path.split("/") for path in paths)
+                 if len(parts) > 2 and _YEAR.fullmatch(parts[1])}
         for year in sorted(years):
             write_file(root / "chats" / year / "README.md", render_year_index(year, state.chats))
         for index in sorted((root / "chats").glob("*/README.md")):
-            if index.parent.name not in years:
+            if _YEAR.fullmatch(index.parent.name) and index.parent.name not in years:
                 index.unlink()
                 try:
                     index.parent.rmdir()
@@ -280,8 +286,11 @@ class WikiSink:
 
     def _keep_splits(self, text: str, old: list[str]) -> str:
         """The rendered chat file `text` with the labels a split gave the chat's old file (whose
-        labels are `old`) kept: its `topics` line made keep_split_labels(new, old)."""
+        labels are `old`) kept: its `topics` line made keep_split_labels(new, old). Labels that
+        did not change need no topics, so the state is not read for them."""
         new = parse_front_matter(text)["topics"]
+        if new == list(old):
+            return text
         if self._topic_of is None:
             self._topic_of = _topic_of(read_state(self.repo, self.rules, self._day()))
         labels = keep_split_labels(new, old, self._topic_of)

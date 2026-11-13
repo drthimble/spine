@@ -1,6 +1,5 @@
 """The wiki sink over a real log: chat files per chat, then the pages, index, year lists, mapping,
 review and schema files and one commit per run; regenerate, relabel and delete (spec §5.5)."""
-import json
 import os
 import shutil
 from pathlib import Path
@@ -24,7 +23,7 @@ from spine.wiki.repo import WikiRepoError
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules
 from tests.enrich_helpers import put_enrichment
-from tests.wiki_helpers import commits, committed_files, git, init_repo
+from tests.wiki_helpers import commits, committed_files, git, init_repo, page_reply
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
 
@@ -40,16 +39,6 @@ DERIVED = ("README.md", "SCHEMA.md", "_meta/mapping.toml", "_meta/review.md",
 # One chat on one day promotes its topic: every topic gets a page.
 PROMOTE = Rules(promote_chats=1, promote_days=0)
 HEADINGS = template_headings(load_page_template(DEFAULT_PAGE_TEMPLATE))
-
-
-def page_reply(topic: str, *refs: str, overview: str = "") -> str:
-    """A valid page answer for `topic` (as the LLM sends it) that cites each of `refs`, which
-    must be the chats of the call and the sources already on the page."""
-    return json.dumps({
-        "title": f"Page {topic}", "description": f"About {topic}.",
-        "overview": " ".join([overview, *(f"[{ref}]" for ref in refs)]).strip(),
-        "state": [{"text": f"Fact {ref}", "sources": [ref]} for ref in refs],
-        "sections": [], "decisions": [], "rejected": [], "history": []})
 
 
 def user_messages(llm: FakeChatClient) -> list[str]:
@@ -772,6 +761,41 @@ def test_year_list_goes_with_the_last_chat_file_of_its_year(wiki):
     assert not (wiki.repo / "chats" / "2026").exists()
     assert committed_files(wiki.repo) == ["README.md", "_meta/mapping.toml", "_meta/review.md",
                                           "chats/2026/README.md"]
+
+
+def test_year_lists_live_only_in_year_folders(wiki):
+    """A README.md below chats/ in a folder that is no year (four digits) is the user's: spine
+    never writes or removes it, even with a chat file beside it."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    attic = wiki.repo / "chats" / "attic"
+    attic.mkdir(parents=True)
+    (attic / "README.md").write_text("# My attic\n", encoding="utf-8")
+    wiki.runner.sync()
+    assert (attic / "README.md").read_text(encoding="utf-8") == "# My attic\n"
+    # A chat file in the attic does not make it a year either.
+    (attic / "old.md").write_text('---\nchat_id: "perplexity:old"\nchat_date: "2025-01-01"\n'
+                                  'content_fingerprint: "fp"\ntopics: ["ai/y"]\n---\n',
+                                  encoding="utf-8")
+    wiki.runner.sync()
+    assert (attic / "README.md").read_text(encoding="utf-8") == "# My attic\n"
+    assert (wiki.repo / "chats" / "2026" / "README.md").is_file()
+
+
+def test_grown_chat_with_unchanged_labels_reads_no_state(wiki):
+    """A chat file rewritten with the labels it has needs no topics of labels: a broken
+    topics.toml does not fail the chat (the run's finish reports it)."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.runner.sync()
+    path = wiki.path_of(doc)
+    (wiki.repo / "_meta" / "topics.toml").write_text("[topics\n", encoding="utf-8")
+    assert wiki.ingest(GROW) is None
+    grown = wiki.enrich(doc, "ai/x", title="Grown")
+    summary = wiki.runner.sync()
+    assert (summary.n_items, summary.n_failed) == (1, 0)
+    assert "topics.toml" in summary.finish_error
+    assert read_front_matter(wiki.text(path))["content_fingerprint"] == grown.content_fp
 
 
 def test_delete_refuses_a_folder_inside_another_repo(tmp_path):

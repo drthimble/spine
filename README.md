@@ -7,7 +7,8 @@ agent recalls from — **read-only**. Only the pipeline ever writes to a brain, 
 is a *rebuildable projection* of the log. A second kind of sink feeds the user's own chat turns
 to the news radar (`~/PycharmProjects/radar`, `POST /intake`), which proposes new questions
 from them; a third writes the user's own [wiki](docs/wiki.md), one Markdown file per enriched
-chat in a local git repo, with its topics.
+chat in a local git repo, with its topics and one page per topic that an LLM writes from the
+chats' summaries.
 
 > **Status:** Phase 0 (Hindsight spike), Phase 1 (Spine), and Phase 2 (lineage model +
 > HindsightSink) are complete and verified. Live project status & next steps:
@@ -44,9 +45,11 @@ Two goals drive the design (see [`docs/specs/2026-06-03-knowledge-pipeline-desig
                                      agent (e.g. Hermes)
 ```
 
-The **ingest and sync paths are deterministic and LLM-free** — the LLM work (fact extraction,
-recall) lives inside the brains. The Spine normalizes, stores, and moves data; its one LLM step is
-the optional [enrichment](docs/enrichment.md), a separate run whose areas route chats into banks.
+The **ingest path and the sync into the brains are deterministic and LLM-free** — the LLM work
+(fact extraction, recall) lives inside the brains. The Spine normalizes, stores, and moves data;
+its LLM steps are the optional [enrichment](docs/enrichment.md), a separate run whose areas route
+chats into banks, and the topic pages of the [wiki](docs/wiki.md), which its sink writes through
+the same LLM.
 
 ## Components
 
@@ -54,16 +57,16 @@ the optional [enrichment](docs/enrichment.md), a separate run whose areas route 
 |---|---|
 | `spine/schema.py` | Canonical `Event`/`RawEvent`; content-hash identity (a `prev_id` **hash-chain**); `document_id` anchor; NFC normalization; `finalize`, `validate_event`. |
 | `spine/log.py` | `EventLog` — append-only SQLite SSOT. `append` (idempotent; skips chats on the delete list), `read(from_offset)`, `events_for_document`, `document_overview` (one line per chat for `spine docs`), `stats`; delete list `mark_deleted` / `deleted_documents` / `purge_document`. WAL + immutability triggers (DELETE only for listed chats). |
-| `spine/runlog.py` | `RunLog` — one row per `ingest` / `sync` / `run` / `enrich` / `delete` invocation in the SSOT file (`runs`: start, end, rc, per-stage and per-sink counts as JSON), so status is readable without the CLI output; `spine stats` prints the last run. |
+| `spine/runlog.py` | `RunLog` — one row per `ingest` / `sync` / `run` / `enrich` / `delete` / `wiki` invocation in the SSOT file (`runs`: start, end, rc, per-stage and per-sink counts as JSON), so status is readable without the CLI output; `spine stats` prints the last run. |
 | `spine/delete.py` | `delete_document` — removes one whole chat: delete list → every sink with a `delete` hook → purge events → drop its enrichment → drop its approvals; returns a `DeleteReport` with one status per sink. Re-running resumes a failed deletion. |
 | `spine/approvals.py` | Per-sink chat approvals for sinks with `approval = "manual"`: `ApprovalStore` (mutable `approvals` table in the SSOT file, never in `events`, not exported) and `ApprovalGate` (a chat's status for one sink: `new`, `approved`, `rejected`, or `changed` once its content differs from the one decided on). |
 | `spine/normalizer/` | `base.py` = `Normalizer` Protocol; `perplexity.py` / `chatgpt.py` / `claude_code.py` / `claude_chat.py` / `hermes.py` = the per-source impls; `__init__.py` = `NORMALIZERS` registry. |
 | `spine/ingest.py` | Generic ingest engine: drives a normalizer, threads `prev_id` per file, per-file atomicity, idempotent append. |
 | `spine/export.py` | JSONL export + import (round-trip restore — the only way to correct events under append-only). A dump starts with one `{"kind": "deleted", "document_id", "branch_ids", "deleted_at"}` record per chat on the delete list, then the events by offset; event lines have no `kind` key, so a V1 dump (events only) imports unchanged. Import recomputes and checks every event id and skips events of listed chats. |
-| `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine (`gate`: deleted → deferred → excluded → unapproved → deliver); `cursor.py`/`branches.py` = generic helpers; `render.py` = `render_branch` + `author_context` (the `context` of a `with_author` sink); `preconditions.py` = `Precondition` Protocol + `EnrichmentCurrent` (what a conversation needs before a sink may receive it: a current enrichment, whose areas a delivery carries as its tags); providers: `hindsight.py` (Hindsight bank, one transcript per branch; with an `author` it names them in the `context`), `radar.py` (news radar `/intake`, the user's own turns of each branch, no attachments) and `wiki.py` (the own wiki: a thin adapter over `spine/wiki/`, one chat file per chat via `render_chat`, the counts of the run from `finish`); `__init__.py` = `SINK_BUILDERS` registry (the wiki builder imports `wiki.py` lazily) + `AUTHOR_PROVIDERS` (the providers that take `with_author`). |
-| `spine/wiki/` | The own wiki in a local git repo (no database of its own). `topics.py` = `_meta/topics.toml` (by hand, always wins) and `_meta/mapping.toml` (generated), the assignment of raw topic labels to topics, the topic model (promotion, dormant topics, merge suggestions, same path in several areas, `Rules` = the thresholds) and the vocabulary; `chatfile.py` = chat files (front matter, the chat template `templates/chat.md`, scan); `report.py` = the index `README.md` and `_meta/review.md`; `repo.py` = git through `subprocess` (`check_repo`: top of a work tree, `commit_all`: one commit per run); `state.py` = a working copy read back, and `load_vocabulary` for the enrichment. |
+| `spine/sink/` | Project the SSOT into a brain. `base.py` = `Sink` Protocol + `SinkDocument` + `FakeSink`; `runner.py` = generic `SinkRunner` engine (`gate`: deleted → deferred → excluded → unapproved → deliver); `cursor.py`/`branches.py` = generic helpers; `render.py` = `render_branch` + `author_context` (the `context` of a `with_author` sink); `preconditions.py` = `Precondition` Protocol + `EnrichmentCurrent` (what a conversation needs before a sink may receive it: a current enrichment, whose areas a delivery carries as its tags); providers: `hindsight.py` (Hindsight bank, one transcript per branch; with an `author` it names them in the `context`), `radar.py` (news radar `/intake`, the user's own turns of each branch, no attachments) and `wiki.py` (the own wiki: a thin adapter over `spine/wiki/`, one chat file per chat via `render_chat`; `finish` runs the page step and returns the counts of the run; `regenerate`, `relabel`, `delete`); `__init__.py` = `SINK_BUILDERS` registry (the wiki builder imports `wiki.py` lazily) + `AUTHOR_PROVIDERS` (the providers that take `with_author`). |
+| `spine/wiki/` | The own wiki in a local git repo (no database of its own). `topics.py` = `_meta/topics.toml` (by hand, always wins) and `_meta/mapping.toml` (generated), the assignment of raw topic labels to topics, the topic model (promotion, dormant topics, merge suggestions, same path in several areas, `Rules` = the thresholds) and the vocabulary; `chatfile.py` = chat files (front matter, the chat template `templates/chat.md`, scan, `rewrite_topics`, `relabel_chats`); `pagefile.py` = the topic pages (their JSON in `_meta/pages/`, rendering through `templates/page.md`, `validate_page`, the shipped `SCHEMA.md` and `wiki-schema.toml`); `plan.py` = what each page needs (fold, rebuild or keep, related topics, `see_also`, when to split; `PageRules` = the page thresholds); `synth.py` = the LLM calls (`PageWriter` folds chats onto a page in batches, `Splitter` proposes subtopics; prompts in `prompts/`); `pages.py` = the page step of a run; `report.py` = the index `README.md`, the year lists and `_meta/review.md`; `repo.py` = git through `subprocess` (`check_repo`: top of a work tree, `write_file`: atomic writes, `commit_all`: one commit per run); `state.py` = a working copy read back, and `load_vocabulary` for the enrichment. |
 | `spine/enrich/` | Optional LLM enrichment, one call per chat. `areas.py` = the area list (`load_areas`); `schema.py` = `ENRICH_VERSION`, `ENRICHMENT_PARTS`, the hand-written `validate_result` and the structured-output `response_format`; `llm.py` = `ChatClient` Protocol + `OpenAIChatClient` + `FakeChatClient` + `LLM_PROVIDERS` registry; `enricher.py` = `Enricher` (the branch with the newest turn, the prompt files via `load_prompt`, one repair round, split and merge of long chats); `vocabulary.py` = `Vocabulary` (the known topics behind `$topics` and `known`); `prompts/` = the shipped default prompts; `store.py` = `EnrichStore` (the mutable `enrichments` table, never in `events`, not exported) + `is_current`; `runner.py` = `EnrichRunner` (missing or stale chats only, newest first). |
-| `spine/cli.py` | `ingest` / `export` / `import` / `stats` / `sync` / `run` / `enrich` / `docs` / `delete` / `approvals` / `approve` / `reject` (and `--enrich` on `run`/`ingest`/`import`). |
+| `spine/cli.py` | `ingest` / `export` / `import` / `stats` / `sync` / `run` / `enrich` / `docs` / `delete` / `approvals` / `approve` / `reject` / `wiki regen` / `wiki relabel` (and `--enrich` on `run`/`ingest`/`import`). |
 
 Three extension seams: **normalizers** (a per-source `Normalizer`), **sinks** (a per-provider
 `Sink`) and **LLM providers** (a `ChatClient` for the enrichment). See
@@ -104,6 +107,7 @@ python -m spine ingest          # ingest every [[knowledge]] entry
 python -m spine sync            # project into every configured [[sink]] (--sink NAME for one)
 python -m spine run             # both: ingest-all, then sync
 python -m spine run --enrich    # ingest-all, enrich, then sync (needs [enrich], see docs/enrichment.md)
+python -m spine wiki regen TOPIC   # rebuild a wiki topic page through the LLM (see docs/wiki.md)
 ```
 
 `spine.toml` is auto-read from the cwd (override with `--config PATH`); explicit flags win over it.
@@ -119,7 +123,7 @@ Run the tests: `python -m pytest -q`.
 - [`docs/sources.md`](docs/sources.md) — where to get each source's export and how to import it.
 - [`docs/claude-chat-import.md`](docs/claude-chat-import.md) — step-by-step: export claude.ai web chats (browser console) and import them.
 - [`docs/enrichment.md`](docs/enrichment.md) — the optional LLM enrichment: the area list, `[enrich]`, the prompts, `spine enrich`, when an enrichment is current, the non-LLM mode.
-- [`docs/wiki.md`](docs/wiki.md) — the own wiki (`provider = "wiki"`): the repo and its chat files, `topics.toml` and the topic model, `review.md`, the thresholds, the vocabulary for the enrichment, the chat template.
+- [`docs/wiki.md`](docs/wiki.md) — the own wiki (`provider = "wiki"`): the repo and its chat files, `topics.toml` and the topic model, `review.md`, the thresholds, the topic pages (how they are written, corrected and split), `spine wiki regen` / `relabel`, deleting, reading it through the knowledge-proxy, the vocabulary for the enrichment, the templates and prompts.
 - [`docs/sinks.md`](docs/sinks.md) — area routing into separate banks (`[[sink]]` tables with a `tags` filter) and sharing chats with a team bank (`approval = "manual"`, `spine approvals` / `approve` / `reject`).
 - [`docs/deleting.md`](docs/deleting.md) — `spine delete`: removing one whole chat from the SSOT and every sink, and what it does not reach.
 - [`docs/architecture.md`](docs/architecture.md) — the lineage model, the two pipelines, how components communicate, invariants & gotchas.

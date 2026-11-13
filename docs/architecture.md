@@ -170,7 +170,9 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
    nothing. Its exception lands in `SyncSummary.finish_error` (`spine sync`: `FINISH FAILED`,
    rc 2); the sink catches up on its next run. A dict it returns (the wiki's counts) lands in
    `SyncSummary.finish_details`: `spine sync` prints it after the summary line as
-   `  finish: key=value …`, and the run log keeps it as the sink's `finish`.
+   `  finish: key=value …`, and the run log keeps it as the sink's `finish`. A `page_failures`
+   list in it (the wiki's) is printed as one `  PAGE FAILED <entry>` line each, before the
+   `finish:` line and left out of it, and makes the run end with rc 2.
 
 `replay()` = set the cursor to 0 and `sync()` → rebuild a fresh/empty brain from scratch.
 **Replay and incremental sync converge to the same end state** (verified) — that's the
@@ -186,21 +188,33 @@ approvals). `--sink NAME` narrows to one; the field/routing override flags (`--b
 built straight from the flags.
 
 **The wiki sink** (`sink/wiki.py`, a thin adapter over the `wiki/` package; see
-[The wiki](wiki.md)) writes one Markdown file per chat into a local git repo. It `requires`
-`summary` and `topics`, so it waits for a current enrichment and is a config error in the non-LLM
-mode. Its `render_chat` renders the chat file from the chat's stored enrichment, its `upsert`
-writes the file only when it is missing or the chat's content fingerprint changed (hand edits
-stay), and its `finish` reads `_meta/topics.toml`, `_meta/mapping.toml` and every chat file back,
-maps the raw labels onto topics (`wiki/topics.py`), writes `mapping.toml`, the index `README.md`
-and `_meta/review.md` (`wiki/report.py`) and commits the paths spine writes once (`wiki/repo.py`,
-git through `subprocess`); it returns the run's counts. Its cursor namespace is the repo's
-resolved path. The CLI resolves a wiki `[[sink]]` by its own keys (`repo` required;
-`base_url`/`bank`/`api_key`/`async_sources`/`timeout` refused) and, before building it, checks
-that `repo` is the top of a git work tree (never a folder inside another repo) and that the chat
-template is valid — a failing check skips only that sink (rc 2). `spine/sink/__init__.py` imports
-`sink/wiki.py` lazily, inside the wiki builder: `wiki/` imports `enrich/`, which imports `sink/`.
-The same working copy gives the enrichment its topic vocabulary: `cli._enrich_setup` computes it
-with `wiki.state.load_vocabulary` when `spine enrich` starts (`enrich/` knows no wiki repo).
+[The wiki](wiki.md)) writes one Markdown file per chat into a local git repo and one page per
+topic. It `requires` `summary` and `topics`, so it waits for a current enrichment and is a config
+error in the non-LLM mode. Its `render_chat` renders the chat file from the chat's stored
+enrichment, its `upsert` writes the file only when it is missing or the chat's content
+fingerprint changed (hand edits stay; the labels a split gave the file are kept). Its `finish`
+reads `_meta/topics.toml`, `_meta/mapping.toml` and every chat file back and maps the raw labels
+onto topics (`wiki/topics.py`). Then comes **the page step** (`wiki/pages.py`): per promoted
+topic, `wiki/plan.py` decides from the page's JSON (`_meta/pages/<topic>.json`: content and
+sources) whether to fold the new chats onto the page, rebuild it from all of them, or keep it;
+`wiki/synth.py` makes the LLM calls (`PageWriter`: chats in batches of `page_batch_tokens`,
+the page saved after each batch; `Splitter`: subtopics for a page larger than `split_tokens`,
+whose chat files then get the new labels); every page is rendered from its JSON and the topic
+model through the page template and checked (`wiki/pagefile.py`) before it is written. A page
+that fails stays as it was and is reported in `page_failures`. Last, `finish` writes
+`mapping.toml`, the index `README.md`, the year lists, `_meta/review.md` (`wiki/report.py`),
+`SCHEMA.md` and `wiki-schema.toml`, and commits the paths spine writes once (`wiki/repo.py`, git
+through `subprocess`); it returns the run's counts. `regenerate(topics)` (`spine wiki regen`)
+and `relabel()` (`spine wiki relabel`) end with the same `finish`; `delete` removes a chat's
+file. Its cursor namespace is the repo's resolved path. The CLI resolves a wiki `[[sink]]` by
+its own keys (`repo` required; `base_url`/`bank`/`api_key`/`async_sources`/`timeout` refused)
+and, before building it (`cli._prepare_wiki`), checks that `repo` is the top of a git work tree
+(never a folder inside another repo) and that the chat and page templates and the page and split
+prompts are valid, and builds the LLM client from `[enrich]` (`_build_llm_client`) — a failing
+check skips only that sink (rc 2). `spine/sink/__init__.py` imports `sink/wiki.py` lazily,
+inside the wiki builder: `wiki/` imports `enrich/`, which imports `sink/`. The same working copy
+gives the enrichment its topic vocabulary: `cli._enrich_setup` computes it with
+`wiki.state.load_vocabulary` when `spine enrich` starts (`enrich/` knows no wiki repo).
 
 ### Preconditions & the non-LLM mode
 
@@ -305,9 +319,9 @@ error (rc 2).
 
 ## Run log
 
-Every `ingest`, `sync`, `run`, `enrich` and `delete` invocation (not `import`, also not with
-`--enrich`) writes one row into the `runs` table of the SSOT file (`runlog.py`, `RunLog`; mutable
-like the cursors, never in `events`):
+Every `ingest`, `sync`, `run`, `enrich`, `delete` and `wiki` invocation (not `import`, also not
+with `--enrich`) writes one row into the `runs` table of the SSOT file (`runlog.py`, `RunLog`;
+mutable like the cursors, never in `events`):
 command, start, end, rc and a JSON `details` object with one key per stage that ran — `ingest`
 (the TOTAL counts), `enrich` (the `EnrichSummary` counts, tokens and seconds, plus `failed` as
 `[document_id, reason]` pairs), `sinks` (per `[[sink]]` name: the `SyncSummary` counts and
@@ -315,9 +329,10 @@ command, start, end, rc and a JSON `details` object with one key per stage that 
 sink's `finish` returned, e.g. the wiki's counts) when there are any;
 a sink that could not be resolved, or whose preconditions cannot be met, gets only
 `{"error": <message>}`), `delete` (document_id, events purged, status per sink; a preview
-without `--yes` records `{"document_id", "preview": true}`). A command that stops early (bad flags or sink
-config, strict abort, unknown chat, no `[enrich]`) records the message the CLI printed as a
-top-level `error`; one that raises records `"<ExceptionType>: <message>"` and rc 1. `cli.main`
+without `--yes` records `{"document_id", "preview": true}`), `wiki` (the action `regen` or
+`relabel`, the sink, and the `finish` dict or the `finish_error`). A command that stops early
+(bad flags or sink config, strict abort, unknown chat, no `[enrich]`) records the message the CLI
+printed as a top-level `error`; one that raises records `"<ExceptionType>: <message>"` and rc 1. `cli.main`
 writes the row around the command, so `run` (which syncs internally) is one entry; a row without
 an end is a run still going on or one that was killed. A config error is not recorded (the DB
 path may come from the config). `spine stats` prints the last run, a delete preview (rc 2 by

@@ -7,18 +7,30 @@ from spine.sink.render import render_branch
 from spine.sink.runner import SinkRunner, SyncSummary
 
 
+# WikiSink keyword -> the args attribute the CLI's check (cli._prepare_wiki) sets it from.
+_WIKI_PREPARED = {"chat_template": "chat_template_text", "page_template": "page_template_text",
+                  "page_prompt": "page_prompt_text", "split_prompt": "split_prompt_text",
+                  "client": "wiki_client", "language": "wiki_language",
+                  "chars_per_token": "wiki_chars_per_token", "progress": "wiki_progress"}
+
+
 def _build_wiki(args):
-    """The WikiSink of a resolved wiki [[sink]]: `args.repo`, the thresholds `args.wiki_rules`,
-    and, set by the CLI before a sync, the checked chat template text and the enrichment lookup
-    (without them: the shipped template, and no enrichment, which is enough for `spine delete`).
+    """The WikiSink of a resolved wiki [[sink]]: `args.repo`, the thresholds `args.wiki_rules`
+    and `args.page_rules`, and what the CLI sets before a sync or `spine wiki`: the enrichment
+    lookup, the checked templates and prompts, the LLM client with its language and token
+    estimate, and the progress callback (_WIKI_PREPARED). Without them the sink's defaults hold:
+    the shipped files, no enrichment and no LLM client, which is enough for `spine delete`.
     Imported here, not at the top: spine.sink.wiki imports spine.wiki, which imports spine.enrich,
     which imports this package."""
     from spine.sink.wiki import WikiSink
+    from spine.wiki.plan import PageRules
     from spine.wiki.topics import Rules
+    prepared = {keyword: getattr(args, attr) for keyword, attr in _WIKI_PREPARED.items()
+                if getattr(args, attr, None) is not None}
     return WikiSink(args.repo,
                     enrichment_of=getattr(args, "enrichment_of", None) or (lambda d: None),
-                    rules=Rules(**args.wiki_rules),
-                    chat_template=getattr(args, "chat_template_text", None))
+                    rules=Rules(**args.wiki_rules), page_rules=PageRules(**args.page_rules),
+                    **prepared)
 
 
 # Provider registry (analog of normalizer.NORMALIZERS). Maps a --provider name to a

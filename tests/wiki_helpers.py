@@ -1,6 +1,7 @@
 """Shared fixtures for the wiki tests."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -49,3 +50,13 @@ def commits(repo) -> list[str]:
 def committed_files(repo, rev: str = "HEAD") -> list[str]:
     """The paths the commit `rev` touched, sorted."""
     return sorted(git(repo, "show", "--name-only", "--format=", rev).stdout.split())
+
+
+def page_reply(topic: str, *refs: str, overview: str = "") -> str:
+    """A valid page answer for `topic` (as the LLM sends it) that cites each of `refs`, which
+    must be the chats of the call and the sources already on the page."""
+    return json.dumps({
+        "title": f"Page {topic}", "description": f"About {topic}.",
+        "overview": " ".join([overview, *(f"[{ref}]" for ref in refs)]).strip(),
+        "state": [{"text": f"Fact {ref}", "sources": [ref]} for ref in refs],
+        "sections": [], "decisions": [], "rejected": [], "history": []})

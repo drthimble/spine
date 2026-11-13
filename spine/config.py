@@ -35,6 +35,10 @@ class SinkConfig:
     repo: str | None = None               # wiki: the git repo, anchored to the config's directory
     chat_template: str | None = None      # wiki: chat file template, anchored like repo
     wiki_rules: dict = field(default_factory=dict)   # wiki: the thresholds given (Rules keywords)
+    page_template: str | None = None      # wiki: topic page template, anchored like repo
+    page_prompt: str | None = None        # wiki: the prompt that writes a page, anchored like repo
+    split_prompt: str | None = None       # wiki: the prompt that splits a page, anchored like repo
+    page_rules: dict = field(default_factory=dict)   # wiki: page thresholds (PageRules keywords)
 
 
 @dataclass(frozen=True)
@@ -82,13 +86,22 @@ _SINK_KEYS = frozenset({"name", "provider", "base_url", "bank", "api_key", "asyn
                         "timeout", "tags", "include_untagged", "approval", "with_author",
                         "repo", "chat_template", "promote_chats", "promote_days", "dormant_days",
                         "vocabulary_chats", "merge_overlap", "merge_min_shared",
-                        "review_limit"})
+                        "review_limit", "page_template", "page_prompt", "split_prompt",
+                        "page_batch_tokens", "split_tokens", "related_limit",
+                        "related_min_shared", "split_excerpt_chars"})
+# The wiki's file keys: paths, anchored like `db`, read by the CLI.
+WIKI_PATH_KEYS = ("repo", "chat_template", "page_template", "page_prompt", "split_prompt")
 # The wiki's thresholds (keywords of spine.wiki.topics.Rules), in its order. Those in
 # _WIKI_POSITIVE are integers of at least 1, merge_overlap a number in (0, 1], the rest integers
 # of at least 0.
 _WIKI_POSITIVE = ("promote_chats", "vocabulary_chats", "merge_min_shared", "review_limit")
 _WIKI_RULES = ("promote_chats", "promote_days", "dormant_days", "vocabulary_chats",
                "merge_overlap", "merge_min_shared", "review_limit")
+# The thresholds of the topic pages: [[sink]] key -> keyword of spine.wiki.plan.PageRules, in its
+# order. Each is an integer of at least 1.
+PAGE_RULE_KEYS = {"page_batch_tokens": "batch_tokens", "split_tokens": "split_tokens",
+                  "related_limit": "related_limit", "related_min_shared": "related_min_shared",
+                  "split_excerpt_chars": "split_excerpt_chars"}
 _ENRICH_KEYS = frozenset({"base_url", "model", "areas", "provider", "api_key", "language",
                           "max_input_tokens", "max_output_tokens", "timeout", "extra_body",
                           "prompt", "merge_prompt", "chars_per_token"})
@@ -131,12 +144,26 @@ def _parse_wiki_rules(name: str, s: dict) -> dict:
     return rules
 
 
+def _parse_page_rules(name: str, s: dict) -> dict:
+    """The page thresholds the [[sink]] table `s` gives, checked, under the keywords of
+    PageRules, in its order."""
+    rules = {}
+    for key, keyword in PAGE_RULE_KEYS.items():
+        if key in s:
+            v = s[key]
+            if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+                raise ConfigError(f"[[sink]] {name!r}: {key} must be a positive integer")
+            rules[keyword] = v
+    return rules
+
+
 def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     """Validate one [[sink]] table into a SinkConfig. `i` is its 1-based position (for errors
     before a name is known). Required: a non-empty string `name`. Everything else is optional
     here — the CLI resolves provider/base_url/bank (from flags or this table) when it runs, and
-    checks which keys the provider takes. A relative `repo` or `chat_template` is anchored to
-    `config_dir` (~ expanded, absolute kept), like the [enrich] files."""
+    checks which keys the provider takes. A relative path of WIKI_PATH_KEYS (`repo`, the
+    templates, the prompts) is anchored to `config_dir` (~ expanded, absolute kept), like the
+    [enrich] files."""
     name = s.get("name")
     if not isinstance(name, str) or not name.strip():
         raise ConfigError(f"[[sink]] #{i} needs a non-empty string `name`")
@@ -169,13 +196,14 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     if not isinstance(with_author, bool):
         raise ConfigError(f"[[sink]] {name!r}: with_author must be a boolean")
     paths = {}
-    for key in ("repo", "chat_template"):
+    for key in WIKI_PATH_KEYS:
         if key in s:
             v = s[key]
             if not isinstance(v, str) or not v.strip():
                 raise ConfigError(f"[[sink]] {name!r}: {key} must be a non-empty string")
             paths[key] = _anchor(v, config_dir)
     wiki_rules = _parse_wiki_rules(name, s)
+    page_rules = _parse_page_rules(name, s)
     if s.get("provider") == "wiki" and approval == "manual":
         raise ConfigError(f'[[sink]] {name!r}: approval = "manual" for a wiki comes with team '
                           f'wikis (project 2)')
@@ -185,8 +213,7 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
                       timeout=float(timeout) if timeout is not None else None,
                       tags=tuple(tags), include_untagged=include_untagged,
                       approval=approval, with_author=with_author,
-                      repo=paths.get("repo"), chat_template=paths.get("chat_template"),
-                      wiki_rules=wiki_rules)
+                      wiki_rules=wiki_rules, page_rules=page_rules, **paths)
 
 
 def _parse_enrich(e, config_dir: Path) -> EnrichConfig:

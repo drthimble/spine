@@ -5,11 +5,12 @@ import argparse
 import json
 from contextlib import ExitStack, closing
 from datetime import date, datetime, timezone
+from functools import partial
 from pathlib import Path
 
 from spine.approvals import ApprovalGate, ApprovalStore
-from spine.config import (Config, ConfigError, EnrichConfig, SinkConfig, load_config,
-                          resolve_routing)
+from spine.config import (PAGE_RULE_KEYS, WIKI_PATH_KEYS, Config, ConfigError, EnrichConfig,
+                          SinkConfig, load_config, resolve_routing)
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
                           MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, AreaList, AreaListError,
@@ -24,8 +25,11 @@ from spine.schema import NormalizationError
 from spine.sink import AUTHOR_PROVIDERS, CursorStore, SINK_BUILDERS, SinkDocument, SinkRunner
 from spine.sink.preconditions import EnrichmentCurrent, Precondition
 from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, ChatTemplateError, load_chat_template
+from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE, PageTemplateError, load_page_template
 from spine.wiki.repo import WikiRepoError, check_repo
 from spine.wiki.state import load_vocabulary
+from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
+                              SPLIT_PROMPT_REQUIRED, PromptFileError, load_wiki_prompt)
 from spine.wiki.topics import Rules, TopicsFileError
 
 DEFAULT_DB = "knowledge/spine.db"
@@ -33,8 +37,8 @@ DEFAULT_CONFIG = "spine.toml"
 
 # Commands that write one run record each. `main` records it, so `run` (which calls sync
 # internally) still yields exactly one entry; the commands put their counts into
-# args._run_details, one key per stage that ran ("ingest", "enrich", "sinks", "delete").
-_RECORDED_COMMANDS = ("ingest", "sync", "run", "enrich", "delete")
+# args._run_details, one key per stage that ran ("ingest", "enrich", "sinks", "delete", "wiki").
+_RECORDED_COMMANDS = ("ingest", "sync", "run", "enrich", "delete", "wiki")
 _INGEST_COUNTS = ("n_files", "n_new", "n_duplicate", "n_skipped", "n_rejected", "n_deleted")
 _ENRICH_COUNTS = ("n_total", "n_enriched", "n_skipped", "n_failed", "n_left", "n_split",
                   "n_repaired", "input_tokens", "output_tokens", "seconds")
@@ -251,11 +255,13 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     """Resolve provider/base_url/bank/api_key/timeout/routing for ONE sink (precedence
     flag > this sink's config) and write them onto args for _build_sink + SinkRunner, plus
     args.author: the top-level `author` for a `with_author` sink, else None, and the wiki keys
-    args.repo, args.chat_template_path and args.wiki_rules (from the config only). Returns the
-    error message (not yet printed; the caller prints and records it) if a field the provider
-    needs is unresolved (a wiki: repo; any other: provider/base_url/bank), a key is given that
-    the provider does not take (a wiki: base_url/bank/api_key/async_sources/timeout; any other:
-    the wiki keys), `with_author` is set on a provider that cannot carry the author, or the
+    (from the config only): args.repo, the paths args.chat_template_path,
+    args.page_template_path, args.page_prompt_path and args.split_prompt_path, and the
+    thresholds args.wiki_rules and args.page_rules. Returns the error message (not yet printed;
+    the caller prints and records it) if a field the provider needs is unresolved (a wiki: repo;
+    any other: provider/base_url/bank), a key is given that the provider does not take (a wiki:
+    base_url/bank/api_key/async_sources/timeout; any other: the wiki keys, named as in the
+    config), `with_author` is set on a provider that cannot carry the author, or the
     routing invariant is violated, else None. In fan-out the override flags are gated out (so
     they're empty here and `pick` falls through to the sink's config)."""
     def pick(key, attr):
@@ -273,7 +279,11 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     args.async_sources = tuple(sink.async_sources)
     args.repo = sink.repo
     args.chat_template_path = sink.chat_template
+    args.page_template_path = sink.page_template
+    args.page_prompt_path = sink.page_prompt
+    args.split_prompt_path = sink.split_prompt
     args.wiki_rules = dict(sink.wiki_rules)
+    args.page_rules = dict(sink.page_rules)
     cfg = getattr(args, "_config", None)     # None only on the flags path: with_author is False
     args.author = cfg.author if sink.with_author else None
 
@@ -296,8 +306,10 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
         if args.provider not in SINK_BUILDERS:
             return (f"{cmd}: unknown sink provider {args.provider!r}; "
                     f"valid: {', '.join(sorted(SINK_BUILDERS))}")
-        wiki_only = ([key for key in ("repo", "chat_template") if getattr(sink, key) is not None]
-                     + list(sink.wiki_rules))
+        wiki_only = ([key for key in WIKI_PATH_KEYS if getattr(sink, key) is not None]
+                     + list(sink.wiki_rules)
+                     + [key for key, keyword in PAGE_RULE_KEYS.items()
+                        if keyword in sink.page_rules])
         if wiki_only:
             return f"{cmd}: sink {name!r}: only provider 'wiki' takes {', '.join(wiki_only)}"
     if sink.with_author and args.provider not in AUTHOR_PROVIDERS:
@@ -321,22 +333,47 @@ def _wiki_needs_repo(cmd: str, name: str) -> str:
 def _prepare_wiki(args, enrich_store: EnrichStore) -> str | None:
     """Check a resolved wiki sink before it is built and put what its builder takes onto args:
     the repo must be the top of a git work tree (never a folder inside another repo, where its
-    commit would land), the chat template (configured or shipped) readable and valid, and the
-    chat files come from the stored enrichments. Returns the error message (not yet printed),
-    else None."""
+    commit would land); the chat template, the page template, the page prompt and the split
+    prompt (each configured or shipped) readable and valid; the chat files come from the stored
+    enrichments. With [enrich], its provider must be known: the pages are written through its
+    LLM (args.wiki_client), in its language and with its token estimate; without it the wiki
+    gets no client (sync then skips it: it needs the enrichment). A progress line is printed
+    before every LLM call. Returns the error message (not yet printed), else None."""
     name = args.sink_name
     try:
         check_repo(args.repo)
     except WikiRepoError as exc:
         return f"sink {name!r}: {exc}"
-    path = args.chat_template_path or str(DEFAULT_CHAT_TEMPLATE)
-    try:
-        args.chat_template_text = load_chat_template(path)
-    except (OSError, UnicodeDecodeError) as exc:
-        return f"sink {name!r}: the chat template {path!r} cannot be read ({_reason(exc)})"
-    except ChatTemplateError as exc:
-        return f"sink {name!r}: the chat template is invalid: {exc}"
+    files = (
+        ("chat template", args.chat_template_path, DEFAULT_CHAT_TEMPLATE, load_chat_template,
+         ChatTemplateError, "chat_template_text"),
+        ("page template", args.page_template_path, DEFAULT_PAGE_TEMPLATE, load_page_template,
+         PageTemplateError, "page_template_text"),
+        ("page prompt", args.page_prompt_path, DEFAULT_PAGE_PROMPT,
+         partial(load_wiki_prompt, required=PAGE_PROMPT_REQUIRED), PromptFileError,
+         "page_prompt_text"),
+        ("split prompt", args.split_prompt_path, DEFAULT_SPLIT_PROMPT,
+         partial(load_wiki_prompt, required=SPLIT_PROMPT_REQUIRED), PromptFileError,
+         "split_prompt_text"))
+    for what, path, shipped, load, invalid, attr in files:
+        path = path or str(shipped)
+        try:
+            setattr(args, attr, load(path))
+        except (OSError, UnicodeDecodeError) as exc:
+            return f"sink {name!r}: the {what} {path!r} cannot be read ({_reason(exc)})"
+        except invalid as exc:
+            return f"sink {name!r}: the {what} is invalid: {exc}"
     args.enrichment_of = enrich_store.get
+    cfg = getattr(args, "_config", None)
+    enrich = cfg.enrich if cfg is not None else None
+    if enrich is not None:
+        if enrich.provider not in LLM_PROVIDERS:
+            return (f"sink {name!r}: unknown LLM provider {enrich.provider!r}; "
+                    f"valid: {', '.join(sorted(LLM_PROVIDERS))}")
+        args.wiki_client = _build_llm_client(enrich)
+        args.wiki_language = enrich.language
+        args.wiki_chars_per_token = enrich.chars_per_token
+    args.wiki_progress = print
     return None
 
 
@@ -431,8 +468,8 @@ def _cmd_sync(args) -> int:
               f"items={summary.n_items} deferred={summary.n_deferred} "
               f"excluded={summary.n_excluded} failed={summary.n_failed} "
               f"unapproved={summary.n_unapproved}")
-        if details:
-            print("  finish: " + " ".join(f"{k}={v}" for k, v in details.items()))
+        if details and _print_finish(details):
+            overall_rc = 2                   # a page failed; the next run tries it again
         if summary.n_unapproved:
             print(f"  {summary.n_unapproved} conversation(s) await approval: "
                   f"spine approvals --sink {sink_cfg.name}")
@@ -450,6 +487,86 @@ def _cmd_sync(args) -> int:
     cursor.close()
     log.close()
     return overall_rc
+
+
+def _print_finish(details: dict) -> bool:
+    """Print what a sink's finish returned: a `PAGE FAILED <entry>` line per entry of its
+    `page_failures` (the wiki's pages that failed), then the other values as
+    `finish: key=value …`. True if a page failed."""
+    rest = dict(details)
+    failures = rest.pop("page_failures", None) or []
+    for entry in failures:
+        print(f"  PAGE FAILED {entry}")
+    print("  finish: " + " ".join(f"{k}={v}" for k, v in rest.items()))
+    return bool(failures)
+
+
+def _wiki_sink(args) -> tuple[SinkConfig | None, str | None]:
+    """The wiki [[sink]] of `spine wiki`: the one named by --sink, else the one wiki sink
+    (load_config allows one); or the error message (not yet printed)."""
+    cfg = getattr(args, "_config", None)
+    wikis = [s for s in cfg.sinks.values() if s.provider == "wiki"] if cfg is not None else []
+    if not wikis:
+        return None, "wiki: no [[sink]] with provider 'wiki' in spine.toml"
+    if args.sink is None:
+        return wikis[0], None
+    chosen = [s for s in wikis if s.name == args.sink]
+    if not chosen:
+        return None, (f"wiki: --sink {args.sink!r} is no wiki sink; wiki sinks: "
+                      f"{', '.join(s.name for s in wikis)}")
+    return chosen[0], None
+
+
+def _cmd_wiki(args) -> int:
+    """`spine wiki regen` rebuilds the pages of the topics named (--all: every generated page)
+    from all their chats; `spine wiki relabel` gives every chat file the labels of its current
+    enrichment. Both then finish the wiki run as sync does (the pages, the derived files, one
+    commit). The wiki is resolved and checked like a sync's, and needs [enrich] (its LLM writes
+    the pages); every check comes before the first LLM call or write. A broken wiki (its repo, an
+    invalid topics.toml, a file that cannot be read) is `FINISH FAILED`, rc 2; so is a page
+    that failed. Recorded as the run's "wiki": the action, the sink and finish's dict (or
+    `finish_error`)."""
+    action = args.wiki_cmd
+    if action == "regen" and bool(args.topics) == args.all:
+        return _error(args, "wiki regen: name topics or pass --all")
+    sink_cfg, error = _wiki_sink(args)
+    if error is not None:
+        return _error(args, error)
+    if args._config.enrich is None:
+        return _error(args, "wiki: needs [enrich] in spine.toml (the pages are written by the "
+                            "LLM)")
+    error = _resolve_one_sink(args, sink_cfg, _sink_flag_snapshot(args), cmd="wiki")
+    if error is not None:
+        return _error(args, error)
+    with closing(EnrichStore(_resolve_db(args))) as enrich_store:
+        error = _prepare_wiki(args, enrich_store)
+        if error is not None:
+            return _error(args, error)
+        sink = _build_sink(args)
+        record = {"action": action, "sink": sink_cfg.name}
+        try:
+            if action == "regen":
+                details = sink.regenerate(None if args.all else list(args.topics))
+            else:
+                details = sink.relabel()
+        except (WikiRepoError, TopicsFileError, OSError, UnicodeDecodeError) as exc:
+            # Before ValueError: TopicsFileError and UnicodeDecodeError are ValueErrors.
+            record["finish_error"] = _reason(exc)
+            args._run_details["wiki"] = record
+            print(f"  FINISH FAILED: {record['finish_error']}")
+            return 2
+        except ValueError as exc:
+            if action != "regen":
+                raise
+            return _error(args, f"wiki regen: {exc}")     # a topic without a page
+    record["finish"] = dict(details)
+    args._run_details["wiki"] = record
+    shown = dict(details)
+    if action == "relabel":
+        print("relabel: " + " ".join(f"{label}={shown.pop(key)}" for label, key in (
+            ("relabeled", "relabeled"), ("unchanged", "relabel_unchanged"),
+            ("skipped", "relabel_skipped"))))
+    return 2 if _print_finish(shown) else 0
 
 
 def _cmd_delete(args) -> int:
@@ -744,8 +861,9 @@ def _area_list(args) -> tuple[AreaList | None, str | None]:
         return None, f"the [enrich] area list is invalid: {exc}"
 
 
-def _reason(exc: OSError | UnicodeDecodeError) -> str:
-    """Why a file could not be read: the OS's message without the path, else the error text."""
+def _reason(exc: Exception) -> str:
+    """Why a file could not be read (or what failed): the OS's message without the path, else
+    the error text."""
     return exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
 
 
@@ -1073,6 +1191,27 @@ def main(argv=None) -> int:
     pj = command("reject", help="keep chats out of a manual sink and remove them from it")
     pj.add_argument("document_ids", nargs="+", metavar="DOCUMENT_ID")
     add_manual_sink(pj, _cmd_reject)
+
+    pw = command("wiki", help="rebuild the wiki's topic pages, or relabel its chat files "
+                              "(needs a wiki [[sink]] and [enrich])")
+    wiki_sub = pw.add_subparsers(dest="wiki_cmd", required=True, metavar="{regen,relabel}")
+
+    def wiki_command(name, **kwargs):
+        sp = wiki_sub.add_parser(name, allow_abbrev=False, **kwargs)
+        sp.add_argument("--sink", default=None, metavar="NAME",
+                        help="the wiki [[sink]] (default: the one with provider \"wiki\")")
+        add_common(sp)
+        sp.set_defaults(func=_cmd_wiki, **_NO_SINK_OVERRIDES)   # no sink override flags
+        return sp
+
+    pg = wiki_command("regen", help="rebuild topic pages from all their chats through the LLM "
+                                    "(edited summaries flow in)")
+    pg.add_argument("topics", nargs="*", metavar="TOPIC",
+                    help="the topics whose pages to rebuild (as in the index, e.g. ai/hermes)")
+    pg.add_argument("--all", action="store_true",
+                    help="rebuild every generated page: LLM calls for every chat of every page")
+    wiki_command("relabel", help="give every chat file the topic labels of its current "
+                                 "enrichment (splits kept), then run the wiki")
 
     pc = command("docs", help="list chats: document_id, source, last ts, events, title")
     pc.add_argument("--match", default=None, metavar="TEXT",
