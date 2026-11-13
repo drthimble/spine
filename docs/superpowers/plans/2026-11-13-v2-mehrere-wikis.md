@@ -865,7 +865,7 @@ nach der Fix-Welle des Gesamt-Reviews), mit `PYTHONPATH=$W/code-56e6da0`. Instan
 | 4 freigeben | 8 Garten-Chats frei, 1 abgelehnt: genau 8 Dateien, alle `author: "tcgoellnitz"`, ohne `author`/`topics` byte-gleich zur Hauptwiki, `topics` = Labels der Anreicherung; Seite `garden/blueberries` neu | 1 (3,3K / 2,0K) |
 | 5 anderer Nutzer | B: 4 Back-Chats mit `author: "nutzer-b"`, keine Seite, kein LLM; A holt sie per Merge (12 Chats) | – |
 | 6 Korrektur | Satz in As Hauptwiki → `chats_synced=1`, `page_calls=0`, auf `origin/team`; nächster Lauf `synced=0`, kein Commit. Bs Änderung an As Kopie: Bs Abgleich lässt sie stehen, As nächster Lauf überschreibt sie | – |
-| 7 gewachsener Chat | zwei Turns angehängt, `spine enrich` des Chats; Hauptwiki schreibt neu, `team` meldet `changed`, die Kopie bleibt alt; nach `approve` die neue Fassung, Team-Seite neu | 4 (30,3K / 10,4K) |
+| 7 gewachsener Chat | zwei Turns angehängt, `spine enrich` des Chats; Hauptwiki schreibt neu, `team` meldet `changed`, die Kopie bleibt alt; nach `approve` die neue Fassung, Team-Seite neu | 4 (27,2K / 8,4K) |
 | 8 Vokabular | `garden/team-beet` (mit Alias) aus Bs `topics.toml` der Team-Wiki steht in As Vokabular (85 Themen, 84 aus der Hauptwiki); kaputte `topics.toml` der Nebenwiki: `WARNING: enrich: sink 'team': … enriching without its topics`, rc 2, die Anreicherung läuft weiter | – |
 | 9 gleichzeitige Pushes | B pusht während As `spine wiki regen`: A meldet `push_retries=1`, kein `publish_error`, Merge-Commit auf `origin/team` | 2 (6,9K / 4,7K) |
 | 10 Bereiche | `teamcheck.py`: A nur `garden`, B nur `baking`, jede Datei mit `author`, keine `chat_id` doppelt, 0 Befunde | – |
