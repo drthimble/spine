@@ -8,7 +8,7 @@ from spine.ingest import ingest_path
 from spine.log import DeletedDocument, EventLog
 from spine.schema import RawEvent, finalize
 
-FIX = Path("tests/fixtures/perplexity")
+FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
 GROW = "Wie kann ich aus Perplexity meine Chats exportiere-2.md"
 ING = "2026-06-06T00:00:00+00:00"

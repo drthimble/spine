@@ -27,7 +27,7 @@ from tests.wiki_helpers import commits, committed_files, git, init_repo, page_re
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
 
-FIX = Path("tests/fixtures/perplexity")
+FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
 GROW = "Wie kann ich aus Perplexity meine Chats exportiere-2.md"
 LORA = "How Creating a LoRA for Image Generating AI Works.md"

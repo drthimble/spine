@@ -7,7 +7,7 @@ from spine.approvals import Approval, ApprovalGate, ApprovalStore
 from spine.ingest import ingest_path
 from spine.log import EventLog, content_fingerprint
 
-FIX = Path("tests/fixtures/perplexity")
+FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
 GROW = "Wie kann ich aus Perplexity meine Chats exportiere-2.md"
 LORA = "How Creating a LoRA for Image Generating AI Works.md"

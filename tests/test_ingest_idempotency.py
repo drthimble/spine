@@ -3,7 +3,7 @@ from pathlib import Path
 from spine.ingest import ingest_path
 from spine.log import EventLog
 
-FIX = Path("tests/fixtures/perplexity")
+FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
 GROW = "Wie kann ich aus Perplexity meine Chats exportiere-2.md"
 FORK = "Wie kann ich aus Perplexity meine Chats exportiere-3.md"

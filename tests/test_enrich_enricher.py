@@ -19,7 +19,7 @@ from spine.sink.branches import enumerate_branches
 from spine.sink.render import label_turn
 from tests.enrich_helpers import AREAS, valid_result
 
-FIX = Path("tests/fixtures/perplexity")
+FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
 GROW = "Wie kann ich aus Perplexity meine Chats exportiere-2.md"
 FORK = "Wie kann ich aus Perplexity meine Chats exportiere-3.md"

@@ -9,7 +9,7 @@ from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.schema import NormalizationError, RawEvent, finalize
 
-FIX = Path("tests/fixtures/perplexity")
+FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
 FORK = "Wie kann ich aus Perplexity meine Chats exportiere-3.md"
 ING = "2026-06-06T00:00:00+00:00"
@@ -38,6 +38,7 @@ def test_export_import_roundtrip_preserves_lineage(tmp_path):
     ingest_path(FIX / FORK, source="perplexity", log=src, now=ING)
     out = tmp_path / "dump.jsonl"
     n, _ = export_jsonl(src, out)
+    assert n > 0                         # an empty database would pass the comparison below
     src_ids = [(e.id, e.prev_id) for e in src.read(0)]
     src.close()
 

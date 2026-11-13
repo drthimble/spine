@@ -15,7 +15,9 @@ from spine.schema import compute_document_id
 from spine.schema import finalize, RawEvent
 from tests.enrich_helpers import put_enrichment
 
-FIX = Path("tests/fixtures/perplexity")
+FIX = Path(__file__).parent / "fixtures" / "perplexity"
+FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
+FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
 GROW = "Wie kann ich aus Perplexity meine Chats exportiere-2.md"
 FORK = "Wie kann ich aus Perplexity meine Chats exportiere-3.md"
@@ -92,7 +94,7 @@ def test_sync_reports_progress_per_conversation(tmp_path):
     db = tmp_path / "p.db"
     log = EventLog(db)
     # forks.json = two conversations (DOC_A, DOC_B), one with a fork (2 branches).
-    ingest_path(Path("tests/fixtures/chatgpt/forks.json"), source="chatgpt", log=log,
+    ingest_path(FIX_CHATGPT / "forks.json", source="chatgpt", log=log,
                 now="2026-06-06T00:00:00+00:00")
 
     seen = []
@@ -110,7 +112,7 @@ def test_sync_reports_progress_per_conversation(tmp_path):
 def test_runner_cursor_independent_per_namespace(tmp_path):
     db = tmp_path / "p.db"
     log = EventLog(db)
-    ingest_path(Path("tests/fixtures/chatgpt/forks.json"), source="chatgpt", log=log,
+    ingest_path(FIX_CHATGPT / "forks.json", source="chatgpt", log=log,
                 now="2026-06-06T00:00:00+00:00")
     cur = CursorStore(db)
 
@@ -134,7 +136,7 @@ def test_async_flag_set_per_source(tmp_path):
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
-    ingest_path(Path("tests/fixtures/claude_code/linear.jsonl"),
+    ingest_path(FIX_CLAUDE_CODE / "linear.jsonl",
                 source="claude-code", log=log, now=ING)
     sink = FakeSink()
     SinkRunner(log, CursorStore(db), sink, sink_name="hindsight",
@@ -165,7 +167,7 @@ def test_failed_document_is_retried_without_resending_healthy_docs(tmp_path):
     # id, so the flaky sink (keyed on the branch's document_id) and the per-document failure
     # list line up exactly.
     ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
-    ingest_path(Path("tests/fixtures/claude_code/linear.jsonl"),
+    ingest_path(FIX_CLAUDE_CODE / "linear.jsonl",
                 source="claude-code", log=log, now=ING)
     docs = sorted({e.document_id for e in log.read(0)})
     fail_id = docs[0]
@@ -193,7 +195,7 @@ def test_failed_document_is_retried_without_resending_healthy_docs(tmp_path):
 def test_persistent_failure_retries_each_run_but_never_resends_healthy(tmp_path):
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(Path("tests/fixtures/chatgpt/forks.json"), source="chatgpt", log=log, now=ING)
+    ingest_path(FIX_CHATGPT / "forks.json", source="chatgpt", log=log, now=ING)
     docs = sorted({e.document_id for e in log.read(0)})
     fail_id = docs[0]
     cur = CursorStore(db)
@@ -209,7 +211,7 @@ def test_persistent_failure_retries_each_run_but_never_resends_healthy(tmp_path)
 def test_failure_list_is_isolated_per_namespace(tmp_path):
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(Path("tests/fixtures/chatgpt/forks.json"), source="chatgpt", log=log, now=ING)
+    ingest_path(FIX_CHATGPT / "forks.json", source="chatgpt", log=log, now=ING)
     fail_id = sorted({e.document_id for e in log.read(0)})[0]
     cur = CursorStore(db)
 
@@ -231,7 +233,7 @@ def test_async_sources_are_submitted_after_sync_sources(tmp_path):
     # perplexity (sync) sorts AFTER claude-code (async) by document_id, so a plain sort would
     # submit the async source first; async-last ordering must flip that.
     ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
-    ingest_path(Path("tests/fixtures/claude_code/linear.jsonl"),
+    ingest_path(FIX_CLAUDE_CODE / "linear.jsonl",
                 source="claude-code", log=log, now=ING)
     order: list[tuple[str, bool]] = []
 
@@ -634,7 +636,7 @@ def test_sink_with_render_receives_its_own_rendering(tmp_path):
     from spine.sink.branches import enumerate_branches
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(Path("tests/fixtures/chatgpt/forks.json"), source="chatgpt", log=log, now=ING)
+    ingest_path(FIX_CHATGPT / "forks.json", source="chatgpt", log=log, now=ING)
     sink = _SelfRenderingSink()
     summary = SinkRunner(log, CursorStore(db), sink, sink_name="radar").sync()
     expected = [[t.id for t in b.turns]
@@ -774,7 +776,7 @@ def test_runner_calls_finish_once_after_upserts(tmp_path):
 
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(Path("tests/fixtures/chatgpt/forks.json"), source="chatgpt", log=log, now=ING)
+    ingest_path(FIX_CHATGPT / "forks.json", source="chatgpt", log=log, now=ING)
     sink = _OrderSink()
     runner = SinkRunner(log, CursorStore(db), sink, sink_name="hindsight")
     runner.sync()

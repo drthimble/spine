@@ -7,7 +7,7 @@ from spine.ingest import ingest_path
 from spine.log import EventLog, content_fingerprint
 from tests.enrich_helpers import put_enrichment, valid_result
 
-FIX = Path("tests/fixtures/perplexity")
+FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
 LORA = "How Creating a LoRA for Image Generating AI Works.md"
 ING = "2026-06-06T00:00:00+00:00"

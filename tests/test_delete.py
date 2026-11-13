@@ -14,7 +14,7 @@ from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
 from tests.enrich_helpers import put_enrichment
 
-FIX = Path("tests/fixtures/perplexity")
+FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
 GROW = "Wie kann ich aus Perplexity meine Chats exportiere-2.md"
 FORK = "Wie kann ich aus Perplexity meine Chats exportiere-3.md"   # forks GROW's 3rd round

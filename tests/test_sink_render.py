@@ -52,7 +52,7 @@ def test_render_branch_attaches_tags():
 
 # --- with_author: HindsightSink.render names the instance author in the context, nothing else ---
 
-FIX = Path("tests/fixtures/perplexity")
+FIX = Path(__file__).parent / "fixtures" / "perplexity"
 
 
 def _fork_branches(tmp_path):

@@ -19,7 +19,7 @@ from spine.runlog import RunLog
 from spine.sink.base import FakeSink
 from tests.enrich_helpers import valid_result
 
-FIX = Path("tests/fixtures/perplexity")
+FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
 GROW = FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md"   # BASE, grown
 LORA = FIX / "How Creating a LoRA for Image Generating AI Works.md"

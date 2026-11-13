@@ -25,7 +25,7 @@ from spine.wiki.chatfile import (
 from spine.wiki.topics import ChatRecord
 from tests.enrich_helpers import put_enrichment
 
-FIX = Path("tests/fixtures/perplexity")
+FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
 ING = "2026-06-06T00:00:00+00:00"
 DOC = "perplexity:bfaa551494dd34aa5b7b9c4364d8f952"

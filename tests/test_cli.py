@@ -8,6 +8,7 @@ from spine.cli import main
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
+FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
 
 def test_cli_ingest_then_stats(tmp_path, capsys):
     db = tmp_path / "db"
@@ -68,7 +69,6 @@ def test_cli_export_import_report_events_and_deleted(tmp_path, capsys):
     assert capsys.readouterr().out.strip() == f"imported events=4 deleted=0 -> {db2}"
 
 def test_cli_sync_against_fake(tmp_path, monkeypatch):
-    from pathlib import Path
     from spine import cli
     from spine.ingest import ingest_path
     from spine.log import EventLog
@@ -76,8 +76,7 @@ def test_cli_sync_against_fake(tmp_path, monkeypatch):
 
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(Path("tests/fixtures/perplexity/Wie kann ich aus Perplexity meine Chats exportiere.md"),
-                source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     log.close()
 
     fake = FakeSink()
@@ -148,14 +147,14 @@ def test_cli_ingest_all_from_config(tmp_path, capsys):
     # two knowledge entries: a perplexity dir and a chatgpt folder (conversations.json).
     gpt_dir = tmp_path / "gpt"
     gpt_dir.mkdir()
-    src = (Path("tests/fixtures/chatgpt/linear.json")).read_text(encoding="utf-8")
+    src = (FIX_CHATGPT / "linear.json").read_text(encoding="utf-8")
     (gpt_dir / "conversations.json").write_text(src, encoding="utf-8")
     db = tmp_path / "all.db"
     cfg = _toml(tmp_path, f"""
 db = "{db}"
 
 [[knowledge]]
-path = "tests/fixtures/perplexity"
+path = "{FIX}"
 format = "perplexity"
 
 [[knowledge]]
@@ -282,7 +281,7 @@ def test_cli_run_ingests_then_syncs(tmp_path, monkeypatch):
 
     gpt_dir = tmp_path / "gpt"
     gpt_dir.mkdir()
-    src = Path("tests/fixtures/chatgpt/linear.json").read_text(encoding="utf-8")
+    src = (FIX_CHATGPT / "linear.json").read_text(encoding="utf-8")
     (gpt_dir / "conversations.json").write_text(src, encoding="utf-8")
     db = tmp_path / "run.db"
     fake = FakeSink()
@@ -315,7 +314,7 @@ path = "{tmp_path / 'missing-dir'}"
 format = "chatgpt"
 
 [[knowledge]]
-path = "tests/fixtures/perplexity"
+path = "{FIX}"
 format = "perplexity"
 """)
     rc = main(["ingest", "--config", str(cfg)])
@@ -734,7 +733,7 @@ def test_cli_run_fans_out_to_all_sinks(tmp_path, monkeypatch):
 
     gpt_dir = tmp_path / "gpt"
     gpt_dir.mkdir()
-    src = Path("tests/fixtures/chatgpt/linear.json").read_text(encoding="utf-8")
+    src = (FIX_CHATGPT / "linear.json").read_text(encoding="utf-8")
     (gpt_dir / "conversations.json").write_text(src, encoding="utf-8")
     db = tmp_path / "run.db"
     cfg = _toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{gpt_dir}"\n'
@@ -1307,7 +1306,7 @@ def test_cli_run_records_exactly_one_entry_with_ingest_and_sink_counts(tmp_path,
 
     gpt_dir = tmp_path / "gpt"
     gpt_dir.mkdir()
-    src = Path("tests/fixtures/chatgpt/linear.json").read_text(encoding="utf-8")
+    src = (FIX_CHATGPT / "linear.json").read_text(encoding="utf-8")
     (gpt_dir / "conversations.json").write_text(src, encoding="utf-8")
     db = tmp_path / "run.db"
     fake = FakeSink()

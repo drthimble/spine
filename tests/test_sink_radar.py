@@ -14,6 +14,8 @@ from spine.sink.branches import Branch
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
 
+FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
+FIX_CLAUDE_CHAT = Path(__file__).parent / "fixtures" / "claude_chat"
 ING = "2026-06-06T00:00:00+00:00"
 
 
@@ -77,7 +79,7 @@ def test_render_leaves_out_attachments():
 def test_sync_delivers_no_attachment_from_a_real_export(tmp_path, posted):
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(Path("tests/fixtures/claude_chat/attachments.json"), source="claude-chat",
+    ingest_path(FIX_CLAUDE_CHAT / "attachments.json", source="claude-chat",
                 log=log, now=ING)
     attachments = {e.id for e in log.read(0) if e.meta.get("attachment")}
     assert attachments                                       # the fixture has some
@@ -130,7 +132,7 @@ def test_registered_builder_uses_the_sink_args(posted):
 def test_sync_delivers_every_user_turn_and_nothing_else(tmp_path, posted):
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(Path("tests/fixtures/chatgpt/forks.json"), source="chatgpt", log=log, now=ING)
+    ingest_path(FIX_CHATGPT / "forks.json", source="chatgpt", log=log, now=ING)
     SinkRunner(log, CursorStore(db), radar.RadarSink("http://mini:8765", "radar", api_key="k"),
                sink_name="radar").sync()
     sent = [t for call in posted for t in call["body"]["turns"]]
@@ -145,7 +147,7 @@ def test_sync_delivers_every_user_turn_and_nothing_else(tmp_path, posted):
 def test_refused_delivery_is_retried_next_sync(tmp_path, monkeypatch):
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(Path("tests/fixtures/chatgpt/linear.json"), source="chatgpt", log=log, now=ING)
+    ingest_path(FIX_CHATGPT / "linear.json", source="chatgpt", log=log, now=ING)
     (doc_id,) = {e.document_id for e in log.read(0)}
     cur = CursorStore(db)
     sink = radar.RadarSink("http://mini:8765", "radar", api_key="k")
