@@ -19,7 +19,8 @@ class RawEvent:
     """What a Normalizer emits at the ingestion seam: content fields + lineage *intent*.
     key/parent_key are file-local, temporary handles the normalizer uses to express
     structure (chains, forks, splits); ingest translates parent_key into the parent's
-    content-hash prev_id and then discards them — they are NOT persisted. Identity
+    content-hash prev_id and then discards them — they are NOT persisted. key must be unique
+    within the file (the default "" only serves a file with a single event). Identity
     (id, prev_id), ingested_at and the offset are added later (finalize / log).
     Constructors outside the normalizer path (export/import, test helpers) leave
     key/parent_key at their defaults — they are only read by ingest.build_events()."""

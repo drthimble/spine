@@ -25,9 +25,15 @@ class Normalizer(Protocol):
   foreign siblings out, or a pattern (`*.md`) to take all matches. `detect` still guards each
   discovered file.
 - `detect` — cheap signature check ("is this my format?"); must reject other formats.
-- `parse` — yield `RawEvent`s **in linear order**. `RawEvent` carries content only:
-  `source, document_id, role, content, ts, ts_source, meta` — **no `id`/`prev_id`**. The engine
-  threads `prev_id` and computes identity (`finalize`). Do *not* set or hash identity yourself.
+- `parse` — yield `RawEvent`s, **parents before children**. Each carries the content fields
+  `source, document_id, role, content, ts, ts_source, meta` and two file-local handles for the
+  structure: `key`, unique within the file (the default `""` only serves a file with a single
+  event), and `parent_key`, the `key` of the turn before it — `None` for the first turn of a
+  chat; a linear source takes the previous turn. A file may hold several chats, one
+  `document_id` each; a child has its parent's `document_id`. **No `id`/`prev_id`**: the
+  engine turns `parent_key` into `prev_id` (`ingest.build_events`) and computes identity
+  (`finalize`); `key`/`parent_key` are not stored. A duplicate `key`, a `parent_key` not seen
+  before it or a child of another chat rejects the file. Do *not* set or hash identity yourself.
 
 **2. Set `document_id` correctly — this is the part that matters most.** It's the conversation
 anchor: it must be **stable across re-exports of the same conversation** and **distinct across
@@ -172,7 +178,9 @@ other provider. A provider with keys of its own needs the same: its keys in `_SI
 given from one left out (the CLI sets the defaults), and a branch in `_resolve_one_sink`.
 
 The CLI `--provider` choices come from this dict automatically. If your provider needs CLI args
-the others don't, add them to the `sync` subparser in `spine/cli.py`.
+the others don't, add them to the subparsers of `sync` **and** `run` in `spine/cli.py`, and to
+`_SINK_OVERRIDE_FLAGS` when they override a sink's config (a `store_true` flag to
+`_SINK_BOOL_FLAGS` too): then they require `--sink` once more than one sink is defined.
 
 **3. Mind the contract the engine assumes:**
 

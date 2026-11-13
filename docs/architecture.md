@@ -14,7 +14,7 @@ Normalizer ─▶ RawEvent ─▶ [ingest: thread prev_id + finalize + validate]
                                                   EventLog.read(from_offset) / events_for_document
                                                                                           │
 SinkRunner ─▶ enumerate_branches ─▶ render_branch ─▶ Sink.upsert ─▶ memory brain  ◀───────┤
-   ▲ cursor (per-sink offset)      (or Sink.render)                                       │
+   ▲ cursor (per provider + namespace)  (or Sink.render)                                  │
    ▲ areas + current? (preconditions, areas_of)                                           │
    └── enrichments table ◀── EnrichRunner ─▶ Enricher ─▶ ChatClient ─▶ LLM                │
                                     ▲  (optional: `spine enrich`, `--enrich`)             │
@@ -66,11 +66,15 @@ id, source, document_id, prev_id, role, content, ts, ts_source, ingested_at, met
 `ingest.py` (`ingest_path`) is the generic engine:
 
 1. For each file: `Normalizer.detect()` gates the format, then `Normalizer.parse()` yields
-   ordered `RawEvent`s (content fields only — no identity).
-2. **`prev_id` is threaded per file**: it starts `None` for the file's first turn and becomes
-   the previous event's `id` for each subsequent turn. *Each file is one linear branch.*
-   `finalize(raw, prev_id, ingested_at)` computes the chained `id` and NFC-normalizes content;
-   `validate_event` checks the canonical fields.
+   `RawEvent`s, parents before children: the content fields plus two file-local handles, `key`
+   (unique within the file) and `parent_key` (the `key` of the turn before, `None` for the
+   first turn of a chat) — no identity. A file may hold several chats, one `document_id` each.
+2. **`build_events` turns `parent_key` into `prev_id`**: the `id` of the event with that
+   `key`, `None` for a first turn. A duplicate `key`, a `parent_key` not seen before it, or a
+   child whose `document_id` differs from its parent's raises a `NormalizationError`, which
+   rejects the file (see below). `finalize(raw, prev_id, ingested_at)` computes the chained
+   `id` and NFC-normalizes content; `validate_event` checks the canonical fields. `key` and
+   `parent_key` are not stored.
 3. **Per-file atomicity:** all of a file's events are built + validated before any are appended.
 4. `EventLog.append` uses `INSERT OR IGNORE` on the unique `id`.
 
@@ -84,11 +88,15 @@ appends each rejection to FILE (`<path>\t<reason>`); one that cannot be written 
 like a strict abort. In a directory scan, a file the normalizer does not recognize is skipped
 (`n_skipped`), not rejected. An error of the database while appending is not caught.
 
-**Forks emerge for free across files.** Re-ingesting a grown export: its shared prefix turns
-recompute *identical* ids (same content + same chain + same `document_id`) → deduped; only new
-tail turns are appended. A *fork* export shares the prefix but diverges; the divergent turn has
-the same `prev_id` as its sibling but different content → a new id → a second child of that
-parent. No file ever "declares" a fork; it falls out of content-addressed dedup.
+**Forks emerge for free.** Within a file they come from `parent_key`: two turns with the same
+`parent_key` are two children of one parent — the ChatGPT and Claude-chat exports carry each
+chat's whole tree (a Claude Code record with more than one event forks too, see
+[sources.md](sources.md#what-a-claude-code-session-becomes)). Across files they fall out of
+content-addressed dedup, and no file "declares" one. Re-ingesting a grown export: its shared
+prefix turns recompute *identical* ids (same content + same chain + same `document_id`) →
+deduped; only new tail turns are appended. A *fork* export shares the prefix but diverges; the
+divergent turn has the same `prev_id` as its sibling but different content → a new id → a
+second child of that parent.
 
 ## Enrich path (optional)
 
@@ -139,7 +147,9 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
 `Sink.render_chat(document_id, events, tags)`, `Sink.finish()` and
 `Sink.delete(document_ids)` — the last one only for deleting a chat, never during sync):
 
-1. `from_offset = cursor.get(sink_name)`; capture `head = log.stats()["max_offset"]` **first**.
+1. `from_offset = cursor.get(provider, namespace)`; capture `head = log.stats()["max_offset"]`
+   **first**. The cursor is kept per `(provider, namespace)`, not per `[[sink]]` name: the CLI
+   passes the provider as `SinkRunner(sink_name=…)`.
 2. `read(from_offset)` → the new events → their **touched** `document_id`s, **unioned** with the
    per-`(provider, namespace)` *failure retry list* (`cursor.failures_*`) so previously-failed
    conversations are re-attempted. A chat on the delete list is dropped here (and from the retry
@@ -178,8 +188,9 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
    a prefix of what the checks saw. Turns ingested meanwhile by another process were not
    checked (approval, current enrichment) and are delivered only after a later sync has checked
    them.
-4. Advance `cursor.set(sink_name, head)` **unconditionally** — failures are tracked per-document
-   (step 3), so one bad conversation never wedges the read window or re-sends the healthy ones.
+4. Advance `cursor.set(provider, namespace, head)` **unconditionally** — failures are tracked
+   per-document (step 3), so one bad conversation never wedges the read window or re-sends the
+   healthy ones.
 5. If the sink has `finish()`, call it once — after the cursor, so a failing `finish` re-sends
    nothing. Its exception lands in `SyncSummary.finish_error` (`spine sync`: `FINISH FAILED`,
    rc 2); the sink catches up on its next run. A dict it returns (the wiki's counts) lands in
@@ -444,8 +455,18 @@ cursors).
   list the chat with the ids of all its branch documents, delete those in every sink with a
   `delete` hook, purge the events, drop the chat's enrichment and its approvals —
   so a run that stops halfway (a sink down) is resumed by running it again: the stored branch ids
-  are reused after the events are gone. Correcting events still means `export → edit → import`
-  into a fresh DB.
+  are reused after the events are gone.
+  A single turn is never edited or deleted (that would break the chains). To correct a chat that
+  was ingested wrongly (say, before a normalizer fix): `spine export` the SSOT; drop every line of
+  that chat from the dump (its `document_id`, e.g.
+  `grep -v '"document_id": "<id>"' dump.jsonl > fixed.jsonl`) — import checks each line on its own,
+  and no chain crosses a chat; `spine import` the result into a fresh database, which brings the
+  delete list and every other chat along; then ingest that chat's source files again with the fixed
+  normalizer. What does not come along: the enrichments of all chats (run `spine enrich`, which
+  sends every chat to the LLM again), the approvals and the sync cursors, so every sink gets
+  everything anew; documents a sink got from the wrong version stay there until replaced or
+  deleted. Rebuilding from the source exports instead would lose the delete list and every Claude
+  Code session whose log is gone.
 - **`SyncSummary.n_conversations`** = conversations *processed* this run (new + retried
   failures); **`n_items`** = branch documents upserted (they differ when a conversation has
   forks, and a retried-only run has `n_new_events == 0` but `n_conversations > 0`).
