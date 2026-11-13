@@ -231,7 +231,9 @@ class ChatClient(Protocol):
 - Return a `Completion`: `content` is the answer text (`""` when there is none);
   `finish_reason` is `"length"` when the answer was cut off at the output limit (map your API's
   equivalent to it — a cut-off answer fails the chat at once instead of being repaired);
-  `input_tokens`/`output_tokens` are the API's usage figures, or `None`.
+  `input_tokens`/`output_tokens` are the API's usage figures as integers, or `None`, never
+  anything else: they are summed up (`OpenAIChatClient` passes on `None` for a figure that is
+  missing or not an integer).
 - **Raise on any failure** (HTTP error, a response without an answer), with a message that says
   why: it becomes the chat's failure reason. `OpenAIChatClient` raises
   `RuntimeError("LLM endpoint: HTTP 400: <the first 500 characters of the body>")`, which carries

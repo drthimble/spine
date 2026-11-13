@@ -83,6 +83,20 @@ def test_missing_usage_gives_none_tokens():
     assert client.complete(USER, None) == Completion("a", "stop", 7, None)
 
 
+@pytest.mark.parametrize("usage, tokens", [
+    ({"prompt_tokens": "7", "completion_tokens": 3.5}, (None, None)),
+    ({"prompt_tokens": True, "completion_tokens": 3}, (None, 3)),
+    ({"prompt_tokens": 7, "completion_tokens": None}, (7, None)),
+    ("7 tokens", (None, None)),
+    ([7, 3], (None, None)),
+])
+def test_usage_that_is_not_an_integer_gives_none_tokens(usage, tokens):
+    reply = _ok("a")
+    reply["usage"] = usage
+    client = OpenAIChatClient("http://llm/v1", "m", transport=lambda p: reply)
+    assert client.complete(USER, None) == Completion("a", "stop", *tokens)
+
+
 def test_no_response_format_key_when_none():
     seen = []
     client = OpenAIChatClient("http://llm/v1", "m",

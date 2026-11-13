@@ -15,7 +15,7 @@ from spine.config import EnrichConfig
 class Completion:
     """One answer. `content` is the reply text ("" when the endpoint sent none); `finish_reason`
     is "stop", "length" (cut off at max_tokens), ... or None; the token counts are the endpoint's
-    usage figures, None when it reports none."""
+    usage figures, None when it reports none or no integer."""
     content: str
     finish_reason: str | None
     input_tokens: int | None
@@ -93,11 +93,19 @@ class OpenAIChatClient:
         content = message.get("content")
         if not isinstance(content, (str, type(None))):    # e.g. a list of content parts
             raise RuntimeError(f"LLM response content is not text ({type(content).__name__})")
-        usage = data.get("usage") or {}
+        usage = data.get("usage")
+        if not isinstance(usage, dict):
+            usage = {}
         return Completion(content=content or "",
                           finish_reason=choices[0].get("finish_reason"),
-                          input_tokens=usage.get("prompt_tokens"),
-                          output_tokens=usage.get("completion_tokens"))
+                          input_tokens=_token_count(usage.get("prompt_tokens")),
+                          output_tokens=_token_count(usage.get("completion_tokens")))
+
+
+def _token_count(value) -> int | None:
+    """A usage figure if it is an integer, else None: the counts are summed up. A bool is no
+    count, although Python makes it an int."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 class FakeChatClient:
