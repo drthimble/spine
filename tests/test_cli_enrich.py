@@ -18,6 +18,7 @@ from spine.log import EventLog
 from spine.runlog import RunLog
 from spine.sink.base import FakeSink
 from tests.enrich_helpers import valid_result
+from tests.helpers import dir_with_a_latin1_file
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -454,6 +455,17 @@ def test_ingest_and_import_with_enrich_enrich_every_stale_chat(tmp_path, monkeyp
     lora = next(d for d in _stored(db2) if d != base)
     assert _stored(db2) == {base: ("homelab",), lora: ("ai",)}
     assert len(client.calls) == 3          # BASE was enriched again: a dump has no enrichment
+
+
+def test_ingest_enrich_goes_on_after_a_rejected_file(tmp_path, monkeypatch):
+    folder, _ = dir_with_a_latin1_file(tmp_path, BASE)
+    db = tmp_path / "t.db"
+    cfg = _config(tmp_path, f'db = "{db}"\n')
+    _client(monkeypatch, [AI])
+    assert main(["ingest", str(folder), "--source", "perplexity", "--enrich",
+                 "--config", str(cfg)]) == 2
+    assert list(_stored(db).values()) == [("ai",)]          # the good chat was enriched
+    assert _last_run(db).rc == 2
 
 
 def test_run_with_enrich_orders_ingest_enrich_sync_and_hindsight_gets_the_areas(

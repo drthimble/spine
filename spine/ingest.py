@@ -61,8 +61,25 @@ def build_events(raws: Iterable[RawEvent], ingested_at: str) -> list[Event]:
     return events
 
 
+def _rejection_reason(exc: Exception) -> str:
+    """Why a file was rejected: a NormalizationError's text, else `<type>: <message>`, or just
+    `<type>` when the exception has no message."""
+    if isinstance(exc, NormalizationError):
+        return str(exc)
+    return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+
+
 def ingest_path(path, *, source: str, log: EventLog,
                 strict: bool = False, now: str | None = None) -> IngestSummary:
+    """Ingest `path` — one file, or every file of a directory that matches the source's
+    `files_glob` — into `log` as `source`. A file that cannot be read or parsed (any exception
+    from reading it, `detect`, `parse` or `build_events`) is rejected: `(str(file), reason)` goes
+    into `rejected`, nothing of it is appended, and the other files go on; `strict` raises
+    NormalizationError(reason) at the first rejection instead. The reason is a
+    NormalizationError's text, else `<type>: <message>` (just `<type>` without a message). In a
+    directory scan a file the source does not recognize is skipped, not rejected. Events of a chat
+    on the delete list are dropped (`n_deleted`). An error of the database while appending is not
+    caught."""
     path = Path(path)
     is_dir = path.is_dir()
     normalizer = NORMALIZERS[source]
@@ -88,11 +105,12 @@ def ingest_path(path, *, source: str, log: EventLog,
             events = build_events(normalizer.parse(file, text), ingested_at)
             if not events:
                 raise NormalizationError("no events parsed")
-        except NormalizationError as exc:
+        except Exception as exc:                 # a broken file must not stop the others
+            reason = _rejection_reason(exc)
             summary.n_rejected += 1
-            summary.rejected.append((str(file), str(exc)))
+            summary.rejected.append((str(file), reason))
             if strict:
-                raise
+                raise NormalizationError(reason) from exc
             continue
         kept = [ev for ev in events if not log.is_deleted(ev.document_id)]
         summary.n_deleted += len(events) - len(kept)

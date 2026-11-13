@@ -9,3 +9,5 @@
 | **Hermes** | Your own assistant's session export — one `session_export_*.jsonl` with **one JSON session per line** (`{"session": …, "messages": […]}`). | `--source hermes` · `format = "hermes"` — point at the file, or a folder of `session_export*.jsonl` |
 
 Each row is either a one-off `python -m spine ingest <path> --source <name>` or a `[[knowledge]]` block in `spine.toml` with that `format` (drop the data under `knowledge/<source>/`).
+
+A file that cannot be read or parsed (not UTF-8, say, or an export of an unexpected shape) is rejected with its reason (`REJECTED <path>: <reason>`): nothing of it is imported, the other files are, and `ingest`/`run` end with rc 2.

@@ -74,6 +74,16 @@ id, source, document_id, prev_id, role, content, ts, ts_source, ingested_at, met
 3. **Per-file atomicity:** all of a file's events are built + validated before any are appended.
 4. `EventLog.append` uses `INSERT OR IGNORE` on the unique `id`.
 
+**A broken file is rejected, not fatal.** A file that cannot be read or parsed — any exception
+from reading it, `detect`, `parse` or `build_events` — is rejected: `REJECTED <path>: <reason>`
+(a `NormalizationError`'s text, else `<ExceptionType>: <message>`), nothing of it reaches the
+SSOT, and the other files and `[[knowledge]]` entries go on. `ingest` and `run` then finish their
+other steps (`--enrich`, the sync) and end with rc 2, so cron notices; `--strict` stops at the
+first rejection instead (`strict abort [<source> <path>]: <reason>`). `--error-log FILE` also
+appends each rejection to FILE (`<path>\t<reason>`); one that cannot be written stops the command
+like a strict abort. In a directory scan, a file the normalizer does not recognize is skipped
+(`n_skipped`), not rejected. An error of the database while appending is not caught.
+
 **Forks emerge for free across files.** Re-ingesting a grown export: its shared prefix turns
 recompute *identical* ids (same content + same chain + same `document_id`) → deduped; only new
 tail turns are appended. A *fork* export shares the prefix but diverges; the divergent turn has
@@ -382,17 +392,19 @@ Every `ingest`, `sync`, `run`, `enrich`, `delete` and `wiki` invocation (not `im
 with `--enrich`) writes one row into the `runs` table of the SSOT file (`runlog.py`, `RunLog`;
 mutable like the cursors, never in `events`):
 command, start, end, rc and a JSON `details` object with one key per stage that ran — `ingest`
-(the TOTAL counts), `enrich` (the `EnrichSummary` counts, tokens and seconds, plus `failed` as
-`[document_id, reason]` pairs), `sinks` (per `[[sink]]` name: the `SyncSummary` counts and
+(the TOTAL counts, plus `rejected` as `[path, reason]` pairs), `enrich` (the `EnrichSummary`
+counts, tokens and seconds, plus `failed` as `[document_id, reason]` pairs), `sinks` (per
+`[[sink]]` name: the `SyncSummary` counts and
 `finish_error`, plus `failed` (`[document_id, reason]` pairs), `warnings` and `finish` (what the
 sink's `finish` returned, e.g. the wiki's counts) when there are any;
 a sink that could not be resolved, or whose preconditions cannot be met, gets only
 `{"error": <message>}`), `delete` (document_id, events purged, status per sink; a preview
 without `--yes` records `{"document_id", "preview": true}`), `wiki` (the action `regen` or
 `relabel`, the sink, and the `finish` dict or the `finish_error`). A command that stops early
-(bad flags or sink config, strict abort, unknown chat, no `[enrich]`) records the message the CLI
-printed as a top-level `error`; one that goes on after a warning (another wiki than the home wiki
-whose vocabulary cannot be read) records the warnings it printed as a top-level `warnings` list
+(bad flags or sink config, strict abort, an `--error-log` that cannot be written, unknown chat, no
+`[enrich]`) records the message the CLI printed as a top-level `error`; one that goes on after a
+warning (another wiki than the home wiki whose vocabulary cannot be read) records the warnings it
+printed as a top-level `warnings` list
 and ends with rc 2; one that raises records `"<ExceptionType>: <message>"` and rc 1. `cli.main`
 writes the row around the command, so `run` (which syncs internally) is one entry; a row without
 an end is a run still going on or one that was killed. A config error is not recorded (the DB

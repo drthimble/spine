@@ -1,11 +1,23 @@
 # tests/test_ingest.py
+import json
+import shutil
 from pathlib import Path
+
+import pytest
+
 from spine.ingest import ingest_path, IngestSummary
 from spine.log import EventLog
+from spine.schema import NormalizationError
+from tests.helpers import LATIN1_REASON, dir_with_a_latin1_file
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
+FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
+BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"     # 4 events
 NOW = "2026-06-05T10:00:00+00:00"
+# A Claude Code record whose `message` is a string, not an object.
+BROKEN_SESSION = json.dumps({"type": "assistant", "sessionId": "s1", "uuid": "a1",
+                             "message": "not an object"})
 
 def test_ingest_single_file_reports_new_counts(tmp_path):
     log = EventLog(tmp_path / "db")
@@ -67,9 +79,68 @@ def test_ingest_missing_path_is_rejected_not_crash(tmp_path):
 
 
 def test_ingest_missing_path_strict_raises_normalization_error(tmp_path):
-    import pytest
-    from spine.schema import NormalizationError
     log = EventLog(tmp_path / "db")
     with pytest.raises(NormalizationError):
         ingest_path(tmp_path / "nope.md", source="perplexity", log=log, strict=True, now=NOW)
     log.close()
+
+
+# --- a broken file is rejected, the others are ingested ----------------------------------------
+
+def test_a_file_that_is_not_utf8_is_rejected_and_the_rest_ingested(tmp_path):
+    folder, latin1 = dir_with_a_latin1_file(tmp_path, BASE)
+    log = EventLog(tmp_path / "db")
+    s = ingest_path(folder, source="perplexity", log=log, now=NOW)
+    log.close()
+    assert (s.n_files, s.n_new, s.n_rejected) == (2, 4, 1)
+    assert s.rejected == [(str(latin1), LATIN1_REASON)]
+
+
+def test_a_recognized_export_of_the_wrong_shape_is_a_rejection(tmp_path):
+    """Review Focus 2: a conversations.json whose second element is not an object."""
+    conversations = tmp_path / "conversations.json"
+    linear = json.loads((FIX_CHATGPT / "linear.json").read_text(encoding="utf-8"))
+    conversations.write_text(json.dumps([*linear, 5]), encoding="utf-8")
+    log = EventLog(tmp_path / "db")
+    s = ingest_path(conversations, source="chatgpt", log=log, now=NOW)
+    assert log.stats()["count"] == 0                 # nothing of the file, not even its first chat
+    log.close()
+    assert (s.n_new, s.n_rejected) == (0, 1)
+    assert s.rejected[0][1] == "AttributeError: 'int' object has no attribute 'get'"
+
+
+def test_an_unexpected_error_in_one_session_rejects_only_that_file(tmp_path):
+    """Review Focus 2: a Claude Code record with `message` as a string."""
+    folder = tmp_path / "cc"
+    folder.mkdir()
+    shutil.copy(FIX_CLAUDE_CODE / "linear.jsonl", folder / "good.jsonl")
+    broken = folder / "broken.jsonl"
+    broken.write_text(BROKEN_SESSION + "\n", encoding="utf-8")
+    log = EventLog(tmp_path / "db")
+    s = ingest_path(folder, source="claude-code", log=log, now=NOW)
+    log.close()
+    assert s.n_new > 0
+    assert s.rejected == [(str(broken), "AttributeError: 'str' object has no attribute 'get'")]
+
+
+def test_strict_turns_an_unexpected_error_into_a_normalization_error(tmp_path):
+    broken = tmp_path / "broken.jsonl"
+    broken.write_text(BROKEN_SESSION + "\n", encoding="utf-8")
+    log = EventLog(tmp_path / "db")
+    with pytest.raises(NormalizationError,
+                       match=r"^AttributeError: 'str' object has no attribute 'get'$"):
+        ingest_path(broken, source="claude-code", log=log, strict=True, now=NOW)
+    log.close()
+
+
+def test_an_error_without_a_message_is_named_by_its_type(tmp_path, monkeypatch):
+    from spine.normalizer import NORMALIZERS
+
+    def parse(path, text):
+        raise RuntimeError()
+
+    monkeypatch.setattr(NORMALIZERS["perplexity"], "parse", parse)
+    log = EventLog(tmp_path / "db")
+    s = ingest_path(BASE, source="perplexity", log=log, now=NOW)
+    log.close()
+    assert s.rejected == [(str(BASE), "RuntimeError")]

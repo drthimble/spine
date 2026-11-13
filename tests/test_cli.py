@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from spine.cli import main
+from tests.helpers import LATIN1_REASON, dir_with_a_latin1_file
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -28,7 +29,7 @@ def test_cli_ingest_writes_error_log_for_bad_file(tmp_path):
     errlog = tmp_path / "errors.log"
     rc = main(["ingest", str(bad), "--source", "perplexity",
                "--db", str(db), "--error-log", str(errlog)])
-    assert rc == 0
+    assert rc == 2                                   # a rejection ends the command with rc 2
     assert "bad.md" in errlog.read_text(encoding="utf-8")
 
 def test_cli_strict_returns_nonzero_on_rejection(tmp_path):
@@ -318,12 +319,53 @@ path = "{FIX}"
 format = "perplexity"
 """)
     rc = main(["ingest", "--config", str(cfg)])
-    assert rc == 0                                   # non-strict: bad entry rejected, rest run
+    assert rc == 2                                   # non-strict: bad entry rejected, rest run
     out = capsys.readouterr().out
     assert "REJECTED" in out                         # the bad entry was reported
     # the good entry still landed in the db:
     main(["stats", "--config", str(cfg)])
     assert "perplexity" in capsys.readouterr().out
+
+
+def test_ingest_with_a_rejected_file_ends_with_rc_2(tmp_path, capsys):
+    folder, latin1 = dir_with_a_latin1_file(tmp_path, BASE)
+    db = tmp_path / "db"
+    assert main(["ingest", str(folder), "--source", "perplexity", "--db", str(db)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert f"    REJECTED {latin1}: {LATIN1_REASON}" in out
+    assert out[-1] == ("TOTAL n_files=2 n_new=4 n_duplicate=0 n_deleted=0 n_skipped=0 "
+                       "n_rejected=1")
+    r = _runs(db)[0]
+    assert r.rc == 2
+    assert r.details["ingest"]["rejected"] == [[str(latin1), LATIN1_REASON]]
+
+
+def test_run_goes_on_after_a_rejected_file_and_ends_with_rc_2(tmp_path, monkeypatch):
+    from spine import cli
+    from spine.sink.base import FakeSink
+
+    folder, _ = dir_with_a_latin1_file(tmp_path, BASE)
+    db = tmp_path / "run.db"
+    fake = FakeSink()
+    monkeypatch.setattr(cli, "_build_sink", lambda args: fake)
+    cfg = _toml(tmp_path, f'db = "{db}"\n\n[[knowledge]]\npath = "{folder}"\n'
+                          f'format = "perplexity"\n' + _ONE_SINK)
+    assert main(["run", "--config", str(cfg)]) == 2
+    assert fake.calls >= 1                           # the sync ran
+    r = _runs(db)[0]
+    assert (r.command, r.rc) == ("run", 2) and r.details["ingest"]["n_rejected"] == 1
+
+
+def test_ingest_with_an_unwritable_error_log_fails_with_rc_2(tmp_path, capsys):
+    bad = tmp_path / "bad.md"
+    bad.write_text("# not perplexity", encoding="utf-8")
+    db = tmp_path / "db"
+    errlog = tmp_path / "no" / "errors.log"          # its folder does not exist
+    assert main(["ingest", str(bad), "--source", "perplexity", "--db", str(db),
+                 "--error-log", str(errlog)]) == 2
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last.startswith("ingest: cannot write the error log: ")
+    assert _runs(db)[0].details["error"] == last
 
 
 def test_cli_sync_tags_filter_routes(tmp_path, monkeypatch):
@@ -1285,7 +1327,8 @@ def test_cli_docs_lists_matching_chats(tmp_path, capsys):
 
 # --- run log ------------------------------------------------------------------------------------
 
-_INGEST_COUNTS = {"n_files", "n_new", "n_duplicate", "n_skipped", "n_rejected", "n_deleted"}
+_INGEST_COUNTS = {"n_files", "n_new", "n_duplicate", "n_skipped", "n_rejected", "n_deleted",
+                  "rejected"}
 _SINK_COUNTS = {"n_new_events", "n_conversations", "n_items", "n_deferred", "n_excluded",
                 "n_unapproved", "n_failed", "finish_error"}
 

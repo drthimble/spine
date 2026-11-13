@@ -98,12 +98,16 @@ def _parse_ingested_at(value: str) -> str:
     return dt.isoformat()
 
 
-def _ingest_entries(args, log) -> int:
-    """Resolve what to ingest: an explicit (path, --source) one-off, or every [[knowledge]]
-    entry from config. Returns an rc (0 ok, 2 misconfig). Prints a per-entry report."""
+def _ingest_entries(args, log) -> tuple[int, int | None]:
+    """Ingest an explicit (path, --source) one-off, or every [[knowledge]] entry from config.
+    Prints a line per entry, a `REJECTED <path>: <reason>` line per rejected file and the TOTAL
+    line, and records the counts as the run's "ingest". Returns (rejected, rc): `rejected` is 2
+    when a file was rejected (the other files and entries go on), else 0; `rc` is 2 when the
+    command stops (bad flags or config, --strict at the first rejection, an --error-log that
+    cannot be written) once the error is printed and recorded, else None."""
     if args.path is not None:
         if args.source is None:
-            return _error(args, "ingest: --source is required when a path is given")
+            return 0, _error(args, "ingest: --source is required when a path is given")
         entries = [(args.path, args.source)]
     else:
         misused = []
@@ -112,14 +116,15 @@ def _ingest_entries(args, log) -> int:
         if getattr(args, "ingested_at", None) is not None:
             misused.append("--ingested-at")
         if misused:
-            return _error(args, f"ingest: {' and '.join(misused)} only applies to a single "
-                                f"explicit path — use: spine ingest <path> --source NAME "
-                                f"[--ingested-at WHEN]. Omit it to ingest every [[knowledge]] "
-                                f"entry from config.")
+            return 0, _error(args, f"ingest: {' and '.join(misused)} only applies to a single "
+                                   f"explicit path — use: spine ingest <path> --source NAME "
+                                   f"[--ingested-at WHEN]. Omit it to ingest every [[knowledge]] "
+                                   f"entry from config.")
         cfg = getattr(args, "_config", None)
         if cfg is None or not cfg.knowledge:
-            return _error(args, "ingest: no path given and no [[knowledge]] entries in config "
-                                "(create spine.toml, pass --config, or give a path + --source)")
+            return 0, _error(args, "ingest: no path given and no [[knowledge]] entries in config "
+                                   "(create spine.toml, pass --config, or give a path + "
+                                   "--source)")
         entries = [(e.path, e.format) for e in cfg.knowledge]
 
     now = None
@@ -128,8 +133,8 @@ def _ingest_entries(args, log) -> int:
         try:
             now = _parse_ingested_at(raw_now)
         except ValueError:
-            return _error(args, f"ingest: invalid --ingested-at {raw_now!r} "
-                                f"(use YYYY-MM-DD or ISO-8601)")
+            return 0, _error(args, f"ingest: invalid --ingested-at {raw_now!r} "
+                                   f"(use YYYY-MM-DD or ISO-8601)")
 
     total = IngestSummary()
     for path, source in entries:
@@ -137,31 +142,38 @@ def _ingest_entries(args, log) -> int:
             s = ingest_path(path, source=source, log=log, strict=args.strict, now=now)
         except NormalizationError as exc:
             _record_ingest(args, total)          # the entries ingested before the abort
-            return _error(args, f"strict abort [{source} {path}]: {exc}")
+            return 0, _error(args, f"strict abort [{source} {path}]: {exc}")
         print(f"  [{source}] {path}: n_files={s.n_files} n_new={s.n_new} "
               f"n_duplicate={s.n_duplicate} n_deleted={s.n_deleted} n_skipped={s.n_skipped} "
               f"n_rejected={s.n_rejected}")
         for fpath, reason in s.rejected:
             print(f"    REJECTED {fpath}: {reason}")
-        if args.error_log and s.rejected:
-            with open(args.error_log, "a", encoding="utf-8") as fh:
-                for fpath, reason in s.rejected:
-                    fh.write(f"{fpath}\t{reason}\n")
         total.n_files += s.n_files
         total.n_new += s.n_new
         total.n_duplicate += s.n_duplicate
         total.n_deleted += s.n_deleted
         total.n_skipped += s.n_skipped
         total.n_rejected += s.n_rejected
+        total.rejected.extend(s.rejected)
+        if args.error_log and s.rejected:
+            try:
+                with open(args.error_log, "a", encoding="utf-8") as fh:
+                    for fpath, reason in s.rejected:
+                        fh.write(f"{fpath}\t{reason}\n")
+            except OSError as exc:
+                _record_ingest(args, total)      # the entries ingested so far, this one too
+                return 0, _error(args, f"ingest: cannot write the error log: {exc}")
     print(f"TOTAL n_files={total.n_files} n_new={total.n_new} "
           f"n_duplicate={total.n_duplicate} n_deleted={total.n_deleted} "
           f"n_skipped={total.n_skipped} n_rejected={total.n_rejected}")
     _record_ingest(args, total)
-    return 0
+    return (2 if total.n_rejected else 0), None
 
 
 def _record_ingest(args, total: IngestSummary) -> None:
-    args._run_details["ingest"] = {k: getattr(total, k) for k in _INGEST_COUNTS}
+    details = {k: getattr(total, k) for k in _INGEST_COUNTS}
+    details["rejected"] = [[path, reason] for path, reason in total.rejected]
+    args._run_details["ingest"] = details
 
 
 def _cmd_ingest(args) -> int:
@@ -169,11 +181,14 @@ def _cmd_ingest(args) -> int:
     if rc is not None:
         return rc
     log = EventLog(_resolve_db(args))
-    rc = _ingest_entries(args, log)
+    rejected, rc = _ingest_entries(args, log)
     log.close()
-    if rc == 0 and enricher is not None:
-        return max(warned, _run_enrichment(args, enricher))
-    return rc
+    if rc is not None:
+        return rc
+    if enricher is not None:
+        # A rejected file does not stop the enrichment of the chats that came in.
+        return max(warned, rejected, _run_enrichment(args, enricher))
+    return rejected
 
 
 def _cmd_export(args) -> int:
@@ -1056,10 +1071,11 @@ def _cmd_run(args) -> int:
         return rc
     db = _resolve_db(args)
     log = EventLog(db)
-    rc = _ingest_entries(args, log)
+    rejected, rc = _ingest_entries(args, log)
     log.close()
-    if rc != 0:
+    if rc is not None:
         return rc
+    # A rejected file stops neither the enrichment nor the sync; the run ends with rc 2.
     enrich_rc = 0
     if enricher is not None:
         print("--- enrich ---")
@@ -1067,7 +1083,7 @@ def _cmd_run(args) -> int:
         enrich_rc = _run_enrichment(args, enricher)
     print("--- sync ---")     # visual break between the ingest and sync phases
     sync_rc = _cmd_sync(args)  # re-opens the db; resolves + validates sink args itself
-    return max(sync_rc, enrich_rc, warned)
+    return max(sync_rc, enrich_rc, warned, rejected)
 
 
 def _area_list(args) -> tuple[AreaList | None, str | None]:
