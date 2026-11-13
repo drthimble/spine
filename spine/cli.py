@@ -26,7 +26,7 @@ from spine.schema import NormalizationError
 from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, ResolvedSink, SinkDocument,
                         SinkRunner)
 from spine.sink.preconditions import EnrichmentCurrent, Precondition
-from spine.sink.wiki import HomeWikiCurrent, PublishError
+from spine.sink.wiki import DEFAULT_MAINTAIN_PAGES, HomeWikiCurrent, PublishError
 from spine.template import TemplateFileError
 from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, ChatFile, load_chat_template
 from spine.wiki.forge import DEFAULT_BRANCH, FORGES, read_token
@@ -404,6 +404,11 @@ def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None
     return {"forge": forge, "token": token, "token_source": source}, None
 
 
+def _maintains_pages(sink: SinkConfig) -> bool:
+    """Whether a wiki [[sink]] writes its pages: its maintain_pages, else WikiSink's default."""
+    return sink.maintain_pages if sink.maintain_pages is not None else DEFAULT_MAINTAIN_PAGES
+
+
 def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
                   enrich_store: EnrichStore) -> tuple[dict | None, str | None]:
     """Check a resolved wiki sink before it is built and return (the WikiSink keywords its
@@ -412,9 +417,9 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
     another wiki than the home wiki, the home wiki's repo (it copies its chat files from there:
     a repo check_repo refuses is `sink '<name>': the home wiki '<home>': <reason>`); for the
     home wiki, the chat template (`chat_template`; another wiki has none) and, with
-    maintain_pages (on unless the [[sink]] says false), the page template, the page prompt and
-    the split prompt (`page_template`, `page_prompt`, `split_prompt`; each configured or
-    shipped) readable and valid, the page template also in the structure of the page it renders
+    maintain_pages (_maintains_pages), the page template, the page prompt and the split prompt
+    (`page_template`, `page_prompt`, `split_prompt`; each configured or shipped) readable and
+    valid, the page template also in the structure of the page it renders
     (page_template_findings, on an empty page); the chat files come from the stored enrichments
     (`enrichment_of`). With maintain_pages and [enrich] (`enrich`), its provider must be known:
     the pages are written through its LLM (`client`), in its `language` and with its token
@@ -427,7 +432,7 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
         return None, error
     c, home = resolved.config, resolved.home
     name = c.name
-    maintain_pages = c.maintain_pages is not False
+    maintain_pages = _maintains_pages(c)
     files = []
     if home is not None:
         try:
@@ -698,7 +703,7 @@ def _cmd_wiki(args) -> int:
     if cfg.enrich is None:
         return _error(args, "wiki: needs [enrich] in spine.toml (the pages are written by the "
                             "LLM)")
-    if sink_cfg.maintain_pages is False:
+    if not _maintains_pages(sink_cfg):
         # WikiSink's own refusal, before anything is read, pulled or written.
         return _error(args, f"wiki {action}: this wiki does not maintain pages "
                             f"(maintain_pages = false)")

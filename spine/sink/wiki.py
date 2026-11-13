@@ -49,6 +49,8 @@ _READ_ERRORS = (FrontMatterError, OSError, UnicodeDecodeError)
 _YEAR = re.compile(r"\d{4}")
 # How a wiki with a forge publishes: push to its branch, or a pull request from spine/<name>.
 _MODES = ("direct_write", "pr_only")
+# Whether a wiki writes its pages when its [[sink]] names no maintain_pages.
+DEFAULT_MAINTAIN_PAGES = True
 # git's words when the forge refuses the token: the HTTP status 401 or 403 (a number of its
 # own, not digits inside a path such as a temp folder pytest-403, or inside a commit id),
 # "Authentication failed", and "could not read Username" (the forge asked for a login git may
@@ -115,7 +117,7 @@ class WikiSink:
                  progress: Callable[[str], None] | None = None,
                  forge: Forge | None = None, token: str | None = None,
                  token_source: str = "", branch: str = DEFAULT_BRANCH, mode: str = "direct_write",
-                 name: str = "wiki", maintain_pages: bool = True,
+                 name: str = "wiki", maintain_pages: bool = DEFAULT_MAINTAIN_PAGES,
                  home: str | Path | None = None, author: str | None = None,
                  push_attempts: int = 3) -> None:
         if mode not in _MODES:

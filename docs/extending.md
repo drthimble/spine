@@ -181,11 +181,13 @@ SINK_BUILDERS = {
 A builder takes `(resolved: ResolvedSink, prepared: dict)`. `resolved.config` is the sink's
 `[[sink]]` (a `SinkConfig`) with the override flags applied; a value neither gives is `None`.
 `_given` leaves those out, so the sink's constructor keeps its own default: that is the only
-place a default lives (`HindsightSink`'s timeout, `WikiSink`'s branch). `resolved.author` is the
-top-level `author` for a `[[sink]]` with `with_author = true`, else `None`; `resolved.home` is the
-home wiki's `[[sink]]` for another wiki. `prepared` is empty except for the wiki: its preparation
-(`cli._prepare_wiki`) checks and returns the texts (templates and prompts), the LLM client, the
-forge with its token, the enrichment lookup and the progress callback as `WikiSink` keywords.
+place a default lives (`HindsightSink`'s timeout, `WikiSink`'s branch). A default the CLI needs
+too is a constant beside the sink that both read (`DEFAULT_BRANCH`, `DEFAULT_MAINTAIN_PAGES`).
+`resolved.author` is the top-level `author` for a `[[sink]]` with `with_author = true`, else
+`None`; `resolved.home` is the home wiki's `[[sink]]` for another wiki. `prepared` is empty except
+for the wiki: its preparation (`cli._prepare_wiki`) checks and returns the texts (templates and
+prompts), the LLM client, the forge with its token, the enrichment lookup and the progress
+callback as `WikiSink` keywords.
 
 Register the provider's keys in `SINK_PROVIDER_KEYS` (`spine/config.py`): the keys it takes
 beside the common ones (`COMMON_SINK_KEYS`: `name`, `provider`, `tags`, `include_untagged`,

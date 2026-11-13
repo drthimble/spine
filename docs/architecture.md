@@ -283,7 +283,8 @@ page, no derived file, no LLM).
 `spine.toml` has checked a wiki's keys when it is loaded (`repo` required, only the wiki's
 keys). The CLI resolves a wiki `[[sink]]` (a forge key or switch it leaves out keeps
 `WikiSink`'s default, which the CLI does not repeat: the branch `DEFAULT_BRANCH = "main"` of
-`wiki/forge.py`, `direct_write`, `maintain_pages = true`, `push_attempts = 3`) and, before
+`wiki/forge.py`, `direct_write`, `DEFAULT_MAINTAIN_PAGES = True` of `sink/wiki.py`,
+`push_attempts = 3`; the CLI reads the two constants where it needs their value) and, before
 building it (`cli._prepare_wiki`), checks that `repo` is the top of a git work tree (never a
 folder inside another repo), reads the token and builds the forge (`cli._prepare_wiki_forge`,
 which `spine delete` runs alone), checks for another wiki that the home wiki's repo is the top

@@ -2941,6 +2941,19 @@ def test_cli_wiki_without_maintain_pages(tmp_path, monkeypatch, capsys):
     back()
 
 
+@pytest.mark.parametrize("value", [None, True, False])
+def test_the_cli_reads_maintain_pages_as_the_wiki_sink_does(tmp_path, value):
+    """The CLI chooses a wiki's checks (_prepare_wiki) and `spine wiki`'s refusal by the wiki's
+    maintain_pages; where its [[sink]] names none, that is WikiSink's default
+    (DEFAULT_MAINTAIN_PAGES), which the CLI reads instead of repeating it."""
+    from spine import cli
+    from spine.config import SinkConfig
+    from spine.sink import SINK_BUILDERS, ResolvedSink
+    config = SinkConfig(name="wiki", provider="wiki", repo=str(tmp_path), maintain_pages=value)
+    built = SINK_BUILDERS["wiki"](ResolvedSink(config), {})
+    assert cli._maintains_pages(config) is built._maintain_pages
+
+
 @_needs_git
 def test_cli_reject_pulls_first(tmp_path, monkeypatch, capsys):
     """reject removes a chat from a manual wiki like delete: the forge's branch first, then the
