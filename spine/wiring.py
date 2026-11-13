@@ -108,18 +108,20 @@ def select_sinks(cfg: Config | None, flags: SinkFlags | None, name: str | None,
                  cmd: str) -> tuple[list[SinkConfig], str | None]:
     """Decide which sink(s) this invocation targets: (sinks, None), or ([], the error message,
     not yet printed; the caller prints and records it). `name` is --sink; `flags` is None for a
-    command without the sink flags (as if none were given); `cmd` prefixes the messages (`sync`
-    also serves `run`).
+    command without the sink flags (as if none were given; no message suggests them); `cmd`
+    prefixes the messages (`sync` also serves `run`).
     With [[sink]] config: --provider is an error (provider_flag_error, checked first); --sink
     NAME picks one, else fan out to all; the override flags require --sink when >1 sink is
     defined (they can't sensibly apply to all at once). With no [[sink]] config: synthesize a
     single sink from flags (the no-config 'small usage' path)."""
+    has_flags = flags is not None
     flags = flags or SinkFlags()
     cfg_sinks = list(cfg.sinks.values()) if (cfg is not None and cfg.sinks) else []
     if not cfg_sinks:
         if name is not None:
+            hint = ", or drop --sink and pass sink flags" if has_flags else ""
             return [], (f"{cmd}: --sink {name!r} given but no [[sink]] is defined (add a [[sink]] "
-                        f"to spine.toml, or drop --sink and pass sink flags)")
+                        f"to spine.toml{hint})")
         return [SinkConfig(name="(flags)")], None     # everything comes from flags
 
     error = provider_flag_error(cfg, flags, cmd)

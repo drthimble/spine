@@ -159,9 +159,11 @@ def test_approvals_on_an_auto_sink_is_an_error(tmp_path, monkeypatch, capsys):
 
     no_sinks = tmp_path / "bare.toml"
     no_sinks.write_text(f'db = "{db}"\n', encoding="utf-8")
-    assert main(["approve", base_doc, "--sink", "team", "--config", str(no_sinks)]) == 2
-    assert capsys.readouterr().out.startswith(
-        "approve: --sink 'team' given but no [[sink]] is defined")
+    for cmd in (["approvals"], ["approve", base_doc], ["reject", base_doc]):
+        assert main(cmd + ["--sink", "team", "--config", str(no_sinks)]) == 2
+        assert capsys.readouterr().out.splitlines() == [   # they take no sink flags to pass
+            f"{cmd[0]}: --sink 'team' given but no [[sink]] is defined (add a [[sink]] to "
+            f"spine.toml)"]
 
 
 def test_approvals_all_shows_decided_chats_with_their_status(tmp_path, monkeypatch, capsys):

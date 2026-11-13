@@ -845,6 +845,14 @@ def test_cli_sync_unknown_sink_name_is_error(tmp_path, capsys):
     assert "nope" in out and "defined" in out                  # lists the valid names
 
 
+def test_cli_sync_sink_name_without_any_sink_table_is_error(tmp_path, capsys):
+    cfg = _toml(tmp_path, f'db = "{tmp_path / "t.db"}"\n')
+    assert main(["sync", "--config", str(cfg), "--sink", "x"]) == 2
+    assert capsys.readouterr().out.splitlines() == [   # sync takes the sink flags instead
+        "sync: --sink 'x' given but no [[sink]] is defined (add a [[sink]] to spine.toml, or "
+        "drop --sink and pass sink flags)"]
+
+
 def test_cli_run_fans_out_to_all_sinks(tmp_path, monkeypatch):
     from spine import cli
     from spine import wiring
