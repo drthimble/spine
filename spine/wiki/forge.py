@@ -18,9 +18,12 @@ EXCERPT_CHARS = 300
 # (method, url, JSON body or None) -> (HTTP status, the parsed JSON answer)
 Transport = Callable[[str, str, dict | None], tuple[int, object]]
 
-# http(s)://host/owner/repo: no credentials, no ".git", no "/" at the end, no sub-path. The
-# owner and repo characters are the ones Forgejo allows in names.
-_WEB_URL = re.compile(r"(https?)://([^/@\s?#]+)/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)")
+# http(s)://host/owner/repo: no credentials, no ".git", no "/" at the end, no sub-path. The host
+# is a name or an IPv6 address in [], with an optional port of digits; the owner and repo
+# characters are the ones Forgejo allows in names ([0-9], not \d, which takes any Unicode digit).
+_HOST = r"(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::[0-9]+)?"
+_NAME = r"[A-Za-z0-9_.-]+"
+_WEB_URL = re.compile(rf"(https?)://({_HOST})/({_NAME})/({_NAME})")
 
 
 class ForgeError(Exception):
@@ -57,10 +60,13 @@ class Forge(Protocol):
 
 def parse_web_url(web_url: str) -> tuple[str, str]:
     """(the API base, web_url) of a repository address http(s)://host/owner/repo. Anything else
-    (a trailing "/", ".git", credentials, a sub-path, another scheme) is a ValueError; the
-    message does not repeat the value, which might hold credentials."""
+    (a trailing "/", ".git", credentials, a sub-path, another scheme, a bad host or port, "." or
+    ".." as a name) is a ValueError; the message does not repeat the value, which might hold
+    credentials."""
     match = _WEB_URL.fullmatch(web_url)
-    if match is None or match.group(4).endswith(".git"):
+    # "." and ".." would make the API base climb out of /repos/.
+    if (match is None or match.group(4).endswith(".git")
+            or {match.group(3), match.group(4)} & {".", ".."}):
         raise ValueError("web_url must be the repository's address http(s)://host/owner/repo "
                          "(no credentials, no '.git', no '/' at the end)")
     scheme, host, owner, repo = match.groups()
@@ -223,7 +229,8 @@ class ForgejoForge:
 
     def _http(self, method: str, url: str, body: dict | None) -> tuple[int, object]:
         """The default transport: one request, (status, parsed answer) for every HTTP status. A
-        refused redirect and a failure below HTTP (DNS, refused, timeout) are a ForgeError."""
+        refused redirect and a failure below HTTP (DNS, refused, timeout, also while reading an
+        answer or an error body) are a ForgeError."""
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = urllib.request.Request(url, data=data, method=method)
         req.add_header("Accept", "application/json")
@@ -233,23 +240,33 @@ class ForgejoForge:
             # Unredirected: never copied onto a follow-up request (none is made anyway).
             req.add_unredirected_header("Authorization", f"token {self._token}")
         try:
-            with _OPENER.open(req, timeout=TIMEOUT) as resp:
-                return resp.status, _parse(resp.read())
-        except urllib.error.HTTPError as exc:
-            try:
-                if 300 <= exc.code < 400:
-                    target = exc.headers.get("Location") if exc.headers else None
-                    raise ForgeError(f"{_where(method, url)}: HTTP {exc.code}: a redirect to "
-                                     f"{target!r}, not followed (check web_url)") from None
-                return exc.code, _parse(exc.read())
-            finally:
-                exc.close()    # the error carries the open response body
+            return _send(req)
         except (OSError, http.client.HTTPException) as exc:
             # URLError wraps a failure while connecting (DNS, refused, TLS); one while reading
             # (a timeout, a dropped connection) comes as is.
             reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
             detail = str(reason) or type(reason).__name__    # e.g. a bare TimeoutError()
             raise ForgeError(f"{_where(method, url)}: request failed ({detail})") from None
+
+
+def _send(req: urllib.request.Request) -> tuple[int, object]:
+    """(status, parsed answer) of one request, also for an error status. A refused redirect is a
+    ForgeError. A failure below HTTP is raised as is, also one while reading an error status's
+    body; `_http` maps them all. (Raised in an `except HTTPError` block of `_http` itself, the
+    latter would escape the sibling `except` that maps them.)"""
+    try:
+        with _OPENER.open(req, timeout=TIMEOUT) as resp:
+            return resp.status, _parse(resp.read())
+    except urllib.error.HTTPError as exc:
+        try:
+            if 300 <= exc.code < 400:
+                target = exc.headers.get("Location") if exc.headers else None
+                where = _where(req.get_method(), req.full_url)
+                raise ForgeError(f"{where}: HTTP {exc.code}: a redirect to {target!r}, "
+                                 f"not followed (check web_url)") from None
+            return exc.code, _parse(exc.read())
+        finally:
+            exc.close()    # the error carries the open response body
 
 
 def _ref(pull: object, side: str) -> object:

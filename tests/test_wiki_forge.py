@@ -50,10 +50,20 @@ def test_api_base_from_web_url_and_bad_urls():
     assert parse_web_url(WEB) == (API, WEB)
     assert parse_web_url("http://localhost:3000/a-b/c_d.e") == (
         "http://localhost:3000/api/v1/repos/a-b/c_d.e", "http://localhost:3000/a-b/c_d.e")
+    assert parse_web_url("https://[::1]:3000/Karl/..wiki")[0] == (
+        "https://[::1]:3000/api/v1/repos/Karl/..wiki")
     bad = [WEB + "/", WEB + ".git", "ftp://git.example/Karl/wiki", "https://git.example/Karl",
            "https://git.example/Karl/wiki/src/branch/main", "git.example/Karl/wiki",
            "https://spine:pa55word@git.example/Karl/wiki", "https://git.example/Karl/wiki?x=1",
-           "https://git.example/Karl/wi ki", ""]
+           "https://git.example/Karl/wi ki", "",
+           # The host: a port of digits only, no backslash or other characters, IPv6 in [].
+           "https://git.example:abc/Karl/wiki", "https://git.example:/Karl/wiki",
+           "https://git.example:\u0663\u0660/Karl/wiki", "https://git\\example/Karl/wiki",
+           "https://git.exämple/Karl/wiki", "https://git.example%2F/Karl/wiki",
+           "https://::1/Karl/wiki", "https://[::1/Karl/wiki",
+           # "." and ".." are no names: the API base would climb out of /repos/.
+           "https://git.example/../..", "https://git.example/Karl/..",
+           "https://git.example/./wiki", "https://git.example/Karl/."]
     for value in bad:
         with pytest.raises(ValueError, match=re.escape("http(s)://host/owner/repo")) as exc_info:
             parse_web_url(value)
@@ -204,9 +214,21 @@ def test_forges_registry():
 # The default transport: urllib's real opener runs (redirect handling, error processing); only
 # the socket level is stubbed, so no test makes a network call.
 
+class _BrokenBody(io.BytesIO):
+    """A response body whose reading fails, as a connection timing out mid-answer."""
+
+    def __init__(self, error):
+        super().__init__()
+        self._error = error
+
+    def read(self, *args):
+        raise self._error
+
+
 def _stub_https(monkeypatch, *answers):
     """Each HTTPS request gets the next of `answers`: (status, body, headers), the body as bytes,
-    str or JSON-able value. Returns the list of requests seen."""
+    str or JSON-able value, or an exception that reading the body raises. Returns the list of
+    requests seen."""
     seen = []
 
     def https_open(handler, req):
@@ -214,16 +236,18 @@ def _stub_https(monkeypatch, *answers):
         if len(seen) > len(answers):
             raise AssertionError("_stub_https: no answer left")
         status, body, headers = answers[len(seen) - 1]
-        if isinstance(body, str):
-            raw = body.encode("utf-8")
+        if isinstance(body, BaseException):
+            fp = _BrokenBody(body)
+        elif isinstance(body, str):
+            fp = io.BytesIO(body.encode("utf-8"))
         elif isinstance(body, bytes):
-            raw = body
+            fp = io.BytesIO(body)
         else:
-            raw = json.dumps(body).encode("utf-8")
+            fp = io.BytesIO(json.dumps(body).encode("utf-8"))
         message = http.client.HTTPMessage()
         for name, value in headers.items():
             message[name] = value
-        resp = urllib.response.addinfourl(io.BytesIO(raw), message, req.full_url, status)
+        resp = urllib.response.addinfourl(fp, message, req.full_url, status)
         resp.msg = http.client.responses.get(status, "")
         return resp
 
@@ -295,3 +319,19 @@ def test_default_transport_maps_http_errors_and_network_failures(monkeypatch):
         message = str(exc_info.value)
         assert message.startswith("Forgejo API GET /api/v1/repos/Karl/wiki/branches/main: ")
         assert reason in message and TOKEN not in message
+
+
+def test_default_transport_maps_a_failure_while_reading_the_body(monkeypatch):
+    # The body of an error status is read after urllib raised HTTPError; a failure there must
+    # still be a ForgeError (Task 3 turns only ForgeError into publish_error), as for a 2xx body.
+    for status in (500, 404, 200):
+        for error, reason in ((TimeoutError("timed out"), "timed out"),
+                              (http.client.IncompleteRead(b"par", 10), "IncompleteRead"),
+                              (ConnectionResetError(54, "Connection reset by peer"), "reset")):
+            _stub_https(monkeypatch, (status, error, {}))
+            with pytest.raises(ForgeError) as exc_info:
+                ForgejoForge(WEB, TOKEN).branch_rights("main")
+            message = str(exc_info.value)
+            assert message.startswith(
+                "Forgejo API GET /api/v1/repos/Karl/wiki/branches/main: request failed (")
+            assert reason in message and TOKEN not in message
