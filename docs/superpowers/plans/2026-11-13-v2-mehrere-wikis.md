@@ -32,8 +32,15 @@ des Nutzers.
 
 ## Entscheidungen des Nutzers (2026-11-13)
 
-- **Der erste Fall ist eine Team-Wiki mit anderen Nutzern**, neben der eigenen Wiki: Freigabe je Chat,
-  Autor je Chat, und Korrekturen aus der eigenen Wiki wandern mit.
+- **Eine Hauptwiki, beliebig viele Nebenwikis, alles nur Konfiguration.** Wörtlich: „Es gibt eine
+  Mainwiki, aber beliebig viele Nebenwiki. Eigentlich wollte ich gerne, dass es am Ende alles nur
+  eine Frage der Konfiguration ist. Also alle Wikis nach der ersten sind frei konfigurierbar und ob
+  es Team oder nicht Team ist, sollte für diese Applikation keinen Unterschied machen.“ Im Code
+  gibt es deshalb keinen Team-Sonderfall: Jede Nebenwiki ist ein Wiki-Sink mit Heimat
+  (`home` der Hauptwiki) und den üblichen Schaltern. In diesem Plan heißt die Hauptwiki „eigene
+  Wiki“ und jede Nebenwiki „andere Wiki“; „Team-Wiki“ steht nur für den ersten Anwendungsfall.
+- **Der erste Anwendungsfall ist eine Team-Wiki mit anderen Nutzern**, neben der eigenen Wiki: Freigabe je
+  Chat, Autor je Chat, und Korrekturen aus der eigenen Wiki wandern mit.
 - **Heimat der Zusammenfassungen:** Andere Wikis bekommen die Chat-Datei aus der eigenen Wiki,
   samt Korrekturen, statt frisch aus der SSOT. Die eigene Wiki muss deshalb alle Bereiche der
   anderen abdecken.

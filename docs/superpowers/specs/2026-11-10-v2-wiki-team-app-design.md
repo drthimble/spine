@@ -545,11 +545,15 @@ Inhaltsverzeichnis und Quellen sind damit immer aktuell, ohne dass das LLM sie b
 
 #### 5.5.5 Mehrere Wikis
 
-Entschieden am 2026-11-13 (Brainstorming; Plan `2026-11-13-v2-mehrere-wikis.md`). Der erste Fall
-ist eine Team-Wiki mit anderen Nutzern neben der eigenen Wiki: Freigabe je Chat, Autor je Chat, und
-Korrekturen aus der eigenen Wiki wandern mit. Jede weitere Wiki ist ein `[[sink]]` mit
-`provider = "wiki"` und denselben Schaltern (§5.5.4); getrennt wird über Bereiche (`tags`).
-Feinere Themenfilter braucht es nicht.
+Entschieden am 2026-11-13 (Brainstorming; Plan `2026-11-13-v2-mehrere-wikis.md`). Es gibt genau
+eine Hauptwiki, die eigene Wiki, und beliebig viele Nebenwikis. Wörtlich: „Alle Wikis nach der
+ersten sind frei konfigurierbar, und ob es Team oder nicht Team ist, sollte für diese Applikation
+keinen Unterschied machen.“ Jede Nebenwiki ist ein `[[sink]]` mit `provider = "wiki"` und denselben
+Schaltern (§5.5.4: `approval`, `maintain_pages`, `mode`, `tags`, `with_author`, …); einen
+Team-Sonderfall im Code gibt es nicht. Der erste Anwendungsfall ist eine Team-Wiki mit anderen Nutzern:
+Freigabe je Chat, Autor je Chat, und Korrekturen aus der eigenen Wiki wandern mit. Getrennt wird
+über Bereiche (`tags`); feinere Themenfilter braucht es nicht. Wo unten „eigene Wiki“ steht, ist
+die Hauptwiki gemeint, „andere Wiki“ ist jede Nebenwiki.
 
 - **Die eigene Wiki** trägt `home = true`. Ab zwei Wiki-Sinks ist das Pflicht, für genau einen.
   Eine einzelne Wiki ist ohne Angabe die eigene.
