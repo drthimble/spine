@@ -48,7 +48,9 @@ class Vocabulary:
 
 def merge_vocabularies(vocabularies: Iterable[Vocabulary]) -> Vocabulary:
     """The vocabularies of several wikis as one: every topic once, with the aliases that any of
-    them gives it, each once. Their order does not matter; none at all is the empty vocabulary."""
+    them gives it, each once. Their order does not matter; none at all is the empty vocabulary.
+    Only a union: the rules of one wiki's topics.toml need not hold across wikis, so in the
+    result an alias may stand at two topics, or be another topic's id."""
     merged: dict[str, set[str]] = {}
     for vocabulary in vocabularies:
         for topic_id, aliases in vocabulary.topics:

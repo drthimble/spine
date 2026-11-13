@@ -192,9 +192,9 @@ A `topics.toml` with invalid TOML, an unknown key, an id or alias that is no top
 at two topics (or one that is another topic's id), two tables with the same id, or a subtopic
 with an alias anywhere above it is invalid: the wiki run ends with
 `FINISH FAILED: <file>: <reason>`, and `spine enrich` stops with
-`enrich: the wiki's topics are invalid: <file>: <reason>`, rc 2, before anything is sent to the
-LLM. The same holds for a `topics.toml` or `mapping.toml` that cannot be read (a missing
-permission, a directory of that name): `<file>: cannot be read (<reason>)`.
+`enrich: sink '<name>': the wiki's topics are invalid: <file>: <reason>`, rc 2, before anything
+is sent to the LLM. The same holds for a `topics.toml` or `mapping.toml` that cannot be read (a
+missing permission, a directory of that name): `<file>: cannot be read (<reason>)`.
 
 ### Generated: `mapping.toml`, `README.md` and the year lists
 
