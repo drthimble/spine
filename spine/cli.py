@@ -9,8 +9,8 @@ from functools import partial
 from pathlib import Path
 
 from spine.approvals import ApprovalGate, ApprovalStore
-from spine.config import (PAGE_RULE_KEYS, WIKI_FORGE_KEYS, WIKI_PATH_KEYS, Config, ConfigError,
-                          EnrichConfig, SinkConfig, home_wiki, load_config, resolve_routing)
+from spine.config import (SINK_PROVIDER_KEYS, Config, ConfigError, EnrichConfig, SinkConfig,
+                          home_wiki, load_config, resolve_routing)
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
                           MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, AreaList, AreaListError,
@@ -22,7 +22,7 @@ from spine.log import EventLog, document_title
 from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
-from spine.sink import AUTHOR_PROVIDERS, CursorStore, SINK_BUILDERS, SinkDocument, SinkRunner
+from spine.sink import CursorStore, SINK_BUILDERS, SinkDocument, SinkRunner
 from spine.sink.preconditions import EnrichmentCurrent, Precondition
 from spine.sink.wiki import HomeWikiCurrent, PublishError
 from spine.template import TemplateFileError
@@ -232,10 +232,10 @@ def _build_sink(args):
 
 # Field/routing flags that override ONE sink's config. Ambiguous in fan-out (they can't apply
 # to every sink at once), so they require --sink when more than one [[sink]] is defined.
+# (--provider is none of them: it names the provider of the sync from flags alone.)
 _SINK_OVERRIDE_FLAGS = {
-    "provider": "--provider", "base_url": "--base-url", "bank": "--bank",
-    "api_key": "--api-key", "timeout": "--timeout", "tags": "--tags",
-    "include_untagged": "--include-untagged",
+    "base_url": "--base-url", "bank": "--bank", "api_key": "--api-key", "timeout": "--timeout",
+    "tags": "--tags", "include_untagged": "--include-untagged",
 }
 _SINK_BOOL_FLAGS = {"include_untagged"}   # store_true (default False); rest default None
 
@@ -248,18 +248,30 @@ def _flag_given(name: str, value) -> bool:
 
 
 def _sink_flag_snapshot(args) -> dict:
-    """Capture the override flags ONCE. The per-sink resolver writes resolved values back onto
-    args (so _build_sink(args) stays the contract), so a fan-out loop must read the original
-    flags from this snapshot, not re-read the now-overwritten args."""
-    return {n: getattr(args, n, None) for n in _SINK_OVERRIDE_FLAGS}
+    """Capture --provider and the override flags ONCE. The per-sink resolver writes resolved
+    values back onto args (so _build_sink(args) stays the contract), so a fan-out loop must read
+    the original flags from this snapshot, not re-read the now-overwritten args."""
+    return {n: getattr(args, n, None) for n in ("provider", *_SINK_OVERRIDE_FLAGS)}
+
+
+def _provider_flag_error(args, cmd: str) -> str | None:
+    """--provider names the provider of the sync from flags alone. Next to a [[sink]] of
+    spine.toml, which names its own provider, it is an error, even when it repeats that one:
+    the message (`cmd` first, not yet printed), else None."""
+    cfg = getattr(args, "_config", None)
+    if cfg is not None and cfg.sinks and getattr(args, "provider", None) is not None:
+        return (f"{cmd}: --provider applies only without a [[sink]] in spine.toml (every "
+                f"[[sink]] names its provider)")
+    return None
 
 
 def _select_sinks(args, cmd: str = "sync") -> tuple[list[SinkConfig], int | None]:
     """Decide which sink(s) this invocation targets. Returns (sinks, rc): on error rc is 2.
     `cmd` prefixes the error messages (`sync` also serves `run`).
-    With [[sink]] config: --sink NAME picks one, else fan out to all; the override flags require
-    --sink when >1 sink is defined (they can't sensibly apply to all at once). With no [[sink]]
-    config: synthesize a single sink from flags (the no-config 'small usage' path)."""
+    With [[sink]] config: --provider is an error (_provider_flag_error, checked first); --sink
+    NAME picks one, else fan out to all; the override flags require --sink when >1 sink is
+    defined (they can't sensibly apply to all at once). With no [[sink]] config: synthesize a
+    single sink from flags (the no-config 'small usage' path)."""
     cfg = getattr(args, "_config", None)
     cfg_sinks = list(cfg.sinks.values()) if (cfg is not None and cfg.sinks) else []
     name = getattr(args, "sink", None)
@@ -271,6 +283,9 @@ def _select_sinks(args, cmd: str = "sync") -> tuple[list[SinkConfig], int | None
                                     f"sink flags)")
         return [SinkConfig(name="(flags)")], None     # everything comes from flags
 
+    error = _provider_flag_error(args, cmd)
+    if error is not None:
+        return [], _error(args, error)
     if name is not None:
         chosen = [s for s in cfg_sinks if s.name == name]
         if not chosen:
@@ -289,8 +304,8 @@ def _select_sinks(args, cmd: str = "sync") -> tuple[list[SinkConfig], int | None
 
 
 def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") -> str | None:
-    """Resolve provider/base_url/bank/api_key/timeout/routing for ONE sink (precedence
-    flag > this sink's config) and write them onto args for _build_sink + SinkRunner, plus
+    """Resolve the provider and base_url/bank/api_key/timeout/routing (precedence flag > this
+    sink's config) for ONE sink and write them onto args for _build_sink + SinkRunner, plus
     args.author: the top-level `author` for a `with_author` sink, else None, and the wiki keys
     (from the config only): args.repo, the paths args.chat_template_path,
     args.page_template_path, args.page_prompt_path and args.split_prompt_path, and the
@@ -300,15 +315,13 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     (True) and args.push_attempts (3). For another wiki than the home wiki (§5.5.5,
     home_wiki), args.home_name and args.home_repo are the home wiki's name and repo (as
     configured, unchecked: _prepare_wiki checks it), else (the home wiki itself, any other
-    provider, the flags path) None. Returns the error message (not yet printed;
-    the caller prints and records it) if --provider contradicts the provider of the config (it
-    only fills one the config leaves open) or is "wiki" for a [[sink]] of the config (a wiki is
-    declared there, so the checks across the wikis see it), a field the provider needs is
-    unresolved (a wiki: repo; any other: provider/base_url/bank), a key is given that the
-    provider does not take (a wiki: base_url/bank/api_key/async_sources/timeout; any other: the
-    wiki keys, named as in the config), `with_author` is set on a provider that cannot carry
-    the author, or the routing invariant is violated, else None. In fan-out the override flags
-    are gated out (so they're empty here and `pick` falls through to the sink's config)."""
+    provider, the flags path) None. The provider is the sink's own (spine.toml has checked its
+    keys for it); only the sink of the flags path takes it from --provider. Returns the error
+    message (not yet printed; the caller prints and records it) if a value the provider needs is
+    unresolved (any but a wiki: provider/base_url/bank), an override flag is given that the
+    provider does not take (--base-url, --bank, --api-key or --timeout at a wiki), or the routing
+    invariant is violated, else None. In fan-out the override flags are gated out (so they're
+    empty here and `pick` falls through to the sink's config)."""
     def pick(key, attr):
         fv = flags[key]
         return fv if fv is not None else getattr(sink, attr)
@@ -316,18 +329,7 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     name = sink.name
     args.sink_name = name                    # names the sink in later error messages
     cfg = getattr(args, "_config", None)     # None only on the flags path
-    configured, flag = sink.provider, flags["provider"]
-    if configured is not None and flag is not None and flag != configured:
-        # The config checked the sink's keys for its own provider (a wiki's forge keys only on
-        # a wiki): --provider fills an open provider, it never replaces one.
-        return (f"{cmd}: sink {name!r} has provider {configured!r} in spine.toml; "
-                f"--provider {flag!r} contradicts it")
-    if configured is None and flag == "wiki" and cfg is not None and name in cfg.sinks:
-        # A wiki made by a flag would escape load_config's checks across the wikis (the home
-        # wiki, a repo of its own, the areas within the home wiki's).
-        return (f"{cmd}: sink {name!r}: a wiki is declared in spine.toml; give it "
-                f"provider = \"wiki\" there instead of --provider wiki")
-    args.provider = pick("provider", "provider")
+    args.provider = sink.provider if sink.provider is not None else flags["provider"]
     args.base_url = pick("base_url", "base_url")
     args.bank = pick("bank", "bank")
     args.api_key = pick("api_key", "api_key")
@@ -354,35 +356,18 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
         args.home_name = args.home_repo = None
     args.author = cfg.author if sink.with_author else None    # the flags path: no with_author
 
-    if args.provider == "wiki":
-        if sink.repo is None:
-            return _wiki_needs_repo(cmd, name)
-        unused = [key for key, value in (("base_url", args.base_url), ("bank", args.bank),
-                                         ("api_key", args.api_key),
-                                         ("async_sources", sink.async_sources or None),
-                                         ("timeout", _timeout))   # as given: before the default
-                  if value is not None]
-        if unused:
-            return f"{cmd}: sink {name!r}: {', '.join(unused)} not used by provider 'wiki'"
-    else:
+    if args.provider != "wiki":
         missing = [n for n, v in (("provider", args.provider), ("base-url", args.base_url),
                                   ("bank", args.bank)) if v is None]
         if missing:
             return (f"{cmd}: missing required sink config: {', '.join(missing)} "
                     f"(set [[sink]] in spine.toml or pass --{missing[0]})")
-        if args.provider not in SINK_BUILDERS:
-            return (f"{cmd}: unknown sink provider {args.provider!r}; "
-                    f"valid: {', '.join(sorted(SINK_BUILDERS))}")
-        wiki_only = ([key for key in WIKI_PATH_KEYS if getattr(sink, key) is not None]
-                     + list(sink.wiki_rules)
-                     + [key for key, keyword in PAGE_RULE_KEYS.items()
-                        if keyword in sink.page_rules]
-                     + [key for key in WIKI_FORGE_KEYS if getattr(sink, key) is not None])
-        if wiki_only:
-            return f"{cmd}: sink {name!r}: only provider 'wiki' takes {', '.join(wiki_only)}"
-    if sink.with_author and args.provider not in AUTHOR_PROVIDERS:
-        return (f"{cmd}: sink {sink.name!r}: with_author is only supported by provider(s): "
-                f"{', '.join(sorted(AUTHOR_PROVIDERS))}")
+    # A field flag the provider does not take; the routing flags every provider takes.
+    refused = [label for key, label in _SINK_OVERRIDE_FLAGS.items()
+               if key not in ("tags", "include_untagged") and _flag_given(key, flags[key])
+               and key not in SINK_PROVIDER_KEYS[args.provider]]
+    if refused:
+        return f"sink {name!r}: provider {args.provider!r} does not take {', '.join(refused)}"
 
     # Routing keys (flag > config), then enforce the invariant.
     tags = tuple(flags["tags"]) if flags["tags"] is not None else tuple(sink.tags)
@@ -392,13 +377,6 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     except ConfigError as exc:
         return f"{cmd}: {exc}"
     return None
-
-
-_NEEDS_REPO = "provider 'wiki' needs repo (set it in [[sink]])"
-
-
-def _wiki_needs_repo(cmd: str, name: str) -> str:
-    return f"{cmd}: sink {name!r}: {_NEEDS_REPO}"
 
 
 def _prepare_wiki_forge(args) -> str | None:
@@ -438,12 +416,11 @@ def _prepare_wiki_forge(args) -> str | None:
     return None
 
 
-def _prepare_wiki(args, enrich_store: EnrichStore, cmd: str = "sync") -> str | None:
+def _prepare_wiki(args, enrich_store: EnrichStore) -> str | None:
     """Check a resolved wiki sink before it is built and put what its builder takes onto args:
     the repo and the forge as _prepare_wiki_forge checks them; for another wiki than the home
-    wiki, the home wiki's repo (it copies its chat files from there: a home wiki without a repo
-    is _wiki_needs_repo naming the home wiki, `cmd` first; a repo check_repo refuses is
-    `sink '<name>': the home wiki '<home>': <reason>`); for the home wiki, the chat template
+    wiki, the home wiki's repo (it copies its chat files from there: a repo check_repo refuses
+    is `sink '<name>': the home wiki '<home>': <reason>`); for the home wiki, the chat template
     (another wiki has none: args.chat_template_text is None) and, with maintain_pages, the page
     template, the page prompt and the split prompt (each configured or shipped) readable and
     valid, the page template also in the structure of the page it renders
@@ -464,8 +441,6 @@ def _prepare_wiki(args, enrich_store: EnrichStore, cmd: str = "sync") -> str | N
         setattr(args, attr, None)
     files = []
     if args.home_name is not None:
-        if args.home_repo is None:
-            return _wiki_needs_repo(cmd, args.home_name)
         try:
             check_repo(args.home_repo)
         except WikiRepoError as exc:
@@ -539,7 +514,7 @@ def _runner_for(args, sink_cfg: SinkConfig, flags: dict, *, log: EventLog, curso
     if error is not None:
         return None, error
     if args.provider == "wiki":
-        error = _prepare_wiki(args, enrich_store, cmd)
+        error = _prepare_wiki(args, enrich_store)
         if error is not None:
             return None, error
     sink = _build_sink(args)
@@ -720,7 +695,7 @@ def _cmd_wiki(args) -> int:
         return _error(args, f"wiki {action}: this wiki does not maintain pages "
                             f"(maintain_pages = false)")
     with closing(EnrichStore(_resolve_db(args))) as enrich_store:
-        error = _prepare_wiki(args, enrich_store, cmd="wiki")
+        error = _prepare_wiki(args, enrich_store)
         if error is not None:
             return _error(args, error)
         sink = _build_sink(args)
@@ -1068,6 +1043,9 @@ def _cmd_docs(args) -> int:
 
 
 def _cmd_run(args) -> int:
+    error = _provider_flag_error(args, "run")    # before anything is read in or enriched
+    if error is not None:
+        return _error(args, error)
     args.path = None          # run always ingests every [[knowledge]] entry
     args.source = None
     enricher, warned, rc = _intake_enricher(args)
@@ -1205,11 +1183,9 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
 
 
 def _wiki_vocabulary(wiki: SinkConfig) -> tuple[Vocabulary | None, str | None]:
-    """The vocabulary of a wiki sink's working copy, or why it cannot be read: no repo, a repo
-    that is missing or not the top of a work tree, a topics.toml or mapping.toml that is invalid
-    or cannot be read."""
-    if wiki.repo is None:
-        return None, _NEEDS_REPO
+    """The vocabulary of a wiki sink's working copy, or why it cannot be read: a repo that is
+    missing or not the top of a work tree, a topics.toml or mapping.toml that is invalid or
+    cannot be read."""
     try:
         return load_vocabulary(wiki.repo, Rules(**wiki.wiki_rules)), None
     except WikiRepoError as exc:
@@ -1381,10 +1357,13 @@ def main(argv=None) -> int:
     add_common(ps)
     ps.set_defaults(func=_cmd_stats)
 
+    # --provider of sync and run: a wiki needs its repo from a [[sink]].
+    providers = sorted(set(SINK_BUILDERS) - {"wiki"})
+
     py = command("sync", help="project the SSOT into a memory sink")
     py.add_argument("--sink", default=None, metavar="NAME",
                     help="target just this [[sink]] (default: fan out to every defined sink)")
-    py.add_argument("--provider", default=None, choices=sorted(SINK_BUILDERS))
+    py.add_argument("--provider", default=None, choices=providers)
     py.add_argument("--bank", default=None)
     py.add_argument("--base-url", default=None)
     py.add_argument("--api-key", default=None)
@@ -1397,7 +1376,7 @@ def main(argv=None) -> int:
     pr = command("run", help="ingest every [[knowledge]] entry, then sync")
     pr.add_argument("--sink", default=None, metavar="NAME",
                     help="target just this [[sink]] (default: fan out to every defined sink)")
-    pr.add_argument("--provider", default=None, choices=sorted(SINK_BUILDERS))
+    pr.add_argument("--provider", default=None, choices=providers)
     pr.add_argument("--bank", default=None)
     pr.add_argument("--base-url", default=None)
     pr.add_argument("--api-key", default=None)

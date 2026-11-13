@@ -239,29 +239,30 @@ def test_resolve_routing_include_untagged_needs_filter():
 
 def test_author_approval_and_with_author_parse(tmp_path):
     p = tmp_path / "spine.toml"
-    p.write_text('author = "Ada Example"\n[[sink]]\nname = "team"\napproval = "manual"\n'
-                 'with_author = true\n', encoding="utf-8")
+    p.write_text('author = "Ada Example"\n[[sink]]\nname = "team"\nprovider = "hindsight"\n'
+                 'approval = "manual"\nwith_author = true\n', encoding="utf-8")
     cfg = load_config(p)
     assert cfg.author == "Ada Example"
     assert (cfg.sinks["team"].approval, cfg.sinks["team"].with_author) == ("manual", True)
 
 
 def test_approval_defaults_to_auto_and_author_to_none(tmp_path):
-    p = _write(tmp_path, '[[sink]]\nname = "main"\n')
+    p = _write(tmp_path, '[[sink]]\nname = "main"\nprovider = "hindsight"\n')
     cfg = load_config(p)
     assert cfg.author is None
     assert (cfg.sinks["main"].approval, cfg.sinks["main"].with_author) == ("auto", False)
 
 
 def test_approval_rejects_unknown_value(tmp_path):
-    p = _write(tmp_path, '[[sink]]\nname = "team"\napproval = "ask"\n')
+    p = _write(tmp_path, '[[sink]]\nname = "team"\nprovider = "hindsight"\napproval = "ask"\n')
     with pytest.raises(ConfigError, match='approval must be "auto" or "manual"'):
         load_config(p)
 
 
 def test_with_author_must_be_a_boolean(tmp_path):
     # A top-level author is present, so only the type check can fire.
-    p = _write(tmp_path, 'author = "Ada Example"\n[[sink]]\nname = "team"\nwith_author = "yes"\n')
+    p = _write(tmp_path, 'author = "Ada Example"\n[[sink]]\nname = "team"\n'
+                         'provider = "hindsight"\nwith_author = "yes"\n')
     with pytest.raises(ConfigError, match=r"\[\[sink\]\] 'team': with_author must be a boolean"):
         load_config(p)
 
@@ -277,7 +278,8 @@ def test_author_must_be_a_non_empty_string(tmp_path):
 
 def test_with_author_without_top_level_author_is_an_error(tmp_path):  # Review Focus 5
     p = tmp_path / "spine.toml"
-    p.write_text('[[sink]]\nname = "team"\nwith_author = true\n', encoding="utf-8")
+    p.write_text('[[sink]]\nname = "team"\nprovider = "hindsight"\nwith_author = true\n',
+                 encoding="utf-8")
     with pytest.raises(ConfigError, match="needs a top-level author"):
         load_config(p)
 
@@ -307,6 +309,71 @@ def test_unknown_sink_keys_are_listed_sorted(tmp_path):
     with pytest.raises(ConfigError, match=r"\[\[sink\]\] 'team': unknown key\(s\): approvals, bnak; "
                                           r"valid: api_key, approval, "):
         load_config(p)
+
+
+# --- every [[sink]] names its provider, and takes only the keys of that provider ---
+
+@pytest.mark.parametrize("line, message", [
+    ("", "[[sink]] 'main' needs a provider; valid: hindsight, radar, wiki"),
+    ('provider = "bogus"\n',
+     "[[sink]] 'main': unknown provider 'bogus'; valid: hindsight, radar, wiki"),
+    ("provider = 5\n", "[[sink]] 'main': unknown provider 5; valid: hindsight, radar, wiki"),
+    ('provider = ["wiki"]\n',
+     "[[sink]] 'main': unknown provider ['wiki']; valid: hindsight, radar, wiki"),
+])
+def test_every_sink_names_a_known_provider(tmp_path, line, message):
+    text = '[[sink]]\nname = "main"\n' + line + 'base_url = "http://x"\nbank = "k"\n'
+    assert _config_error(tmp_path, text) == message
+
+
+@pytest.mark.parametrize("provider, keys, refused", [
+    ("hindsight", 'repo = "w"\n', "repo"),
+    ("hindsight", 'forge = "forgejo"\nweb_url = "https://h/o/r"\nbranch = "trunk"\n',
+     "branch, forge, web_url"),
+    ("hindsight", "home = true\nmaintain_pages = true\npush_attempts = 2\n",
+     "home, maintain_pages, push_attempts"),
+    ("hindsight", 'page_template = "p.md"\npromote_chats = 2\n', "page_template, promote_chats"),
+    ("radar", "with_author = false\n", "with_author"),
+    ("wiki", 'base_url = "http://x"\nbank = "k"\ntimeout = 60\n', "bank, base_url, timeout"),
+    ("wiki", 'api_key = "t"\nasync_sources = []\n', "api_key, async_sources"),
+])
+def test_a_key_the_provider_does_not_take_is_an_error(tmp_path, provider, keys, refused):
+    """Whether a key stands there counts, not its value: with_author = false on a radar and an
+    empty async_sources on a wiki are refused too."""
+    own = 'repo = "w"\n' if provider == "wiki" else 'base_url = "http://x"\nbank = "k"\n'
+    message = _config_error(tmp_path, f'[[sink]]\nname = "s"\nprovider = "{provider}"\n'
+                                      + own + keys)
+    assert message.startswith(f"[[sink]] 's': not taken by provider {provider!r}: {refused}; "
+                              f"valid: "), message
+    if provider == "radar":
+        assert message == ("[[sink]] 's': not taken by provider 'radar': with_author; valid: "
+                           "api_key, approval, async_sources, bank, base_url, include_untagged, "
+                           "name, provider, tags, timeout")
+
+
+@pytest.mark.parametrize("line, key", [
+    ("base_url = 5\n", "base_url"), ('bank = ["k"]\n', "bank"), ('bank = " "\n', "bank"),
+    ('api_key = ""\n', "api_key"),
+])
+def test_base_url_bank_and_api_key_are_non_empty_strings(tmp_path, line, key):
+    text = '[[sink]]\nname = "s"\nprovider = "hindsight"\n' + line
+    assert _config_error(tmp_path, text) == f"[[sink]] 's': {key} must be a non-empty string"
+
+
+def test_a_wiki_sink_needs_repo(tmp_path):
+    assert _config_error(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\n') == (
+        "[[sink]] 'wiki': provider 'wiki' needs repo")
+
+
+def test_provider_keys_match_the_registered_sinks():
+    # spine.config cannot import spine.sink (spine.sink loads the wiki, which imports
+    # spine.config): its own table must name the registered providers, and give with_author to
+    # those whose builder hands the author on.
+    from spine.config import SINK_PROVIDER_KEYS
+    from spine.sink import SINK_BUILDERS
+    assert set(SINK_PROVIDER_KEYS) == set(SINK_BUILDERS)
+    assert {p for p, keys in SINK_PROVIDER_KEYS.items() if "with_author" in keys} == {
+        "hindsight", "wiki"}
 
 
 def test_unknown_top_level_key_is_an_error(tmp_path):
@@ -384,7 +451,7 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
 
 
 def test_approval_must_be_a_string_value(tmp_path):
-    p = _write(tmp_path, '[[sink]]\nname = "team"\napproval = 3\n')
+    p = _write(tmp_path, '[[sink]]\nname = "team"\nprovider = "hindsight"\napproval = 3\n')
     with pytest.raises(ConfigError, match=r"""\[\[sink\]\] 'team': approval must be "auto" or "manual\""""):
         load_config(p)
 
@@ -421,8 +488,10 @@ def test_manual_sink_with_its_own_provider_or_bank_loads(tmp_path):
                          '[[sink]]\nname = "team"\nprovider = "hindsight"\nbank = "team"\n'
                          'approval = "manual"\n'
                          '[[sink]]\nname = "other"\nprovider = "hindsight"\nbank = "knowledge"\n'
-                         '[[sink]]\nname = "flags"\napproval = "manual"\n'   # resolved from flags
-                         '[[sink]]\nname = "flags2"\napproval = "manual"\n')
+                         # Without a bank, which --bank gives at run time:
+                         '[[sink]]\nname = "flags"\nprovider = "hindsight"\napproval = "manual"\n'
+                         '[[sink]]\nname = "flags2"\nprovider = "hindsight"\n'
+                         'approval = "manual"\n')
     assert list(load_config(p).sinks) == ["main", "team", "other", "flags", "flags2"]
 
 
@@ -449,7 +518,8 @@ def test_wiki_sink_parses_repo_template_and_rules(tmp_path):
         "/abs/wiki", str(tmp_path / "templates" / "chat.md"), {"merge_overlap": 0.5})
 
     # A sink without the keys: None and no thresholds.
-    sink = load_config(_write(tmp_path, '[[sink]]\nname = "main"\n')).sinks["main"]
+    sink = load_config(_write(tmp_path, '[[sink]]\nname = "main"\nprovider = "hindsight"\n')
+                       ).sinks["main"]
     assert (sink.repo, sink.chat_template, sink.wiki_rules) == (None, None, {})
 
 
@@ -464,7 +534,7 @@ def test_wiki_rule_keys_are_the_rules_fields():
 
 def test_wiki_rule_errors(tmp_path):
     def error(keys: str) -> str:
-        return _config_error(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\n' + keys)
+        return _config_error(tmp_path, _wiki(keys))
 
     assert (error("promote_chats = 0\n")
             == "[[sink]] 'wiki': promote_chats must be a positive integer")
@@ -483,13 +553,15 @@ def test_wiki_rule_errors(tmp_path):
     for bad in ("0", "0.0", "-0.1", "1.01", "true", '"0.6"', "nan", "inf"):
         assert (error(f"merge_overlap = {bad}\n")
                 == "[[sink]] 'wiki': merge_overlap must be a number above 0 and at most 1")
-    for key in ("repo", "chat_template"):
-        for bad in ('""', '"  "', "3", "[]"):
-            assert (error(f"{key} = {bad}\n")
-                    == f"[[sink]] 'wiki': {key} must be a non-empty string")
+    for bad in ('""', '"  "', "3", "[]"):
+        assert (_config_error(tmp_path, f'[[sink]]\nname = "wiki"\nprovider = "wiki"\n'
+                                        f'repo = {bad}\n')
+                == "[[sink]] 'wiki': repo must be a non-empty string")
+        assert (error(f"chat_template = {bad}\n")
+                == "[[sink]] 'wiki': chat_template must be a non-empty string")
     # The smallest and largest legal values load.
-    text = ('[[sink]]\nname = "wiki"\npromote_chats = 1\npromote_days = 0\ndormant_days = 0\n'
-            'merge_overlap = 1e-9\nmerge_min_shared = 1\n')
+    text = _wiki("promote_chats = 1\npromote_days = 0\ndormant_days = 0\nmerge_overlap = 1e-9\n"
+                 "merge_min_shared = 1\n")
     sink = load_config(_write(tmp_path, text)).sinks["wiki"]
     assert sink.wiki_rules == {"promote_chats": 1, "promote_days": 0, "dormant_days": 0,
                                "merge_overlap": 1e-9, "merge_min_shared": 1}
@@ -512,11 +584,12 @@ def test_wiki_page_keys_parse_and_anchor(tmp_path):
     assert PageRules(**sink.page_rules) == PageRules(30000, 5000, 3, 1, 400)
 
     # Only the values given; without the keys: None and no page rules.
-    p = _write(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\nsplit_tokens = 1\n')
+    p = _write(tmp_path, _wiki("split_tokens = 1\n"))
     sink = load_config(p).sinks["wiki"]
     assert (sink.page_template, sink.page_prompt, sink.split_prompt, sink.page_rules) == (
         None, None, None, {"split_tokens": 1})
-    sink = load_config(_write(tmp_path, '[[sink]]\nname = "main"\n')).sinks["main"]
+    sink = load_config(_write(tmp_path, '[[sink]]\nname = "main"\nprovider = "hindsight"\n')
+                       ).sinks["main"]
     assert (sink.page_template, sink.page_prompt, sink.split_prompt, sink.page_rules) == (
         None, None, None, {})
 
@@ -532,7 +605,7 @@ def test_page_rule_keys_are_the_page_rules_fields():
 
 def test_wiki_page_rule_errors(tmp_path):
     def error(keys: str) -> str:
-        return _config_error(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\n' + keys)
+        return _config_error(tmp_path, _wiki(keys))
 
     assert error("split_tokens = 0\n") == "[[sink]] 'wiki': split_tokens must be a positive integer"
     assert error('page_prompt = ""\n') == "[[sink]] 'wiki': page_prompt must be a non-empty string"
@@ -585,8 +658,7 @@ def test_wiki_forge_keys_parse(tmp_path):
                      f'maintain_pages = true\n'))).sinks["wiki"]
         assert (sink.token_file, sink.token_env, sink.mode, sink.maintain_pages) == (
             anchored, None, "direct_write", True)
-    # Absent: None, also on a wiki (the CLI sets the defaults main, direct_write and true), so
-    # the check `only provider 'wiki' takes …` stays right for every other provider.
+    # Absent: None, also on a wiki (the CLI sets the defaults main, direct_write and true).
     for text in (_wiki(""), '[[sink]]\nname = "main"\nprovider = "hindsight"\n'):
         sink = next(iter(load_config(_write(tmp_path, text)).sinks.values()))
         assert [getattr(sink, key) for key in _FORGE_KEYS] == [None] * len(_FORGE_KEYS)
@@ -649,24 +721,22 @@ def test_wiki_forge_key_errors(tmp_path):
     assert list(load_config(_write(tmp_path, _wiki("", "my wiki"))).sinks) == ["my wiki"]
 
 
-def test_forge_cross_checks_only_on_a_wiki(tmp_path):
-    """How the forge keys combine is checked on a wiki and on a sink whose provider comes from a
-    flag; on another provider they load, and the CLI names them (`only provider 'wiki' takes
-    …`) instead of asking for more of them. Each value is checked on every sink."""
+def test_forge_keys_belong_to_a_wiki(tmp_path):
+    """The forge keys are a wiki's: on another provider they are keys it does not take, named
+    before their values or how they combine are checked (a bad branch, a forge without
+    web_url, a sink name no branch takes)."""
     hindsight = '[[sink]]\nname = "{name}"\nprovider = "hindsight"\n'
-    for keys, name in (('branch = "x"\n', "main"), ('token_env = "T"\n', "main"),
-                       ('mode = "pr_only"\n', "main"), ('forge = "forgejo"\n', "main"),
-                       ('token_env = "T"\ntoken_file = "t"\n', "main"),
-                       (_FORGE, "my bank")):
-        sink = load_config(_write(tmp_path, hindsight.format(name=name) + keys)).sinks[name]
-        assert sink.provider == "hindsight"
-    assert _config_error(tmp_path, hindsight.format(name="main") + 'branch = "a b"\n') == (
-        "[[sink]] 'main': branch 'a b' is not a branch name")
-    assert _config_error(tmp_path, hindsight.format(name="main") + 'mode = "push"\n') == (
-        """[[sink]] 'main': mode must be "direct_write" or "pr_only\"""")
-    # Without a provider (it may come from --provider wiki) the wiki's checks hold.
-    assert _config_error(tmp_path, '[[sink]]\nname = "main"\nbranch = "x"\n') == (
-        "[[sink]] 'main': branch not used without forge and web_url")
+    for keys, name, refused in (('branch = "x"\n', "main", "branch"),
+                                ('token_env = "T"\n', "main", "token_env"),
+                                ('mode = "pr_only"\n', "main", "mode"),
+                                ('forge = "forgejo"\n', "main", "forge"),
+                                ('token_env = "T"\ntoken_file = "t"\n', "main",
+                                 "token_env, token_file"),
+                                (_FORGE, "my bank", "forge, web_url"),
+                                ('branch = "a b"\n', "main", "branch"),
+                                ('mode = "push"\n', "main", "mode")):
+        assert _config_error(tmp_path, hindsight.format(name=name) + keys).startswith(
+            f"[[sink]] {name!r}: not taken by provider 'hindsight': {refused}; valid: "), keys
 
 
 # --- several wikis: the home wiki and any number of others ---
@@ -677,17 +747,16 @@ def _wiki_on(name: str, keys: str = "", repo: str | None = None) -> str:
 
 
 def test_several_wiki_sinks_with_one_home(tmp_path):
-    """Any number of wikis, one of them the home wiki (home = true), wherever it is declared.
-    Only the sinks with provider "wiki" in the file count: home on another provider is the CLI's
-    to name, and one without a provider gets it from a flag."""
+    """Any number of wikis, one of them the home wiki (home = true), wherever it is declared;
+    the sinks of other providers between them do not count."""
     text = (_wiki_on("team")
-            + '[[sink]]\nname = "main"\nprovider = "hindsight"\nhome = true\n'
+            + '[[sink]]\nname = "main"\nprovider = "hindsight"\n'
             + _wiki_on("own", "home = true\n")
-            + '[[sink]]\nname = "later"\nhome = true\n'
+            + '[[sink]]\nname = "later"\nprovider = "hindsight"\n'
             + _wiki_on("club", "home = false\n"))
     cfg = load_config(_write(tmp_path, text))
     assert [(s.name, s.home) for s in cfg.sinks.values()] == [
-        ("team", None), ("main", True), ("own", True), ("later", True), ("club", False)]
+        ("team", None), ("main", None), ("own", True), ("later", None), ("club", False)]
     assert home_wiki(cfg) is cfg.sinks["own"]
 
 
@@ -726,15 +795,11 @@ def test_two_wiki_sinks_on_one_repo_are_refused(tmp_path):
     for other in ("repo", "./repo", "sub/../repo", str(tmp_path / "repo"), "link"):
         text = _wiki_on("own", repo="repo") + _wiki_on("team", repo=other)
         assert _config_error(tmp_path, text) == message, other
-    # A wiki without a repo (the CLI names it) shares none; neither does another provider or a
-    # sink whose provider comes from a flag.
-    text = ('[[sink]]\nname = "own"\nprovider = "wiki"\nhome = true\n'
-            '[[sink]]\nname = "team"\nprovider = "wiki"\n'
-            '[[sink]]\nname = "main"\nprovider = "hindsight"\nrepo = "repo"\n'
-            '[[sink]]\nname = "later"\nrepo = "repo"\n'
+    # Another provider has no repo to share.
+    text = ('[[sink]]\nname = "main"\nprovider = "hindsight"\n'
+            '[[sink]]\nname = "later"\nprovider = "hindsight"\n'
             + _wiki_on("club", repo="repo"))
-    assert list(load_config(_write(tmp_path, text)).sinks) == [
-        "own", "team", "main", "later", "club"]
+    assert list(load_config(_write(tmp_path, text)).sinks) == ["main", "later", "club"]
     # A repo no path resolves (a NUL) is the CLI's to name ("does not exist"), not a traceback.
     text = _wiki_on("own", "home = true\n", repo="repo") + _wiki_on("team", repo="x\\u0000y")
     assert load_config(_write(tmp_path, text)).sinks["team"].repo == str(tmp_path / "x\x00y")
@@ -744,7 +809,8 @@ def test_two_wiki_sinks_on_one_forge_branch_are_refused(tmp_path):
     """Two clones of one branch would push competing commits and copy between themselves: the
     same web_url with the same branch ("main" when absent) is an error, checked after the repos
     and before the home wiki. The same forge repo on another branch is fine (a local home wiki and
-    a branch `team`), and so is another web_url, a wiki without forge or another provider."""
+    a branch `team`), and so is another web_url, a wiki without forge, or another provider beside
+    them."""
     web = _FORGE.replace("Karl/wiki", "team/wiki")
     message = ("[[sink]] 'team': same forge branch as 'own' (https://git.example/team/wiki {}); "
                "every wiki needs a branch of its own")
@@ -760,8 +826,7 @@ def test_two_wiki_sinks_on_one_forge_branch_are_refused(tmp_path):
     text = _wiki_on("own", web) + _wiki_on("team", web, repo="own")
     assert _config_error(tmp_path, text) == (
         "[[sink]] 'team': same repo as 'own'; every wiki needs a repo of its own")
-    hindsight = ('[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http://x"\n'
-                 + web)
+    hindsight = '[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http://x"\n'
     for own, team in ((web, web + 'branch = "team"\n'), (web + 'branch = "team"\n', web),
                       (web, web.replace("team/wiki", "team/other")), ("", web)):
         text = _wiki_on("own", "home = true\n" + own) + _wiki_on("team", team) + hindsight
@@ -818,10 +883,8 @@ def test_another_wikis_areas_lie_within_the_home(tmp_path, home, team, ok):
 
 def test_home_and_push_attempts_are_checked(tmp_path):
     """home is a boolean; push_attempts (how often in all a wiki pushes while the forge's branch
-    moves on) an integer of at least 1 that only a forge uses. Each value is checked on every
-    sink; that both belong to a wiki the CLI says, since they are WIKI_FORGE_KEYS."""
-    from spine.config import WIKI_FORGE_KEYS
-    assert {"home", "push_attempts"} <= set(WIKI_FORGE_KEYS)
+    moves on) an integer of at least 1 that only a forge uses. Both are a wiki's keys
+    (test_a_key_the_provider_does_not_take_is_an_error)."""
     sink = load_config(_write(tmp_path, _wiki(_FORGE + "home = true\npush_attempts = 5\n"))).sinks[
         "wiki"]
     assert (sink.home, sink.push_attempts) == (True, 5)
@@ -835,22 +898,13 @@ def test_home_and_push_attempts_are_checked(tmp_path):
             ('branch = "main"\npush_attempts = 3\n',
              "branch, push_attempts not used without forge and web_url")]:
         assert _config_error(tmp_path, _wiki(keys)) == f"[[sink]] 'wiki': {message}", keys
-    hindsight = '[[sink]]\nname = "main"\nprovider = "hindsight"\n'
-    assert _config_error(tmp_path, hindsight + 'home = "yes"\n') == (
-        "[[sink]] 'main': home must be a boolean")
-    assert _config_error(tmp_path, hindsight + "push_attempts = 0\n") == (
-        f"[[sink]] 'main': {positive}")
-    sink = load_config(_write(tmp_path, hindsight + "home = false\npush_attempts = 3\n")).sinks[
-        "main"]
-    assert (sink.home, sink.push_attempts) == (False, 3)
 
 
 def test_home_wiki_without_wikis_is_none(tmp_path):
-    """No wiki sink in the file, no home wiki: neither another provider nor a sink whose provider
-    comes from a flag is one."""
+    """No wiki sink in the file, no home wiki: another provider is none."""
     assert home_wiki(Config()) is None
-    text = ('[[sink]]\nname = "main"\nprovider = "hindsight"\nhome = true\n'
-            '[[sink]]\nname = "later"\nrepo = "w"\nhome = true\n')
+    text = ('[[sink]]\nname = "main"\nprovider = "hindsight"\n'
+            '[[sink]]\nname = "later"\nprovider = "hindsight"\n')
     assert home_wiki(load_config(_write(tmp_path, text))) is None
     # Never a guess among several wikis without home = true (load_config refuses those).
     wikis = {name: SinkConfig(name=name, provider="wiki") for name in ("a", "b")}
@@ -987,7 +1041,8 @@ def test_enrich_unknown_key_is_an_error(tmp_path):
 
 def test_sink_key_that_lands_in_enrich_is_an_error(tmp_path):
     # Written below a following [enrich] header, TOML puts `approval` into [enrich].
-    text = '[[sink]]\nname = "team"\n\n' + _enrich_block() + 'approval = "manual"\n'
+    text = ('[[sink]]\nname = "team"\nprovider = "hindsight"\n\n' + _enrich_block()
+            + 'approval = "manual"\n')
     assert (_config_error(tmp_path, text)
             == f"[enrich]: unknown key(s): approval; valid: {_ENRICH_VALID}")
 

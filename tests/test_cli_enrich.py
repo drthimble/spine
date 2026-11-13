@@ -706,24 +706,21 @@ def test_enrich_gets_the_vocabulary_of_every_wiki(tmp_path, monkeypatch):
 
 
 @_needs_git
-@pytest.mark.parametrize("broken", ["no repo", "missing repo", "invalid topics"])
+@pytest.mark.parametrize("broken", ["missing repo", "invalid topics"])
 def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkeypatch, capsys,
                                                                  broken):
-    """A side wiki whose vocabulary cannot be read (no repo, a missing repo, an invalid
-    topics.toml: say a colleague's typo in a shared wiki) does not stop the enrichment: a WARNING
-    names its sink and the reason, the vocabulary of the home wiki still reaches $topics, the
-    side wiki's does not, and the command goes on (`run --enrich` reads in, enriches and syncs
-    the home wiki) and ends with rc 2. The run log keeps the warning."""
+    """A side wiki whose vocabulary cannot be read (a missing repo, an invalid topics.toml: say
+    a colleague's typo in a shared wiki) does not stop the enrichment: a WARNING names its sink
+    and the reason, the vocabulary of the home wiki still reaches $topics, the side wiki's does
+    not, and the command goes on (`run --enrich` reads in, enriches and syncs the home wiki) and
+    ends with rc 2. The run log keeps the warning."""
     from tests.wiki_helpers import init_repo
     home = init_repo(tmp_path / "wiki")
     (home / "_meta").mkdir()
     (home / "_meta" / "topics.toml").write_text(
         '[topics."ai/topic-layer"]\naliases = ["ai/topics"]\n', encoding="utf-8")
     wikis = _TWO_WIKIS
-    if broken == "no repo":
-        wikis = wikis.replace('repo = "team"\n', "")
-        reason = "provider 'wiki' needs repo (set it in [[sink]])"
-    elif broken == "missing repo":
+    if broken == "missing repo":
         reason = f"wiki repo {tmp_path / 'team'} does not exist (git init or clone it first)"
     else:
         team = init_repo(tmp_path / "team")
@@ -782,9 +779,9 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
 
 @_needs_git
 def test_an_unreadable_home_wiki_still_stops_before_anything(tmp_path, monkeypatch, capsys):
-    """The home wiki's vocabulary is a must: when it cannot be read (no repo, a missing repo, an
-    invalid topics.toml), `spine enrich` and `--enrich` stop with rc 2 and name it, though the
-    side wiki (declared first here) reads fine; nothing is read in or sent to the LLM."""
+    """The home wiki's vocabulary is a must: when it cannot be read (a missing repo, an invalid
+    topics.toml), `spine enrich` and `--enrich` stop with rc 2 and name it, though the side wiki
+    (declared first here) reads fine; nothing is read in or sent to the LLM."""
     from tests.wiki_helpers import init_repo
     init_repo(tmp_path / "team")
     knowledge = tmp_path / "ppx"
@@ -796,8 +793,6 @@ def test_an_unreadable_home_wiki_still_stops_before_anything(tmp_path, monkeypat
     client = _client(monkeypatch, [AI] * 9)
     topics = tmp_path / "wiki" / "_meta" / "topics.toml"
     cases = [
-        (side_first.replace('repo = "wiki"\n', ""),
-         "provider 'wiki' needs repo (set it in [[sink]])"),
         (side_first, f"wiki repo {tmp_path / 'wiki'} does not exist (git init or clone it first)"),
         (side_first, f"the wiki's topics are invalid: {topics}: [topics.'ai/a'] unknown key(s): "
                      f"alias; valid: aliases, see_also")]
@@ -875,9 +870,9 @@ def test_enrich_with_broken_topics_toml_is_rc2_before_any_call(tmp_path, monkeyp
 
 
 def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
-    """A wiki repo that does not exist (or a wiki sink without repo) stops `spine enrich` and
-    `--enrich` with rc 2 before any LLM call: without it the vocabulary would silently be
-    empty."""
+    """A wiki repo that does not exist stops `spine enrich` and `--enrich` with rc 2 before any
+    LLM call: without it the vocabulary would silently be empty. A wiki sink without repo is an
+    error of spine.toml."""
     db, _, _, _ = _ssot(tmp_path)
     client = _client(monkeypatch, [AI] * 4)
     cfg = _config(tmp_path, f'db = "{db}"\n' + _WIKI)
@@ -889,9 +884,10 @@ def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
         assert _last_run(db).details == {"error": f"{argv[0]}: {error}"}
 
     cfg = _config(tmp_path, f'db = "{db}"\n' + _WIKI.replace('repo = "wiki"\n', ""))
-    error = "enrich: sink 'wiki': provider 'wiki' needs repo (set it in [[sink]])"
-    assert main(["enrich", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [error]
+    for argv in (["enrich"], ["run", "--enrich"]):
+        assert main([*argv, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [
+            "config error: [[sink]] 'wiki': provider 'wiki' needs repo"]
     assert client.calls == [] and _stored(db) == {}
 
 

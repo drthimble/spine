@@ -46,11 +46,14 @@ error too). `sync`/`run` hit every sink by default, in the order of `spine.toml`
 wiki first (see [Several wikis](wiki.md#several-wikis)); `--sink NAME` targets one. With more
 than one sink defined, the override flags (`--bank`, `--tags`, …) require `--sink NAME`, since
 they patch a single sink.
-`--provider` only fills a provider the `[[sink]]` leaves open (or repeats it); one that
-contradicts it is an error (`sink 'main' has provider 'hindsight' in spine.toml; --provider
-'wiki' contradicts it`, rc 2). It never makes a `[[sink]]` a wiki: a wiki is declared with
-`provider = "wiki"` in `spine.toml` (`sink 'main': a wiki is declared in spine.toml; give it
-provider = "wiki" there instead of --provider wiki`, rc 2).
+Every `[[sink]]` names its `provider`. When `spine.toml` is loaded, it checks which keys that
+provider takes (`[[sink]] 'main': not taken by provider 'hindsight': repo; valid: …`, rc 2) and
+that `base_url`, `bank` and `api_key` are non-empty strings. `--provider` is for a sync from flags
+alone; next to a `[[sink]]` it is an error, even when it repeats the configured provider
+(`sync: --provider applies only without a [[sink]] in spine.toml (every [[sink]] names its
+provider)`, rc 2; `run` says so before it reads anything in). The other override flags still
+patch the sink they target; one its provider does not take is an error (`sink 'wiki': provider
+'wiki' does not take --bank`, rc 2).
 
 If nothing is enriched yet, sync defers everything and warns ``<n> conversation(s) wait for a
 current enrichment and none were pushed — run `spine enrich` (or `run --enrich`).`` (it is not
@@ -81,8 +84,8 @@ with_author = true            # context: Conversation between Ada Example ("User
 ```
 
 `with_author = true` needs the top-level `author` and works with `provider = "hindsight"` and
-`provider = "wiki"` only (anywhere else it is an error, rc 2). On Hindsight it replaces only the
-document's `context`, the transcript stays `User:`/`Assistant:`; a wiki sets the line
+`provider = "wiki"` only (anywhere else it is a config error, rc 2). On Hindsight it replaces
+only the document's `context`, the transcript stays `User:`/`Assistant:`; a wiki sets the line
 `author: "<author>"` in the front matter of every chat file it writes. Sinks without
 `with_author` ignore `author`.
 

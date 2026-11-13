@@ -280,9 +280,9 @@ never an exception, so the run's counts stay; the next run publishes. The pages'
 `maintain_pages = false`, `finish` commits and publishes the chat files only (no state read, no
 page, no derived file, no LLM).
 
-The CLI resolves a wiki `[[sink]]` by its own keys (`repo` required;
-`base_url`/`bank`/`api_key`/`async_sources`/`timeout` refused; the forge keys default to branch
-`main`, `direct_write`, `maintain_pages = true` and `push_attempts = 3`) and, before building it
+`spine.toml` has checked a wiki's keys when it is loaded (`repo` required, only the wiki's
+keys). The CLI resolves a wiki `[[sink]]` (the forge keys default to branch `main`,
+`direct_write`, `maintain_pages = true` and `push_attempts = 3`) and, before building it
 (`cli._prepare_wiki`), checks that `repo` is the top of a git work tree (never a folder inside
 another repo), reads the token and builds the forge (`cli._prepare_wiki_forge`, which
 `spine delete` runs alone), checks for another wiki that the home wiki's repo is the top of a
@@ -405,8 +405,8 @@ without attachments (`id` = the Event's content hash, `content`, `ts`) for the n
 `with_author = true` it only replaces the `context` with `author_context(author, title)`
 (`Conversation between <author> ("User") and an AI assistant: <title>`), the transcript stays
 `User:`/`Assistant:`. A wiki with `with_author = true` sets the line `author: "<author>"` in
-the front matter of every chat file it writes. `with_author` on a provider outside
-`AUTHOR_PROVIDERS` (the radar) is an error (rc 2).
+the front matter of every chat file it writes. `with_author` on another provider (the radar)
+is a config error: only Hindsight and the wiki take the key.
 
 ## Run log
 

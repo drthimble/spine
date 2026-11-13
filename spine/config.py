@@ -24,6 +24,7 @@ class KnowledgeEntry:
 @dataclass(frozen=True)
 class SinkConfig:
     name: str                             # [[sink]] identity; selects the sink via `sync --sink NAME`
+    # Every [[sink]] names its provider; None only for the sink of the flags path.
     provider: str | None = None
     base_url: str | None = None
     bank: str | None = None
@@ -93,7 +94,7 @@ def resolve_routing(tags: tuple[str, ...],
 
 def home_wiki(config: Config) -> SinkConfig | None:
     """The home wiki, your own, the home of the summaries that every other wiki copies: the wiki
-    sink (provider "wiki" in the file) with home = true, else the only wiki sink, else None.
+    sink (provider "wiki") with home = true, else the only wiki sink, else None.
     Among several wiki sinks load_config makes sure exactly one has home = true."""
     wikis = [sink for sink in config.sinks.values() if sink.provider == "wiki"]
     return next((wiki for wiki in wikis if wiki.home), wikis[0] if len(wikis) == 1 else None)
@@ -104,15 +105,6 @@ def home_wiki(config: Config) -> SinkConfig | None:
 # silently fall back to a default.
 _TOP_LEVEL_KEYS = frozenset({"db", "author", "knowledge", "sink", "enrich"})
 _KNOWLEDGE_KEYS = frozenset({"path", "format"})
-_SINK_KEYS = frozenset({"name", "provider", "base_url", "bank", "api_key", "async_sources",
-                        "timeout", "tags", "include_untagged", "approval", "with_author",
-                        "repo", "chat_template", "promote_chats", "promote_days", "dormant_days",
-                        "vocabulary_chats", "merge_overlap", "merge_min_shared",
-                        "review_limit", "page_template", "page_prompt", "split_prompt",
-                        "page_batch_tokens", "split_tokens", "related_limit",
-                        "related_min_shared", "split_excerpt_chars", "forge", "web_url",
-                        "branch", "mode", "token_env", "token_file", "maintain_pages",
-                        "home", "push_attempts"})
 # The wiki's file keys: paths, anchored like `db`, read by the CLI.
 WIKI_PATH_KEYS = ("repo", "chat_template", "page_template", "page_prompt", "split_prompt")
 # The wiki's forge keys and switches, as SinkConfig fields; token_file is a path, anchored like
@@ -136,6 +128,20 @@ _WIKI_RULES = ("promote_chats", "promote_days", "dormant_days", "vocabulary_chat
 PAGE_RULE_KEYS = {"page_batch_tokens": "batch_tokens", "split_tokens": "split_tokens",
                   "related_limit": "related_limit", "related_min_shared": "related_min_shared",
                   "split_excerpt_chars": "split_excerpt_chars"}
+# The keys every [[sink]] takes, whatever its provider.
+_COMMON_SINK_KEYS = frozenset({"name", "provider", "tags", "include_untagged", "approval"})
+# The keys each provider takes beside them. The providers are those of spine.sink.SINK_BUILDERS,
+# which cannot be imported here (spine.sink loads the wiki, which loads spine.enrich.llm, which
+# imports this module); tests/test_config.py holds both equal. with_author belongs to the
+# providers whose builder hands the author on.
+SINK_PROVIDER_KEYS = {
+    "hindsight": frozenset({"base_url", "bank", "api_key", "async_sources", "timeout",
+                            "with_author"}),
+    "radar": frozenset({"base_url", "bank", "api_key", "async_sources", "timeout"}),
+    "wiki": frozenset({*WIKI_PATH_KEYS, *_WIKI_RULES, *PAGE_RULE_KEYS, *WIKI_FORGE_KEYS,
+                       "with_author"}),
+}
+_SINK_KEYS = _COMMON_SINK_KEYS.union(*SINK_PROVIDER_KEYS.values())
 _ENRICH_KEYS = frozenset({"base_url", "model", "areas", "provider", "api_key", "language",
                           "max_input_tokens", "max_output_tokens", "timeout", "extra_body",
                           "prompt", "merge_prompt", "chars_per_token"})
@@ -205,14 +211,12 @@ def _is_branch_name(value: object) -> bool:
 
 def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
     """The forge keys and switches (WIKI_FORGE_KEYS) the [[sink]] table `s` gives, checked; a
-    relative token_file anchored to `config_dir`. Each value is checked on every sink, like the
-    thresholds: home and maintain_pages are booleans, push_attempts an integer of at least 1.
-    How they combine only on a wiki (provider "wiki", or none yet: it may come from a flag):
-    forge and web_url go together, one token source, mode = "pr_only" needs forge, web_url and
-    a token, a key that only a forge uses (branch, mode, token_env, token_file, push_attempts)
-    is an error without one, and the name must name the branch spine/<name>. On any other
-    provider the CLI names the keys instead (`only provider 'wiki' takes …`). Which wiki is the
-    home wiki load_config checks across the sinks."""
+    relative token_file anchored to `config_dir`. Only a wiki takes them (_parse_sink has refused
+    them on any other provider). Each value: home and maintain_pages are booleans, push_attempts
+    an integer of at least 1. How they combine: forge and web_url go together, one token source,
+    mode = "pr_only" needs forge, web_url and a token, a key that only a forge uses (branch,
+    mode, token_env, token_file, push_attempts) is an error without one, and the name must name
+    the branch spine/<name>. Which wiki is the home wiki load_config checks across the sinks."""
     def fail(message: str):
         raise ConfigError(f"[[sink]] {name!r}: {message}")
 
@@ -249,8 +253,6 @@ def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
     if "push_attempts" in s and (isinstance(attempts, bool) or not isinstance(attempts, int)
                                  or attempts < 1):
         fail("push_attempts must be a positive integer")
-    if s.get("provider") not in (None, "wiki"):
-        return values
     if ("forge" in s) != ("web_url" in s):
         fail("forge and web_url go together")
     if "token_env" in s and "token_file" in s:
@@ -270,15 +272,31 @@ def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
 
 def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     """Validate one [[sink]] table into a SinkConfig. `i` is its 1-based position (for errors
-    before a name is known). Required: a non-empty string `name`. Everything else is optional
-    here — the CLI resolves provider/base_url/bank (from flags or this table) when it runs, and
-    checks which keys the provider takes. A relative path of WIKI_PATH_KEYS (`repo`, the
-    templates, the prompts) and `token_file` is anchored to `config_dir` (~ expanded, absolute
-    kept), like the [enrich] files. The forge keys are checked by _parse_forge."""
+    before a name is known). In this order: a non-empty string `name`; no key outside
+    _SINK_KEYS; a `provider` of SINK_PROVIDER_KEYS; no key that provider does not take (beside
+    the common ones); `repo` on a wiki; `base_url`, `bank` and `api_key`, where given, non-empty
+    strings. base_url and bank may stay open here: a flag can give them, and the CLI names what
+    is still missing when it runs. A relative path of WIKI_PATH_KEYS (`repo`, the templates, the
+    prompts) and `token_file` is anchored to `config_dir` (~ expanded, absolute kept), like the
+    [enrich] files. The forge keys are checked by _parse_forge."""
     name = s.get("name")
     if not isinstance(name, str) or not name.strip():
         raise ConfigError(f"[[sink]] #{i} needs a non-empty string `name`")
     _reject_unknown_keys(s, _SINK_KEYS, f"[[sink]] {name!r}: unknown key(s)")
+    providers = ", ".join(sorted(SINK_PROVIDER_KEYS))
+    if "provider" not in s:
+        raise ConfigError(f"[[sink]] {name!r} needs a provider; valid: {providers}")
+    provider = s["provider"]
+    if not isinstance(provider, str) or provider not in SINK_PROVIDER_KEYS:
+        raise ConfigError(f"[[sink]] {name!r}: unknown provider {provider!r}; valid: {providers}")
+    _reject_unknown_keys(s, _COMMON_SINK_KEYS | SINK_PROVIDER_KEYS[provider],
+                         f"[[sink]] {name!r}: not taken by provider {provider!r}")
+    if provider == "wiki" and "repo" not in s:
+        raise ConfigError(f"[[sink]] {name!r}: provider 'wiki' needs repo")
+    for key in ("base_url", "bank", "api_key"):
+        v = s.get(key)
+        if key in s and (not isinstance(v, str) or not v.strip()):
+            raise ConfigError(f"[[sink]] {name!r}: {key} must be a non-empty string")
     async_sources = s.get("async_sources", [])
     if not isinstance(async_sources, list) or not all(isinstance(x, str) for x in async_sources):
         raise ConfigError(f"[[sink]] {name!r}: async_sources must be a list of source names")
@@ -313,7 +331,7 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     wiki_rules = _parse_wiki_rules(name, s)
     page_rules = _parse_page_rules(name, s)
     forge = _parse_forge(name, s, config_dir)
-    return SinkConfig(name=name, provider=s.get("provider"), base_url=s.get("base_url"),
+    return SinkConfig(name=name, provider=provider, base_url=s.get("base_url"),
                       bank=s.get("bank"), api_key=s.get("api_key"),
                       async_sources=tuple(async_sources),
                       timeout=float(timeout) if timeout is not None else None,
@@ -367,9 +385,8 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
 
 
 def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
-    """The checks across the wiki sinks, in this order; only those with provider "wiki" in the
-    file count (a provider from a flag is the CLI's). Each wiki has a repo of its own (compared
-    resolved; a missing repo, or one that does not resolve, is the CLI's to name), and a forge
+    """The checks across the wiki sinks (provider "wiki"), in this order. Each wiki has a repo of
+    its own (compared resolved; a repo that does not resolve is the CLI's to name), and a forge
     branch of its own: two with the same web_url (as given; parse_web_url takes it as it stands)
     and the same branch ("main" when absent) would be two clones of one branch pushing
     competing commits and copying between themselves. The same forge repo on another branch is
@@ -383,8 +400,6 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
     # on one repo would share them.
     on_repo: dict[Path, SinkConfig] = {}
     for wiki in wikis:
-        if wiki.repo is None:
-            continue
         try:
             resolved = Path(wiki.repo).resolve()
         except (OSError, RuntimeError, ValueError):   # a NUL, a symlink loop: the CLI names it
@@ -440,6 +455,8 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
 def load_config(path) -> Config:
     """Parse + validate a spine.toml. Raises ConfigError on a missing file, malformed TOML,
     an unknown key in any table, an incomplete [[knowledge]] entry, an unknown format, a
+    [[sink]] without a provider or with an unknown one, a [[sink]] key its provider does not
+    take, a wiki without repo, a base_url, bank or api_key that is no non-empty string, a
     mistyped [[sink]] key, a sink with approval = "manual" sharing its provider + bank, two wiki
     sinks on one repo or one forge branch, several wiki sinks without exactly one home = true,
     home = false on the only wiki sink, a chat_template on another wiki than the home wiki,
@@ -502,9 +519,8 @@ def load_config(path) -> Config:
     # Two auto sinks sharing a bank only get a warning at sync time.
     first_on: dict[tuple[str, str], SinkConfig] = {}
     for sink in sinks.values():
-        if not (isinstance(sink.provider, str) and sink.provider
-                and isinstance(sink.bank, str) and sink.bank):
-            continue                                 # resolved from flags at run time
+        if sink.bank is None:
+            continue                                 # a bank from --bank at run time
         earlier = first_on.setdefault((sink.provider, sink.bank), sink)
         if earlier is not sink and "manual" in (earlier.approval, sink.approval):
             raise ConfigError(f'[[sink]] {sink.name!r}: same provider and bank as '

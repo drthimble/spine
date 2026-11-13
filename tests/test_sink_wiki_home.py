@@ -14,7 +14,7 @@ from spine.enrich.llm import FakeChatClient
 from spine.enrich.store import EnrichStore
 from spine.ingest import ingest_path
 from spine.log import EventLog
-from spine.sink import AUTHOR_PROVIDERS, SINK_BUILDERS
+from spine.sink import SINK_BUILDERS
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent
 from spine.sink.runner import SinkRunner
@@ -272,7 +272,6 @@ def test_a_copy_lands_under_a_longer_name_when_taken(wikis):
 
 def test_the_builder_hands_home_and_author_to_the_wiki(wikis):
     """The CLI sets `wiki_home` and `author` on args (_WIKI_PREPARED); a wiki takes with_author."""
-    assert "wiki" in AUTHOR_PROVIDERS
     doc = wikis.chat("ai/x")
 
     def build(**kw):

@@ -38,12 +38,13 @@ path   = "knowledge/hermes"               # Hermes session_export_*.jsonl (one s
 format = "hermes"
 
 # Memory sink(s) — the brain(s) to project into. Declare one or more [[sink]] tables, each
-# with a unique `name`. `sync`/`run` fan out to EVERY sink by default (each keeps its own sync
-# cursor, retry set, and tags filter); pass `--sink NAME` to target just one. When more than one
-# sink is defined, the field/routing override flags (--provider/--bank/--base-url/--api-key/
-# --timeout/--tags/--include-untagged) require --sink NAME (they patch one sink, not all). With
-# NO [[sink]] at all, a single sink is taken entirely from those flags (handy for one-off `sync`
-# without a config file).
+# with a unique `name`; every [[sink]] names its `provider` and takes only that provider's keys.
+# `sync`/`run` fan out to EVERY sink by default (each keeps its own sync cursor, retry set, and
+# tags filter); pass `--sink NAME` to target just one. When more than one sink is defined, the
+# field/routing override flags (--bank/--base-url/--api-key/--timeout/--tags/--include-untagged)
+# require --sink NAME (they patch one sink, not all). Without any [[sink]], a single sink is
+# taken entirely from --provider and those flags (handy for one-off `sync` without a config
+# file); --provider only applies then.
 [[sink]]
 name     = "main"
 provider = "hindsight"
@@ -102,7 +103,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # the bank would get), `spine approve ID… --sink team` lets the next sync deliver them, and
 # `spine reject ID… --sink team` keeps them out and removes them from this bank. Approvals are not
 # part of `spine export`. `with_author = true` needs the top-level `author` above and works with
-# provider = "hindsight" and provider = "wiki" only (anywhere else it is an error).
+# provider = "hindsight" and provider = "wiki" only (anywhere else it is a config error).
 # [[sink]]
 # name        = "team"
 # provider    = "hindsight"

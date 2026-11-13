@@ -34,19 +34,23 @@ python -m spine enrich          # the chat files are made from the enrichments
 python -m spine sync --sink wiki
 ```
 
-- `repo` must be the top of a git work tree. A folder inside another repo (the pipeline's
-  checkout, a dotfiles repo in your home) is refused — the commit would land in that repo: `sync`
-  prints `sink 'wiki': wiki repo … is not the top of a git work tree (it lies inside …)`, skips
-  the wiki (rc 2) and still runs the other sinks. The same for a repo that does not exist.
+- `repo` is required: without it, loading `spine.toml` fails (`[[sink]] 'wiki': provider 'wiki'
+  needs repo`, rc 2). It must be the top of a git work tree. A folder inside another repo (the
+  pipeline's checkout, a dotfiles repo in your home) is refused — the commit would land in that
+  repo: `sync` prints `sink 'wiki': wiki repo … is not the top of a git work tree (it lies inside
+  …)`, skips the wiki (rc 2) and still runs the other sinks. The same for a repo that does not
+  exist.
 - The wiki takes `repo`, the templates and prompts (`chat_template`, `page_template`,
   `page_prompt`, `split_prompt`), the thresholds, the forge keys (`forge`, `web_url`, `branch`,
   `mode`, `token_env`, `token_file`, `push_attempts`), the switches `approval`,
-  `maintain_pages`, `home` and `with_author` and, like every sink, a `tags` filter; `base_url`,
-  `bank`, `api_key`, `async_sources` and `timeout` are an error for it (`… not used by provider
-  'wiki'`), and the wiki keys are an error on any other sink (`only provider 'wiki' takes …`;
-  `with_author` works for Hindsight too). `approval` and `maintain_pages` are switches of every
-  wiki, see [Approval and maintain_pages](#approval-and-maintain_pages); several wiki sinks,
-  one of them the home wiki (`home`), see [Several wikis](#several-wikis).
+  `maintain_pages`, `home` and `with_author` and, like every sink, a `tags` filter. Any other key
+  is an error when `spine.toml` is loaded (`[[sink]] 'wiki': not taken by provider 'wiki': bank;
+  valid: …`), and so is a wiki key on another provider (`[[sink]] 'main': not taken by provider
+  'hindsight': repo; valid: …`; `with_author` works for Hindsight too). `--base-url`, `--bank`,
+  `--api-key` and `--timeout` at a wiki are an error of the sink (`sink 'wiki': provider 'wiki'
+  does not take --bank`, rc 2). `approval` and `maintain_pages` are switches of every wiki, see
+  [Approval and maintain_pages](#approval-and-maintain_pages); several wiki sinks, one of them
+  the home wiki (`home`), see [Several wikis](#several-wikis).
 - Without `[enrich]` (the non-LLM mode) `sync` skips the wiki with `sink 'wiki': needs summary,
   topics from the enrichment but no [enrich] is configured (non-LLM mode)`, rc 2. With it, a
   chat gets its file once its enrichment is current, like any sink that waits for the
@@ -472,10 +476,11 @@ runs wrote is what the next `spine enrich` sees; an edit to a `topics.toml` coun
 `spine run --enrich` enriches before its sync pulls. Without a wiki sink there is no vocabulary
 (`(none yet)`).
 
-A home wiki without `repo`, with a repo that is missing or not the top of a git work tree, an
-invalid `topics.toml`, or a broken `_meta/mapping.toml` (which stops that wiki's `finish` too)
-stops `spine enrich` and `--enrich` with rc 2 before anything is read in or sent to the LLM, the
-message naming the sink (`enrich: sink 'wiki': …`). Another wiki that cannot be read for one of
+A home wiki with a repo that is missing or not the top of a git work tree, an invalid
+`topics.toml`, or a broken `_meta/mapping.toml` (which stops that wiki's `finish` too) stops
+`spine enrich` and `--enrich` with rc 2 before anything is read in or sent to the LLM, the
+message naming the sink (`enrich: sink 'wiki': …`; a wiki without `repo` is refused earlier,
+when `spine.toml` is loaded). Another wiki that cannot be read for one of
 these reasons — say a colleague's typo in the shared wiki's `topics.toml` — only loses its
 vocabulary: ``WARNING: enrich: sink 'team-ada': <reason>; enriching without its topics``, the
 enrichment goes on with the vocabularies of the other wikis, reading in and the sync go on too,

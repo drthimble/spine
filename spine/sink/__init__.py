@@ -38,8 +38,9 @@ def _build_wiki(args):
                     **prepared)
 
 
-# Provider registry (analog of normalizer.NORMALIZERS). Maps a --provider name to a
-# builder that constructs a Sink from CLI args. Add new providers here + their CLI args.
+# Provider registry (analog of normalizer.NORMALIZERS). Maps a provider name (a [[sink]]'s
+# `provider`, or --provider) to a builder that constructs a Sink from CLI args. Add new providers
+# here + the keys they take in spine.config.SINK_PROVIDER_KEYS.
 SINK_BUILDERS = {
     "hindsight": lambda args: HindsightSink(args.base_url, args.bank, api_key=args.api_key,
                                             timeout=args.timeout,
@@ -49,8 +50,4 @@ SINK_BUILDERS = {
     "wiki": _build_wiki,
 }
 
-# The providers whose builder hands the instance's author to the sink (`with_author = true`);
-# the CLI refuses `with_author` on any other provider rather than send the documents nameless.
-AUTHOR_PROVIDERS = frozenset({"hindsight", "wiki"})
-
-__all__ = ["AUTHOR_PROVIDERS", "SINK_BUILDERS", "CursorStore", "SinkDocument", "SinkRunner"]
+__all__ = ["SINK_BUILDERS", "CursorStore", "SinkDocument", "SinkRunner"]

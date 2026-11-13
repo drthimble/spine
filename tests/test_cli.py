@@ -1308,29 +1308,6 @@ approval = "manual"
     assert set(by_name["team"].docs) == {doc}
 
 
-def test_cli_with_author_on_a_radar_sink_is_an_error(tmp_path, capsys):
-    """Review Focus 5: a sink whose provider cannot carry the author fails loud (rc 2) instead of
-    syncing the chats without the name. The resolved provider counts, so --provider too."""
-    db = tmp_path / "r.db"
-    head = f'db = "{db}"\nauthor = "Ada Example"\n'
-    radar = _toml(tmp_path, head + '[[sink]]\nname = "news"\nprovider = "radar"\n'
-                                   'base_url = "http://x"\nbank = "radar"\nwith_author = true\n')
-    capsys.readouterr()
-    assert main(["sync", "--config", str(radar)]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sync: sink 'news': with_author is only supported by provider(s): hindsight, wiki"]
-    (r,) = _runs(db)
-    assert r.details["sinks"]["news"] == {
-        "error": "sync: sink 'news': with_author is only supported by provider(s): hindsight, wiki"}
-
-    team = _toml(tmp_path, head + '[[sink]]\nname = "team"\n'
-                                  'base_url = "http://x"\nbank = "team"\nwith_author = true\n',
-                 name="team.toml")
-    assert main(["sync", "--config", str(team), "--provider", "radar"]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sync: sink 'team': with_author is only supported by provider(s): hindsight, wiki"]
-
-
 def test_cli_with_author_hands_the_instance_author_to_the_builder(tmp_path, monkeypatch):
     """`author` reaches only the with_author sink; the sink after it gets None, not a leftover.
     The real hindsight builder turns it into the author context."""
@@ -1534,15 +1511,15 @@ def test_cli_fan_out_sync_records_an_unresolvable_sink_and_counts_the_other(tmp_
     cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + """
 [[sink]]
 name = "broken"
-provider = "bogus"
-base_url = "http://x"
+provider = "hindsight"
 bank = "other"
 """, name="fanout.toml")
     assert main(["sync", "--config", str(cfg)]) == 2
     (r,) = _runs(db)
     assert set(r.details) == {"sinks"}                     # no top-level error: per sink only
     assert r.details["sinks"]["broken"] == {
-        "error": "sync: unknown sink provider 'bogus'; valid: hindsight, radar, wiki"}
+        "error": "sync: missing required sink config: base-url (set [[sink]] in spine.toml or "
+                 "pass --base-url)"}
     assert set(r.details["sinks"]["main"]) == _SINK_COUNTS
     assert r.details["sinks"]["main"]["n_items"] == 1
 
@@ -1714,12 +1691,104 @@ def test_cli_ingest_errors_are_recorded(tmp_path, monkeypatch):
     assert (r.details["enrich"]["n_failed"], r.details["ingest"]["n_new"]) == (1, 4)
 
 
+# --- every [[sink]] names its provider -----------------------------------------------------------
+
+_ONLY_WITHOUT_A_SINK = ("--provider applies only without a [[sink]] in spine.toml (every [[sink]] "
+                        "names its provider)")
+
+
+def test_cli_provider_flag_only_without_a_sink_table(tmp_path, monkeypatch, capsys):
+    """Review Focus 3: next to a [[sink]], --provider is an error (rc 2) before any sink is
+    built, even when it repeats the configured provider, and before --sink or the fan-out gate
+    has a say; `run` says so before it reads anything in or enriches. Without a [[sink]] it names
+    the provider of the sync from flags alone, never a wiki (which needs its repo)."""
+    from spine import cli
+    from spine.enrich.llm import FakeChatClient
+    from spine.log import EventLog
+    from spine.sink.base import FakeSink
+    db = tmp_path / "k.db"
+    built, llms = [], []
+    monkeypatch.setattr(cli, "_build_sink",
+                        lambda args: built.append(args.sink_name) or FakeSink(args.bank))
+    monkeypatch.setattr(cli, "_build_llm_client",
+                        lambda cfg: llms.append(cfg) or FakeChatClient([]))
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK)
+    two = _toml(tmp_path, f'db = "{db}"\n' + _TWO_SINKS, name="two.toml")
+    for config, flag, argv in ((cfg, "hindsight", []), (cfg, "radar", []),
+                               (two, "hindsight", []), (two, "hindsight", ["--sink", "a"])):
+        capsys.readouterr()
+        assert main(["sync", "--config", str(config), *argv, "--provider", flag]) == 2
+        assert capsys.readouterr().out.splitlines() == [f"sync: {_ONLY_WITHOUT_A_SINK}"]
+        assert _runs(db)[0].details == {"error": f"sync: {_ONLY_WITHOUT_A_SINK}"}
+
+    cfg = _toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
+                          + _ONE_SINK + _enrich_block(tmp_path), name="run.toml")
+    assert main(["run", "--enrich", "--config", str(cfg), "--provider", "hindsight"]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"run: {_ONLY_WITHOUT_A_SINK}"]
+    r = _runs(db)[0]
+    assert (r.command, r.details) == ("run", {"error": f"run: {_ONLY_WITHOUT_A_SINK}"})
+    log = EventLog(db)
+    assert log.stats()["count"] == 0                       # nothing read in
+    log.close()
+    assert built == [] and llms == []                      # no sink built, no LLM client
+
+    (tmp_path / "empty").mkdir()
+    monkeypatch.chdir(tmp_path / "empty")                  # no ./spine.toml: the flags alone
+    assert main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
+                 "--base-url", "http://x"]) == 0
+    assert built == ["(flags)"]
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc:
+        main(["sync", "--db", str(db), "--provider", "wiki"])
+    assert exc.value.code == 2
+    assert "invalid choice: 'wiki'" in capsys.readouterr().err
+
+
+def test_cli_a_flag_still_fills_what_the_sink_leaves_open(tmp_path, monkeypatch, capsys):
+    """Review Focus 5: base_url and bank may still come from a flag. A [[sink]] without its bank
+    names it as missing, and --bank completes it."""
+    from spine import cli
+    from spine.sink.base import FakeSink
+    db = _ingest_one(tmp_path)
+    built = []
+    monkeypatch.setattr(cli, "_build_sink",
+                        lambda args: built.append(FakeSink(args.bank)) or built[-1])
+    cfg = _toml(tmp_path, f'db = "{db}"\n[[sink]]\nname = "main"\nprovider = "hindsight"\n'
+                          f'base_url = "http://x"\n')
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sync: missing required sink config: bank (set [[sink]] in spine.toml or pass --bank)"]
+    assert built == []
+    assert main(["sync", "--config", str(cfg), "--bank", "k"]) == 0
+    (sink,) = built
+    assert sink.namespace == "k" and sink.calls == 1
+
+
+@pytest.mark.parametrize("argv", [["stats"], ["docs"], ["sync"]])
+def test_cli_a_sink_config_error_stops_every_command(tmp_path, capsys, argv):
+    """A [[sink]] without a provider, or with a key its provider does not take, is an error of
+    spine.toml: every command stops with it (rc 2), also one that never reaches a sink."""
+    db = tmp_path / "k.db"
+    cfg = _toml(tmp_path, f'db = "{db}"\n[[sink]]\nname = "main"\nbase_url = "http://x"\n'
+                          f'bank = "k"\n')
+    capsys.readouterr()
+    assert main([*argv, "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "config error: [[sink]] 'main' needs a provider; valid: hindsight, radar, wiki"]
+    cfg = _toml(tmp_path, f'db = "{db}"\nauthor = "Ada Example"\n[[sink]]\nname = "news"\n'
+                          f'provider = "radar"\nbase_url = "http://x"\nbank = "radar"\n'
+                          f'with_author = true\n', name="radar.toml")
+    assert main([*argv, "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "config error: [[sink]] 'news': not taken by provider 'radar': with_author; valid: "
+        "api_key, approval, async_sources, bank, base_url, include_untagged, name, provider, "
+        "tags, timeout"]
+
+
 # --- the wiki sink -----------------------------------------------------------------------------
 
 _needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
-
-# _ONE_SINK without its provider, which a flag gives.
-_OPEN_SINK = '[[sink]]\nname = "main"\nbase_url = "http://x"\nbank = "knowledge"\n'
 
 _WIKI = """
 [[sink]]
@@ -2192,74 +2261,26 @@ def test_cli_wiki_repo_inside_another_repo_skips_only_the_wiki(tmp_path, capsys)
     assert git(outer, "status", "--porcelain").stdout == ""
 
 
-def test_cli_wiki_with_bank_or_hindsight_with_repo_is_an_error(tmp_path, capsys):
-    """The required and the allowed keys depend on the provider: a wiki needs repo and takes no
-    base_url, bank, api_key, async_sources or timeout (from its [[sink]] or a flag); repo,
-    chat_template and the thresholds only apply to a wiki. The resolved provider counts."""
-    db = tmp_path / "k.db"
-
-    def sync(sinks_toml: str, *flags: str) -> list[str]:
-        cfg = _toml(tmp_path, f'db = "{db}"\n' + sinks_toml)
-        assert main(["sync", "--config", str(cfg), *flags]) == 2
-        return capsys.readouterr().out.splitlines()
-
-    assert sync(_WIKI + 'bank = "knowledge"\n') == [
-        "sync: sink 'wiki': bank not used by provider 'wiki'"]
-    assert sync(_WIKI + 'base_url = "http://x"\napi_key = "tok"\n'
-                        'async_sources = ["claude-code"]\ntimeout = 60\n') == [
-        "sync: sink 'wiki': base_url, api_key, async_sources, timeout not used by provider "
-        "'wiki'"]
-    assert sync(_WIKI, "--timeout", "60") == [
-        "sync: sink 'wiki': timeout not used by provider 'wiki'"]
-    assert sync(_WIKI, "--bank", "k", "--base-url", "http://x") == [
-        "sync: sink 'wiki': base_url, bank not used by provider 'wiki'"]
-    assert sync(_WIKI.replace('repo = "wiki"\n', "")) == [
-        "sync: sink 'wiki': provider 'wiki' needs repo (set it in [[sink]])"]
-    assert sync(_OPEN_SINK, "--provider", "wiki") == [  # a wiki is declared in spine.toml
-        "sync: sink 'main': a wiki is declared in spine.toml; give it provider = \"wiki\" there "
-        "instead of --provider wiki"]
-    assert sync("", "--provider", "wiki") == [          # no [[sink]]: everything from flags
-        "sync: sink '(flags)': provider 'wiki' needs repo (set it in [[sink]])"]
-
-    assert sync(_ONE_SINK + 'repo = "wiki"\n') == [
-        "sync: sink 'main': only provider 'wiki' takes repo"]
-    assert sync(_ONE_SINK + 'chat_template = "chat.md"\npromote_chats = 2\n'
-                            'merge_overlap = 0.5\n') == [
-        "sync: sink 'main': only provider 'wiki' takes chat_template, promote_chats, "
-        "merge_overlap"]
-    assert sync(_OPEN_SINK + 'repo = "wiki"\n', "--provider", "radar") == [
-        "sync: sink 'main': only provider 'wiki' takes repo"]
-    # The other providers keep their required fields and messages.
-    assert sync('[[sink]]\nname = "main"\nrepo = "wiki"\n', "--provider", "hindsight") == [
-        "sync: missing required sink config: base-url, bank (set [[sink]] in spine.toml or "
-        "pass --base-url)"]
-
-
 @_needs_git
-def test_cli_provider_flag_never_contradicts_the_config(tmp_path, capsys):
-    """--provider fills a provider the [[sink]] leaves open, or repeats the configured one; one
-    that contradicts it is an error (rc 2, no traceback), not an override: the config checked
-    the sink's keys against its own provider (a hindsight sink may carry wiki keys, which the
-    CLI names, while a wiki's forge keys are checked as they combine)."""
-    from tests.wiki_helpers import init_repo
+def test_cli_override_flag_the_provider_does_not_take_is_an_error(tmp_path, capsys):
+    """Review Focus 2: an override flag patches the [[sink]] it targets only with a key its
+    provider takes. --base-url, --bank, --api-key or --timeout at a wiki is an error of that
+    sink (rc 2), before anything is written; the flags are named in the order of the CLI."""
+    from tests.wiki_helpers import commits, init_repo
     db = tmp_path / "k.db"
-    init_repo(tmp_path / "wiki")
-    hindsight = '[[sink]]\nname = "main"\nprovider = "hindsight"\n'
-    for keys, flag in (('repo = "wiki"\nmode = "pr_only"\n', "wiki"),
-                       ('repo = "wiki"\nforge = "forgejo"\n', "wiki"),
-                       ('base_url = "http://x"\nbank = "k"\n', "radar")):
-        cfg = _toml(tmp_path, f'db = "{db}"\n' + hindsight + keys)
-        assert main(["sync", "--config", str(cfg), "--provider", flag]) == 2
-        error = (f"sync: sink 'main' has provider 'hindsight' in spine.toml; --provider "
-                 f"{flag!r} contradicts it")
-        assert capsys.readouterr().out.splitlines() == [error]
-        assert _runs(db)[0].details["sinks"]["main"] == {"error": error}
-    # The configured provider repeated is no contradiction: the sink resolves as configured.
-    cfg = _toml(tmp_path, f'db = "{db}"\n' + hindsight + 'repo = "wiki"\n')
-    assert main(["sync", "--config", str(cfg), "--provider", "hindsight"]) == 2
+    repo = init_repo(tmp_path / "wiki")
+    before = commits(repo)
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _WIKI)
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg), "--bank", "k", "--base-url", "http://x"]) == 2
+    error = "sink 'wiki': provider 'wiki' does not take --base-url, --bank"
+    assert capsys.readouterr().out.splitlines() == [error]
+    assert _runs(db)[0].details == {"sinks": {"wiki": {"error": error}}}
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _WIKI + _ONE_SINK, name="two.toml")
+    assert main(["sync", "--config", str(cfg), "--sink", "wiki", "--timeout", "60"]) == 2
     assert capsys.readouterr().out.splitlines() == [
-        "sync: missing required sink config: base-url, bank (set [[sink]] in spine.toml or "
-        "pass --base-url)"]
+        "sink 'wiki': provider 'wiki' does not take --timeout"]
+    assert commits(repo) == before and [p.name for p in repo.iterdir()] == [".git"]
 
 
 @_needs_git
@@ -2376,19 +2397,6 @@ def test_cli_bad_page_template_or_prompt_skips_the_wiki(tmp_path, monkeypatch, c
     page_call, split_call = llm.clients[-1].calls
     assert page_call[0][0]["content"] == "My prompt, in German.\n"
     assert split_call[0][0]["content"] == "My split.\n"
-
-
-def test_cli_page_keys_on_another_provider_are_an_error(tmp_path, capsys):
-    """The page keys apply to a wiki only, like the other wiki keys; the message names them as
-    written in the config."""
-    db = tmp_path / "k.db"
-    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK
-                          + 'page_template = "page.md"\nsplit_prompt = "s.md"\n'
-                            'page_batch_tokens = 1000\nsplit_excerpt_chars = 100\n')
-    assert main(["sync", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sync: sink 'main': only provider 'wiki' takes page_template, split_prompt, "
-        "page_batch_tokens, split_excerpt_chars"]
 
 
 def test_cli_delete_preview_names_a_sink_that_cannot_delete(tmp_path, monkeypatch, capsys):
@@ -2871,42 +2879,6 @@ def test_cli_reject_says_removed_when_only_the_publish_failed(tmp_path, monkeypa
     assert w.remote() == w.head() and path not in w.remote_files()
 
 
-def test_non_wiki_sinks_are_not_flagged_by_the_new_defaults(tmp_path, monkeypatch, capsys):
-    """The forge keys are None when absent, so a sink of another provider resolves as before;
-    given there, they are an error like the other wiki keys, named as in the config."""
-    from spine import cli
-    from spine.sink.base import FakeSink
-    db = tmp_path / "k.db"
-    monkeypatch.setattr(cli, "_build_sink", lambda args: FakeSink())
-    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK)
-    assert main(["sync", "--config", str(cfg)]) == 0
-    assert "only provider" not in capsys.readouterr().out
-    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + _FORGE_KEYS
-                          + 'branch = "trunk"\nmode = "pr_only"\nmaintain_pages = false\n')
-    assert main(["sync", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sync: sink 'main': only provider 'wiki' takes forge, web_url, branch, mode, token_env, "
-        "maintain_pages"]
-    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + "maintain_pages = true\n")
-    assert main(["sync", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sync: sink 'main': only provider 'wiki' takes maintain_pages"]
-    # Keys a forge combines are named here too, never asked for (the config leaves them to
-    # the CLI on another provider).
-    for keys, named in (('branch = "x"\n', "branch"), ('token_env = "T"\n', "token_env"),
-                        ('mode = "pr_only"\n', "mode"), ('forge = "forgejo"\n', "forge"),
-                        ('token_env = "T"\ntoken_file = "t"\n', "token_env, token_file")):
-        cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + keys)
-        assert main(["sync", "--config", str(cfg)]) == 2
-        assert capsys.readouterr().out.splitlines() == [
-            f"sync: sink 'main': only provider 'wiki' takes {named}"]
-    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK.replace('"main"', '"my bank"')
-                          + _FORGE_KEYS)
-    assert main(["sync", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sync: sink 'my bank': only provider 'wiki' takes forge, web_url, token_env"]
-
-
 def test_print_finish_shows_what_publish_returned(capsys):
     """`updated` is never printed and an empty pull_request is left out; the NOTE needs a pull
     request and a fallback (not pr_only), so a fallback with nothing to publish prints none;
@@ -3306,7 +3278,7 @@ def test_delete_removes_the_chat_file_from_every_wiki(tmp_path, monkeypatch, cap
 @_needs_git
 def test_delete_does_not_need_the_home_repo(tmp_path, monkeypatch, capsys):
     """Deleting never reads the home wiki: `spine delete --sink team` works while the home
-    wiki's repo is gone, or the home wiki has no repo at all."""
+    wiki's repo is gone."""
     db, doc, own, team, cfg = _two_wikis(tmp_path)
     assert main(["sync", "--config", str(cfg)]) == 0
     shutil.rmtree(own)
@@ -3315,77 +3287,21 @@ def test_delete_does_not_need_the_home_repo(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out.splitlines()[-2:] == [
         "  team: deleted", "not touched: own — re-run without --sink to delete there too"]
     assert _chat_files(team) == {} and _log_state(db, doc) == (0, True)
-    cfg = _wikis_toml(tmp_path, db, _OWN.replace('repo = "own"\n', ""), _TEAM, name="b.toml")
-    assert main(["delete", doc, "--yes", "--sink", "team", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == "  team: deleted"
-
-
-def test_home_and_push_attempts_only_for_wiki(tmp_path, capsys):
-    """home and push_attempts are wiki keys: on another provider (in the file or from
-    --provider) the CLI names them, rc 2."""
-    db = tmp_path / "k.db"
-    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + "home = true\npush_attempts = 2\n")
-    assert main(["sync", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sync: sink 'main': only provider 'wiki' takes home, push_attempts"]
-    cfg = _toml(tmp_path, f'db = "{db}"\n' + _OPEN_SINK + "home = false\n")
-    assert main(["sync", "--config", str(cfg), "--provider", "radar"]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sync: sink 'main': only provider 'wiki' takes home"]
-
-
-@_needs_git
-def test_provider_flag_cannot_add_a_second_wiki(tmp_path, monkeypatch, capsys):
-    """--provider wiki never makes a [[sink]] of spine.toml a wiki (it would escape every check
-    across the wikis), whether spine.toml has a wiki or not: rc 2. Other providers still fill an
-    open provider, and without any [[sink]] the flags alone still name what is missing."""
-    from spine import cli
-    from spine.sink.base import FakeSink
-    from tests.wiki_helpers import init_repo
-    db = tmp_path / "k.db"
-    init_repo(tmp_path / "own")
-    error = ("sync: sink 'main': a wiki is declared in spine.toml; give it provider = \"wiki\" "
-             "there instead of --provider wiki")
-    open_wiki = '[[sink]]\nname = "main"\nrepo = "team"\n'
-    for sinks, argv in ((_OPEN_SINK, []), (open_wiki, []), (_OWN + open_wiki, ["--sink", "main"])):
-        cfg = _toml(tmp_path, f'db = "{db}"\n' + sinks)
-        capsys.readouterr()
-        assert main(["sync", "--config", str(cfg), *argv, "--provider", "wiki"]) == 2
-        assert capsys.readouterr().out.splitlines() == [error]
-        assert _runs(db)[0].details["sinks"]["main"] == {"error": error}
-    cfg = _toml(tmp_path, f'db = "{db}"\n')
-    assert main(["sync", "--config", str(cfg), "--provider", "wiki"]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sync: sink '(flags)': provider 'wiki' needs repo (set it in [[sink]])"]
-    monkeypatch.setattr(cli, "_build_sink", lambda args: FakeSink())
-    cfg = _toml(tmp_path, f'db = "{db}"\n' + _OPEN_SINK)
-    assert main(["sync", "--config", str(cfg), "--provider", "hindsight"]) == 0
 
 
 @_needs_git
 def test_a_broken_or_missing_home_repo_names_the_home(tmp_path, monkeypatch, capsys):
-    """Another wiki needs the home wiki's working copy. A home wiki without a repo is its own
-    `needs repo` message, also at the other wiki; a repo check_repo refuses is `sink '<wiki>':
-    the home wiki '<home>': <reason>`. rc 2 and never a traceback, before anything is written,
-    in sync as in `spine wiki` and the approval commands of the other wiki."""
+    """Another wiki needs the home wiki's working copy: a repo check_repo refuses is
+    `sink '<wiki>': the home wiki '<home>': <reason>`. rc 2 and never a traceback, before
+    anything is written, in sync as in `spine wiki` and the approval commands of the other
+    wiki."""
     from tests.wiki_helpers import commits, init_repo
     db, doc = _wiki_ssot(tmp_path)
     team = init_repo(tmp_path / "team")
     own = tmp_path / "own"
     _LLM(monkeypatch)
-    cfg = _wikis_toml(tmp_path, db, _OWN.replace('repo = "own"\n', ""),
-                      _TEAM + 'approval = "manual"\n')
-    needs = "{}: sink 'own': provider 'wiki' needs repo (set it in [[sink]])"
+    cfg = _wikis_toml(tmp_path, db, _OWN, _TEAM + 'approval = "manual"\n')
     capsys.readouterr()
-    assert main(["sync", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "--- sink: own ---", needs.format("sync"), "--- sink: team ---", needs.format("sync")]
-    assert _runs(db)[0].details["sinks"]["team"] == {"error": needs.format("sync")}
-    for argv in (["wiki", "relabel", "--sink", "team"], ["approvals", "--sink", "team"]):
-        assert main([*argv, "--config", str(cfg)]) == 2
-        assert capsys.readouterr().out.splitlines() == [needs.format(argv[0])]
-
-    cfg = _wikis_toml(tmp_path, db, _OWN, _TEAM, name="b.toml")
     for make, reason in ((False, f"wiki repo {own} does not exist (git init or clone it first)"),
                          (True, f"wiki repo {own} is not a git work tree (git init or clone it "
                                 f"first)")):
@@ -3395,7 +3311,8 @@ def test_a_broken_or_missing_home_repo_names_the_home(tmp_path, monkeypatch, cap
         assert capsys.readouterr().out.splitlines() == [
             "--- sink: own ---", f"sink 'own': {reason}",
             "--- sink: team ---", f"sink 'team': the home wiki 'own': {reason}"]
-        assert main(["wiki", "relabel", "--sink", "team", "--config", str(cfg)]) == 2
-        assert capsys.readouterr().out.splitlines() == [
-            f"sink 'team': the home wiki 'own': {reason}"]
+        for argv in (["wiki", "relabel", "--sink", "team"], ["approvals", "--sink", "team"]):
+            assert main([*argv, "--config", str(cfg)]) == 2
+            assert capsys.readouterr().out.splitlines() == [
+                f"sink 'team': the home wiki 'own': {reason}"]
     assert commits(team) == [] and list(team.iterdir()) == [team / ".git"]

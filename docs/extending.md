@@ -160,27 +160,24 @@ SINK_BUILDERS = {
     "wiki":      _build_wiki,
     "honcho":    lambda args: HonchoSink(args.base_url, ...),
 }
-AUTHOR_PROVIDERS = frozenset({"hindsight", "wiki"})
 ```
 
 `args.author` is the top-level `author` for a `[[sink]]` with `with_author = true`, else `None`.
-Only the providers in `AUTHOR_PROVIDERS` take it; the CLI refuses `with_author` on any other
-provider (rc 2) instead of sending the documents without the name. Add yours there once its
-builder passes `author` on.
 
-The CLI requires `provider`, `base_url` and `bank` for every sink but the wiki. A provider without
-banks still takes `bank` as its `namespace`: it only names the sync cursor (`bank = "radar"`). The
-wiki is the exception (`_resolve_one_sink` in `spine/cli.py`): it needs `repo` instead, refuses
-`base_url`, `bank`, `api_key`, `async_sources` and `timeout`, and its keys (`repo`, the
-templates and prompts, the thresholds, the forge keys `WIKI_FORGE_KEYS`) are refused on every
-other provider. A provider with keys of its own needs the same: its keys in `_SINK_KEYS` and
-`SinkConfig` (`spine/config.py`), `None` there when absent so that the check can tell a key
-given from one left out (the CLI sets the defaults), and a branch in `_resolve_one_sink`.
+Register the provider's keys in `SINK_PROVIDER_KEYS` (`spine/config.py`): the keys it takes
+beside the common ones (`name`, `provider`, `tags`, `include_untagged`, `approval`), and
+`with_author` only if its builder hands the author on. `_SINK_KEYS` follows from it, and a test
+holds the table equal to `SINK_BUILDERS`; any other key on a `[[sink]]` of your provider is then
+an error when `spine.toml` is loaded. A key of its own needs a `SinkConfig` field (`None` when
+absent) and its check in `_parse_sink`. The CLI requires `base_url` and `bank` (from the
+`[[sink]]` or a flag) for every sink but the wiki. A provider without banks still takes `bank` as
+its `namespace`: it only names the sync cursor (`bank = "radar"`).
 
-The CLI `--provider` choices come from this dict automatically. If your provider needs CLI args
-the others don't, add them to the subparsers of `sync` **and** `run` in `spine/cli.py`, and to
-`_SINK_OVERRIDE_FLAGS` when they override a sink's config (a `store_true` flag to
-`_SINK_BOOL_FLAGS` too): then they require `--sink` once more than one sink is defined.
+The CLI `--provider` choices come from this dict (all but the wiki, which needs a `[[sink]]`).
+If your provider needs CLI args the others don't, add them to the subparsers of `sync` **and**
+`run` in `spine/cli.py`, and to `_SINK_OVERRIDE_FLAGS` when they override a sink's config (a
+`store_true` flag to `_SINK_BOOL_FLAGS` too): then they require `--sink` once more than one sink
+is defined, and they are an error at a sink whose provider does not take the key.
 
 **3. Mind the contract the engine assumes:**
 
