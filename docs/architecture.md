@@ -35,6 +35,10 @@ events; the optional enrich run reads them and writes one enrichment per chat in
 enrichments through its preconditions and the areas a delivery carries. Multiple sinks can read
 the same log independently.
 
+The modules import without a cycle: `schema.py`, `log.py`, `branches.py` and `template.py` import
+none of `enrich/`, `wiki/` and `sink/`, and `enrich/` and `wiki/` never load `sink/`
+(`tests/test_imports.py`).
+
 ## The canonical event & the lineage model
 
 Every unit of content is an `Event` (`schema.py`):
@@ -290,14 +294,11 @@ LLM client from `[enrich]` (`_build_llm_client`) — a failing check skips only 
 into the wiki (`sync` and `run` before the runner, `spine wiki regen`/`relabel`, `spine delete`
 before `delete_document`, `spine reject`) calls `pull()` first (`cli._pull_wiki`); a failing
 pull skips the wiki the same way, and stops `delete` and `reject` before they change anything.
-The modules import without a cycle: `schema.py`, `log.py`, `branches.py` and `template.py` import
-none of `enrich/`, `wiki/` and `sink/`, and `enrich/` and `wiki/` never load `sink/`
-(`tests/test_imports.py`). The working copies
-give the enrichment its topic vocabulary: when `spine enrich` starts, `cli._enrich_setup`
-computes the vocabulary of every wiki sink with `wiki.state.load_vocabulary` (each with its own
-thresholds) and merges them with `enrich.vocabulary.merge_vocabularies` (every topic once, the
-aliases joined); a home wiki that cannot be read stops it, naming the sink, another wiki only
-loses its vocabulary, with a warning and rc 2 (`enrich/` knows no wiki repo).
+The working copies give the enrichment its topic vocabulary: when `spine enrich` starts,
+`cli._enrich_setup` computes the vocabulary of every wiki sink with `wiki.state.load_vocabulary`
+(each with its own thresholds) and merges them with `enrich.vocabulary.merge_vocabularies` (every
+topic once, the aliases joined); a home wiki that cannot be read stops it, naming the sink,
+another wiki only loses its vocabulary, with a warning and rc 2 (`enrich/` knows no wiki repo).
 
 ### Preconditions & the non-LLM mode
 

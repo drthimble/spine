@@ -14,7 +14,8 @@ from typing import Callable, Protocol, TypeVar
 from spine.config import EnrichConfig
 
 # The mechanics of ask_json, so they stay in code. REPAIR is part of the enrichment's message
-# layout and so under ENRICH_VERSION (spine/enrich/schema.py).
+# layout and so under ENRICH_VERSION (spine/enrich/schema.py). The wiki's page and split calls
+# share it, so a wiki-specific text needs its own parameter, not an edit of REPAIR.
 # Per call: the answer plus one repair round.
 MAX_ATTEMPTS = 2
 REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."

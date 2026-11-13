@@ -1,3 +1,4 @@
+# spine/template.py
 """Template and prompt files: string.Template text whose placeholders are checked when it is read.
 The enrichment's prompts and the wiki's prompts and templates load through load_template; each
 loader names the placeholders it allows and requires and the hint its messages give."""

@@ -41,6 +41,10 @@ def test_unknown_placeholders_are_sorted_the_allowed_listed_in_order(tmp_path):
     # Placeholders are case-sensitive; each unknown one is named once.
     assert _error(tmp_path, "$a $zed $Y ${zed}", allowed=("b", "a")) == (
         f"{p}: unknown placeholder(s): $Y, $zed; allowed: $b, $a")
+
+
+def test_the_checks_run_in_order(tmp_path):
+    p = tmp_path / "t.md"
     # An unknown placeholder is reported before a missing one, an invalid one before both.
     assert _error(tmp_path, "$zed", allowed=("b", "a"), required=("b",)) == (
         f"{p}: unknown placeholder(s): $zed; allowed: $b, $a")
