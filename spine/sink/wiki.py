@@ -3,7 +3,9 @@ chat file into a local git repo; at the end of every run it maps the topic label
 the page step (pages.update_pages: every promoted topic's page folded, rebuilt or split through
 the LLM), writes the index, the year lists, `_meta/mapping.toml`, `_meta/review.md`, `SCHEMA.md`
 and `wiki-schema.toml`, and commits once. `regenerate` rebuilds pages on request, `relabel` gives
-the chat files the labels of their enrichment, and `delete` removes a chat's file.
+the chat files the labels of their enrichment, and `delete` removes a chat's file. With a forge
+(§5.5.4), `pull` brings its branch in before a run and every commit is published to it, pushed
+or as a pull request (spine/wiki/remote.py, spine/wiki/forge.py).
 
 spine.sink does not import this module (spine.enrich imports spine.sink, and this module imports
 spine.wiki, which imports spine.enrich): import it as `spine.sink.wiki`. From spine.enrich it
@@ -21,11 +23,14 @@ from spine.wiki.chatfile import (DEFAULT_CHAT_TEMPLATE, ChatFile, FrontMatterErr
                                  chat_paths, keep_split_labels, load_chat_template,
                                  parse_front_matter, read_front_matter, relabel_chats,
                                  render_chat_file, rewrite_topics)
+from spine.wiki.forge import Forge, ForgeError
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, SCHEMA_MD, WIKI_SCHEMA, load_page_template,
                                  template_headings)
 from spine.wiki.pages import ALL, PagesReport, is_own_page, update_pages
 from spine.wiki.plan import PageRules, page_topics
-from spine.wiki.repo import check_repo, commit_all, write_file
+from spine.wiki.remote import (check_branch, commit_pending, differs, fetch, has_origin,
+                               head_commit, merge_remote, push, remote_commit)
+from spine.wiki.repo import WikiRepoError, check_repo, commit_all, write_file
 from spine.wiki.report import render_index, render_review, render_year_index
 from spine.wiki.state import WikiState, read_state, utc_today
 from spine.wiki.synth import PageWriter, Splitter
@@ -38,6 +43,18 @@ _PROMOTED = ("topic", "dormant")
 _READ_ERRORS = (FrontMatterError, OSError, UnicodeDecodeError)
 # A year folder below chats/: only there does spine write (and remove) a year list README.md.
 _YEAR = re.compile(r"\d{4}")
+# How a wiki with a forge publishes: push to its branch, or a pull request from spine/<name>.
+_MODES = ("direct_write", "pr_only")
+# git's words when the forge refuses the token: the HTTP status 401 or 403 (a number of its
+# own, not digits inside a path such as a temp folder pytest-403, or inside a commit id),
+# "Authentication failed", and "could not read Username" (the forge asked for a login git may
+# not prompt for).
+_AUTH_FAILURE = re.compile(
+    r"(?<![\w./-])40[13](?![\w./-])|Authentication failed|could not read Username")
+# The titles of the pull requests of a run and of a deletion.
+_UPDATE_TITLE = "spine: wiki update"
+_DELETE_TITLE = "spine: delete chat files"
+_UNFINISHED = "spine: changes from an unfinished run"
 
 
 class WikiSink:
@@ -52,7 +69,15 @@ class WikiSink:
     with "no LLM client"), in `language`, with the thresholds `page_rules`; text is estimated at
     `chars_per_token` characters per token. `page_template`, `page_prompt` and `split_prompt` are
     checked texts (load_page_template, load_wiki_prompt); None means the shipped one. `progress`
-    gets a line per page fold or rebuild and per split check."""
+    gets a line per page fold or rebuild and per split check.
+
+    With a `forge` (spec §5.5.4) the repo is a clone of the forge's repo (`origin`): `pull()`
+    brings the forge's `branch` in before a run, and every commit of `finish` and `delete` is
+    published (`publish`): with `mode` "direct_write" pushed to `branch`, falling back to a pull
+    request when the forge refuses the push on a protected branch; with "pr_only" always as a
+    pull request from the branch `spine/<name>`, which is spine's own. `token` goes to git and
+    `token_source` ("token_env NAME" or "token_file PATH") names it in messages; neither is ever
+    part of one. Without a forge the wiki is local: no fetch, no push."""
     requires = frozenset({"summary", "topics"})
 
     def __init__(self, repo: str | Path, *,
@@ -63,7 +88,14 @@ class WikiSink:
                  chars_per_token: float = 3.0, page_rules: PageRules = PageRules(),
                  page_template: str | None = None, page_prompt: str | None = None,
                  split_prompt: str | None = None,
-                 progress: Callable[[str], None] | None = None) -> None:
+                 progress: Callable[[str], None] | None = None,
+                 forge: Forge | None = None, token: str | None = None,
+                 token_source: str = "", branch: str = "main", mode: str = "direct_write",
+                 name: str = "wiki") -> None:
+        if mode not in _MODES:
+            raise ValueError(f'mode must be "direct_write" or "pr_only", not {mode!r}')
+        if mode == "pr_only" and forge is None:
+            raise ValueError('mode "pr_only" needs a forge')
         self.repo = Path(repo)
         self.namespace = str(Path(repo).resolve())
         self.rules = rules
@@ -86,7 +118,65 @@ class WikiSink:
             self._splitter = Splitter(client, prompt=split_prompt,
                                       excerpt_chars=page_rules.split_excerpt_chars,
                                       language=language)
+        self._forge = forge
+        self._token = token
+        self._token_source = token_source
+        self._branch = branch
+        self._mode = mode
+        self._name = name
+        # Whether origin was fetched in this process (by pull, or once by publish itself).
+        self._fetched = False
         self._reset()
+
+    def pull(self) -> str:
+        """Bring the forge's branch in before a run: "local" without a forge. Otherwise check the
+        repo, that it has a remote origin and is on `branch` (an unborn HEAD is pointed at it,
+        remote.check_branch), commit what an aborted run left (remote.commit_pending), fetch,
+        and merge origin/`branch`; returns merge_remote's "no remote branch", "up to date" or
+        "merged". Raises WikiRepoError on any failure, a conflict too (the merge is aborted, the
+        tree left clean); a refused token's message names token_source."""
+        if self._forge is None:
+            return "local"
+        root = check_repo(self.repo)
+        if not has_origin(root):
+            raise WikiRepoError(f"wiki repo {root} has no remote 'origin' (forge needs one)")
+        check_branch(root, self._branch)
+        commit_pending(root, _UNFINISHED)
+        self._fetch(root)
+        return merge_remote(root, self._branch)
+
+    def publish(self, title: str, body: str) -> dict:
+        """Publish `HEAD` to the forge after a commit, or one that an earlier run could not
+        publish; {} without a forge or without a commit. Decides by origin as last fetched (by
+        pull; without pull in this process it fetches once itself).
+        - "direct_write": {} when HEAD is origin/`branch` already, else push to `branch`:
+          {"pushed": branch}. When the push fails on a branch the forge reports protected with
+          no push right for the token, the pull request route (below) plus "fallback": True;
+          any other failure raises WikiRepoError with git's report.
+        - "pr_only": the pull request route.
+        The pull request route: {"pull_request": ""} when HEAD's tree is origin/`branch`'s (a
+        squash-merged pull request leaves HEAD commits ahead with the same tree); else HEAD is
+        pushed with force to `spine/<name>`, and the open pull request from there into `branch`
+        is reused ({"pull_request": url, "updated": True}) or one is opened with `title` and
+        `body` ({"pull_request": url}). Raises WikiRepoError (git) or ForgeError (the API)."""
+        if self._forge is None:
+            return {}
+        root = check_repo(self.repo)
+        head = head_commit(root)
+        if head is None:
+            return {}
+        if not self._fetched:
+            self._fetch(root)
+        if self._mode == "pr_only":
+            return self._pull_request(root, title, body)
+        if head == remote_commit(root, self._branch):
+            return {}
+        pushed = push(root, self._branch, self._token)
+        if pushed.ok:
+            return {"pushed": self._branch}
+        if self._forge.branch_rights(self._branch) == (True, False):
+            return {**self._pull_request(root, title, body), "fallback": True}
+        raise WikiRepoError(self._hinted(f"git push to {self._branch} failed: {pushed.stderr}"))
 
     def render_chat(self, document_id: str, events: list[Event],
                     tags: tuple[str, ...] = ()) -> list[ChatFile]:
@@ -142,10 +232,10 @@ class WikiSink:
     def finish(self) -> dict:
         """Once per run: check the repo, read its state (a broken topics.toml or mapping.toml
         raises here, before anything is written), run the page step, write the derived files
-        (each atomically and only when it changes), and commit the wiki paths if anything
-        changed. Returns the counts of this run and of the wiki (see _finish). The per-run state
-        (chat counts, the date, the topics of labels) starts again after every finish, failed or
-        not."""
+        (each atomically and only when it changes), commit the wiki paths if anything changed,
+        and publish (with a forge). Returns the counts of this run and of the wiki and what
+        publish returned (see _finish). The per-run state (chat counts, the date, the topics of
+        labels) starts again after every finish, failed or not."""
         return self._finish(())
 
     def regenerate(self, topics: Sequence[str] | None) -> dict:
@@ -197,7 +287,10 @@ class WikiSink:
         source. Raises WikiRepoError for a repo that is not the top of a git work tree (spine
         delete builds the sink without the CLI's check), and RuntimeError when a file under one
         of a chat's names (chat_paths, in any year folder) cannot be read: it may be the chat's
-        own. Both before anything is removed."""
+        own. Both before anything is removed. Then, with a forge, it publishes (titled `spine:
+        delete chat files`), also when nothing was left to remove, so a re-run publishes what a
+        failed call could not; a failure there is a RuntimeError "publish failed: …", with the
+        chat file removed and committed."""
         root = check_repo(self.repo)
         ids = set(document_ids)
         names = {name.rsplit("/", 1)[1]
@@ -219,15 +312,25 @@ class WikiSink:
                 doomed.append(file)
         for file in doomed:
             file.unlink()
+        message = f"spine: delete {len(doomed)} chat file(s)"
         if doomed:
-            commit_all(root, f"spine: delete {len(doomed)} chat file(s)")
+            commit_all(root, message)
+        # Always: a call with nothing left to remove publishes what an earlier one could not.
+        try:
+            self.publish(_DELETE_TITLE, message)
+        except (WikiRepoError, ForgeError) as exc:
+            raise RuntimeError(f"publish failed: {exc}") from None
 
     def _finish(self, force: Collection[str] | object) -> dict:
         """The end of a run, with update_pages' `force` (`()`, a list of topic ids, or ALL).
         Returns the chat counts of the run, the counts of the wiki, the counts of the page step
         and its LLM calls, `committed` and `page_failures`, every failure as "<topic>: <reason>".
         Every value is an int or bool but `page_failures`, a list. `pages` counts the pages that
-        exist after the run, `pages_failed` the pages that failed (each once)."""
+        exist after the run, `pages_failed` the pages that failed (each once). Then come the
+        values of publish (titled `spine: wiki update`, the commit message as its body; none
+        without a forge or with nothing to publish), or `publish_error`, the message of its
+        WikiRepoError or ForgeError: a failed publish keeps the counts and is retried by the
+        next run."""
         try:
             root = check_repo(self.repo)
             today = self._day()
@@ -242,23 +345,30 @@ class WikiSink:
             candidates = len(model.topics) - topics
             new, rewritten = self._counts["new"], self._counts["rewritten"]
             written = report.new + report.folded + report.rebuilt
-            committed = commit_all(root, f"spine: {new} new, {rewritten} rewritten chats; "
-                                         f"{written} pages written; {topics} topics, "
-                                         f"{candidates} candidates")
+            message = (f"spine: {new} new, {rewritten} rewritten chats; {written} pages "
+                       f"written; {topics} topics, {candidates} candidates")
+            committed = commit_all(root, message)
             tally = report.tally
-            return {"chats_new": new, "chats_rewritten": rewritten,
-                    "chats_unchanged": self._counts["unchanged"], "chats": len(state.chats),
-                    "unreadable": len(state.unreadable), "topics": topics,
-                    "candidates": candidates,
-                    "pages": sum(1 for status in report.statuses.values() if status.linkable),
-                    "pages_new": report.new, "pages_folded": report.folded,
-                    "pages_rebuilt": report.rebuilt, "pages_deleted": report.deleted,
-                    "pages_failed": len({topic for topic, _ in report.failures}),
-                    "splits": report.splits, "page_calls": tally.calls,
-                    "page_input_tokens": tally.input_tokens,
-                    "page_output_tokens": tally.output_tokens, "committed": committed,
-                    "page_failures": [f"{topic}: {reason}"
-                                      for topic, reason in report.failures]}
+            details = {"chats_new": new, "chats_rewritten": rewritten,
+                       "chats_unchanged": self._counts["unchanged"], "chats": len(state.chats),
+                       "unreadable": len(state.unreadable), "topics": topics,
+                       "candidates": candidates,
+                       "pages": sum(1 for status in report.statuses.values() if status.linkable),
+                       "pages_new": report.new, "pages_folded": report.folded,
+                       "pages_rebuilt": report.rebuilt, "pages_deleted": report.deleted,
+                       "pages_failed": len({topic for topic, _ in report.failures}),
+                       "splits": report.splits, "page_calls": tally.calls,
+                       "page_input_tokens": tally.input_tokens,
+                       "page_output_tokens": tally.output_tokens, "committed": committed,
+                       "page_failures": [f"{topic}: {reason}"
+                                         for topic, reason in report.failures]}
+            # Always, also without a new commit: a run publishes what an earlier one could not.
+            # A failure is reported, not raised, so the counts of the run stay.
+            try:
+                details.update(self.publish(_UPDATE_TITLE, message))
+            except (WikiRepoError, ForgeError) as exc:
+                details["publish_error"] = str(exc)
+            return details
         finally:
             self._reset()
 
@@ -287,6 +397,35 @@ class WikiSink:
                                  report.statuses, report.problems))
         for name, shipped in (("SCHEMA.md", SCHEMA_MD), ("wiki-schema.toml", WIKI_SCHEMA)):
             write_file(root / name, shipped.read_bytes().decode("utf-8"))
+
+    def _pull_request(self, root: Path, title: str, body: str) -> dict:
+        """The pull request route of publish."""
+        if not differs(root, self._branch):
+            return {"pull_request": ""}
+        head = f"spine/{self._name}"
+        pushed = push(root, head, self._token, force=True)
+        if not pushed.ok:
+            raise WikiRepoError(self._hinted(f"git push to {head} failed: {pushed.stderr}"))
+        url = self._forge.find_pull(head, self._branch)
+        if url is not None:
+            return {"pull_request": url, "updated": True}
+        return {"pull_request": self._forge.open_pull(head, self._branch, title, body)}
+
+    def _fetch(self, root: Path) -> None:
+        """Fetch origin with the token; a refused token's message names its source."""
+        try:
+            fetch(root, self._token)
+        except WikiRepoError as exc:
+            raise WikiRepoError(self._hinted(str(exc))) from None
+        self._fetched = True
+
+    def _hinted(self, message: str) -> str:
+        """git's `message`, with a hint at the token when the forge refused it."""
+        if not _AUTH_FAILURE.search(message):
+            return message
+        if self._token_source:
+            return f"{message} (check the token in {self._token_source})"
+        return f"{message} (no token configured: set token_env or token_file)"
 
     def _keep_splits(self, text: str, old: list[str]) -> str:
         """The rendered chat file `text` with the labels a split gave the chat's old file (whose

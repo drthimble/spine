@@ -54,6 +54,26 @@ def has_origin(repo: Path) -> bool:
     return "origin" in _git(repo, "remote", extra_env=auth_env(None)).stdout.splitlines()
 
 
+def check_branch(repo: Path, branch: str) -> None:
+    """Make sure `HEAD` of `repo` is on `branch`. An unborn HEAD of another name (a fresh
+    `git init` or the clone of an empty repo, on init.defaultBranch) is pointed at `branch` while
+    no such branch exists, which moves nothing; the first commit then lands on `branch`. Another
+    branch (an orphan one beside an existing `branch` too) or a detached HEAD is a
+    WikiRepoError."""
+    done = _local(repo, "symbolic-ref", "-q", "--short", "HEAD")
+    if done.returncode not in (0, 1):
+        raise WikiRepoError(f"git symbolic-ref failed: {_message(done)}")
+    if done.returncode == 1:
+        raise WikiRepoError(f"wiki repo {repo} has a detached HEAD, not branch {branch!r}")
+    name = done.stdout.strip()
+    if name == branch:
+        return
+    if head_commit(repo) is None and _commit_of(repo, f"refs/heads/{branch}") is None:
+        _git(repo, "symbolic-ref", "HEAD", f"refs/heads/{branch}", extra_env=auth_env(None))
+        return
+    raise WikiRepoError(f"wiki repo {repo} is on branch {name!r}, not {branch!r}")
+
+
 def fetch(repo: Path, token: str | None) -> None:
     """Fetch the branches of origin into `repo` (origin/*, dropping those the remote no longer
     has). Raises WikiRepoError with git's message when that fails."""

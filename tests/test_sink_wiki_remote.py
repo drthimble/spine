@@ -1,0 +1,721 @@
+"""The wiki sink with a forge (spec §5.5.4): pull before a run, publish after every commit,
+straight to the branch (direct_write) or as a pull request from spine/<name> (pr_only), and the
+fallback to a pull request when the forge refuses the push on a protected branch. A local bare
+repo is the forge's git side (`origin`), a fake forge its API, and a second clone its web
+editor."""
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+import spine.sink.wiki as wiki_module
+from spine.delete import delete_document
+from spine.sink.wiki import WikiSink
+from spine.wiki.forge import ForgeError
+from spine.wiki.remote import Pushed
+from spine.wiki.repo import WikiRepoError
+from tests import test_wiki_remote
+from tests.test_sink_wiki import BASE, GROW, LORA, _Wiki
+from tests.test_wiki_remote import _Server, _unauthorized
+from tests.wiki_helpers import commits, committed_files, git, init_repo
+
+pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
+
+TOKEN = "s3cret-T0ken"
+SOURCE = "token_env SPINE_WIKI_TOKEN"
+UPDATE = "spine: wiki update"
+UNFINISHED = "spine: changes from an unfinished run"
+# The keys publish adds to the details of finish.
+PUBLISH_KEYS = {"pushed", "pull_request", "fallback", "updated", "publish_error"}
+# git talks to a loopback server without proxies or the user's configuration (a fixture).
+loopback = test_wiki_remote.loopback
+
+
+class FakeForge:
+    """The forge's API: the same rights on every branch, and pull requests kept in `open`
+    ((head, base) -> web URL): find_pull gives the open one, open_pull opens the next. `calls`
+    notes each API call, `opened` each opened pull request with its title and body. With `fail`
+    (a ForgeError) every API call raises it."""
+
+    def __init__(self, rights=(False, True)):
+        self.rights = rights
+        self.fail: ForgeError | None = None
+        self.open: dict[tuple[str, str], str] = {}
+        self.opened: list[tuple[str, str, str, str]] = []
+        self.calls: list[tuple[str, ...]] = []
+
+    def edit_url(self, branch, path):
+        return f"https://forge.invalid/o/wiki/_edit/{branch}/{path}"
+
+    def history_url(self, branch, path):
+        return f"https://forge.invalid/o/wiki/commits/branch/{branch}/{path}"
+
+    def branch_rights(self, branch):
+        self._call("branch_rights", branch)
+        return self.rights
+
+    def find_pull(self, head, base):
+        self._call("find_pull", head, base)
+        return self.open.get((head, base))
+
+    def open_pull(self, head, base, title, body):
+        self._call("open_pull", head, base)
+        url = f"https://forge.invalid/o/wiki/pulls/{len(self.opened) + 1}"
+        self.opened.append((head, base, title, body))
+        self.open[(head, base)] = url
+        return url
+
+    def _call(self, *call):
+        self.calls.append(call)
+        if self.fail is not None:
+            raise self.fail
+
+
+class _Forged(_Wiki):
+    """A _Wiki on main whose origin is a bare repo (empty at first, its default branch main), with
+    the fake forge `forge` and the token TOKEN from SOURCE. `web` is another clone of origin and
+    stands in for the forge's web editor."""
+
+    def __init__(self, tmp_path):
+        self.forge = FakeForge()
+        super().__init__(tmp_path)
+        self.root = self.repo.resolve()
+        self.origin = tmp_path / "origin.git"
+        git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(self.origin))
+        git(self.repo, "symbolic-ref", "HEAD", "refs/heads/main")
+        git(self.repo, "remote", "add", "origin", str(self.origin))
+        self.web = init_repo(tmp_path / "web")
+        git(self.web, "remote", "add", "origin", str(self.origin))
+
+    def use(self, client=None, **kw) -> None:
+        super().use(client, **{"forge": self.forge, "token": TOKEN, "token_source": SOURCE,
+                               **kw})
+
+    def run(self):
+        """What the CLI does for a wiki sync: pull, then the runner (its finish publishes)."""
+        self.sink.pull()
+        return self.runner.sync()
+
+    def remote(self, branch: str = "main") -> str | None:
+        """The commit of `branch` in origin; None without it."""
+        done = git(self.origin, "rev-parse", "-q", "--verify", f"refs/heads/{branch}^{{commit}}",
+                   check=False)
+        return done.stdout.strip() or None
+
+    def head(self) -> str:
+        return git(self.repo, "rev-parse", "HEAD").stdout.strip()
+
+    def web_commit(self, files: dict, message: str = "edit in the forge") -> str:
+        """An edit in the forge's web editor: `files` (path -> text, or a function of the old
+        text) committed on origin's main; the new commit."""
+        self._web_sync()
+        for path, text in files.items():
+            file = self.web / path
+            if callable(text):
+                text = text(file.read_text(encoding="utf-8"))
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(text, encoding="utf-8")
+        git(self.web, "add", "-A")
+        git(self.web, "commit", "-q", "-m", message)
+        git(self.web, "push", "-q", "origin", "HEAD:refs/heads/main")
+        return git(self.web, "rev-parse", "HEAD").stdout.strip()
+
+    def squash_merge(self, head: str) -> str:
+        """The forge squash-merges the pull request from `head` into main (and closes it)."""
+        self._web_sync()
+        git(self.web, "merge", "-q", "--squash", f"origin/{head}")
+        git(self.web, "commit", "-q", "-m", "squash-merged pull request")
+        git(self.web, "push", "-q", "origin", "HEAD:refs/heads/main")
+        self.forge.open.pop((head, "main"), None)
+        return git(self.web, "rev-parse", "HEAD").stdout.strip()
+
+    def _web_sync(self):
+        git(self.web, "fetch", "-q", "origin")
+        if self.remote() is not None:
+            git(self.web, "checkout", "-q", "-B", "main", "origin/main")
+
+    def protect(self, refs: str = "refs/heads/main") -> None:
+        """A protected branch: origin's pre-receive hook refuses every push to `refs` (a shell
+        pattern)."""
+        hook = self.origin / "hooks" / "pre-receive"
+        hook.write_text('#!/bin/sh\nwhile read old new ref; do\n  case "$ref" in\n'
+                        f'    {refs}) echo "$ref is protected" >&2; exit 1;;\n  esac\n'
+                        'done\nexit 0\n', encoding="utf-8")
+        hook.chmod(0o755)
+
+    def unprotect(self) -> None:
+        (self.origin / "hooks" / "pre-receive").unlink()
+
+    def unreachable(self):
+        """Moves origin away (the forge is down); returns the function that brings it back."""
+        away = self.origin.with_name("away.git")
+        self.origin.rename(away)
+        return lambda: away.rename(self.origin)
+
+
+@pytest.fixture
+def wiki(tmp_path):
+    w = _Forged(tmp_path)
+    yield w
+    w.close()
+
+
+def _published(details: dict) -> dict:
+    return {key: value for key, value in details.items() if key in PUBLISH_KEYS}
+
+
+def _git_calls(monkeypatch, repo) -> list[list[str]]:
+    """Records the arguments (after `git -C <repo>`) of every git command run in `repo` from
+    here on."""
+    calls = []
+    real_run = subprocess.run
+
+    def recording_run(args, **kwargs):
+        if args[0] == "git" and Path(args[2]).resolve() == Path(repo).resolve():
+            calls.append(list(args[3:]))
+        return real_run(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recording_run)
+    return calls
+
+
+def _base(wiki) -> str:
+    """The BASE chat synced and pushed to origin's main; its id."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    assert wiki.sink.pull() == "no remote branch"
+    assert wiki.runner.sync().finish_details["pushed"] == "main"
+    return doc
+
+
+def test_pull_without_forge_is_local(wiki):
+    remote = wiki.web_commit({"notes/remote.md": "remote\n"})
+    wiki.use(forge=None)
+    assert wiki.sink.pull() == "local"
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    summary = wiki.runner.sync()
+    assert summary.finish_error is None
+    assert summary.finish_details["committed"] is True
+    assert not PUBLISH_KEYS & set(summary.finish_details)
+    assert wiki.sink.publish(UPDATE, "body") == {}
+    # Nothing fetched, nothing pushed.
+    assert git(wiki.repo, "rev-parse", "-q", "--verify", "refs/remotes/origin/main",
+               check=False).returncode != 0
+    assert not (wiki.repo / "notes/remote.md").exists()
+    assert wiki.remote() == remote
+    assert wiki.forge.calls == []
+
+
+def test_unknown_mode_is_an_error(wiki):
+    with pytest.raises(ValueError) as exc:
+        wiki.use(mode="push_only")
+    assert str(exc.value) == 'mode must be "direct_write" or "pr_only", not \'push_only\''
+    with pytest.raises(ValueError) as exc:
+        wiki.use(forge=None, mode="pr_only")
+    assert str(exc.value) == 'mode "pr_only" needs a forge'
+
+
+def test_pull_needs_origin_and_the_configured_branch(wiki, tmp_path):
+    missing = WikiSink(tmp_path / "missing", enrichment_of=lambda document_id: None,
+                       forge=FakeForge())
+    with pytest.raises(WikiRepoError) as exc:
+        missing.pull()                                # check_repo first
+    assert "does not exist" in str(exc.value)
+
+    git(wiki.repo, "remote", "remove", "origin")
+    with pytest.raises(WikiRepoError) as exc:
+        wiki.sink.pull()
+    assert str(exc.value) == f"wiki repo {wiki.root} has no remote 'origin' (forge needs one)"
+    git(wiki.repo, "remote", "add", "origin", str(wiki.origin))
+
+    # An unborn HEAD (git init on init.defaultBranch) is no error: it is pointed at the branch,
+    # so the first commit lands on it and the next run finds the repo on it.
+    git(wiki.repo, "symbolic-ref", "HEAD", "refs/heads/master")
+    assert wiki.sink.pull() == "no remote branch"
+    assert git(wiki.repo, "symbolic-ref", "--short", "HEAD").stdout.strip() == "main"
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    assert wiki.runner.sync().finish_details["pushed"] == "main"
+    assert wiki.remote() == wiki.head()
+
+    # Another branch is an error before anything is committed or fetched.
+    git(wiki.repo, "checkout", "-q", "-b", "other")
+    stray = wiki.repo / "chats" / "2026" / "stray.md"
+    stray.write_text("stray\n", encoding="utf-8")
+    wiki.web_commit({"notes/remote.md": "remote\n"})
+    before = commits(wiki.repo)
+    with pytest.raises(WikiRepoError) as exc:
+        wiki.sink.pull()
+    assert str(exc.value) == f"wiki repo {wiki.root} is on branch 'other', not 'main'"
+    # An unborn branch while the configured one exists is another branch too (an orphan).
+    git(wiki.repo, "checkout", "-q", "--orphan", "fresh")
+    with pytest.raises(WikiRepoError) as exc:
+        wiki.sink.pull()
+    assert str(exc.value) == f"wiki repo {wiki.root} is on branch 'fresh', not 'main'"
+    git(wiki.repo, "checkout", "-q", "other")
+    # So is a detached HEAD.
+    git(wiki.repo, "checkout", "-q", "--detach", "main")
+    with pytest.raises(WikiRepoError) as exc:
+        wiki.sink.pull()
+    assert str(exc.value) == f"wiki repo {wiki.root} has a detached HEAD, not branch 'main'"
+    assert commits(wiki.repo) == before
+    assert git(wiki.repo, "status", "--porcelain").stdout == "?? chats/2026/stray.md\n"
+    assert git(wiki.repo, "rev-parse", "origin/main").stdout.strip() == wiki.head()  # unfetched
+
+    # The configured branch is the one checked.
+    git(wiki.repo, "checkout", "-q", "other")
+    wiki.use(branch="other")
+    assert wiki.sink.pull() == "no remote branch"
+
+
+def test_sync_pushes_to_main(wiki):
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    assert wiki.sink.pull() == "no remote branch"
+    summary = wiki.runner.sync()
+    assert summary.finish_error is None
+    details = summary.finish_details
+    assert details["committed"] is True
+    assert _published(details) == {"pushed": "main"}
+    assert wiki.remote() == wiki.head()
+    assert git(wiki.origin, "log", "-1", "--format=%s", "main").stdout.strip() == commits(
+        wiki.repo)[0]
+    assert wiki.forge.calls == []
+    assert TOKEN not in repr(details)
+
+    # The next run brings the forge's edits in (a fast-forward) and has nothing to push.
+    remote = wiki.web_commit({"notes/remote.md": "remote\n"})
+    assert wiki.sink.pull() == "merged"
+    assert wiki.head() == remote
+    assert (wiki.repo / "notes/remote.md").read_text(encoding="utf-8") == "remote\n"
+    assert wiki.sink.pull() == "up to date"
+
+
+def test_failed_push_is_retried_by_the_next_run(wiki):
+    _base(wiki)
+    pushed = wiki.remote()
+    lora = wiki.ingest(LORA)
+    wiki.enrich(lora, "ai/y")
+    assert wiki.sink.pull() == "up to date"
+    back = wiki.unreachable()
+    summary = wiki.runner.sync()
+    back()
+    assert summary.finish_error is None
+    details = summary.finish_details
+    assert (details["chats_new"], details["committed"]) == (1, True)
+    assert details["publish_error"].startswith("git push to main failed: ")
+    assert "does not appear to be a git repository" in details["publish_error"]
+    assert not {"pushed", "pull_request"} & set(details)
+    assert wiki.forge.calls == [("branch_rights", "main")]
+    assert wiki.remote() == pushed
+
+    # The next run has no news, but pushes what the last one could not.
+    wiki.use()
+    summary = wiki.run()
+    assert summary.n_conversations == 0
+    assert summary.finish_details["committed"] is False
+    assert _published(summary.finish_details) == {"pushed": "main"}
+    assert wiki.remote() == wiki.head()
+    assert wiki.path_of(lora) in git(wiki.origin, "ls-tree", "-r", "--name-only",
+                                     "main").stdout.split()
+
+
+def test_remote_edit_and_unpushed_commit_merge_and_push(wiki):
+    """Review Focus 1: a summary edited in the forge while spine has a commit the forge does not
+    have (its push failed): the next run merges without a conflict, keeps the edit and pushes
+    both."""
+    base = _base(wiki)
+    path = wiki.path_of(base)
+    lora = wiki.ingest(LORA)
+    wiki.enrich(lora, "ai/y")
+    assert wiki.sink.pull() == "up to date"
+    back = wiki.unreachable()
+    summary = wiki.runner.sync()
+    back()
+    assert "publish_error" in summary.finish_details
+    unpushed = wiki.head()
+
+    edited = wiki.web_commit(
+        {path: lambda text: text.replace("## Zusammenfassung\n\n",
+                                         "## Zusammenfassung\n\nEdited in the forge.\n", 1)})
+    wiki.use()
+    assert wiki.sink.pull() == "merged"
+    assert git(wiki.repo, "status", "--porcelain").stdout == ""
+    parents = git(wiki.repo, "rev-list", "--parents", "-n", "1", "HEAD").stdout.split()[1:]
+    assert parents == [unpushed, edited]
+    summary = wiki.runner.sync()
+    assert summary.finish_error is None
+    assert _published(summary.finish_details) == {"pushed": "main"}
+    assert wiki.remote() == wiki.head()
+    for rev in (unpushed, edited):
+        assert git(wiki.origin, "merge-base", "--is-ancestor", rev, "main",
+                   check=False).returncode == 0
+    remote_text = git(wiki.origin, "show", f"main:{path}").stdout
+    assert "## Zusammenfassung\n\nEdited in the forge.\n" in remote_text
+    assert wiki.text(path) == remote_text
+    assert git(wiki.origin, "cat-file", "-e", f"main:{wiki.path_of(lora)}",
+               check=False).returncode == 0
+
+
+def test_conflict_on_pull_leaves_the_repo_clean_and_pushes_nothing(wiki):
+    """Review Focus 4: the same line changed here and in the forge."""
+    base = _base(wiki)
+    path = wiki.path_of(base)
+    remote = wiki.web_commit({path: lambda text: text.replace("## Zusammenfassung\n\n",
+                                                              "## Zusammenfassung\n\nForge.\n")})
+    local = wiki.text(path).replace("## Zusammenfassung\n\n", "## Zusammenfassung\n\nLocal.\n")
+    (wiki.repo / path).write_text(local, encoding="utf-8")
+    with pytest.raises(WikiRepoError) as exc:
+        wiki.sink.pull()
+    assert str(exc.value) == (f"merging origin/main failed (conflict in {path}); resolve it in "
+                              f"{wiki.root} by hand")
+    # The local edit was committed first; the merge was aborted; the tree is clean.
+    assert commits(wiki.repo)[0] == UNFINISHED
+    assert git(wiki.repo, "status", "--porcelain").stdout == ""
+    assert wiki.text(path) == local
+    assert wiki.remote() == remote                     # nothing pushed
+
+    # A merge left unfinished (here: started by hand) is commit_pending's error.
+    git(wiki.repo, "merge", "--no-edit", "origin/main", check=False)
+    with pytest.raises(WikiRepoError) as exc:
+        wiki.sink.pull()
+    assert str(exc.value) == (f"wiki repo {wiki.root} has an unfinished merge (conflict in "
+                              f"{path}); resolve it by hand")
+    assert wiki.remote() == remote
+
+
+def test_known_git_refusals_pass_through(wiki):
+    """git's own message, with nothing added: a wiki whose history is unrelated to the forge's
+    repo, and a staged topics.toml in the way of a merge that is no fast-forward."""
+    wiki.web_commit({"notes/remote.md": "remote\n"})
+    (wiki.repo / "chats").mkdir()
+    (wiki.repo / "chats" / "README.md").write_text("mine\n", encoding="utf-8")
+    git(wiki.repo, "add", "-A")
+    git(wiki.repo, "commit", "-q", "-m", "a wiki of its own")
+    with pytest.raises(WikiRepoError) as exc:
+        wiki.sink.pull()
+    assert str(exc.value) == "git merge failed: fatal: refusing to merge unrelated histories"
+
+    git(wiki.repo, "reset", "-q", "--hard", "origin/main")
+    git(wiki.repo, "commit", "-q", "--allow-empty", "-m", "local")
+    wiki.web_commit({"topics.toml": "[topics]\n"})
+    (wiki.repo / "topics.toml").write_text("[topics.mine]\n", encoding="utf-8")
+    git(wiki.repo, "add", "topics.toml")
+    with pytest.raises(WikiRepoError) as exc:
+        wiki.sink.pull()
+    message = str(exc.value)
+    assert message.startswith("git merge failed: ")
+    assert "topics.toml" in message and "(check the token" not in message
+
+
+def test_protected_main_falls_back_to_a_pull_request(wiki):
+    base = _base(wiki)
+    pushed = wiki.remote()
+    wiki.protect()
+    wiki.forge.rights = (True, False)
+    lora = wiki.ingest(LORA)
+    wiki.enrich(lora, "ai/y")
+    summary = wiki.run()
+    assert summary.finish_error is None
+    url = "https://forge.invalid/o/wiki/pulls/1"
+    assert _published(summary.finish_details) == {"pull_request": url, "fallback": True}
+    assert wiki.forge.opened == [("spine/wiki", "main", UPDATE, commits(wiki.repo)[0])]
+    assert wiki.forge.calls == [("branch_rights", "main"), ("find_pull", "spine/wiki", "main"),
+                                ("open_pull", "spine/wiki", "main")]
+    assert wiki.remote("spine/wiki") == wiki.head()
+    assert wiki.remote() == pushed
+
+    # The next run with news updates the same pull request.
+    wiki.ingest(GROW)
+    wiki.enrich(base, "ai/x")
+    wiki.use()
+    summary = wiki.run()
+    assert summary.finish_details["chats_rewritten"] == 1
+    assert _published(summary.finish_details) == {"pull_request": url, "fallback": True,
+                                                  "updated": True}
+    assert len(wiki.forge.opened) == 1
+    assert wiki.remote("spine/wiki") == wiki.head()
+    assert wiki.remote() == pushed
+
+
+def test_other_push_failures_stay_errors(wiki):
+    _base(wiki)
+    pushed = wiki.remote()
+    wiki.protect()                                    # refused, but the forge's rights say
+    lora = wiki.ingest(LORA)                          # spine may push: (False, True)
+    wiki.enrich(lora, "ai/y")
+    summary = wiki.run()
+    assert summary.finish_error is None
+    error = summary.finish_details["publish_error"]
+    assert error.startswith("git push to main failed: ")
+    assert "refs/heads/main is protected" in error and "pre-receive hook declined" in error
+    assert "pull_request" not in summary.finish_details
+    assert wiki.forge.calls == [("branch_rights", "main")]
+    assert wiki.forge.opened == []
+    assert wiki.remote() == pushed
+    assert wiki.remote("spine/wiki") is None
+    # Only (protected, may not push) falls back.
+    for rights in ((True, True), (False, False)):
+        wiki.forge.rights = rights
+        with pytest.raises(WikiRepoError) as exc:
+            wiki.sink.publish(UPDATE, "body")
+        assert str(exc.value).startswith("git push to main failed: ")
+    assert wiki.forge.opened == []
+
+    # A refused push of the pull request's branch is an error too.
+    wiki.protect("refs/heads/*")
+    wiki.forge.rights = (True, False)
+    with pytest.raises(WikiRepoError) as exc:
+        wiki.sink.publish(UPDATE, "body")
+    assert str(exc.value).startswith("git push to spine/wiki failed: ")
+    assert "refs/heads/spine/wiki is protected" in str(exc.value)
+    assert wiki.forge.opened == []
+
+
+def test_pr_only_pushes_the_spine_branch_and_reuses_an_open_pull(wiki):
+    start = wiki.web_commit({"notes/welcome.md": "welcome\n"})
+    wiki.use(mode="pr_only", name="team")
+    assert wiki.sink.pull() == "merged"
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    summary = wiki.runner.sync()
+    assert summary.finish_error is None
+    url = "https://forge.invalid/o/wiki/pulls/1"
+    assert _published(summary.finish_details) == {"pull_request": url}
+    assert wiki.forge.opened == [("spine/team", "main", UPDATE, commits(wiki.repo)[0])]
+    assert wiki.remote("spine/team") == wiki.head()
+    assert wiki.remote() == start                     # main is the forge's to merge into
+    assert ("branch_rights", "main") not in wiki.forge.calls
+
+    # More news: the same pull request, its branch moved on. The branch is spine's: a commit
+    # the forge put on it is pushed over.
+    git(wiki.web, "fetch", "-q", "origin")
+    git(wiki.web, "checkout", "-q", "-B", "team", "origin/spine/team")
+    git(wiki.web, "commit", "-q", "--allow-empty", "-m", "edited the pull request's branch")
+    git(wiki.web, "push", "-q", "origin", "HEAD:refs/heads/spine/team")
+    lora = wiki.ingest(LORA)
+    wiki.enrich(lora, "ai/y")
+    wiki.use(mode="pr_only", name="team")
+    summary = wiki.run()
+    assert summary.finish_error is None
+    assert _published(summary.finish_details) == {"pull_request": url, "updated": True}
+    assert len(wiki.forge.opened) == 1
+    assert wiki.remote("spine/team") == wiki.head()
+
+    # Closed without a merge: the next run opens a new one, as long as there is something to
+    # publish, even without news.
+    wiki.forge.open.clear()
+    summary = wiki.run()
+    assert summary.finish_details["committed"] is False
+    assert _published(summary.finish_details) == {
+        "pull_request": "https://forge.invalid/o/wiki/pulls/2"}
+    assert len(wiki.forge.opened) == 2
+    assert wiki.remote() == start
+    assert ("branch_rights", "main") not in wiki.forge.calls
+
+
+def test_squash_merged_pull_opens_no_empty_pull_request(wiki):
+    """Review Focus 2: the forge squash-merged spine's pull request (after another edit on main);
+    the next run pulls without a conflict and opens no empty pull request."""
+    wiki.web_commit({"notes/welcome.md": "welcome\n"})
+    wiki.use(mode="pr_only")
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    assert wiki.run().finish_details["pull_request"] == "https://forge.invalid/o/wiki/pulls/1"
+    branch = wiki.remote("spine/wiki")
+    wiki.web_commit({"notes/other.md": "other\n"})
+    squashed = wiki.squash_merge("spine/wiki")
+
+    wiki.use(mode="pr_only")
+    assert wiki.sink.pull() == "merged"
+    assert git(wiki.repo, "status", "--porcelain").stdout == ""
+    assert wiki.head() != squashed                    # a merge commit ahead, the same tree
+    summary = wiki.runner.sync()
+    assert summary.finish_error is None
+    assert summary.finish_details["committed"] is False
+    assert _published(summary.finish_details) == {"pull_request": ""}
+    assert len(wiki.forge.opened) == 1
+    assert wiki.remote("spine/wiki") == branch        # not pushed again
+    assert wiki.remote() == squashed
+    assert (wiki.repo / "notes/other.md").exists()
+
+
+def test_publish_fetches_once_without_pull(wiki, monkeypatch):
+    """Without pull in this process, publish fetches before it decides: after a squash-merged
+    pull request (and nothing else on main) the trees match, so there is nothing to publish."""
+    wiki.web_commit({"notes/welcome.md": "welcome\n"})
+    wiki.use(mode="pr_only")
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    assert wiki.run().finish_details["pull_request"]
+    wiki.squash_merge("spine/wiki")
+
+    wiki.use(mode="pr_only")
+    calls = _git_calls(monkeypatch, wiki.repo)
+    assert wiki.sink.publish(UPDATE, "body") == {"pull_request": ""}
+    assert wiki.sink.publish(UPDATE, "body") == {"pull_request": ""}
+    assert [args[0] for args in calls].count("fetch") == 1
+    assert len(wiki.forge.opened) == 1
+    # After pull, publish fetches no more.
+    wiki.use(mode="pr_only")
+    wiki.sink.pull()
+    calls.clear()
+    wiki.sink.publish(UPDATE, "body")
+    assert "fetch" not in [args[0] for args in calls]
+
+
+def test_pull_commits_unfinished_changes_first(wiki):
+    _base(wiki)
+    remote = wiki.web_commit({"notes/remote.md": "remote\n"})
+    # A run that stopped after writing a chat file, and a note of the user's.
+    lora = wiki.ingest(LORA)
+    wiki.enrich(lora, "ai/y")
+    (item,) = wiki.sink.render_chat(lora, wiki.log.events_for_document(lora))
+    wiki.sink.upsert(item)
+    (wiki.repo / "notes").mkdir()
+    (wiki.repo / "notes" / "mine.md").write_text("mine\n", encoding="utf-8")
+    assert wiki.sink.pull() == "merged"
+    assert git(wiki.repo, "log", "-1", "--format=%s", "HEAD^1").stdout.strip() == UNFINISHED
+    assert committed_files(wiki.repo, "HEAD^1") == [item.path]
+    parents = git(wiki.repo, "rev-list", "--parents", "-n", "1", "HEAD").stdout.split()[1:]
+    assert parents[1] == remote
+    assert git(wiki.repo, "status", "--porcelain").stdout == "?? notes/mine.md\n"
+
+
+def test_direct_write_without_news_pushes_nothing(wiki, monkeypatch):
+    _base(wiki)
+    wiki.use()
+    calls = _git_calls(monkeypatch, wiki.repo)
+    summary = wiki.run()
+    assert summary.finish_details["committed"] is False
+    assert not PUBLISH_KEYS & set(summary.finish_details)
+    # After a fast-forward to the forge's edit HEAD is origin/main: nothing to push either.
+    wiki.web_commit({"notes/remote.md": "remote\n"})
+    summary = wiki.run()
+    assert not PUBLISH_KEYS & set(summary.finish_details)
+    assert wiki.head() == wiki.remote()
+    assert "push" not in [args[0] for args in calls]
+    assert wiki.forge.calls == []
+
+
+def test_publish_error_is_a_detail_not_an_exception(wiki):
+    _base(wiki)
+    wiki.protect()
+    wiki.forge.fail = ForgeError("Forgejo API GET /api/v1/repos/o/wiki/branches/main: HTTP 500")
+    lora = wiki.ingest(LORA)
+    wiki.enrich(lora, "ai/y")
+    summary = wiki.run()
+    assert summary.finish_error is None
+    details = summary.finish_details
+    assert details["publish_error"] == (
+        "Forgejo API GET /api/v1/repos/o/wiki/branches/main: HTTP 500")
+    # The counts of the run stay.
+    assert (details["chats_new"], details["chats"], details["committed"],
+            details["page_failures"]) == (1, 2, True, [])
+    assert TOKEN not in repr(details)
+    # publish itself raises.
+    with pytest.raises(ForgeError):
+        wiki.sink.publish(UPDATE, "body")
+
+
+def test_delete_publishes(wiki):
+    base = _base(wiki)
+    lora = wiki.ingest(LORA)
+    wiki.enrich(lora, "ai/y")
+    wiki.run()
+    pushed = wiki.remote()
+    path, lora_path = wiki.path_of(base), wiki.path_of(lora)
+
+    # On a protected main the deletion goes out as a pull request with its own title.
+    wiki.protect()
+    wiki.forge.rights = (True, False)
+    assert wiki.sink.delete([base]) is None
+    assert commits(wiki.repo)[0] == "spine: delete 1 chat file(s)"
+    assert wiki.forge.opened == [("spine/wiki", "main", "spine: delete chat files",
+                                  "spine: delete 1 chat file(s)")]
+    assert wiki.remote("spine/wiki") == wiki.head()
+    assert wiki.remote() == pushed
+
+    # A failed push: delete_document reports the wiki as failed; a re-run publishes, although
+    # it has nothing left to delete.
+    wiki.forge.rights = (False, True)
+    report = delete_document(lora, log=wiki.log, sinks=[("wiki", wiki.sink)],
+                             deleted_at="2026-11-13T00:00:00+00:00")
+    assert report.sinks["wiki"].startswith("failed: publish failed: git push to main failed: ")
+    assert not (wiki.repo / lora_path).exists()       # deleted and committed here
+    assert git(wiki.repo, "status", "--porcelain").stdout == ""
+    assert wiki.remote() == pushed
+    wiki.unprotect()
+    head = wiki.head()
+    report = delete_document(lora, log=wiki.log, sinks=[("wiki", wiki.sink)],
+                             deleted_at="2026-11-13T00:00:00+00:00")
+    assert report.sinks["wiki"] == "deleted"
+    assert wiki.head() == head                        # no new commit
+    assert wiki.remote() == head
+    for gone in (path, lora_path):
+        assert git(wiki.origin, "cat-file", "-e", f"main:{gone}", check=False).returncode != 0
+
+
+def _failing_fetch(message):
+    """A remote.fetch that fails with git's `message`."""
+    def fetch(repo, token):
+        raise WikiRepoError(f"git fetch failed: {message}")
+    return fetch
+
+
+def test_auth_failures_name_the_token_source(wiki, monkeypatch):
+    messages = ["fatal: unable to access 'https://forge.invalid/o/wiki.git/': The requested URL "
+                "returned error: 401",
+                "fatal: unable to access 'https://forge.invalid/o/wiki.git/': The requested URL "
+                "returned error: 403",
+                "remote: Unauthorized\nfatal: Authentication failed for "
+                "'https://forge.invalid/o/wiki.git/'",
+                "fatal: could not read Username for 'https://forge.invalid': terminal prompts "
+                "disabled"]
+    for message in messages:
+        monkeypatch.setattr(wiki_module, "fetch", _failing_fetch(message))
+        with pytest.raises(WikiRepoError) as exc:
+            wiki.sink.pull()
+        assert str(exc.value) == f"git fetch failed: {message} (check the token in {SOURCE})"
+    wiki.use(token=None, token_source="")
+    with pytest.raises(WikiRepoError) as exc:
+        wiki.sink.pull()
+    assert str(exc.value).endswith(" (no token configured: set token_env or token_file)")
+    # Other failures, and 401/403 as digits of a path or a commit, get no hint.
+    for message in ("fatal: '/tmp/pytest-403/origin.git' does not appear to be a git repository",
+                    "fatal: bad object a401b2c"):
+        monkeypatch.setattr(wiki_module, "fetch", _failing_fetch(message))
+        with pytest.raises(WikiRepoError) as exc:
+            wiki.sink.pull()
+        assert str(exc.value) == f"git fetch failed: {message}"
+    monkeypatch.undo()
+
+    # A refused push.
+    wiki.use()
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.run()
+    refused = "fatal: Authentication failed for 'https://forge.invalid/o/wiki.git/'"
+    monkeypatch.setattr(wiki_module, "push", lambda *args, **kw: Pushed(False, refused))
+    git(wiki.repo, "commit", "-q", "--allow-empty", "-m", "news")
+    with pytest.raises(WikiRepoError) as exc:
+        wiki.sink.publish(UPDATE, "body")
+    assert str(exc.value) == f"git push to main failed: {refused} (check the token in {SOURCE})"
+
+
+@pytest.mark.usefixtures("loopback")
+def test_a_refused_token_names_its_source(wiki):
+    """git's own message for a forge that answers 401 (git may not prompt for a login)."""
+    forge = _Server(_unauthorized)
+    git(wiki.repo, "remote", "set-url", "origin", f"http://127.0.0.1:{forge.port}/o/wiki.git")
+    try:
+        with pytest.raises(WikiRepoError) as exc:
+            wiki.sink.pull()
+    finally:
+        forge.close()
+    message = str(exc.value)
+    assert message.startswith("git fetch failed: ")
+    assert message.endswith(f" (check the token in {SOURCE})")
+    assert TOKEN not in message
