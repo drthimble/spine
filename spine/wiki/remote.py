@@ -1,8 +1,8 @@
 """The wiki repo and its remote `origin` (spec §5.5, step 6; §5.5.4): fetch, merge and push over
 the git command line. The forge token reaches git only as entries of its environment (an
-`http.extraHeader`), never in a URL, a command line or `.git/config`; git does not prompt on
-the terminal. A failure is a WikiRepoError with git's own message, which never holds the
-header."""
+`http.extraHeader`), never in a URL, a command line or `.git/config`. Every git command here, the
+local ones too, runs with auth_env: no prompt, no redirect, English messages. A failure is a
+WikiRepoError with git's own message, which never holds the header."""
 from __future__ import annotations
 
 import base64
@@ -21,27 +21,37 @@ class Pushed:
 
 
 def auth_env(token: str | None) -> dict[str, str]:
-    """The environment entries for a git command that talks to the remote: no terminal prompt,
-    ssh in batch mode (unless the user set his own GIT_SSH_COMMAND) and, with `token`, the
-    header `Authorization: Basic base64("spine:" + token)` as command-scope configuration. With
-    the token, the credential helpers are emptied too, so a helper's stale password (the
-    keychain's) never stands in for a wrong token."""
-    env = {"GIT_TERMINAL_PROMPT": "0"}
+    """The environment entries for spine's git commands:
+    - no prompt: none on the terminal, no askpass program (an empty GIT_ASKPASS also hides
+      core.askPass and SSH_ASKPASS, which IDE terminals set), ssh in batch mode (unless the
+      user set his own GIT_SSH_COMMAND);
+    - English messages (the C locale), which spine matches on;
+    - a trace (GIT_TRACE_CURL) shows no Authorization header, whatever GIT_TRACE_REDACT says;
+    - as command-scope configuration, replacing any GIT_CONFIG_* entries of the environment:
+      with `token`, the header `Authorization: Basic base64("spine:" + token)` and no credential
+      helper (a helper's stale password, the keychain's, never stands in for a wrong token);
+      always, no redirects (git would take the new host for the remote and send it the header
+      with its next request)."""
+    env = {"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "GIT_TRACE_REDACT": "1",
+           "LC_ALL": "C", "LANGUAGE": "C"}
     if "GIT_SSH_COMMAND" not in os.environ:
         env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes"
+    config = []
     if token is not None:
         basic = base64.b64encode(f"spine:{token}".encode("utf-8")).decode("ascii")
-        env.update({"GIT_CONFIG_COUNT": "2",
-                    "GIT_CONFIG_KEY_0": "http.extraHeader",
-                    "GIT_CONFIG_VALUE_0": f"Authorization: Basic {basic}",
-                    "GIT_CONFIG_KEY_1": "credential.helper",
-                    "GIT_CONFIG_VALUE_1": ""})
+        config += [("http.extraHeader", f"Authorization: Basic {basic}"),
+                   ("credential.helper", "")]
+    config.append(("http.followRedirects", "false"))
+    env["GIT_CONFIG_COUNT"] = str(len(config))
+    for index, (key, value) in enumerate(config):
+        env[f"GIT_CONFIG_KEY_{index}"] = key
+        env[f"GIT_CONFIG_VALUE_{index}"] = value
     return env
 
 
 def has_origin(repo: Path) -> bool:
     """Whether `repo` has a remote named origin. Raises WikiRepoError when git fails."""
-    return "origin" in _git(repo, "remote").stdout.splitlines()
+    return "origin" in _git(repo, "remote", extra_env=auth_env(None)).stdout.splitlines()
 
 
 def fetch(repo: Path, token: str | None) -> None:
@@ -64,13 +74,14 @@ def merge_remote(repo: Path, branch: str) -> str:
     if remote_commit(repo, branch) is None:
         return "no remote branch"
     before = head_commit(repo)
-    done = _run(repo, "merge", "--no-edit", f"origin/{branch}")
+    # --ff: a fast-forward when possible, a merge commit otherwise, whatever merge.ff says.
+    done = _local(repo, "merge", "--ff", "--no-edit", f"origin/{branch}")
     if done.returncode != 0:
         files = _unfinished_merge(repo)
         if files is None:
             # Refused before merging (unrelated histories, local changes in the way).
             raise WikiRepoError(f"git merge failed: {_message(done)}")
-        abort = _run(repo, "merge", "--abort")
+        abort = _local(repo, "merge", "--abort")
         if abort.returncode != 0:
             raise WikiRepoError(
                 f"merging origin/{branch} failed (conflict in {_names(files)}) and git merge "
@@ -100,7 +111,7 @@ def differs(repo: Path, branch: str) -> bool:
         return False
     if remote_commit(repo, branch) is None:
         return True
-    done = _run(repo, "diff", "--quiet", f"origin/{branch}", "HEAD", "--")
+    done = _local(repo, "diff", "--quiet", f"origin/{branch}", "HEAD", "--")
     if done.returncode not in (0, 1):
         raise WikiRepoError(f"git diff failed: {_message(done)}")
     return done.returncode == 1
@@ -115,7 +126,7 @@ def commit_pending(repo: Path, message: str) -> bool:
         detail = f" (conflict in {_names(files)})" if files else ""
         raise WikiRepoError(f"wiki repo {repo} has an unfinished merge{detail}; "
                             f"resolve it by hand")
-    return commit_all(repo, message)
+    return commit_all(repo, message, extra_env=auth_env(None))
 
 
 def push(repo: Path, ref: str, token: str | None, *, force: bool = False) -> Pushed:
@@ -130,7 +141,7 @@ def push(repo: Path, ref: str, token: str | None, *, force: bool = False) -> Pus
 def _commit_of(repo: Path, rev: str) -> str | None:
     """The commit `rev` names in `repo`, or None when it names none. Raises WikiRepoError when
     git fails otherwise (no repo)."""
-    done = _run(repo, "rev-parse", "-q", "--verify", f"{rev}^{{commit}}")
+    done = _local(repo, "rev-parse", "-q", "--verify", f"{rev}^{{commit}}")
     if done.returncode == 0:
         return done.stdout.strip()
     if done.returncode == 1:
@@ -141,8 +152,9 @@ def _commit_of(repo: Path, rev: str) -> str | None:
 def _unfinished_merge(repo: Path) -> list[str] | None:
     """None unless `repo` is in the middle of a merge or has unmerged files; then the files with
     a conflict, in git's order ([] when all were resolved but the merge is not committed)."""
-    merging = _run(repo, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0
-    names = _git(repo, "diff", "--name-only", "-z", "--diff-filter=U").stdout.split("\0")
+    merging = _local(repo, "rev-parse", "-q", "--verify", "MERGE_HEAD").returncode == 0
+    names = _git(repo, "diff", "--name-only", "-z", "--diff-filter=U",
+                 extra_env=auth_env(None)).stdout.split("\0")
     files = [name for name in names if name]
     return files if merging or files else None
 
@@ -154,6 +166,11 @@ def _names(files: list[str]) -> str:
 def _conflict(repo: Path, branch: str, files: list[str]) -> WikiRepoError:
     return WikiRepoError(f"merging origin/{branch} failed (conflict in {_names(files)}); "
                          f"resolve it in {repo} by hand")
+
+
+def _local(repo: Path, *args: str):
+    """git `args` in `repo` with auth_env(None): a command that needs no token."""
+    return _run(repo, *args, extra_env=auth_env(None))
 
 
 def _message(done) -> str:

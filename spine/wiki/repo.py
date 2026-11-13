@@ -81,33 +81,34 @@ def write_file(path: Path, text: str) -> bool:
     return True
 
 
-def commit_all(repo: Path, message: str) -> bool:
+def commit_all(repo: Path, message: str, *, extra_env: dict[str, str] | None = None) -> bool:
     """Stage and commit the WIKI_PATHS present in `repo` (new, changed and deleted files) as one
     commit with `message`; False, without a commit, when nothing changed. Every git command names
     these pathspecs, so whatever else the user staged (topics.toml) stays staged and out of the
     commit. A pathspec is present when the index tracks a file it matches (so files deleted by
     hand are committed too) or the working tree has an untracked, not ignored one; one without
     (an empty folder, chats/ with only ignored files) is left out, since `git commit -- <it>`
-    would fail. Raises WikiRepoError when git fails."""
-    paths = [path for path in WIKI_PATHS if _present(repo, path)]
+    would fail. `extra_env` goes to every git command (see _run). Raises WikiRepoError when git
+    fails."""
+    paths = [path for path in WIKI_PATHS if _present(repo, path, extra_env)]
     if not paths:
         # `git add -A --` without a path would stage the whole work tree.
         return False
-    _git(repo, "add", "-A", "--", *paths)
-    done = _run(repo, "diff", "--cached", "--quiet", "--", *paths)
+    _git(repo, "add", "-A", "--", *paths, extra_env=extra_env)
+    done = _run(repo, "diff", "--cached", "--quiet", "--", *paths, extra_env=extra_env)
     if done.returncode == 0:
         return False
     if done.returncode != 1:
         raise WikiRepoError(f"git diff failed: {done.stderr.strip()}")
-    _git(repo, "commit", "-q", "-m", message, "--", *paths)
+    _git(repo, "commit", "-q", "-m", message, "--", *paths, extra_env=extra_env)
     return True
 
 
-def _present(repo, pathspec: str) -> bool:
+def _present(repo, pathspec: str, extra_env: dict[str, str] | None = None) -> bool:
     """Whether `pathspec` matches a file the index of `repo` tracks or an untracked one that git
     does not ignore."""
     return bool(_git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "--",
-                     pathspec).stdout.strip())
+                     pathspec, extra_env=extra_env).stdout.strip())
 
 
 def _umask() -> int:
@@ -117,9 +118,10 @@ def _umask() -> int:
     return mask
 
 
-def _git(repo, *args: str) -> subprocess.CompletedProcess:
-    """git `args` in `repo`; raises WikiRepoError when it fails."""
-    done = _run(repo, *args)
+def _git(repo, *args: str,
+         extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    """git `args` in `repo` (with `extra_env`, see _run); raises WikiRepoError when it fails."""
+    done = _run(repo, *args, extra_env=extra_env)
     if done.returncode != 0:
         raise WikiRepoError(f"git {args[0]} failed: {done.stderr.strip()}")
     return done
@@ -128,8 +130,8 @@ def _git(repo, *args: str) -> subprocess.CompletedProcess:
 def _run(repo, *args: str,
          extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     """git `args` in `repo`, without the variables of _IGNORED_ENV and with those of
-    `extra_env` (the token's header for a remote, spine/wiki/remote.py); raises WikiRepoError
-    when there is no git on PATH."""
+    `extra_env` (remote.auth_env: the token's header, no prompts); raises WikiRepoError when
+    there is no git on PATH."""
     env = {key: value for key, value in os.environ.items() if key not in _IGNORED_ENV}
     env.update(extra_env or {})
     try:

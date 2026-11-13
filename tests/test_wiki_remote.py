@@ -72,6 +72,64 @@ def _base(tmp_path, files):
     return origin, a, b
 
 
+class _Server:
+    """A loopback HTTP server for git to talk to. `answer(handler)` writes the reply; `seen`
+    keeps each request as (method, path, Authorization header)."""
+
+    def __init__(self, answer):
+        seen = self.seen = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def handle_request(self):
+                seen.append((self.command, self.path, self.headers.get("Authorization")))
+                answer(self)
+
+            do_GET = do_POST = handle_request
+
+            def log_message(self, *args):
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def _unauthorized(handler):
+    handler.send_response(401)
+    handler.send_header("WWW-Authenticate", 'Basic realm="wiki"')
+    handler.send_header("Content-Length", "0")
+    handler.end_headers()
+
+
+@pytest.fixture
+def loopback(monkeypatch):
+    """git talks to 127.0.0.1 and localhost directly, without the user's system and global
+    configuration (and so without his keychain)."""
+    for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
+    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+
+
+@pytest.fixture
+def askpass(tmp_path, monkeypatch):
+    """A prompt program where git and ssh look for one (as IDE terminals set it); it answers
+    "wrong" and notes each call in the returned log."""
+    log = tmp_path / "askpass.log"
+    script = tmp_path / "askpass.sh"
+    script.write_text(f'#!/bin/sh\necho "$1" >> "{log}"\necho wrong\n', encoding="utf-8")
+    script.chmod(0o755)
+    monkeypatch.setenv("GIT_ASKPASS", str(script))
+    monkeypatch.setenv("SSH_ASKPASS", str(script))
+    return script, log
+
+
 def _squash_into_main(a, branch):
     """What the forge does with a squash-merged pull request: the changes of `branch` as one
     commit on main, pushed."""
@@ -85,7 +143,7 @@ def _squash_into_main(a, branch):
 def test_auth_env_carries_the_token_only_as_a_header(tmp_path):
     env = auth_env(TOKEN)
     assert not any(TOKEN in value or f"spine:{TOKEN}" in value for value in env.values())
-    assert env["GIT_CONFIG_COUNT"] == "2"
+    assert env["GIT_CONFIG_COUNT"] == "3"
     assert env["GIT_CONFIG_KEY_0"] == "http.extraHeader"
     prefix = "Authorization: Basic "
     assert env["GIT_CONFIG_VALUE_0"].startswith(prefix)
@@ -94,19 +152,27 @@ def test_auth_env_carries_the_token_only_as_a_header(tmp_path):
     repo = init_repo(tmp_path / "wiki")
     done = _run(repo, "config", "--get", "http.extraHeader", extra_env=env)
     assert done.stdout.strip() == f"Authorization: Basic {BASIC}"
-    # Without a token there is no header and no configuration entry.
-    assert not [key for key in auth_env(None) if key.startswith("GIT_CONFIG")]
+    # Without a token there is no header.
+    assert "http.extraHeader" not in auth_env(None).values()
     assert _run(repo, "config", "--get", "http.extraHeader",
                 extra_env=auth_env(None)).returncode == 1
 
 
-def test_auth_env_disables_credential_helpers_and_prompts(tmp_path, monkeypatch):
+def test_auth_env_disables_credential_helpers_and_prompts(tmp_path, monkeypatch, askpass):
     monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    repo = init_repo(tmp_path / "wiki")
     for env in (auth_env(None), auth_env(TOKEN)):
         assert env["GIT_TERMINAL_PROMPT"] == "0"
+        assert env["GIT_ASKPASS"] == ""            # empty: no askpass, not even SSH_ASKPASS
         assert env["GIT_SSH_COMMAND"] == "ssh -o BatchMode=yes"
+        assert env["GIT_TRACE_REDACT"] == "1"      # a trace never shows the header
+        assert (env["LC_ALL"], env["LANGUAGE"]) == ("C", "C")   # spine matches git's English
+        assert _run(repo, "config", "--get", "http.followRedirects",
+                    extra_env=env).stdout.strip() == "false"
     env = auth_env(TOKEN)
     assert (env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"]) == ("credential.helper", "")
+    # Without a token the user's helper stays: it may hold his login to the forge.
+    assert "credential.helper" not in auth_env(None).values()
     # A command the user set stays his.
     monkeypatch.setenv("GIT_SSH_COMMAND", "ssh -i /keys/wiki")
     assert "GIT_SSH_COMMAND" not in auth_env(TOKEN)
@@ -115,9 +181,8 @@ def test_auth_env_disables_credential_helpers_and_prompts(tmp_path, monkeypatch)
     # left out, so the test never asks his keychain.
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    for name in ("GIT_ASKPASS", "SSH_ASKPASS"):
-        monkeypatch.delenv(name, raising=False)
-    repo = init_repo(tmp_path / "wiki")
+    script, log = askpass
+    git(repo, "config", "core.askPass", str(script))
     git(repo, "config", "credential.helper",
         "!f() { echo username=someone; echo password=stale; }; f")
 
@@ -131,32 +196,17 @@ def test_auth_env_disables_credential_helpers_and_prompts(tmp_path, monkeypatch)
     assert refused.returncode != 0
     assert "password=stale" not in refused.stdout
     assert "terminal prompts disabled" in refused.stderr
+    assert not log.exists()                        # the prompt program was never called
 
 
-def test_token_reaches_the_server_as_a_header_and_nowhere_else(tmp_path, monkeypatch):
+def test_token_reaches_the_server_as_a_header_and_nowhere_else(tmp_path, monkeypatch,
+                                                                loopback, askpass):
     """Review Focus 3: without a token or with a wrong one the forge answers 401; git fails with
-    its message, which holds neither the token nor the header, instead of prompting."""
-    seen = []
-
-    class Forge(http.server.BaseHTTPRequestHandler):
-        def do_GET(self):
-            seen.append((self.path, self.headers.get("Authorization")))
-            self.send_response(401)
-            self.send_header("WWW-Authenticate", 'Basic realm="wiki"')
-            self.send_header("Content-Length", "0")
-            self.end_headers()
-
-        def log_message(self, *args):
-            pass
-
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Forge)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    for name in ("GIT_ASKPASS", "SSH_ASKPASS", "http_proxy", "HTTP_PROXY", "all_proxy",
-                 "ALL_PROXY"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    its message, which holds neither the token nor the header, instead of prompting (a prompt
+    program is set, as in an IDE terminal; a curl trace is on, its redaction off)."""
+    monkeypatch.setenv("GIT_TRACE_CURL", "1")
+    monkeypatch.setenv("GIT_TRACE_REDACT", "0")
+    script, log = askpass
     calls = []
     real_run = subprocess.run
 
@@ -165,28 +215,61 @@ def test_token_reaches_the_server_as_a_header_and_nowhere_else(tmp_path, monkeyp
         return real_run(args, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", recording_run)
+    forge = _Server(_unauthorized)
     repo = init_repo(tmp_path / "wiki")
-    git(repo, "remote", "add", "origin", f"http://127.0.0.1:{server.server_address[1]}/wiki.git")
+    git(repo, "config", "core.askPass", str(script))
+    git(repo, "remote", "add", "origin", f"http://127.0.0.1:{forge.port}/wiki.git")
     _commit(repo, "first", {"README.md": "first\n"})
     try:
         with pytest.raises(WikiRepoError) as missing:
             fetch(repo, None)
-        assert seen and all(auth is None for _, auth in seen)
-        seen.clear()
+        assert forge.seen and all(auth is None for _, _, auth in forge.seen)
+        forge.seen.clear()
         with pytest.raises(WikiRepoError) as exc:
             fetch(repo, TOKEN)
         pushed = push(repo, "main", TOKEN)
     finally:
-        server.shutdown()
-        server.server_close()
-    assert seen and all(auth == f"Basic {BASIC}" for _, auth in seen)
-    assert all(TOKEN not in path for path, _ in seen)
+        forge.close()
+    assert forge.seen and all(auth == f"Basic {BASIC}" for _, _, auth in forge.seen)
+    assert all(TOKEN not in path for _, path, _ in forge.seen)
     assert "terminal prompts disabled" in str(missing.value)
     message = str(exc.value)
     assert message.startswith("git fetch failed: ")
     assert "terminal prompts disabled" in message
+    assert "Authorization: Basic <redacted>" in message      # the trace is there, redacted
     assert not pushed.ok
+    assert not log.exists()
     for text in (message, pushed.stderr, (repo / ".git" / "config").read_text(), repr(calls)):
+        assert TOKEN not in text and BASIC not in text
+
+
+def test_git_follows_no_redirect(tmp_path, loopback, askpass):
+    """A redirect to another host: git would take that host for the remote and send it the
+    header with its next request. git does not follow it, so that host sees nothing."""
+    other = _Server(_unauthorized)
+
+    def redirect(handler):
+        handler.send_response(302)
+        handler.send_header("Location", f"http://localhost:{other.port}{handler.path}")
+        handler.send_header("Content-Length", "0")
+        handler.end_headers()
+
+    forge = _Server(redirect)
+    repo = init_repo(tmp_path / "wiki")
+    git(repo, "remote", "add", "origin", f"http://127.0.0.1:{forge.port}/wiki.git")
+    _commit(repo, "first", {"README.md": "first\n"})
+    try:
+        with pytest.raises(WikiRepoError) as exc:
+            fetch(repo, TOKEN)
+        pushed = push(repo, "main", TOKEN)
+        fetch_without_token = _run(repo, "fetch", "origin", extra_env=auth_env(None))
+    finally:
+        forge.close()
+        other.close()
+    assert len(forge.seen) == 3
+    assert other.seen == []
+    assert not pushed.ok and fetch_without_token.returncode != 0
+    for text in (str(exc.value), pushed.stderr):
         assert TOKEN not in text and BASIC not in text
 
 
@@ -226,6 +309,61 @@ def test_fetch_and_merge_fast_forward(tmp_path):
     assert head_commit(b) == second                # a fast-forward: no merge commit
     assert commits(b) == ["second", "first"]
     assert _status(b) == ""
+
+
+def test_merge_fast_forwards_whatever_the_merge_config_says(tmp_path):
+    origin = _origin(tmp_path)
+    a = _clone(tmp_path, "a", origin)
+    b = _clone(tmp_path, "b", origin)
+    git(b, "config", "merge.ff", "false")
+    first = _commit(a, "first", {"README.md": "first\n"})
+    assert push(a, "main", None).ok
+    fetch(b, None)
+    assert merge_remote(b, "main") == "merged"     # into the unborn branch
+    assert head_commit(b) == first
+    second = _commit(a, "second", {"chats/2026/c-1.md": "chat\n"})
+    assert push(a, "main", None).ok
+    fetch(b, None)
+    assert merge_remote(b, "main") == "merged"
+    assert head_commit(b) == second                # no merge commit of its own
+    git(b, "config", "merge.ff", "only")
+    remote = _commit(a, "remote", {"chats/2026/a.md": "a\n"})
+    assert push(a, "main", None).ok
+    local = _commit(b, "local", {"chats/2026/b.md": "b\n"})
+    fetch(b, None)
+    assert merge_remote(b, "main") == "merged"     # a real merge all the same
+    assert git(b, "rev-list", "--parents", "-n", "1", "HEAD").stdout.split()[1:] == [local, remote]
+
+
+def test_every_git_call_runs_without_prompts_in_the_c_locale(tmp_path, monkeypatch):
+    """The local commands too (a partial clone fetches missing objects on its own)."""
+    origin, a, b = _base(tmp_path, {"README.md": "line\n"})
+    _commit(a, "remote", {"README.md": "remote\n"})
+    assert push(a, "main", None).ok
+    _commit(b, "local", {"README.md": "local\n"})
+    (b / "chats/2026").mkdir(parents=True)
+    (b / "chats/2026/c-1.md").write_text("chat\n", encoding="utf-8")
+    calls = []
+    real_run = subprocess.run
+
+    def recording_run(args, **kwargs):
+        calls.append((list(args), kwargs["env"]))
+        return real_run(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recording_run)
+    assert has_origin(b)
+    assert commit_pending(b, "spine: changes from an unfinished run")
+    fetch(b, TOKEN)
+    assert head_commit(b) and remote_commit(b, "main") and differs(b, "main")
+    assert not push(b, "main", TOKEN).ok
+    with pytest.raises(WikiRepoError):
+        merge_remote(b, "main")                    # a conflict, aborted
+    monkeypatch.undo()
+    assert ["merge", "--abort"] in [args[3:] for args, _ in calls]
+    assert any(args[3] == "commit" for args, _ in calls)
+    for args, env in calls:
+        assert (env["GIT_TERMINAL_PROMPT"], env["GIT_ASKPASS"], env["GIT_TRACE_REDACT"],
+                env["LC_ALL"], env["LANGUAGE"]) == ("0", "", "1", "C", "C"), args
 
 
 def test_merge_without_remote_branch(tmp_path):
