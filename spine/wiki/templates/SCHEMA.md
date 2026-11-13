@@ -32,15 +32,16 @@ and hard facts. Its front matter has `type: "chat"`, `chat_id`, `source`, `title
 person whose chat it is, when their spine sets it.
 
 spine writes a chat file once and rewrites it only when the chat itself changes (a new
-`content_fingerprint`). Until then the file is yours to edit: correct a summary here, and the
-correction reaches the topic pages the next time they are rebuilt, at once with
-`spine wiki regen <topic>`. spine also rewrites the `topics` line when it splits a page into
-subpages or relabels a chat.
+`content_fingerprint`). Until then the file is yours to edit, unless it is a copy (below):
+correct a summary here, and the correction reaches the topic pages the next time they are
+rebuilt, at once with `spine wiki regen <topic>`. spine also rewrites the `topics` line when it
+splits a page into subpages or relabels a chat.
 
-A chat file with an `author` is that author's own file, or, when the author also keeps a wiki of
-their own, the copy of their file there. Correct a copy in the author's own wiki: the author's
-next run makes the copy equal to their file again and overwrites changes made to it here, all
-but the `topics` line.
+In a wiki that copies its chat files from another wiki (its owner's home wiki), each such file
+is a copy: correct it in that wiki. The owner's next run makes the copy equal to the file there
+again and overwrites changes made to it here, all but the `topics` line. A chat file with an
+`author` is that author's own file, or, when the author also keeps a wiki of their own, the copy
+of their file there.
 
 ## Topic pages
 

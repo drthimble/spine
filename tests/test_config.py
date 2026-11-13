@@ -746,9 +746,9 @@ def test_the_only_wiki_sink_is_the_home(tmp_path):
 
 
 def test_two_wiki_sinks_on_one_repo_are_refused(tmp_path):
-    """They would share the cursor and the retry list, which live in the repo. The paths compare
-    resolved, like the cursor's: relative ones anchored, a symlink as its target. This is checked
-    before the home wiki (neither wiki here has home = true)."""
+    """They would share the cursor and the retry list, which live in the SSOT, keyed by the
+    repo's path. The paths compare resolved, like the cursor's: relative ones anchored, a symlink
+    as its target. This is checked before the home wiki (neither wiki here has home = true)."""
     message = "[[sink]] 'team': same repo as 'own'; every wiki needs a repo of its own"
     (tmp_path / "repo").mkdir()
     (tmp_path / "link").symlink_to(tmp_path / "repo")

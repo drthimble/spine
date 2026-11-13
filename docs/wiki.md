@@ -125,9 +125,11 @@ sources keeps them and is not rebuilt; its new chats wait ("Pages behind"). A `R
 
 **A chat file is written once and rewritten only when the chat itself changes** (its content
 fingerprint), so your edits stay — also through `spine enrich --all`, a new `ENRICH_VERSION` or a
-`sync --replay`. Edits to chat files go into the next spine commit. Its `topics` line changes in
-two cases only: a split moves the chat to a subtopic (see "Splitting a page"), and
-`spine wiki relabel` gives it the labels of its current enrichment. A rewritten chat file keeps
+`sync --replay`; in another wiki than the home wiki, a copy follows the home wiki's file instead
+(see "Always like the home wiki" under [Several wikis](#several-wikis)). Edits to chat files go
+into the next spine commit. Its `topics` line changes in two cases only: a split moves the chat
+to a subtopic (see "Splitting a page"), and `spine wiki relabel` gives it the labels of its
+current enrichment. A rewritten chat file keeps
 the labels a split gave it. To give every chat file the text of its current enrichment, delete
 `chats/` and run `spine sync --replay --sink NAME`; **your edits to chat files are lost**, and so
 is every split: the chats get the labels of their enrichment again, and the pages are rebuilt.
@@ -477,10 +479,10 @@ message naming the sink (`enrich: sink 'wiki': …`). Another wiki that cannot b
 these reasons — say a colleague's typo in the shared wiki's `topics.toml` — only loses its
 vocabulary: ``WARNING: enrich: sink 'team-ada': <reason>; enriching without its topics``, the
 enrichment goes on with the vocabularies of the other wikis, reading in and the sync go on too,
-and the command ends with rc 2 (the run log keeps the warning under `warnings`). Its sync pulls
-the fix, so the next run is whole again. A grown vocabulary makes no enrichment stale:
-`spine enrich --all` re-enriches, but the chat files of unchanged chats keep their labels until
-`spine wiki relabel`.
+and the command ends with rc 2 (the run log keeps the warning under `warnings`). With a forge,
+its sync pulls a colleague's fix, so the next run is whole again. A grown vocabulary makes no
+enrichment stale: `spine enrich --all` re-enriches, but the chat files of unchanged chats keep
+their labels until `spine wiki relabel`.
 
 ## Your own chat template
 
@@ -695,11 +697,13 @@ what this one could not.
 With a forge, the pages and `review.md` link to it. Every source on a page gets
 `[✎](https://git.example/you/wiki/_edit/main/chats/2026/….md)` after its date, the chat file in
 the forge's editor: correct the summary there, then `spine wiki regen <topic>` (see
-"Correcting a page"). In `review.md`, every unreadable chat file links its editor and every page
-under "Pages written" its history (`[history](…/commits/branch/main/pages/….md)`). The links
-always point at `branch`, with `pr_only` too: a page that exists only in an open pull request
-gives 404 there until the merge. Turning a forge on, or changing `branch`, rewrites every page
-and `review.md` once (their links), without an LLM call.
+"Correcting a page"). In another wiki than the home wiki, the ✎ opens the copy, and a correction
+there is overwritten by its author's next run: correct a copy in its author's home wiki. In
+`review.md`, every unreadable chat file links its editor and every page under "Pages written"
+its history (`[history](…/commits/branch/main/pages/….md)`). The links always point at
+`branch`, with `pr_only` too: a page that exists only in an open pull request gives 404 there
+until the merge. Turning a forge on, or changing `branch`, rewrites every page and `review.md`
+once (their links), without an LLM call.
 
 ### Good to know
 
@@ -867,7 +871,10 @@ has not seen the chat as it is now. It does not help when
 - the home wiki's file of the chat cannot be read: fix it (the home wiki's `review.md` lists it
   under "Unreadable chat files", if the home wiki maintains pages);
 - the home wiki has `approval = "manual"` and the chat is not approved for it, or changed since:
-  approve it there first (`spine approve <id> --sink wiki`);
+  approve it there first (`spine approve <id> --sink wiki`). Until then it waits in every other
+  wiki whose areas it is in, for good (`deferred`, tried again every run), and this warning comes
+  back on every run that delivers nothing there. Rejecting it for the other wiki does not help:
+  the wait comes before that wiki's approval;
 - the home wiki's pull failed (a conflict): resolve it by hand (see
   [Pulling before every run](#pulling-before-every-run));
 - `--tags` on the command line gave another wiki areas outside the home wiki's: the flag is not

@@ -382,7 +382,8 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
     has a tags filter, every other wiki needs one within its areas, and include_untagged only if
     the home wiki has that too. Raises ConfigError on the first violation."""
     wikis = [sink for sink in sinks.values() if sink.provider == "wiki"]
-    # The sync cursor and the retry list live in the repo: two wikis on one would share them.
+    # The sync cursor and the retry list live in the SSOT, keyed by the repo's path: two wikis
+    # on one repo would share them.
     on_repo: dict[Path, SinkConfig] = {}
     for wiki in wikis:
         if wiki.repo is None:

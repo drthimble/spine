@@ -71,9 +71,10 @@ before anything is read in. A problem is a message and rc 2,
 and nothing is enriched (or read in). The one exception is a wiki other than the home wiki whose
 vocabulary cannot be read: a `WARNING` names it, its vocabulary is left out, everything else goes
 on, and the command ends with rc 2 (see
-[The vocabulary for the enrichment](wiki.md#the-vocabulary-for-the-enrichment)). `enrich` writes a run record like `ingest` and `sync`: the
-counts, the tokens and the failed chats. `import --enrich` enriches as well, but `import` is not
-a recorded command and writes no run record.
+[The vocabulary for the enrichment](wiki.md#the-vocabulary-for-the-enrichment)). `enrich` writes
+a run record like `ingest` and `sync`: the counts, the tokens, the failed chats and the warnings.
+`import --enrich` enriches as well, but `import` is not a recorded command and writes no run
+record.
 
 With `[enrich]` configured, a sink that uses or needs the enrichment waits until a chat's
 enrichment is current: a Hindsight sink always does (the chat's areas become its Hindsight tags),
