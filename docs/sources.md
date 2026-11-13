@@ -26,5 +26,9 @@ become events:
 
 The chat stays one line even with artifacts in it: Claude Code writes the assistant's text and
 its tool calls as separate records, so the chat goes on after the artifact. Only a record that
-holds text and a Write at once forks: the chat goes on from the text, the artifact is a leaf,
-and every sink gets it as a branch of its own (the chat up to that point, plus the artifact).
+yields more than one event (text and a Write, or several Writes) forks: the chat goes on from
+the record's first event, and its other events form a side branch that ends in a leaf.
+Hindsight gets that side branch as a document of its own (the chat up to that point, plus the
+artifacts). The radar takes only the user's turns, so no artifact reaches it. The enrichment,
+and with it the wiki's chat file, follows the branch with the newest turn, the one the chat
+went on in, so a forked artifact is not in them.
