@@ -97,6 +97,24 @@ des Nutzers.
 - **Die Warnung „targets the same … as“** in `_cmd_sync` vergleicht heute `(provider, bank)`, für
   jede Wiki also `("wiki", None)`, und schlüge bei der zweiten Wiki fälschlich an. Sie vergleicht
   künftig `(provider, sink.namespace)`, wie der Cursor.
+- **Welcher `author` eine Kopie hat:** der eigene der Wiki (`with_author`), sonst bleibt die
+  `author`-Zeile der Datei aus der eigenen Wiki, wie sie ist. Der Abgleich lässt eine Kopie nur
+  dann stehen, wenn ihr `author` ein anderer ist als der, den das Ziel hätte.
+- **Die Warnung des Runners bei wartenden Chats** schiebt heute jedes Warten auf die Anreicherung.
+  Sie nennt künftig, worauf gewartet wird (`waiting_for`): bei „home wiki“ die eigene Wiki.
+- **Eine eigene Wiki ohne `repo`** ist an jeder anderen Wiki die Meldung `_wiki_needs_repo` mit
+  ihrem Namen, nie ein Traceback. Die Prüfung, ob zwei Wikis dasselbe `repo` haben, vergleicht
+  `Path(repo).resolve()` (wie der Cursor) und lässt Sinks ohne `repo` aus.
+- **`spine delete` braucht die eigene Wiki nicht** (Löschen liest sie nie): Die Arbeitskopie der
+  eigenen Wiki prüft `_prepare_wiki` (sync, approvals, `spine wiki`), nicht
+  `_prepare_wiki_forge`.
+- **`--provider wiki` macht keinen `[[sink]]` ohne `provider` zur Wiki**, wenn `spine.toml` schon
+  einen Wiki-Sink hat: Sonst entginge er allen Prüfungen für mehrere Wikis.
+- **Keine Absicherung gegen die Datei eines anderen Autors mit derselben `chat_id`** in `upsert` und
+  `delete`: Chat-IDs gehören einer Person; zwei Instanzen mit demselben Chat gibt es nur im
+  simulierten Tor, und dort hält die Wahl der Bereiche sie auseinander.
+  - Ruling: keine Absicherung — Chat-IDs sind je Person eindeutig — kostet, wenn falsch: ein
+    `delete` oder `reject` entfernt die gleichnamige Datei eines anderen Nutzers.
 - **Die eigene Wiki läuft zuerst.** `spine sync` (und `run`) ordnet sie vor alle anderen Sinks; die
   übrige Reihenfolge bleibt die von `spine.toml`.
 - **Wiederholschleife:** nur bei `direct_write`, nur wenn git den Push als „behind“ ablehnt
@@ -208,8 +226,8 @@ des Nutzers.
     `home = true`, sonst der einzige Wiki-Sink, sonst `None`.
   - `load_config` ersetzt die Prüfung „only one wiki sink“ durch diese, in dieser Reihenfolge
     (gezählt werden Sinks mit `provider == "wiki"` in der Datei):
-    1. Zwei Wikis mit demselben `repo` (nach dem Verankern):
-       `[[sink]] 'b': same repo as 'a'; every wiki needs a repo of its own`.
+    1. Zwei Wikis mit demselben `repo` (`Path(repo).resolve()` gleich; Sinks ohne `repo` zählen
+       nicht): `[[sink]] 'b': same repo as 'a'; every wiki needs a repo of its own`.
     2. Zwei oder mehr Wikis ohne `home = true`:
        `wiki sinks 'a', 'b': set home = true on exactly one (your own wiki, the home of the summaries)`.
     3. Mehr als eine mit `home = true`:
@@ -330,6 +348,12 @@ git commit -m "feat(enrich): the vocabulary of every wiki"
     unapproved, sonst deliver. Der Docstring von `gate` sagt das.
   - `SinkRunner.waiting_for(document_id) -> list[str]`: die Namen der Vorbedingungen beider Listen,
     die für den Chat nicht bereit sind (`[]`, wenn keine).
+  - Die Warnung von `sync`, wenn Chats warten und nichts ausgeliefert wurde (heute immer „wait for
+    a current enrichment … run spine enrich“, `runner.py` um Zeile 183), zählt die wartenden Chats
+    je `waiting_for`-Name und nennt jeden Grund: für `"enrichment"` wie heute, für
+    `"home wiki"` etwa `N conversation(s) wait for the home wiki (no chat file there for their
+    current state): run spine sync with the home wiki first`. Die bestehenden Tests dazu
+    (`tests/test_sink_runner.py`, `tests/test_cli.py`) werden angepasst.
 - Produces (in `spine/wiki/chatfile.py`):
   - `chat_labels(e: Enrichment) -> list[str]`: die Roh-Labels einer Anreicherung, wie
     `render_chat_file` sie ins Front Matter schreibt (das heutige `_labels`, öffentlich).
@@ -360,7 +384,8 @@ git commit -m "feat(enrich): the vocabulary of every wiki"
       Ohne gespeicherte Anreicherung → `RuntimeError` wie heute. Sonst
       `ChatFile(path, document_id, fp, text, fallbacks)` mit `path, *fallbacks =
       chat_paths(document_id, first_ts)`. `text` ist der Text der eigenen Wiki mit der
-      `topics`-Zeile `chat_labels(Anreicherung)` (`rewrite_topics`) und mit `author`, wenn gesetzt.
+      `topics`-Zeile `chat_labels(Anreicherung)` (`rewrite_topics`) und mit dem eigenen `author`
+      der Wiki, wenn gesetzt; sonst bleibt die `author`-Zeile der Datei, wie sie ist.
       Die Chat-Vorlage wird dabei nicht gebraucht. (Die Labels einer Aufteilung dieser Wiki behält
       `upsert` beim Neuschreiben wie heute.)
   - `class HomeWikiCurrent` (eine `Precondition`): `name = "home wiki"`,
@@ -386,6 +411,7 @@ def test_author_must_be_a_string(): ...
 # the runner's tests
 def test_delivery_preconditions_come_after_the_filter(tmp_path): ...   # excluded wins over waiting for the home
 def test_waiting_for_names_the_preconditions_not_ready(tmp_path): ...
+def test_the_warning_names_what_deferred_chats_wait_for(tmp_path): ...  # "home wiki" vs "enrichment"
 # tests/test_sink_wiki_home.py
 def test_another_wiki_copies_the_home_file_with_author(tmp_path): ...   # hand edit in home is in the copy
 def test_a_copy_takes_the_labels_of_the_enrichment(tmp_path): ...       # home split label not copied
@@ -431,10 +457,11 @@ git commit -m "feat(wiki): another wiki copies the home wiki's chat file, with t
     1. Ist ihr `content_fingerprint` ein anderer als der der Datei in der eigenen Wiki: nichts
        (der Chat hat sich geändert; das Ausliefern übernimmt ihn, bei `approval = "manual"` erst
        nach der Freigabe).
-    2. Hat sie `author` und ist es nicht `self._author` (auch: sie hat einen, die Wiki keinen):
-       nichts (die Datei eines anderen).
-    3. Sonst das Ziel: der Text der eigenen Wiki mit der `topics`-Zeile dieser Datei
-       (`rewrite_topics(…, ihre Labels)`) und mit `set_author`, wenn `author` gesetzt ist.
+    2. Das Ziel: der Text der eigenen Wiki mit der `topics`-Zeile dieser Datei
+       (`rewrite_topics(…, ihre Labels)`) und mit `set_author`, wenn die Wiki einen `author` hat
+       (sonst bleibt die `author`-Zeile der eigenen Wiki, wie sie ist).
+    3. Ist der `author` der Datei (oder sein Fehlen) ein anderer als der des Ziels: nichts (die
+       Datei eines anderen).
     4. Weicht das Ziel vom Text der Datei ab: `write_file`, mitzählen.
     - Eine unlesbare Datei auf einer Seite wird übersprungen; die `review.md` der jeweiligen Wiki
       nennt sie schon. Neue Dateien legt der Abgleich nie an, und er entfernt keine.
@@ -448,7 +475,9 @@ git commit -m "feat(wiki): another wiki copies the home wiki's chat file, with t
 - [ ] **Step 1: Write the failing tests** in `tests/test_sink_wiki_home.py`
 
 ```python
-def test_a_correction_in_the_home_is_synced_without_a_call(tmp_path): ...   # Review Focus 1; second finish: 0
+def test_a_correction_in_the_home_is_synced_without_a_call(tmp_path): ...   # Review Focus 1; the chat is on a
+    # promoted page with data, the client raises on any call; page_failures == []; second finish: 0
+def test_a_home_author_line_stays_on_a_wiki_without_author(tmp_path): ...  # home with_author, copy without: synced, not skipped
 def test_a_colleagues_edit_of_the_copy_is_overwritten(tmp_path): ...
 def test_a_grown_chat_is_not_synced(tmp_path): ...                          # Review Focus 2
 def test_the_copys_topics_line_is_kept(tmp_path): ...                       # Review Focus 3: split labels stay; no flip-flop
@@ -495,13 +524,18 @@ git commit -m "feat(wiki): another wiki follows the home wiki's corrections"
     `ValueError`.
   - `publish` bei `direct_write`: Scheitert der Push und ist er `behind`, und bleiben Versuche
     übrig: `_fetch(root)`, `merge_remote(root, branch)`, dann wieder wie am Anfang (`HEAD` gleich
-    `origin/<branch>` oder kein Unterschied im Baum → `{}`, sonst Push). Ein Merge-Konflikt ist der
-    `WikiRepoError` von `merge_remote` (der Lauf meldet `publish_error`, der nächste holt nach).
-    Gelingt ein späterer Push: `{"pushed": branch, "push_retries": n}`. Ist auch der letzte
+    `origin/<branch>` oder kein Unterschied im Baum → `{"push_retries": n}`, sonst Push). Ein
+    Merge-Konflikt ist der `WikiRepoError` von `merge_remote` (der Lauf meldet `publish_error`,
+    der nächste holt nach). Gelingt ein späterer Push: `{"pushed": branch, "push_retries": n}`;
+    führt er nach einer Wiederholung in den Rückfall, trägt auch dessen Ergebnis
+    `"push_retries": n`. Ohne Wiederholung fehlt der Schlüssel. Ist auch der letzte
     Versuch `behind`: `WikiRepoError(f"git push to {branch} failed: {stderr} (origin/{branch} kept
     moving: {push_attempts} attempts)")`. Jede andere Ablehnung geht wie heute weiter (Token,
     Rückfall bei geschütztem Zweig, sonst Fehler).
   - `pr_only` und der Rückfall bleiben, wie sie sind: Sie pushen mit `--force` auf `spine/<name>`.
+  - Zwei Pushes im selben Augenblick bekommen von git `[remote rejected] … (cannot lock ref …)`,
+    nicht „fetch first“. Das ist kein „behind“ und endet als `publish_error`; der nächste Lauf
+    holt nach. Die Doku sagt das (Task 7).
   - `delete` veröffentlicht über `publish` und bekommt die Schleife damit auch.
 - Produces (in `spine/sink/__init__.py`): `_WIKI_PREPARED` bekommt
   `"push_attempts": "wiki_push_attempts"`.
@@ -518,6 +552,8 @@ def test_push_attempts_bounds_the_loop(tmp_path, monkeypatch): ...      # always
 def test_a_conflict_in_the_retry_merge_is_a_publish_error(tmp_path): ...  # nothing pushed, tree clean
 def test_nothing_left_to_publish_after_the_merge(tmp_path): ...
 def test_a_protected_branch_still_falls_back(tmp_path): ...           # existing behaviour unchanged
+def test_behind_then_protected_merges_and_falls_back(tmp_path): ...  # Review Focus 4: loop meets fallback;
+    # "fetch first" is refused client-side before the pre-receive hook; result has push_retries
 def test_delete_retries_its_push_too(tmp_path): ...
 ```
 
@@ -554,20 +590,29 @@ git commit -m "feat(wiki): retry a push that origin moved past, after a merge"
 - Produces (in `spine/cli.py`):
   - `_resolve_one_sink`, für eine Wiki: `args.home_name` und `args.home_repo` sind Name und `repo`
     der eigenen Wiki, wenn diese Wiki nicht die eigene ist (`home_wiki(cfg)`), sonst `None`; auf dem
-    Weg ohne Konfiguration `None`. `args.push_attempts = sink.push_attempts` oder 3.
-  - `_prepare_wiki_forge` (auch für `spine delete`): mit Heimat `check_repo(home_repo)`; ein Fehler
-    ist `f"sink {name!r}: the home wiki {home_name!r}: {exc}"`. Setzt `args.wiki_home` und
-    `args.wiki_push_attempts`.
-  - `_prepare_wiki`: mit Heimat wird keine Chat-Vorlage gelesen (die Wiki kopiert).
+    Weg ohne Konfiguration `None`. `args.push_attempts = sink.push_attempts` oder 3. Füllt
+    `--provider wiki` einen `[[sink]]` ohne `provider`, während `spine.toml` schon einen
+    Wiki-Sink hat: `f"{cmd}: sink {name!r}: --provider wiki cannot add a wiki next to the wiki
+    sinks of spine.toml; give it provider = \"wiki\" there"`.
+  - `_prepare_wiki_forge` (auch für `spine delete`) setzt **immer** `args.wiki_home`
+    (`Path(home_repo)` ohne Prüfung, oder `None` für die eigene Wiki) und
+    `args.wiki_push_attempts`. So erbt in einer Schleife über mehrere Sinks keiner die Werte des
+    vorigen (`_build_wiki` lässt `None` weg; die eigene Wiki bekäme sonst das `home` einer anderen).
+  - `_prepare_wiki` (sync, approvals, `spine wiki`, nicht `delete`): mit Heimat
+    - eine eigene Wiki ohne `repo` → `_wiki_needs_repo(cmd, home_name)`;
+    - `check_repo(home_repo)`; ein Fehler ist `f"sink {name!r}: the home wiki {home_name!r}: {exc}"`;
+    - keine Chat-Vorlage wird gelesen (die Wiki kopiert), und `args.chat_template_text = None`.
   - `_runner_for`: Hat der gebaute Sink ein `home`, bekommt der Runner
     `delivery_preconditions=[HomeWikiCurrent(log, sink.home)]`.
   - `_cmd_sync` (auch für `run`): Die eigene Wiki kommt vor alle anderen ausgewählten Sinks; die
     übrige Reihenfolge bleibt. Die Warnung „targets the same …“ vergleicht
     `(provider, runner.sink.namespace)` statt `(provider, bank)`.
   - `_wiki_sink`: ohne `--sink` die eigene Wiki (`home_wiki`).
-  - `_show_chat` und `_approve` nennen, worauf ein wartender Chat wartet (`runner.waiting_for`):
-    `(waiting for the home wiki: <grund>)` bzw. `(waiting for the enrichment: …)`; `approve`
-    druckt `(waits for the home wiki)` bzw. `(waits for its enrichment)`.
+  - `_show_chat` und `_approve` nennen, worauf ein wartender Chat wartet. `_show_chat` fragt zuerst
+    `runner.waiting_for`: Wartet der Chat auf „home wiki“, druckt es
+    `(waiting for the home wiki: <grund>)`, den Grund aus dem `RuntimeError` von `render_chat`;
+    sonst bleiben die heutigen Meldungen zur Anreicherung. `approve` druckt
+    `(waits for the home wiki)` bzw. wie heute `(waits for its enrichment)`.
   - `spine delete` baut und bereitet jede Wiki vor wie heute; mit zwei Wikis löscht es in beiden.
   - `_print_finish` braucht nichts Neues: `chats_synced` und `push_retries` erscheinen als
     `key=value`.
@@ -581,15 +626,21 @@ def test_sync_copies_into_the_team_wiki_with_author(tmp_path, ...): ...
 def test_sync_team_alone_defers_chats_the_home_lacks(tmp_path, ...): ...   # Review Focus 5
 def test_a_correction_reaches_the_team_wiki_on_the_next_sync(tmp_path, ...): ...   # Review Focus 1 end to end
 def test_wiki_commands_default_to_the_home_wiki(tmp_path, ...): ...
-def test_two_wikis_raise_no_shared_cursor_warning(tmp_path, ...): ...
+def test_relabel_and_regen_of_another_wiki(tmp_path, ...): ...      # --sink team: labels from the enrichment, splits kept
+def test_shared_cursor_warning_only_for_a_shared_target(tmp_path, ...): ...   # two wikis: none; two hindsight on one bank: still
 def test_a_chat_outside_the_team_areas_is_excluded_not_deferred(tmp_path, ...): ...
-def test_delete_removes_the_chat_file_from_every_wiki(tmp_path, ...): ...
+def test_a_home_pull_conflict_defers_the_team_and_gives_rc_2(tmp_path, ...): ...   # Review Focus 5, full sync
+def test_delete_removes_the_chat_file_from_every_wiki(tmp_path, ...): ...   # team declared BEFORE own in spine.toml
+def test_delete_does_not_need_the_home_repo(tmp_path, ...): ...
 def test_home_and_push_attempts_only_for_wiki(tmp_path, ...): ...      # "only provider 'wiki' takes home"
-def test_a_broken_home_repo_names_the_home(tmp_path, ...): ...
+def test_provider_flag_cannot_add_a_second_wiki(tmp_path, ...): ...
+def test_a_broken_or_missing_home_repo_names_the_home(tmp_path, ...): ...
 # tests/test_cli_approvals.py
 def test_show_for_a_team_wiki_prints_the_home_file_with_author(tmp_path, ...): ...
 def test_show_and_approve_say_what_a_chat_waits_for(tmp_path, ...): ...
+def test_a_correction_reaches_a_manual_team_wiki_without_approval(tmp_path, ...): ...   # Review Focus 1, approval = "manual"
 def test_a_grown_chat_waits_for_a_new_approval_in_the_team_wiki(tmp_path, ...): ...   # Review Focus 2 end to end
+def test_reject_removes_only_the_copy(tmp_path, ...): ...            # home file stays
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**
@@ -633,8 +684,13 @@ Inhalt:
   the enrichment“ (alle Wikis),
   „Approval and maintain_pages“ (`--show` zeigt bei einer anderen Wiki die Kopie aus der eigenen),
   ein Absatz zur Wiederholschleife unter „Publishing“ (`push_attempts`, `push_retries`, nur
-  `direct_write`), die Korrektur zum TLS-Stall (bis zu fünf Minuten) und „Not yet“ ohne „several
-  wiki sinks“ und ohne die Schleife.
+  `direct_write`; zwei Pushes im selben Augenblick ergeben `cannot lock ref` und einen
+  `publish_error`, den der nächste Lauf nachholt), die Korrektur zum TLS-Stall (bis zu fünf
+  Minuten) und „Not yet“ ohne „several wiki sinks“ und ohne die Schleife. Außerdem: Ein Konflikt in
+  einer Chat-Datei (etwa: die pflegende Instanz teilt eine Seite und schreibt die Labels einer
+  Kopie um, während diese Instanz die Kopie neu schreibt oder löscht) hält die Wiki an, bis ihn
+  jemand von Hand löst, beim Holen wie in der Schleife; nur erzeugte Dateien löst spine selbst.
+  `with_author` an der eigenen Wiki ergänzt `author` nicht in bestehenden, unveränderten Dateien.
 - `spine/wiki/templates/SCHEMA.md`: `author` im Front Matter einer Chat-Datei; in einer Wiki, die
   aus einer eigenen Wiki kopiert, ist jede Datei eines Autors die Kopie aus dessen Wiki, und
   Änderungen daran überschreibt dessen nächster Lauf.
@@ -675,11 +731,13 @@ Den Lauf führt der Controller durch:
   `forge`, `web_url`, `branch = "team"`, `token_file`, `tags = ["garden"]`,
   `approval = "manual"`, `with_author = true`, `maintain_pages = true`.
 - **Instanz B (anderer Nutzer):** SSOT `mwb.db` (Kopie von `m3.db`), eigene Wiki `mw-home-b` (lokaler
-  Klon von `wiki3`, `maintain_pages = false`), `author = "nutzer-b"`. Team-Sink `team`:
-  `repo = "mw-team-b"`, derselbe Zweig, `tags = ["baking"]`, `approval = "auto"`,
-  `with_author = true`, `maintain_pages = false`.
+  Klon von `wiki3`, `maintain_pages = false`), `author = "nutzer-b"`. Team-Sink `team-b`
+  (ein eigener Name, wie die Doku es für mehrere Instanzen verlangt): `repo = "mw-team-b"`,
+  derselbe Zweig, `tags = ["baking"]`, `approval = "auto"`, `with_author = true`,
+  `maintain_pages = false`.
 - Getrennte Bereiche halten die Chats beider Instanzen auseinander, obwohl beide aus `m3.db`
-  stammen.
+  stammen. Zwei der vier Back-Chats tragen auch `garden`: A gibt keinen Chat mit `baking` frei.
+  Step 2 listet diese Chats, Step 10 prüft, dass keine `chat_id` zweimal vorkommt.
 
 - [ ] **Step 1: Full suite green**
 
@@ -698,12 +756,16 @@ Team-Bereiche nicht in der eigenen Wiki liegen (`tags = ["ai"]` an der eigenen,
 - [ ] **Step 3: Nicht freigegeben kommt nie an.** A: `spine sync`. Expected: Die eigene Wiki
   läuft zuerst; `team` meldet `unapproved=N` (die Garten-Chats) und schreibt keine Chat-Datei;
   `spine approvals --sink team` listet sie; `--show` druckt die Datei aus `mw-home-a` mit
-  `author: "tcgoellnitz"`.
+  `author: "tcgoellnitz"`. Zu erwarten und keine Abweichung: Rund 386 der 734 Chats in `m3.db`
+  sind nicht angereichert; jede Wiki meldet sie als `deferred`, mit der Warnung zur Anreicherung.
+  Der erste Lauf von `team` pusht einen Commit nur mit den erzeugten Dateien (`README.md`,
+  `SCHEMA.md`, `_meta/review.md` …) und legt damit den Zweig `team` an.
 
-- [ ] **Step 4: Freigeben.** A gibt etwa acht Garten-Chats frei und lehnt einen ab, dann
-  `spine sync`. Expected: genau diese acht Dateien auf `origin/team`, jede mit `author`, Text
-  byte-gleich zur eigenen Wiki bis auf die `author`-Zeile; Team-Seiten entstehen, sobald ein Thema
-  befördert ist; der abgelehnte Chat fehlt.
+- [ ] **Step 4: Freigeben.** A gibt etwa acht Garten-Chats ohne `baking` frei und lehnt einen ab,
+  dann `spine sync`. Expected: genau diese acht Dateien auf `origin/team`, jede mit
+  `author: "tcgoellnitz"`; ohne die Zeilen `author` und `topics` ist jede byte-gleich zur Datei in
+  `mw-home-a`, und `topics` sind `chat_labels` der gespeicherten Anreicherung (Prüfskript). Team-
+  Seiten entstehen, sobald ein Thema befördert ist; der abgelehnte Chat fehlt.
 
 - [ ] **Step 5: Der andere Nutzer liefert.** B: `spine sync`. Expected: Die Back-Chats kommen mit
   `author: "nutzer-b"` auf `origin/team`; B schreibt keine Seite und ruft kein LLM. Danach A:
@@ -722,20 +784,24 @@ Team-Bereiche nicht in der eigenen Wiki liegen (`tags = ["ai"]` an der eigenen,
   sie stehen. Nach `spine approve` und `spine sync` ist die neue Fassung auf `origin/team`.
 
 - [ ] **Step 8: Gemeinsames Vokabular.** B trägt ein Thema, das A nicht kennt (etwa
-  `garden/team-beet` mit einem Alias), in `_meta/topics.toml` der Team-Wiki ein, committet und
-  pusht es. A: `spine sync` (holt), dann `$W/vocab.py` (ruft `_enrich_setup` der CLI und druckt
-  den Block `$topics`). Expected: Das Thema steht darin. Die `spine enrich` aus Step 7 lief schon
-  mit dem Vokabular beider Wikis.
+  `garden/team-beet` mit einem Alias), in `_meta/topics.toml` von `mw-team-b` ein und committet es
+  von Hand (`topics.toml` gehört nicht zu den Pfaden, die spine committet); Bs nächster
+  `spine sync` pusht es mit (publish pusht `HEAD`), niemand fasst den Token an. A: `spine sync`
+  (holt), dann `$W/vocab.py` (ruft `_enrich_setup` der CLI und druckt den Block `$topics`).
+  Expected: Das Thema steht darin. Die `spine enrich` aus Step 7 lief schon mit dem Vokabular
+  beider Wikis.
 
-- [ ] **Step 9: Gleichzeitige Pushes.** A bekommt etwas zu veröffentlichen, das LLM-Zeit kostet
-  (ein weiterer freigegebener Chat), B etwas Schnelles (eine Korrektur in `mw-home-b`). Beide
-  `spine sync --sink team` starten fast gleichzeitig, B kurz nach A. Expected: B pusht zuerst; A
-  meldet `push_retries=1` und kein `publish_error`; beide Commits liegen auf `origin/team`. Gibt die
-  Zeitfolge das nicht her, wird sie wiederholt, bis A wirklich hinter `origin` lag.
+- [ ] **Step 9: Gleichzeitige Pushes.** A startet `spine wiki regen --sink team <ein Thema mit
+  Seite>` (holt, ruft das LLM, veröffentlicht). Sobald As Log die erste Fortschrittszeile des
+  Neuerzeugens zeigt, startet B `spine sync --sink team-b` mit etwas Schnellem zu
+  veröffentlichen (eine Korrektur in `mw-home-b`, die der Abgleich überträgt). Expected: B pusht
+  zuerst; A meldet `push_retries=1` und kein `publish_error`; beide Commits liegen auf
+  `origin/team`. Gibt die Zeitfolge das nicht her, wird sie wiederholt, bis A wirklich hinter
+  `origin` lag.
 
 - [ ] **Step 10: Bereiche.** Prüfskript: Jede Chat-Datei auf `origin/team` mit
   `author: "tcgoellnitz"` hat den Bereich `garden`, jede mit `author: "nutzer-b"` den Bereich
-  `baking`; nichts ohne `author`.
+  `baking`; nichts ohne `author`; keine `chat_id` kommt zweimal vor.
 
 - [ ] **Step 11: Löschen.** A: `spine delete <einer der geteilten Chats> --yes`. Expected: Die
   Datei verschwindet aus `mw-home-a` und von `origin/team`; der nächste `spine sync` erzeugt die
