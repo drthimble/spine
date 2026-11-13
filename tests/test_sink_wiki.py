@@ -1,11 +1,14 @@
-"""The wiki sink over a real log: chat files per chat, then index, mapping and review and one
-commit per run (spec §5.5)."""
+"""The wiki sink over a real log: chat files per chat, then the pages, index, year lists, mapping,
+review and schema files and one commit per run; regenerate, relabel and delete (spec §5.5)."""
+import json
 import os
 import shutil
 from pathlib import Path
 
 import pytest
 
+from spine.enrich.llm import FakeChatClient
+from spine.enrich.schema import ENRICH_VERSION
 from spine.enrich.store import EnrichStore
 from spine.ingest import ingest_path
 from spine.log import EventLog
@@ -13,7 +16,10 @@ from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent
 from spine.sink.runner import SinkRunner
 from spine.sink.wiki import WikiSink
-from spine.wiki.chatfile import read_front_matter
+from spine.wiki.chatfile import read_front_matter, rewrite_topics
+from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, SCHEMA_MD, WIKI_SCHEMA, data_path,
+                                 load_page_template, page_path, parse_page_data, ref_of,
+                                 template_headings, validate_page)
 from spine.wiki.repo import WikiRepoError
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules
@@ -28,7 +34,27 @@ GROW = "Wie kann ich aus Perplexity meine Chats exportiere-2.md"
 LORA = "How Creating a LoRA for Image Generating AI Works.md"
 ING = "2026-06-06T00:00:00+00:00"
 TODAY = "2026-11-12"
-DERIVED = ("README.md", "_meta/mapping.toml", "_meta/review.md")
+# The files every run writes besides the chat files (all fixture chats lie in 2026).
+DERIVED = ("README.md", "SCHEMA.md", "_meta/mapping.toml", "_meta/review.md",
+           "chats/2026/README.md", "wiki-schema.toml")
+# One chat on one day promotes its topic: every topic gets a page.
+PROMOTE = Rules(promote_chats=1, promote_days=0)
+HEADINGS = template_headings(load_page_template(DEFAULT_PAGE_TEMPLATE))
+
+
+def page_reply(topic: str, *refs: str, overview: str = "") -> str:
+    """A valid page answer for `topic` (as the LLM sends it) that cites each of `refs`, which
+    must be the chats of the call and the sources already on the page."""
+    return json.dumps({
+        "title": f"Page {topic}", "description": f"About {topic}.",
+        "overview": " ".join([overview, *(f"[{ref}]" for ref in refs)]).strip(),
+        "state": [{"text": f"Fact {ref}", "sources": [ref]} for ref in refs],
+        "sections": [], "decisions": [], "rejected": [], "history": []})
+
+
+def user_messages(llm: FakeChatClient) -> list[str]:
+    """The user message of every call the fake LLM got."""
+    return [messages[1]["content"] for messages, _ in llm.calls]
 
 
 class _Wiki:
@@ -41,8 +67,14 @@ class _Wiki:
         self.store = EnrichStore(self.db)
         self.repo = init_repo(tmp_path / "wiki")
         self.today_calls = 0
-        self.sink = WikiSink(self.repo, enrichment_of=self.store.get, today=self._today)
         self.cursor = CursorStore(self.db)
+        self.use()
+
+    def use(self, client=None, **kw) -> None:
+        """Build the sink and its runner anew, as the next CLI command does: with the LLM
+        `client` (None: none) and the other WikiSink arguments `kw`."""
+        self.sink = WikiSink(self.repo, enrichment_of=self.store.get, today=self._today,
+                             client=client, **kw)
         self.runner = SinkRunner(self.log, self.cursor, self.sink, sink_name="wiki",
                                  areas_of=self.store.areas,
                                  preconditions=[EnrichmentCurrent(self.log, self.store)])
@@ -66,8 +98,27 @@ class _Wiki:
         (item,) = self.sink.render_chat(doc, self.log.events_for_document(doc))
         return item.path
 
+    def ref(self, doc: str) -> str:
+        """The ref of the chat file of `doc`, as a page cites it."""
+        return ref_of(self.path_of(doc))
+
     def text(self, path: str) -> str:
         return (self.repo / path).read_text(encoding="utf-8")
+
+    def labels(self, doc: str) -> list[str]:
+        return read_front_matter(self.text(self.path_of(doc)))["topics"]
+
+    def data(self, topic: str):
+        return parse_page_data(self.text(data_path(topic)), topic)
+
+    def files(self) -> dict[str, bytes]:
+        """Every file of the work tree (not .git), by path."""
+        return {path.relative_to(self.repo).as_posix(): path.read_bytes()
+                for path in sorted(self.repo.rglob("*"))
+                if path.is_file() and ".git" not in path.relative_to(self.repo).parts}
+
+    def head(self) -> str:
+        return git(self.repo, "rev-parse", "HEAD").stdout
 
     def close(self):
         self.log.close(); self.store.close(); self.cursor.close()
@@ -89,7 +140,10 @@ def test_sync_writes_chat_files_index_mapping_review_and_commits(wiki):
     assert (summary.n_items, summary.n_failed, summary.finish_error) == (2, 0, None)
     assert summary.finish_details == {
         "chats_new": 2, "chats_rewritten": 0, "chats_unchanged": 0, "chats": 2,
-        "unreadable": 0, "topics": 0, "candidates": 3, "committed": True}
+        "unreadable": 0, "topics": 0, "candidates": 3, "pages": 0, "pages_new": 0,
+        "pages_folded": 0, "pages_rebuilt": 0, "pages_deleted": 0, "pages_failed": 0,
+        "splits": 0, "page_calls": 0, "page_input_tokens": 0, "page_output_tokens": 0,
+        "committed": True, "page_failures": []}
     paths = sorted([wiki.path_of(base), wiki.path_of(lora)])
     assert paths == [f"chats/2026/{doc.replace(':', '-')[:19]}.md"
                      for doc in sorted([base, lora])]
@@ -99,7 +153,8 @@ def test_sync_writes_chat_files_index_mapping_review_and_commits(wiki):
     assert '"ai/lora" = "ai/lora"' in wiki.text("_meta/mapping.toml")
     assert "- `ai/perplexity-export`" in wiki.text("README.md")
     assert wiki.text("_meta/review.md").startswith("# Review\n")
-    assert commits(wiki.repo) == ["spine: 2 new, 0 rewritten chats; 0 topics, 3 candidates"]
+    assert commits(wiki.repo) == [
+        "spine: 2 new, 0 rewritten chats; 0 pages written; 0 topics, 3 candidates"]
     assert committed_files(wiki.repo) == sorted([*paths, *DERIVED])
     assert git(wiki.repo, "status", "--porcelain").stdout == ""
     assert wiki.today_calls == 1                      # the date of the run, asked once
@@ -168,7 +223,8 @@ def test_grown_chat_rewrites_its_file(wiki):
     front = read_front_matter(wiki.text(path))
     assert front["content_fingerprint"] == grown.content_fp != before
     assert front["title"] == "Grown"
-    assert commits(wiki.repo)[0] == "spine: 0 new, 1 rewritten chats; 0 topics, 1 candidates"
+    assert commits(wiki.repo)[0] == (
+        "spine: 0 new, 1 rewritten chats; 0 pages written; 0 topics, 1 candidates")
 
 
 def test_chat_waits_while_its_enrichment_is_stale(wiki):
@@ -387,7 +443,8 @@ def test_broken_topics_toml_fails_finish_and_writes_nothing_derived(wiki):
     details = summary.finish_details
     assert details["committed"] is True and details["chats_new"] == 0   # this run only
     assert (details["chats"], details["topics"], details["candidates"]) == (1, 0, 1)
-    assert commits(wiki.repo) == ["spine: 0 new, 0 rewritten chats; 0 topics, 1 candidates"]
+    assert commits(wiki.repo) == [
+        "spine: 0 new, 0 rewritten chats; 0 pages written; 0 topics, 1 candidates"]
     assert committed_files(wiki.repo) == sorted([wiki.path_of(doc), *DERIVED])
     assert git(wiki.repo, "ls-files", "_meta/topics.toml").stdout == ""   # never committed
 
@@ -406,3 +463,353 @@ def test_load_vocabulary_reads_the_working_copy(wiki, tmp_path):
     plain.mkdir()
     with pytest.raises(WikiRepoError):
         load_vocabulary(plain, Rules())
+
+
+# --- pages, regenerate, relabel, delete (M3) ---------------------------------------------------
+
+def test_sync_writes_pages_index_year_lists_schema_files_and_commits(wiki):
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/perplexity-export", title="Perplexity export")
+    ref, path = wiki.ref(doc), wiki.path_of(doc)
+    topic, page = "ai/perplexity-export", page_path("ai/perplexity-export")
+    llm, seen = FakeChatClient([page_reply(topic, ref)]), []
+    wiki.use(llm, rules=PROMOTE, progress=seen.append)
+    summary = wiki.runner.sync()
+    assert (summary.n_items, summary.n_failed, summary.finish_error) == (1, 0, None)
+    assert summary.finish_details == {
+        "chats_new": 1, "chats_rewritten": 0, "chats_unchanged": 0, "chats": 1,
+        "unreadable": 0, "topics": 1, "candidates": 0, "pages": 1, "pages_new": 1,
+        "pages_folded": 0, "pages_rebuilt": 0, "pages_deleted": 0, "pages_failed": 0,
+        "splits": 0, "page_calls": 1, "page_input_tokens": 100, "page_output_tokens": 10,
+        "committed": True, "page_failures": []}
+    assert seen == [f"page {topic}: rebuild new (1 chats)"]
+    # The chat went to the LLM with the body of its file.
+    (user,) = user_messages(llm)
+    assert "Prose, 150-400 words, chronological within the chat." in user
+    text = wiki.text(page)
+    assert validate_page(text, HEADINGS, lambda p: (wiki.repo / p).is_file(), page) == []
+    assert f"Fact {ref}" in text
+    fingerprint = read_front_matter(wiki.text(path))["content_fingerprint"]
+    assert wiki.data(topic).sources == {ref: fingerprint}
+    assert f"- [Page {topic}]({page}) — About {topic}. · 1 chats" in wiki.text("README.md")
+    name = path.removeprefix("chats/2026/")
+    assert wiki.text("chats/2026/README.md") == (
+        f"# Chats 2026\n\n- [2026-06-06 Perplexity export]({name})\n")
+    assert wiki.text("SCHEMA.md") == SCHEMA_MD.read_text(encoding="utf-8")
+    assert wiki.text("wiki-schema.toml") == WIKI_SCHEMA.read_text(encoding="utf-8")
+    assert f"- {TODAY} **{topic}** (new)" in wiki.text("_meta/review.md")
+    assert commits(wiki.repo) == [
+        "spine: 1 new, 0 rewritten chats; 1 pages written; 1 topics, 0 candidates"]
+    assert committed_files(wiki.repo) == sorted([path, page, data_path(topic), *DERIVED])
+    assert git(wiki.repo, "status", "--porcelain").stdout == ""
+    assert wiki.today_calls == 1                      # the date of the run, asked once
+
+
+def test_second_sync_without_changes_calls_no_llm_and_commits_nothing(wiki):
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.use(FakeChatClient([page_reply("ai/x", wiki.ref(doc))]), rules=PROMOTE)
+    wiki.runner.sync()
+    before, head = wiki.files(), wiki.head()
+    stamps = {path: (wiki.repo / path).stat().st_mtime_ns for path in before}
+
+    llm = FakeChatClient([])
+    wiki.use(llm, rules=PROMOTE)
+    for summary in (wiki.runner.sync(), wiki.runner.replay()):
+        details = summary.finish_details
+        assert (details["committed"], details["pages"], details["page_calls"]) == (False, 1, 0)
+        assert (details["pages_new"], details["pages_folded"], details["pages_rebuilt"],
+                details["page_failures"]) == (0, 0, 0, [])
+    assert llm.calls == []
+    assert wiki.files() == before
+    assert {path: (wiki.repo / path).stat().st_mtime_ns for path in before} == stamps
+    assert wiki.head() == head
+
+
+def test_edited_summary_flows_in_on_regenerate_and_survives_a_plain_sync(wiki):
+    """Review Focus 1 (the gate of M3): the user edits the summary in a chat file (and commits
+    it). A sync without chat changes leaves chat file and page as they are: no LLM call, no
+    commit. `regenerate` brings the edit onto the page, and the next sync keeps it."""
+    base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
+    wiki.enrich(base, "ai/x")
+    wiki.enrich(lora, "ai/x")
+    refs = (wiki.ref(base), wiki.ref(lora))          # by (chat_date, chat_id)
+    wiki.use(FakeChatClient([page_reply("ai/x", *refs)]), rules=PROMOTE)
+    wiki.runner.sync()
+    path = wiki.path_of(base)
+    edited = wiki.text(path).replace("Prose, 150-400 words, chronological within the chat.",
+                                     "Edited by hand: the export runs over the API.")
+    assert edited != wiki.text(path)
+    (wiki.repo / path).write_text(edited, encoding="utf-8")
+    git(wiki.repo, "commit", "-q", "-am", "my edit")
+    before, head = wiki.files(), wiki.head()
+
+    llm = FakeChatClient([])
+    wiki.use(llm, rules=PROMOTE)
+    summary = wiki.runner.sync()
+    assert (summary.finish_details["committed"], llm.calls) == (False, [])
+    assert (wiki.files(), wiki.head()) == (before, head)
+
+    llm = FakeChatClient([page_reply("ai/x", *refs, overview="Export over the API.")])
+    wiki.use(llm, rules=PROMOTE)
+    details = wiki.sink.regenerate(["AI/X"])         # normalised, like a label
+    assert (details["pages_rebuilt"], details["page_calls"], details["committed"]) == (1, 1, True)
+    (user,) = user_messages(llm)
+    assert "Edited by hand: the export runs over the API." in user
+    data = wiki.data("ai/x")
+    assert (data.regenerated, data.reason, list(data.sources)) == (TODAY, "command", list(refs))
+    assert data.content.overview.startswith(f"Export over the API. [{refs[0]}]")
+    assert "Export over the API." in wiki.text(page_path("ai/x"))
+    assert wiki.text(path) == edited
+    assert commits(wiki.repo)[0] == (
+        "spine: 0 new, 0 rewritten chats; 1 pages written; 1 topics, 0 candidates")
+    after, head = wiki.files(), wiki.head()
+
+    llm = FakeChatClient([])
+    wiki.use(llm, rules=PROMOTE)
+    for summary in (wiki.runner.sync(), wiki.runner.replay()):
+        assert summary.finish_details["committed"] is False
+    assert llm.calls == []
+    assert (wiki.files(), wiki.head()) == (after, head)
+
+
+def test_page_failures_are_in_the_details(wiki):
+    """Review Focus 2: an answer that stays invalid fails its page. The failure is in the
+    details, one entry per failure (the CLI prints them); the page is not written, the other one
+    is, and the next run tries again."""
+    base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
+    wiki.enrich(base, "ai/a")
+    wiki.enrich(lora, "ai/b")
+    llm = FakeChatClient(["no json", "still no json", page_reply("ai/b", wiki.ref(lora))])
+    wiki.use(llm, rules=PROMOTE)
+    summary = wiki.runner.sync()
+    assert summary.finish_error is None
+    details = summary.finish_details
+    (failure,) = details["page_failures"]
+    assert failure.startswith("ai/a: invalid page after 2 attempts: ")
+    assert (details["pages_failed"], details["pages_new"], details["pages"],
+            details["page_calls"], details["committed"]) == (1, 1, 1, 3, True)
+    assert not (wiki.repo / page_path("ai/a")).exists()
+    assert not (wiki.repo / data_path("ai/a")).exists()
+    assert (wiki.repo / page_path("ai/b")).exists()
+    assert "**ai/a**: 1 chats not yet on the page" in wiki.text("_meta/review.md")
+
+    wiki.use(None, rules=PROMOTE)                     # no LLM client: the page fails again
+    details = wiki.runner.sync().finish_details
+    assert (details["page_failures"], details["pages_failed"]) == (["ai/a: no LLM client"], 1)
+    assert details["committed"] is False
+
+    wiki.use(FakeChatClient([page_reply("ai/a", wiki.ref(base))]), rules=PROMOTE)
+    details = wiki.runner.sync().finish_details
+    assert (details["page_failures"], details["pages_failed"], details["pages_new"],
+            details["pages"]) == ([], 0, 1, 2)
+
+
+def test_regenerate_unknown_topic_is_an_error_before_any_call(wiki):
+    base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
+    wiki.enrich(base, "ai/x", "ai/y")
+    wiki.enrich(lora, "ai/x")
+    two = Rules(promote_chats=2, promote_days=0)      # ai/x gets a page, ai/y stays a candidate
+    wiki.use(FakeChatClient([page_reply("ai/x", wiki.ref(base), wiki.ref(lora))]), rules=two)
+    wiki.runner.sync()
+    before, head = wiki.files(), wiki.head()
+    llm = FakeChatClient([])
+    wiki.use(llm, rules=two)
+    for topic in ("ai/y", "ai/nothing"):
+        with pytest.raises(ValueError) as exc:
+            wiki.sink.regenerate(["ai/x", topic])
+        assert str(exc.value) == f"{topic!r} has no page (only promoted topics have one)"
+    with pytest.raises(TypeError):
+        wiki.sink.regenerate("ai/x")                  # a str would be read letter by letter
+    assert llm.calls == []
+    assert (wiki.files(), wiki.head()) == (before, head)
+
+
+def test_regenerate_follows_topics_toml_and_all_rebuilds_every_page(wiki):
+    base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
+    wiki.enrich(base, "ai/x")
+    wiki.enrich(lora, "ai/y")
+    b, l = wiki.ref(base), wiki.ref(lora)
+    wiki.use(FakeChatClient([page_reply("ai/x", b), page_reply("ai/y", l)]), rules=PROMOTE)
+    wiki.runner.sync()
+    topics = wiki.repo / "_meta" / "topics.toml"
+    topics.parent.mkdir(exist_ok=True)
+    topics.write_text('[topics."ai/x"]\naliases = ["ai/old-x"]\n', encoding="utf-8")
+
+    llm = FakeChatClient([page_reply("ai/x", b)])
+    wiki.use(llm, rules=PROMOTE)
+    details = wiki.sink.regenerate(["ai/old-x", "ai/x"])     # the same page, once
+    assert (details["pages_rebuilt"], details["page_calls"]) == (1, 1)
+    assert wiki.data("ai/x").reason == "command" and wiki.data("ai/y").reason == "new"
+
+    llm = FakeChatClient([page_reply("ai/x", b), page_reply("ai/y", l)])
+    wiki.use(llm, rules=PROMOTE)
+    details = wiki.sink.regenerate(None)
+    assert (details["pages_rebuilt"], details["page_calls"]) == (2, 2)
+    assert wiki.data("ai/y").reason == "command"
+
+
+def test_relabel_rewrites_only_the_topics_line_and_rebuilds_pages(wiki):
+    base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
+    wiki.enrich(base, "ai/x", title="Base")
+    wiki.enrich(lora, "ai/x", title="Lora")
+    b, l = wiki.ref(base), wiki.ref(lora)
+    wiki.use(FakeChatClient([page_reply("ai/x", b, l)]), rules=PROMOTE)
+    wiki.runner.sync()
+    path = wiki.path_of(base)
+    # An editor saved the file with CRLF line ends; relabel keeps every other byte.
+    crlf = wiki.text(path).replace("\n", "\r\n")
+    (wiki.repo / path).write_bytes(crlf.encode("utf-8"))
+    wiki.enrich(base, "ai/y", title="Other title")   # enriched again: same content, new labels
+
+    llm = FakeChatClient([page_reply("ai/x", l), page_reply("ai/y", b)])
+    wiki.use(llm, rules=PROMOTE)
+    details = wiki.sink.relabel()
+    assert (details["relabeled"], details["relabel_unchanged"],
+            details["relabel_skipped"]) == (1, 1, 0)
+    assert (wiki.repo / path).read_bytes() == rewrite_topics(crlf, ["ai/y"]).encode("utf-8")
+    assert read_front_matter(wiki.text(path))["title"] == "Base"
+    # ai/x lost a source and is rebuilt from the other one; ai/y is new.
+    assert (details["pages_rebuilt"], details["pages_new"], details["committed"]) == (1, 1, True)
+    assert (wiki.data("ai/x").reason, list(wiki.data("ai/x").sources)) == ("source removed", [l])
+    assert list(wiki.data("ai/y").sources) == [b]
+    assert [call.count(f"### {b} · ") for call in user_messages(llm)] == [0, 1]
+    assert commits(wiki.repo)[0] == (
+        "spine: 0 new, 0 rewritten chats; 2 pages written; 2 topics, 0 candidates")
+
+    llm = FakeChatClient([])
+    wiki.use(llm, rules=PROMOTE)
+    details = wiki.sink.relabel()                     # nothing left to relabel
+    assert (details["relabeled"], details["relabel_unchanged"], details["committed"],
+            llm.calls) == (0, 2, False, [])
+
+
+def test_relabel_keeps_split_labels_and_skips_old_versions(wiki):
+    base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
+    wiki.enrich(base, "ai/x")
+    wiki.enrich(lora, "ai/x")
+    wiki.runner.sync()                                # no promoted topic: no page
+    path = wiki.path_of(base)
+    split = rewrite_topics(wiki.text(path), ["ai/x/sub"])       # as a split rewrites it
+    (wiki.repo / path).write_text(split, encoding="utf-8")
+    wiki.enrich(base, "ai/x", "ai/z")
+    wiki.enrich(lora, "ai/q", version=ENRICH_VERSION - 1)
+    details = wiki.sink.relabel()
+    assert (details["relabeled"], details["relabel_unchanged"],
+            details["relabel_skipped"]) == (1, 0, 1)
+    assert wiki.labels(base) == ["ai/x/sub", "ai/z"]
+    assert read_front_matter(wiki.text(wiki.path_of(lora)))["topics"] == ["ai/x"]
+
+    # An enrichment of other content (the chat grew since) and none at all are skipped too.
+    for change in (lambda: wiki.enrich(lora, "ai/q", content_fp="other content"),
+                   lambda: wiki.store.forget(lora)):
+        change()
+        details = wiki.sink.relabel()
+        assert (details["relabeled"], details["relabel_unchanged"],
+                details["relabel_skipped"]) == (0, 1, 1)
+        assert read_front_matter(wiki.text(wiki.path_of(base)))["topics"] == ["ai/x/sub", "ai/z"]
+
+
+def test_grown_chat_keeps_its_split_label(wiki):
+    """A split moved the chat from ai/x to ai/x/sub; then it grows and its file is written anew
+    from the enrichment, which still says ai/x: the file keeps ai/x/sub, and a label the
+    enrichment adds comes in."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.runner.sync()
+    path = wiki.path_of(doc)
+    (wiki.repo / path).write_text(rewrite_topics(wiki.text(path), ["ai/x/sub"]),
+                                  encoding="utf-8")
+    wiki.runner.sync()
+
+    assert wiki.ingest(GROW) is None
+    grown = wiki.enrich(doc, "ai/x", "ai/y", title="Grown")
+    summary = wiki.runner.sync()
+    assert summary.finish_details["chats_rewritten"] == 1
+    front = read_front_matter(wiki.text(path))
+    assert (front["content_fingerprint"], front["title"]) == (grown.content_fp, "Grown")
+    assert front["topics"] == ["ai/x/sub", "ai/y"]
+    assert wiki.text(path) == rewrite_topics(wiki.sink.render_chat(
+        doc, wiki.log.events_for_document(doc))[0].text, ["ai/x/sub", "ai/y"])
+    assert wiki.today_calls == 3                      # once per run, rewrite or not
+
+
+def test_delete_removes_the_chat_file_and_the_next_sync_rebuilds_the_page(wiki):
+    base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
+    wiki.enrich(base, "ai/x")
+    wiki.enrich(lora, "ai/x")
+    b, l = wiki.ref(base), wiki.ref(lora)
+    wiki.use(FakeChatClient([page_reply("ai/x", b, l)]), rules=PROMOTE)
+    wiki.runner.sync()
+    path, page = wiki.path_of(base), wiki.text(page_path("ai/x"))
+
+    llm = FakeChatClient([page_reply("ai/x", l)])
+    wiki.use(llm, rules=PROMOTE)
+    # The branch ids of the chat: the main branch is the chat's own id; a fork has no file.
+    assert wiki.sink.delete([base, f"{base}#0123456789abcdef"]) is None
+    assert not (wiki.repo / path).exists()
+    assert commits(wiki.repo)[0] == "spine: delete 1 chat file(s)"
+    assert committed_files(wiki.repo) == [path]
+    assert wiki.text(page_path("ai/x")) == page       # the pages wait for the next run
+    assert llm.calls == []
+    wiki.sink.delete([base])                          # gone already: done, nothing to commit
+    assert len(commits(wiki.repo)) == 2
+
+    details = wiki.runner.sync().finish_details
+    assert (details["chats"], details["pages_rebuilt"], details["committed"]) == (1, 1, True)
+    assert (wiki.data("ai/x").reason, list(wiki.data("ai/x").sources)) == ("source removed", [l])
+    assert path.removeprefix("chats/2026/") not in wiki.text("chats/2026/README.md")
+
+
+def test_year_list_goes_with_the_last_chat_file_of_its_year(wiki):
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.runner.sync()
+    assert (wiki.repo / "chats" / "2026" / "README.md").is_file()
+    wiki.sink.delete([doc])
+    details = wiki.runner.sync().finish_details
+    assert (details["chats"], details["committed"]) == (0, True)
+    assert not (wiki.repo / "chats" / "2026").exists()
+    assert committed_files(wiki.repo) == ["README.md", "_meta/mapping.toml", "_meta/review.md",
+                                          "chats/2026/README.md"]
+
+
+def test_delete_refuses_a_folder_inside_another_repo(tmp_path):
+    outer = init_repo(tmp_path / "outer")
+    inner = outer / "wiki"
+    file = inner / "chats" / "2026" / "perplexity-abcdefgh.md"
+    file.parent.mkdir(parents=True)
+    text = ('---\nchat_id: "perplexity:abcdefgh"\nchat_date: "2026-06-06"\n'
+            'content_fingerprint: "fp"\ntopics: ["ai/x"]\n---\n')
+    file.write_text(text, encoding="utf-8")
+    sink = WikiSink(inner, enrichment_of=lambda document_id: None)
+    with pytest.raises(WikiRepoError):
+        sink.delete(["perplexity:abcdefgh"])
+    assert file.read_text(encoding="utf-8") == text
+    assert commits(outer) == []
+
+
+def test_delete_with_an_unreadable_file_of_the_chat_fails(wiki):
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    wiki.runner.sync()
+    (item,) = wiki.sink.render_chat(doc, wiki.log.events_for_document(doc))
+    name = item.path.removeprefix("chats/2026/")
+    head = wiki.head()
+    # Under one of the chat's names, in any year folder: it may be the chat's file.
+    for broken in (f"chats/2025/{name}", item.fallbacks[0]):
+        (wiki.repo / broken).parent.mkdir(exist_ok=True)
+        (wiki.repo / broken).write_text("no front matter\n", encoding="utf-8")
+        with pytest.raises(RuntimeError) as exc:
+            wiki.sink.delete([doc])
+        assert str(exc.value) == (f"{broken}: cannot read its front matter; fix or delete it "
+                                  f"by hand, then re-run")
+        assert (wiki.repo / item.path).is_file()      # nothing deleted, nothing committed
+        assert wiki.head() == head
+        (wiki.repo / broken).unlink()
+    # An unreadable file under another name is no file of this chat: it stays.
+    other = wiki.repo / "chats" / "2026" / "perplexity-00000000.md"
+    other.write_text("no front matter\n", encoding="utf-8")
+    wiki.sink.delete([doc])
+    assert not (wiki.repo / item.path).exists()
+    assert other.read_text(encoding="utf-8") == "no front matter\n"

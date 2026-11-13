@@ -4,7 +4,8 @@ matter, one `key: <JSON>` line per key (valid YAML); the body comes from a templ
 the front matter back is tolerant of YAML-style hand edits; for a chat file it checks what the
 topic model relies on, so a broken file is reported, never half read. Splitting a page changes the
 labels of its chats: only the `topics` line is rewritten (rewrite_topics, split_labels), and a
-chat file written anew keeps the labels a split gave it (keep_split_labels)."""
+chat file written anew or relabeled from its enrichment (relabel_chats) keeps the labels a split
+gave it (keep_split_labels)."""
 from __future__ import annotations
 
 import json
@@ -15,9 +16,10 @@ from pathlib import Path
 from string import Template
 from typing import Any
 
-from spine.enrich.schema import TOPIC_PATH
+from spine.enrich.schema import ENRICH_VERSION, TOPIC_PATH
 from spine.enrich.store import Enrichment
 from spine.schema import Event
+from spine.wiki.repo import write_file
 from spine.wiki.topics import ChatRecord, normalize_label
 
 DEFAULT_CHAT_TEMPLATE = Path(__file__).parent / "templates" / "chat.md"
@@ -102,11 +104,9 @@ def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatF
     record whose topic is ""; an empty struck-through field is `—`), or `—` when it is empty."""
     result = e.result
     source = events[0].source
-    topics = ([t["raw"] for t in result["topics"] if t["role"] == "primary"]
-              + [t["raw"] for t in result["topics"] if t["role"] != "primary"])
     front = {"type": "chat", "chat_id": e.document_id, "source": source, "title": e.title,
              "chat_date": e.chat_date, "content_fingerprint": e.content_fp,
-             "areas": list(e.areas), "topics": topics}
+             "areas": list(e.areas), "topics": _labels(e)}
     head = "".join(f"{key}: {json.dumps(value, ensure_ascii=False)}\n"
                    for key, value in front.items())
     body = Template(template).substitute(
@@ -210,6 +210,33 @@ def keep_split_labels(new: Sequence[str], old: Sequence[str],
     return list(dict.fromkeys(moved.get(topic, label) for label, topic in zip(new, new_topics)))
 
 
+def relabel_chats(root: Path, enrichment_of: Callable[[str], Enrichment | None],
+                  topic_of: Callable[[str], str]) -> dict[str, int]:
+    """Give every readable chat file of the wiki at `root` (scan_chats) the labels of its stored
+    enrichment `enrichment_of(chat_id)`, the primary ones first, with the splits of the file kept
+    (keep_split_labels; `topic_of` maps a label to its topic). A file whose enrichment is
+    missing, was made from other content (another `content_fp` than the file's) or by another
+    ENRICH_VERSION is skipped. Only the `topics` line is rewritten (rewrite_topics), only when
+    the labels differ, and every other byte stays, CRLF included. Returns the counts
+    `relabeled`, `unchanged` and `skipped`."""
+    root = Path(root)
+    counts = {"relabeled": 0, "unchanged": 0, "skipped": 0}
+    chats, _ = scan_chats(root)
+    for chat in chats:
+        e = enrichment_of(chat.chat_id)
+        if e is None or e.content_fp != chat.content_fp or e.enrich_version != ENRICH_VERSION:
+            counts["skipped"] += 1
+            continue
+        labels = keep_split_labels(_labels(e), chat.labels, topic_of)
+        if labels == list(chat.labels):
+            counts["unchanged"] += 1
+            continue
+        file = root / chat.path
+        write_file(file, rewrite_topics(file.read_bytes().decode("utf-8"), labels))
+        counts["relabeled"] += 1
+    return counts
+
+
 def read_front_matter(text: str) -> dict:
     """The front matter of a chat file, read by parse_front_matter and checked. Raises
     FrontMatterError, naming the line, key or label, on what parse_front_matter refuses, a
@@ -274,6 +301,13 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
                                   labels=tuple(front["topics"]),
                                   content_fp=front["content_fingerprint"]))
     return records, unreadable
+
+
+def _labels(e: Enrichment) -> list[str]:
+    """The raw topic labels of `e`, the primary ones first."""
+    topics = e.result["topics"]
+    return ([t["raw"] for t in topics if t["role"] == "primary"]
+            + [t["raw"] for t in topics if t["role"] != "primary"])
 
 
 def _front_matter(text: str) -> tuple[list[str], int]:

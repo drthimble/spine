@@ -90,7 +90,27 @@ def test_commit_all_commits_only_wiki_paths_and_not_topics_toml(tmp_path):
     assert git(repo, "status", "--porcelain").stdout.splitlines() == ["A  _meta/topics.toml",
                                                                       "?? notes/"]
     assert set(WIKI_PATHS) == {":(glob)chats/**/*.md", "README.md", "_meta/mapping.toml",
-                               "_meta/review.md"}
+                               "_meta/review.md", ":(glob)pages/**/*.md",
+                               ":(glob)_meta/pages/**/*.json", "SCHEMA.md", "wiki-schema.toml"}
+
+
+def test_commit_all_includes_pages_page_data_and_schema_files(tmp_path):
+    repo = init_repo(tmp_path / "wiki")
+    git(repo, "config", "core.excludesFile", str(tmp_path / "no-global-ignores"))
+    wiki = ["SCHEMA.md", "_meta/pages/ai/x.json", "_meta/pages/ai/x/sub.json", "pages/ai/x.md",
+            "pages/ai/x/sub.md", "wiki-schema.toml"]
+    # Temp files of write_file, stray files, topics.toml and notes/ are not spine's to commit.
+    stray = ["pages/ai/.x.md.abc123.tmp", "pages/ai/.DS_Store", "_meta/pages/ai/.x.json.abc.tmp",
+             "_meta/pages/ai/x.md", "_meta/topics.toml", "notes/mine.md", "schema.md.bak"]
+    for path in wiki + stray:
+        _write(repo, path)
+    assert commit_all(repo, "spine: pages") is True
+    assert committed_files(repo) == wiki
+    # The page of a topic that lost it, and its page data, are deleted: committed too.
+    (repo / "pages/ai/x/sub.md").unlink()
+    (repo / "_meta/pages/ai/x/sub.json").unlink()
+    assert commit_all(repo, "spine: orphan") is True
+    assert committed_files(repo) == ["_meta/pages/ai/x/sub.json", "pages/ai/x/sub.md"]
 
 
 def test_commit_all_commits_a_changed_and_a_deleted_chat_file(tmp_path):

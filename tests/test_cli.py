@@ -1638,7 +1638,8 @@ def test_cli_sync_wiki_writes_and_prints_finish_details(tmp_path, monkeypatch, c
     """The CLI builds the wiki sink from its [[sink]] (a relative repo lies next to the config
     file, whatever the working directory): the chat file lands in the repo with one commit, and
     the counts finish returns are printed after the summary line and recorded as "finish". The
-    sink's thresholds reach the wiki: one chat on one day promotes its topic."""
+    sink's thresholds reach the wiki: one chat on one day promotes its topic, whose page needs
+    an LLM client the sink is not given here."""
     from tests.wiki_helpers import commits, init_repo
     db, doc = _wiki_ssot(tmp_path)
     repo = init_repo(tmp_path / "wiki")
@@ -1652,21 +1653,29 @@ def test_cli_sync_wiki_writes_and_prints_finish_details(tmp_path, monkeypatch, c
         f"[1/1] {doc} -> 1 items",
         "new_events=4 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0",
         "  finish: chats_new=1 chats_rewritten=0 chats_unchanged=0 chats=1 unreadable=0 "
-        "topics=1 candidates=0 committed=True"]
-    (path,) = (repo / "chats").rglob("*.md")
+        "topics=1 candidates=0 pages=0 pages_new=0 pages_folded=0 pages_rebuilt=0 "
+        "pages_deleted=0 pages_failed=1 splits=0 page_calls=0 page_input_tokens=0 "
+        "page_output_tokens=0 committed=True page_failures=['ai/topic-layer: no LLM client']"]
+    (path,) = (repo / "chats" / "2026").glob("perplexity-*.md")
     assert f"chat_id: \"{doc}\"" in path.read_text(encoding="utf-8")
     assert len(commits(repo)) == 1
     counts = _runs(db)[0].details["sinks"]["wiki"]
     assert counts["n_items"] == 1 and counts["finish_error"] is None
     assert counts["finish"] == {"chats_new": 1, "chats_rewritten": 0, "chats_unchanged": 0,
                                 "chats": 1, "unreadable": 0, "topics": 1, "candidates": 0,
-                                "committed": True}
+                                "pages": 0, "pages_new": 0, "pages_folded": 0,
+                                "pages_rebuilt": 0, "pages_deleted": 0, "pages_failed": 1,
+                                "splits": 0, "page_calls": 0, "page_input_tokens": 0,
+                                "page_output_tokens": 0, "committed": True,
+                                "page_failures": ["ai/topic-layer: no LLM client"]}
 
     # A replay delivers the chat again: its file is unchanged, and there is no new commit.
     assert main(["sync", "--replay", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == (
         "  finish: chats_new=0 chats_rewritten=0 chats_unchanged=1 chats=1 unreadable=0 "
-        "topics=1 candidates=0 committed=False")
+        "topics=1 candidates=0 pages=0 pages_new=0 pages_folded=0 pages_rebuilt=0 "
+        "pages_deleted=0 pages_failed=1 splits=0 page_calls=0 page_input_tokens=0 "
+        "page_output_tokens=0 committed=False page_failures=['ai/topic-layer: no LLM client']")
     assert len(commits(repo)) == 1
 
 
@@ -1782,19 +1791,31 @@ def test_cli_wiki_bad_chat_template_is_a_sink_error(tmp_path, capsys):
 
     template.write_text("$summary\n\n(my template)\n", encoding="utf-8")
     assert main(["sync", "--config", str(cfg)]) == 0
-    (path,) = (repo / "chats").rglob("*.md")
+    (path,) = (repo / "chats" / "2026").glob("perplexity-*.md")
     assert path.read_text(encoding="utf-8").endswith("(my template)\n")
 
 
-def test_cli_delete_lists_the_wiki_as_cannot_delete(tmp_path, capsys):
-    """Deleting in the wiki comes with M3: the preview names the wiki as a sink that cannot
-    delete, a --yes run reports it unsupported, and the chat file stays."""
+@_needs_git
+def test_cli_delete_lists_the_wiki_as_deletable(tmp_path, capsys):
+    """The preview names the wiki as a sink that deletes; a --yes run removes the chat file and
+    commits that."""
+    from tests.wiki_helpers import commits, git, init_repo
     db, doc = _wiki_ssot(tmp_path)
+    repo = init_repo(tmp_path / "wiki")
+    chat = repo / "chats" / "2026" / "perplexity-chat.md"
+    chat.parent.mkdir(parents=True)
+    chat.write_text(f'---\nchat_id: "{doc}"\nchat_date: "2026-06-06"\n'
+                    f'content_fingerprint: "fp"\ntopics: ["ai/x"]\n---\n', encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "synced")
     cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + _WIKI)
     capsys.readouterr()
     assert main(["delete", doc, "--config", str(cfg)]) == 2
-    assert "sinks: main, wiki (cannot delete)" in capsys.readouterr().out.splitlines()
+    assert "sinks: main, wiki" in capsys.readouterr().out.splitlines()
+    assert chat.exists()
     assert main(["delete", doc, "--yes", "--sink", "wiki", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines()[-2:] == [
-        "  wiki: unsupported", "not touched: main — re-run without --sink to delete there too"]
+        "  wiki: deleted", "not touched: main — re-run without --sink to delete there too"]
+    assert not chat.exists()
+    assert commits(repo) == ["spine: delete 1 chat file(s)", "synced"]
     assert _log_state(db, doc) == (0, True)

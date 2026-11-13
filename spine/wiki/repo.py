@@ -11,10 +11,13 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-# What spine writes and commits, as git pathspecs: the chat files (only `*.md` below chats/, not
-# a stray .DS_Store or swap file there) and the generated files; never topics.toml or notes/, even
-# when the user staged them.
-WIKI_PATHS = (":(glob)chats/**/*.md", "README.md", "_meta/mapping.toml", "_meta/review.md")
+# What spine writes and commits, as git pathspecs: the chat files and year lists (only `*.md`
+# below chats/, not a stray .DS_Store or swap file there), the pages and their page data (only
+# `*.md` below pages/, `*.json` below _meta/pages/; write_file's temp files end in `.tmp`) and the
+# generated files; never topics.toml or notes/, even when the user staged them.
+WIKI_PATHS = (":(glob)chats/**/*.md", "README.md", "_meta/mapping.toml", "_meta/review.md",
+              ":(glob)pages/**/*.md", ":(glob)_meta/pages/**/*.json", "SCHEMA.md",
+              "wiki-schema.toml")
 
 # Variables removed from git's environment: those that would point it at another repo, work tree
 # or index than `-C <repo>`, and those that change how it reads pathspecs (literal would take

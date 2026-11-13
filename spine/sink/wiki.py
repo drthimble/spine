@@ -1,49 +1,89 @@
 """The wiki sink (spec §5.5): a thin adapter over spine/wiki. Per delivered chat it writes the
-chat file into a local git repo; at the end of every run it maps the topic labels to topics,
-writes the index, `_meta/mapping.toml` and `_meta/review.md`, and commits once.
+chat file into a local git repo; at the end of every run it maps the topic labels to topics, runs
+the page step (pages.update_pages: every promoted topic's page folded, rebuilt or split through
+the LLM), writes the index, the year lists, `_meta/mapping.toml`, `_meta/review.md`, `SCHEMA.md`
+and `wiki-schema.toml`, and commits once. `regenerate` rebuilds pages on request, `relabel` gives
+the chat files the labels of their enrichment, and `delete` removes a chat's file.
 
 spine.sink does not import this module (spine.enrich imports spine.sink, and this module imports
 spine.wiki, which imports spine.enrich): import it as `spine.sink.wiki`. From spine.enrich it
 imports submodules only, never `from spine.enrich import ...`."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Sequence
 from pathlib import Path
 
+from spine.enrich.llm import ChatClient
 from spine.enrich.store import Enrichment
 from spine.schema import Event
 from spine.wiki.chatfile import (DEFAULT_CHAT_TEMPLATE, ChatFile, FrontMatterError,
-                                 load_chat_template, read_front_matter, render_chat_file)
+                                 chat_paths, keep_split_labels, load_chat_template,
+                                 parse_front_matter, read_front_matter, relabel_chats,
+                                 render_chat_file, rewrite_topics)
+from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, SCHEMA_MD, WIKI_SCHEMA, load_page_template,
+                                 template_headings)
+from spine.wiki.pages import ALL, PagesReport, update_pages
+from spine.wiki.plan import PageRules, page_topics
 from spine.wiki.repo import check_repo, commit_all, write_file
-from spine.wiki.report import render_index, render_review
-from spine.wiki.state import read_state, utc_today
-from spine.wiki.topics import Rules, render_mapping
+from spine.wiki.report import render_index, render_review, render_year_index
+from spine.wiki.state import WikiState, read_state, utc_today
+from spine.wiki.synth import PageWriter, Splitter
+from spine.wiki.topics import Rules, canonical, normalize_label, render_mapping
 
 # Topic statuses that count as topics in the commit message and finish(); the rest are
 # candidates.
 _PROMOTED = ("topic", "dormant")
+# What reading a chat file can raise.
+_READ_ERRORS = (FrontMatterError, OSError, UnicodeDecodeError)
 
 
 class WikiSink:
     """Writes one chat file per chat (`render_chat` instead of one item per branch) into the git
-    repo `repo` and the derived files plus one commit in `finish`. `enrichment_of(document_id)`
-    gives the chat's stored enrichment (the runner delivers a chat only once it is current).
-    `chat_template` is the text of a checked chat template; None means the shipped one. `today()`
-    gives the date (YYYY-MM-DD) that decides dormant topics; by default the date in UTC."""
+    repo `repo` and, in `finish`, the pages, the derived files and one commit. `enrichment_of(
+    document_id)` gives the chat's stored enrichment (the runner delivers a chat only once it is
+    current). `chat_template` is the text of a checked chat template; None means the shipped one.
+    `today()` gives the date (YYYY-MM-DD) that decides dormant topics and dates rebuilt pages; by
+    default the date in UTC, asked once per run.
+
+    The pages are written through `client` (None: no LLM, and a page that needs a call fails
+    with "no LLM client"), in `language`, with the thresholds `page_rules`; text is estimated at
+    `chars_per_token` characters per token. `page_template`, `page_prompt` and `split_prompt` are
+    checked texts (load_page_template, load_wiki_prompt); None means the shipped one. `progress`
+    gets a line before every LLM call."""
     requires = frozenset({"summary", "topics"})
 
     def __init__(self, repo: str | Path, *,
                  enrichment_of: Callable[[str], Enrichment | None],
                  rules: Rules = Rules(), chat_template: str | None = None,
-                 today: Callable[[], str] | None = None) -> None:
+                 today: Callable[[], str] | None = None,
+                 client: ChatClient | None = None, language: str = "German",
+                 chars_per_token: float = 3.0, page_rules: PageRules = PageRules(),
+                 page_template: str | None = None, page_prompt: str | None = None,
+                 split_prompt: str | None = None,
+                 progress: Callable[[str], None] | None = None) -> None:
         self.repo = Path(repo)
         self.namespace = str(Path(repo).resolve())
         self.rules = rules
+        self.page_rules = page_rules
         self._enrichment_of = enrichment_of
         self._template = (chat_template if chat_template is not None
                           else load_chat_template(DEFAULT_CHAT_TEMPLATE))
+        self._page_template = (page_template if page_template is not None
+                               else load_page_template(DEFAULT_PAGE_TEMPLATE))
         self._today = today if today is not None else utc_today
-        self._counts = _zero()
+        self._chars_per_token = chars_per_token
+        self._progress = progress
+        self._writer: PageWriter | None = None
+        self._splitter: Splitter | None = None
+        if client is not None:
+            self._writer = PageWriter(client, language=language, prompt=page_prompt,
+                                      chars_per_token=chars_per_token,
+                                      batch_tokens=page_rules.batch_tokens,
+                                      reserved=template_headings(self._page_template))
+            self._splitter = Splitter(client, prompt=split_prompt,
+                                      excerpt_chars=page_rules.split_excerpt_chars,
+                                      language=language)
+        self._reset()
 
     def render_chat(self, document_id: str, events: list[Event],
                     tags: tuple[str, ...] = ()) -> list[ChatFile]:
@@ -62,10 +102,12 @@ class WikiSink:
         the `fallbacks`) are tried in order: a file of this chat under one of them is its file,
         rewritten only when its content fingerprint differs, i.e. the chat has grown
         ("rewritten"), and else left as it is, hand edits and all ("unchanged"); a name holding
-        another chat's file is skipped. Without a file of the chat, it is written under the first
-        free name ("new"). A file that cannot be read is never overwritten, nor another chat's:
-        RuntimeError on an unreadable name (before any later name) or when every name is taken,
-        and the runner retries the chat on the next run."""
+        another chat's file is skipped. A rewritten file keeps the labels a split gave the old
+        one (keep_split_labels; the first rewrite of a run reads the wiki's state for the topics
+        of the labels, and a broken topics.toml fails the chat). Without a file of the chat, it
+        is written under the first free name ("new"). A file that cannot be read is never
+        overwritten, nor another chat's: RuntimeError on an unreadable name (before any later
+        name) or when every name is taken, and the runner retries the chat on the next run."""
         names = (item.path, *item.fallbacks)
         free = None
         for name in names:
@@ -75,8 +117,8 @@ class WikiSink:
                     free = name
                 continue
             try:
-                front = read_front_matter(file.read_text(encoding="utf-8"))
-            except (FrontMatterError, OSError, UnicodeDecodeError) as exc:
+                front = read_front_matter(file.read_bytes().decode("utf-8"))
+            except _READ_ERRORS as exc:
                 raise RuntimeError(f"{name}: cannot read its front matter ({exc}); "
                                    f"fix or delete the file") from exc
             if front["chat_id"] != item.chat_id:
@@ -84,7 +126,7 @@ class WikiSink:
             if front["content_fingerprint"] == item.content_fp:
                 self._counts["unchanged"] += 1
             else:
-                write_file(file, item.text)
+                write_file(file, self._keep_splits(item.text, front["topics"]))
                 self._counts["rewritten"] += 1
             return
         if free is None:
@@ -95,31 +137,178 @@ class WikiSink:
 
     def finish(self) -> dict:
         """Once per run: check the repo, read its state (a broken topics.toml or mapping.toml
-        raises here, before anything is written), write mapping.toml, README.md and review.md
+        raises here, before anything is written), run the page step, write the derived files
         (each atomically and only when it changes), and commit the wiki paths if anything
-        changed. Returns the counts of this run and of the wiki. The chat counts start again at
-        0 after every finish, failed or not."""
+        changed. Returns the counts of this run and of the wiki (see _finish). The per-run state
+        (chat counts, the date, the topics of labels) starts again after every finish, failed or
+        not."""
+        return self._finish(())
+
+    def regenerate(self, topics: Sequence[str] | None) -> dict:
+        """Rebuild the pages of `topics` from all their chats (None: every generated page), then
+        finish the run as `finish` does. Each topic is normalised like a label and follows
+        topics.toml (canonical). Raises ValueError, before any LLM call or write, on a topic
+        without a page."""
+        if topics is None:
+            return self._finish(ALL)
+        if isinstance(topics, str):
+            raise TypeError("topics must be a sequence of topics, not one string")
+        try:
+            state = read_state(check_repo(self.repo), self.rules, self._day())
+            pages = set(page_topics(state.model))
+            force: list[str] = []
+            for topic in topics:
+                found = canonical(normalize_label(topic), state.topics)
+                if found not in pages:
+                    raise ValueError(f"{topic!r} has no page (only promoted topics have one)")
+                force.append(found)
+        except BaseException:
+            self._reset()
+            raise
+        return self._finish(list(dict.fromkeys(force)))
+
+    def relabel(self) -> dict:
+        """Give every chat file the labels of its current enrichment, splits kept (relabel_chats;
+        only the `topics` line changes), then finish the run as `finish` does. The result has
+        the counts of finish and `relabeled`, `relabel_unchanged` and `relabel_skipped`."""
         try:
             root = check_repo(self.repo)
-            state = read_state(root, self.rules, self._today())
+            state = read_state(root, self.rules, self._day())
+            counts = relabel_chats(root, self._enrichment_of, _topic_of(state))
+        except BaseException:
+            self._reset()
+            raise
+        return {**self._finish(()), "relabeled": counts["relabeled"],
+                "relabel_unchanged": counts["unchanged"], "relabel_skipped": counts["skipped"]}
+
+    def delete(self, document_ids: list[str]) -> None:
+        """Remove the chat file of a deleted chat and commit `spine: delete <n> chat file(s)`.
+        `document_ids` are the chat's branch ids; the main branch carries the chat's own id, so
+        every readable chat file whose `chat_id` is among them is removed. An id without a file
+        counts as done. The pages are left to the next run, which rebuilds those that lose a
+        source. Raises WikiRepoError for a repo that is not the top of a git work tree (spine
+        delete builds the sink without the CLI's check), and RuntimeError when a file under one
+        of a chat's names (chat_paths, in any year folder) cannot be read: it may be the chat's
+        own. Both before anything is removed."""
+        root = check_repo(self.repo)
+        ids = set(document_ids)
+        names = {name.rsplit("/", 1)[1]
+                 for document_id in document_ids for name in chat_paths(document_id, "0000")}
+        chats = root / "chats"
+        doomed = []
+        for file in sorted(chats.glob("**/*.md")):
+            if file.name == "README.md":
+                continue
+            try:
+                front = read_front_matter(file.read_bytes().decode("utf-8"))
+            except _READ_ERRORS:
+                if file.name in names and file.parent.parent == chats:
+                    path = file.relative_to(root).as_posix()
+                    raise RuntimeError(f"{path}: cannot read its front matter; fix or delete "
+                                       f"it by hand, then re-run") from None
+                continue
+            if front["chat_id"] in ids:
+                doomed.append(file)
+        for file in doomed:
+            file.unlink()
+        if doomed:
+            commit_all(root, f"spine: delete {len(doomed)} chat file(s)")
+
+    def _finish(self, force: Collection[str] | object) -> dict:
+        """The end of a run, with update_pages' `force` (`()`, a list of topic ids, or ALL).
+        Returns the chat counts of the run, the counts of the wiki, the counts of the page step
+        and its LLM calls, `committed` and `page_failures`, every failure as "<topic>: <reason>".
+        Every value is an int or bool but `page_failures`, a list. `pages` counts the pages that
+        exist after the run, `pages_failed` the pages that failed (each once)."""
+        try:
+            root = check_repo(self.repo)
+            today = self._day()
+            state = read_state(root, self.rules, today)
+            report, state = update_pages(
+                root, state, self.rules, self.page_rules, writer=self._writer,
+                splitter=self._splitter, template=self._page_template, today=today,
+                chars_per_token=self._chars_per_token, force=force, progress=self._progress)
+            self._write_derived(root, state, report)
             model = state.model
-            write_file(root / "_meta" / "mapping.toml", render_mapping(model.assignments))
-            write_file(root / "README.md", render_index(model, state.chats, {}))
-            write_file(root / "_meta" / "review.md",
-                       render_review(model, state.chats, state.unreadable, self.rules, {}, []))
             topics = sum(1 for topic in model.topics.values() if topic.status in _PROMOTED)
             candidates = len(model.topics) - topics
             new, rewritten = self._counts["new"], self._counts["rewritten"]
+            written = report.new + report.folded + report.rebuilt
             committed = commit_all(root, f"spine: {new} new, {rewritten} rewritten chats; "
-                                         f"{topics} topics, {candidates} candidates")
+                                         f"{written} pages written; {topics} topics, "
+                                         f"{candidates} candidates")
+            tally = report.tally
             return {"chats_new": new, "chats_rewritten": rewritten,
                     "chats_unchanged": self._counts["unchanged"], "chats": len(state.chats),
                     "unreadable": len(state.unreadable), "topics": topics,
-                    "candidates": candidates, "committed": committed}
+                    "candidates": candidates,
+                    "pages": sum(1 for status in report.statuses.values() if status.linkable),
+                    "pages_new": report.new, "pages_folded": report.folded,
+                    "pages_rebuilt": report.rebuilt, "pages_deleted": report.deleted,
+                    "pages_failed": len({topic for topic, _ in report.failures}),
+                    "splits": report.splits, "page_calls": tally.calls,
+                    "page_input_tokens": tally.input_tokens,
+                    "page_output_tokens": tally.output_tokens, "committed": committed,
+                    "page_failures": [f"{topic}: {reason}"
+                                      for topic, reason in report.failures]}
         finally:
-            self._counts = _zero()
+            self._reset()
+
+    def _write_derived(self, root: Path, state: WikiState, report: PagesReport) -> None:
+        """mapping.toml, the index, the year lists, review.md and the schema files, from the
+        state after the page step. A year list is written for every year folder with chat files
+        (readable or not) and removed, with its folder if that is empty then, for one without."""
+        model = state.model
+        write_file(root / "_meta" / "mapping.toml", render_mapping(model.assignments))
+        write_file(root / "README.md", render_index(model, state.chats, report.statuses))
+        paths = [chat.path for chat in state.chats] + [path for path, _ in state.unreadable]
+        years = {parts[1] for parts in (path.split("/") for path in paths) if len(parts) > 2}
+        for year in sorted(years):
+            write_file(root / "chats" / year / "README.md", render_year_index(year, state.chats))
+        for index in sorted((root / "chats").glob("*/README.md")):
+            if index.parent.name not in years:
+                index.unlink()
+                try:
+                    index.parent.rmdir()
+                except OSError:
+                    pass                      # something else lies there
+        write_file(root / "_meta" / "review.md",
+                   render_review(model, state.chats, state.unreadable, self.rules,
+                                 report.statuses, report.problems))
+        for name, shipped in (("SCHEMA.md", SCHEMA_MD), ("wiki-schema.toml", WIKI_SCHEMA)):
+            write_file(root / name, shipped.read_bytes().decode("utf-8"))
+
+    def _keep_splits(self, text: str, old: list[str]) -> str:
+        """The rendered chat file `text` with the labels a split gave the chat's old file (whose
+        labels are `old`) kept: its `topics` line made keep_split_labels(new, old)."""
+        new = parse_front_matter(text)["topics"]
+        if self._topic_of is None:
+            self._topic_of = _topic_of(read_state(self.repo, self.rules, self._day()))
+        labels = keep_split_labels(new, old, self._topic_of)
+        return text if labels == new else rewrite_topics(text, labels)
+
+    def _day(self) -> str:
+        """The date of this run, asked once."""
+        if self._today_of_run is None:
+            self._today_of_run = self._today()
+        return self._today_of_run
+
+    def _reset(self) -> None:
+        """The state of a run, before the first upsert: the chat counts, the date (not asked
+        yet) and the topics of labels (not read yet)."""
+        self._counts = {"new": 0, "rewritten": 0, "unchanged": 0}
+        self._today_of_run: str | None = None
+        self._topic_of: Callable[[str], str] | None = None
 
 
-def _zero() -> dict[str, int]:
-    """The chat counts of a run, before the first upsert."""
-    return {"new": 0, "rewritten": 0, "unchanged": 0}
+def _topic_of(state: WikiState) -> Callable[[str], str]:
+    """The topic of a label (as written) in `state`: its assignment in the topic model, else
+    where topics.toml puts it (canonical)."""
+    assignments, topics = state.model.assignments, state.topics
+
+    def topic_of(label: str) -> str:
+        key = normalize_label(label)
+        found = assignments.get(key)
+        return found.topic if found is not None else canonical(key, topics)
+
+    return topic_of

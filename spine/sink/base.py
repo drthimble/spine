@@ -33,7 +33,8 @@ class Sink(Protocol):
       the chat as failed, like a failed upsert.
     - `delete(document_ids: list[str]) -> None`: remove these provider documents (branch ids). An
       id the provider does not have counts as done; raise on a real failure. Called by deletion,
-      never by the sync runner.
+      never by the sync runner. WikiSink removes the chat's file (the main branch id is the
+      chat's `chat_id`) and commits; the pages that lose it are rebuilt by its next run.
     - `finish() -> dict | None`: called once at the end of every SinkRunner.sync()/replay(),
       after the cursor has advanced. A dict it returns (WikiSink: the counts of the run) lands in
       SyncSummary.finish_details. A raise is reported (SyncSummary.finish_error), not retried
