@@ -9,7 +9,7 @@ from spine.enrich.llm import (LLM_PROVIDERS, ChatClient, Completion, FakeChatCli
 from spine.enrich.runner import EnrichRunner, EnrichSummary
 from spine.enrich.schema import ENRICH_VERSION, ENRICHMENT_PARTS, ResultError, validate_result
 from spine.enrich.store import EnrichStore, Enrichment, is_current
-from spine.enrich.vocabulary import Vocabulary
+from spine.enrich.vocabulary import Vocabulary, merge_vocabularies
 
 __all__ = ["AreaList", "AreaListError", "load_areas",
            "DEFAULT_MERGE_PROMPT", "DEFAULT_PROMPT", "MERGE_PROMPT_REQUIRED", "PROMPT_REQUIRED",
@@ -18,4 +18,4 @@ __all__ = ["AreaList", "AreaListError", "load_areas",
            "EnrichRunner", "EnrichSummary",
            "ENRICH_VERSION", "ENRICHMENT_PARTS", "ResultError", "validate_result",
            "EnrichStore", "Enrichment", "is_current",
-           "Vocabulary"]
+           "Vocabulary", "merge_vocabularies"]

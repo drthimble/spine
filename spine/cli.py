@@ -15,7 +15,7 @@ from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_databa
 from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
                           MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, AreaList, AreaListError,
                           ChatClient, EnrichRunner, EnrichStore, Enricher, PromptError, load_areas,
-                          load_prompt)
+                          load_prompt, merge_vocabularies)
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
 from spine.log import EventLog, document_title
@@ -1052,10 +1052,11 @@ def _build_llm_client(cfg: EnrichConfig) -> ChatClient:
 def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None]:
     """The Enricher for `[enrich]`, or the error message (not yet printed; `cmd` starts it): no
     [enrich] (the non-LLM mode), an unknown provider, an area list or a prompt file (configured
-    or shipped) that cannot be read or is invalid, or a wiki whose vocabulary cannot be read.
-    The vocabulary comes from the working copy of the wiki [[sink]] (at most one), as its last
-    run left it; without a wiki there is none. Sends nothing, so it runs before anything is read
-    in or sent to the LLM."""
+    or shipped) that cannot be read or is invalid, or a wiki whose vocabulary cannot be read
+    (the first such, named by its sink). The vocabulary comes from the working copy of every
+    wiki [[sink]] (in the order of spine.toml), each as its last run left it, merged; without a
+    wiki there is none. Sends nothing, so it runs before anything is read in or sent to the
+    LLM."""
     cfg = getattr(args, "_config", None)
     enrich = cfg.enrich if cfg is not None else None
     if enrich is None:
@@ -1077,21 +1078,21 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None]:
         except PromptError as exc:
             return None, f"{cmd}: the [enrich] prompt is invalid: {exc}"
     prompt, merge_prompt = prompts
-    vocabulary = None
-    wiki = next((s for s in cfg.sinks.values() if s.provider == "wiki"), None)
-    if wiki is not None:
+    vocabularies = []
+    for wiki in (s for s in cfg.sinks.values() if s.provider == "wiki"):
         if wiki.repo is None:
             return None, _wiki_needs_repo(cmd, wiki.name)
         try:
-            vocabulary = load_vocabulary(wiki.repo, Rules(**wiki.wiki_rules))
+            vocabularies.append(load_vocabulary(wiki.repo, Rules(**wiki.wiki_rules)))
         except WikiRepoError as exc:
-            return None, f"{cmd}: {exc}"
+            return None, f"{cmd}: sink {wiki.name!r}: {exc}"
         except TopicsFileError as exc:
-            return None, f"{cmd}: the wiki's topics are invalid: {exc}"
+            return None, f"{cmd}: sink {wiki.name!r}: the wiki's topics are invalid: {exc}"
     return Enricher(_build_llm_client(enrich), area_list, language=enrich.language,
                     max_input_tokens=enrich.max_input_tokens,
                     chars_per_token=enrich.chars_per_token, prompt=prompt,
-                    merge_prompt=merge_prompt, vocabulary=vocabulary), None
+                    merge_prompt=merge_prompt,
+                    vocabulary=merge_vocabularies(vocabularies)), None
 
 
 def _intake_enricher(args) -> tuple[Enricher | None, int | None]:

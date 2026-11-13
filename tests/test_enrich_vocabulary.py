@@ -1,5 +1,5 @@
 # tests/test_enrich_vocabulary.py
-from spine.enrich.vocabulary import Vocabulary
+from spine.enrich.vocabulary import Vocabulary, merge_vocabularies
 
 
 def test_prompt_block_lists_ids_with_aliases_sorted():
@@ -30,3 +30,19 @@ def test_within_keeps_the_topics_and_aliases_of_the_areas():
         (("ai/hindsight", ("ai/memory",)), ("homelab/rp", ())))
     assert vocab.within(("homelab",)) == Vocabulary((("homelab/rp", ()),))
     assert vocab.within([]).prompt_block == "(none yet)"
+
+
+def test_merge_vocabularies_unions_topics_and_aliases():
+    home = Vocabulary((("ai/hindsight", ("ai/memory",)), ("homelab/rp", ())))
+    team = Vocabulary((("ai/hindsight", ("ai/recall", "ai/memory")), ("garden/roses", ())))
+    # Every topic once; a topic in both gets the aliases of both, each once.
+    assert merge_vocabularies([home, team]) == Vocabulary(
+        (("ai/hindsight", ("ai/memory", "ai/recall")), ("garden/roses", ()), ("homelab/rp", ())))
+    # The order of the vocabularies does not matter, and any iterable will do.
+    assert merge_vocabularies(iter([team, home])) == merge_vocabularies([home, team])
+    assert merge_vocabularies([home]) == home
+
+
+def test_merge_of_nothing_is_empty():
+    assert merge_vocabularies([]) == Vocabulary()
+    assert merge_vocabularies([Vocabulary(), Vocabulary()]) == Vocabulary()
