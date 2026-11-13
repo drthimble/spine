@@ -11,6 +11,8 @@ from spine.enrich.vocabulary import Vocabulary
 from tests.enrich_helpers import AREAS, valid_result
 
 SLUG_PATH = "is not a lowercase slug path area/topic[/subtopic] (at most three segments)"
+SLUG_PATH_DEEP = ("is not a lowercase slug path area/topic[/subtopic] "
+                  "(at most three segments; deeper only for a known topic)")
 TOO_DEEP = ("is not a topic path area/topic[/subtopic] "
             "(at most three segments; deeper only for a known topic)")
 
@@ -67,10 +69,15 @@ def test_topic_outside_the_area_list_is_an_error():
 def test_topic_must_be_a_slug_path():
     # "ai/x\n" guards against `$` matching before a trailing newline.
     for raw in ("AI/Topic Layer", "ai", "ai/x\n", "ai/topic_layer", "ai//x", "ai/-x",
-                "/ai/x", "ai/x/", "ai/a/b/c/", "ai/a/B/c", ""):
+                "/ai/x", "ai/x/", "ai//a/b/", ""):
         _raises(valid_result(topics=[{"raw": raw, "role": "primary"}]),
                 f"topics[0].raw: {raw!r} {SLUG_PATH}")
     _raises(valid_result(topics=[{"raw": 3, "role": "primary"}]), f"topics[0].raw: 3 {SLUG_PATH}")
+    # A bad path of more than three segments says that only a known topic may be deeper, so the
+    # repair round does not shorten a known deep label.
+    for raw in ("ai/a/b/c/", "ai/a/B/c", "ai/a/b/c d/e"):
+        _raises(valid_result(topics=[{"raw": raw, "role": "primary"}]),
+                f"topics[0].raw: {raw!r} {SLUG_PATH_DEEP}")
     topics = [{"raw": "ai/x", "role": "primary"},
               {"raw": "homelab/llama-cpp/v2", "role": "primary"}]
     assert validate_result(valid_result(topics=topics), AREAS)["topics"] == _known(topics)

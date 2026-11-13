@@ -151,6 +151,24 @@ def test_removed_source_rebuilds():
         "changed chat")
 
 
+def test_source_that_cannot_be_read_keeps_the_page():
+    c1 = record("c:1", "2026-05-01", "ai/x", content_fp="a")
+    c2 = record("c:2", "2026-05-09", "ai/x", content_fp="b")
+    new = record("c:3", "2026-05-20", "ai/x", content_fp="c")
+    broken = {"2026/c-2"}
+    keep = Action("ai/x", "keep", "", ())
+    # c:2's chat file cannot be read: it is no removed source, and the page waits for it, new
+    # chats and all (a fold could not show the LLM that source, a rebuild would drop it).
+    assert plan_page("ai/x", data("ai/x", c1, c2), refs(c1), None, broken) == keep
+    assert plan_page("ai/x", data("ai/x", c1, c2), refs(c1, new), None, broken) == keep
+    # A command or a split rebuilds from the chats that can be read.
+    assert plan_page("ai/x", data("ai/x", c1, c2), refs(c1, new), "command", broken) == Action(
+        "ai/x", "rebuild", "command", (c1, new))
+    # A file that cannot be read and is no source changes nothing.
+    assert plan_page("ai/x", data("ai/x", c1), refs(c1, new), None, broken) == Action(
+        "ai/x", "fold", "", (new,))
+
+
 def test_forced_rebuilds_and_unchanged_keeps():
     c1 = record("c:1", "2026-05-01", "ai/x", content_fp="a")
     c2 = record("c:2", "2026-05-09", "ai/x", content_fp="b")
@@ -252,6 +270,11 @@ CHATS = refs(*SPAN)
 R = [ref_of(chat.path) for chat in SPAN]
 
 
+def _no_chats(target: str) -> tuple[ChatRecord, ...]:
+    """No topic has chats before the split."""
+    return ()
+
+
 def test_groups_that_would_not_promote_are_dropped():
     groups = {
         "zeta": [R[0], R[1], R[2]],      # three chats over 14 days: a page
@@ -259,11 +282,12 @@ def test_groups_that_would_not_promote_are_dropped():
         "few": [R[0], R[7]],             # two chats over 32 days: none
         "alpha": [R[7], R[0], R[5], R[6]],
     }
-    assert keep_promotable("ai/x", groups, CHATS, Rules(), TopicsFile({}), {"ai/x"}) == {
+    assert keep_promotable("ai/x", groups, CHATS, Rules(), TopicsFile({}), {"ai/x"},
+                           _no_chats) == {
         "alpha": (R[7], R[0], R[5], R[6]), "zeta": (R[0], R[1], R[2])}
     # The rules decide: two chats over ten days are enough here.
     kept = keep_promotable("ai/x", groups, CHATS, Rules(promote_chats=2, promote_days=10),
-                           TopicsFile({}), {"ai/x"})
+                           TopicsFile({}), {"ai/x"}, _no_chats)
     assert list(kept) == ["alpha", "few", "short", "zeta"]
 
 
@@ -272,10 +296,24 @@ def test_small_group_for_an_existing_subpage_stays():
     groups = {"a": [R[0]], "old": [R[1]], "c": [R[2]]}
     pages = {"ai/x", "ai/x/a", "ai/x/b"}
     # ai/x/old means ai/x/b, which has a page.
-    assert keep_promotable("ai/x", groups, CHATS, Rules(), topics, pages) == {
+    assert keep_promotable("ai/x", groups, CHATS, Rules(), topics, pages, _no_chats) == {
         "a": (R[0],), "old": (R[1],)}
     # A group without chats moves nothing: dropped, even with a page.
-    assert keep_promotable("ai/x", {"a": []}, CHATS, Rules(), topics, pages) == {}
+    assert keep_promotable("ai/x", {"a": []}, CHATS, Rules(), topics, pages, _no_chats) == {}
+
+
+def test_group_for_an_existing_subtopic_counts_its_chats():
+    # ai/x/old is a candidate with two chats; one more from the page promotes it (three chats
+    # over 14 days). A chat it has already counts once.
+    old = [record("c:10", "2026-04-01", "ai/x/old"), record("c:11", "2026-04-05", "ai/x/old")]
+    existing = {"ai/x/old": old}
+    groups = {"old": [R[2]], "again": [R[1]]}
+    assert keep_promotable("ai/x", groups, CHATS, Rules(), TopicsFile({}), {"ai/x"},
+                           lambda target: existing.get(target, ())) == {"old": (R[2],)}
+    both = record("c:2", "2026-04-15", "ai/x", "ai/x/old")        # the chat of R[2]
+    existing = {"ai/x/old": [old[0], both]}
+    assert keep_promotable("ai/x", {"old": [R[2]]}, CHATS, Rules(), TopicsFile({}), {"ai/x"},
+                           lambda target: existing.get(target, ())) == {}
 
 
 def test_group_resolving_back_to_the_topic_is_dropped():
@@ -284,7 +322,7 @@ def test_group_resolving_back_to_the_topic_is_dropped():
     groups = {"misc": R[:3], "elsewhere": R[3:6], "new": R[:3]}
     # Even with a page at the target, and enough chats.
     pages = {"ai/x", "dev/y"}
-    assert keep_promotable("ai/x", groups, CHATS, Rules(), topics, pages) == {
+    assert keep_promotable("ai/x", groups, CHATS, Rules(), topics, pages, _no_chats) == {
         "new": tuple(R[:3])}
 
 

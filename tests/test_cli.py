@@ -2130,6 +2130,10 @@ def test_cli_bad_page_template_or_prompt_skips_the_wiki(tmp_path, monkeypatch, c
          f"can't decode byte 0xfc in position 2: invalid start byte)"),
         (template, b"# $title\n\n$state\n$sections\n$sources\n",
          f"sink 'wiki': the page template is invalid: {template}: $overview is missing"),
+        # Its structure is checked on an empty page, before any LLM call.
+        (template, shipped[template].replace("# $title\n", "$title\n", 1).encode("utf-8"),
+         f"sink 'wiki': the page template is invalid: {template}: expected exactly one H1, "
+         f"found 0"),
         (page_prompt, None, f"sink 'wiki': the page prompt {str(page_prompt)!r} cannot be read "
                             f"(No such file or directory)"),
         (page_prompt, b"Write the page.\n",

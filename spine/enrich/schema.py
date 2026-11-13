@@ -166,6 +166,10 @@ def _areas(value: list, areas: AreaList) -> list[str]:
     return out
 
 
+_SEGMENTS = "at most three segments"
+_DEPTH = "at most three segments; deeper only for a known topic"
+
+
 def _topics(value: list, areas: AreaList, labels: frozenset[str]) -> list[dict]:
     out: list[dict] = []
     for i, item in enumerate(value):
@@ -174,11 +178,15 @@ def _topics(value: list, areas: AreaList, labels: frozenset[str]) -> list[dict]:
         raw = _get(item, "raw", f"topics[{i}].raw")
         # fullmatch, not match: `$` would also match before a trailing newline.
         if not isinstance(raw, str) or not TOPIC_PATH.fullmatch(raw):
+            # A deep path learns that it may be deep if known: the repair round must not
+            # shorten a known deep label that is only written wrongly.
+            segments = [s for s in raw.split("/") if s] if isinstance(raw, str) else []
+            hint = _DEPTH if len(segments) > NEW_TOPIC_SEGMENTS else _SEGMENTS
             raise ResultError(f"topics[{i}].raw: {raw!r} is not a lowercase slug path "
-                              f"area/topic[/subtopic] (at most three segments)")
+                              f"area/topic[/subtopic] ({hint})")
         if len(raw.split("/")) > NEW_TOPIC_SEGMENTS and raw not in labels:
             raise ResultError(f"topics[{i}].raw: {raw!r} is not a topic path area/topic[/subtopic] "
-                              f"(at most three segments; deeper only for a known topic)")
+                              f"({_DEPTH})")
         segment = raw.split("/", 1)[0]
         if segment not in areas.names:
             raise ResultError(f"topics[{i}].raw: {segment!r} is not an area")

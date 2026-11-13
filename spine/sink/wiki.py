@@ -52,7 +52,7 @@ class WikiSink:
     with "no LLM client"), in `language`, with the thresholds `page_rules`; text is estimated at
     `chars_per_token` characters per token. `page_template`, `page_prompt` and `split_prompt` are
     checked texts (load_page_template, load_wiki_prompt); None means the shipped one. `progress`
-    gets a line before every LLM call."""
+    gets a line per page fold or rebuild and per split check."""
     requires = frozenset({"summary", "topics"})
 
     def __init__(self, repo: str | Path, *,

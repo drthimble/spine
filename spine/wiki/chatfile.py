@@ -177,8 +177,9 @@ def keep_split_labels(new: Sequence[str], old: Sequence[str],
     kept, decided per topic of `new`, the deepest first ("below" means `topic_of(o)` starts with
     the topic + "/"):
     - a topic the file has stays: no split moved it;
-    - else it takes the nearest label of `old` below it (fewest segments, then the first in
-      `old`) that no other topic took and whose topic no new label has: its split label;
+    - else it takes the nearest label of `old` below it (fewest segments, then by topic, then
+      the first in `old`) that no other topic took and whose topic no new label has: its split
+      label;
     - else, if a topic of `new` below it stayed or took a label, it follows the nearest of them:
       a split put it there (a split may reuse an existing subtopic, so the labels merged);
     - else it keeps its labels.
@@ -200,7 +201,9 @@ def keep_split_labels(new: Sequence[str], old: Sequence[str],
         free = [i for i, t in enumerate(old_topics)
                 if i not in taken and t not in given and t.startswith(below)]
         if free:
-            best = min(free, key=lambda i: (old_topics[i].count("/"), i))
+            # By topic before position: the order of `old` is this function's own output, so
+            # a tie broken by it could flip on every relabel.
+            best = min(free, key=lambda i: (old_topics[i].count("/"), old_topics[i], i))
             taken.add(best)
             moved[topic] = anchors[topic] = old[best]
             continue

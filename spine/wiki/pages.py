@@ -82,13 +82,14 @@ def update_pages(root: Path, state: WikiState, rules: Rules, page_rules: PageRul
                  progress: Callable[[str], None] | None = None) -> tuple[PagesReport, WikiState]:
     """The page step on the wiki working copy `root`, whose `state` was just read: fold or rebuild
     every generated page (those in `force`, or all for ALL, are rebuilt), split the pages grown
-    too large once (then plan every page again on the state read anew, the split pages rebuilt),
-    delete the page data (and generated page) of topics without a generated page, and render
-    every page with data from `template` (but a page whose fold failed in this run, whose page
-    file stays as it was). `writer` and `splitter` make the LLM calls; without
-    them a page that needs one fails with "no LLM client". `today` (YYYY-MM-DD) dates a rebuild
-    and a split. `progress` gets a line before every LLM call. Returns the report and the state
-    after the step (read anew after a split)."""
+    too large once, a page whose fold failed included (then plan every page again on the state
+    read anew, the split pages rebuilt), delete the page data (and generated page) of topics
+    without a generated page, and render every page with data from `template` (but a page whose
+    fold failed in this run, whose page file stays as it was). `writer` and `splitter` make the
+    LLM calls; without them a page that needs one fails with "no LLM client". `today`
+    (YYYY-MM-DD) dates a rebuild and a split. `progress` gets a line per page fold or rebuild
+    and per split check. Returns the report and the state after the step (read anew after a
+    split)."""
     return _Step(Path(root), rules, page_rules, writer, splitter, template, today,
                  chars_per_token, progress).run(state, force)
 
@@ -166,8 +167,10 @@ class _Step:
             for topic, into in split.items():
                 data = view.datas.get(topic)
                 if data is not None:
+                    # The chats that flow into the page now: its sources fall short of them
+                    # when the rebuild failed.
                     self._save(view, dataclasses.replace(
-                        data, split_checked=len(data.sources), split_on=self.today,
+                        data, split_checked=len(view.want.get(topic, {})), split_on=self.today,
                         split_into=into))
         self._delete_orphans(view)
         self._render(view)
@@ -189,9 +192,7 @@ class _Step:
             try:
                 front = self._front(path)
             except _READ_ERRORS as exc:
-                self.report.problems.append(
-                    f"{path}: cannot read its front matter ({_reason(exc)}); "
-                    f"spine leaves it alone")
+                self.report.problems.append(_unreadable_page(path, exc))
                 own[topic] = {}
                 continue
             if _own(front):
@@ -229,12 +230,15 @@ class _Step:
     # --- step 3: fold or rebuild ---
 
     def _fold_all(self, view: _View, forced_of: Callable[[str], str | None]) -> None:
-        """Plan and fold every generated page that has not failed in this run."""
+        """Plan and fold every generated page that has not failed in this run. A page with a
+        source whose chat file cannot be read is kept (plan_page); review.md lists the file."""
+        unreadable = {ref for path, _ in view.state.unreadable if (ref := _ref(path)) is not None}
         for topic in view.generated:
             if topic in self.failed:
                 continue
             forced = "invalid data" if topic in view.invalid else forced_of(topic)
-            action = plan_page(topic, view.datas.get(topic), view.want[topic], forced)
+            action = plan_page(topic, view.datas.get(topic), view.want[topic], forced,
+                               unreadable)
             if action.kind != "keep":
                 self._fold(view, action)
 
@@ -287,11 +291,15 @@ class _Step:
     # --- step 4: split ---
 
     def _split_all(self, view: _View) -> dict[str, tuple[str, ...]]:
-        """Split every page due for it; the split pages and the topics they were split into."""
+        """Split every page due for it; the split pages and the topics they were split into. A
+        page whose fold failed in this run is judged by its page data as stored: a page grown
+        beyond what one answer can hold (its fold cut off at the output limit) would otherwise
+        fail on every run and never shrink. If it splits, its failure is dropped: pass 2 rebuilds
+        it from the chats that stay."""
         done: dict[str, tuple[str, ...]] = {}
         for topic in view.generated:
             data, want = view.datas.get(topic), view.want[topic]
-            if data is None or topic in self.failed or not split_due(
+            if data is None or not split_due(
                     data, len(want), content_chars(data.content), self.chars_per_token,
                     self.page_rules, self.rules):
                 continue
@@ -306,6 +314,7 @@ class _Step:
             if into:
                 done[topic] = into
                 self.report.splits += 1
+                self._unfail(topic)
             else:
                 self._save(view, dataclasses.replace(data, split_checked=len(want)))
         return done
@@ -315,10 +324,11 @@ class _Step:
         """Ask for groups and move the chats of those that keep their own page: in each chat
         file, the labels that name the page's topic itself become `<topic>/<slug>`. A label that
         brings the chat here through a subtopic without a page stays (keep_split_labels could not
-        recover a sideways move). The labels are those of the file as it is now: an earlier split
-        in this run may have rewritten it. Every file is read and rewritten in memory before any
-        is written. The topics split into; () when nothing moves."""
-        model = view.state.model
+        recover a sideways move), and so does one below the topic that topics.toml makes an alias
+        of it: a split the user undid. The labels are those of the file as it is now: an earlier
+        split in this run may have rewritten it. Every file is read and rewritten in memory
+        before any is written. The topics split into; () when nothing moves."""
+        model, topics = view.state.model, view.state.topics
         texts = {ref: (self.root / chat.path).read_bytes().decode("utf-8")
                  for ref, chat in want.items()}
         chats = [self._source(view, topic, chat, texts[ref]) for ref, chat in want.items()]
@@ -327,15 +337,27 @@ class _Step:
         self.progress(f"page {topic}: split check ({len(chats)} chats)")
         groups = self.splitter.propose(topic, data.content, chats, existing, self.report.tally)
         current = {ref: read_front_matter(text)["topics"] for ref, text in texts.items()}
-        # A label an earlier split wrote has no assignment yet; it names another page's subtopic.
-        moving = {ref: {label for label in labels
-                        if (found := model.assignments.get(normalize_label(label))) is not None
-                        and found.topic == topic}
+
+        def moves(label: str) -> bool:
+            # A label an earlier split wrote has no assignment yet; it names another page's
+            # subtopic.
+            norm = normalize_label(label)
+            found = model.assignments.get(norm)
+            undone = norm.startswith(f"{topic}/") and topics.lookup(norm) == topic
+            return found is not None and found.topic == topic and not undone
+
+        moving = {ref: {label for label in labels if moves(label)}
                   for ref, labels in current.items()}
         groups = {slug: tuple(ref for ref in refs if moving[ref])
                   for slug, refs in groups.items()}
-        kept = keep_promotable(topic, groups, want, self.rules, view.state.topics,
-                               frozenset(view.generated))
+        by_id = {chat.chat_id: chat for chat in view.state.chats}
+
+        def chats_of(target: str) -> list[ChatRecord]:
+            found = model.topics.get(target)
+            return [by_id[chat_id] for chat_id in found.chats] if found else []
+
+        kept = keep_promotable(topic, groups, want, self.rules, topics,
+                               frozenset(view.generated), chats_of)
         rewritten = {want[ref].path: rewrite_topics(
                          texts[ref], split_labels(current[ref], moving[ref], f"{topic}/{slug}"))
                      for slug, refs in kept.items() for ref in refs}
@@ -347,17 +369,22 @@ class _Step:
 
     def _delete_orphans(self, view: _View) -> None:
         """Delete the page data of every topic without a generated page, and its page if that
-        is generated; an own page (or one that cannot be read) stays."""
+        is generated; an own page stays. A page whose front matter cannot be read may be a
+        generated one broken by hand: it stays, and so does its data, for when it is fixed. The
+        page goes before its data, so a page that cannot be deleted keeps the data that marks it
+        for the next run."""
         for topic in orphans(view.data_topics, frozenset(view.generated)):
-            data, md = self.root / data_path(topic), self.root / page_path(topic)
+            path = page_path(topic)
+            data, md = self.root / data_path(topic), self.root / path
             try:
-                front = self._front(page_path(topic))
-            except _READ_ERRORS:
-                front = None
+                front = self._front(path)
+            except _READ_ERRORS as exc:
+                self.report.problems.append(_unreadable_page(path, exc))
+                continue
             try:
-                data.unlink(missing_ok=True)
                 if front is not None and front.get("synthesized") is True:
                     md.unlink()
+                data.unlink(missing_ok=True)
             except OSError as exc:
                 self._fail(topic, _reason(exc))
                 continue
@@ -475,8 +502,16 @@ class _Step:
         view.data_topics.add(data.topic)
 
     def _fail(self, topic: str, reason: str) -> None:
-        self.report.failures.append((topic, reason))
+        if (topic, reason) not in self.report.failures:
+            self.report.failures.append((topic, reason))
         self.failed.add(topic)
+
+    def _unfail(self, topic: str) -> None:
+        """Forget the failures of `topic` in this run (a split replaces its failed fold)."""
+        self.report.failures = [failure for failure in self.report.failures
+                                if failure[0] != topic]
+        self.failed.discard(topic)
+        self.unfinished.discard(topic)
 
 
 def _body(text: str) -> str:
@@ -506,6 +541,11 @@ def _prune(folder: Path, base: Path) -> None:
         except OSError:
             return
         folder = folder.parent
+
+
+def _unreadable_page(path: str, exc: BaseException) -> str:
+    """The problem of a page whose front matter cannot be read."""
+    return f"{path}: cannot read its front matter ({_reason(exc)}); spine leaves it alone"
 
 
 def _reason(exc: BaseException) -> str:

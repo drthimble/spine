@@ -25,7 +25,8 @@ from spine.schema import NormalizationError
 from spine.sink import AUTHOR_PROVIDERS, CursorStore, SINK_BUILDERS, SinkDocument, SinkRunner
 from spine.sink.preconditions import EnrichmentCurrent, Precondition
 from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, ChatTemplateError, load_chat_template
-from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE, PageTemplateError, load_page_template
+from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, PageTemplateError, load_page_template,
+                                 page_template_findings)
 from spine.wiki.repo import WikiRepoError, check_repo
 from spine.wiki.state import load_vocabulary
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
@@ -334,11 +335,13 @@ def _prepare_wiki(args, enrich_store: EnrichStore) -> str | None:
     """Check a resolved wiki sink before it is built and put what its builder takes onto args:
     the repo must be the top of a git work tree (never a folder inside another repo, where its
     commit would land); the chat template, the page template, the page prompt and the split
-    prompt (each configured or shipped) readable and valid; the chat files come from the stored
-    enrichments. With [enrich], its provider must be known: the pages are written through its
-    LLM (args.wiki_client), in its language and with its token estimate; without it the wiki
-    gets no client (sync then skips it: it needs the enrichment). A progress line is printed
-    before every LLM call. Returns the error message (not yet printed), else None."""
+    prompt (each configured or shipped) readable and valid, the page template also in the
+    structure of the page it renders (page_template_findings, on an empty page); the chat files
+    come from the stored enrichments. With [enrich], its provider must be known: the pages are
+    written through its LLM (args.wiki_client), in its language and with its token estimate;
+    without it the wiki gets no client (sync then skips it: it needs the enrichment). A progress
+    line is printed per page fold or rebuild and per split check. Returns the error message (not
+    yet printed), else None."""
     name = args.sink_name
     try:
         check_repo(args.repo)
@@ -363,6 +366,10 @@ def _prepare_wiki(args, enrich_store: EnrichStore) -> str | None:
             return f"sink {name!r}: the {what} {path!r} cannot be read ({_reason(exc)})"
         except invalid as exc:
             return f"sink {name!r}: the {what} is invalid: {exc}"
+    findings = page_template_findings(args.page_template_text)
+    if findings:
+        path = args.page_template_path or str(DEFAULT_PAGE_TEMPLATE)
+        return f"sink {name!r}: the page template is invalid: {path}: {'; '.join(findings)}"
     args.enrichment_of = enrich_store.get
     cfg = getattr(args, "_config", None)
     enrich = cfg.enrich if cfg is not None else None

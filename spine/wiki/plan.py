@@ -97,11 +97,15 @@ def labels_into(chat: ChatRecord, topic: str, model: TopicModel,
 
 
 def plan_page(topic: str, data: PageData | None, want: Mapping[str, ChatRecord],
-              forced: str | None) -> Action:
+              forced: str | None, unreadable: Collection[str] = ()) -> Action:
     """What to do with the page `topic`, whose page data is `data` (None without) and into which
-    the chats `want` (ref -> record) flow. The first case that fits wins:
+    the chats `want` (ref -> record) flow; `unreadable` are the refs of the chat files that
+    cannot be read. The first case that fits wins:
     - `forced` (one of FORCED): rebuild from all chats, the reason `forced`;
     - no page data: rebuild from all chats, "new";
+    - a source's chat file cannot be read: keep, until it can (the file is no removed source;
+      a fold could not show the LLM that source, and a rebuild would drop it, to rebuild again
+      once the file is fixed);
     - a source of `data` is not in `want`: rebuild from all, "source removed";
     - a source's fingerprint differs from its chat's: rebuild from all, "changed chat";
     - a new chat lies before the newest source, by (chat_date, chat_id): rebuild from all,
@@ -117,6 +121,8 @@ def plan_page(topic: str, data: PageData | None, want: Mapping[str, ChatRecord],
         return Action(topic, "rebuild", forced, every)
     if data is None:
         return Action(topic, "rebuild", "new", every)
+    if any(ref in unreadable for ref in data.sources):
+        return Action(topic, "keep", "", ())
     if any(ref not in want for ref in data.sources):
         return Action(topic, "rebuild", "source removed", every)
     if any(want[ref].content_fp != fingerprint for ref, fingerprint in data.sources.items()):
@@ -193,20 +199,24 @@ def split_due(data: PageData, want_count: int, content_chars: int, chars_per_tok
 
 def keep_promotable(topic: str, groups: Mapping[str, Sequence[str]],
                     chats: Mapping[str, ChatRecord], rules: Rules, topics: TopicsFile,
-                    pages: Collection[str]) -> dict[str, tuple[str, ...]]:
+                    pages: Collection[str],
+                    existing: Callable[[str], Iterable[ChatRecord]]) -> dict[str, tuple[str, ...]]:
     """The groups (slug -> refs, every ref a key of `chats`) the split of the page `topic` keeps,
     by slug, the refs as given. A group is dropped if it has no chats, or if
     `<topic>/<slug>`, resolved through topics.toml, does not lie below `topic` (an alias back to
     the topic or to another one). Of the others, a group whose topic has a page in `pages` is
-    kept; any other only if its chats would promote it: at least `rules.promote_chats` chats
-    over at least `rules.promote_days` days."""
+    kept; any other only if its topic would be promoted with the group's chats: at least
+    `rules.promote_chats` chats over at least `rules.promote_days` days, counting the chats the
+    topic has already (`existing(target)`, those below it included; the LLM may reuse an
+    existing subtopic's slug) and each chat once."""
     kept: dict[str, tuple[str, ...]] = {}
     for slug in sorted(groups):
         refs = tuple(groups[slug])
         target = canonical(f"{topic}/{slug}", topics)
         if not refs or not target.startswith(f"{topic}/"):
             continue
-        if target in pages or _would_promote([chats[ref] for ref in dict.fromkeys(refs)], rules):
+        group = {chat.chat_id: chat for chat in (*existing(target), *(chats[ref] for ref in refs))}
+        if target in pages or _would_promote(list(group.values()), rules):
             kept[slug] = refs
     return kept
 

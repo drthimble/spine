@@ -26,6 +26,7 @@ from spine.wiki.pagefile import (
     dump_page_data,
     load_page_template,
     page_path,
+    page_template_findings,
     parse_page_data,
     path_of,
     ref_of,
@@ -302,6 +303,24 @@ def test_page_template_errors(tmp_path):
         load_page_template(path)
     path.write_text("${overview} $state $sections $sources $$5 {x}\n", encoding="utf-8")
     assert load_page_template(path) == "${overview} $state $sections $sources $$5 {x}\n"
+
+
+def test_page_template_findings_check_the_structure_of_an_empty_page():
+    shipped = _template()
+    assert page_template_findings(shipped) == []
+    # What would make every page invalid: no H1, a placeholder in a `## ` line (taken
+    # literally), a fixed section twice, an anchor no heading makes.
+    assert page_template_findings(shipped.replace("# $title\n", "$title\n", 1)) == [
+        "expected exactly one H1, found 0"]
+    assert page_template_findings(shipped + "\n## About $title\n") == [
+        "heading '## About $title' occurs 0 times, want once"]
+    assert page_template_findings(shipped + "\n## Quellen\n") == [
+        "heading '## Quellen' occurs 2 times, want once"]
+    assert page_template_findings(shipped + "\n[up](#nowhere)\n") == ["anchor #nowhere not found"]
+    # Links are the template's own: only one that leaves the repository is a finding.
+    assert page_template_findings(shipped + "\n[notes](../../notes/x.md)\n") == []
+    assert page_template_findings(shipped + "\n[out](../../../x.md)\n") == [
+        "link leaves the repository: ../../../x.md"]
 
 
 def test_template_headings_are_the_literal_h2_lines():

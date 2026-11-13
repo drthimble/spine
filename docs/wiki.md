@@ -49,8 +49,9 @@ python -m spine sync --sink wiki
   `sink 'wiki': the page prompt is invalid: …`), rc 2; the other sinks still run.
 - The wiki's sync cursor is keyed by the repo's path: another `repo` starts from the first chat.
 
-During the run, `sync` prints a line before every LLM call of the pages
-(`page homelab/caddy: fold (2 chats)`). After the summary line it prints a `PAGE FAILED <topic>:
+During the run, `sync` prints a line for every page the LLM folds or rebuilds and every split
+check (`page homelab/caddy: fold (2 chats)`, `page homelab/caddy: split check (40 chats)`); a fold
+in several batches is one line. After the summary line it prints a `PAGE FAILED <topic>:
 <reason>` line for every page that failed, then the wiki's counts, which the run record keeps
 under `sinks.<name>.finish` (with the failures as `page_failures`):
 
@@ -100,8 +101,9 @@ labels of the enrichment, the primary ones first); the body is the chat template
 the front matter under one of the names cannot be read, or other chats hold all three names, the
 chat fails loudly (`FAILED <document_id>: <path> …`, rc 2), nothing is overwritten, and the next
 sync tries it again. A file whose front matter you broke is listed under "Unreadable chat files"
-in `review.md` and does not count; fix or delete it. A `README.md` below `chats/` is not a chat
-file.
+in `review.md` and does not count; fix or delete it. Until then a page that has the chat among its
+sources keeps them and is not rebuilt; its new chats wait ("Pages behind"). A `README.md` below
+`chats/` is not a chat file.
 
 **A chat file is written once and rewritten only when the chat itself changes** (its content
 fingerprint), so your edits stay — also through `spine enrich --all`, a new `ENRICH_VERSION` or a
@@ -109,7 +111,8 @@ fingerprint), so your edits stay — also through `spine enrich --all`, a new `E
 two cases only: a split moves the chat to a subtopic (see "Splitting a page"), and
 `spine wiki relabel` gives it the labels of its current enrichment. A rewritten chat file keeps
 the labels a split gave it. To give every chat file the text of its current enrichment, delete
-`chats/` and run `spine sync --replay --sink NAME`; **your edits to chat files are lost**.
+`chats/` and run `spine sync --replay --sink NAME`; **your edits to chat files are lost**, and so
+is every split: the chats get the labels of their enrichment again, and the pages are rebuilt.
 
 Every run ends with `finish`: it reads `topics.toml`, `mapping.toml` and every chat file, maps
 the labels onto topics, writes the pages (see "Topic pages"), then `mapping.toml`, `README.md`,
@@ -208,8 +211,9 @@ missing, "Unreadable chat files" by path, and their lines carry no date:
 - **Mapped by path without area** — labels placed by rule 4 (another area, the same path);
 - **Same path in several areas** — topics in different areas with the same rest of the path;
   merge them in `topics.toml` if they mean one thing;
-- **Merge?** — two promoted topics sharing at least `merge_min_shared` chats and at least
-  `merge_overlap` of the smaller one's chats;
+- **Merge?** — two promoted topics, neither above the other, sharing at least
+  `merge_min_shared` chats and at least `merge_overlap` of the smaller one's chats (a subtopic's
+  chats count for its parent too, so a parent and its subtopic are never suggested);
 - **New candidates (2+ chats)** — candidates by the day they reached their second chat;
 - **Dormant** — topics without a chat for more than `dormant_days` days;
 - **Unreadable chat files** — every one, with the reason (no cap);
@@ -219,7 +223,8 @@ missing, "Unreadable chat files" by path, and their lines carry no date:
 - **Split** — the pages split, and into which subtopics;
 - **Large pages** — pages larger than `split_tokens`, with their size and when a split was last
   checked;
-- **Pages behind** — pages that do not yet hold all their chats (a page that failed);
+- **Pages behind** — pages that do not yet hold all their chats (a page that failed, or one
+  waiting for a chat file that cannot be read);
 - **Page problems** — what the page step found: page data or an own page that cannot be read, a
   `see_also` entry that leads nowhere, a chat file under a name that is no chat file (no cap).
 
@@ -243,7 +248,10 @@ Set at the wiki's `[[sink]]`; the defaults:
 | `split_excerpt_chars` | 600 | the characters of each chat that the split call sees |
 
 Tokens are estimated as characters divided by `[enrich] chars_per_token`. The page thresholds
-are positive integers.
+are positive integers. Keep `split_tokens` well below `[enrich] max_output_tokens`, at about a
+third of it: the LLM answers with the whole page as JSON, which takes more tokens than its text.
+A page whose fold is still cut off at `max_output_tokens` is split on its content as stored, once
+it is due (see "Splitting a page"); raising `max_output_tokens` helps too.
 
 ## Topic pages
 
@@ -283,6 +291,9 @@ empty for a new page) and the next chat files (their body, your edits included) 
 whole new page. Each run, per page, the first case that fits:
 
 - the page is new (it has no JSON): built from all its chats (`new`);
+- a source's chat file cannot be read: no call, the page keeps its content and sources, and its
+  new chats wait until you fix the file (`spine wiki regen` and a split still rebuild it, from the
+  chats that can be read);
 - a source is gone (the chat was deleted, relabelled or moved by a split): rebuilt from all
   (`source removed`);
 - a source changed (its content fingerprint: the chat grew): rebuilt from all (`changed chat`);
@@ -317,9 +328,10 @@ without an LLM call; the edit flows in when the page is next rebuilt — at once
 Your own pages belong in `notes/`, which spine never touches; link them from a topic page with
 `see_also`. A page under `pages/` without `synthesized: true` in its front matter is yours as
 well and never touched (a front matter that cannot be read counts as yours, too, and is listed
-under "Page problems"), but spine then writes no page for that topic: its chats flow into the
-nearest generated page above it, and the index and the parent page still link yours.
-`spine wiki regen` refuses such a topic.
+under "Page problems"; if spine wrote that page, its JSON stays, and once you fix the front matter
+the page goes on from it without a call), but spine then writes no page for that topic: its chats
+flow into the nearest generated page above it, and the index and the parent page still link
+yours. `spine wiki regen` refuses such a topic.
 
 `see_also` entries in `topics.toml` join "Hängt zusammen mit" after the parent: an entry ending
 in `.md` is a file relative to the repo (`notes/hindsight-setup.md`), any other a topic with a
@@ -332,16 +344,31 @@ the page's overview, the existing subtopics and every chat of the page (its titl
 `split_excerpt_chars` characters of its chat file), and groups the chats under new slugs. **This
 one call carries every chat of the page**, so a very large page means one large request;
 `split_excerpt_chars` makes it smaller. A group whose topic would not be promoted
-(`promote_chats` chats over `promote_days` days) is dropped, unless its topic has a page already;
-so is one that `topics.toml` sends elsewhere. In the chat files of the groups kept, the labels
-that name the page's topic become `<topic>/<slug>` (the `topics` line only; the original labels
-stay in the SSOT's enrichment). The page and its new subpages are then rebuilt in the same run.
-The depth is open: a subpage that grows too large is split in turn.
+(`promote_chats` chats over `promote_days` days, counting the chats the topic has already, if the
+LLM reuses an existing subtopic) is dropped, unless its topic has a page already; so is one that
+`topics.toml` sends elsewhere. In the chat files of the groups kept, the labels that name the
+page's topic become `<topic>/<slug>` (the `topics` line only; the original labels stay in the
+SSOT's enrichment). The page and its new subpages are then rebuilt in the same run. The depth is
+open: a subpage that grows too large is split in turn.
 
 A page is checked once per run at most; if nothing was split, the next try waits until the page
-has grown by `promote_chats` chats ("Large pages" in `review.md` shows it meanwhile). A failed
-split call is a failure of the page (`PAGE FAILED`), tried again next run. `topics.toml` always
-wins: an alias moves a split label wherever you want it.
+has grown by `promote_chats` chats ("Large pages" in `review.md` shows it meanwhile). A page whose
+fold failed in the run (say, its answer was cut off at `[enrich] max_output_tokens`) is checked
+too, on its content as stored; if it is split, the rebuild after the split takes the place of the
+failed fold. A failed split call is a failure of the page (`PAGE FAILED`), tried again next run.
+
+`topics.toml` always wins: an alias moves a split label wherever you want it. To undo a split,
+make the subtopic an alias of the page's topic:
+
+```toml
+[topics."ai/hermes-agent"]
+aliases = ["ai/hermes-agent/skills"]
+```
+
+Its chats flow back into the page, the subpage and its JSON are deleted, and no later split moves
+a label that `topics.toml` makes an alias of the page's topic (the chat files keep the label
+`ai/hermes-agent/skills`). The same alias, set before a split, blocks that subtopic: a group
+whose slug it names is dropped.
 
 ### `spine wiki regen` and `spine wiki relabel`
 
@@ -391,7 +418,10 @@ file's directory).
   `$related`, `$contents`, `$state`, `$sections`, `$subtopics`, `$decisions`, `$rejected`,
   `$history` and `$sources`; `$overview`, `$state`, `$sections` and `$sources` are required. Its
   `## ` headings are the fixed sections every page has once; keep placeholders out of those
-  lines. The front matter is written by spine, not the template.
+  lines. The front matter is written by spine, not the template. Before any LLM call, spine
+  renders an empty page with the template and checks it as it checks every page; one that fails
+  skips the wiki (`sink 'wiki': the page template is invalid: <file>: expected exactly one H1,
+  found 0`).
 - A prompt may use `$language` (the page prompt must); write `$$` for a literal `$`.
 
 A file that cannot be read or is invalid skips the wiki (rc 2), see "Setting it up". A new

@@ -308,6 +308,12 @@ def test_keep_split_labels_with_a_topic_and_its_subtopic():
         "ai/a/x", "ai/a/b/c"]
     # Of several split labels below a topic, the nearest.
     assert keep_split_labels(["ai/a"], ["ai/a/b/c", "ai/a/x"], same) == ["ai/a/x"]
+    # Equally near ones by topic, whatever their order in the file: a relabel keeps its result.
+    new = ["ai/a", "ai/a/b"]
+    for old in (["ai/a/b/y", "ai/a/b/c"], ["ai/a/b/c", "ai/a/b/y"]):
+        once = keep_split_labels(new, old, same)
+        assert once == ["ai/a/b/y", "ai/a/b/c"]
+        assert keep_split_labels(new, once, same) == once
 
 
 def test_relabel_with_the_same_enrichment_keeps_every_split():

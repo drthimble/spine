@@ -237,6 +237,17 @@ def template_headings(template: str) -> tuple[str, ...]:
                  if match and match.group(1) == "##")
 
 
+def page_template_findings(template: str) -> list[str]:
+    """validate_page's findings on the page that `template` (a checked page template text)
+    renders for a two-segment topic without content, chats or links: what would make every page
+    invalid, such as a missing H1. The template's own links are taken to exist; one that leaves
+    the repository is a finding."""
+    topic = "area/topic"
+    data = PageData(topic, PageContent.empty(topic), {}, "2000-01-01", "new", 0)
+    text = render_page(data, PageContext("topic", None, (), (), (), {}), template)
+    return validate_page(text, template_headings(template), lambda path: True, page_path(topic))
+
+
 def slug(heading: str, seen: dict[str, int]) -> str:
     """The anchor of `heading` as Forgejo and the knowledge-proxy make it: its word characters
     joined by `-`, lowercase. `seen` counts the anchors of the page's headings so far (H1

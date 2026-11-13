@@ -1,6 +1,7 @@
 """The page step of a wiki run (update_pages) on a plain folder: chat files written by a helper,
 the state read back with read_state, and a scripted LLM that answers from the refs it is shown."""
 import json
+import os
 import re
 from dataclasses import dataclass, field
 
@@ -46,7 +47,7 @@ class PageBot:
     chat on it (the overview) and one statement per chat, the statements of the current page
     kept; a split call gets `splits[topic]` (slug -> refs; {} if absent). `script[topic]` lists
     what the page calls of a topic get first, one entry per call: None (the normal answer), a
-    reply text, or an exception, which is raised."""
+    reply text, a Completion (returned as it is), or an exception, which is raised."""
     big: set = field(default_factory=set)
     splits: dict = field(default_factory=dict)
     script: dict = field(default_factory=dict)
@@ -75,6 +76,8 @@ class PageBot:
                 raise outcome
             if isinstance(outcome, str):
                 return Completion(outcome, "stop", 100, 10)
+            if isinstance(outcome, Completion):
+                return outcome
         old = tuple(re.findall(r"^- (\d{4}/\S+) · \d{4}-", user, re.M))
         state = list(current["state"]) if current else []
         state += [{"text": f"Fact {ref}", "sources": [ref]} for ref in new]
@@ -349,6 +352,84 @@ def test_own_page_is_never_touched(tmp_path):
     assert report.statuses["ai/x"].title == "X by hand"
 
 
+def test_source_that_cannot_be_read_keeps_the_page_until_it_is_fixed(tmp_path):
+    x = chats(tmp_path, "x", "ai/x", ("2026-01-01", "2026-01-10", "2026-01-20", "2026-01-25"))
+    run(tmp_path, PageBot())
+    file = tmp_path / "chats" / f"{x[1]}.md"
+    good = file.read_bytes()
+    file.write_bytes(good.replace(b"chat_date:", b"chat_date", 1))    # a typo by hand
+    kept = (tmp_path / data_path("ai/x")).read_bytes()
+    x5 = chat(tmp_path, "x5", "2026-02-01", "ai/x")
+    bot = PageBot()
+    report, _ = run(tmp_path, bot, today=LATER)
+    # No rebuild without the source: the page data stays, the new chat waits. The page is
+    # rendered from it, the source without a record linked by its ref.
+    assert bot.calls == []
+    assert (tmp_path / data_path("ai/x")).read_bytes() == kept
+    assert (report.failures, counts(report)) == ([], (0, 0, 0, 0, 0))
+    assert report.statuses["ai/x"].behind == 1
+    assert "\n- [2026/x2](../../chats/2026/x2.md)\n" in page(tmp_path, "ai/x")
+    assert valid(tmp_path, "ai/x") == []
+    # Fixed: the new chat is folded on, and no source was lost on the way.
+    file.write_bytes(good)
+    report, _ = run(tmp_path, bot, today=LATER)
+    assert bot.did() == [("page", "ai/x", (x5,))]
+    saved = data(tmp_path, "ai/x")
+    assert (list(saved.sources), saved.reason, saved.regenerated) == ([*x, x5], "new", TODAY)
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0,
+                    reason="needs a folder the user cannot change")
+def test_page_that_cannot_be_deleted_keeps_its_data(tmp_path):
+    chats(tmp_path, "w", "web/old")
+    run(tmp_path, PageBot())
+    (tmp_path / "_meta" / "topics.toml").write_text(
+        '[topics."ai/new"]\naliases = ["web/old"]\n', encoding="utf-8")
+    folder = tmp_path / "pages" / "web"
+    folder.chmod(0o555)                                   # its page cannot be removed
+    try:
+        report, _ = run(tmp_path, PageBot(), today=LATER)
+    finally:
+        folder.chmod(0o755)
+    assert report.failures == [("web/old", "Permission denied")]
+    # The data stays: the next run deletes the page.
+    assert (tmp_path / data_path("web/old")).exists()
+    report, _ = run(tmp_path, PageBot(), today=LATER)
+    assert (report.failures, report.deleted) == ([], 1)
+    assert not folder.exists() and not (tmp_path / "_meta" / "pages" / "web").exists()
+
+
+def test_generated_page_with_a_broken_front_matter_keeps_its_data(tmp_path):
+    chats(tmp_path, "x", "ai/x")
+    chats(tmp_path, "w", "web/old")
+    run(tmp_path, PageBot())
+    texts = {topic: page(tmp_path, topic) for topic in ("ai/x", "web/old")}
+    for topic in texts:
+        (tmp_path / page_path(topic)).write_text(texts[topic].replace(
+            f'title: "Page {topic}"', f"title Page {topic}", 1), encoding="utf-8")
+    # web/old loses its page: topics.toml renames it.
+    (tmp_path / "_meta" / "topics.toml").write_text(
+        '[topics."ai/new"]\naliases = ["web/old"]\n', encoding="utf-8")
+    bot = PageBot()
+    report, _ = run(tmp_path, bot, today=LATER)
+    assert [call.topic for call in bot.calls] == ["ai/new"]
+    # A page that cannot be read is left alone, and so is its data, for when it is fixed.
+    assert counts(report) == (1, 0, 0, 0, 0)
+    assert report.problems == [
+        f"pages/{topic}.md: cannot read its front matter (line 4: 'title Page {topic}' is not "
+        f"key: value); spine leaves it alone" for topic in ("ai/x", "web/old")]
+    assert (tmp_path / data_path("ai/x")).exists() and (tmp_path / data_path("web/old")).exists()
+    # Fixed by hand: the page goes on from its data, without a call; the other one goes.
+    for topic, text in texts.items():
+        (tmp_path / page_path(topic)).write_text(text, encoding="utf-8")
+    bot = PageBot()
+    report, _ = run(tmp_path, bot, today=LATER)
+    assert (bot.calls, report.problems, counts(report)) == ([], [], (0, 0, 0, 1, 0))
+    assert page(tmp_path, "ai/x") == texts["ai/x"]
+    assert not (tmp_path / "pages" / "web").exists()
+    assert not (tmp_path / "_meta" / "pages" / "web").exists()
+
+
 def test_broken_page_data_rebuilds_the_page(tmp_path):
     chats(tmp_path, "x", "ai/x")
     chats(tmp_path, "y", "homelab/y")
@@ -572,6 +653,127 @@ def test_split_checked_counts_the_sources_after_the_split(tmp_path):
     calls = len(bot.calls)
     run(tmp_path, bot, page_rules=SPLIT, today=LATER)
     assert len(bot.calls) == calls
+
+
+def test_split_into_an_existing_subtopic_counts_its_chats(tmp_path):
+    r = _split_wiki(tmp_path)
+    m1 = chat(tmp_path, "m1", "2026-01-02", "ai/x/minor")
+    m2 = chat(tmp_path, "m2", "2026-01-03", "ai/x/minor")
+    # The model reuses the slug of the subtopic without a page for one chat: with the two it
+    # has, the subtopic is promoted, so the group is kept.
+    bot = PageBot(big={"ai/x"}, splits={"ai/x": {"minor": [r["s3"]]}})
+    report, _ = run(tmp_path, bot, page_rules=SPLIT)
+    assert (report.failures, report.splits) == ([], 1)
+    assert labels(tmp_path, r["s3"]) == ["ai/x/minor"]
+    assert list(data(tmp_path, "ai/x/minor").sources) == [m1, m2, r["s3"]]
+    assert data(tmp_path, "ai/x").split_into == ("ai/x/minor",)
+
+
+def test_split_undone_in_topics_toml_is_not_done_again(tmp_path):
+    days = BIG_DAYS + ("2026-02-01", "2026-02-05")
+    refs = [chat(tmp_path, f"big{i}", day, "ai/big") for i, day in enumerate(days, 1)]
+    bot = PageBot(big={"ai/big"}, splits={"ai/big": {"alpha": refs[:4]}})
+    run(tmp_path, bot, page_rules=SPLIT)
+    assert labels(tmp_path, refs[0]) == ["ai/big/alpha"]
+    assert data(tmp_path, "ai/big").split_checked == 4
+    # The user undoes the split: the subtopic is an alias of the page's topic. Its chats come
+    # back, so the page is due for a split check again, and the model names the same group anew.
+    (tmp_path / "_meta" / "topics.toml").write_text(
+        '[topics."ai/big"]\naliases = ["ai/big/alpha"]\n', encoding="utf-8")
+    chats_before = {path: text for path, text in files(tmp_path).items()
+                    if path.startswith("chats/")}
+    bot = PageBot(big={"ai/big"}, splits={"ai/big": {"first-steps": refs[:4]}})
+    report, _ = run(tmp_path, bot, page_rules=SPLIT, today=LATER)
+    assert bot.did() == [("page", "ai/big", tuple(refs)), ("split", "ai/big", tuple(refs))]
+    # topics.toml wins: an alias label of the page's topic below it is never moved.
+    assert {path: text for path, text in files(tmp_path).items()
+            if path.startswith("chats/")} == chats_before
+    assert (report.failures, counts(report)) == ([], (0, 0, 1, 1, 0))
+    saved = data(tmp_path, "ai/big")
+    assert (list(saved.sources), saved.reason, saved.split_checked) == (refs, "late chat", 8)
+    assert not (tmp_path / page_path("ai/big/alpha")).exists()
+    assert not (tmp_path / data_path("ai/big/alpha")).exists()
+    bot = PageBot(big={"ai/big"}, splits={"ai/big": {"first-steps": refs[:4]}})
+    run(tmp_path, bot, page_rules=SPLIT, today=LATER)
+    assert bot.calls == []
+
+
+def test_failed_rebuild_after_a_split_counts_the_chats_that_stay(tmp_path):
+    r = _split_wiki(tmp_path)
+    skills = [r["s1"], r["s2"], r["s3"]]
+    bot = PageBot(big={"ai/x"}, splits={"ai/x": {"skills": skills}},
+                  script={"ai/x": [None, RuntimeError("endpoint down")]})
+    report, _ = run(tmp_path, bot, page_rules=SPLIT)
+    assert report.failures == [("ai/x", "endpoint down")]
+    saved = data(tmp_path, "ai/x")
+    # The data is still that of before the split, with all six sources; the split was checked
+    # at the three chats that stay.
+    assert (len(saved.sources), saved.split_checked, saved.split_into) == (
+        6, 3, ("ai/x/skills",))
+    # The next run rebuilds the page; it is not split again.
+    bot = PageBot(big={"ai/x"})
+    run(tmp_path, bot, page_rules=SPLIT, today=LATER)
+    assert bot.did() == [("page", "ai/x", (r["a1"], r["a2"], r["a3"]))]
+    assert data(tmp_path, "ai/x").reason == "source removed"
+
+
+# The answer of a page call cut off at the output limit.
+CUT_OFF = Completion('{"title": "Page', "length", 100, 8192)
+BIG_DAYS = ("2026-01-01", "2026-01-05", "2026-01-10", "2026-01-16", "2026-01-20", "2026-01-25")
+MORE_DAYS = ("2026-02-01", "2026-02-05", "2026-02-10")
+
+
+def _grown_big_page(root):
+    """ai/big with six chats, split-checked without a split, then grown by promote_chats chats:
+    (the first six refs, the three new ones)."""
+    refs = [chat(root, f"big{i}", day, "ai/big") for i, day in enumerate(BIG_DAYS, 1)]
+    run(root, PageBot(big={"ai/big"}), page_rules=SPLIT)
+    assert data(root, "ai/big").split_checked == 6
+    more = [chat(root, f"big{i}", day, "ai/big") for i, day in enumerate(MORE_DAYS, 7)]
+    return refs, more
+
+
+def test_page_cut_off_at_the_output_limit_is_split_not_folded_again(tmp_path):
+    refs, more = _grown_big_page(tmp_path)
+    # The fold's answer no longer fits the output limit; the split it is due for still runs, on
+    # the page as stored, and pass 2 rebuilds the page from the chats that stay.
+    bot = PageBot(big={"ai/big"}, splits={"ai/big": {"alpha": refs[:4]}},
+                  script={"ai/big": [CUT_OFF]})
+    report, _ = run(tmp_path, bot, page_rules=SPLIT, today=LATER)
+    assert bot.did() == [
+        ("page", "ai/big", tuple(more)), ("split", "ai/big", tuple(refs + more)),
+        ("page", "ai/big", tuple(refs[4:] + more)), ("page", "ai/big/alpha", tuple(refs[:4]))]
+    # The cut-off fold is no failure any more: the rebuild after the split replaced it.
+    assert report.failures == []
+    assert counts(report) == (1, 0, 1, 0, 1)
+    assert [labels(tmp_path, ref) for ref in refs[:4]] == [["ai/big/alpha"]] * 4
+    saved = data(tmp_path, "ai/big")
+    assert list(saved.sources) == refs[4:] + more
+    assert (saved.reason, saved.regenerated) == ("split", LATER)
+    assert (saved.split_checked, saved.split_on, saved.split_into) == (
+        5, LATER, ("ai/big/alpha",))
+    assert valid(tmp_path, "ai/big") == [] and valid(tmp_path, "ai/big/alpha") == []
+    bot = PageBot(big={"ai/big"})
+    run(tmp_path, bot, page_rules=SPLIT, today=LATER)
+    assert bot.calls == []
+
+
+def test_page_cut_off_without_a_split_stays_a_failure(tmp_path):
+    refs, more = _grown_big_page(tmp_path)
+    written = page(tmp_path, "ai/big")
+    # Without a client both the fold and the split fail; the page is listed once.
+    report, _ = run(tmp_path, None, page_rules=SPLIT, today=LATER)
+    assert report.failures == [("ai/big", "no LLM client")]
+    bot = PageBot(big={"ai/big"}, script={"ai/big": [CUT_OFF]})
+    report, _ = run(tmp_path, bot, page_rules=SPLIT, today=LATER)
+    assert [(kind, topic) for kind, topic, _ in bot.did()] == [
+        ("page", "ai/big"), ("split", "ai/big")]
+    assert report.failures == [("ai/big", "output cut off (finish_reason=length); raise "
+                                          "[enrich] max_output_tokens")]
+    assert page(tmp_path, "ai/big") == written
+    saved = data(tmp_path, "ai/big")
+    # Checked at the chats that flow into the page, not at the sources folded so far.
+    assert (list(saved.sources), saved.split_checked) == (refs, 9)
 
 
 # --- interruptions ---
