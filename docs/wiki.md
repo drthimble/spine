@@ -872,9 +872,10 @@ has not seen the chat as it is now. It does not help when
   under "Unreadable chat files", if the home wiki maintains pages);
 - the home wiki has `approval = "manual"` and the chat is not approved for it, or changed since:
   approve it there first (`spine approve <id> --sink wiki`). Until then it waits in every other
-  wiki whose areas it is in, for good (`deferred`, tried again every run), and this warning comes
-  back on every run that delivers nothing there. Rejecting it for the other wiki does not help:
-  the wait comes before that wiki's approval;
+  wiki whose areas it is in (`deferred`, tried again every run), and this warning comes back on
+  every run that delivers nothing there; approving it at home ends the wait. Rejecting it at home
+  does not: the chat then waits in the other wikis for good, and rejecting it for another wiki
+  does not help either, because the wait comes before that wiki's approval;
 - the home wiki's pull failed (a conflict): resolve it by hand (see
   [Pulling before every run](#pulling-before-every-run));
 - `--tags` on the command line gave another wiki areas outside the home wiki's: the flag is not
