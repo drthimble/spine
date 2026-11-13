@@ -1493,3 +1493,35 @@ Die Ergebnisse kommen unter diesen Task: Ablauf, Zahlen, Kosten, Befunde, Abweic
 git add docs/superpowers/specs/2026-11-10-v2-wiki-team-app-design.md docs/superpowers/plans/2026-11-12-v2-m3a-themenseiten.md
 git commit -m "docs(spec): Tor von M3a gegen echte Daten"
 ```
+
+**Ergebnis (2026-11-13, nachts): automatische Teile des Tors bestanden; das Urteil des Nutzers (Step 9) steht aus.**
+
+**Ablauf.** `$W = ~/m1-gate`, SSOT-Kopie `m3.db` (aus `m2b.db`), Test-Wiki `wiki3` (Klon von `wiki2` mit den drei Korrekturen in `topics.toml`), gehostetes LLM wie in M2. Die LLM-Läufe liefen aus einer festen Kopie des Codes (`git archive` von 38c8aca, nach der Korrekturrunde von 8b13910), damit Commits der laufenden Umsetzung keinen Lauf mittendrin verändern.
+
+| Schritt | Ergebnis | Aufrufe | Input / Output |
+|---|---|---|---|
+| 4 Backfill (`max_output_tokens` 8192) | 36 von 38 Seiten; `homelab/podman` in 5 Unterseiten geteilt; gescheitert: `ai/hermes-agent` und `homelab/apple-container` (Ausgabe abgeschnitten), `ai/llm-wiki` (Timeout) | 54 | 608K / 174K |
+| Fortsetzen mit der Korrektur 8b13910 | `homelab/apple-container` nach abgeschnittenem Falten in 4 Unterseiten geteilt; `ai/hermes-agent` und `ai/llm-wiki` schon innerhalb eines Stapels abgeschnitten | 11 | 177K / 51K |
+| Fortsetzen mit `max_output_tokens` 16384 | `ai/hermes-agent` in 6, `ai/llm-wiki` in 5 Unterseiten geteilt; 55 Seiten, 0 gescheitert | 25 | 393K / 131K |
+| 6 Fortschreiben (26 September-Chats) | 18 Seiten gefaltet, 10 neu, 5 neu erzeugt, 4 Aufteilungen; 65 Seiten | 47 | 417K / 177K |
+| 6 später Chat (ein Juli-Chat) | genau `ai/openwebui` und `homelab/podman` mit `late chat` neu erzeugt | 2 | 18K / 6K |
+| 7 bearbeitete Zusammenfassung | siehe unten: bestanden | 1 | 4K / 2K |
+| 8 Löschen | Chat-Datei entfernt und committet, Seite mit `source removed` neu erzeugt, kein Verweis bleibt | 1 | 4K / 2K |
+| 8 Relabel (nach `enrich --all` über 349 Chats, 5,6M / 0,5M, 48 min) | 288 Chat-Dateien neu gelabelt, 61 unverändert; 75 Seiten (17 neu, 56 neu erzeugt, 7 gelöscht), 4 Aufteilungen; Kandidaten 327 → 90 | 109 | 1,34M / 388K |
+
+**Tor-Kriterium „bearbeitete Zusammenfassung fließt ein und überlebt“:** In `chats/2026/claude-chat-62bbd17b.md` wurde von Hand ein Satz ergänzt (Kübel K-4711). `spine sync` danach: kein LLM-Aufruf, Seite unverändert. `spine wiki regen garden/blueberries`: Die Seite gibt den Satz wieder, mit Link auf genau diese Chat-Datei. `spine sync` danach: kein Aufruf, `committed=False`, Chat-Datei und Seite byte-gleich. Die Bearbeitung überstand auch Löschen und Relabel.
+
+**Prüfungen am Ende:** `m3check.py`: 75 Seiten, 0 Befunde (jede Quellenmarke und jeder Link zeigt auf eine vorhandene Chat-Datei unter den Quellen der Seite), 1364 Aussagen. `kp validate`: 0 Fehler, 4 Warnungen (Platzhalter wie `<wan-port>` und `TODO` im Text von Zusammenfassungen). Ein `sync` nach dem Relabel lieferte alle 349 Chats aus, schrieb keine Chat-Datei neu und machte keinen Commit. Seiten nach Tiefe: 30 mit zwei Segmenten, 34 mit drei, 11 mit vier.
+
+**Befunde:**
+- **Zu große Seiten.** Mit den Vorgaben (`split_tokens` 4000, `page_batch_tokens` 20000) und `[enrich] max_output_tokens` 8192 kann schon ein Stapel eine Seite über die Ausgabegrenze treiben, bevor das Aufteilen greift. Das Abschlussreview hatte dazu die Lücke gefunden, dass eine abgeschnittene Seite nie geteilt wurde (behoben in 8b13910: geteilt wird nach dem gespeicherten Inhalt, auch nach einem Fehlschlag). Für große Themen braucht es zusätzlich `max_output_tokens` 16384; `docs/wiki.md` nennt die Faustregel (`split_tokens` etwa ein Drittel von `max_output_tokens`). Offen: Ein Thema, dessen erster Stapel schon abgeschnitten wird, hat noch keine Daten und wird nicht geteilt.
+- **Kosten der Aufteilung.** Ein Lauf mit 26 neuen Chats kostete 47 Aufrufe, vor allem durch Aufteilungen und die Neuerzeugungen, die sie auslösen. Im Wochenbetrieb mit 10–15 Chats und bereits aufgeteilten Themen ist weniger zu erwarten; das zeigt erst M4 im Betrieb.
+- **Relabel räumt auf:** Die Kandidaten fielen von 327 auf 90, weil die frühen Chats ohne Vokabular angereichert waren.
+- Die Stichprobe für den Nutzer liegt in `$W/m3sample.md` (15 Aussagen mit ihren Quellen).
+
+**Offen für den Nutzer (Step 9):** Stimmt der Stand (`README.md`, `ai/hermes-agent` mit Unterseiten, eine Garten- oder Backseite, eine kleine Seite, `m3sample.md`)? Führen die Links zum richtigen Chat? Taugt die Aufteilung (etwa `homelab/podman/hermes-agent-operations`)?
+
+**Abweichungen vom Plan:**
+- Die LLM-Läufe liefen aus einer festen Kopie des Codes statt aus dem Worktree (Grund oben).
+- `max_output_tokens` wurde für die Fortsetzung auf 16384 gesetzt (Befund oben).
+- Der Backfill fand den Fehler „abgeschnittene Seite wird nie geteilt“ auf echten Daten; die Korrektur kam mit dem Abschlussreview (8b13910).
