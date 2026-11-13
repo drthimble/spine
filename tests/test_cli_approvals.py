@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from spine import cli
+from spine import wiring
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.cli import main
 from spine.ingest import ingest_path
@@ -59,7 +59,8 @@ def _two_sinks(tmp_path, monkeypatch, team_extra=""):
     so a test may swap one in the dict before running a command)."""
     db, cfg, base_doc, lora_doc = _ssot(tmp_path, team_extra)
     sinks = {"main": FakeSink("knowledge"), "team": FakeSink("team")}
-    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: sinks[resolved.config.name])
+    monkeypatch.setattr(wiring, "build_sink",
+                        lambda resolved, prepared: sinks[resolved.config.name])
     return db, cfg, sinks, base_doc, lora_doc
 
 
@@ -496,7 +497,7 @@ def _wikis(tmp_path, monkeypatch):
     cfg.write_text(f'db = "{db}"\nauthor = "{_AUTHOR}"\n' + _WIKIS + _enrich(tmp_path),
                    encoding="utf-8")
     clients = []
-    monkeypatch.setattr(cli, "_build_llm_client",
+    monkeypatch.setattr(wiring, "build_llm_client",
                         lambda config: clients.append(FakeChatClient([])) or clients[-1])
     return db, cfg, own, team, base_doc, lora_doc, clients
 

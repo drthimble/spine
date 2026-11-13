@@ -285,20 +285,20 @@ keys). The CLI resolves a wiki `[[sink]]` (a forge key or switch it leaves out k
 `WikiSink`'s default, which the CLI does not repeat: the branch `DEFAULT_BRANCH = "main"` of
 `wiki/forge.py`, `direct_write`, `DEFAULT_MAINTAIN_PAGES = True` of `sink/wiki.py`,
 `push_attempts = 3`; the CLI reads the two constants where it needs their value) and, before
-building it (`cli._prepare_wiki`), checks that `repo` is the top of a git work tree (never a
-folder inside another repo), reads the token and builds the forge (`cli._prepare_wiki_forge`,
+building it (`wiring._prepare_wiki`), checks that `repo` is the top of a git work tree (never a
+folder inside another repo), reads the token and builds the forge (`wiring._prepare_wiki_forge`,
 which `spine delete` runs alone), checks for another wiki that the home wiki's repo is the top
 of a git work tree too (deleting never reads the home wiki, so this check is not in
 `_prepare_wiki_forge`), checks that the chat template (the home wiki's only) and, with
 `maintain_pages`, the page template and the page and split prompts are valid, and builds the
-LLM client from `[enrich]` (`_build_llm_client`) — a failing check skips only that sink (rc 2).
-`_prepare_wiki` returns what it read and built as the sink's keyword arguments (the texts, the
-client, the forge with its token, the enrichment lookup, the progress callback), which the
-builder takes beside the resolved sink (`ResolvedSink`; `_prepare_wiki_forge` returns the
-forge's alone).
+LLM client from `[enrich]` (`wiring.build_llm_client`) — a failing check skips only that sink
+(rc 2). `_prepare_wiki` returns what it read and built as the sink's keyword arguments (the
+texts, the client, the forge with its token, the enrichment lookup, the progress callback),
+which the builder takes beside the resolved sink (`ResolvedSink`; `_prepare_wiki_forge` returns
+the forge's alone).
 `sync` and `run` sort the home wiki before every other sink. Every command that writes
 into the wiki (`sync` and `run` before the runner, `spine wiki regen`/`relabel`, `spine delete`
-before `delete_document`, `spine reject`) calls the sink's `pull()` hook first (`cli._pull`,
+before `delete_document`, `spine reject`) calls the sink's `pull()` hook first (`wiring.pull`,
 every sink that has one: the wiki); a failing pull skips the wiki the same way, and stops
 `delete` and `reject` before they change anything.
 The working copies give the enrichment its topic vocabulary: when `spine enrich` starts,
@@ -316,7 +316,7 @@ uses them when they exist. The parts are `ENRICHMENT_PARTS` (`enrich/schema.py`)
 {"areas"}` (it attaches them as Hindsight tags), `WikiSink.requires = {"summary", "topics"}`
 (its chat files are made from them), the radar declares nothing.
 
-`cli._preconditions_for` turns that into the list of `Precondition`s (`sink/preconditions.py`)
+`wiring.preconditions_for` turns that into the list of `Precondition`s (`sink/preconditions.py`)
 the runner checks per conversation:
 
 - needed = the sink's `requires`, plus `"areas"` when the sink has a `tags` filter; used = its
@@ -327,7 +327,7 @@ the runner checks per conversation:
   configured (non-LLM mode)`; with `[enrich]`, a part the enrichment does not have (a typo in
   `requires`) reads `sink '<name>': needs <parts>, which the enrichment does not provide`.
 - A `tags` filter must name areas of the `[enrich]` area list. `sync` reads the list once
-  (`cli._area_list`); if it cannot be read or is invalid, every sink with a filter gets that as
+  (`wiring.area_list`); if it cannot be read or is invalid, every sink with a filter gets that as
   its error, and a filter naming an area the list does not have is that sink's error too
   (`tags filter names unknown area(s): …; areas: …`) — each printed, recorded, skipped, rc 2.
   The list matters only for a filter: a sink that just uses areas runs without it.

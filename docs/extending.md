@@ -136,7 +136,7 @@ next run from state it keeps itself.
 
 **Optional: pull before writing.** If your provider's state has to be brought in before anything
 writes into it, give the sink a `pull() -> str` method (`WikiSink` fetches and merges its forge's
-branch; without a forge it does nothing). The CLI (`cli._pull`) calls it on every sink that has
+branch; without a forge it does nothing). The CLI (`wiring.pull`) calls it on every sink that has
 one before every command step that writes into it: `spine sync`/`run` before the runner,
 `spine delete --yes` before `delete_document`, `spine reject` before the removal, and `spine wiki
 regen`/`relabel` before the run; the runner never does. A `WikiRepoError` it raises is the
@@ -185,7 +185,7 @@ place a default lives (`HindsightSink`'s timeout, `WikiSink`'s branch). A defaul
 too is a constant beside the sink that both read (`DEFAULT_BRANCH`, `DEFAULT_MAINTAIN_PAGES`).
 `resolved.author` is the top-level `author` for a `[[sink]]` with `with_author = true`, else
 `None`; `resolved.home` is the home wiki's `[[sink]]` for another wiki. `prepared` is empty except
-for the wiki: its preparation (`cli._prepare_wiki`) checks and returns the texts (templates and
+for the wiki: its preparation (`wiring._prepare_wiki`) checks and returns the texts (templates and
 prompts), the LLM client, the forge with its token, the enrichment lookup and the progress
 callback as `WikiSink` keywords.
 
@@ -201,12 +201,12 @@ the wiki. A provider without banks still takes `bank` as its `namespace`: it onl
 cursor (`bank = "radar"`).
 
 The CLI `--provider` choices come from this dict (all but the wiki, which needs a `[[sink]]`).
-If your provider needs CLI flags the others don't, add them to `SinkFlags`, to the subparsers of
-`sync` **and** `run` in `spine/cli.py`, and to `_SINK_OVERRIDE_FLAGS` when they override a sink's
-config (named after the `SinkConfig` field they override; a `store_true` flag to
-`_SINK_BOOL_FLAGS` too): then they require `--sink` once more than one sink is defined, they are
-an error at a sink whose provider does not take the key, and the CLI puts them into
-`resolved.config` in place of the `[[sink]]`'s value.
+If your provider needs CLI flags the others don't, add them in `spine/wiring.py`: to
+`add_sink_flags` (the flags `sync` and `run` both take), to `SinkFlags`, and to
+`_SINK_OVERRIDE_FLAGS` when they override a sink's config (named after the `SinkConfig` field
+they override; a `store_true` flag to `_SINK_BOOL_FLAGS` too): then they require `--sink` once
+more than one sink is defined, they are an error at a sink whose provider does not take the key,
+and the CLI puts them into `resolved.config` in place of the `[[sink]]`'s value.
 
 **3. Mind the contract the engine assumes:**
 
@@ -347,7 +347,7 @@ FORGES = {"forgejo": ForgejoForge, "gitlab": GitLabForge}
 ```
 
 `[[sink]] forge = "gitlab"` picks it: `load_config` checks the name against `FORGES`, and the CLI
-builds the forge with `FORGES[forge](web_url, token)` (`cli._prepare_wiki_forge`), where a
+builds the forge with `FORGES[forge](web_url, token)` (`wiring._prepare_wiki_forge`), where a
 `ValueError` skips the wiki with its message (rc 2). The config checks `web_url` with
 `parse_web_url` (`http(s)://host/owner/repo`); a forge whose repositories have other addresses
 (GitLab's subgroups) needs that check per forge (`_parse_forge` in `spine/config.py`).
@@ -355,4 +355,5 @@ builds the forge with `FORGES[forge](web_url, token)` (`cli._prepare_wiki_forge`
 **3. Test** without the network: the adapter through its `transport` (`tests/test_wiki_forge.py`
 records every request), the sink and the CLI with a fake forge (`FakeForge` in
 `tests/wiki_helpers.py`; the CLI tests patch `FORGES` with `monkeypatch.setitem`) and a local
-bare repo as `origin` (`tests/test_sink_wiki_remote.py`, the forge tests in `tests/test_cli.py`).
+bare repo as `origin` (`tests/test_sink_wiki_remote.py`, the forge tests in
+`tests/test_cli_wiki.py`).

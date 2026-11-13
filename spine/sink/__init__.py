@@ -52,8 +52,8 @@ def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
     `wiki_rules` and `page_rules`, the sink's name and, where given, `branch`, `mode`,
     `maintain_pages` and `push_attempts`; the home wiki's working copy (`resolved.home`'s repo:
     another wiki copies from it; None for the home wiki) and the author of a `with_author` wiki;
-    the rest from `prepared`, the WikiSink keywords cli._prepare_wiki returns
-    (cli._prepare_wiki_forge for `spine delete`): the forge with its token, the enrichment
+    the rest from `prepared`, the WikiSink keywords wiring._prepare_wiki returns
+    (wiring._prepare_wiki_forge for `spine delete`): the forge with its token, the enrichment
     lookup, the checked templates and prompts, the LLM client with its language and token
     estimate, the progress callback. A keyword it lacks keeps the sink's default (no enrichment:
     _no_enrichment)."""
@@ -68,7 +68,7 @@ def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
 
 # Provider registry (analog of normalizer.NORMALIZERS). Maps a provider name (a [[sink]]'s
 # `provider`, or --provider) to a builder that constructs a Sink from the resolved sink and what
-# the CLI prepared for it (`prepared`: the wiki's keywords from cli._prepare_wiki, {} for every
+# the CLI prepared for it (`prepared`: the wiki's keywords from wiring._prepare_wiki, {} for every
 # other provider). Add new providers here + the keys they take in spine.config.SINK_PROVIDER_KEYS.
 SINK_BUILDERS = {
     "hindsight": _build_hindsight,

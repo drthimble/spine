@@ -1,6 +1,6 @@
 # tests/test_cli_enrich.py
 """`spine enrich` and `--enrich` on ingest, import and run. Every LLM client the CLI builds is a
-FakeChatClient (cli._build_llm_client is patched); the runner's clock stands still, so the
+FakeChatClient (wiring.build_llm_client is patched); the runner's clock stands still, so the
 seconds in the output are exactly 0."""
 import json
 import shutil
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from spine import cli
+from spine import wiring
 from spine.cli import main
 from spine.enrich import runner as runner_module
 from spine.enrich.llm import FakeChatClient
@@ -78,7 +78,7 @@ def _client(monkeypatch, client):
     """Every LLM client the CLI builds is `client` (a list of replies makes a FakeChatClient)."""
     if isinstance(client, list):
         client = FakeChatClient(client)
-    monkeypatch.setattr(cli, "_build_llm_client", lambda cfg: client)
+    monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: client)
     return client
 
 
@@ -525,7 +525,7 @@ bank = "homelab"
 tags = ["homelab"]
 """)
     sinks = {}
-    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
         sinks.setdefault(resolved.config.bank, FakeSink(namespace=resolved.config.bank))))
     _client(monkeypatch, _PerChat({"LoRA": AI, "Perplexity": HOMELAB}))
     assert main(["run", "--enrich", "--config", str(cfg)]) == 0
