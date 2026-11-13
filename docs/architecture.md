@@ -281,22 +281,25 @@ never an exception, so the run's counts stay; the next run publishes. The pages'
 page, no derived file, no LLM).
 
 `spine.toml` has checked a wiki's keys when it is loaded (`repo` required, only the wiki's
-keys). The CLI resolves a wiki `[[sink]]` (the forge keys default to branch `main`,
-`direct_write`, `maintain_pages = true` and `push_attempts = 3`) and, before building it
-(`cli._prepare_wiki`), checks that `repo` is the top of a git work tree (never a folder inside
-another repo), reads the token and builds the forge (`cli._prepare_wiki_forge`, which
-`spine delete` runs alone), checks for another wiki that the home wiki's repo is the top of a
-git work tree too (deleting never reads the home wiki, so this check is not in
+keys). The CLI resolves a wiki `[[sink]]` (a forge key or switch it leaves out keeps
+`WikiSink`'s default, which the CLI does not repeat: the branch `DEFAULT_BRANCH = "main"` of
+`wiki/forge.py`, `direct_write`, `maintain_pages = true`, `push_attempts = 3`) and, before
+building it (`cli._prepare_wiki`), checks that `repo` is the top of a git work tree (never a
+folder inside another repo), reads the token and builds the forge (`cli._prepare_wiki_forge`,
+which `spine delete` runs alone), checks for another wiki that the home wiki's repo is the top
+of a git work tree too (deleting never reads the home wiki, so this check is not in
 `_prepare_wiki_forge`), checks that the chat template (the home wiki's only) and, with
 `maintain_pages`, the page template and the page and split prompts are valid, and builds the
 LLM client from `[enrich]` (`_build_llm_client`) — a failing check skips only that sink (rc 2).
 `_prepare_wiki` returns what it read and built as the sink's keyword arguments (the texts, the
 client, the forge with its token, the enrichment lookup, the progress callback), which the
-builder takes beside the resolved args (`_prepare_wiki_forge` returns the forge's alone).
+builder takes beside the resolved sink (`ResolvedSink`; `_prepare_wiki_forge` returns the
+forge's alone).
 `sync` and `run` sort the home wiki before every other sink. Every command that writes
 into the wiki (`sync` and `run` before the runner, `spine wiki regen`/`relabel`, `spine delete`
-before `delete_document`, `spine reject`) calls `pull()` first (`cli._pull_wiki`); a failing
-pull skips the wiki the same way, and stops `delete` and `reject` before they change anything.
+before `delete_document`, `spine reject`) calls the sink's `pull()` hook first (`cli._pull`,
+every sink that has one: the wiki); a failing pull skips the wiki the same way, and stops
+`delete` and `reject` before they change anything.
 The working copies give the enrichment its topic vocabulary: when `spine enrich` starts,
 `cli._enrich_setup` computes the vocabulary of every wiki sink with `wiki.state.load_vocabulary`
 (each with its own thresholds) and merges them with `enrich.vocabulary.merge_vocabularies` (every

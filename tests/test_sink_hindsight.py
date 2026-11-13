@@ -3,13 +3,13 @@ import io
 import json
 import urllib.error
 import urllib.parse
-from argparse import Namespace
 
 import pytest
 
 from spine.branches import Branch
+from spine.config import SinkConfig
 from spine.schema import RawEvent, finalize
-from spine.sink import SINK_BUILDERS, hindsight
+from spine.sink import SINK_BUILDERS, ResolvedSink, hindsight
 from spine.sink.base import SinkDocument
 from spine.sink.hindsight import HindsightSink
 from spine.sink.render import author_context, render_branch
@@ -87,10 +87,11 @@ def test_upsert_raises_when_hindsight_refuses(monkeypatch):
         HindsightSink("http://h", "kb").upsert(SinkDocument("perplexity:a", "t", None, None))
 
 
-def test_registered_builder_passes_every_sink_arg(posted):
-    args = Namespace(base_url="http://h", bank="kb", api_key="k", timeout=30.0,
-                     author="Ada Example")
-    sink = SINK_BUILDERS["hindsight"](args, {})
+def test_registered_builder_passes_every_resolved_value(posted):
+    resolved = ResolvedSink(SinkConfig(name="h", provider="hindsight", base_url="http://h",
+                                       bank="kb", api_key="k", timeout=30.0),
+                            author="Ada Example")
+    sink = SINK_BUILDERS["hindsight"](resolved, {})
     assert sink.namespace == "kb"
     sink.upsert(SinkDocument("perplexity:a", "t", None, None))
     assert (posted[0]["url"], posted[0]["auth"], posted[0]["timeout"]) == \

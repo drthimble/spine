@@ -1,4 +1,9 @@
 # spine/sink/__init__.py
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from spine.config import SinkConfig
 from spine.sink.base import SinkDocument
 from spine.sink.cursor import CursorStore
 from spine.sink.hindsight import HindsightSink
@@ -9,37 +14,65 @@ from spine.wiki.plan import PageRules
 from spine.wiki.topics import Rules
 
 
+@dataclass(frozen=True)
+class ResolvedSink:
+    """One sink as a command builds it. `config` is its [[sink]] with the override flags applied
+    (flag > file; for the sink of the flags path, SinkConfig(name="(flags)") with them), and every
+    value of the sink is read from there: None where neither gives one, so the constructor's
+    default holds. `author` is the top-level author for a with_author sink, else None; `home` is
+    the home wiki's [[sink]] for another wiki (§5.5.5), else None."""
+    config: SinkConfig
+    author: str | None = None
+    home: SinkConfig | None = None
+
+
+def _given(**values) -> dict:
+    """The keyword arguments that have a value; None leaves the constructor's default."""
+    return {key: value for key, value in values.items() if value is not None}
+
+
 def _no_enrichment(document_id: str) -> None:
     """The lookup of a wiki built to delete only: it reads no enrichment."""
     return None
 
 
-def _build_wiki(args, prepared: dict) -> WikiSink:
-    """The WikiSink of a resolved wiki [[sink]]: from args (the CLI resolves them for every
-    sink) the repo, the thresholds `wiki_rules` and `page_rules`, the sink's name, `branch`,
-    `mode`, `maintain_pages`, `push_attempts`, the home wiki's working copy `home_repo` (another
-    wiki copies from it; None for the home wiki) and the author of a `with_author` wiki; the rest
-    from `prepared`, the WikiSink keywords cli._prepare_wiki returns (cli._prepare_wiki_forge for
-    `spine delete`): the forge with its token, the enrichment lookup, the checked templates and
-    prompts, the LLM client with its language and token estimate, the progress callback. A
-    keyword it lacks keeps the sink's default (no enrichment: _no_enrichment)."""
-    return WikiSink(args.repo, rules=Rules(**args.wiki_rules),
-                    page_rules=PageRules(**args.page_rules), name=args.sink_name,
-                    branch=args.branch, mode=args.mode, maintain_pages=args.maintain_pages,
-                    push_attempts=args.push_attempts, home=args.home_repo, author=args.author,
+def _build_hindsight(resolved: ResolvedSink, prepared: dict) -> HindsightSink:
+    c = resolved.config
+    return HindsightSink(c.base_url, c.bank, **_given(api_key=c.api_key, timeout=c.timeout,
+                                                      author=resolved.author))
+
+
+def _build_radar(resolved: ResolvedSink, prepared: dict) -> RadarSink:
+    c = resolved.config
+    return RadarSink(c.base_url, c.bank, **_given(api_key=c.api_key, timeout=c.timeout))
+
+
+def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
+    """The WikiSink of a resolved wiki [[sink]]: from its config the repo, the thresholds
+    `wiki_rules` and `page_rules`, the sink's name and, where given, `branch`, `mode`,
+    `maintain_pages` and `push_attempts`; the home wiki's working copy (`resolved.home`'s repo:
+    another wiki copies from it; None for the home wiki) and the author of a `with_author` wiki;
+    the rest from `prepared`, the WikiSink keywords cli._prepare_wiki returns
+    (cli._prepare_wiki_forge for `spine delete`): the forge with its token, the enrichment
+    lookup, the checked templates and prompts, the LLM client with its language and token
+    estimate, the progress callback. A keyword it lacks keeps the sink's default (no enrichment:
+    _no_enrichment)."""
+    c = resolved.config
+    return WikiSink(c.repo, rules=Rules(**c.wiki_rules), page_rules=PageRules(**c.page_rules),
+                    name=c.name, home=resolved.home.repo if resolved.home is not None else None,
+                    author=resolved.author,
+                    **_given(branch=c.branch, mode=c.mode, maintain_pages=c.maintain_pages,
+                             push_attempts=c.push_attempts),
                     **({"enrichment_of": _no_enrichment} | prepared))
 
 
 # Provider registry (analog of normalizer.NORMALIZERS). Maps a provider name (a [[sink]]'s
-# `provider`, or --provider) to a builder that constructs a Sink from the CLI args and what the
-# CLI prepared for it (`prepared`: the wiki's keywords from cli._prepare_wiki, {} for every other
-# provider). Add new providers here + the keys they take in spine.config.SINK_PROVIDER_KEYS.
+# `provider`, or --provider) to a builder that constructs a Sink from the resolved sink and what
+# the CLI prepared for it (`prepared`: the wiki's keywords from cli._prepare_wiki, {} for every
+# other provider). Add new providers here + the keys they take in spine.config.SINK_PROVIDER_KEYS.
 SINK_BUILDERS = {
-    "hindsight": lambda args, prepared: HindsightSink(args.base_url, args.bank,
-                                                      api_key=args.api_key, timeout=args.timeout,
-                                                      author=getattr(args, "author", None)),
-    "radar": lambda args, prepared: RadarSink(args.base_url, args.bank, api_key=args.api_key,
-                                              timeout=args.timeout),
+    "hindsight": _build_hindsight,
+    "radar": _build_radar,
     "wiki": _build_wiki,
 }
 
@@ -47,4 +80,5 @@ SINK_BUILDERS = {
 # not touch without building them.
 DELETING_PROVIDERS = frozenset({"hindsight", "wiki"})
 
-__all__ = ["DELETING_PROVIDERS", "SINK_BUILDERS", "CursorStore", "SinkDocument", "SinkRunner"]
+__all__ = ["DELETING_PROVIDERS", "SINK_BUILDERS", "CursorStore", "ResolvedSink", "SinkDocument",
+           "SinkRunner"]

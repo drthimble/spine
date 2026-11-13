@@ -59,7 +59,7 @@ def _two_sinks(tmp_path, monkeypatch, team_extra=""):
     so a test may swap one in the dict before running a command)."""
     db, cfg, base_doc, lora_doc = _ssot(tmp_path, team_extra)
     sinks = {"main": FakeSink("knowledge"), "team": FakeSink("team")}
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: sinks[args.sink_name])
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: sinks[resolved.config.name])
     return db, cfg, sinks, base_doc, lora_doc
 
 

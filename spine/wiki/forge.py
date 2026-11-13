@@ -14,6 +14,8 @@ from typing import Callable, Protocol
 
 TIMEOUT = 15.0
 EXCERPT_CHARS = 300
+# The forge branch a wiki pulls and publishes when its [[sink]] names none.
+DEFAULT_BRANCH = "main"
 
 # (method, url, JSON body or None) -> (HTTP status, the parsed JSON answer)
 Transport = Callable[[str, str, dict | None], tuple[int, object]]

@@ -152,7 +152,7 @@ def test_cli_sync_against_fake(tmp_path, monkeypatch):
     log.close()
 
     fake = FakeSink()
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: fake)
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: fake)
     rc = cli.main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "knowledge",
                    "--base-url", "http://x"])
     assert rc == 0 and fake.calls == 1
@@ -272,11 +272,11 @@ def test_cli_sync_args_from_config(tmp_path, monkeypatch):
 
     captured = {}
 
-    def fake_build(args, prepared):
-        captured["provider"] = args.provider
-        captured["base_url"] = args.base_url
-        captured["bank"] = args.bank
-        captured["api_key"] = args.api_key
+    def fake_build(resolved, prepared):
+        captured["provider"] = resolved.config.provider
+        captured["base_url"] = resolved.config.base_url
+        captured["bank"] = resolved.config.bank
+        captured["api_key"] = resolved.config.api_key
         return FakeSink()
 
     monkeypatch.setattr(cli, "_build_sink", fake_build)
@@ -307,8 +307,8 @@ def test_cli_sync_flag_overrides_config(tmp_path, monkeypatch):
     ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     log.close()
     captured = {}
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: (
-        captured.update(base_url=args.base_url) or FakeSink()))
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        captured.update(base_url=resolved.config.base_url) or FakeSink()))
     cfg = _toml(tmp_path, f"""
 db = "{db}"
 
@@ -357,7 +357,7 @@ def test_cli_run_ingests_then_syncs(tmp_path, monkeypatch):
     (gpt_dir / "conversations.json").write_text(src, encoding="utf-8")
     db = tmp_path / "run.db"
     fake = FakeSink()
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: fake)
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: fake)
     cfg = _toml(tmp_path, f"""
 db = "{db}"
 
@@ -438,7 +438,7 @@ def test_run_goes_on_after_a_rejected_file_and_ends_with_rc_2(tmp_path, monkeypa
     folder, _ = dir_with_a_latin1_file(tmp_path, BASE)
     db = tmp_path / "run.db"
     fake = FakeSink()
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: fake)
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: fake)
     cfg = _toml(tmp_path, f'db = "{db}"\n\n[[knowledge]]\npath = "{folder}"\n'
                           f'format = "perplexity"\n' + _ONE_SINK)
     assert main(["run", "--config", str(cfg)]) == 2
@@ -479,12 +479,12 @@ bank = "knowledge"
     _enrich_all(db, ("medical",))                                # doc now enriched as medical
 
     med = FakeSink()
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: med)
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: med)
     rc = cli.main(["sync", "--config", str(cfg), "--bank", "med", "--tags", "medical"])
     assert rc == 0 and med.calls >= 1                            # matching filter -> pushed
 
     gard = FakeSink()
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: gard)
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: gard)
     rc = cli.main(["sync", "--config", str(cfg), "--bank", "garden", "--tags", "garden"])
     assert rc == 0 and gard.calls == 0                           # non-match -> excluded
 
@@ -514,8 +514,8 @@ base_url = "http://x"
 bank = "all"
 """)
     sinks = {}
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: (
-        sinks.setdefault(args.bank, FakeSink(namespace=args.bank))))
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        sinks.setdefault(resolved.config.bank, FakeSink(namespace=resolved.config.bank))))
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out
@@ -539,7 +539,7 @@ def test_cli_tags_flag_without_enrich_is_a_config_error(tmp_path, monkeypatch, c
     (tmp_path / "empty").mkdir()
     monkeypatch.chdir(tmp_path / "empty")                  # no ./spine.toml -> no [enrich]
     fake = FakeSink()
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: fake)
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: fake)
     capsys.readouterr()
     assert main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
                  "--base-url", "http://x", "--tags", "medical"]) == 2
@@ -613,11 +613,13 @@ def test_cli_without_enrich_a_stored_enrichment_adds_no_tags(tmp_path, monkeypat
 
 def _pre(log, store, sink, tags=(), cfg=None):
     """cli._preconditions_for for `sink` (named 's') as `sync` calls it."""
-    import argparse
     from spine import cli
-    args = argparse.Namespace(_config=cfg, tags=tags, sink_name="s")
-    area_list, area_error = cli._area_list(args)
-    return cli._preconditions_for(args, sink, log, store, area_list=area_list,
+    from spine.config import SinkConfig
+    from spine.sink import ResolvedSink
+    resolved = ResolvedSink(SinkConfig(name="s", provider="hindsight", tags=tuple(tags)))
+    enrich = cfg.enrich if cfg else None
+    area_list, area_error = cli._area_list(enrich)
+    return cli._preconditions_for(resolved, sink, log, store, enrich, area_list=area_list,
                                   area_error=area_error)
 
 
@@ -732,7 +734,7 @@ bank = "knowledge"
 tags = ["medical"]
 """ + _enrich_block(tmp_path))
     fake = FakeSink()
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: fake)
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: fake)
     rc = cli.main(["sync", "--config", str(cfg)])
     assert rc == 0                                  # deferral is NOT a failure
     out = capsys.readouterr().out
@@ -760,7 +762,7 @@ tags = ["garden"]
     assert cli.main(["ingest", "--config", str(cfg)]) == 0
     _enrich_all(db, ("medical",))
     fake = FakeSink()
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: fake)
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: fake)
     # config filter is garden (would exclude the medical doc); --tags medical must
     # OVERRIDE config -> the doc matches -> pushed.
     rc = cli.main(["sync", "--config", str(cfg), "--bank", "med", "--tags", "medical"])
@@ -800,8 +802,8 @@ def test_cli_sync_fans_out_to_all_sinks(tmp_path, monkeypatch):
     db = _ingest_one(tmp_path)
     cfg = _toml(tmp_path, f'db = "{db}"\n' + _TWO_SINKS)
     seen = []
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: (
-        seen.append(args.bank) or FakeSink(namespace=args.bank)))
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        seen.append(resolved.config.bank) or FakeSink(namespace=resolved.config.bank)))
     rc = cli.main(["sync", "--config", str(cfg)])
     assert rc == 0
     assert seen == ["bank-a", "bank-b"]          # no --sink -> every sink, declaration order
@@ -814,8 +816,8 @@ def test_cli_sync_sink_flag_narrows_then_allows_override(tmp_path, monkeypatch):
     db = _ingest_one(tmp_path)
     cfg = _toml(tmp_path, f'db = "{db}"\n' + _TWO_SINKS)
     seen = []
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: (
-        seen.append(args.bank) or FakeSink(namespace=args.bank)))
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        seen.append(resolved.config.bank) or FakeSink(namespace=resolved.config.bank)))
     # --sink b picks one; --bank then overrides THAT sink's bank (allowed once narrowed to one)
     rc = cli.main(["sync", "--config", str(cfg), "--sink", "b", "--bank", "override"])
     assert rc == 0
@@ -850,8 +852,8 @@ def test_cli_run_fans_out_to_all_sinks(tmp_path, monkeypatch):
     cfg = _toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{gpt_dir}"\n'
                           f'format = "chatgpt"\n' + _TWO_SINKS)
     seen = []
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: (
-        seen.append(args.bank) or FakeSink(namespace=args.bank)))
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        seen.append(resolved.config.bank) or FakeSink(namespace=resolved.config.bank)))
     rc = cli.main(["run", "--config", str(cfg)])
     assert rc == 0
     assert seen == ["bank-a", "bank-b"]          # ingest once, then sync fans out to both
@@ -887,9 +889,9 @@ tags = ["garden"]
 
     by_bank = {}
 
-    def build(args, prepared):
-        by_bank[args.bank] = FakeSink(namespace=args.bank)
-        return by_bank[args.bank]
+    def build(resolved, prepared):
+        by_bank[resolved.config.bank] = FakeSink(namespace=resolved.config.bank)
+        return by_bank[resolved.config.bank]
 
     monkeypatch.setattr(cli, "_build_sink", build)
     rc = cli.main(["sync", "--config", str(cfg)])
@@ -913,11 +915,48 @@ def test_cli_sync_one_sink_failure_does_not_block_others(tmp_path, monkeypatch):
             raise RuntimeError("boom")
 
     good = FakeSink(namespace="bank-b")
-    monkeypatch.setattr(cli, "_build_sink",
-                        lambda args, prepared: Boom("bank-a") if args.bank == "bank-a" else good)
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        Boom("bank-a") if resolved.config.bank == "bank-a" else good))
     rc = cli.main(["sync", "--config", str(cfg)])
     assert rc == 2                               # the failing sink makes the overall rc nonzero
     assert good.calls >= 1                        # ...but the healthy sink still ran (isolation)
+
+
+def test_each_sink_is_built_from_its_own_values_only(tmp_path, monkeypatch):
+    """In fan-out, every sink is built from its own [[sink]] alone: the second sink keeps its
+    constructor's defaults (timeout, no api_key), nothing the first one set."""
+    from spine import cli
+    from spine.sink import SINK_BUILDERS
+    from spine.sink.base import FakeSink
+
+    db = _ingest_one(tmp_path)
+    cfg = _toml(tmp_path, f'db = "{db}"\nauthor = "Ada Example"\n' + """
+[[sink]]
+name = "a"
+provider = "hindsight"
+base_url = "http://a"
+bank = "a"
+api_key = "ka"
+timeout = 5
+with_author = true
+[[sink]]
+name = "b"
+provider = "radar"
+base_url = "http://b"
+bank = "b"
+""")
+    built = {}
+
+    def build(resolved, prepared):
+        # The real builder; nothing is ever posted to it.
+        built[resolved.config.name] = SINK_BUILDERS[resolved.config.provider](resolved, prepared)
+        return FakeSink(resolved.config.bank)
+
+    monkeypatch.setattr(cli, "_build_sink", build)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    a, b = built["a"], built["b"]
+    assert (a._timeout, a._api_key, a._author) == (5.0, "ka", "Ada Example")
+    assert (b._timeout, b._api_key) == (120.0, None)
 
 
 def test_cli_sync_fanout_advances_each_cursor_independently(tmp_path, monkeypatch):
@@ -927,7 +966,8 @@ def test_cli_sync_fanout_advances_each_cursor_independently(tmp_path, monkeypatc
 
     db = _ingest_one(tmp_path)
     cfg = _toml(tmp_path, f'db = "{db}"\n' + _TWO_SINKS)
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: FakeSink(namespace=args.bank))
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        FakeSink(namespace=resolved.config.bank)))
     assert cli.main(["sync", "--config", str(cfg)]) == 0
     cur = CursorStore(db)
     a, b = cur.get("hindsight", "bank-a"), cur.get("hindsight", "bank-b")
@@ -941,12 +981,13 @@ def test_cli_sync_replay_re_pushes_every_sink(tmp_path, monkeypatch):
 
     db = _ingest_one(tmp_path)
     cfg = _toml(tmp_path, f'db = "{db}"\n' + _TWO_SINKS)
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: FakeSink(namespace=args.bank))
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        FakeSink(namespace=resolved.config.bank)))
     assert cli.main(["sync", "--config", str(cfg)]) == 0        # advances both cursors to head
 
     counts = {}
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: (
-        counts.setdefault(args.bank, FakeSink(namespace=args.bank))))
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        counts.setdefault(resolved.config.bank, FakeSink(namespace=resolved.config.bank))))
     assert cli.main(["sync", "--config", str(cfg), "--replay"]) == 0
     assert counts["bank-a"].calls >= 1 and counts["bank-b"].calls >= 1   # replay rebuilt both
 
@@ -971,7 +1012,8 @@ provider = "hindsight"
 base_url = "http://x"
 bank = "shared"
 """)
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: FakeSink(namespace=args.bank))
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        FakeSink(namespace=resolved.config.bank)))
     rc = cli.main(["sync", "--config", str(cfg)])
     assert rc == 0
     out = capsys.readouterr().out
@@ -1015,7 +1057,7 @@ def test_cli_sync_reports_finish_failure(tmp_path, monkeypatch, capsys):
     ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     log.close()
     sink = _FailingFinishSink()
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: sink)
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: sink)
     rc = cli.main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "knowledge",
                    "--base-url", "http://x"])
     assert rc == 2 and sink.calls == 1
@@ -1075,7 +1117,7 @@ def _delete_setup(tmp_path, monkeypatch, sink, sinks_toml=_ONE_SINK):
     ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     (doc,) = log.document_ids()
     log.close()
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: sink)
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: sink)
     cfg = _toml(tmp_path, f'db = "{db}"\n' + sinks_toml)
     return db, doc, cfg
 
@@ -1135,7 +1177,7 @@ def test_cli_delete_failed_sink_rc2_then_rerun_resumes(tmp_path, monkeypatch, ca
     assert _log_state(db, doc) == (0, True)
 
     fake = FakeSink()
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: fake)
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: fake)
     assert main(["delete", doc, "--config", str(cfg)]) == 2          # preview of the retry
     assert "already deleted, will retry sink deletions" in capsys.readouterr().out
     assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 0
@@ -1217,7 +1259,8 @@ bank = "r"
 """
     db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml=three)
     by_bank = {"knowledge": FakeSink(), "team": FakeSink(), "r": _NoDeleteSink()}
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: by_bank[args.bank])
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        by_bank[resolved.config.bank]))
     hint = "not touched: team — re-run without --sink to delete there too"
     capsys.readouterr()
     assert main(["delete", doc, "--yes", "--sink", "main", "--config", str(cfg)]) == 0
@@ -1248,7 +1291,8 @@ approval = "manual"
 """
     db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml=two)
     by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team")}
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: by_name[args.sink_name])
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        by_name[resolved.config.name]))
     store = ApprovalStore(db)
     store.set(Approval("team", doc, "approved", "cfp", "2026-06-06T00:00:00+00:00"))
     store.close()
@@ -1282,7 +1326,8 @@ approval = "manual"
 """
     db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml=two)
     by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team")}
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: by_name[args.sink_name])
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        by_name[resolved.config.name]))
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 0
     out = capsys.readouterr().out.splitlines()
@@ -1328,11 +1373,11 @@ with_author = true
     db, doc, cfg = _delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml=team_first)
     authors, built = {}, {}
 
-    def fake_build(args, prepared):
-        authors[args.sink_name] = args.author
+    def fake_build(resolved, prepared):
+        authors[resolved.config.name] = resolved.author
         # The real builder; nothing is ever posted to it.
-        built[args.sink_name] = SINK_BUILDERS[args.provider](args, prepared)
-        return FakeSink(args.bank)
+        built[resolved.config.name] = SINK_BUILDERS[resolved.config.provider](resolved, prepared)
+        return FakeSink(resolved.config.bank)
 
     monkeypatch.setattr(cli, "_build_sink", fake_build)
     assert main(["sync", "--config", str(cfg)]) == 0
@@ -1400,7 +1445,7 @@ def test_cli_run_records_exactly_one_entry_with_ingest_and_sink_counts(tmp_path,
     (gpt_dir / "conversations.json").write_text(src, encoding="utf-8")
     db = tmp_path / "run.db"
     fake = FakeSink()
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: fake)
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: fake)
     cfg = _toml(tmp_path, f'db = "{db}"\n\n[[knowledge]]\npath = "{gpt_dir}"\n'
                           f'format = "chatgpt"\n' + _ONE_SINK)
 
@@ -1446,7 +1491,7 @@ def test_cli_command_that_raises_is_recorded_with_rc_1(tmp_path, monkeypatch):
     import pytest
     from spine import cli
 
-    def _boom(args, prepared):
+    def _boom(resolved, prepared):
         raise RuntimeError("boom")
 
     monkeypatch.setattr(cli, "_build_sink", _boom)
@@ -1467,7 +1512,7 @@ def test_cli_stats_prints_last_run(tmp_path, monkeypatch, capsys):
     assert main(["stats", "--db", str(db)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "last_run: none"
 
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: FakeSink())
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: FakeSink())
     assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)]) == 0
     assert main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
                  "--base-url", "http://x"]) == 0
@@ -1546,8 +1591,8 @@ base_url = "http://x"
 bank = "knowledge"
 """ + _enrich_block(tmp_path, areas="ai\nhomelab\n"))
     sinks = {}
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: (
-        sinks.setdefault(args.bank, FakeSink(namespace=args.bank))))
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        sinks.setdefault(resolved.config.bank, FakeSink(namespace=resolved.config.bank))))
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
     msg = "sink 'med': tags filter names unknown area(s): Medical; areas: ai, homelab"
@@ -1573,9 +1618,9 @@ def test_cli_missing_area_list_skips_only_the_filter_sinks(tmp_path, monkeypatch
     db, doc, _ = _delete_setup(tmp_path, monkeypatch, FakeSink())
     radar = FakeSink()                 # needs nothing; the real HindsightSink uses areas
     filtered = FakeSink()
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: (
-        radar if args.provider == "radar" else filtered if args.sink_name == "med"
-        else SINK_BUILDERS[args.provider](args, prepared)))
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        radar if resolved.config.provider == "radar" else filtered if resolved.config.name == "med"
+        else SINK_BUILDERS[resolved.config.provider](resolved, prepared)))
     posted = _hindsight_posts(monkeypatch)
     cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + """
 [[sink]]
@@ -1647,7 +1692,7 @@ def test_cli_sync_records_failed_documents_and_warnings(tmp_path, monkeypatch):
     cfg = _toml(tmp_path, f'db = "{db}"\n[[sink]]\nname = "med"\nprovider = "hindsight"\n'
                           f'base_url = "http://x"\nbank = "k"\ntags = ["medical"]\n'
                           + _enrich_block(tmp_path), name="routed.toml")
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: FakeSink())
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: FakeSink())
     assert main(["sync", "--config", str(cfg)]) == 0     # all deferred + warned, not a failure
     counts = _runs(db)[0].details["sinks"]["med"]
     assert counts["n_deferred"] == 1 and "failed" not in counts
@@ -1709,8 +1754,8 @@ def test_cli_provider_flag_only_without_a_sink_table(tmp_path, monkeypatch, caps
     from spine.sink.base import FakeSink
     db = tmp_path / "k.db"
     built, llms = [], []
-    monkeypatch.setattr(cli, "_build_sink",
-                        lambda args, prepared: built.append(args.sink_name) or FakeSink(args.bank))
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        built.append(resolved.config.name) or FakeSink(resolved.config.bank)))
     monkeypatch.setattr(cli, "_build_llm_client",
                         lambda cfg: llms.append(cfg) or FakeChatClient([]))
     cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK)
@@ -1752,8 +1797,8 @@ def test_cli_a_flag_still_fills_what_the_sink_leaves_open(tmp_path, monkeypatch,
     from spine.sink.base import FakeSink
     db = _ingest_one(tmp_path)
     built = []
-    monkeypatch.setattr(cli, "_build_sink",
-                        lambda args, prepared: built.append(FakeSink(args.bank)) or built[-1])
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        built.append(FakeSink(resolved.config.bank)) or built[-1]))
     cfg = _toml(tmp_path, f'db = "{db}"\n[[sink]]\nname = "main"\nprovider = "hindsight"\n'
                           f'base_url = "http://x"\n')
     capsys.readouterr()
@@ -2334,8 +2379,8 @@ def test_cli_bad_page_template_or_prompt_skips_the_wiki(tmp_path, monkeypatch, c
                             'split_prompt = "split-prompt.md"\nsplit_tokens = 1\n'
                           + _enrich_block(tmp_path))
     real_build, main_sink = cli._build_sink, FakeSink()
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: (
-        main_sink if args.provider == "hindsight" else real_build(args, prepared)))
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        main_sink if resolved.config.provider == "hindsight" else real_build(resolved, prepared)))
     llm = _LLM(monkeypatch)
     template, page_prompt, split_prompt = (tmp_path / name for name in (
         "page.md", "page-prompt.md", "split-prompt.md"))
@@ -2432,6 +2477,40 @@ def test_cli_delete_lists_the_wiki_as_deletable(tmp_path, capsys):
     assert _log_state(db, doc) == (0, True)
 
 
+@_needs_git
+def test_a_command_leaves_args_as_parsed(tmp_path, monkeypatch):
+    """The sink settings never travel on the argparse namespace: a sync over a Hindsight sink
+    and a wiki, and a delete, end with args exactly as the parser left it (same keys, same
+    values), plus _config and _run_details."""
+    from spine import cli
+    from spine.sink.base import FakeSink
+    from tests.wiki_helpers import init_repo
+    db, doc = _wiki_ssot(tmp_path)
+    init_repo(tmp_path / "wiki")
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _WIKI + _ONE_SINK + _enrich_block(tmp_path))
+    real_build, real_recorded = cli._build_sink, cli._run_recorded
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        FakeSink() if resolved.config.provider == "hindsight" else real_build(resolved, prepared)))
+    seen = []
+
+    def recorded(args):
+        before = {key: value for key, value in vars(args).items() if key != "_run_details"}
+        try:
+            return real_recorded(args)
+        finally:
+            seen.append((before, {key: value for key, value in vars(args).items()
+                                  if key != "_run_details"}))
+
+    monkeypatch.setattr(cli, "_run_recorded", recorded)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert main(["delete", doc, "--config", str(cfg)]) == 2      # the preview
+    assert len(seen) == 2
+    for before, after in seen:
+        # sync parses provider, bank, … as None: a resolver that writes them back changes
+        # values, not only keys.
+        assert after == before
+
+
 # --- the wiki with a forge ---------------------------------------------------------------------
 
 _TOKEN = "s3cret-T0ken"
@@ -2482,8 +2561,8 @@ class _ForgeWiki:
         monkeypatch.setenv("SPINE_TEST_TOKEN", _TOKEN)
         self.other = FakeSink()
         real_build = cli._build_sink
-        monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: (
-            real_build(args, prepared) if args.provider == "wiki" else self.other))
+        monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+            real_build(resolved, prepared) if resolved.config.provider == "wiki" else self.other))
         self.cfg = _toml(tmp_path, f'db = "{self.db}"\n' + sinks + _WIKI + forge_keys
                                    + wiki_keys + _enrich_block(tmp_path))
 
@@ -2901,6 +2980,11 @@ def test_print_finish_shows_what_publish_returned(capsys):
     for details, failed, lines in cases:
         assert _print_finish(details, "trunk") is failed
         assert capsys.readouterr().out.splitlines() == lines
+    # A [[sink]] without a branch: the NOTE names the default branch.
+    assert _print_finish({"committed": True, "pull_request": "u", "fallback": True}, None) is False
+    assert capsys.readouterr().out.splitlines() == [
+        "  finish: committed=True pull_request=u fallback=True",
+        "  NOTE: push to main refused (protected branch); opened pull request u"]
 
 
 # --- several wikis (spec §5.5.5) ---------------------------------------------------------------
@@ -2959,8 +3043,8 @@ def _capture_builds(monkeypatch) -> dict:
     from spine import cli
     built, real_build = {}, cli._build_sink
 
-    def build(args, prepared):
-        built[args.sink_name] = sink = real_build(args, prepared)
+    def build(resolved, prepared):
+        built[resolved.config.name] = sink = real_build(resolved, prepared)
         return sink
 
     monkeypatch.setattr(cli, "_build_sink", build)
@@ -2979,8 +3063,8 @@ def test_sync_runs_the_home_wiki_first(tmp_path, monkeypatch, capsys):
     own, team = init_repo(tmp_path / "own"), init_repo(tmp_path / "team")
     cfg = _wikis_toml(tmp_path, db, _TEAM, _ONE_SINK, _OWN)
     real_build, main_sink = cli._build_sink, FakeSink("knowledge")
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: (
-        main_sink if args.provider == "hindsight" else real_build(args, prepared)))
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        main_sink if resolved.config.provider == "hindsight" else real_build(resolved, prepared)))
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
@@ -3180,8 +3264,9 @@ def test_shared_cursor_warning_only_for_a_shared_target(tmp_path, monkeypatch, c
             'bank = "shared"\n')
     cfg = _wikis_toml(tmp_path, db, _OWN, _TEAM, bank.format("first"), bank.format("second"))
     real_build = cli._build_sink
-    monkeypatch.setattr(cli, "_build_sink", lambda args, prepared: (
-        real_build(args, prepared) if args.provider == "wiki" else FakeSink(namespace=args.bank)))
+    monkeypatch.setattr(cli, "_build_sink", lambda resolved, prepared: (
+        real_build(resolved, prepared) if resolved.config.provider == "wiki"
+        else FakeSink(namespace=resolved.config.bank)))
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 0
     assert [line for line in capsys.readouterr().out.splitlines() if "WARNING" in line] == [

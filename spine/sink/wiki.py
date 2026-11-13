@@ -27,7 +27,7 @@ from spine.wiki.chatfile import (DEFAULT_CHAT_TEMPLATE, ChatFile, FrontMatterErr
                                  load_chat_template, parse_front_matter, read_front_matter,
                                  relabel_chats, render_chat_file, rewrite_topics, scan_chats,
                                  set_author)
-from spine.wiki.forge import Forge, ForgeError
+from spine.wiki.forge import DEFAULT_BRANCH, Forge, ForgeError
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, SCHEMA_MD, WIKI_SCHEMA, load_page_template,
                                  template_headings)
 from spine.wiki.pages import ALL, PagesReport, is_own_page, update_pages
@@ -114,7 +114,7 @@ class WikiSink:
                  split_prompt: str | None = None,
                  progress: Callable[[str], None] | None = None,
                  forge: Forge | None = None, token: str | None = None,
-                 token_source: str = "", branch: str = "main", mode: str = "direct_write",
+                 token_source: str = "", branch: str = DEFAULT_BRANCH, mode: str = "direct_write",
                  name: str = "wiki", maintain_pages: bool = True,
                  home: str | Path | None = None, author: str | None = None,
                  push_attempts: int = 3) -> None:

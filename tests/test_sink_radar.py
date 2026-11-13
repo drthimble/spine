@@ -1,16 +1,16 @@
 import io
 import json
 import urllib.error
-from argparse import Namespace
 from pathlib import Path
 
 import pytest
 
 from spine.branches import Branch
+from spine.config import SinkConfig
 from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.schema import RawEvent, finalize
-from spine.sink import SINK_BUILDERS, radar
+from spine.sink import SINK_BUILDERS, ResolvedSink, radar
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
 
@@ -120,9 +120,10 @@ def test_namespace_is_the_bank():
     assert radar.RadarSink("http://mini:8765", "radar").namespace == "radar"
 
 
-def test_registered_builder_uses_the_sink_args(posted):
-    args = Namespace(base_url="http://mini:8765", bank="radar", api_key="k", timeout=30.0)
-    sink = SINK_BUILDERS["radar"](args, {})
+def test_registered_builder_uses_the_resolved_values(posted):
+    resolved = ResolvedSink(SinkConfig(name="news", provider="radar", base_url="http://mini:8765",
+                                       bank="radar", api_key="k", timeout=30.0))
+    sink = SINK_BUILDERS["radar"](resolved, {})
     sink.upsert([{"id": "a" * 64, "role": "user", "content": "hi", "ts": ING}])
     assert sink.namespace == "radar"
     assert (posted[0]["url"], posted[0]["auth"], posted[0]["timeout"]) == \

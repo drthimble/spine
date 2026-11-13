@@ -5,15 +5,15 @@ repo is the forge's git side (`origin`), a fake forge its API, and a second clon
 editor."""
 import shutil
 import subprocess
-from argparse import Namespace
 from pathlib import Path
 
 import pytest
 
 import spine.sink.wiki as wiki_module
+from spine.config import SinkConfig
 from spine.delete import delete_document
 from spine.enrich.llm import FakeChatClient
-from spine.sink import SINK_BUILDERS
+from spine.sink import SINK_BUILDERS, ResolvedSink
 from spine.sink.wiki import WikiSink
 from spine.wiki.forge import ForgeError
 from spine.wiki.pagefile import page_path, validate_page
@@ -586,10 +586,8 @@ def test_push_attempts_bounds_the_loop(wiki, monkeypatch):
         wiki.use(push_attempts=0)
     assert str(exc.value) == "push_attempts must be at least 1, not 0"
     with pytest.raises(ValueError) as exc:
-        SINK_BUILDERS["wiki"](Namespace(repo=wiki.repo, wiki_rules={}, page_rules={},
-                                        sink_name="wiki", branch="main", mode="direct_write",
-                                        maintain_pages=True, push_attempts=0, home_repo=None,
-                                        author=None), {})
+        SINK_BUILDERS["wiki"](ResolvedSink(SinkConfig(name="wiki", provider="wiki",
+                                                      repo=str(wiki.repo), push_attempts=0)), {})
     assert str(exc.value) == "push_attempts must be at least 1, not 0"
 
     _base(wiki)

@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from spine.normalizer import NORMALIZERS
-from spine.wiki.forge import FORGES, parse_web_url
+from spine.wiki.forge import DEFAULT_BRANCH, FORGES, parse_web_url
 
 
 class ConfigError(Exception):
@@ -30,7 +30,7 @@ class SinkConfig:
     bank: str | None = None
     api_key: str | None = None
     async_sources: tuple[str, ...] = ()   # source names projected async (e.g. ("claude-code",))
-    timeout: float | None = None          # per-upsert HTTP timeout in seconds (default 120)
+    timeout: float | None = None          # per-upsert HTTP timeout (s); None: the sink's default
     tags: tuple[str, ...] = ()            # [[sink]] include-filter; empty = no filter
     include_untagged: bool = False        # with a filter: also push docs that ended up untagged
     approval: str = "auto"                # "auto" | "manual" (only approved chats reach the sink)
@@ -42,9 +42,8 @@ class SinkConfig:
     page_prompt: str | None = None        # wiki: the prompt that writes a page, anchored like repo
     split_prompt: str | None = None       # wiki: the prompt that splits a page, anchored like repo
     page_rules: dict = field(default_factory=dict)   # wiki: page thresholds (PageRules keywords)
-    # The wiki's forge keys and switches (WIKI_FORGE_KEYS): None when absent, also for a wiki,
-    # whose defaults (branch "main", mode "direct_write", maintain_pages true, push_attempts 3)
-    # the CLI sets.
+    # The wiki's forge keys and switches (WIKI_FORGE_KEYS): None when absent; the defaults of
+    # branch, mode, maintain_pages and push_attempts are WikiSink's.
     forge: str | None = None              # wiki: a key of spine.wiki.forge.FORGES
     web_url: str | None = None            # wiki: the repo's address http(s)://host/owner/repo
     branch: str | None = None             # wiki: the forge's branch it pulls and publishes
@@ -129,7 +128,7 @@ PAGE_RULE_KEYS = {"page_batch_tokens": "batch_tokens", "split_tokens": "split_to
                   "related_limit": "related_limit", "related_min_shared": "related_min_shared",
                   "split_excerpt_chars": "split_excerpt_chars"}
 # The keys every [[sink]] takes, whatever its provider.
-_COMMON_SINK_KEYS = frozenset({"name", "provider", "tags", "include_untagged", "approval"})
+COMMON_SINK_KEYS = frozenset({"name", "provider", "tags", "include_untagged", "approval"})
 # The keys each provider takes beside them. The providers are those of spine.sink.SINK_BUILDERS,
 # which cannot be imported here (spine.sink loads the wiki, which loads spine.enrich.llm, which
 # imports this module); tests/test_config.py holds both equal. with_author belongs to the
@@ -141,7 +140,7 @@ SINK_PROVIDER_KEYS = {
     "wiki": frozenset({*WIKI_PATH_KEYS, *_WIKI_RULES, *PAGE_RULE_KEYS, *WIKI_FORGE_KEYS,
                        "with_author"}),
 }
-_SINK_KEYS = _COMMON_SINK_KEYS.union(*SINK_PROVIDER_KEYS.values())
+_SINK_KEYS = COMMON_SINK_KEYS.union(*SINK_PROVIDER_KEYS.values())
 _ENRICH_KEYS = frozenset({"base_url", "model", "areas", "provider", "api_key", "language",
                           "max_input_tokens", "max_output_tokens", "timeout", "extra_body",
                           "prompt", "merge_prompt", "chars_per_token"})
@@ -289,7 +288,7 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     provider = s["provider"]
     if not isinstance(provider, str) or provider not in SINK_PROVIDER_KEYS:
         raise ConfigError(f"[[sink]] {name!r}: unknown provider {provider!r}; valid: {providers}")
-    _reject_unknown_keys(s, _COMMON_SINK_KEYS | SINK_PROVIDER_KEYS[provider],
+    _reject_unknown_keys(s, COMMON_SINK_KEYS | SINK_PROVIDER_KEYS[provider],
                          f"[[sink]] {name!r}: not taken by provider {provider!r}")
     if provider == "wiki" and "repo" not in s:
         raise ConfigError(f"[[sink]] {name!r}: provider 'wiki' needs repo")
@@ -388,7 +387,7 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
     """The checks across the wiki sinks (provider "wiki"), in this order. Each wiki has a repo of
     its own (compared resolved; a repo that does not resolve is the CLI's to name), and a forge
     branch of its own: two with the same web_url (as given; parse_web_url takes it as it stands)
-    and the same branch ("main" when absent) would be two clones of one branch pushing
+    and the same branch (DEFAULT_BRANCH when absent) would be two clones of one branch pushing
     competing commits and copying between themselves. The same forge repo on another branch is
     fine. Among several wikis exactly one has home = true; the only one is the home wiki, so
     home = false on it is an error. Every other wiki copies its chat files from the home wiki,
@@ -412,7 +411,7 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
     for wiki in wikis:
         if wiki.web_url is None:
             continue
-        branch = wiki.branch if wiki.branch is not None else "main"
+        branch = wiki.branch or DEFAULT_BRANCH
         earlier = on_branch.setdefault((wiki.web_url, branch), wiki)
         if earlier is not wiki:
             raise ConfigError(f"[[sink]] {wiki.name!r}: same forge branch as {earlier.name!r} "

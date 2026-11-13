@@ -4,17 +4,17 @@ file of it for its current state (HomeWikiCurrent). `with_author` gives the home
 line too. At the end of every run another wiki makes its copies equal to the home wiki's files of
 the same state (_sync_from_home), with its own `topics` line and author."""
 import shutil
-from argparse import Namespace
 from pathlib import Path
 
 import pytest
 
 from spine.approvals import ApprovalGate, ApprovalStore
+from spine.config import SinkConfig
 from spine.enrich.llm import FakeChatClient
 from spine.enrich.store import EnrichStore
 from spine.ingest import ingest_path
 from spine.log import EventLog
-from spine.sink import SINK_BUILDERS
+from spine.sink import SINK_BUILDERS, ResolvedSink
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent
 from spine.sink.runner import SinkRunner
@@ -271,22 +271,22 @@ def test_a_copy_lands_under_a_longer_name_when_taken(wikis):
 
 
 def test_the_builder_hands_home_and_author_to_the_wiki(wikis):
-    """The CLI resolves `home_repo` and `author` onto args for every sink, and the builder hands
-    them to the wiki, the enrichment lookup from `prepared`; a wiki takes with_author."""
+    """The CLI resolves `home` (the home wiki's [[sink]]) and `author` for every sink, and the
+    builder hands the home wiki's repo and the author to the wiki, the enrichment lookup from
+    `prepared`; a wiki takes with_author."""
     doc = wikis.chat("ai/x")
 
     def build(**kw):
-        resolved = {"sink_name": "wiki", "branch": "main", "mode": "direct_write",
-                    "maintain_pages": True, "push_attempts": 3, "home_repo": None} | kw
-        return SINK_BUILDERS["wiki"](Namespace(repo=wikis.home_repo, wiki_rules={},
-                                               page_rules={}, **resolved),
-                                     {"enrichment_of": wikis.store.get})
+        resolved = ResolvedSink(SinkConfig(name="wiki", provider="wiki",
+                                           repo=str(wikis.home_repo)), **kw)
+        return SINK_BUILDERS["wiki"](resolved, {"enrichment_of": wikis.store.get})
 
     home = build(author=AUTHOR)
     assert home.home is None
     assert read_front_matter(wikis.render(home, doc).text)["author"] == AUTHOR
-    assert "author" not in read_front_matter(wikis.render(build(author=None), doc).text)
-    assert build(home_repo=wikis.team_repo, author=None).home == wikis.team_repo
+    assert "author" not in read_front_matter(wikis.render(build(), doc).text)
+    own = SinkConfig(name="own", provider="wiki", repo=str(wikis.team_repo))
+    assert build(home=own).home == wikis.team_repo
 
 
 # --- the sync at the end of a run (_sync_from_home) ---------------------------------------------

@@ -134,6 +134,15 @@ lines instead and ends the run with rc 2, and so does a `publish_error` (`PUBLIS
 `spine sync` prints `FINISH FAILED: <reason>` and exits 2, and the sink has to catch up on its
 next run from state it keeps itself.
 
+**Optional: pull before writing.** If your provider's state has to be brought in before anything
+writes into it, give the sink a `pull() -> str` method (`WikiSink` fetches and merges its forge's
+branch; without a forge it does nothing). The CLI (`cli._pull`) calls it on every sink that has
+one before every command step that writes into it: `spine sync`/`run` before the runner,
+`spine delete --yes` before `delete_document`, `spine reject` before the removal, and `spine wiki
+regen`/`relabel` before the run; the runner never does. A `WikiRepoError` it raises is the
+sink's error (`sink '<name>': <reason>`): `sync` skips that sink (rc 2), the other commands stop
+before they change anything.
+
 **Optional: declare the enrichment it depends on.** Two class attributes, both
 `frozenset[str]` and empty when absent, name parts of the enrichment from `ENRICHMENT_PARTS`
 (`spine/enrich/schema.py`: `"areas"`, `"topics"`, `"summary"`): `requires` — the sink cannot work
@@ -156,37 +165,46 @@ table in `spine/sink/cursor.py`.
 **2. Register it** in `spine/sink/__init__.py`:
 
 ```python
+def _build_honcho(resolved: ResolvedSink, prepared: dict) -> HonchoSink:
+    c = resolved.config
+    return HonchoSink(c.base_url, c.bank, **_given(api_key=c.api_key, timeout=c.timeout))
+
+
 SINK_BUILDERS = {
-    "hindsight": lambda args, prepared: HindsightSink(args.base_url, args.bank,
-                                                      api_key=args.api_key, timeout=args.timeout,
-                                                      author=getattr(args, "author", None)),
-    "radar":     lambda args, prepared: RadarSink(args.base_url, args.bank, api_key=args.api_key,
-                                                  timeout=args.timeout),
+    "hindsight": _build_hindsight,
+    "radar":     _build_radar,
     "wiki":      _build_wiki,
-    "honcho":    lambda args, prepared: HonchoSink(args.base_url, ...),
+    "honcho":    _build_honcho,
 }
 ```
 
-A builder takes the resolved CLI `args` and `prepared`, which is empty except for the wiki: its
-preparation (`cli._prepare_wiki`) checks and returns the texts (templates and prompts), the LLM
-client, the forge with its token, the enrichment lookup and the progress callback as `WikiSink`
-keywords.
-`args.author` is the top-level `author` for a `[[sink]]` with `with_author = true`, else `None`.
+A builder takes `(resolved: ResolvedSink, prepared: dict)`. `resolved.config` is the sink's
+`[[sink]]` (a `SinkConfig`) with the override flags applied; a value neither gives is `None`.
+`_given` leaves those out, so the sink's constructor keeps its own default: that is the only
+place a default lives (`HindsightSink`'s timeout, `WikiSink`'s branch). `resolved.author` is the
+top-level `author` for a `[[sink]]` with `with_author = true`, else `None`; `resolved.home` is the
+home wiki's `[[sink]]` for another wiki. `prepared` is empty except for the wiki: its preparation
+(`cli._prepare_wiki`) checks and returns the texts (templates and prompts), the LLM client, the
+forge with its token, the enrichment lookup and the progress callback as `WikiSink` keywords.
 
 Register the provider's keys in `SINK_PROVIDER_KEYS` (`spine/config.py`): the keys it takes
-beside the common ones (`name`, `provider`, `tags`, `include_untagged`, `approval`), and
-`with_author` only if its builder hands the author on. `_SINK_KEYS` follows from it, and a test
-holds the table equal to `SINK_BUILDERS`; any other key on a `[[sink]]` of your provider is then
-an error when `spine.toml` is loaded. A key of its own needs a `SinkConfig` field (`None` when
-absent) and its check in `_parse_sink`. The CLI requires `base_url` and `bank` (from the
-`[[sink]]` or a flag) for every sink but the wiki. A provider without banks still takes `bank` as
-its `namespace`: it only names the sync cursor (`bank = "radar"`).
+beside the common ones (`COMMON_SINK_KEYS`: `name`, `provider`, `tags`, `include_untagged`,
+`approval`), and `with_author` only if its builder hands the author on. `_SINK_KEYS` follows from
+it, and a test holds the table equal to `SINK_BUILDERS`; any other key on a `[[sink]]` of your
+provider is then an error when `spine.toml` is loaded. A key of its own needs a `SinkConfig`
+field (`None` when absent) and its check in `_parse_sink`; from there it reaches your builder as
+`resolved.config.<key>` (hand it to the sink through `_given` when the sink has a default for
+it). The CLI requires `base_url` and `bank` (from the `[[sink]]` or a flag) for every sink but
+the wiki. A provider without banks still takes `bank` as its `namespace`: it only names the sync
+cursor (`bank = "radar"`).
 
 The CLI `--provider` choices come from this dict (all but the wiki, which needs a `[[sink]]`).
-If your provider needs CLI args the others don't, add them to the subparsers of `sync` **and**
-`run` in `spine/cli.py`, and to `_SINK_OVERRIDE_FLAGS` when they override a sink's config (a
-`store_true` flag to `_SINK_BOOL_FLAGS` too): then they require `--sink` once more than one sink
-is defined, and they are an error at a sink whose provider does not take the key.
+If your provider needs CLI flags the others don't, add them to `SinkFlags`, to the subparsers of
+`sync` **and** `run` in `spine/cli.py`, and to `_SINK_OVERRIDE_FLAGS` when they override a sink's
+config (named after the `SinkConfig` field they override; a `store_true` flag to
+`_SINK_BOOL_FLAGS` too): then they require `--sink` once more than one sink is defined, they are
+an error at a sink whose provider does not take the key, and the CLI puts them into
+`resolved.config` in place of the `[[sink]]`'s value.
 
 **3. Mind the contract the engine assumes:**
 

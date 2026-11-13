@@ -39,6 +39,10 @@ class Sink(Protocol):
       after the cursor has advanced. A dict it returns (WikiSink: the counts of the run) lands in
       SyncSummary.finish_details. A raise is reported (SyncSummary.finish_error), not retried
       here; the sink catches up on its next run.
+    - `pull() -> str`: called by the CLI (cli._pull) before every command step that writes into
+      the sink (sync, delete, reject, spine wiki), never by the runner. WikiSink brings its
+      forge's branch in (without a forge it does nothing). A WikiRepoError it raises is the
+      sink's error: sync skips the sink, the other commands stop before they change anything.
     Optional class attributes (read with getattr, default: empty) naming the parts of the
     enrichment the sink type depends on, from ENRICHMENT_PARTS ("areas", "topics", "summary"):
     - `requires: frozenset[str]`: the sink cannot work without them; with no [enrich]
