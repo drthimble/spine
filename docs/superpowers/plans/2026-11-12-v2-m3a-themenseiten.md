@@ -1494,7 +1494,7 @@ git add docs/superpowers/specs/2026-11-10-v2-wiki-team-app-design.md docs/superp
 git commit -m "docs(spec): Tor von M3a gegen echte Daten"
 ```
 
-**Ergebnis (2026-11-13, nachts): automatische Teile des Tors bestanden; das Urteil des Nutzers (Step 9) steht aus.**
+**Ergebnis (2026-11-13): Tor bestanden.** Die automatischen Teile liefen in der Nacht, das Urteil des Nutzers (Step 9) kam am selben Tag.
 
 **Ablauf.** `$W = ~/m1-gate`, SSOT-Kopie `m3.db` (aus `m2b.db`), Test-Wiki `wiki3` (Klon von `wiki2` mit den drei Korrekturen in `topics.toml`), gehostetes LLM wie in M2. Die LLM-Läufe liefen aus einer festen Kopie des Codes (`git archive` von 38c8aca, nach der Korrekturrunde von 8b13910), damit Commits der laufenden Umsetzung keinen Lauf mittendrin verändern.
 
@@ -1519,7 +1519,7 @@ git commit -m "docs(spec): Tor von M3a gegen echte Daten"
 - **Relabel räumt auf:** Die Kandidaten fielen von 327 auf 90, weil die frühen Chats ohne Vokabular angereichert waren.
 - Die Stichprobe für den Nutzer liegt in `$W/m3sample.md` (15 Aussagen mit ihren Quellen).
 
-**Offen für den Nutzer (Step 9):** Stimmt der Stand (`README.md`, `ai/hermes-agent` mit Unterseiten, eine Garten- oder Backseite, eine kleine Seite, `m3sample.md`)? Führen die Links zum richtigen Chat? Taugt die Aufteilung (etwa `homelab/podman/hermes-agent-operations`)?
+**Urteil des Nutzers (Step 9, 2026-11-13): bestanden.** Wörtlich: „Als erste Version ganz ansehnlich. Ich denke, langfristig kann man es noch optimieren, aber erstmal passt es.“ Stand, Links und Aufteilung taugen für die erste Version; langfristig optimierbar. Konkrete Nachschärfungen an Prompt oder Schwellen wurden nicht verlangt.
 
 **Abweichungen vom Plan:**
 - Die LLM-Läufe liefen aus einer festen Kopie des Codes statt aus dem Worktree (Grund oben).

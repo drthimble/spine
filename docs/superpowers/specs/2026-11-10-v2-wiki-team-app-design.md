@@ -708,9 +708,11 @@ dem Nachschärfen.
   Anfang hilfreich). Er reichert alle Chats mit dem gewachsenen Vokabular neu an und frischt nur die
   Themen im Front Matter der Chat-Dateien auf; der bearbeitete Text bleibt.
 
-**Das Tor von M3a ist in seinen automatischen Teilen am 2026-11-13 bestanden**, gegen dieselbe
-SSOT-Kopie und dasselbe gehostete LLM (Plan `2026-11-12-v2-m3a-themenseiten.md`, Task 10). Das Urteil
-des Nutzers über Stand, Links und Aufteilung steht aus.
+**Das Tor von M3a ist am 2026-11-13 bestanden**, gegen dieselbe SSOT-Kopie und dasselbe
+gehostete LLM (Plan `2026-11-12-v2-m3a-themenseiten.md`, Task 10).
+- **Urteil des Nutzers** über Stand, Links und Aufteilung: bestanden, langfristig optimierbar.
+  Wörtlich: „Als erste Version ganz ansehnlich. Ich denke, langfristig kann man es noch
+  optimieren, aber erstmal passt es.“
 - **Seiten:** Aus der Test-Wiki von M2 (350 Chats, 37 Themen) entstanden 75 Seiten bis in vier
   Ebenen. Das LLM teilte große Themen selbst auf, etwa `ai/hermes-agent` in sechs Unterseiten.
   `kp validate` des knowledge-proxy meldet 0 Fehler, und jede Quelle führt zu einer vorhandenen
