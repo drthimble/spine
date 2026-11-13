@@ -192,9 +192,19 @@ def _cmd_ingest(args) -> int:
 
 
 def _cmd_export(args) -> int:
-    log = EventLog(_resolve_db(args))
-    n_events, n_deleted = export_jsonl(log, args.out)
-    log.close()
+    db = _resolve_db(args)
+    if not Path(db).is_file():
+        # EventLog would create an empty database, and the backup would be silently empty.
+        print(f"export failed: no database at {db}")
+        return 2
+    log = EventLog(db)
+    try:
+        n_events, n_deleted = export_jsonl(log, args.out)
+    except OSError as exc:
+        print(f"export failed: {exc}")
+        return 2
+    finally:
+        log.close()
     print(f"exported events={n_events} deleted={n_deleted} -> {args.out}")
     return 0
 

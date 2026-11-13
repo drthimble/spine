@@ -73,8 +73,10 @@ def compute_document_id(source: str, anchor: str) -> str:
     return f"{source}:{h}"
 
 
-_VALID_ROLES = {None, "user", "assistant"}
-_VALID_TS_SOURCE = {"original", "ingest"}
+# Tuples, not sets: the membership test must not hash the value, which may be any JSON value
+# (a list, from an edited dump).
+_VALID_ROLES = (None, "user", "assistant")
+_VALID_TS_SOURCE = ("original", "ingest")
 
 
 def finalize(raw: RawEvent, prev_id: str | None, ingested_at: str) -> Event:
@@ -99,7 +101,18 @@ def finalize(raw: RawEvent, prev_id: str | None, ingested_at: str) -> Event:
     )
 
 
+def _is_iso8601(value: object) -> bool:
+    try:
+        datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
 def validate_event(ev: Event) -> None:
+    """Raise NormalizationError naming the first bad field. Also checks the fields outside the
+    id hash (ts_source, ts, ingested_at, meta), whose change the id check of an import cannot
+    see."""
     if not ev.source:
         raise NormalizationError("empty source")
     if not ev.document_id:
@@ -114,7 +127,9 @@ def validate_event(ev: Event) -> None:
         raise NormalizationError(f"invalid ts_source: {ev.ts_source!r}")
     if not ev.ts:
         raise NormalizationError("empty ts")
-    try:
-        datetime.fromisoformat(ev.ts)
-    except ValueError:
+    if not _is_iso8601(ev.ts):
         raise NormalizationError(f"ts not ISO8601: {ev.ts!r}")
+    if not _is_iso8601(ev.ingested_at):
+        raise NormalizationError(f"ingested_at not ISO8601: {ev.ingested_at!r}")
+    if not isinstance(ev.meta, dict):
+        raise NormalizationError(f"meta is not an object: {type(ev.meta).__name__}")

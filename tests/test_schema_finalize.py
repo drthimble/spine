@@ -1,7 +1,9 @@
 # tests/test_schema_finalize.py
+from dataclasses import replace
+
 import pytest
 from spine.schema import (
-    Event, RawEvent, NormalizationError, content_hash_id, finalize, validate_event,
+    RawEvent, NormalizationError, content_hash_id, finalize, validate_event,
 )
 
 ING = "2026-06-06T00:00:00+00:00"
@@ -48,12 +50,27 @@ def test_finalize_ts_falls_back_to_ingested_at():
     assert ev.ts == ING and ev.ts_source == "ingest"
 
 
-def test_validate_rejects_bad_prev_id():
-    ev = Event(id="x", source="perplexity", document_id="perplexity:abc", prev_id="too-short",
-               role="user", content="Q1", ts=ING, ts_source="ingest", ingested_at=ING,
-               meta={}, schema_version=1)
-    with pytest.raises(NormalizationError):
+@pytest.mark.parametrize("field, value, message", [
+    ("source", "", "empty source"),
+    ("document_id", "", "empty document_id"),
+    ("prev_id", "too-short", "invalid prev_id: 'too-short'"),
+    ("role", "system", "invalid role: 'system'"),
+    ("role", ["user"], "invalid role: ['user']"),
+    ("content", "", "empty content"),
+    ("ts_source", "native", "invalid ts_source: 'native'"),
+    ("ts_source", ["ingest"], "invalid ts_source: ['ingest']"),
+    ("ts", "", "empty ts"),
+    ("ts", "yesterday", "ts not ISO8601: 'yesterday'"),
+    ("ts", 5, "ts not ISO8601: 5"),
+    ("ingested_at", "later", "ingested_at not ISO8601: 'later'"),
+    ("meta", None, "meta is not an object: NoneType"),
+    ("meta", [], "meta is not an object: list"),
+])
+def test_validate_rejects_each_bad_field(field, value, message):
+    ev = replace(finalize(_raw("Q1"), None, ING), **{field: value})
+    with pytest.raises(NormalizationError) as info:
         validate_event(ev)
+    assert str(info.value) == message
 
 
 def test_validate_accepts_none_prev_id_root():

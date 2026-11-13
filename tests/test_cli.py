@@ -69,6 +69,54 @@ def test_cli_export_import_report_events_and_deleted(tmp_path, capsys):
     assert main(["import", str(dump), "--db", str(db2)]) == 0
     assert capsys.readouterr().out.strip() == f"imported events=4 deleted=0 -> {db2}"
 
+def test_cli_import_of_an_edited_dump_fails_with_rc_2(tmp_path, capsys):
+    import json
+    from spine.log import EventLog
+
+    db1 = tmp_path / "db1"
+    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db1)])
+    dump = tmp_path / "dump.jsonl"
+    main(["export", str(dump), "--db", str(db1)])
+    lines = dump.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 4
+    row = json.loads(lines[3])
+    row["content"] = "edited"
+    lines[3] = json.dumps(row, ensure_ascii=False)
+    dump.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    capsys.readouterr()
+    db2 = tmp_path / "db2"
+    assert main(["import", str(dump), "--db", str(db2)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert len(out) == 1
+    assert out[0].startswith("import failed: line 4: id mismatch on restore: ")
+    log = EventLog(db2)
+    assert list(log.read(0)) == []
+    log.close()
+
+def test_cli_import_of_a_missing_file_fails_with_rc_2(tmp_path, capsys):
+    path = tmp_path / "nope.jsonl"
+    assert main(["import", str(path), "--db", str(tmp_path / "db")]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert len(out) == 1
+    assert out[0].startswith(f"import failed: cannot read {path}: ")
+
+def test_cli_export_into_a_missing_directory_fails_with_rc_2(tmp_path, capsys):
+    db = tmp_path / "db"
+    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    capsys.readouterr()
+    out = tmp_path / "no" / "dump.jsonl"
+    assert main(["export", str(out), "--db", str(db)]) == 2
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith("export failed: ") and str(out) in lines[0]
+
+def test_cli_export_without_a_database_fails_with_rc_2(tmp_path, capsys):
+    db = tmp_path / "none.db"
+    dump = tmp_path / "dump.jsonl"
+    assert main(["export", str(dump), "--db", str(db)]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"export failed: no database at {db}"]
+    assert not db.exists() and not dump.exists()   # no empty database, no empty dump
+
 def test_cli_sync_against_fake(tmp_path, monkeypatch):
     from spine import cli
     from spine.ingest import ingest_path

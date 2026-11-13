@@ -53,25 +53,36 @@ def import_jsonl(log: EventLog, in_path: str | Path) -> tuple[int, int]:
     """Load a V2 or V1 dump; returns (n_events_new, n_deleted).
 
     The whole file is parsed and checked before anything is written, so a bad line aborts the
-    import with nothing written. The delete list is applied before the events, so events of a
-    listed chat are skipped by `EventLog.append` wherever they appear in the dump.
-    n_deleted counts the delete records in the dump."""
+    import with nothing written. Every broken input raises NormalizationError: `cannot read
+    <path>: <OSError>`, or for a bad line `line N: <reason>`. The file is read as bytes and
+    decoded line by line, so an encoding error names its line too. The delete list is applied
+    before the events, so events of a listed chat are skipped by `EventLog.append` wherever they
+    appear in the dump. n_deleted counts the delete records in the dump."""
     deleted: list[tuple[str, list[str], str]] = []
     events = []
-    with open(in_path, "r", encoding="utf-8") as fh:
-        for n, line in enumerate(fh, start=1):
-            if not line.strip():
-                continue
-            try:
-                row = json.loads(line)
-                if "kind" not in row:
-                    events.append(_parse_event(row))
-                elif row["kind"] == _KIND_DELETED:
-                    deleted.append(_parse_deleted(row))
-                else:
-                    raise NormalizationError(f"unknown kind {row['kind']!r}")
-            except (json.JSONDecodeError, KeyError, NormalizationError) as exc:
-                raise NormalizationError(f"line {n}: {exc}") from exc
+    try:
+        with open(in_path, "rb") as fh:
+            for n, line in enumerate(fh, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    row = json.loads(line.decode("utf-8"))
+                    if not isinstance(row, dict):
+                        raise NormalizationError("not a JSON object")
+                    if "kind" not in row:
+                        events.append(_parse_event(row))
+                    elif row["kind"] == _KIND_DELETED:
+                        deleted.append(_parse_deleted(row))
+                    else:
+                        raise NormalizationError(f"unknown kind {row['kind']!r}")
+                except NormalizationError as exc:
+                    raise NormalizationError(f"line {n}: {exc}") from exc
+                except KeyError as exc:
+                    raise NormalizationError(f"line {n}: missing key {exc}") from exc
+                except Exception as exc:             # a wrong type, bad JSON, bad UTF-8, ...
+                    raise NormalizationError(f"line {n}: {type(exc).__name__}: {exc}") from exc
+    except OSError as exc:
+        raise NormalizationError(f"cannot read {in_path}: {exc}") from exc
     for document_id, branch_ids, deleted_at in deleted:
         log.mark_deleted(document_id, branch_ids, deleted_at)
     return log.append(events), len(deleted)

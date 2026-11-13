@@ -1,4 +1,5 @@
 import json
+import re
 from dataclasses import asdict
 from pathlib import Path
 
@@ -21,15 +22,35 @@ def _ev(doc, content, prev=None):
                     prev_id=prev, ingested_at="2026-11-11T00:00:00+00:00")
 
 
-def _event_line(ev, offset):
+def _event_line(ev, offset, **changes):
+    """The dump line of `ev`, with the fields in `changes` set to other values."""
     row = asdict(ev)
     row["offset"] = offset
+    row.update(changes)
     return json.dumps(row)
 
 
 def _deleted_line(document_id, branch_ids):
     return json.dumps({"kind": "deleted", "document_id": document_id,
                        "branch_ids": branch_ids, "deleted_at": DEL_AT})
+
+
+def _dump(tmp_path, *lines):
+    dump = tmp_path / "d.jsonl"
+    dump.write_text("".join(line + "\n" for line in lines), encoding="utf-8")
+    return dump
+
+
+def _import_error(tmp_path, dump):
+    """Import `dump` into a fresh database, which must fail with nothing written; returns the
+    error's text."""
+    dst = EventLog(tmp_path / "dst.db")
+    with pytest.raises(NormalizationError) as info:
+        import_jsonl(dst, dump)
+    assert list(dst.read(0)) == []
+    assert dst.deleted_documents() == []
+    dst.close()
+    return str(info.value)
 
 
 def test_export_import_roundtrip_preserves_lineage(tmp_path):
@@ -104,3 +125,48 @@ def test_import_rejects_malformed_delete_record(tmp_path, record):
         import_jsonl(dst, dump)
     assert dst.deleted_documents() == []
     dst.close()
+
+
+def test_import_rejects_an_edited_event(tmp_path):
+    dump = _dump(tmp_path, _event_line(_ev("perplexity:a", "x"), 1, content="edited"))
+    assert re.match(r"^line 1: id mismatch on restore: ", _import_error(tmp_path, dump))
+
+
+@pytest.mark.parametrize("line", ["[1, 2]", "5", '"text"', "null"])
+def test_import_rejects_a_line_that_is_not_an_object(tmp_path, line):
+    assert _import_error(tmp_path, _dump(tmp_path, line)) == "line 1: not a JSON object"
+
+
+def test_import_names_a_missing_key(tmp_path):
+    row = json.loads(_event_line(_ev("perplexity:a", "x"), 1))
+    del row["content"]
+    dump = _dump(tmp_path, json.dumps(row))
+    assert _import_error(tmp_path, dump) == "line 1: missing key 'content'"
+
+
+def test_import_rejects_a_field_of_the_wrong_type(tmp_path):
+    dump = _dump(tmp_path, _event_line(_ev("perplexity:a", "x"), 1, content=5))
+    assert (_import_error(tmp_path, dump)
+            == "line 1: TypeError: normalize() argument 2 must be str, not int")
+
+
+@pytest.mark.parametrize("change, message", [
+    ({"meta": None}, "line 1: meta is not an object: NoneType"),
+    ({"ingested_at": "later"}, "line 1: ingested_at not ISO8601: 'later'"),
+])
+def test_import_checks_the_fields_outside_the_id(tmp_path, change, message):
+    # Neither field is part of the id, so the id check alone would let the line through.
+    dump = _dump(tmp_path, _event_line(_ev("perplexity:a", "x"), 1, **change))
+    assert _import_error(tmp_path, dump) == message
+
+
+def test_import_of_a_file_that_is_not_utf8(tmp_path):
+    dump = tmp_path / "d.jsonl"
+    dump.write_bytes((_event_line(_ev("perplexity:a", "x"), 1) + "\n").encode("utf-8")
+                     + b"\xc4\n")
+    assert re.match(r"^line 2: UnicodeDecodeError: ", _import_error(tmp_path, dump))
+
+
+def test_import_of_a_missing_file(tmp_path):
+    path = tmp_path / "nope.jsonl"
+    assert re.match(rf"^cannot read {re.escape(str(path))}: ", _import_error(tmp_path, path))
