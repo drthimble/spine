@@ -67,7 +67,9 @@ under `sinks.<name>.finish` (with the failures as `page_failures`):
 
 - `chats_*` are this run's chat files (written, rewritten, left as they were), `chats` the
   readable chat files in the repo, `topics` the promoted and dormant topics, `candidates` the
-  rest.
+  rest. A wiki that copies from the home wiki also has `chats_synced`, after `chats_unchanged`:
+  the copies it made equal to the home wiki's file at the end of the run; its commit message
+  then reads `spine: 1 new, 0 rewritten, 2 synced chats; …`.
 - `pages` are the topic pages after the run, `pages_new`, `pages_folded` and `pages_rebuilt` the
   pages written in it, `pages_deleted` the pages of topics that lost their page, `pages_failed`
   the pages that failed and `splits` the pages split into subpages.

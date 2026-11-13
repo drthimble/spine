@@ -1,13 +1,16 @@
 """Another wiki copies its chat files from the home wiki (spec §5.5.5): the home wiki's text, with
 the labels of the enrichment and the wiki's own author; a chat waits while the home wiki has no
 file of it for its current state (HomeWikiCurrent). `with_author` gives the home wiki the author
-line too."""
+line too. At the end of every run another wiki makes its copies equal to the home wiki's files of
+the same state (_sync_from_home), with its own `topics` line and author."""
 import shutil
 from argparse import Namespace
 from pathlib import Path
 
 import pytest
 
+from spine.approvals import ApprovalGate, ApprovalStore
+from spine.enrich.llm import FakeChatClient
 from spine.enrich.store import EnrichStore
 from spine.ingest import ingest_path
 from spine.log import EventLog
@@ -17,8 +20,10 @@ from spine.sink.preconditions import EnrichmentCurrent
 from spine.sink.runner import SinkRunner
 from spine.sink.wiki import HomeWikiCurrent, WikiSink
 from spine.wiki.chatfile import chat_paths, read_front_matter, rewrite_topics, set_author
+from spine.wiki.pagefile import data_path, page_path, parse_page_data, ref_of
 from tests.enrich_helpers import put_enrichment
-from tests.wiki_helpers import init_repo
+from tests.test_sink_wiki import LORA, PROMOTE, user_messages
+from tests.wiki_helpers import commits, committed_files, git, init_repo, page_reply
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
 
@@ -30,6 +35,9 @@ TODAY = "2026-11-12"
 AUTHOR = "Ada Example"
 HOME_WARNING = ("1 conversation(s) wait for the home wiki (no chat file there for their current "
                 "state): run `spine sync` with the home wiki first.")
+# A hand correction of the summary of a chat file: (the text as rendered, the corrected text).
+CORRECTION = ("Prose, 150-400 words, chronological within the chat.",
+              "Corrected by hand: the export runs over the API.")
 
 
 class _Wikis:
@@ -52,17 +60,19 @@ class _Wikis:
                              **kw)
         self.home_runner = self._runner(self.home)
 
-    def use_team(self, **kw) -> None:
+    def use_team(self, approvals: ApprovalGate | None = None, **kw) -> None:
+        """The team wiki with the WikiSink arguments `kw`; its runner with `approvals` (None:
+        approval = "auto")."""
         self.team = WikiSink(self.team_repo, enrichment_of=self.store.get, today=lambda: TODAY,
                              home=self.home_repo, **kw)
-        self.team_runner = self._runner(self.team)
+        self.team_runner = self._runner(self.team, approvals)
 
-    def _runner(self, sink: WikiSink) -> SinkRunner:
+    def _runner(self, sink: WikiSink, approvals: ApprovalGate | None = None) -> SinkRunner:
         delivery = [HomeWikiCurrent(self.log, sink.home)] if sink.home is not None else []
         return SinkRunner(self.log, self.cursor, sink, sink_name="wiki",
                           areas_of=self.store.areas,
                           preconditions=[EnrichmentCurrent(self.log, self.store)],
-                          delivery_preconditions=delivery)
+                          delivery_preconditions=delivery, approvals=approvals)
 
     def ingest(self, name: str) -> str | None:
         """Ingest a fixture file; the id of the chat it adds, None if it only grows one."""
@@ -98,6 +108,16 @@ def wikis(tmp_path):
 
 def _text(file: Path) -> str:
     return file.read_bytes().decode("utf-8")
+
+
+def _correct(file: Path) -> str:
+    """Correct the summary in the chat file `file` by hand (CORRECTION), CRLF line ends kept;
+    returns its new text."""
+    text = _text(file)
+    corrected = text.replace(*CORRECTION)
+    assert corrected != text
+    file.write_bytes(corrected.encode("utf-8"))
+    return corrected
 
 
 def test_another_wiki_copies_the_home_file_with_author(wikis):
@@ -265,3 +285,272 @@ def test_the_builder_hands_home_and_author_to_the_wiki(wikis):
     assert read_front_matter(wikis.render(home, doc).text)["author"] == AUTHOR
     assert "author" not in read_front_matter(wikis.render(build(author=None), doc).text)
     assert build(wiki_home=wikis.team_repo, author=None).home == wikis.team_repo
+
+
+# --- the sync at the end of a run (_sync_from_home) ---------------------------------------------
+
+def _head(repo: Path) -> str:
+    return git(repo, "rev-parse", "HEAD").stdout
+
+
+def test_a_correction_in_the_home_is_synced_without_a_call(wikis):
+    """Review Focus 1: you correct a shared summary in your home wiki, the chat does not change.
+    The team wiki's next run takes the correction over, its own author kept: the chat is on a
+    page with data, whose fingerprint did not change, so nothing is folded, and the LLM (which
+    fails any call) is never asked. A second run changes nothing."""
+    doc = wikis.chat("ai/x")
+    wikis.home_runner.sync()
+    path = wikis.names(doc)[0]
+    ref = ref_of(path)
+    wikis.use_team(author=AUTHOR, rules=PROMOTE,
+                   client=FakeChatClient([page_reply("ai/x", ref)]))
+    details = wikis.team_runner.sync().finish_details
+    assert (details["chats_new"], details["chats_synced"], details["pages_new"],
+            details["page_failures"]) == (1, 0, 1, [])
+    fp = read_front_matter(_text(wikis.team_repo / path))["content_fingerprint"]
+    page = {name: (wikis.team_repo / name).read_bytes()
+            for name in (page_path("ai/x"), data_path("ai/x"))}
+    assert parse_page_data(page[data_path("ai/x")].decode("utf-8"), "ai/x").sources == {ref: fp}
+
+    corrected = _correct(wikis.home_repo / path)
+    llm = FakeChatClient([])                                    # raises on any call
+    wikis.use_team(author=AUTHOR, rules=PROMOTE, client=llm)
+    summary = wikis.team_runner.sync()
+    assert (summary.n_conversations, summary.finish_error) == (0, None)
+    details = summary.finish_details
+    assert (details["chats_synced"], details["chats_new"], details["chats_rewritten"],
+            details["chats_unchanged"], details["committed"]) == (1, 0, 0, 0, True)
+    assert (details["page_calls"], details["pages_folded"], details["pages_rebuilt"],
+            details["pages_failed"], details["page_failures"]) == (0, 0, 0, 0, [])
+    assert list(details)[:4] == ["chats_new", "chats_rewritten", "chats_unchanged",
+                                 "chats_synced"]
+    assert _text(wikis.team_repo / path) == set_author(corrected, AUTHOR)
+    assert {name: (wikis.team_repo / name).read_bytes() for name in page} == page
+    assert commits(wikis.team_repo)[0] == (
+        "spine: 0 new, 0 rewritten, 1 synced chats; 0 pages written; 1 topics, 0 candidates")
+    assert committed_files(wikis.team_repo) == [path]
+    head = _head(wikis.team_repo)
+
+    details = wikis.team_runner.sync().finish_details
+    assert (details["chats_synced"], details["committed"], details["page_calls"],
+            details["page_failures"]) == (0, False, 0, [])
+    assert _head(wikis.team_repo) == head
+    assert llm.calls == []
+
+
+def test_a_home_author_line_stays_on_a_wiki_without_author(wikis):
+    """The home wiki has with_author, this wiki no author of its own: its copy keeps the home
+    file's author line, which the target has too, so the correction is synced, not left as
+    another author's file."""
+    wikis.use_home(author=AUTHOR)
+    wikis.use_team()
+    doc = wikis.chat("ai/x")
+    wikis.home_runner.sync()
+    wikis.team_runner.sync()
+    path = wikis.names(doc)[0]
+    assert read_front_matter(_text(wikis.team_repo / path))["author"] == AUTHOR
+
+    corrected = _correct(wikis.home_repo / path)
+    assert wikis.team.finish()["chats_synced"] == 1
+    assert _text(wikis.team_repo / path) == corrected
+
+
+def test_a_colleagues_edit_of_the_copy_is_overwritten(wikis):
+    doc = wikis.chat("ai/x")
+    wikis.home_runner.sync()
+    wikis.team_runner.sync()
+    copy = wikis.team_repo / wikis.names(doc)[0]
+    ours = _text(copy)
+    _correct(copy)                                  # a colleague edits the copy in the forge
+    git(wikis.team_repo, "commit", "-qam", "a colleague's edit")
+
+    details = wikis.team.finish()
+    assert (details["chats_synced"], details["committed"]) == (1, True)
+    assert _text(copy) == ours
+    assert commits(wikis.team_repo)[0] == (
+        "spine: 0 new, 0 rewritten, 1 synced chats; 0 pages written; 0 topics, 1 candidates")
+
+
+def test_a_grown_chat_is_not_synced(wikis):
+    """Review Focus 2: the shared chat grows, the team wiki has approval = "manual". The home wiki
+    rewrites its file; the team wiki's copy stays the old one (another fingerprint: the sync
+    leaves it) until the chat is approved again and delivered."""
+    store = ApprovalStore(wikis.db)
+    try:
+        gate = ApprovalGate(wikis.log, store, "team")
+        wikis.use_team(author=AUTHOR, approvals=gate)
+        doc = wikis.chat("ai/x")
+        gate.decide(doc, "approved", ING)
+        wikis.home_runner.sync()
+        assert wikis.team_runner.sync().n_items == 1
+        path = wikis.names(doc)[0]
+        old = _text(wikis.team_repo / path)
+
+        assert wikis.ingest(GROW) is None                       # the chat goes on
+        grown = put_enrichment(wikis.db, wikis.log, doc, topics=("ai/x",))
+        assert wikis.home_runner.sync().finish_details["chats_rewritten"] == 1
+        home_text = _text(wikis.home_repo / path)
+        assert read_front_matter(home_text)["content_fingerprint"] == grown.content_fp
+        summary = wikis.team_runner.sync()
+        assert (summary.n_unapproved, summary.n_items) == (1, 0)
+        assert (summary.finish_details["chats_synced"],
+                summary.finish_details["committed"]) == (0, False)
+        assert _text(wikis.team_repo / path) == old
+
+        gate.decide(doc, "approved", ING)                       # approved again
+        wikis.team_runner.enqueue(doc)                          # as spine approve does
+        details = wikis.team_runner.sync().finish_details
+        assert (details["chats_rewritten"], details["chats_synced"]) == (1, 0)
+        assert _text(wikis.team_repo / path) == set_author(home_text, AUTHOR)
+    finally:
+        store.close()
+
+
+def test_the_copys_topics_line_is_kept(wikis):
+    """Review Focus 3: the maintaining instance splits a team page and rewrites the labels of your
+    copy; the home wiki split the topic its own way. The sync takes the home file's text (its
+    CRLF line ends too) with the copy's labels, and the next sync keeps them: no flip-flop."""
+    doc = wikis.chat("ai/x", "ai/y")
+    wikis.home_runner.sync()
+    wikis.team_runner.sync()
+    path = wikis.names(doc)[0]
+    home_file, copy = wikis.home_repo / path, wikis.team_repo / path
+    home_text = rewrite_topics(_text(home_file), ["ai/x/home-split", "ai/y"])
+    home_text = home_text.replace(*CORRECTION).replace("\n", "\r\n")
+    home_file.write_bytes(home_text.encode("utf-8"))
+    split = rewrite_topics(_text(copy), ["ai/x/team-split", "ai/y"])
+    copy.write_bytes(split.encode("utf-8"))
+    git(wikis.team_repo, "commit", "-qam", "the maintaining instance's split")
+
+    assert wikis.team.finish()["chats_synced"] == 1
+    synced = _text(copy)
+    assert synced == set_author(rewrite_topics(home_text, ["ai/x/team-split", "ai/y"]), AUTHOR)
+    assert 'topics: ["ai/x/team-split", "ai/y"]\r\n' in synced
+    assert f'author: "{AUTHOR}"\r\n---\r\n' in synced
+    head = _head(wikis.team_repo)
+    details = wikis.team.finish()
+    assert (details["chats_synced"], details["committed"]) == (0, False)
+    assert (_text(copy), _head(wikis.team_repo)) == (synced, head)
+
+
+def test_another_authors_file_is_left_alone(wikis):
+    """A copy whose author is not the one the target would have is another author's file, and
+    the sync leaves it: another name, no author line where the target has one, and one where
+    the target has none."""
+    doc = wikis.chat("ai/x")
+    wikis.home_runner.sync()
+    wikis.team_runner.sync()
+    path = wikis.names(doc)[0]
+    copy = wikis.team_repo / path
+    ours = _text(copy)
+    _correct(wikis.home_repo / path)
+    no_author = ours.replace(f'author: "{AUTHOR}"\n', "")
+    assert "author" not in read_front_matter(no_author)
+    for text, author in ((set_author(ours, "Bea Other"), AUTHOR), (no_author, AUTHOR),
+                         (ours, None)):
+        copy.write_bytes(text.encode("utf-8"))
+        wikis.use_team(author=author)
+        assert wikis.team.finish()["chats_synced"] == 0
+        assert _text(copy) == text
+
+
+def test_sync_runs_without_maintain_pages(wikis):
+    """With maintain_pages = false the sync still runs and its copy is committed. It reads no
+    topics.toml or mapping.toml (broken ones, in both wikis, fail nothing) and calls no LLM."""
+    doc = wikis.chat("ai/x")
+    wikis.home_runner.sync()
+    wikis.team_runner.sync()
+    path = wikis.names(doc)[0]
+    for repo in (wikis.home_repo, wikis.team_repo):
+        for name in ("topics.toml", "mapping.toml"):
+            (repo / "_meta" / name).write_text('[topics."ai/x"\n', encoding="utf-8")
+    git(wikis.team_repo, "commit", "-qam", "broken by hand")    # the run commits the copy only
+    corrected = _correct(wikis.home_repo / path)
+    llm = FakeChatClient([])
+    wikis.use_team(author=AUTHOR, rules=PROMOTE, client=llm, maintain_pages=False)
+    summary = wikis.team_runner.sync()
+    assert summary.finish_error is None
+    assert summary.finish_details == {"chats_new": 0, "chats_rewritten": 0,
+                                      "chats_unchanged": 0, "chats_synced": 1,
+                                      "committed": True}
+    assert _text(wikis.team_repo / path) == set_author(corrected, AUTHOR)
+    assert commits(wikis.team_repo)[0] == "spine: 0 new, 0 rewritten, 1 synced chats"
+    assert committed_files(wikis.team_repo) == [path]
+
+    assert wikis.team_runner.sync().finish_details == {
+        "chats_new": 0, "chats_rewritten": 0, "chats_unchanged": 0, "chats_synced": 0,
+        "committed": False}
+    assert llm.calls == []
+
+
+def test_unreadable_files_are_skipped(wikis):
+    """An unreadable chat file on either side is skipped (the review.md of its wiki names it).
+    The sync never creates a file, nor removes one."""
+    a = wikis.chat("ai/x")
+    b = wikis.ingest(LORA)
+    put_enrichment(wikis.db, wikis.log, b, topics=("ai/y",))
+    wikis.home_runner.sync()
+    assert wikis.team_runner.sync().n_items == 2
+    path_a, path_b = wikis.names(a)[0], wikis.names(b)[0]
+    no_front_matter, not_utf8 = b"no front matter here\n", b"---\nchat_id: \xff\n---\n"
+    _correct(wikis.home_repo / path_a)                          # synced if the copy were read
+    (wikis.team_repo / path_a).write_bytes(no_front_matter)
+    edited_b = _correct(wikis.team_repo / path_b)               # reverted if the home were read
+    (wikis.home_repo / path_b).write_bytes(not_utf8)
+
+    details = wikis.team.finish()
+    assert (details["chats_synced"], details["unreadable"]) == (0, 1)
+    assert (wikis.team_repo / path_a).read_bytes() == no_front_matter
+    assert _text(wikis.team_repo / path_b) == edited_b
+
+    (wikis.team_repo / path_a).unlink()                         # the home file is readable now
+    (wikis.home_repo / path_b).unlink()
+    assert wikis.team.finish()["chats_synced"] == 0
+    assert not (wikis.team_repo / path_a).exists()
+    assert _text(wikis.team_repo / path_b) == edited_b
+
+
+def test_the_home_itself_does_not_sync(wikis):
+    """The home wiki has nothing to sync from: no chats_synced, the commit message as before,
+    with maintain_pages false too."""
+    doc = wikis.chat("ai/x")
+    details = wikis.home_runner.sync().finish_details
+    assert "chats_synced" not in details
+    assert commits(wikis.home_repo) == [
+        "spine: 1 new, 0 rewritten chats; 0 pages written; 0 topics, 1 candidates"]
+
+    wikis.use_home(maintain_pages=False)
+    _correct(wikis.home_repo / wikis.names(doc)[0])
+    assert wikis.home.finish() == {"chats_new": 0, "chats_rewritten": 0, "chats_unchanged": 0,
+                                   "committed": True}
+    assert commits(wikis.home_repo)[0] == "spine: 0 new, 0 rewritten chats"
+
+
+def test_regenerate_and_relabel_sync_first(wikis):
+    """regenerate and relabel end with finish, so they sync too, before the page step: the page
+    regenerated is written from the corrected copy."""
+    doc = wikis.chat("ai/x")
+    wikis.home_runner.sync()
+    path = wikis.names(doc)[0]
+    ref = ref_of(path)
+    wikis.use_team(author=AUTHOR, rules=PROMOTE,
+                   client=FakeChatClient([page_reply("ai/x", ref)]))
+    wikis.team_runner.sync()
+
+    corrected = _correct(wikis.home_repo / path)
+    llm = FakeChatClient([page_reply("ai/x", ref)])
+    wikis.use_team(author=AUTHOR, rules=PROMOTE, client=llm)
+    details = wikis.team.regenerate(["ai/x"])
+    assert (details["chats_synced"], details["pages_rebuilt"], details["page_failures"]) == (
+        1, 1, [])
+    (user,) = user_messages(llm)
+    assert CORRECTION[1] in user
+    assert _text(wikis.team_repo / path) == set_author(corrected, AUTHOR)
+
+    again = corrected.replace(CORRECTION[1], "Corrected once more.")
+    (wikis.home_repo / path).write_bytes(again.encode("utf-8"))
+    wikis.use_team(author=AUTHOR, rules=PROMOTE, client=FakeChatClient([]))
+    details = wikis.team.relabel()
+    assert (details["chats_synced"], details["relabel_unchanged"], details["page_calls"]) == (
+        1, 1, 0)
+    assert _text(wikis.team_repo / path) == set_author(again, AUTHOR)

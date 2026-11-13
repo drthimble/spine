@@ -8,7 +8,8 @@ the chat files the labels of their enrichment, and `delete` removes a chat's fil
 or as a pull request (spine/wiki/remote.py, spine/wiki/forge.py). With `maintain_pages` false
 the sink writes and commits the chat files only: the pages and the derived files are another
 instance's. Another wiki than the home wiki (§5.5.5, `home`) copies its chat files from the home
-wiki's working copy instead of rendering them, and waits for them there (HomeWikiCurrent).
+wiki's working copy instead of rendering them, waits for them there (HomeWikiCurrent), and at the
+end of every run makes its copies equal to the home wiki's files of the same chat state.
 
 spine.sink does not import this module (spine.enrich imports spine.sink, and this module imports
 spine.wiki, which imports spine.enrich): import it as `spine.sink.wiki`. From spine.enrich it
@@ -28,7 +29,8 @@ from spine.schema import Event
 from spine.wiki.chatfile import (DEFAULT_CHAT_TEMPLATE, ChatFile, FrontMatterError, chat_labels,
                                  chat_paths, find_chat_file, keep_split_labels,
                                  load_chat_template, parse_front_matter, read_front_matter,
-                                 relabel_chats, render_chat_file, rewrite_topics, set_author)
+                                 relabel_chats, render_chat_file, rewrite_topics, scan_chats,
+                                 set_author)
 from spine.wiki.forge import Forge, ForgeError
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, SCHEMA_MD, WIKI_SCHEMA, load_page_template,
                                  template_headings)
@@ -99,8 +101,9 @@ class WikiSink:
 
     `home` is the working copy of the home wiki (§5.5.5); None means this wiki is the home wiki.
     With it, `render_chat` copies the chat file from there instead of rendering it (the chat
-    template is not used). `author` (`with_author`) is set in every chat file this wiki writes;
-    without it, a copy keeps the home file's `author` line as it is."""
+    template is not used), and every finish first makes the copies equal to the home wiki's
+    files (_sync_from_home). `author` (`with_author`) is set in every chat file this wiki
+    writes; without it, a copy keeps the home file's `author` line as it is."""
     requires = frozenset({"summary", "topics"})
 
     def __init__(self, repo: str | Path, *,
@@ -319,13 +322,15 @@ class WikiSink:
         self._counts["new"] += 1
 
     def finish(self) -> dict:
-        """Once per run: check the repo, read its state (a broken topics.toml or mapping.toml
-        raises here, before anything is written), run the page step, write the derived files
-        (each atomically and only when it changes), commit the wiki paths if anything changed,
-        and publish (with a forge). Returns the counts of this run and of the wiki and what
-        publish returned (see _finish). With maintain_pages false it checks the repo, commits and
-        publishes, nothing else (see _commit_chats). The per-run state (chat counts, the date,
-        the topics of labels) starts again after every finish, failed or not."""
+        """Once per run: check the repo, with `home` make the copies equal to the home wiki's
+        files (_sync_from_home), read its state (a broken topics.toml or mapping.toml raises
+        here, before anything but the copies is written), run the page step, write the derived
+        files (each atomically and only when it changes), commit the wiki paths if anything
+        changed, and publish (with a forge). Returns the counts of this run and of the wiki and
+        what publish returned (see _finish). With maintain_pages false it checks the repo, syncs
+        the copies, commits and publishes, nothing else (see _commit_chats). The per-run state
+        (chat counts, the date, the topics of labels) starts again after every finish, failed or
+        not."""
         return self._finish(())
 
     def regenerate(self, topics: Sequence[str] | None) -> dict:
@@ -418,20 +423,23 @@ class WikiSink:
             raise PublishError(f"publish failed: {exc}") from None
 
     def _finish(self, force: Collection[str] | object) -> dict:
-        """The end of a run, with update_pages' `force` (`()`, a list of topic ids, or ALL).
-        Returns the chat counts of the run, the counts of the wiki, the counts of the page step
-        and its LLM calls, `committed` and `page_failures`, every failure as "<topic>: <reason>".
-        Every value is an int or bool but `page_failures`, a list. `pages` counts the pages that
-        exist after the run, `pages_failed` the pages that failed (each once). Then come the
-        values of publish (titled `spine: wiki update`, the commit message as its body; none
-        without a forge or with nothing to publish), or `publish_error`, the message of its
-        WikiRepoError: a failed publish keeps the counts and is retried by the next run. With
-        maintain_pages false the details are the chat counts of the run and `committed`, then
-        publish's (see _commit_chats)."""
+        """The end of a run, with update_pages' `force` (`()`, a list of topic ids, or ALL). With
+        `home` it first syncs the copies (_sync_from_home), before the state is read, so the page
+        step sees them. Returns the chat counts of the run (_chats), the counts of the wiki, the
+        counts of the page step and its LLM calls, `committed` and `page_failures`, every failure
+        as "<topic>: <reason>". Every value is an int or bool but `page_failures`, a list.
+        `pages` counts the pages that exist after the run, `pages_failed` the pages that failed
+        (each once). Then come the values of publish (titled `spine: wiki update`, the commit
+        message as its body; none without a forge or with nothing to publish), or
+        `publish_error`, the message of its WikiRepoError: a failed publish keeps the counts and
+        is retried by the next run. With maintain_pages false the details are the chat counts
+        of the run and `committed`, then publish's (see _commit_chats). The commit message
+        starts `spine: <chats>` (_chats)."""
         try:
             root = check_repo(self.repo)
+            synced = None if self.home is None else self._sync_from_home(root)
             if not self._maintain_pages:
-                return self._commit_chats(root)
+                return self._commit_chats(root, synced)
             today = self._day()
             state = read_state(root, self.rules, today)
             report, state = update_pages(
@@ -443,14 +451,13 @@ class WikiSink:
             model = state.model
             topics = sum(1 for topic in model.topics.values() if topic.status in _PROMOTED)
             candidates = len(model.topics) - topics
-            new, rewritten = self._counts["new"], self._counts["rewritten"]
+            chats, counts = self._chats(synced)
             written = report.new + report.folded + report.rebuilt
-            message = (f"spine: {new} new, {rewritten} rewritten chats; {written} pages "
-                       f"written; {topics} topics, {candidates} candidates")
+            message = (f"spine: {chats}; {written} pages written; {topics} topics, "
+                       f"{candidates} candidates")
             committed = commit_all(root, message)
             tally = report.tally
-            details = {"chats_new": new, "chats_rewritten": rewritten,
-                       "chats_unchanged": self._counts["unchanged"], "chats": len(state.chats),
+            details = {**counts, "chats": len(state.chats),
                        "unreadable": len(state.unreadable), "topics": topics,
                        "candidates": candidates,
                        "pages": sum(1 for status in report.statuses.values() if status.linkable),
@@ -466,17 +473,63 @@ class WikiSink:
         finally:
             self._reset()
 
-    def _commit_chats(self, root: Path) -> dict:
-        """The end of a run with maintain_pages false: commit the wiki paths (commit_all; in
-        effect the chat files of the run, since the pages and derived files come in committed
-        from the maintaining instance) and publish as _finish does. No state is read (no
-        topics.toml, no date), nothing else written, no LLM called."""
-        new, rewritten = self._counts["new"], self._counts["rewritten"]
-        message = f"spine: {new} new, {rewritten} rewritten chats"
-        details = {"chats_new": new, "chats_rewritten": rewritten,
-                   "chats_unchanged": self._counts["unchanged"],
-                   "committed": commit_all(root, message)}
+    def _commit_chats(self, root: Path, synced: int | None) -> dict:
+        """The end of a run with maintain_pages false, after the sync of the copies (`synced`
+        written; None without `home`): commit the wiki paths (commit_all; in effect the chat
+        files of the run, since the pages and derived files come in committed from the
+        maintaining instance) and publish as _finish does. No state is read (no topics.toml, no
+        date), nothing else written, no LLM called."""
+        chats, details = self._chats(synced)
+        message = f"spine: {chats}"
+        details["committed"] = commit_all(root, message)
         return self._published(details, message)
+
+    def _chats(self, synced: int | None) -> tuple[str, dict]:
+        """The chat counts of the run, for the commit message ("<n> new, <n> rewritten chats";
+        with `home` "<n> new, <n> rewritten, <n> synced chats") and as details (`chats_new`,
+        `chats_rewritten`, `chats_unchanged`, and with `home` `chats_synced`, the copies the
+        sync wrote)."""
+        new, rewritten = self._counts["new"], self._counts["rewritten"]
+        details = {"chats_new": new, "chats_rewritten": rewritten,
+                   "chats_unchanged": self._counts["unchanged"]}
+        if synced is None:
+            return f"{new} new, {rewritten} rewritten chats", details
+        details["chats_synced"] = synced
+        return f"{new} new, {rewritten} rewritten, {synced} synced chats", details
+
+    def _sync_from_home(self, root: Path) -> int:
+        """Make this wiki's copies equal to the home wiki's chat files (§5.5.5: "always like the
+        home wiki"); returns the number of files written. For every readable chat file here
+        (scan_chats) whose chat the home wiki has a readable file of (scan_chats of `home`):
+        - another content fingerprint than the home file's: nothing (the chat changed, and
+          delivering it takes the change over; with approval = "manual" after a new approval);
+        - the target is the home file's text with this file's `topics` line (labels belong to
+          each wiki) and the wiki's own `author` line, if it has an author (else the home
+          file's line stays as it is);
+        - an `author` of this file (or none) other than the target's: nothing (another author's
+          file);
+        - else the file is written (write_file) when it differs from the target.
+        An unreadable file on either side is skipped (each wiki's review.md names it). It never
+        creates or removes a file, reads no topics.toml or mapping.toml, and calls no LLM. Files
+        are read as bytes and decoded as UTF-8, so CRLF stays."""
+        home = {chat.chat_id: chat for chat in scan_chats(self.home)[0]}
+        synced = 0
+        for chat in scan_chats(root)[0]:
+            source = home.get(chat.chat_id)
+            if source is None or source.content_fp != chat.content_fp:
+                continue
+            target = rewrite_topics((self.home / source.path).read_bytes().decode("utf-8"),
+                                    chat.labels)
+            if self._author is not None:
+                target = set_author(target, self._author)
+            file = root / chat.path
+            text = file.read_bytes().decode("utf-8")
+            if parse_front_matter(text).get("author") != parse_front_matter(target).get("author"):
+                continue
+            if text != target:
+                write_file(file, target)
+                synced += 1
+        return synced
 
     def _published(self, details: dict, message: str) -> dict:
         """`details` with the values of publish (the commit `message` as its body), or
