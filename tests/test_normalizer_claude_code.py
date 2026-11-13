@@ -169,7 +169,7 @@ def test_messy_followup_user_threads_to_assistant_not_artifact():
 def test_a_write_in_its_own_record_stays_linear():
     # Claude Code writes the assistant's text and its tool call as separate records.
     from spine.ingest import build_events
-    from spine.sink.branches import enumerate_branches
+    from spine.branches import enumerate_branches
     sid = _sid(20)
     recs = [_rec(sid, "u1", None, "Write the spec"),
             _rec(sid, "a1", "u1", [{"type": "text", "text": "Writing it now."}], type_="assistant"),

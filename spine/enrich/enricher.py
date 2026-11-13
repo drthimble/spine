@@ -10,13 +10,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from string import Template
 
+from spine.branches import Branch, enumerate_branches, label_turn
 from spine.enrich.areas import AreaList
 from spine.enrich.llm import ChatClient, Completion
 from spine.enrich.schema import response_format, validate_result
 from spine.enrich.vocabulary import Vocabulary
 from spine.schema import Event
-from spine.sink.branches import Branch, enumerate_branches
-from spine.sink.render import label_turn
 
 # Per call: the answer plus one repair round.
 MAX_ATTEMPTS = 2

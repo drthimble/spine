@@ -7,8 +7,8 @@ import urllib.parse
 import urllib.request
 from dataclasses import replace
 
+from spine.branches import Branch
 from spine.sink.base import SinkDocument
-from spine.sink.branches import Branch
 from spine.sink.render import author_context, render_branch
 
 # Async operations that have not reached a terminal state (completed, failed, cancelled).

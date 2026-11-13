@@ -69,8 +69,8 @@ trivial drift; and an end-to-end growth/fork check by ingesting real export fixt
 ## Adding a Sink (a new memory provider, e.g. Honcho)
 
 A sink writes each conversation branch to a provider — by default as one rendered document per
-branch. The generic engine (`SinkRunner`, `cursor`, `branches`, `render`) is
-**provider-agnostic — you don't touch it.**
+branch. The generic engine (`SinkRunner`, `cursor`, `render`, and the core module
+`spine/branches.py`) is **provider-agnostic — you don't touch it.**
 
 **1. Implement the `Sink` Protocol** (`spine/sink/base.py`) in a new file `spine/sink/<provider>.py`
 (the *only* provider-specific file):
@@ -157,7 +157,7 @@ SINK_BUILDERS = {
                                             author=getattr(args, "author", None)),
     "radar":     lambda args: RadarSink(args.base_url, args.bank, api_key=args.api_key,
                                         timeout=args.timeout),
-    "wiki":      _build_wiki,      # imports spine.sink.wiki inside, to avoid an import cycle
+    "wiki":      _build_wiki,
     "honcho":    lambda args: HonchoSink(args.base_url, ...),
 }
 AUTHOR_PROVIDERS = frozenset({"hindsight", "wiki"})

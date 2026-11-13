@@ -3,11 +3,11 @@ from collections import Counter
 from pathlib import Path
 
 from spine.normalizer.claude_code import ClaudeCodeNormalizer
+from spine.branches import enumerate_branches
 from spine.cli import main
 from spine.ingest import build_events, ingest_path
 from spine.log import EventLog
 from spine.schema import compute_document_id
-from spine.sink.branches import enumerate_branches
 
 FIX = Path(__file__).parent / "fixtures" / "claude_code"
 ING = "2026-06-10T00:00:00+00:00"

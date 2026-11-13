@@ -123,9 +123,9 @@ no request is sent.
    keeps its previous enrichment, which still counts as current; enrich its id again with `--all`.
    `--limit` caps the chats sent to the LLM; the stale chats after it count as `left`.
 3. `Enricher.enrich` (`enrich/enricher.py`) takes the branch with the newest turn and sends the
-   whole chat, its turns labelled as the sink renders them, in one request through the
-   `ChatClient`, with a strict structured-output schema built from the area list. The system
-   message is the prompt file (`[enrich] prompt`, default `enrich/prompts/enrich.md`) with
+   whole chat, its turns labelled by `label_turn`, as the sinks render them, in one request
+   through the `ChatClient`, with a strict structured-output schema built from the area list. The
+   system message is the prompt file (`[enrich] prompt`, default `enrich/prompts/enrich.md`) with
    `$areas`, `$language` and `$topics` (the topic vocabulary, `enrich/vocabulary.py`, narrowed
    to the area list) filled in (`string.Template`); the merge call below uses `merge_prompt`
    (default `enrich/prompts/merge.md`). The part hint and the repair message stay in code. The
@@ -288,8 +288,9 @@ LLM client from `[enrich]` (`_build_llm_client`) — a failing check skips only 
 into the wiki (`sync` and `run` before the runner, `spine wiki regen`/`relabel`, `spine delete`
 before `delete_document`, `spine reject`) calls `pull()` first (`cli._pull_wiki`); a failing
 pull skips the wiki the same way, and stops `delete` and `reject` before they change anything.
-`spine/sink/__init__.py` imports `sink/wiki.py` lazily,
-inside the wiki builder: `wiki/` imports `enrich/`, which imports `sink/`. The working copies
+The modules import without a cycle: `schema.py`, `log.py` and `branches.py` import none of
+`enrich/`, `wiki/` and `sink/`, and `enrich/` and `wiki/` never load `sink/`
+(`tests/test_imports.py`). The working copies
 give the enrichment its topic vocabulary: when `spine enrich` starts, `cli._enrich_setup`
 computes the vocabulary of every wiki sink with `wiki.state.load_vocabulary` (each with its own
 thresholds) and merges them with `enrich.vocabulary.merge_vocabularies` (every topic once, the
@@ -381,6 +382,8 @@ any record of what the bank holds. None of the three writes a run record.
 
 ### Branches & the fork-doc-id
 
+The core module `spine/branches.py` holds `enumerate_branches` and `label_turn` (one turn as the
+transcript shows it, for the sinks and the enrichment alike).
 `enumerate_branches(events)` walks the tree and returns one `Branch` (root→leaf path) per leaf,
 each with a **growth-stable** `fork_doc_id`:
 

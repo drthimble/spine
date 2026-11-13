@@ -5,6 +5,7 @@ from string import Template
 
 import pytest
 
+from spine.branches import enumerate_branches, label_turn
 from spine.enrich.areas import AreaList
 from spine.enrich.enricher import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, MAX_ATTEMPTS,
                                    MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, EnrichError, Enricher,
@@ -15,8 +16,6 @@ from spine.enrich.vocabulary import Vocabulary
 from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.schema import RawEvent, finalize
-from spine.sink.branches import enumerate_branches
-from spine.sink.render import label_turn
 from tests.enrich_helpers import AREAS, valid_result
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"

@@ -1,4 +1,7 @@
-# spine/sink/branches.py
+# spine/branches.py
+"""A chat's branches and its turns as text: the tree of one document_id as root->leaf branches,
+each with a growth-stable `fork_doc_id`, and one turn as the transcript shows it. Read by the
+sinks, by the enrichment (under `ENRICH_VERSION`) and by `spine delete`."""
 from __future__ import annotations
 
 import hashlib
@@ -6,6 +9,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from spine.schema import Event
+
+_LABEL = {"user": "User", "assistant": "Assistant", None: "Note"}
 
 
 @dataclass(frozen=True)
@@ -53,3 +58,9 @@ def enumerate_branches(events: list[Event]) -> list[Branch]:
             fork_doc_id = base_doc_id
         branches.append(Branch(fork_doc_id=fork_doc_id, turns=path))
     return branches
+
+
+def label_turn(event: Event) -> str:
+    """One turn as the transcript shows it: `User: ...`, `Assistant: ...`, or `Note: ...` for a
+    turn without a role. The sinks and the enrichment read the same text."""
+    return f"{_LABEL.get(event.role, 'Note')}: {event.content}"

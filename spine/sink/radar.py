@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import urllib.request
 
-from spine.sink.branches import Branch
+from spine.branches import Branch
 
 
 class RadarSink:

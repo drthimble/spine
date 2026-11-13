@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
+from spine.branches import Branch
 from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.schema import RawEvent, finalize
 from spine.sink import SINK_BUILDERS, radar
-from spine.sink.branches import Branch
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
 

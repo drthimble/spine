@@ -9,11 +9,7 @@ or as a pull request (spine/wiki/remote.py, spine/wiki/forge.py). With `maintain
 the sink writes and commits the chat files only: the pages and the derived files are another
 instance's. Another wiki than the home wiki (§5.5.5, `home`) copies its chat files from the home
 wiki's working copy instead of rendering them, waits for them there (HomeWikiCurrent), and at the
-end of every run makes its copies equal to the home wiki's files of the same chat state.
-
-spine.sink does not import this module (spine.enrich imports spine.sink, and this module imports
-spine.wiki, which imports spine.enrich): import it as `spine.sink.wiki`. From spine.enrich it
-imports submodules only, never `from spine.enrich import ...`."""
+end of every run makes its copies equal to the home wiki's files of the same chat state."""
 from __future__ import annotations
 
 import re

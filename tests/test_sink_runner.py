@@ -633,7 +633,7 @@ class _SelfRenderingSink(FakeSink):
 
 
 def test_sink_with_render_receives_its_own_rendering(tmp_path):
-    from spine.sink.branches import enumerate_branches
+    from spine.branches import enumerate_branches
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_path(FIX_CHATGPT / "forks.json", source="chatgpt", log=log, now=ING)
@@ -672,7 +672,7 @@ class _ChatRenderingSink(_SelfRenderingSink):
 
 
 def test_render_chat_hook_gives_one_item_per_chat(tmp_path):
-    from spine.sink.branches import enumerate_branches
+    from spine.branches import enumerate_branches
     db = tmp_path / "t.db"
     log = EventLog(db)
     for name in (BASE, GROW, FORK):                  # one chat with two branches
@@ -708,7 +708,7 @@ def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypat
     render_branch's SinkDocument, and HindsightSink posts that transcript as one item."""
     import json
     from spine.sink import hindsight
-    from spine.sink.branches import enumerate_branches
+    from spine.branches import enumerate_branches
     from spine.sink.render import render_branch
     posted = []
 
@@ -737,7 +737,7 @@ def test_runner_posts_the_author_context_to_hindsight(tmp_path, monkeypatch):
     author in its context; content, id, timestamp and tags stay render_branch's."""
     import json
     from spine.sink import hindsight
-    from spine.sink.branches import enumerate_branches
+    from spine.branches import enumerate_branches
     from spine.sink.render import author_context, render_branch
     posted = []
 

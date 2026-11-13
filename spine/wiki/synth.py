@@ -33,8 +33,6 @@ _PLACEHOLDERS = frozenset({"language"})
 
 # Per batch: the answer plus one repair round.
 MAX_ATTEMPTS = 2
-# The same text as the enrichment's repair round (spine.enrich.enricher), written out here so the
-# wiki does not import the enricher.
 REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."
 LENGTH_ERROR = "output cut off (finish_reason=length); raise [enrich] max_output_tokens"
 

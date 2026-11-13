@@ -1,0 +1,53 @@
+"""The import graph of spine has no cycle: the core modules import none of the packages, the
+enrichment and the wiki never load the sinks, and every module can be imported first."""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+
+# In one fresh interpreter: for every module of spine, forget all of spine, import that module
+# first, and note the spine modules it loaded (or why it failed).
+_PROBE = """
+import importlib, json, pkgutil, sys
+import spine
+loaded = {}
+def broken(name):          # a package whose walk raised: report it, do not stop
+    loaded[name] = f"{type(sys.exc_info()[1]).__name__}: {sys.exc_info()[1]}"
+names = sorted(m.name for m in pkgutil.walk_packages(spine.__path__, "spine.", onerror=broken))
+for name in names:
+    for key in [k for k in sys.modules if k == "spine" or k.startswith("spine.")]:
+        del sys.modules[key]
+    try:
+        importlib.import_module(name)
+    except Exception as exc:
+        loaded[name] = f"{type(exc).__name__}: {exc}"
+    else:
+        loaded[name] = sorted(k for k in sys.modules if k.startswith("spine."))
+print(json.dumps(loaded))
+"""
+
+
+@pytest.fixture(scope="module")
+def loaded() -> dict:
+    out = subprocess.run([sys.executable, "-c", _PROBE], cwd=ROOT, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def test_every_module_imports_first(loaded):
+    assert {name: why for name, why in loaded.items() if isinstance(why, str)} == {}
+
+
+def test_the_enrichment_and_the_wiki_never_load_the_sinks(loaded):
+    sinks = {name: [m for m in mods if m == "spine.sink" or m.startswith("spine.sink.")]
+             for name, mods in loaded.items()
+             if name.startswith(("spine.enrich", "spine.wiki")) and isinstance(mods, list)}
+    assert {name: mods for name, mods in sinks.items() if mods} == {}
+
+
+def test_branches_is_a_core_module(loaded):
+    assert loaded["spine.branches"] == ["spine.branches", "spine.schema"]

@@ -7,10 +7,10 @@ from argparse import Namespace
 
 import pytest
 
+from spine.branches import Branch
 from spine.schema import RawEvent, finalize
 from spine.sink import SINK_BUILDERS, hindsight
 from spine.sink.base import SinkDocument
-from spine.sink.branches import Branch
 from spine.sink.hindsight import HindsightSink
 from spine.sink.render import author_context, render_branch
 

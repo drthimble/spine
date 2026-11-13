@@ -4,9 +4,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from spine.approvals import ApprovalStore
+from spine.branches import enumerate_branches
 from spine.enrich.store import EnrichStore
 from spine.log import EventLog
-from spine.sink.branches import enumerate_branches
 
 _V1_TRIGGER_MESSAGE = ("this SSOT still has the V1 append-only trigger; "
                        "import it into a fresh V2 database first")

@@ -1,5 +1,5 @@
-# tests/test_sink_branches.py
-from spine.sink.branches import enumerate_branches
+# tests/test_branches.py
+from spine.branches import enumerate_branches, label_turn
 from spine.schema import RawEvent, finalize
 
 ING = "2026-06-06T00:00:00+00:00"
@@ -64,3 +64,16 @@ def test_nested_fork_combines_divergences_into_distinct_ids():
     assert len(suffixed) == 2
     assert all(x.fork_doc_id.startswith(DOC + "#") for x in suffixed)
     assert suffixed[0].fork_doc_id != suffixed[1].fork_doc_id   # distinct divergence sets
+
+
+def test_a_fork_doc_id_is_pinned():
+    evs = _linear("Q1", "A1")
+    fork = _ev("A1-fork", evs[0].id, role="assistant")
+    assert [b.fork_doc_id for b in enumerate_branches(evs + [fork])] == [
+        DOC, "perplexity:abc#b76a51d67bd9f97d"]
+
+
+def test_label_turn_names_the_role():
+    assert label_turn(_ev("Was ist X?", None, "user")) == "User: Was ist X?"
+    assert label_turn(_ev("X ist Y.", None, "assistant")) == "Assistant: X ist Y."
+    assert label_turn(_ev("Anhang", None, None)) == "Note: Anhang"

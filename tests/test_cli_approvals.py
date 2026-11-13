@@ -194,7 +194,7 @@ def test_approvals_all_shows_decided_chats_with_their_status(tmp_path, monkeypat
 
 
 def test_approvals_show_prints_the_author_context(tmp_path, capsys):
-    from spine.sink.branches import enumerate_branches
+    from spine.branches import enumerate_branches
     from spine.sink.render import render_branch
     db, cfg, base_doc, _ = _ssot(tmp_path)      # a real HindsightSink, never contacted
     log = EventLog(db)

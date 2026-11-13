@@ -1338,7 +1338,7 @@ def test_cli_with_author_hands_the_instance_author_to_the_builder(tmp_path, monk
     from spine.log import EventLog
     from spine.sink import SINK_BUILDERS
     from spine.sink.base import FakeSink
-    from spine.sink.branches import enumerate_branches
+    from spine.branches import enumerate_branches
     from spine.sink.render import author_context, render_branch
     team_first = 'author = "Ada Example"\n' + """
 [[sink]]

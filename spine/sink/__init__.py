@@ -1,10 +1,12 @@
 # spine/sink/__init__.py
-from spine.sink.base import FakeSink, Sink, SinkDocument
+from spine.sink.base import SinkDocument
 from spine.sink.cursor import CursorStore
 from spine.sink.hindsight import HindsightSink
 from spine.sink.radar import RadarSink
-from spine.sink.render import render_branch
-from spine.sink.runner import SinkRunner, SyncSummary
+from spine.sink.runner import SinkRunner
+from spine.sink.wiki import WikiSink
+from spine.wiki.plan import PageRules
+from spine.wiki.topics import Rules
 
 
 # WikiSink keyword -> the args attribute the CLI's checks set it from: cli._prepare_wiki_forge
@@ -27,11 +29,7 @@ def _build_wiki(args):
     prompts, the LLM client with its language and token estimate, the progress callback, the
     home wiki's working copy (another wiki copies from it) and the author of a `with_author` wiki
     (_WIKI_PREPARED). Without them the sink's defaults hold: a local home wiki, the shipped files,
-    no enrichment, no LLM client and no author. Imported here, not at the top: spine.sink.wiki
-    imports spine.wiki, which imports spine.enrich, which imports this package."""
-    from spine.sink.wiki import WikiSink
-    from spine.wiki.plan import PageRules
-    from spine.wiki.topics import Rules
+    no enrichment, no LLM client and no author."""
     prepared = {keyword: getattr(args, attr) for keyword, attr in _WIKI_PREPARED.items()
                 if getattr(args, attr, None) is not None}
     return WikiSink(args.repo,
@@ -55,6 +53,4 @@ SINK_BUILDERS = {
 # the CLI refuses `with_author` on any other provider rather than send the documents nameless.
 AUTHOR_PROVIDERS = frozenset({"hindsight", "wiki"})
 
-__all__ = ["Sink", "SinkDocument", "FakeSink", "CursorStore", "SinkRunner",
-           "SyncSummary", "HindsightSink", "RadarSink", "render_branch", "SINK_BUILDERS",
-           "AUTHOR_PROVIDERS"]
+__all__ = ["AUTHOR_PROVIDERS", "SINK_BUILDERS", "CursorStore", "SinkDocument", "SinkRunner"]

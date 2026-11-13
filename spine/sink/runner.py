@@ -6,9 +6,9 @@ from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
 from spine.approvals import ApprovalGate
+from spine.branches import enumerate_branches
 from spine.log import EventLog
 from spine.sink.base import Sink
-from spine.sink.branches import enumerate_branches
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import Precondition
 from spine.sink.render import render_branch

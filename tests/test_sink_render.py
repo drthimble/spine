@@ -2,11 +2,11 @@
 from dataclasses import replace
 from pathlib import Path
 
+from spine.branches import Branch, enumerate_branches
 from spine.ingest import ingest_path
 from spine.log import EventLog
-from spine.sink.branches import Branch, enumerate_branches
 from spine.sink.hindsight import HindsightSink
-from spine.sink.render import author_context, label_turn, render_branch
+from spine.sink.render import author_context, render_branch
 from spine.schema import RawEvent, finalize
 
 ING = "2026-06-06T00:00:00+00:00"
@@ -29,17 +29,11 @@ def test_render_produces_role_labeled_transcript():
     assert item.timestamp == a.ts
 
 
-def test_label_turn_names_the_role():
-    assert label_turn(_ev("Was ist X?", None, "user")) == "User: Was ist X?"
-    assert label_turn(_ev("X ist Y.", None, "assistant")) == "Assistant: X ist Y."
-    assert label_turn(_ev("Anhang", None, None)) == "Note: Anhang"
-
-
 # --- tags flow through render and are attached to the SinkDocument ---
 
 def test_render_branch_attaches_tags():
     from spine.sink.render import render_branch
-    from spine.sink.branches import enumerate_branches
+    from spine.branches import enumerate_branches
     from spine.schema import finalize, RawEvent
     e = finalize(RawEvent(source="s", document_id="s:x", role="user", content="hi",
                           ts="2026-01-01T00:00:00+00:00", ts_source="original",
