@@ -609,13 +609,15 @@ provider = "wiki"
 repo = "wiki"
 """
 
-# The home wiki `wiki` and a team wiki `team`, each in the repo of its name next to spine.toml.
-_TWO_WIKIS = _WIKI + 'home = true\n' + """
+_TEAM = """
 [[sink]]
 name = "team"
 provider = "wiki"
 repo = "team"
 """
+
+# The home wiki `wiki` and a team wiki `team`, each in the repo of its name next to spine.toml.
+_TWO_WIKIS = _WIKI + 'home = true\n' + _TEAM
 
 
 def _system_messages(client) -> list[str]:
@@ -699,35 +701,112 @@ def test_enrich_gets_the_vocabulary_of_every_wiki(tmp_path, monkeypatch):
 
 
 @_needs_git
-def test_enrich_stops_on_an_unreadable_second_wiki(tmp_path, monkeypatch, capsys):
-    """Every wiki's vocabulary is read before anything else: a second wiki that cannot be read (a
-    missing repo, a broken topics.toml) stops `spine enrich` and `--enrich` with rc 2 and names
-    its sink, though the first reads fine; nothing is read in or sent to the LLM."""
+@pytest.mark.parametrize("broken", ["no repo", "missing repo", "invalid topics"])
+def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkeypatch, capsys,
+                                                                 broken):
+    """A side wiki whose vocabulary cannot be read (no repo, a missing repo, an invalid
+    topics.toml: say a colleague's typo in a shared wiki) does not stop the enrichment: a WARNING
+    names its sink and the reason, the vocabulary of the home wiki still reaches $topics, the
+    side wiki's does not, and the command goes on (`run --enrich` reads in, enriches and syncs
+    the home wiki) and ends with rc 2. The run log keeps the warning."""
     from tests.wiki_helpers import init_repo
-    init_repo(tmp_path / "wiki")
+    home = init_repo(tmp_path / "wiki")
+    (home / "_meta").mkdir()
+    (home / "_meta" / "topics.toml").write_text(
+        '[topics."ai/topic-layer"]\naliases = ["ai/topics"]\n', encoding="utf-8")
+    wikis = _TWO_WIKIS
+    if broken == "no repo":
+        wikis = wikis.replace('repo = "team"\n', "")
+        reason = "provider 'wiki' needs repo (set it in [[sink]])"
+    elif broken == "missing repo":
+        reason = f"wiki repo {tmp_path / 'team'} does not exist (git init or clone it first)"
+    else:
+        team = init_repo(tmp_path / "team")
+        (team / "_meta").mkdir()
+        topics = team / "_meta" / "topics.toml"
+        topics.write_text('[topics."ai/team-only"]\nalias = ["ai/x"]\n', encoding="utf-8")
+        reason = (f"the wiki's topics are invalid: {topics}: [topics.'ai/team-only'] unknown "
+                  f"key(s): alias; valid: aliases, see_also")
     knowledge = tmp_path / "ppx"
     knowledge.mkdir()
     shutil.copy(BASE, knowledge)
     db = tmp_path / "t.db"
     cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
-                            f'format = "perplexity"\n' + _TWO_WIKIS)
-    client = _client(monkeypatch, [AI] * 6)
-    missing = (f"sink 'team': wiki repo {tmp_path / 'team'} does not exist "
-               f"(git init or clone it first)")
-    for argv in (["enrich"], ["run", "--enrich"], ["ingest", "--enrich"]):
-        assert main([*argv, "--config", str(cfg)]) == 2
-        assert capsys.readouterr().out.splitlines() == [f"{argv[0]}: {missing}"]
-        assert _last_run(db).details == {"error": f"{argv[0]}: {missing}"}
+                            f'format = "perplexity"\n' + wikis)
 
-    repo = init_repo(tmp_path / "team")
-    (repo / "_meta").mkdir()
-    topics = repo / "_meta" / "topics.toml"
-    topics.write_text('[topics."ai/a"]\nalias = ["ai/x"]\n', encoding="utf-8")
-    invalid = (f"sink 'team': the wiki's topics are invalid: {topics}: "
-               f"[topics.'ai/a'] unknown key(s): alias; valid: aliases, see_also")
-    for argv in (["enrich"], ["run", "--enrich"], ["ingest", "--enrich"]):
-        assert main([*argv, "--config", str(cfg)]) == 2
-        assert capsys.readouterr().out.splitlines() == [f"{argv[0]}: {invalid}"]
+    def warning(cmd: str) -> str:
+        return f"{cmd}: sink 'team': {reason}; enriching without its topics"
+
+    client = _client(monkeypatch, [AI])
+    assert main(["run", "--enrich", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == f"WARNING: {warning('run')}"
+    assert out.count(f"WARNING: {warning('run')}") == 1
+    (system,) = _system_messages(client)                    # enriched all the same
+    assert f"{_KNOWN}- ai/topic-layer (also: ai/topics)\n{_REUSE}" in system
+    assert "ai/team-only" not in system
+    (doc,) = _stored(db)
+    assert _known(db, doc) == [("ai/topic-layer", True), ("ai/hindsight", False)]
+    (chat_file,) = home.glob("chats/*/perplexity-*.md")      # read in, enriched and synced
+    r = _last_run(db)
+    assert (r.command, r.rc) == ("run", 2)
+    assert list(r.details) == ["warnings", "ingest", "enrich", "sinks"]
+    assert r.details["warnings"] == [warning("run")]
+    assert (r.details["ingest"]["n_new"], r.details["enrich"]["n_enriched"]) == (4, 1)
+    assert r.details["sinks"]["wiki"]["n_items"] == 1
+
+    client = _client(monkeypatch, [AI])
+    assert main(["enrich", "--all", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == f"WARNING: {warning('enrich')}"
+    assert out[-1] == _summary(total=1, enriched=1, input_tokens=100, output_tokens=10)
+    (system,) = _system_messages(client)
+    assert f"{_KNOWN}- ai/topic-layer (also: ai/topics)\n{_REUSE}" in system
+    assert "ai/team-only" not in system
+    r = _last_run(db)
+    assert (r.command, r.rc, list(r.details)) == ("enrich", 2, ["warnings", "enrich"])
+    assert r.details["warnings"] == [warning("enrich")]
+
+    # Nothing new to read in, nothing stale: the warning alone makes it rc 2.
+    assert main(["ingest", "--enrich", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == f"WARNING: {warning('ingest')}"
+    assert out[-1] == _summary(total=1, skipped=1)
+    assert _last_run(db).details["warnings"] == [warning("ingest")]
+
+
+@_needs_git
+def test_an_unreadable_home_wiki_still_stops_before_anything(tmp_path, monkeypatch, capsys):
+    """The home wiki's vocabulary is a must: when it cannot be read (no repo, a missing repo, an
+    invalid topics.toml), `spine enrich` and `--enrich` stop with rc 2 and name it, though the
+    side wiki (declared first here) reads fine; nothing is read in or sent to the LLM."""
+    from tests.wiki_helpers import init_repo
+    init_repo(tmp_path / "team")
+    knowledge = tmp_path / "ppx"
+    knowledge.mkdir()
+    shutil.copy(BASE, knowledge)
+    db = tmp_path / "t.db"
+    head = f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\nformat = "perplexity"\n'
+    side_first = _TEAM + _WIKI + "home = true\n"
+    client = _client(monkeypatch, [AI] * 9)
+    topics = tmp_path / "wiki" / "_meta" / "topics.toml"
+    cases = [
+        (side_first.replace('repo = "wiki"\n', ""),
+         "provider 'wiki' needs repo (set it in [[sink]])"),
+        (side_first, f"wiki repo {tmp_path / 'wiki'} does not exist (git init or clone it first)"),
+        (side_first, f"the wiki's topics are invalid: {topics}: [topics.'ai/a'] unknown key(s): "
+                     f"alias; valid: aliases, see_also")]
+    for wikis, reason in cases:
+        if reason.startswith("the wiki's topics"):
+            init_repo(tmp_path / "wiki")
+            topics.parent.mkdir()
+            topics.write_text('[topics."ai/a"]\nalias = ["ai/x"]\n', encoding="utf-8")
+        cfg = _config(tmp_path, head + wikis)
+        for argv in (["enrich"], ["run", "--enrich"], ["ingest", "--enrich"]):
+            assert main([*argv, "--config", str(cfg)]) == 2
+            error = f"{argv[0]}: sink 'wiki': {reason}"
+            assert capsys.readouterr().out.splitlines() == [error]
+            assert _last_run(db).details == {"error": error}
     assert client.calls == []
     assert _n_events(db) == 0 and _stored(db) == {}
 

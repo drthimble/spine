@@ -68,7 +68,10 @@ failed (they wait there) and then ends with rc 2. `spine enrich` checks `[enrich
 the area list, both prompt files, the vocabulary of every wiki sink (its repo and `topics.toml`),
 `--since`, `--limit` and every id before the first LLM call; `--enrich` checks the first five
 before anything is read in. A problem is a message and rc 2,
-and nothing is enriched (or read in). `enrich` writes a run record like `ingest` and `sync`: the
+and nothing is enriched (or read in). The one exception is a wiki other than the home wiki whose
+vocabulary cannot be read: a `WARNING` names it, its vocabulary is left out, everything else goes
+on, and the command ends with rc 2 (see
+[The vocabulary for the enrichment](wiki.md#the-vocabulary-for-the-enrichment)). `enrich` writes a run record like `ingest` and `sync`: the
 counts, the tokens and the failed chats. `import --enrich` enriches as well, but `import` is not
 a recorded command and writes no run record.
 

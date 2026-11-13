@@ -14,8 +14,8 @@ from spine.config import (PAGE_RULE_KEYS, WIKI_FORGE_KEYS, WIKI_PATH_KEYS, Confi
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
                           MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, AreaList, AreaListError,
-                          ChatClient, EnrichRunner, EnrichStore, Enricher, PromptError, load_areas,
-                          load_prompt, merge_vocabularies)
+                          ChatClient, EnrichRunner, EnrichStore, Enricher, PromptError, Vocabulary,
+                          load_areas, load_prompt, merge_vocabularies)
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
 from spine.log import EventLog, document_title
@@ -41,7 +41,8 @@ DEFAULT_CONFIG = "spine.toml"
 
 # Commands that write one run record each. `main` records it, so `run` (which calls sync
 # internally) still yields exactly one entry; the commands put their counts into
-# args._run_details, one key per stage that ran ("ingest", "enrich", "sinks", "delete", "wiki").
+# args._run_details, one key per stage that ran ("ingest", "enrich", "sinks", "delete", "wiki"),
+# and _error and _warn the run's "error" and "warnings".
 _RECORDED_COMMANDS = ("ingest", "sync", "run", "enrich", "delete", "wiki")
 _INGEST_COUNTS = ("n_files", "n_new", "n_duplicate", "n_skipped", "n_rejected", "n_deleted")
 _ENRICH_COUNTS = ("n_total", "n_enriched", "n_skipped", "n_failed", "n_left", "n_split",
@@ -53,6 +54,17 @@ def _error(args, message: str) -> int:
     print(message)
     args._run_details["error"] = message
     return 2
+
+
+def _warn(args, warnings: list[str]) -> int:
+    """Print each warning of a command that goes on (`WARNING: <warning>`) and keep them as the
+    run's `warnings` for the run log; returns the rc the command ends with at least: 2 if there
+    is a warning, else 0."""
+    for warning in warnings:
+        print(f"WARNING: {warning}")
+    if warnings:
+        args._run_details.setdefault("warnings", []).extend(warnings)
+    return 2 if warnings else 0
 
 
 def _resolve_config(args) -> Config | None:
@@ -153,14 +165,14 @@ def _record_ingest(args, total: IngestSummary) -> None:
 
 
 def _cmd_ingest(args) -> int:
-    enricher, rc = _intake_enricher(args)
+    enricher, warned, rc = _intake_enricher(args)
     if rc is not None:
         return rc
     log = EventLog(_resolve_db(args))
     rc = _ingest_entries(args, log)
     log.close()
     if rc == 0 and enricher is not None:
-        return _run_enrichment(args, enricher)
+        return max(warned, _run_enrichment(args, enricher))
     return rc
 
 
@@ -173,7 +185,7 @@ def _cmd_export(args) -> int:
 
 
 def _cmd_import(args) -> int:
-    enricher, rc = _intake_enricher(args)
+    enricher, warned, rc = _intake_enricher(args)
     if rc is not None:
         return rc
     log = EventLog(_resolve_db(args))
@@ -186,7 +198,7 @@ def _cmd_import(args) -> int:
     log.close()
     print(f"imported events={n_events} deleted={n_deleted} -> {_resolve_db(args)}")
     if enricher is not None:
-        return _run_enrichment(args, enricher)
+        return max(warned, _run_enrichment(args, enricher))
     return 0
 
 
@@ -361,8 +373,11 @@ def _resolve_one_sink(args, sink: SinkConfig, flags: dict, cmd: str = "sync") ->
     return None
 
 
+_NEEDS_REPO = "provider 'wiki' needs repo (set it in [[sink]])"
+
+
 def _wiki_needs_repo(cmd: str, name: str) -> str:
-    return f"{cmd}: sink {name!r}: provider 'wiki' needs repo (set it in [[sink]])"
+    return f"{cmd}: sink {name!r}: {_NEEDS_REPO}"
 
 
 def _prepare_wiki_forge(args) -> str | None:
@@ -1036,7 +1051,7 @@ def _cmd_docs(args) -> int:
 def _cmd_run(args) -> int:
     args.path = None          # run always ingests every [[knowledge]] entry
     args.source = None
-    enricher, rc = _intake_enricher(args)
+    enricher, warned, rc = _intake_enricher(args)
     if rc is not None:
         return rc
     db = _resolve_db(args)
@@ -1052,7 +1067,7 @@ def _cmd_run(args) -> int:
         enrich_rc = _run_enrichment(args, enricher)
     print("--- sync ---")     # visual break between the ingest and sync phases
     sync_rc = _cmd_sync(args)  # re-opens the db; resolves + validates sink args itself
-    return max(sync_rc, enrich_rc)
+    return max(sync_rc, enrich_rc, warned)
 
 
 def _area_list(args) -> tuple[AreaList | None, str | None]:
@@ -1121,24 +1136,25 @@ def _build_llm_client(cfg: EnrichConfig) -> ChatClient:
     return LLM_PROVIDERS[cfg.provider](cfg)
 
 
-def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None]:
-    """The Enricher for `[enrich]`, or the error message (not yet printed; `cmd` starts it): no
-    [enrich] (the non-LLM mode), an unknown provider, an area list or a prompt file (configured
-    or shipped) that cannot be read or is invalid, or a wiki whose vocabulary cannot be read
-    (the first such, named by its sink). The vocabulary comes from the working copy of every
-    wiki [[sink]] (in the order of spine.toml), each as its last run left it, merged; without a
-    wiki there is none. Sends nothing, so it runs before anything is read in or sent to the
-    LLM."""
+def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str]]:
+    """The Enricher for `[enrich]` and its warnings, or the error message (none of them printed
+    yet; `cmd` starts each): no [enrich] (the non-LLM mode), an unknown provider, an area list or
+    a prompt file (configured or shipped) that cannot be read or is invalid, or a home wiki whose
+    vocabulary cannot be read. The vocabulary comes from the working copy of every wiki [[sink]]
+    (in the order of spine.toml), each as its last run left it, merged; without a wiki there is
+    none. A side wiki whose vocabulary cannot be read is left out with a warning naming its sink
+    (§5.5.5): a colleague's typo in a shared wiki must not stop every instance, and the sync
+    pulls the fix. Sends nothing, so it runs before anything is read in or sent to the LLM."""
     cfg = getattr(args, "_config", None)
     enrich = cfg.enrich if cfg is not None else None
     if enrich is None:
-        return None, f"{cmd}: no [enrich] in spine.toml (non-LLM mode)"
+        return None, f"{cmd}: no [enrich] in spine.toml (non-LLM mode)", []
     if enrich.provider not in LLM_PROVIDERS:
         return None, (f"{cmd}: unknown LLM provider {enrich.provider!r}; "
-                      f"valid: {', '.join(sorted(LLM_PROVIDERS))}")
+                      f"valid: {', '.join(sorted(LLM_PROVIDERS))}"), []
     area_list, area_error = _area_list(args)
     if area_error is not None:
-        return None, f"{cmd}: {area_error}"
+        return None, f"{cmd}: {area_error}", []
     prompts = []
     for path, required in ((enrich.prompt or str(DEFAULT_PROMPT), PROMPT_REQUIRED),
                            (enrich.merge_prompt or str(DEFAULT_MERGE_PROMPT),
@@ -1146,36 +1162,53 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None]:
         try:
             prompts.append(load_prompt(path, required=required))
         except (OSError, UnicodeDecodeError) as exc:
-            return None, f"{cmd}: the [enrich] prompt {path!r} cannot be read ({_reason(exc)})"
+            return None, (f"{cmd}: the [enrich] prompt {path!r} cannot be read "
+                          f"({_reason(exc)})"), []
         except PromptError as exc:
-            return None, f"{cmd}: the [enrich] prompt is invalid: {exc}"
+            return None, f"{cmd}: the [enrich] prompt is invalid: {exc}", []
     prompt, merge_prompt = prompts
-    vocabularies = []
+    home = home_wiki(cfg)
+    vocabularies, warnings = [], []
     for wiki in (s for s in cfg.sinks.values() if s.provider == "wiki"):
-        if wiki.repo is None:
-            return None, _wiki_needs_repo(cmd, wiki.name)
-        try:
-            vocabularies.append(load_vocabulary(wiki.repo, Rules(**wiki.wiki_rules)))
-        except WikiRepoError as exc:
-            return None, f"{cmd}: sink {wiki.name!r}: {exc}"
-        except TopicsFileError as exc:
-            return None, f"{cmd}: sink {wiki.name!r}: the wiki's topics are invalid: {exc}"
+        vocabulary, reason = _wiki_vocabulary(wiki)
+        if reason is None:
+            vocabularies.append(vocabulary)
+        elif wiki is home:
+            return None, f"{cmd}: sink {wiki.name!r}: {reason}", []
+        else:
+            warnings.append(f"{cmd}: sink {wiki.name!r}: {reason}; enriching without its topics")
     return Enricher(_build_llm_client(enrich), area_list, language=enrich.language,
                     max_input_tokens=enrich.max_input_tokens,
                     chars_per_token=enrich.chars_per_token, prompt=prompt,
                     merge_prompt=merge_prompt,
-                    vocabulary=merge_vocabularies(vocabularies)), None
+                    vocabulary=merge_vocabularies(vocabularies)), None, warnings
 
 
-def _intake_enricher(args) -> tuple[Enricher | None, int | None]:
-    """--enrich on ingest/import/run: (enricher, None), checked before anything is read in;
-    (None, None) without the flag; (None, 2) once the error is printed and recorded."""
+def _wiki_vocabulary(wiki: SinkConfig) -> tuple[Vocabulary | None, str | None]:
+    """The vocabulary of a wiki sink's working copy, or why it cannot be read: no repo, a repo
+    that is missing or not the top of a work tree, a topics.toml or mapping.toml that is invalid
+    or cannot be read."""
+    if wiki.repo is None:
+        return None, _NEEDS_REPO
+    try:
+        return load_vocabulary(wiki.repo, Rules(**wiki.wiki_rules)), None
+    except WikiRepoError as exc:
+        return None, str(exc)
+    except TopicsFileError as exc:
+        return None, f"the wiki's topics are invalid: {exc}"
+
+
+def _intake_enricher(args) -> tuple[Enricher | None, int, int | None]:
+    """--enrich on ingest/import/run, checked before anything is read in: (enricher, warned,
+    None), `warned` being _warn's rc once the warnings are printed and recorded (2 when a side
+    wiki's vocabulary is left out: the command goes on and ends with rc 2); (None, 0, None)
+    without the flag; (None, 0, 2) once the error is printed and recorded."""
     if not args.enrich:
-        return None, None
-    enricher, error = _enrich_setup(args, args.cmd)
+        return None, 0, None
+    enricher, error, warnings = _enrich_setup(args, args.cmd)
     if error is not None:
-        return None, _error(args, error)
-    return enricher, None
+        return None, 0, _error(args, error)
+    return enricher, _warn(args, warnings), None
 
 
 def _enrich_progress(i: int, n: int, document_id: str, status: str, detail: str) -> None:
@@ -1211,10 +1244,12 @@ def _run_enrichment(args, enricher: Enricher, *, force: bool = False,
 
 def _cmd_enrich(args) -> int:
     """Everything is checked before the first LLM call: a problem prints its message(s), rc 2,
-    and nothing is enriched. --all re-enriches every candidate (within the ids and --since)."""
-    enricher, error = _enrich_setup(args, "enrich")
+    and nothing is enriched; a side wiki whose vocabulary cannot be read only warns, and the
+    command ends with rc 2. --all re-enriches every candidate (within the ids and --since)."""
+    enricher, error, warnings = _enrich_setup(args, "enrich")
     if error is not None:
         return _error(args, error)
+    warned = _warn(args, warnings)
     since = None
     if args.since is not None:
         try:
@@ -1229,8 +1264,8 @@ def _cmd_enrich(args) -> int:
         errors = [e for e in (_chat_error("enrich", d, log) for d in ids) if e is not None]
     if errors:
         return _error(args, "\n".join(errors))
-    return _run_enrichment(args, enricher, force=args.all, document_ids=ids, since=since,
-                           limit=args.limit)
+    return max(warned, _run_enrichment(args, enricher, force=args.all, document_ids=ids,
+                                       since=since, limit=args.limit))
 
 
 def _cmd_stats(args) -> int:

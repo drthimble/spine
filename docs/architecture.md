@@ -267,8 +267,8 @@ inside the wiki builder: `wiki/` imports `enrich/`, which imports `sink/`. The w
 give the enrichment its topic vocabulary: when `spine enrich` starts, `cli._enrich_setup`
 computes the vocabulary of every wiki sink with `wiki.state.load_vocabulary` (each with its own
 thresholds) and merges them with `enrich.vocabulary.merge_vocabularies` (every topic once, the
-aliases joined); a wiki that cannot be read stops it, naming the sink (`enrich/` knows no wiki
-repo).
+aliases joined); a home wiki that cannot be read stops it, naming the sink, another wiki only
+loses its vocabulary, with a warning and rc 2 (`enrich/` knows no wiki repo).
 
 ### Preconditions & the non-LLM mode
 
@@ -391,7 +391,9 @@ a sink that could not be resolved, or whose preconditions cannot be met, gets on
 without `--yes` records `{"document_id", "preview": true}`), `wiki` (the action `regen` or
 `relabel`, the sink, and the `finish` dict or the `finish_error`). A command that stops early
 (bad flags or sink config, strict abort, unknown chat, no `[enrich]`) records the message the CLI
-printed as a top-level `error`; one that raises records `"<ExceptionType>: <message>"` and rc 1. `cli.main`
+printed as a top-level `error`; one that goes on after a warning (another wiki than the home wiki
+whose vocabulary cannot be read) records the warnings it printed as a top-level `warnings` list
+and ends with rc 2; one that raises records `"<ExceptionType>: <message>"` and rc 1. `cli.main`
 writes the row around the command, so `run` (which syncs internally) is one entry; a row without
 an end is a run still going on or one that was killed. A config error is not recorded (the DB
 path may come from the config). `spine stats` prints the last run, a delete preview (rc 2 by

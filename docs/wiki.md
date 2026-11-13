@@ -203,8 +203,10 @@ at two topics (or one that is another topic's id), two tables with the same id, 
 with an alias anywhere above it is invalid: the wiki run ends with
 `FINISH FAILED: <file>: <reason>`, and `spine enrich` stops with
 `enrich: sink '<name>': the wiki's topics are invalid: <file>: <reason>`, rc 2, before anything
-is sent to the LLM. The same holds for a `topics.toml` or `mapping.toml` that cannot be read (a
-missing permission, a directory of that name): `<file>: cannot be read (<reason>)`.
+is sent to the LLM (in another wiki than the home wiki it only warns and leaves out that wiki's
+vocabulary, see [The vocabulary for the enrichment](#the-vocabulary-for-the-enrichment)). The
+same holds for a `topics.toml` or `mapping.toml` that cannot be read (a missing permission, a
+directory of that name): `<file>: cannot be read (<reason>)`.
 
 ### Generated: `mapping.toml`, `README.md` and the year lists
 
@@ -468,12 +470,17 @@ runs wrote is what the next `spine enrich` sees; an edit to a `topics.toml` coun
 `spine run --enrich` enriches before its sync pulls. Without a wiki sink there is no vocabulary
 (`(none yet)`).
 
-Any wiki sink without `repo`, a repo that is missing or not the top of a git work tree, an
+A home wiki without `repo`, with a repo that is missing or not the top of a git work tree, an
 invalid `topics.toml`, or a broken `_meta/mapping.toml` (which stops that wiki's `finish` too)
-stops `spine enrich` with rc 2 before the first LLM call, the message naming the sink
-(`enrich: sink 'team-ada': …`): a wiki that cannot be read stops the enrichment for every wiki.
-A grown vocabulary makes no enrichment stale: `spine enrich --all` re-enriches, but the chat
-files of unchanged chats keep their labels until `spine wiki relabel`.
+stops `spine enrich` and `--enrich` with rc 2 before anything is read in or sent to the LLM, the
+message naming the sink (`enrich: sink 'wiki': …`). Another wiki that cannot be read for one of
+these reasons — say a colleague's typo in the shared wiki's `topics.toml` — only loses its
+vocabulary: ``WARNING: enrich: sink 'team-ada': <reason>; enriching without its topics``, the
+enrichment goes on with the vocabularies of the other wikis, reading in and the sync go on too,
+and the command ends with rc 2 (the run log keeps the warning under `warnings`). Its sync pulls
+the fix, so the next run is whole again. A grown vocabulary makes no enrichment stale:
+`spine enrich --all` re-enriches, but the chat files of unchanged chats keep their labels until
+`spine wiki relabel`.
 
 ## Your own chat template
 
