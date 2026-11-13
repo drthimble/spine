@@ -111,10 +111,11 @@ whole id (`claude-chat-2a216988.md`, `claude-chat-2a2169880519.md`,
 names, in this order, so a chat keeps the longer name it got even after the other file is gone.
 Its front matter, written by spine as one `key: <JSON>` line per key (valid YAML), holds `type`,
 `chat_id`, `source`, `title`, `chat_date`, `content_fingerprint`, `areas`, `topics` (the raw
-labels of the enrichment, the primary ones first) and, in a wiki with `with_author = true`,
-`author` (the top-level `author` of `spine.toml`; a string, else the file cannot be read); the
-body is the chat template filled in. In another wiki than the home wiki, a chat file is a copy
-of the home wiki's (see [Several wikis](#several-wikis)). If
+labels of the enrichment, the primary ones first) and `author`: in a wiki with
+`with_author = true` the top-level `author` of `spine.toml`, in a copy without it the home wiki's
+line, if that has one (a string, else the file cannot be read); the body is the chat template
+filled in. In another wiki than the home wiki, a chat file is a copy of the home wiki's (see
+[Several wikis](#several-wikis)). If
 the front matter under one of the names cannot be read, or other chats hold all three names, the
 chat fails loudly (`FAILED <document_id>: <path> …`, rc 2), nothing is overwritten, and the next
 sync tries it again. A file whose front matter you broke is listed under "Unreadable chat files"
@@ -834,7 +835,8 @@ The rules, the same for every other wiki:
     someone else's. So when another wiki turns `with_author` on, or changes the name it sets
     (the top-level `author`), its old copies count as someone else's and follow no correction
     until their chat grows.
-  - A file that cannot be read, on either side, is skipped; each wiki's `review.md` lists it.
+  - A file that cannot be read, on either side, is skipped; each wiki's `review.md` lists it, if
+    that wiki maintains pages.
 - **Order.** `spine sync` and `spine run` run the home wiki before every other sink, whatever the
   order in `spine.toml`; the rest keeps that order. So the other wikis find this run's chat
   files. `spine sync --sink team-ada` alone neither runs nor pulls the home wiki: it reads the
@@ -853,7 +855,7 @@ state): run `spine sync` with the home wiki first.`` Running the home wiki first
 has not seen the chat as it is now. It does not help when
 
 - the home wiki's file of the chat cannot be read: fix it (the home wiki's `review.md` lists it
-  under "Unreadable chat files");
+  under "Unreadable chat files", if the home wiki maintains pages);
 - the home wiki has `approval = "manual"` and the chat is not approved for it, or changed since:
   approve it there first (`spine approve <id> --sink wiki`);
 - the home wiki's pull failed (a conflict): resolve it by hand (see
@@ -901,8 +903,8 @@ maintain_pages = false
   other writes and publishes its chat files only, and the maintaining instance folds them into
   the pages on its next run.
 - **Their own token**, of their own account on the forge.
-- **Their own `author`**, with `with_author = true`: every chat file says whose it is, and your
-  runs leave their files alone.
+- **Their own `author`**, with `with_author = true`: every chat file says whose it is, and the
+  sync at the end of your runs leaves their files alone.
 - **A sink name of their own.** The name names the branch `spine/<name>` that `mode = "pr_only"`
   and the fallback push to with `--force`: two instances under the same name would overwrite each
   other's pull request. A name with their own name in it (`team-bob`) keeps them apart. Spine

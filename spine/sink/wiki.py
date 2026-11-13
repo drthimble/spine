@@ -535,7 +535,8 @@ class WikiSink:
         - an `author` of this file (or none) other than the target's: nothing (another author's
           file);
         - else the file is written (write_file) when it differs from the target.
-        An unreadable file on either side is skipped (each wiki's review.md names it). It never
+        An unreadable file on either side is skipped (each wiki's review.md names it, if that
+        wiki maintains pages). It never
         creates or removes a file, reads no topics.toml or mapping.toml, and calls no LLM. Files
         are read as bytes and decoded as UTF-8, so CRLF stays."""
         home = {chat.chat_id: chat for chat in scan_chats(self.home)[0]}

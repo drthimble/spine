@@ -37,10 +37,10 @@ correction reaches the topic pages the next time they are rebuilt, at once with
 `spine wiki regen <topic>`. spine also rewrites the `topics` line when it splits a page into
 subpages or relabels a chat.
 
-spine can write a wiki besides its user's own wiki, and then copies the chat files from the own
-wiki. In a wiki written that way, a file of an author (named by `author`) is the copy of the
-author's file in their own wiki: correct it there. The author's next run makes the copy equal to
-their file again and overwrites changes made to it here, all but the `topics` line.
+A chat file with an `author` is that author's own file, or, when the author also keeps a wiki of
+their own, the copy of their file there. Correct a copy in the author's own wiki: the author's
+next run makes the copy equal to their file again and overwrites changes made to it here, all
+but the `topics` line.
 
 ## Topic pages
 
