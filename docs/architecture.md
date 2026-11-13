@@ -79,14 +79,19 @@ id, source, document_id, prev_id, role, content, ts, ts_source, ingested_at, met
 4. `EventLog.append` uses `INSERT OR IGNORE` on the unique `id`.
 
 **A broken file is rejected, not fatal.** A file that cannot be read or parsed — any exception
-from reading it, `detect`, `parse` or `build_events` — is rejected: `REJECTED <path>: <reason>`
+from reading it, `detect`, `parse` or `build_events` — is rejected: `REJECTED <file>: <reason>`
 (a `NormalizationError`'s text, else `<ExceptionType>: <message>`), nothing of it reaches the
-SSOT, and the other files and `[[knowledge]]` entries go on. `ingest` and `run` then finish their
-other steps (`--enrich`, the sync) and end with rc 2, so cron notices; `--strict` stops at the
-first rejection instead (`strict abort [<source> <path>]: <reason>`). `--error-log FILE` also
-appends each rejection to FILE (`<path>\t<reason>`); one that cannot be written stops the command
-like a strict abort. In a directory scan, a file the normalizer does not recognize is skipped
-(`n_skipped`), not rejected. An error of the database while appending is not caught.
+SSOT, and the other files and `[[knowledge]]` entries go on. A folder that cannot be listed is
+rejected the same way, with the reason `cannot read <folder>: <OSError>`; an empty folder is no
+rejection. `ingest` and `run` then finish their other steps (`--enrich`, the sync) and end with
+rc 2, so cron notices. `--error-log FILE` also appends each rejection to FILE
+(`<file>\t<reason>`); one that cannot be written stops the command like a strict abort.
+`--strict` stops at the first rejection instead and prints
+`strict abort [<source> <entry>]: <file>: <reason>`, where `<entry>` is the path of the
+`[[knowledge]]` entry (or of `spine ingest <path>`) and `<file>` the rejected file or folder;
+`--error-log` gets nothing from a strict abort. In a directory scan, a file the normalizer does
+not recognize is skipped (`n_skipped`), not rejected. A database error while appending is not
+caught (it propagates).
 
 **Forks emerge for free.** Within a file they come from `parent_key`: two turns with the same
 `parent_key` are two children of one parent — the ChatGPT and Claude-chat exports carry each

@@ -8,7 +8,8 @@ import pytest
 from spine.ingest import ingest_path, IngestSummary
 from spine.log import EventLog
 from spine.schema import NormalizationError
-from tests.helpers import LATIN1_REASON, dir_with_a_latin1_file
+from tests.helpers import (LATIN1_REASON, dir_with_a_latin1_file, needs_an_unlistable_folder,
+                           unlistable_folder)
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
@@ -123,14 +124,48 @@ def test_an_unexpected_error_in_one_session_rejects_only_that_file(tmp_path):
     assert s.rejected == [(str(broken), "AttributeError: 'str' object has no attribute 'get'")]
 
 
-def test_strict_turns_an_unexpected_error_into_a_normalization_error(tmp_path):
+def test_strict_turns_an_unexpected_error_into_a_normalization_error_naming_the_file(tmp_path):
     broken = tmp_path / "broken.jsonl"
     broken.write_text(BROKEN_SESSION + "\n", encoding="utf-8")
     log = EventLog(tmp_path / "db")
-    with pytest.raises(NormalizationError,
-                       match=r"^AttributeError: 'str' object has no attribute 'get'$"):
+    with pytest.raises(NormalizationError) as exc:
         ingest_path(broken, source="claude-code", log=log, strict=True, now=NOW)
     log.close()
+    assert str(exc.value) == f"{broken}: AttributeError: 'str' object has no attribute 'get'"
+
+
+# --- a folder that cannot be listed is rejected like a file that cannot be read ----------------
+
+@needs_an_unlistable_folder
+def test_a_folder_that_cannot_be_listed_is_rejected(tmp_path):
+    log = EventLog(tmp_path / "db")
+    with unlistable_folder(tmp_path, BASE) as folder:
+        s = ingest_path(folder, source="perplexity", log=log, now=NOW)
+    assert log.stats()["count"] == 0
+    log.close()
+    assert (s.n_files, s.n_new, s.n_rejected) == (1, 0, 1)
+    ((path, reason),) = s.rejected
+    assert path == str(folder)
+    assert reason.startswith(f"cannot read {folder}: [Errno 13] ")
+
+
+@needs_an_unlistable_folder
+def test_strict_stops_at_a_folder_that_cannot_be_listed(tmp_path):
+    log = EventLog(tmp_path / "db")
+    with unlistable_folder(tmp_path, BASE) as folder:
+        with pytest.raises(NormalizationError) as exc:
+            ingest_path(folder, source="perplexity", log=log, strict=True, now=NOW)
+    log.close()
+    assert str(exc.value).startswith(f"{folder}: cannot read {folder}: [Errno 13] ")
+
+
+def test_an_empty_folder_is_no_rejection(tmp_path):
+    folder = tmp_path / "empty"
+    folder.mkdir()
+    log = EventLog(tmp_path / "db")
+    s = ingest_path(folder, source="perplexity", log=log, now=NOW)
+    log.close()
+    assert (s.n_files, s.n_rejected) == (0, 0)
 
 
 def test_an_error_without_a_message_is_named_by_its_type(tmp_path, monkeypatch):

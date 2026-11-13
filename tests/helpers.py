@@ -2,11 +2,20 @@
 """Shared helpers for the tests of several modules."""
 from __future__ import annotations
 
+import os
 import shutil
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Iterator
+
+import pytest
 
 # The rejection reason of `latin1.md` from dir_with_a_latin1_file.
 LATIN1_REASON = "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xc4 in position 2: invalid continuation byte"
+
+# Marks a test that needs a folder its user cannot list (root lists any folder).
+needs_an_unlistable_folder = pytest.mark.skipif(
+    os.name != "posix" or os.geteuid() == 0, reason="needs a folder the user cannot list")
 
 
 def dir_with_a_latin1_file(tmp_path: Path, *good: Path) -> tuple[Path, Path]:
@@ -19,3 +28,19 @@ def dir_with_a_latin1_file(tmp_path: Path, *good: Path) -> tuple[Path, Path]:
     latin1 = folder / "latin1.md"
     latin1.write_bytes("# Ärger\n".encode("latin-1"))
     return folder, latin1
+
+
+@contextmanager
+def unlistable_folder(tmp_path: Path, *files: Path) -> Iterator[Path]:
+    """A folder `tmp_path / "locked"` holding a copy of each of `files`, which cannot be listed
+    (mode 000) while the block runs; its mode is restored afterwards, so tmp_path can be removed.
+    Use with @needs_an_unlistable_folder."""
+    folder = tmp_path / "locked"
+    folder.mkdir()
+    for path in files:
+        shutil.copy(path, folder)
+    folder.chmod(0)
+    try:
+        yield folder
+    finally:
+        folder.chmod(0o755)

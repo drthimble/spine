@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from spine.cli import main
-from tests.helpers import LATIN1_REASON, dir_with_a_latin1_file
+from tests.helpers import (LATIN1_REASON, dir_with_a_latin1_file, needs_an_unlistable_folder,
+                           unlistable_folder)
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -32,12 +33,12 @@ def test_cli_ingest_writes_error_log_for_bad_file(tmp_path):
     assert rc == 2                                   # a rejection ends the command with rc 2
     assert "bad.md" in errlog.read_text(encoding="utf-8")
 
-def test_cli_strict_returns_nonzero_on_rejection(tmp_path):
+def test_cli_strict_returns_rc_2_on_rejection(tmp_path):
     bad = tmp_path / "bad.md"
     bad.write_text("# not perplexity", encoding="utf-8")
     db = tmp_path / "db"
     rc = main(["ingest", str(bad), "--source", "perplexity", "--db", str(db), "--strict"])
-    assert rc != 0
+    assert rc == 2
 
 def test_cli_export(tmp_path):
     db = tmp_path / "db"
@@ -386,6 +387,26 @@ def test_ingest_with_a_rejected_file_ends_with_rc_2(tmp_path, capsys):
     r = _runs(db)[0]
     assert r.rc == 2
     assert r.details["ingest"]["rejected"] == [[str(latin1), LATIN1_REASON]]
+
+
+def test_strict_abort_in_a_folder_names_the_broken_file(tmp_path, capsys):
+    folder, latin1 = dir_with_a_latin1_file(tmp_path, BASE)
+    db = tmp_path / "db"
+    assert main(["ingest", str(folder), "--source", "perplexity", "--db", str(db),
+                 "--strict"]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        f"strict abort [perplexity {folder}]: {latin1}: {LATIN1_REASON}"]
+
+
+@needs_an_unlistable_folder
+def test_ingest_of_a_folder_that_cannot_be_listed_ends_with_rc_2(tmp_path, capsys):
+    db = tmp_path / "db"
+    with unlistable_folder(tmp_path, BASE) as folder:
+        assert main(["ingest", str(folder), "--source", "perplexity", "--db", str(db)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert out[1].startswith(f"    REJECTED {folder}: cannot read {folder}: [Errno 13] ")
+    assert out[-1] == ("TOTAL n_files=1 n_new=0 n_duplicate=0 n_deleted=0 n_skipped=0 "
+                       "n_rejected=1")
 
 
 def test_run_goes_on_after_a_rejected_file_and_ends_with_rc_2(tmp_path, monkeypatch):

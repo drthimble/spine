@@ -100,7 +100,7 @@ def _parse_ingested_at(value: str) -> str:
 
 def _ingest_entries(args, log) -> tuple[int, int | None]:
     """Ingest an explicit (path, --source) one-off, or every [[knowledge]] entry from config.
-    Prints a line per entry, a `REJECTED <path>: <reason>` line per rejected file and the TOTAL
+    Prints a line per entry, a `REJECTED <file>: <reason>` line per rejected file and the TOTAL
     line, and records the counts as the run's "ingest". Returns (rejected, rc): `rejected` is 2
     when a file was rejected (the other files and entries go on), else 0; `rc` is 2 when the
     command stops (bad flags or config, --strict at the first rejection, an --error-log that

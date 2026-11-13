@@ -1,6 +1,7 @@
 # spine/ingest.py
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,7 +29,14 @@ def _now_iso() -> str:
 
 
 def _iter_files(path: Path, normalizer: Normalizer) -> list[Path]:
+    """`path` itself, or the files of the folder `path` that match the source's `files_glob`.
+    Raises NormalizationError (`cannot read <path>: <OSError>`) when the folder cannot be listed,
+    which Path.glob would pass over as an empty folder."""
     if path.is_dir():
+        try:
+            os.scandir(path).close()
+        except OSError as exc:
+            raise NormalizationError(f"cannot read {path}: {exc}") from exc
         return sorted(p for p in path.glob(normalizer.files_glob) if p.is_file())
     return [path]
 
@@ -69,22 +77,39 @@ def _rejection_reason(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
 
 
+def _reject(summary: IngestSummary, file: Path, exc: Exception, strict: bool) -> None:
+    """Count `file` as rejected for `exc`; with `strict`, raise NormalizationError
+    `<file>: <reason>` instead of going on."""
+    reason = _rejection_reason(exc)
+    summary.n_rejected += 1
+    summary.rejected.append((str(file), reason))
+    if strict:
+        raise NormalizationError(f"{file}: {reason}") from exc
+
+
 def ingest_path(path, *, source: str, log: EventLog,
                 strict: bool = False, now: str | None = None) -> IngestSummary:
     """Ingest `path` — one file, or every file of a directory that matches the source's
     `files_glob` — into `log` as `source`. A file that cannot be read or parsed (any exception
     from reading it, `detect`, `parse` or `build_events`) is rejected: `(str(file), reason)` goes
     into `rejected`, nothing of it is appended, and the other files go on; `strict` raises
-    NormalizationError(reason) at the first rejection instead. The reason is a
-    NormalizationError's text, else `<type>: <message>` (just `<type>` without a message). In a
-    directory scan a file the source does not recognize is skipped, not rejected. Events of a chat
-    on the delete list are dropped (`n_deleted`). An error of the database while appending is not
-    caught."""
+    NormalizationError `<file>: <reason>` at the first rejection instead. The reason is a
+    NormalizationError's text, else `<type>: <message>` (just `<type>` without a message). A
+    directory that cannot be listed is rejected like a file that cannot be read. In a directory
+    scan a file the source does not recognize is skipped, not rejected. Events of a chat on the
+    delete list are dropped (`n_deleted`). A database error while appending is not caught (it
+    propagates)."""
     path = Path(path)
     is_dir = path.is_dir()
     normalizer = NORMALIZERS[source]
     summary = IngestSummary()
-    for file in _iter_files(path, normalizer):
+    try:
+        files = _iter_files(path, normalizer)
+    except NormalizationError as exc:
+        summary.n_files += 1
+        _reject(summary, path, exc, strict)
+        return summary
+    for file in files:
         summary.n_files += 1
         try:
             try:
@@ -106,11 +131,7 @@ def ingest_path(path, *, source: str, log: EventLog,
             if not events:
                 raise NormalizationError("no events parsed")
         except Exception as exc:                 # a broken file must not stop the others
-            reason = _rejection_reason(exc)
-            summary.n_rejected += 1
-            summary.rejected.append((str(file), reason))
-            if strict:
-                raise NormalizationError(reason) from exc
+            _reject(summary, file, exc, strict)
             continue
         kept = [ev for ev in events if not log.is_deleted(ev.document_id)]
         summary.n_deleted += len(events) - len(kept)
