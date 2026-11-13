@@ -305,7 +305,7 @@ weitergibt (Team-Wikis, Hindsight im Modus `summary`, §6), liest sie aus der lo
 eigenen Wiki. Die Freigabe zeigt genau diese Datei. Was der Autor dort korrigiert hat, wandert so
 überall mit. Ist ein solcher Sink konfiguriert, aber keine eigene Wiki, bricht `spine` beim Laden der
 Konfiguration mit einer klaren Meldung ab. Innerhalb eines Laufs kommt die eigene Wiki deshalb vor
-allen Sinks, die von ihr lesen.
+allen Sinks, die von ihr lesen. Wie andere Wikis aus ihr kopieren, steht in §5.5.5.
 
 **Ablauf eines Laufs**
 
@@ -381,9 +381,9 @@ Zwischenspeicher der Anreicherung.
     Anreicherungen (Korrekturen aus `topics.toml` erreichten das LLM nie).
   - **Was hineinkommt:** jedes Thema aus `topics.toml` und jedes Thema mit mindestens 2 Chats
     (konfigurierbar), mit den Aliasen aus `topics.toml`.
-  - **Welche Wiki:** Genau eine Wiki liefert das Vokabular; in Projekt 1 ist es die eigene, und bis
-    Projekt 2 ist nur ein Wiki-Sink erlaubt. Team-Wikis ordnen Roh-Labels über ihre eigene
-    `topics.toml` zu.
+  - **Welche Wiki:** ~~Genau eine Wiki liefert das Vokabular~~. Seit dem Meilenstein „Mehrere
+    Wikis“ (entschieden am 2026-11-13) liefern alle Wikis der Instanz zusammen das Vokabular
+    (§5.5.5). Jede Wiki ordnet Roh-Labels weiter über ihre eigene `topics.toml` zu.
   - **Ohne Wiki** bekommt die Anreicherung kein Vokabular und liefert nur Roh-Labels.
 
 - **Promotion:** Ein Thema bekommt eine Seite ab 3 verschiedenen Chats über mindestens 14 Tage
@@ -538,7 +538,82 @@ Inhaltsverzeichnis und Quellen sind damit immer aktuell, ohne dass das LLM sie b
   Konflikt bricht den Merge ab, und die Wiki wird mit klarer Meldung übersprungen.
 - Der Token gelangt nie in eine URL, eine Kommandozeile oder `.git/config`, sondern über die
   Umgebung als `http.extraHeader` zu git.
-- Bis zum Meilenstein „mehrere Wikis“ (§5.9) gibt es einen Wiki-Sink.
+- **Wiederholschleife** (seit „Mehrere Wikis“): Lehnt die Forge einen Push mit `direct_write` ab,
+  weil der Zweig inzwischen weiter ist, holt die Wiki per Merge und pusht erneut (§5.5.5).
+- Bis zum Meilenstein „mehrere Wikis“ (§5.9) gab es einen Wiki-Sink; seitdem dürfen es mehrere
+  sein (§5.5.5).
+
+#### 5.5.5 Mehrere Wikis
+
+Entschieden am 2026-11-13 (Brainstorming; Plan `2026-11-13-v2-mehrere-wikis.md`). Der erste Fall
+ist eine Team-Wiki mit anderen Nutzern neben der eigenen Wiki: Freigabe je Chat, Autor je Chat, und
+Korrekturen aus der eigenen Wiki wandern mit. Jede weitere Wiki ist ein `[[sink]]` mit
+`provider = "wiki"` und denselben Schaltern (§5.5.4); getrennt wird über Bereiche (`tags`).
+Feinere Themenfilter braucht es nicht.
+
+- **Die eigene Wiki** trägt `home = true`. Ab zwei Wiki-Sinks ist das Pflicht, für genau einen.
+  Eine einzelne Wiki ist ohne Angabe die eigene.
+- **Abdeckung:** Was nicht in der eigenen Wiki steht, kann keine andere bekommen. Deshalb liegen
+  die Bereiche jeder anderen Wiki in denen der eigenen. Hat die eigene einen Bereichsfilter,
+  braucht jede andere einen, dessen Bereiche darin liegen; `include_untagged` nur, wenn die eigene
+  es auch hat. Sonst ist es ein Konfigurationsfehler.
+- **Kopieren statt Rendern** (entschieden: „Die Team-Wiki holt“). Eine andere Wiki rendert die
+  Chat-Datei nicht aus der Anreicherung. Sie kopiert die Datei des Chats aus der Arbeitskopie der
+  eigenen Wiki. Mit `with_author = true` setzt sie `author` (der Name oben in `spine.toml`) ins
+  Front Matter. Eine eigene Chat-Vorlage hat sie deshalb nicht; `chat_template` an einer anderen
+  Wiki ist ein Konfigurationsfehler. `spine approvals --show` zeigt genau diese Kopie. Mit
+  `with_author = true` trägt auch die eigene Wiki `author`; so trägt ihn auch die Wiki eines
+  anderen Nutzers, die seine einzige und damit seine eigene ist.
+- **Labels gehören jeder Wiki selbst.** Die `topics`-Zeile einer Kopie kommt nicht aus der eigenen
+  Wiki, sondern wie in jeder Wiki aus der Anreicherung (die Roh-Labels). Aufteilungen dieser Wiki
+  bleiben beim Neuschreiben eines gewachsenen Chats erhalten (§5.5.1), und
+  `spine wiki relabel --sink <wiki>` frischt sie auf. Sonst gingen Aufteilungen der Team-Wiki
+  verloren, wo die eigene dasselbe Thema anders aufgeteilt hat. Ein Chat mit mehreren Bereichen
+  bringt alle seine Labels mit, auch die außerhalb der Bereiche der Wiki (wie bisher bei einer Wiki
+  mit Filter).
+- **Warten:** Fehlt die Datei in der eigenen Wiki, ist sie unlesbar oder passt ihr Fingerprint
+  nicht zum Chat, wartet der Chat für die andere Wiki auf der Wiederholliste (`deferred`). Das
+  passiert etwa, wenn die eigene Wiki noch nicht gelaufen ist, ihr Holen scheiterte oder sie den
+  Chat mit `approval = "manual"` noch nicht bekommen hat. Geprüft wird das erst nach dem
+  Bereichsfilter, sonst warteten Chats, die die Wiki nie bekommt, für immer.
+- **Abgleich am Ende jedes Laufs** (entschieden: „immer wie die eigene Wiki“). Jede andere Wiki
+  macht ihre Kopien gleich der eigenen Wiki, ohne neue Freigabe. Das gilt für jede ihrer
+  Chat-Dateien, zu der die eigene Wiki eine Datei desselben Chats mit demselben Fingerprint hat.
+  Übernommen wird deren Text, mit `author`, aber mit der `topics`-Zeile der Kopie.
+  - Änderungen anderer Nutzer an einer solchen Kopie überschreibt der nächste Lauf.
+  - Hat sich der Chat geändert (anderer Fingerprint), bleibt die Kopie, bis der Lauf den Chat
+    ausliefert. Bei `approval = "manual"` geschieht das erst nach erneuter Freigabe.
+  - Neue Dateien legt der Abgleich nie an; das bleibt dem Ausliefern mit Filter und Freigabe.
+  - Eine Kopie mit dem `author` eines anderen lässt er stehen.
+- **`spine wiki regen` und `relabel`** gehen für jede Wiki, die Seiten pflegt. Ohne `--sink` meinen
+  sie die eigene Wiki.
+- **Zweig für Pull Requests:** `spine/<sink-name>` (§5.5.4) gehört einer Instanz. Liefern mehrere
+  Instanzen mit `pr_only` (oder über den Rückfall) in dieselbe Team-Wiki, braucht jede einen
+  eigenen Sink-Namen, etwa mit dem eigenen Namen darin; sonst überschrieben sie sich gegenseitig
+  den Pull Request. Prüfen kann das eine Instanz allein nicht; die Doku sagt es.
+- **Reihenfolge:** In einem Lauf kommt die eigene Wiki vor allen anderen Sinks, egal wie
+  `spine.toml` sie ordnet. `spine sync --sink <andere>` allein liest die eigene Wiki so, wie ihr
+  letzter Lauf sie hinterlassen hat.
+- **Vokabular aller Wikis** (entschieden: „alle Wikis zusammen“). Beim Start der Anreicherung
+  rechnet die CLI das Vokabular jeder Wiki aus deren Arbeitskopie (§5.5.1) und vereinigt sie:
+  jedes Thema einmal, Aliase zusammengelegt, nur Themen aus Bereichen der eigenen Bereichsliste.
+  So landen eigene Chats auf Themen, die andere Nutzer in der Team-Wiki eingeführt oder in deren
+  `topics.toml` festgelegt haben. Kann eine Wiki nicht gelesen werden, bricht die Anreicherung vor
+  dem ersten Aufruf ab (rc 2), wie bisher bei einer Wiki.
+- **Wiederholschleife bei gleichzeitigen Pushes.** Lehnt die Forge einen Push mit `direct_write`
+  ab, weil der Zweig inzwischen weiter ist (non-fast-forward), holt die Wiki per Merge wie vor dem
+  Lauf (§5.5.4) und pusht erneut. Das geschieht höchstens `push_attempts`-mal insgesamt (Vorgabe 3,
+  je `[[sink]]`).
+  - Seiten werden dabei nicht neu gerechnet. Was per Merge hereinkam, arbeitet der nächste Lauf
+    ein.
+  - Ein Konflikt beim Merge oder ein gescheiterter letzter Versuch bleibt ein Fehler beim
+    Veröffentlichen (`publish_error`); der nächste Lauf holt ihn nach.
+  - `pr_only` und der Rückfall pushen auf einen eigenen Zweig und brauchen die Schleife nicht.
+- **Löschen und Zurückziehen** gelten je Wiki wie bisher: `spine delete` entfernt die Chat-Datei
+  aus jeder Wiki, `spine reject --sink <wiki>` nur aus dieser.
+- **Nicht in diesem Meilenstein:** eigene Sprache je Wiki, GitLab, Hindsight mit
+  `content = "summary"`, mehrere pflegende Instanzen derselben Wiki (die Schleife ist nur ein
+  Sicherheitsnetz) und die Facts-Wiki.
 
 ### 5.6 Nicht-LLM-Modus
 
@@ -629,7 +704,7 @@ allem, Heikles gar nicht erst hineinzulassen: Bereiche lassen sich per Filter au
 | M2 | Chat-Dateien im Repo, Themen-Mapping, Promotion, `topics.toml`/`mapping.toml`, Index, `review.md`; noch keine Seiten. Danach kann das Team-Hindsight auch nur Zusammenfassungen bekommen | Der Nutzer würde die Themenliste so übernehmen; die Label-Verteilung zeigt, dass sich Themen mit Vokabular einpendeln und der Long Tail beherrschbar bleibt |
 | M3a | Seiten fortschreiben und neu erzeugen (ein Verfahren in Stapeln), eigene Seiten und „siehe auch“, Validator, Backfill nach `chat_date`, automatisches Aufteilen durch das LLM mit offener Tiefe, Relabel, Löschen in der Wiki, Repo lesbar für den knowledge-proxy (`wiki-schema.toml`) | Stand stimmt; Quellenlinks führen zum richtigen Chat; eine bearbeitete Zusammenfassung fließt ein und überlebt einen Lauf ohne Chat-Änderung; `kp validate` ohne Fehler |
 | M3b | Forgejo: Holen per Merge, Push, `mode` (`direct_write`, `pr_only`), Rückfall auf einen Pull Request bei geschütztem `main`, Token je Sink, Bearbeiten-Links; `approval` und `maintain_pages` als Schalter jeder Wiki | Push und Pull Request gegen ein Forgejo-Test-Repo; eine Bearbeitung in Forgejo fließt in die Seite ein; der Rückfall greift |
-| Mehrere Wikis | Mehrere Wiki-Sinks nebeneinander: Heimat der Zusammenfassungen (die eigene Wiki), gemeinsames Vokabular aller Wikis, Wiederholschleife bei gleichzeitigen Pushes; getrennt wird über Bereiche (`tags`) | wird vor dem Bau geplant |
+| Mehrere Wikis | Mehrere Wiki-Sinks nebeneinander (§5.5.5): Heimat der Zusammenfassungen (die eigene Wiki, `home = true`; andere Wikis kopieren und gleichen ab), `author` in Wiki-Kopien, gemeinsames Vokabular aller Wikis, Wiederholschleife bei gleichzeitigen Pushes; getrennt wird über Bereiche (`tags`) | Zwei Instanzen auf dem Laptop (die zweite spielt einen anderen Nutzer) teilen eine Team-Wiki auf einem Zweig `team` des Forgejo-Test-Repos: Ein nicht freigegebener Chat kommt nie an, ein freigegebener mit Autor; eine Korrektur in der eigenen Wiki zieht ohne LLM-Aufruf nach, ein gewachsener Chat wartet auf die Freigabe; ein Thema, das nur die Team-Wiki kennt, steht im Vokabular; gleichzeitige Pushes kommen beide an; Chats außerhalb der Team-Bereiche kommen nie an; `spine delete` entfernt den Chat aus beiden Wikis; `kp validate` ohne Fehler. Automatische Prüfungen genügen (entschieden am 2026-11-13) |
 | M4 | Neuerzeugung als Prüfung, Verdichtung des Verlaufs; läuft schon produktiv (§5.10) | Abweichungen landen nachvollziehbar in `review.md` |
 
 Die größte Sorge, die Themen, prüft das Tor nach M2, sobald die Wiki das Vokabular liefert und noch
@@ -788,9 +863,9 @@ Entschieden ist:
   eine Seite eingeflossen ist, steht in deren Quellen. Die Pflege lässt sich deshalb jederzeit an eine
   andere Instanz übergeben, indem man den Schalter umlegt.
 - **Konfliktschleife als Sicherheitsnetz:** Pflegen versehentlich zwei Instanzen dieselben Seiten oder
-  kollidiert ein Push, wird neu gezogen, neu gerechnet und erneut gepusht (mit Obergrenze). Das kostet
-  höchstens doppelte LLM-Arbeit, beschädigt aber nichts. Die inhaltliche Reihenfolge bleibt das
-  Chat-Datum.
+  kollidiert ein Push, wird neu gezogen und erneut gepusht (mit Obergrenze `push_attempts`, §5.5.5).
+  ~~Neu gerechnet~~ wird dabei nicht (entschieden am 2026-11-13): Was per Merge hereinkam, arbeitet
+  der nächste Lauf ein. Das beschädigt nichts. Die inhaltliche Reihenfolge bleibt das Chat-Datum.
 - **GitLab-Adapter** für Merge Requests (per API; ob `git push` mit Push-Optionen genügt, ist
   ungeprüft).
 - Jeder schreibt mit eigenem Token; Commits tragen seinen Namen.
@@ -966,6 +1041,15 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
 - Quellen zitiert das LLM über Marken; eine Marke auf eine fremde Quelle macht die Antwort ungültig.
 - Holen per Merge statt Rebase; Rückfall auf einen Pull Request nur bei geschütztem Zweig, von einem
   festen Zweig `spine/<sink-name>` (2026-11-12, Plan M3b).
+- Mehrere Wikis (2026-11-13, §5.5.5): die eigene Wiki per `home = true`; Abdeckung der Bereiche als
+  Konfigurationsprüfung; `chat_template` nur an der eigenen Wiki; die Labels einer Kopie kommen
+  aus der Anreicherung, nicht aus der eigenen Wiki; ein Chat ohne passende Datei in der eigenen
+  Wiki wartet, geprüft nach dem Bereichsfilter; der Abgleich übernimmt nur bei gleichem
+  Fingerprint und lässt die `topics`-Zeile der Kopie stehen; ohne `--sink` meinen `regen` und
+  `relabel` die eigene Wiki; die eigene Wiki läuft zuerst; die Wiederholschleife rechnet nicht
+  neu, `push_attempts` (Vorgabe 3) steht in der Konfiguration; eine unlesbare Wiki stoppt die
+  Anreicherung; `with_author` gibt es nun auch für Wikis; der Zweig `spine/<sink-name>` bleibt,
+  mehrere Instanzen brauchen verschiedene Sink-Namen (Doku).
 
 ## 10. Risiken und offene Fragen
 
