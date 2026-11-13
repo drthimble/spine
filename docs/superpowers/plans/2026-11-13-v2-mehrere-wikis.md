@@ -691,7 +691,8 @@ Inhalt:
   the enrichment“ (alle Wikis),
   „Approval and maintain_pages“ (`--show` zeigt bei einer anderen Wiki die Kopie aus der eigenen),
   ein Absatz zur Wiederholschleife unter „Publishing“ (`push_attempts`, `push_retries`, nur
-  `direct_write`; zwei Pushes im selben Augenblick ergeben `cannot lock ref` und einen
+  `direct_write`; zwei Pushes im selben Augenblick lehnt git als `[remote rejected] … (incorrect
+  old value provided)` ab, mit `remote: error: cannot lock ref …` davor; das ergibt einen
   `publish_error`, den der nächste Lauf nachholt), die Korrektur zum TLS-Stall (bis zu fünf
   Minuten) und „Not yet“ ohne „several wiki sinks“ und ohne die Schleife. Außerdem: Ein Konflikt in
   einer Chat-Datei (etwa: die pflegende Instanz teilt eine Seite und schreibt die Labels einer
