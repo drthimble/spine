@@ -5,11 +5,11 @@ the LLM), writes the index, the year lists, `_meta/mapping.toml`, `_meta/review.
 and `wiki-schema.toml`, and commits once. `regenerate` rebuilds pages on request, `relabel` gives
 the chat files the labels of their enrichment, and `delete` removes a chat's file. With a forge
 (§5.5.4), its Publisher (spine/wiki/publish.py) brings the forge's branch in before a run and
-publishes every commit, pushed or as a pull request. With `maintain_pages` false
-the sink writes and commits the chat files only: the pages and the derived files are another
-instance's. Another wiki than the home wiki (§5.5.5, `home`) copies its chat files from the home
-wiki's working copy instead of rendering them, waits for them there (HomeWikiCurrent), and at the
-end of every run makes its copies equal to the home wiki's files of the same chat state."""
+publishes every commit, pushed or as a pull request. With `maintain_pages` false the sink writes
+and commits the chat files only: the pages and the derived files are another instance's. Another
+wiki than the home wiki (§5.5.5, `home`) copies its chat files from the home wiki's working copy
+instead of rendering them, waits for them there (HomeWikiCurrent), and at the end of every run
+makes its copies equal to the home wiki's files of the same chat state."""
 from __future__ import annotations
 
 import re

@@ -35,8 +35,8 @@ from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PR
 @dataclass(frozen=True)
 class SinkFlags:
     """The sink flags of `sync`/`run` (add_sink_flags), as parsed: --provider and the override
-    flags, None (False for --include-untagged) where not given. Read from args once per command
-    (sink_flags)."""
+    flags, None (False for --include-untagged) where not given. Read from args by each command
+    step that takes them (sink_flags)."""
     provider: str | None = None
     base_url: str | None = None
     bank: str | None = None
