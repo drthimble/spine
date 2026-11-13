@@ -591,15 +591,17 @@ rc 2); `sync` and `run` still run the other sinks.
 
 **A conflict** in spine's generated files alone resolves itself: spine takes its own side of
 `README.md`, the year lists `chats/<year>/README.md`, `_meta/mapping.toml`, `_meta/review.md`,
-the pages and their page data (`pages/`, `_meta/pages/`, an own page too), `SCHEMA.md` and
-`wiki-schema.toml`, and commits the merge; a run that maintains the pages rewrites them anyway.
+the pages it wrote (`synthesized: true` on both sides) and their page data (`_meta/pages/`),
+`SCHEMA.md` and `wiki-schema.toml`, and commits the merge; a run that maintains the pages
+rewrites them anyway. An own page is never resolved automatically, nor is one whose front matter
+cannot be read.
 This happens when the forge squash-merged an older state of spine's pull request (a later run
 of spine's could not push). So merge spine's pull requests with "Create merge commit" rather
 than squash: git then knows spine's commits, and nothing conflicts.
 
 Any other conflict — the same lines changed here and in the forge in a chat file, say a summary
-edited in both, or in `_meta/topics.toml` or `notes/` — needs you. It aborts the merge and leaves
-the tree as it was:
+edited in both, in an own page, `_meta/topics.toml` or `notes/` — needs you. It aborts the merge
+and leaves the tree as it was:
 `sink 'wiki': merging origin/main failed (conflict in chats/2026/….md); resolve it in /home/you/wiki by hand`.
 Resolve it in the repo (`git merge origin/main`, fix the files, `git commit`), then run spine
 again: it publishes the merge. A merge left unfinished is

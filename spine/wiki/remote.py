@@ -12,6 +12,7 @@ import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
 
+from spine.wiki.chatfile import FrontMatterError, parse_front_matter
 from spine.wiki.repo import WikiRepoError, _git, _run, commit_all
 
 # git over http(s) gives up once less than LOW_SPEED_LIMIT bytes a second came for
@@ -24,7 +25,7 @@ SSH_OPTIONS = ("-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 
 
 # The files spine generates and rewrites (the WIKI_PATHS but the chat files): a merge whose
 # conflicts all lie in them takes spine's side. Never a chat file, _meta/topics.toml or notes/,
-# which are the user's too.
+# which are the user's too; a page below pages/ only when spine wrote it (_written_by_spine).
 _GENERATED = re.compile(r"README\.md|SCHEMA\.md|wiki-schema\.toml|_meta/mapping\.toml"
                         r"|_meta/review\.md|chats/[0-9]{4}/README\.md|pages/.+|_meta/pages/.+")
 
@@ -143,11 +144,12 @@ def fetch(repo: Path, token: str | None) -> None:
 def merge_remote(repo: Path, branch: str) -> str:
     """Merge origin/`branch` (as last fetched) into the current branch of `repo`: "no remote
     branch" when there is none, else "up to date" or "merged" (a fast-forward too). A conflict
-    in spine's generated files alone (_GENERATED; after the forge squash-merged an older state
-    of spine's pull request) takes spine's side and commits the merge: "merged". Any other
-    conflict aborts the merge, leaving the tree as before, and raises WikiRepoError naming the
-    files; so does a merge left unfinished in `repo`, which stays as it is. Any other failure
-    raises WikiRepoError with git's message."""
+    in spine's generated files alone (_GENERATED, a page only when spine wrote it; after the
+    forge squash-merged an older state of spine's pull request) takes spine's side and commits
+    the merge: "merged". Any other conflict, one in an own page too, aborts the merge, leaving
+    the tree as before, and raises WikiRepoError naming the files; so does a merge left
+    unfinished in `repo`, which stays as it is. Any other failure raises WikiRepoError with
+    git's message."""
     files = _unfinished_merge(repo)
     if files is not None:
         raise _conflict(repo, branch, files)
@@ -163,9 +165,11 @@ def merge_remote(repo: Path, branch: str) -> str:
             raise WikiRepoError(f"git merge failed: {_message(done)}")
         failure = None
         if files and all(_GENERATED.fullmatch(name) for name in files):
-            failure = _take_ours(repo, files)
-            if failure is None:
-                return "merged"
+            try:
+                if _take_ours(repo, files):
+                    return "merged"
+            except WikiRepoError as exc:
+                failure = str(exc)
         abort = _local(repo, "merge", "--abort")
         if abort.returncode != 0:
             raise WikiRepoError(
@@ -182,20 +186,26 @@ def merge_remote(repo: Path, branch: str) -> str:
     return "up to date" if head_commit(repo) == before else "merged"
 
 
-def _take_ours(repo: Path, files: list[str]) -> str | None:
-    """Resolve the conflict of a merge in `repo` in `files` with the current branch's side
-    (removed where it deleted the file) and commit the merge with git's message; None, or git's
-    message when a step fails (the merge is left to the caller to abort)."""
+def _take_ours(repo: Path, files: list[str]) -> bool:
+    """Resolve the conflict of a merge in `repo` in `files` (all of _GENERATED) with the current
+    branch's side (removed where it deleted the file) and commit the merge with git's message:
+    True. False, before anything is changed, when a page below pages/ among them is not spine's
+    (_written_by_spine): an own page is the user's and never taken over. Raises WikiRepoError
+    with git's message when a step fails; the caller aborts the merge."""
     # Each path literally: a page's name may hold a glob character.
     specs = [f":(literal){name}" for name in files]
-    done = _local(repo, "ls-files", "-u", "-z", "--", *specs)
-    if done.returncode != 0:
-        return _message(done)
-    # "<mode> <object> <stage>\t<path>" per entry; stage 2 is the current branch's side.
-    ours = {entry.split("\t", 1)[1] for entry in done.stdout.split("\0")
-            if entry and entry.split("\t", 1)[0].split()[2] == "2"}
-    kept = [spec for name, spec in zip(files, specs) if name in ours]
-    gone = [spec for name, spec in zip(files, specs) if name not in ours]
+    # "<mode> <object> <stage>\t<path>" per entry: stage 2 is the current branch's side, 3 the
+    # merged one's; a side that deleted the file has none.
+    stages: dict[str, set[str]] = {}
+    for entry in _step(repo, "ls-files", "-u", "-z", "--", *specs).split("\0"):
+        if entry:
+            meta, name = entry.split("\t", 1)
+            stages.setdefault(name, set()).add(meta.split()[2])
+    if not all(_written_by_spine(repo, name, stages.get(name, set()))
+               for name in files if name.startswith("pages/")):
+        return False
+    kept = [spec for name, spec in zip(files, specs) if "2" in stages.get(name, ())]
+    gone = [spec for name, spec in zip(files, specs) if "2" not in stages.get(name, ())]
     steps = []
     if kept:
         steps += [("checkout", "--ours", "--", *kept), ("add", "--", *kept)]
@@ -204,10 +214,36 @@ def _take_ours(repo: Path, files: list[str]) -> str | None:
     # --cleanup=strip: without it --no-edit keeps git's "# Conflicts:" lines in the message.
     steps.append(("commit", "-q", "--no-edit", "--cleanup=strip"))
     for args in steps:
-        done = _local(repo, *args)
-        if done.returncode != 0:
-            return _message(done)
-    return None
+        _step(repo, *args)
+    return True
+
+
+def _written_by_spine(repo: Path, page: str, stages: set[str]) -> bool:
+    """Whether the conflicted `page` is spine's on each side of the merge that has it (`stages`:
+    "2" this branch, "3" the merged one): its front matter has `synthesized: true`. A side
+    without it (an own page) or whose front matter cannot be read is the user's. A side that
+    deleted the page holds nothing of the user's."""
+    sides = [stage for stage in ("2", "3") if stage in stages]
+    if not sides:
+        return False
+    for stage in sides:
+        try:
+            done = _local(repo, "show", f":{stage}:{page}")
+            front = parse_front_matter(done.stdout) if done.returncode == 0 else {}
+        except (FrontMatterError, UnicodeDecodeError):
+            return False
+        if front.get("synthesized") is not True:
+            return False
+    return True
+
+
+def _step(repo: Path, *args: str) -> str:
+    """git `args` in `repo` (with auth_env(None)): its output, or a WikiRepoError with git's
+    message."""
+    done = _local(repo, *args)
+    if done.returncode != 0:
+        raise WikiRepoError(_message(done))
+    return done.stdout
 
 
 def head_commit(repo: Path) -> str | None:

@@ -537,11 +537,21 @@ def test_conflict_aborts_and_leaves_a_clean_tree(tmp_path):
     assert _merging(b)
 
 
-# Every file spine generates, as the base of a conflict.
-_GENERATED = {"README.md": "base\n", "SCHEMA.md": "base\n", "wiki-schema.toml": "base\n",
-              "_meta/mapping.toml": "base\n", "_meta/review.md": "base\n",
-              "chats/2026/README.md": "base\n", "pages/ai/x.md": "base\n",
-              "_meta/pages/ai/x.json": "base\n"}
+# Every file spine generates.
+_GENERATED = ("README.md", "SCHEMA.md", "wiki-schema.toml", "_meta/mapping.toml",
+              "_meta/review.md", "chats/2026/README.md", "pages/ai/x.md", "_meta/pages/ai/x.json")
+
+
+def _page(body: str, front: str = "synthesized: true") -> str:
+    """A page with the front matter `front`: by default one spine wrote; an own page has no
+    `synthesized: true`."""
+    return f"---\ntitle: A page\n{front}\n---\n\n{body}"
+
+
+def _side(text: str, *paths: str) -> dict:
+    """`paths` with the content `text`: a page spine wrote below pages/, the bare text
+    elsewhere."""
+    return {path: _page(text) if path.startswith("pages/") else text for path in paths}
 
 
 def _remove(repo, message, *paths):
@@ -555,15 +565,15 @@ def test_conflict_in_generated_files_only_takes_spines_side(tmp_path, monkeypatc
     """A conflict in spine's generated files alone (the forge squash-merged an older state of
     spine's pull request) resolves itself: spine's side wins, also where one side deleted the
     file, and the merge is committed, with the forge's other changes. The next run rewrites the
-    files anyway."""
-    origin, a, b = _base(tmp_path, {**_GENERATED, "pages/gone.md": "base\n",
-                                    "pages/kept.md": "base\n", "chats/2026/c-1.md": "chat\n"})
-    _commit(a, "remote", {**{path: "remote\n" for path in _GENERATED},
-                          "pages/gone.md": "remote\n", "notes/remote.md": "remote\n",
-                          "chats/2026/c-2.md": "chat 2\n"})
+    files anyway. A page counts when each side that has it is one spine wrote."""
+    pages = ("pages/gone.md", "pages/kept.md")
+    origin, a, b = _base(tmp_path, {**_side("base\n", *_GENERATED, *pages),
+                                    "chats/2026/c-1.md": "chat\n"})
+    _commit(a, "remote", {**_side("remote\n", *_GENERATED, "pages/gone.md"),
+                          "notes/remote.md": "remote\n", "chats/2026/c-2.md": "chat 2\n"})
     remote = _remove(a, "remote removes", "pages/kept.md")
     assert push(a, "main", None).ok
-    _commit(b, "local", {**{path: "local\n" for path in _GENERATED}, "pages/kept.md": "local\n"})
+    _commit(b, "local", _side("local\n", *_GENERATED, "pages/kept.md"))
     local = _remove(b, "local removes", "pages/gone.md")
     fetch(b, None)
     calls = []
@@ -578,8 +588,8 @@ def test_conflict_in_generated_files_only_takes_spines_side(tmp_path, monkeypatc
     monkeypatch.undo()
     assert git(b, "rev-list", "--parents", "-n", "1", "HEAD").stdout.split()[1:] == [local, remote]
     assert _status(b) == "" and not _merging(b)
-    for path in [*_GENERATED, "pages/kept.md"]:
-        assert (b / path).read_text(encoding="utf-8") == "local\n", path
+    for path, text in _side("local\n", *_GENERATED, "pages/kept.md").items():
+        assert (b / path).read_text(encoding="utf-8") == text, path
     assert not (b / "pages/gone.md").exists()
     assert (b / "notes/remote.md").exists() and (b / "chats/2026/c-2.md").exists()
     assert (b / "chats/2026/c-1.md").read_text(encoding="utf-8") == "chat\n"
@@ -609,6 +619,43 @@ def test_conflict_with_a_users_file_is_never_resolved(tmp_path):
         assert str(exc.value) == (f"merging origin/main failed (conflict in {files}); "
                                   f"resolve it in {b} by hand"), path
         assert head_commit(b) == local and _status(b) == "" and not _merging(b)
+
+
+def test_conflict_in_an_own_page_is_never_resolved(tmp_path):
+    """A page counts as spine's only with `synthesized: true` on each side that has it: an own
+    page on either side (the user's, never written by spine), one whose front matter cannot be
+    read, or one spine deleted while the forge holds an own page, aborts the merge beside
+    generated files, naming the page; both sides stay."""
+    own = "title: Mine"
+    for name, base, remote, local in (
+            ("own on both sides", _page("base\n", own), _page("remote\n", own),
+             _page("local\n", own)),
+            ("taken over in the forge", _page("base\n"), _page("remote\n", own),
+             _page("local\n")),
+            ("taken over here", _page("base\n"), _page("remote\n"), _page("local\n", own)),
+            ("unreadable front matter", _page("base\n"), "no front matter\n", _page("local\n")),
+            ("own page deleted here", _page("base\n", own), _page("remote\n", own), None)):
+        folder = tmp_path / name.replace(" ", "-")
+        folder.mkdir()
+        origin, a, b = _base(folder, {"README.md": "base\n", "pages/ai/x.md": base})
+        _commit(a, "remote", {"README.md": "remote\n", "pages/ai/x.md": remote})
+        assert push(a, "main", None).ok
+        _commit(b, "local", {"README.md": "local\n"})
+        if local is None:
+            local_head = _remove(b, "local removes", "pages/ai/x.md")
+        else:
+            local_head = _commit(b, "local page", {"pages/ai/x.md": local})
+        fetch(b, None)
+        with pytest.raises(WikiRepoError) as exc:
+            merge_remote(b, "main")
+        assert str(exc.value) == ("merging origin/main failed (conflict in README.md, "
+                                  f"pages/ai/x.md); resolve it in {b} by hand"), name
+        assert head_commit(b) == local_head and _status(b) == "" and not _merging(b), name
+        assert git(b, "show", "origin/main:pages/ai/x.md").stdout == remote, name
+        if local is None:
+            assert not (b / "pages/ai/x.md").exists(), name
+        else:
+            assert (b / "pages/ai/x.md").read_text(encoding="utf-8") == local, name
 
 
 def test_a_refused_resolution_aborts_the_merge(tmp_path):

@@ -213,9 +213,9 @@ file. Its cursor namespace is the repo's resolved path.
 With a **forge** (see [A forge](wiki.md#a-forge-forgejo)) the repo is a clone of the forge's
 repo. `pull()` commits what an aborted run left, checks that `origin` is the repository
 `web_url` names (owner/repo, not the host), fetches and merges `origin/<branch>` (never a rebase;
-a conflict in spine's generated files alone takes spine's side), and `finish` and `delete`
-publish their commit (`publish()`): `mode = "direct_write"`
-pushes to the branch and, when the forge refuses that push on a branch its API reports
+a conflict in spine's generated files alone, own pages never, takes spine's side), and
+`finish` and `delete` publish their commit (`publish()`): `mode = "direct_write"` pushes to the
+branch and, when the forge refuses that push on a branch its API reports
 protected, falls back to a pull request; `mode = "pr_only"` pushes to spine's own branch
 `spine/<name>` and opens a pull request, or updates the open one. Nothing is published when the
 tree of `HEAD` is the branch's. `wiki/remote.py` runs git with `auth_env`: the token only as an

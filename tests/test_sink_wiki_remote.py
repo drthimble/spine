@@ -376,6 +376,31 @@ def test_conflict_on_pull_leaves_the_repo_clean_and_pushes_nothing(wiki):
     assert wiki.remote() == remote
 
 
+def test_conflict_in_an_own_page_needs_the_user(wiki):
+    """An own page (no `synthesized: true`) edited here and in the forge is never resolved
+    automatically, beside spine's generated files neither: the pull aborts naming the page, and
+    both versions stay (this side's in the work tree, the forge's in origin/main)."""
+    _base(wiki)
+    page = "pages/ai/mine.md"
+    own = "---\ntitle: Mine\n---\n\nMy notes.\n"
+    wiki.web_commit({page: own})
+    assert wiki.sink.pull() == "merged"
+    forge = own.replace("My notes.", "My notes, edited in the forge.")
+    wiki.web_commit({page: forge, "README.md": "index, edited in the forge\n"})
+    local = own.replace("My notes.", "My notes, edited here.")
+    (wiki.repo / page).write_text(local, encoding="utf-8")
+    (wiki.repo / "README.md").write_text("index, edited here\n", encoding="utf-8")
+    pushed = wiki.remote()
+    with pytest.raises(WikiRepoError) as exc:
+        wiki.sink.pull()
+    assert str(exc.value) == (f"merging origin/main failed (conflict in README.md, {page}); "
+                              f"resolve it in {wiki.root} by hand")
+    assert git(wiki.repo, "status", "--porcelain").stdout == ""
+    assert wiki.text(page) == local
+    assert git(wiki.repo, "show", f"origin/main:{page}").stdout == forge
+    assert wiki.remote() == pushed                    # nothing pushed
+
+
 def test_known_git_refusals_pass_through(wiki):
     """git's own message, with nothing added: a wiki whose history is unrelated to the forge's
     repo, and a staged topics.toml in the way of a merge that is no fast-forward."""
