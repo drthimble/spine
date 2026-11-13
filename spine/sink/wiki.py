@@ -519,6 +519,8 @@ class HomeWikiCurrent:
     its content fingerprint is the chat's current one. An unreadable file is not ready, never an
     exception: the chat waits, and render_chat names the reason."""
     name = "home wiki"
+    waiting = ("{n} conversation(s) wait for the home wiki (no chat file there for their current "
+               "state): run `spine sync` with the home wiki first.")
 
     def __init__(self, log: EventLog, home: Path) -> None:
         self.log = log

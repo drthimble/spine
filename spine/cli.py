@@ -21,7 +21,8 @@ from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
 from spine.sink import CursorStore, SinkDocument, SinkRunner
-from spine.sink.wiki import PublishError
+from spine.sink.preconditions import EnrichmentCurrent
+from spine.sink.wiki import HomeWikiCurrent, PublishError
 from spine.template import TemplateFileError
 from spine.wiki.chatfile import ChatFile
 from spine.wiki.forge import DEFAULT_BRANCH
@@ -535,11 +536,11 @@ def _list_approvals(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     ones (`approved`, `rejected`). Deleted, deferred and excluded chats are never listed."""
     n_open = 0
     for info in log.document_overview(match=args.match, source=args.source):
-        verdict, _ = runner.gate(info.document_id)
-        if verdict not in ("unapproved", "deliver"):
+        kind = runner.gate(info.document_id).kind
+        if kind not in ("unapproved", "deliver"):
             continue
         status = runner.approvals.status(info.document_id)
-        is_open = verdict == "unapproved" and status in ("new", "changed")
+        is_open = kind == "unapproved" and status in ("new", "changed")
         if not (is_open or args.all):
             continue
         n_open += is_open
@@ -552,7 +553,7 @@ def _list_approvals(args, runner: SinkRunner, log: EventLog, name: str) -> int:
 def _show_chat(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     """Exactly what the sink would get for the chat, item by item (one per branch; the wiki's
     one chat file as its text, another wiki's its copy of the home wiki's file). A chat that
-    waits ("deferred") is shown as what it waits for (runner.waiting_for). While it waits for
+    waits ("deferred") is shown as what it waits for (the verdict's `waiting`). While it waits for
     its enrichment, its tags are not known yet, and the tags line says so; a chat file is made
     from the enrichment alone, so it is not shown then: `(waiting for the enrichment: …)`
     instead, also when the sink cannot render the chat without an enrichment (RuntimeError,
@@ -563,9 +564,9 @@ def _show_chat(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     error = _chat_error("approvals", args.show, log)
     if error is not None:
         return _error(args, error)
-    verdict, tags = runner.gate(args.show)
-    waiting = runner.waiting_for(args.show) if verdict == "deferred" else []
-    if "enrichment" in waiting and getattr(runner.sink, "home", None) is not None:
+    verdict = runner.gate(args.show)
+    if (EnrichmentCurrent.name in verdict.waiting
+            and getattr(runner.sink, "home", None) is not None):
         # The copy would fail on the home wiki's file, which waits for the enrichment as well:
         # name the enrichment's state, as for the home wiki.
         why = ("no enrichment to write" if runner.sink.enrichment_of(args.show) is None
@@ -573,21 +574,21 @@ def _show_chat(args, runner: SinkRunner, log: EventLog, name: str) -> int:
         print(f"(waiting for the enrichment: {args.show}: {why})")
         return 0
     try:
-        items = runner.documents(args.show, tags)
+        items = runner.documents(args.show, verdict.tags)
     except RuntimeError as exc:
-        what = "the home wiki" if "home wiki" in waiting else "the enrichment"
+        what = "the home wiki" if HomeWikiCurrent.name in verdict.waiting else "the enrichment"
         print(f"(waiting for {what}: {exc})")
         return 0
     for i, item in enumerate(items):
         if i:
             print()
         if isinstance(item, SinkDocument):
-            shown = ("(waiting for the enrichment)" if verdict == "deferred"
+            shown = ("(waiting for the enrichment)" if verdict.kind == "deferred"
                      else ", ".join(item.tags) or "(none)")
             print(f"=== {item.document_id} ===\ncontext: {item.context}\n"
                   f"timestamp: {item.timestamp}\ntags: {shown}\n\n{item.content}")
         elif isinstance(item, ChatFile):
-            if verdict == "deferred":
+            if verdict.kind == "deferred":
                 # Made from the stored enrichment, which is stale: never its old summary.
                 print(f"(waiting for the enrichment: {item.chat_id}: the stored enrichment is "
                       f"not current)")
@@ -605,7 +606,7 @@ def _cmd_approve(args) -> int:
 def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     """Validate every id first, so one bad id writes nothing; then approve each chat as it is
     now and put it on the sink's retry list, so the next sync delivers it. A chat that waits
-    ("deferred") is marked with what it waits for (runner.waiting_for): `(waits for its
+    ("deferred") is marked with what it waits for (the verdict's `waiting`): `(waits for its
     enrichment)`, delivered by the first sync after the enrichment is current — unless its
     areas then miss the sink's tags filter — or, for another wiki, `(waits for the home wiki)`,
     delivered by the first sync after the home wiki has its file for the chat as it is now.
@@ -616,8 +617,8 @@ def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     for document_id in ids:
         error = _chat_error("approve", document_id, log)
         if error is None:
-            verdicts[document_id] = runner.gate(document_id)[0]
-            if verdicts[document_id] == "excluded":
+            verdicts[document_id] = runner.gate(document_id)
+            if verdicts[document_id].kind == "excluded":
                 error = (f"approve: {document_id} is excluded by the tags filter of sink "
                          f"{name!r} and would never be delivered")
         if error is not None:
@@ -630,11 +631,12 @@ def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     for document_id in ids:
         runner.approvals.decide(document_id, "approved", now)
         runner.enqueue(document_id)
-        waits = verdicts[document_id] == "deferred"
+        verdict = verdicts[document_id]
+        waits = verdict.kind == "deferred"
         n_next += not waits
         note = ""
         if waits:
-            note = ("  (waits for the home wiki)" if "home wiki" in runner.waiting_for(document_id)
+            note = ("  (waits for the home wiki)" if HomeWikiCurrent.name in verdict.waiting
                     else "  (waits for its enrichment)")
         print(f"approved {document_id}  {_chat_title(log, document_id)}{note}")
     print(f"next sync delivers {n_next} chat(s) to {name}")

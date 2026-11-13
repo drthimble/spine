@@ -167,7 +167,10 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
    `[[sink]].async_sources` are ordered **last** (a synchronous upsert must not contend with
    another source's background extraction).
 3. For each conversation, read its events (`events_for_document`) **first**, then
-   `SinkRunner.gate(document_id)` decides; the first check that applies wins, in this order:
+   `SinkRunner.gate(document_id)` decides. It returns a `Verdict`: its `kind` (below), the `tags`
+   a delivery carries and, for a deferred chat, `waiting` — the names of the preconditions not
+   ready at the stage it stops at, each asked once. The first check that applies wins, in this
+   order:
    - *deleted* — on the delete list: dropped in step 2, or listed since by a concurrent
      `spine delete` — pushed nothing, dropped from the retry list;
    - *deferred* — one of the sink's **preconditions** is not ready (see below): put it on the
@@ -347,8 +350,9 @@ events, so a conversation pushed before its enrichment is current is never revis
 incremental sync — a filtered sink would mis-route it for good. A deferred conversation waits on
 the retry list (`sink_failures`, shared with failed upserts) and is re-checked every run; a run
 that deferred conversations and pushed nothing warns once per thing they wait for
-(`SinkRunner.waiting_for`, the names of the preconditions not ready): to run `spine enrich` (or
-`run --enrich`) for the enrichment, to sync the home wiki first for the home wiki.
+(the verdict's `waiting`; the warning's text is the precondition's `waiting`): to run
+`spine enrich` (or `run --enrich`) for the enrichment, to sync the home wiki first for the home
+wiki.
 A chat that grows after delivery is touched by its new events, waits until it is re-enriched and
 then goes out again, grown and with its new areas. A changed area list (or `language`, or model,
 or a prompt file) re-enriches nothing by itself: it takes `spine enrich --all`, and the new
@@ -386,7 +390,7 @@ The CLI builds the sink's `SinkRunner` exactly as `sync` does and reads its `gat
 (another wiki's chat that waits for the home wiki: `(waiting for the home wiki: <reason>)`).
 `spine approve` refuses an *excluded* chat (it would never be delivered) and writes nothing unless
 every id is valid; it approves a *deferred* one too, marks it with what it waits for
-(`runner.waiting_for`: `(waits for its enrichment)` or `(waits for the home wiki)`) and
+(the verdict's `waiting`: `(waits for its enrichment)` or `(waits for the home wiki)`) and
 leaves it out of `next sync delivers <n> chat(s)`: the first sync after its enrichment is current
 delivers it, unless its areas then miss the sink's `tags` filter. `spine reject` stores
 `rejected` **before** it calls the sink's `delete` with the chat's branch ids, so a removal that

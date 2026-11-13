@@ -9,9 +9,11 @@ from spine.log import EventLog, content_fingerprint
 
 class Precondition(Protocol):
     """Something a conversation needs before a sink may receive it. `name` says what it waits
-    for; `ready` says whether that is there for one conversation. SinkRunner defers a
-    conversation while any of its preconditions is not ready."""
+    for; `waiting` is sync's warning when conversations wait for it and none was delivered
+    (`{n}`: the number of them); `ready` says whether it is there for one conversation.
+    SinkRunner defers a conversation while any of its preconditions is not ready."""
     name: str
+    waiting: str
     def ready(self, document_id: str) -> bool: ...
 
 
@@ -22,6 +24,8 @@ class EnrichmentCurrent:
     yields every part a sink may require or use (ENRICHMENT_PARTS), so this one precondition
     stands for all of them. An enrichment without any areas is current too."""
     name = "enrichment"
+    waiting = ("{n} conversation(s) wait for a current enrichment and none were pushed — run "
+               "`spine enrich` (or `run --enrich`).")
 
     def __init__(self, log: EventLog, store: EnrichStore) -> None:
         self.log = log
