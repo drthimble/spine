@@ -1,5 +1,4 @@
 # tests/test_sink_preconditions.py
-from spine.enrich import store as store_module
 from spine.enrich.schema import ENRICH_VERSION
 from spine.enrich.store import EnrichStore
 from spine.log import EventLog
@@ -15,7 +14,7 @@ def _turn(content, prev_id=None):
                              ts_source="original", meta={"title": "T"}), prev_id, TS)
 
 
-def test_enrichment_current_follows_fingerprint_and_version(tmp_path, monkeypatch):
+def test_enrichment_current_follows_fingerprint_and_version(tmp_path):
     db = tmp_path / "t.db"
     log = EventLog(db)
     first = _turn("hi")
@@ -30,10 +29,9 @@ def test_enrichment_current_follows_fingerprint_and_version(tmp_path, monkeypatc
     put_enrichment(db, log, "s:x", content_fp="other content")
     assert gate.ready("s:x") is False                          # made from other content
 
+    put_enrichment(db, log, "s:x", version=ENRICH_VERSION - 1)
+    assert gate.ready("s:x") is False                          # made by an older code version
     put_enrichment(db, log, "s:x")
-    monkeypatch.setattr(store_module, "ENRICH_VERSION", ENRICH_VERSION + 1)
-    assert gate.ready("s:x") is False                          # the prompts or schema moved on
-    monkeypatch.undo()
     assert gate.ready("s:x") is True
 
     log.append([_turn("more", prev_id=first.id)])              # the chat grew: content drift

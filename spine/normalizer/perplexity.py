@@ -106,7 +106,7 @@ class PerplexityNormalizer:
         prev_key: str | None = None
         i = 0
         for round_text in rounds:
-            for raw in self._parse_round(round_text, document_id, base_meta):
+            for raw in self._parse_round(round_text, base_meta):
                 key = str(i)
                 yield RawEvent(source=self.source, document_id=document_id,
                                role=raw["role"], content=raw["content"], ts=None,
@@ -124,7 +124,7 @@ class PerplexityNormalizer:
                 return "\n".join(lines[i + 1:])
         return round_text
 
-    def _parse_round(self, round_text: str, document_id: str, base_meta: dict) -> list[dict]:
+    def _parse_round(self, round_text: str, base_meta: dict) -> list[dict]:
         level, heading = _round_heading(round_text)
         body = self._round_body(round_text)
         citations = _extract_citations(round_text)

@@ -12,7 +12,6 @@ from spine.wiki.chatfile import (
     ChatFile,
     FrontMatterError,
     chat_labels,
-    chat_path,
     chat_paths,
     find_chat_file,
     load_chat_template,
@@ -58,7 +57,7 @@ GOOD = dict(chat_id='"perplexity:abc"', chat_date='"2026-07-14T09:12:00Z"',
 
 
 def test_chat_path_uses_the_first_event_year_and_eight_chars(tmp_path):
-    assert chat_path("claude-chat:2a21698805195c577c94d3598c245269", "2025-12-31T23:00:00Z") \
+    assert chat_paths("claude-chat:2a21698805195c577c94d3598c245269", "2025-12-31T23:00:00Z")[0] \
         == "chats/2025/claude-chat-2a216988.md"
     doc, events, enrichment = _chat(tmp_path)
     # The year comes from the smallest ts, wherever that event stands.
@@ -75,7 +74,7 @@ def test_chat_paths_grow_8_12_full(tmp_path):
         "chats/2026/claude-chat-2a216988.md",
         "chats/2026/claude-chat-2a2169880519.md",
         "chats/2026/claude-chat-2a21698805195c577c94d3598c245269.md")
-    assert chat_path(doc, "2026-03-01T10:00:00Z") == "chats/2026/claude-chat-2a216988.md"
+    assert chat_paths(doc, "2026-03-01T10:00:00Z")[0] == "chats/2026/claude-chat-2a216988.md"
     # A short rest gives each name once.
     assert chat_paths("src:abc", "2026-03-01T10:00:00Z") == ("chats/2026/src-abc.md",)
     assert chat_paths("src:abcdefghij", "2026-03-01T10:00:00Z") == (

@@ -8,7 +8,6 @@ from typing import Iterator
 from spine.schema import NormalizationError, RawEvent, compute_document_id
 
 SOURCE = "claude-chat"
-_ROOT_SENTINEL = "00000000-0000-4000-8000-000000000000"
 _SENDER_ROLE = {"human": "user", "assistant": "assistant"}
 
 

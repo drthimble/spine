@@ -4,11 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from spine.normalizer.claude_chat import ClaudeChatNormalizer, _ROOT_SENTINEL
+from spine.normalizer.claude_chat import ClaudeChatNormalizer
 from spine.normalizer import NORMALIZERS
 from spine.schema import compute_document_id
 
 FIX = Path(__file__).parent / "fixtures" / "claude_chat"
+# the parent Claude's export gives a chat's first message
+ROOT_SENTINEL = "00000000-0000-4000-8000-000000000000"
 
 
 def _text(name):
@@ -134,7 +136,7 @@ def test_empty_text_files_only_turn_is_dropped_and_relinked():
 def test_deep_conversation_does_not_overflow():
     N = 2000  # exceeds Python's default recursion limit (~1000)
     msgs = []
-    prev = _ROOT_SENTINEL
+    prev = ROOT_SENTINEL
     for i in range(N):
         mid = f"n{i}"
         msgs.append({"uuid": mid, "parent_message_uuid": prev,
@@ -202,7 +204,7 @@ def _one_msg_conv(uuid, msg):
 
 def test_missing_created_at_falls_back_to_ingest():
     text = _one_msg_conv("no-ts", {
-        "uuid": "m1", "parent_message_uuid": _ROOT_SENTINEL, "sender": "human",
+        "uuid": "m1", "parent_message_uuid": ROOT_SENTINEL, "sender": "human",
         "index": 0, "text": "no timestamp here", "attachments": [], "files": []})
     evs = list(ClaudeChatNormalizer().parse(None, text))
     assert len(evs) == 1
@@ -212,7 +214,7 @@ def test_missing_created_at_falls_back_to_ingest():
 
 def test_nul_byte_attachment_is_dropped():
     text = _one_msg_conv("nul", {
-        "uuid": "m1", "parent_message_uuid": _ROOT_SENTINEL, "sender": "human",
+        "uuid": "m1", "parent_message_uuid": ROOT_SENTINEL, "sender": "human",
         "index": 0, "text": "prompt", "files": [],
         "attachments": [{"id": "a", "file_name": "blob.bin", "file_type": "",
                          "extracted_content": "binary\x00data"}]})
@@ -224,7 +226,7 @@ def test_nul_byte_attachment_is_dropped():
 def test_attachment_kept_regardless_of_file_type():
     # gate is "has extracted_content", NOT extension/MIME (file_type is unreliable, spec §3)
     text = _one_msg_conv("ft", {
-        "uuid": "m1", "parent_message_uuid": _ROOT_SENTINEL, "sender": "human",
+        "uuid": "m1", "parent_message_uuid": ROOT_SENTINEL, "sender": "human",
         "index": 0, "text": "prompt", "files": [],
         "attachments": [
             {"id": "a1", "file_name": "", "file_type": "application/x-sh",

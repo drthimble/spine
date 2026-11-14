@@ -59,9 +59,9 @@ class HindsightSink:
         req.add_header("Content-Type", "application/json")
         if self._api_key:
             req.add_header("Authorization", f"Bearer {self._api_key}")
-        with urllib.request.urlopen(req, timeout=self._timeout) as resp:
-            if resp.status >= 300:
-                raise RuntimeError(f"upsert failed: HTTP {resp.status}")
+        # urllib raises HTTPError for any status outside 2xx that it does not follow.
+        with urllib.request.urlopen(req, timeout=self._timeout):
+            pass
 
     def delete(self, document_ids: list[str]) -> None:
         # An async retain still pending or running would re-create a document deleted now (the

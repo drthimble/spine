@@ -7,8 +7,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
-from spine.enrich import store as store_module
 from spine.enrich.enricher import EnrichError, Enricher
+from spine.enrich.schema import ENRICH_VERSION
 from spine.enrich.store import EnrichStore, Enrichment, is_current
 from spine.log import EventLog, content_fingerprint
 
@@ -40,8 +40,9 @@ class EnrichRunner:
     enrichment, or one made from other content or with another ENRICH_VERSION; `force` treats
     every candidate as stale. Candidates are `document_ids` in the given order, else every chat
     of the log, newest activity first; deleted chats drop out, and with `since` (YYYY-MM-DD) so
-    does every chat whose last turn is before that date. `limit` caps the chats sent to the LLM
-    (a failed one counts); the stale chats after it are left for the next run."""
+    does every chat whose last turn is before that date. `document_ids` must be chats of the
+    SSOT: the caller checks them (the CLI with `_chat_error`). `limit` caps the chats sent to
+    the LLM (a failed one counts); the stale chats after it are left for the next run."""
 
     def __init__(self, log: EventLog, store: EnrichStore, enricher: Enricher, *,
                  force: bool = False, document_ids: Sequence[str] = (),
@@ -57,13 +58,9 @@ class EnrichRunner:
         self.progress = progress
 
     def _candidates(self) -> list[str]:
-        """Raises LookupError for an ID in `document_ids` the SSOT does not know."""
         last_ts = {info.document_id: info.last_ts for info in self.log.document_overview()}
         if self.document_ids:
             ids = [d for d in self.document_ids if not self.log.is_deleted(d)]
-            for d in ids:
-                if d not in last_ts:
-                    raise LookupError(f"unknown document: {d}")
         else:
             ids = [d for d in last_ts if not self.log.is_deleted(d)]    # newest first
         if self.since is not None:
@@ -101,7 +98,7 @@ class EnrichRunner:
             seconds = time.monotonic() - t0
             self.store.put(Enrichment(
                 document_id=document_id, content_fp=content_fp,
-                enrich_version=store_module.ENRICH_VERSION,    # the name is_current reads
+                enrich_version=ENRICH_VERSION,
                 chat_date=outcome.chat_date, model=self.enricher.model, enriched_at=now,
                 parts=outcome.parts, input_tokens=outcome.input_tokens,
                 output_tokens=outcome.output_tokens, seconds=seconds, result=outcome.result))

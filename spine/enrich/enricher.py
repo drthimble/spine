@@ -42,13 +42,12 @@ PART_HINT = "This is part {i} of {n} of one chat; describe only this part."
 @dataclass(frozen=True)
 class EnrichOutcome:
     """The validated result for one chat and what it took. `chat_date` is the ts of the last turn
-    of the enriched branch; `parts` is 1 unless the chat was split; `calls` counts every request
-    sent; `repair_errors` holds the errors that triggered a repair round. The token counts are
-    summed over all calls (None as 0) and are None only when no call reported any."""
+    of the enriched branch; `parts` is 1 unless the chat was split; `repair_errors` holds the
+    errors that triggered a repair round. The token counts are summed over all calls (None as
+    0) and are None only when no call reported any."""
     result: dict
     chat_date: str
     parts: int
-    calls: int
     repairs: int
     repair_errors: tuple[str, ...]
     input_tokens: int | None
@@ -56,13 +55,11 @@ class EnrichOutcome:
 
 
 class EnrichError(Exception):
-    """The chat could not be enriched. Carries the calls and tokens spent until then, since
-    failed attempts cost as much as successful ones."""
+    """The chat could not be enriched. Carries the tokens spent until then, since failed
+    attempts cost as much as successful ones."""
 
-    def __init__(self, message: str, *, calls: int, input_tokens: int | None,
-                 output_tokens: int | None):
+    def __init__(self, message: str, *, input_tokens: int | None, output_tokens: int | None):
         super().__init__(message)
-        self.calls = calls
         self.input_tokens = input_tokens
         self.output_tokens = output_tokens
 
@@ -170,21 +167,20 @@ class Enricher:
             result = self._ask(tally, repaired, self._merge_system,
                                f"{head}\n\nPartial results ({n} parts, in chat order):\n{listed}")
         return EnrichOutcome(result=result, chat_date=chat_date, parts=len(parts),
-                             calls=tally.calls, repairs=tally.repairs,
-                             repair_errors=tuple(repaired),
+                             repairs=tally.repairs, repair_errors=tuple(repaired),
                              input_tokens=tally.input_tokens, output_tokens=tally.output_tokens)
 
     def _ask(self, tally: LLMTally, repaired: list[str], system: str, user: str) -> dict:
         """One call with its repair round (ask_json); returns the validated result. `repaired`
         is the chat's list of repair errors, so a failure names every repair of the chat, earlier
-        parts included. Raises EnrichError with the calls and tokens the chat has cost so far."""
+        parts included. Raises EnrichError with the tokens the chat has cost so far."""
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         try:
             return ask_json(self._client, messages, self._format,
                             lambda data: validate_result(data, self._areas, self._vocabulary),
                             tally, what="result", repaired=repaired)
         except LLMCallError as exc:
-            raise EnrichError(str(exc), calls=tally.calls, input_tokens=tally.input_tokens,
+            raise EnrichError(str(exc), input_tokens=tally.input_tokens,
                               output_tokens=tally.output_tokens) from exc
 
 

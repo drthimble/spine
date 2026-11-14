@@ -45,7 +45,10 @@ def test_dir_ingest_finds_sessions_and_skips_subagents(tmp_path):
     assert summary.n_files == 4
     assert summary.n_skipped == 1
     assert summary.n_rejected == 0
-    assert any("subagents" in p or "agent-" in p for p in summary.skipped)
+    # No event of subagents/agent-deadbeef.jsonl is in the SSOT. It shares its session, and so
+    # its document_id, with forks.jsonl: each event names the file it came from.
+    assert {e.meta["source_file"] for e in log.read()} == {"forks.jsonl", "linear.jsonl",
+                                                          "messy.jsonl"}
     assert summary.n_new > 0
     log.close()
 

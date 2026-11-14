@@ -87,7 +87,8 @@ def test_one_call_sends_rules_language_areas_and_the_chat(tmp_path):
     assert fmt == response_format(AREAS)
     assert "German" in messages[0]["content"] and AREAS.prompt_block in messages[0]["content"]
     assert label_turn(events[0]) in messages[1]["content"]
-    assert (out.parts, out.calls, out.repairs, out.input_tokens, out.output_tokens) == (1, 1, 0, 100, 10)
+    assert (out.parts, len(client.calls), out.repairs, out.input_tokens,
+            out.output_tokens) == (1, 1, 0, 100, 10)
     assert out.chat_date == newest_branch(events).turns[-1].ts
     assert out.result == validate_result(valid_result(), AREAS)
     assert out.repair_errors == ()
@@ -151,8 +152,7 @@ def test_two_invalid_replies_raise_with_the_tokens_spent(tmp_path):
     # The last error, then the one that triggered the repair round.
     assert str(err) == (f"invalid result after {MAX_ATTEMPTS} attempts: areas[0]: unknown area "
                         "'cooking' (repaired: Expecting value: line 1 column 1 (char 0))")
-    assert (err.calls, err.input_tokens, err.output_tokens) == (2, 200, 20)
-    assert len(client.calls) == 2
+    assert (len(client.calls), err.input_tokens, err.output_tokens) == (2, 200, 20)
 
 
 def test_unknown_area_counts_as_invalid(tmp_path):
@@ -167,23 +167,21 @@ def test_finish_reason_length_fails_without_retry(tmp_path):
     cut = Completion(VALID[:40], "length", 100, 8192)
     err, client = _enrich_raises(_base_events(tmp_path), [cut, VALID])
     assert str(err) == LENGTH_ERROR
-    assert (err.calls, err.input_tokens, err.output_tokens) == (1, 100, 8192)
-    assert len(client.calls) == 1
+    assert (len(client.calls), err.input_tokens, err.output_tokens) == (1, 100, 8192)
 
 
 def test_client_error_fails_without_retry(tmp_path):
     boom = RuntimeError("LLM endpoint: HTTP 400: context length exceeded")
     err, client = _enrich_raises(_base_events(tmp_path), [boom, VALID])
     assert str(err) == "LLM endpoint: HTTP 400: context length exceeded"
-    assert (err.calls, err.input_tokens, err.output_tokens) == (1, None, None)
-    assert len(client.calls) == 1
+    assert (len(client.calls), err.input_tokens, err.output_tokens) == (1, None, None)
 
 
 def test_usage_none_everywhere_gives_none_tokens(tmp_path):
     client = FakeChatClient([Completion("not json", "stop", None, None),
                              Completion(VALID, "stop", None, None)])
     out = Enricher(client, AREAS).enrich(_base_events(tmp_path))
-    assert (out.calls, out.input_tokens, out.output_tokens) == (2, None, None)
+    assert (len(client.calls), out.input_tokens, out.output_tokens) == (2, None, None)
 
 
 # --- long chats: split and merge ---
@@ -226,7 +224,7 @@ def test_long_chat_is_split_and_merged(tmp_path):                # Review Focus 
     client = FakeChatClient(_part_replies() + [json.dumps(merged)])
     out = Enricher(client, AREAS, max_input_tokens=600).enrich(events)
 
-    assert (out.parts, out.calls, out.repairs) == (3, 4, 0)
+    assert (out.parts, len(client.calls), out.repairs) == (3, 4, 0)
     assert (out.input_tokens, out.output_tokens) == (400, 40)
     assert out.result == validate_result(merged, AREAS)
     single = FakeChatClient([VALID])
@@ -256,29 +254,29 @@ def test_every_part_and_the_merge_get_their_own_repair_round(tmp_path):
     p1, p2, p3 = _part_replies()
     client = FakeChatClient([p1, "bad", p2, p3, "bad merge", VALID])
     out = Enricher(client, AREAS, max_input_tokens=600).enrich(_base_events(tmp_path))
-    assert (out.parts, out.calls, out.repairs, len(out.repair_errors)) == (3, 6, 2, 2)
+    assert (out.parts, len(client.calls), out.repairs, len(out.repair_errors)) == (3, 6, 2, 2)
     assert (out.input_tokens, out.output_tokens) == (600, 60)
 
 
-def test_an_error_in_a_later_call_carries_the_calls_and_tokens_so_far(tmp_path):
+def test_an_error_in_a_later_call_carries_the_tokens_so_far(tmp_path):
     p1, p2, _ = _part_replies()
     err, client = _enrich_raises(_base_events(tmp_path),
                                  [p1, "bad", p2, RuntimeError("timed out")],
                                  max_input_tokens=600)
     assert str(err) == "timed out"
-    assert (err.calls, err.input_tokens, err.output_tokens) == (4, 300, 30)
+    assert (len(client.calls), err.input_tokens, err.output_tokens) == (4, 300, 30)
 
 
 def test_a_failed_split_chat_names_every_repair_of_the_chat(tmp_path):
     p1, _, _ = _part_replies()
     cooking = json.dumps(valid_result(areas=["cooking"]))
-    err, _ = _enrich_raises(_base_events(tmp_path), [p1, "bad", p1, "[]", cooking],
-                            max_input_tokens=600)
+    err, client = _enrich_raises(_base_events(tmp_path), [p1, "bad", p1, "[]", cooking],
+                                 max_input_tokens=600)
     # Part 1 is fine, part 2 is repaired, part 3 fails after its repair round.
     assert str(err) == (f"invalid result after {MAX_ATTEMPTS} attempts: areas[0]: unknown area "
                         "'cooking' (repaired: Expecting value: line 1 column 1 (char 0) | "
                         "result: not a JSON object)")
-    assert err.calls == 5
+    assert len(client.calls) == 5
 
 
 # --- the prompts: files the configuration points to, with shipped defaults ---

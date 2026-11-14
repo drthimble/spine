@@ -58,7 +58,6 @@ def is_current(e: Enrichment | None, content_fp: str) -> bool:
     """True when `e` exists and was made from this content (`content_fp`) with the current code
     version (ENRICH_VERSION: what the code decides). A different model does not make it stale,
     nor does a changed prompt file (configuration: that needs `spine enrich --all`)."""
-    # ENRICH_VERSION is read from this module at call time, so a test can raise it.
     return e is not None and e.content_fp == content_fp and e.enrich_version == ENRICH_VERSION
 
 

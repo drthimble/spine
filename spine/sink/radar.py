@@ -34,6 +34,6 @@ class RadarSink:
         req.add_header("Content-Type", "application/json")
         if self._api_key:
             req.add_header("Authorization", f"Bearer {self._api_key}")
-        with urllib.request.urlopen(req, timeout=self._timeout) as resp:
-            if resp.status >= 300:
-                raise RuntimeError(f"intake failed: HTTP {resp.status}")
+        # urllib raises HTTPError for any status outside 2xx that it does not follow.
+        with urllib.request.urlopen(req, timeout=self._timeout):
+            pass

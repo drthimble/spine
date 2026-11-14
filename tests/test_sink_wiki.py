@@ -131,8 +131,8 @@ def test_sync_writes_chat_files_index_mapping_review_and_commits(wiki):
         "chats_new": 2, "chats_rewritten": 0, "chats_unchanged": 0, "chats": 2,
         "unreadable": 0, "topics": 0, "candidates": 3, "pages": 0, "pages_new": 0,
         "pages_folded": 0, "pages_rebuilt": 0, "pages_deleted": 0, "pages_failed": 0,
-        "splits": 0, "page_calls": 0, "page_input_tokens": 0, "page_output_tokens": 0,
-        "committed": True, "page_failures": []}
+        "splits": 0, "page_calls": 0, "page_repairs": 0, "page_input_tokens": 0,
+        "page_output_tokens": 0, "committed": True, "page_failures": []}
     paths = sorted([wiki.path_of(base), wiki.path_of(lora)])
     assert paths == [f"chats/2026/{doc.replace(':', '-')[:19]}.md"
                      for doc in sorted([base, lora])]
@@ -469,8 +469,8 @@ def test_sync_writes_pages_index_year_lists_schema_files_and_commits(wiki):
         "chats_new": 1, "chats_rewritten": 0, "chats_unchanged": 0, "chats": 1,
         "unreadable": 0, "topics": 1, "candidates": 0, "pages": 1, "pages_new": 1,
         "pages_folded": 0, "pages_rebuilt": 0, "pages_deleted": 0, "pages_failed": 0,
-        "splits": 0, "page_calls": 1, "page_input_tokens": 100, "page_output_tokens": 10,
-        "committed": True, "page_failures": []}
+        "splits": 0, "page_calls": 1, "page_repairs": 0, "page_input_tokens": 100,
+        "page_output_tokens": 10, "committed": True, "page_failures": []}
     assert seen == [f"page {topic}: rebuild new (1 chats)"]
     # The chat went to the LLM with the body of its file.
     (user,) = user_messages(llm)
@@ -503,6 +503,17 @@ def test_page_tokens_are_zero_when_the_endpoint_reports_no_usage(wiki):
     details = wiki.runner.sync().finish_details
     assert (details["page_calls"], details["page_input_tokens"],
             details["page_output_tokens"]) == (1, 0, 0)
+
+
+def test_sync_reports_the_page_repairs(wiki):
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/perplexity-export", title="Perplexity export")
+    topic, ref = "ai/perplexity-export", wiki.ref(doc)
+    # The page call's first answer is no JSON; the repair round gets a valid page.
+    wiki.use(FakeChatClient(["not json", page_reply(topic, ref)]), rules=PROMOTE)
+    details = wiki.runner.sync().finish_details
+    assert (details["page_calls"], details["page_repairs"]) == (2, 1)
+    assert (details["pages_new"], details["page_failures"]) == (1, [])
 
 
 def test_second_sync_without_changes_calls_no_llm_and_commits_nothing(wiki):

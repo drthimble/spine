@@ -1,6 +1,5 @@
 from pathlib import Path
 
-from spine.enrich import store as store_module
 from spine.enrich.schema import ENRICH_VERSION
 from spine.enrich.store import EnrichStore, Enrichment, is_current
 from spine.ingest import ingest_path
@@ -56,7 +55,7 @@ def test_put_get_roundtrip_and_replace(tmp_path):
     store.close()
 
 
-def test_is_current_needs_fingerprint_and_version(tmp_path, monkeypatch):
+def test_is_current_needs_fingerprint_and_version(tmp_path):
     db, log, (base, lora) = _ssot(tmp_path)
     fp = content_fingerprint(log.event_ids_for_document(base))
     e = put_enrichment(db, log, base)
@@ -65,8 +64,6 @@ def test_is_current_needs_fingerprint_and_version(tmp_path, monkeypatch):
     assert not is_current(None, fp)
     assert not is_current(e, content_fingerprint(log.event_ids_for_document(lora)))
     assert not is_current(put_enrichment(db, log, base, version=ENRICH_VERSION - 1), fp)
-    monkeypatch.setattr(store_module, "ENRICH_VERSION", ENRICH_VERSION + 1)
-    assert not is_current(e, fp)                           # the version is read at call time
     log.close()
 
 

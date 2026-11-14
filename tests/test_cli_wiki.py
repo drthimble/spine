@@ -84,8 +84,8 @@ def _wiki_setup(tmp_path, wiki_keys: str = _PROMOTE, enrich_keys: str = ""):
 _TOPIC = "ai/topic-layer"
 _FINISH_NEW = ("  finish: chats_new=1 chats_rewritten=0 chats_unchanged=0 chats=1 unreadable=0 "
                "topics=1 candidates=0 pages=1 pages_new=1 pages_folded=0 pages_rebuilt=0 "
-               "pages_deleted=0 pages_failed=0 splits=0 page_calls=1 page_input_tokens=100 "
-               "page_output_tokens=10 committed=True")
+               "pages_deleted=0 pages_failed=0 splits=0 page_calls=1 page_repairs=0 "
+               "page_input_tokens=100 page_output_tokens=10 committed=True")
 
 
 @_needs_git
@@ -124,9 +124,9 @@ def test_cli_sync_writes_pages_and_prints_finish(tmp_path, monkeypatch, capsys):
                                 "chats": 1, "unreadable": 0, "topics": 1, "candidates": 0,
                                 "pages": 1, "pages_new": 1, "pages_folded": 0,
                                 "pages_rebuilt": 0, "pages_deleted": 0, "pages_failed": 0,
-                                "splits": 0, "page_calls": 1, "page_input_tokens": 100,
-                                "page_output_tokens": 10, "committed": True,
-                                "page_failures": []}
+                                "splits": 0, "page_calls": 1, "page_repairs": 0,
+                                "page_input_tokens": 100, "page_output_tokens": 10,
+                                "committed": True, "page_failures": []}
 
     # A replay delivers the chat again: its file and the page are unchanged, there is no LLM
     # call and no new commit.
@@ -134,8 +134,8 @@ def test_cli_sync_writes_pages_and_prints_finish(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out.splitlines()[-1] == (
         "  finish: chats_new=0 chats_rewritten=0 chats_unchanged=1 chats=1 unreadable=0 "
         "topics=1 candidates=0 pages=1 pages_new=0 pages_folded=0 pages_rebuilt=0 "
-        "pages_deleted=0 pages_failed=0 splits=0 page_calls=0 page_input_tokens=0 "
-        "page_output_tokens=0 committed=False")
+        "pages_deleted=0 pages_failed=0 splits=0 page_calls=0 page_repairs=0 "
+        "page_input_tokens=0 page_output_tokens=0 committed=False")
     assert llm.clients[1].calls == [] and len(commits(repo)) == 1
 
 
@@ -160,7 +160,8 @@ def test_cli_sync_prints_page_failed_and_returns_2(tmp_path, monkeypatch, capsys
                        "  finish: chats_new=1 chats_rewritten=0 chats_unchanged=0 chats=1 "
                        "unreadable=0 topics=1 candidates=0 pages=0 pages_new=0 pages_folded=0 "
                        "pages_rebuilt=0 pages_deleted=0 pages_failed=1 splits=0 page_calls=2 "
-                       "page_input_tokens=200 page_output_tokens=20 committed=True"]
+                       "page_repairs=1 page_input_tokens=200 page_output_tokens=20 "
+                       "committed=True"]
     assert not (repo / "pages").exists() and len(commits(repo)) == 1
     run = _runs(db)[0]
     assert run.rc == 2
@@ -243,8 +244,8 @@ def test_cli_wiki_regen_all_and_one_topic(tmp_path, monkeypatch, capsys):
     page = repo / "pages" / "ai" / "topic-layer.md"
     finish = ("  finish: chats_new=0 chats_rewritten=0 chats_unchanged=0 chats=1 unreadable=0 "
               "topics=1 candidates=0 pages=1 pages_new=0 pages_folded=0 pages_rebuilt=1 "
-              "pages_deleted=0 pages_failed=0 splits=0 page_calls=1 page_input_tokens=100 "
-              "page_output_tokens=10 committed=True")
+              "pages_deleted=0 pages_failed=0 splits=0 page_calls=1 page_repairs=0 "
+              "page_input_tokens=100 page_output_tokens=10 committed=True")
     for i, argv in enumerate((["--all"], ["AI/Topic Layer"])):
         llm.replies = [page_reply(_TOPIC, _ref(doc), overview=f"Run {i}.")]
         capsys.readouterr()
@@ -367,8 +368,8 @@ def test_cli_wiki_relabel_prints_counts(tmp_path, monkeypatch, capsys):
         "relabel: relabeled=1 unchanged=0 skipped=0",
         "  finish: chats_new=0 chats_rewritten=0 chats_unchanged=0 chats=1 unreadable=0 "
         "topics=1 candidates=0 pages=1 pages_new=1 pages_folded=0 pages_rebuilt=0 "
-        "pages_deleted=1 pages_failed=0 splits=0 page_calls=1 page_input_tokens=100 "
-        "page_output_tokens=10 committed=True"]
+        "pages_deleted=1 pages_failed=0 splits=0 page_calls=1 page_repairs=0 "
+        "page_input_tokens=100 page_output_tokens=10 committed=True"]
     (path,) = (repo / "chats" / "2026").glob("perplexity-*.md")
     assert 'topics: ["ai/other"]' in path.read_text(encoding="utf-8")
     assert (repo / "pages" / "ai" / "other.md").is_file()
@@ -701,8 +702,8 @@ _CANDIDATE = "spine: 1 new, 0 rewritten chats; 0 pages written; 0 topics, 1 cand
 _FINISH_CANDIDATE = (
     "  finish: chats_new=1 chats_rewritten=0 chats_unchanged=0 chats=1 unreadable=0 topics=0 "
     "candidates=1 pages=0 pages_new=0 pages_folded=0 pages_rebuilt=0 pages_deleted=0 "
-    "pages_failed=0 splits=0 page_calls=0 page_input_tokens=0 page_output_tokens=0 "
-    "committed=True")
+    "pages_failed=0 splits=0 page_calls=0 page_repairs=0 page_input_tokens=0 "
+    "page_output_tokens=0 committed=True")
 _FINISH_QUIET = _FINISH_CANDIDATE.replace("chats_new=1 chats_rewritten=0 chats_unchanged=0",
                                           "chats_new=0 chats_rewritten=0 chats_unchanged=0"
                                           ).replace("committed=True", "committed=False")

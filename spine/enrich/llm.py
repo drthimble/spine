@@ -116,7 +116,7 @@ class OpenAIChatClient:
                           output_tokens=_token_count(usage.get("completion_tokens")))
 
 
-def _token_count(value) -> int | None:
+def _token_count(value: object) -> int | None:
     """A usage figure if it is an integer, else None: the counts are summed up. A bool is no
     count, although Python makes it an int."""
     return value if isinstance(value, int) and not isinstance(value, bool) else None

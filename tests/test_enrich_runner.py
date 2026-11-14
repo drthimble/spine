@@ -4,7 +4,6 @@ from pathlib import Path
 import pytest
 
 from spine.enrich import runner as runner_module
-from spine.enrich import store as store_module
 from spine.enrich.enricher import Enricher
 from spine.enrich.llm import Completion, FakeChatClient, OpenAIChatClient
 from spine.enrich.runner import EnrichRunner, EnrichSummary
@@ -13,7 +12,7 @@ from spine.enrich.store import EnrichStore, Enrichment
 from spine.ingest import ingest_path
 from spine.log import EventLog, content_fingerprint
 from spine.schema import RawEvent, finalize
-from tests.enrich_helpers import AREAS, valid_result
+from tests.enrich_helpers import AREAS, put_enrichment, valid_result
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -132,14 +131,15 @@ def test_grown_chat_is_reenriched(tmp_path):
     assert store.get(lora).enriched_at == NOW
 
 
-def test_version_bump_makes_every_enrichment_stale(tmp_path, monkeypatch):
+def test_an_older_enrich_version_is_stale(tmp_path):
     log, store, base, lora = _ssot(tmp_path)
-    _run(log, store, [VALID, VALID])
-    monkeypatch.setattr(store_module, "ENRICH_VERSION", ENRICH_VERSION + 1)
+    db = tmp_path / "t.db"                     # the file of _ssot
+    for d in (base, lora):
+        put_enrichment(db, log, d, version=ENRICH_VERSION - 1)
     summary, client, _ = _run(log, store, [VALID, VALID])
     assert _counts(summary) == (2, 2, 0, 0, 0) and len(client.calls) == 2
-    # Stored with the version is_current reads, so the next run skips both.
-    assert [e.enrich_version for e in store.all()] == [ENRICH_VERSION + 1] * 2
+    # Stored with the current version, so the next run skips both.
+    assert [e.enrich_version for e in store.all()] == [ENRICH_VERSION] * 2
     summary, client, _ = _run(log, store, [])
     assert _counts(summary) == (2, 0, 2, 0, 0) and client.calls == []
 
@@ -209,12 +209,6 @@ def test_explicit_ids_enrich_only_those(tmp_path):
     summary, _, progress = _run(log, store, [], document_ids=[old, base], since=ING[:10])
     assert _counts(summary) == (1, 0, 1, 0, 0)
     assert _statuses(progress) == [(1, 1, base, "skipped")]
-    # An ID the SSOT does not know fails before any chat goes to the LLM.
-    before = store.get(old)
-    with pytest.raises(LookupError, match="unknown document: perplexity:nope"):
-        _run(log, store, [VALID], now="2026-11-12", document_ids=[old, "perplexity:nope"],
-             force=True)
-    assert store.get(old) == before
 
 
 def test_failed_chat_is_reported_the_others_continue_and_a_rerun_retries(tmp_path):

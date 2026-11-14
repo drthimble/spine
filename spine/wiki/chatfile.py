@@ -78,11 +78,6 @@ def chat_paths(document_id: str, first_ts: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(names))
 
 
-def chat_path(document_id: str, first_ts: str) -> str:
-    """The first name of the chat file of `document_id` (see chat_paths)."""
-    return chat_paths(document_id, first_ts)[0]
-
-
 def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatFile:
     """The chat file of `e` and the chat's (non-empty) `events`: the front matter, a blank line,
     then `template` (a checked chat template text) filled in. The topics are the enrichment's

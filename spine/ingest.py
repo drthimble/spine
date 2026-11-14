@@ -22,7 +22,6 @@ class IngestSummary:
     n_skipped: int = 0  # discovered files a directory scan didn't recognize (not this source)
     n_deleted: int = 0  # events dropped because their chat is on the delete list
     rejected: list[tuple[str, str]] = field(default_factory=list)
-    skipped: list[str] = field(default_factory=list)
 
 
 def _now_iso() -> str:
@@ -148,7 +147,6 @@ def ingest_path(path, *, source: str, log: EventLog,
                 # file the caller declared as this source is still a rejection.
                 if is_dir:
                     summary.n_skipped += 1
-                    summary.skipped.append(str(file))
                     continue
                 raise NormalizationError(f"not a recognized {source} export")
             ingested_at = now or _now_iso()
