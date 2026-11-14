@@ -35,7 +35,8 @@ class Publisher:
                  mode: str = "direct_write", name: str = "wiki",
                  push_attempts: int = 3) -> None:
         if mode not in MODES:
-            raise ValueError(f'mode must be "direct_write" or "pr_only", not {mode!r}')
+            choices = " or ".join(f'"{choice}"' for choice in MODES)
+            raise ValueError(f"mode must be {choices}, not {mode!r}")
         if push_attempts < 1:
             raise ValueError(f"push_attempts must be at least 1, not {push_attempts!r}")
         self.repo = Path(repo)

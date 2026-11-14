@@ -241,15 +241,16 @@ def test_sink_must_be_an_array_of_tables(tmp_path):
 
 
 def test_resolve_routing_passes_valid_routing_through():
-    assert resolve_routing(("Medical",), False) == (("Medical",), False)
-    assert resolve_routing(("Medical",), True) == (("Medical",), True)
-    assert resolve_routing((), False) == ((), False)                  # no routing at all
+    assert resolve_routing(("Medical",), False, has_flags=True) == (("Medical",), False)
+    assert resolve_routing(("Medical",), True, has_flags=True) == (("Medical",), True)
+    assert resolve_routing((), False, has_flags=True) == ((), False)  # no routing at all
 
 
-def test_resolve_routing_include_untagged_needs_filter():
+@pytest.mark.parametrize("has_flags, hint", [(True, " or --tags"), (False, "")])
+def test_resolve_routing_include_untagged_needs_filter(has_flags, hint):
     with pytest.raises(ConfigError) as exc:
-        resolve_routing((), True)
-    assert str(exc.value) == "include_untagged needs a tags filter (tags in [[sink]] or --tags)"
+        resolve_routing((), True, has_flags=has_flags)
+    assert str(exc.value) == f"include_untagged needs a tags filter (tags in [[sink]]{hint})"
 
 
 def test_author_approval_and_with_author_parse(tmp_path):

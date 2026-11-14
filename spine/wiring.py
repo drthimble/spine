@@ -174,8 +174,9 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
     none were given. An error, `sink '<name>': …`: a value the provider needs is unresolved (any
     but a wiki: provider/base_url/bank; the message names their flags only where the command has
     them), an override flag is given that the provider does not take (--base-url, --bank,
-    --api-key or --timeout at a wiki), or the routing invariant is violated. In fan-out the
-    override flags are gated out (select_sinks), so none is given."""
+    --api-key or --timeout at a wiki), or the routing invariant is violated (its message names
+    --tags only where the command has it). In fan-out the override flags are gated out
+    (select_sinks), so none is given."""
     name = sink.name
     has_flags = flags is not None
     flags = SinkFlags() if flags is None else flags
@@ -199,7 +200,8 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
         return None, f"sink {name!r}: provider {provider!r} does not take {', '.join(refused)}"
     try:
         tags, include_untagged = resolve_routing(
-            given.get("tags", sink.tags), given.get("include_untagged", sink.include_untagged))
+            given.get("tags", sink.tags), given.get("include_untagged", sink.include_untagged),
+            has_flags=has_flags)
     except ConfigError as exc:
         return None, f"sink {name!r}: {exc}"
     config = replace(sink, **(given | {"provider": provider, "tags": tags,

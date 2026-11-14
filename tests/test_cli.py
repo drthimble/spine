@@ -1834,6 +1834,27 @@ approval = "manual"
     assert capsys.readouterr().out.splitlines() == ["sink 'main': missing bank (set in [[sink]])"]
 
 
+def test_the_routing_rule_names_tags_only_where_the_command_has_them(tmp_path, monkeypatch,
+                                                                    capsys):
+    """Like a missing value: the routing rule's hint at --tags stands only where the command has
+    the sink flags (sync, run), not at delete or approvals."""
+    from spine.sink.base import FakeSink
+    _, doc, cfg = delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml=ONE_SINK + """
+approval = "manual"
+include_untagged = true
+""")
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sink 'main': include_untagged needs a tags filter (tags in [[sink]] or --tags)"]
+    assert main(["delete", doc, "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sink 'main': include_untagged needs a tags filter (tags in [[sink]])"]
+    assert main(["approvals", "--sink", "main", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sink 'main': include_untagged needs a tags filter (tags in [[sink]])"]
+
+
 def test_the_routing_rule_names_both_places_of_the_tags(tmp_path, monkeypatch, capsys):
     """include_untagged needs a tags filter, from either place: the rule fires for
     --include-untagged without --tags as for a [[sink]] with include_untagged = true and no

@@ -82,14 +82,15 @@ class Config:
     enrich: EnrichConfig | None = None
 
 
-def resolve_routing(tags: tuple[str, ...],
-                    include_untagged: bool) -> tuple[tuple[str, ...], bool]:
+def resolve_routing(tags: tuple[str, ...], include_untagged: bool, *,
+                    has_flags: bool) -> tuple[tuple[str, ...], bool]:
     """Enforce the routing invariant of a sink (its [[sink]] with the override flags) and return
-    (tags, include_untagged). Raises ConfigError on a contradiction. (That a tags filter names
-    known areas and waits for a current enrichment is checked and wired by spine.wiring, not
-    here.)"""
+    (tags, include_untagged). Raises ConfigError on a contradiction; its message names --tags
+    only when the command has the sink flags (`has_flags`). (That a tags filter names known
+    areas and waits for a current enrichment is checked and wired by spine.wiring, not here.)"""
     if include_untagged and not tags:
-        raise ConfigError("include_untagged needs a tags filter (tags in [[sink]] or --tags)")
+        hint = " or --tags" if has_flags else ""
+        raise ConfigError(f"include_untagged needs a tags filter (tags in [[sink]]{hint})")
     return tags, include_untagged
 
 
@@ -243,7 +244,7 @@ def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
             values[key] = _anchor(v, config_dir) if key == "token_file" else v
     mode = s.get("mode")
     if "mode" in s and mode not in MODES:
-        fail('mode must be "direct_write" or "pr_only"')
+        fail("mode must be " + " or ".join(f'"{choice}"' for choice in MODES))
     if "branch" in s and not _is_branch_name(s["branch"]):
         fail(f"branch {s['branch']!r} is not a branch name")
     for key in ("maintain_pages", "home"):
