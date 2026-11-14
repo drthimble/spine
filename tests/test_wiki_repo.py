@@ -1,6 +1,7 @@
 """The wiki's git repo: the work-tree check, the commit of the wiki paths only, and atomic
 writes."""
 import os
+import re
 import shutil
 import stat
 
@@ -257,11 +258,15 @@ def test_present_agrees_with_git_for_every_wiki_path(tmp_path):
     assert repo_module._present(repo) == [spec for spec in WIKI_PATHS if spec not in page_globs]
 
 
-def test_matches_refuses_other_pathspec_magic():
-    # Taken as a literal name, `:(icase)readme.md` would match no file: the path would silently
-    # never be committed.
-    with pytest.raises(ValueError, match=r"pathspec magic other than :\(glob\)"):
-        repo_module._matches(":(icase)readme.md", "README.md")
+@pytest.mark.parametrize("pathspec", [
+    ":(icase)readme.md", ":(glob)chats/**/?.md", ":(glob)chats/[0-9]*.md", ":(glob)chats/\\*.md",
+    "chats/*.md", "README.m?", "[R]EADME.md", "README\\.md"])
+def test_matches_refuses_what_it_would_not_decide_like_git(pathspec):
+    # Magic other than :(glob), and a wildcard or escape git reads but _matches would take
+    # literally: the path would silently match other files than git's, or none and never be
+    # committed.
+    with pytest.raises(ValueError, match=re.escape(pathspec)):
+        repo_module._matches(pathspec, "README.md")
 
 
 def test_commit_all_lists_the_wiki_paths_once(tmp_path, monkeypatch):

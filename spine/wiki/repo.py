@@ -120,7 +120,9 @@ def _matches(pathspec: str, path: str) -> bool:
     """Whether `path` (relative to the repo, as `git ls-files` names it) belongs to `pathspec`
     as git decides it: a literal pathspec matches itself and everything below it; a `:(glob)`
     one the whole path, `**/` standing for zero or more folders and `*` for any characters but
-    `/`, everything else literal. Raises ValueError on any other magic (WIKI_PATHS uses none)."""
+    `/`, everything else literal. Raises ValueError on what it would not decide as git does
+    (WIKI_PATHS has none of it): any other magic, `?`, `[` or `\\` in a `:(glob)` pathspec, and
+    any of `*?[\\` in a literal one (git reads them as wildcards there)."""
     return _pathspec_regex(pathspec).fullmatch(path) is not None
 
 
@@ -128,13 +130,18 @@ def _matches(pathspec: str, path: str) -> bool:
 def _pathspec_regex(pathspec: str) -> re.Pattern[str]:
     """The regex of _matches for `pathspec`, made once per pathspec."""
     if pathspec.startswith(":(glob)"):
+        glob = pathspec.removeprefix(":(glob)")
+        if any(char in glob for char in "?[\\"):
+            raise ValueError(f"glob pathspec with ?, [ or \\ is not supported: {pathspec}")
         # re.split keeps the wildcards as parts of their own; `**/` before `*`, so it wins.
-        parts = re.split(r"(\*\*/|\*)", pathspec.removeprefix(":(glob)"))
+        parts = re.split(r"(\*\*/|\*)", glob)
         wildcards = {"**/": "(?:[^/]+/)*", "*": "[^/]*"}
         return re.compile("".join(wildcards.get(part, re.escape(part)) for part in parts),
                           re.DOTALL)
     if pathspec.startswith(":"):
         raise ValueError(f"pathspec magic other than :(glob) is not supported: {pathspec}")
+    if any(char in pathspec for char in "*?[\\"):
+        raise ValueError(f"wildcards in a pathspec without :(glob) are not supported: {pathspec}")
     return re.compile(re.escape(pathspec) + "(?:/.*)?", re.DOTALL)
 
 
