@@ -1,4 +1,7 @@
 # tests/test_normalizer_helpers.py
+import pytest
+
+from spine.normalizer.base import first_json_line
 from spine.normalizer.perplexity import (PerplexityNormalizer, _extract_citations,
                               _inline_citations, _clean_decoration)
 
@@ -33,3 +36,9 @@ def test_clean_decoration_strips_logo_div_and_hidden_span():
     assert "display:none" not in _clean_decoration(text)
     assert "⁂" not in _clean_decoration(text)
     assert "Hallo" in _clean_decoration(text)
+
+
+@pytest.mark.parametrize("text, expected", [("", None), ("\n\n{\"a\": 1}\n{\"b\": 2}", {"a": 1}),
+                                            ("[1]", None), ("{bad", None), ("  \n{}", {})])
+def test_first_json_line(text, expected):
+    assert first_json_line(text) == expected

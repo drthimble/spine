@@ -126,7 +126,7 @@ exactly the providers whose sink has `delete`).
 **Optional: finish a run.** For work that belongs to the whole run rather than to one document
 (e.g. one commit per run), give the sink a `finish() -> dict | None` method. `SinkRunner` calls it
 once at the end of every `sync()`/`replay()` — also when nothing changed — after the cursor has
-advanced. A dict it returns lands in `SyncSummary.finish_details`: `spine sync` prints it after
+advanced. A dict it returns lands in `SyncSummary.finish`: `spine sync` prints it after
 the summary line as `  finish: key=value …` and the run log keeps it as the sink's `finish`
 (`WikiSink` returns its counts). A `page_failures` list in it is printed as `PAGE FAILED <entry>`
 lines instead and ends the run with rc 2, and so does a `publish_error` (`PUBLISH FAILED:

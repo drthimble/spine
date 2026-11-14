@@ -1,11 +1,14 @@
 # tests/test_cli.py
 import errno
 import shutil
+from dataclasses import fields
 from pathlib import Path
 
 import pytest
 
 from spine.cli import main
+from spine.ingest import IngestSummary
+from spine.sink.runner import SyncSummary
 from tests.helpers import (LATIN1_REASON, dir_with_a_latin1_file, needs_an_unlistable_folder,
                            unlistable_folder, unsearchable_folder)
 
@@ -114,7 +117,7 @@ def test_cli_export_into_a_missing_directory_fails_with_rc_2(tmp_path, capsys):
     assert lines[0].startswith("export failed: ") and str(out) in lines[0]
 
 def test_a_failed_export_leaves_the_earlier_dump_as_it_was(tmp_path, monkeypatch, capsys):
-    from spine import export
+    from spine.log import EventLog
 
     db = tmp_path / "db"
     main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
@@ -122,13 +125,13 @@ def test_a_failed_export_leaves_the_earlier_dump_as_it_was(tmp_path, monkeypatch
     out.parent.mkdir()
     assert main(["export", str(out), "--db", str(db)]) == 0
     before = out.read_bytes()
-    events = export._iter_events_with_offset
+    events = EventLog.read_with_offsets
 
-    def fail_after_the_first_event(log):
-        yield next(events(log))
+    def fail_after_the_first_event(log, from_offset=0):
+        yield next(events(log, from_offset))
         raise OSError("disk full")
 
-    monkeypatch.setattr(export, "_iter_events_with_offset", fail_after_the_first_event)
+    monkeypatch.setattr(EventLog, "read_with_offsets", fail_after_the_first_event)
     capsys.readouterr()
     assert main(["export", str(out), "--db", str(db)]) == 2
     assert out.read_bytes() == before                 # the earlier dump, byte for byte
@@ -1490,10 +1493,8 @@ def test_cli_docs_lists_matching_chats(tmp_path, capsys):
 
 # --- run log ------------------------------------------------------------------------------------
 
-_INGEST_COUNTS = {"n_files", "n_new", "n_duplicate", "n_skipped", "n_rejected", "n_deleted",
-                  "rejected"}
-_SINK_COUNTS = {"n_new_events", "n_conversations", "n_items", "n_deferred", "n_excluded",
-                "n_unapproved", "n_failed", "finish_error"}
+_INGEST_COUNTS = {f.name for f in fields(IngestSummary)}
+_SINK_COUNTS = {f.name for f in fields(SyncSummary)}
 
 
 def _runs(db, n=10):
@@ -1592,7 +1593,8 @@ def test_cli_stats_prints_last_run(tmp_path, monkeypatch, capsys):
     assert (sync.command, sync.rc) == ("sync", 0)
     assert sync.details == {"sinks": {"(flags)": {
         "n_new_events": 4, "n_conversations": 1, "n_items": 1, "n_deferred": 0,
-        "n_excluded": 0, "n_unapproved": 0, "n_failed": 0, "finish_error": None}}}
+        "n_excluded": 0, "n_unapproved": 0, "n_failed": 0, "failed": [], "warnings": [],
+        "finish_error": None, "finish": None}}}
 
     capsys.readouterr()
     assert main(["stats", "--db", str(db)]) == 0           # stats itself is not recorded
@@ -1756,7 +1758,7 @@ def test_cli_sync_records_failed_documents_and_warnings(tmp_path, monkeypatch):
     assert main(["sync", *flags]) == 2
     counts = _runs(db)[0].details["sinks"]["(flags)"]
     assert (counts["n_failed"], counts["failed"]) == (1, [[doc, "HTTP 500"]])
-    assert "warnings" not in counts
+    assert counts["warnings"] == []
 
     # Behind a tags filter with nothing enriched yet, the chat is deferred and the run warns.
     cfg = _toml(tmp_path, f'db = "{db}"\n[[sink]]\nname = "med"\nprovider = "hindsight"\n'
@@ -1765,7 +1767,7 @@ def test_cli_sync_records_failed_documents_and_warnings(tmp_path, monkeypatch):
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: FakeSink())
     assert main(["sync", "--config", str(cfg)]) == 0     # all deferred + warned, not a failure
     counts = _runs(db)[0].details["sinks"]["med"]
-    assert counts["n_deferred"] == 1 and "failed" not in counts
+    assert (counts["n_deferred"], counts["failed"]) == (1, [])
     assert counts["warnings"] == [_WAITING_WARNING.removeprefix("  WARNING: ")]
 
 

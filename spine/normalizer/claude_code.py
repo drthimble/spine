@@ -5,23 +5,10 @@ import json
 from pathlib import Path
 from typing import Iterator
 
+from spine.normalizer.base import first_json_line
 from spine.schema import NormalizationError, RawEvent, compute_document_id
 
 SOURCE = "claude-code"
-
-
-def _first_json_line(text: str) -> dict | None:
-    """Parse the first non-empty line as JSON; None on empty/invalid."""
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            d = json.loads(line)
-        except (ValueError, TypeError):
-            return None
-        return d if isinstance(d, dict) else None
-    return None
 
 
 def _text_from_content(content) -> str:
@@ -187,7 +174,7 @@ class ClaudeCodeNormalizer:
         if path is not None:
             if "subagents" in path.parts or path.name.startswith("agent-"):
                 return False
-        d = _first_json_line(text)
+        d = first_json_line(text)
         if d is None:
             return False
         # sessionId + type are present on EVERY record type (incl. leading

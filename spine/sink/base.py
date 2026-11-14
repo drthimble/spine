@@ -37,7 +37,7 @@ class Sink(Protocol):
       chat's `chat_id`) and commits; the pages that lose it are rebuilt by its next run.
     - `finish() -> dict | None`: called once at the end of every SinkRunner.sync()/replay(),
       after the cursor has advanced. A dict it returns (WikiSink: the counts of the run) lands in
-      SyncSummary.finish_details. A raise is reported (SyncSummary.finish_error), not retried
+      SyncSummary.finish. A raise is reported (SyncSummary.finish_error), not retried
       here; the sink catches up on its next run.
     - `pull() -> str`: called by the CLI (wiring.pull) before every command step that writes into
       the sink (sync, delete, reject, spine wiki), never by the runner. WikiSink brings its

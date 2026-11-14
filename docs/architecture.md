@@ -209,7 +209,7 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
 5. If the sink has `finish()`, call it once — after the cursor, so a failing `finish` re-sends
    nothing. Its exception lands in `SyncSummary.finish_error` (`spine sync`: `FINISH FAILED`,
    rc 2); the sink catches up on its next run. A dict it returns (the wiki's counts) lands in
-   `SyncSummary.finish_details`: `spine sync` prints it after the summary line as
+   `SyncSummary.finish`: `spine sync` prints it after the summary line as
    `  finish: key=value …`, and the run log keeps it as the sink's `finish`. A `page_failures`
    list in it (the wiki's) is printed as one `  PAGE FAILED <entry>` line each, before the
    `finish:` line and left out of it, and makes the run end with rc 2; so does a
@@ -429,28 +429,28 @@ is a config error: only Hindsight and the wiki take the key.
 Every `ingest`, `sync`, `run`, `enrich`, `delete` and `wiki` invocation (not `import`, also not
 with `--enrich`) writes one row into the `runs` table of the SSOT file (`runlog.py`, `RunLog`;
 mutable like the cursors, never in `events`): command, start, end, rc and a JSON `details`
-object with one key per stage that ran — `ingest` (the TOTAL counts, plus `rejected` as
-`[path, reason]` pairs), `enrich` (the `EnrichSummary` counts, tokens and seconds, plus `failed`
-as `[document_id, reason]` pairs), `sinks` (per `[[sink]]` name: the `SyncSummary` counts and
-`finish_error`, plus `failed` (`[document_id, reason]` pairs), `warnings` and `finish` (what the
-sink's `finish` returned, e.g. the wiki's counts) when there are any; a sink that could not be
-resolved, or whose preconditions cannot be met, gets only `{"error": <message>}`), `delete`
-(document_id, events purged, status per sink; a preview without `--yes` records
-`{"document_id", "preview": true}`), `wiki` (the action `regen` or `relabel`, the sink, and the
-`finish` dict or the `finish_error`). A command that stops early (bad flags or sink config,
-strict abort, an `--error-log` that cannot be written, unknown chat, no `[enrich]`) records the
-message the CLI printed as a top-level `error`; one that goes on after a warning (another wiki
-than the home wiki whose vocabulary cannot be read) records the warnings it printed as a
-top-level `warnings` list and ends with rc 2; one that cannot use its database (not SQLite, a
-folder, read-only, locked: a plain `DatabaseError` or `OperationalError`) records rc 2 and the
-line the CLI prints, `cannot use the database <db>: <why>`, as its `error`, as long as the run log
-can still be written (one that cannot be opened gets no row); one that raises anything else, a
-database bug such as a broken constraint or a closed connection too, records
-`"<ExceptionType>: <message>"` and rc 1. `cli.main` writes the row around the command,
-so `run` (which syncs internally) is one entry; a row without an end is a run still going on or
-one that was killed. A config error is not recorded (the DB path may come from the config).
-`spine stats` prints the last run, a delete preview (rc 2 by design) marked `(preview)`; `export`
-does not dump the run log (it is operational state, like the cursors).
+object with one key per stage that ran. Each stage records its whole summary (`ingest`, the
+`IngestSummary` of the TOTAL line; `enrich`, the `EnrichSummary`; their `rejected`/`failed` as
+`[path or document_id, reason]` pairs); under `sinks`, per `[[sink]]` name, a sink's entry is its
+`SyncSummary`, with `finish` what its finish hook returned (e.g. the wiki's counts, else null) —
+a sink that could not be resolved, or whose preconditions cannot be met, gets only
+`{"error": <message>}`. The other stages: `delete` (document_id, events purged, status per
+sink; a preview without `--yes` records `{"document_id", "preview": true}`), `wiki` (the action
+`regen` or `relabel`, the sink, and the `finish` dict or the `finish_error`). A command that
+stops early (bad flags or sink config, strict abort, an `--error-log` that cannot be written,
+unknown chat, no `[enrich]`) records the message the CLI printed as a top-level `error`; one
+that goes on after a warning (another wiki than the home wiki whose vocabulary cannot be read)
+records the warnings it printed as a top-level `warnings` list and ends with rc 2; one that
+cannot use its database (not SQLite, a folder, read-only, locked: a plain `DatabaseError` or
+`OperationalError`) records rc 2 and the line the CLI prints,
+`cannot use the database <db>: <why>`, as its `error`, as long as the run log can still be
+written (one that cannot be opened gets no row); one that raises anything else, a database bug
+such as a broken constraint or a closed connection too, records `"<ExceptionType>: <message>"`
+and rc 1. `cli.main` writes the row around the command, so `run` (which syncs internally) is
+one entry; a row without an end is a run still going on or one that was killed. A config error
+is not recorded (the DB path may come from the config). `spine stats` prints the last run, a
+delete preview (rc 2 by design) marked `(preview)`; `export` does not dump the run log (it is
+operational state, like the cursors).
 
 ## Invariants & gotchas (read before changing things)
 

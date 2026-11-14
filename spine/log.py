@@ -200,12 +200,17 @@ class EventLog:
         return [r[0] for r in cur]
 
     def read(self, from_offset: int = 0) -> Iterator[Event]:
+        for _, ev in self.read_with_offsets(from_offset):
+            yield ev
+
+    def read_with_offsets(self, from_offset: int = 0) -> Iterator[tuple[int, Event]]:
+        """The events after `from_offset` in offset order, each with its offset."""
         cur = self._con.execute(
             f"SELECT {', '.join(_COLUMNS)} FROM events WHERE offset > ? ORDER BY offset",
             (from_offset,),
         )
         for row in cur:
-            yield self._row_to_event(row)
+            yield row[0], self._row_to_event(row)
 
     def stats(self) -> dict:
         count, max_off = self._con.execute(

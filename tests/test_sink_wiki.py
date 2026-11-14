@@ -127,7 +127,7 @@ def test_sync_writes_chat_files_index_mapping_review_and_commits(wiki):
     wiki.enrich(lora, "ai/lora", "ai/image-generation", title="LoRA")
     summary = wiki.runner.sync()
     assert (summary.n_items, summary.n_failed, summary.finish_error) == (2, 0, None)
-    assert summary.finish_details == {
+    assert summary.finish == {
         "chats_new": 2, "chats_rewritten": 0, "chats_unchanged": 0, "chats": 2,
         "unreadable": 0, "topics": 0, "candidates": 3, "pages": 0, "pages_new": 0,
         "pages_folded": 0, "pages_rebuilt": 0, "pages_deleted": 0, "pages_failed": 0,
@@ -160,12 +160,12 @@ def test_second_sync_without_changes_writes_and_commits_nothing(wiki):
 
     summary = wiki.runner.sync()                      # nothing new
     assert summary.n_conversations == 0
-    assert summary.finish_details["committed"] is False
-    assert summary.finish_details["chats_new"] == 0
+    assert summary.finish["committed"] is False
+    assert summary.finish["chats_new"] == 0
 
     summary = wiki.runner.replay()                    # every chat again, all unchanged
     assert summary.n_items == 1
-    details = summary.finish_details
+    details = summary.finish
     assert (details["chats_new"], details["chats_rewritten"], details["chats_unchanged"],
             details["committed"]) == (0, 0, 1, False)
     assert (wiki.repo / path).stat().st_mtime_ns == stamp
@@ -188,8 +188,8 @@ def test_reenrichment_keeps_an_edited_chat_file(wiki):
     assert "Other title" in wiki.sink.render_chat(doc, wiki.log.events_for_document(doc))[0].text
     summary = wiki.runner.replay()
     assert wiki.text(path) == edited
-    assert summary.finish_details["chats_unchanged"] == 1
-    assert summary.finish_details["chats_rewritten"] == 0
+    assert summary.finish["chats_unchanged"] == 1
+    assert summary.finish["chats_rewritten"] == 0
     # The edit is part of the wiki: the run commits it as it is.
     assert git(wiki.repo, "show", f"HEAD:{path}").stdout == edited
 
@@ -205,7 +205,7 @@ def test_grown_chat_rewrites_its_file(wiki):
     assert wiki.log.document_ids() == [doc]
     grown = wiki.enrich(doc, "ai/x", title="Grown")
     summary = wiki.runner.sync()
-    details = summary.finish_details
+    details = summary.finish
     assert (details["chats_new"], details["chats_rewritten"],
             details["chats_unchanged"]) == (0, 1, 0)
     assert wiki.path_of(doc) == path                  # the year of the first event: same path
@@ -222,12 +222,12 @@ def test_chat_waits_while_its_enrichment_is_stale(wiki):
     summary = wiki.runner.sync()
     assert (summary.n_deferred, summary.n_items) == (1, 0)
     assert list(wiki.repo.glob("chats/**/*.md")) == []
-    assert summary.finish_details["chats"] == 0
+    assert summary.finish["chats"] == 0
 
     wiki.enrich(doc, "ai/x")                          # `spine enrich`
     summary = wiki.runner.sync()
     assert (summary.n_deferred, summary.n_items) == (0, 1)
-    assert summary.finish_details["chats_new"] == 1
+    assert summary.finish["chats_new"] == 1
     assert (wiki.repo / wiki.path_of(doc)).exists()
 
 
@@ -254,13 +254,13 @@ def test_colliding_chat_gets_the_longer_name(wiki):
     assert (summary.n_items, summary.n_failed) == (1, 0)
     assert wiki.text(item.path) == taken              # the other chat's file stays
     assert read_front_matter(wiki.text(longer))["chat_id"] == doc
-    details = summary.finish_details
+    details = summary.finish
     assert (details["chats_new"], details["chats"], details["unreadable"]) == (1, 2, 0)
     assert committed_files(wiki.repo) == sorted([item.path, longer, *DERIVED])
     assert wiki.cursor.failures_get("wiki", wiki.sink.namespace) == set()
 
     summary = wiki.runner.replay()                    # the chat again: found under its name
-    details = summary.finish_details
+    details = summary.finish
     assert (details["chats_new"], details["chats_rewritten"], details["chats_unchanged"],
             details["committed"]) == (0, 0, 1, False)
     assert wiki.text(item.path) == taken
@@ -275,7 +275,7 @@ def test_chat_is_found_under_its_longer_name_after_the_short_one_is_gone(wiki):
     (wiki.repo / item.path).unlink()
 
     summary = wiki.runner.replay()
-    details = summary.finish_details
+    details = summary.finish
     assert (details["chats_new"], details["chats_rewritten"], details["chats_unchanged"],
             details["chats"]) == (0, 0, 1, 1)
     assert not (wiki.repo / item.path).exists()
@@ -283,7 +283,7 @@ def test_chat_is_found_under_its_longer_name_after_the_short_one_is_gone(wiki):
     assert wiki.ingest(GROW) is None                  # the chat goes on
     grown = wiki.enrich(doc, "ai/x", title="Grown")
     summary = wiki.runner.sync()
-    details = summary.finish_details
+    details = summary.finish
     assert (details["chats_new"], details["chats_rewritten"]) == (0, 1)
     assert not (wiki.repo / item.path).exists()
     front = read_front_matter(wiki.text(longer))
@@ -303,7 +303,7 @@ def test_every_name_taken_by_other_chats_fails_loudly(wiki):
         (doc, f"{item.path}: every name is taken by another chat ({', '.join(names)})")]
     assert wiki.text(item.path) == taken              # nothing overwritten
     assert wiki.cursor.failures_get("wiki", wiki.sink.namespace) == {doc}
-    assert summary.finish_details["chats_new"] == 0
+    assert summary.finish["chats_new"] == 0
     assert wiki.runner.sync().n_failed == 1           # tried again on the next run
 
 
@@ -333,7 +333,7 @@ def test_unreadable_existing_file_is_not_overwritten(wiki):
     assert reason == (f"{path}: cannot read its front matter (no front matter (a line --- at "
                       f"the top, closed by another ---)); fix or delete the file")
     assert wiki.text(path) == "no front matter here\n"
-    details = summary.finish_details
+    details = summary.finish
     assert (details["chats"], details["unreadable"]) == (0, 1)
     review = wiki.text("_meta/review.md")
     assert "## Unreadable chat files (1)" in review and f"- {path}: no front matter" in review
@@ -357,7 +357,7 @@ def test_existing_file_with_a_bad_chat_date_fails_loudly_and_is_not_overwritten(
                                     f"an ISO date); fix or delete the file")]
     assert wiki.text(item.path) == broken
     assert summary.finish_error is None
-    details = summary.finish_details
+    details = summary.finish
     assert (details["chats"], details["unreadable"]) == (0, 1)
     assert f"- {item.path}: chat_date: not an ISO date" in wiki.text("_meta/review.md")
 
@@ -421,7 +421,7 @@ def test_broken_topics_toml_fails_finish_and_writes_nothing_derived(wiki):
     assert summary.n_items == 1 and summary.n_failed == 0          # the chat file is written
     assert (wiki.repo / wiki.path_of(doc)).exists()
     assert summary.finish_error.startswith(f"{topics}: invalid TOML")
-    assert summary.finish_details is None
+    assert summary.finish is None
     for name in DERIVED:
         assert not (wiki.repo / name).exists()
     assert commits(wiki.repo) == []
@@ -429,7 +429,7 @@ def test_broken_topics_toml_fails_finish_and_writes_nothing_derived(wiki):
     topics.write_text('[topics."ai/x"]\naliases = ["ai/old-x"]\n', encoding="utf-8")
     summary = wiki.runner.sync()
     assert summary.finish_error is None
-    details = summary.finish_details
+    details = summary.finish
     assert details["committed"] is True and details["chats_new"] == 0   # this run only
     assert (details["chats"], details["topics"], details["candidates"]) == (1, 0, 1)
     assert commits(wiki.repo) == [
@@ -465,7 +465,7 @@ def test_sync_writes_pages_index_year_lists_schema_files_and_commits(wiki):
     wiki.use(llm, rules=PROMOTE, progress=seen.append)
     summary = wiki.runner.sync()
     assert (summary.n_items, summary.n_failed, summary.finish_error) == (1, 0, None)
-    assert summary.finish_details == {
+    assert summary.finish == {
         "chats_new": 1, "chats_rewritten": 0, "chats_unchanged": 0, "chats": 1,
         "unreadable": 0, "topics": 1, "candidates": 0, "pages": 1, "pages_new": 1,
         "pages_folded": 0, "pages_rebuilt": 0, "pages_deleted": 0, "pages_failed": 0,
@@ -500,7 +500,7 @@ def test_page_tokens_are_zero_when_the_endpoint_reports_no_usage(wiki):
     topic, ref = "ai/perplexity-export", wiki.ref(doc)
     wiki.use(FakeChatClient([Completion(page_reply(topic, ref), "stop", None, None)]),
              rules=PROMOTE)
-    details = wiki.runner.sync().finish_details
+    details = wiki.runner.sync().finish
     assert (details["page_calls"], details["page_input_tokens"],
             details["page_output_tokens"]) == (1, 0, 0)
 
@@ -511,7 +511,7 @@ def test_sync_reports_the_page_repairs(wiki):
     topic, ref = "ai/perplexity-export", wiki.ref(doc)
     # The page call's first answer is no JSON; the repair round gets a valid page.
     wiki.use(FakeChatClient(["not json", page_reply(topic, ref)]), rules=PROMOTE)
-    details = wiki.runner.sync().finish_details
+    details = wiki.runner.sync().finish
     assert (details["page_calls"], details["page_repairs"]) == (2, 1)
     assert (details["pages_new"], details["page_failures"]) == (1, [])
 
@@ -527,7 +527,7 @@ def test_second_sync_without_changes_calls_no_llm_and_commits_nothing(wiki):
     llm = FakeChatClient([])
     wiki.use(llm, rules=PROMOTE)
     for summary in (wiki.runner.sync(), wiki.runner.replay()):
-        details = summary.finish_details
+        details = summary.finish
         assert (details["committed"], details["pages"], details["page_calls"]) == (False, 1, 0)
         assert (details["pages_new"], details["pages_folded"], details["pages_rebuilt"],
                 details["page_failures"]) == (0, 0, 0, [])
@@ -558,7 +558,7 @@ def test_edited_summary_flows_in_on_regenerate_and_survives_a_plain_sync(wiki):
     llm = FakeChatClient([])
     wiki.use(llm, rules=PROMOTE)
     summary = wiki.runner.sync()
-    assert (summary.finish_details["committed"], llm.calls) == (False, [])
+    assert (summary.finish["committed"], llm.calls) == (False, [])
     assert (wiki.files(), wiki.head()) == (before, head)
 
     llm = FakeChatClient([page_reply("ai/x", *refs, overview="Export over the API.")])
@@ -579,7 +579,7 @@ def test_edited_summary_flows_in_on_regenerate_and_survives_a_plain_sync(wiki):
     llm = FakeChatClient([])
     wiki.use(llm, rules=PROMOTE)
     for summary in (wiki.runner.sync(), wiki.runner.replay()):
-        assert summary.finish_details["committed"] is False
+        assert summary.finish["committed"] is False
     assert llm.calls == []
     assert (wiki.files(), wiki.head()) == (after, head)
 
@@ -595,7 +595,7 @@ def test_page_failures_are_in_the_details(wiki):
     wiki.use(llm, rules=PROMOTE)
     summary = wiki.runner.sync()
     assert summary.finish_error is None
-    details = summary.finish_details
+    details = summary.finish
     (failure,) = details["page_failures"]
     assert failure.startswith("ai/a: invalid page after 2 attempts: ")
     assert (details["pages_failed"], details["pages_new"], details["pages"],
@@ -606,12 +606,12 @@ def test_page_failures_are_in_the_details(wiki):
     assert "**ai/a**: 1 chats not yet on the page" in wiki.text("_meta/review.md")
 
     wiki.use(None, rules=PROMOTE)                     # no LLM client: the page fails again
-    details = wiki.runner.sync().finish_details
+    details = wiki.runner.sync().finish
     assert (details["page_failures"], details["pages_failed"]) == (["ai/a: no LLM client"], 1)
     assert details["committed"] is False
 
     wiki.use(FakeChatClient([page_reply("ai/a", wiki.ref(base))]), rules=PROMOTE)
-    details = wiki.runner.sync().finish_details
+    details = wiki.runner.sync().finish
     assert (details["page_failures"], details["pages_failed"], details["pages_new"],
             details["pages"]) == ([], 0, 1, 2)
 
@@ -764,7 +764,7 @@ def test_grown_chat_keeps_its_split_label(wiki):
     assert wiki.ingest(GROW) is None
     grown = wiki.enrich(doc, "ai/x", "ai/y", title="Grown")
     summary = wiki.runner.sync()
-    assert summary.finish_details["chats_rewritten"] == 1
+    assert summary.finish["chats_rewritten"] == 1
     front = read_front_matter(wiki.text(path))
     assert (front["content_fingerprint"], front["title"]) == (grown.content_fp, "Grown")
     assert front["topics"] == ["ai/x/sub", "ai/y"]
@@ -794,7 +794,7 @@ def test_delete_removes_the_chat_file_and_the_next_sync_rebuilds_the_page(wiki):
     wiki.sink.delete([base])                          # gone already: done, nothing to commit
     assert len(commits(wiki.repo)) == 2
 
-    details = wiki.runner.sync().finish_details
+    details = wiki.runner.sync().finish
     assert (details["chats"], details["pages_rebuilt"], details["committed"]) == (1, 1, True)
     assert (wiki.data("ai/x").reason, list(wiki.data("ai/x").sources)) == ("source removed", [l])
     assert path.removeprefix("chats/2026/") not in wiki.text("chats/2026/README.md")
@@ -806,7 +806,7 @@ def test_year_list_goes_with_the_last_chat_file_of_its_year(wiki):
     wiki.runner.sync()
     assert (wiki.repo / "chats" / "2026" / "README.md").is_file()
     wiki.sink.delete([doc])
-    details = wiki.runner.sync().finish_details
+    details = wiki.runner.sync().finish
     assert (details["chats"], details["committed"]) == (0, True)
     assert not (wiki.repo / "chats" / "2026").exists()
     assert committed_files(wiki.repo) == ["README.md", "_meta/mapping.toml", "_meta/review.md",
@@ -909,7 +909,7 @@ def test_maintain_pages_false_writes_only_chat_files(wiki):
     wiki.use(llm, rules=PROMOTE, maintain_pages=False)
     summary = wiki.runner.sync()
     assert (summary.n_items, summary.n_failed, summary.finish_error) == (2, 0, None)
-    assert summary.finish_details == {"chats_new": 2, "chats_rewritten": 0,
+    assert summary.finish == {"chats_new": 2, "chats_rewritten": 0,
                                       "chats_unchanged": 0, "committed": True}
     paths = sorted([wiki.path_of(base), wiki.path_of(lora)])
     assert sorted(wiki.files()) == sorted([*paths, "_meta/topics.toml"])
@@ -919,7 +919,7 @@ def test_maintain_pages_false_writes_only_chat_files(wiki):
 
     # Delivered again: the files stay, nothing to commit.
     summary = wiki.runner.replay()
-    assert summary.finish_details == {"chats_new": 0, "chats_rewritten": 0,
+    assert summary.finish == {"chats_new": 0, "chats_rewritten": 0,
                                       "chats_unchanged": 2, "committed": False}
     assert len(commits(wiki.repo)) == 1 and llm.calls == []
 
@@ -943,7 +943,7 @@ def test_maintain_pages_false_leaves_the_maintained_files_alone(wiki):
     assert wiki.ingest(GROW) is None
     grown = wiki.enrich(doc, "ai/x", title="Grown")
     summary = wiki.runner.sync()
-    assert summary.finish_details == {"chats_new": 0, "chats_rewritten": 1,
+    assert summary.finish == {"chats_new": 0, "chats_rewritten": 1,
                                       "chats_unchanged": 0, "committed": True}
     after = wiki.files()
     assert read_front_matter(after[path].decode("utf-8"))["content_fingerprint"] == grown.content_fp
@@ -954,7 +954,7 @@ def test_maintain_pages_false_leaves_the_maintained_files_alone(wiki):
     assert llm.calls == []
 
     wiki.use(FakeChatClient([page_reply("ai/x", ref)]), rules=PROMOTE)
-    details = wiki.runner.sync().finish_details
+    details = wiki.runner.sync().finish
     assert (details["pages_folded"] + details["pages_rebuilt"], details["committed"]) == (1, True)
     assert wiki.data("ai/x").sources == {ref: grown.content_fp}
 

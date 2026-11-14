@@ -70,24 +70,12 @@ def _write_dump(log: EventLog, fh) -> tuple[int, int]:
                "branch_ids": list(d.branch_ids), "deleted_at": d.deleted_at}
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
         n_deleted += 1
-    for offset, ev in _iter_events_with_offset(log):
+    for offset, ev in log.read_with_offsets():
         row = asdict(ev)
         row["offset"] = offset
         fh.write(json.dumps(row, ensure_ascii=False) + "\n")
         n_events += 1
     return n_events, n_deleted
-
-
-def _iter_events_with_offset(log: EventLog):
-    # read() drops the offset column from Event; re-query to keep it for export
-    cur = log._con.execute(
-        "SELECT offset, id, source, document_id, prev_id, role, content, ts, ts_source, "
-        "ingested_at, meta, schema_version FROM events ORDER BY offset")
-    for row in cur:
-        ev = Event(id=row[1], source=row[2], document_id=row[3], prev_id=row[4], role=row[5],
-                   content=row[6], ts=row[7], ts_source=row[8], ingested_at=row[9],
-                   meta=json.loads(row[10]), schema_version=row[11])
-        yield row[0], ev
 
 
 def import_jsonl(log: EventLog, in_path: str | Path) -> tuple[int, int]:

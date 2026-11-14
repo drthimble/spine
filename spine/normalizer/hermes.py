@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from typing import Iterator
 
+from spine.normalizer.base import first_json_line
 from spine.schema import RawEvent, compute_document_id
 
 SOURCE = "hermes"
@@ -23,20 +24,6 @@ _INJECTED_USER_PREFIXES = (
 )
 
 _KEEP_ROLES = {"user", "assistant"}
-
-
-def _first_json_line(text: str) -> dict | None:
-    """Parse the first non-empty line as JSON; None on empty/invalid/non-dict."""
-    for line in text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            d = json.loads(line)
-        except (ValueError, TypeError):
-            return None
-        return d if isinstance(d, dict) else None
-    return None
 
 
 def _kept_text(role, content) -> str | None:
@@ -70,8 +57,8 @@ class HermesNormalizer:
     files_glob = "session_export*.jsonl"  # flat: a file or a folder of dated exports
 
     def detect(self, path: Path | None, text: str) -> bool:
-        d = _first_json_line(text)
-        if not isinstance(d, dict):
+        d = first_json_line(text)
+        if d is None:
             return False
         session = d.get("session")
         return (isinstance(session, dict) and "id" in session

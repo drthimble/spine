@@ -835,11 +835,11 @@ def test_finish_error_is_reported_and_cursor_still_advances(tmp_path):
     assert summary.finish_error == "boom"
     assert cursor_at_finish == [head] and cur.get("hindsight", "") == head
     assert sink.calls == 1 and summary.n_failed == 0      # the upserts themselves succeeded
-    assert summary.finish_details is None
+    assert summary.finish is None
     log.close(); cur.close()
 
 
-def test_finish_details_are_in_the_summary(tmp_path):
+def test_what_finish_returns_is_in_the_summary(tmp_path):
     class _CountingSink(FakeSink):
         def finish(self):
             super().finish()
@@ -849,11 +849,11 @@ def test_finish_details_are_in_the_summary(tmp_path):
     log = EventLog(db)
     ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
     summary = SinkRunner(log, CursorStore(db), _CountingSink(), sink_name="wiki").sync()
-    assert summary.finish_details == {"chats_new": 1, "committed": True}
+    assert summary.finish == {"chats_new": 1, "committed": True}
     assert summary.finish_error is None
     # A finish() that returns None (FakeSink) leaves the field empty.
     summary = SinkRunner(log, CursorStore(db), FakeSink("other"), sink_name="hindsight").sync()
-    assert summary.finish_details is None
+    assert summary.finish is None
     log.close()
 
 

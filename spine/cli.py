@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 from contextlib import ExitStack, closing, suppress
+from dataclasses import asdict
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -36,13 +37,10 @@ DEFAULT_DB = "knowledge/spine.db"
 DEFAULT_CONFIG = "spine.toml"
 
 # Commands that write one run record each. `main` records it, so `run` (which calls sync
-# internally) still yields exactly one entry; the commands put their counts into
+# internally) still yields exactly one entry; the commands put what each stage did into
 # args._run_details, one key per stage that ran ("ingest", "enrich", "sinks", "delete", "wiki"),
 # and _error and _warn the run's "error" and "warnings".
 _RECORDED_COMMANDS = ("ingest", "sync", "run", "enrich", "delete", "wiki")
-_INGEST_COUNTS = ("n_files", "n_new", "n_duplicate", "n_skipped", "n_rejected", "n_deleted")
-_ENRICH_COUNTS = ("n_total", "n_enriched", "n_skipped", "n_failed", "n_left", "n_split",
-                  "n_repaired", "input_tokens", "output_tokens", "seconds")
 
 
 def _error(args, message: str) -> int:
@@ -155,18 +153,10 @@ def _ingest_entries(args, log) -> tuple[int, int | None]:
         except NormalizationError as exc:
             _record_ingest(args, total)          # the entries ingested before the abort
             return 0, _error(args, f"strict abort [{source} {path}]: {exc}")
-        print(f"  [{source}] {path}: n_files={s.n_files} n_new={s.n_new} "
-              f"n_duplicate={s.n_duplicate} n_deleted={s.n_deleted} n_skipped={s.n_skipped} "
-              f"n_rejected={s.n_rejected}")
+        print(f"  [{source}] {path}: {s.counts_line()}")
         for fpath, reason in s.rejected:
             print(f"    REJECTED {fpath}: {reason}")
-        total.n_files += s.n_files
-        total.n_new += s.n_new
-        total.n_duplicate += s.n_duplicate
-        total.n_deleted += s.n_deleted
-        total.n_skipped += s.n_skipped
-        total.n_rejected += s.n_rejected
-        total.rejected.extend(s.rejected)
+        total.add(s)
         if args.error_log and s.rejected:
             try:
                 with open(args.error_log, "a", encoding="utf-8") as fh:
@@ -175,17 +165,13 @@ def _ingest_entries(args, log) -> tuple[int, int | None]:
             except OSError as exc:
                 _record_ingest(args, total)      # the entries ingested so far, this one too
                 return 0, _error(args, f"ingest: cannot write the error log: {exc}")
-    print(f"TOTAL n_files={total.n_files} n_new={total.n_new} "
-          f"n_duplicate={total.n_duplicate} n_deleted={total.n_deleted} "
-          f"n_skipped={total.n_skipped} n_rejected={total.n_rejected}")
+    print(f"TOTAL {total.counts_line()}")
     _record_ingest(args, total)
     return (2 if total.n_rejected else 0), None
 
 
 def _record_ingest(args, total: IngestSummary) -> None:
-    details = {k: getattr(total, k) for k in _INGEST_COUNTS}
-    details["rejected"] = [[path, reason] for path, reason in total.rejected]
-    args._run_details["ingest"] = details
+    args._run_details["ingest"] = asdict(total)
 
 
 def _cmd_ingest(args) -> int:
@@ -290,24 +276,12 @@ def _cmd_sync(args) -> int:
         else:
             seen_targets[target] = sink_cfg.name
         summary = runner.replay() if args.replay else runner.sync()
-        counts = {
-            "n_new_events": summary.n_new_events, "n_conversations": summary.n_conversations,
-            "n_items": summary.n_items, "n_deferred": summary.n_deferred,
-            "n_excluded": summary.n_excluded, "n_unapproved": summary.n_unapproved,
-            "n_failed": summary.n_failed, "finish_error": summary.finish_error}
-        if summary.failed:
-            counts["failed"] = [[document_id, reason] for document_id, reason in summary.failed]
-        if summary.warnings:
-            counts["warnings"] = list(summary.warnings)
-        details = summary.finish_details     # what the sink's finish() returned (the wiki's counts)
-        if details:
-            counts["finish"] = dict(details)
-        args._run_details.setdefault("sinks", {})[sink_cfg.name] = counts
+        args._run_details.setdefault("sinks", {})[sink_cfg.name] = asdict(summary)
         print(f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
               f"items={summary.n_items} deferred={summary.n_deferred} "
               f"excluded={summary.n_excluded} failed={summary.n_failed} "
               f"unapproved={summary.n_unapproved}")
-        if details and _print_finish(details, resolved.config.branch):
+        if summary.finish and _print_finish(summary.finish, resolved.config.branch):
             overall_rc = 2                   # a page or publishing failed; the next run retries
         if summary.n_unapproved:
             print(f"  {summary.n_unapproved} conversation(s) await approval: "
@@ -839,9 +813,7 @@ def _run_enrichment(args, enricher: Enricher, *, force: bool = False,
           f"output_tokens={summary.output_tokens} seconds={summary.seconds:.0f}")
     for document_id, reason in summary.failed:
         print(f"  FAILED {document_id}: {reason}")
-    details = {k: getattr(summary, k) for k in _ENRICH_COUNTS}
-    details["failed"] = [[document_id, reason] for document_id, reason in summary.failed]
-    args._run_details["enrich"] = details
+    args._run_details["enrich"] = asdict(summary)
     return 2 if summary.n_failed else 0
 
 

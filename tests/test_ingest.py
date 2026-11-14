@@ -255,3 +255,12 @@ def test_an_error_without_a_message_is_named_by_its_type(tmp_path, monkeypatch):
     s = ingest_path(BASE, source="perplexity", log=log, now=NOW)
     log.close()
     assert s.rejected == [(str(BASE), "RuntimeError")]
+
+
+def test_ingest_summaries_add_up():
+    a = IngestSummary(n_files=1, n_new=2, rejected=[("x", "r")])
+    b = IngestSummary(n_files=3, n_rejected=1, rejected=[("y", "s")])
+    a.add(b)
+    assert a.counts_line() == ("n_files=4 n_new=2 n_duplicate=0 n_deleted=0 n_skipped=0 "
+                               "n_rejected=1")
+    assert a.rejected == [("x", "r"), ("y", "s")]

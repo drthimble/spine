@@ -42,7 +42,7 @@ class SyncSummary:
     # what the deferred chats wait for, one line per precondition, when nothing was delivered
     warnings: list[str] = field(default_factory=list)
     finish_error: str | None = None   # the sink's optional finish() raised (cursor still advanced)
-    finish_details: dict | None = None   # what the sink's finish() returned, if it is a dict
+    finish: dict | None = None   # what the sink's finish() returned, if it is a dict
 
 
 class SinkRunner:
@@ -207,7 +207,7 @@ class SinkRunner:
                 summary.finish_error = str(exc) or type(exc).__name__
             else:
                 if isinstance(details, dict):
-                    summary.finish_details = details
+                    summary.finish = details
         if summary.n_deferred and summary.n_items == 0:
             # A chat that waits for two counts for both; a name shared by two preconditions is
             # warned about once, with the first one's text.

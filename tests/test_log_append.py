@@ -94,3 +94,12 @@ def test_content_fingerprint_order_sensitive_and_stable():
     assert content_fingerprint(["a", "b"]) == content_fingerprint(["a", "b"])
     assert content_fingerprint(["a", "b"]) != content_fingerprint(["b", "a"])
     assert content_fingerprint([]) == content_fingerprint([])
+
+
+def test_read_with_offsets_gives_each_event_its_offset(tmp_path):
+    log = EventLog(tmp_path / "t.db")
+    e1, e2, e3 = _chain("Q1", "A1", "Q2")
+    log.append([e1, e2, e3])
+    assert list(log.read_with_offsets()) == [(1, e1), (2, e2), (3, e3)]
+    assert list(log.read_with_offsets(1)) == [(2, e2), (3, e3)]
+    log.close()

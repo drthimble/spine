@@ -6,7 +6,7 @@ import stat
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterable
+from typing import ClassVar, Iterable
 
 from spine.log import EventLog
 from spine.normalizer import NORMALIZERS, Normalizer
@@ -22,6 +22,19 @@ class IngestSummary:
     n_skipped: int = 0  # discovered files a directory scan didn't recognize (not this source)
     n_deleted: int = 0  # events dropped because their chat is on the delete list
     rejected: list[tuple[str, str]] = field(default_factory=list)
+
+    COUNTS: ClassVar[tuple[str, ...]] = ("n_files", "n_new", "n_duplicate", "n_deleted",
+                                         "n_skipped", "n_rejected")   # in the order printed
+
+    def add(self, other: IngestSummary) -> None:
+        """Add `other`'s counts to these and append its rejected files."""
+        for name in self.COUNTS:
+            setattr(self, name, getattr(self, name) + getattr(other, name))
+        self.rejected.extend(other.rejected)
+
+    def counts_line(self) -> str:
+        """`n_files=… n_new=… … n_rejected=…`, the counts in the order of COUNTS."""
+        return " ".join(f"{name}={getattr(self, name)}" for name in self.COUNTS)
 
 
 def _now_iso() -> str:

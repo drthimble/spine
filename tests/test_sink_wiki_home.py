@@ -135,7 +135,7 @@ def test_another_wiki_copies_the_home_file_with_author(wikis):
     copy = _text(wikis.team_repo / path)
     assert copy == set_author(edited, AUTHOR)
     assert f'author: "{AUTHOR}"\r\n---\r\n' in copy
-    assert summary.finish_details["chats_new"] == 1
+    assert summary.finish["chats_new"] == 1
     item = wikis.render(wikis.team, doc)
     assert (item.path, item.chat_id, item.content_fp) == (
         path, doc, read_front_matter(edited)["content_fingerprint"])
@@ -206,7 +206,7 @@ def test_a_home_file_of_an_older_state_is_not_ready(wikis):
     wikis.home_runner.sync()                                    # the home rewrites its file
     assert home.ready(doc) is True
     summary = wikis.team_runner.sync()
-    assert (summary.n_items, summary.finish_details["chats_rewritten"]) == (1, 1)
+    assert (summary.n_items, summary.finish["chats_rewritten"]) == (1, 1)
     assert read_front_matter(_text(wikis.team_repo / path))["content_fingerprint"] \
         == grown.content_fp
 
@@ -306,7 +306,7 @@ def test_a_correction_in_the_home_is_synced_without_a_call(wikis):
     ref = ref_of(path)
     wikis.use_team(author=AUTHOR, rules=PROMOTE,
                    client=FakeChatClient([page_reply("ai/x", ref)]))
-    details = wikis.team_runner.sync().finish_details
+    details = wikis.team_runner.sync().finish
     assert (details["chats_new"], details["chats_synced"], details["pages_new"],
             details["page_failures"]) == (1, 0, 1, [])
     fp = read_front_matter(_text(wikis.team_repo / path))["content_fingerprint"]
@@ -319,7 +319,7 @@ def test_a_correction_in_the_home_is_synced_without_a_call(wikis):
     wikis.use_team(author=AUTHOR, rules=PROMOTE, client=llm)
     summary = wikis.team_runner.sync()
     assert (summary.n_conversations, summary.finish_error) == (0, None)
-    details = summary.finish_details
+    details = summary.finish
     assert (details["chats_synced"], details["chats_new"], details["chats_rewritten"],
             details["chats_unchanged"], details["committed"]) == (1, 0, 0, 0, True)
     assert (details["page_calls"], details["pages_folded"], details["pages_rebuilt"],
@@ -333,7 +333,7 @@ def test_a_correction_in_the_home_is_synced_without_a_call(wikis):
     assert committed_files(wikis.team_repo) == [path]
     head = _head(wikis.team_repo)
 
-    details = wikis.team_runner.sync().finish_details
+    details = wikis.team_runner.sync().finish
     assert (details["chats_synced"], details["committed"], details["page_calls"],
             details["page_failures"]) == (0, False, 0, [])
     assert _head(wikis.team_repo) == head
@@ -390,18 +390,18 @@ def test_a_grown_chat_is_not_synced(wikis):
 
         assert wikis.ingest(GROW) is None                       # the chat goes on
         grown = put_enrichment(wikis.db, wikis.log, doc, topics=("ai/x",))
-        assert wikis.home_runner.sync().finish_details["chats_rewritten"] == 1
+        assert wikis.home_runner.sync().finish["chats_rewritten"] == 1
         home_text = _text(wikis.home_repo / path)
         assert read_front_matter(home_text)["content_fingerprint"] == grown.content_fp
         summary = wikis.team_runner.sync()
         assert (summary.n_unapproved, summary.n_items) == (1, 0)
-        assert (summary.finish_details["chats_synced"],
-                summary.finish_details["committed"]) == (0, False)
+        assert (summary.finish["chats_synced"],
+                summary.finish["committed"]) == (0, False)
         assert _text(wikis.team_repo / path) == old
 
         gate.decide(doc, "approved", ING)                       # approved again
         wikis.team_runner.enqueue(doc)                          # as spine approve does
-        details = wikis.team_runner.sync().finish_details
+        details = wikis.team_runner.sync().finish
         assert (details["chats_rewritten"], details["chats_synced"]) == (1, 0)
         assert _text(wikis.team_repo / path) == set_author(home_text, AUTHOR)
     finally:
@@ -472,14 +472,14 @@ def test_sync_runs_without_maintain_pages(wikis):
     wikis.use_team(author=AUTHOR, rules=PROMOTE, client=llm, maintain_pages=False)
     summary = wikis.team_runner.sync()
     assert summary.finish_error is None
-    assert summary.finish_details == {"chats_new": 0, "chats_rewritten": 0,
+    assert summary.finish == {"chats_new": 0, "chats_rewritten": 0,
                                       "chats_unchanged": 0, "chats_synced": 1,
                                       "committed": True}
     assert _text(wikis.team_repo / path) == set_author(corrected, AUTHOR)
     assert commits(wikis.team_repo)[0] == "spine: 0 new, 0 rewritten, 1 synced chats"
     assert committed_files(wikis.team_repo) == [path]
 
-    assert wikis.team_runner.sync().finish_details == {
+    assert wikis.team_runner.sync().finish == {
         "chats_new": 0, "chats_rewritten": 0, "chats_unchanged": 0, "chats_synced": 0,
         "committed": False}
     assert llm.calls == []
@@ -516,7 +516,7 @@ def test_the_home_itself_does_not_sync(wikis):
     """The home wiki has nothing to sync from: no chats_synced, the commit message as before,
     with maintain_pages false too."""
     doc = wikis.chat("ai/x")
-    details = wikis.home_runner.sync().finish_details
+    details = wikis.home_runner.sync().finish
     assert "chats_synced" not in details
     assert commits(wikis.home_repo) == [
         "spine: 1 new, 0 rewritten chats; 0 pages written; 0 topics, 1 candidates"]

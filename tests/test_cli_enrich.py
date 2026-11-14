@@ -4,6 +4,7 @@ FakeChatClient (wiring.build_llm_client is patched); the runner's clock stands s
 seconds in the output are exactly 0."""
 import json
 import shutil
+from dataclasses import fields
 from pathlib import Path
 
 import pytest
@@ -12,6 +13,7 @@ from spine import wiring
 from spine.cli import main
 from spine.enrich import runner as runner_module
 from spine.enrich.llm import FakeChatClient
+from spine.enrich.runner import EnrichSummary
 from spine.enrich.store import EnrichStore
 from spine.ingest import ingest_path
 from spine.log import EventLog
@@ -325,6 +327,7 @@ def test_enrich_reports_tokens_and_records_the_run(tmp_path, monkeypatch, capsys
         "n_total": 2, "n_enriched": 2, "n_skipped": 0, "n_failed": 0, "n_left": 0,
         "n_split": 0, "n_repaired": 0, "input_tokens": 200, "output_tokens": 20,
         "seconds": 0.0, "failed": []}}
+    assert set(r.details["enrich"]) == {f.name for f in fields(EnrichSummary)}
 
     # Both are current now: no LLM call, and a skipped chat prints no line.
     assert main(["enrich", "--config", str(cfg)]) == 0
