@@ -21,6 +21,14 @@ def test_console_script_declared_and_resolvable():
     assert callable(func)
 
 
+def test_build_backend_declared():
+    # Without [build-system] uv treats the project as virtual and installs no entry points, so
+    # `uv run --extra app spine-app` would find no spine-app.
+    build = _pyproject()["build-system"]
+    assert build["build-backend"] == "setuptools.build_meta"
+    assert "setuptools>=61" in build["requires"]
+
+
 def test_app_script_and_extra_declared():
     data = _pyproject()
     target = data["project"]["scripts"]["spine-app"]
@@ -42,5 +50,8 @@ def test_app_script_and_extra_declared():
     names = {re.match(r"[A-Za-z0-9._-]+", req).group() for req in
              data["project"]["optional-dependencies"]["app"]}
     assert {"flask", "waitress"} <= names
+    # The in-loop stop of launcher.serve relies on waitress internals; a major release may move
+    # them.
+    assert "waitress>=3.0,<4" in data["project"]["optional-dependencies"]["app"]
     patterns = data["tool"]["setuptools"]["package-data"]["spine_app.web"]
     assert {"templates/*.html", "static/*.css"} <= set(patterns)

@@ -1,12 +1,19 @@
+# A real build backend: uv installs the project (and its entry points spine and spine-app) into
+# its environment instead of treating it as a virtual project.
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "spine"
 version = "0.1.0"
 description = "Knowledge-pipeline Spine: normalize + append-only SSOT"
 requires-python = ">=3.11"
 
-# The local app (spine_app) needs Flask and waitress; the core needs no package.
+# The local app (spine_app) needs Flask and waitress; the core needs no package. waitress is held
+# below 4: the in-loop stop of spine_app.launcher relies on its internals.
 [project.optional-dependencies]
-app = ["flask>=3.0", "waitress>=3.0"]
+app = ["flask>=3.0", "waitress>=3.0,<4"]
 
 [project.scripts]
 spine = "spine.cli:main"

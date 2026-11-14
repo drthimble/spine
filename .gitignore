@@ -24,9 +24,11 @@ spine.toml
 /logs/
 /app.json
 
-# Virtual environment and lock file of uv run --extra app (the app ships as a wheel; no lock).
+# Virtual environment and lock file of uv run --extra app (the app ships as a wheel; no lock),
+# and the metadata setuptools writes when uv or pip installs the project from here.
 .venv/
 uv.lock
+*.egg-info/
 
 # Brainstorming companion: local mockup server state (finished mockups live in docs/)
 .superpowers/

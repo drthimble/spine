@@ -133,7 +133,7 @@ Run the tests: `python -m pytest -q` (the core), or with the app's tests
 ## Local app
 
 `spine-app` (the optional extra `app`: `pip install '.[app]'`, or from the repo root
-`uv run --extra app python -m spine_app`) serves a read-only overview of one instance on
+`uv run --extra app spine-app`) serves a read-only overview of one instance on
 `127.0.0.1` and opens it in the browser: the chats, the last run, the topics, the sources and
 the sinks. `--config PATH` points it at an existing `spine.toml`; without it the app creates an
 instance in your user folder. Everything that changes something still goes through the CLI.
