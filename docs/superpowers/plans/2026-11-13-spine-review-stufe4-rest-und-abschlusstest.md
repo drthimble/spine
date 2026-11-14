@@ -1810,30 +1810,88 @@ EOF
   `git add docs/superpowers/plans/2026-11-13-spine-review-stufe4-rest-und-abschlusstest.md` und
   `git commit -m "docs(plan): Abschlusstest der Stufe 4 gegen echte Daten und Forgejo" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"`.
 
-**Ergebnis (vom ausführenden Subagent auszufüllen)**
+**Ergebnis (Lauf am 2026-11-14 gegen `3764ad2`; Forgejo-Zweig `abschluss-stufe4-20261114-0507`)**
 
 | Schritt | Ergebnis | bestanden | LLM-Aufrufe (Input / Output) |
 |---|---|---|---|
-| 1 Suite | | | – |
-| 2 Aufbau, Zweig frisch | | | – |
-| 3 stats/docs | | | – |
-| 4 Konfigurationsfehler, Datenbank (Text, Ordner, schreibgeschützt, gesperrt) | | | – |
-| 5 echte Exporte, Ablehnungen | | | – |
-| 6 Export/Import, V1, Modus, Symlink, Ordner | | | – |
-| 7 kein Byte anders | | | – |
-| 8 `run` mit Seitenschritt | | | – |
-| 9 Stichprobe anreichern | | | |
-| 10 Hauptwiki mit Seiten | | | |
-| 11 Nebenwiki ohne Freigabe | | | – |
-| 12 Freigabe, Push, Prüfung über Forgejo | | | – |
-| 13 Holen, Abgleich, Korrektur | | | – |
-| 14 gewachsener Chat wartet | | | |
-| 15 regen, `kp validate`, `m3check` | | | |
-| 16 `delete --sink` | | | |
-| 17 Ruhe | | | |
-| 18 Geheimnisse, Tracebacks | | | – |
+| 1 Suite | `python3 -m pytest -q` im Worktree: `1340 passed in 123.38s` | ja | – |
+| 2 Aufbau, Zweig frisch | `$R` neu, Code `3764ad2`, `spine.__file__` unter `$R/code`; `ab.db` per `.backup` aus `m3.db?immutable=1`; `home` = Klon von `wiki3` (HEAD `6f3fa7c`, `topics.toml` kopiert, ohne `origin`); `side` = `git init -b $B` mit `origin` Forgejo; `spine.toml`/`check.toml` Modus 600; `fj.py branch $B` → `404 … branch does not exist` | ja | – |
+| 3 stats/docs | `03-stats` rc 0, erste Zeile genau `count=15090 max_offset=15138 sources={'chatgpt': 297, 'claude-chat': 4334, 'claude-code': 4813, 'hermes': 3223, 'perplexity': 2423}`; `docs --source perplexity` rc 0, 346 Zeilen; `--source chatgpt` rc 0, 40 Zeilen | ja | – |
+| 4 Konfigurationsfehler, Datenbank (Text, Ordner, schreibgeschützt, gesperrt) | alle 6 `neg/*.toml` rc 2 mit genau einer Zeile, Texte wörtlich wie erwartet (radar-author: `…; valid: api_key, approval, bank, base_url, include_untagged, name, provider, tags, timeout`); `04-provider` rc 2 `sync: --provider applies only without a [[sink]] in spine.toml (every [[sink]] names its provider)`, `home` HEAD unverändert `6f3fa7c`; `04-override` rc 2 `sink 'home': provider 'wiki' does not take --bank`; `04-db-file` rc 2 `cannot use the database areas.txt: file is not a database`; `04-db-folder` rc 2 `cannot use the database logs: is a folder`; `04-ro` rc 2, eine Zeile `cannot use the database ro.db: attempt to write a readonly database`; `04-lockdb` rc 0 (10 neu, 8 Duplikate); `04-locked` rc 2, eine Zeile `cannot use the database lock.db: database is locked` nach 5.6 s, Kind rc 0 | ja | – |
+| 5 echte Exporte, Ablehnungen | `05-cc` rc 0 `TOTAL n_files=936 n_new=4813 n_duplicate=302 n_deleted=0 n_skipped=876 n_rejected=0` (genau der Planstand); `05-cc2` rc 0 `n_new=0 n_duplicate=5115` (= alle Events); `05-latin1` rc 2, `    REJECTED bad-pplx/latin1.md: UnicodeDecodeError: 'utf-8' codec can't decode byte 0xc4 …`, übrige Dateien eingelesen (`n_new=10 n_duplicate=8 n_rejected=1`); `05-locked` rc 2, `    REJECTED bad-cc/locked: cannot read bad-cc/locked: [Errno 13] Permission denied: 'bad-cc/locked'` (linear.jsonl eingelesen, `n_new=4`); `05-search` rc 2, alle 5 Dateien `REJECTED …: cannot read …: [Errno 13] Permission denied: …` | ja (Pfadform s. Befund 2) | – |
+| 6 Export/Import, V1, Modus, Symlink, Ordner | `exported events=15090 deleted=2 -> m3.jsonl`; `imported events=15090 deleted=2 -> rt.db`; `stats --db rt.db` → `count=15090 max_offset=15090` mit denselben Zahlen je Quelle wie Step 3; zweiter Import `imported events=0 deleted=2`; `06-v1` `imported events=15138 deleted=0 -> v1.db`; Modus nach Export `600`; Symlink: `link-kept` (15092 Zeilen); `06-dot` rc 2 `export failed: cannot write .: [Errno 21] Is a directory: '.'`, kein `*.tmp` in `$R` | ja | – |
+| 7 kein Byte anders | `07-check` rc 0 `new_events=15090 conversations=734 items=348 deferred=386 excluded=0 failed=0 unapproved=0`, `finish: chats_new=0 chats_rewritten=0 chats_unchanged=348 committed=False`; `git -C home status --short` → nur `?? _meta/topics.toml`; HEAD `6f3fa7c` | ja | – |
+| 8 `run` mit Seitenschritt | `08-run` rc 0; `[claude-code] …: n_files=936 n_new=0 n_duplicate=5115 …`; `home`: `new_events=0 conversations=386 items=0 deferred=386 excluded=0 failed=0 unapproved=0`, `finish: … pages_failed=0 splits=0 page_calls=0 page_repairs=0 … committed=True`; Warnung `386 conversation(s) wait for a current enrichment and none were pushed — run `spine enrich` (or `run --enrich`).` | ja (`committed=True`: Befund 3) | – |
+| 9 Stichprobe anreichern | `pick.py`: `perplexity:a8470c88…` (2014 Z.), `chatgpt:fa9bb04f…` (2200 Z.), `perplexity:d0462374…` (2023 Z.) – nur chatgpt und perplexity haben nicht aktuelle Chats mit 2.000–8.000 Zeichen (14 bzw. 189); `09-enrich` rc 0 `total=3 enriched=3 skipped=0 failed=0 left=0 split=0 repaired=0`, je Chat `-> enriched parts=1 repairs=0 in=2386/2434/2309 out=583/950/376`. Areas: homelab; ai+homelab; keine | ja | 3 (7.129 / 1.909) |
+| 10 Hauptwiki mit Seiten | `10-home` rc 0 `items=3 deferred=383`, `finish: chats_new=3 … pages_rebuilt=3 pages_failed=0 page_calls=3 page_repairs=0 page_input_tokens=31496 page_output_tokens=8625 committed=True` (Seiten `ai/rag` 14 Chats, `homelab/docker` 4, `homelab/launchd` 13, je „rebuild late chat“); Commit `8ff4dcd` | ja | 3 (31.496 / 8.625) |
+| 11 Nebenwiki ohne Freigabe | `11-side` rc 0 `new_events=15090 conversations=734 items=0 deferred=383 excluded=332 failed=0 unapproved=19`, `  19 conversation(s) await approval: spine approvals --sink side`, Warnung zur Anreicherung (383); kein Commit in `side` (`rev-parse -q --verify HEAD` rc 1); Forge 404. `11-list`: 19 Zeilen `<id>  <source>  <ts>  <n>  new  <title>` und `19 open for side`. G1 = `claude-chat:117dcb777e9829693303e68e0a110159` (1316 Z., „Johannisbeere identifizieren“), G2 = `claude-chat:4cc88a7d260cba625b043e8645c98022` (4607, „Topfgrößen für Kräuter“), G3 = `claude-chat:9be7f2e7ed4d00264d27037d316189cb` (4670, „Kulturheidelbeere identifizieren und pflegen“). `11-show G1` rc 0: Datei mit `author: "tcgoellnitz"`, `areas: ["garden"]`, `topics: ["garden/johannisbeere"]` | ja | – |
+| 12 Freigabe, Push, Prüfung über Forgejo | `12-approve` rc 0: `approved <G1>  Johannisbeere identifizieren`, `approved <G2>  Topfgrößen für Kräuter`, `next sync delivers 2 chat(s) to side`; `12-reject` rc 0 `rejected <G3>: removed from side`; `12-sync` rc 0 `conversations=385 items=2 deferred=383`, `finish: chats_new=2 … chats_synced=0 committed=True pushed=abschluss-stufe4-20261114-0507`, kein `PUBLISH FAILED`. Forge: `branch` 200 `d731258…` `spine: 2 new, 0 rewritten, 0 synced chats`; `tree` = `git -C side ls-files` = `chats/2026/claude-chat-117dcb77.md`, `chats/2026/claude-chat-4cc88a7d.md`; `grep … 'author: "tcgoellnitz"'` → `yes`; G3 fehlt. `teamcheck.py` → `chat files by author: {'tcgoellnitz': 2}; findings: 0` | ja | – |
+| 13 Holen, Abgleich, Korrektur | `fj.py edit` → 200, Commit `b48b656` `colleague: edit chats/2026/claude-chat-117dcb77.md`; `13-pull` rc 0 `chats_synced=1 committed=True pushed=…`; Forge-Commits: `698c992 spine: 0 new, 0 rewritten, 1 synced chats` nach `b48b656 colleague: edit …`; `grep "Nachtrag eines Kollegen"` → `no`. Korrektur in `home` (Commit `8d3b02c`), `13-correct` rc 0 `chats_synced=1`, kein `page_calls`; Forge `grep "Korrektur im Abschlusstest."` → `yes` (Kopf `2e855ae`). Zweiter Lauf `13-correct2`: `chats_synced=0 committed=False`, Kopf bleibt `2e855ae`. `teamcheck.py` → 0 Befunde | ja | – |
+| 14 gewachsener Chat wartet | `grow.py` → `appended 2`, `fingerprint 61dbe47860ab -> df021082d302`; `14-show1` → `(waiting for the enrichment: <G1>: the stored enrichment is not current)`; `14-enrich` rc 0 `enriched=1 failed=0` (`in=2190 out=805`), G1 bleibt `garden` (neue Labels `garden/plant-care`, `garden/blueberries`); `14-side` rc 0 `new_events=2 conversations=384 items=0 deferred=384`, beide Warnungen (383 Anreicherung; `1 conversation(s) wait for the home wiki (no chat file there for their current state): run `spine sync` with the home wiki first.`); `14-show2` → `(waiting for the home wiki: <G1>: the home wiki's chat file is of an older state of the chat)`; `14-approve` → `approved <G1>  Johannisbeere identifizieren  (waits for the home wiki)`, `next sync delivers 0 chat(s) to side`; `14-both` rc 0: `home` zuerst `chats_rewritten=1 … pages_rebuilt=2 page_calls=2 page_input_tokens=10773 page_output_tokens=4727 pages_failed=0` (Seiten `garden/blueberries`, `garden/plant-care`, je 5 Chats), `side` `chats_rewritten=1 committed=True pushed=…`. Forge: `content_fingerprint: "df021082d302` → `yes`; `K-4711` steht in der Zusammenfassung (`yes`) | ja | 3 (12.963 / 5.532: Anreicherung 2.190 / 805, Seiten 10.773 / 4.727) |
+| 15 regen, `kp validate`, `m3check` | `pick_topic.py` → `ai/hermes-agent/config/web-search-and-networking 3`; `15-regen` rc 0 `page …: rebuild command (3 chats)`, `pages_rebuilt=1 pages_failed=0 page_calls=1 page_repairs=0 page_input_tokens=4228 page_output_tokens=1905 committed=True`, neuer Commit `ab59b22`; `15-kp` (`uv run --no-sync`) rc 0 `0 errors, 4 warnings, 0 infos` (PLACEHOLDER in `chats/2026/claude-chat-715a0c3e.md` ×2, `chats/2026/hermes-30b0921f.md`, `pages/ai/openwebui.md`; dieselbe Zahl wie ein früherer Lauf im Tor); `15-m3check` rc 0 `pages=75 problems=0 statements=1376` | ja | 1 (4.228 / 1.905) |
+| 16 `delete --sink` | `16-preview` rc 2: `document: <G2>`, `title: Topfgrößen für Kräuter`, `events: 8`, `branches: 1`, `sinks: side`, `re-run with --yes to delete`; `16-side` rc 0 `<G2>: events_purged=8 branches=1`, `  side: deleted`, `not touched: home — re-run without --sink to delete there too`; Forge-Baum nur noch G1 (Kopf `fee0439` `spine: delete 1 chat file(s)`), in `home` liegt die Datei noch; `16-all` rc 0 `<G2>: events_purged=0 branches=1`, `  home: deleted`, `  side: deleted`; Datei fehlt in `home`, `git -C home log -1` = `spine: delete 1 chat file(s)`; Forge-Kopf unverändert `fee0439`; `docs --match 4cc88a7d` leer (rc 0); `stats` `count` 15092 → 15084 (−8) | ja | – (keine) |
+| 17 Ruhe | `17-sync1` rc 0 (`home` `page_calls=0`, `committed=True`: abgeleitete Dateien nach dem Löschen – `README.md`, `_meta/mapping.toml`, `chats/2026/README.md`; `side` `committed=False`); `17-sync2` rc 0: `home` `items=0 … page_calls=0 … committed=False`; `side` `items=0`, `chats_synced=0 committed=False`; Forge-Kopf vor und nach beiden Läufen `fee0439`; `stats` → `last_run: sync 2026-11-14T04:15:51.112064+00:00 rc=0`; Laufeintrag `side` (und `home`): `['failed', 'finish', 'finish_error', 'n_conversations', 'n_deferred', 'n_excluded', 'n_failed', 'n_items', 'n_new_events', 'n_unapproved', 'warnings']` | ja | – (keine) |
+| 18 Geheimnisse, Tracebacks | Ausgabe genau `scan done`, `key scan done`, `0`, `traceback scan done` (nach dem Bericht noch einmal wiederholt: gleich) | ja | – |
 
-Befunde und Abweichungen: (hier)
+**LLM gesamt:** 10 Aufrufe (Budget 14), 55.816 Input-Tokens (Budget 100K), 17.971 Output-Tokens.
+4 Anreicherungen (Step 9: 3, Step 14: 1) mit 9.319 / 2.714 Tokens, 6 Seitenaufrufe (Step 10: 3,
+Step 14: 2, Step 15: 1) mit 46.497 / 15.257 Tokens; keine Reparaturrunde, kein Fehlschlag.
+
+**Forgejo:** Zweig `abschluss-stufe4-20261114-0507` (vor dem Lauf 404), Commits in Reihenfolge:
+`d731258` spine: 2 new, 0 rewritten, 0 synced chats → `b48b656` colleague: edit
+chats/2026/claude-chat-117dcb77.md (über die API, `fj.py edit`) → `698c992` spine: 0 new, 0
+rewritten, 1 synced chats → `2e855ae` spine: 0 new, 0 rewritten, 1 synced chats → `185db3e` spine:
+0 new, 1 rewritten, 0 synced chats → `fee0439` spine: delete 1 chat file(s). Endstand: eine Datei,
+`chats/2026/claude-chat-117dcb77.md` (G1). Nichts anderes auf der Forge angefasst.
+
+**Liegen geblieben:** `$R` = `~/m1-gate/abschluss-stufe4` (enthält in `spine.toml`
+und `check.toml` den `api_key`, Modus 600; Ordner 700) mit `ab.db`, `home` (HEAD `0a03c32`),
+`side`, Hilfsskripten und Logs; der Forgejo-Zweig oben (im Web löschbar).
+
+**Abschluss der Stufe (zur Information):** Die Suite lief zusätzlich aus einem fremden
+Arbeitsverzeichnis (Scratchpad statt `mktemp -d`): `python3 -m pytest -q "$WT/tests"` →
+`1340 passed in 124.97s` (im Worktree, Step 1: `1340 passed in 123.38s`).
+
+**Befunde und Abweichungen**
+
+Kein Traceback, kein abweichender rc, keine fehlgeschlagene Prüfung. Beobachtungen:
+
+1. **Duplikate verbrauchen Offsets (vorbestehend, nicht aus diesem Zweig).** `EventLog.append`
+   nutzt `INSERT OR IGNORE` auf einer `AUTOINCREMENT`-Tabelle; SQLite zählt die Sequenz auch für
+   ignorierte Zeilen hoch. Nach dem `spine run` in Step 8 (5115 Duplikate aus `[[knowledge]]`)
+   springt `max_offset` von 15138 auf 20253, die zwei Events aus `grow.py` bekommen 20254/20255;
+   in `ingest.db` steht `sqlite_sequence` nach zwei Läufen bei 10230 für 4813 Events. Für die
+   Cursor harmlos (sie vergleichen nur `>`), aber `stats` zeigt ein mit jedem erneuten Einlesen
+   wachsendes `max_offset`. Die Zeile stammt laut `git log -S` von vor dieser Überarbeitung
+   (`7b666e8`). Kein Fehlschlag eines Schritts; ob es so bleiben soll, entscheidet der Nutzer.
+2. **Pfadform in REJECTED-Zeilen.** Der Brief erwartete `REJECTED $R/bad-cc/locked: …`; der Code
+   druckt den Pfad so, wie er übergeben wurde (`bad-cc/locked`, relativ, weil der Befehl in `$R`
+   mit relativem Pfad lief). Inhaltlich wie erwartet.
+3. **Step 8 committet `SCHEMA.md`.** `committed=True` bei 0 geschriebenen Seiten: der Commit
+   `5f6eddd` aktualisiert die abgeleitete `SCHEMA.md` auf den Text des neuen Codes (`author`,
+   Kopien aus einer anderen Wiki). Erwartbar, weil `wiki3` mit älterem Code erzeugt wurde;
+   `page_calls=0` wie verlangt.
+4. **Step 14:** Die neue Anreicherung von G1 behält `garden`, die Labels wechseln von
+   `garden/johannisbeere` zu `garden/plant-care`, `garden/blueberries` (Kandidaten 91 → 90). Die
+   in Step 13 angehängte Korrekturzeile in `home` ist mit dem Neuschreiben der Chat-Datei weg
+   (gewollt: der Chat hat sich geändert). G2 musste nicht ersetzt werden.
+5. **Step 11:** `excluded=332` (Chats ohne `garden`), `unapproved=19`, `deferred=383`
+   (Summe 734).
+6. **Schreibgeschützte Datenbank:** SQLite legt neben `ro.db` (444) `ro.db-wal`/`-shm` an, weil der
+   Ordner beschreibbar ist (Verhalten von SQLite im WAL-Modus, Meldung trotzdem genau eine Zeile).
+7. **Budgetschutz (zusätzlich zum Brief):** Vor Step 8, 10, 14 und 17 lief der Seitenschritt je
+   einmal als Trockenlauf auf einer Kopie im Scratchpad mit einem nicht erreichbaren LLM-Endpunkt
+   (`127.0.0.1:9`, Dummy-Schlüssel), um die geplanten Seitenaufrufe vorher zu sehen (0 / 3 / 2 /
+   0, so dann auch real). Kein LLM-Aufruf, nichts in `$R` oder `~/m1-gate` verändert.
+8. **`~/m1-gate` unverändert:** `m3.db`, `-wal`, `-shm`, `m3.toml`, `areas.txt`, `v1.jsonl`
+   behalten ihre Zeitstempel (13.11. und früher); `wiki3` HEAD `6f3fa7c`. Nur die mtime des
+   Ordners `wiki3/.git` änderte sich durch mein abschließendes Prüf-`git status` (Index-Lock),
+   keine Datei darin.
+9. **Hilfsskripte:** `teamcheck.py` und `m3check.py` (ohne die `sys.path`-Zeile) liefen ohne
+   Anpassung; alle Importe (`spine.enrich.store`, `spine.wiki.chatfile`, `spine.wiki.pagefile`,
+   `spine.log`, `spine.schema`, `spine.runlog`) bestehen unverändert. `size.py` liest die
+   Datenbank nur lesend (`mode=ro`); `pick.py` nutzt `EventLog`/`EnrichStore` auf `ab.db`.
+
 
 ---
 
