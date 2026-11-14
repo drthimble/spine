@@ -37,13 +37,19 @@ class RunLog:
     without parsing CLI output. `start` writes the row at the beginning, so an unfinished row
     is a run still going on or one that was killed."""
 
-    def __init__(self, db_path: str | Path):
+    def __init__(self, db_path: str | Path, *, readonly: bool = False):
+        """The run log in the SSOT file `db_path`, created with its folder when missing.
+        `readonly` is for readers: it never creates anything (no folder, no file, no runs table)
+        and never alters the file; a missing file is an sqlite3.OperationalError, a database
+        without the runs table fails at the first query ("no such table: runs"), and every write
+        fails (see spine.log.connect)."""
         db_path = Path(db_path)
-        try:
-            db_path.parent.mkdir(parents=True, exist_ok=True)  # it may be opened before EventLog
-        except OSError as exc:      # a file in the way, no permission: the database cannot be used
-            raise sqlite3.OperationalError(str(exc)) from exc
-        self._con = connect(db_path, _DDL)
+        if not readonly:
+            try:
+                db_path.parent.mkdir(parents=True, exist_ok=True)  # it may come before EventLog
+            except OSError as exc:  # a file in the way, no permission: the database is unusable
+                raise sqlite3.OperationalError(str(exc)) from exc
+        self._con = connect(db_path, _DDL, readonly=readonly)
 
     def start(self, command: str, started_at: str) -> int:
         cur = self._con.execute("INSERT INTO runs (command, started_at) VALUES (?, ?)",
