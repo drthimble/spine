@@ -578,7 +578,7 @@ bank = "all"
     assert msg in out.splitlines() and out.count("non-LLM mode") == 1   # printed once
     cur = CursorStore(db)
     assert cur.get("hindsight", "med") == 0                # the filtered sink did not run at all
-    assert cur.failures_get("hindsight", "med") == set()   # ...and parked nothing
+    assert cur.pending_get("hindsight", "med") == set()   # ...and parked nothing
     cur.close()
     assert sinks["all"].calls == 1                         # the other sink still ran
     r = _runs(db)[0]
@@ -674,7 +674,7 @@ def _pre(log, store, sink, tags=(), cfg=None):
     resolved = ResolvedSink(SinkConfig(name="s", provider="hindsight", tags=tuple(tags)))
     enrich = cfg.enrich if cfg else None
     area_list, area_error = wiring.area_list(enrich)
-    return wiring.preconditions_for(resolved, sink, log, store, enrich, area_list=area_list,
+    return wiring.preconditions_for(resolved, sink, log, store, enrich, areas=area_list,
                                     area_error=area_error)
 
 
@@ -1421,7 +1421,7 @@ approval = "manual"
     # An approval is kept per [[sink]] name; the retry list per (provider, bank).
     log, store, cursor = EventLog(db), ApprovalStore(db), CursorStore(db)
     ApprovalGate(log, store, "team").decide(doc, "approved", "2026-06-07T00:00:00+00:00")
-    cursor.failures_add("hindsight", "team", doc)
+    cursor.pending_add("hindsight", "team", doc)
     log.close(); store.close(); cursor.close()
     assert main(["sync", "--config", str(cfg)]) == 0
     assert set(by_name["team"].docs) == {doc}

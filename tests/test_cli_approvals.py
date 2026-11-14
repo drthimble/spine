@@ -76,7 +76,7 @@ def _status(db, doc, sink="team"):
 def _retry_list(db):
     cursor = CursorStore(db)
     try:
-        return cursor.failures_get("hindsight", "team")
+        return cursor.pending_get("hindsight", "team")
     finally:
         cursor.close()
 

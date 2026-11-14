@@ -1348,7 +1348,7 @@ def test_sync_team_alone_defers_chats_the_home_lacks(tmp_path, monkeypatch, caps
     counts = _runs(db)[0].details["sinks"]["team"]
     assert counts["n_deferred"] == 1 and counts["warnings"] == [_HOME_WAITS]
     cursor = CursorStore(db)
-    assert cursor.failures_get("wiki", str(team.resolve())) == {doc}
+    assert cursor.pending_get("wiki", str(team.resolve())) == {doc}
     cursor.close()
 
     assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
@@ -1501,7 +1501,7 @@ def test_a_chat_outside_the_team_areas_is_excluded_not_deferred(tmp_path, monkey
     assert out[2].endswith(" conversations=2 items=0 deferred=1 excluded=1 failed=0 unapproved=0")
     assert out[-1] == _HOME_WAITING
     cursor = CursorStore(db)
-    assert cursor.failures_get("wiki", str(team.resolve())) == {lora}
+    assert cursor.pending_get("wiki", str(team.resolve())) == {lora}
     cursor.close()
     assert main(["sync", "--config", str(cfg)]) == 0
     assert set(_chat_files(own)) == {doc, lora} and set(_chat_files(team)) == {lora}

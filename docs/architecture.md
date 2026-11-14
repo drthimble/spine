@@ -161,13 +161,13 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
 
 1. `from_offset = cursor.get(provider, namespace)`; capture `head = log.stats()["max_offset"]`
    **first**. The cursor is kept per `(provider, namespace)`, not per `[[sink]]` name: the CLI
-   passes the provider as `SinkRunner(sink_name=…)`.
+   passes the provider as `SinkRunner(provider=…)`.
 2. `read(from_offset)` → the new events → their **touched** `document_id`s, **unioned** with the
-   per-`(provider, namespace)` *failure retry list* (`cursor.failures_*`) so previously-failed
-   conversations are re-attempted. A chat on the delete list is dropped here (and from the retry
-   list) — it is never delivered, even while its events still exist. Sources listed in
-   `[[sink]].async_sources` are ordered **last** (a synchronous upsert must not contend with
-   another source's background extraction).
+   per-`(provider, namespace)` *pending list* (`cursor.pending_*`, the table `sink_failures`):
+   failed, deferred and approved-again chats, so they are looked at again. A chat on the delete
+   list is dropped here (and from the retry list) — it is never delivered, even while its events
+   still exist. Sources listed in `[[sink]].async_sources` are ordered **last** (a synchronous
+   upsert must not contend with another source's background extraction).
 3. For each conversation, read its events (`events_for_document`) **first**, then
    `SinkRunner.gate(document_id)` decides. It returns a `Verdict`: its `kind` (below), the `tags`
    a delivery carries and, for a deferred chat, `waiting` — the names of the preconditions not

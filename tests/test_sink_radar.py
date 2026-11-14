@@ -84,7 +84,7 @@ def test_sync_delivers_no_attachment_from_a_real_export(tmp_path, posted):
     attachments = {e.id for e in log.read(0) if e.meta.get("attachment")}
     assert attachments                                       # the fixture has some
     SinkRunner(log, CursorStore(db), radar.RadarSink("http://mini:8765", "radar", api_key="k"),
-               sink_name="radar").sync()
+               provider="radar").sync()
     sent = {t["id"] for call in posted for t in call["body"]["turns"]}
     own = {e.id for e in log.read(0) if e.role == "user" and not e.meta.get("attachment")}
     assert sent == own and not sent & attachments
@@ -135,7 +135,7 @@ def test_sync_delivers_every_user_turn_and_nothing_else(tmp_path, posted):
     log = EventLog(db)
     ingest_path(FIX_CHATGPT / "forks.json", source="chatgpt", log=log, now=ING)
     SinkRunner(log, CursorStore(db), radar.RadarSink("http://mini:8765", "radar", api_key="k"),
-               sink_name="radar").sync()
+               provider="radar").sync()
     sent = [t for call in posted for t in call["body"]["turns"]]
     users = {e.id: e for e in log.read(0) if e.role == "user"}
     assert {t["role"] for t in sent} == {"user"}
@@ -158,13 +158,13 @@ def test_refused_delivery_is_retried_next_sync(tmp_path, monkeypatch):
                                      io.BytesIO(b""))
 
     monkeypatch.setattr(radar.urllib.request, "urlopen", refuse)
-    s1 = SinkRunner(log, cur, sink, sink_name="radar").sync()
-    assert s1.n_failed == 1 and cur.failures_get("radar", "radar") == {doc_id}
+    s1 = SinkRunner(log, cur, sink, provider="radar").sync()
+    assert s1.n_failed == 1 and cur.pending_get("radar", "radar") == {doc_id}
 
     delivered = []
     monkeypatch.setattr(radar.urllib.request, "urlopen",
                         lambda req, timeout: delivered.append(req) or _Resp())
-    s2 = SinkRunner(log, cur, sink, sink_name="radar").sync()
+    s2 = SinkRunner(log, cur, sink, provider="radar").sync()
     assert s2.n_new_events == 0 and s2.n_failed == 0 and len(delivered) == 1
-    assert cur.failures_get("radar", "radar") == set()
+    assert cur.pending_get("radar", "radar") == set()
     log.close(); cur.close()

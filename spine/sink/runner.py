@@ -47,10 +47,11 @@ class SyncSummary:
 
 class SinkRunner:
     """Generic engine: projects the append-only log into a Sink (provider-agnostic;
-    the analog of ingest.py for normalizers)."""
+    the analog of ingest.py for normalizers). The provider names the cursor and the retry list
+    (with the sink's namespace), never the `[[sink]]` name."""
 
     def __init__(self, log: EventLog, cursor: CursorStore, sink: Sink,
-                 *, sink_name: str = "default", progress: ProgressFn | None = None,
+                 *, provider: str, progress: ProgressFn | None = None,
                  async_sources: set[str] | None = None,
                  areas_of: Callable[[str], tuple[str, ...]] | None = None,
                  preconditions: Sequence[Precondition] = (),
@@ -60,7 +61,7 @@ class SinkRunner:
         self.log = log
         self.cursor = cursor
         self.sink = sink
-        self.sink_name = sink_name
+        self.provider = provider
         self.progress = progress
         self.async_sources = async_sources or set()   # sources to submit with async_=True
         self.areas_of = areas_of                        # document_id -> its areas (the tags)
@@ -120,22 +121,22 @@ class SinkRunner:
     def enqueue(self, document_id: str) -> None:
         """Put the chat on this sink's retry list, so the next sync looks at it although no new
         event touched it (an approval appends none)."""
-        self.cursor.failures_add(self.sink_name, self.sink.namespace, document_id)
+        self.cursor.pending_add(self.provider, self.sink.namespace, document_id)
 
     def sync(self) -> SyncSummary:
         ns = self.sink.namespace
-        from_offset = self.cursor.get(self.sink_name, ns)
+        from_offset = self.cursor.get(self.provider, ns)
         head = self.log.stats()["max_offset"]
         new_events = list(self.log.read(from_offset))
         # Process documents touched by new events PLUS any previously-failed documents (retried
         # in full until they succeed). Async sources go last so a synchronous upsert never has
         # to contend with another source's background extraction (and risk a timeout).
-        touched = {e.document_id for e in new_events} | self.cursor.failures_get(self.sink_name, ns)
+        touched = {e.document_id for e in new_events} | self.cursor.pending_get(self.provider, ns)
         # A chat on the delete list is never delivered, not even while its events still exist
         # (a deletion that stopped before the purge). Drop it from the retry list as well. (One
         # deleted concurrently, after this check, gets the gate's "deleted" below.)
         for document_id in [d for d in touched if self.log.is_deleted(d)]:
-            self.cursor.failures_remove(self.sink_name, ns, document_id)
+            self.cursor.pending_remove(self.provider, ns, document_id)
             touched.discard(document_id)
         ordered = sorted(touched, key=lambda d: (d.split(":", 1)[0] in self.async_sources, d))
         summary = SyncSummary(n_new_events=len(new_events), n_conversations=len(ordered))
@@ -151,25 +152,25 @@ class SinkRunner:
             if verdict.kind == "deleted":
                 # Deleted by a concurrent `spine delete` since the check above: never delivered,
                 # and not pending either.
-                self.cursor.failures_remove(self.sink_name, ns, document_id)
+                self.cursor.pending_remove(self.provider, ns, document_id)
             elif verdict.kind == "deferred":
                 # Hold a document back until every precondition is ready (its enrichment is
                 # current; for another wiki, the home wiki has its file). Pushing it early would
                 # be final — the cursor advances unconditionally and an enrichment appends no
                 # events, so an incremental sync never revisits it. So a deferred document waits
                 # on the retry list, revisited every run.
-                self.cursor.failures_add(self.sink_name, ns, document_id)
+                self.cursor.pending_add(self.provider, ns, document_id)
                 summary.n_deferred += 1
                 waiting.update(set(verdict.waiting))
             elif verdict.kind == "excluded":
                 # An excluded document belongs to the catch-all / another run; it will never
                 # match here, so drop it from the retry list (resolved for THIS bank, not pending).
-                self.cursor.failures_remove(self.sink_name, ns, document_id)
+                self.cursor.pending_remove(self.provider, ns, document_id)
                 summary.n_excluded += 1
             elif verdict.kind == "unapproved":
                 # Not delivered and not pending: an approval puts it back on the retry list
                 # (enqueue). So a chat rejected while waiting for a retry is never delivered.
-                self.cursor.failures_remove(self.sink_name, ns, document_id)
+                self.cursor.pending_remove(self.provider, ns, document_id)
                 summary.n_unapproved += 1
             elif verdict.kind == "deliver":
                 source = events[0].source if events else document_id.split(":", 1)[0]
@@ -184,10 +185,10 @@ class SinkRunner:
                     # wedges the read window nor forces the healthy documents to be re-sent.
                     summary.n_failed += 1
                     summary.failed.append((document_id, str(exc)))
-                    self.cursor.failures_add(self.sink_name, ns, document_id)
+                    self.cursor.pending_add(self.provider, ns, document_id)
                 else:
                     # Fully upserted (or no branches) -> clear any prior failure for this document.
-                    self.cursor.failures_remove(self.sink_name, ns, document_id)
+                    self.cursor.pending_remove(self.provider, ns, document_id)
             else:
                 raise ValueError(f"unknown gate verdict {verdict.kind!r}")
             summary.n_items += conv_items
@@ -195,7 +196,7 @@ class SinkRunner:
                 self.progress(i, len(ordered), document_id, conv_items)
         # Advance unconditionally: failures are tracked per-document (above), so the read window
         # always moves forward and healthy documents are projected exactly once.
-        self.cursor.set(self.sink_name, ns, head)
+        self.cursor.set(self.provider, ns, head)
         # Optional end-of-run hook, after the cursor: a failing finish() must not re-deliver the
         # documents above. It is reported, and the sink catches up on its next run. What it
         # returns, if a dict (WikiSink: its counts), goes into the summary.
@@ -225,6 +226,6 @@ class SinkRunner:
 
     def replay(self) -> SyncSummary:
         """Rebuild from offset 0 (e.g. into a fresh/empty bank)."""
-        self.cursor.set(self.sink_name, self.sink.namespace, 0)
-        self.cursor.failures_clear(self.sink_name, self.sink.namespace)
+        self.cursor.set(self.provider, self.sink.namespace, 0)
+        self.cursor.pending_clear(self.provider, self.sink.namespace)
         return self.sync()

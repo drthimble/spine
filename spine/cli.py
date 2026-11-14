@@ -255,7 +255,7 @@ def _cmd_sync(args) -> int:
             print(f"--- sink: {sink_cfg.name} ---")
         resolved, runner, error = wiring.runner_for(
             cfg, sink_cfg, flags, log=log, cursor=cursor, enrich_store=enrich_store,
-            approval_store=approval_store, area_list=area_list, area_error=area_error,
+            approval_store=approval_store, areas=area_list, area_error=area_error,
             progress=_progress)
         if error is None:
             error = wiring.pull(sink_cfg.name, runner.sink)    # a wiki: the forge's branch first
@@ -473,7 +473,7 @@ def _preview_delete(document_id: str, log: EventLog, sinks: list[tuple[str, obje
 def _with_manual_sink(args, cmd: str, action) -> int:
     """The frame of approvals/approve/reject: the one --sink NAME, which must have
     approval = "manual", built into a SinkRunner over the stores of the SSOT file. Returns
-    action(args, runner, log, sink_name)'s rc; the stores are closed on every path."""
+    action(args, runner, log, name)'s rc; the stores are closed on every path."""
     cfg = getattr(args, "_config", None)
     flags = wiring.sink_flags(args)
     sinks, error = wiring.select_sinks(cfg, flags, args.sink, cmd)
@@ -493,7 +493,7 @@ def _with_manual_sink(args, cmd: str, action) -> int:
         _, runner, error = wiring.runner_for(cfg, sink_cfg, flags, log=log, cursor=cursor,
                                              enrich_store=enrich_store,
                                              approval_store=approval_store,
-                                             area_list=area_list, area_error=area_error)
+                                             areas=area_list, area_error=area_error)
         if error is not None:
             return _error(args, error)
         return action(args, runner, log, sink_cfg.name)

@@ -69,7 +69,7 @@ class _Wikis:
 
     def _runner(self, sink: WikiSink, approvals: ApprovalGate | None = None) -> SinkRunner:
         delivery = [HomeWikiCurrent(self.log, sink.home)] if sink.home is not None else []
-        return SinkRunner(self.log, self.cursor, sink, sink_name="wiki",
+        return SinkRunner(self.log, self.cursor, sink, provider="wiki",
                           areas_of=self.store.areas,
                           preconditions=[EnrichmentCurrent(self.log, self.store)],
                           delivery_preconditions=delivery, approvals=approvals)
@@ -173,14 +173,14 @@ def test_without_a_home_file_the_chat_fails_and_is_not_ready(wikis):
     assert (summary.n_deferred, summary.n_items, summary.n_failed) == (1, 0, 0)
     assert summary.warnings == [HOME_WARNING]
     assert list(wikis.team_repo.glob("chats/**/*.md")) == []
-    assert wikis.cursor.failures_get("wiki", wikis.team.namespace) == {doc}
+    assert wikis.cursor.pending_get("wiki", wikis.team.namespace) == {doc}
 
     wikis.home_runner.sync()
     assert home.ready(doc) is True
     summary = wikis.team_runner.sync()
     assert (summary.n_new_events, summary.n_deferred, summary.n_items) == (0, 0, 1)
     assert (wikis.team_repo / wikis.names(doc)[0]).exists()
-    assert wikis.cursor.failures_get("wiki", wikis.team.namespace) == set()
+    assert wikis.cursor.pending_get("wiki", wikis.team.namespace) == set()
 
 
 def test_a_home_file_of_an_older_state_is_not_ready(wikis):

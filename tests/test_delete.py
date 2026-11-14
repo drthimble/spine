@@ -30,7 +30,7 @@ def _synced(tmp_path, *files):
         ingest_path(FIX / name, source="perplexity", log=log, now=ING)
     cursor = CursorStore(db)
     sink = FakeSink()
-    SinkRunner(log, cursor, sink, sink_name="hindsight").sync()
+    SinkRunner(log, cursor, sink, provider="hindsight").sync()
     cursor.close()
     return log, sink
 

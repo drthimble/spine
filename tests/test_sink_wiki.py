@@ -64,7 +64,7 @@ class _Wiki:
         `client` (None: none) and the other WikiSink arguments `kw`."""
         self.sink = WikiSink(self.repo, enrichment_of=self.store.get, today=self._today,
                              client=client, **kw)
-        self.runner = SinkRunner(self.log, self.cursor, self.sink, sink_name="wiki",
+        self.runner = SinkRunner(self.log, self.cursor, self.sink, provider="wiki",
                                  areas_of=self.store.areas,
                                  preconditions=[EnrichmentCurrent(self.log, self.store)])
 
@@ -257,7 +257,7 @@ def test_colliding_chat_gets_the_longer_name(wiki):
     details = summary.finish
     assert (details["chats_new"], details["chats"], details["unreadable"]) == (1, 2, 0)
     assert committed_files(wiki.repo) == sorted([item.path, longer, *DERIVED])
-    assert wiki.cursor.failures_get("wiki", wiki.sink.namespace) == set()
+    assert wiki.cursor.pending_get("wiki", wiki.sink.namespace) == set()
 
     summary = wiki.runner.replay()                    # the chat again: found under its name
     details = summary.finish
@@ -302,7 +302,7 @@ def test_every_name_taken_by_other_chats_fails_loudly(wiki):
     assert summary.failed == [
         (doc, f"{item.path}: every name is taken by another chat ({', '.join(names)})")]
     assert wiki.text(item.path) == taken              # nothing overwritten
-    assert wiki.cursor.failures_get("wiki", wiki.sink.namespace) == {doc}
+    assert wiki.cursor.pending_get("wiki", wiki.sink.namespace) == {doc}
     assert summary.finish["chats_new"] == 0
     assert wiki.runner.sync().n_failed == 1           # tried again on the next run
 
@@ -337,7 +337,7 @@ def test_unreadable_existing_file_is_not_overwritten(wiki):
     assert (details["chats"], details["unreadable"]) == (0, 1)
     review = wiki.text("_meta/review.md")
     assert "## Unreadable chat files (1)" in review and f"- {path}: no front matter" in review
-    assert wiki.cursor.failures_get("wiki", wiki.sink.namespace) == {doc}
+    assert wiki.cursor.pending_get("wiki", wiki.sink.namespace) == {doc}
 
 
 def test_existing_file_with_a_bad_chat_date_fails_loudly_and_is_not_overwritten(wiki):

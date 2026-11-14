@@ -372,11 +372,11 @@ def pull(name: str, sink) -> str | None:
     its forge's branch in; without a forge it does nothing); a sink without one has nothing to
     pull. Returns the error message (not yet printed) when the pull fails — a merge conflict, a
     forge out of reach, a refused token — else None."""
-    pull = getattr(sink, "pull", None)
-    if pull is None:
+    hook = getattr(sink, "pull", None)
+    if hook is None:
         return None
     try:
-        pull()
+        hook()
     except WikiRepoError as exc:
         return f"sink {name!r}: {exc}"
     return None
@@ -398,7 +398,7 @@ def area_list(enrich: EnrichConfig | None) -> tuple[AreaList | None, str | None]
 
 
 def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store: EnrichStore,
-                      enrich: EnrichConfig | None, *, area_list: AreaList | None,
+                      enrich: EnrichConfig | None, *, areas: AreaList | None,
                       area_error: str | None) -> tuple[list[Precondition], str | None]:
     """The preconditions SinkRunner checks for this (built) sink, or an error message (not yet
     printed). Needed = the sink type's `requires`, plus "areas" when a tags filter is set; used =
@@ -407,8 +407,8 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
     non-LLM mode). A tags filter must name areas of the area list, so it needs the list readable
     and valid. A needed or used, available part makes the sink wait for a current enrichment (a
     sink that only uses it waits too, so a chat is not sent without and right after with it).
-    Without [enrich], a sink that only uses areas pushes at once. `area_list`/`area_error` come
-    from the function area_list."""
+    Without [enrich], a sink that only uses areas pushes at once. `areas`/`area_error` come from
+    the function area_list."""
     name, tags = resolved.config.name, resolved.config.tags
     needed = set(getattr(sink, "requires", frozenset()))
     if tags:
@@ -425,10 +425,10 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
     if tags:
         if area_error is not None:
             return [], f"sink {name!r}: {area_error}"
-        unknown = set(tags) - set(area_list.names)
+        unknown = set(tags) - set(areas.names)
         if unknown:
             return [], (f"sink {name!r}: tags filter names unknown area(s): "
-                        f"{', '.join(sorted(unknown))}; areas: {', '.join(area_list.names)}")
+                        f"{', '.join(sorted(unknown))}; areas: {', '.join(areas.names)}")
     if (needed | used) & available:
         return [EnrichmentCurrent(log, enrich_store)], None
     return [], None
@@ -436,7 +436,7 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
 
 def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
                log: EventLog, cursor: CursorStore, enrich_store: EnrichStore,
-               approval_store: ApprovalStore, area_list: AreaList | None,
+               approval_store: ApprovalStore, areas: AreaList | None,
                area_error: str | None,
                progress=None) -> tuple[ResolvedSink | None, SinkRunner | None, str | None]:
     """Resolve, build (sink_for) and gate ONE sink: (resolved, runner, None), or (None, None,
@@ -445,7 +445,7 @@ def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
     sink's namespace); its approvals by the [[sink]] name, and only a sink with
     approval = "manual" gets an ApprovalGate. With [enrich], a delivery carries the chat's areas
     as its tags; without it (the non-LLM mode) none, even where an enrichment is stored.
-    `area_list`/`area_error` come from the function area_list, read once per command. Another
+    `areas`/`area_error` come from the function area_list, read once per command. Another
     wiki than the home wiki (a built sink with a `home`) delivers a chat only once the home wiki
     has its file for the chat as it is now: its runner gets HomeWikiCurrent as a delivery
     precondition, checked past the tags filter."""
@@ -454,7 +454,7 @@ def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
         return None, None, error
     enrich = cfg.enrich if cfg is not None else None
     preconditions, error = preconditions_for(resolved, built, log, enrich_store, enrich,
-                                             area_list=area_list, area_error=area_error)
+                                             areas=areas, area_error=area_error)
     if error is not None:
         return None, None, error
     c = resolved.config
@@ -462,7 +462,7 @@ def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
     approvals = ApprovalGate(log, approval_store, c.name) if c.approval == "manual" else None
     areas_of = enrich_store.areas if enrich is not None else None
     return resolved, SinkRunner(
-        log, cursor, built, sink_name=c.provider, progress=progress,
+        log, cursor, built, provider=c.provider, progress=progress,
         async_sources=set(c.async_sources), areas_of=areas_of, preconditions=preconditions,
         tags_filter=c.tags, include_untagged=c.include_untagged, approvals=approvals,
         delivery_preconditions=[HomeWikiCurrent(log, home)] if home is not None else []), None
