@@ -303,12 +303,12 @@ def test_with_author_without_top_level_author_is_an_error(tmp_path):  # Review F
 # --- unknown keys are an error: a misspelled key must not silently change what a sink does ---
 
 _SINK_VALID = ("api_key, approval, async_sources, bank, base_url, branch, chat_template, "
-               "dormant_days, forge, home, include_untagged, maintain_pages, merge_min_shared, "
-               "merge_overlap, mode, name, page_batch_tokens, page_prompt, page_template, "
-               "promote_chats, promote_days, provider, push_attempts, related_limit, "
-               "related_min_shared, repo, review_limit, split_excerpt_chars, split_prompt, "
-               "split_tokens, tags, timeout, token_env, token_file, vocabulary_chats, web_url, "
-               "with_author")
+               "dormant_days, forge, home, include_untagged, language, maintain_pages, "
+               "merge_min_shared, merge_overlap, mode, name, page_batch_tokens, page_prompt, "
+               "page_template, promote_chats, promote_days, provider, push_attempts, "
+               "related_limit, related_min_shared, repo, review_limit, split_excerpt_chars, "
+               "split_prompt, split_tokens, tags, timeout, token_env, token_file, "
+               "vocabulary_chats, web_url, with_author")
 
 
 def test_misspelled_approval_in_a_sink_is_an_error(tmp_path):
@@ -438,6 +438,7 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
             wiki.approval, wiki.maintain_pages, wiki.push_attempts) == (
         "forgejo", "https://git.example/you/wiki", "SPINE_WIKI_TOKEN", None, "main",
         "direct_write", "auto", True, 3)
+    assert wiki.language == "English"
     # The shared wiki beside it: the wiki above is the home wiki, the other copies from it.
     from spine.config import home_wiki
     assert wiki.home is True and home_wiki(cfg) is wiki
@@ -635,6 +636,26 @@ def test_wiki_page_rule_errors(tmp_path):
         for bad in ('""', '"  "', "3", "[]"):
             assert (error(f"{key} = {bad}\n")
                     == f"[[sink]] 'wiki': {key} must be a non-empty string")
+
+
+def test_wiki_takes_a_language(tmp_path):
+    cfg = load_config(_write(tmp_path, _wiki('language = "English"\n')))
+    assert cfg.sinks["wiki"].language == "English"
+    # Absent: None; the fallback to [enrich] language is chosen when the wiki is prepared.
+    assert load_config(_write(tmp_path, _wiki(""))).sinks["wiki"].language is None
+
+
+@pytest.mark.parametrize("value", ['""', '"  "', "3"])
+def test_wiki_language_must_be_a_non_empty_string(tmp_path, value):
+    with pytest.raises(ConfigError,
+                       match=r"^\[\[sink\]\] 'wiki': language must be a non-empty string$"):
+        load_config(_write(tmp_path, _wiki(f"language = {value}\n")))
+
+
+def test_language_is_no_key_of_hindsight(tmp_path):
+    with pytest.raises(ConfigError, match="not taken by provider 'hindsight': language"):
+        load_config(_write(tmp_path, '[[sink]]\nname = "main"\nprovider = "hindsight"\n'
+                                     'language = "English"\n'))
 
 
 def test_manual_wiki_is_allowed(tmp_path):

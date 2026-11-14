@@ -262,10 +262,11 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
     the structure of the page it renders (page_template_findings, on an empty page); the chat
     files come from the stored enrichments (`enrichment_of`). With maintain_pages and [enrich]
     (`enrich`), its provider must be known (llm_client): the pages are written through its LLM
-    (`client`), in its `language` and with its token estimate (`chars_per_token`); without
-    [enrich] the wiki gets no client (sync then skips it: it needs the enrichment). Without
-    maintain_pages the page template, the prompts and the LLM are left alone: another instance
-    writes the pages. A progress line is printed per page fold or rebuild and per split check
+    (`client`), in the wiki's `language`, else in `[enrich] language` (the one place that
+    chooses), and with its token estimate (`chars_per_token`); without [enrich] the wiki gets no
+    client (sync then skips it: it needs the enrichment). Without maintain_pages the page
+    template, the prompts, the LLM and the language are left alone: another instance writes the
+    pages. A progress line is printed per page fold or rebuild and per split check
     (`progress`)."""
     prepared, error = _prepare_wiki_forge(resolved)
     if error is not None:
@@ -312,7 +313,7 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
         if error is not None:
             return None, f"sink {name!r}: {error}"
         prepared["client"] = client
-        prepared["language"] = enrich.language
+        prepared["language"] = c.language if c.language is not None else enrich.language
         prepared["chars_per_token"] = enrich.chars_per_token
     return prepared, None
 

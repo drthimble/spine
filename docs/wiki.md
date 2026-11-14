@@ -41,9 +41,10 @@ python -m spine sync --sink wiki
   …)`, skips the wiki (rc 2) and still runs the other sinks. The same for a repo that does not
   exist.
 - The wiki takes `repo`, the templates and prompts (`chat_template`, `page_template`,
-  `page_prompt`, `split_prompt`), the thresholds, the forge keys (`forge`, `web_url`, `branch`,
-  `mode`, `token_env`, `token_file`, `push_attempts`), the switches `approval`,
-  `maintain_pages`, `home` and `with_author` and, like every sink, a `tags` filter. Any other key
+  `page_prompt`, `split_prompt`), the language of its pages (`language`), the thresholds, the
+  forge keys (`forge`, `web_url`, `branch`, `mode`, `token_env`, `token_file`,
+  `push_attempts`), the switches `approval`, `maintain_pages`, `home` and `with_author` and,
+  like every sink, a `tags` filter. Any other key
   is an error when `spine.toml` is loaded (`[[sink]] 'wiki': not taken by provider 'wiki': bank;
   valid: …`), and so is a wiki key on another provider (`[[sink]] 'main': not taken by provider
   'hindsight': repo; valid: …`; `with_author` works for Hindsight too). `--base-url`, `--bank`,
@@ -55,8 +56,8 @@ python -m spine sync --sink wiki
   topics from the enrichment but no [enrich] is configured (non-LLM mode)`, rc 2. With it, a
   chat gets its file once its enrichment is current, like any sink that waits for the
   enrichment. The pages are written through the `[enrich]` LLM (`base_url`, `model`,
-  `max_output_tokens`, …), in its `language`; an unknown `[enrich] provider` skips the wiki
-  (`sink 'wiki': unknown LLM provider …`, rc 2).
+  `max_output_tokens`, …), in the wiki's `language` (default: `[enrich] language`); an unknown
+  `[enrich] provider` skips the wiki (`sink 'wiki': unknown LLM provider …`, rc 2).
 - A template or prompt file that cannot be read or is invalid skips the wiki before anything is
   written (`sink 'wiki': the page template … cannot be read (…)`,
   `sink 'wiki': the page prompt is invalid: …`), rc 2; the other sinks still run.
@@ -289,11 +290,12 @@ it is due (see "Splitting a page"); raising `max_output_tokens` helps too.
 
 Every promoted topic (status topic or dormant) has a page, `pages/<topic>.md`, at any depth. A
 page is a summary of the summaries: the chats of a topic overlap so much that nobody wants to
-read each one. Its content is written by the LLM, in `[enrich] language`, and lies as JSON in
-`_meta/pages/<topic>.json`, together with its sources (each chat with its content fingerprint),
-when and why the page was last built from scratch and the state of splitting it. Spine renders
-the Markdown page from that JSON and the topics on every run, so the mechanical parts are always
-current: the related topics, the subpages, the contents line and the sources.
+read each one. Its content is written by the LLM, in the wiki's `language` (default:
+`[enrich] language`), and lies as JSON in `_meta/pages/<topic>.json`, together with its sources
+(each chat with its content fingerprint), when and why the page was last built from scratch and
+the state of splitting it. Spine renders the Markdown page from that JSON and the topics on
+every run, so the mechanical parts are always current: the related topics, the subpages, the
+contents line and the sources.
 
 A page (the shipped template `spine/wiki/templates/page.md` has German headings) shows, in this
 order: the title; an overview whose length fits the topic; the number of chats and their dates;
@@ -463,6 +465,14 @@ file's directory).
 A file that cannot be read or is invalid skips the wiki (rc 2), see "Setting it up". A new
 template applies to every page on the next run; a new prompt to the pages written from then on
 (`spine wiki regen --all` to rewrite all of them).
+
+A wiki writes its pages in its `language` at its `[[sink]]` (`language = "English"`), else in
+`[enrich] language`. The shipped templates have German headings, so a wiki in another language
+sets its own `page_template` too. Only the instance that maintains the pages uses `language`
+(with `maintain_pages = false` it is accepted and left alone, like the page template and the
+prompts). The chat files stay in `[enrich] language`: they are the enrichment's summaries. A new
+language applies to the pages written from then on (`spine wiki regen --all` to rewrite all of
+them).
 
 ## The vocabulary for the enrichment
 
@@ -966,6 +976,6 @@ ignore = ["_meta/**", "SCHEMA.md"]   # spine's bookkeeping, not for search
 
 ## Not yet
 
-A language of its own per wiki, several instances that maintain the pages of one wiki (the retry
-of a push is a safety net; it computes no page again), GitLab as a forge, regenerating pages as a
-check, and compacting a page's history.
+Several instances that maintain the pages of one wiki (the retry of a push is a safety net; it
+computes no page again), GitLab as a forge, regenerating pages as a check, and compacting a
+page's history.

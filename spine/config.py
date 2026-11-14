@@ -41,6 +41,7 @@ class SinkConfig:
     page_template: str | None = None      # wiki: topic page template, anchored like repo
     page_prompt: str | None = None        # wiki: the prompt that writes a page, anchored like repo
     split_prompt: str | None = None       # wiki: the prompt that splits a page, anchored like repo
+    language: str | None = None           # wiki: the language of its pages; None: [enrich] language
     page_rules: dict = field(default_factory=dict)   # wiki: page thresholds (PageRules keywords)
     # The wiki's forge keys and switches (WIKI_FORGE_KEYS): None when absent; the defaults of
     # branch, mode and push_attempts are the Publisher's (branch: DEFAULT_BRANCH of
@@ -140,7 +141,7 @@ SINK_PROVIDER_KEYS = {
                             "with_author"}),
     "radar": frozenset({"base_url", "bank", "api_key", "timeout"}),
     "wiki": frozenset({*WIKI_PATH_KEYS, *_WIKI_RULES, *PAGE_RULE_KEYS, *WIKI_FORGE_KEYS,
-                       "with_author"}),
+                       "language", "with_author"}),
 }
 _SINK_KEYS = COMMON_SINK_KEYS.union(*SINK_PROVIDER_KEYS.values())
 _ENRICH_KEYS = frozenset({"base_url", "model", "areas", "provider", "api_key", "language",
@@ -279,7 +280,8 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     strings. base_url and bank may stay open here: a flag can give them, and the CLI names what
     is still missing when it runs. A relative path of WIKI_PATH_KEYS (`repo`, the templates, the
     prompts) and `token_file` is anchored to `config_dir` (~ expanded, absolute kept), like the
-    [enrich] files. The forge keys are checked by _parse_forge."""
+    [enrich] files. A wiki's `language`, where given, is a non-empty string, kept as given (like
+    [enrich] language). The forge keys are checked by _parse_forge."""
     name = s.get("name")
     if not isinstance(name, str) or not name.strip():
         raise ConfigError(f"[[sink]] #{i} needs a non-empty string `name`")
@@ -322,6 +324,9 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     with_author = s.get("with_author", False)
     if not isinstance(with_author, bool):
         raise ConfigError(f"[[sink]] {name!r}: with_author must be a boolean")
+    language = s.get("language")
+    if "language" in s and (not isinstance(language, str) or not language.strip()):
+        raise ConfigError(f"[[sink]] {name!r}: language must be a non-empty string")
     paths = {}
     for key in WIKI_PATH_KEYS:
         if key in s:
@@ -337,7 +342,7 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
                       async_sources=tuple(async_sources),
                       timeout=float(timeout) if timeout is not None else None,
                       tags=tuple(tags), include_untagged=include_untagged,
-                      approval=approval, with_author=with_author,
+                      approval=approval, with_author=with_author, language=language,
                       wiki_rules=wiki_rules, page_rules=page_rules, **paths, **forge)
 
 

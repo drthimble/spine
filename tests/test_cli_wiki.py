@@ -1108,6 +1108,73 @@ def test_the_wiki_builder_fails_without_the_prepared_forge_of_a_forge_wiki(tmp_p
         SINK_BUILDERS["wiki"](ResolvedSink(config), {})
 
 
+# --- a wiki's language: its pages are written in it, else in [enrich] language -----------------
+
+def _prepared_wiki(tmp_path, monkeypatch, close_after, enrich_language: str, **wiki_keys):
+    """wiring._prepare_wiki for the home wiki on a fresh repo (its SinkConfig fields beside name,
+    provider and repo: `wiki_keys`) with [enrich] language `enrich_language`; the LLM client is
+    a fake. Returns (prepared, error)."""
+    from spine import wiring
+    from spine.config import EnrichConfig, SinkConfig
+    from spine.enrich import EnrichStore
+    from spine.sink import ResolvedSink
+    from tests.wiki_helpers import init_repo
+    _LLM(monkeypatch)
+    repo = init_repo(tmp_path / "wiki")
+    config = SinkConfig(name="wiki", provider="wiki", repo=str(repo), **wiki_keys)
+    enrich = EnrichConfig(base_url="http://x", model="m", areas=str(tmp_path / "areas.txt"),
+                          language=enrich_language)
+    store = close_after(EnrichStore(tmp_path / "t.db"))
+    return wiring._prepare_wiki(ResolvedSink(config), enrich, store)
+
+
+@needs_git
+def test_prepare_wiki_writes_pages_in_the_wikis_language(tmp_path, monkeypatch, close_after):
+    prepared, error = _prepared_wiki(tmp_path, monkeypatch, close_after, "German",
+                                     language="English")
+    assert error is None and prepared["language"] == "English"
+
+
+@needs_git
+def test_prepare_wiki_falls_back_to_the_enrich_language(tmp_path, monkeypatch, close_after):
+    prepared, error = _prepared_wiki(tmp_path, monkeypatch, close_after, "French")
+    assert error is None and prepared["language"] == "French"
+
+
+@needs_git
+def test_prepare_wiki_without_maintain_pages_takes_no_language(tmp_path, monkeypatch,
+                                                                close_after):
+    """maintain_pages = false: no LLM, so no language either (another instance writes the
+    pages, in the language its own config gives)."""
+    prepared, error = _prepared_wiki(tmp_path, monkeypatch, close_after, "German",
+                                     language="English", maintain_pages=False)
+    assert error is None and "language" not in prepared and "client" not in prepared
+
+
+@needs_git
+def test_the_wikis_language_reaches_the_page_prompt(tmp_path, monkeypatch, close_after):
+    """The wiki built by wiring.sink_for writes its pages in the wiki's language, not in
+    [enrich] language: the system prompt of the page call names the one, not the other."""
+    from spine import wiring
+    from spine.config import load_config
+    from spine.enrich import EnrichStore
+    from spine.log import EventLog
+    from tests.wiki_helpers import page_reply
+    db, doc, repo, cfg = _wiki_setup(tmp_path, wiki_keys=_PROMOTE + 'language = "English"\n',
+                                     enrich_keys='language = "German"\n')
+    config = load_config(cfg)
+    log, store = close_after(EventLog(db)), close_after(EnrichStore(db))
+    llm = _LLM(monkeypatch)
+    llm.replies = [page_reply(_TOPIC, _ref(doc))]
+    _, sink, error = wiring.sink_for(config, config.sinks["wiki"], None, enrich_store=store)
+    assert error is None
+    (item,) = sink.render_chat(doc, log.events_for_document(doc))
+    sink.upsert(item)
+    assert sink.finish()["pages_new"] == 1
+    system = llm.clients[0].calls[0][0][0]["content"]
+    assert "English" in system and "German" not in system
+
+
 @needs_git
 def test_cli_reject_pulls_first(tmp_path, monkeypatch, capsys):
     """reject removes a chat from a manual wiki like delete: the forge's branch first, then the

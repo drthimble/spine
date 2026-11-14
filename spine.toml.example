@@ -117,20 +117,21 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # topic labels mapped onto topics, one page per topic that the LLM writes from the chats'
 # summaries, an index (README.md) and a review view (_meta/review.md), and one commit per run;
 # with a forge, pulled before and published after every run. It needs [enrich] (the chat files
-# are its summaries, and the pages are written through the [enrich] LLM, in its `language`;
-# without it `sync` skips this sink as a config error) and gives `spine enrich` its topic
-# vocabulary. `repo` must be the top of a git work tree (git init it, or clone the forge's repo,
-# first). It takes no base_url, bank, api_key, async_sources or timeout. repo, the templates, the
-# prompts, the thresholds, the forge keys, maintain_pages and home below apply to
-# provider = "wiki" only. Any number of other wiki sinks may stand beside it: this one is then
-# the home wiki (home = true), and every other copies its chat files from it (see the shared
-# wiki below and "Several wikis" in docs/wiki.md).
+# are its summaries, and the pages are written through the [enrich] LLM, in the wiki's
+# `language` (default: `[enrich] language`); without it `sync` skips this sink as a config
+# error) and gives `spine enrich` its topic vocabulary. `repo` must be the top of a git work tree
+# (git init it, or clone the forge's repo, first). It takes no base_url, bank, api_key,
+# async_sources or timeout. repo, the templates, the prompts, language, the thresholds, the forge
+# keys, maintain_pages and home below apply to provider = "wiki" only. Any number of other wiki
+# sinks may stand beside it: this one is then the home wiki (home = true), and every other copies
+# its chat files from it (see the shared wiki below and "Several wikis" in docs/wiki.md).
 # [[sink]]
 # name          = "wiki"
 # provider      = "wiki"
 # repo          = "~/wiki"                # the wiki's own git repo, not inside another one; a relative path is below the config file's directory
 # approval      = "auto"                  # or "manual": only chats approved with `spine approve` reach the wiki
 # maintain_pages = true                   # false: write and publish the chat files only; another instance writes the pages (no LLM)
+# language      = "English"               # this wiki's pages (default: [enrich] language); used by the instance that maintains them
 # home          = true                    # the home wiki, your own: required on exactly one of several wiki sinks (a single one is the home wiki without it)
 # The forge (see "A forge" in docs/wiki.md): every command that writes into the wiki pulls its
 # branch first (a merge; a conflict skips the wiki) and publishes after. `repo` is then a clone of
