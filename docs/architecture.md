@@ -184,8 +184,8 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
      retry list;
    - *deferred* — one of the runner's **delivery preconditions** is not ready: as above, but
      checked past the filter, so a chat the filter routes elsewhere never waits for them on the
-     retry list (another wiki's `HomeWikiCurrent`: the home wiki has the chat's file for its
-     current state);
+     retry list (`HomeWikiCurrent` of another wiki or a summary sink: the home wiki has the
+     chat's file for its current state);
    - *unapproved* — the sink has `approval = "manual"` and no approval matches the chat's current
      content (see below): `n_unapproved`, dropped from the retry list;
    - else *deliver*: the events read first → `enumerate_branches` → for each branch
@@ -193,7 +193,8 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
      `sink.render(branch, tags)` — and each item goes to `Sink.upsert(item, async_=…)`
      (`SinkRunner.documents(document_id, tags)` renders the same from a fresh read). A sink with
      `render_chat` takes the whole chat instead: `sink.render_chat(document_id, events, tags)`
-     (winning over `render`) returns the items for `upsert` — the wiki: one chat file per chat.
+     (winning over `render`) returns the items for `upsert` — the wiki: one chat file per chat;
+     a summary sink: one summary document per chat.
      On failure (of a render or an upsert), add the id to the retry list; on success (incl.
      zero-branch), remove it.
 
@@ -326,7 +327,9 @@ A sink type declares which parts of the enrichment it depends on, as optional cl
 uses them when they exist. The parts are `ENRICHMENT_PARTS` (`enrich/schema.py`): `"areas"`,
 `"topics"` and `"summary"`, all from the same LLM call per chat. `HindsightSink.uses =
 {"areas"}` (it attaches them as Hindsight tags), `WikiSink.requires = {"summary", "topics"}`
-(its chat files are made from them), the radar declares nothing.
+(its chat files are made from them), `HindsightSummarySink.requires = {"summary"}` (it sends the
+home wiki's chat files, made from the summary; it uses the areas like `HindsightSink`), the radar
+declares nothing.
 
 `wiring.preconditions_for` turns that into the list of `Precondition`s (`sink/preconditions.py`)
 the runner checks per conversation:
@@ -427,6 +430,23 @@ without attachments (`id` = the Event's content hash, `content`, `ts`) for the n
 `User:`/`Assistant:`. A wiki with `with_author = true` sets the line `author: "<author>"` in
 the front matter of every chat file it writes. `with_author` on another provider (the radar)
 is a config error: only Hindsight and the wiki take the key.
+
+A summary sink (`HindsightSummarySink`, a Hindsight `[[sink]]` with `content = "summary"`)
+renders the whole chat instead (`render_chat`): one `SinkDocument` per chat, with `document_id`
+`<chat id>#summary` (`SUMMARY_SUFFIX`; like a branch id, the part before the first `#` is the
+chat), `content` the home wiki's chat file of the chat as it is now (`home_chat_file`) without its
+front matter (`chat_file_body`: CRLF made LF, trimmed, one `\n` at the end), `timestamp` the
+chat's newest turn and `tags` its areas. Its `context` is `summary_context(author, title)`:
+`Summary of a conversation between <author> ("User") and an AI assistant: <title>` (with
+`with_author`; else `between a user and an AI assistant`; without a title, nothing after
+`assistant`), so the bank's extraction knows that it reads a summary and who "User" is. Like
+another wiki, it waits for the home wiki's file of the chat as it is now: `wiring.runner_for`
+gives every built sink with a `home` `HomeWikiCurrent` (`sink/preconditions.py`) as a delivery
+precondition. Its `delete` removes the chat's summary document. `delivered()` lists the bank's
+summary documents as `{chat id: content_hash}` (paged `GET …/documents`; a bank Hindsight has
+not created yet holds nothing), and `outdated(doc, content_hash)` tells whether the bank's copy
+differs from a rendered document: the same SHA-256 means no, else `GET …/documents/<id>`
+compares its `original_text` with the content, both normalised the same way.
 
 ## Run log
 

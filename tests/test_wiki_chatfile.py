@@ -12,6 +12,7 @@ from spine.wiki.chatfile import (
     NONE,
     ChatFile,
     FrontMatterError,
+    chat_file_body,
     chat_labels,
     chat_paths,
     find_chat_file,
@@ -510,3 +511,15 @@ def test_author_must_be_a_string():
     assert read_front_matter(_front_matter(**{**GOOD, "author": "Ada Example"}))["author"] \
         == "Ada Example"
     assert "author" not in read_front_matter(_front_matter(**GOOD))
+
+
+# --- the body of a chat file: what a summary sink sends ---
+
+def test_chat_file_body_is_the_text_after_the_front_matter_normalised():
+    text = '---\r\nchat_id: "x:1"\r\n---\r\n\r\n# Titel\r\n\r\nText  \r\n\r\n'
+    assert chat_file_body(text) == "# Titel\n\nText\n"
+
+
+def test_chat_file_body_refuses_a_file_without_front_matter():
+    with pytest.raises(FrontMatterError):
+        chat_file_body("# no front matter\n")

@@ -23,3 +23,12 @@ def author_context(author: str, title: str | None) -> str:
     talked to the AI, then the chat's title if it has one."""
     who = f'Conversation between {author} ("User") and an AI assistant'
     return f"{who}: {title}" if title else who
+
+
+def summary_context(author: str | None, title: str | None) -> str:
+    """The `context` of a summary document (HindsightSummarySink): it tells the bank's extraction
+    that it reads a summary and who "User" is (the instance's `author` of a `with_author` sink,
+    else a user), then the chat's title if it has one."""
+    who = f'{author} ("User")' if author is not None else "a user"
+    what = f"Summary of a conversation between {who} and an AI assistant"
+    return f"{what}: {title}" if title else what

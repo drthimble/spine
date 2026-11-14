@@ -1,19 +1,24 @@
 # tests/test_sink_hindsight.py
+import hashlib
 import io
 import json
 import urllib.error
 import urllib.parse
+from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
-from spine.branches import Branch
+from spine.branches import Branch, enumerate_branches
 from spine.config import SinkConfig
+from spine.log import content_fingerprint
 from spine.schema import RawEvent, finalize
 from spine.sink import SINK_BUILDERS, ResolvedSink, hindsight
 from spine.sink.base import SinkDocument
-from spine.sink.hindsight import HindsightSink
-from spine.sink.render import author_context, render_branch
-from tests.helpers import FakeResponse, capture_posts
+from spine.sink.hindsight import HindsightSink, HindsightSummarySink
+from spine.sink.render import author_context, render_branch, summary_context
+from spine.wiki.chatfile import chat_file_body, chat_paths, home_chat_file
+from tests.helpers import FakeResponse, capture_posts, make_event
 
 ING = "2026-06-06T00:00:00+00:00"
 
@@ -275,3 +280,289 @@ def test_hindsight_delete_stops_paging_on_an_empty_page_when_total_is_stale(monk
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
     HindsightSink("http://h:1", "kb").delete([_DOC])
     assert [m for m, _ in seen].count("GET") <= 4 and [m for m, _ in seen][-1] == "DELETE"
+
+
+# --- content = "summary": one document per chat, the home wiki's chat file without front matter ---
+
+_CHAT = "claude-chat:abc"
+_TITLE = "the chat's title"
+
+
+def _chat_events():
+    """A chat with two branches (the assistant's answer has two follow-ups), titled _TITLE."""
+    q = make_event(_CHAT, "Wie richte ich Caddy ein?", ts="2026-03-01T10:00:00+00:00",
+                   meta={"title": _TITLE}, source="claude-chat")
+    a = make_event(_CHAT, "So.", q.id, role="assistant", ts="2026-03-01T10:01:00+00:00",
+                   source="claude-chat")
+    b1 = make_event(_CHAT, "Und mit TLS?", a.id, ts="2026-03-02T09:00:00+00:00",
+                    source="claude-chat")
+    b2 = make_event(_CHAT, "Und ohne?", a.id, ts="2026-03-01T11:00:00+00:00",
+                    source="claude-chat")
+    events = [q, a, b1, b2]
+    assert len(enumerate_branches(events)) == 2
+    return events
+
+
+def _home_file(home, events, *, content_fp=None, body="# Caddy\r\n\r\nSummary text.  \r\n"):
+    """Write the home wiki's chat file of the chat of `events` (for their current state unless
+    `content_fp` says otherwise) under its first name; returns its text."""
+    if content_fp is None:
+        content_fp = content_fingerprint([event.id for event in events])
+    text = (f'---\r\nchat_id: "{_CHAT}"\r\nchat_date: "2026-03-01"\r\n'
+            f'content_fingerprint: "{content_fp}"\r\ntopics: []\r\n---\r\n\r\n{body}')
+    path = home / chat_paths(_CHAT, min(event.ts for event in events))[0]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode("utf-8"))
+    return text
+
+
+def test_summary_render_chat_sends_the_home_files_body_once_per_chat(tmp_path):
+    events = _chat_events()
+    home_text = _home_file(tmp_path, events)
+    sink = HindsightSummarySink("http://h", "team", home=tmp_path)
+    (doc,) = sink.render_chat(_CHAT, events, ("garden",))
+    assert doc == SinkDocument("claude-chat:abc#summary", chat_file_body(home_text),
+                               summary_context(None, _TITLE),
+                               max(e.ts for e in events), ("garden",))
+    assert doc.content == "# Caddy\n\nSummary text.\n"
+    assert doc.timestamp == "2026-03-02T09:00:00+00:00"
+
+
+def test_summary_render_chat_names_the_author_in_the_context(tmp_path):
+    events = _chat_events()
+    _home_file(tmp_path, events)
+    sink = HindsightSummarySink("http://h", "team", home=str(tmp_path), author="Ada")
+    (doc,) = sink.render_chat(_CHAT, events)
+    assert doc.context == summary_context("Ada", _TITLE) and doc.tags == ()
+
+
+@pytest.mark.parametrize("state", ["missing", "older", "unreadable"])
+def test_summary_render_chat_raises_while_the_home_wiki_lacks_the_current_file(tmp_path, state):
+    events = _chat_events()
+    if state == "older":
+        _home_file(tmp_path, events, content_fp="0" * 16)
+    elif state == "unreadable":
+        _home_file(tmp_path, events)
+        path = tmp_path / chat_paths(_CHAT, min(event.ts for event in events))[0]
+        path.write_bytes(b"no front matter\n")
+    sink = HindsightSummarySink("http://h", "team", home=tmp_path)
+    with pytest.raises(RuntimeError, match=r"^claude-chat:abc: ") as err:
+        sink.render_chat("claude-chat:abc", events)
+    assert str(err.value) == f"{_CHAT}: {home_chat_file(tmp_path, _CHAT, events)[1]}"
+
+
+def test_summary_render_chat_of_no_events_is_empty(tmp_path):
+    assert HindsightSummarySink("http://h", "team", home=tmp_path).render_chat(_CHAT, []) == []
+
+
+def test_summary_sink_requires_the_summary_and_takes_the_constructors_defaults(tmp_path,
+                                                                                posted):
+    sink = HindsightSummarySink("http://h", "team", home=tmp_path)
+    assert sink.requires == frozenset({"summary"}) and sink.home == tmp_path
+    assert sink.namespace == "team"
+    sink.upsert(SinkDocument("x:1#summary", "s", None, None))
+    assert (posted[0]["url"], posted[0]["auth"], posted[0]["timeout"]) == \
+        ("http://h/v1/default/banks/team/memories", None, 120.0)
+
+
+def test_summary_delete_removes_the_chats_summary_document_once(monkeypatch):
+    seen = []
+
+    def fake_urlopen(req, timeout):
+        seen.append((req.get_method(), req.full_url))
+        return FakeResponse()
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", _no_open_operations(fake_urlopen))
+    HindsightSummarySink("http://h:1", "team", home="/w").delete(
+        ["claude-chat:abc", "claude-chat:abc#0123456789abcdef"])
+    assert seen == [("DELETE",
+                     "http://h:1/v1/default/banks/team/documents/claude-chat%3Aabc%23summary")]
+
+
+def test_summary_delete_waits_for_an_open_retain_of_the_summary(monkeypatch):
+    # The check for open operations is HindsightSink's, now for the summary document.
+    fake, seen = _fake_hindsight({"pending": [_op("pending", "claude-chat:abc#summary")]})
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
+    with pytest.raises(RuntimeError, match=r"open operations for claude-chat:abc#summary "):
+        HindsightSummarySink("http://h:1", "team", home="/w").delete(["claude-chat:abc"])
+    assert [m for m, _ in seen if m == "DELETE"] == []
+
+
+def _fake_documents(items, *, total=None, seen=None):
+    """urlopen double: GET .../documents?limit&offset answers with that page of `items` (paged
+    like the server), `total` their number unless given. Records each URL in `seen`."""
+    seen = [] if seen is None else seen
+
+    def fake_urlopen(req, timeout):
+        url = urllib.parse.urlsplit(req.full_url)
+        seen.append(req.full_url)
+        assert req.get_method() == "GET" and url.path.endswith("/documents"), req.full_url
+        q = urllib.parse.parse_qs(url.query)
+        limit, offset = int(q["limit"][0]), int(q["offset"][0])
+        return FakeResponse(body=json.dumps({
+            "items": items[offset:offset + limit],
+            "total": len(items) if total is None else total}).encode("utf-8"))
+
+    return fake_urlopen, seen
+
+
+def _summary_sink(**kwargs):
+    return HindsightSummarySink("http://h:1", "team", home="/w", **kwargs)
+
+
+def test_delivered_lists_the_summary_documents_with_their_hash_across_pages(monkeypatch):
+    others = [{"id": f"y:{i}#summary", "content_hash": f"h{i}"} for i in range(150)]
+    items = others[:120] + [
+        {"id": "x:1#summary", "content_hash": "abc", "text_length": 12},
+        {"id": "x:1", "content_hash": "transcript"},
+        {"id": "x:1#0123456789abcdef", "content_hash": "branch"},
+        {"id": "x:2#summary", "content_hash": None}] + others[120:]
+    fake, seen = _fake_documents(items)
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
+    delivered = _summary_sink().delivered()
+    assert delivered == {"x:1": "abc", "x:2": ""} | {f"y:{i}": f"h{i}" for i in range(150)}
+    assert seen == [f"http://h:1/v1/default/banks/team/documents?limit=100&offset={offset}"
+                    for offset in (0, 100)]
+
+
+def test_delivered_sends_the_api_key(monkeypatch):
+    headers = []
+
+    def fake_urlopen(req, timeout):
+        headers.append((req.get_header("Authorization"), timeout))
+        return FakeResponse(body=b'{"items": [], "total": 0}')
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    assert _summary_sink(api_key="k", timeout=9.0).delivered() == {}
+    assert headers == [("Bearer k", 9.0)]
+
+
+def test_delivered_stops_on_an_empty_page_when_total_is_stale(monkeypatch):
+    fake, seen = _fake_documents([{"id": "x:1#summary", "content_hash": "abc"}], total=5)
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
+    assert _summary_sink().delivered() == {"x:1": "abc"}
+    assert len(seen) == 2
+
+
+def test_delivered_of_a_bank_not_created_yet_is_empty(monkeypatch):
+    errors = []
+
+    def fake_urlopen(req, timeout):
+        errors.append(urllib.error.HTTPError(req.full_url, 404, "Not Found", {},
+                                             io.BytesIO(b'{"detail": "Bank \'team\' not found"}')))
+        raise errors[-1]
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    assert _summary_sink().delivered() == {}
+    assert len(errors) == 1 and errors[0].fp.closed
+
+
+@pytest.mark.parametrize("body", [
+    b"<html>proxy</html>",
+    b'{"items": "x", "total": 1}',
+    b'{"items": []}',
+    b'{"items": [], "total": true}',
+    b'{"items": [{"content_hash": "abc"}], "total": 1}',
+    b'{"items": [{"id": 1, "content_hash": "abc"}], "total": 1}',
+    b'{"items": ["x:1#summary"], "total": 1}',
+    b'[]',
+])
+def test_delivered_fails_loud_on_unexpected_response(monkeypatch, body):
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen",
+                        lambda req, timeout: FakeResponse(body=body))
+    with pytest.raises(RuntimeError,
+                       match=r"^cannot list the bank's documents: unexpected response$"):
+        _summary_sink().delivered()
+
+
+def test_delivered_fails_loud_on_http_error(monkeypatch):
+    errors = []
+
+    def fake_urlopen(req, timeout):
+        errors.append(urllib.error.HTTPError(req.full_url, 500, "err", {}, io.BytesIO(b"boom")))
+        raise errors[-1]
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(RuntimeError, match=r"^cannot list the bank's documents: HTTP 500$"):
+        _summary_sink().delivered()
+    assert len(errors) == 1 and errors[0].fp.closed
+
+
+_SUMMARY_DOC = SinkDocument("claude-chat:abc#summary", "# Caddy\n\nSummary text.\n",
+                            "Summary of …", "2026-03-02T09:00:00+00:00", ("garden",))
+
+
+def _fake_document(status=200, body=None, *, seen):
+    """urlopen double: GET .../documents/<id> answers `body` (JSON) with `status`, a 404 or
+    another error status as HTTPError. Records (method, url, auth) in `seen`."""
+    def fake_urlopen(req, timeout):
+        seen.append((req.get_method(), req.full_url, req.get_header("Authorization")))
+        raw = json.dumps(body).encode("utf-8") if not isinstance(body, bytes) else body
+        if status != 200:
+            raise urllib.error.HTTPError(req.full_url, status, "err", {}, io.BytesIO(raw))
+        return FakeResponse(body=raw)
+    return fake_urlopen
+
+
+def test_outdated_is_false_for_the_same_hash_without_a_request(monkeypatch):
+    requests = []
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", _fake_document(seen=requests))
+    doc = _SUMMARY_DOC
+    assert _summary_sink().outdated(doc, hashlib.sha256(doc.content.encode()).hexdigest()) is False
+    assert requests == []
+
+
+def test_outdated_compares_original_text_when_hash_differs(monkeypatch):
+    doc, seen = _SUMMARY_DOC, []
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", _fake_document(
+        body={"id": doc.document_id, "original_text": doc.content.rstrip("\n")}, seen=seen))
+    assert _summary_sink(api_key="k").outdated(doc, "other") is False
+    assert seen == [("GET", "http://h:1/v1/default/banks/team/documents/"
+                            "claude-chat%3Aabc%23summary", "Bearer k")]
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", _fake_document(
+        body={"original_text": doc.content.replace("\n", "\r\n") + "  \r\n"}, seen=seen))
+    assert _summary_sink().outdated(doc, "other") is False      # CRLF and trimmed: the same
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", _fake_document(
+        body={"original_text": "# Caddy\n\nAnother summary.\n"}, seen=seen))
+    assert _summary_sink().outdated(doc, "other") is True
+
+
+def test_outdated_is_true_for_a_document_gone_meanwhile(monkeypatch):
+    seen = []
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", _fake_document(
+        404, {"detail": "Document not found"}, seen=seen))
+    assert _summary_sink().outdated(_SUMMARY_DOC, "other") is True
+
+
+@pytest.mark.parametrize("body", [{"id": "x"}, {"original_text": None}, {"original_text": 1},
+                                  [], b"<html>proxy</html>"])
+def test_outdated_is_true_without_an_original_text(monkeypatch, body):
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", _fake_document(body=body, seen=[]))
+    assert _summary_sink().outdated(_SUMMARY_DOC, "other") is True
+
+
+def test_outdated_fails_loud_on_http_error(monkeypatch):
+    errors = []
+
+    def fake_urlopen(req, timeout):
+        errors.append(urllib.error.HTTPError(req.full_url, 502, "err", {}, io.BytesIO(b"bad")))
+        raise errors[-1]
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(RuntimeError,
+                       match=r"^cannot read claude-chat:abc#summary from the bank: HTTP 502$"):
+        _summary_sink().outdated(_SUMMARY_DOC, "other")
+    assert errors[0].fp.closed
+
+
+def test_builder_builds_the_summary_sink_for_content_summary():
+    resolved = ResolvedSink(SinkConfig(name="team", provider="hindsight", base_url="http://h",
+                                       bank="team", content="summary"),
+                            author="Ada", home=SinkConfig(name="wiki", provider="wiki", repo="/w"))
+    sink = SINK_BUILDERS["hindsight"](resolved, {})
+    assert isinstance(sink, HindsightSummarySink) and sink.home == Path("/w")
+    assert sink.namespace == "team" and sink._author == "Ada"
+    for content in (None, "chat"):
+        plain = SINK_BUILDERS["hindsight"](ResolvedSink(replace(resolved.config, content=content),
+                                                        author="Ada"), {})
+        assert type(plain) is HindsightSink and getattr(plain, "home", None) is None

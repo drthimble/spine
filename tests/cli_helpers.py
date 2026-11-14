@@ -1,8 +1,13 @@
 # tests/cli_helpers.py
 """Shared helpers for the CLI tests: spine.toml files, an SSOT to work on, its run log and
-enrichments, and what a sink built by the CLI receives."""
+enrichments, what a sink built by the CLI receives, and a Hindsight to send to (FakeBank)."""
 from __future__ import annotations
 
+import hashlib
+import io
+import json
+import urllib.error
+import urllib.parse
 from pathlib import Path
 
 from spine import wiring
@@ -12,7 +17,7 @@ from spine.runlog import RunLog
 from spine.sink import hindsight
 from spine.wiki.chatfile import scan_chats
 from tests.enrich_helpers import put_enrichment
-from tests.helpers import capture_posts
+from tests.helpers import FakeResponse, capture_posts
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -108,6 +113,82 @@ def hindsight_posts(monkeypatch) -> list[dict]:
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
     return items
+
+
+class FakeBank:
+    """An in-memory Hindsight that answers every request a HindsightSink (a summary sink too)
+    sends, per bank (the path segment after `/banks/`), as Hindsight does. Install it with
+    fake_bank(monkeypatch).
+    - POST …/memories stores each item's `content` under its `document_id` (replacing one there)
+      and records the item in `posts[bank]`;
+    - GET …/documents?limit=&offset= answers with that page of the documents, in the order they
+      came, as {"items": [{"id", "content_hash"}], "total"} (content_hash: the SHA-256 of the
+      content as stored);
+    - GET …/documents/<id> answers {"id", "original_text"}, or 404;
+    - DELETE …/documents/<id> removes the document (404 when there is none) and records the id
+      in `deletes[bank]`;
+    - GET …/operations answers with an empty page (nothing extracting);
+    - a bank without any POST yet answers 404 to every GET (Hindsight creates a bank on its
+      first retain).
+    `docs[bank]` is {document_id: content}: a test may change it to stand for a change made in
+    Hindsight. `requests` holds every request as (method, url), in order."""
+
+    def __init__(self) -> None:
+        self.docs: dict[str, dict[str, str]] = {}
+        self.posts: dict[str, list[dict]] = {}
+        self.deletes: dict[str, list[str]] = {}
+        self.requests: list[tuple[str, str]] = []
+
+    def urlopen(self, req, timeout):
+        method, url = req.get_method(), urllib.parse.urlsplit(req.full_url)
+        self.requests.append((method, req.full_url))
+        _, rest = url.path.split("/banks/", 1)
+        bank, _, endpoint = rest.partition("/")
+        if method == "POST" and endpoint == "memories":
+            for item in json.loads(req.data)["items"]:
+                self.docs.setdefault(bank, {})[item["document_id"]] = item["content"]
+                self.posts.setdefault(bank, []).append(item)
+            return FakeResponse()
+        docs = self.docs.get(bank)
+        if method == "DELETE" and endpoint.startswith("documents/"):
+            document_id = urllib.parse.unquote(endpoint.removeprefix("documents/"))
+            self.deletes.setdefault(bank, []).append(document_id)
+            if docs is None or docs.pop(document_id, None) is None:
+                raise _http_error(req, 404, {"detail": "Document not found"})
+            return FakeResponse()
+        assert method == "GET", req.full_url
+        if docs is None:
+            raise _http_error(req, 404, {"detail": f"Bank '{bank}' not found"})
+        if endpoint == "operations":
+            return _json_response({"bank_id": bank, "total": 0, "limit": 100, "offset": 0,
+                                   "operations": []})
+        if endpoint == "documents":
+            query = urllib.parse.parse_qs(url.query)
+            limit, offset = int(query["limit"][0]), int(query["offset"][0])
+            items = [{"id": document_id,
+                      "content_hash": hashlib.sha256(content.encode("utf-8")).hexdigest()}
+                     for document_id, content in docs.items()]
+            return _json_response({"items": items[offset:offset + limit], "total": len(items)})
+        document_id = urllib.parse.unquote(endpoint.removeprefix("documents/"))
+        if document_id not in docs:
+            raise _http_error(req, 404, {"detail": "Document not found"})
+        return _json_response({"id": document_id, "original_text": docs[document_id]})
+
+
+def _json_response(value) -> FakeResponse:
+    return FakeResponse(body=json.dumps(value).encode("utf-8"))
+
+
+def _http_error(req, code: int, body: dict) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError(req.full_url, code, "error", {},
+                                  io.BytesIO(json.dumps(body).encode("utf-8")))
+
+
+def fake_bank(monkeypatch) -> FakeBank:
+    """A FakeBank that answers every request of the real Hindsight sinks the CLI builds."""
+    bank = FakeBank()
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", bank.urlopen)
+    return bank
 
 
 def chat_files(repo) -> dict:

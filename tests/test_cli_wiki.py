@@ -1,12 +1,12 @@
 # tests/test_cli_wiki.py
-"""The CLI with wiki sinks: one wiki, a forge, several wikis."""
+"""The CLI with wiki sinks: one wiki, a forge, several wikis, a summary sink."""
 import shutil
 
 import pytest
 
 from spine.cli import main
 from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, chat_files,
-                               delete_setup, enrich_block, log_state, runs, toml)
+                               delete_setup, enrich_block, fake_bank, log_state, runs, toml)
 from tests.helpers import needs_git, text
 
 
@@ -1691,3 +1691,123 @@ def test_a_broken_or_missing_home_repo_names_the_home(tmp_path, monkeypatch, cap
             assert capsys.readouterr().out.splitlines() == [
                 f"sink 'team': the home wiki 'own': {reason}"]
     assert commits(team) == [] and list(team.iterdir()) == [team / ".git"]
+
+
+# --- a summary sink: a Hindsight bank that gets the home wiki's chat files (content = "summary") --
+
+_SUMMARY_SINK = ('[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h"\n'
+                 'bank = "team"\ncontent = "summary"\n')
+
+
+def _summary_setup(tmp_path, team_keys: str = "", *sinks: str):
+    """BASE in a fresh SSOT, enriched on ai/topic-layer (which stays a candidate: no page, no
+    LLM call), the fresh git repo `wiki` (the home wiki) and a spine.toml with the summary sink
+    `team` (plus `team_keys` in its table) first, then the wiki, then `sinks`, and [enrich]:
+    (db, doc, repo, cfg)."""
+    from tests.wiki_helpers import init_repo
+    db, doc = _wiki_ssot(tmp_path)
+    repo = init_repo(tmp_path / "wiki")
+    cfg = toml(tmp_path, f'db = "{db}"\n' + _SUMMARY_SINK + team_keys + WIKI + "".join(sinks)
+               + enrich_block(tmp_path))
+    return db, doc, repo, cfg
+
+
+def _events(db, doc) -> list:
+    from spine.log import EventLog
+    log = EventLog(db)
+    try:
+        return log.events_for_document(doc)
+    finally:
+        log.close()
+
+
+@needs_git
+def test_sync_summary_sink_delivers_the_home_files_after_the_home_wiki(tmp_path, monkeypatch,
+                                                                       capsys):
+    """One sync with a summary sink listed before the home wiki: the home wiki runs first, and
+    the summary sink sends the chat file it wrote in this run, without its front matter, as one
+    document per chat (`<chat id>#summary`), with the summary's context, the chat's last turn
+    and its areas."""
+    from spine.sink.render import summary_context
+    from spine.wiki.chatfile import chat_file_body
+    db, doc, repo, cfg = _summary_setup(tmp_path)
+    bank = fake_bank(monkeypatch)
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "--- sink: wiki ---", f"[1/1] {doc} -> 1 items", _SUMMARY_1, _FINISH_CANDIDATE,
+        "--- sink: team ---", f"[1/1] {doc} -> 1 items", _SUMMARY_1]
+    assert list(runs(db)[0].details["sinks"]) == ["wiki", "team"]
+    events = _events(db, doc)
+    body = chat_file_body(text(chat_files(repo)[doc]))
+    assert bank.posts == {"team": [{
+        "content": body, "document_id": f"{doc}#summary",
+        "context": summary_context(None, events[0].meta.get("title")),
+        "timestamp": max(event.ts for event in events), "tags": ["ai"]}]}
+    assert body.startswith("# ") and "content_fingerprint" not in body
+
+
+@needs_git
+def test_sync_summary_sink_waits_for_the_home_wiki(tmp_path, monkeypatch, capsys):
+    """`spine sync --sink team` before the home wiki has the chat's file: the chat waits
+    (deferred, on the retry list) and the run says what for (rc 0); nothing is sent. Once the
+    home wiki ran, the next `--sink team` sends it from the retry list."""
+    db, doc, repo, cfg = _summary_setup(tmp_path)
+    bank = fake_bank(monkeypatch)
+    capsys.readouterr()
+    assert main(["sync", "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"[1/1] {doc} -> 0 items",
+        "new_events=4 conversations=1 items=0 deferred=1 excluded=0 failed=0 unapproved=0",
+        _HOME_WAITING]
+    assert bank.posts == {}
+    assert main(["sync", "--sink", "wiki", "--config", str(cfg)]) == 0
+    capsys.readouterr()
+    assert main(["sync", "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"[1/1] {doc} -> 1 items",
+        "new_events=0 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0"]
+    assert [item["document_id"] for item in bank.posts["team"]] == [f"{doc}#summary"]
+
+
+@needs_git
+def test_summary_sink_without_a_home_repo_is_skipped(tmp_path, monkeypatch, capsys):
+    """A summary sink needs the home wiki's working copy: a repo check_repo refuses is
+    `sink '<sink>': the home wiki '<home>': <reason>`, rc 2 and never a traceback; the other
+    sinks run."""
+    db, doc, repo, cfg = _summary_setup(tmp_path, "", ONE_SINK)
+    shutil.rmtree(repo)
+    bank = fake_bank(monkeypatch)
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    reason = f"wiki repo {repo} does not exist (git init or clone it first)"
+    assert capsys.readouterr().out.splitlines() == [
+        "--- sink: wiki ---", f"sink 'wiki': {reason}",
+        "--- sink: team ---", f"sink 'team': the home wiki 'wiki': {reason}",
+        "--- sink: main ---", f"[1/1] {doc} -> 1 items", _SUMMARY_1]
+    assert list(bank.posts) == ["knowledge"]
+    assert runs(db)[0].details["sinks"]["team"] == {
+        "error": f"sink 'team': the home wiki 'wiki': {reason}"}
+
+
+@needs_git
+def test_delete_and_reject_remove_the_summary_document(tmp_path, monkeypatch, capsys):
+    """`spine reject <id> --sink team` and `spine delete <id> --yes` each send exactly one
+    DELETE to the team bank: of the chat's summary document, its id encoded."""
+    from urllib.parse import quote
+    db, doc, repo, cfg = _summary_setup(tmp_path, 'approval = "manual"\n')
+    bank = fake_bank(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert main(["approve", doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert main(["sync", "--sink", "team", "--config", str(cfg)]) == 0
+    assert list(bank.docs["team"]) == [f"{doc}#summary"]
+    url = f"http://h/v1/default/banks/team/documents/{quote(doc, safe='')}%23summary"
+    capsys.readouterr()
+    assert main(["reject", doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"rejected {doc}: removed from team"]
+    assert [u for method, u in bank.requests if method == "DELETE"] == [url]
+    assert bank.docs["team"] == {}
+    assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 0
+    assert [u for method, u in bank.requests if method == "DELETE"] == [url, url]
+    assert bank.deletes == {"team": [f"{doc}#summary"] * 2}
+    assert chat_files(repo) == {} and log_state(db, doc) == (0, True)

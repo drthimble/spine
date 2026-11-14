@@ -109,19 +109,31 @@ hands it all of the chat's events (in offset order; `tags` are the chat's areas)
 enumerating branches — it wins over `render` — and hands `upsert` each item of the list it
 returns. A raise counts the chat as failed, like a failed `upsert`: it goes on the retry list.
 `spine/sink/wiki.py` (`WikiSink`) is the example: one chat file per chat, rendered from the
-chat's stored enrichment.
+chat's stored enrichment. `HindsightSummarySink` (`spine/sink/hindsight.py`) is another: one
+summary document per chat, `<chat id>#summary`, the body of the home wiki's chat file.
+
+**Optional: take the home wiki's chat files.** A sink that sends what the home wiki wrote,
+instead of rendering from the SSOT, has the home wiki's working copy as its attribute `home` (a
+`Path`, from `ResolvedSink.home`, which `wiring._resolve` sets for another wiki and for a summary
+sink; `wiring.sink_for` checks that repo before a run). `wiring.runner_for` reads it with
+`getattr` and gives the runner `HomeWikiCurrent` (`spine/sink/preconditions.py`) as a delivery
+precondition: a chat waits until the home wiki has its file for the chat as it is now, which
+`home_chat_file` (`spine/wiki/chatfile.py`) reads. `HindsightSummarySink` is the example; its
+`delivered()` and `outdated(doc, content_hash)` list the bank's summary documents with their
+hash and tell whether the bank's copy of a rendered document differs from it.
 
 **Optional: delete documents.** To let a deleted chat disappear from your provider, give the sink
 a `delete(document_ids: list[str]) -> None` method. It receives the provider-side ids of all the
 chat's branches — `fork_doc_id`s, so they contain `:` and `#`; encode them when they go into a
 URL. An id the provider does not have counts as done (a branch it never received, or a re-run of
 a deletion that stopped halfway); raise on any real failure. `HindsightSink.delete` is the
-example: one `DELETE …/banks/{bank}/documents/{id}` per id, 2xx or 404 is done. Only deleting a
-chat (`spine delete`, `spine/delete.py`) calls it; sync never does — the runner simply never
-delivers a chat on the delete list. A sink without `delete` is reported as `unsupported`. Add
-the provider to `DELETING_PROVIDERS` in `spine/sink/__init__.py` too: `spine delete --sink` names
-the deleting sinks it did not touch from it, without building them (a test checks that it lists
-exactly the providers whose sink has `delete`).
+example: one `DELETE …/banks/{bank}/documents/{id}` per id, 2xx or 404 is done;
+`HindsightSummarySink.delete` removes the chat's one summary document instead. Only deleting a
+chat (`spine delete`, `spine/delete.py`) and rejecting it (`spine reject`) call it; sync never
+does — the runner simply never delivers a chat on the delete list. A sink without `delete` is
+reported as `unsupported`. Add the provider to `DELETING_PROVIDERS` in `spine/sink/__init__.py`
+too: `spine delete --sink` names the deleting sinks it did not touch from it, without building
+them (a test checks that it lists exactly the providers whose sink has `delete`).
 
 **Optional: finish a run.** For work that belongs to the whole run rather than to one document
 (e.g. one commit per run), give the sink a `finish() -> dict | None` method. `SinkRunner` calls it

@@ -6,7 +6,8 @@ topic model relies on, so a broken file is reported, never half read. Splitting 
 labels of its chats: only the `topics` line is rewritten (rewrite_topics, split_labels), and a
 chat file written anew or relabeled from its enrichment (relabel_chats) keeps the labels a split
 gave it (keep_split_labels). Another wiki copies the chat file of the home wiki (home_chat_file),
-with its own author line (set_author) and the labels of the enrichment (chat_labels)."""
+with its own author line (set_author) and the labels of the enrichment (chat_labels); a summary
+sink sends its body (chat_file_body)."""
 from __future__ import annotations
 
 import json
@@ -174,8 +175,10 @@ def home_chat_file(home: Path, document_id: str,
     """The home wiki's (`home`) chat file of the chat as it is now (its `events`, not empty), as
     (its text, None), read by find_chat_file (bytes decoded as UTF-8, so CRLF stays); else
     (None, the reason): it cannot be read under one of the chat's names, there is none yet, or
-    it is of an older state of the chat (another content fingerprint than `events`). The
-    reasons are those of WikiSink._copy without the document id."""
+    it is of an older state of the chat (another content fingerprint than `events`). Read by
+    every sink that takes the home wiki's chat files: another wiki (WikiSink._copy) and a summary
+    sink (HindsightSummarySink.render_chat), whose errors name the reason after the document
+    id."""
     try:
         found = find_chat_file(home, document_id, min(event.ts for event in events))
         front = None if found is None else read_front_matter(found[1])
@@ -186,6 +189,15 @@ def home_chat_file(home: Path, document_id: str,
     if front["content_fingerprint"] != content_fingerprint([event.id for event in events]):
         return None, "the home wiki's chat file is of an older state of the chat"
     return found[1], None
+
+
+def chat_file_body(text: str) -> str:
+    """The body of a chat file `text`: everything after the line `---` that closes its front
+    matter, CRLF made LF, trimmed at both ends, ending in exactly one `\\n`. What a summary sink
+    sends (HindsightSummarySink): the front matter (chat id, fingerprint, labels) would be noise
+    to the bank's extraction. Raises FrontMatterError without a front matter."""
+    lines, end = _front_matter(text)
+    return "\n".join(lines[end + 1:]).replace("\r\n", "\n").strip() + "\n"
 
 
 def split_labels(labels: Sequence[str], replaced: Collection[str], new: str) -> list[str]:

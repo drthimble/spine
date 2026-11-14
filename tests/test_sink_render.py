@@ -6,7 +6,7 @@ from spine.branches import Branch, enumerate_branches
 from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.sink.hindsight import HindsightSink
-from spine.sink.render import author_context, render_branch
+from spine.sink.render import author_context, render_branch, summary_context
 from tests.helpers import make_event
 
 ING = "2026-06-06T00:00:00+00:00"
@@ -66,6 +66,14 @@ def test_author_context_with_and_without_title():
         'Conversation between Ada Example ("User") and an AI assistant: Backup plan'
     assert author_context("Ada Example", None) == \
         'Conversation between Ada Example ("User") and an AI assistant'
+
+
+def test_summary_context_names_the_author_and_the_title():
+    assert summary_context("Ada", "Caddy") == ('Summary of a conversation between Ada ("User") '
+                                              'and an AI assistant: Caddy')
+    assert summary_context(None, None) == ("Summary of a conversation between a user and an AI "
+                                           "assistant")
+    assert summary_context(None, "Caddy").endswith("assistant: Caddy")
 
 
 def test_hindsight_render_without_author_is_render_branch(tmp_path):

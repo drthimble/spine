@@ -1,19 +1,27 @@
 # spine/sink/hindsight.py
 from __future__ import annotations
 
+import hashlib
 import json
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import replace
+from pathlib import Path
 
 from spine.branches import Branch
+from spine.schema import Event
 from spine.sink.base import SinkDocument
-from spine.sink.render import author_context, render_branch
+from spine.sink.render import author_context, render_branch, summary_context
+from spine.wiki.chatfile import chat_file_body, home_chat_file
 
 # Async operations that have not reached a terminal state (completed, failed, cancelled).
 _OPEN_STATUSES = ("pending", "processing")
 _OPERATIONS_PAGE = 100
+_DOCUMENTS_PAGE = 100
+# The document id of a chat's summary is the chat's id with this suffix. Like a branch id
+# (`<chat id>#<16 hex>`), it leads back to the chat by the part before the first `#`.
+SUMMARY_SUFFIX = "#summary"
 
 
 class HindsightSink:
@@ -55,10 +63,8 @@ class HindsightSink:
         # async_=True => Hindsight returns immediately and extracts in the background
         # (the docs' recommendation for large content; avoids blocking the POST).
         body = json.dumps({"async": async_, "items": [entry]}).encode("utf-8")
-        req = urllib.request.Request(self._url, data=body, method="POST")
+        req = self._request(self._url, "POST", body)
         req.add_header("Content-Type", "application/json")
-        if self._api_key:
-            req.add_header("Authorization", f"Bearer {self._api_key}")
         # urllib raises HTTPError for any status outside 2xx that it does not follow.
         with urllib.request.urlopen(req, timeout=self._timeout):
             pass
@@ -75,11 +81,7 @@ class HindsightSink:
             raise RuntimeError(f"Hindsight still has open operations for {ids} ({ops}); "
                                f"re-run the delete once they have finished")
         for document_id in document_ids:
-            # Branch ids carry ':' and '#'; encode everything so '#' is not read as a fragment.
-            url = f"{self._documents_url}/{urllib.parse.quote(document_id, safe='')}"
-            req = urllib.request.Request(url, method="DELETE")
-            if self._api_key:
-                req.add_header("Authorization", f"Bearer {self._api_key}")
+            req = self._request(self._document_url(document_id), "DELETE")
             try:
                 with urllib.request.urlopen(req, timeout=self._timeout) as resp:
                     status = resp.status
@@ -113,11 +115,8 @@ class HindsightSink:
     def _operations_page(self, url: str) -> tuple[list[dict], int]:
         """One page of GET .../operations as (operations, total). Anything else than the documented
         shape raises: read as "nothing open", it would let the delete run blind."""
-        req = urllib.request.Request(url, method="GET")
-        if self._api_key:
-            req.add_header("Authorization", f"Bearer {self._api_key}")
         try:
-            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+            with urllib.request.urlopen(self._request(url), timeout=self._timeout) as resp:
                 page = json.load(resp)
         except urllib.error.HTTPError as exc:
             exc.close()                    # the error carries the open response body
@@ -130,3 +129,136 @@ class HindsightSink:
                 or not isinstance(total, int) or isinstance(total, bool)):
             raise RuntimeError("cannot list open operations: unexpected response")
         return operations, total
+
+    def _request(self, url: str, method: str = "GET",
+                 body: bytes | None = None) -> urllib.request.Request:
+        """A request to the bank, with the api key (if any) as its bearer token."""
+        req = urllib.request.Request(url, data=body, method=method)
+        if self._api_key:
+            req.add_header("Authorization", f"Bearer {self._api_key}")
+        return req
+
+    def _document_url(self, document_id: str) -> str:
+        """The URL of one document of the bank. Branch and summary ids carry ':' and '#': the id
+        is encoded whole, so '#' is not read as a fragment."""
+        return f"{self._documents_url}/{urllib.parse.quote(document_id, safe='')}"
+
+
+class HindsightSummarySink(HindsightSink):
+    """A Hindsight bank that gets the chat's summary instead of its transcript (content =
+    "summary"): one document per chat, the body of the home wiki's chat file (chat_file_body of
+    home_chat_file; `home` is the home wiki's working copy), under `<chat id>#summary`
+    (SUMMARY_SUFFIX). Like another wiki it waits for the home wiki's file of the chat as it is
+    now (wiring.runner_for gives it HomeWikiCurrent for its `home`). delete => the chat's
+    summary document, through HindsightSink.delete (which refuses while an async operation for
+    it is open). `delivered` and `outdated` tell which summary documents the bank holds and
+    whether one differs from the home wiki's file."""
+
+    # Needs the enrichment's summary: the home wiki's chat file is made from it.
+    requires = frozenset({"summary"})
+
+    def __init__(self, base_url: str, bank: str, *, home: str | Path, **kwargs) -> None:
+        super().__init__(base_url, bank, **kwargs)
+        self.home = Path(home)
+
+    def render_chat(self, document_id: str, events: list[Event],
+                    tags: tuple[str, ...] = ()) -> list[SinkDocument]:
+        """The chat's one summary document, [] without events: the body of the home wiki's
+        chat file as content, summary_context (with the sink's author, the chat's title) as
+        context, the chat's newest turn as timestamp, `tags` (its areas). Raises RuntimeError
+        "<document_id>: <reason>" while the home wiki has no readable file of the chat as it
+        is now (home_chat_file's reason): the runner counts the chat as failed and retries
+        it."""
+        if not events:
+            return []
+        text, reason = home_chat_file(self.home, document_id, events)
+        if text is None:
+            raise RuntimeError(f"{document_id}: {reason}")
+        return [SinkDocument(document_id + SUMMARY_SUFFIX, chat_file_body(text),
+                             summary_context(self._author, events[0].meta.get("title")),
+                             max(event.ts for event in events), tuple(tags))]
+
+    def delete(self, document_ids: list[str]) -> None:
+        """Remove the summary document of each chat among `document_ids` (a chat's branch ids:
+        each leads to its chat by the part before the first `#`), each once, in their order."""
+        summaries = [chat + SUMMARY_SUFFIX for chat in
+                     dict.fromkeys(document_id.split("#", 1)[0] for document_id in document_ids)]
+        super().delete(summaries)
+
+    def delivered(self) -> dict[str, str]:
+        """The bank's summary documents as {chat id: content_hash} (SUMMARY_SUFFIX cut off; a
+        missing hash is ""); every other document (a transcript, a branch) is left out. Pages
+        GET .../documents like _open_operations_for pages the operations. A bank Hindsight has
+        not created yet (404: it creates one on its first retain) holds nothing. Raises
+        RuntimeError "cannot list the bank's documents: HTTP <code>" on any other HTTP error and
+        "…: unexpected response" on anything but the documented shape."""
+        found: dict[str, str] = {}
+        offset = 0
+        while True:
+            query = urllib.parse.urlencode({"limit": _DOCUMENTS_PAGE, "offset": offset})
+            page = self._documents_page(f"{self._documents_url}?{query}")
+            if page is None:
+                return {}
+            items, total = page
+            for item in items:
+                if item["id"].endswith(SUMMARY_SUFFIX):
+                    content_hash = item.get("content_hash")
+                    found[item["id"].removesuffix(SUMMARY_SUFFIX)] = (
+                        content_hash if isinstance(content_hash, str) else "")
+            offset += len(items)
+            if not items or offset >= total:    # an empty page ends a stale `total`
+                break
+        return found
+
+    def _documents_page(self, url: str) -> tuple[list[dict], int] | None:
+        """One page of GET .../documents as (items, total); None for a bank not created yet
+        (404). As strict as _operations_page: `items` a list of objects each with a string `id`,
+        `total` an int."""
+        try:
+            with urllib.request.urlopen(self._request(url), timeout=self._timeout) as resp:
+                page = json.load(resp)
+        except urllib.error.HTTPError as exc:
+            exc.close()                    # the error carries the open response body
+            if exc.code == 404:
+                return None
+            raise RuntimeError(f"cannot list the bank's documents: HTTP {exc.code}") from None
+        except ValueError:                 # not JSON, e.g. a proxy's error page
+            page = None
+        items = page.get("items") if isinstance(page, dict) else None
+        total = page.get("total") if isinstance(page, dict) else None
+        if (not isinstance(items, list)
+                or not all(isinstance(item, dict) and isinstance(item.get("id"), str)
+                           for item in items)
+                or not isinstance(total, int) or isinstance(total, bool)):
+            raise RuntimeError("cannot list the bank's documents: unexpected response")
+        return items, total
+
+    def outdated(self, doc: SinkDocument, content_hash: str) -> bool:
+        """Whether the bank's copy of `doc` (its `content_hash`, from delivered) differs from
+        `doc`. The same SHA-256 of the content: False, without a request. Else GET
+        .../documents/<id> and compare its `original_text` with the content, both with CRLF made
+        LF and trimmed, so a hash Hindsight computes otherwise costs a GET, never a re-send.
+        True for a document gone meanwhile (404) and for anything but a string `original_text`:
+        sending again is the safe side. Raises RuntimeError "cannot read <id> from the bank:
+        HTTP <code>" on any other HTTP error."""
+        if hashlib.sha256(doc.content.encode("utf-8")).hexdigest() == content_hash:
+            return False
+        req = self._request(self._document_url(doc.document_id))
+        try:
+            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+                document = json.load(resp)
+        except urllib.error.HTTPError as exc:
+            exc.close()                    # the error carries the open response body
+            if exc.code == 404:
+                return True
+            raise RuntimeError(f"cannot read {doc.document_id} from the bank: "
+                               f"HTTP {exc.code}") from None
+        except ValueError:                 # not JSON
+            return True
+        text = document.get("original_text") if isinstance(document, dict) else None
+        return not isinstance(text, str) or _normalised(text) != _normalised(doc.content)
+
+
+def _normalised(text: str) -> str:
+    """`text` as outdated compares it: CRLF made LF, trimmed at both ends."""
+    return text.replace("\r\n", "\n").strip()

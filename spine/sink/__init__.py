@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from spine.config import SinkConfig
 from spine.sink.base import SinkDocument
 from spine.sink.cursor import CursorStore
-from spine.sink.hindsight import HindsightSink
+from spine.sink.hindsight import HindsightSink, HindsightSummarySink
 from spine.sink.radar import RadarSink
 from spine.sink.runner import SinkRunner
 from spine.sink.wiki import WikiSink
@@ -21,7 +21,8 @@ class ResolvedSink:
     (flag > file; for the sink of the flags path, SinkConfig(name="(flags)") with them), and every
     value of the sink is read from there: None where neither gives one, so the constructor's
     default holds. `author` is the top-level author for a with_author sink, else None; `home` is
-    the home wiki's [[sink]] for another wiki (§5.5.5), else None."""
+    the home wiki's [[sink]] for a sink that takes the home wiki's chat files (another wiki,
+    §5.5.5, and a summary sink: provider "hindsight" with content = "summary"), else None."""
     config: SinkConfig
     author: str | None = None
     home: SinkConfig | None = None
@@ -38,9 +39,15 @@ def _no_enrichment(document_id: str) -> None:
 
 
 def _build_hindsight(resolved: ResolvedSink, prepared: dict) -> HindsightSink:
+    """A HindsightSink of the resolved [[sink]]; with content = "summary" a HindsightSummarySink,
+    which reads the home wiki's chat files from `resolved.home`'s repo (load_config guarantees
+    a summary sink its home wiki). Any other content (None: the default, "chat") is the
+    transcript."""
     c = resolved.config
-    return HindsightSink(c.base_url, c.bank, **_given(api_key=c.api_key, timeout=c.timeout,
-                                                      author=resolved.author))
+    keywords = _given(api_key=c.api_key, timeout=c.timeout, author=resolved.author)
+    if c.content == "summary":
+        return HindsightSummarySink(c.base_url, c.bank, home=resolved.home.repo, **keywords)
+    return HindsightSink(c.base_url, c.bank, **keywords)
 
 
 def _build_radar(resolved: ResolvedSink, prepared: dict) -> RadarSink:
