@@ -155,6 +155,33 @@ def test_enrich_with_an_unknown_llm_provider_is_rc2(tmp_path, capsys):
         "enrich: unknown LLM provider 'bogus'; valid: openai"]
 
 
+def test_enrich_names_a_missing_llm_key_file(tmp_path, monkeypatch, capsys):
+    db = tmp_path / "t.db"
+    cfg = _config(tmp_path, f'db = "{db}"\n')
+    cfg.write_text(cfg.read_text(encoding="utf-8") + 'api_key_file = "secrets/llm.key"\n',
+                   encoding="utf-8")
+    built = []
+    monkeypatch.setattr(wiring, "build_llm_client", lambda enrich: built.append(enrich))
+    assert main(["enrich", "--config", str(cfg)]) == 2
+    key = tmp_path / "secrets" / "llm.key"
+    assert capsys.readouterr().out.splitlines() == [
+        f"enrich: the api_key file {str(key)!r} cannot be read (No such file or directory)"]
+    assert built == []
+
+
+def test_enrich_hands_the_llm_client_the_key_from_its_environment_variable(tmp_path, monkeypatch):
+    db = tmp_path / "t.db"
+    cfg = _config(tmp_path, f'db = "{db}"\n')
+    cfg.write_text(cfg.read_text(encoding="utf-8") + 'api_key_env = "SPINE_TEST_LLM_KEY"\n',
+                   encoding="utf-8")
+    monkeypatch.setenv("SPINE_TEST_LLM_KEY", " s3cr3t\n")
+    built = []
+    monkeypatch.setattr(wiring, "build_llm_client",
+                        lambda enrich: built.append(enrich) or FakeChatClient([]))
+    assert main(["enrich", "--config", str(cfg)]) == 0
+    assert [enrich.api_key for enrich in built] == ["s3cr3t"]
+
+
 def test_enrich_with_a_missing_area_list_is_rc2_without_traceback(tmp_path, capsys):
     """Review Focus 5: a missing, then an invalid area list stops `spine enrich` and
     `run --enrich` with a message and rc 2 before anything is read in or sent."""

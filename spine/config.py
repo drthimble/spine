@@ -33,7 +33,10 @@ class SinkConfig:
     provider: str | None = None
     base_url: str | None = None
     bank: str | None = None
-    api_key: str | None = None
+    # A secret never stands in spine.toml: hindsight and radar name where their key is.
+    api_key_env: str | None = None        # the api_key's environment variable ...
+    api_key_file: str | None = None       # ... or file, anchored to the config's directory
+    api_key: str | None = None            # the key itself: set by spine.wiring, not load_config
     async_sources: tuple[str, ...] = ()   # source names projected async (e.g. ("claude-code",))
     timeout: float | None = None          # per-upsert HTTP timeout (s); None: the sink's default
     tags: tuple[str, ...] = ()            # [[sink]] include-filter; empty = no filter
@@ -69,7 +72,9 @@ class EnrichConfig:
     model: str
     areas: str                        # area-list file, anchored to the config file's directory
     provider: str = "openai"          # LLM adapter; checked when the client is built
-    api_key: str | None = None
+    api_key_env: str | None = None    # the api_key's environment variable ...
+    api_key_file: str | None = None   # ... or file, anchored like areas
+    api_key: str | None = None        # the key itself: set by spine.wiring, not load_config
     language: str = "German"          # the enrichment's prose; structure stays English
     max_input_tokens: int = 100_000   # chats above this (estimated by chars_per_token) are split
     max_output_tokens: int = 8192
@@ -148,18 +153,22 @@ COMMON_SINK_KEYS = frozenset({"name", "provider", "tags", "include_untagged", "a
 # which cannot be imported here (spine.sink loads the wiki, which loads spine.enrich.llm, which
 # imports this module); tests/test_config.py holds both equal. with_author belongs to the
 # providers whose builder hands the author on, async_sources to those with an async mode, content
-# to Hindsight, whose bank can get the summaries instead of the transcripts.
+# to Hindsight, whose bank can get the summaries instead of the transcripts. A provider with an
+# api_key takes api_key_env and api_key_file, where spine.wiring reads it (the key itself never
+# stands in spine.toml), and with them the flag --api-key.
 SINK_PROVIDER_KEYS = {
-    "hindsight": frozenset({"base_url", "bank", "api_key", "async_sources", "timeout",
-                            "with_author", "content"}),
-    "radar": frozenset({"base_url", "bank", "api_key", "timeout"}),
+    "hindsight": frozenset({"base_url", "bank", "api_key_env", "api_key_file", "async_sources",
+                            "timeout", "with_author", "content"}),
+    "radar": frozenset({"base_url", "bank", "api_key_env", "api_key_file", "timeout"}),
     "wiki": frozenset({*WIKI_PATH_KEYS, *_WIKI_RULES, *PAGE_RULE_KEYS, *WIKI_FORGE_KEYS,
                        "language", "with_author"}),
 }
 _SINK_KEYS = COMMON_SINK_KEYS.union(*SINK_PROVIDER_KEYS.values())
-_ENRICH_KEYS = frozenset({"base_url", "model", "areas", "provider", "api_key", "language",
-                          "max_input_tokens", "max_output_tokens", "timeout", "extra_body",
-                          "prompt", "merge_prompt", "chars_per_token"})
+# The [enrich] keys: EnrichConfig's fields but api_key, which spine.wiring reads from api_key_env
+# or api_key_file (the key itself never stands in spine.toml).
+_ENRICH_KEYS = frozenset({"base_url", "model", "areas", "provider", "api_key_env", "api_key_file",
+                          "language", "max_input_tokens", "max_output_tokens", "timeout",
+                          "extra_body", "prompt", "merge_prompt", "chars_per_token"})
 
 
 def _reject_unknown_keys(table: dict, valid: frozenset, what: str) -> None:
@@ -175,6 +184,22 @@ def _anchor(value: str, config_dir: Path) -> str:
     `config_dir`."""
     q = Path(value).expanduser()
     return str(q if q.is_absolute() else config_dir / q)
+
+
+def _parse_api_key_source(table: dict, config_dir: Path, what: str) -> dict:
+    """Where the key of a [[sink]] or of [enrich] (`table`) is: api_key_env and api_key_file as
+    given, each a non-empty string, not both; a relative api_key_file anchored to `config_dir`.
+    `what` starts the messages. The key is read by spine.wiring, not here."""
+    values = {}
+    for key in ("api_key_env", "api_key_file"):
+        if key in table:
+            v = table[key]
+            if not isinstance(v, str) or not v.strip():
+                raise ConfigError(f"{what} {key} must be a non-empty string")
+            values[key] = _anchor(v, config_dir) if key == "api_key_file" else v
+    if len(values) == 2:
+        raise ConfigError(f"{what} api_key_env or api_key_file, not both")
+    return values
 
 
 def _parse_wiki_rules(name: str, s: dict) -> dict:
@@ -289,14 +314,16 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     """Validate one [[sink]] table into a SinkConfig. `i` is its 1-based position (for errors
     before a name is known). In this order: a non-empty string `name`; no key outside
     _SINK_KEYS; a `provider` of SINK_PROVIDER_KEYS; no key that provider does not take (beside
-    the common ones); `repo` on a wiki; `base_url`, `bank` and `api_key`, where given, non-empty
-    strings. base_url and bank may stay open here: a flag can give them, and the CLI names what
-    is still missing when it runs. A relative path of WIKI_PATH_KEYS (`repo`, the templates, the
-    prompts) and `token_file` is anchored to `config_dir` (~ expanded, absolute kept), like the
-    [enrich] files. A Hindsight sink's `content`, where given, is one of CONTENTS, kept as given;
-    with content = "summary" it takes no `async_sources` (the key counts, not its value). A
-    wiki's `language`, where given, is a non-empty string, kept as given (like [enrich]
-    language). The forge keys are checked by _parse_forge."""
+    the common ones); `repo` on a wiki; `base_url` and `bank`, where given, non-empty strings;
+    `api_key_env` and `api_key_file` likewise, not both (_parse_api_key_source; spine.wiring
+    reads the key). base_url and bank may stay open here: a flag can give them, and the CLI
+    names what is still missing when it runs. A relative path of WIKI_PATH_KEYS (`repo`, the
+    templates, the prompts), `token_file` and `api_key_file` is anchored to `config_dir`
+    (~ expanded, absolute kept), like the [enrich] files. A Hindsight sink's `content`, where
+    given, is one of CONTENTS, kept as given; with content = "summary" it takes no
+    `async_sources` (the key counts, not its value). A wiki's `language`, where given, is a
+    non-empty string, kept as given (like [enrich] language). The forge keys are checked by
+    _parse_forge."""
     name = s.get("name")
     if not isinstance(name, str) or not name.strip():
         raise ConfigError(f"[[sink]] #{i} needs a non-empty string `name`")
@@ -311,10 +338,11 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
                          f"[[sink]] {name!r}: not taken by provider {provider!r}")
     if provider == "wiki" and "repo" not in s:
         raise ConfigError(f"[[sink]] {name!r}: provider 'wiki' needs repo")
-    for key in ("base_url", "bank", "api_key"):
+    for key in ("base_url", "bank"):
         v = s.get(key)
         if key in s and (not isinstance(v, str) or not v.strip()):
             raise ConfigError(f"[[sink]] {name!r}: {key} must be a non-empty string")
+    api_key_source = _parse_api_key_source(s, config_dir, f"[[sink]] {name!r}:")
     async_sources = s.get("async_sources", [])
     if not isinstance(async_sources, list) or not all(isinstance(x, str) for x in async_sources):
         raise ConfigError(f"[[sink]] {name!r}: async_sources must be a list of source names")
@@ -360,20 +388,22 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     page_rules = _parse_page_rules(name, s)
     forge = _parse_forge(name, s, config_dir)
     return SinkConfig(name=name, provider=provider, base_url=s.get("base_url"),
-                      bank=s.get("bank"), api_key=s.get("api_key"),
-                      async_sources=tuple(async_sources),
+                      bank=s.get("bank"), async_sources=tuple(async_sources),
                       timeout=float(timeout) if timeout is not None else None,
                       tags=tuple(tags), include_untagged=include_untagged,
                       approval=approval, with_author=with_author, content=content,
                       language=language,
-                      wiki_rules=wiki_rules, page_rules=page_rules, **paths, **forge)
+                      wiki_rules=wiki_rules, page_rules=page_rules, **api_key_source, **paths,
+                      **forge)
 
 
 def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     """Validate the [enrich] table into an EnrichConfig. Required: base_url, model and areas;
-    a relative `areas`, `prompt` or `merge_prompt` is anchored to `config_dir` (~ expanded,
-    absolute kept). The provider name is not checked here but where the client is built, as for
-    a sink; the files are not read here either."""
+    a relative `areas`, `prompt`, `merge_prompt` or `api_key_file` is anchored to `config_dir`
+    (~ expanded, absolute kept). `api_key_env` or `api_key_file` (not both;
+    _parse_api_key_source) names where the key is. The provider name is not checked here but
+    where the client is built, as for a sink; the files are not read here either, nor is the
+    key (spine.wiring.llm_client reads it)."""
     if not isinstance(e, dict):
         raise ConfigError("[enrich] must be a table")
     _reject_unknown_keys(e, _ENRICH_KEYS, "[enrich]: unknown key(s)")
@@ -382,8 +412,7 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
         v = e.get(key)
         if (key in required or key in e) and (not isinstance(v, str) or not v.strip()):
             raise ConfigError(f"[enrich] {key} must be a non-empty string")
-    if "api_key" in e and not isinstance(e["api_key"], str):
-        raise ConfigError("[enrich] api_key must be a string")
+    api_key_source = _parse_api_key_source(e, config_dir, "[enrich]")
     for key in ("max_input_tokens", "max_output_tokens"):
         v = e.get(key)
         if key in e and (isinstance(v, bool) or not isinstance(v, int) or v <= 0):
@@ -397,8 +426,9 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     if "chars_per_token" in e and (isinstance(cpt, bool) or not isinstance(cpt, (int, float))
                                    or not math.isfinite(cpt) or cpt <= 0):
         raise ConfigError("[enrich] chars_per_token must be a positive number")
-    # _ENRICH_KEYS are exactly EnrichConfig's fields: an absent key keeps its dataclass default.
-    values = dict(e)
+    # _ENRICH_KEYS are EnrichConfig's fields (but api_key): an absent key keeps its dataclass
+    # default.
+    values = dict(e) | api_key_source
     for key in ("areas", "prompt", "merge_prompt"):
         if key in e:
             values[key] = _anchor(e[key], config_dir)
@@ -495,15 +525,16 @@ def load_config(path) -> Config:
     """Parse + validate a spine.toml. Raises ConfigError on a missing file, malformed TOML,
     an unknown key in any table, an incomplete [[knowledge]] entry, an unknown format, a
     [[sink]] without a provider or with an unknown one, a [[sink]] key its provider does not
-    take, a wiki without repo, a base_url, bank or api_key that is no non-empty string, a
-    mistyped [[sink]] key, a content other than "chat" or "summary", async_sources on a summary
-    sink (content = "summary"), a summary sink without a wiki sink, a sink with content =
-    "summary" or approval = "manual" sharing its provider + bank, two wiki sinks on one repo or
-    one forge branch, several wiki sinks without exactly one home = true, home = false on the
-    only wiki sink, a chat_template on another wiki than the home wiki, another wiki or a
-    summary sink whose tags filter does not lie within the home wiki's, or an incomplete or
-    mistyped [enrich] table (the area list, the wiki repo and its files are not read here). No
-    CLI/IO side effects beyond reading the file. Empty/absent sections are legal: db, [[sink]],
+    take, a wiki without repo, a base_url, bank, api_key_env or api_key_file that is no
+    non-empty string, api_key_env and api_key_file together, a mistyped [[sink]] key, a content
+    other than "chat" or "summary", async_sources on a summary sink (content = "summary"), a
+    summary sink without a wiki sink, a sink with content = "summary" or approval = "manual"
+    sharing its provider + bank, two wiki sinks on one repo or one forge branch, several wiki
+    sinks without exactly one home = true, home = false on the only wiki sink, a chat_template
+    on another wiki than the home wiki, another wiki or a summary sink whose tags filter does
+    not lie within the home wiki's, or an incomplete or mistyped [enrich] table (the area list,
+    the wiki repo and its files are not read here, nor any secret). No CLI/IO side effects
+    beyond reading the file. Empty/absent sections are legal: db, [[sink]],
     and [[knowledge]] are all optional here (the CLI decides what a given command actually
     requires)."""
     p = Path(path)

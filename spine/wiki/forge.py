@@ -5,12 +5,13 @@ from __future__ import annotations
 
 import http.client
 import json
-import os
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Callable, Protocol
+
+from spine.secret import is_secret_word, read_secret
 
 TIMEOUT = 15.0
 EXCERPT_CHARS = 300
@@ -81,41 +82,11 @@ def parse_web_url(web_url: str) -> tuple[str, str]:
     return f"{scheme}://{host}/api/v1/repos/{owner}/{repo}", web_url
 
 
-def _is_token(token: str) -> bool:
-    """One word of printable ASCII. Anything else would break the Authorization header, and
-    http.client would then quote the header value, token included, in its error."""
-    return bool(token) and token.isascii() and token.isprintable() and " " not in token
-
-
 def read_token(token_env: str | None, token_file: str | None) -> str | None:
     """The forge token from the environment variable `token_env` or the file `token_file`,
     without surrounding whitespace; None when neither is set. A missing, empty or unreadable
-    source is a ValueError naming the source, never the token."""
-    if token_env is not None and token_file is not None:
-        raise ValueError("token_env or token_file, not both")
-    if token_env is not None:
-        token = os.environ.get(token_env, "").strip()
-        if not token:
-            raise ValueError(f"token_env {token_env} is not set")
-        source = f"token_env {token_env}"
-    elif token_file is not None:
-        try:
-            with open(token_file, encoding="utf-8") as fh:
-                token = fh.read().strip()
-        except UnicodeDecodeError:
-            raise ValueError(
-                f"the token file {token_file!r} cannot be read (not UTF-8 text)") from None
-        except OSError as exc:
-            raise ValueError(f"the token file {token_file!r} cannot be read "
-                             f"({exc.strerror or type(exc).__name__})") from None
-        if not token:
-            raise ValueError(f"the token file {token_file!r} is empty")
-        source = f"the token file {token_file!r}"
-    else:
-        return None
-    if not _is_token(token):
-        raise ValueError(f"{source} does not hold a token (one word of printable ASCII)")
-    return token
+    source is a ValueError naming the source, never the token (read_secret)."""
+    return read_secret("token", token_env, token_file)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -158,7 +129,7 @@ class ForgejoForge:
                  transport: Transport | None = None):
         self._api, self._web = parse_web_url(web_url)
         self.full_name = "/".join(web_url.rsplit("/", 2)[1:])
-        if token is not None and not _is_token(token):
+        if token is not None and not is_secret_word(token):
             raise ValueError("the forge token is not one word of printable ASCII")
         self._token = token
         self._transport = transport or self._http

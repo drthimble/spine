@@ -20,6 +20,7 @@ from spine.config import (COMMON_SINK_KEYS, SINK_PROVIDER_KEYS, Config, ConfigEr
 from spine.enrich import (ENRICHMENT_PARTS, LLM_PROVIDERS, AreaList, AreaListError, ChatClient,
                           EnrichStore, load_areas)
 from spine.log import EventLog
+from spine.secret import read_secret
 from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, ResolvedSink,
                         SinkRunner)
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent, Precondition
@@ -164,20 +165,23 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
     """Resolve ONE sink: (its ResolvedSink, None), or (None, the error message, not yet printed;
     the caller prints and records it). Its config is the [[sink]] with the override flags given
     (precedence flag > this sink's config): base_url, bank, api_key, timeout and the routing
-    (tags, include_untagged; the invariant checked by resolve_routing). A value neither gives
-    stays None, so the sink's constructor holds its default. The provider is the sink's own
-    (spine.toml has checked its keys for it); only the sink of the flags path takes it from
-    --provider. The author is the top-level `author` for a `with_author` sink, else None; the
-    home is the home wiki's [[sink]] (home_wiki; as configured, unchecked: sink_for checks it)
-    for a sink that takes the home wiki's chat files — another wiki than the home wiki
-    (§5.5.5) and a summary sink (provider "hindsight", content = "summary") — else (the home
-    wiki itself, any other sink, the flags path) None. `flags` is None for a command without
+    (tags, include_untagged; the invariant checked by resolve_routing). The api_key is --api-key
+    when given, else read from the sink's api_key_env or api_key_file (read_secret; the file is
+    not read when the flag is given). A value neither gives stays None, so the sink's
+    constructor holds its default. The provider is the sink's own (spine.toml has checked its
+    keys for it); only the sink of the flags path takes it from --provider. The author is the
+    top-level `author` for a `with_author` sink, else None; the home is the home wiki's [[sink]]
+    (home_wiki; as configured, unchecked: sink_for checks it) for a sink that takes the home
+    wiki's chat files — another wiki than the home wiki (§5.5.5) and a summary sink (provider
+    "hindsight", content = "summary") — else (the home wiki itself, any other sink, the flags
+    path) None. `flags` is None for a command without
     the sink flags: as if none were given. An error, `sink '<name>': …`: a value the provider
     needs is unresolved (any but a wiki: provider/base_url/bank; the message names their flags
     only where the command has them), an override flag is given that the provider does not take
-    (--base-url, --bank, --api-key or --timeout at a wiki), or the routing invariant is violated
-    (its message names --tags only where the command has it). In fan-out the override flags are
-    gated out (select_sinks), so none is given."""
+    (--base-url, --bank, --api-key or --timeout at a wiki; --api-key goes with api_key_file), the
+    routing invariant is violated (its message names --tags only where the command has it), or
+    the api_key's source is missing, empty or unreadable (the message names the source, never
+    the key). In fan-out the override flags are gated out (select_sinks), so none is given."""
     name = sink.name
     has_flags = flags is not None
     flags = SinkFlags() if flags is None else flags
@@ -195,8 +199,11 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
             return None, (f"sink {name!r}: missing {', '.join(key for key, _ in missing)} "
                           f"(set in [[sink]]{hint})")
     # A field flag the provider does not take; every provider takes the common keys (routing).
+    # --api-key replaces the key that api_key_env or api_key_file names: a provider takes it
+    # along with them.
+    takes = COMMON_SINK_KEYS | SINK_PROVIDER_KEYS[provider]
     refused = [_SINK_OVERRIDE_FLAGS[key] for key in given
-               if key not in COMMON_SINK_KEYS | SINK_PROVIDER_KEYS[provider]]
+               if ("api_key_file" if key == "api_key" else key) not in takes]
     if refused:
         return None, f"sink {name!r}: provider {provider!r} does not take {', '.join(refused)}"
     try:
@@ -205,6 +212,11 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
             has_flags=has_flags)
     except ConfigError as exc:
         return None, f"sink {name!r}: {exc}"
+    if "api_key" not in given:
+        try:
+            given["api_key"] = read_secret("api_key", sink.api_key_env, sink.api_key_file)
+        except ValueError as exc:
+            return None, f"sink {name!r}: {exc}"
     config = replace(sink, **(given | {"provider": provider, "tags": tags,
                                        "include_untagged": include_untagged}))
     # with_author stands only on a [[sink]] of spine.toml, so cfg is set when it is true.
@@ -345,13 +357,19 @@ def build_llm_client(cfg: EnrichConfig) -> ChatClient:
 
 
 def llm_client(enrich: EnrichConfig) -> tuple[ChatClient | None, str | None]:
-    """The LLM client of [enrich] (build_llm_client), or the error message without the caller's
-    prefix (not yet printed) when `[enrich] provider` is unknown: _prepare_wiki puts
-    `sink '<name>': ` before it, cli._enrich_setup `<cmd>: `."""
+    """The LLM client of [enrich] (build_llm_client, handed `enrich` with its api_key read from
+    api_key_env or api_key_file by read_secret; None without either), or the error message
+    without the caller's prefix (not yet printed) when `[enrich] provider` is unknown or the
+    key's source is missing, empty or unreadable (the message names the source, never the key):
+    _prepare_wiki puts `sink '<name>': ` before it, cli._enrich_setup `<cmd>: `."""
     if enrich.provider not in LLM_PROVIDERS:
         return None, (f"unknown LLM provider {enrich.provider!r}; "
                       f"valid: {', '.join(sorted(LLM_PROVIDERS))}")
-    return build_llm_client(enrich), None
+    try:
+        key = read_secret("api_key", enrich.api_key_env, enrich.api_key_file)
+    except ValueError as exc:
+        return None, str(exc)
+    return build_llm_client(replace(enrich, api_key=key)), None
 
 
 def sink_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,

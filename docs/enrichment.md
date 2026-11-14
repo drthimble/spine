@@ -13,9 +13,15 @@ the SSOT file, never in `events`.
    each topic is a path `area/topic[/subtopic]` below one of them.
 2. **`[enrich]` in `spine.toml`** (see `spine.toml.example`): `base_url`, `model` and `areas` are
    required; `provider` (default `openai`: any OpenAI-compatible `/chat/completions`, such as a
-   LiteLLM proxy, vLLM or Ollama), `api_key`, `language` (default `German`), `max_input_tokens`,
-   `chars_per_token` (default `3.0`), `max_output_tokens`, `timeout`, `extra_body`, `prompt` and
-   `merge_prompt` are optional. There are no CLI flags for it.
+   LiteLLM proxy, vLLM or Ollama), `api_key_file` or `api_key_env`, `language` (default
+   `German`), `max_input_tokens`, `chars_per_token` (default `3.0`), `max_output_tokens`,
+   `timeout`, `extra_body`, `prompt` and `merge_prompt` are optional. There are no CLI flags for
+   it. The endpoint's key never stands in `spine.toml`, so the file can be passed on without it:
+   `api_key_file` names the file that holds it (relative to the config file's directory, e.g.
+   `secrets/llm.key`), `api_key_env` instead the environment variable, not both. A source that
+   is missing, empty or unreadable stops the command before the first LLM call and names the
+   source, never the key (`enrich: the api_key file '/…/secrets/llm.key' cannot be read (No such
+   file or directory)`, rc 2).
 3. **The prompts (optional).** The system prompts are files: `prompt` for each chat (or each part
    of a split chat), `merge_prompt` for merging the parts. Without the keys the shipped defaults
    `spine/enrich/prompts/enrich.md` and `merge.md` are used. To adapt one — another LLM, or other

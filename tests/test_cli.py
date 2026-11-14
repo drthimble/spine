@@ -8,10 +8,11 @@ import pytest
 
 from spine.cli import main
 from spine.ingest import IngestSummary
+from spine.sink import hindsight
 from spine.sink.runner import SyncSummary
 from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, NoDeleteSink, delete_setup,
                                enrich_block, enrich_now, hindsight_posts, log_state, runs, toml)
-from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, dir_with_a_latin1_file,
+from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, capture_posts, dir_with_a_latin1_file,
                            needs_an_unlistable_folder, unlistable_folder, unsearchable_folder)
 
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
@@ -316,8 +317,9 @@ name = "main"
 provider = "hindsight"
 base_url = "http://cfg-host:8989"
 bank = "knowledge"
-api_key = "cfgtok"
+api_key_file = "hs.key"
 """)
+    (tmp_path / "hs.key").write_text("cfgtok\n", encoding="utf-8")
     rc = main(["sync", "--config", str(cfg)])         # no sink flags
     assert rc == 0
     assert captured == {"provider": "hindsight", "base_url": "http://cfg-host:8989",
@@ -349,6 +351,48 @@ bank = "knowledge"
     rc = main(["sync", "--config", str(cfg), "--base-url", "http://flag-host:1"])
     assert rc == 0
     assert captured["base_url"] == "http://flag-host:1"   # flag wins over config
+
+
+# --- a sink's api_key comes from its file (or environment variable), never from spine.toml ---
+
+def _api_key_file_config(tmp_path):
+    """One chat in an SSOT and a spine.toml whose Hindsight sink 'main' reads its api_key from
+    secrets/hs.key next to it (not created here); returns (spine.toml, the key file)."""
+    db = _ingest_one(tmp_path)
+    cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK + 'api_key_file = "secrets/hs.key"\n')
+    return cfg, tmp_path / "secrets" / "hs.key"
+
+
+def test_sync_sends_the_api_key_from_its_file(tmp_path, monkeypatch):
+    cfg, key = _api_key_file_config(tmp_path)
+    key.parent.mkdir()
+    key.write_text("s3cr3t\n", encoding="utf-8")
+    calls = capture_posts(monkeypatch, hindsight)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert [call["auth"] for call in calls] == ["Bearer s3cr3t"]
+
+
+def test_sync_names_a_missing_api_key_file_not_the_key(tmp_path, monkeypatch, capsys):
+    cfg, key = _api_key_file_config(tmp_path)
+    calls = capture_posts(monkeypatch, hindsight)
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert (f"sink 'main': the api_key file {str(key)!r} cannot be read "
+            f"(No such file or directory)") in capsys.readouterr().out.splitlines()
+    assert calls == []                                     # the sink posts nothing
+
+
+def test_api_key_flag_overrides_the_file(tmp_path, monkeypatch):
+    cfg, key = _api_key_file_config(tmp_path)
+    key.parent.mkdir()
+    key.write_text("s3cr3t\n", encoding="utf-8")
+    calls = capture_posts(monkeypatch, hindsight)
+    assert main(["sync", "--config", str(cfg), "--sink", "main", "--api-key", "flagkey"]) == 0
+    assert [call["auth"] for call in calls] == ["Bearer flagkey"]
+    key.unlink()                                           # with the flag, the file is not read
+    assert main(["sync", "--config", str(cfg), "--sink", "main", "--api-key", "flagkey",
+                 "--replay"]) == 0
+    assert [call["auth"] for call in calls] == ["Bearer flagkey"] * 2
 
 
 def test_cli_sync_missing_sink_config_errors(tmp_path, capsys, monkeypatch):
@@ -970,7 +1014,7 @@ name = "a"
 provider = "hindsight"
 base_url = "http://a"
 bank = "a"
-api_key = "ka"
+api_key_env = "SPINE_TEST_KEY_A"
 timeout = 5
 with_author = true
 [[sink]]
@@ -987,6 +1031,7 @@ bank = "b"
         return FakeSink(resolved.config.bank)
 
     monkeypatch.setattr(wiring, "build_sink", build)
+    monkeypatch.setenv("SPINE_TEST_KEY_A", "ka")
     assert main(["sync", "--config", str(cfg)]) == 0
     a, b = built["a"], built["b"]
     assert (a._timeout, a._api_key, a._author) == (5.0, "ka", "Ada Example")
@@ -1909,7 +1954,8 @@ def test_cli_a_sink_config_error_stops_every_command(tmp_path, capsys, argv):
     assert main([*argv, "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
         "config error: [[sink]] 'news': not taken by provider 'radar': with_author; valid: "
-        "api_key, approval, bank, base_url, include_untagged, name, provider, tags, timeout"]
+        "api_key_env, api_key_file, approval, bank, base_url, include_untagged, name, provider, "
+        "tags, timeout"]
 
 
 # --- a database the command cannot use ----------------------------------------------------------

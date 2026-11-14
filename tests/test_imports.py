@@ -59,6 +59,7 @@ def test_the_wiring_never_loads_the_cli(loaded):
     ("spine.log", ["spine.log", "spine.schema"]),
     ("spine.branches", ["spine.branches", "spine.schema"]),
     ("spine.template", ["spine.template"]),
-], ids=["schema", "log", "branches", "template"])
+    ("spine.secret", ["spine.secret"]),
+], ids=["schema", "log", "branches", "template", "secret"])
 def test_a_core_module_loads_only_core_modules(loaded, name, modules):
     assert loaded[name] == modules

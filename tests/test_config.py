@@ -35,7 +35,7 @@ name = "main"
 provider = "hindsight"
 base_url = "http://host:8989"
 bank = "knowledge"
-api_key = "tok"
+api_key_env = "HS_KEY"
 """)
     cfg = load_config(p)
     assert cfg.db == str(p.resolve().parent / "my.db")   # relative db anchored to config dir
@@ -45,7 +45,7 @@ api_key = "tok"
     ]
     assert cfg.sinks == {"main": SinkConfig(name="main", provider="hindsight",
                                             base_url="http://host:8989", bank="knowledge",
-                                            api_key="tok")}
+                                            api_key_env="HS_KEY")}
 
 
 def test_relative_db_anchored_to_config_dir(tmp_path):
@@ -302,10 +302,10 @@ def test_with_author_without_top_level_author_is_an_error(tmp_path):  # Review F
 
 # --- unknown keys are an error: a misspelled key must not silently change what a sink does ---
 
-_SINK_VALID = ("api_key, approval, async_sources, bank, base_url, branch, chat_template, "
-               "content, dormant_days, forge, home, include_untagged, language, maintain_pages, "
-               "merge_min_shared, merge_overlap, mode, name, page_batch_tokens, page_prompt, "
-               "page_template, promote_chats, promote_days, provider, push_attempts, "
+_SINK_VALID = ("api_key_env, api_key_file, approval, async_sources, bank, base_url, branch, "
+               "chat_template, content, dormant_days, forge, home, include_untagged, language, "
+               "maintain_pages, merge_min_shared, merge_overlap, mode, name, page_batch_tokens, "
+               "page_prompt, page_template, promote_chats, promote_days, provider, push_attempts, "
                "related_limit, related_min_shared, repo, review_limit, split_excerpt_chars, "
                "split_prompt, split_tokens, tags, timeout, token_env, token_file, "
                "vocabulary_chats, web_url, with_author")
@@ -323,7 +323,7 @@ def test_unknown_sink_keys_are_listed_sorted(tmp_path):
     # `approvals` is an easy slip: the command is `spine approvals`.
     p = _write(tmp_path, '[[sink]]\nname = "team"\nbnak = "team"\napprovals = "manual"\n')
     with pytest.raises(ConfigError, match=r"\[\[sink\]\] 'team': unknown key\(s\): approvals, bnak; "
-                                          r"valid: api_key, approval, "):
+                                          r"valid: api_key_env, api_key_file, approval, "):
         load_config(p)
 
 
@@ -353,7 +353,7 @@ def test_every_sink_names_a_known_provider(tmp_path, line, message):
     ("radar", 'async_sources = ["claude-code"]\n', "async_sources"),
     ("radar", 'content = "chat"\n', "content"),
     ("wiki", 'base_url = "http://x"\nbank = "k"\ntimeout = 60\n', "bank, base_url, timeout"),
-    ("wiki", 'api_key = "t"\nasync_sources = []\n', "api_key, async_sources"),
+    ("wiki", 'api_key_env = "T"\nasync_sources = []\n', "api_key_env, async_sources"),
 ])
 def test_a_key_the_provider_does_not_take_is_an_error(tmp_path, provider, keys, refused):
     """Whether a key stands there counts, not its value: with_author = false on a radar and an
@@ -366,17 +366,57 @@ def test_a_key_the_provider_does_not_take_is_an_error(tmp_path, provider, keys, 
                               f"valid: "), message
     if provider == "radar":
         assert message == (f"[[sink]] 's': not taken by provider 'radar': {refused}; valid: "
-                           f"api_key, approval, bank, base_url, include_untagged, name, provider, "
-                           f"tags, timeout")
+                           f"api_key_env, api_key_file, approval, bank, base_url, "
+                           f"include_untagged, name, provider, tags, timeout")
 
 
 @pytest.mark.parametrize("line, key", [
     ("base_url = 5\n", "base_url"), ('bank = ["k"]\n', "bank"), ('bank = " "\n', "bank"),
-    ('api_key = ""\n', "api_key"),
+    ('api_key_env = ""\n', "api_key_env"), ("api_key_file = 3\n", "api_key_file"),
 ])
-def test_base_url_bank_and_api_key_are_non_empty_strings(tmp_path, line, key):
+def test_base_url_bank_and_api_key_sources_are_non_empty_strings(tmp_path, line, key):
     text = '[[sink]]\nname = "s"\nprovider = "hindsight"\n' + line
     assert _config_error(tmp_path, text) == f"[[sink]] 's': {key} must be a non-empty string"
+
+
+# --- a secret never stands in spine.toml: api_key_env or api_key_file names where it is ---
+
+_HINDSIGHT = ('[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http://x"\n'
+              'bank = "k"\n')
+
+
+def test_inline_api_key_is_an_unknown_key(tmp_path):
+    assert _config_error(tmp_path, _HINDSIGHT + 'api_key = "x"\n').startswith(
+        "[[sink]] 'main': unknown key(s): api_key; valid: ")
+    assert _config_error(tmp_path, _enrich_block(api_key='"x"')).startswith(
+        "[enrich]: unknown key(s): api_key; valid: ")
+
+
+def test_api_key_file_is_anchored_to_the_config_dir(tmp_path):
+    cfg = load_config(_write(tmp_path, _HINDSIGHT + 'api_key_file = "secrets/hs.key"\n'
+                             '[[sink]]\nname = "news"\nprovider = "radar"\nbase_url = "http://r"\n'
+                             'bank = "radar"\napi_key_env = "RADAR_KEY"\n'
+                             + _enrich_block(api_key_file='"secrets/llm.key"')))
+    hs, news = cfg.sinks["main"], cfg.sinks["news"]
+    assert hs.api_key_file == str(tmp_path / "secrets" / "hs.key")
+    assert (hs.api_key_env, hs.api_key) == (None, None)           # read by spine.wiring only
+    assert (news.api_key_env, news.api_key_file, news.api_key) == ("RADAR_KEY", None, None)
+    assert (cfg.enrich.api_key_env, cfg.enrich.api_key_file, cfg.enrich.api_key) == (
+        None, str(tmp_path / "secrets" / "llm.key"), None)
+
+
+def test_api_key_env_and_file_together_are_refused(tmp_path):
+    both = 'api_key_env = "K"\napi_key_file = "k.key"\n'
+    assert (_config_error(tmp_path, _HINDSIGHT + both)
+            == "[[sink]] 'main': api_key_env or api_key_file, not both")
+    assert (_config_error(tmp_path, _enrich_block(api_key_env='"K"', api_key_file='"k.key"'))
+            == "[enrich] api_key_env or api_key_file, not both")
+
+
+def test_wiki_takes_no_api_key_file(tmp_path):
+    message = _config_error(tmp_path, '[[sink]]\nname = "s"\nprovider = "wiki"\nrepo = "w"\n'
+                                      'api_key_file = "k.key"\n')
+    assert message.startswith("[[sink]] 's': not taken by provider 'wiki': api_key_file; valid: ")
 
 
 def test_a_wiki_sink_needs_repo(tmp_path):
@@ -466,7 +506,13 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     assert (e.provider, e.language, e.max_input_tokens, e.max_output_tokens, e.timeout) == (
         "openai", "German", 100_000, 8192, 900.0)
     assert e.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
-    assert e.api_key is not None
+    # A secret never stands in spine.toml: the example names the file that holds it.
+    assert (e.api_key_env, e.api_key_file, e.api_key) == (
+        None, str(tmp_path / "secrets" / "llm.key"), None)
+    assert {name: (s.api_key_env, s.api_key_file) for name, s in cfg.sinks.items()
+            if s.api_key_env or s.api_key_file} == {
+        "main": (None, str(tmp_path / "secrets" / "main.key")),
+        "radar": (None, str(tmp_path / "secrets" / "radar.key"))}
     assert (e.prompt, e.merge_prompt, e.chars_per_token) == (
         str(tmp_path / "enrich-prompt.md"), str(tmp_path / "merge-prompt.md"), 3.0)
 
@@ -1102,7 +1148,8 @@ def test_enrich_block_parses_with_defaults(tmp_path):
     assert (e.provider, e.language, e.max_input_tokens, e.max_output_tokens, e.timeout,
             e.extra_body) == ("openai", "German", 100_000, 8192, 900.0, {})
     assert e.areas == str(tmp_path / "areas.txt")
-    assert (e.base_url, e.model, e.api_key) == ("http://llm/v1", "m", None)
+    assert (e.base_url, e.model, e.api_key_env, e.api_key_file, e.api_key) == (
+        "http://llm/v1", "m", None, None, None)
     assert (e.prompt, e.merge_prompt, e.chars_per_token) == (None, None, 3.0)
 
 
@@ -1114,13 +1161,15 @@ def test_enrich_prompt_paths_expand_the_home_directory(tmp_path):
 
 def test_enrich_block_reads_every_key(tmp_path):
     p = _write(tmp_path, _enrich_block(
-        areas='"/abs/areas.txt"', provider='"other"', api_key='"tok"', language='"English"',
+        areas='"/abs/areas.txt"', provider='"other"', api_key_file='"secrets/llm.key"',
+        language='"English"',
         max_input_tokens="241_664", max_output_tokens="4096", timeout="60",
         extra_body="{ temperature = 0.2 }", prompt='"prompts/enrich.md"',
         merge_prompt='"/abs/merge.md"', chars_per_token="4"))
     assert load_config(p).enrich == EnrichConfig(
         base_url="http://llm/v1", model="m", areas="/abs/areas.txt",   # absolute: kept
-        provider="other", api_key="tok", language="English", max_input_tokens=241_664,
+        provider="other", api_key_file=str(tmp_path / "secrets" / "llm.key"),
+        language="English", max_input_tokens=241_664,
         max_output_tokens=4096, timeout=60.0, extra_body={"temperature": 0.2},
         prompt=str(tmp_path / "prompts" / "enrich.md"),   # relative: next to the config
         merge_prompt="/abs/merge.md", chars_per_token=4.0)
@@ -1143,7 +1192,8 @@ def test_enrich_string_keys_must_be_non_empty_strings(tmp_path):
     for key in ("base_url", "areas"):                      # the other two required keys
         assert (_config_error(tmp_path, _enrich_block(**{key: None}))
                 == f"[enrich] {key} must be a non-empty string")
-    for key in ("base_url", "model", "areas", "provider", "language", "prompt", "merge_prompt"):
+    for key in ("base_url", "model", "areas", "provider", "language", "prompt", "merge_prompt",
+                "api_key_env", "api_key_file"):
         for bad in ('""', '"  "', "3"):
             assert (_config_error(tmp_path, _enrich_block(**{key: bad}))
                     == f"[enrich] {key} must be a non-empty string")
@@ -1188,15 +1238,13 @@ def test_enrich_infinite_split_budget_is_an_error(tmp_path):
 
 def test_enrich_rejects_bad_types(tmp_path):
     assert _config_error(tmp_path, "enrich = 3\n") == "[enrich] must be a table"
-    assert (_config_error(tmp_path, _enrich_block(api_key="3"))
-            == "[enrich] api_key must be a string")
     assert (_config_error(tmp_path, _enrich_block(extra_body='"thinking off"'))
             == "[enrich] extra_body must be a table")
 
 
-_ENRICH_VALID = ("api_key, areas, base_url, chars_per_token, extra_body, language, "
-                 "max_input_tokens, max_output_tokens, merge_prompt, model, prompt, provider, "
-                 "timeout")
+_ENRICH_VALID = ("api_key_env, api_key_file, areas, base_url, chars_per_token, extra_body, "
+                 "language, max_input_tokens, max_output_tokens, merge_prompt, model, prompt, "
+                 "provider, timeout")
 
 
 def test_enrich_unknown_key_is_an_error(tmp_path):

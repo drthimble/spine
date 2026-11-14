@@ -51,10 +51,17 @@ flag without `--sink` among several sinks, or `--provider` next to a `[[sink]]` 
 there (`run: unknown --sink 'nope'; defined: main`, rc 2).
 Every `[[sink]]` names its `provider`. When `spine.toml` is loaded, it checks which keys that
 provider takes (`[[sink]] 'main': not taken by provider 'hindsight': repo; valid: …`, rc 2) and
-that `base_url`, `bank` and `api_key` are non-empty strings. `--provider` is for a sync from flags
-alone; next to a `[[sink]]` it is an error, even when it repeats the configured provider
-(`sync: --provider applies only without a [[sink]] in spine.toml (every [[sink]] names its
-provider)`, rc 2). The other override flags still patch the sink they target; one its provider
+that `base_url` and `bank` are non-empty strings. A Hindsight or radar sink's key never stands in
+`spine.toml`, so the file can be passed on (say, to a colleague who helps) without it:
+`api_key_file` names the file that holds it (relative to the config file's directory, e.g.
+`secrets/main.key`), `api_key_env` instead the environment variable; each a non-empty string,
+not both. The key is read when the sink is built; a source that is missing, empty or unreadable,
+or that holds more than one word, is that sink's error and names the source, never the key
+(`sink 'main': the api_key file '/…/secrets/main.key' cannot be read (No such file or
+directory)`, rc 2). `--api-key` replaces it (the file is then not read). `--provider` is for a
+sync from flags alone; next to a `[[sink]]` it is an error, even when it repeats the configured
+provider (`sync: --provider applies only without a [[sink]] in spine.toml (every [[sink]] names
+its provider)`, rc 2). The other override flags still patch the sink they target; one its provider
 does not take is an error (`sink 'wiki': provider 'wiki' does not take --bank`, rc 2).
 
 If nothing is enriched yet, sync defers everything and warns ``<n> conversation(s) wait for a

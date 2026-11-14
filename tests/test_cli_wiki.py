@@ -495,6 +495,9 @@ def test_cli_override_flag_the_provider_does_not_take_is_an_error(tmp_path, caps
     assert main(["sync", "--config", str(cfg), "--sink", "wiki", "--timeout", "60"]) == 2
     assert capsys.readouterr().out.splitlines() == [
         "sink 'wiki': provider 'wiki' does not take --timeout"]
+    assert main(["sync", "--config", str(cfg), "--sink", "wiki", "--api-key", "k"]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sink 'wiki': provider 'wiki' does not take --api-key"]
     assert commits(repo) == before and [p.name for p in repo.iterdir()] == [".git"]
 
 

@@ -226,17 +226,21 @@ it, and a test holds the table equal to `SINK_BUILDERS`; any other key on a `[[s
 provider is then an error when `spine.toml` is loaded. A key of its own needs a `SinkConfig`
 field (`None` when absent) and its check in `_parse_sink`; from there it reaches your builder as
 `resolved.config.<key>` (hand it to the sink through `_given` when the sink has a default for
-it). The CLI requires `base_url` and `bank` (from the `[[sink]]` or a flag) for every sink but
-the wiki. A provider without banks still takes `bank` as its `namespace`: it only names the sync
-cursor (`bank = "radar"`).
+it). A key (a secret) never stands in `spine.toml`: a provider that needs one takes
+`api_key_env` and `api_key_file`, and `wiring._resolve` reads the key from there (or takes
+`--api-key`) into `resolved.config.api_key`, which the builder hands on. The CLI requires
+`base_url` and `bank` (from the `[[sink]]` or a flag) for every sink but the wiki. A provider
+without banks still takes `bank` as its `namespace`: it only names the sync cursor
+(`bank = "radar"`).
 
 The CLI `--provider` choices come from this dict (all but the wiki, which needs a `[[sink]]`).
 If your provider needs CLI flags the others don't, add them in `spine/wiring.py`: to
 `add_sink_flags` (the flags `sync` and `run` both take), to `SinkFlags`, and to
 `_SINK_OVERRIDE_FLAGS` when they override a sink's config (named after the `SinkConfig` field
 they override; a `store_true` flag to `_SINK_BOOL_FLAGS` too): then they require `--sink` once
-more than one sink is defined, they are an error at a sink whose provider does not take the key,
-and the CLI puts them into `resolved.config` in place of the `[[sink]]`'s value.
+more than one sink is defined, they are an error at a sink whose provider does not take the key
+(`--api-key`: `api_key_file`), and the CLI puts them into `resolved.config` in place of the
+`[[sink]]`'s value.
 
 **3. Mind the contract the engine assumes:**
 
@@ -316,12 +320,13 @@ LLM_PROVIDERS = {
 ```
 
 `[enrich] provider = "yourapi"` picks it (the default is `"openai"`). The builder gets the whole
-`EnrichConfig`; pass on what the client needs — `base_url`, `model`, `api_key`, `timeout`,
-`max_output_tokens`, `extra_body`. `areas`, `language` and `max_input_tokens` belong to the
-enricher. `extra_body` is a free-form TOML table: `OpenAIChatClient` merges it into every request
-body, where it wins over the default fields (that is how `chat_template_kwargs` reaches a Qwen
-model). Give it the meaning that fits your API; if it has none, raise on a non-empty one rather
-than drop it silently.
+`EnrichConfig`; pass on what the client needs — `base_url`, `model`, `api_key` (the key
+`wiring.llm_client` read from `[enrich] api_key_env` or `api_key_file`; `None` without them),
+`timeout`, `max_output_tokens`, `extra_body`. `areas`, `language` and `max_input_tokens` belong
+to the enricher. `extra_body` is a free-form TOML table: `OpenAIChatClient` merges it into every
+request body, where it wins over the default fields (that is how `chat_template_kwargs` reaches
+a Qwen model). Give it the meaning that fits your API; if it has none, raise on a non-empty one
+rather than drop it silently.
 
 **3. Test** without the network: give the client an injectable `transport` like
 `OpenAIChatClient`'s (the request body in, the parsed response out), or stub
