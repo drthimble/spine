@@ -27,10 +27,16 @@ def test_app_script_and_extra_declared():
     assert target == "spine_app.launcher:main"
     # The entry point resolves to a function without the app extra, also where it is installed: in
     # a fresh interpreter that cannot import Flask or waitress. So launcher imports them only
-    # within main.
+    # within main, and the layers below web import without them.
     mod_name, func_name = target.split(":")
-    probe = ("import importlib, sys; sys.modules.update(flask=None, waitress=None); "
-             f"assert callable(getattr(importlib.import_module({mod_name!r}), {func_name!r}))")
+    probe = "\n".join([
+        "import importlib, sys",
+        "sys.modules.update(flask=None, waitress=None)",
+        f"assert callable(getattr(importlib.import_module({mod_name!r}), {func_name!r}))",
+        "import spine_app.instance",
+        "import spine_app.settings",
+        "import spine_app.queries.overview",
+    ])
     out = subprocess.run([sys.executable, "-c", probe], cwd=ROOT, capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     names = {re.match(r"[A-Za-z0-9._-]+", req).group() for req in
