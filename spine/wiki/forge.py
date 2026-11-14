@@ -16,6 +16,9 @@ TIMEOUT = 15.0
 EXCERPT_CHARS = 300
 # The forge branch a wiki pulls and publishes when its [[sink]] names none.
 DEFAULT_BRANCH = "main"
+# The ways a wiki with a forge publishes (`[[sink]] mode`): push to its branch, or a pull request
+# from spine/<name>.
+MODES = ("direct_write", "pr_only")
 
 # (method, url, JSON body or None) -> (HTTP status, the parsed JSON answer)
 Transport = Callable[[str, str, dict | None], tuple[int, object]]

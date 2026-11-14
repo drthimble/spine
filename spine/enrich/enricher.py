@@ -11,6 +11,7 @@ from pathlib import Path
 from string import Template
 
 from spine.branches import Branch, enumerate_branches, label_turn
+from spine.config import EnrichConfig
 from spine.enrich.areas import AreaList
 from spine.enrich.llm import ChatClient, LLMCallError, LLMTally, ask_json
 from spine.enrich.schema import response_format, validate_result
@@ -118,8 +119,10 @@ class Enricher:
     load_prompt returns them; None means the shipped default. `vocabulary` (None: no known topics
     yet) is narrowed to the area list; it fills `$topics` and sets `known` in every result."""
 
-    def __init__(self, client: ChatClient, areas: AreaList, *, language: str = "German",
-                 max_input_tokens: int = 100_000, chars_per_token: float = 3.0,
+    def __init__(self, client: ChatClient, areas: AreaList, *,
+                 language: str = EnrichConfig.language,
+                 max_input_tokens: int = EnrichConfig.max_input_tokens,
+                 chars_per_token: float = EnrichConfig.chars_per_token,
                  prompt: str | None = None, merge_prompt: str | None = None,
                  vocabulary: Vocabulary | None = None):
         self._client = client

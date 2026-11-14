@@ -114,9 +114,9 @@ second child of that parent.
 `spine enrich` — or `--enrich` on `ingest`/`import`/`run`, after the intake and, for `run`,
 before the sync — drives `EnrichRunner` (`enrich/runner.py`); without `[enrich]` (the non-LLM
 mode) it stops with rc 2 before anything else. The CLI first checks `[enrich]`, its provider
-(`LLM_PROVIDERS`), the area list (`enrich/areas.py`) and both prompt files (`load_prompt`), and
-for `spine enrich` also `--since`, `--limit` and every id; a problem is a message and rc 2, and
-no request is sent.
+(`wiring.llm_client`, against `LLM_PROVIDERS`), the area list (`enrich/areas.py`) and both
+prompt files (`load_prompt`), and for `spine enrich` also `--since`, `--limit` and every id; a
+problem is a message and rc 2, and no request is sent.
 
 1. Candidates: the given ids in order (each once), else every chat of the log, newest activity
    first. Deleted chats drop out; `--since` drops the chats whose last turn is older.
@@ -299,7 +299,8 @@ forge (`wiring._prepare_wiki_forge`, which `spine delete` runs alone), checks fo
 that the home wiki's repo is the top of a git work tree too (deleting never reads the home wiki,
 so this check is not in `_prepare_wiki_forge`), checks that the chat template (the home wiki's
 only) and, with `maintain_pages`, the page template and the page and split prompts are valid,
-and builds the LLM client from `[enrich]` (`wiring.build_llm_client`) — a failing check skips
+and builds the LLM client from `[enrich]` (`wiring.llm_client`, which checks its provider as
+the enrichment does and calls `wiring.build_llm_client`) — a failing check skips
 only that sink (rc 2). `_prepare_wiki` returns what it read and built as keyword arguments (the
 forge, its token and the token's source for the `Publisher`; the texts, the client, the
 enrichment lookup, the progress callback for the `WikiSink`), which the builder takes beside the

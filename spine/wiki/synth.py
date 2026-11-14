@@ -18,9 +18,11 @@ from pathlib import Path
 from string import Template
 from typing import TypeVar
 
+from spine.config import EnrichConfig
 from spine.enrich.llm import ChatClient, LLMCallError, LLMTally, ask_json, strict_object
 from spine.template import load_template
 from spine.wiki.pagefile import CITE, Dated, PageContent, Rejection, Section, Statement
+from spine.wiki.plan import PageRules
 from spine.wiki.topics import ChatRecord
 
 DEFAULT_PAGE_PROMPT = Path(__file__).parent / "prompts" / "page.md"
@@ -190,9 +192,10 @@ class PageWriter:
     at most `batch_tokens` tokens of chat file text, estimated at `chars_per_token` characters per
     token. `reserved` are the headings of the page template, which no section may take."""
 
-    def __init__(self, client: ChatClient, *, language: str = "German", prompt: str | None = None,
-                 chars_per_token: float = 3.0, batch_tokens: int = 20000,
-                 reserved: Collection[str] = ()):
+    def __init__(self, client: ChatClient, *, language: str = EnrichConfig.language,
+                 prompt: str | None = None,
+                 chars_per_token: float = EnrichConfig.chars_per_token,
+                 batch_tokens: int = PageRules.batch_tokens, reserved: Collection[str] = ()):
         self._client = client
         if prompt is None:
             prompt = load_wiki_prompt(DEFAULT_PAGE_PROMPT, required=PAGE_PROMPT_REQUIRED)
@@ -253,8 +256,9 @@ class Splitter:
     `excerpt_chars` characters of its chat file without front matter (surrounding whitespace
     removed first)."""
 
-    def __init__(self, client: ChatClient, *, language: str = "German", prompt: str | None = None,
-                 excerpt_chars: int = 600):
+    def __init__(self, client: ChatClient, *, language: str = EnrichConfig.language,
+                 prompt: str | None = None,
+                 excerpt_chars: int = PageRules.split_excerpt_chars):
         self._client = client
         if prompt is None:
             prompt = load_wiki_prompt(DEFAULT_SPLIT_PROMPT, required=SPLIT_PROMPT_REQUIRED)

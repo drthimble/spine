@@ -17,6 +17,7 @@ from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 from pathlib import Path
 
+from spine.config import EnrichConfig
 from spine.enrich.llm import ChatClient
 from spine.enrich.store import Enrichment
 from spine.log import EventLog, content_fingerprint
@@ -91,8 +92,9 @@ class WikiSink:
                  enrichment_of: Callable[[str], Enrichment | None],
                  rules: Rules = Rules(), chat_template: str | None = None,
                  today: Callable[[], str] | None = None,
-                 client: ChatClient | None = None, language: str = "German",
-                 chars_per_token: float = 3.0, page_rules: PageRules = PageRules(),
+                 client: ChatClient | None = None, language: str = EnrichConfig.language,
+                 chars_per_token: float = EnrichConfig.chars_per_token,
+                 page_rules: PageRules = PageRules(),
                  page_template: str | None = None, page_prompt: str | None = None,
                  split_prompt: str | None = None,
                  progress: Callable[[str], None] | None = None,

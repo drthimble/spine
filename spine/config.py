@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from spine.normalizer import NORMALIZERS
-from spine.wiki.forge import DEFAULT_BRANCH, FORGES, parse_web_url
+from spine.wiki.forge import DEFAULT_BRANCH, FORGES, MODES, parse_web_url
 
 
 class ConfigError(Exception):
@@ -111,7 +111,6 @@ WIKI_PATH_KEYS = ("repo", "chat_template", "page_template", "page_prompt", "spli
 # repo.
 WIKI_FORGE_KEYS = ("forge", "web_url", "branch", "mode", "token_env", "token_file",
                    "maintain_pages", "home", "push_attempts")
-_MODES = ("direct_write", "pr_only")
 # What git refuses in a branch name (git check-ref-format --branch): control characters, space,
 # ~ ^ : ? * [ and \.
 _BAD_REF_CHARS = re.compile(r"[\x00-\x20\x7f~^:?*\[\\]")
@@ -242,7 +241,7 @@ def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
                 fail(f"{key} must be a non-empty string")
             values[key] = _anchor(v, config_dir) if key == "token_file" else v
     mode = s.get("mode")
-    if "mode" in s and mode not in _MODES:
+    if "mode" in s and mode not in MODES:
         fail('mode must be "direct_write" or "pr_only"')
     if "branch" in s and not _is_branch_name(s["branch"]):
         fail(f"branch {s['branch']!r} is not a branch name")

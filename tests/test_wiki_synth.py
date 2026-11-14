@@ -1,4 +1,5 @@
 import dataclasses
+import inspect
 import json
 from string import Template
 
@@ -9,8 +10,9 @@ from spine.template import TemplateFileError
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, Dated, PageContent, PageContext, PageData,
                                  Rejection, Section, Statement, load_page_template, page_path,
                                  path_of, render_page, template_headings, validate_page)
+from spine.wiki.plan import PageRules
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, PAGE_PROMPT_REQUIRED, PageError,
-                              PageResultError, PageWriter, SourceChat, load_wiki_prompt,
+                              PageResultError, PageWriter, SourceChat, Splitter, load_wiki_prompt,
                               page_format, validate_page_content)
 from spine.wiki.topics import ChatRecord
 
@@ -585,3 +587,9 @@ def test_accepted_edge_cases_render_a_valid_page():
     content = validate_page_content(data, ["2026/a", "2026/b"], RESERVED)
     assert content.title == "C# und #hashtags"
     assert _findings(data) == []
+
+
+@pytest.mark.parametrize("cls, param, field", [(PageWriter, "batch_tokens", "batch_tokens"),
+                                               (Splitter, "excerpt_chars", "split_excerpt_chars")])
+def test_the_page_defaults_live_in_page_rules(cls, param, field):
+    assert inspect.signature(cls).parameters[param].default == getattr(PageRules, field)

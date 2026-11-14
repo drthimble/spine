@@ -14,9 +14,9 @@ from spine import wiring
 from spine.approvals import ApprovalStore
 from spine.config import Config, ConfigError, SinkConfig, home_wiki, load_config
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
-from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, LLM_PROVIDERS,
-                          MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, EnrichRunner, EnrichStore,
-                          Enricher, Vocabulary, load_prompt, merge_vocabularies)
+from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, MERGE_PROMPT_REQUIRED,
+                          PROMPT_REQUIRED, EnrichRunner, EnrichStore, Enricher, Vocabulary,
+                          load_prompt, merge_vocabularies)
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
 from spine.log import EventLog, document_title
@@ -728,9 +728,9 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
     enrich = cfg.enrich if cfg is not None else None
     if enrich is None:
         return None, f"{cmd}: no [enrich] in spine.toml (non-LLM mode)", []
-    if enrich.provider not in LLM_PROVIDERS:
-        return None, (f"{cmd}: unknown LLM provider {enrich.provider!r}; "
-                      f"valid: {', '.join(sorted(LLM_PROVIDERS))}"), []
+    client, error = wiring.llm_client(enrich)
+    if error is not None:
+        return None, f"{cmd}: {error}", []
     area_list, area_error = wiring.area_list(enrich)
     if area_error is not None:
         return None, f"{cmd}: {area_error}", []
@@ -756,7 +756,7 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
             return None, f"{cmd}: sink {wiki.name!r}: {reason}", []
         else:
             warnings.append(f"{cmd}: sink {wiki.name!r}: {reason}; enriching without its topics")
-    return Enricher(wiring.build_llm_client(enrich), area_list, language=enrich.language,
+    return Enricher(client, area_list, language=enrich.language,
                     max_input_tokens=enrich.max_input_tokens,
                     chars_per_token=enrich.chars_per_token, prompt=prompt,
                     merge_prompt=merge_prompt,

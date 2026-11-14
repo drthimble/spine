@@ -52,7 +52,8 @@ class OpenAIChatClient:
     dropped; an injected transport is not retried)."""
 
     def __init__(self, base_url: str, model: str, *, api_key: str | None = None,
-                 timeout: float = 900.0, max_output_tokens: int = 8192,
+                 timeout: float = EnrichConfig.timeout,
+                 max_output_tokens: int = EnrichConfig.max_output_tokens,
                  extra_body: dict | None = None,
                  transport: Callable[[dict], dict] | None = None):
         self.model = model

@@ -7,14 +7,12 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
-from spine.wiki.forge import DEFAULT_BRANCH, Forge, ForgeError
+from spine.wiki.forge import DEFAULT_BRANCH, MODES, Forge, ForgeError
 from spine.wiki.remote import (auth_refused, behind, check_branch, check_origin, commit_pending,
                                differs, fetch, has_origin, head_commit, merge_remote, push,
                                remote_commit)
 from spine.wiki.repo import WikiRepoError, check_repo
 
-# How a wiki with a forge publishes: push to its branch, or a pull request from spine/<name>.
-_MODES = ("direct_write", "pr_only")
 # The message of the commit of what an aborted run left.
 _UNFINISHED = "spine: changes from an unfinished run"
 
@@ -36,7 +34,7 @@ class Publisher:
                  token_source: str = "", branch: str = DEFAULT_BRANCH,
                  mode: str = "direct_write", name: str = "wiki",
                  push_attempts: int = 3) -> None:
-        if mode not in _MODES:
+        if mode not in MODES:
             raise ValueError(f'mode must be "direct_write" or "pr_only", not {mode!r}')
         if push_attempts < 1:
             raise ValueError(f"push_attempts must be at least 1, not {push_attempts!r}")

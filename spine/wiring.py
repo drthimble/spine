@@ -3,10 +3,11 @@
 targets (select_sinks, wiki_sink), resolve one with the override flags (ResolvedSink), prepare a
 wiki (its repo, forge, templates, prompts and LLM client), build it (sink_for: the entry point)
 and gate it (runner_for: the preconditions and the SinkRunner); pull before writing, the area
-list, and the flags `sync` and `run` share (add_sink_flags, SinkFlags). build_sink and
-build_llm_client are the test seams: tests patch them on this module, so they are called by
-their global name here and as `wiring.build_llm_client` from spine.cli (which this module never
-imports)."""
+list, the LLM client of [enrich] (llm_client, for _prepare_wiki and spine.cli), and the flags
+`sync` and `run` share (add_sink_flags, SinkFlags). build_sink and build_llm_client are the test
+seams: tests patch them on this module, so they are called by their global name here, and
+spine.cli (which this module never imports) reaches build_llm_client only through
+`wiring.llm_client`."""
 from __future__ import annotations
 
 import argparse
@@ -266,11 +267,11 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
     `split_prompt`; each configured or shipped) readable and valid, the page template also in
     the structure of the page it renders (page_template_findings, on an empty page); the chat
     files come from the stored enrichments (`enrichment_of`). With maintain_pages and [enrich]
-    (`enrich`), its provider must be known: the pages are written through its LLM (`client`),
-    in its `language` and with its token estimate (`chars_per_token`); without [enrich] the
-    wiki gets no client (sync then skips it: it needs the enrichment). Without maintain_pages
-    the page template, the prompts and the LLM are left alone: another instance writes the
-    pages. A progress line is printed per page fold or rebuild and per split check
+    (`enrich`), its provider must be known (llm_client): the pages are written through its LLM
+    (`client`), in its `language` and with its token estimate (`chars_per_token`); without
+    [enrich] the wiki gets no client (sync then skips it: it needs the enrichment). Without
+    maintain_pages the page template, the prompts and the LLM are left alone: another instance
+    writes the pages. A progress line is printed per page fold or rebuild and per split check
     (`progress`)."""
     prepared, error = _prepare_wiki_forge(resolved)
     if error is not None:
@@ -313,10 +314,10 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
         return None, (f"sink {name!r}: the page template is invalid: {path}: "
                       f"{'; '.join(findings)}")
     if enrich is not None:
-        if enrich.provider not in LLM_PROVIDERS:
-            return None, (f"sink {name!r}: unknown LLM provider {enrich.provider!r}; "
-                          f"valid: {', '.join(sorted(LLM_PROVIDERS))}")
-        prepared["client"] = build_llm_client(enrich)
+        client, error = llm_client(enrich)
+        if error is not None:
+            return None, f"sink {name!r}: {error}"
+        prepared["client"] = client
         prepared["language"] = enrich.language
         prepared["chars_per_token"] = enrich.chars_per_token
     return prepared, None
@@ -329,9 +330,18 @@ def build_sink(resolved: ResolvedSink, prepared: dict):
 
 
 def build_llm_client(cfg: EnrichConfig) -> ChatClient:
-    """The LLM client of `[enrich] provider` (which the caller has checked: _prepare_wiki,
-    cli._enrich_setup). Tests patch this."""
+    """The LLM client of `[enrich] provider` (which llm_client has checked). Tests patch this."""
     return LLM_PROVIDERS[cfg.provider](cfg)
+
+
+def llm_client(enrich: EnrichConfig) -> tuple[ChatClient | None, str | None]:
+    """The LLM client of [enrich] (build_llm_client), or the error message without the caller's
+    prefix (not yet printed) when `[enrich] provider` is unknown: _prepare_wiki puts
+    `sink '<name>': ` before it, cli._enrich_setup `<cmd>: `."""
+    if enrich.provider not in LLM_PROVIDERS:
+        return None, (f"unknown LLM provider {enrich.provider!r}; "
+                      f"valid: {', '.join(sorted(LLM_PROVIDERS))}")
+    return build_llm_client(enrich), None
 
 
 def sink_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,

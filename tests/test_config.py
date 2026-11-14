@@ -1,10 +1,15 @@
 # tests/test_config.py
+import inspect
 import json
 from pathlib import Path
 
 import pytest
 
-from spine.config import Config, ConfigError, KnowledgeEntry, SinkConfig, home_wiki, load_config
+from spine.config import (Config, ConfigError, EnrichConfig, KnowledgeEntry, SinkConfig,
+                          home_wiki, load_config)
+from spine.enrich import Enricher, OpenAIChatClient
+from spine.sink.wiki import WikiSink
+from spine.wiki.synth import PageWriter, Splitter
 
 
 def _write(tmp_path, text):
@@ -948,7 +953,6 @@ def test_enrich_prompt_paths_expand_the_home_directory(tmp_path):
 
 
 def test_enrich_block_reads_every_key(tmp_path):
-    from spine.config import EnrichConfig
     p = _write(tmp_path, _enrich_block(
         areas='"/abs/areas.txt"', provider='"other"', api_key='"tok"', language='"English"',
         max_input_tokens="241_664", max_output_tokens="4096", timeout="60",
@@ -1051,3 +1055,14 @@ def test_sink_key_that_lands_in_enrich_is_an_error(tmp_path):
 
 def test_no_enrich_block_means_none(tmp_path):
     assert load_config(_write(tmp_path, 'db = "x.db"\n')).enrich is None
+
+
+@pytest.mark.parametrize("cls, names", [
+    (Enricher, ("language", "max_input_tokens", "chars_per_token")),
+    (OpenAIChatClient, ("timeout", "max_output_tokens")),
+    (PageWriter, ("language", "chars_per_token")), (Splitter, ("language",)),
+    (WikiSink, ("language", "chars_per_token"))])
+def test_the_enrich_defaults_live_in_enrich_config(cls, names):
+    params = inspect.signature(cls).parameters
+    for name in names:
+        assert params[name].default == getattr(EnrichConfig, name), name
