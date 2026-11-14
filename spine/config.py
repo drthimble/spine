@@ -123,7 +123,10 @@ def is_summary_sink(sink: SinkConfig) -> bool:
 # The keys each table may hold: exactly what the parser below reads. Anything else is an error, so
 # a misspelled key (`aproval`, or `approval` that TOML put into a following [enrich]) can never
 # silently fall back to a default.
-_TOP_LEVEL_KEYS = frozenset({"db", "author", "knowledge", "sink", "enrich"})
+_TOP_LEVEL_KEYS = frozenset({
+    "db", "author", "knowledge", "sink", "enrich",
+    "app",          # the local app's table (spine_app): the core checks it is a table, not its keys
+})
 _KNOWLEDGE_KEYS = frozenset({"path", "format"})
 # The wiki's file keys: paths, anchored like `db`, read by the CLI.
 WIKI_PATH_KEYS = ("repo", "chat_template", "page_template", "page_prompt", "split_prompt")
@@ -532,8 +535,9 @@ def load_config(path) -> Config:
     sharing its provider + bank, two wiki sinks on one repo or one forge branch, several wiki
     sinks without exactly one home = true, home = false on the only wiki sink, a chat_template
     on another wiki than the home wiki, another wiki or a summary sink whose tags filter does
-    not lie within the home wiki's, or an incomplete or mistyped [enrich] table (the area list,
-    the wiki repo and its files are not read here, nor any secret). No CLI/IO side effects
+    not lie within the home wiki's, an incomplete or mistyped [enrich] table, or an [app] that is
+    no table (the area list, the wiki repo and its files are not read here, nor any secret, nor
+    the keys of [app], which belong to the local app). No CLI/IO side effects
     beyond reading the file. Empty/absent sections are legal: db, [[sink]],
     and [[knowledge]] are all optional here (the CLI decides what a given command actually
     requires)."""
@@ -610,5 +614,9 @@ def load_config(path) -> Config:
                               f'author = "..." in spine.toml')
 
     enrich = _parse_enrich(data["enrich"], p.resolve().parent) if "enrich" in data else None
+
+    # [app] holds the local app's settings; spine_app reads and checks them, Config has no field.
+    if not isinstance(data.get("app", {}), dict):
+        raise ConfigError("[app] must be a table")
 
     return Config(db=db, author=author, knowledge=knowledge, sinks=sinks, enrich=enrich)

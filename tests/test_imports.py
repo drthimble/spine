@@ -1,6 +1,7 @@
 """The import graph of spine has no cycle: the core modules import none of the packages, the
 enrichment and the wiki never load the sinks, the wiring never loads the CLI, and every module can
-be imported first."""
+be imported first. Beyond spine itself, spine imports only the standard library."""
+import ast
 import json
 import subprocess
 import sys
@@ -63,3 +64,21 @@ def test_the_wiring_never_loads_the_cli(loaded):
 ], ids=["schema", "log", "branches", "template", "secret"])
 def test_a_core_module_loads_only_core_modules(loaded, name, modules):
     assert loaded[name] == modules
+
+
+def test_core_imports_only_the_standard_library():
+    """Every import of a module under spine/ names the standard library or spine: the core
+    installs without packages, also now that spine_app (with Flask) sits next to it."""
+    allowed = sys.stdlib_module_names | {"spine"}
+    foreign = []
+    for path in sorted((ROOT / "spine").rglob("*.py")):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.level == 0:
+                names = [node.module]
+            else:
+                continue                    # no import, or a relative one (within spine)
+            foreign += [f"{path.relative_to(ROOT).as_posix()}:{node.lineno} {name}"
+                        for name in names if name.split(".")[0] not in allowed]
+    assert foreign == []

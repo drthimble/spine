@@ -229,3 +229,8 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # Merged into every request body as-is and wins over the default fields (model, messages,
 # temperature, max_tokens, response_format). Qwen: switch thinking off for reliable JSON.
 # extra_body = { chat_template_kwargs = { enable_thinking = false } }
+
+# Optional: the local app (spine-app). The app reads and checks this table itself; the pipeline
+# only makes sure it is a table. Leave it out for the defaults.
+# [app]
+# port = 47117                            # the port on 127.0.0.1 (default 47117); if another program holds it, the app takes a free one

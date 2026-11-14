@@ -440,7 +440,7 @@ def test_unknown_top_level_key_is_an_error(tmp_path):
     with pytest.raises(ConfigError) as exc:
         load_config(p)
     assert str(exc.value) == ("unknown top-level key(s): approval; "
-                              "valid: author, db, enrich, knowledge, sink")
+                              "valid: app, author, db, enrich, knowledge, sink")
 
 
 def test_unknown_knowledge_key_is_an_error(tmp_path):
@@ -1274,3 +1274,15 @@ def test_the_enrich_defaults_live_in_enrich_config(cls, names):
     params = inspect.signature(cls).parameters
     for name in names:
         assert params[name].default == getattr(EnrichConfig, name), name
+
+
+# --- [app]: the local app's settings (spine_app); the core takes the table without reading it ---
+
+def test_app_table_is_accepted_unchecked(tmp_path):
+    cfg = load_config(_write(tmp_path, '[app]\nport = 1\nanything = "x"\n'))
+    assert cfg.sinks == {}
+
+
+def test_app_must_be_a_table(tmp_path):
+    with pytest.raises(ConfigError, match=r"^\[app\] must be a table$"):
+        load_config(_write(tmp_path, "app = 3\n"))
