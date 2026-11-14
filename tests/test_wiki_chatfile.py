@@ -9,6 +9,7 @@ from spine.log import EventLog
 from spine.template import TemplateFileError
 from spine.wiki.chatfile import (
     DEFAULT_CHAT_TEMPLATE,
+    NONE,
     ChatFile,
     FrontMatterError,
     chat_labels,
@@ -20,6 +21,7 @@ from spine.wiki.chatfile import (
     render_chat_file,
     scan_chats,
     set_author,
+    struck,
 )
 from spine.wiki.topics import ChatRecord
 from tests.enrich_helpers import put_enrichment
@@ -404,6 +406,12 @@ def test_empty_struck_through_fields_render_a_dash(tmp_path):
         assert "~~~~" not in cf.text
         assert f"\n{prefix}— → now\n" in cf.text
         assert f"\n{prefix}—: never offered\n" in cf.text
+
+
+def test_struck_takes_its_text_on_one_line():
+    # A page's rejected option comes from its page data as written, newlines and all.
+    assert struck(" Kubernetes \n auf  dem Mini ") == "~~Kubernetes auf dem Mini~~"
+    assert struck(" \n ") == struck("") == NONE == "—"
 
 
 def test_title_heading_stays_one_line(tmp_path):

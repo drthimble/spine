@@ -444,6 +444,8 @@ def test_headings_and_newlines_in_items_are_invalid():
          "sections[0].heading: must be one line"),
         ({"sections": [{"heading": "B", "text": "```\ncode\n"}]},
          "sections[0].text: a code block is not closed"),
+        ({"sections": [{"heading": "B", "text": "~~~\ncode\n"}]},
+         "sections[0].text: a code block is not closed"),
     ]
     for override, message in cases:
         assert _invalid(_page("2026/a", **override)) == message

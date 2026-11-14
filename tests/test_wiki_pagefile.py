@@ -24,6 +24,7 @@ from spine.wiki.pagefile import (
     content_chars,
     data_path,
     dump_page_data,
+    is_date,
     load_page_template,
     page_path,
     page_template_findings,
@@ -467,3 +468,14 @@ def test_shipped_schema_files_parse():
     assert text.startswith("# ")
     for word in ("notes/", "topics.toml", "pages/", "chats/", "[2026/"):
         assert word in text
+
+
+def test_is_date_wants_ascii_digits_of_a_real_day():
+    assert is_date("2026-02-28")
+    assert not is_date("2026-02-30")                            # no such day
+    assert not is_date("2026-2-28")
+    assert not is_date("20260228")                              # date.fromisoformat takes it
+    assert not is_date("２０２６-02-28")                          # digits of another script
+    assert not is_date("2026-02-28T10:00:00Z")
+    assert not is_date(20260228)
+    assert not is_date(None)

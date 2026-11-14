@@ -7,6 +7,7 @@ from spine.wiki.plan import (
     keep_promotable,
     labels_into,
     orphans,
+    oversize_tokens,
     owner,
     page_topics,
     plan_page,
@@ -261,6 +262,12 @@ def test_split_due_waits_for_new_sources():
     assert split_due(checked, 13, 16004, 4.0, page_rules, rules)
     assert not split_due(checked, 13, 16000, 4.0, page_rules, rules)
     assert split_due(checked, 11, 16004, 4.0, page_rules, Rules(promote_chats=1))
+
+
+def test_oversize_tokens_counts_only_above_the_split_threshold():
+    rules = PageRules(split_tokens=1000)
+    assert oversize_tokens(3000, 3.0, rules) is None            # exactly 1000: not above
+    assert oversize_tokens(3003, 3.0, rules) == 1001.0
 
 
 SPAN = [record(f"c:{i}", d, "ai/x") for i, d in enumerate(

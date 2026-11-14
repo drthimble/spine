@@ -57,9 +57,8 @@ class Action:
 
 
 def page_topics(model: TopicModel) -> list[str]:
-    """The topics that get a page: those with status "topic" or "dormant", by id."""
-    return sorted(topic.id for topic in model.topics.values()
-                  if topic.status in ("topic", "dormant"))
+    """The topics that get a page: the promoted ones (Topic.promoted), by id."""
+    return sorted(topic.id for topic in model.topics.values() if topic.promoted)
 
 
 def owner(topic: str, pages: Collection[str]) -> str | None:
@@ -187,12 +186,20 @@ def resolve_see_also(topic: str, entries: Sequence[str], topics: TopicsFile,
     return list(dict.fromkeys(found)), list(dict.fromkeys(findings))
 
 
+def oversize_tokens(chars: int, chars_per_token: float, page_rules: PageRules) -> float | None:
+    """The estimated tokens of a page's content of `chars` characters (`chars_per_token`
+    characters per token) when they are more than `page_rules.split_tokens`: the page is too
+    large. None for a page that is not."""
+    tokens = chars / chars_per_token
+    return tokens if tokens > page_rules.split_tokens else None
+
+
 def split_due(data: PageData, want_count: int, content_chars: int, chars_per_token: float,
               page_rules: PageRules, rules: Rules) -> bool:
     """Whether to try to split the page of `data`: its content (`content_chars` characters) is
-    larger than `page_rules.split_tokens`, and it was never checked or has grown to at least
+    too large (oversize_tokens), and it was never checked or has grown to at least
     `rules.promote_chats` more chats (`want_count`) than at the last check."""
-    too_large = content_chars / chars_per_token > page_rules.split_tokens
+    too_large = oversize_tokens(content_chars, chars_per_token, page_rules) is not None
     return too_large and (data.split_checked is None
                           or want_count >= data.split_checked + rules.promote_chats)
 

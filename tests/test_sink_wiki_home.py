@@ -234,6 +234,28 @@ def test_an_unreadable_home_file_is_not_ready(wikis):
     assert summary.warnings == [HOME_WARNING]
 
 
+@pytest.mark.parametrize("state", ["missing", "unreadable", "older", "current"])
+def test_ready_and_the_copy_agree_on_the_home_file(wikis, state):
+    """HomeWikiCurrent and the copy of render_chat judge the home wiki's file alike: a chat is
+    ready exactly when its copy can be made."""
+    doc = wikis.chat("ai/x")
+    if state != "missing":
+        wikis.home_runner.sync()
+    if state == "unreadable":
+        (wikis.home_repo / wikis.names(doc)[0]).write_bytes(b"no front matter here\n")
+    elif state == "older":
+        assert wikis.ingest(GROW) is None                       # the chat goes on
+        put_enrichment(wikis.db, wikis.log, doc, topics=("ai/x",))
+    ready = HomeWikiCurrent(wikis.log, wikis.home_repo).ready(doc)
+    try:
+        wikis.render(wikis.team, doc)
+    except RuntimeError:
+        copied = False
+    else:
+        copied = True
+    assert ready == copied == (state == "current")
+
+
 def test_the_home_wiki_with_author_writes_the_author_line(wikis):
     wikis.use_home(author=AUTHOR)
     doc = wikis.chat("ai/x")

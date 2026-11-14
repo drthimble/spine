@@ -13,7 +13,6 @@ import json
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
-from datetime import date
 from pathlib import Path
 from string import Template
 from typing import TypeVar
@@ -21,7 +20,9 @@ from typing import TypeVar
 from spine.config import EnrichConfig
 from spine.enrich.llm import ChatClient, LLMCallError, LLMTally, ask_json, strict_object
 from spine.template import load_template
-from spine.wiki.pagefile import CITE, Dated, PageContent, Rejection, Section, Statement
+from spine.wiki.chatfile import one_line
+from spine.wiki.pagefile import (CITE, FENCE, Dated, PageContent, Rejection, Section, Statement,
+                                 is_date)
 from spine.wiki.plan import PageRules
 from spine.wiki.topics import ChatRecord
 
@@ -45,11 +46,8 @@ _CLOSED = re.compile(r"(.+?)(?:\s+#+)?\s*")
 _LINK = re.compile(r"\]\(\s*<?([^)\s>]*)")
 # The link targets a page may have: the web and mail. Files and anchors are left to the code.
 _WEB = ("http://", "https://", "mailto:")
-# A line that opens or closes a code block, as pagefile reads it.
-_CODE_FENCE = re.compile(r"\s{0,3}(```|~~~)")
 # A subtopic's slug: one segment of a topic path.
 _SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 # Control characters (Unicode category Cc); prose may keep its line ends and tabs.
 _CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 _CONTROL_IN_PROSE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
@@ -315,11 +313,11 @@ def _split_message(topic: str, content: PageContent, chats: Sequence[SourceChat]
     slug (with their description, if any) and the chats, oldest first, each with the start of
     its chat file."""
     subtopics = [f"- {topic_id.rsplit('/', 1)[-1]}"
-                 + (f" · {_one_line(description)}" if description.strip() else "")
+                 + (f" · {one_line(description)}" if description.strip() else "")
                  for topic_id, description in existing]
     ordered = sorted(chats, key=lambda chat: (chat.record.chat_date, chat.record.chat_id,
                                               chat.ref))
-    blocks = [f"### {chat.ref} · {chat.record.chat_date[:10]} · {_one_line(chat.record.title)}\n"
+    blocks = [f"### {chat.ref} · {chat.record.chat_date[:10]} · {one_line(chat.record.title)}\n"
               f"{chat.body.strip()[:excerpt_chars]}" for chat in ordered]
     return "\n".join([f"Topic: {topic}", "Overview of the page:",
                       content.overview.strip() or "none",
@@ -368,7 +366,7 @@ def _message(topic: str, current: PageContent | None, on_page: list[tuple[str, C
     and the batch's chats with the labels that bring them to the page."""
     page = "none" if current is None else json.dumps(asdict(current), ensure_ascii=False)
     listed = sorted(on_page, key=lambda pair: (pair[1].chat_date, pair[1].chat_id, pair[0]))
-    lines = [f"- {ref} · {record.chat_date[:10]} · {_one_line(record.title)}"
+    lines = [f"- {ref} · {record.chat_date[:10]} · {one_line(record.title)}"
              for ref, record in listed]
     return "\n".join([f"Topic: {topic}", 'Current page (JSON, or "none" for a new page):', page,
                       "Sources already on the page (ref · date · title):",
@@ -381,7 +379,7 @@ def _chat_block(chat: SourceChat) -> str:
     leading and trailing blank lines)."""
     labels = ", ".join(chat.labels) or "none"
     body = chat.body.strip("\n")
-    return (f"### {chat.ref} · {chat.record.chat_date[:10]} · {_one_line(chat.record.title)}\n"
+    return (f"### {chat.ref} · {chat.record.chat_date[:10]} · {one_line(chat.record.title)}\n"
             f"Labels for this topic: {labels}\n{body}")
 
 
@@ -415,7 +413,7 @@ class _Check:
         if _CONTROL_IN_PROSE.search(text):
             raise PageResultError(f"{where}: control characters are not allowed")
         self._no_heading(text, where)
-        if sum(1 for line in text.split("\n") if _CODE_FENCE.match(line)) % 2:
+        if sum(1 for line in text.split("\n") if FENCE.match(line)) % 2:
             raise PageResultError(f"{where}: a code block is not closed")
         return text
 
@@ -477,22 +475,14 @@ def _list(value, where: str) -> list:
 
 
 def _date(value, where: str) -> str:
-    if isinstance(value, str) and _DATE.fullmatch(value):
-        try:
-            date.fromisoformat(value)
-            return value
-        except ValueError:
-            pass
-    raise PageResultError(f"{where}: {value!r} is not a date YYYY-MM-DD")
+    if not is_date(value):
+        raise PageResultError(f"{where}: {value!r} is not a date YYYY-MM-DD")
+    return value
 
 
 def _heading_key(heading: str) -> str:
     """A heading as compared with others: as pagefile reads it from the page (on one line,
     without a closing run of `#`), case ignored."""
-    line = " ".join(heading.split())
+    line = one_line(heading)
     match = _CLOSED.fullmatch(line)
     return (match.group(1) if match else line).casefold()
-
-
-def _one_line(s: str) -> str:
-    return " ".join(s.split())

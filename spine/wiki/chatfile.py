@@ -17,8 +17,8 @@ from pathlib import Path
 from string import Template
 from typing import Any
 
-from spine.enrich.schema import ENRICH_VERSION, TOPIC_PATH
-from spine.enrich.store import Enrichment
+from spine.enrich.schema import TOPIC_PATH
+from spine.enrich.store import Enrichment, is_current
 from spine.schema import Event
 from spine.template import load_template
 from spine.wiki.repo import write_file
@@ -33,13 +33,18 @@ _PLACEHOLDERS = ("title", "source", "chat_date", "summary", "decisions", "state_
 # are strings.
 _REQUIRED = ("chat_id", "chat_date", "content_fingerprint", "topics")
 _STRINGS = ("chat_id", "chat_date", "content_fingerprint", "title", "author")
-# An empty list in the body.
-_NONE = "—"
+# What a chat file or page shows for nothing: an empty list or struck-through field, an empty
+# related line, an unknown date.
+NONE = "—"
 
 
 class FrontMatterError(ValueError):
     """Raised on a file without a front matter or a chat file with one the wiki cannot use; the
     message names the line, key or label."""
+
+
+# What reading a chat, page or data file can raise.
+READ_ERRORS = (FrontMatterError, OSError, UnicodeDecodeError)
 
 
 @dataclass(frozen=True)
@@ -93,7 +98,7 @@ def render_chat_file(e: Enrichment, events: list[Event], template: str) -> ChatF
     head = "".join(f"{key}: {json.dumps(value, ensure_ascii=False)}\n"
                    for key, value in front.items())
     body = Template(template).substitute(
-        title=" ".join(e.title.split()), source=source, chat_date=e.chat_date[:10],
+        title=one_line(e.title), source=source, chat_date=e.chat_date[:10],
         summary=result["summary"],
         decisions=_lines(result["decisions"], _decision),
         state_changes=_lines(result["state_changes"], _state_change),
@@ -151,8 +156,8 @@ def find_chat_file(repo: Path, document_id: str, first_ts: str) -> tuple[str, st
     `first_ts`, the chat's oldest event), in their order, the first file whose front matter has
     `chat_id` `document_id`, as (its path relative to the repo with `/`, its text); None without
     one. A file is read as bytes and decoded as UTF-8, so CRLF stays. A file under one of the
-    names that cannot be read raises (FrontMatterError, OSError, UnicodeDecodeError) before a
-    later name is tried: it may be the chat's own (as in WikiSink.upsert)."""
+    names that cannot be read raises one of READ_ERRORS before a later name is tried: it may be
+    the chat's own (as in WikiSink.upsert)."""
     for name in chat_paths(document_id, first_ts):
         file = Path(repo) / name
         if not file.exists():
@@ -221,17 +226,17 @@ def relabel_chats(root: Path, enrichment_of: Callable[[str], Enrichment | None],
                   topic_of: Callable[[str], str]) -> dict[str, int]:
     """Give every readable chat file of the wiki at `root` (scan_chats) the labels of its stored
     enrichment `enrichment_of(chat_id)`, the primary ones first, with the splits of the file kept
-    (keep_split_labels; `topic_of` maps a label to its topic). A file whose enrichment is
-    missing, was made from other content (another `content_fp` than the file's) or by another
-    ENRICH_VERSION is skipped. Only the `topics` line is rewritten (rewrite_topics), only when
-    the labels differ, and every other byte stays, CRLF included. Returns the counts
-    `relabeled`, `unchanged` and `skipped`."""
+    (keep_split_labels; `topic_of` maps a label to its topic). A file whose enrichment is not
+    current for it (is_current: missing, made from other content than the file's `content_fp`,
+    or by another ENRICH_VERSION) is skipped. Only the `topics` line is rewritten
+    (rewrite_topics), only when the labels differ, and every other byte stays, CRLF included.
+    Returns the counts `relabeled`, `unchanged` and `skipped`."""
     root = Path(root)
     counts = {"relabeled": 0, "unchanged": 0, "skipped": 0}
     chats, _ = scan_chats(root)
     for chat in chats:
         e = enrichment_of(chat.chat_id)
-        if e is None or e.content_fp != chat.content_fp or e.enrich_version != ENRICH_VERSION:
+        if not is_current(e, chat.content_fp):
             counts["skipped"] += 1
             continue
         labels = keep_split_labels(chat_labels(e), chat.labels, topic_of)
@@ -318,6 +323,27 @@ def chat_labels(e: Enrichment) -> list[str]:
             + [t["raw"] for t in topics if t["role"] != "primary"])
 
 
+def one_line(s: str) -> str:
+    """`s` with every whitespace run, newlines included, made one space."""
+    return " ".join(s.split())
+
+
+def struck(text: str) -> str:
+    """`text` on one line (one_line), struck through; NONE when that is empty (`~~~~` would open
+    a code fence)."""
+    text = one_line(text)
+    return f"~~{text}~~" if text else NONE
+
+
+def front_matter_end(lines: list[str]) -> int | None:
+    """The index of the line `---` that closes the front matter of a file split into `lines` (at
+    `\\n`, so `\\r` stays on them): the first line `---` after the first one, if the first one is
+    `---` (blanks at their end ignored); else None."""
+    if lines[0].rstrip() != "---":
+        return None
+    return next((i for i, line in enumerate(lines) if i and line.rstrip() == "---"), None)
+
+
 def _set_key(text: str, key: str, value) -> str:
     """`text` with each front matter line of `key` made `key: <value as JSON>` (its line end
     kept), or, without one, that line added as the last before the closing `---`, with the line
@@ -341,8 +367,8 @@ def _front_matter(text: str) -> tuple[list[str], int]:
     """The lines of `text` (split at `\\n`, so `\\r` stays on them) and the index of the line `---`
     that closes its front matter. Raises FrontMatterError without a front matter."""
     lines = text.split("\n")
-    end = next((i for i, line in enumerate(lines) if i and line.rstrip() == "---"), None)
-    if lines[0].rstrip() != "---" or end is None:
+    end = front_matter_end(lines)
+    if end is None:
         raise FrontMatterError("no front matter (a line --- at the top, closed by another ---)")
     return lines, end
 
@@ -361,13 +387,15 @@ def _value(written: str):
 def _lines(items: list, line: Callable[[Any], str]) -> str:
     """One line per item, `—` without items. Every whitespace run in a field, newlines included,
     becomes one space first, so an item stays one bullet."""
-    return "\n".join(line(_one_line(item)) for item in items) or _NONE
+    return "\n".join(line(_one_line_fields(item)) for item in items) or NONE
 
 
-def _one_line(item):
+def _one_line_fields(item):
+    """`item` with one_line applied to it, if it is a string, or to each of its values, if it is
+    a dict (recursively); anything else as it is."""
     if isinstance(item, dict):
-        return {key: _one_line(value) for key, value in item.items()}
-    return " ".join(item.split()) if isinstance(item, str) else item
+        return {key: _one_line_fields(value) for key, value in item.items()}
+    return one_line(item) if isinstance(item, str) else item
 
 
 def _bullet(topic: str, rest: str) -> str:
@@ -380,17 +408,12 @@ def _decision(d: dict) -> str:
     return _bullet(d["topic"], f"{d['text']}{supersedes}")
 
 
-def _struck(text: str) -> str:
-    """`text` struck through; `—` when it is empty (`~~~~` would open a code fence)."""
-    return f"~~{text}~~" if text else _NONE
-
-
 def _state_change(s: dict) -> str:
-    return _bullet(s["topic"], f"{_struck(s['before'])} → {s['after']}")
+    return _bullet(s["topic"], f"{struck(s['before'])} → {s['after']}")
 
 
 def _rejected(r: dict) -> str:
-    return _bullet(r["topic"], f"{_struck(r['option'])}: {r['reason']}")
+    return _bullet(r["topic"], f"{struck(r['option'])}: {r['reason']}")
 
 
 def _hard_fact(f: dict) -> str:

@@ -9,8 +9,10 @@ from spine.wiki.topics import (
     TopicEntry,
     TopicsFile,
     TopicsFileError,
+    Rules,
     assign_labels,
     ancestors,
+    build_model,
     canonical,
     load_mapping,
     load_topics,
@@ -541,3 +543,15 @@ def test_a_parent_renamed_to_a_subtopic_takes_its_subtopics_along():
     }
     # Every written target is a valid topic path.
     assert parse_mapping(render_mapping(a)) == {label: x.topic for label, x in a.items()}
+
+
+def test_a_topic_is_promoted_unless_it_is_a_candidate():
+    days = ("05-01", "05-08", "05-15")
+    chats = ([record(f"x:{i}", f"2026-{day}", "ai/x") for i, day in enumerate(days)]
+             + [record(f"y:{i}", f"2025-{day}", "ai/y") for i, day in enumerate(days)]
+             + [record("z:0", "2026-05-01", "ai/z")])
+    model = build_model(chats, TopicsFile({}), {}, Rules(), "2026-06-01")
+    topic, dormant, candidate = (model.topics[t] for t in ("ai/x", "ai/y", "ai/z"))
+    assert [t.status for t in (topic, dormant, candidate)] == ["topic", "dormant", "candidate"]
+    assert [t.promoted for t in (topic, dormant, candidate)] == [True, True, False]
+    assert all(t.promoted == (t.promoted_on is not None) for t in model.topics.values())

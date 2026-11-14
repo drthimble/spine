@@ -16,14 +16,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from spine.enrich.llm import LLMTally
-from spine.wiki.chatfile import (FrontMatterError, parse_front_matter, read_front_matter,
-                                 rewrite_topics, split_labels)
+from spine.wiki.chatfile import (READ_ERRORS, front_matter_end, parse_front_matter,
+                                 read_front_matter, rewrite_topics, split_labels)
 from spine.wiki.pagefile import (Link, PageContent, PageContext, PageData, PageDataError,
                                  content_chars, data_path, dump_page_data, page_path,
                                  parse_page_data, ref_of, render_page, template_headings,
                                  validate_page)
 from spine.wiki.plan import (Action, PageRules, keep_promotable, labels_into, orphans,
-                             page_topics, plan_page, related, resolve_see_also, split_due, wanted)
+                             oversize_tokens, page_topics, plan_page, related, resolve_see_also,
+                             split_due, wanted)
 from spine.wiki.repo import write_file
 from spine.wiki.state import WikiState, read_state
 from spine.wiki.synth import PageError, PageWriter, SourceChat, Splitter
@@ -32,9 +33,6 @@ from spine.wiki.topics import ChatRecord, Rules, canonical, normalize_label
 # `force` for every generated page (`spine wiki regen --all`).
 ALL = object()
 
-# What reading a chat, page or data file can raise.
-_READ_ERRORS = (FrontMatterError, OSError, UnicodeDecodeError)
-
 
 @dataclass(frozen=True)
 class PageStatus:
@@ -42,9 +40,10 @@ class PageStatus:
     from the page data, the front matter of an own page, or are the topic id and "". The page
     data's `regenerated`, `reason`, `split_on`, `split_into` and `split_checked` are None (or
     empty) for an own page and a generated one without data. `tokens` is the estimated size of
-    a page larger than `split_tokens`, None for any other. `behind` counts the chats that flow
-    into the page but are not yet among its sources. `linkable`: the page file exists after the
-    step (an own page, or a generated one written now or before), so it can be linked."""
+    a page larger than `split_tokens` (plan.oversize_tokens), None for any other. `behind`
+    counts the chats that flow into the page but are not yet among its sources. `linkable`: the
+    page file exists after the step (an own page, or a generated one written now or before), so
+    it can be linked."""
     topic: str
     title: str
     description: str
@@ -114,7 +113,7 @@ def is_own_page(root: Path, topic: str) -> bool:
     cannot be read."""
     try:
         return _own(read_front(root, page_path(topic)))
-    except _READ_ERRORS:
+    except READ_ERRORS:
         return True
 
 
@@ -197,7 +196,7 @@ class _Step:
             path = page_path(topic)
             try:
                 front = self._front(path)
-            except _READ_ERRORS as exc:
+            except READ_ERRORS as exc:
                 self.report.problems.append(_unreadable_page(path, exc))
                 own[topic] = {}
                 continue
@@ -314,7 +313,7 @@ class _Step:
                 continue
             try:
                 into = self._split(view, topic, data, want)
-            except (PageError, *_READ_ERRORS) as exc:
+            except (PageError, *READ_ERRORS) as exc:
                 self._fail(topic, _reason(exc))
                 continue
             if into:
@@ -384,7 +383,7 @@ class _Step:
             data, md = self.root / data_path(topic), self.root / path
             try:
                 front = self._front(path)
-            except _READ_ERRORS as exc:
+            except READ_ERRORS as exc:
                 self.report.problems.append(_unreadable_page(path, exc))
                 continue
             try:
@@ -461,7 +460,8 @@ class _Step:
 
     def _status(self, view: _View, topic: str) -> PageStatus:
         data = view.datas.get(topic) if topic in view.want else None
-        size = content_chars(data.content) / self.chars_per_token if data else None
+        tokens = (oversize_tokens(content_chars(data.content), self.chars_per_token,
+                                  self.page_rules) if data else None)
         sources = data.sources if data else {}
         return PageStatus(
             topic=topic, title=self._title(view, topic),
@@ -469,7 +469,7 @@ class _Step:
             own=topic in view.own, regenerated=data.regenerated if data else None,
             reason=data.reason if data else None, split_on=data.split_on if data else None,
             split_into=data.split_into if data else (),
-            tokens=size if size is not None and size > self.page_rules.split_tokens else None,
+            tokens=tokens,
             split_checked=data.split_checked if data else None,
             behind=sum(ref not in sources for ref in view.want.get(topic, {})),
             linkable=(self.root / page_path(topic)).is_file())
@@ -494,7 +494,7 @@ class _Step:
         """The title in the front matter of the file `path`, else the path."""
         try:
             title = (self._front(path) or {}).get("title")
-        except _READ_ERRORS:
+        except READ_ERRORS:
             title = None
         return title if isinstance(title, str) and title.strip() else path
 
@@ -523,10 +523,9 @@ class _Step:
 def _body(text: str) -> str:
     """A chat file without its front matter and the blank lines after it."""
     lines = text.split("\n")
-    if lines[0].rstrip() == "---":
-        end = next((i for i, line in enumerate(lines) if i and line.rstrip() == "---"), None)
-        if end is not None:
-            lines = lines[end + 1:]
+    end = front_matter_end(lines)
+    if end is not None:
+        lines = lines[end + 1:]
     while lines and not lines[0].strip():
         lines.pop(0)
     return "\n".join(lines)

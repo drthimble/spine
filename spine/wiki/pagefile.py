@@ -21,7 +21,8 @@ from urllib.parse import quote, unquote
 
 from spine.enrich.schema import TOPIC_PATH
 from spine.template import load_template
-from spine.wiki.chatfile import FrontMatterError, parse_front_matter
+from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, one_line,
+                                 parse_front_matter, struck)
 from spine.wiki.topics import ChatRecord, ancestors
 
 _TEMPLATES = Path(__file__).parent / "templates"
@@ -37,21 +38,20 @@ CITE = re.compile(rf"\[({REF})\]")
 # A run of markers on one line, separated by nothing but blanks, with the blanks before it.
 _RUN = re.compile(rf"[ \t]*\[{REF}\](?:[ \t]*\[{REF}\])*")
 _CHAT_FILE = re.compile(rf"chats/({REF})\.md")
-_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
+# A date YYYY-MM-DD: `[0-9]`, since `\d` would take the digits of other scripts too.
+_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 # The placeholders of a page template, in the order of the shipped one, and the required ones.
 _PLACEHOLDERS = ("title", "overview", "chat_count", "first", "last", "related", "contents",
                  "state", "sections", "subtopics", "decisions", "rejected", "history", "sources")
 _REQUIRED = ("overview", "state", "sections", "sources")
-# An empty list, an empty related line, an unknown date.
-_NONE = "—"
 # Topic.status -> the page's status.
 _STATUS = {"topic": "active"}
 
 # Markdown as the knowledge-proxy reads it: an ATX heading (a closing run of `#` needs a blank
 # before it), a line that opens or closes a code block, a code span, a link's destination.
 _HEADING = re.compile(r"(#{1,6})\s+(.+?)(?:\s+#+)?\s*")
-_FENCE = re.compile(r"\s{0,3}(```|~~~)")
+FENCE = re.compile(r"\s{0,3}(```|~~~)")
 _CODE_SPAN = re.compile(r"(?<!\\)`[^`]*`")
 _LINK = re.compile(r"(?<!\\)\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 _SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
@@ -269,7 +269,7 @@ def render_page(data: PageData, ctx: PageContext, template: str) -> str:
                    for key, value in front.items())
 
     def cites(refs: Iterable[str]) -> str:
-        links = (f"[{_escape(ctx.chats[ref].chat_date[:10] if ref in ctx.chats else ref)}]"
+        links = (f"[{escape(ctx.chats[ref].chat_date[:10] if ref in ctx.chats else ref)}]"
                  f"({_href(path_of(ref), at)})" for ref in refs)
         return f"({', '.join(links)})"
 
@@ -281,7 +281,7 @@ def render_page(data: PageData, ctx: PageContext, template: str) -> str:
         return _RUN.sub(run, text)
 
     def item(text: str, sources: tuple[str, ...]) -> str:
-        line = cite(_one_line(text))
+        line = cite(one_line(text))
         return f"{line} {cites(sources)}" if sources else line
 
     def edit(ref: str) -> str:
@@ -290,23 +290,23 @@ def render_page(data: PageData, ctx: PageContext, template: str) -> str:
     related = ([f"↑ {_link(ctx.parent, at, ' ')}"] if ctx.parent else []) + [
         _link(link, at, " ") for link in ctx.see_also + ctx.related]
     newest = sorted(content.history, key=lambda d: d.date, reverse=True)
-    sources = [f"- {record.chat_date[:10]} [{_escape(record.title) or ref}]"
+    sources = [f"- {record.chat_date[:10]} [{escape(record.title) or ref}]"
                f"({_href(path_of(ref), at)}){edit(ref)}" for ref, record in reversed(records)]
     sources += [f"- [{ref}]({_href(path_of(ref), at)}){edit(ref)}"
                 for ref in data.sources if ref not in ctx.chats]
     values = {
-        "title": _one_line(content.title),
+        "title": one_line(content.title),
         "overview": cite(content.overview),
         "chat_count": str(len(records)),
-        "first": days[0] if days else _NONE,
-        "last": days[-1] if days else _NONE,
-        "related": " · ".join(related) or _NONE,
+        "first": days[0] if days else NONE,
+        "last": days[-1] if days else NONE,
+        "related": " · ".join(related) or NONE,
         "state": _lines(f"- {item(s.text, s.sources)}" for s in content.state),
-        "sections": "\n\n".join(f"## {_one_line(s.heading)}\n\n{cite(s.text)}"
+        "sections": "\n\n".join(f"## {one_line(s.heading)}\n\n{cite(s.text)}"
                                 for s in content.sections),
         "subtopics": _lines(f"- {_link(link, at, ': ')}" for link in ctx.subtopics),
         "decisions": _lines(f"- {d.date} {item(d.text, d.sources)}" for d in content.decisions),
-        "rejected": _lines(f"- {_struck(r.option)}: {item(r.reason, r.sources)}"
+        "rejected": _lines(f"- {struck(r.option)}: {item(r.reason, r.sources)}"
                            for r in content.rejected),
         "history": _lines(f"- {d.date} {item(d.text, d.sources)}" for d in newest),
         "sources": _lines(sources),
@@ -364,6 +364,25 @@ def validate_page(text: str, headings: Sequence[str], exists: Callable[[str], bo
         elif not exists(path):
             findings.append(f"link target missing: {path}")
     return list(dict.fromkeys(findings))
+
+
+def escape(s: str) -> str:
+    """`s` on one line (one_line) with `\\ [ ] < >` and the backtick escaped (CommonMark takes a
+    backslash before ASCII punctuation as a literal), so it becomes no link, raw HTML or code
+    span."""
+    return re.sub(r"([\\\[\]<>`])", r"\\\1", one_line(s))
+
+
+def is_date(value: object) -> bool:
+    """Whether `value` is a date YYYY-MM-DD: a string of that form (ASCII digits) that names a
+    day."""
+    if not isinstance(value, str) or not _DATE.fullmatch(value):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
 
 
 class _Invalid(Exception):
@@ -455,13 +474,9 @@ def _count(raw, at: str) -> int:
 
 
 def _date(raw, at: str) -> str:
-    try:
-        if _DATE.fullmatch(_str(raw, at)):
-            date.fromisoformat(raw)
-            return raw
-    except ValueError:
-        pass
-    raise _Invalid(f"{at}: {raw!r} is not a date YYYY-MM-DD")
+    if not is_date(_str(raw, at)):
+        raise _Invalid(f"{at}: {raw!r} is not a date YYYY-MM-DD")
+    return raw
 
 
 def _ref(raw, at: str) -> str:
@@ -481,17 +496,6 @@ _FIELDS = {"text": _str, "heading": _str, "option": _str, "reason": _str, "date"
            "sources": lambda raw, at: _list(raw, at, _ref)}
 
 
-def _one_line(s: str) -> str:
-    """`s` with every whitespace run, newlines included, made one space."""
-    return " ".join(s.split())
-
-
-def _escape(s: str) -> str:
-    """`s` on one line as link text, with `\\ [ ] < >` and the backtick escaped (as
-    report._escape), so it becomes no link, raw HTML or code span."""
-    return re.sub(r"([\\\[\]<>`])", r"\\\1", _one_line(s))
-
-
 def _href(path: str, at: str) -> str:
     """`path` (relative to the repo) relative to the folder `at`, URL-encoded."""
     return quote(posixpath.relpath(path, at))
@@ -500,20 +504,14 @@ def _href(path: str, at: str) -> str:
 def _link(link: Link, at: str, sep: str) -> str:
     """`link` as a link from the folder `at` (its title alone without a path), then `sep` and
     its note, if it has one."""
-    text = _escape(link.title)
+    text = escape(link.title)
     shown = text if link.path is None else f"[{text}]({_href(link.path, at)})"
-    note = _one_line(link.note)
+    note = one_line(link.note)
     return f"{shown}{sep}{note}" if note else shown
 
 
 def _lines(lines: Iterable[str]) -> str:
-    return "\n".join(lines) or _NONE
-
-
-def _struck(text: str) -> str:
-    """`text` struck through; `—` when it is empty (`~~~~` would open a code fence)."""
-    text = _one_line(text)
-    return f"~~{text}~~" if text else _NONE
+    return "\n".join(lines) or NONE
 
 
 def _mark(*texts: str) -> str:
@@ -531,15 +529,15 @@ def _contents(body: str) -> str:
         anchor = slug(heading, seen)
         if level == 2:
             n = _list_count(lines)
-            entries.append(f"[{_escape(heading)}](#{anchor})" + ("" if n is None else f" ({n})"))
-    return " · ".join(entries) or _NONE
+            entries.append(f"[{escape(heading)}](#{anchor})" + ("" if n is None else f" ({n})"))
+    return " · ".join(entries) or NONE
 
 
 def _list_count(lines: Sequence[str]) -> int | None:
     """The count of top-level `- ` lines if `lines` are a list (`—` is an empty one); else
     None."""
     filled = [line for line in lines if line.strip()]
-    if [line.strip() for line in filled] == [_NONE]:
+    if [line.strip() for line in filled] == [NONE]:
         return 0
     if filled and filled[0].startswith("- ") and all(
             line.startswith(("- ", " ", "\t")) for line in filled):
@@ -553,7 +551,7 @@ def _outline(body: str) -> list[tuple[int, str, list[str]]]:
     outline: list[tuple[int, str, list[str]]] = []
     fenced = False
     for line in body.split("\n"):
-        if _FENCE.match(line):
+        if FENCE.match(line):
             fenced = not fenced
         elif not fenced and (match := _HEADING.fullmatch(line)):
             outline.append((len(match.group(1)), match.group(2), []))
@@ -567,7 +565,7 @@ def _hrefs(body: str) -> Iterable[str]:
     """The destination of every link of `body` outside code blocks and code spans."""
     fenced = False
     for line in body.split("\n"):
-        if _FENCE.match(line):
+        if FENCE.match(line):
             fenced = not fenced
         elif not fenced:
             yield from (match.group(1) for match in _LINK.finditer(_CODE_SPAN.sub("", line)))
@@ -576,8 +574,5 @@ def _hrefs(body: str) -> Iterable[str]:
 def _body(text: str) -> str:
     """`text` without its front matter (closed as parse_front_matter reads it), if it has one."""
     lines = text.split("\n")
-    if lines[0].rstrip() == "---":
-        end = next((i for i, line in enumerate(lines) if i and line.rstrip() == "---"), None)
-        if end is not None:
-            return "\n".join(lines[end + 1:])
-    return text
+    end = front_matter_end(lines)
+    return text if end is None else "\n".join(lines[end + 1:])

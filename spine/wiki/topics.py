@@ -323,6 +323,12 @@ class Topic:
     promoted_on: str | None
     listed: bool
 
+    @property
+    def promoted(self) -> bool:
+        """Whether the topic is promoted: "topic" or "dormant", not "candidate" (then
+        `promoted_on` is its date)."""
+        return self.status != "candidate"
+
 
 @dataclass(frozen=True)
 class TopicModel:
@@ -411,7 +417,7 @@ def _same_path(topics: Iterable[Topic]) -> tuple[tuple[str, tuple[str, ...], str
 def _merges(topics: Iterable[Topic], rules: Rules) -> tuple[tuple[str, str, int, float], ...]:
     """The merge suggestions among promoted and dormant topics, neither an ancestor of the other,
     as (a, b, shared, ratio) with a < b; the highest ratio first, then by ids."""
-    promoted = sorted((topic for topic in topics if topic.status != "candidate"),
+    promoted = sorted((topic for topic in topics if topic.promoted),
                       key=lambda topic: topic.id)
     chats = {topic.id: set(topic.chats) for topic in promoted}
     found = []

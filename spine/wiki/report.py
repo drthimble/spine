@@ -6,12 +6,13 @@ and a run without changes makes no commit. Nothing here writes a file."""
 from __future__ import annotations
 
 import posixpath
-import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
 from urllib.parse import quote
 
+from spine.wiki.chatfile import one_line
+from spine.wiki.pagefile import escape
 from spine.wiki.topics import ChatRecord, Rules, Topic, TopicModel
 
 if TYPE_CHECKING:
@@ -30,7 +31,7 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
     repo root: a generated page by its title and description, an own page by its id; any other
     topic is plain text. `chats` are the chats `model` was built from."""
     topics = sorted(model.topics.values(), key=lambda topic: topic.id)
-    promoted = [topic for topic in topics if topic.status != "candidate"]
+    promoted = [topic for topic in topics if topic.promoted]
     several = [topic for topic in topics
                if topic.status == "candidate" and len(topic.chats) >= _SEVERAL]
     single = [topic for topic in topics if topic.status == "candidate" and len(topic.chats) == 1]
@@ -91,7 +92,7 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
     topics = sorted(model.topics.values(), key=lambda topic: topic.id)
     promoted = [(topic.promoted_on, topic.id,
                  f"- {topic.promoted_on} **{topic.id}** ({len(topic.chats)} chats)")
-                for topic in topics if topic.promoted_on is not None]
+                for topic in topics if topic.promoted]
     # `how` serves only to leave out the labels of topics.toml: "listed" holds on every run
     # until the user edits that file, while "path" turns into "mapping" on the next run.
     by_path = [(assignment.first_seen, label,
@@ -114,7 +115,7 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
             # build_model: dormant once more than dormant_days days lie after the last chat.
             since = _after(topic.last, rules.dormant_days + 1)
             dormant.append((since, topic.id, f"- {since} **{topic.id}** (last chat {topic.last})"))
-    files = [f"- {path}: {_one_line(reason)}" + _web_link("✎", edit_url, path)
+    files = [f"- {path}: {one_line(reason)}" + _web_link("✎", edit_url, path)
              for path, reason in sorted(unreadable)]
     statuses = sorted(pages.values(), key=lambda status: status.topic)
     written = [(s.regenerated, s.topic, f"- {s.regenerated} **{s.topic}** ({s.reason})"
@@ -129,7 +130,7 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
                              key=lambda s: -s.tokens)]
     behind = [f"- **{s.topic}**: {s.behind} chats not yet on the page"
               for s in sorted((s for s in statuses if s.behind), key=lambda s: -s.behind)]
-    found = [f"- {_one_line(problem)}" for problem in sorted(problems)]
+    found = [f"- {one_line(problem)}" for problem in sorted(problems)]
     limit = rules.review_limit
     return "\n".join([
         f"# Review\n\nLatest chat {_latest(chats)}. "
@@ -161,10 +162,10 @@ def _page_line(topic: Topic, status: PageStatus | None, depth: int) -> str:
     if status is not None and status.linkable:
         href = quote(status.path)
         if status.own:
-            return f"{indent}- [{_escape(topic.id)}]({href})"
-        head = f"[{_escape(status.title)}]({href})"
+            return f"{indent}- [{escape(topic.id)}]({href})"
+        head = f"[{escape(status.title)}]({href})"
         if status.description.strip():
-            head += f" — {_escape(status.description)}"
+            head += f" — {escape(status.description)}"
     else:
         head = topic.id
     dormant = " · dormant" if topic.status == "dormant" else ""
@@ -179,14 +180,8 @@ def _web_link(text: str, url_of: Callable[[str], str] | None, path: str) -> str:
 
 def _chat_text(chat: ChatRecord) -> str:
     """The text of a link to a chat file: the date and the title (if any)."""
-    title = _escape(chat.title)
+    title = escape(chat.title)
     return f"{chat.chat_date[:10]} {title}" if title else chat.chat_date[:10]
-
-
-def _escape(s: str) -> str:
-    """`s` on one line with `\\ [ ] < >` and the backtick escaped (CommonMark takes a backslash
-    before ASCII punctuation as a literal), so it becomes no link, raw HTML or code span."""
-    return re.sub(r"([\\\[\]<>`])", r"\\\1", _one_line(s))
 
 
 def _by_path(label: str, topic: str) -> bool:
@@ -215,8 +210,3 @@ def _section(name: str, lines: list[str], limit: int | None) -> str:
     if len(shown) < len(lines):
         shown = [*shown, f"- … and {len(lines) - len(shown)} more"]
     return f"## {name} ({len(lines)})\n\n" + ("\n".join(shown) or "- none") + "\n"
-
-
-def _one_line(s: str) -> str:
-    """`s` with every whitespace run, newlines included, made one space."""
-    return " ".join(s.split())
