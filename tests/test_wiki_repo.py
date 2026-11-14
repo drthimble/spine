@@ -7,6 +7,7 @@ import stat
 import pytest
 
 from spine.sink.wiki import WikiSink
+from spine.wiki import repo as repo_module
 from spine.wiki.repo import WIKI_PATHS, WikiRepoError, check_repo, commit_all, write_file
 from tests.wiki_helpers import commits, committed_files, git, init_repo
 
@@ -217,6 +218,65 @@ def test_commit_all_commits_only_chat_files_below_chats(tmp_path):
     assert committed_files(repo) == ["chats/2026/a.md", "chats/b.md"]
     assert git(repo, "status", "--porcelain", "-uall").stdout.splitlines() == [
         "?? chats/2026/.DS_Store", "?? chats/2026/.a.md.swp", "?? chats/notes.txt"]
+
+
+def test_present_agrees_with_git_for_every_wiki_path(tmp_path):
+    """Review Focus 2: _matches assigns a file to a wiki path exactly when a `git ls-files` of
+    that path alone lists it, so one `git ls-files` over all WIKI_PATHS, matched in Python,
+    finds the paths a `git ls-files` per path would."""
+    repo = init_repo(tmp_path / "w")
+    git(repo, "config", "core.excludesFile", str(tmp_path / "no-global-ignores"))
+    for path in ("chats/a.md", "chats/2026/b.md", "chats/x/y/c.md", "chats/2026/.DS_Store",
+                 "chats/2026/.b.md.123.tmp", "chats/2026/b.md.tmp", "chats/2026/ä.md",
+                 "chats/2026/ign.md", "pages/ai/p.md", "pages/top.md", "_meta/pages/ai/p.json",
+                 "_meta/pages/p.json.tmp", "_meta/topics.toml", "_meta/mapping.toml",
+                 "_meta/review.md", "notes/n.md", "README.md", "README.md.d/x.md", "SCHEMA.md",
+                 "wiki-schema.toml", "x.md", "chats.md"):
+        _write(repo, path)
+    _write(repo, ".gitignore", "chats/2026/ign.md\n")
+    git(repo, "add", "chats/2026/b.md", "README.md")
+    git(repo, "commit", "-q", "-m", "first")
+    (repo / "chats/2026/b.md").unlink()                    # tracked, deleted by hand
+
+    def ls_files(*specs):
+        out = git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
+                  *specs).stdout
+        return {path for path in out.split("\0") if path}
+
+    # Every file git knows here, not only those of the wiki paths: the decoys (README.md.d/x.md,
+    # chats.md, the temp files) reach _matches too.
+    files = ls_files()
+    by_git = {spec: ls_files(spec) for spec in WIKI_PATHS}
+    for spec in WIKI_PATHS:
+        assert {path for path in files if repo_module._matches(spec, path)} == by_git[spec], spec
+    assert repo_module._present(repo) == [spec for spec in WIKI_PATHS if by_git[spec]]
+    # No page and no page data left: the two page globs match nothing and are not present.
+    shutil.rmtree(repo / "pages")
+    shutil.rmtree(repo / "_meta" / "pages")
+    page_globs = (":(glob)pages/**/*.md", ":(glob)_meta/pages/**/*.json")
+    assert repo_module._present(repo) == [spec for spec in WIKI_PATHS if spec not in page_globs]
+
+
+def test_matches_refuses_other_pathspec_magic():
+    # Taken as a literal name, `:(icase)readme.md` would match no file: the path would silently
+    # never be committed.
+    with pytest.raises(ValueError, match=r"pathspec magic other than :\(glob\)"):
+        repo_module._matches(":(icase)readme.md", "README.md")
+
+
+def test_commit_all_lists_the_wiki_paths_once(tmp_path, monkeypatch):
+    repo = init_repo(tmp_path / "wiki")
+    seen = []
+    real = repo_module._run
+
+    def run(repo, *args, **kw):
+        seen.append(args[0])                               # the git subcommand
+        return real(repo, *args, **kw)
+
+    monkeypatch.setattr(repo_module, "_run", run)
+    _write(repo, "chats/2026/x.md")
+    assert commit_all(repo, "m") is True
+    assert seen.count("ls-files") == 1
 
 
 def test_commit_all_reports_a_failing_git(tmp_path):

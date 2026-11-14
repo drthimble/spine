@@ -5,7 +5,9 @@ without the variables that would point it at another repo or change how it reads
 `-C <repo>` really means that repo and WIKI_PATHS mean what they say."""
 from __future__ import annotations
 
+import functools
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -86,11 +88,11 @@ def commit_all(repo: Path, message: str, *, extra_env: dict[str, str] | None = N
     commit with `message`; False, without a commit, when nothing changed. Every git command names
     these pathspecs, so whatever else the user staged (topics.toml) stays staged and out of the
     commit. A pathspec is present when the index tracks a file it matches (so files deleted by
-    hand are committed too) or the working tree has an untracked, not ignored one; one without
-    (an empty folder, chats/ with only ignored files) is left out, since `git commit -- <it>`
-    would fail. `extra_env` goes to every git command (see _run). Raises WikiRepoError when git
-    fails."""
-    paths = [path for path in WIKI_PATHS if _present(repo, path, extra_env)]
+    hand are committed too) or the working tree has an untracked, not ignored one, as one
+    `git ls-files` over all of them finds; one without (an empty folder, chats/ with only ignored
+    files) is left out, since `git commit -- <it>` would fail. `extra_env` goes to every git
+    command (see _run). Raises WikiRepoError when git fails."""
+    paths = _present(repo, extra_env)
     if not paths:
         # `git add -A --` without a path would stage the whole work tree.
         return False
@@ -104,11 +106,36 @@ def commit_all(repo: Path, message: str, *, extra_env: dict[str, str] | None = N
     return True
 
 
-def _present(repo, pathspec: str, extra_env: dict[str, str] | None = None) -> bool:
-    """Whether `pathspec` matches a file the index of `repo` tracks or an untracked one that git
-    does not ignore."""
-    return bool(_git(repo, "ls-files", "--cached", "--others", "--exclude-standard", "--",
-                     pathspec, extra_env=extra_env).stdout.strip())
+def _present(repo, extra_env: dict[str, str] | None = None) -> list[str]:
+    """The WIKI_PATHS, in their order, that match a file the index of `repo` tracks or an
+    untracked one that git does not ignore: one `git ls-files` over all of them (`-z`: names
+    unquoted, umlauts included), each listed file matched to the paths by _matches."""
+    listed = _git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
+                  *WIKI_PATHS, extra_env=extra_env).stdout.split("\0")
+    files = [file for file in listed if file]
+    return [spec for spec in WIKI_PATHS if any(_matches(spec, file) for file in files)]
+
+
+def _matches(pathspec: str, path: str) -> bool:
+    """Whether `path` (relative to the repo, as `git ls-files` names it) belongs to `pathspec`
+    as git decides it: a literal pathspec matches itself and everything below it; a `:(glob)`
+    one the whole path, `**/` standing for zero or more folders and `*` for any characters but
+    `/`, everything else literal. Raises ValueError on any other magic (WIKI_PATHS uses none)."""
+    return _pathspec_regex(pathspec).fullmatch(path) is not None
+
+
+@functools.cache
+def _pathspec_regex(pathspec: str) -> re.Pattern[str]:
+    """The regex of _matches for `pathspec`, made once per pathspec."""
+    if pathspec.startswith(":(glob)"):
+        # re.split keeps the wildcards as parts of their own; `**/` before `*`, so it wins.
+        parts = re.split(r"(\*\*/|\*)", pathspec.removeprefix(":(glob)"))
+        wildcards = {"**/": "(?:[^/]+/)*", "*": "[^/]*"}
+        return re.compile("".join(wildcards.get(part, re.escape(part)) for part in parts),
+                          re.DOTALL)
+    if pathspec.startswith(":"):
+        raise ValueError(f"pathspec magic other than :(glob) is not supported: {pathspec}")
+    return re.compile(re.escape(pathspec) + "(?:/.*)?", re.DOTALL)
 
 
 def _umask() -> int:
