@@ -96,8 +96,10 @@ strict abort. `--strict` stops at the first rejection instead and prints
 `[[knowledge]]` entry (or of `spine ingest <path>`) and `<file>` the rejected file or folder;
 `--error-log` gets nothing from a strict abort. In a directory scan, a file the normalizer does
 not recognize is skipped (`n_skipped`), not rejected. A database error while appending is not
-caught here: it propagates, and the CLI ends the command with `cannot use the database <db>:
-<error>` (rc 2).
+caught here: it propagates. One the command cannot use (a plain `DatabaseError` or
+`OperationalError`: locked, read-only, not a database, disk I/O) ends it with `cannot use the
+database <db>: <error>` (rc 2); a broken constraint (`IntegrityError`) is a bug and ends it with
+rc 1 and a traceback.
 
 **Forks emerge for free.** Within a file they come from `parent_key`: two turns with the same
 `parent_key` are two children of one parent — the ChatGPT and Claude-chat exports carry each
@@ -163,11 +165,12 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
    **first**. The cursor is kept per `(provider, namespace)`, not per `[[sink]]` name: the CLI
    passes the provider as `SinkRunner(provider=…)`.
 2. `read(from_offset)` → the new events → their **touched** `document_id`s, **unioned** with the
-   per-`(provider, namespace)` *pending list* (`cursor.pending_*`, the table `sink_failures`):
-   failed, deferred and approved-again chats, so they are looked at again. A chat on the delete
-   list is dropped here (and from the retry list) — it is never delivered, even while its events
-   still exist. Sources listed in `[[sink]].async_sources` are ordered **last** (a synchronous
-   upsert must not contend with another source's background extraction).
+   per-`(provider, namespace)` *pending list*, the **retry list** (`cursor.pending_*`, the table
+   `sink_failures`): failed, deferred and approved-again chats, so they are looked at again. A
+   chat on the delete list is dropped here (and from the retry list) — it is never delivered,
+   even while its events still exist. Sources listed in `[[sink]].async_sources` are ordered
+   **last** (a synchronous upsert must not contend with another source's background
+   extraction).
 3. For each conversation, read its events (`events_for_document`) **first**, then
    `SinkRunner.gate(document_id)` decides. It returns a `Verdict`: its `kind` (below), the `tags`
    a delivery carries and, for a deferred chat, `waiting` — the names of the preconditions not
@@ -431,7 +434,8 @@ Every `ingest`, `sync`, `run`, `enrich`, `delete` and `wiki` invocation (not `im
 with `--enrich`) writes one row into the `runs` table of the SSOT file (`runlog.py`, `RunLog`;
 mutable like the cursors, never in `events`): command, start, end, rc and a JSON `details`
 object with one key per stage that ran. Each stage records its whole summary (`ingest`, the
-`IngestSummary` of the TOTAL line; `enrich`, the `EnrichSummary`; their `rejected`/`failed` as
+`IngestSummary` of the TOTAL line, after a strict abort only of the `[[knowledge]]` entries
+before the aborted one; `enrich`, the `EnrichSummary`; their `rejected`/`failed` as
 `[path or document_id, reason]` pairs); under `sinks`, per `[[sink]]` name, a sink's entry is its
 `SyncSummary`, with `finish` what its finish hook returned (e.g. the wiki's counts, else null) —
 a sink that could not be resolved, or whose preconditions cannot be met, gets only

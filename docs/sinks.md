@@ -45,9 +45,10 @@ one of them has `approval = "manual"` it is a config error; two wikis on one rep
 error too). `sync`/`run` hit every sink by default, in the order of `spine.toml` but the home
 wiki first (see [Several wikis](wiki.md#several-wikis)); `--sink NAME` targets one. With more
 than one sink defined, the override flags (`--bank`, `--tags`, …) require `--sink NAME`, since
-they patch a single sink. `run` checks this choice of sinks before it reads anything in: an
-unknown `--sink`, such a flag without it, or `--provider` next to a `[[sink]]` (below) ends it
-there (`run: unknown --sink 'nope'; defined: main`, rc 2).
+they patch a single sink. `run` checks every error of this choice of sinks before it reads
+anything in: an unknown `--sink`, a `--sink` without any `[[sink]]`, an override flag without
+`--sink` among several sinks, or `--provider` next to a `[[sink]]` (below) ends it there
+(`run: unknown --sink 'nope'; defined: main`, rc 2).
 Every `[[sink]]` names its `provider`. When `spine.toml` is loaded, it checks which keys that
 provider takes (`[[sink]] 'main': not taken by provider 'hindsight': repo; valid: …`, rc 2) and
 that `base_url`, `bank` and `api_key` are non-empty strings. `--provider` is for a sync from flags

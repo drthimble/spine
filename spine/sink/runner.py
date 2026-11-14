@@ -128,9 +128,10 @@ class SinkRunner:
         from_offset = self.cursor.get(self.provider, ns)
         head = self.log.stats()["max_offset"]
         new_events = list(self.log.read(from_offset))
-        # Process documents touched by new events PLUS any previously-failed documents (retried
-        # in full until they succeed). Async sources go last so a synchronous upsert never has
-        # to contend with another source's background extraction (and risk a timeout).
+        # Process documents touched by new events PLUS those on the pending list (failed,
+        # deferred, approved again; looked at in full until delivered or dropped). Async sources
+        # go last so a synchronous upsert never has to contend with another source's background
+        # extraction (and risk a timeout).
         touched = {e.document_id for e in new_events} | self.cursor.pending_get(self.provider, ns)
         # A chat on the delete list is never delivered, not even while its events still exist
         # (a deletion that stopped before the purge). Drop it from the retry list as well. (One

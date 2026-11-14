@@ -133,8 +133,10 @@ def ingest_path(path, *, source: str, log: EventLog,
     `_iter_files` finds (the directory or, for a recursive `files_glob`, a folder below it that
     cannot be listed; a file in a folder that cannot be searched). In a directory scan a file the
     source does not recognize is skipped, not rejected. Events of a chat on the delete list are
-    dropped (`n_deleted`). A database error while appending is not caught here: it propagates,
-    and the CLI ends the command with `cannot use the database <db>: <error>` (rc 2)."""
+    dropped (`n_deleted`). A database error while appending is not caught here: it propagates.
+    One the command cannot use (a plain DatabaseError or OperationalError: locked, read-only,
+    not a database, disk I/O) ends it with `cannot use the database <db>: <error>` (rc 2); a
+    broken constraint (IntegrityError) is a bug: rc 1 and a traceback."""
     path = Path(path)
     normalizer = NORMALIZERS[source]
     summary = IngestSummary()
