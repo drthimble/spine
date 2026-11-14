@@ -247,6 +247,10 @@ Dateibaum ablesbar, und der Wächter-Test kann ganz `spine/` prüfen (Claudes Se
   belegt, nimmt die App einen freien und sagt es.
 - **Eine App je Instanz:** `app.json` im Instanz-Ordner hält PID und Port. Startet man die App
   erneut und läuft schon eine, öffnet der zweite Start nur den Browser auf die laufende und endet.
+  Ob dort wirklich die eigene App antwortet, prüft der Start mit einer Challenge: Er schickt
+  `/health` eine Zufallszahl, und nur wer das Geheimnis der Instanz kennt, kann den HMAC darüber
+  zurückgeben. Sonst bekäme ein fremder Server, der nach einem Absturz den alten Port belegt, die
+  Start-URL samt Geheimnis (Abschluss-Review von Stufe A, 2026-11-14).
 - Nach dem Start öffnet die App den Standardbrowser (`webbrowser`), außer mit `--no-browser`.
 - **Die App läuft, bis man sie beendet** (Nutzer: „doch dauerlaufen lassen“): über den Menüpunkt
   „Beenden“ oder mit der Abmeldung vom Rechner. Den Tab zu schließen beendet nichts; die
@@ -381,6 +385,18 @@ Eine lokale Web-App ist für fremde Webseiten im selben Browser erreichbar. Dage
   leitet ohne Geheimnis in der Adresszeile weiter. Jede Anfrage ohne gültiges Cookie bekommt eine
   Seite „Bitte über die Verknüpfung öffnen“. Lesezeichen funktionieren, solange das Cookie lebt,
   auch nach einem Neustart der App (Claudes Setzung).
+- **Grenze des Cookies:** Browser schicken Cookies für `127.0.0.1` an jeden Port. Jeder andere
+  lokale Server, den der Nutzer im Browser öffnet, bekommt das Cookie also mit. In Stufe A ist sein
+  Wert das Geheimnis selbst; es zu löschen (bei beendeter App) erneuert es. **Entschieden für
+  Stufe B** (Claudes Setzung): Das Cookie bekommt einen Wert je Start der App. Ein abgeflossener
+  Wert gilt dann nur bis zum nächsten Beenden, und das Geheimnis steht in keinem Cookie-Header
+  mehr. Lesezeichen funktionieren trotzdem weiter, weil jeder Start über die Verknüpfung die
+  Start-URL ohnehin öffnet; nur ein Lesezeichen nach einem Autostart mit `--no-browser` landet auf
+  der gesperrten Seite.
+- **Kein Einbetten:** Jede Antwort trägt `X-Frame-Options: DENY` und
+  `Content-Security-Policy: frame-ancestors 'none'`. Eine Seite auf einem anderen lokalen Port gilt
+  dem Browser als dieselbe Site und könnte die App sonst in einem Rahmen zeigen und Klicks darauf
+  umlenken (Abschluss-Review von Stufe A).
 - Templates escapen automatisch (Jinja2-Autoescape); Chat-Inhalte und Markdown aus den Wikis werden
   ohne rohes HTML gerendert.
 
@@ -430,12 +446,20 @@ Klein und je für sich begründet; keine davon macht den Kern von der App abhän
    bekommen `core.autocrlf = false` gesetzt (durch `wiki init`, bei vorhandenen Repos durch den
    Nutzer), damit git die Zeilenenden der Markdown-Dateien nicht ändert (Fingerprints, Diffs).
 8. **Wächter-Test** für stdlib-only (§5.1).
+9. **Schreibgeschützter Zugriff** (in Stufe A dazugekommen): `connect(..., readonly=True)` und
+   `EventLog`/`RunLog(readonly=True)` öffnen die SSOT als `file:…?mode=ro`, ohne PRAGMA, DDL oder
+   mkdir. Die App liest nur so. Sonst hätte schon ihr Lesen eine leere Datei zur Datenbank
+   gemacht, einer alten Kopie die Tabelle `runs` angelegt oder den Journal-Modus umgestellt, und
+   während eines Laufs hätte sie um die Schreibsperre konkurriert.
+10. **Build-Backend** (in Stufe A dazugekommen): `pyproject.toml` nennt `setuptools.build_meta`.
+    Ohne `[build-system]` behandelt uv das Projekt als virtuell und installiert keinen
+    Einstiegspunkt.
 
 ## 7. Stufen (Vorschlag)
 
 | Stufe | Inhalt | Vorzeigbar als |
 |---|---|---|
-| A: Gerüst | Kern-Änderungen 1, 2, 8; `spine_app` mit Instanz-Ordner, Launcher (Port, `app.json`, Browser, Beenden), Sicherheit (§5.11), Übersicht nur lesend mit echten Daten über `--config` | Demo auf dem Rechner des Nutzers |
+| A: Gerüst | Kern-Änderungen 1, 2, 8; `spine_app` mit Instanz-Ordner, Launcher (Port, `app.json`, Browser, Beenden), Sicherheit (§5.11), Übersicht nur lesend mit echten Daten über `--config` | Demo auf dem Rechner des Nutzers. **Fertig am 2026-11-14** (bis 1f081d2). Gegen eine Kopie einer echten V2-Instanz geprüft: 734 Chats wie `spine docs`, 75 Themen wie `_meta/pages`, letzter Lauf richtig; Doppelstart übergibt, „Beenden“ nur mit eigenem Ursprung, kein Geheimnis im Log |
 | B: Einrichtung und Laufen | Einstellungen (Quellen mit Upload, Sprachmodell, Bereiche, eigene Wiki mit Forgejo, Hindsight), `spine check`, `spine wiki init`, `run --limit`, Speichern über tomlkit mit Prüfung durch den Kern, „Jetzt aktualisieren“ in Portionen mit Live-Ausgabe, Startlogik | Ein neuer Nutzer richtet in 15 Minuten ein; **„was zum Anfassen“** |
 | GitLab | Forge-Adapter für GitLab (eigener Plan, nach dem Vorführen; Nutzer: „sollte nicht so lange dauern“). Voraussetzung der Ziellinie: Andere erreichen das private Forgejo des Nutzers nicht | Wiki eines anderen Nutzers auf GitLab |
 | C: Installieren | Zip-Bau, `install.sh`, `install.ps1`/`install.cmd`, Verknüpfungen, Update, Deinstallieren; Windows-Test des Kerns (Änderung 7) | **Ziellinie:** Ein neuer Nutzer installiert selbst |
@@ -481,7 +505,10 @@ Stufe B. Jede Stufe bekommt einen eigenen Umsetzungsplan.
   vorerst; „Beenden“ während eines Laufs fragt nach (§5.3, §5.6).
 - Wikis in der App nur mit Forge (Nutzer); das leere Repo legt der Nutzer in der Forge an,
   `wiki init` klont es (§5.5, §6).
-- Host- und Origin-Prüfung plus ein Geheimnis der Instanz als Cookie über eine Start-URL (§5.11).
+- Host- und Origin-Prüfung plus ein Geheimnis der Instanz als Cookie über eine Start-URL (§5.11);
+  ab Stufe B ein Cookie-Wert je Start; kein Einbetten; Challenge bei `/health` (§5.6).
+- Schreibgeschützter Zugriff auf die SSOT im Kern, Build-Backend in `pyproject.toml` (§6, 9 und
+  10).
 - „Jetzt aktualisieren“ ist `run --enrich`, sobald `[enrich]` konfiguriert ist (§5.3).
 - `spine check`, `spine wiki init` und `run --limit` als Änderungen am Kern (§6).
 - Portionen laufen automatisch hintereinander, bis `n_left = 0`; Abbruch bei einer Portion ohne
