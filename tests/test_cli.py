@@ -150,6 +150,26 @@ def test_export_to_a_symlink_loop_is_one_line(tmp_path, capsys):
     assert line.startswith(f"export failed: cannot write {loop}: [Errno {errno.ELOOP}] ")
     assert loop.is_symlink() and list(tmp_path.glob("*.tmp")) == []
 
+def test_export_whose_mode_cannot_be_set_is_one_line(tmp_path, monkeypatch, capsys):
+    """Only a file system without modes may refuse the dump its mode; any other error of
+    chmod (here an I/O error) fails the export like any write error: rc 2, one line, no dump
+    and no temp file."""
+    from spine import export
+
+    db = tmp_path / "db"
+    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    out = tmp_path / "out.jsonl"
+
+    def fchmod(fd, mode):
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(export.os, "fchmod", fchmod)
+    capsys.readouterr()
+    assert main(["export", str(out), "--db", str(db)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        f"export failed: cannot write {out}: [Errno {errno.EIO}] Input/output error"]
+    assert not out.exists() and list(tmp_path.glob("*.tmp")) == []
+
 @pytest.mark.parametrize("through_a_link", [False, True])
 def test_export_onto_the_database_itself_is_refused(tmp_path, capsys, through_a_link):
     """The dump would replace the SSOT it is a backup of: refused before anything is opened or

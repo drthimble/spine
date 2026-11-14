@@ -24,6 +24,9 @@ from spine.wiki.repo import _umask
 # then the events ordered by offset. Event lines carry no `kind` key, so they are identical to V1
 # dump lines and a V1 dump imports as a dump with an empty delete list.
 _KIND_DELETED = "deleted"
+# What chmod raises on a file system that keeps no Unix modes (a vfat USB stick): there is no
+# mode to give the dump, so it is written without one.
+_NO_MODES = frozenset({errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP})
 
 
 def export_jsonl(log: EventLog, out_path: str | Path) -> tuple[int, int]:
@@ -33,7 +36,9 @@ def export_jsonl(log: EventLog, out_path: str | Path) -> tuple[int, int]:
     replaces (the link stays). The dump goes into a temp file next to the output file, which
     replaces it only once the whole dump is written; an earlier dump keeps its mode, a first
     one gets the mode the umask gives a new file, and the temp file has that mode before
-    anything is written into it. So an export that fails leaves no partial dump, an earlier
+    anything is written into it (on a file system that keeps no modes, which refuses chmod
+    with EPERM, ENOTSUP or EOPNOTSUPP, the dump is written without one; any other error of
+    chmod fails the export). So an export that fails leaves no partial dump, an earlier
     dump as it was, and no temp file. A folder as `out_path` fails before anything is written.
     Every failure raises OSError `cannot write <out_path>: <OSError>`. (That `out_path` is not
     the database itself is the CLI's check.)
@@ -54,7 +59,11 @@ def export_jsonl(log: EventLog, out_path: str | Path) -> tuple[int, int]:
         fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
         temp = Path(name)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            os.fchmod(fd, mode)                 # before a byte of the private (0600) file
+            try:
+                os.fchmod(fd, mode)             # before a byte of the private (0600) file
+            except OSError as exc:
+                if exc.errno not in _NO_MODES:
+                    raise
             counts = _write_dump(log, fh)
         os.replace(temp, target)
     except OSError as exc:

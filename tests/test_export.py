@@ -1,4 +1,5 @@
 # tests/test_export.py
+import errno
 import json
 import os
 import stat
@@ -118,6 +119,29 @@ def test_a_first_dump_gets_the_mode_of_the_umask(tmp_path, monkeypatch, umask_02
     log.close()
     assert modes == [0o644]
     assert stat.S_IMODE(out.stat().st_mode) == 0o644
+
+
+@pytest.mark.parametrize("earlier", [False, True])
+@pytest.mark.parametrize("refused", [errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP])
+def test_export_to_a_file_system_without_modes(tmp_path, monkeypatch, close_after, earlier,
+                                               refused):
+    """A file system that keeps no Unix modes (a vfat USB stick) refuses chmod: there is no
+    mode to keep, so the dump is written anyway, a first one as an earlier one."""
+    from spine import export
+
+    log = close_after(EventLog(tmp_path / "db"))
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
+    out = tmp_path / "out.jsonl"
+    if earlier:
+        out.write_text("old\n", encoding="utf-8")
+
+    def fchmod(fd, mode):
+        raise PermissionError(refused, os.strerror(refused))
+
+    monkeypatch.setattr(export.os, "fchmod", fchmod)
+    assert export_jsonl(log, out) == (4, 0)
+    assert len(out.read_text(encoding="utf-8").splitlines()) == 4
+    assert [path.name for path in tmp_path.glob("*.tmp")] == []
 
 
 def test_export_writes_through_a_symlink(tmp_path):
