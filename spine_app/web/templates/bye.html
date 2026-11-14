@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Beendet{% endblock %}
+{# The server stops right after this page, so a stylesheet asked for afterwards may not come:
+   the few rules this page needs are inline. #}
+{% block style %}<style>
+body{margin:0;background:#fff;color:#1d1d1f;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Helvetica Neue",Helvetica,Arial,sans-serif}
+.notice{max-width:560px;margin:14vh auto 0;padding:0 24px}
+.notice h2{font-size:26px;letter-spacing:-.022em;margin:0 0 8px;font-weight:600}
+.notice p{color:#6e6e73;margin:0}
+</style>{% endblock %}
+{% block page %}
+<main class="notice">
+  <h2>Die App ist beendet.</h2>
+  <p>Du kannst den Tab schließen.</p>
+</main>
+{% endblock %}

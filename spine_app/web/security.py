@@ -1,0 +1,68 @@
+"""The guards of a web app on 127.0.0.1 (spec §5.11). Any web page in the same browser can send
+requests to it, and on a machine with several users anyone can reach 127.0.0.1. So every request
+must name the app's own host (against DNS rebinding), every changing request must come from the
+app's own pages (against forms of foreign pages), and every request but the start, the health
+check and the static files must carry the instance's cookie, which only the start URL with the
+app's secret sets (against other users and forged requests outside a browser)."""
+from __future__ import annotations
+
+import hmac
+
+import flask
+
+from spine_app.instance import Instance
+
+SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})            # they never change anything
+OPEN_ENDPOINTS = frozenset({"routes.start", "routes.health", "static"})
+
+
+def cookie_name(instance: Instance) -> str:
+    """The name of the instance's cookie. A browser keeps cookies apart by host, not by port, so
+    two instances on 127.0.0.1 need two names to neither overwrite nor accept each other's."""
+    return f"spine_app_{instance.instance_id}"
+
+
+def allowed_hosts(port: int) -> frozenset[str]:
+    """The Host values the app answers to on `port`."""
+    return frozenset({f"127.0.0.1:{port}", f"localhost:{port}"})
+
+
+def matches(value: str | None, secret: str) -> bool:
+    """Whether `value` is `secret`, compared in constant time. Compared as bytes, since
+    hmac.compare_digest refuses a str that is not ASCII, and such a value must be refused, not
+    fail."""
+    return value is not None and hmac.compare_digest(value.encode("utf-8", "replace"),
+                                                     secret.encode("utf-8"))
+
+
+def install_guard(app: flask.Flask, *, secret: str, cookie: str) -> None:
+    """Check every request of `app` before its view, in this order:
+
+    1. Its Host is one of allowed_hosts(app.config["PORT"]), else 403. The port is read per
+       request: a server started on port 0 learns its port only after the app exists and then
+       sets app.config["PORT"].
+    2. A method other than GET, HEAD and OPTIONS comes from the app's own pages, else 403: its
+       Origin is the app's origin, or, without an Origin, its Referer lies below it.
+    3. Outside the start, the health check and the static files the cookie `cookie` holds
+       `secret`, else 401 with the page that asks to open the app through its shortcut.
+    """
+    def guard() -> tuple[str, int] | None:
+        request = flask.request
+        if request.host not in allowed_hosts(app.config["PORT"]):
+            flask.abort(403)
+        if request.method not in SAFE_METHODS and not _from_own_page(request):
+            flask.abort(403)
+        if (request.endpoint not in OPEN_ENDPOINTS
+                and not matches(request.cookies.get(cookie), secret)):
+            return flask.render_template("locked.html"), 401
+        return None
+
+    app.before_request(guard)
+
+
+def _from_own_page(request: flask.Request) -> bool:
+    own = f"http://{request.host}"
+    origin = request.headers.get("Origin")
+    if origin is not None:
+        return origin == own
+    return request.headers.get("Referer", "").startswith(own + "/")

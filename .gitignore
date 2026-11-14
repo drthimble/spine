@@ -24,8 +24,9 @@ spine.toml
 /logs/
 /app.json
 
-# Virtual environment (e.g. from uv run --extra app).
+# Virtual environment and lock file of uv run --extra app (the app ships as a wheel; no lock).
 .venv/
+uv.lock
 
 # Brainstorming companion: local mockup server state (finished mockups live in docs/)
 .superpowers/

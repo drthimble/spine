@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}Übersicht{% endblock %}
+{% block main %}
+<div class="top">
+  <div><div class="eyebrow">{{ day|german_date }}</div><h2>Übersicht</h2></div>
+</div>
+{% if ov.config_error %}
+<div class="note warn">
+  <div class="t">Die spine.toml lässt sich nicht verwenden</div>
+  <p>{{ ov.config_error }}</p>
+  <p>Datei: <code>{{ config_path }}</code></p>
+</div>
+{% else %}
+{% if ov.db_missing %}
+<div class="note">
+  <div class="t">Noch keine Daten eingelesen</div>
+  <p>Bis die App das selbst kann, liest dieser Befehl die Quellen ein und gibt sie an die Ziele weiter:</p>
+  <p><code>{{ run_command }}</code></p>
+</div>
+{% elif ov.db_error %}
+<div class="note warn">
+  <div class="t">Die Datenbank lässt sich nicht lesen</div>
+  <p>{{ ov.db_error }}</p>
+  <p>Datei: <code>{{ ov.db_path }}</code></p>
+</div>
+{% endif %}
+{% set states = {"unfinished": "läuft oder abgebrochen", "ok": "ohne Fehler", "issues": "mit Meldungen"} %}
+{% set run = ov.last_run %}
+<div class="stats">
+  <div class="stat">
+    <div class="k">Chats</div>
+    {% if ov.db_error %}
+    <div class="v">–</div>
+    {% else %}
+    <div class="v">{{ ov.chats_total }}</div>
+    <div class="s">+{{ ov.chats_this_week }} diese Woche</div>
+    {% endif %}
+  </div>
+  <div class="stat">
+    <div class="k">Themen mit Seite</div>
+    <div class="v">{{ "–" if ov.topics is none else ov.topics }}</div>
+  </div>
+  <div class="stat">
+    <div class="k">Letzter Lauf</div>
+    {% if run %}
+    <div class="v">{{ run.command }}</div>
+    <div class="s">{{ run.started_at|german_time }}</div>
+    <div class="s">{{ states[run.state] }}{% if run.n_warnings %} · {{ run.n_warnings }} {{ "Warnung" if run.n_warnings == 1 else "Warnungen" }}{% endif %}</div>
+    {% if run.error %}<div class="s err">{{ run.error }}</div>{% endif %}
+    {% else %}
+    <div class="v">–</div>
+    {% if not ov.db_error %}<div class="s">noch keiner</div>{% endif %}
+    {% endif %}
+  </div>
+</div>
+<div class="cols">
+  <div class="card">
+    <div class="card-h"><h3>Quellen</h3></div>
+    {% for source in ov.sources %}
+    <div class="row"><div class="grow"><div class="t">{{ source.format }}{% if not source.exists %}<span class="chip red">fehlt</span>{% endif %}</div><div class="d" title="{{ source.resolved }}">{{ source.path }}</div></div></div>
+    {% else %}
+    <div class="row"><div class="d">Keine eingetragen</div></div>
+    {% endfor %}
+  </div>
+  <div class="card">
+    <div class="card-h"><h3>Ziele</h3></div>
+    {% for sink in ov.sinks %}
+    <div class="row"><div class="grow"><div class="t">{{ sink.name }}<span class="chip">{{ sink.provider }}</span></div><div class="d" title="{{ sink.target }}">{{ sink.target }}</div></div></div>
+    {% else %}
+    <div class="row"><div class="d">Keine eingetragen</div></div>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}
