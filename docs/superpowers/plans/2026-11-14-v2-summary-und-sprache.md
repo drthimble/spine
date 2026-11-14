@@ -46,7 +46,11 @@ Nutzers. Basis: `python3 -m pytest -q` → 1340 passed.
 ## Weitere Festlegungen (von Claude; beim Lesen prüfen)
 
 - **Was ein Summary-Dokument ist:**
-  - `document_id`: die Chat-ID.
+  - `document_id`: die Chat-ID mit Anhang `#summary` (Konstante `SUMMARY_SUFFIX = "#summary"` in
+    `spine/sink/hindsight.py`). Das hat der Nutzer bei der Durchsicht des Plans gewünscht: Es ist
+    übersichtlicher, und Transkript und Zusammenfassung kommen sich in keiner Bank in die Quere.
+    Der Anhang folgt dem Muster der Zweig-IDs (`<chat-id>#<16 hex>`); eine Regel (bis zum ersten
+    `#`) führt beide auf die Chat-ID zurück.
   - `content`: der Rumpf der Chat-Datei der eigenen Wiki, also alles nach dem schließenden
     `---`. Normalisiert: CRLF wird LF, vorn und hinten getrimmt, genau ein `\n` am Ende. Das Front
     Matter bleibt draußen: `chat_id`, Fingerprint und Labels wären für die Extraktion nur Rauschen
@@ -65,10 +69,11 @@ Nutzers. Basis: `python3 -m pytest -q` → 1340 passed.
   Hat die eigene Wiki einen `tags`-Filter, braucht der Summary-Sink einen innerhalb davon, sonst
   wartete ein Chat ewig. Die Fehlermeldungen sagen dort „this sink“ statt „this wiki“.
 - **Der Summary-Sink braucht eine Bank für sich allein** (Konfigurationsfehler, wie bei
-  `approval = "manual"`). Grund: Das Dokument des Hauptzweigs hat als ID die Chat-ID
-  (`spine/branches.py`). Ein Chat-Sink auf derselben Bank und der Abgleich würden sich also
-  gegenseitig das Transkript und die Zusammenfassung überschreiben, mit voller Extraktion bei
-  jedem Lauf.
+  `approval = "manual"`). Grund: Cursor und Wiederholliste hängen an Provider und Bank. Ein
+  zweiter Sink auf derselben Bank fände nichts mehr zu tun, und der Abgleich bekäme Chats, die
+  sein eigener Cursor nie gesehen hat. Eine Misch-Bank (Transkripte und Zusammenfassungen in einer
+  Bank) wäre dank `#summary` später möglich; sie bräuchte dann einen eigenen Namensraum des
+  Summary-Sinks für den Cursor und eine gelockerte Regel. Geplant ist sie nicht (Nutzer).
 - **`async_sources` mit `content = "summary"` ist ein Konfigurationsfehler.** Eine
   Zusammenfassung ist klein und geht synchron hinaus. Das hat einen Grund: Ein asynchron gesendetes
   Dokument zeigt in der Auflistung des nächsten Laufs noch den alten Hash, solange Hindsight
@@ -89,10 +94,12 @@ Nutzers. Basis: `python3 -m pytest -q` → 1340 passed.
 - **Abgleich (`synced`):**
   - **Ort:** im Runner (`SinkRunner._sync_delivered`), nach der Zustellschleife und dem Cursor,
     vor `finish`. Er läuft nur für Sinks mit `delivered` (nur `HindsightSummarySink`).
-  - **Was geprüft wird:** jede Dokument-ID der Bank, die
+  - **Was geprüft wird:** `delivered()` liefert nur die Summary-Dokumente der Bank (ID endet auf
+    `#summary`), als `{Chat-ID: content_hash}`; alle anderen Dokumente bleiben außen vor. Geprüft
+    wird jeder Chat davon, der
     - in diesem Lauf nicht schon behandelt wurde,
     - in dieser SSOT Events hat (Dokumente anderer Nutzer in einer geteilten Bank fallen so heraus),
-    - und deren `gate` „deliver“ sagt (aktuell, im Filter, freigegeben).
+    - und dessen `gate` „deliver“ sagt (aktuell, im Filter, freigegeben).
   - **Wann neu gesendet wird:** Der Runner rendert den Chat und sendet neu, wenn
     `sink.outdated(item, content_hash)` gilt.
   - **Wie `outdated` vergleicht:** zuerst SHA-256 von `item.content` mit `content_hash`. Bei
@@ -110,10 +117,10 @@ Nutzers. Basis: `python3 -m pytest -q` → 1340 passed.
     nur, wenn weder zugestellt (`n_items`) noch neu gesendet (`n_synced`) wurde.
   - **Freigabe:** Wie bei anderen Wikis gilt eine Korrektur ohne neue Freigabe. Ein Chat, der
     gewachsen und noch nicht wieder freigegeben ist, ist nicht „deliver“ und wird nicht abgeglichen.
-- **`content` einer Bank wechseln:** Der nächste Abgleich ersetzt das Transkript des
-  Hauptzweigs jedes zugestellten Chats durch dessen Zusammenfassung; die Dokumente der anderen
-  Zweige bleiben. Die Doku sagt das in einem Satz und nennt den Weg: eine neue Bank (ihr Cursor
-  beginnt bei 0). Das ist Bedienungsdoku; einen Migrationshinweis gibt es nicht.
+- **`content` einer Bank wechseln:** Der Cursor der Bank steht hinter allen Chats. Die Bank
+  behält also ihre Transkripte und bekommt Zusammenfassungen nur für Chats, die sich danach
+  ändern. Die Doku sagt das in einem Satz und nennt den Weg: eine neue Bank (ihr Cursor beginnt
+  bei 0). Das ist Bedienungsdoku; einen Migrationshinweis gibt es nicht.
 - **`language` an einer Wiki mit `maintain_pages = false`** ist erlaubt. Sie gilt nur für die
   pflegende Instanz, genau wie `page_template`, `page_prompt` und `split_prompt`. Die Pflege lässt
   sich so weiterhin mit einem Schalter übergeben (Spec §6), ohne dass jede Instanz ihre
@@ -381,8 +388,11 @@ git commit -m "feat(config): content = \"chat\" | \"summary\" for a Hindsight si
     - `requires = frozenset({"summary"})`
     - `render_chat(self, document_id: str, events: list[Event], tags: tuple[str, ...] = ()) -> list[SinkDocument]`
     - `delete(self, document_ids: list[str]) -> None`
-    - `delivered(self) -> dict[str, str]`
+    - `delivered(self) -> dict[str, str]`: `{chat document_id: content_hash}` of the bank's
+      summary documents (ids ending in `SUMMARY_SUFFIX`, the suffix cut off); every other
+      document is left out
     - `outdated(self, doc: SinkDocument, content_hash: str) -> bool`
+  - `SUMMARY_SUFFIX = "#summary"` in `spine/sink/hindsight.py`
   - Task 4 uses `delivered` and `outdated`; Task 5 uses the attribute `home`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -429,7 +439,7 @@ def test_summary_context_names_the_author_and_the_title():
 def test_summary_render_chat_sends_the_home_files_body_once_per_chat(tmp_path):
     # a chat with two branches; the home wiki has its current chat file
     (doc,) = sink.render_chat("claude-chat:abc", events, ("garden",))
-    assert doc == SinkDocument("claude-chat:abc", chat_file_body(home_text),
+    assert doc == SinkDocument("claude-chat:abc#summary", chat_file_body(home_text),
                                summary_context(None, "the chat's title"),
                                max(e.ts for e in events), ("garden",))
 
@@ -442,12 +452,15 @@ def test_summary_render_chat_raises_while_the_home_wiki_lacks_the_current_file(t
 
 def test_summary_render_chat_of_no_events_is_empty(tmp_path): ...
 
-def test_summary_delete_removes_the_chat_document_once(monkeypatch):
-    # delete(["claude-chat:abc", "claude-chat:abc#0123456789abcdef"]) -> one DELETE …/documents/claude-chat%3Aabc
+def test_summary_delete_removes_the_chats_summary_document_once(monkeypatch):
+    # delete(["claude-chat:abc", "claude-chat:abc#0123456789abcdef"])
+    #   -> one DELETE …/documents/claude-chat%3Aabc%23summary (and none for the branch ids)
     ...
 
-def test_delivered_lists_every_document_with_its_hash_across_pages(monkeypatch):
-    # pages of 100 (limit/offset in the query); returns {id: content_hash}; a None hash maps to ""
+def test_delivered_lists_the_summary_documents_with_their_hash_across_pages(monkeypatch):
+    # pages of 100 (limit/offset in the query); the bank holds "x:1#summary", "x:1" (a
+    # transcript) and "x:1#0123456789abcdef": returns {"x:1": <hash of x:1#summary>} only;
+    # a None hash maps to ""
     ...
 
 def test_delivered_stops_on_an_empty_page_when_total_is_stale(monkeypatch): ...
@@ -489,15 +502,16 @@ def test_builder_builds_the_summary_sink_for_content_summary():
 `tests/test_cli_wiki.py` (with the fake bank, and a home wiki written by a real `spine sync` of the wiki sink, as the several-wikis tests there do):
 - `test_sync_summary_sink_delivers_the_home_files_after_the_home_wiki`: one `sync` with both
   sinks, the summary sink listed first in `spine.toml`. The home wiki runs first anyway. The
-  summary sink then posts one item per chat with `document_id` = chat id and `content` = body.
+  summary sink then posts one item per chat with `document_id` = `<chat id>#summary` and
+  `content` = body.
   The ` synced=` part of the line comes with Task 4.
 - `test_sync_summary_sink_waits_for_the_home_wiki`: home wiki not run (`--sink team` only) →
   `deferred`, warning `… wait for the home wiki …`.
 - `test_summary_sink_without_a_home_repo_is_skipped`: home `repo` missing → `sink 'team': the home
   wiki 'wiki': wiki repo … does not exist …`, rc 2, the other sinks run.
 - `test_delete_and_reject_remove_the_summary_document`: `spine delete <id> --yes` and
-  `spine reject <id> --sink team` send exactly one DELETE `…/documents/<chat id>` to the team
-  bank.
+  `spine reject <id> --sink team` send exactly one DELETE `…/documents/<chat id>#summary`
+  (encoded) to the team bank.
 
 - [ ] **Step 2: Run them to verify they fail**
 
@@ -512,8 +526,10 @@ Expected: FAIL (ImportError / AttributeError)
   does.
 - **`HindsightSummarySink.render_chat`:** see "Weitere Festlegungen". Raises
   `RuntimeError(f"{document_id}: {reason}")` with the reason of `home_chat_file`.
-- **`delete`:** maps every id to the part before `#`, each once in the given order, and hands
-  those to `super().delete` (which keeps the check for open operations).
+- **`delete`:** maps every id to the part before the first `#` plus `SUMMARY_SUFFIX`, each once
+  in the given order, and hands those to `super().delete` (which keeps the check for open
+  operations).
+- **`render_chat`'s `document_id`** is `document_id + SUMMARY_SUFFIX`.
 - **`delivered`:**
   - pages `GET {documents_url}?limit=100&offset=N` (constant `_DOCUMENTS_PAGE = 100`) as
     `_open_operations_for` does, with the same strictness: `items` a list of dicts each with a
@@ -653,6 +669,8 @@ Expected: FAIL
   `sync` after `self.cursor.set(...)` and before the `finish` hook, with `handled=set(ordered)`.
   The steps are in "Weitere Festlegungen":
   - IDs in sorted order;
+  - an item is sent again when `self.sink.outdated(item, stored[document_id])` (the hashes of
+    `delivered()` are keyed by chat id);
   - `n_synced` counts chats with at least one item sent again;
   - per-chat exceptions as in the delivery loop (`n_failed`, `failed`, `pending_add`);
   - `upsert(item, async_=False)`: a summary sink has no `async_sources` (Task 2).
@@ -722,8 +740,8 @@ Docs:
 - **`docs/sinks.md`**, a section "What a Hindsight sink gets: `content`" (link it where
   `with_author` and the team bank are described):
   - `chat` (default): one transcript per branch.
-  - `summary`: one document per chat. Its content is the home wiki's chat file without the front
-    matter. The context is `Summary of a conversation between <author> ("User") and an AI
+  - `summary`: one document per chat, with the id `<chat id>#summary`. Its content is the home
+    wiki's chat file without the front matter. The context is `Summary of a conversation between <author> ("User") and an AI
     assistant: <title>` (without `with_author`: "a user"). The rest: its timestamp, its areas as
     tags.
   - Errors when `spine.toml` is loaded: it needs a wiki sink (the home wiki), a bank of its own
@@ -738,9 +756,8 @@ Docs:
     wikis). A failing listing is `FINISH FAILED: cannot sync from the home wiki: …`, rc 2.
   - `spine delete` and `spine reject` remove the chat's document.
   - `approvals --show` prints exactly that document.
-  - Switching an existing bank from `chat` to `summary` makes the next run replace the main
-    branch's transcript of every delivered chat with its summary (the other branches stay). Use
-    a new bank.
+  - Switching an existing bank from `chat` to `summary` keeps its transcripts and adds a summary
+    only for chats that change afterwards (the bank's cursor is past the others). Use a new bank.
   - Why `summary`, in two sentences, with a link to the note: less noise and exactly the text
     approved; but less explanatory knowledge, and Hindsight's own advice is to retain the richest
     form. So it suits a team bank, while your own bank keeps `chat`.
@@ -814,7 +831,7 @@ rc, erster Zeile und Kernzahlen je Schritt.
   - `approve G1 G2` gibt `next sync delivers 2 chat(s) to team`.
 - [ ] **Step 5: Zustellung**
   - `sync`: `team` gibt `items=2 … synced=0`, rc 0.
-  - `GET …/documents` listet genau G1 und G2 (die Chat-IDs).
+  - `GET …/documents` listet genau `<G1>#summary` und `<G2>#summary`.
   - Die Einträge **der Liste** tragen `content_hash`, je SHA-256 des Rumpfs, wie ihn `--show`
     zeigt. Fehlte er in der Liste, liefe jeder Lauf über GETs je Dokument: Befund melden.
   - `memory_unit_count` ist > 0 (synchron eingelesen).
@@ -822,7 +839,7 @@ rc, erster Zeile und Kernzahlen je Schritt.
   - In `$R/home` an die Zusammenfassung von G1 einen sachlichen Satz anhängen, etwa „Die
     Pflanze steht seit Oktober im Topf mit 30 cm Durchmesser (Kennung K-4712).“, und committen.
   - `sync`: `team` gibt `items=0 … synced=1`.
-  - `GET …/documents/<G1>` hat einen `original_text` mit `K-4712`.
+  - `GET …/documents/<G1>#summary` (kodiert) hat einen `original_text` mit `K-4712`.
   - Ein Recall in der Bank nach dem Satz dient nur der Information, nicht als Tor: Die Extraktion
     `concise` darf ihn weglassen.
   - Zweiter `sync`: `synced=0`, und `updated_at` von G1 bleibt gleich.

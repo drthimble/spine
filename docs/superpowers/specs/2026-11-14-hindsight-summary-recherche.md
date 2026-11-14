@@ -127,5 +127,7 @@ es keinen eigenen Zustand: Hindsight führt je Dokument `content_hash`, den SHA-
 Versuch geprüft, alle drei stimmten. Ein Lauf vergleicht diesen Hash seitenweise mit den
 Chat-Dateien. Weicht er ab, wird zur Sicherheit über `original_text` verglichen, denn
 `content_hash` ist kein dokumentierter Vertrag. `chat` bleibt Standard. Die Mischform entfällt
-(zwei Sinks auf zwei Banken leisten dasselbe). Umsetzung: Plan
+(zwei Sinks auf zwei Banken leisten dasselbe). Bei der Durchsicht des Plans kam hinzu: Ein
+Summary-Dokument heißt `<chat-id>#summary` statt nur `<chat-id>`. Das ist übersichtlicher und hält
+eine Misch-Bank für später offen; geplant ist sie nicht. Umsetzung: Plan
 `docs/superpowers/plans/2026-11-14-v2-summary-und-sprache.md`.
