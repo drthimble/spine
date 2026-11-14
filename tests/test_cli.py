@@ -1,4 +1,5 @@
 # tests/test_cli.py
+import errno
 import shutil
 from pathlib import Path
 
@@ -6,7 +7,7 @@ import pytest
 
 from spine.cli import main
 from tests.helpers import (LATIN1_REASON, dir_with_a_latin1_file, needs_an_unlistable_folder,
-                           unlistable_folder)
+                           unlistable_folder, unsearchable_folder)
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -140,6 +141,27 @@ def test_cli_export_without_a_database_fails_with_rc_2(tmp_path, capsys):
     assert main(["export", str(dump), "--db", str(db)]) == 2
     assert capsys.readouterr().out.splitlines() == [f"export failed: no database at {db}"]
     assert not db.exists() and not dump.exists()   # no empty database, no empty dump
+
+@needs_an_unlistable_folder
+def test_export_of_a_db_in_a_folder_that_cannot_be_searched_is_one_line(tmp_path, capsys):
+    db = tmp_path / "db"
+    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    capsys.readouterr()
+    with unsearchable_folder(tmp_path, db) as folder:
+        assert main(["export", str(tmp_path / "out.jsonl"), "--db", str(folder / "db")]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        f"export failed: no database at {folder / 'db'}"]
+
+def test_export_to_a_symlink_loop_is_one_line(tmp_path, capsys):
+    db = tmp_path / "db"
+    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    loop = tmp_path / "loop.jsonl"
+    loop.symlink_to(loop)
+    capsys.readouterr()
+    assert main(["export", str(loop), "--db", str(db)]) == 2
+    (line,) = capsys.readouterr().out.splitlines()
+    assert line.startswith(f"export failed: cannot write {loop}: [Errno {errno.ELOOP}] ")
+    assert loop.is_symlink() and list(tmp_path.glob("*.tmp")) == []
 
 @pytest.mark.parametrize("out", [".", "/", "", "sub"])
 def test_export_into_a_folder_is_an_error(tmp_path, monkeypatch, capsys, out):
@@ -1994,6 +2016,30 @@ def test_a_database_error_mid_command_is_one_line_and_recorded(tmp_path, monkeyp
     run = _runs(db)[0]
     assert (run.command, run.rc) == ("ingest", 2) and run.finished_at is not None
     assert run.details["error"] == line
+
+
+@pytest.mark.parametrize("error", ["ProgrammingError", "IntegrityError", "InterfaceError"])
+def test_a_database_bug_is_no_unusable_database(tmp_path, monkeypatch, error):
+    """A closed connection, a constraint or a bad parameter is a bug, not a database the command
+    cannot use: it raises (rc 1, traceback) and the run says so."""
+    import sqlite3
+    from spine.log import EventLog
+
+    exc_type = getattr(sqlite3, error)
+
+    def bug(*args, **kwargs):
+        raise exc_type("bug")
+
+    db = tmp_path / "db"
+    monkeypatch.setattr(EventLog, "append", bug)
+    with pytest.raises(exc_type):
+        main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    monkeypatch.setattr(EventLog, "stats", bug)
+    with pytest.raises(exc_type):                       # a command without a run record too
+        main(["stats", "--db", str(db)])
+    monkeypatch.undo()
+    run = _runs(db)[0]
+    assert (run.command, run.rc) == ("ingest", 1) and run.details["error"] == f"{error}: bug"
 
 
 def test_a_db_below_a_file_is_one_line(tmp_path, capsys):

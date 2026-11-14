@@ -82,6 +82,14 @@ def _resolve_db(args) -> str:
     return DEFAULT_DB
 
 
+def _database_unusable(exc: BaseException) -> bool:
+    """Whether `exc` says the command cannot use its database: exactly a DatabaseError (not
+    SQLite) or an OperationalError (a folder, read-only, locked, cannot be opened, disk I/O; also
+    a folder for it that cannot be made). Their subclasses (IntegrityError, ProgrammingError, …)
+    and InterfaceError are bugs: rc 1 and a traceback, like any other exception."""
+    return type(exc) in (sqlite3.DatabaseError, sqlite3.OperationalError)
+
+
 def _database_message(db: str, exc: BaseException) -> str:
     """The one line for a database the command cannot use: `cannot use the database <db>:
     <why>`, <why> being "is a folder" when `db` is a folder, else the error's text (`file is not
@@ -197,7 +205,7 @@ def _cmd_ingest(args) -> int:
 
 def _cmd_export(args) -> int:
     db = _resolve_db(args)
-    if not Path(db).is_file():
+    if not os.path.isfile(db):              # never raises, unlike Path.is_file
         # EventLog would create an empty database, and the backup would be silently empty.
         print(f"export failed: no database at {db}")
         return 2
@@ -885,11 +893,11 @@ def _cmd_stats(args) -> int:
 def _run_recorded(args) -> int:
     """Run the command with one run record around it. A run that ends with rc 2 is recorded
     like any other. One that raises is recorded with the rc the process ends with and its
-    `error`: a database error with rc 2 and the line `main` prints for it, any other exception
-    with rc 1 and `<type>: <message>`; the exception goes on. A database error while writing
-    the record of a run that raised is dropped, so the run's own error is the one that ends
-    it. A run log that cannot be opened or started leaves no record (its database error goes
-    to `main`)."""
+    `error`: a database it cannot use (`_database_unusable`) with rc 2 and the line `main`
+    prints for it, any other exception with rc 1 and `<type>: <message>`; the exception goes
+    on. A database error while writing the record of a run that raised is dropped, so the run's
+    own error is the one that ends it. A run log that cannot be opened or started leaves no
+    record (its error goes to `main`)."""
     db = _resolve_db(args)
     with closing(RunLog(db)) as runlog:
         run_id = runlog.start(args.cmd, datetime.now(timezone.utc).isoformat())
@@ -900,7 +908,7 @@ def _run_recorded(args) -> int:
         try:
             rc = args.func(args)
         except BaseException as exc:
-            if isinstance(exc, sqlite3.Error):
+            if _database_unusable(exc):
                 rc, args._run_details["error"] = 2, _database_message(db, exc)
             else:
                 rc, args._run_details["error"] = 1, f"{type(exc).__name__}: {exc}"
@@ -1062,5 +1070,7 @@ def main(argv=None) -> int:
             return _run_recorded(args)
         return args.func(args)
     except sqlite3.Error as exc:
+        if not _database_unusable(exc):
+            raise
         print(_database_message(_resolve_db(args), exc))
         return 2

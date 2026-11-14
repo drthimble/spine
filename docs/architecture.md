@@ -441,10 +441,12 @@ resolved, or whose preconditions cannot be met, gets only `{"error": <message>}`
 strict abort, an `--error-log` that cannot be written, unknown chat, no `[enrich]`) records the
 message the CLI printed as a top-level `error`; one that goes on after a warning (another wiki
 than the home wiki whose vocabulary cannot be read) records the warnings it printed as a
-top-level `warnings` list and ends with rc 2; one that fails on the database records rc 2 and
-the line the CLI prints, `cannot use the database <db>: <why>`, as its `error`, as long as the run
-log can still be written (one that cannot be opened gets no row); one that raises anything else
-records `"<ExceptionType>: <message>"` and rc 1. `cli.main` writes the row around the command,
+top-level `warnings` list and ends with rc 2; one that cannot use its database (not SQLite, a
+folder, read-only, locked: a plain `DatabaseError` or `OperationalError`) records rc 2 and the
+line the CLI prints, `cannot use the database <db>: <why>`, as its `error`, as long as the run log
+can still be written (one that cannot be opened gets no row); one that raises anything else, a
+database bug such as a broken constraint or a closed connection too, records
+`"<ExceptionType>: <message>"` and rc 1. `cli.main` writes the row around the command,
 so `run` (which syncs internally) is one entry; a row without an end is a run still going on or
 one that was killed. A config error is not recorded (the DB path may come from the config).
 `spine stats` prints the last run, a delete preview (rc 2 by design) marked `(preview)`; `export`

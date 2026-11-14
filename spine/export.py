@@ -29,24 +29,30 @@ def export_jsonl(log: EventLog, out_path: str | Path) -> tuple[int, int]:
 
     The output file is `out_path`, or for a symlink the file it points to, which the dump
     replaces (the link stays). The dump goes into a temp file next to the output file, which
-    replaces it only once the whole dump is written; an earlier dump keeps its mode. So an export
-    that fails leaves no partial dump, an earlier dump as it was, and no temp file. A folder as
-    `out_path` fails before anything is written. Every failure raises OSError `cannot write
-    <out_path>: <OSError>`.
+    replaces it only once the whole dump is written; an earlier dump keeps its mode, which the
+    temp file has before anything is written into it. So an export that fails leaves no partial
+    dump, an earlier dump as it was, and no temp file. A folder as `out_path` fails before
+    anything is written. Every failure raises OSError `cannot write <out_path>: <OSError>`.
     """
     out_path = Path(out_path)
     temp = None
     try:
-        target = out_path.resolve()             # through a symlink: the file it points to
+        # Through a symlink: the file it points to. Not Path.resolve, which raises RuntimeError
+        # for a symlink loop before Python 3.13; realpath leaves the loop to fail below.
+        target = Path(os.path.realpath(out_path))
         if target.is_dir():                     # `.`, `/`, `""`: before anything is written
             raise OSError(errno.EISDIR, os.strerror(errno.EISDIR), str(out_path))
+        try:
+            mode = stat.S_IMODE(target.stat().st_mode)
+        except FileNotFoundError:
+            mode = None                         # no earlier dump
         # Not mkstemp, which makes the file private: open() gives a first dump the umask's mode.
         # The pid keeps two exports to the same path apart.
         temp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         with open(temp, "w", encoding="utf-8") as fh:
+            if mode is not None:                # before a byte of a private dump is written
+                os.chmod(temp, mode)
             counts = _write_dump(log, fh)
-        with suppress(FileNotFoundError):       # no earlier dump
-            os.chmod(temp, stat.S_IMODE(target.stat().st_mode))
         os.replace(temp, target)
     except OSError as exc:
         raise OSError(f"cannot write {out_path}: {exc}") from exc

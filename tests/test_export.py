@@ -1,5 +1,6 @@
 # tests/test_export.py
 import json
+import os
 import stat
 from pathlib import Path
 from spine.export import export_jsonl
@@ -69,15 +70,27 @@ def test_export_leaves_the_enrichment_out(tmp_path):
     log.close()
 
 
-def test_export_keeps_the_mode_of_an_earlier_dump(tmp_path):
-    """Review Focus 4: the new dump replaces the old one with the old one's mode."""
+def test_export_keeps_the_mode_of_an_earlier_dump(tmp_path, monkeypatch):
+    """Review Focus 4: the new dump replaces the old one with the old one's mode, which the
+    temp file has before anything is written into it (a private dump is never readable)."""
+    from spine import export
+
     log = EventLog(tmp_path / "db")
     ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
     out = tmp_path / "out.jsonl"
     export_jsonl(log, out)
     out.chmod(0o600)
+    modes = []
+    write_dump = export._write_dump
+
+    def noting_the_mode(log, fh):
+        modes.append(stat.S_IMODE(os.fstat(fh.fileno()).st_mode))
+        return write_dump(log, fh)
+
+    monkeypatch.setattr(export, "_write_dump", noting_the_mode)
     export_jsonl(log, out)
     log.close()
+    assert modes == [0o600]
     assert stat.S_IMODE(out.stat().st_mode) == 0o600
 
 
