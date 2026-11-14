@@ -237,69 +237,66 @@ def _cmd_sync(args) -> int:
     if home is not None:
         sinks = sorted(sinks, key=lambda sink_cfg: sink_cfg.name != home.name)
     db = _resolve_db(args)
-    log = EventLog(db)
-    cursor = CursorStore(db)
-    enrich_store = EnrichStore(db)
-    approval_store = ApprovalStore(db)
-    # Read once for every sink.
-    area_list, area_error = wiring.area_list(cfg.enrich if cfg is not None else None)
-    multi = len(sinks) > 1
+    with ExitStack() as stack:
+        log = stack.enter_context(closing(EventLog(db)))
+        cursor = stack.enter_context(closing(CursorStore(db)))
+        enrich_store = stack.enter_context(closing(EnrichStore(db)))
+        approval_store = stack.enter_context(closing(ApprovalStore(db)))
+        # Read once for every sink.
+        area_list, area_error = wiring.area_list(cfg.enrich if cfg is not None else None)
+        multi = len(sinks) > 1
 
-    def _progress(i, n, document_id, items):
-        print(f"[{i}/{n}] {document_id} -> {items} items")
+        def _progress(i, n, document_id, items):
+            print(f"[{i}/{n}] {document_id} -> {items} items")
 
-    overall_rc = 0
-    seen_targets: dict[tuple, str] = {}      # (provider, namespace) -> first sink that claimed it
-    for sink_cfg in sinks:
-        if multi:                            # attribute output to the sink when fanning out
-            print(f"--- sink: {sink_cfg.name} ---")
-        resolved, runner, error = wiring.runner_for(
-            cfg, sink_cfg, flags, log=log, cursor=cursor, enrich_store=enrich_store,
-            approval_store=approval_store, areas=area_list, area_error=area_error,
-            progress=_progress)
-        if error is None:
-            error = wiring.pull(sink_cfg.name, runner.sink)    # a wiki: the forge's branch first
-        if error is not None:
-            print(error)
-            args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": error}
-            overall_rc = 2                   # report + keep going so one bad sink can't block others
-            continue
-        # The cursor is keyed by (provider, the sink's namespace: a bank, a wiki's repo), not by
-        # the sink's name — so two sinks with the same provider and namespace share one
-        # cursor/retry set, and the second would process nothing.
-        provider = resolved.config.provider
-        target = (provider, runner.sink.namespace)
-        if target in seen_targets:
-            print(f"  WARNING: sink {sink_cfg.name!r} targets the same {provider}/"
-                  f"{target[1]} as {seen_targets[target]!r}; they share one cursor, so this run "
-                  f"likely projects nothing for it (give it a distinct bank)")
-        else:
-            seen_targets[target] = sink_cfg.name
-        summary = runner.replay() if args.replay else runner.sync()
-        args._run_details.setdefault("sinks", {})[sink_cfg.name] = asdict(summary)
-        print(f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
-              f"items={summary.n_items} deferred={summary.n_deferred} "
-              f"excluded={summary.n_excluded} failed={summary.n_failed} "
-              f"unapproved={summary.n_unapproved}")
-        if summary.finish and _print_finish(summary.finish, resolved.config.branch):
-            overall_rc = 2                   # a page or publishing failed; the next run retries
-        if summary.n_unapproved:
-            print(f"  {summary.n_unapproved} conversation(s) await approval: "
-                  f"spine approvals --sink {sink_cfg.name}")
-        for w in summary.warnings:
-            print(f"  WARNING: {w}")
-        for document_id, reason in summary.failed:
-            print(f"  FAILED {document_id}: {reason}")
-        if summary.n_failed:
-            overall_rc = 2
-        if summary.finish_error is not None:
-            print(f"  FINISH FAILED: {summary.finish_error}")
-            overall_rc = 2
-    approval_store.close()
-    enrich_store.close()
-    cursor.close()
-    log.close()
-    return overall_rc
+        overall_rc = 0
+        seen_targets: dict[tuple, str] = {}  # (provider, namespace) -> first sink that claimed it
+        for sink_cfg in sinks:
+            if multi:                            # attribute output to the sink when fanning out
+                print(f"--- sink: {sink_cfg.name} ---")
+            resolved, runner, error = wiring.runner_for(
+                cfg, sink_cfg, flags, log=log, cursor=cursor, enrich_store=enrich_store,
+                approval_store=approval_store, areas=area_list, area_error=area_error,
+                progress=_progress)
+            if error is None:
+                error = wiring.pull(sink_cfg.name, runner.sink)  # a wiki: the forge's branch first
+            if error is not None:
+                print(error)
+                args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": error}
+                overall_rc = 2           # report + keep going so one bad sink can't block others
+                continue
+            # The cursor is keyed by (provider, the sink's namespace: a bank, a wiki's repo), not by
+            # the sink's name — so two sinks with the same provider and namespace share one
+            # cursor/retry set, and the second would process nothing.
+            provider = resolved.config.provider
+            target = (provider, runner.sink.namespace)
+            if target in seen_targets:
+                print(f"  WARNING: sink {sink_cfg.name!r} targets the same {provider}/"
+                      f"{target[1]} as {seen_targets[target]!r}; they share one cursor, so this "
+                      f"run likely projects nothing for it (give it a distinct bank)")
+            else:
+                seen_targets[target] = sink_cfg.name
+            summary = runner.replay() if args.replay else runner.sync()
+            args._run_details.setdefault("sinks", {})[sink_cfg.name] = asdict(summary)
+            print(f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
+                  f"items={summary.n_items} deferred={summary.n_deferred} "
+                  f"excluded={summary.n_excluded} failed={summary.n_failed} "
+                  f"unapproved={summary.n_unapproved}")
+            if summary.finish and _print_finish(summary.finish, resolved.config.branch):
+                overall_rc = 2                   # a page or publishing failed; the next run retries
+            if summary.n_unapproved:
+                print(f"  {summary.n_unapproved} conversation(s) await approval: "
+                      f"spine approvals --sink {sink_cfg.name}")
+            for w in summary.warnings:
+                print(f"  WARNING: {w}")
+            for document_id, reason in summary.failed:
+                print(f"  FAILED {document_id}: {reason}")
+            if summary.n_failed:
+                overall_rc = 2
+            if summary.finish_error is not None:
+                print(f"  FINISH FAILED: {summary.finish_error}")
+                overall_rc = 2
+        return overall_rc
 
 
 def _print_finish(details: dict, branch: str | None = None) -> bool:
