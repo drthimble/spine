@@ -5,6 +5,7 @@ import errno
 import json
 import os
 import stat
+import tempfile
 from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
@@ -17,6 +18,7 @@ from spine.schema import (
     finalize,
     validate_event,
 )
+from spine.wiki.repo import _umask
 
 # Dump format (JSONL): first one `{"kind": "deleted", ...}` record per chat on the delete list,
 # then the events ordered by offset. Event lines carry no `kind` key, so they are identical to V1
@@ -29,10 +31,12 @@ def export_jsonl(log: EventLog, out_path: str | Path) -> tuple[int, int]:
 
     The output file is `out_path`, or for a symlink the file it points to, which the dump
     replaces (the link stays). The dump goes into a temp file next to the output file, which
-    replaces it only once the whole dump is written; an earlier dump keeps its mode, which the
-    temp file has before anything is written into it. So an export that fails leaves no partial
-    dump, an earlier dump as it was, and no temp file. A folder as `out_path` fails before
-    anything is written. Every failure raises OSError `cannot write <out_path>: <OSError>`.
+    replaces it only once the whole dump is written; an earlier dump keeps its mode, a first
+    one gets the mode the umask gives a new file, and the temp file has that mode before
+    anything is written into it. So an export that fails leaves no partial dump, an earlier
+    dump as it was, and no temp file. A folder as `out_path` fails before anything is written.
+    Every failure raises OSError `cannot write <out_path>: <OSError>`. (That `out_path` is not
+    the database itself is the CLI's check.)
     """
     out_path = Path(out_path)
     temp = None
@@ -45,13 +49,12 @@ def export_jsonl(log: EventLog, out_path: str | Path) -> tuple[int, int]:
         try:
             mode = stat.S_IMODE(target.stat().st_mode)
         except FileNotFoundError:
-            mode = None                         # no earlier dump
-        # Not mkstemp, which makes the file private: open() gives a first dump the umask's mode.
-        # The pid keeps two exports to the same path apart.
-        temp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
-        with open(temp, "w", encoding="utf-8") as fh:
-            if mode is not None:                # before a byte of a private dump is written
-                os.chmod(temp, mode)
+            mode = 0o666 & ~_umask()            # no earlier dump: what the umask gives a file
+        # mkstemp: O_EXCL and a name nobody can guess, so two exports never share a temp file.
+        fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+        temp = Path(name)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            os.fchmod(fd, mode)                 # before a byte of the private (0600) file
             counts = _write_dump(log, fh)
         os.replace(temp, target)
     except OSError as exc:

@@ -150,6 +150,24 @@ def test_export_to_a_symlink_loop_is_one_line(tmp_path, capsys):
     assert line.startswith(f"export failed: cannot write {loop}: [Errno {errno.ELOOP}] ")
     assert loop.is_symlink() and list(tmp_path.glob("*.tmp")) == []
 
+@pytest.mark.parametrize("through_a_link", [False, True])
+def test_export_onto_the_database_itself_is_refused(tmp_path, capsys, through_a_link):
+    """The dump would replace the SSOT it is a backup of: refused before anything is opened or
+    written, also through a symlink to the database."""
+    db = tmp_path / "k.db"
+    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    out = db
+    if through_a_link:
+        out = tmp_path / "latest.jsonl"
+        out.symlink_to(db)
+    before = db.read_bytes()
+    capsys.readouterr()
+    assert main(["export", str(out), "--db", str(db)]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"export failed: {out} is the database {db}"]
+    assert db.read_bytes() == before
+    assert sorted(path.name for path in tmp_path.iterdir()) == sorted(
+        ["k.db", "latest.jsonl"] if through_a_link else ["k.db"])
+
 @pytest.mark.parametrize("out", [".", "/", "", "sub"])
 def test_export_into_a_folder_is_an_error(tmp_path, monkeypatch, capsys, out):
     monkeypatch.chdir(tmp_path)

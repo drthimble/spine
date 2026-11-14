@@ -194,6 +194,14 @@ def _cmd_export(args) -> int:
         # EventLog would create an empty database, and the backup would be silently empty.
         print(f"export failed: no database at {db}")
         return 2
+    try:
+        same = os.path.samefile(args.out, db)    # through a symlink too
+    except OSError:           # no such file yet, or one export_jsonl cannot write either
+        same = False
+    if same:
+        # The dump would replace the SSOT it is a backup of.
+        print(f"export failed: {args.out} is the database {db}")
+        return 2
     log = EventLog(db)
     try:
         n_events, n_deleted = export_jsonl(log, args.out)

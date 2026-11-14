@@ -3,6 +3,9 @@ import json
 import os
 import stat
 from pathlib import Path
+
+import pytest
+
 from spine.export import export_jsonl
 from spine.ingest import ingest_path
 from spine.log import EventLog
@@ -65,16 +68,18 @@ def test_export_leaves_the_enrichment_out(tmp_path):
     log.close()
 
 
-def test_export_keeps_the_mode_of_an_earlier_dump(tmp_path, monkeypatch):
-    """Review Focus 4: the new dump replaces the old one with the old one's mode, which the
-    temp file has before anything is written into it (a private dump is never readable)."""
+@pytest.fixture
+def umask_022():
+    """The umask 0o022 for the test, the old one restored after it."""
+    old = os.umask(0o022)
+    yield
+    os.umask(old)
+
+
+def _noting_the_mode(monkeypatch) -> list[int]:
+    """The modes the dump has when _write_dump starts writing into it, one per export."""
     from spine import export
 
-    log = EventLog(tmp_path / "db")
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
-    out = tmp_path / "out.jsonl"
-    export_jsonl(log, out)
-    out.chmod(0o600)
     modes = []
     write_dump = export._write_dump
 
@@ -83,10 +88,36 @@ def test_export_keeps_the_mode_of_an_earlier_dump(tmp_path, monkeypatch):
         return write_dump(log, fh)
 
     monkeypatch.setattr(export, "_write_dump", noting_the_mode)
+    return modes
+
+
+def test_export_keeps_the_mode_of_an_earlier_dump(tmp_path, monkeypatch, umask_022):
+    """Review Focus 4: the new dump replaces the old one with the old one's mode, which the
+    temp file has before anything is written into it (a private dump is never readable). 0o640
+    is neither the temp file's own mode (0o600) nor the umask's (0o644)."""
+    log = EventLog(tmp_path / "db")
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
+    out = tmp_path / "out.jsonl"
+    export_jsonl(log, out)
+    out.chmod(0o640)
+    modes = _noting_the_mode(monkeypatch)
     export_jsonl(log, out)
     log.close()
-    assert modes == [0o600]
-    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+    assert modes == [0o640]
+    assert stat.S_IMODE(out.stat().st_mode) == 0o640
+
+
+def test_a_first_dump_gets_the_mode_of_the_umask(tmp_path, monkeypatch, umask_022):
+    """Without an earlier dump the dump gets the mode the umask gives a new file (0o644), not
+    the temp file's private 0o600; it has it before anything is written into it."""
+    log = EventLog(tmp_path / "db")
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
+    out = tmp_path / "out.jsonl"
+    modes = _noting_the_mode(monkeypatch)
+    export_jsonl(log, out)
+    log.close()
+    assert modes == [0o644]
+    assert stat.S_IMODE(out.stat().st_mode) == 0o644
 
 
 def test_export_writes_through_a_symlink(tmp_path):
