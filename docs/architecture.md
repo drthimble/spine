@@ -86,16 +86,18 @@ id, source, document_id, prev_id, role, content, ts, ts_source, ingested_at, met
 from reading it, `detect`, `parse` or `build_events` — is rejected: `REJECTED <file>: <reason>`
 (a `NormalizationError`'s text, else `<ExceptionType>: <message>`), nothing of it reaches the
 SSOT, and the other files and `[[knowledge]]` entries go on. A folder that cannot be listed is
-rejected the same way, with the reason `cannot read <folder>: <OSError>`; an empty folder is no
-rejection. `ingest` and `run` then finish their other steps (`--enrich`, the sync) and end with
-rc 2, so cron notices. `--error-log FILE` also appends each rejection to FILE
-(`<file>\t<reason>`); one that cannot be written stops the command like a strict abort.
-`--strict` stops at the first rejection instead and prints
+rejected the same way, with the reason `cannot read <folder>: <OSError>`; so is every file whose
+folder cannot be searched and, for claude-code's recursive search, every folder below it that
+cannot be listed; an empty folder is no rejection. `ingest` and `run` then finish their other
+steps (`--enrich`, the sync) and end with rc 2, so cron notices. `--error-log FILE` also appends
+each rejection to FILE (`<file>\t<reason>`); one that cannot be written stops the command like a
+strict abort. `--strict` stops at the first rejection instead and prints
 `strict abort [<source> <entry>]: <file>: <reason>`, where `<entry>` is the path of the
 `[[knowledge]]` entry (or of `spine ingest <path>`) and `<file>` the rejected file or folder;
 `--error-log` gets nothing from a strict abort. In a directory scan, a file the normalizer does
 not recognize is skipped (`n_skipped`), not rejected. A database error while appending is not
-caught (it propagates).
+caught here: it propagates, and the CLI ends the command with `cannot use the database <db>:
+<error>` (rc 2).
 
 **Forks emerge for free.** Within a file they come from `parent_key`: two turns with the same
 `parent_key` are two children of one parent — the ChatGPT and Claude-chat exports carry each
@@ -439,12 +441,14 @@ resolved, or whose preconditions cannot be met, gets only `{"error": <message>}`
 strict abort, an `--error-log` that cannot be written, unknown chat, no `[enrich]`) records the
 message the CLI printed as a top-level `error`; one that goes on after a warning (another wiki
 than the home wiki whose vocabulary cannot be read) records the warnings it printed as a
-top-level `warnings` list and ends with rc 2; one that raises records
-`"<ExceptionType>: <message>"` and rc 1. `cli.main` writes the row around the command, so `run`
-(which syncs internally) is one entry; a row without an end is a run still going on or one that
-was killed. A config error is not recorded (the DB path may come from the config). `spine stats`
-prints the last run, a delete preview (rc 2 by design) marked `(preview)`; `export` does not
-dump the run log (it is operational state, like the cursors).
+top-level `warnings` list and ends with rc 2; one that fails on the database records rc 2 and
+the line the CLI prints, `cannot use the database <db>: <why>`, as its `error`, as long as the run
+log can still be written (one that cannot be opened gets no row); one that raises anything else
+records `"<ExceptionType>: <message>"` and rc 1. `cli.main` writes the row around the command,
+so `run` (which syncs internally) is one entry; a row without an end is a run still going on or
+one that was killed. A config error is not recorded (the DB path may come from the config).
+`spine stats` prints the last run, a delete preview (rc 2 by design) marked `(preview)`; `export`
+does not dump the run log (it is operational state, like the cursors).
 
 ## Invariants & gotchas (read before changing things)
 

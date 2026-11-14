@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import stat
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -28,17 +29,36 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _iter_files(path: Path, normalizer: Normalizer) -> list[Path]:
-    """`path` itself, or the files of the folder `path` that match the source's `files_glob`.
-    Raises NormalizationError (`cannot read <path>: <OSError>`) when the folder cannot be listed,
-    which Path.glob would pass over as an empty folder."""
-    if path.is_dir():
+def _iter_files(path: Path,
+                normalizer: Normalizer) -> tuple[list[Path], list[tuple[Path, OSError]]]:
+    """The regular files of the folder `path` that match the source's `files_glob`, sorted, and
+    the places that cannot be read, each with its OSError: `path` itself when it cannot be
+    listed; for a recursive `files_glob` (`**`) every folder below it that cannot be listed; every
+    match whose `stat` fails, as for a file in a folder that cannot be searched. Path.glob passes
+    over all of them in silence. A match that is gone (a dead symlink) is passed over too."""
+    try:
+        os.scandir(path).close()
+    except OSError as exc:
+        return [], [(path, exc)]
+    unreadable: list[tuple[Path, OSError]] = []
+    pattern = normalizer.files_glob
+    if "**" in pattern:
+        # The folders Path.glob would search; like it, os.walk follows no symlink to a folder.
+        for _ in os.walk(path, onerror=lambda exc: unreadable.append((Path(exc.filename), exc))):
+            pass
+    # A pattern without wildcards names one file (chatgpt's `conversations.json`): Path.glob
+    # checks it with `lstat` and drops the error with the file, so the name is the match here.
+    matches = path.glob(pattern) if any(c in pattern for c in "*?[") else [path / pattern]
+    files = []
+    for match in sorted(matches):
         try:
-            os.scandir(path).close()
+            if stat.S_ISREG(match.stat().st_mode):
+                files.append(match)
+        except FileNotFoundError:
+            pass
         except OSError as exc:
-            raise NormalizationError(f"cannot read {path}: {exc}") from exc
-        return sorted(p for p in path.glob(normalizer.files_glob) if p.is_file())
-    return [path]
+            unreadable.append((match, exc))
+    return files, unreadable
 
 
 def build_events(raws: Iterable[RawEvent], ingested_at: str) -> list[Event]:
@@ -95,20 +115,26 @@ def ingest_path(path, *, source: str, log: EventLog,
     into `rejected`, nothing of it is appended, and the other files go on; `strict` raises
     NormalizationError `<file>: <reason>` at the first rejection instead. The reason is a
     NormalizationError's text, else `<type>: <message>` (just `<type>` without a message). A
-    directory that cannot be listed is rejected like a file that cannot be read. In a directory
-    scan a file the source does not recognize is skipped, not rejected. Events of a chat on the
-    delete list are dropped (`n_deleted`). A database error while appending is not caught (it
-    propagates)."""
+    place that cannot be read counts as a file and is rejected with `cannot read <place>:
+    <OSError>`, before the files are read: `path` when not even its kind can be told (it is
+    missing, or a folder above it cannot be searched), and in a directory the places
+    `_iter_files` finds (the directory or, for a recursive `files_glob`, a folder below it that
+    cannot be listed; a file in a folder that cannot be searched). In a directory scan a file the
+    source does not recognize is skipped, not rejected. Events of a chat on the delete list are
+    dropped (`n_deleted`). A database error while appending is not caught here: it propagates,
+    and the CLI ends the command with `cannot use the database <db>: <error>` (rc 2)."""
     path = Path(path)
-    is_dir = path.is_dir()
     normalizer = NORMALIZERS[source]
     summary = IngestSummary()
     try:
-        files = _iter_files(path, normalizer)
-    except NormalizationError as exc:
+        is_dir = stat.S_ISDIR(path.stat().st_mode)
+    except OSError as exc:                       # missing, or a folder above it cannot be searched
+        is_dir, files, unreadable = False, [], [(path, exc)]
+    else:
+        files, unreadable = _iter_files(path, normalizer) if is_dir else ([path], [])
+    for place, exc in unreadable:
         summary.n_files += 1
-        _reject(summary, path, exc, strict)
-        return summary
+        _reject(summary, place, NormalizationError(f"cannot read {place}: {exc}"), strict)
     for file in files:
         summary.n_files += 1
         try:

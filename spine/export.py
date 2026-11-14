@@ -1,8 +1,10 @@
 # spine/export.py
 from __future__ import annotations
 
+import errno
 import json
 import os
+import stat
 from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
@@ -25,23 +27,33 @@ _KIND_DELETED = "deleted"
 def export_jsonl(log: EventLog, out_path: str | Path) -> tuple[int, int]:
     """Write the delete list and all events to `out_path`; returns (n_events, n_deleted).
 
-    The dump goes into a temp file next to `out_path`, which replaces `out_path` only once the
-    whole dump is written. So an export that fails leaves no partial dump, an earlier dump at
-    `out_path` as it was, and no temp file; it raises OSError `cannot write <out_path>: <OSError>`.
+    The output file is `out_path`, or for a symlink the file it points to, which the dump
+    replaces (the link stays). The dump goes into a temp file next to the output file, which
+    replaces it only once the whole dump is written; an earlier dump keeps its mode. So an export
+    that fails leaves no partial dump, an earlier dump as it was, and no temp file. A folder as
+    `out_path` fails before anything is written. Every failure raises OSError `cannot write
+    <out_path>: <OSError>`.
     """
     out_path = Path(out_path)
-    # Not mkstemp, which makes the file private: open() gives the dump the umask's mode. The pid
-    # keeps two exports to the same path apart.
-    temp = out_path.with_name(f".{out_path.name}.{os.getpid()}.tmp")
+    temp = None
     try:
+        target = out_path.resolve()             # through a symlink: the file it points to
+        if target.is_dir():                     # `.`, `/`, `""`: before anything is written
+            raise OSError(errno.EISDIR, os.strerror(errno.EISDIR), str(out_path))
+        # Not mkstemp, which makes the file private: open() gives a first dump the umask's mode.
+        # The pid keeps two exports to the same path apart.
+        temp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         with open(temp, "w", encoding="utf-8") as fh:
             counts = _write_dump(log, fh)
-        os.replace(temp, out_path)
+        with suppress(FileNotFoundError):       # no earlier dump
+            os.chmod(temp, stat.S_IMODE(target.stat().st_mode))
+        os.replace(temp, target)
     except OSError as exc:
         raise OSError(f"cannot write {out_path}: {exc}") from exc
     finally:
-        with suppress(OSError):
-            temp.unlink(missing_ok=True)        # gone after os.replace
+        if temp is not None:
+            with suppress(OSError):
+                temp.unlink(missing_ok=True)    # gone after os.replace
     return counts
 
 

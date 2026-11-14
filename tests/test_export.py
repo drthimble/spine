@@ -1,5 +1,6 @@
 # tests/test_export.py
 import json
+import stat
 from pathlib import Path
 from spine.export import export_jsonl
 from spine.ingest import ingest_path
@@ -66,3 +67,32 @@ def test_export_leaves_the_enrichment_out(tmp_path):
     assert export_jsonl(log, after) == (4, 0)
     assert after.read_bytes() == before.read_bytes()
     log.close()
+
+
+def test_export_keeps_the_mode_of_an_earlier_dump(tmp_path):
+    """Review Focus 4: the new dump replaces the old one with the old one's mode."""
+    log = EventLog(tmp_path / "db")
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
+    out = tmp_path / "out.jsonl"
+    export_jsonl(log, out)
+    out.chmod(0o600)
+    export_jsonl(log, out)
+    log.close()
+    assert stat.S_IMODE(out.stat().st_mode) == 0o600
+
+
+def test_export_writes_through_a_symlink(tmp_path):
+    """Review Focus 4: the dump replaces the file the link points to; the link stays."""
+    log = EventLog(tmp_path / "db")
+    ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
+    real = tmp_path / "keep" / "dump.jsonl"
+    real.parent.mkdir()
+    real.write_text("old\n", encoding="utf-8")
+    link = tmp_path / "latest.jsonl"
+    link.symlink_to(real)
+    n, n_deleted = export_jsonl(log, link)
+    log.close()
+    assert n > 0 and n_deleted == 0
+    assert link.is_symlink() and link.resolve() == real.resolve()
+    assert len(real.read_text(encoding="utf-8").splitlines()) == n
+    assert [*tmp_path.glob("*.tmp"), *real.parent.glob("*.tmp")] == []

@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import argparse
 import json
-from contextlib import ExitStack, closing
+import os
+import sqlite3
+from contextlib import ExitStack, closing, suppress
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -78,6 +80,14 @@ def _resolve_db(args) -> str:
     if cfg is not None and cfg.db is not None:
         return cfg.db
     return DEFAULT_DB
+
+
+def _database_message(db: str, exc: BaseException) -> str:
+    """The one line for a database the command cannot use: `cannot use the database <db>:
+    <why>`, <why> being "is a folder" when `db` is a folder, else the error's text (`file is not
+    a database`, `attempt to write a readonly database`, `database is locked`, …)."""
+    why = "is a folder" if os.path.isdir(db) else str(exc)   # isdir never raises
+    return f"cannot use the database {db}: {why}"
 
 
 def _parse_ingested_at(value: str) -> str:
@@ -874,20 +884,31 @@ def _cmd_stats(args) -> int:
 
 def _run_recorded(args) -> int:
     """Run the command with one run record around it. A run that ends with rc 2 is recorded
-    like any other; one that raises is recorded with rc 1 (what the process exits with) and the
-    exception as its `error`."""
-    runlog = RunLog(_resolve_db(args))
-    run_id = runlog.start(args.cmd, datetime.now(timezone.utc).isoformat())
-    rc = 1
-    try:
-        rc = args.func(args)
+    like any other. One that raises is recorded with the rc the process ends with and its
+    `error`: a database error with rc 2 and the line `main` prints for it, any other exception
+    with rc 1 and `<type>: <message>`; the exception goes on. A database error while writing
+    the record of a run that raised is dropped, so the run's own error is the one that ends
+    it. A run log that cannot be opened or started leaves no record (its database error goes
+    to `main`)."""
+    db = _resolve_db(args)
+    with closing(RunLog(db)) as runlog:
+        run_id = runlog.start(args.cmd, datetime.now(timezone.utc).isoformat())
+
+        def finish(rc: int) -> None:
+            runlog.finish(run_id, datetime.now(timezone.utc).isoformat(), rc, args._run_details)
+
+        try:
+            rc = args.func(args)
+        except BaseException as exc:
+            if isinstance(exc, sqlite3.Error):
+                rc, args._run_details["error"] = 2, _database_message(db, exc)
+            else:
+                rc, args._run_details["error"] = 1, f"{type(exc).__name__}: {exc}"
+            with suppress(sqlite3.Error):
+                finish(rc)
+            raise
+        finish(rc)
         return rc
-    except BaseException as exc:
-        args._run_details["error"] = f"{type(exc).__name__}: {exc}"
-        raise
-    finally:
-        runlog.finish(run_id, datetime.now(timezone.utc).isoformat(), rc, args._run_details)
-        runlog.close()
 
 
 def main(argv=None) -> int:
@@ -1034,6 +1055,12 @@ def main(argv=None) -> int:
         print(f"config error: {exc}")
         return 2
     args._run_details = {}
-    if args.cmd in _RECORDED_COMMANDS:
-        return _run_recorded(args)
-    return args.func(args)
+    # A database the command cannot use (a folder, not SQLite, read-only, locked, ...) ends it
+    # with one line wherever it shows, also while the run log is opened.
+    try:
+        if args.cmd in _RECORDED_COMMANDS:
+            return _run_recorded(args)
+        return args.func(args)
+    except sqlite3.Error as exc:
+        print(_database_message(_resolve_db(args), exc))
+        return 2

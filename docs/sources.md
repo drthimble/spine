@@ -10,7 +10,7 @@
 
 Each row is either a one-off `python -m spine ingest <path> --source <name>` or a `[[knowledge]]` block in `spine.toml` with that `format` (drop the data under `knowledge/<source>/`).
 
-A file that cannot be read or parsed (not UTF-8, say, or an export of an unexpected shape) is rejected with its reason (`REJECTED <file>: <reason>`): nothing of it is imported, the other files are, and `ingest`/`run` end with rc 2. A folder that cannot be listed is rejected the same way. `--strict` stops at the first rejection instead and names the file.
+A file that cannot be read or parsed (not UTF-8, say, or an export of an unexpected shape) is rejected with its reason (`REJECTED <file>: <reason>`): nothing of it is imported, the other files are, and `ingest`/`run` end with rc 2. A folder that cannot be listed is rejected the same way; so is every file whose folder cannot be searched and, for claude-code's recursive search, every folder below it that cannot be listed. `--strict` stops at the first rejection instead and names the file.
 
 ## What a Claude Code session becomes
 

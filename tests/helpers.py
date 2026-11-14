@@ -30,16 +30,27 @@ def dir_with_a_latin1_file(tmp_path: Path, *good: Path) -> tuple[Path, Path]:
     return folder, latin1
 
 
+def unlistable_folder(parent: Path, *files: Path, name: str = "locked"):
+    """A folder `parent / name` holding a copy of each of `files`, which cannot be listed
+    (mode 000) while the block runs; its mode is restored afterwards, so the test's tmp_path can
+    be removed. Use with @needs_an_unlistable_folder."""
+    return _folder_with_mode(parent, files, name, 0)
+
+
+def unsearchable_folder(parent: Path, *files: Path, name: str = "unsearchable"):
+    """Like unlistable_folder, but with mode 444: the folder can be listed, yet its files
+    cannot be reached (no `stat`, no `open`)."""
+    return _folder_with_mode(parent, files, name, 0o444)
+
+
 @contextmanager
-def unlistable_folder(tmp_path: Path, *files: Path) -> Iterator[Path]:
-    """A folder `tmp_path / "locked"` holding a copy of each of `files`, which cannot be listed
-    (mode 000) while the block runs; its mode is restored afterwards, so tmp_path can be removed.
-    Use with @needs_an_unlistable_folder."""
-    folder = tmp_path / "locked"
+def _folder_with_mode(parent: Path, files: tuple[Path, ...], name: str,
+                      mode: int) -> Iterator[Path]:
+    folder = parent / name
     folder.mkdir()
     for path in files:
         shutil.copy(path, folder)
-    folder.chmod(0)
+    folder.chmod(mode)
     try:
         yield folder
     finally:

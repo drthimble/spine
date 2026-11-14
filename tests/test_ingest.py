@@ -9,12 +9,13 @@ from spine.ingest import ingest_path, IngestSummary
 from spine.log import EventLog
 from spine.schema import NormalizationError
 from tests.helpers import (LATIN1_REASON, dir_with_a_latin1_file, needs_an_unlistable_folder,
-                           unlistable_folder)
+                           unlistable_folder, unsearchable_folder)
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"     # 4 events
+LORA = FIX / "How Creating a LoRA for Image Generating AI Works.md"
 NOW = "2026-06-05T10:00:00+00:00"
 # A Claude Code record whose `message` is a string, not an object.
 BROKEN_SESSION = json.dumps({"type": "assistant", "sessionId": "s1", "uuid": "a1",
@@ -134,7 +135,7 @@ def test_strict_turns_an_unexpected_error_into_a_normalization_error_naming_the_
     assert str(exc.value) == f"{broken}: AttributeError: 'str' object has no attribute 'get'"
 
 
-# --- a folder that cannot be listed is rejected like a file that cannot be read ----------------
+# --- a folder that cannot be listed or searched is rejected like a file that cannot be read ----
 
 @needs_an_unlistable_folder
 def test_a_folder_that_cannot_be_listed_is_rejected(tmp_path):
@@ -157,6 +158,81 @@ def test_strict_stops_at_a_folder_that_cannot_be_listed(tmp_path):
             ingest_path(folder, source="perplexity", log=log, strict=True, now=NOW)
     log.close()
     assert str(exc.value).startswith(f"{folder}: cannot read {folder}: [Errno 13] ")
+
+
+@needs_an_unlistable_folder
+def test_files_of_a_folder_that_cannot_be_searched_are_rejected(tmp_path):
+    log = EventLog(tmp_path / "db")
+    with unsearchable_folder(tmp_path, BASE, LORA) as folder:
+        s = ingest_path(folder, source="perplexity", log=log, now=NOW)
+    log.close()
+    assert (s.n_files, s.n_new, s.n_rejected) == (2, 0, 2)
+    assert sorted(path for path, _ in s.rejected) == [str(folder / LORA.name),
+                                                      str(folder / BASE.name)]
+    for path, reason in s.rejected:
+        assert reason.startswith(f"cannot read {path}: [Errno 13] ")
+
+
+@needs_an_unlistable_folder
+def test_a_named_file_in_a_folder_that_cannot_be_searched_is_rejected(tmp_path):
+    """chatgpt's `files_glob` names one file, which Path.glob checks with `lstat`, dropping
+    the error along with the file."""
+    src = tmp_path / "src"
+    src.mkdir()
+    shutil.copy(FIX_CHATGPT / "linear.json", src / "conversations.json")
+    log = EventLog(tmp_path / "db")
+    with unsearchable_folder(tmp_path, src / "conversations.json") as folder:
+        s = ingest_path(folder, source="chatgpt", log=log, now=NOW)
+    log.close()
+    assert (s.n_files, s.n_rejected) == (1, 1)
+    ((path, reason),) = s.rejected
+    assert path == str(folder / "conversations.json")
+    assert reason.startswith(f"cannot read {path}: [Errno 13] ")
+
+
+@needs_an_unlistable_folder
+def test_a_subfolder_that_cannot_be_listed_is_rejected_under_a_recursive_glob(tmp_path):
+    """Review Focus 5: claude-code searches its folder recursively (`**/*.jsonl`)."""
+    cc = tmp_path / "cc"
+    cc.mkdir()
+    shutil.copy(FIX_CLAUDE_CODE / "linear.jsonl", cc)
+    log = EventLog(tmp_path / "db")
+    with unlistable_folder(cc, FIX_CLAUDE_CODE / "forks.jsonl") as sub:
+        s = ingest_path(cc, source="claude-code", log=log, now=NOW)
+        with pytest.raises(NormalizationError) as exc:
+            ingest_path(cc, source="claude-code", log=log, strict=True, now=NOW)
+    log.close()
+    assert s.n_files == 2 and s.n_new > 0 and s.n_rejected == 1
+    ((path, reason),) = s.rejected
+    assert path == str(sub)
+    assert reason.startswith(f"cannot read {sub}: [Errno 13] ")
+    assert str(exc.value).startswith(f"{sub}: cannot read {sub}: [Errno 13] ")
+
+
+@needs_an_unlistable_folder
+def test_a_file_in_a_folder_that_cannot_be_searched_is_rejected(tmp_path):
+    log = EventLog(tmp_path / "db")
+    with unsearchable_folder(tmp_path, BASE) as folder:
+        s = ingest_path(folder / BASE.name, source="perplexity", log=log, now=NOW)
+    log.close()
+    assert (s.n_files, s.n_rejected) == (1, 1)
+    ((path, reason),) = s.rejected
+    assert path == str(folder / BASE.name)
+    assert reason.startswith(f"cannot read {folder / BASE.name}: [Errno 13] ")
+
+
+@needs_an_unlistable_folder
+def test_a_flat_glob_does_not_look_into_subfolders(tmp_path):
+    """Review Focus 5: perplexity's `*.md` reads only the folder itself, so a subfolder that
+    cannot be listed is none of its business."""
+    folder = tmp_path / "in"
+    folder.mkdir()
+    shutil.copy(BASE, folder)
+    log = EventLog(tmp_path / "db")
+    with unlistable_folder(folder, LORA):
+        s = ingest_path(folder, source="perplexity", log=log, now=NOW)
+    log.close()
+    assert (s.n_files, s.n_rejected) == (1, 0)
 
 
 def test_an_empty_folder_is_no_rejection(tmp_path):

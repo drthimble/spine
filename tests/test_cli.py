@@ -1,4 +1,5 @@
 # tests/test_cli.py
+import shutil
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from tests.helpers import (LATIN1_REASON, dir_with_a_latin1_file, needs_an_unlis
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
+FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 
 def test_cli_ingest_then_stats(tmp_path, capsys):
     db = tmp_path / "db"
@@ -138,6 +140,18 @@ def test_cli_export_without_a_database_fails_with_rc_2(tmp_path, capsys):
     assert main(["export", str(dump), "--db", str(db)]) == 2
     assert capsys.readouterr().out.splitlines() == [f"export failed: no database at {db}"]
     assert not db.exists() and not dump.exists()   # no empty database, no empty dump
+
+@pytest.mark.parametrize("out", [".", "/", "", "sub"])
+def test_export_into_a_folder_is_an_error(tmp_path, monkeypatch, capsys, out):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "sub").mkdir()
+    db = tmp_path / "db"
+    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    shown = str(Path(out))                           # "" shows as "."
+    assert main(["export", out, "--db", str(db)]) == 2
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"export failed: cannot write {shown}: [Errno 21] Is a directory: '{shown}'")
+    assert list(tmp_path.rglob("*.tmp")) == []
 
 def test_cli_sync_against_fake(tmp_path, monkeypatch):
     from spine import cli
@@ -428,6 +442,21 @@ def test_ingest_of_a_folder_that_cannot_be_listed_ends_with_rc_2(tmp_path, capsy
     out = capsys.readouterr().out.splitlines()
     assert out[1].startswith(f"    REJECTED {folder}: cannot read {folder}: [Errno 13] ")
     assert out[-1] == ("TOTAL n_files=1 n_new=0 n_duplicate=0 n_deleted=0 n_skipped=0 "
+                       "n_rejected=1")
+
+
+@needs_an_unlistable_folder
+def test_ingest_of_an_unlistable_subfolder_ends_with_rc_2(tmp_path, capsys):
+    cc = tmp_path / "cc"
+    cc.mkdir()
+    shutil.copy(FIX_CLAUDE_CODE / "linear.jsonl", cc)
+    db = tmp_path / "db"
+    with unlistable_folder(cc, FIX_CLAUDE_CODE / "forks.jsonl") as sub:
+        assert main(["ingest", str(cc), "--source", "claude-code", "--db", str(db)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    (rejected,) = [line for line in out if line.startswith("    REJECTED ")]
+    assert rejected.startswith(f"    REJECTED {sub}: cannot read {sub}: [Errno 13] ")
+    assert out[-1] == ("TOTAL n_files=2 n_new=4 n_duplicate=0 n_deleted=0 n_skipped=0 "
                        "n_rejected=1")
 
 
@@ -1878,3 +1907,141 @@ def test_cli_a_sink_config_error_stops_every_command(tmp_path, capsys, argv):
     assert capsys.readouterr().out.splitlines() == [
         "config error: [[sink]] 'news': not taken by provider 'radar': with_author; valid: "
         "api_key, approval, bank, base_url, include_untagged, name, provider, tags, timeout"]
+
+
+# --- a database the command cannot use ----------------------------------------------------------
+
+_EVERY_COMMAND = [["ingest"], ["export", "out.jsonl"], ["import", "dump.jsonl"], ["stats"],
+                  ["sync"], ["run"], ["enrich"], ["delete", "x:y"], ["approvals", "--sink", "s"],
+                  ["approve", "x:y", "--sink", "s"], ["reject", "x:y", "--sink", "s"],
+                  ["wiki", "regen"], ["docs"]]
+
+# approvals/approve/reject check the config before they open the database.
+_MANUAL_SINK = """
+[[sink]]
+name = "s"
+provider = "hindsight"
+base_url = "http://x"
+bank = "s"
+approval = "manual"
+"""
+
+
+@pytest.mark.parametrize("argv", _EVERY_COMMAND, ids=lambda a: a[0])
+@pytest.mark.parametrize("kind", ["file", "folder"])
+def test_a_db_that_is_no_database_stops_every_command(tmp_path, monkeypatch, capsys, argv,
+                                                      kind):
+    """Review Focus 3: one line, rc 2, and the database left as it was (no -wal, -shm,
+    journal, run record)."""
+    monkeypatch.chdir(tmp_path)
+    _toml(tmp_path, _MANUAL_SINK)
+    db = tmp_path / "x.db"
+    if kind == "file":
+        db.write_text("not a database\n", encoding="utf-8")
+    else:
+        db.mkdir()
+    before = sorted(p.name for p in tmp_path.iterdir())
+    content = db.read_bytes() if kind == "file" else None
+    assert main([*argv, "--db", str(db)]) == 2
+    if kind == "file":
+        expected = f"cannot use the database {db}: file is not a database"
+    elif argv[0] == "export":
+        expected = f"export failed: no database at {db}"
+    else:
+        expected = f"cannot use the database {db}: is a folder"
+    assert capsys.readouterr().out.splitlines() == [expected]
+    assert sorted(p.name for p in tmp_path.iterdir()) == before
+    if kind == "file":
+        assert db.read_bytes() == content
+    else:
+        assert list(db.iterdir()) == []
+
+
+_RECORDED = [["ingest", str(BASE), "--source", "perplexity"], ["sync"], ["run"], ["enrich"],
+             ["delete", "x:y"], ["wiki", "regen"]]
+
+
+@needs_an_unlistable_folder                       # root writes a read-only file anyway
+@pytest.mark.parametrize("argv", _RECORDED, ids=lambda a: a[0])
+def test_a_read_only_database_stops_every_recorded_command(tmp_path, monkeypatch, capsys, argv):
+    monkeypatch.chdir(tmp_path)                    # no ./spine.toml
+    db = tmp_path / "ro.db"
+    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)]) == 0
+    db.chmod(0o444)
+    capsys.readouterr()
+    try:
+        assert main([*argv, "--db", str(db)]) == 2
+        assert capsys.readouterr().out.splitlines() == [
+            f"cannot use the database {db}: attempt to write a readonly database"]
+    finally:
+        db.chmod(0o644)
+
+
+def test_a_database_error_mid_command_is_one_line_and_recorded(tmp_path, monkeypatch, capsys):
+    import sqlite3
+    from spine.log import EventLog
+
+    def locked(self, events):
+        raise sqlite3.OperationalError("database is locked")
+
+    db = tmp_path / "db"
+    monkeypatch.setattr(EventLog, "append", locked)
+    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)]) == 2
+    line = f"cannot use the database {db}: database is locked"
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == line and out.count(line) == 1
+    monkeypatch.undo()
+    run = _runs(db)[0]
+    assert (run.command, run.rc) == ("ingest", 2) and run.finished_at is not None
+    assert run.details["error"] == line
+
+
+def test_a_db_below_a_file_is_one_line(tmp_path, capsys):
+    (tmp_path / "f").write_text("x", encoding="utf-8")
+    db = tmp_path / "f" / "sub.db"
+    for argv in (["stats"], ["ingest", str(BASE), "--source", "perplexity"]):
+        assert main([*argv, "--db", str(db)]) == 2
+        assert capsys.readouterr().out.splitlines() == [
+            f"cannot use the database {db}: [Errno 17] File exists: '{tmp_path / 'f'}'"]
+
+
+@needs_an_unlistable_folder
+def test_a_db_in_a_folder_that_cannot_be_searched_is_one_line(tmp_path, capsys):
+    """Telling whether the database is a folder must not raise itself."""
+    with unlistable_folder(tmp_path) as folder:
+        db = folder / "x.db"
+        assert main(["stats", "--db", str(db)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        f"cannot use the database {db}: unable to open database file"]
+
+
+def test_the_run_s_own_error_wins_over_one_while_recording_it(tmp_path, monkeypatch, capsys):
+    import sqlite3
+    from spine import wiring
+    from spine.log import EventLog
+    from spine.runlog import RunLog
+
+    def fails(message):
+        def fail(*args, **kwargs):
+            raise sqlite3.OperationalError(message)
+        return fail
+
+    def boom(resolved, prepared):
+        raise RuntimeError("boom")
+
+    db = tmp_path / "db"
+    monkeypatch.setattr(RunLog, "finish", fails("disk I/O error"))
+    # The run went through: the record's error ends it.
+    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)]) == 2
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"cannot use the database {db}: disk I/O error")
+    # The run failed on the database: its error, once.
+    monkeypatch.setattr(EventLog, "append", fails("database is locked"))
+    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)]) == 2
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"cannot use the database {db}: database is locked")
+    # Any other exception goes on as it is.
+    monkeypatch.setattr(wiring, "build_sink", boom)
+    with pytest.raises(RuntimeError, match="boom"):
+        main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
+              "--base-url", "http://x"])

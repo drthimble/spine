@@ -78,7 +78,10 @@ def document_title(meta: dict, content: str) -> str:
 class EventLog:
     def __init__(self, db_path: str | Path):
         db_path = Path(db_path)
-        db_path.parent.mkdir(parents=True, exist_ok=True)  # default DB lives in knowledge/
+        try:
+            db_path.parent.mkdir(parents=True, exist_ok=True)  # default DB lives in knowledge/
+        except OSError as exc:      # a file in the way, no permission: the database cannot be used
+            raise sqlite3.OperationalError(str(exc)) from exc
         self._con = sqlite3.connect(str(db_path))
         self._con.execute("PRAGMA journal_mode=WAL")
         self._con.executescript(_DDL)
