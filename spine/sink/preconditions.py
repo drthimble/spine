@@ -39,12 +39,13 @@ class EnrichmentCurrent:
 
 
 class HomeWikiCurrent:
-    """A precondition of another wiki (a WikiSink with `home`, §5.5.5): the home wiki at `home`
-    has the chat's file for the chat as it is now. Ready exactly when the copy of render_chat
-    finds it (home_chat_file): find_chat_file finds a file of the chat under its names
-    (chat_paths of its oldest event), the file can be read, and its content fingerprint is the
-    chat's current one. An unreadable file is not ready, never an exception: the chat waits,
-    and render_chat names the reason."""
+    """A precondition of every sink that takes the home wiki's chat files (a built sink with
+    `home`: another wiki, §5.5.5, and a summary sink): the home wiki at `home` has the chat's
+    file for the chat as it is now. Ready exactly when the sink's render_chat finds it
+    (home_chat_file): find_chat_file finds a file of the chat under its names (chat_paths of
+    its oldest event), the file can be read, and its content fingerprint is the chat's current
+    one. An unreadable file is not ready, never an exception: the chat waits, and render_chat
+    names the reason."""
     name = "home wiki"
     waiting = ("{n} conversation(s) wait for the home wiki (no chat file there for their current "
                "state): run `spine sync` with the home wiki first.")

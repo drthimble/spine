@@ -189,7 +189,8 @@ class HindsightSummarySink(HindsightSink):
         """The bank's summary documents as {chat id: content_hash} (SUMMARY_SUFFIX cut off; a
         missing hash is ""); every other document (a transcript, a branch) is left out. Pages
         GET .../documents like _open_operations_for pages the operations. A bank Hindsight has
-        not created yet (404: it creates one on its first retain) holds nothing. Raises
+        not created yet (404: it creates one on its first retain) holds nothing, and so does one
+        deleted while it is listed (a 404 on a later page). Raises
         RuntimeError "cannot list the bank's documents: HTTP <code>" on any other HTTP error and
         "…: unexpected response" on anything but the documented shape."""
         found: dict[str, str] = {}
@@ -238,9 +239,11 @@ class HindsightSummarySink(HindsightSink):
         `doc`. The same SHA-256 of the content: False, without a request. Else GET
         .../documents/<id> and compare its `original_text` with the content, both with CRLF made
         LF and trimmed, so a hash Hindsight computes otherwise costs a GET, never a re-send.
-        True for a document gone meanwhile (404) and for anything but a string `original_text`:
-        sending again is the safe side. Raises RuntimeError "cannot read <id> from the bank:
-        HTTP <code>" on any other HTTP error."""
+        True for a document gone meanwhile (404) and for a JSON object without a string
+        `original_text`: sending again is the safe side. Raises RuntimeError "cannot read <id>
+        from the bank: HTTP <code>" on any other HTTP error and "…: unexpected response" on a
+        body that is not a JSON object (a proxy's page): a broken path to Hindsight must not
+        send the document again on every run."""
         if hashlib.sha256(doc.content.encode("utf-8")).hexdigest() == content_hash:
             return False
         req = self._request(self._document_url(doc.document_id))
@@ -253,9 +256,11 @@ class HindsightSummarySink(HindsightSink):
                 return True
             raise RuntimeError(f"cannot read {doc.document_id} from the bank: "
                                f"HTTP {exc.code}") from None
-        except ValueError:                 # not JSON
-            return True
-        text = document.get("original_text") if isinstance(document, dict) else None
+        except ValueError:                 # not JSON, e.g. a proxy's error page
+            document = None
+        if not isinstance(document, dict):
+            raise RuntimeError(f"cannot read {doc.document_id} from the bank: unexpected response")
+        text = document.get("original_text")
         return not isinstance(text, str) or _normalised(text) != _normalised(doc.content)
 
 

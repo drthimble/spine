@@ -1523,8 +1523,8 @@ def test_cli_stats_prints_last_run(tmp_path, monkeypatch, capsys):
     assert (sync.command, sync.rc) == ("sync", 0)
     assert sync.details == {"sinks": {"(flags)": {
         "n_new_events": 4, "n_conversations": 1, "n_items": 1, "n_deferred": 0,
-        "n_excluded": 0, "n_unapproved": 0, "n_failed": 0, "failed": [], "warnings": [],
-        "finish_error": None, "finish": None}}}
+        "n_excluded": 0, "n_unapproved": 0, "n_synced": None, "n_failed": 0, "failed": [],
+        "warnings": [], "finish_error": None, "finish": None}}}
 
     capsys.readouterr()
     assert main(["stats", "--db", str(db)]) == 0           # stats itself is not recorded

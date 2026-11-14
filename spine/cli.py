@@ -283,10 +283,13 @@ def _cmd_sync(args) -> int:
                 seen_targets[target] = sink_cfg.name
             summary = runner.replay() if args.replay else runner.sync()
             args._run_details.setdefault("sinks", {})[sink_cfg.name] = asdict(summary)
-            print(f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
-                  f"items={summary.n_items} deferred={summary.n_deferred} "
-                  f"excluded={summary.n_excluded} failed={summary.n_failed} "
-                  f"unapproved={summary.n_unapproved}")
+            line = (f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
+                    f"items={summary.n_items} deferred={summary.n_deferred} "
+                    f"excluded={summary.n_excluded} failed={summary.n_failed} "
+                    f"unapproved={summary.n_unapproved}")
+            if summary.n_synced is not None:     # a summary sink: what its correction pass sent
+                line += f" synced={summary.n_synced}"
+            print(line)
             if summary.finish and _print_finish(summary.finish, resolved.config.branch):
                 overall_rc = 2                   # a page or publishing failed; the next run retries
             if summary.n_unapproved:

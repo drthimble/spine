@@ -31,6 +31,9 @@ class Verdict:
 
 @dataclass
 class SyncSummary:
+    """The counts of one SinkRunner.sync. The `n_*` counts and `failed` cover the delivery loop;
+    a sink with `delivered` (a summary sink) adds its correction pass: `n_synced`, plus its
+    failed chats in `n_failed`/`failed` and a failed listing in `finish_error`."""
     n_new_events: int = 0
     n_conversations: int = 0      # documents processed this run (new + retried failures)
     n_items: int = 0              # branch documents upserted
@@ -38,10 +41,16 @@ class SyncSummary:
     n_deferred: int = 0           # documents held back: a precondition is not ready yet
     n_excluded: int = 0           # documents the [[sink]] tags filter routed elsewhere (not pushed)
     n_unapproved: int = 0         # documents an approval = "manual" sink holds back (not approved)
+    # chats the correction pass sent again (their provider copy differed); None: the sink has no
+    # `delivered`, so it does not sync with what it already holds
+    n_synced: int | None = None
     failed: list[tuple[str, str]] = field(default_factory=list)  # (document_id, reason)
     # what the deferred chats wait for, one line per precondition, when nothing was delivered
+    # or sent again
     warnings: list[str] = field(default_factory=list)
-    finish_error: str | None = None   # the sink's optional finish() raised (cursor still advanced)
+    # the sink's optional finish() raised, or the correction pass could not list what the sink
+    # holds (cursor still advanced)
+    finish_error: str | None = None
     finish: dict | None = None   # what the sink's finish() returned, if it is a dict
 
 
@@ -124,6 +133,10 @@ class SinkRunner:
         self.cursor.pending_add(self.provider, self.sink.namespace, document_id)
 
     def sync(self) -> SyncSummary:
+        """One run: deliver every chat touched by new events or on the retry list (as `gate`
+        decides), advance the cursor, run the correction pass (_sync_delivered, for a sink with
+        `delivered`), call the sink's optional finish(), and warn about deferred chats when
+        nothing was delivered or sent again."""
         ns = self.sink.namespace
         from_offset = self.cursor.get(self.provider, ns)
         head = self.log.stats()["max_offset"]
@@ -198,6 +211,7 @@ class SinkRunner:
         # Advance unconditionally: failures are tracked per-document (above), so the read window
         # always moves forward and healthy documents are projected exactly once.
         self.cursor.set(self.provider, ns, head)
+        self._sync_delivered(summary, set(ordered))
         # Optional end-of-run hook, after the cursor: a failing finish() must not re-deliver the
         # documents above. It is reported, and the sink catches up on its next run. What it
         # returns, if a dict (WikiSink: its counts), goes into the summary.
@@ -210,7 +224,7 @@ class SinkRunner:
             else:
                 if isinstance(details, dict):
                     summary.finish = details
-        if summary.n_deferred and summary.n_items == 0:
+        if summary.n_deferred and summary.n_items == 0 and not summary.n_synced:
             # A chat that waits for two counts for both; a name shared by two preconditions is
             # warned about once, with the first one's text.
             for p in (*self.preconditions, *self.delivery_preconditions):
@@ -218,6 +232,52 @@ class SinkRunner:
                 if n:
                     summary.warnings.append(p.waiting.format(n=n))
         return summary
+
+    def _sync_delivered(self, summary: SyncSummary, handled: set[str]) -> None:
+        """The correction pass of a sink with `delivered` (a summary sink), after the cursor: what
+        the sink already holds is compared with the chat as rendered now, and sent again where it
+        differs (a correction in the home wiki's chat file reaches the bank although the chat
+        appended no event). It looks at every chat `delivered()` lists, in sorted order, that
+        this run did not handle (`handled`), that has events in this SSOT (another instance's
+        documents in a shared bank do not) and that `gate` would deliver: a chat grown since
+        its approval and not approved again is never sent from here. Each item of it goes out
+        again (synchronously) where `outdated(item, <its listed hash>)` holds; `n_synced`
+        counts the chats with one. A chat that fails counts in `n_failed`/`failed` and goes on
+        the retry list, as in the delivery loop. A listing that fails, with any exception, ends
+        the pass in `finish_error`: the cursor is already past this run's deliveries."""
+        delivered = getattr(self.sink, "delivered", None)
+        if delivered is None:
+            return
+        summary.n_synced = 0
+        try:
+            stored = delivered()
+        except Exception as exc:
+            summary.finish_error = (f"cannot sync from the home wiki: "
+                                    f"{str(exc) or type(exc).__name__}")
+            return
+        for document_id in sorted(stored):
+            if document_id in handled:
+                continue
+            # Read the events before the gate, as the delivery loop does: what is sent is what
+            # the gate checked.
+            events = self.log.events_for_document(document_id)
+            if not events:
+                continue
+            verdict = self.gate(document_id)
+            if verdict.kind != "deliver":
+                continue
+            sent = 0
+            try:
+                for item in self._render(document_id, events, verdict.tags):
+                    if self.sink.outdated(item, stored[document_id]):
+                        self.sink.upsert(item, async_=False)
+                        sent += 1
+            except Exception as exc:
+                summary.n_failed += 1
+                summary.failed.append((document_id, str(exc)))
+                self.cursor.pending_add(self.provider, self.sink.namespace, document_id)
+            if sent:
+                summary.n_synced += 1
 
     def _matches(self, tags: tuple[str, ...]) -> bool:
         """Routing match: any overlap with the include-filter, or (include_untagged) no areas."""

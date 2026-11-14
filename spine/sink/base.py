@@ -39,7 +39,9 @@ class Sink(Protocol):
       run. HindsightSummarySink removes the chat's summary document (`<chat id>#summary`).
     - `delivered() -> dict[str, str]` and `outdated(doc, content_hash) -> bool`: what the provider
       holds, {chat id: content hash}, and whether its copy of a rendered `doc` differs from it
-      (HindsightSummarySink: the summary documents of its bank).
+      (HindsightSummarySink: the summary documents of its bank). SinkRunner.sync's correction
+      pass calls them at the end of every run, after the cursor and before finish(): an item
+      that differs is upserted again (SinkRunner._sync_delivered).
     - `finish() -> dict | None`: called once at the end of every SinkRunner.sync()/replay(),
       after the cursor has advanced. A dict it returns (WikiSink: the counts of the run) lands in
       SyncSummary.finish. A raise is reported (SyncSummary.finish_error), not retried

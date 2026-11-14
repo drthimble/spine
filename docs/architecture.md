@@ -158,8 +158,9 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
 
 `SinkRunner.sync()` (`sink/runner.py`) is the generic engine; the provider only implements
 `Sink.upsert(doc)` (and, optionally, `Sink.render(branch, tags)`,
-`Sink.render_chat(document_id, events, tags)`, `Sink.finish()` and
-`Sink.delete(document_ids)` — the last one only for deleting a chat, never during sync):
+`Sink.render_chat(document_id, events, tags)`, `Sink.delivered()` with
+`Sink.outdated(doc, content_hash)`, `Sink.finish()` and `Sink.delete(document_ids)` — the last
+one only for deleting a chat, never during sync):
 
 1. `from_offset = cursor.get(provider, namespace)`; capture `head = log.stats()["max_offset"]`
    **first**. The cursor is kept per `(provider, namespace)`, not per `[[sink]]` name: the CLI
@@ -210,7 +211,22 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
 4. Advance `cursor.set(provider, namespace, head)` **unconditionally** — failures are tracked
    per-document (step 3), so one bad conversation never wedges the read window or re-sends the
    healthy ones.
-5. If the sink has `finish()`, call it once — after the cursor, so a failing `finish` re-sends
+5. If the sink has `delivered()` (a summary sink), the **correction pass**
+   (`SinkRunner._sync_delivered`), after the cursor: `delivered()` lists what the provider
+   holds, `{chat id: content hash}` (a summary sink: the bank's `#summary` documents). Every
+   chat of it, in sorted order, that this run has not handled already, that has events in this
+   SSOT (another instance's documents in a shared bank do not) and that `gate` would deliver
+   (current, within the filter, approved: a chat grown since its approval is never sent from
+   here) is rendered as in step 3, and each item for which `sink.outdated(item, hash)` holds
+   is upserted again, synchronously. So a correction in the home wiki's chat file reaches the
+   bank, although the chat appended no event and no approval is asked again.
+   `SyncSummary.n_synced` counts the chats sent again (`spine sync`: ` synced=<n>` at the end
+   of the summary line; `None`, and not printed, for every other sink). A chat that fails
+   counts as failed and goes on the retry list, as in step 3. A listing that fails, with any
+   exception (a network error too), ends the pass in `SyncSummary.finish_error` as
+   `cannot sync from the home wiki: <reason>` (`FINISH FAILED`, rc 2). The warning about
+   deferred chats ("… none were pushed") comes only when nothing was delivered nor sent again.
+6. If the sink has `finish()`, call it once — after the cursor, so a failing `finish` re-sends
    nothing. Its exception lands in `SyncSummary.finish_error` (`spine sync`: `FINISH FAILED`,
    rc 2); the sink catches up on its next run. A dict it returns (the wiki's counts) lands in
    `SyncSummary.finish`: `spine sync` prints it after the summary line as
@@ -446,7 +462,8 @@ precondition. Its `delete` removes the chat's summary document. `delivered()` li
 summary documents as `{chat id: content_hash}` (paged `GET …/documents`; a bank Hindsight has
 not created yet holds nothing), and `outdated(doc, content_hash)` tells whether the bank's copy
 differs from a rendered document: the same SHA-256 means no, else `GET …/documents/<id>`
-compares its `original_text` with the content, both normalised the same way.
+compares its `original_text` with the content, both normalised the same way. The runner calls
+both in its correction pass at the end of every sync (step 5 of the sink path).
 
 ## Run log
 

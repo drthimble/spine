@@ -1,4 +1,6 @@
 # tests/test_sink_runner.py
+import hashlib
+import urllib.error
 from collections import Counter
 from pathlib import Path
 
@@ -8,7 +10,7 @@ from spine.approvals import ApprovalGate, ApprovalStore
 from spine.enrich.store import EnrichStore
 from spine.ingest import ingest_path
 from spine.log import EventLog
-from spine.sink.base import FakeSink
+from spine.sink.base import FakeSink, SinkDocument
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
 from spine.sink.runner import SinkRunner, Verdict
@@ -1079,4 +1081,187 @@ def test_an_unknown_gate_verdict_is_an_error(tmp_path, close_after):
     with pytest.raises(ValueError, match="unknown gate verdict 'bogus'"):
         runner.sync()
     assert sink.calls == 0
+    log.close()
+
+
+# --- the correction pass: a sink with delivered/outdated gets again what differs from it ---
+
+def _sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class _SyncingSink(FakeSink):
+    """The HindsightSummarySink shape: render_chat gives one item per chat, `<chat id>#summary`,
+    its text from `texts` (default "v1": what the home wiki's chat file says); `bank` is the
+    provider's copy {item id: content}, written by upsert. delivered lists it by chat id with the
+    SHA-256 of each content (raises `listing_error` if set); outdated compares an item with the
+    bank's text (raises RuntimeError(`broken`) if set). `rendered` records the chat ids
+    render_chat got, `compared` (chat id, hash) per outdated call."""
+
+    def __init__(self, namespace="team"):
+        super().__init__(namespace)
+        self.texts: dict[str, str] = {}
+        self.bank: dict[str, str] = {}
+        self.rendered: list[str] = []
+        self.compared: list[tuple[str, str]] = []
+        self.listing_error: Exception | None = None
+        self.broken: str | None = None
+
+    def render_chat(self, document_id, events, tags=()):
+        self.rendered.append(document_id)
+        return [SinkDocument(f"{document_id}#summary", self.texts.get(document_id, "v1"), None,
+                             None, tuple(tags))]
+
+    def upsert(self, doc, *, async_=False):
+        super().upsert(doc, async_=async_)
+        self.bank[doc.document_id] = doc.content
+
+    def delivered(self):
+        if self.listing_error is not None:
+            raise self.listing_error
+        return {item.removesuffix("#summary"): _sha(content) for item, content in self.bank.items()}
+
+    def outdated(self, doc, content_hash):
+        self.compared.append((doc.document_id.removesuffix("#summary"), content_hash))
+        if self.broken is not None:
+            raise RuntimeError(self.broken)
+        return self.bank.get(doc.document_id) != doc.content
+
+
+def _delivered_once(tmp_path, close_after, **kw):
+    """BASE in a fresh SSOT, delivered by one sync of a runner (`kw`: _runner's) into a
+    _SyncingSink: (log, sink, runner, doc)."""
+    db = tmp_path / "t.db"
+    log, sink = EventLog(db), _SyncingSink()
+    runner = _runner(db, log, sink, close_after, **kw)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    assert runner.sync().n_items == 1
+    sink.rendered.clear()
+    return log, sink, runner, doc
+
+
+def test_sync_delivered_resends_a_chat_whose_document_differs(tmp_path, close_after):
+    log, sink, runner, doc = _delivered_once(tmp_path, close_after)
+    sink.texts[doc] = "v2"                     # e.g. a correction in the home wiki's chat file
+    s = runner.sync()
+    assert (s.n_synced, s.n_items, s.n_conversations, s.n_failed) == (1, 0, 0, 0)
+    assert sink.bank == {f"{doc}#summary": "v2"} and sink.calls == 2
+    assert sink.compared == [(doc, _sha("v1"))]          # the stored hash, by chat id
+    assert sink.async_by_doc == {f"{doc}#summary": False}
+    assert s.finish_error is None
+    log.close()
+
+
+def test_sync_delivered_leaves_equal_documents_alone(tmp_path, close_after):
+    log, sink, runner, doc = _delivered_once(tmp_path, close_after)
+    s = runner.sync()
+    assert (s.n_synced, s.n_items) == (0, 0)
+    assert sink.compared == [(doc, _sha("v1"))] and sink.calls == 1     # compared, not sent
+    log.close()
+
+
+def test_sync_delivered_skips_documents_this_ssot_does_not_know(tmp_path, close_after):
+    log, sink, runner, doc = _delivered_once(tmp_path, close_after)
+    sink.bank["claude-chat:colleague#summary"] = "theirs"       # a shared bank: not our chat
+    s = runner.sync()
+    assert s.n_synced == 0 and s.n_failed == 0
+    assert sink.rendered == [doc] and sink.compared == [(doc, _sha("v1"))]
+    assert sink.bank["claude-chat:colleague#summary"] == "theirs" and sink.calls == 1
+    log.close()
+
+
+def test_sync_delivered_never_sends_an_unapproved_state(tmp_path, close_after):
+    """Mutation check: without the gate check in _sync_delivered this test fails."""
+    db = tmp_path / "t.db"
+    log, sink = EventLog(db), _SyncingSink()
+    runner = _runner(db, log, sink, close_after, manual="team")
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    runner.approvals.decide(doc, "approved", ING)
+    runner.enqueue(doc)
+    assert runner.sync().n_items == 1
+    ingest_path(FIX / GROW, source="perplexity", log=log, now=ING)    # not approved as it is now
+    s = runner.sync()
+    assert (s.n_unapproved, s.n_items, s.n_synced) == (1, 0, 0)
+    assert runner.cursor.pending_get("hindsight", "team") == set()
+    sink.texts[doc] = "v2"                     # the home wiki's chat file of the new state
+    s = runner.sync()
+    assert (s.n_conversations, s.n_synced, s.n_failed) == (0, 0, 0)
+    assert sink.bank == {f"{doc}#summary": "v1"} and sink.calls == 1
+    log.close()
+
+
+def test_sync_delivered_skips_what_this_run_handled(tmp_path, close_after):
+    db = tmp_path / "t.db"
+    log, sink = EventLog(db), _SyncingSink()
+    runner = _runner(db, log, sink, close_after)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    s = runner.sync()
+    assert (s.n_items, s.n_synced) == (1, 0)
+    assert sink.rendered == [doc] and sink.compared == [] and sink.calls == 1
+    log.close()
+
+
+def test_sync_delivered_counts_a_failing_chat_as_failed_and_retries_it(tmp_path, close_after):
+    log, sink, runner, doc = _delivered_once(tmp_path, close_after)
+    sink.broken = "boom"
+    s = runner.sync()
+    assert (s.n_failed, s.failed, s.n_synced) == (1, [(doc, "boom")], 0)
+    assert runner.cursor.pending_get("hindsight", "team") == {doc}
+    sink.broken, sink.texts[doc] = None, "v2"
+    s = runner.sync()                          # the retry list brings it back: delivered in full
+    assert (s.n_conversations, s.n_items, s.n_failed, s.n_synced) == (1, 1, 0, 0)
+    assert sink.bank == {f"{doc}#summary": "v2"}
+    assert runner.cursor.pending_get("hindsight", "team") == set()
+    log.close()
+
+
+def test_sync_reports_a_listing_failure_as_finish_failed(tmp_path, close_after):
+    db = tmp_path / "t.db"
+    log, sink = EventLog(db), _SyncingSink()
+    runner = _runner(db, log, sink, close_after)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    sink.listing_error = RuntimeError("cannot list the bank's documents: HTTP 500")
+    s = runner.sync()
+    assert s.finish_error == ("cannot sync from the home wiki: cannot list the bank's documents: "
+                              "HTTP 500")
+    assert runner.cursor.get("hindsight", "team") == log.stats()["max_offset"]
+    assert (s.n_items, s.n_failed, s.n_synced) == (1, 0, 0)       # the loop's delivery stays
+    assert sink.bank == {f"{doc}#summary": "v1"}
+    assert runner.cursor.pending_get("hindsight", "team") == set()
+    log.close()
+
+
+def test_sync_reports_a_network_error_of_the_listing_as_finish_failed(tmp_path, close_after):
+    log, sink, runner, doc = _delivered_once(tmp_path, close_after)
+    sink.listing_error = urllib.error.URLError("refused")
+    s = runner.sync()                          # no exception escapes
+    assert s.finish_error == "cannot sync from the home wiki: <urlopen error refused>"
+    assert (s.n_synced, s.n_failed) == (0, 0) and sink.compared == []
+    log.close()
+
+
+def test_a_resend_counts_as_pushed_for_the_waiting_warning(tmp_path, close_after):
+    db = tmp_path / "t.db"
+    log, sink = _two_docs(db), _SyncingSink()            # s:med, s:gar
+    home = _Gate({"s:gar"}, "home wiki")                 # s:med waits
+    runner = _runner(db, log, sink, close_after, delivery_preconditions=[home])
+    s = runner.sync()
+    assert (s.n_items, s.n_deferred, s.warnings) == (1, 1, [])
+    sink.texts["s:gar"] = "v2"
+    s = runner.sync()                          # nothing delivered, one chat re-sent: no warning
+    assert (s.n_items, s.n_deferred, s.n_synced, s.warnings) == (0, 1, 1, [])
+    s = runner.sync()                          # nothing re-sent either: the warning is back
+    assert (s.n_synced, s.warnings) == (0, ["1 wait for home wiki"])
+    log.close()
+
+
+def test_sync_of_a_sink_without_delivered_has_no_n_synced(tmp_path, close_after):
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    assert _runner(db, log, FakeSink(), close_after).sync().n_synced is None
     log.close()

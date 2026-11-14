@@ -118,9 +118,22 @@ instead of rendering from the SSOT, has the home wiki's working copy as its attr
 sink; `wiring.sink_for` checks that repo before a run). `wiring.runner_for` reads it with
 `getattr` and gives the runner `HomeWikiCurrent` (`spine/sink/preconditions.py`) as a delivery
 precondition: a chat waits until the home wiki has its file for the chat as it is now, which
-`home_chat_file` (`spine/wiki/chatfile.py`) reads. `HindsightSummarySink` is the example; its
-`delivered()` and `outdated(doc, content_hash)` list the bank's summary documents with their
-hash and tell whether the bank's copy of a rendered document differs from it.
+`home_chat_file` (`spine/wiki/chatfile.py`) reads. `HindsightSummarySink` is the example.
+
+**Optional: correct what the provider already holds.** A sink whose items can change without a
+new event (a summary sink: you correct the home wiki's chat file) gets them corrected by the
+correction pass at the end of every sync, after the cursor and before `finish`. Give it
+`delivered() -> dict[str, str]`, what the provider holds as `{chat id: content hash}`, and
+`outdated(doc, content_hash) -> bool`, whether the provider's copy of a rendered item differs
+from it. The runner renders every listed chat that this run has not handled, that has events
+in this SSOT and that its gate would deliver, and upserts each item that `outdated` calls
+different again (synchronously); `SyncSummary.n_synced` counts those chats (`spine sync`:
+` synced=<n>`). A raise for one chat counts it as failed and puts it on the retry list; a
+raise of `delivered()` is the run's `finish_error`. So `outdated` raises when the provider
+answers something unexpected: answering "differs" would send the item again on every run.
+`HindsightSummarySink` (`spine/sink/hindsight.py`) is the example: `delivered()` pages the
+bank's `#summary` documents (a bank not created yet holds nothing), `outdated` compares the
+SHA-256 first and only on a mismatch the document's `original_text`.
 
 **Optional: delete documents.** To let a deleted chat disappear from your provider, give the sink
 a `delete(document_ids: list[str]) -> None` method. It receives the provider-side ids of all the

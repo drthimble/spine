@@ -123,7 +123,7 @@ class FakeBank:
       and records the item in `posts[bank]`;
     - GET …/documents?limit=&offset= answers with that page of the documents, in the order they
       came, as {"items": [{"id", "content_hash"}], "total"} (content_hash: the SHA-256 of the
-      content as stored);
+      content as stored; None while a test has set `hashes` to False);
     - GET …/documents/<id> answers {"id", "original_text"}, or 404;
     - DELETE …/documents/<id> removes the document (404 when there is none) and records the id
       in `deletes[bank]`;
@@ -138,6 +138,7 @@ class FakeBank:
         self.posts: dict[str, list[dict]] = {}
         self.deletes: dict[str, list[str]] = {}
         self.requests: list[tuple[str, str]] = []
+        self.hashes = True                 # False: the listing gives no content_hash (None)
 
     def urlopen(self, req, timeout):
         method, url = req.get_method(), urllib.parse.urlsplit(req.full_url)
@@ -166,7 +167,8 @@ class FakeBank:
             query = urllib.parse.parse_qs(url.query)
             limit, offset = int(query["limit"][0]), int(query["offset"][0])
             items = [{"id": document_id,
-                      "content_hash": hashlib.sha256(content.encode("utf-8")).hexdigest()}
+                      "content_hash": (hashlib.sha256(content.encode("utf-8")).hexdigest()
+                                       if self.hashes else None)}
                      for document_id, content in docs.items()]
             return _json_response({"items": items[offset:offset + limit], "total": len(items)})
         document_id = urllib.parse.unquote(endpoint.removeprefix("documents/"))

@@ -1736,7 +1736,7 @@ def test_sync_summary_sink_delivers_the_home_files_after_the_home_wiki(tmp_path,
     assert main(["sync", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
         "--- sink: wiki ---", f"[1/1] {doc} -> 1 items", _SUMMARY_1, _FINISH_CANDIDATE,
-        "--- sink: team ---", f"[1/1] {doc} -> 1 items", _SUMMARY_1]
+        "--- sink: team ---", f"[1/1] {doc} -> 1 items", _SUMMARY_1 + " synced=0"]
     assert list(runs(db)[0].details["sinks"]) == ["wiki", "team"]
     events = _events(db, doc)
     body = chat_file_body(text(chat_files(repo)[doc]))
@@ -1758,7 +1758,8 @@ def test_sync_summary_sink_waits_for_the_home_wiki(tmp_path, monkeypatch, capsys
     assert main(["sync", "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
         f"[1/1] {doc} -> 0 items",
-        "new_events=4 conversations=1 items=0 deferred=1 excluded=0 failed=0 unapproved=0",
+        "new_events=4 conversations=1 items=0 deferred=1 excluded=0 failed=0 unapproved=0 "
+        "synced=0",
         _HOME_WAITING]
     assert bank.posts == {}
     assert main(["sync", "--sink", "wiki", "--config", str(cfg)]) == 0
@@ -1766,7 +1767,8 @@ def test_sync_summary_sink_waits_for_the_home_wiki(tmp_path, monkeypatch, capsys
     assert main(["sync", "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [
         f"[1/1] {doc} -> 1 items",
-        "new_events=0 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0"]
+        "new_events=0 conversations=1 items=1 deferred=0 excluded=0 failed=0 unapproved=0 "
+        "synced=0"]
     assert [item["document_id"] for item in bank.posts["team"]] == [f"{doc}#summary"]
 
 
@@ -1811,3 +1813,142 @@ def test_delete_and_reject_remove_the_summary_document(tmp_path, monkeypatch, ca
     assert [u for method, u in bank.requests if method == "DELETE"] == [url, url]
     assert bank.deletes == {"team": [f"{doc}#summary"] * 2}
     assert chat_files(repo) == {} and log_state(db, doc) == (0, True)
+
+
+# --- a summary sink syncs with the home wiki at the end of every run (synced=) ------------------
+
+_TEAM_QUIET = "new_events=0 conversations=0 items=0 deferred=0 excluded=0 failed=0 unapproved=0"
+
+
+def _team_lines(out: str) -> list[str]:
+    """The lines a sync printed for the sink team (it runs after the home wiki)."""
+    lines = out.splitlines()
+    return lines[lines.index("--- sink: team ---") + 1:]
+
+
+def _summary_url(doc: str) -> str:
+    from urllib.parse import quote
+    return f"http://h/v1/default/banks/team/documents/{quote(doc, safe='')}%23summary"
+
+
+@needs_git
+def test_sync_before_any_approval_is_quiet(tmp_path, monkeypatch, capsys):
+    """approval = "manual" and nothing approved yet: the team bank does not exist (Hindsight
+    creates it on its first retain), so its listing answers 404, which holds nothing: rc 0,
+    ` synced=0`, no FINISH FAILED. The run record has n_synced (None for the wiki)."""
+    db, doc, repo, cfg = _summary_setup(tmp_path, 'approval = "manual"\n')
+    bank = fake_bank(monkeypatch)
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert _team_lines(capsys.readouterr().out) == [
+        f"[1/1] {doc} -> 0 items",
+        "new_events=4 conversations=1 items=0 deferred=0 excluded=0 failed=0 unapproved=1 "
+        "synced=0",
+        "  1 conversation(s) await approval: spine approvals --sink team"]
+    assert bank.posts == {}
+    assert bank.requests == [("GET", "http://h/v1/default/banks/team/documents?limit=100&offset=0")]
+    sinks = runs(db)[0].details["sinks"]
+    assert (sinks["team"]["n_synced"], sinks["wiki"]["n_synced"]) == (0, None)
+
+
+@needs_git
+def test_a_correction_in_the_home_wiki_replaces_the_summary_document(tmp_path, monkeypatch,
+                                                                     capsys):
+    """You correct the summary in your own wiki and the chat does not change: the next sync sends
+    the summary document again, with the corrected body, once (` synced=1`); a third sync sends
+    nothing (` synced=0`)."""
+    from spine.wiki.chatfile import chat_file_body
+    from tests.wiki_helpers import git
+    db, doc, repo, cfg = _summary_setup(tmp_path)
+    bank = fake_bank(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    home_file = chat_files(repo)[doc]
+    corrected = text(home_file).replace(*_CORRECTION)
+    assert corrected != text(home_file)
+    home_file.write_bytes(corrected.encode("utf-8"))
+    git(repo, "commit", "-q", "-am", "my correction")
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert _team_lines(capsys.readouterr().out) == [_TEAM_QUIET + " synced=1"]
+    first, second = bank.posts["team"]
+    assert second == first | {"content": chat_file_body(corrected)}
+    assert _CORRECTION[1] in second["content"]
+    assert runs(db)[0].details["sinks"]["team"]["n_synced"] == 1
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert _team_lines(capsys.readouterr().out) == [_TEAM_QUIET + " synced=0"]
+    assert len(bank.posts["team"]) == 2
+
+
+@needs_git
+def test_sync_delivered_does_not_resend_a_crlf_home_file(tmp_path, monkeypatch, capsys):
+    """The home chat file rewritten with CRLF line ends and blank lines at its end, its lines
+    as they were: the body sent is normalised, so its hash is the bank's and the next two syncs
+    send nothing and read no document. A correction in that CRLF file is sent: it was compared."""
+    from spine.wiki.chatfile import chat_file_body
+    from tests.wiki_helpers import git
+    db, doc, repo, cfg = _summary_setup(tmp_path)
+    bank = fake_bank(monkeypatch)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    home_file = chat_files(repo)[doc]
+    crlf = text(home_file).replace("\n", "\r\n") + "\r\n\r\n"
+    home_file.write_bytes(crlf.encode("utf-8"))
+    git(repo, "commit", "-q", "-am", "CRLF")
+    for _ in range(2):
+        assert main(["sync", "--config", str(cfg)]) == 0
+    assert len(bank.posts["team"]) == 1
+    assert ("GET", _summary_url(doc)) not in bank.requests
+    home_file.write_bytes(crlf.replace(*_CORRECTION).encode("utf-8"))
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert _team_lines(capsys.readouterr().out) == [_TEAM_QUIET + " synced=1"]
+    assert bank.posts["team"][-1]["content"] == chat_file_body(crlf.replace(*_CORRECTION))
+
+
+@needs_git
+def test_sync_delivered_without_a_hash_compares_the_text(tmp_path, monkeypatch, capsys):
+    """A bank that lists no content_hash: the summary sink reads the document's original_text
+    and compares it, so an unchanged summary costs one GET per run and no POST; a correction is
+    sent."""
+    from tests.wiki_helpers import git
+    db, doc, repo, cfg = _summary_setup(tmp_path)
+    bank = fake_bank(monkeypatch)
+    bank.hashes = False
+    assert main(["sync", "--config", str(cfg)]) == 0
+    seen = len(bank.requests)
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert _team_lines(capsys.readouterr().out) == [_TEAM_QUIET + " synced=0"]
+    assert bank.requests[seen:] == [
+        ("GET", "http://h/v1/default/banks/team/documents?limit=100&offset=0"),
+        ("GET", _summary_url(doc))]
+    home_file = chat_files(repo)[doc]
+    home_file.write_bytes(text(home_file).replace(*_CORRECTION).encode("utf-8"))
+    git(repo, "commit", "-q", "-am", "my correction")
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert _team_lines(capsys.readouterr().out) == [_TEAM_QUIET + " synced=1"]
+    assert len(bank.posts["team"]) == 2
+
+
+@needs_git
+def test_a_failing_listing_is_finish_failed(tmp_path, monkeypatch, capsys):
+    """The bank's listing fails (HTTP 500): this run's delivery stays, and the summary sink ends
+    in one FINISH FAILED line and rc 2, never a traceback."""
+    import io
+    import urllib.error
+    from spine.sink import hindsight
+    db, doc, repo, cfg = _summary_setup(tmp_path)
+    bank = fake_bank(monkeypatch)
+
+    def failing_listing(req, timeout):
+        if req.get_method() == "GET" and "/documents?" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 500, "err", {}, io.BytesIO(b"boom"))
+        return bank.urlopen(req, timeout)
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", failing_listing)
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    error = "cannot sync from the home wiki: cannot list the bank's documents: HTTP 500"
+    assert _team_lines(capsys.readouterr().out) == [
+        f"[1/1] {doc} -> 1 items", _SUMMARY_1 + " synced=0", f"  FINISH FAILED: {error}"]
+    assert [item["document_id"] for item in bank.posts["team"]] == [f"{doc}#summary"]
+    assert runs(db)[0].details["sinks"]["team"]["finish_error"] == error

@@ -457,6 +457,24 @@ def test_delivered_of_a_bank_not_created_yet_is_empty(monkeypatch):
     assert len(errors) == 1 and errors[0].fp.closed
 
 
+def test_delivered_of_a_bank_deleted_while_it_is_listed_is_empty(monkeypatch):
+    """A 404 on a later page: the bank was deleted meanwhile, and a deleted bank holds nothing."""
+    first = json.dumps({"items": [{"id": f"y:{i}#summary", "content_hash": "h"}
+                                  for i in range(100)], "total": 150}).encode("utf-8")
+    seen = []
+
+    def fake_urlopen(req, timeout):
+        seen.append(req.full_url)
+        if len(seen) == 1:
+            return FakeResponse(body=first)
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {},
+                                     io.BytesIO(b'{"detail": "Bank \'team\' not found"}'))
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    assert _summary_sink().delivered() == {}
+    assert len(seen) == 2 and seen[1].endswith("offset=100")
+
+
 @pytest.mark.parametrize("body", [
     b"<html>proxy</html>",
     b'{"items": "x", "total": 1}',
@@ -534,11 +552,20 @@ def test_outdated_is_true_for_a_document_gone_meanwhile(monkeypatch):
     assert _summary_sink().outdated(_SUMMARY_DOC, "other") is True
 
 
-@pytest.mark.parametrize("body", [{"id": "x"}, {"original_text": None}, {"original_text": 1},
-                                  [], b"<html>proxy</html>"])
+@pytest.mark.parametrize("body", [{"id": "x"}, {"original_text": None}, {"original_text": 1}])
 def test_outdated_is_true_without_an_original_text(monkeypatch, body):
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", _fake_document(body=body, seen=[]))
     assert _summary_sink().outdated(_SUMMARY_DOC, "other") is True
+
+
+@pytest.mark.parametrize("body", [b"<html>proxy</html>", [], "text", None])
+def test_outdated_fails_loud_on_unexpected_response(monkeypatch, body):
+    """A 200 that is not a JSON object (a proxy's page): a broken path to Hindsight must not
+    send the document again on every run, so it raises (the runner retries the chat)."""
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", _fake_document(body=body, seen=[]))
+    with pytest.raises(RuntimeError, match=r"^cannot read claude-chat:abc#summary from the "
+                                           r"bank: unexpected response$"):
+        _summary_sink().outdated(_SUMMARY_DOC, "other")
 
 
 def test_outdated_fails_loud_on_http_error(monkeypatch):
