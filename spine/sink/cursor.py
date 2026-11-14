@@ -1,8 +1,9 @@
 # spine/sink/cursor.py
 from __future__ import annotations
 
-import sqlite3
 from pathlib import Path
+
+from spine.log import connect
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS sink_cursors (
@@ -31,10 +32,7 @@ class CursorStore:
     one."""
 
     def __init__(self, db_path: str | Path):
-        self._con = sqlite3.connect(str(db_path))
-        self._con.execute("PRAGMA journal_mode=WAL")
-        self._con.executescript(_DDL)
-        self._con.commit()
+        self._con = connect(db_path, _DDL)
 
     def get(self, provider: str, namespace: str = "") -> int:
         row = self._con.execute(

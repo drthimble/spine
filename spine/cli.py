@@ -178,9 +178,8 @@ def _cmd_ingest(args) -> int:
     enricher, warned, rc = _intake_enricher(args)
     if rc is not None:
         return rc
-    log = EventLog(_resolve_db(args))
-    rejected, rc = _ingest_entries(args, log)
-    log.close()
+    with closing(EventLog(_resolve_db(args))) as log:
+        rejected, rc = _ingest_entries(args, log)
     if rc is not None:
         return rc
     if enricher is not None:
@@ -211,14 +210,12 @@ def _cmd_import(args) -> int:
     enricher, warned, rc = _intake_enricher(args)
     if rc is not None:
         return rc
-    log = EventLog(_resolve_db(args))
-    try:
-        n_events, n_deleted = import_jsonl(log, args.path)
-    except NormalizationError as exc:
-        print(f"import failed: {exc}")
-        log.close()
-        return 2
-    log.close()
+    with closing(EventLog(_resolve_db(args))) as log:
+        try:
+            n_events, n_deleted = import_jsonl(log, args.path)
+        except NormalizationError as exc:
+            print(f"import failed: {exc}")
+            return 2
     print(f"imported events={n_events} deleted={n_deleted} -> {_resolve_db(args)}")
     if enricher is not None:
         return max(warned, _run_enrichment(args, enricher))
@@ -407,30 +404,27 @@ def _cmd_delete(args) -> int:
         sinks.append((sink_cfg.name, sink))
 
     db = _resolve_db(args)
-    log = EventLog(db)
-    enrichments = EnrichStore(db)
-    approvals = ApprovalStore(db)
-    try:
-        if not args.yes:
-            rc = _preview_delete(args.document_id, log, sinks)
-            args._run_details["delete"] = {"document_id": args.document_id, "preview": True}
-            return rc
-        # delete_document's own first checks, before a pull reaches out to a forge.
-        refuse_v1_database(log)
-        branch_ids_to_delete(args.document_id, log)
-        for name, sink in sinks:
-            error = wiring.pull(name, sink)
-            if error is not None:
-                return _error(args, error)
-        report = delete_document(args.document_id, log=log, sinks=sinks,
-                                 deleted_at=datetime.now(timezone.utc).isoformat(),
-                                 enrichments=enrichments, approvals=approvals)
-    except (LookupError, RuntimeError) as exc:
-        return _error(args, f"delete: {exc}")
-    finally:
-        approvals.close()
-        enrichments.close()
-        log.close()
+    with ExitStack() as stack:
+        log = stack.enter_context(closing(EventLog(db)))
+        enrichments = stack.enter_context(closing(EnrichStore(db)))
+        approvals = stack.enter_context(closing(ApprovalStore(db)))
+        try:
+            if not args.yes:
+                rc = _preview_delete(args.document_id, log, sinks)
+                args._run_details["delete"] = {"document_id": args.document_id, "preview": True}
+                return rc
+            # delete_document's own first checks, before a pull reaches out to a forge.
+            refuse_v1_database(log)
+            branch_ids_to_delete(args.document_id, log)
+            for name, sink in sinks:
+                error = wiring.pull(name, sink)
+                if error is not None:
+                    return _error(args, error)
+            report = delete_document(args.document_id, log=log, sinks=sinks,
+                                     deleted_at=datetime.now(timezone.utc).isoformat(),
+                                     enrichments=enrichments, approvals=approvals)
+        except (LookupError, RuntimeError) as exc:
+            return _error(args, f"delete: {exc}")
     args._run_details["delete"] = {"document_id": report.document_id,
                                    "n_events_purged": report.n_events_purged,
                                    "sinks": dict(report.sinks)}
@@ -676,9 +670,8 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
 
 
 def _cmd_docs(args) -> int:
-    log = EventLog(_resolve_db(args))
-    infos = log.document_overview(match=args.match, source=args.source)
-    log.close()
+    with closing(EventLog(_resolve_db(args))) as log:
+        infos = log.document_overview(match=args.match, source=args.source)
     for i in infos:
         print(f"{i.document_id}  {i.source}  {i.last_ts}  {i.n_events}  {i.title}")
     return 0
@@ -696,10 +689,8 @@ def _cmd_run(args) -> int:
     enricher, warned, rc = _intake_enricher(args)
     if rc is not None:
         return rc
-    db = _resolve_db(args)
-    log = EventLog(db)
-    rejected, rc = _ingest_entries(args, log)
-    log.close()
+    with closing(EventLog(_resolve_db(args))) as log:
+        rejected, rc = _ingest_entries(args, log)
     if rc is not None:
         return rc
     # A rejected file stops neither the enrichment nor the sync; the run ends with rc 2.
@@ -843,12 +834,10 @@ def _cmd_enrich(args) -> int:
 
 def _cmd_stats(args) -> int:
     db = _resolve_db(args)
-    log = EventLog(db)
-    st = log.stats()
-    log.close()
-    runlog = RunLog(db)
-    last = runlog.last()
-    runlog.close()
+    with closing(EventLog(db)) as log:
+        st = log.stats()
+    with closing(RunLog(db)) as runlog:
+        last = runlog.last()
     print(f"count={st['count']} max_offset={st['max_offset']} sources={st['sources']}")
     if last:
         run = last[0]

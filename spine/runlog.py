@@ -6,6 +6,8 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
+from spine.log import connect
+
 _DDL = """
 CREATE TABLE IF NOT EXISTS runs (
   run_id      INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -40,10 +42,7 @@ class RunLog:
             db_path.parent.mkdir(parents=True, exist_ok=True)  # it may be opened before EventLog
         except OSError as exc:      # a file in the way, no permission: the database cannot be used
             raise sqlite3.OperationalError(str(exc)) from exc
-        self._con = sqlite3.connect(str(db_path))
-        self._con.execute("PRAGMA journal_mode=WAL")
-        self._con.executescript(_DDL)
-        self._con.commit()
+        self._con = connect(db_path, _DDL)
 
     def start(self, command: str, started_at: str) -> int:
         cur = self._con.execute("INSERT INTO runs (command, started_at) VALUES (?, ?)",

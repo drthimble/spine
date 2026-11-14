@@ -4,11 +4,11 @@ derived state, rebuilt by re-enriching, and not part of `spine export`."""
 from __future__ import annotations
 
 import json
-import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
 from spine.enrich.schema import ENRICH_VERSION
+from spine.log import connect
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS enrichments (
@@ -67,10 +67,7 @@ class EnrichStore:
     old one."""
 
     def __init__(self, db_path: str | Path):
-        self._con = sqlite3.connect(str(db_path))
-        self._con.execute("PRAGMA journal_mode=WAL")
-        self._con.executescript(_DDL)
-        self._con.commit()
+        self._con = connect(db_path, _DDL)
 
     def get(self, document_id: str) -> Enrichment | None:
         row = self._con.execute(

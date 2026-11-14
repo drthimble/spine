@@ -61,6 +61,22 @@ class DocumentInfo:
     last_ts: str
 
 
+def connect(db_path: str | Path, ddl: str) -> sqlite3.Connection:
+    """A connection to the SSOT file `db_path` in WAL mode, with the tables of `ddl` created
+    (every store keeps its tables in that one file). When that fails (a file that is no
+    database, a read-only or locked one, ...) the connection is closed again before the error
+    goes on, so a store that cannot use its database leaves none open."""
+    con = sqlite3.connect(str(db_path))
+    try:
+        con.execute("PRAGMA journal_mode=WAL")
+        con.executescript(ddl)
+        con.commit()
+    except BaseException:
+        con.close()
+        raise
+    return con
+
+
 def content_fingerprint(event_ids: list[str]) -> str:
     """Replay-stable fingerprint of a conversation's content: a hash of its ordered event-ids.
     Event-ids are themselves content-hashes, so any edit/new turn changes this; it survives
@@ -82,10 +98,7 @@ class EventLog:
             db_path.parent.mkdir(parents=True, exist_ok=True)  # default DB lives in knowledge/
         except OSError as exc:      # a file in the way, no permission: the database cannot be used
             raise sqlite3.OperationalError(str(exc)) from exc
-        self._con = sqlite3.connect(str(db_path))
-        self._con.execute("PRAGMA journal_mode=WAL")
-        self._con.executescript(_DDL)
-        self._con.commit()
+        self._con = connect(db_path, _DDL)
 
     def close(self) -> None:
         self._con.close()

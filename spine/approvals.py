@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
-from spine.log import EventLog, content_fingerprint
+from spine.log import EventLog, connect, content_fingerprint
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS approvals (
@@ -36,10 +35,7 @@ class ApprovalStore:
     the export. A new decision replaces the old one."""
 
     def __init__(self, db_path: str | Path):
-        self._con = sqlite3.connect(str(db_path))
-        self._con.execute("PRAGMA journal_mode=WAL")
-        self._con.executescript(_DDL)
-        self._con.commit()
+        self._con = connect(db_path, _DDL)
 
     def get(self, sink: str, document_id: str) -> Approval | None:
         row = self._con.execute(
