@@ -15,6 +15,11 @@ class ConfigError(Exception):
     """Raised on a missing or malformed spine.toml."""
 
 
+# What a Hindsight sink sends its bank (SinkConfig.content): the chat itself ("chat") or its
+# summary, the chat file of the home wiki ("summary").
+CONTENTS = ("chat", "summary")
+
+
 @dataclass(frozen=True)
 class KnowledgeEntry:
     path: str
@@ -35,6 +40,7 @@ class SinkConfig:
     include_untagged: bool = False        # with a filter: also push docs that ended up untagged
     approval: str = "auto"                # "auto" | "manual" (only approved chats reach the sink)
     with_author: bool = False             # render the top-level Config.author into each document
+    content: str | None = None            # hindsight: what the bank gets, of CONTENTS; None: chat
     repo: str | None = None               # wiki: the git repo, anchored to the config's directory
     chat_template: str | None = None      # wiki: chat file template, anchored like repo
     wiki_rules: dict = field(default_factory=dict)   # wiki: the thresholds given (Rules keywords)
@@ -135,10 +141,11 @@ COMMON_SINK_KEYS = frozenset({"name", "provider", "tags", "include_untagged", "a
 # The keys each provider takes beside them. The providers are those of spine.sink.SINK_BUILDERS,
 # which cannot be imported here (spine.sink loads the wiki, which loads spine.enrich.llm, which
 # imports this module); tests/test_config.py holds both equal. with_author belongs to the
-# providers whose builder hands the author on, async_sources to those with an async mode.
+# providers whose builder hands the author on, async_sources to those with an async mode, content
+# to Hindsight, whose bank can get the summaries instead of the transcripts.
 SINK_PROVIDER_KEYS = {
     "hindsight": frozenset({"base_url", "bank", "api_key", "async_sources", "timeout",
-                            "with_author"}),
+                            "with_author", "content"}),
     "radar": frozenset({"base_url", "bank", "api_key", "timeout"}),
     "wiki": frozenset({*WIKI_PATH_KEYS, *_WIKI_RULES, *PAGE_RULE_KEYS, *WIKI_FORGE_KEYS,
                        "language", "with_author"}),
@@ -280,8 +287,10 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     strings. base_url and bank may stay open here: a flag can give them, and the CLI names what
     is still missing when it runs. A relative path of WIKI_PATH_KEYS (`repo`, the templates, the
     prompts) and `token_file` is anchored to `config_dir` (~ expanded, absolute kept), like the
-    [enrich] files. A wiki's `language`, where given, is a non-empty string, kept as given (like
-    [enrich] language). The forge keys are checked by _parse_forge."""
+    [enrich] files. A Hindsight sink's `content`, where given, is one of CONTENTS, kept as given;
+    with content = "summary" it takes no `async_sources` (the key counts, not its value). A
+    wiki's `language`, where given, is a non-empty string, kept as given (like [enrich]
+    language). The forge keys are checked by _parse_forge."""
     name = s.get("name")
     if not isinstance(name, str) or not name.strip():
         raise ConfigError(f"[[sink]] #{i} needs a non-empty string `name`")
@@ -324,6 +333,13 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     with_author = s.get("with_author", False)
     if not isinstance(with_author, bool):
         raise ConfigError(f"[[sink]] {name!r}: with_author must be a boolean")
+    content = s.get("content")
+    if "content" in s and content not in CONTENTS:
+        raise ConfigError(f"[[sink]] {name!r}: content must be "
+                          + " or ".join(f'"{choice}"' for choice in CONTENTS))
+    if content == "summary" and "async_sources" in s:
+        raise ConfigError(f'[[sink]] {name!r}: async_sources is not used with content = "summary" '
+                          f'(a summary is sent synchronously)')
     language = s.get("language")
     if "language" in s and (not isinstance(language, str) or not language.strip()):
         raise ConfigError(f"[[sink]] {name!r}: language must be a non-empty string")
@@ -342,7 +358,8 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
                       async_sources=tuple(async_sources),
                       timeout=float(timeout) if timeout is not None else None,
                       tags=tuple(tags), include_untagged=include_untagged,
-                      approval=approval, with_author=with_author, language=language,
+                      approval=approval, with_author=with_author, content=content,
+                      language=language,
                       wiki_rules=wiki_rules, page_rules=page_rules, **paths, **forge)
 
 
@@ -397,10 +414,13 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
     and the same branch (DEFAULT_BRANCH when absent) would be two clones of one branch pushing
     competing commits and copying between themselves. The same forge repo on another branch is
     fine. Among several wikis exactly one has home = true; the only one is the home wiki, so
-    home = false on it is an error. Every other wiki copies its chat files from the home wiki,
-    so it has no chat_template; and what the home wiki lacks it cannot copy: when the home wiki
-    has a tags filter, every other wiki needs one within its areas, and include_untagged only if
-    the home wiki has that too. Raises ConfigError on the first violation."""
+    home = false on it is an error. A summary sink (provider "hindsight" with content =
+    "summary") sends the home wiki's chat files, so it needs a wiki sink. Every other wiki copies
+    its chat files from the home wiki, so it has no chat_template; and what the home wiki lacks
+    neither another wiki nor a summary sink can copy: when the home wiki has a tags filter, each
+    of them (in declaration order) needs one within its areas, and include_untagged only if the
+    home wiki has that too (the messages say "this wiki" or "this sink"). Raises ConfigError on
+    the first violation."""
     wikis = [sink for sink in sinks.values() if sink.provider == "wiki"]
     # The sync cursor and the retry list live in the SSOT, keyed by the repo's path: two wikis
     # on one repo would share them.
@@ -434,9 +454,14 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
     if len(wikis) == 1 and wikis[0].home is False:
         raise ConfigError(f"[[sink]] {wikis[0].name!r}: the only wiki sink is the home wiki; "
                           f"drop home = false")
-    if len(wikis) < 2:
+    summaries = [sink for sink in sinks.values()
+                 if sink.provider == "hindsight" and sink.content == "summary"]
+    if not wikis:
+        if summaries:
+            raise ConfigError(f'[[sink]] {summaries[0].name!r}: content = "summary" needs a wiki '
+                              f'sink (its summaries are the chat files of the home wiki)')
         return
-    home = homes[0]                                  # the one, after the checks above
+    home = homes[0] if homes else wikis[0]           # the one, after the checks above
     others = [wiki for wiki in wikis if wiki is not home]
     for wiki in others:
         if wiki.chat_template is not None:
@@ -445,16 +470,19 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
     if not home.tags:
         return                                       # the home wiki takes every area
     areas = ", ".join(home.tags)
-    for wiki in others:
-        if not wiki.tags:
-            raise ConfigError(f"[[sink]] {wiki.name!r}: the home wiki {home.name!r} takes only "
-                              f"the areas {areas}; give this wiki a tags filter within them")
-        outside = [tag for tag in wiki.tags if tag not in home.tags]
+    # Everything that copies from the home wiki, in declaration order.
+    copiers = [sink for sink in sinks.values() if sink in others or sink in summaries]
+    for sink in copiers:
+        if not sink.tags:
+            what = "wiki" if sink.provider == "wiki" else "sink"
+            raise ConfigError(f"[[sink]] {sink.name!r}: the home wiki {home.name!r} takes only "
+                              f"the areas {areas}; give this {what} a tags filter within them")
+        outside = [tag for tag in sink.tags if tag not in home.tags]
         if outside:
-            raise ConfigError(f"[[sink]] {wiki.name!r}: areas {', '.join(outside)} not in the "
+            raise ConfigError(f"[[sink]] {sink.name!r}: areas {', '.join(outside)} not in the "
                               f"home wiki {home.name!r} (tags {areas})")
-        if wiki.include_untagged and not home.include_untagged:
-            raise ConfigError(f"[[sink]] {wiki.name!r}: include_untagged needs include_untagged "
+        if sink.include_untagged and not home.include_untagged:
+            raise ConfigError(f"[[sink]] {sink.name!r}: include_untagged needs include_untagged "
                               f"on the home wiki {home.name!r} too")
 
 
@@ -463,10 +491,12 @@ def load_config(path) -> Config:
     an unknown key in any table, an incomplete [[knowledge]] entry, an unknown format, a
     [[sink]] without a provider or with an unknown one, a [[sink]] key its provider does not
     take, a wiki without repo, a base_url, bank or api_key that is no non-empty string, a
-    mistyped [[sink]] key, a sink with approval = "manual" sharing its provider + bank, two wiki
-    sinks on one repo or one forge branch, several wiki sinks without exactly one home = true,
-    home = false on the only wiki sink, a chat_template on another wiki than the home wiki,
-    another wiki whose tags filter does not lie within the home wiki's, or an incomplete or
+    mistyped [[sink]] key, a content other than "chat" or "summary", async_sources on a summary
+    sink (content = "summary"), a summary sink without a wiki sink, a sink with content =
+    "summary" or approval = "manual" sharing its provider + bank, two wiki sinks on one repo or
+    one forge branch, several wiki sinks without exactly one home = true, home = false on the
+    only wiki sink, a chat_template on another wiki than the home wiki, another wiki or a
+    summary sink whose tags filter does not lie within the home wiki's, or an incomplete or
     mistyped [enrich] table (the area list, the wiki repo and its files are not read here). No
     CLI/IO side effects beyond reading the file. Empty/absent sections are legal: db, [[sink]],
     and [[knowledge]] are all optional here (the CLI decides what a given command actually
@@ -522,16 +552,21 @@ def load_config(path) -> Config:
     # The sync cursor and the retry list are keyed by (provider, bank), not by sink name. Another
     # sink on the bank of a manual one would consume its approvals (an approval only puts the chat
     # on that retry list) — and, with approval = "auto", deliver every chat into the shared bank.
-    # Two auto sinks sharing a bank only get a warning at sync time.
+    # A second sink on the bank of a summary sink would find nothing left to do, and the summary
+    # sink's sync would get chats its own cursor never saw. Where both reasons apply, the summary
+    # one is named. Two auto chat sinks sharing a bank only get a warning at sync time.
     first_on: dict[tuple[str, str], SinkConfig] = {}
     for sink in sinks.values():
         if sink.bank is None:
             continue                                 # a bank from --bank at run time
         earlier = first_on.setdefault((sink.provider, sink.bank), sink)
-        if earlier is not sink and "manual" in (earlier.approval, sink.approval):
-            raise ConfigError(f'[[sink]] {sink.name!r}: same provider and bank as '
-                              f'{earlier.name!r}; a sink with approval = "manual" needs a bank '
-                              f'of its own')
+        if earlier is sink:
+            continue
+        for key, value in (("content", "summary"), ("approval", "manual")):
+            if value in (getattr(earlier, key), getattr(sink, key)):
+                raise ConfigError(f'[[sink]] {sink.name!r}: same provider and bank as '
+                                  f'{earlier.name!r}; a sink with {key} = "{value}" needs a bank '
+                                  f'of its own')
     # A sink that renders the author needs one: fail here rather than send documents nameless.
     for sink in sinks.values():
         if sink.with_author and author is None:
