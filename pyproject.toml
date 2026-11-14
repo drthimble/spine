@@ -4,10 +4,16 @@ version = "0.1.0"
 description = "Knowledge-pipeline Spine: normalize + append-only SSOT"
 requires-python = ">=3.11"
 
+# The local app (spine_app) needs Flask and waitress; the core needs no package.
+[project.optional-dependencies]
+app = ["flask>=3.0", "waitress>=3.0"]
+
 [project.scripts]
 spine = "spine.cli:main"
+spine-app = "spine_app.launcher:main"
 
-# Only the spine package ships; spike/ and knowledge/ sit next to it in the flat layout.
+# Two packages ship, spine (the core) and spine_app (the local app), both matched by spine*;
+# spike/ and knowledge/ sit next to them in the flat layout.
 [tool.setuptools.packages.find]
 include = ["spine*"]
 
@@ -15,6 +21,7 @@ include = ["spine*"]
 [tool.setuptools.package-data]
 "spine.enrich" = ["prompts/*.md"]
 "spine.wiki" = ["templates/*.md", "templates/*.toml", "prompts/*.md"]
+"spine_app.web" = ["templates/*.html", "static/*.css"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

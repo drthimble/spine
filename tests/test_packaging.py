@@ -1,14 +1,40 @@
 # tests/test_packaging.py
 import importlib
+import re
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 
+ROOT = Path(__file__).parent.parent
+
+
+def _pyproject() -> dict:
+    return tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+
 
 def test_console_script_declared_and_resolvable():
-    root = Path(__file__).parent.parent
-    data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
-    target = data["project"]["scripts"]["spine"]
+    target = _pyproject()["project"]["scripts"]["spine"]
     assert target == "spine.cli:main"
     mod_name, func_name = target.split(":")
     func = getattr(importlib.import_module(mod_name), func_name)
     assert callable(func)
+
+
+def test_app_script_and_extra_declared():
+    data = _pyproject()
+    target = data["project"]["scripts"]["spine-app"]
+    assert target == "spine_app.launcher:main"
+    # The entry point resolves to a function without the app extra, also where it is installed: in
+    # a fresh interpreter that cannot import Flask or waitress. So launcher imports them only
+    # within main.
+    mod_name, func_name = target.split(":")
+    probe = ("import importlib, sys; sys.modules.update(flask=None, waitress=None); "
+             f"assert callable(getattr(importlib.import_module({mod_name!r}), {func_name!r}))")
+    out = subprocess.run([sys.executable, "-c", probe], cwd=ROOT, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr
+    names = {re.match(r"[A-Za-z0-9._-]+", req).group() for req in
+             data["project"]["optional-dependencies"]["app"]}
+    assert {"flask", "waitress"} <= names
+    patterns = data["tool"]["setuptools"]["package-data"]["spine_app.web"]
+    assert {"templates/*.html", "static/*.css"} <= set(patterns)

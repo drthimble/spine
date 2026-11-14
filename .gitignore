@@ -14,8 +14,18 @@ knowledge/*
 *.db-wal
 *.db-shm
 
-# Local config: holds a token + private paths. Commit spine.toml.example instead.
+# Local config: holds private paths (its secrets sit in files of their own, e.g. under secrets/).
+# Commit spine.toml.example instead.
 spine.toml
+
+# The local app's files next to a spine.toml in the repo root (spine-app --config spine.toml):
+# the secrets folder, the logs and the running app's app.json.
+/secrets/
+/logs/
+/app.json
+
+# Virtual environment (e.g. from uv run --extra app).
+.venv/
 
 # Brainstorming companion: local mockup server state (finished mockups live in docs/)
 .superpowers/
