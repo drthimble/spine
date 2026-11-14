@@ -1,7 +1,8 @@
 # Lokale App: Architektur (Projekt 3 der V2-Spec)
 
 **Datum:** 2026-11-14
-**Status:** Freigegeben am 2026-11-14
+**Status:** Freigegeben am 2026-11-14; ergänzt am selben Tag um `content = "summary"` für
+Hindsight und die Sprache je Wiki (beide auf `v2/develop` seit 6d38356, §5.7)
 **Bezug:** V2-Spec `2026-11-10-v2-wiki-team-app-design.md`, §7 (lokale App) und §8 (Einzelinstanzen);
 Entwürfe in `2026-11-10-v2-mockups/`. Dieses Dokument verfeinert §7. Wo es davon abweicht, gilt
 dieses Dokument (Container und PyInstaller als Verteilweg, Wahl des Frameworks).
@@ -265,8 +266,21 @@ Dateibaum ablesbar, und der Wächter-Test kann ganz `spine/` prüfen (Claudes Se
   Abschnitt ein Knopf „Prüfen“ (über `spine check`, §6).
 - **Wikis nur mit Forge:** In den Stufen A und B Forgejo (Adapter vorhanden); zum Zeigen reicht das
   (Nutzer). GitLab kommt nach dem Vorführen als eigenes, kleines Vorhaben (neuer
-  Forge-Adapter, Spec §6); zuerst will der Nutzer „was zum Anfassen“. Eine Wiki ist optional; wer
-  nur Hindsight beliefert, braucht keine.
+  Forge-Adapter, Spec §6); zuerst will der Nutzer „was zum Anfassen“. Eine Wiki ist optional,
+  solange jeder Hindsight-Sink ganze Chats bekommt (`content = "chat"`); ein Sink mit
+  `content = "summary"` braucht die eigene Wiki (siehe unten).
+- **Sprache:** Im Abschnitt Sprachmodell steht `[enrich] language`, die Sprache der
+  Zusammenfassungen und damit der Chat-Dateien. Jede Wiki hat zusätzlich ein Feld `language` für
+  ihre Seiten (leer heißt: wie `[enrich] language`). Weicht sie vom Deutschen ab, weist das Formular
+  darauf hin, dass die mitgelieferte Seitenvorlage deutsche Überschriften hat und eine eigene
+  `page_template` nötig ist.
+- **Hindsight:** Je Bank die Wahl `content = "chat"` (ganze Chats, Vorgabe) oder `"summary"` (je Chat
+  die Zusammenfassung aus der eigenen Wiki), dazu `approval` und `with_author` für eine Team-Bank.
+  Die Hilfe im Formular gibt die Empfehlung aus `docs/sinks.md` wieder: die eigene Bank `chat`, eine
+  Team-Bank eher `summary`, weil man genau den Text freigibt, den sie bekommt. `summary` ist erst
+  wählbar, wenn eine Wiki konfiguriert ist. Die übrigen Regeln (eigene Bank, Bereiche innerhalb
+  derer der eigenen Wiki, kein `async_sources`) prüft wie immer der Kern beim Speichern (§5.4); die
+  App zeigt seine Meldung am Formular.
 - **Bereiche:** ein Textfeld, das die Bereichsdatei der Instanz (`<instanz>/areas.txt`, in
   `[enrich] areas` eingetragen) im Format von `areas.txt.example` schreibt, mit Format und Beispiel
   als Hilfe, aber ohne vorgefüllte Liste. Eine Standardliste kommt nicht mit der App: Der Nutzer
@@ -278,6 +292,14 @@ Dateibaum ablesbar, und der Wächter-Test kann ganz `spine/` prüfen (Claudes Se
 - **Später** (Stufen, §7): Themen (Themenseite aus der Arbeitskopie, Entwurf Ansicht 2), Chats
   (Liste, Zusammenfassung, „Bearbeiten“ öffnet die Datei in Forgejo oder GitLab, Löschen mit
   Vorschau), Freigaben (je Chat und Ziel, Spec §6), Team-Wikis.
+- **Freigaben und Zusammenfassungen** (Stufe E): Bei einem Sink mit `content = "summary"` zeigt die
+  Freigabe genau das Dokument, das die Bank bekäme (die Lesefunktion hinter
+  `spine approvals --show`). Die Ansicht sagt dazu, was der Kern seit 6d38356 tut: Eine Korrektur
+  der Zusammenfassung in der Wiki (über „Bearbeiten“) erreicht jede Bank, die den Chat schon hat, am
+  Ende des nächsten Laufs ohne neue Freigabe. Wächst der Chat, wird er dagegen erneut gefragt.
+- **Wartende Chats:** Ein Chat für eine Wiki-Kopie oder einen Summary-Sink wartet, bis die eigene
+  Wiki seine Datei hat (`deferred`). Die Übersicht zeigt solche Zählwerte aus dem Laufprotokoll als
+  „wartet“, nicht als Fehler.
 - „Nächster Lauf“ aus dem Entwurf entfällt bis zur Zeitplan-Stufe.
 
 ### 5.8 Quellen
@@ -464,6 +486,9 @@ Stufe B. Jede Stufe bekommt einen eigenen Umsetzungsplan.
 - `spine check`, `spine wiki init` und `run --limit` als Änderungen am Kern (§6).
 - Portionen laufen automatisch hintereinander, bis `n_left = 0`; Abbruch bei einer Portion ohne
   Fortschritt oder auf Knopfdruck; Größe in `[app] enrich_batch` (§5.3).
+- Hindsight-Formular: `summary` erst wählbar mit konfigurierter Wiki, Empfehlung aus
+  `docs/sinks.md` als Hilfetext; Hinweis auf die deutsche Seitenvorlage bei anderer Wiki-Sprache
+  (§5.7).
 - Bereiche: Textfeld ohne vorgefüllte Liste; der Weg für Team-Vorgaben (Datei in der Team-Wiki,
   App bietet Übernahme an) nur als Vorschlag für Projekt 2 (§5.12).
 - Hinweis auf `cleanupPeriodDays` von Claude Code im Formular, ohne die Datei zu ändern (§5.8).
