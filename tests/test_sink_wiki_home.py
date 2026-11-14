@@ -233,7 +233,7 @@ def test_an_unreadable_home_file_is_not_ready(wikis):
 @pytest.mark.parametrize("state", ["missing", "unreadable", "older", "current"])
 def test_ready_and_the_copy_agree_on_the_home_file(wikis, state):
     """HomeWikiCurrent and the copy of render_chat judge the home wiki's file alike: a chat is
-    ready exactly when its copy can be made."""
+    ready exactly when its copy can be made; a copy that cannot be made says why."""
     doc = wikis.chat("ai/x")
     if state != "missing":
         wikis.home_runner.sync()
@@ -245,11 +245,20 @@ def test_ready_and_the_copy_agree_on_the_home_file(wikis, state):
     ready = HomeWikiCurrent(wikis.log, wikis.home_repo).ready(doc)
     try:
         wikis.render(wikis.team, doc)
-    except RuntimeError:
-        copied = False
+    except RuntimeError as exc:
+        copied, why = False, str(exc)
     else:
-        copied = True
+        copied, why = True, None
     assert ready == copied == (state == "current")
+    reasons = {"missing": "no chat file in the home wiki yet",
+               "unreadable": "the home wiki's chat file cannot be read (",
+               "older": "the home wiki's chat file is of an older state of the chat"}
+    if state == "current":
+        assert why is None
+    elif state == "unreadable":
+        assert why.startswith(f"{doc}: {reasons[state]}"), why
+    else:
+        assert why == f"{doc}: {reasons[state]}"
 
 
 def test_the_home_wiki_with_author_writes_the_author_line(wikis):

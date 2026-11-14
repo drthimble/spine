@@ -92,7 +92,8 @@ def commit_all(repo: Path, message: str, *, extra_env: dict[str, str] | None = N
     hand are committed too) or the working tree has an untracked, not ignored one, as one
     `git ls-files` over all of them finds; one without (an empty folder, chats/ with only ignored
     files) is left out, since `git commit -- <it>` would fail. `extra_env` goes to every git
-    command (see _run). Raises WikiRepoError when git fails."""
+    command (see _run). Raises WikiRepoError when git fails or a wiki folder or file is in
+    another letter case (_check_case), before anything is staged."""
     paths = _present(repo, extra_env)
     if not paths:
         # `git add -A --` without a path would stage the whole work tree.

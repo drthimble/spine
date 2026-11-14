@@ -19,3 +19,6 @@ include = ["spine*"]
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+# A store left open fails the suite: Python 3.13+ warns about a sqlite3 connection that is
+# collected unclosed (a ResourceWarning in __del__, which pytest reports as unraisable).
+filterwarnings = ["error::ResourceWarning", "error::pytest.PytestUnraisableExceptionWarning"]

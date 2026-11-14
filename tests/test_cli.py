@@ -1817,7 +1817,7 @@ def test_a_missing_value_names_the_flags_only_where_the_command_has_them(tmp_pat
     """Review §3: a sink's error reads `sink '<name>': …` in every command; the hint at the flags
     stands only where the command has them (sync, run), not at delete or approvals."""
     from spine.sink.base import FakeSink
-    db, doc, cfg = delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml="""
+    _, doc, cfg = delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml="""
 [[sink]]
 name = "main"
 provider = "hindsight"

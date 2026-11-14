@@ -33,12 +33,13 @@ def _runner(db, log, sink, close_after, *, enriched: bool = False, manual: str |
     """A SinkRunner (provider "hindsight") over `log` and a CursorStore of `db`; `enriched`: it
     waits for a current enrichment and reads the areas from an EnrichStore of `db`; `manual`:
     approval = "manual" for the sink of that name (an ApprovalGate over an ApprovalStore of
-    `db`). Every store it opens is closed after the test."""
+    `db`). Every store it opens is closed after the test. A keyword in `kw` that `enriched` or
+    `manual` sets as well raises TypeError instead of being overwritten."""
     if enriched:
         store = close_after(EnrichStore(db))
-        kw.update(areas_of=store.areas, preconditions=[EnrichmentCurrent(log, store)])
+        kw = dict(areas_of=store.areas, preconditions=[EnrichmentCurrent(log, store)], **kw)
     if manual is not None:
-        kw.update(approvals=ApprovalGate(log, close_after(ApprovalStore(db)), manual))
+        kw = dict(approvals=ApprovalGate(log, close_after(ApprovalStore(db)), manual), **kw)
     return SinkRunner(log, close_after(CursorStore(db)), sink, provider="hindsight", **kw)
 
 
@@ -534,7 +535,8 @@ def test_a_sync_asks_each_precondition_once_per_chat(tmp_path, close_after):
     b = _Gate((), "b")                                          # delivery: s:med not ready
     s = _runner(db, log, FakeSink(), close_after, preconditions=[a], delivery_preconditions=[b],
                 areas_of=close_after(EnrichStore(db)).areas).sync()
-    assert s.n_deferred == 2 and s.n_items == 0 and len(s.warnings) == 2
+    assert (s.n_deferred, s.n_items) == (2, 0)
+    assert s.warnings == ["1 wait for a", "1 wait for b"]       # s:gar at `a`, s:med at `b`
     assert a.calls == Counter({"s:med": 1, "s:gar": 1})
     assert b.calls == Counter({"s:med": 1})                     # s:gar stopped at `a`
     log.close()

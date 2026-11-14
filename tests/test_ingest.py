@@ -1,7 +1,9 @@
 # tests/test_ingest.py
 import json
 import shutil
+from dataclasses import fields
 from pathlib import Path
+from typing import get_type_hints
 
 import pytest
 
@@ -257,3 +259,11 @@ def test_ingest_summaries_add_up():
     assert a.counts_line() == ("n_files=4 n_new=2 n_duplicate=0 n_deleted=0 n_skipped=0 "
                                "n_rejected=1")
     assert a.rejected == [("x", "r"), ("y", "s")]
+
+
+def test_the_counts_are_the_int_fields_of_the_summary():
+    """COUNTS, what add sums and counts_line prints, names every int field: a count added to
+    the summary but not to COUNTS would be dropped by add and never printed."""
+    hints = get_type_hints(IngestSummary)
+    assert set(IngestSummary.COUNTS) == {f.name for f in fields(IngestSummary)
+                                         if hints[f.name] is int}

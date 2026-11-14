@@ -474,7 +474,8 @@ def test_is_date_wants_ascii_digits_of_a_real_day():
     assert is_date("2026-02-28")
     assert not is_date("2026-02-30")                            # no such day
     assert not is_date("2026-2-28")
-    assert not is_date("20260228")                              # date.fromisoformat takes it
+    # The basic format, which date.fromisoformat takes since Python 3.11: the regex guards it.
+    assert not is_date("20260228")
     assert not is_date("２０２６-02-28")                          # digits of another script
     assert not is_date("2026-02-28T10:00:00Z")
     assert not is_date(20260228)
