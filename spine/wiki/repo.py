@@ -6,6 +6,7 @@ without the variables that would point it at another repo or change how it reads
 from __future__ import annotations
 
 import functools
+import itertools
 import os
 import re
 import stat
@@ -109,30 +110,68 @@ def commit_all(repo: Path, message: str, *, extra_env: dict[str, str] | None = N
 def _present(repo, extra_env: dict[str, str] | None = None) -> list[str]:
     """The WIKI_PATHS, in their order, that match a file the index of `repo` tracks or an
     untracked one that git does not ignore: one `git ls-files` over all of them (`-z`: names
-    unquoted, umlauts included), each listed file matched to the paths by _matches."""
+    unquoted, umlauts included), each listed file matched to the paths by _matches. First
+    _check_case: a wiki folder or file in another letter case raises WikiRepoError."""
+    _check_case(repo)
     listed = _git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
                   *WIKI_PATHS, extra_env=extra_env).stdout.split("\0")
     files = [file for file in listed if file]
     return [spec for spec in WIKI_PATHS if any(_matches(spec, file) for file in files)]
 
 
+def _check_case(repo) -> None:
+    """Raise WikiRepoError `'<found>' differs from '<expected>' only in case; rename it` when a
+    folder or file of the literal start of a wiki path (chats, pages, _meta, _meta/pages and the
+    generated files) is found in `repo` under another letter case. On a case-insensitive file
+    system (macOS) a `Chats/` takes the files spine writes below chats/, but `git ls-files`
+    reads the wiki paths case-sensitively and would list none of them: they would stay
+    uncommitted without a word. On a case-sensitive one `chats` does not exist then."""
+    for spec in WIKI_PATHS:
+        parts = spec.removeprefix(":(glob)").split("/")
+        literal = list(itertools.takewhile(lambda part: "*" not in part, parts))
+        folder = Path(repo)
+        for depth, name in enumerate(literal):
+            path = folder / name
+            if not os.path.lexists(path):
+                break
+            names = os.listdir(folder)
+            if name not in names:
+                found = next((entry for entry in names if entry.casefold() == name.casefold()),
+                             name)
+                expected = "/".join(literal[:depth + 1])
+                raise WikiRepoError(f"{'/'.join([*literal[:depth], found])!r} differs from "
+                                    f"{expected!r} only in case; rename it")
+            if not path.is_dir():
+                break
+            folder = path
+
+
 def _matches(pathspec: str, path: str) -> bool:
     """Whether `path` (relative to the repo, as `git ls-files` names it) belongs to `pathspec`
     as git decides it: a literal pathspec matches itself and everything below it; a `:(glob)`
     one the whole path, `**/` standing for zero or more folders and `*` for any characters but
-    `/`, everything else literal. Raises ValueError on what it would not decide as git does
-    (WIKI_PATHS has none of it): any other magic, `?`, `[` or `\\` in a `:(glob)` pathspec, and
-    any of `*?[\\` in a literal one (git reads them as wildcards there)."""
+    `/`, everything else literal. Raises ValueError on the forms it would decide otherwise than
+    git (WIKI_PATHS has none of them): any other magic; `?`, `[` or `\\` in a `:(glob)`
+    pathspec, a `**` there that is not `**/` at the start or after a `/` (a trailing `/**`
+    too), and one without `*` (git takes it like a literal one); any of `*?[\\` in a literal
+    pathspec (git reads them as wildcards there); and a pathspec ending in `/`."""
     return _pathspec_regex(pathspec).fullmatch(path) is not None
 
 
 @functools.cache
 def _pathspec_regex(pathspec: str) -> re.Pattern[str]:
     """The regex of _matches for `pathspec`, made once per pathspec."""
+    if pathspec.endswith("/"):
+        raise ValueError(f"a pathspec ending in / is not supported: {pathspec}")
     if pathspec.startswith(":(glob)"):
         glob = pathspec.removeprefix(":(glob)")
         if any(char in glob for char in "?[\\"):
             raise ValueError(f"glob pathspec with ?, [ or \\ is not supported: {pathspec}")
+        if "*" not in glob:
+            raise ValueError(f"glob pathspec without * is not supported: {pathspec}")
+        if "**" in re.sub(r"(?:^|(?<=/))\*\*/", "", glob):
+            raise ValueError(f"glob pathspec with ** other than a whole folder is not supported:"
+                             f" {pathspec}")
         # re.split keeps the wildcards as parts of their own; `**/` before `*`, so it wins.
         parts = re.split(r"(\*\*/|\*)", glob)
         wildcards = {"**/": "(?:[^/]+/)*", "*": "[^/]*"}
@@ -165,12 +204,13 @@ def _run(repo, *args: str,
          extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
     """git `args` in `repo`, without the variables of _IGNORED_ENV and with those of
     `extra_env` (remote.auth_env: the token's header, no prompts); raises WikiRepoError when
-    there is no git on PATH."""
+    there is no git on PATH. Its output is decoded as UTF-8, a byte that is not UTF-8 (a file
+    name from Linux) replaced by U+FFFD: the names `ls-files` lists only feed _matches."""
     env = {key: value for key, value in os.environ.items() if key not in _IGNORED_ENV}
     env.update(extra_env or {})
     try:
-        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                              env=env)
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
+                              encoding="utf-8", errors="replace", env=env)
     except FileNotFoundError:
         raise WikiRepoError(
             "git not found on PATH (the wiki needs the git command line)") from None

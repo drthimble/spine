@@ -149,7 +149,10 @@ its content changes. Only
 `chats/**/*.md`, `pages/**/*.md`, `_meta/pages/**/*.json`, `README.md`, `SCHEMA.md`,
 `wiki-schema.toml`, `_meta/mapping.toml` and `_meta/review.md` are committed: never
 `topics.toml` or `notes/`, even when you staged them (commit those yourself), and no other file
-(a `.DS_Store`, an editor's swap file). A run without changes makes no LLM call and no commit:
+(a `.DS_Store`, an editor's swap file). These names are case-sensitive for git: a folder or file
+among them in another letter case (`Chats/`, `readme.md`), which a case-insensitive file system
+(macOS) fills with spine's files, stops the commit with `FINISH FAILED: 'Chats' differs from
+'chats' only in case; rename it`. A run without changes makes no LLM call and no commit:
 the generated files carry the dates of chats and pages, not today's. If `finish` fails, `sync`
 prints `FINISH FAILED: <reason>` and ends with rc 2; a broken `topics.toml` or `mapping.toml`
 stops it before it writes anything. What that run left uncommitted (its chat files) is committed

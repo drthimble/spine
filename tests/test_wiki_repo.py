@@ -261,13 +261,62 @@ def test_present_agrees_with_git_for_every_wiki_path(tmp_path):
 
 @pytest.mark.parametrize("pathspec", [
     ":(icase)readme.md", ":(glob)chats/**/?.md", ":(glob)chats/[0-9]*.md", ":(glob)chats/\\*.md",
-    "chats/*.md", "README.m?", "[R]EADME.md", "README\\.md"])
+    "chats/*.md", "README.m?", "[R]EADME.md", "README\\.md",
+    # `**` that is no whole folder (git: `x**/` crosses folders, `**.md` is `*.md`), a trailing
+    # `/**` (git: everything below), a glob without a wildcard and a trailing `/` (git: the
+    # path and everything below it, like a literal pathspec).
+    ":(glob)chats/x**/*.md", ":(glob)chats/**.md", ":(glob)chats/***/*.md", ":(glob)chats/**",
+    ":(glob)**", ":(glob)chats", ":(glob)chats/", ":(glob)chats/*/", "chats/"])
 def test_matches_refuses_what_it_would_not_decide_like_git(pathspec):
     # Magic other than :(glob), and a wildcard or escape git reads but _matches would take
     # literally: the path would silently match other files than git's, or none and never be
     # committed.
     with pytest.raises(ValueError, match=re.escape(pathspec)):
         repo_module._matches(pathspec, "README.md")
+
+
+@pytest.mark.parametrize("wrong, written, expected", [
+    ("Chats", "chats/2026/a.md", "chats"), ("Pages", "pages/ai/p.md", "pages"),
+    ("_Meta", "_meta/mapping.toml", "_meta"), ("_meta/Pages", "_meta/pages/ai/p.json",
+                                                 "_meta/pages"),
+    ("readme.md", "README.md", "README.md"), ("_meta/Review.md", "_meta/review.md",
+                                              "_meta/review.md")])
+def test_commit_all_refuses_a_wiki_path_in_another_letter_case(tmp_path, wrong, written,
+                                                               expected):
+    """On a case-insensitive file system (macOS) a `Chats/` takes the files spine writes below
+    chats/, which `git ls-files` over the wiki paths (case-sensitive) never lists: they would
+    stay uncommitted without a word. commit_all names the folder or file to rename instead."""
+    repo = init_repo(tmp_path / "wiki")
+    _write(repo, "README.md")                                   # the folder is not empty
+    if wrong == "readme.md":
+        (repo / "README.md").rename(repo / "readme.md")
+    else:
+        (repo / wrong).parent.mkdir(parents=True, exist_ok=True)
+        if wrong.endswith(".md"):
+            (repo / wrong).write_text("x\n", encoding="utf-8")
+        else:
+            (repo / wrong).mkdir()
+    if not (repo / expected).exists():
+        pytest.skip("the file system is case-sensitive")
+    _write(repo, written)                                       # lands in `wrong`
+    with pytest.raises(WikiRepoError) as exc:
+        commit_all(repo, "spine: chats")
+    assert str(exc.value) == f"{wrong!r} differs from {expected!r} only in case; rename it"
+    assert commits(repo) == []
+
+
+def test_commit_all_takes_a_tracked_name_that_is_not_utf8(tmp_path):
+    """A file name that is not UTF-8 (from a clone of a repo made on Linux; macOS will not make
+    such a file, so here only the index has it) comes from `git ls-files` as its bytes: decoded
+    with replacement it still matches its wiki path, and its deletion is committed."""
+    repo = init_repo(tmp_path / "wiki")
+    (tmp_path / "blob").write_text("x\n", encoding="utf-8")
+    blob = git(repo, "hash-object", "-w", str(tmp_path / "blob")).stdout.strip()
+    # "\udcff" is the byte 0xff as subprocess passes it on (os.fsencode).
+    git(repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},chats/\udcff.md")
+    git(repo, "commit", "-q", "-m", "first")
+    assert commit_all(repo, "spine: deleted") is True
+    assert git(repo, "ls-tree", "-r", "--name-only", "HEAD").stdout == ""
 
 
 def test_commit_all_lists_the_wiki_paths_once(tmp_path, monkeypatch):
