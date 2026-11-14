@@ -135,6 +135,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # approval      = "auto"                  # or "manual": only chats approved with `spine approve` reach the wiki
 # maintain_pages = true                   # false: write and publish the chat files only; another instance writes the pages (no LLM)
 # language      = "English"               # this wiki's pages (default: [enrich] language); used by the instance that maintains them
+#                                         # (the shipped page template has German headings: set your own page_template)
 # home          = true                    # the home wiki, your own: required on exactly one of several wiki sinks (a single one is the home wiki without it)
 # The forge (see "A forge" in docs/wiki.md): every command that writes into the wiki pulls its
 # branch first (a merge; a conflict skips the wiki) and publishes after. `repo` is then a clone of
@@ -203,7 +204,8 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # areas    = "areas.txt"                  # the area list (see areas.txt.example), relative to the config file's directory
 # provider = "openai"                     # LLM adapter (default "openai": any OpenAI-compatible /chat/completions)
 # api_key  = "YOUR_LLM_KEY_HERE"          # optional bearer token; omit for an open endpoint
-# language = "German"                     # language of all prose (default German); after a change: `spine enrich --all`, then `spine sync --replay --sink NAME`
+# language = "German"                     # the enrichment's prose, so the chat files too (default German); after a change: `spine enrich --all`, then `spine sync --replay --sink NAME`
+#                                         # a wiki's pages follow the wiki's own `language` (default: this one)
 # Input budget per call, in tokens. Set it to the model's context minus twice max_output_tokens
 # (room for one repair round) minus about 4K for the prompt, e.g. 262144 - 2 * 8192 - 4096 = 241664
 # for a 256K-context model. A chat is sized without a tokenizer as characters / chars_per_token

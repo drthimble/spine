@@ -122,10 +122,11 @@ python -m spine sync                                    # delivers them
   again: it reads `changed`, its new turns do not reach the bank, and the version delivered
   before stays there until you approve the chat again (which replaces it) or reject it.
 - `spine reject DOCUMENT_ID… --sink team` withdraws a chat: it is marked `rejected` first, then
-  its branch documents are removed from **this sink only** (`rejected <id>: removed from team`);
-  the SSOT and the other sinks keep it. The removal runs on every reject, also for a chat that was
-  never delivered (documents the bank does not have count as done). If it fails — Hindsight
-  refuses while it is still extracting an async upload of the chat — reject prints
+  its documents are removed from **this sink only** (`rejected <id>: removed from team`) — in a
+  Hindsight bank its branch documents and its summary document, whatever `content` the bank has
+  (see below); the SSOT and the other sinks keep it. The removal runs on every reject, also for a
+  chat that was never delivered (documents the bank does not have count as done). If it fails —
+  Hindsight refuses while it is still extracting an async upload of the chat — reject prints
   `removal failed: <reason>` and rc 2; the chat stays rejected, so no sync delivers it, and
   running the same `reject` again retries the removal. A sink that cannot delete reports
   `cannot delete; a delivered copy stays`. A rejected chat that changes later is asked about
@@ -208,14 +209,17 @@ is, so your own bank keeps `chat`. The trial behind this is in
   that grew and is not approved again keeps its old document. When the bank's documents cannot
   be listed, the sink ends with `FINISH FAILED: cannot sync from the home wiki: <reason>`, rc 2;
   this run's deliveries stay.
-- **`spine delete`** and **`spine reject <id> --sink team`** remove the chat's document.
+- **`spine delete`** and **`spine reject <id> --sink team`** remove the chat's summary document
+  and every transcript of the chat the bank still holds from `chat`. It works the other way
+  round too: a `chat` sink removes a chat's summary document along with its transcripts.
 - **`spine approvals --sink team --show <id>`** prints exactly that document, or what the chat
   waits for (`(waiting for the enrichment: …)`, `(waiting for the home wiki: <id>: no chat file
   in the home wiki yet)`); `spine approve` marks a chat that waits for the home wiki
   `(waits for the home wiki)`.
 - **Switching an existing bank** from `chat` to `summary` keeps its transcripts and adds a
   summary only for the chats that change afterwards: the bank's cursor is past the others. Use
-  a new bank; its cursor starts at 0.
+  a new bank; its cursor starts at 0. Either way round, deleting or rejecting a chat removes
+  both its transcripts and its summary document from the bank.
 - **Two instances, one bank.** Two instances that hold the same chats (one person with two
   copies of an SSOT), each with a summary sink on the same bank, would send their own version
   over the other's on every run. The rule of a bank of its own cannot see that: one instance

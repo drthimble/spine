@@ -926,9 +926,10 @@ Gelöschte Chats entfernt der Lösch-Befehl auch aus dem Team-Hindsight (§5.7).
 kommen. Deshalb wird dieser Teil aus Projekt 2 vorgezogen, direkt nach M0 (§5.9, Zeile T;
 entschieden): Freigabe
 einzelner Chats, Autorname, Team-Bank mit ganzen Chats. Der Modus `summary` folgt, sobald die eigene
-Wiki Chat-Dateien schreibt (M2). Was genau das Team bekommt, ist noch offen. Der OpenWebUI-Pull
-(§8.1) ist ein normaler Normalizer; er gehört nicht zu T und bekommt einen eigenen Plan
-(entschieden am 2026-11-11).
+Wiki Chat-Dateien schreibt (M2). ~~Was genau das Team bekommt, ist noch offen.~~ (entschieden am
+2026-11-14: jeder Hindsight-`[[sink]]` wählt es mit `content`, `chat` oder `summary`, siehe unten)
+Der OpenWebUI-Pull (§8.1) ist ein normaler Normalizer; er gehört nicht zu T und bekommt einen
+eigenen Plan (entschieden am 2026-11-11).
 
 Die Tore von T sind am 2026-11-11 bestanden, auf dem Laptop gegen Wegwerf-Banken im Hindsight auf
 dem Mini (Plan `2026-11-11-v2-t-team-hindsight.md`, Task 6). Ein nicht freigegebener Chat erreichte
@@ -957,7 +958,9 @@ Einlesen kam er nicht zurück. Umgesetzt und entschieden:
 **Umgesetzt (2026-11-14): `content = "summary"`**, mit Korrekturen: Ändert sich die Chat-Datei in
 der eigenen Wiki, ersetzt der nächste Lauf das Dokument `<chat-id>#summary` ohne neue Freigabe.
 `chat` bleibt Standard. Eine Mischform gibt es nicht; dasselbe leisten zwei `[[sink]]` auf zwei
-Banken. Begründung und Versuch: Notiz `2026-11-14-hindsight-summary-recherche.md`.
+Banken. Lösch-Befehl und `spine reject` entfernen in jeder Hindsight-Bank die Zweig-Dokumente und
+`<chat-id>#summary`, gleich in welchem Modus; nach einem Wechsel des Modus bleibt so nichts zurück.
+Begründung und Versuch: Notiz `2026-11-14-hindsight-summary-recherche.md`.
 
 Nahtstellen, die Projekt 1 offenhalten muss: Schreibmodi und Freigabe in der Konfiguration jedes
 Sinks (§5.4, §5.5.4); Freigaben pro Chat und Ziel in der SSOT-Datei; Chat-Dateien mit `author` im

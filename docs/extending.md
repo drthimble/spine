@@ -142,8 +142,9 @@ a `delete(document_ids: list[str]) -> None` method. It receives the provider-sid
 chat's branches — `fork_doc_id`s, so they contain `:` and `#`; encode them when they go into a
 URL. An id the provider does not have counts as done (a branch it never received, or a re-run of
 a deletion that stopped halfway); raise on any real failure. `HindsightSink.delete` is the
-example: one `DELETE …/banks/{bank}/documents/{id}` per id, 2xx or 404 is done;
-`HindsightSummarySink.delete` removes the chat's one summary document instead. Only deleting a
+example: one `DELETE …/banks/{bank}/documents/{id}` per id, 2xx or 404 is done; after the given
+ids it removes each chat's summary document (`<chat id>#summary`) too, in both `content` modes
+(`HindsightSummarySink` inherits it), so a bank that switched modes keeps nothing. Only deleting a
 chat (`spine delete`, `spine/delete.py`) and rejecting it (`spine reject`) call it; sync never
 does — the runner simply never delivers a chat on the delete list. A sink without `delete` is
 reported as `unsupported`. Add the provider to `DELETING_PROVIDERS` in `spine/sink/__init__.py`

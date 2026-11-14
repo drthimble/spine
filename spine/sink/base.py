@@ -36,7 +36,8 @@ class Sink(Protocol):
       id the provider does not have counts as done; raise on a real failure. Called by deletion
       and rejection, never by the sync runner. WikiSink removes the chat's file (the main branch
       id is the chat's `chat_id`) and commits; the pages that lose it are rebuilt by its next
-      run. HindsightSummarySink removes the chat's summary document (`<chat id>#summary`).
+      run. HindsightSink (a summary sink too) removes the branch documents and the chat's
+      summary document (`<chat id>#summary`), whatever its content.
     - `delivered() -> dict[str, str]` and `outdated(doc, content_hash) -> bool`: what the provider
       holds, {chat id: content hash}, and whether its copy of a rendered `doc` differs from it
       (HindsightSummarySink: the summary documents of its bank). SinkRunner.sync's correction

@@ -255,8 +255,11 @@ topic. It `requires` `summary` and `topics`, so it waits for a current enrichmen
 error in the non-LLM mode. There may be several wiki sinks (see
 [Several wikis](wiki.md#several-wikis)): `config.home_wiki` names the home wiki (`home = true`,
 or the only wiki sink), and `load_config` checks them across the sinks (`_check_wikis`: a repo
-of its own each, exactly one home wiki among several, no `chat_template` on another wiki, the
-areas of another wiki within the home wiki's). The home wiki's `render_chat` renders the chat
+and a forge branch of its own each, exactly one home wiki among several, no `chat_template` on
+another wiki, the areas of another wiki within the home wiki's). A summary sink (a Hindsight
+sink with `content = "summary"`, `config.is_summary_sink`) needs a wiki sink and lies within the
+home wiki's areas (`_check_wikis` too), takes no `async_sources` (`_parse_sink`) and needs a bank
+of its own (the bank check in `load_config`). The home wiki's `render_chat` renders the chat
 file from the chat's stored enrichment; another wiki's (`WikiSink.home`, the home wiki's working
 copy) copies the home wiki's file of the chat instead (`_copy`: its text, the `topics` line of
 this wiki's labels from the enrichment, this wiki's `author` if it has one), and its runner gets
@@ -460,7 +463,9 @@ chat's newest turn and `tags` its areas. Its `context` is `summary_context(autho
 `assistant`), so the bank's extraction knows that it reads a summary and who "User" is. Like
 another wiki, it waits for the home wiki's file of the chat as it is now: `wiring.runner_for`
 gives every built sink with a `home` `HomeWikiCurrent` (`sink/preconditions.py`) as a delivery
-precondition. Its `delete` removes the chat's summary document. `delivered()` lists the bank's
+precondition. Its `delete` is `HindsightSink.delete`, the same in both modes: the given branch
+ids, then the summary document of each of their chats (each id once), so a bank switched between
+`chat` and `summary` keeps nothing of a deleted or rejected chat. `delivered()` lists the bank's
 summary documents as `{chat id: content_hash}` (paged `GET …/documents`; a bank Hindsight has
 not created yet holds nothing), and `outdated(doc, content_hash)` tells whether the bank's copy
 differs from a rendered document: the same SHA-256 means no, else `GET …/documents/<id>`

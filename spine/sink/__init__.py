@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from spine.config import SinkConfig
+from spine.config import SinkConfig, is_summary_sink
 from spine.sink.base import SinkDocument
 from spine.sink.cursor import CursorStore
 from spine.sink.hindsight import HindsightSink, HindsightSummarySink
@@ -45,7 +45,7 @@ def _build_hindsight(resolved: ResolvedSink, prepared: dict) -> HindsightSink:
     transcript."""
     c = resolved.config
     keywords = _given(api_key=c.api_key, timeout=c.timeout, author=resolved.author)
-    if c.content == "summary":
+    if is_summary_sink(c):
         return HindsightSummarySink(c.base_url, c.bank, home=resolved.home.repo, **keywords)
     return HindsightSink(c.base_url, c.bank, **keywords)
 

@@ -1793,25 +1793,32 @@ def test_summary_sink_without_a_home_repo_is_skipped(tmp_path, monkeypatch, caps
 
 
 @needs_git
-def test_delete_and_reject_remove_the_summary_document(tmp_path, monkeypatch, capsys):
-    """`spine reject <id> --sink team` and `spine delete <id> --yes` each send exactly one
-    DELETE to the team bank: of the chat's summary document, its id encoded."""
+def test_delete_and_reject_remove_the_chats_documents_and_its_summary(tmp_path, monkeypatch,
+                                                                      capsys):
+    """`spine reject <id> --sink team` and `spine delete <id> --yes` each send one DELETE to the
+    team bank per branch document of the chat and then one of its summary document, each id
+    encoded: the transcripts a bank switched from content = "chat" still holds go too (here
+    for reject; 404 counts as done, as for the delete after it)."""
     from urllib.parse import quote
+    from spine.branches import enumerate_branches
     db, doc, repo, cfg = _summary_setup(tmp_path, 'approval = "manual"\n')
     bank = fake_bank(monkeypatch)
     assert main(["sync", "--config", str(cfg)]) == 0
     assert main(["approve", doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert main(["sync", "--sink", "team", "--config", str(cfg)]) == 0
     assert list(bank.docs["team"]) == [f"{doc}#summary"]
-    url = f"http://h/v1/default/banks/team/documents/{quote(doc, safe='')}%23summary"
+    ids = [b.fork_doc_id for b in enumerate_branches(_events(db, doc))] + [f"{doc}#summary"]
+    bank.docs["team"].update({document_id: "transcript" for document_id in ids[:-1]})
+    urls = [f"http://h/v1/default/banks/team/documents/{quote(i, safe='')}" for i in ids]
+    assert urls[-1].endswith("%23summary")
     capsys.readouterr()
     assert main(["reject", doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [f"rejected {doc}: removed from team"]
-    assert [u for method, u in bank.requests if method == "DELETE"] == [url]
+    assert [u for method, u in bank.requests if method == "DELETE"] == urls
     assert bank.docs["team"] == {}
     assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 0
-    assert [u for method, u in bank.requests if method == "DELETE"] == [url, url]
-    assert bank.deletes == {"team": [f"{doc}#summary"] * 2}
+    assert [u for method, u in bank.requests if method == "DELETE"] == urls * 2
+    assert bank.deletes == {"team": ids * 2}
     assert chat_files(repo) == {} and log_state(db, doc) == (0, True)
 
 

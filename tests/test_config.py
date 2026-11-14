@@ -969,6 +969,16 @@ def test_hindsight_takes_content(tmp_path):
     assert cfg.sinks["main"].content == "chat"     # kept as given; absent stays None
 
 
+def test_is_summary_sink_is_a_hindsight_sink_with_content_summary():
+    from spine.config import is_summary_sink
+    assert is_summary_sink(SinkConfig(name="t", provider="hindsight", content="summary"))
+    for sink in (SinkConfig(name="t", provider="hindsight"),
+                 SinkConfig(name="t", provider="hindsight", content="chat"),
+                 SinkConfig(name="t", provider="radar", content="summary"),
+                 SinkConfig(name="t", content="summary")):          # the flags path, unresolved
+        assert not is_summary_sink(sink), sink
+
+
 @pytest.mark.parametrize("value", ['"sumary"', '""', "true"])
 def test_content_must_be_chat_or_summary(tmp_path, value):
     with pytest.raises(ConfigError, match=r"""^\[\[sink\]\] 'main': content must be "chat" or "summary"$"""):

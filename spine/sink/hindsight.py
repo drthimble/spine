@@ -28,8 +28,8 @@ class HindsightSink:
     """Hindsight memory-bank provider. render => render_branch's document; with an `author`
     (a `with_author` sink) only its context changes, to name the author. upsert => POST one item
     (async per the async_ flag: true returns immediately + extracts in the background); Hindsight
-    replaces on document_id (verified — see spike/RESULTS.md). delete => refuses while an async
-    operation for one of the documents is still open, else one DELETE per document."""
+    replaces on document_id (verified — see spike/RESULTS.md). delete => the given documents
+    and each of their chats' summary documents, in both modes (see delete)."""
 
     # Uses the conversation's areas (as tags) when they exist: with [enrich] configured it waits
     # for a current enrichment, so a new chat is not sent first without areas and again right
@@ -70,17 +70,25 @@ class HindsightSink:
             pass
 
     def delete(self, document_ids: list[str]) -> None:
+        """Remove `document_ids` (a chat's branch ids) and then, for each chat among them (the
+        part before the first `#`), its summary document `<chat id>#summary`: each id once, in
+        that order. A bank keeps what it got under its other `content` mode, so a chat sink
+        removes a summary left from "summary" and a summary sink the transcripts left from
+        "chat". Refuses while an async operation for one of them is open; one DELETE per id, a
+        404 counts as done."""
+        chats = dict.fromkeys(document_id.split("#", 1)[0] for document_id in document_ids)
+        targets = list(dict.fromkeys([*document_ids, *(chat + SUMMARY_SUFFIX for chat in chats)]))
         # An async retain still pending or running would re-create a document deleted now (the
         # DELETE answers 404 and the extraction writes it afterwards). Refuse instead: the chat
         # stays on the delete list and a re-run deletes once Hindsight has finished.
-        blocking = self._open_operations_for(set(document_ids))
+        blocking = self._open_operations_for(set(targets))
         if blocking:
             ids = ", ".join(sorted({op["document_id"] for op in blocking}))
             ops = ", ".join(f"{op.get('task_type')} {op.get('id')} {op.get('status')}"
                             for op in blocking)
             raise RuntimeError(f"Hindsight still has open operations for {ids} ({ops}); "
                                f"re-run the delete once they have finished")
-        for document_id in document_ids:
+        for document_id in targets:
             req = self._request(self._document_url(document_id), "DELETE")
             try:
                 with urllib.request.urlopen(req, timeout=self._timeout) as resp:
@@ -88,7 +96,7 @@ class HindsightSink:
             except urllib.error.HTTPError as exc:
                 status = exc.code
                 exc.close()                # the error carries the open response body
-            # 404: already deleted, or a branch Hindsight never received -> done either way.
+            # 404: already deleted, or a document Hindsight never received -> done either way.
             if status != 404 and not 200 <= status < 300:
                 raise RuntimeError(f"delete failed for {document_id}: HTTP {status}")
 
@@ -149,9 +157,9 @@ class HindsightSummarySink(HindsightSink):
     "summary"): one document per chat, the body of the home wiki's chat file (chat_file_body of
     home_chat_file; `home` is the home wiki's working copy), under `<chat id>#summary`
     (SUMMARY_SUFFIX). Like another wiki it waits for the home wiki's file of the chat as it is
-    now (wiring.runner_for gives it HomeWikiCurrent for its `home`). delete => the chat's
-    summary document, through HindsightSink.delete (which refuses while an async operation for
-    it is open). `delivered` and `outdated` tell which summary documents the bank holds and
+    now (wiring.runner_for gives it HomeWikiCurrent for its `home`). delete => HindsightSink's:
+    the chat's summary document and its branch documents (transcripts left from content =
+    "chat"). `delivered` and `outdated` tell which summary documents the bank holds and
     whether one differs from the home wiki's file."""
 
     # Needs the enrichment's summary: the home wiki's chat file is made from it.
@@ -177,13 +185,6 @@ class HindsightSummarySink(HindsightSink):
         return [SinkDocument(document_id + SUMMARY_SUFFIX, chat_file_body(text),
                              summary_context(self._author, events[0].meta.get("title")),
                              max(event.ts for event in events), tuple(tags))]
-
-    def delete(self, document_ids: list[str]) -> None:
-        """Remove the summary document of each chat among `document_ids` (a chat's branch ids:
-        each leads to its chat by the part before the first `#`), each once, in their order."""
-        summaries = [chat + SUMMARY_SUFFIX for chat in
-                     dict.fromkeys(document_id.split("#", 1)[0] for document_id in document_ids)]
-        super().delete(summaries)
 
     def delivered(self) -> dict[str, str]:
         """The bank's summary documents as {chat id: content_hash} (SUMMARY_SUFFIX cut off; a

@@ -16,7 +16,7 @@ from functools import partial
 
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import (COMMON_SINK_KEYS, SINK_PROVIDER_KEYS, Config, ConfigError, EnrichConfig,
-                          SinkConfig, home_wiki, resolve_routing)
+                          SinkConfig, home_wiki, is_summary_sink, resolve_routing)
 from spine.enrich import (ENRICHMENT_PARTS, LLM_PROVIDERS, AreaList, AreaListError, ChatClient,
                           EnrichStore, load_areas)
 from spine.log import EventLog
@@ -209,7 +209,7 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
                                        "include_untagged": include_untagged}))
     # with_author stands only on a [[sink]] of spine.toml, so cfg is set when it is true.
     author = cfg.author if config.with_author else None
-    takes_home = provider == "wiki" or (provider == "hindsight" and config.content == "summary")
+    takes_home = provider == "wiki" or is_summary_sink(config)
     home = home_wiki(cfg) if cfg is not None and takes_home else None
     if home is not None and home.name == name:
         home = None                                    # the home wiki itself

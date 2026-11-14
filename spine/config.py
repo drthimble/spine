@@ -70,7 +70,7 @@ class EnrichConfig:
     areas: str                        # area-list file, anchored to the config file's directory
     provider: str = "openai"          # LLM adapter; checked when the client is built
     api_key: str | None = None
-    language: str = "German"          # language of all prose; structure stays English
+    language: str = "German"          # the enrichment's prose; structure stays English
     max_input_tokens: int = 100_000   # chats above this (estimated by chars_per_token) are split
     max_output_tokens: int = 8192
     timeout: float = 900.0            # per-call HTTP timeout in seconds
@@ -107,6 +107,12 @@ def home_wiki(config: Config) -> SinkConfig | None:
     Among several wiki sinks load_config makes sure exactly one has home = true."""
     wikis = [sink for sink in config.sinks.values() if sink.provider == "wiki"]
     return next((wiki for wiki in wikis if wiki.home), wikis[0] if len(wikis) == 1 else None)
+
+
+def is_summary_sink(sink: SinkConfig) -> bool:
+    """Whether `sink` is a summary sink: a Hindsight sink with content = "summary", which sends
+    the home wiki's chat files instead of the transcripts."""
+    return sink.provider == "hindsight" and sink.content == "summary"
 
 
 # The keys each table may hold: exactly what the parser below reads. Anything else is an error, so
@@ -454,8 +460,7 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
     if len(wikis) == 1 and wikis[0].home is False:
         raise ConfigError(f"[[sink]] {wikis[0].name!r}: the only wiki sink is the home wiki; "
                           f"drop home = false")
-    summaries = [sink for sink in sinks.values()
-                 if sink.provider == "hindsight" and sink.content == "summary"]
+    summaries = [sink for sink in sinks.values() if is_summary_sink(sink)]
     if not wikis:
         if summaries:
             raise ConfigError(f'[[sink]] {summaries[0].name!r}: content = "summary" needs a wiki '

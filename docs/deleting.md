@@ -28,10 +28,12 @@ With `--yes`, in this order:
    From then on ingest skips it, even when a later export brings it back grown, and sync never
    delivers it again.
 2. Every sink with a `delete` hook removes those branch documents (status `deleted`). Hindsight
-   deletes the documents; each wiki removes the chat's file and commits that, and with a forge
-   publishes it (its pages are rebuilt by the next sync, see
-   [The wiki](wiki.md#deleting-a-chat)). A sink without one, like the radar, is reported as
-   `unsupported`; the preview lists it as `<name> (cannot delete)`.
+   deletes the documents and the chat's summary document (`<chat id>#summary`), whatever the
+   sink's `content`, so nothing is left in a bank that switched between `chat` and `summary`
+   (see [What a Hindsight sink gets](sinks.md#what-a-hindsight-sink-gets-content)); each wiki
+   removes the chat's file and commits that, and with a forge publishes it (its pages are
+   rebuilt by the next sync, see [The wiki](wiki.md#deleting-a-chat)). A sink without one, like
+   the radar, is reported as `unsupported`; the preview lists it as `<name> (cannot delete)`.
 3. The chat's events are removed from the SSOT, then its enrichment and its approvals for every
    sink.
 

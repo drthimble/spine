@@ -101,9 +101,10 @@ def test_hindsight_delete_encodes_ids_and_tolerates_404(monkeypatch):
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", _no_open_operations(fake_urlopen))
     HindsightSink("http://h:1", "kb").delete(["perplexity:abc", "perplexity:abc#" + "0" * 16])
-    assert [m for m, _ in seen] == ["DELETE", "DELETE"]
+    assert [m for m, _ in seen] == ["DELETE", "DELETE", "DELETE"]
     assert seen[0][1] == "http://h:1/v1/default/banks/kb/documents/perplexity%3Aabc"
     assert seen[1][1].endswith("/documents/perplexity%3Aabc%23" + "0" * 16)
+    assert seen[2][1].endswith("/documents/perplexity%3Aabc%23summary")
 
 
 def test_hindsight_delete_closes_the_error_response(monkeypatch):
@@ -118,7 +119,7 @@ def test_hindsight_delete_closes_the_error_response(monkeypatch):
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", _no_open_operations(fake_urlopen))
     HindsightSink("http://h:1", "kb").delete(["perplexity:abc", "perplexity:def"])
-    assert len(errors) == 2 and all(err.fp.closed for err in errors)
+    assert len(errors) == 4 and all(err.fp.closed for err in errors)    # and both summaries
 
 
 def test_hindsight_delete_raises_on_server_error(monkeypatch):
@@ -145,7 +146,8 @@ def test_hindsight_delete_sends_the_api_key(monkeypatch):
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", recording)
     HindsightSink("http://h:1", "kb", api_key="k").delete(["perplexity:abc"])
-    assert headers == [("GET", "Bearer k"), ("GET", "Bearer k"), ("DELETE", "Bearer k")]
+    assert headers == [("GET", "Bearer k"), ("GET", "Bearer k"), ("DELETE", "Bearer k"),
+                       ("DELETE", "Bearer k")]                     # the chat, then its summary
 
 
 # --- delete waits for open async retains (a retain still running would re-create the document) ---
@@ -211,7 +213,9 @@ def test_hindsight_delete_proceeds_when_open_operations_concern_other_documents(
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
     HindsightSink("http://h:1", "kb").delete([_DOC])
     assert [u for m, u in seen if m == "DELETE"] == [
-        "http://h:1/v1/default/banks/kb/documents/claude-code%3Ac81dc3d0ae1c14802c53985db4884a15"]
+        "http://h:1/v1/default/banks/kb/documents/claude-code%3Ac81dc3d0ae1c14802c53985db4884a15",
+        "http://h:1/v1/default/banks/kb/documents/claude-code%3Ac81dc3d0ae1c14802c53985db4884a15"
+        "%23summary"]
 
 
 def test_hindsight_delete_ignores_finished_operations_even_if_the_filter_is_ignored(monkeypatch):
@@ -220,7 +224,7 @@ def test_hindsight_delete_ignores_finished_operations_even_if_the_filter_is_igno
                                   "processing": [_op("failed", _DOC)]})
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
     HindsightSink("http://h:1", "kb").delete([_DOC])
-    assert [m for m, _ in seen if m == "DELETE"] == ["DELETE"]
+    assert [m for m, _ in seen if m == "DELETE"] == ["DELETE", "DELETE"]
 
 
 def test_hindsight_delete_finds_an_open_retain_on_a_later_page(monkeypatch):
@@ -280,6 +284,29 @@ def test_hindsight_delete_stops_paging_on_an_empty_page_when_total_is_stale(monk
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
     HindsightSink("http://h:1", "kb").delete([_DOC])
     assert [m for m, _ in seen].count("GET") <= 4 and [m for m, _ in seen][-1] == "DELETE"
+
+
+def test_hindsight_delete_also_removes_each_chats_summary_once(monkeypatch):
+    # Break caught: a bank switched from content = "summary" to "chat" keeps `<chat>#summary`
+    # readable after `spine delete`/`spine reject` reported success. The given ids come first,
+    # then one summary per chat (the part before the first `#`), each id once.
+    fake, seen = _fake_hindsight({})
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
+    HindsightSink("http://h:1", "kb").delete(
+        ["a:1", "a:1#0123456789abcdef", "b:2", "b:2#summary", "a:1#fedcba9876543210"])
+    assert [urllib.parse.unquote(u.rsplit("/", 1)[1]) for m, u in seen if m == "DELETE"] == [
+        "a:1", "a:1#0123456789abcdef", "b:2", "b:2#summary", "a:1#fedcba9876543210",
+        "a:1#summary"]
+
+
+def test_hindsight_delete_waits_for_an_open_retain_of_a_chats_summary(monkeypatch):
+    # The open-operations check covers the summary ids too: a retain of `<chat>#summary` still
+    # running would write it back after the DELETE.
+    fake, seen = _fake_hindsight({"processing": [_op("processing", _DOC + "#summary")]})
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
+    with pytest.raises(RuntimeError, match=rf"open operations for {_DOC}#summary "):
+        HindsightSink("http://h:1", "kb").delete([_DOC])
+    assert [m for m, _ in seen if m == "DELETE"] == []
 
 
 # --- content = "summary": one document per chat, the home wiki's chat file without front matter ---
@@ -365,25 +392,32 @@ def test_summary_sink_requires_the_summary_and_takes_the_constructors_defaults(t
         ("http://h/v1/default/banks/team/memories", None, 120.0)
 
 
-def test_summary_delete_removes_the_chats_summary_document_once(monkeypatch):
+def test_summary_delete_removes_the_chats_branch_documents_and_its_summary_once(monkeypatch):
+    # Break caught: a bank switched from content = "chat" to "summary" keeps the chat's
+    # transcripts readable after `spine delete`/`spine reject` reported success.
     seen = []
 
     def fake_urlopen(req, timeout):
         seen.append((req.get_method(), req.full_url))
+        if req.full_url.endswith("%23summary"):          # never delivered: done all the same
+            raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, None)
         return FakeResponse()
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", _no_open_operations(fake_urlopen))
     HindsightSummarySink("http://h:1", "team", home="/w").delete(
         ["claude-chat:abc", "claude-chat:abc#0123456789abcdef"])
-    assert seen == [("DELETE",
-                     "http://h:1/v1/default/banks/team/documents/claude-chat%3Aabc%23summary")]
+    base = "http://h:1/v1/default/banks/team/documents/claude-chat%3Aabc"
+    assert seen == [("DELETE", base), ("DELETE", base + "%230123456789abcdef"),
+                    ("DELETE", base + "%23summary")]
 
 
-def test_summary_delete_waits_for_an_open_retain_of_the_summary(monkeypatch):
-    # The check for open operations is HindsightSink's, now for the summary document.
-    fake, seen = _fake_hindsight({"pending": [_op("pending", "claude-chat:abc#summary")]})
+@pytest.mark.parametrize("open_id", ["claude-chat:abc#summary", "claude-chat:abc"])
+def test_summary_delete_waits_for_an_open_retain_of_any_of_the_chats_documents(monkeypatch,
+                                                                               open_id):
+    # The check for open operations is HindsightSink's, for the summary and the transcripts.
+    fake, seen = _fake_hindsight({"pending": [_op("pending", open_id)]})
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
-    with pytest.raises(RuntimeError, match=r"open operations for claude-chat:abc#summary "):
+    with pytest.raises(RuntimeError, match=rf"open operations for {open_id} "):
         HindsightSummarySink("http://h:1", "team", home="/w").delete(["claude-chat:abc"])
     assert [m for m, _ in seen if m == "DELETE"] == []
 
