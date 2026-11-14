@@ -4,6 +4,9 @@ import pytest
 
 flask = pytest.importorskip("flask")
 
+import hashlib                                                  # noqa: E402
+import hmac                                                     # noqa: E402
+import shlex                                                    # noqa: E402
 from contextlib import closing                                  # noqa: E402
 from datetime import date                                       # noqa: E402
 from pathlib import Path                                        # noqa: E402
@@ -13,6 +16,7 @@ from spine.log import EventLog                                  # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
+from spine_app.web.routes import german_time                    # noqa: E402
 from spine_app.web.security import cookie_name                  # noqa: E402
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
@@ -91,6 +95,26 @@ def test_the_allowed_port_is_read_per_request(app, client):
 
 def test_health_names_the_app_and_the_instance(client, inst):
     response = client.get(f"{BASE}/health")
+    assert response.status_code == 200
+    assert response.get_json() == {"app": "spine-app", "instance": inst.instance_id}
+
+
+def test_health_with_a_nonce_proves_the_secret(client, inst, secret):
+    nonce = "0123456789abcdef" * 2
+    response = client.get(f"{BASE}/health", query_string={"nonce": nonce})
+    assert response.status_code == 200
+    expected = hmac.new(secret.encode(), b"spine-app health " + nonce.encode(),
+                        hashlib.sha256).hexdigest()
+    assert response.get_json() == {"app": "spine-app", "instance": inst.instance_id,
+                                   "proof": expected}
+    assert secret not in response.get_data(as_text=True)
+    other = client.get(f"{BASE}/health", query_string={"nonce": "f" * 32}).get_json()["proof"]
+    assert other != expected                # bound to the nonce
+
+
+@pytest.mark.parametrize("nonce", ["", "abc", "0" * 31, "0" * 33, "g" * 32, "A" * 32])
+def test_health_without_a_valid_nonce_gives_no_proof(client, inst, nonce):
+    response = client.get(f"{BASE}/health", query_string={"nonce": nonce})
     assert response.status_code == 200
     assert response.get_json() == {"app": "spine-app", "instance": inst.instance_id}
 
@@ -202,13 +226,17 @@ def test_overview_renders_counts(tmp_path, secret, shutdown):
 def test_overview_shows_the_state_of_the_last_run(client, inst, secret):
     db = inst.home / "spine.db"
     EventLog(db).close()                # an SSOT without chats
+    started = "2026-11-14T08:00:00+00:00"
     with closing(RunLog(db)) as runs:
-        run_id = runs.start("sync", "2026-11-14T08:00:00+00:00")
+        run_id = runs.start("sync", started)
         runs.finish(run_id, "2026-11-14T08:01:00+00:00", 1,
                     {"error": "connection refused", "warnings": ["a", "b"]})
     logged_in(client, secret)
     page = client.get(f"{BASE}/").get_data(as_text=True)
-    assert '<div class="v">sync</div>' in page and "14. November 2026, " in page
+    # The page shows the start in local time (in Anchorage that is the 13th): the expected text
+    # comes from the template's own filter, so the test holds in every time zone.
+    assert '<div class="v">sync</div>' in page
+    assert f'<div class="s">{german_time(started)}</div>' in page
     assert "mit Meldungen · 2 Warnungen" in page and "connection refused" in page
     with closing(RunLog(db)) as runs:
         runs.start("run", "2026-11-14T09:00:00+00:00")
@@ -228,14 +256,54 @@ def test_overview_lists_sources_and_sinks(client, inst, secret):
     assert 'own<span class="chip">hindsight</span>' in page and ">http://h:1 · b</div>" in page
 
 
+def test_overview_hides_credentials_in_a_sink_url(client, inst, secret):
+    inst.config_path.write_text('[[sink]]\nname = "own"\nprovider = "hindsight"\n'
+                                'base_url = "http://user:pass@host:1"\nbank = "b"\n',
+                                encoding="utf-8")
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert ">http://host:1 · b</div>" in page and 'title="http://host:1 · b"' in page
+    assert "pass" not in page and "user:" not in page
+
+
 def test_overview_without_data_shows_the_command(tmp_path, shutdown):
-    # The default instance on macOS lies below "Application Support": the command is quoted.
+    # The CLI reads relative [[knowledge]] paths against the current folder, so the command runs
+    # in the instance's folder. The default instance on macOS lies below "Application Support":
+    # the folder is quoted. A fresh instance has no source yet: the page says that one is needed.
     inst = open_instance(None, home=tmp_path / "Application Support" / "spine")
     secret = load_or_create_secret(inst)
     app = create_app(inst, secret=secret, port=PORT, shutdown=shutdown)
-    page = logged_in(app.test_client(), secret).get(f"{BASE}/").get_data(as_text=True)
+    client = logged_in(app.test_client(), secret)
+    page = client.get(f"{BASE}/").get_data(as_text=True)
     assert "Noch keine Daten eingelesen" in page
-    assert f"spine run --config &#39;{inst.config_path}&#39;" in page   # HTML-escaped
+    assert f"<code>cd &#39;{inst.home}&#39; &amp;&amp; spine run</code>" in page   # HTML-escaped
+    assert "--config" not in page
+    assert "[[knowledge]]" in page
+    (inst.home / "chats").mkdir()
+    inst.config_path.write_text('db = "spine.db"\n[[knowledge]]\npath = "chats"\n'
+                                'format = "claude-chat"\n', encoding="utf-8")
+    page = client.get(f"{BASE}/").get_data(as_text=True)
+    assert f"<code>cd &#39;{inst.home}&#39; &amp;&amp; spine run</code>" in page
+    assert "[[knowledge]]" not in page
+
+
+def test_overview_names_a_config_of_another_name_in_the_command(tmp_path, shutdown):
+    # `spine run` reads spine.toml of the current folder by itself; another file needs --config.
+    folder = tmp_path / "inst"
+    folder.mkdir()
+    config = folder / "other.toml"
+    config.write_text('db = "spine.db"\n', encoding="utf-8")
+    inst = open_instance(str(config))
+    secret = load_or_create_secret(inst)
+    app = create_app(inst, secret=secret, port=PORT, shutdown=shutdown)
+    page = logged_in(app.test_client(), secret).get(f"{BASE}/").get_data(as_text=True)
+    folder = shlex.quote(str(inst.home)).replace("'", "&#39;")             # as the page escapes it
+    assert f"<code>cd {folder} &amp;&amp; spine run --config other.toml</code>" in page
+
+
+def test_overview_names_the_config_it_reads(client, inst, secret):
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert (f'<div class="config" title="Die Übersicht liest diese Datei">{inst.config_path}</div>'
+            in page)
 
 
 def test_overview_renders_config_error(client, inst, secret):
@@ -256,10 +324,32 @@ def test_overview_renders_db_error(client, inst, secret):
     assert "file is not a database" in response.get_data(as_text=True)
 
 
+def test_every_response_forbids_framing(client, secret):
+    # Another port of 127.0.0.1 is the same site for the browser (SameSite ignores ports): its page
+    # could show the app in a frame and trick clicks into it, unless every answer forbids frames.
+    responses = [
+        client.get(f"{BASE}/"),                                         # 401, the locked page
+        client.get(f"http://evil.example:{PORT}/"),                     # 403, a foreign host
+        client.get(f"{BASE}/start", query_string={"key": secret + "x"}),  # 403, a wrong key
+        client.get(f"{BASE}/health"),
+        client.get(f"{BASE}/static/app.css"),
+        client.get(f"{BASE}/start", query_string={"key": secret}),      # 303
+        client.get(f"{BASE}/"),                                         # 200, the overview
+        client.get(f"{BASE}/nothing-here"),                             # 404
+        client.post(f"{BASE}/quit", headers={"Origin": BASE}),          # 200, the last page
+    ]
+    assert [r.status_code for r in responses] == [401, 403, 403, 200, 200, 303, 200, 404, 200]
+    for response in responses:
+        assert response.headers["X-Frame-Options"] == "DENY"
+        assert response.headers["Content-Security-Policy"] == "frame-ancestors 'none'"
+        response.close()
+
+
 def test_secret_never_in_rendered_pages(client, secret):
     locked = client.get(f"{BASE}/")
     assert locked.status_code == 401
     pages = [locked, client.get(f"{BASE}/health"),
+             client.get(f"{BASE}/health", query_string={"nonce": "0" * 32}),
              client.get(f"{BASE}/start", query_string={"key": secret})]
     overview = client.get(f"{BASE}/")
     assert overview.status_code == 200

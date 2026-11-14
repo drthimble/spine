@@ -24,12 +24,14 @@ class AppSettings:
 
 def read_app_settings(config_path: Path) -> AppSettings:
     """The [app] table of the spine.toml at `config_path`; the defaults when the file or the
-    table is missing. Malformed TOML, an [app] that is no table, an unknown key, or a port that is
-    no integer from 1024 to 65535 is an AppSettingsError."""
+    table is missing. A file that is no UTF-8 text, malformed TOML, an [app] that is no table, an
+    unknown key, or a port that is no integer from 1024 to 65535 is an AppSettingsError."""
     try:
         text = config_path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return AppSettings()
+    except UnicodeDecodeError:
+        raise AppSettingsError(f"{config_path} is not UTF-8 text") from None
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:

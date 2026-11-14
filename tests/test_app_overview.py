@@ -114,6 +114,18 @@ def test_db_from_before_the_run_log_counts_chats_without_a_last_run(tmp_path):
     assert "runs" not in _tables(db)
 
 
+def test_malformed_stored_json_reports_error(tmp_path):
+    cfg = _ingested(tmp_path)
+    db = tmp_path / "spine.db"
+    with closing(sqlite3.connect(db)) as con:
+        con.execute("UPDATE runs SET details = '{not json'")
+        con.commit()
+    ov = read_overview(cfg, today=TODAY)
+    assert ov.db_error.startswith("malformed data in the database: ")
+    assert ov.chats_total == 0 and ov.last_run is None and not ov.db_missing
+    assert len(ov.sources) == 1
+
+
 def test_rejected_config_shows_core_message(tmp_path):
     cfg = _config(tmp_path, '[[sink]]\nname = "x"\nprovider = "hindsight"\naproval = "auto"\n')
     ov = read_overview(cfg, today=TODAY)
@@ -179,3 +191,21 @@ def test_sources_and_sinks_are_listed(tmp_path):
         SinkInfo(name="wiki", provider="wiki", target=str(tmp_path / "wiki"), approval="auto",
                  content=None),
     )
+
+
+def test_a_sink_url_is_shown_without_user_and_password(tmp_path):
+    # The core takes any non-empty base_url, credentials included (a wiki's web_url it refuses
+    # with credentials). A URL urlsplit cannot take apart, or one with an "@" but without an
+    # authority (no "//"), is shown as "?", never as it is.
+    cfg = _config(tmp_path, '[[sink]]\nname = "h"\nprovider = "hindsight"\n'
+                            'base_url = "http://user:pass@host:1"\nbank = "b"\n'
+                            '[[sink]]\nname = "r"\nprovider = "radar"\n'
+                            'base_url = "https://a@b:c@r.example/v1"\n'
+                            '[[sink]]\nname = "odd"\nprovider = "radar"\n'
+                            'base_url = "http://u:p@[::1"\n'
+                            '[[sink]]\nname = "bare"\nprovider = "radar"\n'
+                            'base_url = "user:pass@host:1"\n')
+    ov = read_overview(cfg, today=TODAY)
+    assert ov.config_error is None
+    assert [sink.target for sink in ov.sinks] == ["http://host:1 · b", "https://r.example/v1 · ?",
+                                                  "? · ?", "? · ?"]

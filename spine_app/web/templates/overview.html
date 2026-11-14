@@ -3,6 +3,7 @@
 {% block main %}
 <div class="top">
   <div><div class="eyebrow">{{ day|german_date }}</div><h2>Übersicht</h2></div>
+  <div class="config" title="Die Übersicht liest diese Datei">{{ config_path }}</div>
 </div>
 {% if ov.config_error %}
 <div class="note warn">
@@ -14,6 +15,9 @@
 {% if ov.db_missing %}
 <div class="note">
   <div class="t">Noch keine Daten eingelesen</div>
+  {% if not ov.sources %}
+  <p>Zuerst braucht die spine.toml eine Quelle: einen Eintrag <code>[[knowledge]]</code> mit <code>path</code> und <code>format</code> (siehe spine.toml.example).</p>
+  {% endif %}
   <p>Bis die App das selbst kann, liest dieser Befehl die Quellen ein und gibt sie an die Ziele weiter:</p>
   <p><code>{{ run_command }}</code></p>
 </div>

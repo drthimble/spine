@@ -9,6 +9,7 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 from spine.config import ConfigError, KnowledgeEntry, SinkConfig, home_wiki, load_config
 from spine.log import EventLog
@@ -28,7 +29,8 @@ class SourceInfo:
 class SinkInfo:
     name: str
     provider: str
-    # hindsight/radar: "<base_url> · <bank>" (a missing part as "?"); wiki: web_url, else repo
+    # hindsight/radar: "<base_url> · <bank>" (a missing part as "?"; base_url without user and
+    # password); wiki: web_url (the core refuses one with credentials), else repo
     target: str
     approval: str
     content: str | None  # hindsight only; None means "chat"
@@ -73,9 +75,10 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
     is `db` (anchored by the core), else the core's default knowledge/spine.db below the
     config's folder, where the app runs the CLI. With nothing at that path it is db_missing and
     stays unopened. An existing one is opened read-only, so reading never writes the SSOT nor
-    waits for a run that writes it. A database the core cannot read gives db_error; one from
-    before the run log (no runs table) only lacks last_run. The sources, the sinks and the
-    topics are filled either way. "This week" is `today` and the six days before it."""
+    waits for a run that writes it. A database the core cannot read, or one holding a stored
+    JSON value that is broken, gives db_error; one from before the run log (no runs table) only
+    lacks last_run. The sources, the sinks and the topics are filled either way. "This week" is
+    `today` and the six days before it."""
     try:
         cfg = load_config(config_path)
     except ConfigError as exc:
@@ -97,6 +100,8 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
         last_run = _last_run(db_path)
     except sqlite3.Error as exc:
         return Overview(db_error=str(exc), **common)
+    except ValueError as exc:               # a stored JSON value (meta, details) that is broken
+        return Overview(db_error=f"malformed data in the database: {exc}", **common)
     week_start = (today - timedelta(days=6)).isoformat()
     return Overview(
         chats_total=len(chats),
@@ -116,9 +121,25 @@ def _sink_info(sink: SinkConfig) -> SinkInfo:
     if sink.provider == "wiki":
         target = sink.web_url or sink.repo
     else:
-        target = f"{sink.base_url or '?'} · {sink.bank or '?'}"
+        base_url = _without_userinfo(sink.base_url) if sink.base_url else "?"
+        target = f"{base_url} · {sink.bank or '?'}"
     return SinkInfo(name=sink.name, provider=sink.provider, target=target,
                     approval=sink.approval, content=sink.content)
+
+
+def _without_userinfo(url: str) -> str:
+    """`url` without the user and password of its authority (http://user:pass@host:1 gives
+    http://host:1), which must not reach a page; "?" for a URL urlsplit cannot take apart, and
+    for one with an "@" but no authority ("user:pass@host:1" has no "//")."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "?"
+    if not parts.netloc and "@" in url:
+        return "?"
+    if "@" not in parts.netloc:
+        return url
+    return urlunsplit(parts._replace(netloc=parts.netloc.rpartition("@")[2]))
 
 
 def _count_topics(wiki: SinkConfig | None) -> int | None:

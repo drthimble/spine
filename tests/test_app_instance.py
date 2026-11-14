@@ -95,6 +95,23 @@ def test_an_empty_secret_file_is_refused(tmp_path):
         load_or_create_secret(inst)
 
 
+def test_a_secret_file_that_is_not_utf8_is_refused(tmp_path):
+    inst = open_instance(None, home=tmp_path)
+    path = inst.secrets_dir / "app.secret"
+    path.write_bytes(b"\xc4\xff\n")
+    with pytest.raises(InstanceError) as exc:
+        load_or_create_secret(inst)
+    assert str(exc.value) == f"{path} is not UTF-8 text"
+
+
+def test_a_config_that_is_not_utf8_is_an_app_settings_error(tmp_path):
+    config = tmp_path / "spine.toml"
+    config.write_bytes(b'db = "\xc4.db"\n')
+    with pytest.raises(AppSettingsError) as exc:
+        read_app_settings(config)
+    assert str(exc.value) == f"{config} is not UTF-8 text"
+
+
 def test_read_app_settings(tmp_path):
     config = tmp_path / "spine.toml"
     assert read_app_settings(config) == AppSettings(port=47117)          # no file

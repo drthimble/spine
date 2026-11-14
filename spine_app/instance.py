@@ -6,7 +6,9 @@ instance, so the app and the CLI can point at the same one."""
 from __future__ import annotations
 
 import hashlib
+import hmac
 import os
+import re
 import secrets
 import sys
 from collections.abc import Mapping
@@ -16,6 +18,7 @@ from pathlib import Path
 DIR_NAME = "spine"          # the instance folder's name, until the app has a name of its own
 MINIMAL_CONFIG = ('# spine.toml of this instance, created by spine-app; see spine.toml.example.\n'
                   'db = "spine.db"\n')
+HEALTH_NONCE = re.compile(r"[0-9a-f]{32}")  # the challenge of GET /health: secrets.token_hex(16)
 
 
 class InstanceError(Exception):
@@ -94,10 +97,13 @@ def load_or_create_secret(instance: Instance) -> str:
     """The app's secret from secrets/app.secret, without surrounding whitespace. A missing file is
     created (O_EXCL, never overwriting one that appeared meanwhile; mode 0o600 on POSIX) with a
     new secrets.token_urlsafe(32). An empty file is an InstanceError, since an empty secret would
-    let anyone in. Messages name the file, never the secret."""
+    let anyone in, and so is one that is no UTF-8 text. Messages name the file, never the
+    secret."""
     path = instance.secrets_dir / "app.secret"
     try:
         secret = path.read_text(encoding="utf-8").strip()
+    except UnicodeDecodeError:
+        raise InstanceError(f"{path} is not UTF-8 text") from None
     except FileNotFoundError:
         secret = secrets.token_urlsafe(32)
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -107,3 +113,12 @@ def load_or_create_secret(instance: Instance) -> str:
     if not secret:
         raise InstanceError(f"the app secret file {path} is empty; delete it to get a new one")
     return secret
+
+
+def health_proof(secret: str, nonce: str) -> str:
+    """The app's answer to the challenge `nonce` (HEALTH_NONCE) of GET /health: HMAC-SHA256 with
+    the app's `secret` over "spine-app health <nonce>", as hex. It shows the launcher that the
+    server on the port of app.json holds the instance's secret, without showing the secret; the
+    instance id alone is no proof, anyone can compute it from the folder."""
+    return hmac.new(secret.encode("utf-8"), b"spine-app health " + nonce.encode("ascii"),
+                    hashlib.sha256).hexdigest()

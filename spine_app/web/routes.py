@@ -8,7 +8,7 @@ from datetime import date, datetime
 
 import flask
 
-from spine_app.instance import Instance
+from spine_app.instance import HEALTH_NONCE, Instance, health_proof
 from spine_app.queries.overview import read_overview
 from spine_app.web.security import matches
 
@@ -34,6 +34,16 @@ def german_time(timestamp: str) -> str:
     return f"{moment.day}. {_MONTHS[moment.month - 1]} {moment.year}, {moment:%H:%M}"
 
 
+def run_command(instance: Instance) -> str:
+    """The command that fills the instance until stage B runs it: `spine run` in the folder of
+    its spine.toml, since the CLI reads relative [[knowledge]] paths against the current folder;
+    with --config only for a file of another name (spine run reads spine.toml there by itself).
+    Quoted for a shell: the default instance on macOS lies below "Application Support"."""
+    folder, name = instance.config_path.parent, instance.config_path.name
+    command = f"cd {shlex.quote(str(folder))} && spine run"
+    return command if name == "spine.toml" else f"{command} --config {shlex.quote(name)}"
+
+
 def blueprint(instance: Instance, *, secret: str, cookie: str, shutdown: Callable[[], None],
               today: Callable[[], date]) -> flask.Blueprint:
     """The blueprint `routes` of `instance`: /start sets the cookie `cookie` when its key is
@@ -55,16 +65,19 @@ def blueprint(instance: Instance, *, secret: str, cookie: str, shutdown: Callabl
 
     @routes.get("/health")
     def health():
-        return {"app": "spine-app", "instance": instance.instance_id}
+        # The launcher's challenge: with a nonce the answer carries the proof of the secret
+        # (never the secret itself), so the launcher hands the start URL only to this app.
+        answer = {"app": "spine-app", "instance": instance.instance_id}
+        nonce = flask.request.args.get("nonce", "")
+        if HEALTH_NONCE.fullmatch(nonce):
+            answer["proof"] = health_proof(secret, nonce)
+        return answer
 
     @routes.get("/")
     def overview():
         day = today()
-        # Until stage B runs it, the overview names the command (quoted for a shell: the
-        # default instance on macOS lies below "Application Support").
-        run_command = f"spine run --config {shlex.quote(str(instance.config_path))}"
         return flask.render_template("overview.html", day=day, config_path=instance.config_path,
-                                     run_command=run_command,
+                                     run_command=run_command(instance),
                                      ov=read_overview(instance.config_path, today=day))
 
     @routes.post("/quit", endpoint="quit")

@@ -7,10 +7,12 @@ no Flask): Flask and waitress are imported within main and serve only."""
 from __future__ import annotations
 
 import argparse
+import hmac
 import http.client
 import json
 import logging
 import os
+import secrets
 import socket
 import sys
 import threading
@@ -19,7 +21,8 @@ from collections.abc import Callable
 from logging.handlers import RotatingFileHandler
 from urllib.parse import quote
 
-from spine_app.instance import Instance, InstanceError, load_or_create_secret, open_instance
+from spine_app.instance import (Instance, InstanceError, health_proof, load_or_create_secret,
+                                open_instance)
 from spine_app.settings import AppSettingsError, read_app_settings
 
 HOST = "127.0.0.1"          # the only address the app listens on; there is no option for another
@@ -32,7 +35,9 @@ log = logging.getLogger(__name__)
 def main(argv: list[str] | None = None) -> int:
     """spine-app [--config PATH] [--no-browser]. Exit code 0 once the app has quit or after
     handing over to a running one; 2 when the instance cannot be opened (the message on stderr
-    names the path, never the secret) or the app extra is missing."""
+    names the path, never the secret), the app extra is missing, or the server cannot start
+    (its port was taken meanwhile, app.json cannot be written). Once the log is set up, a
+    message of exit code 2 goes there as well."""
     parser = argparse.ArgumentParser(
         prog="spine-app", allow_abbrev=False,
         description="The local app on 127.0.0.1: an overview of the instance in the browser.")
@@ -42,17 +47,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--no-browser", action="store_true",
                         help="do not open the browser")
     args = parser.parse_args(argv)
+    logging_ready = False
+
+    def fail(line: str) -> int:
+        # The line on stderr and, once configure_logging has run, in the log (no secret in it).
+        print(line, file=sys.stderr)
+        if logging_ready:
+            log.error(line.removeprefix("spine-app: "))
+        return 2
 
     try:
         instance = open_instance(args.config)
         settings = read_app_settings(instance.config_path)
         configure_logging(instance)
+        logging_ready = True
         secret = load_or_create_secret(instance)
     except (InstanceError, AppSettingsError, OSError) as exc:
-        print(f"spine-app: {exc}", file=sys.stderr)
-        return 2
+        return fail(f"spine-app: {exc}")
 
-    running = find_running(instance)
+    running = find_running(instance, secret)
     if running is not None:
         if not args.no_browser:
             webbrowser.open(start_url(running, secret))
@@ -63,8 +76,7 @@ def main(argv: list[str] | None = None) -> int:
         import flask        # noqa: F401  (only to check that the extra is installed)
         import waitress     # noqa: F401
     except ImportError:
-        print("spine-app needs the app extra: pip install 'spine[app]'", file=sys.stderr)
-        return 2
+        return fail("spine-app needs the app extra: pip install 'spine[app]'")
 
     port = choose_port(settings.port)
     if port != settings.port:
@@ -79,20 +91,35 @@ def main(argv: list[str] | None = None) -> int:
         if not args.no_browser:
             webbrowser.open(start_url(port, secret))
 
-    serve(instance, port=port, secret=secret, on_ready=on_ready)
+    try:
+        serve(instance, port=port, secret=secret, on_ready=on_ready)
+    except OSError as exc:              # a bind that lost a race, an app.json it cannot write
+        reason = exc.strerror or str(exc)
+        if exc.filename is not None:
+            reason = f"{reason}: {exc.filename}"
+        return fail(f"spine-app: cannot serve on {HOST}:{port}: {reason}")
     return 0
 
 
 def choose_port(preferred: int) -> int:
-    """`preferred` when it can be bound on 127.0.0.1, else a free port of the OS (a bind on port
-    0). The probe binds the way waitress does, with SO_REUSEADDR on POSIX: a port that only
-    holds closed connections of an app that just quit counts as free, so a quick restart keeps
-    its port. (On macOS that also lets a bind on 127.0.0.1 succeed beside a program listening on
-    all addresses on the same port; waitress would bind there as well.)"""
+    """`preferred` when nothing accepts connections on 127.0.0.1:`preferred` and it can be
+    bound there, else a free port of the OS (a bind on port 0). The connect probe comes first:
+    on macOS a bind with SO_REUSEADDR on 127.0.0.1 succeeds beside a program listening on all
+    addresses on the same port. The bind probe binds the way waitress does, with SO_REUSEADDR on
+    POSIX: a port that only holds closed connections of an app that just quit (TIME_WAIT, which
+    refuses connections) counts as free, so a quick restart keeps its port."""
+    if _accepts_connections(preferred):
+        return _bound_port(0)
     try:
         return _bound_port(preferred)
     except OSError:
         return _bound_port(0)
+
+
+def _accepts_connections(port: int, timeout: float = 1.0) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.settimeout(timeout)
+        return sock.connect_ex((HOST, port)) == 0
 
 
 def _bound_port(port: int) -> int:
@@ -103,10 +130,13 @@ def _bound_port(port: int) -> int:
         return sock.getsockname()[1]
 
 
-def find_running(instance: Instance, *, timeout: float = 1.0) -> int | None:
+def find_running(instance: Instance, secret: str, *, timeout: float = 1.0) -> int | None:
     """The port in the app.json of `instance` when GET /health there answers within `timeout`
-    (per connect and read) as the app of this instance; None otherwise, also for a missing or
-    broken app.json (one left behind by a crash, or pointing at another program)."""
+    (per connect and read) as the app of this instance and proves that it holds `secret`: the
+    request carries a fresh random nonce, and the answer must hold health_proof(secret, nonce).
+    None otherwise, also for a missing or broken app.json (one left behind by a crash, or
+    pointing at another program, which may even answer with the instance id: that is no
+    secret). Only then may the caller open the start URL there, which carries the secret."""
     try:
         data = json.loads(instance.app_json.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -114,17 +144,23 @@ def find_running(instance: Instance, *, timeout: float = 1.0) -> int | None:
     port = data.get("port") if isinstance(data, dict) else None
     if not isinstance(port, int):           # a port out of range fails below as an OSError
         return None
+    nonce = secrets.token_hex(16)
     conn = http.client.HTTPConnection(HOST, port, timeout=timeout)     # no proxy, unlike urllib
     try:
-        conn.request("GET", "/health")
+        conn.request("GET", f"/health?nonce={nonce}")
         response = conn.getresponse()
         answer = json.loads(response.read()) if response.status == 200 else None
     except (OSError, ValueError, http.client.HTTPException):
         return None
     finally:
         conn.close()
-    if (isinstance(answer, dict) and answer.get("app") == "spine-app"
+    if not (isinstance(answer, dict) and answer.get("app") == "spine-app"
             and answer.get("instance") == instance.instance_id):
+        return None
+    proof = answer.get("proof")
+    # Compared as bytes: hmac.compare_digest refuses a str that is not ASCII.
+    if isinstance(proof, str) and hmac.compare_digest(
+            proof.encode("utf-8", "replace"), health_proof(secret, nonce).encode("ascii")):
         return port
     return None
 
@@ -137,8 +173,10 @@ def start_url(port: int, secret: str) -> str:
 def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int], None]) -> None:
     """Serve the app of `instance` with waitress on 127.0.0.1:`port` (0: a port of the OS) until
     POST /quit (or Ctrl-C). Once it listens, it writes app.json ({"port", "pid", "instance"})
-    and calls on_ready with the port it got. At the end it removes app.json if it still holds
-    this process's pid (a later start may have written its own)."""
+    and calls on_ready with the port it got. At the end it stops waitress's worker threads,
+    closes the server and removes app.json if it still holds this process's pid (a later start
+    may have written its own). A port it cannot bind, or an app.json it cannot write, is an
+    OSError."""
     import waitress
     from spine_app.web import create_app
 
@@ -164,7 +202,10 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
         server.run()
         log.info("stopped")
     finally:
-        server.close()                      # after Ctrl-C; after a quit it is closed already
+        # A quit has stopped the threads and closed the server already, Ctrl-C (server.run) the
+        # threads; an app.json that could not be written has done neither.
+        server.task_dispatcher.shutdown()
+        server.close()
         _remove_own_app_json(instance)
 
 
@@ -191,8 +232,9 @@ def _remove_own_app_json(instance: Instance) -> None:
 def configure_logging(instance: Instance) -> None:
     """Log the app (logger spine_app) and its server (waitress) at INFO into logs/app.log of
     `instance`, rotated at LOG_MAX_BYTES with LOG_BACKUPS old files. The file is opened here, so
-    a log that cannot be written is an OSError of this call. No record holds a secret: the start
-    URL is logged without its key, and requests are not logged."""
+    a log that cannot be written is an OSError of this call. No record holds a secret: only the
+    app's root URL http://127.0.0.1:<port> is logged, never the start URL with its key, and
+    requests are not logged."""
     handler = RotatingFileHandler(instance.logs_dir / "app.log", maxBytes=LOG_MAX_BYTES,
                                   backupCount=LOG_BACKUPS, encoding="utf-8")
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))

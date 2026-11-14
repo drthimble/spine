@@ -12,7 +12,7 @@ From the repository:
 
 ```bash
 pip install '.[app]'                        # the core and the app; the command spine-app
-uv run --extra app python -m spine_app      # or, without installing, from the repository root
+uv run --extra app spine-app                # or, without installing, from the repository root
 ```
 
 `python -m spine_app` is the same as `spine-app` (as `python -m spine` is `spine`); the
@@ -48,23 +48,28 @@ The app prefers the port in the `[app]` table of `spine.toml`:
 port = 47117        # the default; an integer from 1024 to 65535
 ```
 
-If another program holds it, the app takes a free port and says so (`port 47117 is taken;
-using 53412`). Once it listens it prints `spine-app: http://127.0.0.1:<port>` and opens the
-browser.
+If another program holds it (it accepts connections there, or the port cannot be bound), the
+app takes a free port and says so (`port 47117 is taken; using 53412`). Once it listens it
+prints `spine-app: http://127.0.0.1:<port>` and opens the browser. A server that cannot start
+after all (another program took the port in that moment, or `app.json` cannot be written) stops
+it with `cannot serve on 127.0.0.1:<port>: <why>` (rc 2).
 
 ## The overview
 
 One page for the instance: the number of chats (and how many had activity in the last seven
 days), the topics with a page in the home wiki, the last run of the CLI and how it ended, the
-sources (`[[knowledge]]`, marked when their path is missing) and the sinks (`[[sink]]`) of
-`spine.toml`. A `spine.toml` that is no valid TOML, or whose `[app]` table the app cannot use,
-stops the start with a message (rc 2); one the core rejects for another reason shows the core's
-message on the page instead.
+sources (`[[knowledge]]`, marked when their path is missing) and the sinks (`[[sink]]`, a
+`base_url` without the user and password it may hold) of `spine.toml`. The header names the
+`spine.toml` the page reads. A `spine.toml` that is no UTF-8 text or no valid TOML, or whose
+`[app]` table the app cannot use, stops the start with a message (rc 2); one the core rejects
+for another reason shows the core's message on the page instead.
 
 The overview only reads. It opens `spine.db` read-only, and only when the file exists; it never
 creates or changes it, and never waits for a CLI run that is writing it. To fill or update the
-instance, run the CLI, for example `spine run --config <the instance's spine.toml>`; the page
-names that command while the instance has no database yet.
+instance, run the CLI in the instance's folder, `cd <the instance's folder> && spine run`: the
+CLI reads relative `[[knowledge]]` paths against the current folder (and needs at least one
+`[[knowledge]]` entry). The page names that command while the instance has no database yet, and
+says when `spine.toml` has no source yet.
 
 ## Quitting, and starting again
 
@@ -73,8 +78,11 @@ started from). Closing the tab quits nothing: start `spine-app` again to get the
 
 A second start of the same instance starts no second server. It finds the running app through
 `app.json`, opens the browser on it and ends (`spine-app is already running:
-http://127.0.0.1:<port>`). An `app.json` left behind by a crash, or one pointing at a port where
-something else answers, is ignored and the app starts as usual.
+http://127.0.0.1:<port>`). It hands over only to a server that proves it holds the instance's
+secret: it asks `/health` with a fresh random challenge, and the answer must carry an HMAC of
+that challenge with the secret. An `app.json` left behind by a crash, or one pointing at a port
+where something else answers (even another user's program on that port), is ignored and the
+app starts as usual; the start URL with its key never goes there.
 
 ## Protection
 
@@ -92,15 +100,23 @@ users anyone can reach it. So:
   start `spine-app` again. Bookmarks keep working as long as the cookie lives, also after a
   restart. The cookie's name carries the instance's id, so two instances on one machine
   neither overwrite nor accept each other's cookie.
+- No page may be shown in a frame (`X-Frame-Options: DENY`, `Content-Security-Policy:
+  frame-ancestors 'none'`, on every answer). For the browser a page on another port of
+  `127.0.0.1` is the same site (`SameSite` ignores ports), so it could otherwise show the app in
+  a frame and trick your clicks into it.
 
-Delete `secrets/app.secret` to get a new secret on the next start; every browser then needs the
-start URL again.
+Browsers keep cookies by host, not by port: the cookie of `127.0.0.1` goes to every port there,
+so any other local server you open in the browser receives the app's cookie. To rotate it, stop
+the app and delete `secrets/app.secret`: the next start creates a new secret, and every browser
+then needs the start URL again.
 
 ## The log
 
 The app logs into `logs/app.log` of the instance (rotated at 1 MB, three old files kept): its
-port, a port it had to change, its stop, and errors of the app and of waitress. It never holds
-the secret: the start URL is logged without its key, and requests are not logged.
+port, a port it had to change, its stop, a message that ends a start (rc 2) once the log is set
+up, and errors of the app and of waitress. It never holds the secret: only the app's root URL
+`http://127.0.0.1:<port>` is logged, never the start URL with its key, and requests are not
+logged.
 
 ## Everything else: the CLI
 

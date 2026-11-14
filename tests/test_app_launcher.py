@@ -2,6 +2,9 @@
 tests of the port, of a running instance and of main's refusals run without the app extra; the
 ones that start the server, or get past main's check of the extra, skip without it."""
 import builtins
+import errno
+import hashlib
+import hmac
 import http.client
 import http.server
 import json
@@ -17,6 +20,7 @@ import webbrowser
 from contextlib import closing, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -74,16 +78,33 @@ def _no_browser(url):
     pytest.fail("the test would have opened a browser")
 
 
+def _proof(secret, nonce):
+    """The answer to the challenge `nonce` of a server that holds `secret`, computed here from the
+    wire format (not by the app's code): HMAC-SHA256 over "spine-app health <nonce>"."""
+    return hmac.new(secret.encode(), b"spine-app health " + nonce.encode(),
+                    hashlib.sha256).hexdigest()
+
+
 @pytest.fixture
 def stub():
-    """A small HTTP server in a thread whose GET /health answers with `stub.answer` (JSON), like
-    a running app; `stub.port` is its port."""
-    answer = {}
+    """A small HTTP server in a thread whose GET /health answers like a running app: with
+    `stub.answer` (JSON) and, once `stub.secret` is set, the proof of that secret for the request's
+    nonce; `stub.proof`, when set, is sent as the proof instead. `stub.nonces` collects the nonces
+    asked; `stub.port` is its port."""
+    state = SimpleNamespace(answer={}, secret=None, proof=None, nonces=[])
 
     class Health(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
+            url = urlsplit(self.path)
+            nonce = parse_qs(url.query).get("nonce", [None])[0]
+            state.nonces.append(nonce)
+            answer = dict(state.answer)
+            if state.proof is not None:
+                answer["proof"] = state.proof
+            elif state.secret is not None and nonce is not None:
+                answer["proof"] = _proof(state.secret, nonce)
             body = json.dumps(answer).encode()
-            self.send_response(200 if self.path == "/health" else 404)
+            self.send_response(200 if url.path == "/health" else 404)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -95,7 +116,8 @@ def stub():
     server = http.server.ThreadingHTTPServer((HOST, 0), Health)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    yield SimpleNamespace(port=server.server_address[1], answer=answer)
+    state.port = server.server_address[1]
+    yield state
     server.shutdown()
     server.server_close()
     thread.join()
@@ -130,13 +152,13 @@ def _request(port, method, path, **headers):
         return _exchange(conn, method, path, **headers)
 
 
-def _check_running(inst, port):
+def _check_running(inst, port, secret):
     status, _, body = _request(port, "GET", "/health")
     assert status == 200
     assert json.loads(body) == {"app": "spine-app", "instance": inst.instance_id}
     assert (json.loads(inst.app_json.read_text(encoding="utf-8"))
             == {"port": port, "pid": os.getpid(), "instance": inst.instance_id})
-    assert launcher.find_running(inst) == port          # a second start would hand over
+    assert launcher.find_running(inst, secret) == port  # a second start would hand over
 
 
 @contextmanager
@@ -212,18 +234,35 @@ def test_choose_port_takes_its_port_back_right_after_a_quit():
     assert launcher.choose_port(port) == port
 
 
+def test_choose_port_skips_a_port_where_something_answers(monkeypatch):
+    # On macOS a bind with SO_REUSEADDR on 127.0.0.1 succeeds beside a program listening on all
+    # addresses on that port, so the bind probe alone would call it free; here the probe is made
+    # to succeed that way. A program that accepts connections there holds the port.
+    real_bound_port = launcher._bound_port
+    monkeypatch.setattr(launcher, "_bound_port",
+                        lambda port: port if port else real_bound_port(0))
+    with socket.socket() as held:
+        held.bind((HOST, 0))
+        held.listen()
+        taken = held.getsockname()[1]
+        port = launcher.choose_port(taken)
+        assert port != taken and port != 0
+    free = _free_port()
+    assert launcher.choose_port(free) == free           # nothing answers there
+
+
 # --- a running instance -----------------------------------------------------------------------
 
 def test_find_running_is_none_without_app_json(tmp_path):
     inst = open_instance(None, home=tmp_path / "inst")
-    assert launcher.find_running(inst) is None
+    assert launcher.find_running(inst, "s3cret") is None
 
 
 def test_find_running_ignores_stale_app_json(tmp_path):
     inst = open_instance(None, home=tmp_path / "inst")
     _write_app_json(inst, _free_port())     # nothing listens there any more
     started = time.monotonic()
-    assert launcher.find_running(inst, timeout=1.0) is None
+    assert launcher.find_running(inst, "s3cret", timeout=1.0) is None
     assert time.monotonic() - started < 1.0
 
 
@@ -234,20 +273,43 @@ def test_find_running_ignores_stale_app_json(tmp_path):
 def test_find_running_ignores_a_broken_app_json(tmp_path, content):
     inst = open_instance(None, home=tmp_path / "inst")
     inst.app_json.write_bytes(content)
-    assert launcher.find_running(inst) is None
+    assert launcher.find_running(inst, "s3cret") is None
 
 
 def test_find_running_ignores_other_instance(tmp_path, stub):
     inst = open_instance(None, home=tmp_path / "inst")
     _write_app_json(inst, stub.port)
+    stub.secret = "s3cret"
     stub.answer.update(app="spine-app", instance="0123456789ab")
-    assert launcher.find_running(inst) is None
+    assert launcher.find_running(inst, "s3cret") is None
     stub.answer.update(app="something-else", instance=inst.instance_id)
-    assert launcher.find_running(inst) is None
+    assert launcher.find_running(inst, "s3cret") is None
     stub.answer.update(app="spine-app")
-    assert launcher.find_running(inst) == stub.port
+    assert launcher.find_running(inst, "s3cret") == stub.port
     inst.app_json.write_text(json.dumps({"port": str(stub.port)}), encoding="utf-8")
-    assert launcher.find_running(inst) is None          # not an app.json the app writes
+    assert launcher.find_running(inst, "s3cret") is None  # not an app.json the app writes
+
+
+def test_find_running_needs_the_proof_of_the_secret(tmp_path, stub):
+    # The instance id is no secret (anyone can compute it from the folder): a program that took
+    # the port after a crash could answer with it. Only the proof for a fresh nonce shows that the
+    # server holds the instance's secret, and only then does the launcher hand it the start URL.
+    inst = open_instance(None, home=tmp_path / "inst")
+    _write_app_json(inst, stub.port)
+    stub.answer.update(app="spine-app", instance=inst.instance_id)
+    assert launcher.find_running(inst, "s3cret") is None             # no proof
+    stub.secret = "another secret"
+    assert launcher.find_running(inst, "s3cret") is None             # the proof of another one
+    for forged in (_proof("s3cret", "0" * 32), "", "schlüssel", 123, None):
+        stub.proof = forged                 # a replayed proof, junk, no string
+        assert launcher.find_running(inst, "s3cret") is None
+    stub.proof = None
+    stub.secret = "s3cret"
+    assert launcher.find_running(inst, "s3cret") == stub.port
+    nonces = [n for n in stub.nonces if n is not None]
+    assert len(nonces) == len(stub.nonces) == 8
+    assert len(set(nonces)) == len(nonces)                           # a fresh one each time
+    assert all(len(n) == 32 and set(n) <= set("0123456789abcdef") for n in nonces)
 
 
 def test_start_url():
@@ -263,6 +325,7 @@ def test_main_hands_over_to_running_instance(tmp_path, stub, monkeypatch, capsys
     inst = open_instance(str(config))
     secret = load_or_create_secret(inst)
     stub.answer.update(app="spine-app", instance=inst.instance_id)
+    stub.secret = secret
     _write_app_json(inst, stub.port)
     opened = []
     monkeypatch.setattr(webbrowser, "open", opened.append)
@@ -279,6 +342,27 @@ def test_main_hands_over_to_running_instance(tmp_path, stub, monkeypatch, capsys
     assert "spine-app is already running" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("proof", [None, "0" * 64], ids=["no proof", "wrong proof"])
+def test_main_does_not_hand_over_without_the_proof(tmp_path, stub, monkeypatch, capsys, proof):
+    _needs_the_extra()
+    config = _config(tmp_path)
+    inst = open_instance(str(config))
+    secret = load_or_create_secret(inst)
+    stub.answer.update(app="spine-app", instance=inst.instance_id)
+    stub.proof = proof
+    _write_app_json(inst, stub.port)
+    opened, served = [], []
+    monkeypatch.setattr(webbrowser, "open", opened.append)
+    monkeypatch.setattr(launcher, "serve", lambda instance, **kwargs: served.append(kwargs))
+
+    assert launcher.main(["--config", str(config)]) == 0
+    assert len(served) == 1                 # it starts its own server
+    assert opened == []                     # and never sends the start URL to the stub
+    captured = capsys.readouterr()
+    assert "already running" not in captured.out
+    assert secret not in captured.out + captured.err
+
+
 def test_main_without_the_extra_says_how_to_install(tmp_path, monkeypatch, capsys):
     config = _config(tmp_path)
     real_import = builtins.__import__
@@ -291,7 +375,10 @@ def test_main_without_the_extra_says_how_to_install(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(builtins, "__import__", without_flask)
     monkeypatch.setattr(launcher, "serve", _must_not_serve)
     assert launcher.main(["--config", str(config), "--no-browser"]) == 2
-    assert "spine-app needs the app extra: pip install 'spine[app]'" in capsys.readouterr().err
+    message = "spine-app needs the app extra: pip install 'spine[app]'"
+    assert message in capsys.readouterr().err
+    log = config.parent / "logs" / "app.log"
+    assert f"ERROR spine_app.launcher: {message}" in log.read_text(encoding="utf-8")
 
 
 def test_main_with_a_missing_config_fails(tmp_path, monkeypatch, capsys):
@@ -300,21 +387,72 @@ def test_main_with_a_missing_config_fails(tmp_path, monkeypatch, capsys):
     assert "no spine.toml at" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("break_it, message", [
+@pytest.mark.parametrize("break_it, message, logged", [
     (lambda inst: (inst.secrets_dir / "app.secret").write_text(" \n", encoding="utf-8"),
-     "app.secret is empty"),
-    (lambda inst: (inst.secrets_dir / "app.secret").mkdir(), "app.secret"),
+     "app.secret is empty", True),
+    (lambda inst: (inst.secrets_dir / "app.secret").mkdir(), "app.secret", True),
+    (lambda inst: (inst.secrets_dir / "app.secret").write_bytes(b"\xc4\xff\n"),
+     "app.secret is not UTF-8 text", True),
     (lambda inst: inst.config_path.write_text("[app]\nport = 80\n", encoding="utf-8"),
-     "[app] port must be an integer from 1024 to 65535"),
-    (lambda inst: (inst.logs_dir / "app.log").mkdir(), "app.log"),
-], ids=["empty secret", "secret is a folder", "bad [app]", "log is a folder"])
-def test_main_refuses_an_unusable_instance(tmp_path, monkeypatch, capsys, break_it, message):
+     "[app] port must be an integer from 1024 to 65535", False),
+    (lambda inst: inst.config_path.write_bytes(b'db = "\xc4.db"\n'),
+     "spine.toml is not UTF-8 text", False),
+    (lambda inst: (inst.logs_dir / "app.log").mkdir(), "app.log", False),
+], ids=["empty secret", "secret is a folder", "secret not UTF-8", "bad [app]", "config not UTF-8",
+        "log is a folder"])
+def test_main_refuses_an_unusable_instance(tmp_path, monkeypatch, capsys, break_it, message,
+                                           logged):
     config = _config(tmp_path)
-    break_it(open_instance(str(config)))
+    inst = open_instance(str(config))
+    break_it(inst)
     monkeypatch.setattr(launcher, "serve", _must_not_serve)
     assert launcher.main(["--config", str(config), "--no-browser"]) == 2
     err = capsys.readouterr().err
-    assert err.startswith("spine-app: ") and message in err
+    assert err.startswith("spine-app: ") and message in err and "Traceback" not in err
+    # Once the log is set up (the secret is read after it), the message goes there as well.
+    log = inst.logs_dir / "app.log"
+    if logged:
+        assert f"ERROR spine_app.launcher: {err.removeprefix('spine-app: ').strip()}" in (
+            log.read_text(encoding="utf-8"))
+    elif log.is_file():
+        assert message not in log.read_text(encoding="utf-8")
+
+
+def test_main_reports_a_server_that_cannot_start(tmp_path, monkeypatch, capsys):
+    _needs_the_extra()
+    config = _config(tmp_path, MINIMAL_CONFIG + f"[app]\nport = {_free_port()}\n")
+    inst = open_instance(str(config))
+    secret = load_or_create_secret(inst)
+    used = []
+
+    def taken_meanwhile(instance, *, port, secret, on_ready):
+        used.append(port)       # another program bound the port between the probe and the bind
+        raise OSError(errno.EADDRINUSE, os.strerror(errno.EADDRINUSE))
+
+    monkeypatch.setattr(launcher, "serve", taken_meanwhile)
+    assert launcher.main(["--config", str(config), "--no-browser"]) == 2
+    message = f"cannot serve on 127.0.0.1:{used[0]}: {os.strerror(errno.EADDRINUSE)}"
+    captured = capsys.readouterr()
+    assert captured.err == f"spine-app: {message}\n"
+    log = (inst.logs_dir / "app.log").read_text(encoding="utf-8")
+    assert f"ERROR spine_app.launcher: {message}" in log
+    assert secret not in captured.out + captured.err + log
+
+
+def test_main_reports_an_app_json_it_cannot_write(tmp_path, monkeypatch, capsys):
+    # The real server: it listens, then fails to write app.json (here a folder). main ends with
+    # a message, and the server leaves no thread of waitress behind.
+    _needs_the_extra()
+    config = _config(tmp_path, MINIMAL_CONFIG + f"[app]\nport = {_free_port()}\n")
+    inst = open_instance(str(config))
+    inst.app_json.mkdir()
+    monkeypatch.setattr(webbrowser, "open", _no_browser)
+    assert launcher.main(["--config", str(config), "--no-browser"]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("spine-app: cannot serve on 127.0.0.1:") and "app.json" in err
+    assert "Traceback" not in err
+    assert _no_waitress_threads()
+    assert inst.app_json.is_dir()
 
 
 def test_main_serves_on_another_port_when_taken_and_opens_the_browser(tmp_path, monkeypatch,
@@ -361,7 +499,7 @@ def test_serve_answers_and_quits(tmp_path, caplog):
                                  on_ready=ready.put)
     port = ready.get(timeout=5)
     assert isinstance(port, int) and port != 0
-    _check_running(inst, port)
+    _check_running(inst, port, secret)
     with _quitting(port, secret):
         thread.join(timeout=5)
         assert not thread.is_alive() and outcome == [None]
@@ -393,7 +531,7 @@ def test_secret_not_in_log(tmp_path, monkeypatch, capsys):
     secret = load_or_create_secret(inst)
     thread, outcome = _in_thread(launcher.main, ["--config", str(config), "--no-browser"])
     port = _wait_for_port(inst)
-    _check_running(inst, port)
+    _check_running(inst, port, secret)
     with _quitting(port, secret):
         thread.join(timeout=5)
         assert not thread.is_alive() and outcome == [0]
