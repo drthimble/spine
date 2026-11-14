@@ -41,14 +41,14 @@ cannot be read or is invalid: only the sinks with a filter report it; the others
 Hindsight sink among them still waits for the enrichment. Each sink keeps its own cursor, keyed by
 `(provider, namespace)`, the namespace being its bank (for a wiki, its repo's resolved path) — so
 give every sink a distinct bank (two sinks sharing a bank share a cursor, and `sync` warns; when
-one of them has `approval = "manual"` it is a config error; two wikis on one repo are a config
-error too). `sync`/`run` hit every sink by default, in the order of `spine.toml` but the home
-wiki first (see [Several wikis](wiki.md#several-wikis)); `--sink NAME` targets one. With more
-than one sink defined, the override flags (`--bank`, `--tags`, …) require `--sink NAME`, since
-they patch a single sink. `run` checks every error of this choice of sinks before it reads
-anything in: an unknown `--sink`, a `--sink` without any `[[sink]]`, an override flag without
-`--sink` among several sinks, or `--provider` next to a `[[sink]]` (below) ends it there
-(`run: unknown --sink 'nope'; defined: main`, rc 2).
+one of them has `approval = "manual"` or `content = "summary"` it is a config error; two wikis on
+one repo are a config error too). `sync`/`run` hit every sink by default, in the order of
+`spine.toml` but the home wiki first (see [Several wikis](wiki.md#several-wikis)); `--sink NAME`
+targets one. With more than one sink defined, the override flags (`--bank`, `--tags`, …) require
+`--sink NAME`, since they patch a single sink. `run` checks every error of this choice of sinks
+before it reads anything in: an unknown `--sink`, a `--sink` without any `[[sink]]`, an override
+flag without `--sink` among several sinks, or `--provider` next to a `[[sink]]` (below) ends it
+there (`run: unknown --sink 'nope'; defined: main`, rc 2).
 Every `[[sink]]` names its `provider`. When `spine.toml` is loaded, it checks which keys that
 provider takes (`[[sink]] 'main': not taken by provider 'hindsight': repo; valid: …`, rc 2) and
 that `base_url`, `bank` and `api_key` are non-empty strings. `--provider` is for a sync from flags
@@ -89,7 +89,9 @@ with_author = true            # context: Conversation between Ada Example ("User
 `provider = "wiki"` only (anywhere else it is a config error, rc 2). On Hindsight it replaces
 only the document's `context`, the transcript stays `User:`/`Assistant:`; a wiki sets the line
 `author: "<author>"` in the front matter of every chat file it writes. Sinks without
-`with_author` ignore `author`.
+`with_author` ignore `author`. Instead of the transcripts, a team bank can get each chat's
+summary from your own wiki: `content = "summary"`, see
+[What a Hindsight sink gets](#what-a-hindsight-sink-gets-content).
 
 The workflow:
 
@@ -107,7 +109,8 @@ python -m spine sync                                    # delivers them
   elsewhere, or one still waiting for its enrichment, is not listed.
 - `--show DOCUMENT_ID` prints what the sink would get, one block per branch: the document id,
   `context` (with the author), `timestamp`, `tags` (the chat's areas; `(none)` without any,
-  `(waiting for the enrichment)` while its enrichment is not current) and the transcript.
+  `(waiting for the enrichment)` while its enrichment is not current) and the transcript. With
+  `content = "summary"` it is the one summary document (see below).
 - `approve` approves the chat **as it is at that moment**, so `--show` right before is the check
   of what you share. It sends nothing itself: it puts the chat on the sink's retry list, and the
   next `sync` delivers it. A chat whose enrichment is not current yet gets `(waits for its
@@ -151,3 +154,69 @@ as a pull request. It needs `[enrich]` and takes `repo` instead of `base_url` an
 several wiki sinks: one is your own, the home wiki (`home = true`), and every other one — a
 wiki you share with colleagues, say — copies its chat files from it (see
 [Several wikis](wiki.md#several-wikis)). See [The wiki](wiki.md).
+
+## What a Hindsight sink gets: `content`
+
+`content` at a Hindsight `[[sink]]` sets what the bank gets of a chat:
+
+- **`chat`** (the default): one transcript per branch, as above.
+- **`summary`**: one document per chat, with the id `<chat id>#summary`. Its content is the home
+  wiki's chat file without the front matter (see [Several wikis](wiki.md#several-wikis)): the
+  summary you read and correct there, with LF line ends and trimmed. Its `context` is
+  `Summary of a conversation between Ada Example ("User") and an AI assistant: <title>` (the
+  top-level `author`, with `with_author = true`; without it, `between a user and an AI
+  assistant`). Its `timestamp` is the chat's newest turn and its tags are the chat's areas, as
+  for `chat`.
+
+```toml
+[[sink]]
+name        = "team"
+provider    = "hindsight"
+base_url    = "http://HOST:PORT"
+bank        = "team"
+content     = "summary"       # one document per chat: the home wiki's summary
+approval    = "manual"        # you approve exactly the text the bank gets
+with_author = true
+```
+
+Why `summary` suits a team bank: the bank gets decisions and facts with less of a conversation's
+noise, and you approve exactly the text it gets. But it loses most of the explanatory knowledge
+(the why and how of a long chat), and Hindsight's own advice is to retain the richest form there
+is, so your own bank keeps `chat`. The trial behind this is in
+[the research note](superpowers/specs/2026-11-14-hindsight-summary-recherche.md).
+
+- **When `spine.toml` is loaded**, these are config errors (rc 2): a summary sink without a wiki
+  sink (`[[sink]] 'team': content = "summary" needs a wiki sink (its summaries are the chat files
+  of the home wiki)`); one that shares its bank with another sink (`… same provider and bank as
+  'main'; a sink with content = "summary" needs a bank of its own`); `async_sources` on it (`…
+  async_sources is not used with content = "summary" (a summary is sent synchronously)`); and
+  areas outside the home wiki's: when the home wiki has a `tags` filter, the summary sink needs
+  one within it, as another wiki does (`… the home wiki 'wiki' takes only the areas ai, homelab;
+  give this sink a tags filter within them`).
+- **Errors of the run.** Without `[enrich]` (the non-LLM mode), `sync` skips it with
+  `sink 'team': needs summary from the enrichment but no [enrich] is configured (non-LLM mode)`,
+  rc 2, and still runs the other sinks; so it does when the home wiki's repo is missing
+  (`sink 'team': the home wiki 'wiki': wiki repo … does not exist (git init or clone it first)`).
+- **Waiting for the home wiki.** A chat goes out only once the home wiki has its file for the
+  chat as it is now. Until then it waits on the sink's retry list (`deferred`), with a warning
+  when the run sent nothing, as in another wiki (see
+  [Chats that wait for the home wiki](wiki.md#chats-that-wait-for-the-home-wiki)). `spine sync`
+  and `spine run` run the home wiki first, so one run writes the file and sends it.
+- **Corrections.** At the end of every run, the sink replaces the document of every delivered
+  chat whose chat file in the home wiki changed (a correction by hand), without a new approval,
+  as another wiki does: ` synced=<n>` at the end of its summary line counts those chats. A chat
+  that grew and is not approved again keeps its old document. When the bank's documents cannot
+  be listed, the sink ends with `FINISH FAILED: cannot sync from the home wiki: <reason>`, rc 2;
+  this run's deliveries stay.
+- **`spine delete`** and **`spine reject <id> --sink team`** remove the chat's document.
+- **`spine approvals --sink team --show <id>`** prints exactly that document, or what the chat
+  waits for (`(waiting for the enrichment: …)`, `(waiting for the home wiki: <id>: no chat file
+  in the home wiki yet)`); `spine approve` marks a chat that waits for the home wiki
+  `(waits for the home wiki)`.
+- **Switching an existing bank** from `chat` to `summary` keeps its transcripts and adds a
+  summary only for the chats that change afterwards: the bank's cursor is past the others. Use
+  a new bank; its cursor starts at 0.
+- **Two instances, one bank.** Two instances that hold the same chats (one person with two
+  copies of an SSOT), each with a summary sink on the same bank, would send their own version
+  over the other's on every run. The rule of a bank of its own cannot see that: one instance
+  does not see the other's configuration. A colleague's chats have other ids and are left alone.

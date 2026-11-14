@@ -412,7 +412,9 @@ The CLI builds the sink's `SinkRunner` exactly as `sync` does and reads its `gat
 `spine approvals --sink <name>` lists the *unapproved* chats whose status is `new` or `changed`
 (`--all` adds the *deliver* and the rejected ones), and `--show` prints `runner.documents` — what
 `upsert` would get; for a *deferred* chat its tags line reads `(waiting for the enrichment)`
-(another wiki's chat that waits for the home wiki: `(waiting for the home wiki: <reason>)`).
+(the chat of a sink with a `home`, another wiki or a summary sink, that waits for the home wiki:
+`(waiting for the home wiki: <reason>)`; one that waits for its enrichment:
+`(waiting for the enrichment: <id>: <its state>)`, read from the runner's `EnrichmentCurrent`).
 `spine approve` refuses an *excluded* chat (it would never be delivered) and writes nothing unless
 every id is valid; it approves a *deferred* one too, marks it with what it waits for
 (the verdict's `waiting`: `(waits for its enrichment)` or `(waits for the home wiki)`) and

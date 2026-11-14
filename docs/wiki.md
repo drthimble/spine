@@ -42,16 +42,15 @@ python -m spine sync --sink wiki
   exist.
 - The wiki takes `repo`, the templates and prompts (`chat_template`, `page_template`,
   `page_prompt`, `split_prompt`), the language of its pages (`language`), the thresholds, the
-  forge keys (`forge`, `web_url`, `branch`, `mode`, `token_env`, `token_file`,
-  `push_attempts`), the switches `approval`, `maintain_pages`, `home` and `with_author` and,
-  like every sink, a `tags` filter. Any other key
-  is an error when `spine.toml` is loaded (`[[sink]] 'wiki': not taken by provider 'wiki': bank;
-  valid: …`), and so is a wiki key on another provider (`[[sink]] 'main': not taken by provider
-  'hindsight': repo; valid: …`; `with_author` works for Hindsight too). `--base-url`, `--bank`,
-  `--api-key` and `--timeout` at a wiki are an error of the sink (`sink 'wiki': provider 'wiki'
-  does not take --bank`, rc 2). `approval` and `maintain_pages` are switches of every wiki, see
-  [Approval and maintain_pages](#approval-and-maintain_pages); several wiki sinks, one of them
-  the home wiki (`home`), see [Several wikis](#several-wikis).
+  forge keys (`forge`, `web_url`, `branch`, `mode`, `token_env`, `token_file`, `push_attempts`),
+  the switches `approval`, `maintain_pages`, `home` and `with_author` and, like every sink, a
+  `tags` filter. Any other key is an error when `spine.toml` is loaded (`[[sink]] 'wiki': not
+  taken by provider 'wiki': bank; valid: …`), and so is a wiki key on another provider (`[[sink]]
+  'main': not taken by provider 'hindsight': repo; valid: …`; `with_author` works for Hindsight
+  too). `--base-url`, `--bank`, `--api-key` and `--timeout` at a wiki are an error of the sink
+  (`sink 'wiki': provider 'wiki' does not take --bank`, rc 2). `approval` and `maintain_pages`
+  are switches of every wiki, see [Approval and maintain_pages](#approval-and-maintain_pages);
+  several wiki sinks, one of them the home wiki (`home`), see [Several wikis](#several-wikis).
 - Without `[enrich]` (the non-LLM mode) `sync` skips the wiki with `sink 'wiki': needs summary,
   topics from the enrichment but no [enrich] is configured (non-LLM mode)`, rc 2. With it, a
   chat gets its file once its enrichment is current, like any sink that waits for the
@@ -772,7 +771,7 @@ Two switches of every wiki, the home wiki as well as any other:
 - **`maintain_pages`** (default `true`). With `false`, another instance maintains the pages:
   this one writes, commits and publishes the chat files only — no topic pages, no
   `mapping.toml`, index, year lists, `review.md` or schema files, no LLM call. It does not read
-  the page template or the prompts, and `spine wiki regen` and `relabel` are refused
+  the page template, the prompts or `language`, and `spine wiki regen` and `relabel` are refused
   (`wiki regen: this wiki does not maintain pages (maintain_pages = false)`, rc 2). Its
   `finish:` line holds the chat counts and `committed`, then what publishing did. A rewritten
   chat file still keeps the labels a split gave it, from the state the maintaining instance
@@ -784,8 +783,11 @@ Spine writes as many wikis as you give it `[[sink]]` tables with `provider = "wi
 one of them is the **home wiki**, your own: the home of your chats' summaries, rendered there
 from the enrichment, and the place where you correct them. Every other wiki is the same sink with
 the same keys and switches (`approval`, `maintain_pages`, `mode`, `tags`, `with_author`, …); it
-differs only in that it copies its chat files from the home wiki. What another wiki is for is up
-to its configuration. The first case is a wiki you share with colleagues:
+differs only in that it copies its chat files from the home wiki. A Hindsight sink with
+`content = "summary"` copies from the home wiki as well: the body of each chat file goes into its
+bank (see [What a Hindsight sink gets](sinks.md#what-a-hindsight-sink-gets-content)). What
+another wiki is for is up to its configuration. The first case is a wiki you share with
+colleagues:
 
 ```toml
 author = "Ada Example"                   # top level: your name, for with_author

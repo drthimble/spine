@@ -897,6 +897,7 @@ Entschieden ist:
 - Jeder schreibt mit eigenem Token; Commits tragen seinen Namen.
 - **Sprache je Wiki:** Zusammenfassungen stehen in der Sprache der Instanz. Jede Wiki kann eine
   eigene Sprache haben (Standard: die der Instanz); in ihr schreibt die pflegende Instanz die Seiten.
+  Umgesetzt (2026-11-14): `language` am `[[sink]]` der Wiki, Standard `[enrich] language`.
 - **Löschen:** Der Lösch-Befehl entfernt auch die eigene geteilte Zusammenfassung aus dem Team-Repo
   (bei `pr_only` per Merge Request). Die Team-Seiten erzeugen sich über den toten Quellenlink neu.
   Was schon in früheren Fassungen der Seiten stand, bleibt in der git-Historie (§5.7).
@@ -952,6 +953,11 @@ Einlesen kam er nicht zurück. Umgesetzt und entschieden:
 - **Zuordnung:** Hindsight schreibt die Fakten dem Namen aus dem `context` zu („User tcgoellnitz
   fragt …“, `Involving: tcgoellnitz (User)`). In der eigenen Bank ohne Namen heißt es „User …“. Ein
   Sprecher-Label in den Turns ist nicht nötig.
+
+**Umgesetzt (2026-11-14): `content = "summary"`**, mit Korrekturen: Ändert sich die Chat-Datei in
+der eigenen Wiki, ersetzt der nächste Lauf das Dokument `<chat-id>#summary` ohne neue Freigabe.
+`chat` bleibt Standard. Eine Mischform gibt es nicht; dasselbe leisten zwei `[[sink]]` auf zwei
+Banken. Begründung und Versuch: Notiz `2026-11-14-hindsight-summary-recherche.md`.
 
 Nahtstellen, die Projekt 1 offenhalten muss: Schreibmodi und Freigabe in der Konfiguration jedes
 Sinks (§5.4, §5.5.4); Freigaben pro Chat und Ziel in der SSOT-Datei; Chat-Dateien mit `author` im

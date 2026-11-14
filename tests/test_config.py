@@ -430,6 +430,7 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     cfg = load_config(_write(tmp_path, text))
     assert list(cfg.sinks) == ["main", "radar", "med", "team", "wiki", "team-wiki"]
     assert cfg.sinks["team"].approval == "manual" and cfg.author == "Your Name"
+    assert cfg.sinks["team"].content == "summary"       # it needs the wiki below: it loads
     wiki = cfg.sinks["wiki"]
     assert (wiki.provider, wiki.repo, wiki.chat_template) == (
         "wiki", str(Path.home() / "wiki"), str(tmp_path / "chat-template.md"))

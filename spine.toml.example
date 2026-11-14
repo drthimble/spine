@@ -88,10 +88,10 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # bank + filter, so a single fan-out projects each conversation to the right place. Give every
 # sink a DISTINCT (provider, bank): the cursor is keyed by that pair (a wiki's by its repo), so
 # two sinks sharing it share one cursor (the second projects nothing, and `sync` warns; if one of
-# them has approval = "manual", the config is rejected). The `main` sink above has no filter, so it
-# still receives everything — including the medai conversations the sink below also takes.
-# Adding a filtered sink does NOT retract already-pushed docs (the sink is cleanup-only) —
-# point it at a FRESH bank (or `sync --replay` to rebuild) for clean routing.
+# them has approval = "manual" or content = "summary", the config is rejected). The `main` sink
+# above has no filter, so it still receives everything — including the medai conversations the
+# sink below also takes. Adding a filtered sink does NOT retract already-pushed docs (the sink is
+# cleanup-only) — point it at a FRESH bank (or `sync --replay` to rebuild) for clean routing.
 # [[sink]]
 # name     = "med"
 # provider = "hindsight"
@@ -105,6 +105,8 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # `spine reject ID… --sink team` keeps them out and removes them from this bank. Approvals are not
 # part of `spine export`. `with_author = true` needs the top-level `author` above and works with
 # provider = "hindsight" and provider = "wiki" only (anywhere else it is a config error).
+# `content = "summary"` needs your own wiki below (the home wiki) and a bank of its own (see
+# "What a Hindsight sink gets" in docs/sinks.md).
 # [[sink]]
 # name        = "team"
 # provider    = "hindsight"
@@ -112,6 +114,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # bank        = "team"
 # approval    = "manual"   # only chats approved with `spine approve` reach this bank
 # with_author = true       # puts the top-level `author` into each document's context
+# content     = "summary"  # one document per chat: the home wiki's summary (default "chat": the transcripts)
 
 # Your own wiki (see docs/wiki.md): one Markdown file per chat in a local git repo, the chats'
 # topic labels mapped onto topics, one page per topic that the LLM writes from the chats'

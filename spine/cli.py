@@ -546,24 +546,30 @@ def _list_approvals(args, runner: SinkRunner, log: EventLog, name: str) -> int:
 
 def _show_chat(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     """Exactly what the sink would get for the chat, item by item (one per branch; the wiki's
-    one chat file as its text, another wiki's its copy of the home wiki's file). A chat that
-    waits ("deferred") is shown as what it waits for (the verdict's `waiting`). While it waits for
-    its enrichment, its tags are not known yet, and the tags line says so; a chat file is made
-    from the enrichment alone, so it is not shown then: `(waiting for the enrichment: …)`
-    instead, also when the sink cannot render the chat without an enrichment (RuntimeError,
-    WikiSink.render_chat), and for another wiki, whose copy follows the enrichment through the
-    home wiki. While another wiki's chat waits for the home wiki: `(waiting for the home wiki:
-    <reason>)`, the reason render_chat gives (no file there yet, one that cannot be read, or
-    one of an older state of the chat)."""
+    one chat file as its text, another wiki's its copy of the home wiki's file; a summary
+    sink's one document, its content being the body of the home wiki's file). A document's
+    content is printed as it is: one that ends in a newline gets no blank line after it. A chat
+    that waits ("deferred") is shown as what it waits for (the verdict's `waiting`). While it
+    waits for its enrichment, its tags are not known yet, and the tags line says so; a chat file
+    is made from the enrichment alone, so it is not shown then: `(waiting for the enrichment:
+    …)` instead, also when the sink cannot render the chat without an enrichment (RuntimeError,
+    WikiSink.render_chat), and for every sink with a `home` (another wiki, a summary sink),
+    whose item follows the enrichment through the home wiki; the enrichment's state is read
+    from the runner's EnrichmentCurrent, so it needs nothing of the sink. While such a sink's
+    chat waits for the home wiki: `(waiting for the home wiki: <reason>)`, the reason
+    render_chat gives (no file there yet, one that cannot be read, or one of an older state of
+    the chat)."""
     error = _chat_error("approvals", args.show, log)
     if error is not None:
         return _error(args, error)
     verdict = runner.gate(args.show)
     if (EnrichmentCurrent.name in verdict.waiting
             and getattr(runner.sink, "home", None) is not None):
-        # The copy would fail on the home wiki's file, which waits for the enrichment as well:
-        # name the enrichment's state, as for the home wiki.
-        why = ("no enrichment to write" if runner.sink.enrichment_of(args.show) is None
+        # The item would fail on the home wiki's file, which waits for the enrichment as well:
+        # name the enrichment's state, as for the home wiki. The chat waits for it, so the
+        # runner has an EnrichmentCurrent, holding the store the enrichment is read from.
+        enrichment = next(p for p in runner.preconditions if isinstance(p, EnrichmentCurrent))
+        why = ("no enrichment to write" if enrichment.store.get(args.show) is None
                else "the stored enrichment is not current")
         print(f"(waiting for the enrichment: {args.show}: {why})")
         return 0
@@ -580,7 +586,8 @@ def _show_chat(args, runner: SinkRunner, log: EventLog, name: str) -> int:
             shown = ("(waiting for the enrichment)" if verdict.kind == "deferred"
                      else ", ".join(item.tags) or "(none)")
             print(f"=== {item.document_id} ===\ncontext: {item.context}\n"
-                  f"timestamp: {item.timestamp}\ntags: {shown}\n\n{item.content}")
+                  f"timestamp: {item.timestamp}\ntags: {shown}\n\n{item.content}",
+                  end="" if item.content.endswith("\n") else "\n")
         elif isinstance(item, ChatFile):
             if verdict.kind == "deferred":
                 # Made from the stored enrichment, which is stale: never its old summary.
@@ -602,9 +609,9 @@ def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     now and put it on the sink's retry list, so the next sync delivers it. A chat that waits
     ("deferred") is marked with what it waits for (the verdict's `waiting`): `(waits for its
     enrichment)`, delivered by the first sync after the enrichment is current — unless its
-    areas then miss the sink's tags filter — or, for another wiki, `(waits for the home wiki)`,
-    delivered by the first sync after the home wiki has its file for the chat as it is now.
-    No network."""
+    areas then miss the sink's tags filter — or, for a sink with a `home` (another wiki, a
+    summary sink), `(waits for the home wiki)`, delivered by the first sync after the home wiki
+    has its file for the chat as it is now. No network."""
     ids = list(dict.fromkeys(args.document_ids))
     errors = []
     verdicts = {}

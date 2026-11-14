@@ -652,3 +652,138 @@ def test_reject_removes_only_the_copy(tmp_path, monkeypatch, capsys):
     assert text(chat_files(own)[base_doc]) == home_text
     assert main(["sync", "--replay", "--config", str(cfg)]) == 0
     assert chat_files(team) == {} and set(chat_files(own)) == {base_doc}
+
+
+# --- a summary sink: a Hindsight bank that gets the home wiki's chat files (content = "summary") --
+
+_SUMMARY_SINKS = """
+[[sink]]
+name = "own"
+provider = "wiki"
+repo = "own"
+
+[[sink]]
+name = "team"
+provider = "hindsight"
+base_url = "http://h"
+bank = "team"
+content = "summary"
+approval = "manual"
+with_author = true
+"""
+
+
+def _summary(tmp_path, monkeypatch):
+    """An SSOT holding BASE, enriched on garden (its topic garden/topic-layer stays a candidate:
+    no page, no LLM call), and LORA, not enriched; the git repo `own` (the home wiki); a
+    spine.toml with author _AUTHOR, the home wiki, the summary sink `team` (approval "manual",
+    with_author) and [enrich]; a FakeBank for every Hindsight request. Every LLM client is a
+    FakeChatClient without replies, kept in the returned list:
+    (db, cfg, own, bank, base_doc, lora_doc, clients)."""
+    from spine.enrich.llm import FakeChatClient
+    from tests.cli_helpers import fake_bank
+    from tests.wiki_helpers import init_repo
+    db = tmp_path / "a.db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now=ING)
+    (base_doc,) = log.document_ids()
+    ingest_path(LORA, source="perplexity", log=log, now=ING)
+    (lora_doc,) = set(log.document_ids()) - {base_doc}
+    put_enrichment(db, log, base_doc, areas=("garden",), topics=("garden/topic-layer",))
+    log.close()
+    own = init_repo(tmp_path / "own")
+    cfg = tmp_path / "spine.toml"
+    cfg.write_text(f'db = "{db}"\nauthor = "{_AUTHOR}"\n' + _SUMMARY_SINKS + _enrich(tmp_path),
+                   encoding="utf-8")
+    clients = []
+    monkeypatch.setattr(wiring, "build_llm_client",
+                        lambda config: clients.append(FakeChatClient([])) or clients[-1])
+    return db, cfg, own, fake_bank(monkeypatch), base_doc, lora_doc, clients
+
+
+@needs_git
+def test_show_of_a_summary_sink_prints_the_document_it_would_get(tmp_path, monkeypatch, capsys):
+    """`spine approvals --show` for a summary sink prints its one document: `<chat id>#summary`,
+    the summary's context with the author, the chat's newest turn, its areas and the body of the
+    home wiki's chat file (a hand correction there included), as it is, without a blank line
+    after it. Showing contacts no bank; the sync after `spine approve` sends exactly that."""
+    from spine.sink.render import summary_context
+    from spine.wiki.chatfile import chat_file_body
+    db, cfg, own, bank, base_doc, _, clients = _summary(tmp_path, monkeypatch)
+    assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
+    home_file = chat_files(own)[base_doc]
+    corrected = text(home_file).replace(*_CORRECTION)
+    assert corrected != text(home_file)
+    home_file.write_bytes(corrected.encode("utf-8"))
+    log = EventLog(db)
+    events = log.events_for_document(base_doc)
+    log.close()
+    title, ts, body = (events[0].meta.get("title"), max(event.ts for event in events),
+                       chat_file_body(corrected))
+    assert body.endswith("\n") and _CORRECTION[1] in body
+    assert _show(cfg, base_doc, capsys) == (
+        f"=== {base_doc}#summary ===\ncontext: {summary_context(_AUTHOR, title)}\n"
+        f"timestamp: {ts}\ntags: garden\n\n{body}")
+    assert bank.requests == []
+    assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert main(["sync", "--sink", "team", "--config", str(cfg)]) == 0
+    assert bank.posts["team"] == [{
+        "content": body, "document_id": f"{base_doc}#summary",
+        "context": summary_context(_AUTHOR, title), "timestamp": ts, "tags": ["garden"]}]
+    assert all(client.calls == [] for client in clients)
+
+
+@needs_git
+def test_show_of_a_summary_sink_names_the_enrichment_while_it_waits(tmp_path, monkeypatch,
+                                                                    capsys):
+    """A chat whose enrichment is not current waits for that, not for the home wiki: `--show`
+    names the enrichment's state, as for another wiki — none stored, or a stale one — and never
+    a traceback. Nothing is sent."""
+    db, cfg, own, bank, base_doc, lora_doc, _ = _summary(tmp_path, monkeypatch)
+    assert _show(cfg, lora_doc, capsys) == (
+        f"(waiting for the enrichment: {lora_doc}: no enrichment to write)\n")
+    assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
+    log = EventLog(db)
+    ingest_path(GROW, source="perplexity", log=log, now=ING)      # the stored enrichment is stale
+    log.close()
+    assert _show(cfg, base_doc, capsys) == (
+        f"(waiting for the enrichment: {base_doc}: the stored enrichment is not current)\n")
+    assert bank.requests == []
+
+
+@needs_git
+def test_show_of_a_summary_sink_names_the_home_wiki_while_it_waits(tmp_path, monkeypatch,
+                                                                   capsys):
+    """A chat whose enrichment is current waits for the home wiki's file of the chat as it is
+    now: `--show` gives render_chat's reason (none there yet, one of an older state)."""
+    db, cfg, own, bank, base_doc, _, _ = _summary(tmp_path, monkeypatch)
+    assert _show(cfg, base_doc, capsys) == (
+        f"(waiting for the home wiki: {base_doc}: no chat file in the home wiki yet)\n")
+    assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
+    log = EventLog(db)
+    ingest_path(GROW, source="perplexity", log=log, now=ING)
+    log.close()
+    enrich_now(db, ("garden",), base_doc)                          # current again; home is older
+    assert _show(cfg, base_doc, capsys) == (
+        f"(waiting for the home wiki: {base_doc}: the home wiki's chat file is of an older state "
+        f"of the chat)\n")
+    assert bank.requests == []
+
+
+@needs_git
+def test_approve_for_a_summary_sink_marks_a_chat_that_waits_for_the_home_wiki(tmp_path,
+                                                                              monkeypatch,
+                                                                              capsys):
+    """`spine approve` takes a chat that waits for the home wiki and marks it, one that waits for
+    its enrichment as before; the next full sync runs the home wiki first and so delivers the
+    first one."""
+    db, cfg, own, bank, base_doc, lora_doc, _ = _summary(tmp_path, monkeypatch)
+    capsys.readouterr()
+    assert main(["approve", base_doc, lora_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"approved {base_doc}  {_title(db, base_doc)}  (waits for the home wiki)",
+        f"approved {lora_doc}  {_title(db, lora_doc)}  (waits for its enrichment)",
+        "next sync delivers 0 chat(s) to team"]
+    assert bank.requests == []
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert [item["document_id"] for item in bank.posts["team"]] == [f"{base_doc}#summary"]

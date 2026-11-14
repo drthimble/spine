@@ -130,7 +130,9 @@ in this SSOT and that its gate would deliver, and upserts each item that `outdat
 different again (synchronously); `SyncSummary.n_synced` counts those chats (`spine sync`:
 ` synced=<n>`). A raise for one chat counts it as failed and puts it on the retry list; a
 raise of `delivered()` is the run's `finish_error`. So `outdated` raises when the provider
-answers something unexpected: answering "differs" would send the item again on every run.
+answers something unexpected, rather than answer "differs": the chat is then reported as failed
+(rc 2), and the next run delivers it in full from the retry list, so a broken check never
+re-sends an item silently, run after run.
 `HindsightSummarySink` (`spine/sink/hindsight.py`) is the example: `delivered()` pages the
 bank's `#summary` documents (a bank not created yet holds nothing), `outdated` compares the
 SHA-256 first and only on a mismatch the document's `original_text`.

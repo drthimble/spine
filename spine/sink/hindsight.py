@@ -242,8 +242,10 @@ class HindsightSummarySink(HindsightSink):
         True for a document gone meanwhile (404) and for a JSON object without a string
         `original_text`: sending again is the safe side. Raises RuntimeError "cannot read <id>
         from the bank: HTTP <code>" on any other HTTP error and "…: unexpected response" on a
-        body that is not a JSON object (a proxy's page): a broken path to Hindsight must not
-        send the document again on every run."""
+        body that is not a JSON object (a proxy's page), rather than answer True: the runner
+        counts the chat as failed (FAILED, rc 2) and the next run delivers it in full from the
+        retry list, so a broken path to Hindsight never re-sends a document silently, run after
+        run."""
         if hashlib.sha256(doc.content.encode("utf-8")).hexdigest() == content_hash:
             return False
         req = self._request(self._document_url(doc.document_id))
