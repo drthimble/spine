@@ -20,10 +20,10 @@ from pathlib import Path
 from spine.config import EnrichConfig
 from spine.enrich.llm import ChatClient
 from spine.enrich.store import Enrichment
-from spine.log import EventLog, content_fingerprint
+from spine.log import content_fingerprint
 from spine.schema import Event
 from spine.wiki.chatfile import (DEFAULT_CHAT_TEMPLATE, READ_ERRORS, ChatFile, chat_labels,
-                                 chat_paths, find_chat_file, keep_split_labels,
+                                 chat_paths, home_chat_file, keep_split_labels,
                                  load_chat_template, parse_front_matter, read_front_matter,
                                  relabel_chats, render_chat_file, rewrite_topics, scan_chats,
                                  set_author)
@@ -157,13 +157,13 @@ class WikiSink:
 
     def _copy(self, document_id: str, events: list[Event]) -> ChatFile:
         """The chat file of the chat, copied from the home wiki: the home wiki's file of the chat
-        (_home_chat_file) as it is, hand edits and line ends included, made this wiki's copy
+        (home_chat_file) as it is, hand edits and line ends included, made this wiki's copy
         (_as_copy) with the labels of the stored enrichment (chat_labels: labels belong to each
         wiki). Its names are the chat's (chat_paths), not the home file's. Raises RuntimeError
         "<document_id>: <reason>" when the home wiki has no file of the chat, cannot read one
         under its names, or has one of an older state of the chat (another content fingerprint
         than `events`), and without an enrichment."""
-        home_text, reason = _home_chat_file(self.home, document_id, events)
+        home_text, reason = home_chat_file(self.home, document_id, events)
         if home_text is None:
             raise RuntimeError(f"{document_id}: {reason}")
         text = self._as_copy(home_text, chat_labels(self._enrichment(document_id)))
@@ -501,45 +501,6 @@ class WikiSink:
         self._counts = {"new": 0, "rewritten": 0, "unchanged": 0}
         self._today_of_run: str | None = None
         self._topic_of: Callable[[str], str] | None = None
-
-
-class HomeWikiCurrent:
-    """A precondition of another wiki (a WikiSink with `home`, §5.5.5): the home wiki at `home`
-    has the chat's file for the chat as it is now. Ready exactly when the copy of render_chat
-    finds it (_home_chat_file): find_chat_file finds a file of the chat under its names
-    (chat_paths of its oldest event), the file can be read, and its content fingerprint is the
-    chat's current one. An unreadable file is not ready, never an exception: the chat waits,
-    and render_chat names the reason."""
-    name = "home wiki"
-    waiting = ("{n} conversation(s) wait for the home wiki (no chat file there for their current "
-               "state): run `spine sync` with the home wiki first.")
-
-    def __init__(self, log: EventLog, home: Path) -> None:
-        self.log = log
-        self.home = Path(home)
-
-    def ready(self, document_id: str) -> bool:
-        events = self.log.events_for_document(document_id)
-        return bool(events) and _home_chat_file(self.home, document_id, events)[0] is not None
-
-
-def _home_chat_file(home: Path, document_id: str,
-                    events: list[Event]) -> tuple[str | None, str | None]:
-    """The home wiki's (`home`) chat file of the chat as it is now (its `events`, not empty), as
-    (its text, None), read by find_chat_file (bytes decoded as UTF-8, so CRLF stays); else
-    (None, the reason): it cannot be read under one of the chat's names, there is none yet, or
-    it is of an older state of the chat (another content fingerprint than `events`). The
-    reasons are those of WikiSink._copy without the document id."""
-    try:
-        found = find_chat_file(home, document_id, min(event.ts for event in events))
-        front = None if found is None else read_front_matter(found[1])
-    except READ_ERRORS as exc:
-        return None, f"the home wiki's chat file cannot be read ({exc})"
-    if found is None:
-        return None, "no chat file in the home wiki yet"
-    if front["content_fingerprint"] != content_fingerprint([event.id for event in events]):
-        return None, "the home wiki's chat file is of an older state of the chat"
-    return found[1], None
 
 
 def _topic_of(state: WikiState) -> Callable[[str], str]:

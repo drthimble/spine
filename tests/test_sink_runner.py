@@ -10,9 +10,8 @@ from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.sink.base import FakeSink
 from spine.sink.cursor import CursorStore
-from spine.sink.preconditions import EnrichmentCurrent
+from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
 from spine.sink.runner import SinkRunner, Verdict
-from spine.sink.wiki import HomeWikiCurrent
 from spine.schema import compute_document_id
 from spine.schema import finalize, RawEvent
 from tests.enrich_helpers import put_enrichment

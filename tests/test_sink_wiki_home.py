@@ -15,9 +15,9 @@ from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.sink import SINK_BUILDERS, ResolvedSink
 from spine.sink.cursor import CursorStore
-from spine.sink.preconditions import EnrichmentCurrent
+from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
 from spine.sink.runner import SinkRunner
-from spine.sink.wiki import HomeWikiCurrent, WikiSink
+from spine.sink.wiki import WikiSink
 from spine.wiki.chatfile import chat_paths, read_front_matter, rewrite_topics, set_author
 from spine.wiki.pagefile import data_path, page_path, parse_page_data, ref_of
 from tests.enrich_helpers import put_enrichment

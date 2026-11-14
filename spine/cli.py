@@ -24,8 +24,8 @@ from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
 from spine.sink import CursorStore, SinkDocument, SinkRunner
-from spine.sink.preconditions import EnrichmentCurrent
-from spine.sink.wiki import HomeWikiCurrent, PublishError
+from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
+from spine.sink.wiki import PublishError
 from spine.template import TemplateFileError
 from spine.wiki.chatfile import ChatFile
 from spine.wiki.forge import DEFAULT_BRANCH

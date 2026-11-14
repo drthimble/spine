@@ -22,8 +22,8 @@ from spine.enrich import (ENRICHMENT_PARTS, LLM_PROVIDERS, AreaList, AreaListErr
 from spine.log import EventLog
 from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, ResolvedSink,
                         SinkRunner)
-from spine.sink.preconditions import EnrichmentCurrent, Precondition
-from spine.sink.wiki import DEFAULT_MAINTAIN_PAGES, HomeWikiCurrent
+from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent, Precondition
+from spine.sink.wiki import DEFAULT_MAINTAIN_PAGES
 from spine.template import TemplateFileError
 from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, load_chat_template
 from spine.wiki.forge import FORGES, read_token

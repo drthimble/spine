@@ -5,7 +5,7 @@ the front matter back is tolerant of YAML-style hand edits; for a chat file it c
 topic model relies on, so a broken file is reported, never half read. Splitting a page changes the
 labels of its chats: only the `topics` line is rewritten (rewrite_topics, split_labels), and a
 chat file written anew or relabeled from its enrichment (relabel_chats) keeps the labels a split
-gave it (keep_split_labels). Another wiki copies the chat file of the home wiki (find_chat_file),
+gave it (keep_split_labels). Another wiki copies the chat file of the home wiki (home_chat_file),
 with its own author line (set_author) and the labels of the enrichment (chat_labels)."""
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from typing import Any
 
 from spine.enrich.schema import TOPIC_PATH
 from spine.enrich.store import Enrichment, is_current
+from spine.log import content_fingerprint
 from spine.schema import Event
 from spine.template import load_template
 from spine.wiki.repo import write_file
@@ -166,6 +167,25 @@ def find_chat_file(repo: Path, document_id: str, first_ts: str) -> tuple[str, st
         if read_front_matter(text)["chat_id"] == document_id:
             return name, text
     return None
+
+
+def home_chat_file(home: Path, document_id: str,
+                   events: list[Event]) -> tuple[str | None, str | None]:
+    """The home wiki's (`home`) chat file of the chat as it is now (its `events`, not empty), as
+    (its text, None), read by find_chat_file (bytes decoded as UTF-8, so CRLF stays); else
+    (None, the reason): it cannot be read under one of the chat's names, there is none yet, or
+    it is of an older state of the chat (another content fingerprint than `events`). The
+    reasons are those of WikiSink._copy without the document id."""
+    try:
+        found = find_chat_file(home, document_id, min(event.ts for event in events))
+        front = None if found is None else read_front_matter(found[1])
+    except READ_ERRORS as exc:
+        return None, f"the home wiki's chat file cannot be read ({exc})"
+    if found is None:
+        return None, "no chat file in the home wiki yet"
+    if front["content_fingerprint"] != content_fingerprint([event.id for event in events]):
+        return None, "the home wiki's chat file is of an older state of the chat"
+    return found[1], None
 
 
 def split_labels(labels: Sequence[str], replaced: Collection[str], new: str) -> list[str]:
