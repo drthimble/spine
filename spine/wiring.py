@@ -95,28 +95,20 @@ def _flag_given(name: str, value) -> bool:
     return value is True if name in _SINK_BOOL_FLAGS else value is not None
 
 
-def provider_flag_error(cfg: Config | None, flags: SinkFlags, cmd: str) -> str | None:
-    """--provider names the provider of the sync from flags alone. Next to a [[sink]] of
-    spine.toml, which names its own provider, it is an error, even when it repeats that one:
-    the message (`cmd` first, not yet printed), else None."""
-    if cfg is not None and cfg.sinks and flags.provider is not None:
-        return (f"{cmd}: --provider applies only without a [[sink]] in spine.toml (every "
-                f"[[sink]] names its provider)")
-    return None
-
-
 def select_sinks(cfg: Config | None, flags: SinkFlags | None, name: str | None,
                  cmd: str) -> tuple[list[SinkConfig], str | None]:
     """Decide which sink(s) this invocation targets: (sinks, None), or ([], the error message,
     not yet printed; the caller prints and records it). `name` is --sink; `flags` is None for a
     command without the sink flags (as if none were given; no message suggests them); `cmd`
-    prefixes the messages (`sync` also serves `run`).
-    With [[sink]] config: --provider is an error (provider_flag_error, checked first); --sink
-    NAME picks one, else fan out to all; the override flags require --sink when >1 sink is
-    defined (they can't sensibly apply to all at once). With no [[sink]] config: synthesize a
-    single sink from flags (the no-config 'small usage' path)."""
+    prefixes the messages (`run` checks its selection as `run` before it reads anything in, and
+    its sync selects again as `sync`).
+    With [[sink]] config: --provider, which names the provider of the sync from flags alone, is
+    an error, even when it repeats a configured one (every [[sink]] names its own; checked
+    first); --sink NAME picks one, else fan out to all; the override flags require --sink when
+    >1 sink is defined (they can't sensibly apply to all at once). With no [[sink]] config:
+    synthesize a single sink from flags (the no-config 'small usage' path)."""
     has_flags = flags is not None
-    flags = flags or SinkFlags()
+    flags = SinkFlags() if flags is None else flags
     cfg_sinks = list(cfg.sinks.values()) if (cfg is not None and cfg.sinks) else []
     if not cfg_sinks:
         if name is not None:
@@ -125,9 +117,9 @@ def select_sinks(cfg: Config | None, flags: SinkFlags | None, name: str | None,
                         f"to spine.toml{hint})")
         return [SinkConfig(name="(flags)")], None     # everything comes from flags
 
-    error = provider_flag_error(cfg, flags, cmd)
-    if error is not None:
-        return [], error
+    if flags.provider is not None:
+        return [], (f"{cmd}: --provider applies only without a [[sink]] in spine.toml (every "
+                    f"[[sink]] names its provider)")
     if name is not None:
         chosen = [s for s in cfg_sinks if s.name == name]
         if not chosen:
@@ -186,7 +178,7 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
     override flags are gated out (select_sinks), so none is given."""
     name = sink.name
     has_flags = flags is not None
-    flags = flags or SinkFlags()
+    flags = SinkFlags() if flags is None else flags
     provider = sink.provider if sink.provider is not None else flags.provider
     # The override flags given, by SinkConfig field.
     given = {key: getattr(flags, key) for key in _SINK_OVERRIDE_FLAGS

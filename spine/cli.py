@@ -688,9 +688,10 @@ def _cmd_docs(args) -> int:
 
 
 def _cmd_run(args) -> int:
-    # Before anything is read in or enriched.
-    error = wiring.provider_flag_error(getattr(args, "_config", None), wiring.sink_flags(args),
-                                       "run")
+    # Every error of the sink selection before anything is read in or enriched; the sync
+    # selects again.
+    _, error = wiring.select_sinks(getattr(args, "_config", None), wiring.sink_flags(args),
+                                   args.sink, "run")
     if error is not None:
         return _error(args, error)
     args.path = None          # run always ingests every [[knowledge]] entry

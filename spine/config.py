@@ -84,11 +84,12 @@ class Config:
 
 def resolve_routing(tags: tuple[str, ...],
                     include_untagged: bool) -> tuple[tuple[str, ...], bool]:
-    """Enforce the [[sink]] routing invariant and return (tags, include_untagged). Raises
-    ConfigError on a contradiction. (That a tags filter names known areas and waits for a current
-    enrichment is checked and wired by the CLI, not here.)"""
+    """Enforce the routing invariant of a sink (its [[sink]] with the override flags) and return
+    (tags, include_untagged). Raises ConfigError on a contradiction. (That a tags filter names
+    known areas and waits for a current enrichment is checked and wired by spine.wiring, not
+    here.)"""
     if include_untagged and not tags:
-        raise ConfigError("[[sink]] include_untagged = true needs a non-empty `tags` filter")
+        raise ConfigError("include_untagged needs a tags filter (tags in [[sink]] or --tags)")
     return tags, include_untagged
 
 

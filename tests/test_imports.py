@@ -1,5 +1,6 @@
 """The import graph of spine has no cycle: the core modules import none of the packages, the
-enrichment and the wiki never load the sinks, and every module can be imported first."""
+enrichment and the wiki never load the sinks, the wiring never loads the CLI, and every module can
+be imported first."""
 import json
 import subprocess
 import sys
@@ -47,6 +48,10 @@ def test_the_enrichment_and_the_wiki_never_load_the_sinks(loaded):
              for name, mods in loaded.items()
              if name.startswith(("spine.enrich", "spine.wiki")) and isinstance(mods, list)}
     assert {name: mods for name, mods in sinks.items() if mods} == {}
+
+
+def test_the_wiring_never_loads_the_cli(loaded):
+    assert "spine.cli" not in loaded["spine.wiring"]
 
 
 @pytest.mark.parametrize("name, modules", [

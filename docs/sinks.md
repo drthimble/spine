@@ -45,15 +45,16 @@ one of them has `approval = "manual"` it is a config error; two wikis on one rep
 error too). `sync`/`run` hit every sink by default, in the order of `spine.toml` but the home
 wiki first (see [Several wikis](wiki.md#several-wikis)); `--sink NAME` targets one. With more
 than one sink defined, the override flags (`--bank`, `--tags`, …) require `--sink NAME`, since
-they patch a single sink.
+they patch a single sink. `run` checks this choice of sinks before it reads anything in: an
+unknown `--sink`, such a flag without it, or `--provider` next to a `[[sink]]` (below) ends it
+there (`run: unknown --sink 'nope'; defined: main`, rc 2).
 Every `[[sink]]` names its `provider`. When `spine.toml` is loaded, it checks which keys that
 provider takes (`[[sink]] 'main': not taken by provider 'hindsight': repo; valid: …`, rc 2) and
 that `base_url`, `bank` and `api_key` are non-empty strings. `--provider` is for a sync from flags
 alone; next to a `[[sink]]` it is an error, even when it repeats the configured provider
 (`sync: --provider applies only without a [[sink]] in spine.toml (every [[sink]] names its
-provider)`, rc 2; `run` says so before it reads anything in). The other override flags still
-patch the sink they target; one its provider does not take is an error (`sink 'wiki': provider
-'wiki' does not take --bank`, rc 2).
+provider)`, rc 2). The other override flags still patch the sink they target; one its provider
+does not take is an error (`sink 'wiki': provider 'wiki' does not take --bank`, rc 2).
 
 If nothing is enriched yet, sync defers everything and warns ``<n> conversation(s) wait for a
 current enrichment and none were pushed — run `spine enrich` (or `run --enrich`).`` (it is not

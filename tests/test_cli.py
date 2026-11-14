@@ -1862,6 +1862,25 @@ def test_cli_provider_flag_only_without_a_sink_table(tmp_path, monkeypatch, caps
     assert "invalid choice: 'wiki'" in capsys.readouterr().err
 
 
+def test_run_checks_the_sink_selection_before_it_reads_anything_in(tmp_path, capsys):
+    """Every error of the sink selection stops `run` (rc 2, `run: …`) before it reads anything
+    in: an unknown --sink, an override flag in fan-out (and --provider next to a [[sink]]:
+    test_cli_provider_flag_only_without_a_sink_table)."""
+    db = tmp_path / "k.db"
+    knowledge = f'db = "{db}"\n[[knowledge]]\npath = "{FIX}"\nformat = "perplexity"\n'
+    one = _toml(tmp_path, knowledge + _ONE_SINK)
+    two = _toml(tmp_path, knowledge + _TWO_SINKS, name="two.toml")
+    for config, argv, message in (
+            (one, ["--sink", "nope"], "run: unknown --sink 'nope'; defined: main"),
+            (two, ["--bank", "k"], "run: --bank require --sink NAME when multiple sinks are "
+                                   "defined (2: a, b)")):
+        capsys.readouterr()
+        assert main(["run", *argv, "--config", str(config)]) == 2
+        assert capsys.readouterr().out.splitlines() == [message]
+        assert main(["stats", "--db", str(db)]) == 0
+        assert capsys.readouterr().out.splitlines()[0].startswith("count=0 ")   # nothing read in
+
+
 def test_cli_a_flag_still_fills_what_the_sink_leaves_open(tmp_path, monkeypatch, capsys):
     """Review Focus 5: base_url and bank may still come from a flag. A [[sink]] without its bank
     names it as missing, and --bank completes it."""
@@ -1904,13 +1923,22 @@ approval = "manual"
     assert main(["approvals", "--sink", "main", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == ["sink 'main': missing bank (set in [[sink]])"]
 
-    # The routing rule, at the sink of the flags.
+
+def test_the_routing_rule_names_both_places_of_the_tags(tmp_path, monkeypatch, capsys):
+    """include_untagged needs a tags filter, from either place: the rule fires for
+    --include-untagged without --tags as for a [[sink]] with include_untagged = true and no
+    tags, and its message names both."""
+    db = tmp_path / "k.db"
     (tmp_path / "empty").mkdir()
     monkeypatch.chdir(tmp_path / "empty")                  # no ./spine.toml: the flags alone
     assert main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
                  "--base-url", "http://x", "--include-untagged"]) == 2
     assert capsys.readouterr().out.splitlines() == [
-        "sink '(flags)': [[sink]] include_untagged = true needs a non-empty `tags` filter"]
+        "sink '(flags)': include_untagged needs a tags filter (tags in [[sink]] or --tags)"]
+    cfg = _toml(tmp_path, f'db = "{db}"\n' + _ONE_SINK + "include_untagged = true\n")
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "sink 'main': include_untagged needs a tags filter (tags in [[sink]] or --tags)"]
 
 
 @pytest.mark.parametrize("argv", [["stats"], ["docs"], ["sync"]])

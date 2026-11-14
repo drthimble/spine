@@ -238,8 +238,9 @@ def test_resolve_routing_passes_valid_routing_through():
 
 
 def test_resolve_routing_include_untagged_needs_filter():
-    with pytest.raises(ConfigError, match="include_untagged"):
+    with pytest.raises(ConfigError) as exc:
         resolve_routing((), True)
+    assert str(exc.value) == "include_untagged needs a tags filter (tags in [[sink]] or --tags)"
 
 
 def test_author_approval_and_with_author_parse(tmp_path):
