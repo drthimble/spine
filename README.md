@@ -87,7 +87,9 @@ Three extension seams: **normalizers** (a per-source `Normalizer`), **sinks** (a
   the brain document for that conversation (relies on the brain's replace-on-`document_id`,
   verified for Hindsight — see [`spike/RESULTS.md`](spike/RESULTS.md)).
 - **stdlib-only runtime.** No third-party runtime dependencies (`sqlite3`, `hashlib`, `json`,
-  `urllib`, …). `pytest` is the only dev dependency.
+  `urllib`, …). `pytest` is the only dev dependency of the core; the tests of the local app
+  also need its extra (Flask and waitress): `uv run --extra app --with pytest python -m pytest
+  -q` runs the whole suite, while `python -m pytest -q` without the extra skips them.
 
 ## Quickstart
 
@@ -125,7 +127,17 @@ table's header, never silently falls back to a default.
 A database the command cannot use — a folder, a file SQLite cannot read, a read-only or a locked
 one — ends it with one line, `cannot use the database <path>: <why>` (rc 2).
 
-Run the tests: `python -m pytest -q`.
+Run the tests: `python -m pytest -q` (the core), or with the app's tests
+`uv run --extra app --with pytest python -m pytest -q`.
+
+## Local app
+
+`spine-app` (the optional extra `app`: `pip install '.[app]'`, or from the repo root
+`uv run --extra app python -m spine_app`) serves a read-only overview of one instance on
+`127.0.0.1` and opens it in the browser: the chats, the last run, the topics, the sources and
+the sinks. `--config PATH` points it at an existing `spine.toml`; without it the app creates an
+instance in your user folder. Everything that changes something still goes through the CLI.
+See [`docs/app.md`](docs/app.md).
 
 ## Documentation map
 
@@ -136,6 +148,7 @@ Run the tests: `python -m pytest -q`.
 - [`docs/wiki.md`](docs/wiki.md) — the wiki sink (`provider = "wiki"`), your own wiki and any other: the repo and its chat files, `topics.toml` and the topic model, `review.md`, the thresholds, the topic pages (how they are written, corrected and split), `spine wiki regen` / `relabel`, deleting, a forge (pull, push and its retry, pull requests, edit links), `approval` and `maintain_pages`, several wikis (the home wiki, the copies in the others, what a colleague sets), reading it through the knowledge-proxy, the vocabulary for the enrichment, the templates and prompts.
 - [`docs/sinks.md`](docs/sinks.md) — area routing into separate banks (`[[sink]]` tables with a `tags` filter), sharing chats with a team bank (`approval = "manual"`, `spine approvals` / `approve` / `reject`) and sending a bank the home wiki's summaries instead of the transcripts (`content = "summary"`).
 - [`docs/deleting.md`](docs/deleting.md) — `spine delete`: removing one whole chat from the SSOT and every sink, and what it does not reach.
+- [`docs/app.md`](docs/app.md) — the local app `spine-app`: installing it with the extra, the instance folder, the read-only overview, quitting and a second start, its protection on `127.0.0.1`, its log.
 - [`docs/architecture.md`](docs/architecture.md) — the lineage model, the two pipelines, how components communicate, invariants & gotchas.
 - [`docs/extending.md`](docs/extending.md) — how to add a new **normalizer**, **sink**, **LLM provider** or **forge**.
 - [`docs/superpowers/specs/`](docs/superpowers/specs/) — design specs (German), V1 and V2.
