@@ -57,16 +57,16 @@ class _SlowClient(FakeChatClient):
         return super().complete(messages, response_format)
 
 
-def _ssot(tmp_path):
+def _ssot(tmp_path, close_after):
     """BASE (last turn at ING) and LORA (last turn at LATER, the newest chat) in a fresh SSOT;
-    returns (log, store, base, lora)."""
+    returns (log, store, base, lora), both closed after the test."""
     db = tmp_path / "t.db"
-    log = EventLog(db)
+    log = close_after(EventLog(db))
     ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
     (base,) = log.document_ids()
     ingest_path(FIX / LORA, source="perplexity", log=log, now=LATER)
     (lora,) = set(log.document_ids()) - {base}
-    return log, EnrichStore(db), base, lora
+    return log, close_after(EnrichStore(db)), base, lora
 
 
 def _old_chat(log) -> str:
@@ -98,8 +98,8 @@ def _statuses(progress) -> list[tuple[int, int, str, str]]:
     return [call[:4] for call in progress]
 
 
-def test_first_run_enriches_every_chat_and_a_rerun_skips_them(tmp_path, clock):
-    log, store, base, lora = _ssot(tmp_path)
+def test_first_run_enriches_every_chat_and_a_rerun_skips_them(tmp_path, clock, close_after):
+    log, store, base, lora = _ssot(tmp_path, close_after)
     summary, client, progress = _run(log, store, _SlowClient([VALID, VALID], clock))
     assert _counts(summary) == (2, 2, 0, 0, 0) and len(client.calls) == 2
     assert (summary.n_split, summary.n_repaired, summary.failed) == (0, 0, [])
@@ -118,8 +118,8 @@ def test_first_run_enriches_every_chat_and_a_rerun_skips_them(tmp_path, clock):
     assert progress == [(1, 2, lora, "skipped", ""), (2, 2, base, "skipped", "")]
 
 
-def test_grown_chat_is_reenriched(tmp_path):
-    log, store, base, lora = _ssot(tmp_path)
+def test_grown_chat_is_reenriched(tmp_path, close_after):
+    log, store, base, lora = _ssot(tmp_path, close_after)
     _run(log, store, [VALID, VALID])
     ingest_path(FIX / GROW, source="perplexity", log=log, now=GREW)
     summary, client, progress = _run(log, store, [VALID], now="2026-11-12T00:00:00+00:00")
@@ -131,8 +131,8 @@ def test_grown_chat_is_reenriched(tmp_path):
     assert store.get(lora).enriched_at == NOW
 
 
-def test_an_older_enrich_version_is_stale(tmp_path):
-    log, store, base, lora = _ssot(tmp_path)
+def test_an_older_enrich_version_is_stale(tmp_path, close_after):
+    log, store, base, lora = _ssot(tmp_path, close_after)
     db = tmp_path / "t.db"                     # the file of _ssot
     for d in (base, lora):
         put_enrichment(db, log, d, version=ENRICH_VERSION - 1)
@@ -144,8 +144,8 @@ def test_an_older_enrich_version_is_stale(tmp_path):
     assert _counts(summary) == (2, 0, 2, 0, 0) and client.calls == []
 
 
-def test_force_reenriches_current_chats(tmp_path):
-    log, store, base, lora = _ssot(tmp_path)
+def test_force_reenriches_current_chats(tmp_path, close_after):
+    log, store, base, lora = _ssot(tmp_path, close_after)
     _run(log, store, [VALID, VALID])
     summary, client, progress = _run(log, store, [VALID, VALID], now="2026-11-12", force=True)
     assert _counts(summary) == (2, 2, 0, 0, 0) and len(client.calls) == 2
@@ -161,8 +161,8 @@ def test_force_reenriches_current_chats(tmp_path):
                                                                           "2026-11-14")
 
 
-def test_limit_takes_the_newest_stale_chats_and_counts_the_rest(tmp_path):
-    log, store, base, lora = _ssot(tmp_path)
+def test_limit_takes_the_newest_stale_chats_and_counts_the_rest(tmp_path, close_after):
+    log, store, base, lora = _ssot(tmp_path, close_after)
     old = _old_chat(log)
     summary, client, progress = _run(log, store, [VALID], limit=1)
     assert _counts(summary) == (3, 1, 0, 0, 2) and len(client.calls) == 1
@@ -180,8 +180,8 @@ def test_limit_takes_the_newest_stale_chats_and_counts_the_rest(tmp_path):
                                    (3, 3, old, "skipped")]
 
 
-def test_since_keeps_chats_active_on_or_after_the_date(tmp_path):
-    log, store, base, lora = _ssot(tmp_path)
+def test_since_keeps_chats_active_on_or_after_the_date(tmp_path, close_after):
+    log, store, base, lora = _ssot(tmp_path, close_after)
     summary, _, progress = _run(log, store, [VALID], since="2026-06-07")
     assert _counts(summary) == (1, 1, 0, 0, 0)
     assert _statuses(progress) == [(1, 1, lora, "enriched")]
@@ -194,8 +194,8 @@ def test_since_keeps_chats_active_on_or_after_the_date(tmp_path):
     assert _counts(summary) == (0, 0, 0, 0, 0) and progress == [] and client.calls == []
 
 
-def test_explicit_ids_enrich_only_those(tmp_path):
-    log, store, base, lora = _ssot(tmp_path)
+def test_explicit_ids_enrich_only_those(tmp_path, close_after):
+    log, store, base, lora = _ssot(tmp_path, close_after)
     old = _old_chat(log)
     summary, _, progress = _run(log, store, [VALID, VALID], document_ids=[base, old])
     assert _counts(summary) == (2, 2, 0, 0, 0)
@@ -211,8 +211,8 @@ def test_explicit_ids_enrich_only_those(tmp_path):
     assert _statuses(progress) == [(1, 1, base, "skipped")]
 
 
-def test_failed_chat_is_reported_the_others_continue_and_a_rerun_retries(tmp_path):
-    log, store, base, lora = _ssot(tmp_path)
+def test_failed_chat_is_reported_the_others_continue_and_a_rerun_retries(tmp_path, close_after):
+    log, store, base, lora = _ssot(tmp_path, close_after)
     summary, client, progress = _run(log, store, ["not json", "still not json", VALID])
     assert _counts(summary) == (2, 1, 0, 1, 0) and len(client.calls) == 3
     ((doc, reason),) = summary.failed
@@ -241,11 +241,11 @@ def test_failed_chat_is_reported_the_others_continue_and_a_rerun_retries(tmp_pat
     assert (store.get(base).input_tokens, store.get(base).output_tokens) == (None, None)
 
 
-def test_odd_replies_fail_only_their_chat(tmp_path):
+def test_odd_replies_fail_only_their_chat(tmp_path, close_after):
     """Replies that once escaped the per-chat isolation and aborted the run: content that is a
     list of parts, an integer above Python's digit limit, nesting deeper than the recursion
     limit. Each fails its own chat; the next chat is still enriched."""
-    log, store, base, lora = _ssot(tmp_path)
+    log, store, base, lora = _ssot(tmp_path, close_after)
     old = _old_chat(log)
 
     def response(content):
@@ -271,8 +271,8 @@ def test_odd_replies_fail_only_their_chat(tmp_path):
     assert store.get(old).result == RESULT
 
 
-def test_deleted_chat_is_never_enriched(tmp_path):
-    log, store, base, lora = _ssot(tmp_path)
+def test_deleted_chat_is_never_enriched(tmp_path, close_after):
+    log, store, base, lora = _ssot(tmp_path, close_after)
     log.mark_deleted(lora, [lora], ING)      # on the delete list, its events still there
     assert log.events_for_document(lora)
     summary, _, progress = _run(log, store, [VALID])
@@ -283,8 +283,8 @@ def test_deleted_chat_is_never_enriched(tmp_path):
     assert store.get(lora) is None
 
 
-def test_split_and_repaired_chats_are_counted(tmp_path):
-    log, store, base, lora = _ssot(tmp_path)
+def test_split_and_repaired_chats_are_counted(tmp_path, close_after):
+    log, store, base, lora = _ssot(tmp_path, close_after)
     # At 2000 tokens (6000 characters) LORA splits into two parts, BASE fits in one.
     summary, client, progress = _run(log, store, [VALID, VALID, VALID, "not json", VALID],
                                      max_input_tokens=2000)
@@ -299,8 +299,8 @@ def test_split_and_repaired_chats_are_counted(tmp_path):
     assert (store.get(lora).parts, store.get(base).parts) == (2, 1)
 
 
-def test_enriched_detail_lists_every_repair_error(tmp_path):
-    log, store, base, lora = _ssot(tmp_path)
+def test_enriched_detail_lists_every_repair_error(tmp_path, close_after):
+    log, store, base, lora = _ssot(tmp_path, close_after)
     cooking = json.dumps(valid_result(areas=["cooking"]))
     # LORA splits into two parts at 2000 tokens; each part needs a repair round.
     summary, _, progress = _run(log, store, ["not json", VALID, cooking, VALID, VALID, VALID],

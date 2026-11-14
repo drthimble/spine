@@ -2,7 +2,6 @@
 from pathlib import Path
 
 from spine.normalizer.hermes import HermesNormalizer
-from spine.cli import main
 from spine.ingest import build_events, ingest_path
 from spine.log import EventLog
 from spine.schema import compute_document_id
@@ -49,22 +48,3 @@ def test_dir_scan_uses_narrow_glob(tmp_path):
     assert summary.n_files == 1
     assert summary.n_new == 4
     log.close()
-
-
-def test_reingest_is_noop(tmp_path):
-    log = EventLog(tmp_path / "t.db")
-    s1 = ingest_path(FIX / MULTI, source="hermes", log=log, now=ING)
-    s2 = ingest_path(FIX / MULTI, source="hermes", log=log, now=ING)
-    assert s1.n_new == 4 and s2.n_new == 0
-    log.close()
-
-
-def test_cli_ingest_then_stats(tmp_path, capsys):
-    db = tmp_path / "db"
-    rc = main(["ingest", str(FIX / MULTI), "--source", "hermes", "--db", str(db)])
-    assert rc == 0
-    assert "n_new=4" in capsys.readouterr().out
-    rc = main(["stats", "--db", str(db)])
-    assert rc == 0
-    out = capsys.readouterr().out
-    assert "count=4" in out and "hermes" in out

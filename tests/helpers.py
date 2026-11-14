@@ -13,6 +13,18 @@ import pytest
 
 from spine.schema import Event, RawEvent, finalize
 
+_FIXTURES = Path(__file__).parent / "fixtures"
+
+# Per source, a fixture file that ingests to 4 events (hermes: two sessions of two turns).
+FOUR_EVENT_FILES = {
+    "perplexity": (_FIXTURES / "perplexity"
+                   / "Wie kann ich aus Perplexity meine Chats exportiere.md"),
+    "chatgpt": _FIXTURES / "chatgpt" / "linear.json",
+    "claude-chat": _FIXTURES / "claude_chat" / "linear.json",
+    "claude-code": _FIXTURES / "claude_code" / "linear.jsonl",
+    "hermes": _FIXTURES / "hermes" / "session_export_multi.jsonl",
+}
+
 # The rejection reason of `latin1.md` from dir_with_a_latin1_file.
 LATIN1_REASON = "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xc4 in position 2: invalid continuation byte"
 
@@ -69,6 +81,11 @@ def capture_posts(monkeypatch, module) -> list[dict]:
 
     monkeypatch.setattr(module.urllib.request, "urlopen", fake_urlopen)
     return calls
+
+
+def text(path: Path) -> str:
+    """The file at `path` decoded as UTF-8, its line ends as they are (CRLF stays CRLF)."""
+    return path.read_bytes().decode("utf-8")
 
 
 def dir_with_a_latin1_file(tmp_path: Path, *good: Path) -> tuple[Path, Path]:

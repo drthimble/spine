@@ -4,7 +4,6 @@ from pathlib import Path
 
 from spine.normalizer.claude_chat import ClaudeChatNormalizer
 from spine.branches import enumerate_branches
-from spine.cli import main
 from spine.ingest import build_events, ingest_path
 from spine.log import EventLog
 from spine.schema import compute_document_id
@@ -58,25 +57,6 @@ def test_attachment_context_is_in_the_conversation_branch():
     assert len(branches) == 1                                # linear, one branch
     contents = [t.content for t in branches[0].turns]
     assert contents == ["Please review", "ATTACHMENT BODY", "Reviewed it", "Anything else?"]
-
-
-def test_cli_ingest_then_stats(tmp_path, capsys):
-    db = tmp_path / "db"
-    rc = main(["ingest", str(FIX / "linear.json"), "--source", "claude-chat", "--db", str(db)])
-    assert rc == 0
-    assert "n_new=4" in capsys.readouterr().out
-    rc = main(["stats", "--db", str(db)])
-    assert rc == 0
-    out = capsys.readouterr().out
-    assert "count=4" in out and "sources={'claude-chat': 4}" in out
-
-
-def test_reingest_same_file_is_noop(tmp_path):
-    log = EventLog(tmp_path / "t.db")
-    s1 = ingest_path(FIX / "linear.json", source="claude-chat", log=log, now=ING)
-    s2 = ingest_path(FIX / "linear.json", source="claude-chat", log=log, now=ING)
-    assert s1.n_new == 4 and s2.n_new == 0
-    log.close()
 
 
 # --- incremental export: a folder of dated delta files ingests idempotently ---

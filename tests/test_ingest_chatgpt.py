@@ -7,7 +7,6 @@ import pytest
 
 from spine.normalizer.chatgpt import ChatGPTNormalizer
 from spine.branches import enumerate_branches
-from spine.cli import main
 from spine.ingest import build_events, ingest_path
 from spine.log import EventLog
 from spine.schema import NormalizationError, compute_document_id
@@ -70,25 +69,6 @@ def test_conversation_without_id_is_rejected():
                         "mapping": {"root": {"id": "root", "message": None, "parent": None}}}])
     with pytest.raises(NormalizationError):
         list(ChatGPTNormalizer().parse(None, text))
-
-
-def test_cli_ingest_then_stats(tmp_path, capsys):
-    db = tmp_path / "db"
-    rc = main(["ingest", str(FIX / "linear.json"), "--source", "chatgpt", "--db", str(db)])
-    assert rc == 0
-    assert "n_new=4" in capsys.readouterr().out
-    rc = main(["stats", "--db", str(db)])
-    assert rc == 0
-    out = capsys.readouterr().out
-    assert "count=4" in out and "sources={'chatgpt': 4}" in out
-
-
-def test_reingest_same_file_is_noop(tmp_path):
-    log = EventLog(tmp_path / "t.db")
-    s1 = ingest_path(FIX / "linear.json", source="chatgpt", log=log, now=ING)
-    s2 = ingest_path(FIX / "linear.json", source="chatgpt", log=log, now=ING)
-    assert s1.n_new == 4 and s2.n_new == 0
-    log.close()
 
 
 def test_growth_appends_only_new_turns(tmp_path):

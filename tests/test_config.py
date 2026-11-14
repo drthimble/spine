@@ -60,6 +60,15 @@ def test_absolute_and_tilde_db_not_reanchored(tmp_path):
     assert expanded == str(Path("~/x.db").expanduser())   # ~ expanded, not anchored
 
 
+def test_a_relative_knowledge_path_is_kept_as_given(tmp_path):
+    p = _write(tmp_path, """
+[[knowledge]]
+path = "rel/dir"
+format = "perplexity"
+""")
+    assert load_config(p).knowledge == [KnowledgeEntry(path="rel/dir", format="perplexity")]
+
+
 def test_missing_file_raises(tmp_path):
     with pytest.raises(ConfigError, match="not found"):
         load_config(tmp_path / "nope.toml")

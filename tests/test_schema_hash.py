@@ -22,12 +22,6 @@ def test_hash_changes_with_ancestry_diamond_case():
     assert a != b
 
 
-def test_root_prev_id_none_is_stable():
-    a = content_hash_id("perplexity", "perplexity:abc", "user", "Q1", None)
-    b = content_hash_id("perplexity", "perplexity:abc", "user", "Q1", None)
-    assert a == b
-
-
 def test_nfc_unifies_precomposed_and_decomposed():
     precomposed = "Lösung"      # ö = U+00F6
     decomposed = "Lösung"      # o + combining diaeresis U+0308

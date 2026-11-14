@@ -1,5 +1,6 @@
 """Fixtures for the tests of several modules."""
 import os
+from contextlib import ExitStack, closing
 
 import pytest
 
@@ -14,3 +15,11 @@ def loopback(monkeypatch):
     monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+
+
+@pytest.fixture
+def close_after():
+    """close_after(store) returns the store and closes it when the test ends (anything with
+    close(): EventLog, CursorStore, EnrichStore, ApprovalStore, RunLog), last opened first."""
+    with ExitStack() as stack:
+        yield lambda store: stack.enter_context(closing(store))

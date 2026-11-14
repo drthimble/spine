@@ -11,22 +11,21 @@ from spine.ingest import IngestSummary
 from spine.sink.runner import SyncSummary
 from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, NoDeleteSink, delete_setup,
                                enrich_block, enrich_now, hindsight_posts, log_state, runs, toml)
-from tests.helpers import (LATIN1_REASON, dir_with_a_latin1_file, needs_an_unlistable_folder,
-                           unlistable_folder, unsearchable_folder)
+from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, dir_with_a_latin1_file,
+                           needs_an_unlistable_folder, unlistable_folder, unsearchable_folder)
 
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 
-def test_cli_ingest_then_stats(tmp_path, capsys):
+@pytest.mark.parametrize("source", FOUR_EVENT_FILES)
+def test_cli_ingest_then_stats(tmp_path, capsys, source):
     db = tmp_path / "db"
-    rc = main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
-    assert rc == 0
-    out = capsys.readouterr().out
-    assert "n_new=4" in out
-
-    rc = main(["stats", "--db", str(db)])
-    assert rc == 0
-    assert "count=4" in capsys.readouterr().out
+    assert main(["ingest", str(FOUR_EVENT_FILES[source]), "--source", source,
+                 "--db", str(db)]) == 0
+    assert "n_new=4" in capsys.readouterr().out
+    assert main(["stats", "--db", str(db)]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == (
+        f"count=4 max_offset=4 sources={{'{source}': 4}}")
 
 def test_cli_ingest_writes_error_log_for_bad_file(tmp_path):
     bad = tmp_path / "bad.md"
@@ -45,25 +44,6 @@ def test_cli_strict_returns_rc_2_on_rejection(tmp_path):
     rc = main(["ingest", str(bad), "--source", "perplexity", "--db", str(db), "--strict"])
     assert rc == 2
 
-def test_cli_export(tmp_path):
-    db = tmp_path / "db"
-    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
-    out = tmp_path / "out.jsonl"
-    rc = main(["export", str(out), "--db", str(db)])
-    assert rc == 0
-    assert len(out.read_text(encoding="utf-8").splitlines()) == 4
-
-def test_cli_export_then_import_roundtrip(tmp_path):
-    db1 = tmp_path / "db1"
-    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db1)])
-    dump = tmp_path / "dump.jsonl"
-    main(["export", str(dump), "--db", str(db1)])
-    db2 = tmp_path / "db2"
-    rc = main(["import", str(dump), "--db", str(db2)])
-    assert rc == 0
-    rc = main(["stats", "--db", str(db2)])
-    assert rc == 0
-
 def test_cli_export_import_report_events_and_deleted(tmp_path, capsys):
     db1 = tmp_path / "db1"
     main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db1)])
@@ -71,9 +51,13 @@ def test_cli_export_import_report_events_and_deleted(tmp_path, capsys):
     capsys.readouterr()
     assert main(["export", str(dump), "--db", str(db1)]) == 0
     assert capsys.readouterr().out.strip() == f"exported events=4 deleted=0 -> {dump}"
+    assert len(dump.read_text(encoding="utf-8").splitlines()) == 4
     db2 = tmp_path / "db2"
     assert main(["import", str(dump), "--db", str(db2)]) == 0
     assert capsys.readouterr().out.strip() == f"imported events=4 deleted=0 -> {db2}"
+    assert main(["stats", "--db", str(db2)]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == (
+        "count=4 max_offset=4 sources={'perplexity': 4}")
 
 def test_cli_import_of_an_edited_dump_fails_with_rc_2(tmp_path, capsys):
     import json
@@ -263,13 +247,6 @@ def test_cli_ingest_no_path_no_config_errors(tmp_path, capsys, monkeypatch):
     rc = main(["ingest"])
     assert rc == 2
     assert "knowledge" in capsys.readouterr().out.lower()
-
-
-def test_cli_ingest_single_still_works(tmp_path, capsys):
-    db = tmp_path / "one.db"
-    rc = main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
-    assert rc == 0
-    assert "n_new=4" in capsys.readouterr().out
 
 
 def test_cli_sync_args_from_config(tmp_path, monkeypatch):
@@ -1252,6 +1229,26 @@ bank = "r"
     assert main(["delete", doc, "--yes", "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == (
         "not touched: main — re-run without --sink to delete there too")
+
+
+def test_delete_names_an_untouched_sink_whose_config_would_not_resolve(tmp_path, monkeypatch,
+                                                                       capsys):
+    """The hint names the untouched sinks by their provider alone: one that would not resolve
+    (no bank) could still have the chat."""
+    from spine.sink.base import FakeSink
+    without_a_bank = ONE_SINK + """
+[[sink]]
+name = "team"
+provider = "hindsight"
+base_url = "http://x"
+"""
+    fake = FakeSink()
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, fake, sinks_toml=without_a_bank)
+    capsys.readouterr()
+    assert main(["delete", doc, "--yes", "--sink", "main", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "not touched: team — re-run without --sink to delete there too")
+    assert fake.deleted == [doc] and log_state(db, doc) == (0, True)
 
 
 def test_cli_delete_removes_the_chat_from_every_sink_and_forgets_approvals(tmp_path, monkeypatch,

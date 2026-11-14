@@ -52,15 +52,15 @@ def test_render_leaves_out_attachments():
     assert [t["id"] for t in turns] == [q.id]
 
 
-def test_sync_delivers_no_attachment_from_a_real_export(tmp_path, posted):
+def test_sync_delivers_no_attachment_from_a_real_export(tmp_path, posted, close_after):
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_path(FIX_CLAUDE_CHAT / "attachments.json", source="claude-chat",
                 log=log, now=ING)
     attachments = {e.id for e in log.read(0) if e.meta.get("attachment")}
     assert attachments                                       # the fixture has some
-    SinkRunner(log, CursorStore(db), radar.RadarSink("http://mini:8765", "radar", api_key="k"),
-               provider="radar").sync()
+    SinkRunner(log, close_after(CursorStore(db)),
+               radar.RadarSink("http://mini:8765", "radar", api_key="k"), provider="radar").sync()
     sent = {t["id"] for call in posted for t in call["body"]["turns"]}
     own = {e.id for e in log.read(0) if e.role == "user" and not e.meta.get("attachment")}
     assert sent == own and not sent & attachments
@@ -106,12 +106,12 @@ def test_registered_builder_uses_the_resolved_values(posted):
         ("http://mini:8765/intake", "Bearer k", 30.0)
 
 
-def test_sync_delivers_every_user_turn_and_nothing_else(tmp_path, posted):
+def test_sync_delivers_every_user_turn_and_nothing_else(tmp_path, posted, close_after):
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_path(FIX_CHATGPT / "forks.json", source="chatgpt", log=log, now=ING)
-    SinkRunner(log, CursorStore(db), radar.RadarSink("http://mini:8765", "radar", api_key="k"),
-               provider="radar").sync()
+    SinkRunner(log, close_after(CursorStore(db)),
+               radar.RadarSink("http://mini:8765", "radar", api_key="k"), provider="radar").sync()
     sent = [t for call in posted for t in call["body"]["turns"]]
     users = {e.id: e for e in log.read(0) if e.role == "user"}
     assert {t["role"] for t in sent} == {"user"}
@@ -121,12 +121,12 @@ def test_sync_delivers_every_user_turn_and_nothing_else(tmp_path, posted):
     log.close()
 
 
-def test_refused_delivery_is_retried_next_sync(tmp_path, monkeypatch):
+def test_refused_delivery_is_retried_next_sync(tmp_path, monkeypatch, close_after):
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_path(FIX_CHATGPT / "linear.json", source="chatgpt", log=log, now=ING)
     (doc_id,) = {e.document_id for e in log.read(0)}
-    cur = CursorStore(db)
+    cur = close_after(CursorStore(db))
     sink = radar.RadarSink("http://mini:8765", "radar", api_key="k")
 
     def refuse(req, timeout):
@@ -143,4 +143,4 @@ def test_refused_delivery_is_retried_next_sync(tmp_path, monkeypatch):
     s2 = SinkRunner(log, cur, sink, provider="radar").sync()
     assert s2.n_new_events == 0 and s2.n_failed == 0 and len(delivered) == 1
     assert cur.pending_get("radar", "radar") == set()
-    log.close(); cur.close()
+    log.close()

@@ -63,13 +63,6 @@ def test_ingest_dir_finds_conversations_json_only(tmp_path):
     assert summary.n_new > 0
 
 
-def test_ingest_dir_still_globs_md_for_perplexity(tmp_path):
-    log = EventLog(tmp_path / "db")
-    summary = ingest_path(FIX, source="perplexity", log=log, now=ING)
-    log.close()
-    assert summary.n_files == 4        # 4 .md fixtures, *.md glob unchanged
-
-
 def test_ingest_missing_path_is_rejected_not_crash(tmp_path):
     log = EventLog(tmp_path / "db")
     missing = tmp_path / "does-not-exist.md"

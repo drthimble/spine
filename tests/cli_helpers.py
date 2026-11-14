@@ -42,9 +42,9 @@ class NoDeleteSink:
         pass
 
 
-def toml(tmp_path, text, name="spine.toml"):
+def toml(tmp_path, content, name="spine.toml"):
     p = tmp_path / name
-    p.write_text(text, encoding="utf-8")
+    p.write_text(content, encoding="utf-8")
     return p
 
 
@@ -113,7 +113,3 @@ def hindsight_posts(monkeypatch) -> list[dict]:
 def chat_files(repo) -> dict:
     """The readable chat files of the wiki `repo`: chat id -> path."""
     return {chat.chat_id: repo / chat.path for chat in scan_chats(repo)[0]}
-
-
-def text(path) -> str:
-    return path.read_bytes().decode("utf-8")

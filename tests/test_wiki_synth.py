@@ -275,7 +275,7 @@ def test_a_failed_call_is_a_page_error_and_not_repeated():
     assert (tally.calls, tally.repairs) == (1, 0)
 
 
-def test_tally_sums_tokens_over_calls():
+def test_fold_adds_every_batch_to_the_given_tally():
     chats = [_chat("2026/c1", "2026-01-01", "x" * 40), _chat("2026/c2", "2026-02-01", "x" * 40)]
     replies = [Completion("{}", "stop", 100, 10),
                Completion(json.dumps(_page("2026/c1")), "stop", 120, None),

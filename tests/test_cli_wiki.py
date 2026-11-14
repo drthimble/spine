@@ -6,8 +6,8 @@ import pytest
 
 from spine.cli import main
 from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, chat_files,
-                               delete_setup, enrich_block, log_state, runs, text, toml)
-from tests.helpers import needs_git
+                               delete_setup, enrich_block, log_state, runs, toml)
+from tests.helpers import needs_git, text
 
 
 # --- the wiki sink -----------------------------------------------------------------------------

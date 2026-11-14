@@ -9,9 +9,9 @@ from spine.log import EventLog, document_title
 from spine.runlog import RunLog
 from spine.sink.base import FakeSink
 from spine.sink.cursor import CursorStore
-from tests.cli_helpers import chat_files, enrich_now, text
+from tests.cli_helpers import chat_files, enrich_now
 from tests.enrich_helpers import put_enrichment
-from tests.helpers import needs_git
+from tests.helpers import needs_git, text
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"

@@ -1,7 +1,11 @@
 # tests/test_ingest_idempotency.py
 from pathlib import Path
+
+import pytest
+
 from spine.ingest import ingest_path
 from spine.log import EventLog
+from tests.helpers import FOUR_EVENT_FILES
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -14,12 +18,12 @@ def _ingest(log, name):
     return ingest_path(FIX / name, source="perplexity", log=log, now=ING)
 
 
-def test_reingest_same_file_is_noop(tmp_path):
-    log = EventLog(tmp_path / "t.db")
-    s1 = _ingest(log, BASE)
-    s2 = _ingest(log, BASE)
-    assert s1.n_new > 0 and s2.n_new == 0
-    log.close()
+@pytest.mark.parametrize("source", FOUR_EVENT_FILES)
+def test_reingest_is_a_no_op(tmp_path, close_after, source):
+    log = close_after(EventLog(tmp_path / "t.db"))
+    s1 = ingest_path(FOUR_EVENT_FILES[source], source=source, log=log, now=ING)
+    s2 = ingest_path(FOUR_EVENT_FILES[source], source=source, log=log, now=ING)
+    assert (s1.n_new, s2.n_new, s2.n_duplicate) == (4, 0, 4)
 
 
 def test_growth_appends_only_new_turns(tmp_path):
