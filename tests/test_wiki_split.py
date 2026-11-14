@@ -14,10 +14,9 @@ from spine.wiki.repo import write_file
 from spine.wiki.synth import (DEFAULT_SPLIT_PROMPT, SPLIT_PROMPT_REQUIRED, PageError, SourceChat,
                               Splitter, load_wiki_prompt)
 from spine.wiki.topics import ChatRecord, normalize_label
+from tests.helpers import REPAIR
 
 TOPIC = "ai/hermes-agent"
-LENGTH_ERROR = "output cut off (finish_reason=length); raise [enrich] max_output_tokens"
-REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."
 # The reply form: {"subtopics": [{"slug": "skills", "chats": ["2026/…"]}]}, strict.
 SPLIT_FORMAT = {
     "type": "json_schema",

@@ -12,6 +12,7 @@ import pytest
 from spine.config import EnrichConfig
 from spine.enrich.llm import (LLM_PROVIDERS, Completion, FakeChatClient, LLMCallError, LLMTally,
                               OpenAIChatClient, ask_json, strict_object)
+from tests.helpers import LENGTH_ERROR, REPAIR
 
 USER = [{"role": "user", "content": "x"}]
 
@@ -311,8 +312,6 @@ def test_openai_provider_is_registered(monkeypatch):
 
 # --- ask_json: one call with a repair round ---
 
-REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."
-LENGTH_ERROR = "output cut off (finish_reason=length); raise [enrich] max_output_tokens"
 MESSAGES = [{"role": "system", "content": "Answer in JSON."}, {"role": "user", "content": "Go."}]
 FORMAT = {"type": "json_object"}
 OK = '{"ok": 1}'

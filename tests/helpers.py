@@ -2,6 +2,7 @@
 """Shared helpers for the tests of several modules."""
 from __future__ import annotations
 
+import json
 import os
 import shutil
 from contextlib import contextmanager
@@ -10,12 +11,64 @@ from typing import Iterator
 
 import pytest
 
+from spine.schema import Event, RawEvent, finalize
+
 # The rejection reason of `latin1.md` from dir_with_a_latin1_file.
 LATIN1_REASON = "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xc4 in position 2: invalid continuation byte"
+
+# The texts of spine.enrich.llm, spelled out once so a change of them fails the tests.
+REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."
+LENGTH_ERROR = "output cut off (finish_reason=length); raise [enrich] max_output_tokens"
 
 # Marks a test that needs a folder its user cannot list (root lists any folder).
 needs_an_unlistable_folder = pytest.mark.skipif(
     os.name != "posix" or os.geteuid() == 0, reason="needs a folder the user cannot list")
+
+# Marks a test (or, as `pytestmark`, a module) that runs the git command.
+needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
+
+
+def make_event(document_id: str, content: str, prev: str | None = None, *,
+               role: str | None = "user", ts: str | None = None, meta: dict | None = None,
+               source: str = "perplexity", ingested_at: str = "2026-11-11T00:00:00+00:00") -> Event:
+    """An event as a normalizer would give it, finalized: ts_source "original" with a ts,
+    "ingest" without; meta {} by default."""
+    raw = RawEvent(source, document_id, role, content, ts,
+                   "ingest" if ts is None else "original", {} if meta is None else meta)
+    return finalize(raw, prev_id=prev, ingested_at=ingested_at)
+
+
+class FakeResponse:
+    """What urlopen returns in a test: `status` (200), usable in `with`, `read()` -> `body`."""
+
+    def __init__(self, status: int = 200, body: bytes = b"") -> None:
+        self.status = status
+        self.body = body
+
+    def __enter__(self) -> FakeResponse:
+        return self
+
+    def __exit__(self, *exc) -> bool:
+        return False
+
+    def read(self) -> bytes:
+        return self.body
+
+
+def capture_posts(monkeypatch, module) -> list[dict]:
+    """Patch `module.urllib.request.urlopen`; every request is recorded as {"url", "method",
+    "auth", "ctype", "body" (the parsed JSON), "timeout"} and answered with FakeResponse()."""
+    calls = []
+
+    def fake_urlopen(req, timeout):
+        calls.append({"url": req.full_url, "method": req.get_method(),
+                      "auth": req.get_header("Authorization"),
+                      "ctype": req.get_header("Content-type"),
+                      "body": json.loads(req.data), "timeout": timeout})
+        return FakeResponse()
+
+    monkeypatch.setattr(module.urllib.request, "urlopen", fake_urlopen)
+    return calls
 
 
 def dir_with_a_latin1_file(tmp_path: Path, *good: Path) -> tuple[Path, Path]:

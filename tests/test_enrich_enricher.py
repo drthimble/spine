@@ -15,9 +15,9 @@ from spine.enrich.schema import response_format, validate_result
 from spine.enrich.vocabulary import Vocabulary
 from spine.ingest import ingest_path
 from spine.log import EventLog
-from spine.schema import RawEvent, finalize
 from spine.template import TemplateFileError
 from tests.enrich_helpers import AREAS, valid_result
+from tests.helpers import LENGTH_ERROR, make_event
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -25,7 +25,6 @@ GROW = "Wie kann ich aus Perplexity meine Chats exportiere-2.md"
 FORK = "Wie kann ich aus Perplexity meine Chats exportiere-3.md"
 ING = "2026-06-06T00:00:00+00:00"
 VALID = json.dumps(valid_result())
-LENGTH_ERROR = "output cut off (finish_reason=length); raise [enrich] max_output_tokens"
 
 
 def _events(tmp_path, *names):
@@ -44,9 +43,8 @@ def _base_events(tmp_path):
 
 
 def _ev(content, prev, ts, role="user", meta=None):
-    return finalize(RawEvent("perplexity", "perplexity:a", role, content, ts, "original",
-                             {"title": "T"} if meta is None else meta),
-                    prev_id=prev, ingested_at=ING)
+    return make_event("perplexity:a", content, prev, role=role, ts=ts,
+                      meta={"title": "T"} if meta is None else meta, ingested_at=ING)
 
 
 def _enrich_raises(events, replies, **kwargs):

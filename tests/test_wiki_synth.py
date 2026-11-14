@@ -15,10 +15,9 @@ from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, PAGE_PROMPT_REQUIRED, PageErr
                               PageResultError, PageWriter, SourceChat, Splitter, load_wiki_prompt,
                               page_format, validate_page_content)
 from spine.wiki.topics import ChatRecord
+from tests.helpers import LENGTH_ERROR, REPAIR
 
 TOPIC = "ai/hermes-agent"
-LENGTH_ERROR = "output cut off (finish_reason=length); raise [enrich] max_output_tokens"
-REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."
 TEMPLATE = load_page_template(DEFAULT_PAGE_TEMPLATE)
 RESERVED = template_headings(TEMPLATE)
 

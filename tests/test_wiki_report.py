@@ -13,26 +13,13 @@ from spine.wiki.topics import (
     parse_topics,
     render_mapping,
 )
-from tests.wiki_helpers import record
+from tests.wiki_helpers import record, section
 
 TODAY = "2026-06-01"
 # ai/y and garden/y are listed, so a label web/y fits two topics by its path and stays its own.
 # ai/dns is listed as an alias of homelab/dns: the user's own choice, not mapped by path.
 TOPICS = parse_topics('[topics."ai/y"]\n[topics."garden/y"]\n'
                       '[topics."homelab/dns"]\naliases = ["ai/dns"]\n')
-
-
-def section(text: str, name: str) -> list[str]:
-    """The lines of the review section `## name (...)`, without its heading and blank lines."""
-    lines = text.split("\n")
-    start = next(i for i, line in enumerate(lines) if line.startswith(f"## {name} ("))
-    body = []
-    for line in lines[start + 1:]:
-        if line.startswith("## "):
-            break
-        if line:
-            body.append(line)
-    return body
 
 
 def status(topic: str, title: str = "", description: str = "", *, own: bool = False,

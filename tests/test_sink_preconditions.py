@@ -2,16 +2,16 @@
 from spine.enrich.schema import ENRICH_VERSION
 from spine.enrich.store import EnrichStore
 from spine.log import EventLog
-from spine.schema import RawEvent, finalize
 from spine.sink.preconditions import EnrichmentCurrent
 from tests.enrich_helpers import put_enrichment
+from tests.helpers import make_event
 
 TS = "2026-01-01T00:00:00+00:00"
 
 
 def _turn(content, prev_id=None):
-    return finalize(RawEvent(source="s", document_id="s:x", role="user", content=content, ts=TS,
-                             ts_source="original", meta={"title": "T"}), prev_id, TS)
+    return make_event("s:x", content, prev_id, ts=TS, meta={"title": "T"}, source="s",
+                      ingested_at=TS)
 
 
 def test_enrichment_current_follows_fingerprint_and_version(tmp_path):

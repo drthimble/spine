@@ -17,6 +17,7 @@ from spine.wiki.report import render_index
 from spine.wiki.state import read_state
 from spine.wiki.synth import PageWriter, Splitter
 from spine.wiki.topics import Rules
+from tests.helpers import LENGTH_ERROR
 
 TODAY = "2026-03-01"
 LATER = "2026-03-05"
@@ -768,8 +769,7 @@ def test_page_cut_off_without_a_split_stays_a_failure(tmp_path):
     report, _ = run(tmp_path, bot, page_rules=SPLIT, today=LATER)
     assert [(kind, topic) for kind, topic, _ in bot.did()] == [
         ("page", "ai/big"), ("split", "ai/big")]
-    assert report.failures == [("ai/big", "output cut off (finish_reason=length); raise "
-                                          "[enrich] max_output_tokens")]
+    assert report.failures == [("ai/big", LENGTH_ERROR)]
     assert page(tmp_path, "ai/big") == written
     saved = data(tmp_path, "ai/big")
     # Checked at the chats that flow into the page, not at the sources folded so far.

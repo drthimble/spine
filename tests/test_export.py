@@ -6,17 +6,12 @@ from pathlib import Path
 from spine.export import export_jsonl
 from spine.ingest import ingest_path
 from spine.log import EventLog
-from spine.schema import RawEvent, finalize
 from tests.enrich_helpers import put_enrichment
+from tests.helpers import make_event
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
 DEL_AT = "2026-11-11T00:00:00+00:00"
-
-
-def _ev(doc, content, prev=None):
-    return finalize(RawEvent("perplexity", doc, "user", content, None, "ingest", {}),
-                    prev_id=prev, ingested_at="2026-11-11T00:00:00+00:00")
 
 
 def test_export_writes_all_events_ordered_by_offset(tmp_path):
@@ -46,7 +41,7 @@ def test_export_without_deletions_writes_v1_compatible_lines(tmp_path):
 
 def test_export_writes_delete_records_before_events(tmp_path):
     log = EventLog(tmp_path / "db")
-    log.append([_ev("perplexity:a", "x"), _ev("perplexity:b", "y")])
+    log.append([make_event("perplexity:a", "x"), make_event("perplexity:b", "y")])
     log.mark_deleted("perplexity:b", ["perplexity:b", "perplexity:b#1"], DEL_AT)
     log.purge_document("perplexity:b")
     out = tmp_path / "out.jsonl"

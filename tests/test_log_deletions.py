@@ -6,7 +6,7 @@ import pytest
 
 from spine.ingest import ingest_path
 from spine.log import DeletedDocument, EventLog
-from spine.schema import RawEvent, finalize
+from tests.helpers import make_event
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -15,14 +15,9 @@ ING = "2026-06-06T00:00:00+00:00"
 DEL_AT = "2026-11-11T00:00:00+00:00"
 
 
-def _ev(doc, content, prev=None):
-    return finalize(RawEvent("perplexity", doc, "user", content, None, "ingest", {}),
-                    prev_id=prev, ingested_at="2026-11-11T00:00:00+00:00")
-
-
 def test_purge_removes_only_the_listed_document(tmp_path):
     log = EventLog(tmp_path / "db")
-    log.append([_ev("perplexity:a", "x"), _ev("perplexity:b", "y")])
+    log.append([make_event("perplexity:a", "x"), make_event("perplexity:b", "y")])
     log.mark_deleted("perplexity:a", ["perplexity:a"], DEL_AT)
     assert log.purge_document("perplexity:a") == 1
     assert log.events_for_document("perplexity:a") == []
@@ -32,7 +27,7 @@ def test_purge_removes_only_the_listed_document(tmp_path):
 
 def test_purge_unlisted_document_raises(tmp_path):
     log = EventLog(tmp_path / "db")
-    log.append([_ev("perplexity:a", "x")])
+    log.append([make_event("perplexity:a", "x")])
     with pytest.raises(sqlite3.IntegrityError):
         log.purge_document("perplexity:a")
     assert len(log.events_for_document("perplexity:a")) == 1
@@ -48,10 +43,10 @@ def test_purge_unlisted_document_raises(tmp_path):
 def test_append_skips_events_of_deleted_document(tmp_path):
     log = EventLog(tmp_path / "db")
     log.mark_deleted("perplexity:a", ["perplexity:a"], DEL_AT)
-    assert log.append([_ev("perplexity:a", "x")]) == 0
+    assert log.append([make_event("perplexity:a", "x")]) == 0
     assert log.events_for_document("perplexity:a") == []
     # Events of other chats in the same batch still land.
-    assert log.append([_ev("perplexity:a", "z"), _ev("perplexity:b", "y")]) == 1
+    assert log.append([make_event("perplexity:a", "z"), make_event("perplexity:b", "y")]) == 1
     assert log.document_ids() == ["perplexity:b"]
     log.close()
 
@@ -87,11 +82,11 @@ def test_deleted_documents_sorted_by_deleted_at_then_document_id(tmp_path):
 
 def test_offsets_not_reused_after_purge(tmp_path):
     log = EventLog(tmp_path / "db")
-    log.append([_ev("perplexity:a", "x"), _ev("perplexity:b", "y")])
+    log.append([make_event("perplexity:a", "x"), make_event("perplexity:b", "y")])
     old_max = log.stats()["max_offset"]
     log.mark_deleted("perplexity:b", ["perplexity:b"], DEL_AT)
     log.purge_document("perplexity:b")
-    log.append([_ev("perplexity:c", "z")])
+    log.append([make_event("perplexity:c", "z")])
     (c_offset,) = [r[0] for r in log._con.execute(
         "SELECT offset FROM events WHERE document_id = 'perplexity:c'")]
     assert c_offset > old_max

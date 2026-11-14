@@ -3,7 +3,6 @@ straight to the branch (direct_write) or as a pull request from spine/<name> (pr
 fallback to a pull request when the forge refuses the push on a protected branch. A local bare
 repo is the forge's git side (`origin`), a fake forge its API, and a second clone its web
 editor."""
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -18,14 +17,12 @@ from spine.wiki.pagefile import page_path, validate_page
 from spine.wiki.publish import Publisher
 from spine.wiki.remote import Pushed
 from spine.wiki.repo import WikiRepoError
-from tests import test_wiki_remote
-from tests.test_sink_wiki import BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, _Wiki
-from tests.test_wiki_remote import _Server, _unauthorized
-from tests.test_wiki_report import section
-from tests.wiki_helpers import (FakeForge, commits, committed_files, git, init_repo,
-                                page_reply)
+from tests.helpers import needs_git
+from tests.wiki_helpers import (BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, FakeForge, Server,
+                                Wiki, commits, committed_files, git, init_repo, page_reply,
+                                section, unauthorized)
 
-pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
+pytestmark = needs_git
 
 TOKEN = "s3cret-T0ken"
 SOURCE = "token_env SPINE_WIKI_TOKEN"
@@ -34,12 +31,10 @@ UNFINISHED = "spine: changes from an unfinished run"
 # The keys publish adds to the details of finish.
 PUBLISH_KEYS = {"pushed", "pull_request", "fallback", "updated", "push_retries",
                 "publish_error"}
-# git talks to a loopback server without proxies or the user's configuration (a fixture).
-loopback = test_wiki_remote.loopback
 
 
-class _Forged(_Wiki):
-    """A _Wiki on main whose origin is a bare repo (empty at first, its default branch main) at
+class _Forged(Wiki):
+    """A Wiki on main whose origin is a bare repo (empty at first, its default branch main) at
     `o/wiki.git`, the repository of the fake forge `forge` (o/wiki), with the token TOKEN from
     SOURCE. `web` is another clone of origin and stands in for the forge's web editor."""
 
@@ -1102,7 +1097,7 @@ def test_auth_failures_name_the_token_source(wiki, monkeypatch):
 @pytest.mark.usefixtures("loopback")
 def test_a_refused_token_names_its_source(wiki):
     """git's own message for a forge that answers 401 (git may not prompt for a login)."""
-    forge = _Server(_unauthorized)
+    forge = Server(unauthorized)
     git(wiki.repo, "remote", "set-url", "origin", f"http://127.0.0.1:{forge.port}/o/wiki.git")
     try:
         with pytest.raises(WikiRepoError) as exc:

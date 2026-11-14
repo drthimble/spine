@@ -7,16 +7,14 @@ from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.sink.hindsight import HindsightSink
 from spine.sink.render import author_context, render_branch
-from spine.schema import RawEvent, finalize
+from tests.helpers import make_event
 
 ING = "2026-06-06T00:00:00+00:00"
 
 
 def _ev(content, prev_id, role):
-    return finalize(RawEvent(source="perplexity", document_id="perplexity:abc", role=role,
-                             content=content, ts=None, ts_source="ingest",
-                             meta={"title": "My Chat"}),
-                    prev_id=prev_id, ingested_at=ING)
+    return make_event("perplexity:abc", content, prev_id, role=role, meta={"title": "My Chat"},
+                      ingested_at=ING)
 
 
 def test_render_produces_role_labeled_transcript():

@@ -16,6 +16,7 @@ from spine.sink.wiki import HomeWikiCurrent
 from spine.schema import compute_document_id
 from spine.schema import finalize, RawEvent
 from tests.enrich_helpers import put_enrichment
+from tests.helpers import capture_posts
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
@@ -723,30 +724,13 @@ def test_render_chat_hook_gives_one_item_per_chat(tmp_path):
     log.close()
 
 
-class _Resp:
-    status = 200
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
 def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypatch):
     """The render hook must leave the Hindsight path as it was: a sink without render gets
     render_branch's SinkDocument, and HindsightSink posts that transcript as one item."""
-    import json
     from spine.sink import hindsight
     from spine.branches import enumerate_branches
     from spine.sink.render import render_branch
-    posted = []
-
-    def fake_urlopen(req, timeout):
-        posted.append(json.loads(req.data))
-        return _Resp()
-
-    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    posted = capture_posts(monkeypatch, hindsight)
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
@@ -756,7 +740,7 @@ def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypat
                provider="hindsight", areas_of=EnrichStore(db).areas).sync()
     (branch,) = enumerate_branches(log.events_for_document(doc_id))
     doc = render_branch(branch, tags=("ai",))
-    assert posted == [{"async": False, "items": [
+    assert [call["body"] for call in posted] == [{"async": False, "items": [
         {"content": doc.content, "document_id": doc.document_id,
          "context": doc.context, "timestamp": doc.timestamp, "tags": ["ai"]}]}]
     log.close()
@@ -765,17 +749,10 @@ def test_hindsight_sink_still_posts_render_branch_transcript(tmp_path, monkeypat
 def test_runner_posts_the_author_context_to_hindsight(tmp_path, monkeypatch):
     """with_author: the runner renders through HindsightSink.render, so the posted item names the
     author in its context; content, id, timestamp and tags stay render_branch's."""
-    import json
     from spine.sink import hindsight
     from spine.branches import enumerate_branches
     from spine.sink.render import author_context, render_branch
-    posted = []
-
-    def fake_urlopen(req, timeout):
-        posted.append(json.loads(req.data))
-        return _Resp()
-
-    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    posted = capture_posts(monkeypatch, hindsight)
     db = tmp_path / "t.db"
     log = EventLog(db)
     ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
@@ -787,7 +764,7 @@ def test_runner_posts_the_author_context_to_hindsight(tmp_path, monkeypatch):
     (branch,) = enumerate_branches(log.events_for_document(doc_id))
     doc = render_branch(branch, tags=("ai",))
     assert doc.context                                  # the chat's title
-    assert posted == [{"async": False, "items": [
+    assert [call["body"] for call in posted] == [{"async": False, "items": [
         {"content": doc.content, "document_id": doc.document_id,
          "context": author_context("Ada Example", doc.context), "timestamp": doc.timestamp,
          "tags": ["ai"]}]}]

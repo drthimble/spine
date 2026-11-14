@@ -3,7 +3,6 @@ the labels of the enrichment and the wiki's own author; a chat waits while the h
 file of it for its current state (HomeWikiCurrent). `with_author` gives the home wiki the author
 line too. At the end of every run another wiki makes its copies equal to the home wiki's files of
 the same state (_sync_from_home), with its own `topics` line and author."""
-import shutil
 from pathlib import Path
 
 import pytest
@@ -22,10 +21,11 @@ from spine.sink.wiki import HomeWikiCurrent, WikiSink
 from spine.wiki.chatfile import chat_paths, read_front_matter, rewrite_topics, set_author
 from spine.wiki.pagefile import data_path, page_path, parse_page_data, ref_of
 from tests.enrich_helpers import put_enrichment
-from tests.test_sink_wiki import LORA, PROMOTE, user_messages
-from tests.wiki_helpers import commits, committed_files, git, init_repo, page_reply
+from tests.helpers import needs_git
+from tests.wiki_helpers import (LORA, PROMOTE, commits, committed_files, git, init_repo,
+                                page_reply, user_messages)
 
-pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
+pytestmark = needs_git
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"

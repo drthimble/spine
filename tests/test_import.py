@@ -8,18 +8,14 @@ import pytest
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import ingest_path
 from spine.log import EventLog
-from spine.schema import NormalizationError, RawEvent, finalize
+from spine.schema import NormalizationError
+from tests.helpers import make_event
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
 FORK = "Wie kann ich aus Perplexity meine Chats exportiere-3.md"
 ING = "2026-06-06T00:00:00+00:00"
 DEL_AT = "2026-11-11T00:00:00+00:00"
-
-
-def _ev(doc, content, prev=None):
-    return finalize(RawEvent("perplexity", doc, "user", content, None, "ingest", {}),
-                    prev_id=prev, ingested_at="2026-11-11T00:00:00+00:00")
 
 
 def _event_line(ev, offset, **changes):
@@ -73,7 +69,7 @@ def test_export_import_roundtrip_preserves_lineage(tmp_path):
 
 def test_v2_roundtrip_carries_delete_list(tmp_path):
     src = EventLog(tmp_path / "src.db")
-    src.append([_ev("perplexity:a", "x"), _ev("perplexity:b", "y")])
+    src.append([make_event("perplexity:a", "x"), make_event("perplexity:b", "y")])
     src.mark_deleted("perplexity:b", ["perplexity:b"], DEL_AT)
     src.purge_document("perplexity:b")
     assert export_jsonl(src, tmp_path / "d.jsonl") == (1, 1)
@@ -99,7 +95,7 @@ def test_import_rejects_unknown_kind(tmp_path):
 
 
 def test_import_skips_events_of_a_listed_chat(tmp_path):
-    a, b = _ev("perplexity:a", "x"), _ev("perplexity:b", "y")
+    a, b = make_event("perplexity:a", "x"), make_event("perplexity:b", "y")
     dump = tmp_path / "d.jsonl"
     dump.write_text("\n".join([_deleted_line("perplexity:b", ["perplexity:b"]),
                                _event_line(a, 1), _event_line(b, 2)]) + "\n",
@@ -128,7 +124,7 @@ def test_import_rejects_malformed_delete_record(tmp_path, record):
 
 
 def test_import_rejects_an_edited_event(tmp_path):
-    dump = _dump(tmp_path, _event_line(_ev("perplexity:a", "x"), 1, content="edited"))
+    dump = _dump(tmp_path, _event_line(make_event("perplexity:a", "x"), 1, content="edited"))
     assert re.match(r"^line 1: id mismatch on restore: ", _import_error(tmp_path, dump))
 
 
@@ -138,14 +134,14 @@ def test_import_rejects_a_line_that_is_not_an_object(tmp_path, line):
 
 
 def test_import_names_a_missing_key(tmp_path):
-    row = json.loads(_event_line(_ev("perplexity:a", "x"), 1))
+    row = json.loads(_event_line(make_event("perplexity:a", "x"), 1))
     del row["content"]
     dump = _dump(tmp_path, json.dumps(row))
     assert _import_error(tmp_path, dump) == "line 1: missing key 'content'"
 
 
 def test_import_rejects_a_field_of_the_wrong_type(tmp_path):
-    dump = _dump(tmp_path, _event_line(_ev("perplexity:a", "x"), 1, content=5))
+    dump = _dump(tmp_path, _event_line(make_event("perplexity:a", "x"), 1, content=5))
     assert (_import_error(tmp_path, dump)
             == "line 1: TypeError: normalize() argument 2 must be str, not int")
 
@@ -156,13 +152,13 @@ def test_import_rejects_a_field_of_the_wrong_type(tmp_path):
 ])
 def test_import_checks_the_fields_outside_the_id(tmp_path, change, message):
     # Neither field is part of the id, so the id check alone would let the line through.
-    dump = _dump(tmp_path, _event_line(_ev("perplexity:a", "x"), 1, **change))
+    dump = _dump(tmp_path, _event_line(make_event("perplexity:a", "x"), 1, **change))
     assert _import_error(tmp_path, dump) == message
 
 
 def test_import_of_a_file_that_is_not_utf8(tmp_path):
     dump = tmp_path / "d.jsonl"
-    dump.write_bytes((_event_line(_ev("perplexity:a", "x"), 1) + "\n").encode("utf-8")
+    dump.write_bytes((_event_line(make_event("perplexity:a", "x"), 1) + "\n").encode("utf-8")
                      + b"\xc4\n")
     assert re.match(r"^line 2: UnicodeDecodeError: ", _import_error(tmp_path, dump))
 

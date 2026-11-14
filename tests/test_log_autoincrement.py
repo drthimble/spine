@@ -1,11 +1,10 @@
 # tests/test_log_autoincrement.py
+from functools import partial
+
 from spine.log import EventLog
-from spine.schema import RawEvent, finalize
+from tests.helpers import make_event
 
-
-def _ev(content):
-    return finalize(RawEvent("perplexity", "perplexity:abc", "user", content, None, "ingest", {}),
-                    prev_id=None, ingested_at="2026-06-05T10:00:00+00:00")
+_ev = partial(make_event, "perplexity:abc", ingested_at="2026-06-05T10:00:00+00:00")
 
 
 def test_offset_is_not_reused_after_top_row_deletion(tmp_path):

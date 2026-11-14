@@ -19,8 +19,9 @@ from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.runlog import RunLog
 from spine.sink.base import FakeSink
+from tests.cli_helpers import WIKI, hindsight_posts
 from tests.enrich_helpers import valid_result
-from tests.helpers import dir_with_a_latin1_file
+from tests.helpers import dir_with_a_latin1_file, needs_git
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -120,30 +121,6 @@ def _n_events(db) -> int:
         return log.stats()["count"]
     finally:
         log.close()
-
-
-class _Ok:
-    status = 200
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
-def _hindsight_posts(monkeypatch) -> list:
-    """Let the real HindsightSink (built by the CLI) post into a stubbed urlopen; returns the
-    list the posted items land in."""
-    from spine.sink import hindsight
-    posted = []
-
-    def fake_urlopen(req, timeout):
-        posted.extend(json.loads(req.data)["items"])
-        return _Ok()
-
-    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
-    return posted
 
 
 def _summary(**counts) -> str:
@@ -482,7 +459,7 @@ def test_run_with_enrich_orders_ingest_enrich_sync_and_hindsight_gets_the_areas(
     db = tmp_path / "t.db"
     cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
                             f'format = "perplexity"\n' + _HINDSIGHT)
-    posted = _hindsight_posts(monkeypatch)
+    posted = hindsight_posts(monkeypatch)
     _client(monkeypatch, [AI, HOMELAB])
 
     assert main(["run", "--enrich", "--config", str(cfg)]) == 0
@@ -549,7 +526,7 @@ def test_run_with_enrich_still_syncs_when_one_chat_fails(tmp_path, monkeypatch, 
     db = tmp_path / "t.db"
     cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
                             f'format = "perplexity"\n' + _HINDSIGHT)
-    posted = _hindsight_posts(monkeypatch)
+    posted = hindsight_posts(monkeypatch)
     _client(monkeypatch, _PerChat({"LoRA": AI, "Perplexity": RuntimeError("HTTP 500")}))
     assert main(["run", "--enrich", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out.splitlines()
@@ -605,17 +582,8 @@ def test_a_prefix_of_a_flag_is_not_read_as_it(capsys):
 
 # --- the wiki's vocabulary -------------------------------------------------------------------
 
-_needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
-
 _KNOWN = "- Known topics (other names for the same topic in parentheses):\n"
 _REUSE = "  Reuse a known topic only if it names what the chat is about"
-
-_WIKI = """
-[[sink]]
-name = "wiki"
-provider = "wiki"
-repo = "wiki"
-"""
 
 _TEAM = """
 [[sink]]
@@ -625,7 +593,7 @@ repo = "team"
 """
 
 # The home wiki `wiki` and a team wiki `team`, each in the repo of its name next to spine.toml.
-_TWO_WIKIS = _WIKI + 'home = true\n' + _TEAM
+_TWO_WIKIS = WIKI + 'home = true\n' + _TEAM
 
 
 def _system_messages(client) -> list[str]:
@@ -641,7 +609,7 @@ def _known(db, document_id: str) -> list[tuple[str, bool]]:
         store.close()
 
 
-@_needs_git
+@needs_git
 def test_enrich_sends_the_wikis_vocabulary(tmp_path, monkeypatch):
     """The CLI reads the vocabulary from the wiki's working copy: the topics of topics.toml with
     their aliases, and every topic with at least the sink's vocabulary_chats chats. The system
@@ -658,7 +626,7 @@ def test_enrich_sends_the_wikis_vocabulary(tmp_path, monkeypatch):
     ingest_path(BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
     log.close()
-    cfg = _config(tmp_path, f'db = "{db}"\n' + _WIKI)
+    cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI)
     client = _client(monkeypatch, [AI])
     assert main(["enrich", "--config", str(cfg)]) == 0
     (system,) = _system_messages(client)
@@ -674,7 +642,7 @@ def test_enrich_sends_the_wikis_vocabulary(tmp_path, monkeypatch):
     assert f"{_KNOWN}- ai/topic-layer (also: ai/topics)\n{_REUSE}" in system
 
     # vocabulary_chats = 1 at the sink: one chat is enough.
-    cfg = _config(tmp_path, f'db = "{db}"\n' + _WIKI + "vocabulary_chats = 1\n")
+    cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI + "vocabulary_chats = 1\n")
     client = _client(monkeypatch, [AI])
     assert main(["enrich", "--all", "--config", str(cfg)]) == 0
     (system,) = _system_messages(client)
@@ -682,7 +650,7 @@ def test_enrich_sends_the_wikis_vocabulary(tmp_path, monkeypatch):
     assert _known(db, doc) == [("ai/topic-layer", True), ("ai/hindsight", True)]
 
 
-@_needs_git
+@needs_git
 def test_enrich_gets_the_vocabulary_of_every_wiki(tmp_path, monkeypatch):
     """With several wikis the enrichment reuses the topics of every one: their vocabularies are
     merged, every topic once with the aliases of all of them. A topic only the team wiki has
@@ -708,7 +676,7 @@ def test_enrich_gets_the_vocabulary_of_every_wiki(tmp_path, monkeypatch):
     assert _known(db, doc) == [("ai/topic-layer", True), ("ai/hindsight", True)]
 
 
-@_needs_git
+@needs_git
 @pytest.mark.parametrize("broken", ["missing repo", "invalid topics"])
 def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkeypatch, capsys,
                                                                  broken):
@@ -780,7 +748,7 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
     assert _last_run(db).details["warnings"] == [warning("ingest")]
 
 
-@_needs_git
+@needs_git
 def test_an_unreadable_home_wiki_still_stops_before_anything(tmp_path, monkeypatch, capsys):
     """The home wiki's vocabulary is a must: when it cannot be read (a missing repo, an invalid
     topics.toml), `spine enrich` and `--enrich` stop with rc 2 and name it, though the side wiki
@@ -792,7 +760,7 @@ def test_an_unreadable_home_wiki_still_stops_before_anything(tmp_path, monkeypat
     shutil.copy(BASE, knowledge)
     db = tmp_path / "t.db"
     head = f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\nformat = "perplexity"\n'
-    side_first = _TEAM + _WIKI + "home = true\n"
+    side_first = _TEAM + WIKI + "home = true\n"
     client = _client(monkeypatch, [AI] * 9)
     topics = tmp_path / "wiki" / "_meta" / "topics.toml"
     cases = [
@@ -829,7 +797,7 @@ def test_enrich_without_wiki_says_none_yet(tmp_path, monkeypatch):
                                                     ("ai/hindsight", False)]
 
 
-@_needs_git
+@needs_git
 def test_enrich_with_broken_topics_toml_is_rc2_before_any_call(tmp_path, monkeypatch, capsys):
     """Review Focus 3: a broken topics.toml (invalid TOML, an alias at two topics, an unknown
     key) stops `spine enrich` and `--enrich` with the file and the reason, rc 2, before anything
@@ -843,7 +811,7 @@ def test_enrich_with_broken_topics_toml_is_rc2_before_any_call(tmp_path, monkeyp
     (repo / "_meta").mkdir()
     topics = repo / "_meta" / "topics.toml"
     cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
-                            f'format = "perplexity"\n' + _WIKI)
+                            f'format = "perplexity"\n' + WIKI)
     client = _client(monkeypatch, [AI] * 9)
     invalid = f"sink 'wiki': the wiki's topics are invalid: {topics}: "
     for content, reason in [
@@ -878,7 +846,7 @@ def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
     error of spine.toml."""
     db, _, _, _ = _ssot(tmp_path)
     client = _client(monkeypatch, [AI] * 4)
-    cfg = _config(tmp_path, f'db = "{db}"\n' + _WIKI)
+    cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI)
     error = (f"sink 'wiki': wiki repo {tmp_path / 'wiki'} does not exist "
              f"(git init or clone it first)")
     for argv in (["enrich"], ["run", "--enrich"]):
@@ -886,7 +854,7 @@ def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
         assert capsys.readouterr().out.splitlines() == [f"{argv[0]}: {error}"]
         assert _last_run(db).details == {"error": f"{argv[0]}: {error}"}
 
-    cfg = _config(tmp_path, f'db = "{db}"\n' + _WIKI.replace('repo = "wiki"\n', ""))
+    cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI.replace('repo = "wiki"\n', ""))
     for argv in (["enrich"], ["run", "--enrich"]):
         assert main([*argv, "--config", str(cfg)]) == 2
         assert capsys.readouterr().out.splitlines() == [
@@ -894,7 +862,7 @@ def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
     assert client.calls == [] and _stored(db) == {}
 
 
-@_needs_git
+@needs_git
 def test_enrich_with_a_bad_chat_date_in_the_wiki_runs(tmp_path, monkeypatch, capsys):
     """A chat file whose chat_date was broken by hand is unreadable: it does not count for the
     vocabulary, and `spine enrich` runs instead of ending in a traceback (with three chats the
@@ -909,7 +877,7 @@ def test_enrich_with_a_bad_chat_date_in_the_wiki_runs(tmp_path, monkeypatch, cap
             f'---\nchat_id: "perplexity:{name[11:19]}"\nchat_date: "{chat_date}"\n'
             f'content_fingerprint: "fp"\ntopics: ["ai/hindsight"]\n---\n', encoding="utf-8")
     db, _, base, lora = _ssot(tmp_path)
-    cfg = _config(tmp_path, f'db = "{db}"\n' + _WIKI)
+    cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI)
     client = _client(monkeypatch, [AI, AI])
     assert main(["enrich", "--config", str(cfg)]) == 0
     systems = _system_messages(client)

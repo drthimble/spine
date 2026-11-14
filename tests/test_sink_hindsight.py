@@ -13,46 +13,16 @@ from spine.sink import SINK_BUILDERS, ResolvedSink, hindsight
 from spine.sink.base import SinkDocument
 from spine.sink.hindsight import HindsightSink
 from spine.sink.render import author_context, render_branch
+from tests.helpers import FakeResponse, capture_posts
 
 ING = "2026-06-06T00:00:00+00:00"
-
-
-class _Resp:
-    def __init__(self, status=200):
-        self.status = status
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
-class _JsonResp(_Resp):
-    def __init__(self, payload):
-        super().__init__(200)
-        self._body = json.dumps(payload).encode("utf-8")
-
-    def read(self, *args):
-        return self._body
 
 
 # --- upsert and the registered builder ---
 
 @pytest.fixture
 def posted(monkeypatch):
-    """Stub urlopen in the hindsight module; record (url, headers, body, timeout) per request."""
-    calls = []
-
-    def fake_urlopen(req, timeout):
-        calls.append({"url": req.full_url, "method": req.get_method(),
-                      "auth": req.get_header("Authorization"),
-                      "ctype": req.get_header("Content-type"),
-                      "body": json.loads(req.data), "timeout": timeout})
-        return _Resp(200)
-
-    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
-    return calls
+    return capture_posts(monkeypatch, hindsight)
 
 
 def test_upsert_posts_one_item_to_the_banks_memories_with_bearer(posted):
@@ -109,8 +79,8 @@ def _no_open_operations(fake_urlopen):
     """Wrap a DELETE double: GET .../operations answers with an empty queue (nothing extracting)."""
     def wrapped(req, timeout):
         if req.get_method() == "GET" and "/operations?" in req.full_url:
-            return _JsonResp({"bank_id": "kb", "total": 0, "limit": 100, "offset": 0,
-                              "operations": []})
+            return FakeResponse(body=json.dumps({"bank_id": "kb", "total": 0, "limit": 100,
+                                                 "offset": 0, "operations": []}).encode("utf-8"))
         return fake_urlopen(req, timeout)
     return wrapped
 
@@ -122,7 +92,7 @@ def test_hindsight_delete_encodes_ids_and_tolerates_404(monkeypatch):
         seen.append((req.get_method(), req.full_url))
         if req.full_url.endswith("%23" + "0" * 16):
             raise urllib.error.HTTPError(req.full_url, 404, "nf", {}, None)
-        return _Resp(200)
+        return FakeResponse()
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", _no_open_operations(fake_urlopen))
     HindsightSink("http://h:1", "kb").delete(["perplexity:abc", "perplexity:abc#" + "0" * 16])
@@ -161,7 +131,7 @@ def test_hindsight_delete_sends_the_api_key(monkeypatch):
 
     def fake_urlopen(req, timeout):
         headers.append((req.get_method(), req.get_header("Authorization")))
-        return _Resp(204)
+        return FakeResponse(204)
 
     def recording(req, timeout):
         if req.get_method() == "GET":
@@ -201,11 +171,11 @@ def _fake_hindsight(open_ops_by_status, *, page_size=None, total=None, seen=None
             ops = open_ops_by_status.get(q["status"][0], [])
             limit = page_size or int(q["limit"][0])
             offset = int(q.get("offset", ["0"])[0])
-            return _JsonResp({"bank_id": "kb", "total": len(ops) if total is None else total,
-                              "limit": limit, "offset": offset,
-                              "operations": ops[offset:offset + limit]})
+            return FakeResponse(body=json.dumps({
+                "bank_id": "kb", "total": len(ops) if total is None else total, "limit": limit,
+                "offset": offset, "operations": ops[offset:offset + limit]}).encode("utf-8"))
         assert req.get_method() == "DELETE", req.full_url
-        return _Resp(200)
+        return FakeResponse()
 
     return fake_urlopen, seen
 
@@ -290,9 +260,7 @@ def test_hindsight_delete_fails_loud_on_an_unexpected_operations_response(monkey
 
     def fake_urlopen(req, timeout):
         seen.append(req.get_method())
-        resp = _JsonResp(None)
-        resp._body = body
-        return resp
+        return FakeResponse(body=body)
 
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
     with pytest.raises(RuntimeError, match=r"cannot list open operations: unexpected response"):

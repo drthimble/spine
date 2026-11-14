@@ -8,11 +8,11 @@ from spine.delete import DeleteReport, delete_document
 from spine.enrich.store import EnrichStore
 from spine.ingest import ingest_path
 from spine.log import DocumentInfo, EventLog
-from spine.schema import RawEvent, finalize
 from spine.sink.base import FakeSink
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
 from tests.enrich_helpers import put_enrichment
+from tests.helpers import make_event
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -167,8 +167,7 @@ def test_delete_forgets_the_chats_enrichment(tmp_path):
 # --- document overview (spine docs) ---------------------------------------------------------
 
 def _ev(doc, content, ts, prev=None, meta=None, source="perplexity"):
-    return finalize(RawEvent(source, doc, "user", content, ts, "original", meta or {}),
-                    prev_id=prev, ingested_at=ING)
+    return make_event(doc, content, prev, ts=ts, meta=meta, source=source, ingested_at=ING)
 
 
 def _overview_log(tmp_path):

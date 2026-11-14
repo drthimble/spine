@@ -1,5 +1,4 @@
 import io
-import json
 import urllib.error
 from pathlib import Path
 
@@ -9,10 +8,10 @@ from spine.branches import Branch
 from spine.config import SinkConfig
 from spine.ingest import ingest_path
 from spine.log import EventLog
-from spine.schema import RawEvent, finalize
 from spine.sink import SINK_BUILDERS, ResolvedSink, radar
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
+from tests.helpers import FakeResponse, capture_posts, make_event
 
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
 FIX_CLAUDE_CHAT = Path(__file__).parent / "fixtures" / "claude_chat"
@@ -20,36 +19,13 @@ ING = "2026-06-06T00:00:00+00:00"
 
 
 def _ev(content, prev_id, role, ts="2026-01-01T10:00:00+00:00", meta=None):
-    return finalize(RawEvent(source="claude-code", document_id="claude-code:abc", role=role,
-                             content=content, ts=ts, ts_source="original",
-                             meta={"title": "T", **(meta or {})}),
-                    prev_id=prev_id, ingested_at=ING)
-
-
-class _Resp:
-    status = 200
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
+    return make_event("claude-code:abc", content, prev_id, role=role, ts=ts,
+                      meta={"title": "T", **(meta or {})}, source="claude-code", ingested_at=ING)
 
 
 @pytest.fixture
 def posted(monkeypatch):
-    """Stub urlopen in the radar module; record (url, headers, body, timeout) per request."""
-    calls = []
-
-    def fake_urlopen(req, timeout):
-        calls.append({"url": req.full_url, "method": req.get_method(),
-                      "auth": req.get_header("Authorization"),
-                      "ctype": req.get_header("Content-type"),
-                      "body": json.loads(req.data), "timeout": timeout})
-        return _Resp()
-
-    monkeypatch.setattr(radar.urllib.request, "urlopen", fake_urlopen)
-    return calls
+    return capture_posts(monkeypatch, radar)
 
 
 def test_render_keeps_only_user_turns_in_branch_order():
@@ -163,7 +139,7 @@ def test_refused_delivery_is_retried_next_sync(tmp_path, monkeypatch):
 
     delivered = []
     monkeypatch.setattr(radar.urllib.request, "urlopen",
-                        lambda req, timeout: delivered.append(req) or _Resp())
+                        lambda req, timeout: delivered.append(req) or FakeResponse())
     s2 = SinkRunner(log, cur, sink, provider="radar").sync()
     assert s2.n_new_events == 0 and s2.n_failed == 0 and len(delivered) == 1
     assert cur.pending_get("radar", "radar") == set()

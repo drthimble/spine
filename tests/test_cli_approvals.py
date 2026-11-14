@@ -1,8 +1,5 @@
 # tests/test_cli_approvals.py
-import shutil
 from pathlib import Path
-
-import pytest
 
 from spine import wiring
 from spine.approvals import ApprovalGate, ApprovalStore
@@ -12,7 +9,9 @@ from spine.log import EventLog, document_title
 from spine.runlog import RunLog
 from spine.sink.base import FakeSink
 from spine.sink.cursor import CursorStore
+from tests.cli_helpers import chat_files, enrich_now, text
 from tests.enrich_helpers import put_enrichment
+from tests.helpers import needs_git
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -99,16 +98,6 @@ def _enrich(tmp_path, areas="ai\nmedical\ngarden\n"):
     spine.toml and holds `areas`."""
     (tmp_path / "areas.txt").write_text(areas, encoding="utf-8")
     return '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n'
-
-
-def _enrich_now(db, areas, *document_ids):
-    """Store a current enrichment with `areas` for each chat, as `spine enrich` would."""
-    log = EventLog(db)
-    try:
-        for document_id in document_ids:
-            put_enrichment(db, log, document_id, areas=areas)
-    finally:
-        log.close()
 
 
 class _UsesAreasSink(FakeSink):
@@ -247,7 +236,7 @@ def test_approvals_show_prints_every_branch_and_other_items_as_json(tmp_path, mo
     assert [l for l in out if l.startswith("tags: ")] == [
         "tags: (waiting for the enrichment)"] * 2                   # not enriched yet
 
-    _enrich_now(db, ("medical", "ai"), base_doc, lora_doc)
+    enrich_now(db, ("medical", "ai"), base_doc, lora_doc)
     capsys.readouterr()
     assert main(["approvals", "--sink", "team", "--show", base_doc, "--config", str(cfg)]) == 0
     out = capsys.readouterr().out.splitlines()
@@ -288,13 +277,13 @@ def test_approvals_show_says_when_the_enrichment_is_pending(tmp_path, monkeypatc
     assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == ["0 open for team"]   # waiting: not listed
 
-    _enrich_now(db, ("ai",), base_doc)
+    enrich_now(db, ("ai",), base_doc)
     assert tags_lines() == ["tags: ai"]
     log = EventLog(db)
     ingest_path(GROW, source="perplexity", log=log, now=ING)    # the stored areas are stale now
     log.close()
     assert tags_lines() == ["tags: (waiting for the enrichment)"]
-    _enrich_now(db, (), base_doc)                                # current, but without areas
+    enrich_now(db, (), base_doc)                                 # current, but without areas
     assert tags_lines() == ["tags: (none)"]
 
 
@@ -312,7 +301,7 @@ def test_approve_with_one_unknown_id_writes_nothing(tmp_path, monkeypatch, capsy
 def test_approve_excluded_chat_is_an_error(tmp_path, monkeypatch, capsys):
     team_extra = 'tags = ["garden"]\n' + _enrich(tmp_path)
     db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch, team_extra=team_extra)
-    _enrich_now(db, ("medical",), base_doc, lora_doc)            # current, and not garden
+    enrich_now(db, ("medical",), base_doc, lora_doc)             # current, and not garden
     capsys.readouterr()
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
@@ -326,7 +315,7 @@ def test_approve_says_which_chats_wait_for_their_enrichment(tmp_path, monkeypatc
     yet: its line says so, and the count covers only the others."""
     team_extra = 'tags = ["medical"]\n' + _enrich(tmp_path)
     db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch, team_extra=team_extra)
-    _enrich_now(db, ("medical",), base_doc, lora_doc)
+    enrich_now(db, ("medical",), base_doc, lora_doc)
     log = EventLog(db)
     ingest_path(GROW, source="perplexity", log=log, now=ING)    # base_doc's enrichment is stale
     log.close()
@@ -341,7 +330,7 @@ def test_approve_says_which_chats_wait_for_their_enrichment(tmp_path, monkeypatc
 
     assert main(["sync", "--config", str(cfg)]) == 0
     assert set(sinks["team"].docs) == {lora_doc}               # base_doc waits for its enrichment
-    _enrich_now(db, ("medical",), base_doc)                    # `spine enrich`
+    enrich_now(db, ("medical",), base_doc)                     # `spine enrich`
     assert main(["sync", "--config", str(cfg)]) == 0
     assert set(sinks["team"].docs) == {base_doc, lora_doc}
 
@@ -457,7 +446,6 @@ def test_a_misspelled_approval_key_stops_every_command_with_rc2(tmp_path, monkey
 
 # --- another wiki, copying from the home wiki (spec §5.5.5) ------------------------------------
 
-_needs_git = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
 _AUTHOR = "Ada Example"
 _WIKIS = """
 [[sink]]
@@ -504,23 +492,13 @@ def _wikis(tmp_path, monkeypatch):
     return db, cfg, own, team, base_doc, lora_doc, clients
 
 
-def _chat_files(repo) -> dict:
-    """The readable chat files of the wiki `repo`: chat id -> path."""
-    from spine.wiki.chatfile import scan_chats
-    return {chat.chat_id: repo / chat.path for chat in scan_chats(repo)[0]}
-
-
-def _text(path) -> str:
-    return path.read_bytes().decode("utf-8")
-
-
 def _show(cfg, doc, capsys) -> str:
     capsys.readouterr()
     assert main(["approvals", "--sink", "team", "--show", doc, "--config", str(cfg)]) == 0
     return capsys.readouterr().out
 
 
-@_needs_git
+@needs_git
 def test_show_for_a_team_wiki_prints_the_home_file_with_author(tmp_path, monkeypatch, capsys):
     """`spine approvals --show` for another wiki prints the copy it would get: the home wiki's
     chat file, a hand edit included, with the instance's author line; the sync after `spine
@@ -529,20 +507,20 @@ def test_show_for_a_team_wiki_prints_the_home_file_with_author(tmp_path, monkeyp
     from tests.wiki_helpers import commits
     db, cfg, own, team, base_doc, _, clients = _wikis(tmp_path, monkeypatch)
     assert main(["sync", "--config", str(cfg)]) == 0
-    home_file = _chat_files(own)[base_doc]
-    edited = _text(home_file) + "My own note.\n"
+    home_file = chat_files(own)[base_doc]
+    edited = text(home_file) + "My own note.\n"
     home_file.write_bytes(edited.encode("utf-8"))
     before = commits(team)
     shown = _show(cfg, base_doc, capsys)
     assert shown == set_author(edited, _AUTHOR) and f'author: "{_AUTHOR}"' in shown
-    assert commits(team) == before and _chat_files(team) == {}
+    assert commits(team) == before and chat_files(team) == {}
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert main(["sync", "--config", str(cfg)]) == 0
-    assert _text(_chat_files(team)[base_doc]) == shown
+    assert text(chat_files(team)[base_doc]) == shown
     assert all(client.calls == [] for client in clients)
 
 
-@_needs_git
+@needs_git
 def test_show_and_approve_say_what_a_chat_waits_for(tmp_path, monkeypatch, capsys):
     """While the home wiki has no file of a chat's current state, `--show` says
     `(waiting for the home wiki: <reason>)` and `approve` `(waits for the home wiki)`; a chat
@@ -568,18 +546,18 @@ def test_show_and_approve_say_what_a_chat_waits_for(tmp_path, monkeypatch, capsy
     log.close()
     assert _show(cfg, base_doc, capsys) == (
         f"(waiting for the enrichment: {base_doc}: the stored enrichment is not current)\n")
-    _enrich_now(db, ("ai",), base_doc)
+    enrich_now(db, ("ai",), base_doc)
     assert _show(cfg, base_doc, capsys) == (
         f"(waiting for the home wiki: {base_doc}: the home wiki's chat file is of an older "
         f"state of the chat)\n")
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines()[0].endswith("  (waits for the home wiki)")
     assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
-    assert _show(cfg, base_doc, capsys) == set_author(_text(_chat_files(own)[base_doc]), _AUTHOR)
-    assert _chat_files(team) == {} and all(client.calls == [] for client in clients)
+    assert _show(cfg, base_doc, capsys) == set_author(text(chat_files(own)[base_doc]), _AUTHOR)
+    assert chat_files(team) == {} and all(client.calls == [] for client in clients)
 
 
-@_needs_git
+@needs_git
 def test_a_correction_reaches_a_manual_team_wiki_without_approval(tmp_path, monkeypatch,
                                                                   capsys):
     """Review Focus 1 with approval = "manual": a correction in the home wiki of a chat that did
@@ -591,9 +569,9 @@ def test_a_correction_reaches_a_manual_team_wiki_without_approval(tmp_path, monk
     db, cfg, own, team, base_doc, _, clients = _wikis(tmp_path, monkeypatch)
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert main(["sync", "--config", str(cfg)]) == 0
-    home_file, copy = _chat_files(own)[base_doc], _chat_files(team)[base_doc]
-    corrected = _text(home_file).replace(*_CORRECTION)
-    assert corrected != _text(home_file)
+    home_file, copy = chat_files(own)[base_doc], chat_files(team)[base_doc]
+    corrected = text(home_file).replace(*_CORRECTION)
+    assert corrected != text(home_file)
     home_file.write_bytes(corrected.encode("utf-8"))
     git(own, "commit", "-q", "-am", "my correction")
     capsys.readouterr()
@@ -603,7 +581,7 @@ def test_a_correction_reaches_a_manual_team_wiki_without_approval(tmp_path, monk
     (team_finish,) = [line for line in out[out.index("--- sink: team ---"):]
                       if line.startswith("  finish: ")]
     assert " chats_synced=1 " in team_finish and team_finish.endswith(" committed=True")
-    assert _text(copy) == set_author(corrected, _AUTHOR)
+    assert text(copy) == set_author(corrected, _AUTHOR)
     assert _status(db, base_doc) == "approved"
     assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == ["0 open for team"]
@@ -614,7 +592,7 @@ def test_a_correction_reaches_a_manual_team_wiki_without_approval(tmp_path, monk
     assert all(client.calls == [] for client in clients)
 
 
-@_needs_git
+@needs_git
 def test_a_grown_chat_waits_for_a_new_approval_in_the_team_wiki(tmp_path, monkeypatch, capsys):
     """Review Focus 2 end to end: a shared chat grows, the home wiki writes its new state, and
     the team wiki (approval = "manual") keeps the old copy, also through the sync at the end of
@@ -625,8 +603,8 @@ def test_a_grown_chat_waits_for_a_new_approval_in_the_team_wiki(tmp_path, monkey
     db, cfg, own, team, base_doc, _, clients = _wikis(tmp_path, monkeypatch)
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert main(["sync", "--config", str(cfg)]) == 0
-    copy = _chat_files(team)[base_doc]
-    old = _text(copy)
+    copy = chat_files(team)[base_doc]
+    old = text(copy)
     log = EventLog(db)
     ingest_path(GROW, source="perplexity", log=log, now=ING)
     put_enrichment(db, log, base_doc, topics=("ai/topic-layer",))
@@ -639,11 +617,11 @@ def test_a_grown_chat_waits_for_a_new_approval_in_the_team_wiki(tmp_path, monkey
     (team_finish,) = [line for line in out[out.index("--- sink: team ---"):]
                       if line.startswith("  finish: ")]
     assert " chats_synced=0 " in team_finish and team_finish.endswith(" committed=False")
-    home_file = _chat_files(own)[base_doc]
-    assert _text(copy) == old != set_author(_text(home_file), _AUTHOR)
+    home_file = chat_files(own)[base_doc]
+    assert text(copy) == old != set_author(text(home_file), _AUTHOR)
     assert commits(team) == team_commits and _status(db, base_doc) == "changed"
 
-    edited = _text(home_file) + "My own note.\n"
+    edited = text(home_file) + "My own note.\n"
     home_file.write_bytes(edited.encode("utf-8"))
     shown = _show(cfg, base_doc, capsys)
     assert shown == set_author(edited, _AUTHOR)
@@ -653,11 +631,11 @@ def test_a_grown_chat_waits_for_a_new_approval_in_the_team_wiki(tmp_path, monkey
     team_out = capsys.readouterr().out.splitlines()
     team_out = team_out[team_out.index("--- sink: team ---"):]
     assert f"{base_doc} -> 1 items" in "\n".join(team_out)        # LORA still waits
-    assert _text(copy) == shown
+    assert text(copy) == shown
     assert all(client.calls == [] for client in clients)
 
 
-@_needs_git
+@needs_git
 def test_reject_removes_only_the_copy(tmp_path, monkeypatch, capsys):
     """`spine reject --sink team` removes the copy from the team wiki only: the home wiki's file
     stays, and no later sync brings the copy back (the sync at the end of a run creates no
@@ -666,11 +644,11 @@ def test_reject_removes_only_the_copy(tmp_path, monkeypatch, capsys):
     db, cfg, own, team, base_doc, _, clients = _wikis(tmp_path, monkeypatch)
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert main(["sync", "--config", str(cfg)]) == 0
-    home_text = _text(_chat_files(own)[base_doc])
+    home_text = text(chat_files(own)[base_doc])
     capsys.readouterr()
     assert main(["reject", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [f"rejected {base_doc}: removed from team"]
-    assert _chat_files(team) == {} and commits(team)[0] == "spine: delete 1 chat file(s)"
-    assert _text(_chat_files(own)[base_doc]) == home_text
+    assert chat_files(team) == {} and commits(team)[0] == "spine: delete 1 chat file(s)"
+    assert text(chat_files(own)[base_doc]) == home_text
     assert main(["sync", "--replay", "--config", str(cfg)]) == 0
-    assert _chat_files(team) == {} and set(_chat_files(own)) == {base_doc}
+    assert chat_files(team) == {} and set(chat_files(own)) == {base_doc}

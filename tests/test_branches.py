@@ -1,15 +1,13 @@
 # tests/test_branches.py
 from spine.branches import enumerate_branches, label_turn
-from spine.schema import RawEvent, finalize
+from tests.helpers import make_event
 
 ING = "2026-06-06T00:00:00+00:00"
 DOC = "perplexity:abc"
 
 
 def _ev(content, prev_id, role="user"):
-    return finalize(RawEvent(source="perplexity", document_id=DOC, role=role,
-                             content=content, ts=None, ts_source="ingest", meta={"title": "T"}),
-                    prev_id=prev_id, ingested_at=ING)
+    return make_event(DOC, content, prev_id, role=role, meta={"title": "T"}, ingested_at=ING)
 
 
 def _linear(*contents):

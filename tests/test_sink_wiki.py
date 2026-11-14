@@ -1,121 +1,31 @@
 """The wiki sink over a real log: chat files per chat, then the pages, index, year lists, mapping,
 review and schema files and one commit per run; regenerate, relabel and delete (spec §5.5)."""
 import os
-import shutil
-from pathlib import Path
 
 import pytest
 
 from spine.enrich.llm import Completion, FakeChatClient
 from spine.enrich.schema import ENRICH_VERSION
-from spine.enrich.store import EnrichStore
-from spine.ingest import ingest_path
-from spine.log import EventLog
-from spine.sink.cursor import CursorStore
-from spine.sink.preconditions import EnrichmentCurrent
-from spine.sink.runner import SinkRunner
 from spine.sink.wiki import WikiSink
 from spine.wiki.chatfile import read_front_matter, rewrite_topics
-from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, SCHEMA_MD, WIKI_SCHEMA, data_path,
-                                 load_page_template, page_path, parse_page_data, ref_of,
-                                 template_headings, validate_page)
+from spine.wiki.pagefile import SCHEMA_MD, WIKI_SCHEMA, data_path, page_path, validate_page
 from spine.wiki.repo import WikiRepoError
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules
-from tests.enrich_helpers import put_enrichment
-from tests.wiki_helpers import commits, committed_files, git, init_repo, page_reply
+from tests.helpers import needs_git
+from tests.wiki_helpers import (BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, Wiki, commits,
+                                committed_files, git, init_repo, page_reply, user_messages)
 
-pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
+pytestmark = needs_git
 
-FIX = Path(__file__).parent / "fixtures" / "perplexity"
-BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
-GROW = "Wie kann ich aus Perplexity meine Chats exportiere-2.md"
-LORA = "How Creating a LoRA for Image Generating AI Works.md"
-ING = "2026-06-06T00:00:00+00:00"
-TODAY = "2026-11-12"
 # The files every run writes besides the chat files (all fixture chats lie in 2026).
 DERIVED = ("README.md", "SCHEMA.md", "_meta/mapping.toml", "_meta/review.md",
            "chats/2026/README.md", "wiki-schema.toml")
-# One chat on one day promotes its topic: every topic gets a page.
-PROMOTE = Rules(promote_chats=1, promote_days=0)
-HEADINGS = template_headings(load_page_template(DEFAULT_PAGE_TEMPLATE))
-
-
-def user_messages(llm: FakeChatClient) -> list[str]:
-    """The user message of every call the fake LLM got."""
-    return [messages[1]["content"] for messages, _ in llm.calls]
-
-
-class _Wiki:
-    """A log, an enrichment store, a wiki repo and a SinkRunner wired as the CLI wires a sink
-    that requires the enrichment: it waits until the chat's enrichment is current."""
-
-    def __init__(self, tmp_path):
-        self.db = tmp_path / "t.db"
-        self.log = EventLog(self.db)
-        self.store = EnrichStore(self.db)
-        self.repo = init_repo(tmp_path / "wiki")
-        self.today_calls = 0
-        self.cursor = CursorStore(self.db)
-        self.use()
-
-    def use(self, client=None, **kw) -> None:
-        """Build the sink and its runner anew, as the next CLI command does: with the LLM
-        `client` (None: none) and the other WikiSink arguments `kw`."""
-        self.sink = WikiSink(self.repo, enrichment_of=self.store.get, today=self._today,
-                             client=client, **kw)
-        self.runner = SinkRunner(self.log, self.cursor, self.sink, provider="wiki",
-                                 areas_of=self.store.areas,
-                                 preconditions=[EnrichmentCurrent(self.log, self.store)])
-
-    def _today(self) -> str:
-        self.today_calls += 1
-        return TODAY
-
-    def ingest(self, name: str) -> str | None:
-        """Ingest a fixture file; the id of the chat it adds, None if it only grows one."""
-        before = set(self.log.document_ids())
-        ingest_path(FIX / name, source="perplexity", log=self.log, now=ING)
-        added = set(self.log.document_ids()) - before
-        return added.pop() if added else None
-
-    def enrich(self, doc: str, *topics: str, **kw):
-        return put_enrichment(self.db, self.log, doc, topics=topics, **kw)
-
-    def path_of(self, doc: str) -> str:
-        """The repo-relative path of the chat file of `doc`."""
-        (item,) = self.sink.render_chat(doc, self.log.events_for_document(doc))
-        return item.path
-
-    def ref(self, doc: str) -> str:
-        """The ref of the chat file of `doc`, as a page cites it."""
-        return ref_of(self.path_of(doc))
-
-    def text(self, path: str) -> str:
-        return (self.repo / path).read_text(encoding="utf-8")
-
-    def labels(self, doc: str) -> list[str]:
-        return read_front_matter(self.text(self.path_of(doc)))["topics"]
-
-    def data(self, topic: str):
-        return parse_page_data(self.text(data_path(topic)), topic)
-
-    def files(self) -> dict[str, bytes]:
-        """Every file of the work tree (not .git), by path."""
-        return {path.relative_to(self.repo).as_posix(): path.read_bytes()
-                for path in sorted(self.repo.rglob("*"))
-                if path.is_file() and ".git" not in path.relative_to(self.repo).parts}
-
-    def head(self) -> str:
-        return git(self.repo, "rev-parse", "HEAD").stdout
-
-    def close(self):
-        self.log.close(); self.store.close(); self.cursor.close()
 
 
 @pytest.fixture
 def wiki(tmp_path):
-    w = _Wiki(tmp_path)
+    w = Wiki(tmp_path)
     yield w
     w.close()
 

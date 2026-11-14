@@ -1,9 +1,7 @@
 """The wiki repo and its remote: fetch, merge and push against a local bare repo as `origin`, and
 the token, which reaches git only as an entry of its environment."""
 import base64
-import http.server
 import os
-import shutil
 import socket
 import subprocess
 import threading
@@ -15,9 +13,10 @@ from spine.wiki.remote import (Pushed, auth_env, auth_refused, behind, check_ori
                                commit_pending, differs, fetch, has_origin, head_commit,
                                merge_remote, push, remote_commit)
 from spine.wiki.repo import WikiRepoError, _run
-from tests.wiki_helpers import commits, committed_files, git, init_repo
+from tests.helpers import needs_git
+from tests.wiki_helpers import Server, commits, committed_files, git, init_repo, unauthorized
 
-pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
+pytestmark = needs_git
 
 TOKEN = "s3cret-T0ken"
 BASIC = base64.b64encode(f"spine:{TOKEN}".encode()).decode("ascii")
@@ -75,32 +74,6 @@ def _base(tmp_path, files):
     return origin, a, b
 
 
-class _Server:
-    """A loopback HTTP server for git to talk to. `answer(handler)` writes the reply; `seen`
-    keeps each request as (method, path, Authorization header)."""
-
-    def __init__(self, answer):
-        seen = self.seen = []
-
-        class Handler(http.server.BaseHTTPRequestHandler):
-            def handle_request(self):
-                seen.append((self.command, self.path, self.headers.get("Authorization")))
-                answer(self)
-
-            do_GET = do_POST = handle_request
-
-            def log_message(self, *args):
-                pass
-
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.port = self.server.server_address[1]
-        threading.Thread(target=self.server.serve_forever, daemon=True).start()
-
-    def close(self):
-        self.server.shutdown()
-        self.server.server_close()
-
-
 class _Stalling:
     """A loopback port that accepts every connection and never answers: a stalled forge.
     `held` keeps the accepted connections; close() closes them, which ends a git still
@@ -128,25 +101,6 @@ class _Stalling:
         for connection in self.held:
             connection.close()
         self.listener.close()
-
-
-def _unauthorized(handler):
-    handler.send_response(401)
-    handler.send_header("WWW-Authenticate", 'Basic realm="wiki"')
-    handler.send_header("Content-Length", "0")
-    handler.end_headers()
-
-
-@pytest.fixture
-def loopback(monkeypatch):
-    """git talks to 127.0.0.1 and localhost directly, without the user's system and global
-    configuration (and so without his keychain)."""
-    for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("NO_PROXY", "127.0.0.1,localhost")
-    monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
 
 
 @pytest.fixture
@@ -250,7 +204,7 @@ def test_token_reaches_the_server_as_a_header_and_nowhere_else(tmp_path, monkeyp
         return real_run(args, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", recording_run)
-    forge = _Server(_unauthorized)
+    forge = Server(unauthorized)
     repo = init_repo(tmp_path / "wiki")
     git(repo, "config", "core.askPass", str(script))
     git(repo, "remote", "add", "origin", f"http://127.0.0.1:{forge.port}/wiki.git")
@@ -281,7 +235,7 @@ def test_token_reaches_the_server_as_a_header_and_nowhere_else(tmp_path, monkeyp
 def test_git_follows_no_redirect(tmp_path, loopback, askpass):
     """A redirect to another host: git would take that host for the remote and send it the
     header with its next request. git does not follow it, so that host sees nothing."""
-    other = _Server(_unauthorized)
+    other = Server(unauthorized)
 
     def redirect(handler):
         handler.send_response(302)
@@ -289,7 +243,7 @@ def test_git_follows_no_redirect(tmp_path, loopback, askpass):
         handler.send_header("Content-Length", "0")
         handler.end_headers()
 
-    forge = _Server(redirect)
+    forge = Server(redirect)
     repo = init_repo(tmp_path / "wiki")
     git(repo, "remote", "add", "origin", f"http://127.0.0.1:{forge.port}/wiki.git")
     _commit(repo, "first", {"README.md": "first\n"})

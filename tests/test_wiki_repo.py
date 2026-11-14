@@ -10,9 +10,10 @@ import pytest
 from spine.sink.wiki import WikiSink
 from spine.wiki import repo as repo_module
 from spine.wiki.repo import WIKI_PATHS, WikiRepoError, check_repo, commit_all, write_file
+from tests.helpers import needs_git
 from tests.wiki_helpers import commits, committed_files, git, init_repo
 
-pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command")
+pytestmark = needs_git
 
 
 def _write(repo, path, text="x\n"):
