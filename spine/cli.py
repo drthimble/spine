@@ -807,8 +807,10 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
 def _wiki_vocabulary(wiki: SinkConfig) -> tuple[Vocabulary | None, str | None]:
     """The vocabulary of a wiki sink's working copy, or why it cannot be read: a repo that is
     missing or not the top of a work tree, a topics.toml or mapping.toml that is invalid or
-    cannot be read."""
+    cannot be read. A missing repo of a wiki with a forge says `run spine wiki init`
+    (wiring.check_wiki_repo)."""
     try:
+        wiring.check_wiki_repo(wiki)
         return load_vocabulary(wiki.repo, Rules(**wiki.wiki_rules)), None
     except WikiRepoError as exc:
         return None, str(exc)

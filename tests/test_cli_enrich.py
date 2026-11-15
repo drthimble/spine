@@ -977,6 +977,15 @@ def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
         assert capsys.readouterr().out.splitlines() == [f"{argv[0]}: {error}"]
         assert _last_run(db).details == {"error": f"{argv[0]}: {error}"}
 
+    # A wiki with a forge gets its working copy from `spine wiki init`, so the hint names that.
+    forge = WIKI + 'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n'
+    cfg = _config(tmp_path, f'db = "{db}"\n' + forge)
+    error = (f"sink 'wiki': wiki repo {tmp_path / 'wiki'} does not exist "
+             f"(run spine wiki init)")
+    for argv in (["enrich"], ["run", "--enrich"]):
+        assert main([*argv, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [f"{argv[0]}: {error}"]
+
     cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI.replace('repo = "wiki"\n', ""))
     for argv in (["enrich"], ["run", "--enrich"]):
         assert main([*argv, "--config", str(cfg)]) == 2

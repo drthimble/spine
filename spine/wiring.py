@@ -238,7 +238,7 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
     return ResolvedSink(config, author=author, home=home), None
 
 
-def _check_wiki_repo(wiki: SinkConfig) -> None:
+def check_wiki_repo(wiki: SinkConfig) -> None:
     """The repo of the wiki [[sink]] `wiki` as check_repo checks it, but a missing repo of a wiki
     with a forge is `wiki repo <repo> does not exist (run spine wiki init)` (check_repo's "git
     init or clone it first" is for a wiki without a forge). A dangling link is not missing: it
@@ -250,14 +250,14 @@ def _check_wiki_repo(wiki: SinkConfig) -> None:
 
 def check_home(resolved: ResolvedSink) -> str | None:
     """The home wiki's repo of a sink that takes the home wiki's chat files (`resolved.home`:
-    another wiki, a summary sink): the error message (not yet printed) when _check_wiki_repo
+    another wiki, a summary sink): the error message (not yet printed) when check_wiki_repo
     refuses it, `sink '<name>': the home wiki '<home>': <reason>`; else (also without a home)
     None."""
     home = resolved.home
     if home is None:
         return None
     try:
-        _check_wiki_repo(home)
+        check_wiki_repo(home)
     except WikiRepoError as exc:
         return f"sink {resolved.config.name!r}: the home wiki {home.name!r}: {exc}"
     return None
@@ -266,7 +266,7 @@ def check_home(resolved: ResolvedSink) -> str | None:
 def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None]:
     """The part of _prepare_wiki that `spine delete` runs as well: the repo must be the top of a
     git work tree (never a folder inside another repo, where its commit would land;
-    _check_wiki_repo: a missing repo of a wiki with a forge is `wiki repo <repo> does not exist
+    check_wiki_repo: a missing repo of a wiki with a forge is `wiki repo <repo> does not exist
     (run spine wiki init)`);
     with a forge, its token is read (token_env or token_file: a missing, empty or unreadable
     source names itself, never the token) and the forge built (FORGES[forge](web_url, token)).
@@ -277,7 +277,7 @@ def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None
     sink prepared whole). No template, prompt or LLM, nothing on the network."""
     c = resolved.config
     try:
-        _check_wiki_repo(c)
+        check_wiki_repo(c)
     except WikiRepoError as exc:
         return None, f"sink {c.name!r}: {exc}"
     if c.forge is None:
