@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import queue
+import signal
 import socket
 import subprocess
 import sys
@@ -562,6 +563,63 @@ def test_serve_shuts_the_runner_down_after_ctrl_c(tmp_path, monkeypatch):
     monkeypatch.setattr(waitress.server.BaseWSGIServer, "run", interrupted)
     with pytest.raises(KeyboardInterrupt):
         launcher.serve(inst, port=0, secret=secret, on_ready=lambda port: None)
+    [job] = jobs
+    assert "waiting" in job.tail(100)
+    pid = int(next(line[4:] for line in job.tail(100) if line.startswith("pid ")))
+    assert job.wait(0) and job.state == "cancelled"     # shut down within serve
+    assert not _alive(pid)
+    assert not inst.app_json.exists()
+    assert _no_waitress_threads()
+
+
+class _HandlerBeforeServe(SystemExit):
+    """Raised by the stand-in for the handler that was in place before serve: it must not run.
+    (A SystemExit ends waitress's loop, so serve ends also when it does.)"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGTERM and SIGHUP end a process there")
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])
+def test_serve_shuts_the_runner_down_on_sigterm_and_sighup(tmp_path, monkeypatch, name):
+    # kill, a closed terminal or logging out end the app as a quit does: the running job is
+    # cancelled with its child, app.json is removed, no thread of waitress stays, and the
+    # handlers in place before serve are back.
+    _needs_the_extra()
+    from spine_app.actions import Runner
+
+    signum = getattr(signal, name)
+    inst = open_instance(None, home=tmp_path / "inst")
+    secret = load_or_create_secret(inst)
+    (inst.home / "fake.json").write_text(json.dumps([{"wait_for": "go"}]), encoding="utf-8")
+    runners, jobs, before_calls = [], [], []
+
+    def fake_runner(config_path, logs_dir):
+        runner = Runner(config_path, logs_dir, command=(sys.executable, str(FAKE)))
+        runners.append(runner)
+        return runner
+
+    def before(signum, frame):
+        before_calls.append(signum)
+        raise _HandlerBeforeServe
+
+    def on_ready(port):
+        def start_and_signal():
+            job = runners[0].start("t", lambda job: None if job.steps else ["run"])
+            jobs.append(job)
+            deadline = time.monotonic() + 20
+            while "waiting" not in job.tail(100) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            signal.pthread_kill(threading.main_thread().ident, signum)
+
+        threading.Thread(target=start_and_signal, daemon=True).start()
+
+    monkeypatch.setattr(launcher, "Runner", fake_runner)
+    previous = signal.signal(signum, before)
+    try:
+        launcher.serve(inst, port=0, secret=secret, on_ready=on_ready)
+        assert signal.getsignal(signum) is before
+    finally:
+        signal.signal(signum, previous)
+    assert before_calls == []
     [job] = jobs
     assert "waiting" in job.tail(100)
     pid = int(next(line[4:] for line in job.tail(100) if line.startswith("pid ")))

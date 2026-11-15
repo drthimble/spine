@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import secrets
+import signal
 import socket
 import sys
 import threading
@@ -173,12 +174,13 @@ def start_url(port: int, secret: str) -> str:
 
 def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int], None]) -> None:
     """Serve the app of `instance` with waitress on 127.0.0.1:`port` (0: a port of the OS) until
-    POST /quit (or Ctrl-C). Once it listens, it writes app.json ({"port", "pid", "instance"})
-    and calls on_ready with the port it got. At the end it stops waitress's worker threads,
-    closes the server, removes app.json if it still holds this process's pid (a later start
-    may have written its own) and shuts the app's Runner down: a job still running is cancelled
-    with its child, also after Ctrl-C. A port it cannot bind, or an app.json it cannot write, is
-    an OSError."""
+    POST /quit, Ctrl-C, or (called on the main thread) SIGTERM or SIGHUP: kill, a closed
+    terminal or logging out stop it as a quit does. Once it listens, it writes app.json
+    ({"port", "pid", "instance"}) and calls on_ready with the port it got. At the end it stops
+    waitress's worker threads, closes the server, removes app.json if it still holds this
+    process's pid (a later start may have written its own), shuts the app's Runner down (a job
+    still running is cancelled with its child) and puts the signal handlers it replaced back. A
+    port it cannot bind, or an app.json it cannot write, is an OSError."""
     import waitress
     from spine_app.web import create_app
 
@@ -193,6 +195,7 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
             server.trigger.pull_trigger(lambda: _stop(server))
 
     runner = Runner(instance.config_path, instance.logs_dir)
+    replaced: dict[int, object] = {}
     try:
         app = create_app(instance, secret=secret, port=port, shutdown=shutdown, runner=runner)
         server = waitress.create_server(app, host=HOST, port=port, threads=4)
@@ -202,19 +205,48 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
             instance.app_json.write_text(
                 json.dumps({"port": port, "pid": os.getpid(), "instance": instance.instance_id}),
                 encoding="utf-8")
+            replaced = _stop_on_signals(shutdown)
             on_ready(port)
             server.run()
             log.info("stopped")
         finally:
             # A quit has stopped the threads and closed the server already, Ctrl-C (server.run)
-            # the threads; an app.json that could not be written has done neither.
+            # the threads; an app.json that could not be written has done neither. From here on
+            # a shutdown (a late signal) does nothing: the trigger it would pull is closed below.
+            once.acquire(blocking=False)
             server.task_dispatcher.shutdown()
             server.close()
             _remove_own_app_json(instance)
     finally:
         # After the server: no request can start a job any more. A quit with "Lauf abbrechen
-        # und beenden" has cancelled the job already; this waits for its child.
-        runner.shutdown()
+        # und beenden" has cancelled the job already; this waits for its child. A signal
+        # meanwhile finds the stop done and changes nothing.
+        try:
+            runner.shutdown()
+        finally:
+            for signum, handler in replaced.items():
+                signal.signal(signum, signal.SIG_DFL if handler is None else handler)
+
+
+def _stop_on_signals(stop: Callable[[], None]) -> dict[int, object]:
+    """Have SIGTERM and SIGHUP (where there is one) call `stop`, when called on the main thread
+    (only there can Python set handlers); the handlers they had, to put back. Without them the
+    default action would end the process without serve's cleanup, and the child of a running
+    job, in a process group of its own, would live on. `stop` runs in a thread of its own: the
+    handler runs on the main thread between two bytecodes of the server's loop, possibly while
+    that holds the lock `stop` needs (waitress's trigger)."""
+    if threading.current_thread() is not threading.main_thread():
+        return {}
+
+    def handler(signum, frame) -> None:
+        threading.Thread(target=stop, name="spine-app-signal-stop", daemon=True).start()
+
+    replaced = {}
+    for name in ("SIGTERM", "SIGHUP"):
+        signum = getattr(signal, name, None)
+        if signum is not None:
+            replaced[signum] = signal.signal(signum, handler)
+    return replaced
 
 
 def _stop(server) -> None:
