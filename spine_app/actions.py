@@ -42,6 +42,10 @@ class Busy(Exception):
     """A job is running; the runner starts no second one."""
 
 
+class ActionError(Exception):
+    """The action cannot start; the message is for the page."""
+
+
 @dataclass(frozen=True)
 class Step:
     argv: tuple[str, ...]    # without --config
@@ -333,3 +337,69 @@ def _abort(proc: subprocess.Popen, exited: threading.Event | None) -> None:
             _signal(proc, kill=True)
 
     threading.Thread(target=kill_later, name="spine-job-kill", daemon=True).start()
+
+
+# --- "Jetzt aktualisieren" ---
+
+UPDATE_TITLE = "Jetzt aktualisieren"
+
+
+def update_plan(*, enrich: bool, sinks: bool, batch: int) -> Plan:
+    """The plan of "Jetzt aktualisieren". Without a [[sink]] it is `ingest` (a `run` would fail
+    in its sync for a missing provider), without [enrich] `run`, each one step. Otherwise it is
+    `run --enrich --limit <batch>` in portions: another portion follows while the last one wrote
+    an enrich summary with chats enriched and chats left. A portion that enriched nothing (its
+    candidates all failed, say), that failed before enriching or that was cancelled ends it."""
+    if enrich and sinks:
+        portion = ["run", "--enrich", "--limit", str(batch)]
+
+        def portions(job: Job) -> list[str] | None:
+            if not job.steps:
+                return list(portion)
+            last = job.steps[-1]
+            summary = _enrich_summary(last)
+            if (last.rc is not None and summary is not None
+                    and summary.get("n_left", 0) > 0 and summary.get("n_enriched", 0) > 0):
+                return list(portion)
+            return None
+
+        return portions
+    first = ["run"] if sinks else ["ingest"]
+    return lambda job: None if job.steps else list(first)
+
+
+def update_progress(job: Job) -> tuple[int, int] | None:
+    """(x, y) for "x von y angereichert": x the chats the portions enriched, y that plus the
+    chats the last portion left; None before a step wrote an enrich summary."""
+    summaries = [summary for summary in map(_enrich_summary, list(job.steps))
+                 if summary is not None]
+    if not summaries:
+        return None
+    enriched = sum(summary.get("n_enriched", 0) for summary in summaries)
+    return enriched, enriched + summaries[-1].get("n_left", 0)
+
+
+def start_update(runner: Runner, config_path: Path, batch: int) -> Job:
+    """Start "Jetzt aktualisieren" (update_plan) on `runner` for the spine.toml at `config_path`,
+    `batch` chats per portion. A spine.toml the core rejects or cannot read, or one without a
+    [[knowledge]] source, is an ActionError; Busy while a job runs."""
+    try:
+        config = load_config(config_path)
+    except ConfigError as exc:
+        raise ActionError(str(exc)) from exc
+    except OSError as exc:                  # no permission, an I/O error: load_config lets it by
+        raise ActionError(f"cannot read {config_path}: {exc.strerror or exc}") from exc
+    except UnicodeDecodeError:
+        raise ActionError(f"{config_path} is not UTF-8 text") from None
+    if not config.knowledge:
+        raise ActionError("spine.toml has no [[knowledge]] source yet")
+    return runner.start(UPDATE_TITLE, update_plan(enrich=config.enrich is not None,
+                                                  sinks=bool(config.sinks), batch=batch))
+
+
+def _enrich_summary(step: Step) -> dict | None:
+    """The enrich summary in the run record of a `run` step, None without one."""
+    if step.argv[:1] != ("run",) or step.run is None or not isinstance(step.run.details, dict):
+        return None
+    summary = step.run.details.get("enrich")
+    return summary if isinstance(summary, dict) else None

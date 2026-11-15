@@ -11,7 +11,8 @@ import pytest
 
 from spine.runlog import RunLog
 from spine_app import actions
-from spine_app.actions import BUFFER_LINES, LOG_KEEP, Busy, Runner
+from spine_app.actions import (BUFFER_LINES, LOG_KEEP, ActionError, Busy, Runner, start_update,
+                               update_plan, update_progress)
 
 FAKE = Path(__file__).parent / "app_fake_spine.py"
 TIMEOUT = 20.0
@@ -274,3 +275,131 @@ def test_tail(make_runner):
     job = _finished(make_runner([{"lines": ["a", "b", "c"]}]).start("t", _steps(["run"])))
     assert job.tail(2) == ["c", "rc=0"]
     assert job.tail(0) == []
+
+
+# --- "Jetzt aktualisieren": run --enrich --limit N in portions ---
+
+PORTION = ("run", "--enrich", "--limit", "25")
+
+
+def _update_config(cfg: Path, *, enrich: bool = True, sinks: bool = True,
+                   knowledge: bool = True) -> Path:
+    """Write a spine.toml with db = "spine.db" and, as asked, a [[knowledge]] source, a
+    [[sink]] and [enrich]."""
+    text = 'db = "spine.db"\n'
+    if knowledge:
+        text += '[[knowledge]]\npath = "knowledge/claude-chat"\nformat = "claude-chat"\n'
+    if sinks:
+        text += ('[[sink]]\nname = "h"\nprovider = "hindsight"\n'
+                 'base_url = "http://h:1"\nbank = "b"\n')
+    if enrich:
+        text += '[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n'
+    cfg.write_text(text, encoding="utf-8")
+    return cfg
+
+
+def _portion(n_enriched: int, n_left: int, **entry) -> dict:
+    """A fake call that writes a `run` record whose enrich summary has these counts."""
+    return {"run": {"command": "run",
+                    "details": {"enrich": {"n_enriched": n_enriched, "n_left": n_left}}},
+            **entry}
+
+
+def test_update_runs_portions_until_nothing_is_left(make_runner, instance):
+    runner = make_runner([_portion(25, 50), _portion(25, 25), _portion(25, 0), _portion(25, 0)])
+    job = _finished(start_update(runner, _update_config(instance), 25))
+    assert job.title == "Jetzt aktualisieren"
+    assert job.state == "done" and job.rc == 0
+    assert [s.argv for s in job.steps] == [PORTION] * 3
+    assert [s.run.details["enrich"]["n_left"] for s in job.steps] == [50, 25, 0]
+    assert update_progress(job) == (75, 75)
+
+
+def test_update_stops_on_a_portion_without_progress(make_runner, instance):
+    runner = make_runner([_portion(0, 3), _portion(3, 0)])
+    job = _finished(start_update(runner, _update_config(instance), 25))
+    assert [s.argv for s in job.steps] == [PORTION]
+    assert job.state == "done" and job.rc == 0
+    assert update_progress(job) == (0, 3)
+
+
+def test_update_stops_when_a_portion_failed_before_enriching(make_runner, instance):
+    runner = make_runner([{"run": {"command": "run", "details": {}}, "rc": 2}, _portion(25, 0)])
+    job = _finished(start_update(runner, _update_config(instance), 25))
+    assert [s.argv for s in job.steps] == [PORTION]
+    assert job.steps[0].run.details == {}
+    assert job.state == "done" and job.rc == 2
+    assert update_progress(job) is None
+
+
+def test_update_without_enrich_is_one_run(make_runner, instance):
+    runner = make_runner([{"run": {"command": "run", "details": {}}}, _portion(25, 0)])
+    job = _finished(start_update(runner, _update_config(instance, enrich=False), 25))
+    assert [s.argv for s in job.steps] == [("run",)]
+    assert job.state == "done" and job.rc == 0
+    assert update_progress(job) is None
+
+
+def test_update_without_sinks_is_ingest(make_runner, instance):
+    runner = make_runner([{"run": {"command": "ingest", "details": {}}}, _portion(25, 0)])
+    job = _finished(start_update(runner, _update_config(instance, sinks=False), 25))
+    assert [s.argv for s in job.steps] == [("ingest",)]
+    assert json.loads(_value(job, "argv ")) == ["ingest", "--config", str(instance)]
+    assert job.state == "done" and job.rc == 0
+
+
+def test_update_plan():
+    """The plan alone, on steps it is handed: the first step, and what follows which step."""
+    def job_with(*steps):
+        return type("J", (), {"steps": list(steps)})()
+
+    def run_step(details, argv=PORTION, rc=0):
+        record = None if details is None else type("R", (), {"details": details})()
+        return actions.Step(argv=argv, rc=rc, run=record)
+
+    assert update_plan(enrich=False, sinks=False, batch=5)(job_with()) == ["ingest"]
+    assert update_plan(enrich=True, sinks=False, batch=5)(job_with()) == ["ingest"]
+    assert update_plan(enrich=False, sinks=True, batch=5)(job_with()) == ["run"]
+    assert update_plan(enrich=False, sinks=True, batch=5)(
+        job_with(run_step({"enrich": {"n_enriched": 1, "n_left": 1}}, ("run",)))) is None
+    plan = update_plan(enrich=True, sinks=True, batch=5)
+    assert plan(job_with()) == ["run", "--enrich", "--limit", "5"]
+    more = {"enrich": {"n_enriched": 5, "n_left": 1}}
+    assert plan(job_with(run_step(more))) == ["run", "--enrich", "--limit", "5"]
+    assert plan(job_with(run_step({"enrich": {"n_enriched": 5, "n_left": 0}}))) is None
+    assert plan(job_with(run_step({"enrich": {"n_enriched": 0, "n_left": 4}}))) is None
+    assert plan(job_with(run_step(None))) is None                 # no run record
+    assert plan(job_with(run_step({}))) is None                   # no enrich summary
+    assert plan(job_with(run_step(more, rc=None))) is None        # cancelled
+
+
+def test_stop_lets_the_portion_finish(make_runner, instance):
+    runner = make_runner([_portion(25, 50, wait_for="go"), _portion(25, 0)])
+    job = start_update(runner, _update_config(instance), 25)
+    _wait_until(lambda: "waiting" in job.tail(100))
+    with pytest.raises(Busy):
+        start_update(runner, instance, 25)
+    runner.stop()
+    (instance.parent / "go").touch()
+    _finished(job)
+    assert [(s.argv, s.rc) for s in job.steps] == [(PORTION, 0)]
+    assert job.state == "done" and job.rc == 0
+    assert update_progress(job) == (25, 75)
+
+
+def test_start_update_refuses_a_broken_config_and_no_source(make_runner, instance):
+    runner = make_runner()
+    instance.write_text("db = [broken\n", encoding="utf-8")
+    with pytest.raises(ActionError, match=r"^invalid TOML in "):
+        start_update(runner, instance, 25)
+    instance.write_bytes(b'db = "\xc4.db"\n')
+    with pytest.raises(ActionError) as exc:
+        start_update(runner, instance, 25)
+    assert str(exc.value) == f"{instance} is not UTF-8 text"
+    with pytest.raises(ActionError, match=r"^config file not found: "):
+        start_update(runner, instance.parent / "nope.toml", 25)
+    _update_config(instance, knowledge=False)
+    with pytest.raises(ActionError) as exc:
+        start_update(runner, instance, 25)
+    assert str(exc.value) == "spine.toml has no [[knowledge]] source yet"
+    assert runner.current() is None

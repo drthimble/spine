@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_PORT = 47117
-_APP_KEYS = frozenset({"port"})
+DEFAULT_ENRICH_BATCH = 25
+_APP_KEYS = frozenset({"port", "enrich_batch"})
 
 
 class AppSettingsError(Exception):
@@ -20,12 +21,15 @@ class AppSettingsError(Exception):
 @dataclass(frozen=True)
 class AppSettings:
     port: int = DEFAULT_PORT        # the port on 127.0.0.1 the app prefers
+    # chats one portion of "Jetzt aktualisieren" enriches (`spine run --enrich --limit N`)
+    enrich_batch: int = DEFAULT_ENRICH_BATCH
 
 
 def read_app_settings(config_path: Path) -> AppSettings:
     """The [app] table of the spine.toml at `config_path`; the defaults when the file or the
     table is missing. A file that is no UTF-8 text, malformed TOML, an [app] that is no table, an
-    unknown key, or a port that is no integer from 1024 to 65535 is an AppSettingsError."""
+    unknown key, a port that is no integer from 1024 to 65535, or an enrich_batch that is no
+    integer of at least 1 is an AppSettingsError."""
     try:
         text = config_path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -46,4 +50,7 @@ def read_app_settings(config_path: Path) -> AppSettings:
     port = app.get("port", DEFAULT_PORT)
     if isinstance(port, bool) or not isinstance(port, int) or not 1024 <= port <= 65535:
         raise AppSettingsError("[app] port must be an integer from 1024 to 65535")
-    return AppSettings(port=port)
+    batch = app.get("enrich_batch", DEFAULT_ENRICH_BATCH)
+    if isinstance(batch, bool) or not isinstance(batch, int) or batch < 1:
+        raise AppSettingsError("[app] enrich_batch must be a positive integer")
+    return AppSettings(port=port, enrich_batch=batch)

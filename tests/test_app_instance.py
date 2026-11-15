@@ -10,7 +10,8 @@ import pytest
 from spine.config import load_config
 from spine_app.instance import (MINIMAL_CONFIG, InstanceError, default_home,
                                 load_or_create_secret, open_instance)
-from spine_app.settings import AppSettings, AppSettingsError, read_app_settings
+from spine_app.settings import (DEFAULT_ENRICH_BATCH, AppSettings, AppSettingsError,
+                                read_app_settings)
 
 PORT_MESSAGE = r"^\[app\] port must be an integer from 1024 to 65535$"
 
@@ -112,6 +113,18 @@ def test_a_config_that_is_not_utf8_is_an_app_settings_error(tmp_path):
     assert str(exc.value) == f"{config} is not UTF-8 text"
 
 
+def test_read_app_settings_enrich_batch(tmp_path):
+    config = tmp_path / "spine.toml"
+    assert read_app_settings(config).enrich_batch == DEFAULT_ENRICH_BATCH == 25
+    config.write_text("[app]\nenrich_batch = 10\n", encoding="utf-8")
+    assert read_app_settings(config) == AppSettings(port=47117, enrich_batch=10)
+    for bad in ("0", "-1", "true", '"5"', "5.0"):
+        config.write_text(f"[app]\nenrich_batch = {bad}\n", encoding="utf-8")
+        with pytest.raises(AppSettingsError,
+                           match=r"^\[app\] enrich_batch must be a positive integer$"):
+            read_app_settings(config)
+
+
 def test_read_app_settings(tmp_path):
     config = tmp_path / "spine.toml"
     assert read_app_settings(config) == AppSettings(port=47117)          # no file
@@ -126,7 +139,8 @@ def test_read_app_settings(tmp_path):
         with pytest.raises(AppSettingsError, match=PORT_MESSAGE):
             read_app_settings(config)
     config.write_text("[app]\nfoo = 1\n", encoding="utf-8")
-    with pytest.raises(AppSettingsError, match=r"^\[app\]: unknown key\(s\): foo; valid: port$"):
+    with pytest.raises(AppSettingsError,
+                       match=r"^\[app\]: unknown key\(s\): foo; valid: enrich_batch, port$"):
         read_app_settings(config)
     # A top-level key written below [app] lands in that table: it is unknown there, not ignored.
     config.write_text('[app]\nport = 8123\ndb = "spine.db"\n', encoding="utf-8")
