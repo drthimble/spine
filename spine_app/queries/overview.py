@@ -10,7 +10,8 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 
-from spine.config import ConfigError, KnowledgeEntry, SinkConfig, home_wiki, load_config
+from spine.config import (Config, ConfigError, KnowledgeEntry, SinkConfig, home_wiki,
+                          load_config)
 from spine.log import EventLog
 from spine.runlog import RunLog, RunRecord
 
@@ -68,6 +69,15 @@ class Overview:
     sinks: tuple[SinkInfo, ...] = ()
 
 
+def ssot_path(cfg: Config, config_path: Path) -> Path:
+    """The SSOT file of the spine.toml at `config_path`, loaded as `cfg`: its `db` (anchored by
+    the core), else the core's default knowledge/spine.db below the config's folder, where the app
+    runs the CLI."""
+    if cfg.db is not None:
+        return Path(cfg.db)
+    return config_path.parent / "knowledge" / "spine.db"
+
+
 def read_overview(config_path: Path, *, today: date) -> Overview:
     """The overview of the spine.toml at `config_path`. A spine.toml the core rejects, or one
     that cannot be read or is no UTF-8 text, gives only a message (config_error). The database
@@ -87,7 +97,7 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
     except UnicodeDecodeError:
         return Overview(config_error=f"{config_path} is not UTF-8 text")
     config_dir = config_path.parent
-    db_path = Path(cfg.db) if cfg.db is not None else config_dir / "knowledge" / "spine.db"
+    db_path = ssot_path(cfg, config_path)
     sources = tuple(_source_info(entry, config_dir) for entry in cfg.knowledge)
     common = dict(db_path=db_path, topics=_count_topics(home_wiki(cfg)), sources=sources,
                   sinks=tuple(_sink_info(sink) for sink in cfg.sinks.values()))

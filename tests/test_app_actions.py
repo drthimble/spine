@@ -1,0 +1,276 @@
+"""spine_app.actions: the Runner runs `spine` as a child process (here tests/app_fake_spine.py in
+its place), one job at a time, into a buffer and a log file. None of it needs Flask."""
+import json
+import os
+import sys
+import time
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+from spine.runlog import RunLog
+from spine_app import actions
+from spine_app.actions import BUFFER_LINES, LOG_KEEP, Busy, Runner
+
+FAKE = Path(__file__).parent / "app_fake_spine.py"
+TIMEOUT = 20.0
+
+
+def _wait_until(condition, timeout: float = TIMEOUT) -> None:
+    """Wait, bounded, until condition() is true."""
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError("condition not reached in time")
+        time.sleep(0.01)
+
+
+def _finished(job):
+    assert job.wait(TIMEOUT), "the job did not end in time"
+    return job
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _value(job, prefix: str) -> str:
+    """The rest of the first buffer line that starts with `prefix`."""
+    return next(line[len(prefix):] for line in job.tail(10**6) if line.startswith(prefix))
+
+
+def _steps(*argvs):
+    """A plan that runs the given steps one after the other."""
+    pending = list(argvs)
+    return lambda job: pending.pop(0) if pending else None
+
+
+@pytest.fixture
+def instance(tmp_path):
+    """A spine.toml with db = "spine.db" in tmp_path/inst, and its logs/ folder."""
+    home = tmp_path / "inst"
+    home.mkdir()
+    cfg = home / "spine.toml"
+    cfg.write_text('db = "spine.db"\n', encoding="utf-8")
+    return cfg
+
+
+@pytest.fixture
+def make_runner(instance):
+    """make_runner(scenario, **kw): a Runner on the fake with fake.json = scenario; every runner
+    is shut down when the test ends."""
+    runners = []
+
+    def make(scenario=None, *, command=(sys.executable, str(FAKE)), config=None):
+        if scenario is not None:
+            (instance.parent / "fake.json").write_text(json.dumps(scenario), encoding="utf-8")
+        runner = Runner(config or instance, instance.parent / "logs", command=command)
+        runners.append(runner)
+        return runner
+
+    yield make
+    for runner in runners:
+        runner.shutdown()
+
+
+def test_child_runs_in_the_config_folder_with_utf8(make_runner, instance):
+    job = _finished(make_runner().start("t", _steps(["ingest"])))
+    assert _value(job, "cwd ") == str(instance.parent)
+    assert _value(job, "PYTHONUTF8=") == "1"
+    assert json.loads(_value(job, "argv "))[-3:] == ["ingest", "--config", str(instance)]
+
+
+def test_output_reaches_buffer_and_log(make_runner, instance):
+    job = _finished(make_runner([{"lines": ["hello", "wörld"], "rc": 3}])
+                    .start("t", _steps(["run", "--enrich"])))
+    assert job.state == "done" and job.rc == 3
+    assert [s.rc for s in job.steps] == [3]
+    assert job.steps[0].argv == ("run", "--enrich")
+    assert {"hello", "wörld"} <= set(job.tail(100))
+    assert job.log_path.parent == instance.parent / "logs"
+    assert job.log_path.name.startswith("run-") and job.log_path.name.endswith(f"-{job.id}.log")
+    log = job.log_path.read_text(encoding="utf-8").splitlines()
+    assert log[0] == "$ spine run --enrich"
+    assert "hello" in log and "wörld" in log
+    assert log[-1] == "rc=3"
+    assert job.started_at.endswith("+00:00") and job.finished_at.endswith("+00:00")
+
+
+def test_one_job_at_a_time(make_runner, instance):
+    runner = make_runner([{"wait_for": "go"}])
+    job = runner.start("first", _steps(["run"]))
+    _wait_until(lambda: "waiting" in job.tail(100))
+    with pytest.raises(Busy):
+        runner.start("second", _steps(["run"]))
+    assert runner.current() is job
+    (instance.parent / "go").touch()
+    _finished(job)
+    second = _finished(runner.start("second", _steps(["ingest"])))
+    assert runner.current() is second and second.id == job.id + 1
+
+
+def test_plan_runs_steps_until_none(make_runner):
+    seen = []
+
+    def plan(job):
+        seen.append(len(job.steps))
+        return ["run", "--limit", str(len(job.steps))] if len(job.steps) < 3 else None
+
+    job = _finished(make_runner([{"rc": 0}, {"rc": 1}, {"rc": 0}]).start("t", plan))
+    assert seen == [0, 1, 2, 3]
+    assert [s.argv for s in job.steps] == [("run", "--limit", "0"), ("run", "--limit", "1"),
+                                          ("run", "--limit", "2")]
+    assert [s.rc for s in job.steps] == [0, 1, 0]
+    assert job.state == "done" and job.rc == 1
+
+
+def test_stop_ends_after_the_running_step(make_runner, instance):
+    runner = make_runner([{"wait_for": "go", "rc": 0}])
+    job = runner.start("t", lambda job: ["run"])         # it would never end on its own
+    _wait_until(lambda: "waiting" in job.tail(100))
+    runner.stop()
+    assert job.stop_requested is True and job.state == "running"
+    (instance.parent / "go").touch()
+    _finished(job)
+    assert job.state == "done" and job.rc == 0
+    assert [s.rc for s in job.steps] == [0]
+
+
+def test_cancel_terminates_the_child(make_runner):
+    runner = make_runner([{"sleep": 60}])
+    job = runner.start("t", _steps(["run"], ["run"]))
+    _wait_until(lambda: any(line.startswith("pid ") for line in job.tail(100)))
+    pid = int(_value(job, "pid "))
+    runner.cancel()
+    _finished(job)
+    assert not _alive(pid)
+    assert job.state == "cancelled" and job.rc is None
+    assert [s.rc for s in job.steps] == [None]           # no further step
+    assert job.log_path.read_text(encoding="utf-8").splitlines()[-1] == "cancelled"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX")
+def test_cancel_also_ends_grandchildren(make_runner):
+    runner = make_runner([{"grandchild": True, "sleep": 60}])
+    job = runner.start("t", _steps(["wiki", "init"]))
+    _wait_until(lambda: any(line.startswith("grandchild ") for line in job.tail(100)))
+    grandchild = int(_value(job, "grandchild "))
+    runner.cancel()
+    _finished(job)
+    _wait_until(lambda: not _alive(grandchild))          # reaped by init once it is dead
+    assert job.state == "cancelled"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGTERM is POSIX")
+def test_cancel_kills_a_child_that_ignores_terminate(make_runner, monkeypatch):
+    monkeypatch.setattr(actions, "STOP_GRACE", 0.2)
+    runner = make_runner([{"ignore_term": True, "lines": ["ignoring"], "sleep": 60}])
+    job = runner.start("t", _steps(["run"]))
+    _wait_until(lambda: "ignoring" in job.tail(100))
+    runner.cancel()
+    _finished(job)
+    assert job.state == "cancelled" and job.steps[0].rc is None
+
+
+def test_cancel_and_stop_without_a_job_do_nothing(make_runner):
+    runner = make_runner()
+    runner.stop()
+    runner.cancel()
+    assert runner.current() is None
+    runner.shutdown()
+
+
+def test_step_gets_its_run_record(make_runner, instance):
+    db = instance.parent / "spine.db"
+    scenario = [{"run": {"command": "ingest", "details": {"n_new": 1}}},
+                {"run": {"command": "run", "details": {"enrich": {"n_left": 0}}}}]
+    job = _finished(make_runner(scenario).start("t", _steps(["ingest"], ["run", "--enrich"])))
+    assert [s.run.command for s in job.steps] == ["ingest", "run"]
+    assert job.steps[0].run.details == {"n_new": 1}
+    assert job.steps[1].run.details == {"enrich": {"n_left": 0}}
+    assert job.steps[1].run.run_id > job.steps[0].run.run_id
+    # A later job does not take an older record: no new run, no record.
+    (instance.parent / "fake.json").write_text(json.dumps([{}]), encoding="utf-8")
+    (instance.parent / "fake.count").unlink()
+    job = _finished(make_runner().start("t", _steps(["run"])))
+    assert job.steps[0].run is None
+    # A run of another command is not the step's.
+    (instance.parent / "fake.json").write_text(json.dumps([{"run": {"command": "sync"}}]),
+                                               encoding="utf-8")
+    (instance.parent / "fake.count").unlink()
+    job = _finished(make_runner().start("t", _steps(["run"])))
+    assert job.steps[0].run is None
+    with closing(RunLog(db, readonly=True)) as runs:
+        assert runs.last(1)[0].command == "sync"
+
+
+def test_step_without_ssot_has_no_run_record(make_runner, instance):
+    job = _finished(make_runner().start("t", _steps(["run"])))
+    assert job.state == "done" and job.steps[0].run is None
+    assert not (instance.parent / "spine.db").exists()      # the runner never creates it
+
+
+def test_step_with_a_db_without_runs_table_or_a_broken_config(make_runner, instance):
+    import sqlite3
+    with closing(sqlite3.connect(instance.parent / "spine.db")) as con:
+        con.execute("CREATE TABLE other (x)")
+    job = _finished(make_runner().start("t", _steps(["run"])))
+    assert job.state == "done" and job.steps[0].run is None
+    instance.write_text("db = [broken\n", encoding="utf-8")
+    job = _finished(make_runner([{"rc": 0}]).start("t", _steps(["run"])))
+    assert job.state == "done" and job.steps[0].run is None
+
+
+def test_undecodable_and_long_output(make_runner):
+    job = _finished(make_runner([{"raw_hex": "fffe0a", "repeat": 5000}])
+                    .start("t", _steps(["run"])))
+    assert job.state == "done" and job.rc == 0
+    assert len(job.tail(10**6)) == BUFFER_LINES
+    assert job.tail(1) == ["rc=0"]
+    log = job.log_path.read_text(encoding="utf-8").splitlines()
+    assert "��" in log
+    assert [line for line in log if line.startswith("line ")] == \
+        [f"line {i}" for i in range(5000)]
+
+
+def test_missing_program_is_a_failed_step(make_runner):
+    job = _finished(make_runner(command=("/nonexistent",)).start("t", lambda job: ["run"]))
+    assert job.state == "done" and job.rc == 2
+    assert [(s.argv, s.rc, s.run) for s in job.steps] == [(("run",), 2, None)]
+    assert any("/nonexistent" in line for line in job.tail(100))
+
+
+def test_a_failing_plan_ends_the_job(make_runner):
+    def plan(job):
+        raise RuntimeError("boom")
+
+    job = _finished(make_runner().start("t", plan))
+    assert job.state == "done" and job.rc == 2 and job.steps == []
+    assert any("boom" in line for line in job.tail(100))
+
+
+def test_old_logs_are_pruned(make_runner, instance):
+    logs = instance.parent / "logs"
+    logs.mkdir()
+    old = [logs / f"run-20260101-0000{i:02d}-1.log" for i in range(LOG_KEEP + 5)]
+    for path in old:
+        path.write_text("old\n", encoding="utf-8")
+    other = logs / "app.log"
+    other.write_text("kept\n", encoding="utf-8")
+    job = _finished(make_runner().start("t", _steps(["run"])))
+    kept = sorted(logs.glob("run-*.log"))
+    assert len(kept) == LOG_KEEP
+    assert job.log_path in kept
+    assert set(kept) - {job.log_path} == set(old[-(LOG_KEEP - 1):])
+    assert other.exists()
+
+
+def test_tail(make_runner):
+    job = _finished(make_runner([{"lines": ["a", "b", "c"]}]).start("t", _steps(["run"])))
+    assert job.tail(2) == ["c", "rc=0"]
+    assert job.tail(0) == []
