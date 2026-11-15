@@ -11,6 +11,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 
 from spine.config import ConfigError, load_config
+from spine.enrich.areas import AreaListError, load_areas
 from spine.normalizer import NORMALIZERS
 from spine_app.instance import Instance
 from spine_app.settings import read_app_settings
@@ -101,6 +102,8 @@ class SettingsView:
     sources: tuple[SourceForm, ...]
     enrich: EnrichForm | None
     areas_text: str               # the text of the form's area file (AREAS_FILE), "" without one
+    area_count: int | None        # the areas load_areas finds in it; None without the file or when
+                                  # load_areas refuses it
     areas_elsewhere: str | None   # [enrich] areas as written, when it names another file (by hand)
     wiki: WikiForm | None         # the home wiki
     other_wikis: tuple[WikiForm, ...]   # the other wiki sinks (by hand; the page only shows them)
@@ -119,8 +122,8 @@ def read_settings(instance: Instance) -> SettingsView:
     app = read_app_settings(config_path)
     batch = app.enrich_batch
     locked = dict(app_error=app.error, editable=False, sources=(), enrich=None, areas_text="",
-                  areas_elsewhere=None, wiki=None, other_wikis=(), hindsight=(), author="",
-                  batch=batch)
+                  area_count=None, areas_elsewhere=None, wiki=None, other_wikis=(), hindsight=(),
+                  author="", batch=batch)
     try:
         text = config_path.read_bytes().decode("utf-8")
     except FileNotFoundError:
@@ -155,7 +158,8 @@ def read_settings(instance: Instance) -> SettingsView:
     return SettingsView(
         config_error=config_error, app_error=app.error, editable=True, sources=sources,
         enrich=None if enrich is None else _enrich(enrich, instance),
-        areas_text=_areas_text(config_dir), areas_elsewhere=_areas_elsewhere(enrich, config_dir),
+        areas_text=_areas_text(config_dir), area_count=_area_count(config_dir),
+        areas_elsewhere=_areas_elsewhere(enrich, config_dir),
         wiki=None if home is None else _wiki(home, instance, enrich_language),
         other_wikis=tuple(_wiki(w, instance, enrich_language) for w in wikis if w is not home),
         hindsight=tuple(_hindsight(s, instance) for s in sinks if s.get("provider") == "hindsight"),
@@ -270,6 +274,15 @@ def _areas_text(config_dir: Path) -> str:
         return (config_dir / AREAS_FILE).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return ""
+
+
+def _area_count(config_dir: Path) -> int | None:
+    """The areas the core's load_areas finds in the form's area file; None without the file, or
+    when load_areas refuses it (no area, a name that is no slug, a duplicate, no UTF-8)."""
+    try:
+        return len(load_areas(config_dir / AREAS_FILE).names)
+    except (OSError, UnicodeDecodeError, AreaListError):
+        return None
 
 
 def _areas_elsewhere(enrich: dict | None, config_dir: Path) -> str | None:

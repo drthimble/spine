@@ -180,6 +180,7 @@ def test_without_a_manual_sink_or_a_valid_config_there_is_no_navigation_item(cli
         assert "/approvals" not in _get(client, path)
     page = _get(client)                                 # the page itself says why it is empty
     assert "Kein Ziel hat „Freigabe durch mich“" in page
+    assert 'href="/settings?open=hindsight#hindsight"' in page      # it opens the card
     inst.config_path.write_text(SOURCE + TEAM + "aproval = 1\n", encoding="utf-8")   # rejected
     assert "/approvals" not in _get(client, "/settings")
 

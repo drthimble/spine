@@ -231,6 +231,33 @@ hochgeladen.**, after **Entfernen** **Entfernt.** The address names it (`?saved=
 `?uploaded=…` or `?removed=…`, the section one of `sources`, `areas`, `enrich`, `app`, `wiki`,
 `hindsight`; anything else shows nothing), so a reload of that address shows it again.
 
+All cards are on one page, and each folds (an HTML `<details>`, no JavaScript): closed, a card
+shows its title and one line of state, never an address or a secret: the formats of **Quellen**,
+the number of **Bereiche** (or `keine`, `Liste ungültig`), the model of **Sprachmodell** (or
+`nicht eingerichtet`), the home wiki with whether its working copy is there (and how many further
+wikis), the number of Hindsight banks. Click the head (or focus it and press Enter or Space) to
+open or close a card. **Prüfen** of a card shows in its head while it is open. A card is open
+when:
+
+- the setup still needs something there: **Quellen** without a source, or with one whose path is
+  missing or holds no file of its format; **Bereiche** without a valid `areas.txt` while
+  `[enrich]` reads it, or with one the core's area loader refuses; **Sprachmodell** while `[app]`
+  is unusable (its **Chats je Portion** repairs that), once valid areas are saved but `[enrich]`
+  is not, or while its key is "nicht gesetzt"; **Wiki** while a wiki has no working copy, or a
+  wiki with a forge has no token; **Hindsight** while a bank's key is "nicht gesetzt". A key your
+  endpoint does not need keeps its card open (when unsure, open). While the core rejects
+  `spine.toml`, every card is open: its message may be about any of them;
+- its form was refused, or has just been saved (the addresses above);
+- the address names it as `?open=<card>` (`sources`, `areas`, `enrich`, `wiki`, `hindsight`;
+  several are fine). The browser never sends the `#anchor` of a link, so the app's links to a card
+  say both, as `/settings?open=wiki#wiki` (the overview's note on a missing working copy, the
+  approvals page's link to **Hindsight**).
+
+In **Wiki** and **Hindsight**, each wiki and bank is a row with its facts; its form folds under
+**Ändern**, and the form that adds one under **Wiki hinzufügen** or **Bank hinzufügen**. Such a
+form is open once it was refused, and after a save of its sink (the address names it,
+`?saved=hindsight&item=<name>`); the form that adds one is open while there is none yet.
+
 **Quellen** are the `[[knowledge]]` entries: format and path, whether the path is there and
 how many files its format finds there. The page counts them on every load, so it stops at
 10000 files ("mehr als 10000 Dateien"), and leaves out the count of a recursive format

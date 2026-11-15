@@ -8,6 +8,13 @@ secrets/ once spine.toml took the change that names it (Ruling B3-R3); its value
 logged or put back into a form. "Prüfen" runs `spine check` as a job of the runner, shown in the
 run panel of the page.
 
+Each section is a card that folds (<details>, no JavaScript): closed it shows its title and one line
+of state. A card is open where the setup still needs something (needs_attention), where a form was
+refused or just saved (`?saved=` and the like), and where the address names it as `?open=<card>`:
+a link to a card's #anchor names it so as well, since the browser never sends the anchor. Within the
+Wiki and Hindsight cards each sink's form folds under "Ändern", the form that adds one as well; it
+is open once refused, and after a save of the sink the address names (`&item=<name>`).
+
 Wiki and Hindsight are [[sink]] entries. The form "Wiki" writes the home wiki only, always with a
 forge (Forgejo) and its working copy below wikis/ (`spine wiki init` clones it, as a job); further
 wikis stay hand-made and are only shown. A form names the sink it edits by `original_name` and
@@ -58,6 +65,8 @@ CHECKS = {"sources": ("Prüfen: Quellen", ("check", "--sources")),
 SECTIONS = ("sources", "areas", "enrich", "app", "wiki", "hindsight")
 DONE = {"saved": "Gespeichert.", "uploaded": "Datei hochgeladen.", "removed": "Entfernt."}
 CARD = {"app": "enrich"}
+# The cards of the page, in its order; `?open=<card>` opens one of these.
+CARDS = ("sources", "areas", "enrich", "wiki", "hindsight")
 
 NO_AREAS = ("Zuerst die Bereiche speichern (Abschnitt „Bereiche“): Ohne gültige Bereichsdatei "
             f"{AREAS_FILE} lehnt der Kern das Sprachmodell ab.")
@@ -99,19 +108,24 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         else the confirmation of a saved form, if the address has one."""
         view = read_settings(instance)
         run_part = run_context(runner.current(), "settings")
+        args = flask.request.args
+        errors = {section: message} if section else {}
+        done = {} if section else _confirmations(args)
         return flask.render_template(
             "settings.html", view=view, config_path=config_path, formats=sorted(NORMALIZERS),
             suggested=SUGGESTED_PATHS, areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME,
-            german=GERMAN, max_batch=MAX_ENRICH_BATCH,
-            errors={section: message} if section else {},
-            inputs={section: inputs} if section else {},
-            done={} if section else _confirmations(flask.request.args),
+            german=GERMAN, max_batch=MAX_ENRICH_BATCH, errors=errors,
+            inputs={section: inputs} if section else {}, done=done,
+            opened=open_cards(view, errors, done, args.getlist("open")),
+            item="" if section else args.get("item", ""),
             checks_locked=view.config_error is not None or run_part["running"],
             error=JOB_ERRORS.get(flask.request.args.get("error", "")), **run_part), status
 
-    def saved(section: str, done: str = "saved") -> flask.Response:
-        """Back to the page at the card of `section`, which says DONE[done] there."""
-        return flask.redirect(flask.url_for("settings.page", **{done: section},
+    def saved(section: str, done: str = "saved", item: str = "") -> flask.Response:
+        """Back to the page at the card of `section`, which says DONE[done] there; `item` names
+        the sink whose form was saved (its form "Ändern" stays open)."""
+        args = {done: section, "item": item} if item else {done: section}
+        return flask.redirect(flask.url_for("settings.page", **args,
                                             _anchor=CARD.get(section, section)), code=303)
 
     @settings.get("/settings")
@@ -362,7 +376,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             except OSError as exc:
                 return render(422, "wiki", f"Das Token lässt sich nicht speichern: "
                                            f"{exc.strerror or exc}", **kept)
-        return saved("wiki")
+        return saved("wiki", item=name)
 
     @settings.post("/settings/wiki/init")
     def init_wiki():
@@ -419,7 +433,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             except OSError as exc:
                 return render(422, "hindsight", f"Der Schlüssel lässt sich nicht speichern: "
                                                 f"{exc.strerror or exc}", **kept)
-        return saved("hindsight")
+        return saved("hindsight", item=name)
 
     @settings.post("/settings/hindsight/<name>/remove")
     def remove_hindsight(name: str):
@@ -474,6 +488,45 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
 def _confirmations(args) -> dict[str, str]:
     """{section: message} of the confirmation in the query `args`: for known sections only."""
     return {args[key]: text for key, text in DONE.items() if args.get(key) in SECTIONS}
+
+
+def needs_attention(view: SettingsView) -> frozenset[str]:
+    """The cards where the setup still needs something ("Noch etwas fehlt"): the page shows them
+    open. All of them while the core rejects spine.toml (its message may be about any section),
+    else
+    - sources: no source yet, or one whose path is missing or holds no file of its format;
+    - areas: no valid area file while [enrich] reads it, or one the core's load_areas refuses;
+    - enrich: [app] unusable (its form "Chats je Portion" repairs that), valid areas but no
+      [enrich] yet (the areas are for the language model), or its key "nicht gesetzt";
+    - wiki: a wiki without its working copy, or one with a forge (an address) whose token is
+      "nicht gesetzt" (a wiki without a forge takes no token);
+    - hindsight: a bank with its key "nicht gesetzt".
+    A key no endpoint needs stays "nicht gesetzt", so its card stays open: when unsure, open."""
+    if view.config_error is not None:
+        return frozenset(CARDS)
+    cards = set()
+    if not view.sources or any(not s.exists or s.files == 0 for s in view.sources):
+        cards.add("sources")
+    if view.area_count is None and ((view.enrich and not view.areas_elsewhere)
+                                    or view.areas_text.strip()):
+        cards.add("areas")
+    if (view.app_error or (view.enrich is None and view.area_count)
+            or (view.enrich and not view.enrich.key_set)):
+        cards.add("enrich")
+    wikis = (*([view.wiki] if view.wiki else ()), *view.other_wikis)
+    if any(not w.repo_exists or (w.web_url and not w.key_set) for w in wikis):
+        cards.add("wiki")
+    if any(not bank.key_set for bank in view.hindsight):
+        cards.add("hindsight")
+    return frozenset(cards)
+
+
+def open_cards(view: SettingsView, errors: dict, done: dict, asked: list[str]) -> frozenset[str]:
+    """The cards the page shows open: those of needs_attention, the one whose form was refused or
+    just saved (`errors`, `done`: {section: message}; [app]'s form is in the card "enrich"), and
+    the cards of CARDS among `asked` (the address's `?open=`; anything else opens nothing)."""
+    named = {CARD.get(section, section) for section in (*errors, *done)}
+    return needs_attention(view) | named | (set(asked) & set(CARDS))
 
 
 def _not_saved(exc: OSError) -> str:

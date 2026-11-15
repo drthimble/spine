@@ -388,7 +388,7 @@ def test_overview_points_a_forge_wiki_without_working_copy_to_the_settings(clien
         encoding="utf-8")
     note = "Die Wiki hat noch keine Arbeitskopie."
     page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert note in page and 'href="/settings#wiki"' in page
+    assert note in page and 'href="/settings?open=wiki#wiki"' in page     # opens the card
     # The button stays: the note only says where the working copy is made.
     assert '<button class="btn primary" type="submit">Jetzt aktualisieren</button>' in page
     (inst.home / "wiki").mkdir()

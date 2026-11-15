@@ -25,7 +25,7 @@
 {% endif %}
 {% if ov.wiki_without_copy %}
 <div class="note">
-  <p>Die Wiki hat noch keine Arbeitskopie. In den <a href="{{ url_for('settings.page', _anchor='wiki') }}">Einstellungen</a> „Arbeitskopie anlegen“.</p>
+  <p>Die Wiki hat noch keine Arbeitskopie. In den <a href="{{ url_for('settings.page', open='wiki', _anchor='wiki') }}">Einstellungen</a> „Arbeitskopie anlegen“.</p>
 </div>
 {% endif %}
 {% if ov.db_missing %}

@@ -5,6 +5,8 @@ in place of `python -m spine`), and a refused request gets a German page."""
 import io
 import json
 import os
+import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -767,7 +769,7 @@ def test_wiki_saved_with_forge_and_token_file(client, inst):
     assert "Keine eigene Wiki" in page and "leeres Repository" in page
     response = _wiki(client, token=TOKEN)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?saved=wiki#wiki"
+    assert response.headers["Location"] == "/settings?saved=wiki&item=wiki#wiki"
     sink = load_config(inst.config_path).sinks["wiki"]                # the default name
     assert (sink.provider, sink.forge, sink.web_url, sink.branch) == (
         "wiki", "forgejo", WEB, "main")
@@ -886,7 +888,7 @@ def test_hindsight_add_edit_remove(client, inst):
     assert "Keine Bank" in page and "Team-Bank" in page
     response = _bank(client, api_key=HKEY)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?saved=hindsight#hindsight"
+    assert response.headers["Location"] == "/settings?saved=hindsight&item=own#hindsight"
     own = load_config(inst.config_path).sinks["own"]
     assert (own.provider, own.base_url, own.bank, own.content, own.approval, own.with_author) \
         == ("hindsight", "http://hindsight:8888", "own", "chat", "auto", False)
@@ -1136,3 +1138,308 @@ def test_a_recursive_source_in_a_huge_tree_is_not_counted(client, inst, tmp_path
 def test_claude_chat_help_says_where_the_export_comes_from(client):
     page = _page(client)
     assert "tools/claude_chat_export.js" in page and "docs/claude-chat-import.md" in page
+
+
+# --- collapsible cards ------------------------------------------------------------------------
+
+CARDS = ["sources", "areas", "enrich", "wiki", "hindsight"]
+CARD_HEAD = re.compile(r'<section class="card" id="([a-z]+)"><details class="fold"( open)?>')
+SUMMARY = re.compile(r'<summary class="card-h"><h3>([^<]*)</h3><span class="state">([^<]*)</span>'
+                     r'</summary>')
+FORM_HEAD = re.compile(r'<details class="edit[^"]*"( open)?><summary>([^<]*)</summary>')
+HOME = "testpipelineinstall"
+COMPLETE = f"""db = "spine.db"
+[[knowledge]]
+path = "chats"
+format = "claude-chat"
+[enrich]
+base_url = "http://llm:1"
+model = "ExampleLLM"
+areas = "areas.txt"
+api_key_file = "secrets/llm-api-key"
+[[sink]]
+name = "{HOME}"
+provider = "wiki"
+repo = "wikis/{HOME}"
+forge = "forgejo"
+web_url = "https://forgejo.example/me/wiki"
+token_file = "secrets/wiki-{HOME}-token"
+[[sink]]
+name = "own"
+provider = "hindsight"
+base_url = "http://hindsight:8888"
+bank = "own"
+api_key_file = "secrets/hindsight-own-key"
+"""
+
+
+@pytest.fixture
+def complete(inst):
+    """An instance with every card set up, nothing missing: every card starts closed."""
+    inst.config_path.write_text(COMPLETE, encoding="utf-8")
+    (inst.home / "chats").mkdir()
+    (inst.home / "chats" / "claude-export-1.json").write_text("[]", encoding="utf-8")
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")         # two areas
+    for name in ("llm-api-key", f"wiki-{HOME}-token", "hindsight-own-key"):
+        (inst.secrets_dir / name).write_text("made-up\n", encoding="utf-8")
+    (inst.home / "wikis" / HOME).mkdir(parents=True)
+    assert read_settings(inst).config_error is None
+    return inst
+
+
+def _opened(page: str) -> set[str]:
+    """The cards the page shows open."""
+    return {card for card, is_open in CARD_HEAD.findall(page) if is_open}
+
+
+def _states(page: str) -> dict[str, str]:
+    """{card: the state line of its summary}."""
+    return {card: SUMMARY.search(_card(page, card)).group(2) for card in CARDS}
+
+
+def _forms(card: str) -> list[tuple[str, bool]]:
+    """(the label, open) of the forms that fold in `card` ("Ändern", "… hinzufügen")."""
+    return [(label, bool(is_open)) for is_open, label in FORM_HEAD.findall(card)]
+
+
+def _edit(inst, old: str, new: str) -> None:
+    text = inst.config_path.read_text(encoding="utf-8")
+    assert old in text
+    inst.config_path.write_text(text.replace(old, new), encoding="utf-8")
+
+
+def test_a_fresh_instance_opens_the_sources_only(client):
+    page = _page(client)
+    assert [card for card, _ in CARD_HEAD.findall(page)] == CARDS
+    assert _opened(page) == {"sources"}
+    assert "Zuerst eine Quelle eintragen" in page
+    assert _states(page) == {"sources": "keine", "areas": "keine",
+                             "enrich": "nicht eingerichtet", "wiki": "keine",
+                             "hindsight": "keine"}
+    assert [title for title, _ in SUMMARY.findall(page)] == [
+        "Quellen", "Bereiche", "Sprachmodell", "Wiki", "Hindsight"]
+
+
+def test_a_complete_instance_shows_every_card_closed_with_its_state(client, complete):
+    page = _page(client)
+    assert _opened(page) == set()
+    assert _states(page) == {"sources": "claude-chat", "areas": "2", "enrich": "ExampleLLM",
+                             "wiki": f"{HOME} (Arbeitskopie vorhanden)", "hindsight": "1 Bank"}
+
+
+def test_the_state_lines(client, complete):
+    inst = complete
+    projects = inst.home / "projects"
+    projects.mkdir()
+    (projects / "s.jsonl").write_text("", encoding="utf-8")
+    (inst.secrets_dir / "hindsight-team-key").write_text("made-up\n", encoding="utf-8")
+    _edit(inst, 'format = "claude-chat"\n',
+          'format = "claude-chat"\n[[knowledge]]\npath = "projects"\nformat = "claude-code"\n'
+          '[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n')
+    _edit(inst, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write('[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+                 'bank = "team"\napi_key_file = "secrets/hindsight-team-key"\n'
+                 '[[sink]]\nname = "teamwiki"\nprovider = "wiki"\nrepo = "wikis/teamwiki"\n')
+    (inst.home / "wikis" / "teamwiki").mkdir()
+    shutil.rmtree(inst.home / "wikis" / HOME)
+    page = _page(client)
+    assert read_settings(inst).config_error is None
+    states = _states(page)
+    assert states["sources"] == "claude-chat, claude-code"        # each format once
+    assert states["wiki"] == f"{HOME} (ohne Arbeitskopie) · 1 weitere"
+    assert states["hindsight"] == "2 Banken"
+    (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")
+    _edit(inst, 'model = "ExampleLLM"\n', "")
+    assert _states(_page(client))["areas"] == "Liste ungültig"
+    assert _states(_page(client))["enrich"] == "ohne Modell"
+
+
+def test_the_state_lines_never_show_an_address_or_a_secret(client, complete):
+    page = _page(client)
+    summaries = re.findall(r"<summary.*?</summary>", page, re.S)
+    assert len(summaries) == len(CARDS) + 3     # "Ändern" (wiki, bank) and "Bank hinzufügen"
+    for summary in summaries:
+        assert "http" not in summary and "made-up" not in summary and "secrets/" not in summary
+
+
+def test_a_summary_holds_the_title_and_no_control(client, complete):
+    # A control inside <summary> is invalid HTML and toggles the card: "Prüfen" stands in the
+    # card, the summary holds its title (a heading) and the state line only.
+    page = _page(client)
+    for summary in re.findall(r"<summary.*?</summary>", page, re.S):
+        assert "<form" not in summary and "<button" not in summary and "<a " not in summary
+    assert 'action="/settings/check/sources"' in _card(page, "sources")
+    assert 'action="/settings/check/enrich"' in _card(page, "enrich")
+    assert f'action="/settings/check/sink-{HOME}"' in _card(page, "wiki")
+    assert 'action="/settings/check/sink-own"' in _card(page, "hindsight")
+
+
+def _no_file(inst):
+    (inst.home / "chats" / "claude-export-1.json").unlink()
+
+
+def _no_enrich(inst):
+    _edit(inst, 'base_url = "http://llm:1"\nmodel = "ExampleLLM"\nareas = "areas.txt"\n'
+                'api_key_file = "secrets/llm-api-key"\n', "")
+    _edit(inst, "[enrich]\n", "")
+
+
+@pytest.mark.parametrize("change, card", [
+    (_no_file, "sources"),                                                  # nothing to read
+    (lambda inst: shutil.rmtree(inst.home / "chats"), "sources"),           # the path is gone
+    (lambda inst: (inst.home / "areas.txt").unlink(), "areas"),             # [enrich] needs it
+    (lambda inst: (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8"),
+     "areas"),                                                              # the core refuses it
+    (_no_enrich, "enrich"),                                 # areas saved: the language model next
+    (lambda inst: (inst.secrets_dir / "llm-api-key").unlink(), "enrich"),   # "nicht gesetzt"
+    (lambda inst: inst.config_path.write_text(
+        COMPLETE + "[app]\nfoo = 1\n", encoding="utf-8"), "enrich"),       # its [app] form repairs
+    (lambda inst: shutil.rmtree(inst.home / "wikis" / HOME), "wiki"),       # no working copy
+    (lambda inst: (inst.secrets_dir / f"wiki-{HOME}-token").unlink(), "wiki"),
+    (lambda inst: (inst.secrets_dir / "hindsight-own-key").unlink(), "hindsight"),
+])
+def test_a_card_opens_while_its_setup_misses_something(client, complete, change, card):
+    change(complete)
+    page = _page(client)
+    assert read_settings(complete).config_error is None
+    assert _opened(page) == {card}
+
+
+def test_without_enrich_and_areas_nothing_misses(client, complete):
+    # Areas and the language model are optional: neither card opens while both are absent.
+    _no_enrich(complete)
+    (complete.home / "areas.txt").unlink()
+    assert _opened(_page(client)) == set()
+
+
+def test_a_further_wiki_without_working_copy_opens_the_wiki_card(client, complete):
+    # A wiki without a forge takes no token (the core refuses one): it never misses it.
+    _edit(complete, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
+    with complete.config_path.open("a", encoding="utf-8") as fh:
+        fh.write('[[sink]]\nname = "teamwiki"\nprovider = "wiki"\nrepo = "wikis/teamwiki"\n')
+    page = _page(client)
+    assert read_settings(complete).config_error is None
+    assert _opened(page) == {"wiki"} and "Token nicht gesetzt" in _card(page, "wiki")
+    (complete.home / "wikis" / "teamwiki").mkdir()
+    assert _opened(_page(client)) == set()
+
+
+@pytest.mark.parametrize("text", [COMPLETE + "[enrich]\nmodel = 1\n", COMPLETE + "bogus = 1\n",
+                                  "not toml ["])
+def test_every_card_opens_while_the_core_rejects_the_file(client, complete, text):
+    # Its message may be about any section: when unsure, open.
+    complete.config_path.write_text(text, encoding="utf-8")
+    page = _page(client)
+    assert read_settings(complete).config_error is not None
+    assert _opened(page) == set(CARDS)
+
+
+@pytest.mark.parametrize("url, data, card", [
+    ("/settings/sources/add", {"format": "nope", "path": ""}, "sources"),
+    ("/settings/areas", {"areas": "Not A Slug\n"}, "areas"),
+    ("/settings/enrich", {"base_url": "ftp://llm", "model": "m", "language": "", "api_key": ""},
+     "enrich"),
+    ("/settings/app", {"enrich_batch": "0"}, "enrich"),
+    ("/settings/wiki", {"name": "Bad Name", "original_name": HOME, "web_url": WEB}, "wiki"),
+    ("/settings/hindsight", {"name": "Bad Name", "original_name": "own"}, "hindsight"),
+])
+def test_a_refused_form_opens_its_card(client, complete, url, data, card):
+    response = client.post(f"{BASE}{url}", data=data, headers=OWN)
+    assert response.status_code == 422
+    assert _opened(response.get_data(as_text=True)) == {card}
+
+
+def test_a_too_large_upload_opens_the_sources(client, complete, app):
+    app.config["MAX_CONTENT_LENGTH"] = 10
+    response = _upload(client, 0, "claude-export-2.json", b"[" + b" " * 100 + b"]", path="chats")
+    assert response.status_code == 413
+    assert _opened(response.get_data(as_text=True)) == {"sources"}
+
+
+@pytest.mark.parametrize("query, card", [
+    ("saved=sources", "sources"), ("uploaded=sources", "sources"), ("removed=sources", "sources"),
+    ("saved=areas", "areas"), ("saved=enrich", "enrich"), ("removed=enrich", "enrich"),
+    ("saved=app", "enrich"), ("saved=wiki", "wiki"), ("saved=hindsight", "hindsight"),
+    ("removed=hindsight", "hindsight")])
+def test_a_saved_form_opens_its_card(client, complete, query, card):
+    page = client.get(f"{BASE}/settings?{query}").get_data(as_text=True)
+    assert _opened(page) == {card}
+
+
+@pytest.mark.parametrize("query, cards", [
+    ("open=wiki", {"wiki"}), ("open=wiki&open=areas", {"wiki", "areas"}),
+    ("open=hindsight&saved=areas", {"hindsight", "areas"}), ("open=app", set()),
+    ("open=nope", set()), ("open=", set()), ("open=Wiki", set()),
+    ("open=%3Cb%3Ezzmark%3C%2Fb%3E", set())])
+def test_the_address_opens_the_card_it_names(client, complete, query, cards):
+    # A link to a card (#wiki) names it as ?open=wiki as well: the browser never sends the anchor.
+    page = client.get(f"{BASE}/settings?{query}").get_data(as_text=True)
+    assert _opened(page) == cards and "zzmark" not in page
+
+
+def test_open_cards_takes_known_cards_only(complete):
+    # The page looks up its own card names only; nothing of the address goes into the page.
+    from spine_app.web.settings_routes import open_cards
+    view = read_settings(complete)
+    asked = ["app", "wiki", "<b>zzmark</b>", "", "Areas"]
+    assert open_cards(view, {}, {}, asked) == {"wiki"}
+    assert open_cards(view, {"app": "nein"}, {}, []) == {"enrich"}           # [app]'s form
+    assert open_cards(view, {}, {"wiki": "Gespeichert."}, ["areas"]) == {"wiki", "areas"}
+
+
+def test_links_to_a_card_open_it(client, complete):
+    shutil.rmtree(complete.home / "wikis" / HOME)
+    overview = client.get(f"{BASE}/").get_data(as_text=True)
+    assert 'href="/settings?open=wiki#wiki"' in overview
+    approvals = client.get(f"{BASE}/approvals").get_data(as_text=True)
+    assert 'href="/settings?open=hindsight#hindsight"' in approvals
+
+
+def test_the_wiki_folds_its_form(client, complete):
+    page = _page(client)
+    assert _forms(_card(page, "wiki")) == [("Ändern", False)]
+    response = _wiki(client, original_name=HOME, name="Bad Name")
+    assert response.status_code == 422
+    assert _forms(_card(response.get_data(as_text=True), "wiki")) == [("Ändern", True)]
+    response = _wiki(client, original_name=HOME, name=HOME)
+    assert response.headers["Location"] == f"/settings?saved=wiki&item={HOME}#wiki"
+    page = client.get(f"{BASE}{response.headers['Location']}").get_data(as_text=True)
+    assert _forms(_card(page, "wiki")) == [("Ändern", True)]                # just saved
+    # Without a wiki its form adds one, open: there is nothing else in the card.
+    complete.config_path.write_text(SOURCE, encoding="utf-8")
+    wiki = _card(_page(client), "wiki")
+    assert _forms(wiki) == [("Wiki hinzufügen", True)] and "Keine eigene Wiki." in wiki
+
+
+def test_the_banks_fold_their_forms(client, complete):
+    inst = complete
+    (inst.secrets_dir / "hindsight-team-key").write_text("made-up\n", encoding="utf-8")
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write('[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+                 'bank = "team"\napi_key_file = "secrets/hindsight-team-key"\n')
+    closed = [("Ändern", False), ("Ändern", False), ("Bank hinzufügen", False)]
+    assert _forms(_card(_page(client), "hindsight")) == closed
+    # A refused form opens only itself.
+    response = _bank(client, original_name="team", name="Bad Name")
+    assert response.status_code == 422
+    banks = _card(response.get_data(as_text=True), "hindsight")
+    assert _forms(banks) == [("Ändern", False), ("Ändern", True), ("Bank hinzufügen", False)]
+    response = _bank(client, name="Bad Name")
+    assert response.status_code == 422
+    banks = _card(response.get_data(as_text=True), "hindsight")
+    assert _forms(banks) == [("Ändern", False), ("Ändern", False), ("Bank hinzufügen", True)]
+    # A saved one opens again (the address names it); a name the page does not have opens none.
+    response = _bank(client, original_name="team", name="team", bank="team")
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?saved=hindsight&item=team#hindsight"
+    page = client.get(f"{BASE}{response.headers['Location']}").get_data(as_text=True)
+    assert _forms(_card(page, "hindsight")) == [
+        ("Ändern", False), ("Ändern", True), ("Bank hinzufügen", False)]
+    for query in ("saved=hindsight", "saved=hindsight&item=gone", "item=team"):
+        page = client.get(f"{BASE}/settings?{query}").get_data(as_text=True)
+        assert _forms(_card(page, "hindsight")) == closed, query
+    # Without a bank the form that adds one is open.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    banks = _card(_page(client), "hindsight")
+    assert _forms(banks) == [("Bank hinzufügen", True)] and "Keine Bank." in banks
