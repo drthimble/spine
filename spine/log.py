@@ -85,6 +85,13 @@ def connect(db_path: str | Path, ddl: str, *, readonly: bool = False) -> sqlite3
     return con
 
 
+def no_such_table(exc: sqlite3.OperationalError, table: str) -> bool:
+    """Whether `exc` is SQLite's error for a query on the table `table`, which the database does
+    not have: what a read-only store (connect's `readonly`, which runs no DDL) meets in a file
+    from before its table."""
+    return str(exc) == f"no such table: {table}"
+
+
 def content_fingerprint(event_ids: list[str]) -> str:
     """Replay-stable fingerprint of a conversation's content: a hash of its ordered event-ids.
     Event-ids are themselves content-hashes, so any edit/new turn changes this; it survives

@@ -1,4 +1,5 @@
 # tests/test_approvals.py
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -106,3 +107,38 @@ def test_forget_drops_the_rows_of_every_sink(tmp_path):
     assert store.forget(doc) == 0
     store.close()
     log.close()
+
+
+def _tables(db) -> set[str]:
+    con = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)
+    try:
+        return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    finally:
+        con.close()
+
+
+def test_readonly_store_reads_without_making_the_table_and_refuses_writes(tmp_path):
+    """A read-only store makes nothing: in a file without the approvals table every chat is
+    undecided ("new"); once a writer has made it and decided, the same store reads the
+    decision. Every write fails."""
+    log, db, doc = _one_chat(tmp_path)                 # an EventLog alone: no approvals table
+    ro = ApprovalStore(db, readonly=True)
+    gate = ApprovalGate(log, ro, "team")
+    assert ro.get("team", doc) is None and gate.status(doc) == "new"
+    assert "approvals" not in _tables(db)
+    with pytest.raises(sqlite3.OperationalError):
+        gate.decide(doc, "approved", ING)
+    assert "approvals" not in _tables(db)
+
+    writer = ApprovalStore(db)
+    ApprovalGate(log, writer, "team").decide(doc, "approved", ING)
+    assert gate.status(doc) == "approved"
+    with pytest.raises(sqlite3.OperationalError, match="readonly"):
+        ro.forget(doc)
+    assert gate.status(doc) == "approved"
+    for store in (writer, ro, log):
+        store.close()
+
+    with pytest.raises(sqlite3.OperationalError):
+        ApprovalStore(tmp_path / "missing.db", readonly=True)
+    assert not (tmp_path / "missing.db").exists()

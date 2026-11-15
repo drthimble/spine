@@ -2,9 +2,10 @@
 """How the commands get their sinks from spine.toml and the flags: select the [[sink]]s a command
 targets (select_sinks, wiki_sink), resolve one with the override flags (ResolvedSink), prepare a
 wiki (its repo, forge, templates, prompts and LLM client), build it (sink_for: the entry point)
-and gate it (runner_for: the preconditions and the SinkRunner); pull before writing, the area
-list, the LLM client of [enrich] (llm_client, for _prepare_wiki and spine.cli), and the flags
-`sync` and `run` share (add_sink_flags, SinkFlags). build_sink and build_llm_client are the test
+and gate it (runner_for: the preconditions and the SinkRunner; gate_runner: the same gate, the
+sink left unbuilt); pull before writing, the area list, the LLM client of [enrich] (llm_client,
+for _prepare_wiki and spine.cli), and the flags `sync` and `run` share (add_sink_flags,
+SinkFlags). build_sink and build_llm_client are the test
 seams: tests patch them on this module, so they are called by their global name here, and
 spine.cli (which this module never imports) reaches build_llm_client only through
 `wiring.llm_client`."""
@@ -25,7 +26,7 @@ from spine.log import EventLog
 from spine.probe import url_problem
 from spine.secret import read_secret
 from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, ResolvedSink,
-                        SinkRunner)
+                        SinkRunner, sink_type)
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent, Precondition
 from spine.sink.wiki import DEFAULT_MAINTAIN_PAGES
 from spine.template import TemplateFileError
@@ -163,8 +164,8 @@ def untouched_deleting_sinks(cfg: Config, touched: set[str]) -> list[str]:
             if name not in touched and sink_cfg.provider in DELETING_PROVIDERS]
 
 
-def _resolve(cfg: Config | None, sink: SinkConfig,
-             flags: SinkFlags | None) -> tuple[ResolvedSink | None, str | None]:
+def _resolve(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
+             read_key: bool = True) -> tuple[ResolvedSink | None, str | None]:
     """Resolve ONE sink: (its ResolvedSink, None), or (None, the error message, not yet printed;
     the caller prints and records it). Its config is the [[sink]] with the override flags given
     (precedence flag > this sink's config): base_url, bank, api_key, timeout and the routing
@@ -186,7 +187,9 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
     never the URL), the
     routing invariant is violated (its message names --tags only where the command has it), or
     the api_key's source is missing, empty or unreadable (the message names the source, never
-    the key). In fan-out the override flags are gated out (select_sinks), so none is given."""
+    the key). In fan-out the override flags are gated out (select_sinks), so none is given.
+    Without `read_key` (gate_runner, which builds no sink) the api_key's source is not read:
+    the api_key stays what --api-key gives, else None, and is never an error."""
     name = sink.name
     has_flags = flags is not None
     flags = SinkFlags() if flags is None else flags
@@ -222,7 +225,7 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
             has_flags=has_flags)
     except ConfigError as exc:
         return None, f"sink {name!r}: {exc}"
-    if "api_key" not in given:
+    if "api_key" not in given and read_key:
         try:
             given["api_key"] = read_secret("api_key", sink.api_key_env, sink.api_key_file)
         except ValueError as exc:
@@ -480,9 +483,9 @@ def enrich_prompts(enrich: EnrichConfig) -> tuple[tuple[str, str] | None, str | 
 def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store: EnrichStore,
                       enrich: EnrichConfig | None, *, areas: AreaList | None,
                       area_error: str | None) -> tuple[list[Precondition], str | None]:
-    """The preconditions SinkRunner checks for this (built) sink, or an error message (not yet
-    printed). Needed = the sink type's `requires`, plus "areas" when a tags filter is set; used =
-    its `uses`. Available are the ENRICHMENT_PARTS when [enrich] (`enrich`) is configured, else
+    """The preconditions SinkRunner checks for this sink (built, or its unbuilt class: only its
+    `requires` and `uses` are read), or an error message (not yet printed). Needed = the sink
+    type's `requires`, plus "areas" when a tags filter is set; used = its `uses`. Available are the ENRICHMENT_PARTS when [enrich] (`enrich`) is configured, else
     nothing. A needed part that is not available is a config error (without [enrich]: the
     non-LLM mode). A tags filter must name areas of the area list, so it needs the list readable
     and valid. A needed or used, available part makes the sink wait for a current enrichment (a
@@ -515,7 +518,7 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
 
 
 def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
-               log: EventLog, cursor: CursorStore, enrich_store: EnrichStore,
+               log: EventLog, cursor: CursorStore | None, enrich_store: EnrichStore,
                approval_store: ApprovalStore, areas: AreaList | None,
                area_error: str | None,
                progress=None) -> tuple[ResolvedSink | None, SinkRunner | None, str | None]:
@@ -529,20 +532,64 @@ def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
     takes the home wiki's chat files (a built sink with a `home`: another wiki than the home
     wiki, a summary sink) delivers a chat only once the home wiki has its file for the chat as
     it is now: its runner gets HomeWikiCurrent as a delivery precondition, checked past the tags
-    filter."""
+    filter. `cursor` is None for a runner that only gates and renders (spine.approval_view's
+    preview, which writes nothing): its sync, replay and enqueue would fail."""
     resolved, built, error = sink_for(cfg, sink, flags, enrich_store=enrich_store)
     if error is not None:
         return None, None, error
-    enrich = cfg.enrich if cfg is not None else None
-    preconditions, error = preconditions_for(resolved, built, log, enrich_store, enrich,
-                                             areas=areas, area_error=area_error)
+    runner, error = _gated_runner(cfg, resolved, built, built, getattr(built, "home", None),
+                                  log=log, cursor=cursor, enrich_store=enrich_store,
+                                  approval_store=approval_store, areas=areas,
+                                  area_error=area_error, progress=progress)
     if error is not None:
         return None, None, error
+    return resolved, runner, None
+
+
+def gate_runner(cfg: Config | None, sink: SinkConfig, *, log: EventLog,
+                enrich_store: EnrichStore, approval_store: ApprovalStore,
+                areas: AreaList | None,
+                area_error: str | None) -> tuple[SinkRunner | None, str | None]:
+    """The runner of ONE sink as runner_for gates it (without sink flags), but with the sink
+    left unbuilt: (runner, None), or (None, the error message, not yet printed). Its `gate`
+    decides as the built runner's: the preconditions come from the class the sink would be
+    (sink_type: the `requires` and `uses` runner_for reads off the built sink), the home wiki
+    of a sink that takes its chat files from the resolved [[sink]] (the repo of its `home`, which
+    the built sink reads; checked as runner_for checks it, check_home, since the gate reads
+    it). Nothing else of the sink is read or checked: no key or token, no own repo, no
+    template, no LLM client. So its errors are those of runner_for without the ones of
+    preparing and building the sink itself: a value the provider needs (base_url, bank), the
+    routing, the home wiki's repo, a tags filter's area list, a part the enrichment has to
+    provide. The runner has no sink and no cursor: only `gate` and `approvals` work
+    (spine.approval_view lists with it)."""
+    resolved, error = _resolve(cfg, sink, None, read_key=False)
+    if error is None:
+        error = check_home(resolved)
+    if error is not None:
+        return None, error
+    home = resolved.home.repo if resolved.home is not None else None
+    return _gated_runner(cfg, resolved, sink_type(resolved.config), None, home, log=log,
+                         cursor=None, enrich_store=enrich_store, approval_store=approval_store,
+                         areas=areas, area_error=area_error, progress=None)
+
+
+def _gated_runner(cfg: Config | None, resolved: ResolvedSink, sink_or_type, built, home, *,
+                  log: EventLog, cursor: CursorStore | None, enrich_store: EnrichStore,
+                  approval_store: ApprovalStore, areas: AreaList | None,
+                  area_error: str | None, progress) -> tuple[SinkRunner | None, str | None]:
+    """The SinkRunner of runner_for and gate_runner: (runner, None), or (None, the error message
+    of preconditions_for). `sink_or_type` gives the sink's `requires` and `uses` (the built
+    sink, or its unbuilt class); `built` is the runner's sink (None: gate only); `home` is the
+    repo of the home wiki whose chat files the sink takes, None for any other sink."""
+    enrich = cfg.enrich if cfg is not None else None
+    preconditions, error = preconditions_for(resolved, sink_or_type, log, enrich_store, enrich,
+                                             areas=areas, area_error=area_error)
+    if error is not None:
+        return None, error
     c = resolved.config
-    home = getattr(built, "home", None)
     approvals = ApprovalGate(log, approval_store, c.name) if c.approval == "manual" else None
     areas_of = enrich_store.areas if enrich is not None else None
-    return resolved, SinkRunner(
+    return SinkRunner(
         log, cursor, built, provider=c.provider, progress=progress,
         async_sources=set(c.async_sources), areas_of=areas_of, preconditions=preconditions,
         tags_filter=c.tags, include_untagged=c.include_untagged, approvals=approvals,
