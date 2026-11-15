@@ -855,3 +855,45 @@ def test_secrets_never_echoed(client, inst, caplog):
         for value in secrets:
             assert value not in text
     assert '<input type="password" name="api_key" autocomplete="new-password">' in texts[4]
+
+
+def test_rename_of_a_manual_sink_is_refused(client, inst):
+    # Approvals are kept per sink name: a renamed manual sink would see every chat open again.
+    inst.config_path.write_text('author = "Ada Example"\n' + SOURCE, encoding="utf-8")
+    assert _bank(client, name="team", bank="team", approval="manual").status_code == 303
+    before = inst.config_path.read_bytes()
+    response = _bank(client, original_name="team", name="team2", bank="team", approval="manual")
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "Freigaben hängen am Namen" in page and 'value="team2"' in page
+    assert inst.config_path.read_bytes() == before
+    # Unrenamed it saves; an auto sink renames.
+    response = _bank(client, original_name="team", name="team", bank="team", approval="manual",
+                     base_url="http://other:1")
+    assert response.status_code == 303
+    assert _bank(client).status_code == 303
+    assert _bank(client, original_name="own", name="mine").status_code == 303
+    assert set(load_config(inst.config_path).sinks) == {"team", "mine"}
+
+
+def test_author_saved_with_the_bank(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    page = _page(client)
+    assert 'name="author" value=""' in page and "von wem" in page
+    before = inst.config_path.read_bytes()
+    response = _bank(client, with_author="on")                     # no author anywhere
+    assert response.status_code == 422
+    assert "needs a top-level author" in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+    response = _bank(client, with_author="on", author=" Ada Example ")
+    assert response.status_code == 303
+    config = load_config(inst.config_path)
+    assert config.author == "Ada Example" and config.sinks["own"].with_author
+    assert 'name="author" value="Ada Example"' in _page(client)
+    # Empty leaves it as it is; a value replaces it.
+    assert _bank(client, original_name="own", with_author="on").status_code == 303
+    assert load_config(inst.config_path).author == "Ada Example"
+    assert _bank(client, original_name="own", with_author="on", author="Bo").status_code == 303
+    assert load_config(inst.config_path).author == "Bo"
+    lines = inst.config_path.read_text(encoding="utf-8").splitlines()
+    assert [line for line in lines if line.startswith("author")] == ['author = "Bo"']

@@ -94,6 +94,7 @@ class SettingsView:
     wiki: WikiForm | None         # the home wiki
     other_wikis: tuple[WikiForm, ...]   # the other wiki sinks (by hand; the page only shows them)
     hindsight: tuple[HindsightForm, ...]
+    author: str                   # the top-level author, "" without one
     batch: int
 
 
@@ -106,7 +107,7 @@ def read_settings(instance: Instance) -> SettingsView:
     config_path = instance.config_path
     batch = read_app_settings(config_path).enrich_batch
     locked = dict(editable=False, sources=(), enrich=None, areas_text="", areas_elsewhere=None,
-                  wiki=None, other_wikis=(), hindsight=(), batch=batch)
+                  wiki=None, other_wikis=(), hindsight=(), author="", batch=batch)
     try:
         text = config_path.read_bytes().decode("utf-8")
     except FileNotFoundError:
@@ -145,6 +146,7 @@ def read_settings(instance: Instance) -> SettingsView:
         wiki=None if home is None else _wiki(home, instance, enrich_language),
         other_wikis=tuple(_wiki(w, instance, enrich_language) for w in wikis if w is not home),
         hindsight=tuple(_hindsight(s, instance) for s in sinks if s.get("provider") == "hindsight"),
+        author=_str(data, "author"),
         batch=batch)
 
 

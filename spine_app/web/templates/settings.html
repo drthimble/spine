@@ -214,7 +214,7 @@ baking: bread, sourdough, cakes, recipes</pre>
   {% if view.other_wikis %}<div class="help"><p>Weitere Wikis (etwa eine Team-Wiki) richtet man in der spine.toml von Hand ein; die Seite zeigt sie nur.</p></div>{% endif %}
 </section>
 
-{% macro bank_fields(given, bank, has_wiki) -%}
+{% macro bank_fields(given, bank, has_wiki, author) -%}
 {% set content = given.content if given else (bank.content if bank else "chat") %}
 {% set approval = given.approval if given else (bank.approval if bank else "auto") %}
 {% set with_author = (given.with_author == "on") if given else (bank.with_author if bank else false) %}
@@ -235,6 +235,9 @@ baking: bread, sourdough, cakes, recipes</pre>
       <select name="approval"><option value="auto"{% if approval != "manual" %} selected{% endif %}>automatisch</option><option value="manual"{% if approval == "manual" %} selected{% endif %}>durch mich</option></select>
     </label>
     <label class="field check"><input type="checkbox" name="with_author"{% if with_author %} checked{% endif %}> mit Autor</label>
+    <label class="field">Autor (für alle Ziele)
+      <input type="text" name="author" value="{{ given.author if given else author }}" placeholder="Vorname Nachname">
+    </label>
     <label class="field">Schlüssel
       <input type="password" name="api_key" autocomplete="new-password">
     </label>
@@ -260,7 +263,7 @@ baking: bread, sourdough, cakes, recipes</pre>
   </div>
   <details class="edit"{% if mine %} open{% endif %}><summary>Ändern</summary>
   <form class="row form" method="post" action="{{ url_for('settings.save_hindsight') }}"><fieldset{{ off }}>
-{{ bank_fields(mine, bank, has_wiki) }}
+{{ bank_fields(mine, bank, has_wiki, view.author) }}
     <button class="btn primary" type="submit">Speichern</button>
   </fieldset></form>
   </details>
@@ -269,14 +272,14 @@ baking: bread, sourdough, cakes, recipes</pre>
   {% endfor %}
   {% set new = given if given and not given.original_name else none %}
   <form class="row form" method="post" action="{{ url_for('settings.save_hindsight') }}"><fieldset{{ off }}>
-{{ bank_fields(new, none, has_wiki) }}
+{{ bank_fields(new, none, has_wiki, view.author) }}
     <button class="btn primary" type="submit">Bank hinzufügen</button>
   </fieldset></form>
   <div class="help">
     <p><b>Inhalt:</b> Die eigene Bank bekommt am besten ganze Chats (<code>content = "chat"</code>): Hindsight rät, die reichste Form zu behalten. Eine Team-Bank bekommt eher die Zusammenfassungen aus der eigenen Wiki (<code>content = "summary"</code>): weniger Rauschen, und du gibst genau den Text frei, den sie bekommt. Zusammenfassungen sind erst wählbar, wenn eine Wiki eingerichtet ist.</p>
     <p><b>Freigabe durch mich</b> (<code>approval = "manual"</code>): Nur Chats, die du für diese Bank freigibst, kommen hinein (<code>spine approvals</code>, <code>spine approve</code>); für eine Bank, die du mit anderen teilst. Eine solche Bank (und eine mit Zusammenfassungen) braucht eine Bank für sich allein.</p>
-    <p><b>Mit Autor</b> (<code>with_author</code>) nennt dich als Autor der Chats; dafür braucht die spine.toml oben ein <code>author = "Vorname Nachname"</code> (von Hand).</p>
-    <p>Der Schlüssel landet in <code>secrets/hindsight-&lt;name&gt;-key</code> der Instanz, nie in der spine.toml, und wird nie angezeigt; leer gelassen bleibt ein gesetzter Schlüssel, wie er ist. Ein neuer Name behält die Schlüsseldatei, die schon eingetragen ist. Weitere Schlüssel des <code>[[sink]]</code> (etwa <code>tags</code> oder <code>timeout</code>) setzt man von Hand; das Formular lässt sie stehen.</p>
+    <p><b>Mit Autor</b> (<code>with_author</code>) nennt dich als Autor der Chats: Wer die Bank mit dir teilt, sieht, von wem ein Chat stammt. Der Name kommt aus dem Feld <b>Autor</b>, das oben in der spine.toml <code>author</code> setzt und für alle Ziele gilt; leer gelassen bleibt er, wie er ist.</p>
+    <p>Der Schlüssel landet in <code>secrets/hindsight-&lt;name&gt;-key</code> der Instanz, nie in der spine.toml, und wird nie angezeigt; leer gelassen bleibt ein gesetzter Schlüssel, wie er ist. Ein neuer Name behält die Schlüsseldatei, die schon eingetragen ist; ein Ziel mit Freigabe durch dich lässt sich nicht umbenennen, weil seine Freigaben an seinem Namen hängen. Weitere Schlüssel des <code>[[sink]]</code> (etwa <code>tags</code> oder <code>timeout</code>) setzt man von Hand; das Formular lässt sie stehen.</p>
   </div>
 </section>
 

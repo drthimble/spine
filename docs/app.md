@@ -195,16 +195,20 @@ gives the recommendation of
 "manual"`, so you approve exactly the text it gets. **Zusammenfassungen** can be chosen only
 once a wiki is set up (the summaries are the home wiki's chat files); the core checks it anyway,
 like the other rules of [Sharing chats with a team bank](sinks.md#sharing-chats-with-a-team-bank)
-(a summary or manual sink needs a bank of its own, `with_author` needs a top-level `author`,
-which you set in `spine.toml` by hand). Other keys of the `[[sink]]` written by hand (`tags`,
+(a summary or manual sink needs a bank of its own, `with_author` needs a top-level `author`).
+**Autor** sets that top-level `author` in the same save (it is for every sink with
+`with_author`: whoever shares the bank sees whom a chat is from); left empty, an `author` that is
+there stays as it is. Other keys of the `[[sink]]` written by hand (`tags`,
 `timeout`, `async_sources`, …) stay.
 
 The names of sinks in these forms are lowercase letters, digits and `-` (at most 40, not
 starting with `-`): they are part of the secret file's name. A name another `[[sink]]` has
 already is refused at the form. A sink of these forms renamed keeps the secret file (and, for
 the wiki, the `repo`) it names; a secret typed in with the new name goes into the file of the
-new name. A sink written by hand under a name of another form is changed by hand, or renamed in
-the form.
+new name. A sink with `approval = "manual"` cannot be renamed in the form: its approvals are
+kept under its name (in the SSOT), so a new name would show every chat as open again; add a new
+sink instead and approve its chats anew. A sink written by hand under a name of another form is
+changed by hand, or renamed in the form.
 
 The token and the keys are handled like the language model's key: written into their file
 under `secrets/` (mode 0600) only after `spine.toml` took the change, never shown, an empty

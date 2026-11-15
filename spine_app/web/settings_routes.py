@@ -66,6 +66,9 @@ BAD_NAME = ("Der Name darf nur aus Kleinbuchstaben, Ziffern und „-“ bestehen
 DEFAULT_WIKI = "wiki"
 WIKI_INIT_TITLE = "Arbeitskopie anlegen"
 NO_WIKI = "Zuerst die Wiki speichern: Die Arbeitskopie wird aus ihrer Adresse angelegt."
+NO_MANUAL_RENAME = ("Die Freigaben hängen am Namen: Ein Eintrag mit Freigabe durch dich lässt sich "
+                    "nicht umbenennen, unter einem neuen Namen wären alle Chats wieder offen. Für "
+                    "einen neuen Namen einen neuen Eintrag anlegen und seine Chats neu freigeben.")
 
 
 class _Stale(Exception):
@@ -316,6 +319,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             sinks = tables(doc, "sink")
             table = _named_sink(sinks, original, "wiki") if original else None
             _refuse_taken(sinks, name, table)
+            _refuse_manual_rename(table, name)
             values = {"provider": "wiki", "forge": "forgejo", "web_url": web_url,
                       "branch": branch}
             if table is None:
@@ -359,10 +363,12 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         content = form.get("content", "").strip() or "chat"
         approval = form.get("approval", "").strip() or "auto"
         with_author = "with_author" in form
+        author = form.get("author", "").strip()        # top level; empty: as it is
         api_key = form.get("api_key", "").strip()       # never logged, never shown again
         kept = dict(name=form.get("name", ""), original_name=original,
                     base_url="" if "@" in base_url else base_url, bank=bank, content=content,
-                    approval=approval, with_author="on" if with_author else "")
+                    approval=approval, with_author="on" if with_author else "",
+                    author=form.get("author", ""))
         if not SINK_NAME.fullmatch(name):
             return render(422, "hindsight", BAD_NAME, **kept)
         key_name = hindsight_key_name(name)
@@ -371,6 +377,9 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             sinks = tables(doc, "sink")
             table = _named_sink(sinks, original, "hindsight") if original else None
             _refuse_taken(sinks, name, table)
+            _refuse_manual_rename(table, name)
+            if author:
+                doc["author"] = author          # for with_author; the core checks it
             if table is None:
                 append_table(doc, "sink", {"name": name, "provider": "hindsight"})
                 table = tables(doc, "sink")[-1]
@@ -487,6 +496,14 @@ def _refuse_taken(sinks: list, name: str, table: dict | None) -> None:
     if any(s.get("name") == name and s is not table for s in sinks):
         raise ConfigRejected(f"Der Name „{name}“ ist schon vergeben: Jeder Eintrag [[sink]] "
                              f"braucht einen eigenen Namen.")
+
+
+def _refuse_manual_rename(table: dict | None, name: str) -> None:
+    """ConfigRejected when `table`, a sink with approval = "manual", would be renamed to `name`:
+    its approvals are kept under its name (spine.approvals), so all of its chats would be open
+    again."""
+    if table is not None and table.get("name") != name and table.get("approval") == "manual":
+        raise ConfigRejected(NO_MANUAL_RENAME)
 
 
 def _name_secret(instance: Instance, table, key: str, form_file: str, typed: bool) -> None:
