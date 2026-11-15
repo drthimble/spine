@@ -40,8 +40,14 @@ Teilstück, das htmx jede Sekunde abfragt, solange ein Lauf läuft.
 - **Ohne `[[sink]]`** ist „Jetzt aktualisieren“ `spine ingest` (ein Schritt): `run` ohne Sink
   scheitert im Sync an fehlendem `provider`. Die Anreicherung holt der erste Lauf mit Sink nach.
 - **„Anhalten“** setzt nur ein Merkmal: Die laufende Portion endet regulär, keine weitere startet.
-  **„Abbrechen“** beendet den Kindprozess (`terminate`, nach 10 s `kill`); dessen Lauf bleibt im
+  **„Abbrechen“** beendet den Kindprozess samt seinen Kindern (etwa `git clone` aus
+  `spine wiki init`): Der Kindprozess startet in einer eigenen Prozessgruppe (POSIX
+  `start_new_session=True`, Abbruch per `os.killpg(…, SIGTERM)`, nach 10 s `SIGKILL`; Windows
+  `CREATE_NEW_PROCESS_GROUP`, Abbruch per `terminate`, nach 10 s `kill`). Sein Lauf bleibt im
   Laufprotokoll unvollendet (Spec §5.3).
+- **Dauerhaft scheiternde neueste Chats:** Sind die N neuesten Kandidaten alle dauerhaft
+  fehlerhaft, endet schon die erste Portion mit `n_enriched = 0`, und die App hört auf (Spec §5.3).
+  Das ist gewollt; die Ausgabe nennt die gescheiterten Chats, `spine enrich` holt den Rest nach.
 - **Zuordnung Schritt → Laufprotokoll:** vor dem Schritt die höchste `run_id`, danach der erste
   Eintrag mit größerer `run_id` und `command == argv[0]`. Gleichzeitige Läufe im Terminal sind
   Nicht-Ziel (§2).
@@ -136,6 +142,8 @@ class Runner:
   - `test_plan_runs_steps_until_none` und `test_stop_ends_after_the_running_step`.
   - `test_cancel_terminates_the_child`: der Kindprozess lebt danach nicht mehr, `state ==
     "cancelled"`, `rc is None`.
+  - `test_cancel_also_ends_grandchildren` (POSIX): das Fake-Skript startet ein `sleep`-Enkelkind
+    und gibt dessen PID aus; nach `cancel()` lebt es nicht mehr.
   - `test_step_gets_its_run_record`: `step.run.details` ist das, was das Skript schrieb; ohne
     SSOT-Datei `run is None`.
   - `test_undecodable_and_long_output`: Bytes `b"\xff\xfe"` und 5000 Zeilen → kein Absturz,
