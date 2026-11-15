@@ -330,9 +330,10 @@ class ChatClient(Protocol):
   bounded by `PROBE_TIMEOUT`, a `Notice` for warn, `ProbeError` with a reason that never holds
   the key or the URL; see "Optional: probe the provider" above). It is not part of the Protocol,
   so a client without it still works. `OpenAIChatClient.probe` sends `GET <base_url>/models` and
-  answers `"reachable; model <model> listed"` (or `not listed`), or `"reachable (no /models)"`
-  for a 404 (an endpoint without that route, or a `base_url` with a wrong path prefix: the two
-  cannot be told apart); `FakeChatClient.probe` answers without a request.
+  answers `"reachable; model <model> listed"`, the `Notice` `"… not listed"` (the calls would
+  fail), or `"reachable (no /models)"` for a 404 (an endpoint without that route, or a
+  `base_url` with a wrong path prefix: the two cannot be told apart); `FakeChatClient.probe`
+  answers without a request.
 
 **2. Register it** in `LLM_PROVIDERS` (same file):
 

@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Callable, Protocol, TypeVar
 
 from spine.config import EnrichConfig
-from spine.probe import ProbeError, probe_get
+from spine.probe import Notice, ProbeError, probe_get
 
 # The mechanics of ask_json, so they stay in code. REPAIR is part of the enrichment's message
 # layout and so under ENRICH_VERSION (spine/enrich/schema.py). The wiki's page and split calls
@@ -96,8 +96,8 @@ class OpenAIChatClient:
 
     def probe(self) -> str:
         """The optional probe hook (spine/probe.py): GET <base_url>/models with the key, once,
-        within PROBE_TIMEOUT. "reachable; model <model> listed" (or "not listed") from an
-        OpenAI-style model list, "reachable (no /models)" on a 404 (not every endpoint has
+        within PROBE_TIMEOUT. "reachable; model <model> listed", or the Notice "… not listed",
+        from an OpenAI-style model list, "reachable (no /models)" on a 404 (not every endpoint has
         one; a base_url with a wrong path prefix answers 404 too, which cannot be told apart).
         Raises ProbeError "the endpoint refused the key (HTTP 401|403)", "the endpoint answered
         HTTP <code>", "the endpoint's /models answer is no model list", INVALID_URL, or the
@@ -115,8 +115,9 @@ class OpenAIChatClient:
             data = None
         if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
             raise ProbeError("the endpoint's /models answer is no model list")
-        listed = any(item.get("id") == self.model for item in data)
-        return f"reachable; model {self.model} {'listed' if listed else 'not listed'}"
+        if any(item.get("id") == self.model for item in data):
+            return f"reachable; model {self.model} listed"
+        return Notice(f"reachable; model {self.model} not listed")    # the calls would fail
 
     def complete(self, messages: list[dict], response_format: dict | None) -> Completion:
         payload = {"model": self.model, "messages": messages, "temperature": 0,

@@ -336,8 +336,9 @@ def test_probe_gets_models_with_the_key_and_the_probe_timeout(monkeypatch, short
 
 def test_probe_names_a_model_the_endpoint_does_not_list(monkeypatch, short_probe):
     answer_probes(monkeypatch, 200, MODELS)
-    assert OpenAIChatClient("http://llm/v1", "missing").probe() == \
-        "reachable; model missing not listed"
+    finding = OpenAIChatClient("http://llm/v1", "missing").probe()
+    assert finding == "reachable; model missing not listed"
+    assert isinstance(finding, Notice)                 # spine check shows it as warn
 
 
 def test_probe_of_an_endpoint_without_models(monkeypatch, short_probe):
@@ -403,8 +404,9 @@ def test_probe_fails_on_an_invalid_base_url_without_repeating_it(monkeypatch, sh
     assert "s3cret" not in str(exc_info.value)
 
 
-def test_probe_findings_are_no_notices(monkeypatch, short_probe):
-    answer_probes(monkeypatch, 200, MODELS)
+@pytest.mark.parametrize("status, body", [(200, MODELS), (404, b"")], ids=["listed", "no-models"])
+def test_probe_findings_but_not_listed_are_no_notices(monkeypatch, short_probe, status, body):
+    answer_probes(monkeypatch, status, body)
     assert not isinstance(OpenAIChatClient("http://llm/v1", "m").probe(), Notice)
 
 
