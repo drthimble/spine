@@ -43,6 +43,7 @@ python -m spine enrich --since 2026-07-10     # only chats whose last turn is on
 python -m spine enrich perplexity:3f2a… claude-code:9b1c…   # only these chats
 python -m spine enrich --all                  # re-enrich every chat, current or not (narrow it with ids or --since)
 python -m spine run --enrich                  # ingest -> enrich -> sync (also: ingest --enrich, import --enrich)
+python -m spine run --enrich --limit 40       # the same, at most 40 chats to the LLM; the rest waits (left=…)
 ```
 
 An enrichment is **current** when it was made from the chat as it is now (its content
@@ -70,7 +71,10 @@ nothing is stored for it, the others go on, the next run retries it, and the com
 rc 2. A chat above
 `max_input_tokens` (estimated as characters / `chars_per_token`) is split at turn boundaries, one
 call per part plus one call that merges the parts. `run --enrich` still syncs when single chats
-failed (they wait there) and then ends with rc 2. `spine enrich` checks `[enrich]`, the provider,
+failed (they wait there) and then ends with rc 2. `run --enrich --limit N` enriches in portions:
+at most N chats go to the LLM, the rest (`left`, recorded as `n_left`) waits in every sink that
+needs the enrichment until a later run enriches it; `--limit` without `--enrich`, or below 1, is
+a message and rc 2 before anything is read in. `spine enrich` checks `[enrich]`, the provider,
 the area list, both prompt files, the vocabulary of every wiki sink (its repo and `topics.toml`),
 `--since`, `--limit` and every id before the first LLM call; `--enrich` checks the first five
 before anything is read in. A problem is a message and rc 2,

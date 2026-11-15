@@ -570,6 +570,59 @@ def test_run_with_enrich_still_syncs_when_one_chat_fails(tmp_path, monkeypatch, 
     assert (main_sink["n_items"], main_sink["n_deferred"]) == (1, 1)   # the failed chat waits
 
 
+def _run_config(tmp_path):
+    """BASE and LORA in a [[knowledge]] folder, a Hindsight sink and [enrich]; returns (db, cfg)."""
+    knowledge = tmp_path / "ppx"
+    knowledge.mkdir()
+    shutil.copy(BASE, knowledge)
+    shutil.copy(LORA, knowledge)
+    db = tmp_path / "t.db"
+    return db, _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+                                 f'format = "perplexity"\n' + _HINDSIGHT)
+
+
+def test_run_limit_enriches_at_most_n_and_records_the_rest(tmp_path, monkeypatch, capsys):
+    db, cfg = _run_config(tmp_path)
+    posted = hindsight_posts(monkeypatch)
+    client = _client(monkeypatch, _PerChat({"LoRA": AI, "Perplexity": HOMELAB}))
+
+    assert main(["run", "--enrich", "--limit", "1", "--config", str(cfg)]) == 0
+    r = _last_run(db)
+    assert (r.command, r.rc) == ("run", 0)
+    assert (r.details["enrich"]["n_enriched"], r.details["enrich"]["n_left"]) == (1, 1)
+    assert len(client.calls) == 1 and len(_stored(db)) == 1
+    assert r.details["sinks"]["main"]["n_deferred"] == 1          # the other chat waits
+
+    assert main(["run", "--enrich", "--limit", "1", "--config", str(cfg)]) == 0
+    r = _last_run(db)
+    assert (r.details["enrich"]["n_enriched"], r.details["enrich"]["n_left"]) == (1, 0)
+    assert len(client.calls) == 2 and len(_stored(db)) == 2
+    assert len(posted) == 2                                       # now both are delivered
+
+
+def test_run_limit_needs_enrich(tmp_path, monkeypatch, capsys):
+    db, cfg = _run_config(tmp_path)
+    client = _client(monkeypatch, [AI, AI])
+    message = "run: --limit needs --enrich"
+    assert main(["run", "--limit", "1", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [message]
+    r = _last_run(db)
+    assert (r.command, r.rc, r.details) == ("run", 2, {"error": message})
+    assert _n_events(db) == 0 and client.calls == []              # nothing read in or sent
+
+
+def test_run_limit_must_be_positive(tmp_path, monkeypatch, capsys):
+    db, cfg = _run_config(tmp_path)
+    client = _client(monkeypatch, [AI, AI])
+    message = "run: --limit must be a positive integer"
+    for limit in ("0", "-3"):
+        assert main(["run", "--enrich", "--limit", limit, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [message]
+        r = _last_run(db)
+        assert (r.command, r.rc, r.details) == ("run", 2, {"error": message})
+    assert _n_events(db) == 0 and client.calls == []              # nothing read in or sent
+
+
 def test_ingest_with_enrich_but_no_block_errors_before_ingesting(tmp_path, monkeypatch, capsys):
     base = BASE.resolve()
     (tmp_path / "empty").mkdir()

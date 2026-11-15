@@ -696,8 +696,12 @@ def _cmd_docs(args) -> int:
 
 
 def _cmd_run(args) -> int:
-    # Every error of the sink selection before anything is read in or enriched; the sync
-    # selects again.
+    # --limit and every error of the sink selection before anything is read in or enriched; the
+    # sync selects again.
+    if args.limit is not None and not args.enrich:
+        return _error(args, "run: --limit needs --enrich")
+    if args.limit is not None and args.limit <= 0:
+        return _error(args, "run: --limit must be a positive integer")
     _, error = wiring.select_sinks(getattr(args, "_config", None), wiring.sink_flags(args),
                                    args.sink, "run")
     if error is not None:
@@ -716,7 +720,7 @@ def _cmd_run(args) -> int:
     if enricher is not None:
         print("--- enrich ---")
         # A failed chat does not stop the sync: it waits there, and the run ends with rc 2.
-        enrich_rc = _run_enrichment(args, enricher)
+        enrich_rc = _run_enrichment(args, enricher, limit=args.limit)
     print("--- sync ---")     # visual break between the ingest and sync phases
     sync_rc = _cmd_sync(args)  # re-opens the db; resolves + validates sink args itself
     return max(sync_rc, enrich_rc, warned, rejected)
@@ -954,6 +958,9 @@ def main(argv=None) -> int:
     pr.add_argument("--strict", action="store_true")
     pr.add_argument("--error-log", default=None)
     add_enrich_optin(pr, "between ingest and sync")
+    pr.add_argument("--limit", type=int, default=None, metavar="N",
+                    help="with --enrich: send at most N chats to the LLM; the rest waits for "
+                         "the next run")
     add_common(pr)
     pr.set_defaults(func=_cmd_run)
 
