@@ -136,11 +136,12 @@ Run the tests: `python -m pytest -q` (the core), or with the app's tests
 ## Local app
 
 `spine-app` (the optional extra `app`: `pip install '.[app]'`, or from the repo root
-`uv run --extra app spine-app`) serves a read-only overview of one instance on
-`127.0.0.1` and opens it in the browser: the chats, the last run, the topics, the sources and
-the sinks. `--config PATH` points it at an existing `spine.toml`; without it the app creates an
-instance in your user folder. Everything that changes something still goes through the CLI.
-See [`docs/app.md`](docs/app.md).
+`uv run --extra app spine-app`) serves an overview of one instance on `127.0.0.1` and opens it
+in the browser: the chats, the last run, the topics, the sources and the sinks. Its button
+"Jetzt aktualisieren" runs `spine run --enrich --limit N` (or `run`, `ingest`) as a child
+process in portions until nothing is left, with live output. `--config PATH` points it at an
+existing `spine.toml`; without it the app creates an instance in your user folder. Everything
+else still goes through the CLI. See [`docs/app.md`](docs/app.md).
 
 ## Documentation map
 
@@ -151,7 +152,7 @@ See [`docs/app.md`](docs/app.md).
 - [`docs/wiki.md`](docs/wiki.md) — the wiki sink (`provider = "wiki"`), your own wiki and any other: the repo and its chat files, `topics.toml` and the topic model, `review.md`, the thresholds, the topic pages (how they are written, corrected and split), `spine wiki regen` / `relabel`, deleting, a forge (`spine wiki init`, pull, push and its retry, pull requests, edit links), `approval` and `maintain_pages`, several wikis (the home wiki, the copies in the others, what a colleague sets), reading it through the knowledge-proxy, the vocabulary for the enrichment, the templates and prompts.
 - [`docs/sinks.md`](docs/sinks.md) — area routing into separate banks (`[[sink]]` tables with a `tags` filter), sharing chats with a team bank (`approval = "manual"`, `spine approvals` / `approve` / `reject`), sending a bank the home wiki's summaries instead of the transcripts (`content = "summary"`), and checking the setup read-only (`spine check`).
 - [`docs/deleting.md`](docs/deleting.md) — `spine delete`: removing one whole chat from the SSOT and every sink, and what it does not reach.
-- [`docs/app.md`](docs/app.md) — the local app `spine-app`: installing it with the extra, the instance folder, the read-only overview, quitting and a second start, its protection on `127.0.0.1`, its log.
+- [`docs/app.md`](docs/app.md) — the local app `spine-app`: installing it with the extra, the instance folder, the overview, "Jetzt aktualisieren" (portions, Anhalten, Abbrechen, its logs), quitting and a second start, its protection on `127.0.0.1`, its log.
 - [`docs/architecture.md`](docs/architecture.md) — the lineage model, the two pipelines, how components communicate, invariants & gotchas.
 - [`docs/extending.md`](docs/extending.md) — how to add a new **normalizer**, **sink**, **LLM provider** or **forge**.
 - [`docs/superpowers/specs/`](docs/superpowers/specs/) — design specs (German), V1 and V2.

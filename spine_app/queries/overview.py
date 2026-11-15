@@ -67,6 +67,7 @@ class Overview:
     last_run: RunInfo | None = None
     sources: tuple[SourceInfo, ...] = ()
     sinks: tuple[SinkInfo, ...] = ()
+    enrich: bool = False                # whether spine.toml has [enrich]
 
 
 def ssot_path(cfg: Config, config_path: Path) -> Path:
@@ -100,7 +101,8 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
     db_path = ssot_path(cfg, config_path)
     sources = tuple(_source_info(entry, config_dir) for entry in cfg.knowledge)
     common = dict(db_path=db_path, topics=_count_topics(home_wiki(cfg)), sources=sources,
-                  sinks=tuple(_sink_info(sink) for sink in cfg.sinks.values()))
+                  sinks=tuple(_sink_info(sink) for sink in cfg.sinks.values()),
+                  enrich=cfg.enrich is not None)
     if not os.path.exists(db_path):         # never raises, unlike Path.exists
         return Overview(db_missing=True, **common)
     try:

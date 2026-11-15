@@ -11,8 +11,9 @@ import pytest
 
 from spine.runlog import RunLog
 from spine_app import actions
-from spine_app.actions import (BUFFER_LINES, LOG_KEEP, ActionError, Busy, Progress, Runner,
-                               start_update, update_plan, update_progress)
+from spine_app.actions import (BUFFER_LINES, LOG_KEEP, ActionError, Busy, NoSource, Progress,
+                               Runner, start_update, update_command, update_plan,
+                               update_progress)
 
 FAKE = Path(__file__).parent / "app_fake_spine.py"
 TIMEOUT = 20.0
@@ -140,6 +141,16 @@ def test_stop_ends_after_the_running_step(make_runner, instance):
     _finished(job)
     assert job.state == "done" and job.rc == 0
     assert [s.rc for s in job.steps] == [0]
+
+
+def test_job_names_the_running_step(make_runner, instance):
+    runner = make_runner([{"wait_for": "go"}])
+    job = runner.start("t", _steps(["run", "--enrich"]))
+    _wait_until(lambda: "waiting" in job.tail(100))
+    assert job.step_argv == ("run", "--enrich")
+    (instance.parent / "go").touch()
+    _finished(job)
+    assert job.step_argv is None
 
 
 def test_cancel_terminates_the_child(make_runner):
@@ -393,6 +404,14 @@ def test_update_plan():
     assert plan(job_with(run_step(more, rc=None))) is None        # cancelled
 
 
+def test_update_command():
+    """The first step of "Jetzt aktualisieren": what the page names for the terminal."""
+    assert update_command(enrich=False, sinks=False, batch=5) == ["ingest"]
+    assert update_command(enrich=True, sinks=False, batch=5) == ["ingest"]
+    assert update_command(enrich=False, sinks=True, batch=5) == ["run"]
+    assert update_command(enrich=True, sinks=True, batch=5) == ["run", "--enrich", "--limit", "5"]
+
+
 def test_stop_lets_the_portion_finish(make_runner, instance):
     runner = make_runner([_portion(25, 50, wait_for="go"), _portion(25, 0)])
     job = start_update(runner, _update_config(instance), 25)
@@ -419,7 +438,7 @@ def test_start_update_refuses_a_broken_config_and_no_source(make_runner, instanc
     with pytest.raises(ActionError, match=r"^config file not found: "):
         start_update(runner, instance.parent / "nope.toml", 25)
     _update_config(instance, knowledge=False)
-    with pytest.raises(ActionError) as exc:
+    with pytest.raises(NoSource) as exc:
         start_update(runner, instance, 25)
     assert str(exc.value) == "spine.toml has no [[knowledge]] source yet"
     assert runner.current() is None

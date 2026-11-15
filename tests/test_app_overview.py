@@ -201,3 +201,11 @@ def test_a_sink_url_with_credentials_is_the_cores_message_without_them(tmp_path)
     assert ov.config_error == ("[[sink]] 'h': base_url must not hold a user or password (an "
                                "address http(s)://host[:port][/path])")
     assert ov.sinks == ()
+
+
+def test_enrich_says_whether_enrich_is_configured(tmp_path):
+    cfg = _config(tmp_path, '[[knowledge]]\npath = "c"\nformat = "claude-chat"\n')
+    assert read_overview(cfg, today=TODAY).enrich is False
+    cfg.write_text('[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n',
+                   encoding="utf-8")
+    assert read_overview(cfg, today=TODAY).enrich is True

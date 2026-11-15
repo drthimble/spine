@@ -1,5 +1,6 @@
-"""The routes of stage A: the start URL that sets the instance's cookie, the health check the
-launcher asks, the overview and quitting. They only call the queries and render templates."""
+"""The routes: the start URL that sets the instance's cookie, the health check the launcher asks,
+the overview, the runs ("Jetzt aktualisieren" with its live output, Anhalten, Abbrechen) and
+quitting. They only call the queries and the actions and render templates."""
 from __future__ import annotations
 
 import shlex
@@ -8,11 +9,23 @@ from datetime import date, datetime
 
 import flask
 
+from spine_app.actions import (ActionError, Busy, Job, NoSource, Runner, start_update,
+                               update_command, update_progress)
 from spine_app.instance import HEALTH_NONCE, Instance, health_proof
-from spine_app.queries.overview import read_overview
+from spine_app.queries.overview import Overview, read_overview
+from spine_app.settings import AppSettingsError, read_app_settings
 from spine_app.web.security import matches
 
 COOKIE_MAX_AGE = 31_536_000         # a year: it outlives a restart of the browser, not of the app
+RUN_LINES = 200                     # the output lines the page shows of a job
+
+# Why POST /update started nothing: the codes of /?error=<code> and their text. The page shows
+# only these texts, never text from the address.
+UPDATE_ERRORS = {
+    "busy": "Es läuft schon ein Lauf.",
+    "config": "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden.",
+    "nosource": "Der Lauf ist nicht gestartet: Die spine.toml hat noch keine Quelle.",
+}
 
 _WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 _MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
@@ -34,21 +47,34 @@ def german_time(timestamp: str) -> str:
     return f"{moment.day}. {_MONTHS[moment.month - 1]} {moment.year}, {moment:%H:%M}"
 
 
-def run_command(instance: Instance) -> str:
-    """The command that fills the instance until stage B runs it: `spine run` in the folder of
-    its spine.toml, since the CLI reads relative [[knowledge]] paths against the current folder;
-    with --config only for a file of another name (spine run reads spine.toml there by itself).
-    Quoted for a shell: the default instance on macOS lies below "Application Support"."""
-    folder, name = instance.config_path.parent, instance.config_path.name
-    command = f"cd {shlex.quote(str(folder))} && spine run"
-    return command if name == "spine.toml" else f"{command} --config {shlex.quote(name)}"
+def cli_command(argv: list[str], config_name: str) -> str:
+    """`spine <argv>` as a terminal runs it in the folder of the spine.toml named `config_name`:
+    with --config only for a file of another name (spine reads spine.toml there by itself)."""
+    command = shlex.join(["spine", *argv])
+    if config_name != "spine.toml":
+        command += f" --config {shlex.quote(config_name)}"
+    return command
+
+
+def run_context(job: Job | None) -> dict:
+    """What _run.html shows of `job` (the runner's current one, or None), read once: whether it
+    runs, its last RUN_LINES lines, its Progress and whether it can be stopped after a step
+    ("Anhalten" makes sense only for the portions of `run --enrich`)."""
+    if job is None:
+        return dict(job=None, running=False)
+    running = job.state == "running"
+    argvs = [step.argv for step in list(job.steps)] + [job.step_argv or ()]
+    return dict(job=job, running=running, lines=job.tail(RUN_LINES),
+                progress=update_progress(job),
+                stoppable=running and any("--enrich" in argv for argv in argvs))
 
 
 def blueprint(instance: Instance, *, secret: str, token: str, cookie: str,
-              shutdown: Callable[[], None], today: Callable[[], date]) -> flask.Blueprint:
+              shutdown: Callable[[], None], today: Callable[[], date],
+              runner: Runner) -> flask.Blueprint:
     """The blueprint `routes` of `instance`: /start sets the cookie `cookie` to `token`, the
     value of this start of the app, when its key is `secret`; POST /quit calls `shutdown` once
-    its page has gone out; `today` dates the overview."""
+    its page has gone out; `today` dates the overview; `runner` runs the jobs."""
     routes = flask.Blueprint("routes", __name__)
     routes.add_app_template_filter(german_date)
     routes.add_app_template_filter(german_time)
@@ -76,14 +102,80 @@ def blueprint(instance: Instance, *, secret: str, token: str, cookie: str,
     @routes.get("/")
     def overview():
         day = today()
-        return flask.render_template("overview.html", day=day, config_path=instance.config_path,
-                                     run_command=run_command(instance),
-                                     ov=read_overview(instance.config_path, today=day))
+        ov = read_overview(instance.config_path, today=day)
+        settings_error, command = _settings_and_command(ov)
+        run_part = run_context(runner.current())
+        locked = (ov.config_error is not None or settings_error is not None or not ov.sources
+                  or run_part["running"])
+        return flask.render_template(
+            "overview.html", day=day, config_path=instance.config_path, ov=ov,
+            settings_error=settings_error, command=command, locked=locked,
+            error=UPDATE_ERRORS.get(flask.request.args.get("error", "")), **run_part)
+
+    def _settings_and_command(ov: Overview) -> tuple[str | None, str | None]:
+        """The message of an [app] table the app cannot use, and the CLI command of "Jetzt
+        aktualisieren" (None while the spine.toml cannot be used)."""
+        if ov.config_error is not None:
+            return None, None
+        try:
+            batch = read_app_settings(instance.config_path).enrich_batch
+        except AppSettingsError as exc:
+            return str(exc), None
+        argv = update_command(enrich=ov.enrich, sinks=bool(ov.sinks), batch=batch)
+        return None, cli_command(argv, instance.config_path.name)
+
+    @routes.post("/update")
+    def update():
+        # Why nothing started goes to the overview as a fixed code: the page reads the
+        # spine.toml afresh and shows the core's (or the app's) message from there.
+        try:
+            batch = read_app_settings(instance.config_path).enrich_batch
+            start_update(runner, instance.config_path, batch)
+        except Busy:
+            code = "busy"
+        except NoSource:
+            code = "nosource"
+        except (ActionError, AppSettingsError):
+            code = "config"
+        else:
+            return _to_overview()
+        return _to_overview(error=code)
+
+    @routes.get("/run")
+    def run():
+        # The part htmx polls every second while a job runs. Once it no longer runs, HX-Refresh
+        # has the page load anew: the overview then shows the job's result.
+        context = run_context(runner.current())
+        response = flask.make_response(flask.render_template("_run.html", **context))
+        if not context["running"]:
+            response.headers["HX-Refresh"] = "true"
+        return response
+
+    @routes.post("/run/stop")
+    def stop():
+        runner.stop()
+        return _to_overview()
+
+    @routes.post("/run/cancel")
+    def cancel():
+        runner.cancel()
+        return _to_overview()
 
     @routes.post("/quit", endpoint="quit")
     def quit_app():
+        # During a run the page asks first; with cancel=1 the run is cancelled, and the
+        # launcher's runner.shutdown() waits for its child at the end.
+        job = runner.current()
+        if flask.request.form.get("cancel") == "1":
+            runner.cancel()
+        elif job is not None and job.state == "running":
+            return flask.render_template("quit_running.html", job=job)
         response = flask.make_response(flask.render_template("bye.html"))
         response.call_on_close(shutdown)    # after the page has gone out, not before
         return response
 
     return routes
+
+
+def _to_overview(**args: str) -> flask.Response:
+    return flask.redirect(flask.url_for("routes.overview", **args), code=303)

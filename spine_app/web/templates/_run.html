@@ -1,0 +1,29 @@
+{# The current job of the runner, or the last one. While it runs, htmx fetches this part anew every
+   second (GET /run) and replaces it; the output is text, autoescaped like everything else. #}
+{% if job %}
+<section class="card run" id="run"{% if running %} hx-get="{{ url_for('routes.run') }}" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+  <div class="card-h">
+    <h3>{{ job.title }}</h3>
+    <div class="run-state">
+      {%- if running %}läuft{% if job.stop_requested %} · hält nach dieser Portion an{% endif %}
+      {%- elif job.state == "cancelled" %}abgebrochen
+      {%- elif job.rc %}fertig, mit Fehlern (rc {{ job.rc }})
+      {%- else %}fertig{% endif %} · {{ job.started_at|german_time -}}
+    </div>
+  </div>
+  {% if progress %}
+  <div class="run-progress">{{ progress.enriched }} von {{ progress.enriched + progress.left }} angereichert{% if progress.failed %} · {{ progress.failed }} gescheitert{% endif %}</div>
+  {% endif %}
+  <div class="out"><pre>{{ lines|join("\n") }}</pre></div>
+  {% if running %}
+  <div class="run-actions">
+    {% if stoppable and not job.stop_requested %}
+    <form method="post" action="{{ url_for('routes.stop') }}"><button class="btn plain" type="submit" title="Die laufende Portion endet regulär, keine weitere startet">Anhalten</button></form>
+    {% endif %}
+    <form method="post" action="{{ url_for('routes.cancel') }}"><button class="btn plain" type="submit" title="Beendet den laufenden Befehl sofort">Abbrechen</button></form>
+  </div>
+  {% endif %}
+</section>
+{% else %}
+<section id="run"></section>
+{% endif %}

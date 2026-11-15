@@ -1,12 +1,16 @@
-"""spine_app.web: the overview page and quitting, behind the guards of a web app on 127.0.0.1
-(spec §5.11): the Host check, the Origin check of changing requests and the instance's cookie."""
+"""spine_app.web: the overview page, runs ("Jetzt aktualisieren") and quitting, behind the guards
+of a web app on 127.0.0.1 (spec §5.11): the Host check, the Origin check of changing requests and
+the instance's cookie. Runs use tests/app_fake_spine.py in place of `python -m spine`."""
 import pytest
 
 flask = pytest.importorskip("flask")
 
 import hashlib                                                  # noqa: E402
 import hmac                                                     # noqa: E402
-import shlex                                                    # noqa: E402
+import json                                                     # noqa: E402
+import os                                                       # noqa: E402
+import sys                                                      # noqa: E402
+import time                                                     # noqa: E402
 from contextlib import closing                                  # noqa: E402
 from datetime import date                                       # noqa: E402
 from pathlib import Path                                        # noqa: E402
@@ -14,12 +18,17 @@ from pathlib import Path                                        # noqa: E402
 from spine.cli import main                                      # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
+from spine_app.actions import Runner                            # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
 from spine_app.web.routes import german_time                    # noqa: E402
 from spine_app.web.security import cookie_name                  # noqa: E402
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
+FAKE = Path(__file__).parent / "app_fake_spine.py"
+HTMX = Path(__file__).parent.parent / "spine_app" / "web" / "static" / "htmx.min.js"
+HTMX_SHA256 = "e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447"   # htmx 2.0.4
+TIMEOUT = 20.0
 PORT = 47117
 BASE = f"http://127.0.0.1:{PORT}"
 TODAY = date(2026, 3, 2)            # a past Monday: a page that ignored `today` would differ
@@ -288,41 +297,6 @@ def test_overview_hides_credentials_in_a_sink_url(client, inst, secret):
     assert "pass@" not in page and "user:" not in page
 
 
-def test_overview_without_data_shows_the_command(tmp_path, shutdown):
-    # The CLI reads relative [[knowledge]] paths against the current folder, so the command runs
-    # in the instance's folder. The default instance on macOS lies below "Application Support":
-    # the folder is quoted. A fresh instance has no source yet: the page says that one is needed.
-    inst = open_instance(None, home=tmp_path / "Application Support" / "spine")
-    secret = load_or_create_secret(inst)
-    app = create_app(inst, secret=secret, port=PORT, shutdown=shutdown)
-    client = logged_in(app.test_client(), secret)
-    page = client.get(f"{BASE}/").get_data(as_text=True)
-    assert "Noch keine Daten eingelesen" in page
-    assert f"<code>cd &#39;{inst.home}&#39; &amp;&amp; spine run</code>" in page   # HTML-escaped
-    assert "--config" not in page
-    assert "[[knowledge]]" in page
-    (inst.home / "chats").mkdir()
-    inst.config_path.write_text('db = "spine.db"\n[[knowledge]]\npath = "chats"\n'
-                                'format = "claude-chat"\n', encoding="utf-8")
-    page = client.get(f"{BASE}/").get_data(as_text=True)
-    assert f"<code>cd &#39;{inst.home}&#39; &amp;&amp; spine run</code>" in page
-    assert "[[knowledge]]" not in page
-
-
-def test_overview_names_a_config_of_another_name_in_the_command(tmp_path, shutdown):
-    # `spine run` reads spine.toml of the current folder by itself; another file needs --config.
-    folder = tmp_path / "inst"
-    folder.mkdir()
-    config = folder / "other.toml"
-    config.write_text('db = "spine.db"\n', encoding="utf-8")
-    inst = open_instance(str(config))
-    secret = load_or_create_secret(inst)
-    app = create_app(inst, secret=secret, port=PORT, shutdown=shutdown)
-    page = logged_in(app.test_client(), secret).get(f"{BASE}/").get_data(as_text=True)
-    folder = shlex.quote(str(inst.home)).replace("'", "&#39;")             # as the page escapes it
-    assert f"<code>cd {folder} &amp;&amp; spine run --config other.toml</code>" in page
-
-
 def test_overview_names_the_config_it_reads(client, inst, secret):
     page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
     assert (f'<div class="config" title="Die Übersicht liest diese Datei">{inst.config_path}</div>'
@@ -379,3 +353,303 @@ def test_secret_never_in_rendered_pages(client, secret):
     pages.append(overview)
     for response in pages:
         assert secret not in response.get_data(as_text=True)
+
+
+# --- runs: "Jetzt aktualisieren", the live output, Anhalten, Abbrechen ---------------------------
+
+OWN = {"Origin": BASE}
+PORTION = ("run", "--enrich", "--limit")
+
+
+def _wait_until(condition, timeout: float = TIMEOUT) -> None:
+    """Wait, bounded, until condition() is true."""
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError("condition not reached in time")
+        time.sleep(0.01)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def _value(job, prefix: str) -> str:
+    """The rest of the first output line of `job` that starts with `prefix`."""
+    return next(line[len(prefix):] for line in job.tail(10**6) if line.startswith(prefix))
+
+
+def _write_config(inst, *, knowledge=True, sinks=True, enrich=False, extra="") -> None:
+    """The instance's spine.toml with db = "spine.db" and, as asked, a [[knowledge]] source, a
+    [[sink]] and [enrich]; `extra` goes at the end."""
+    text = 'db = "spine.db"\n'
+    if knowledge:
+        text += '[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
+    if sinks:
+        text += ('[[sink]]\nname = "h"\nprovider = "hindsight"\n'
+                 'base_url = "http://h:1"\nbank = "b"\n')
+    if enrich:
+        text += '[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n'
+    inst.config_path.write_text(text + extra, encoding="utf-8")
+
+
+def _scenario(inst, *entries) -> None:
+    """What the fake spine does on its calls (tests/app_fake_spine.py)."""
+    (inst.home / "fake.json").write_text(json.dumps(list(entries)), encoding="utf-8")
+
+
+def _portion(n_enriched, n_left, **entry) -> dict:
+    """A fake `run --enrich` portion that writes a run record with these counts."""
+    enrich = {"n_enriched": n_enriched, "n_left": n_left, "failed": []}
+    return {"run": {"command": "run", "details": {"enrich": enrich}}, **entry}
+
+
+@pytest.fixture
+def runner(inst):
+    runner = Runner(inst.config_path, inst.logs_dir, command=(sys.executable, str(FAKE)))
+    yield runner
+    runner.shutdown()
+
+
+@pytest.fixture
+def run_app(inst, secret, shutdown, runner):
+    return create_app(inst, secret=secret, port=PORT, shutdown=shutdown, today=lambda: TODAY,
+                      runner=runner)
+
+
+@pytest.fixture
+def run_client(run_app, secret):
+    return logged_in(run_app.test_client(), secret)
+
+
+def _start(client, runner):
+    """POST /update from the app's own page; the job it started, once its child waits."""
+    response = client.post(f"{BASE}/update", headers=OWN)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/"
+    job = runner.current()
+    assert job is not None
+    _wait_until(lambda: "waiting" in job.tail(100) or job.state != "running")
+    return job
+
+
+def test_update_starts_a_job_and_redirects(run_client, runner, inst):
+    _write_config(inst, enrich=True, extra="[app]\nenrich_batch = 7\n")
+    _scenario(inst, _portion(7, 0))
+    response = run_client.post(f"{BASE}/update", headers=OWN)
+    assert response.status_code == 303 and response.headers["Location"] == "/"
+    job = runner.current()
+    assert job is not None and job.title == "Jetzt aktualisieren"
+    assert job.wait(TIMEOUT)
+    assert [step.argv for step in job.steps] == [PORTION + ("7",)]
+    page = run_client.get(f"{BASE}/").get_data(as_text=True)
+    assert "fertig" in page and "7 von 7 angereichert" in page
+    assert "hx-trigger" not in page                     # nothing to poll once it ended
+
+
+def test_update_while_running_shows_busy(run_client, runner, inst):
+    _write_config(inst)
+    _scenario(inst, {"wait_for": "go"})
+    job = _start(run_client, runner)
+    response = run_client.post(f"{BASE}/update", headers=OWN)
+    assert response.status_code == 303 and response.headers["Location"] == "/?error=busy"
+    assert runner.current() is job
+    page = run_client.get(f"{BASE}/?error=busy").get_data(as_text=True)
+    assert "Es läuft schon ein Lauf." in page
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+
+
+def test_update_with_broken_config_shows_config(run_client, runner, inst):
+    inst.config_path.write_text('[[sink]]\nname = "x"\nprovider = "hindsight"\naproval = "auto"\n',
+                                encoding="utf-8")
+    response = run_client.post(f"{BASE}/update", headers=OWN)
+    assert response.status_code == 303 and response.headers["Location"] == "/?error=config"
+    page = run_client.get(f"{BASE}/?error=config").get_data(as_text=True)
+    assert "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden." in page
+    assert "unknown key(s): aproval" in page            # the core's message, read afresh
+    # An [app] table the app cannot use is the same error, with the app's message.
+    _write_config(inst, extra="[app]\nenrich_batch = 0\n")
+    response = run_client.post(f"{BASE}/update", headers=OWN)
+    assert response.headers["Location"] == "/?error=config"
+    page = run_client.get(f"{BASE}/?error=config").get_data(as_text=True)
+    assert "[app] enrich_batch must be a positive integer" in page
+    assert runner.current() is None
+
+
+def test_update_without_a_source_shows_nosource(run_client, runner, inst):
+    _write_config(inst, knowledge=False)
+    response = run_client.post(f"{BASE}/update", headers=OWN)
+    assert response.status_code == 303 and response.headers["Location"] == "/?error=nosource"
+    page = run_client.get(f"{BASE}/?error=nosource").get_data(as_text=True)
+    assert "Der Lauf ist nicht gestartet: Die spine.toml hat noch keine Quelle." in page
+    assert runner.current() is None
+
+
+def test_an_unknown_error_code_shows_nothing(run_client):
+    page = run_client.get(f"{BASE}/", query_string={"error": "<b>frei</b>"}).get_data(as_text=True)
+    assert "frei" not in page and "nicht gestartet" not in page
+
+
+def test_run_partial_polls_while_running_and_refreshes_when_done(run_client, runner, inst):
+    _write_config(inst)                                 # without [enrich]: one step, no Anhalten
+    _scenario(inst, {"lines": ["hallo"], "wait_for": "go"})
+    job = _start(run_client, runner)
+    response = run_client.get(f"{BASE}/run")
+    assert response.status_code == 200 and "HX-Refresh" not in response.headers
+    part = response.get_data(as_text=True)
+    assert 'hx-get="/run"' in part and 'hx-trigger="every 1s"' in part
+    assert 'hx-swap="outerHTML"' in part
+    assert "läuft" in part and "hallo" in part and "$ spine run" in part
+    assert "Abbrechen" in part and "Anhalten" not in part
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+    response = run_client.get(f"{BASE}/run")
+    assert response.status_code == 200 and response.headers["HX-Refresh"] == "true"
+    part = response.get_data(as_text=True)
+    assert "hx-trigger" not in part and "fertig" in part
+    assert "Abbrechen" not in part
+
+
+def test_run_partial_without_a_job_refreshes(run_client):
+    response = run_client.get(f"{BASE}/run")
+    assert response.status_code == 200 and response.headers["HX-Refresh"] == "true"
+    assert "hx-trigger" not in response.get_data(as_text=True)
+
+
+def test_running_job_survives_a_new_page_load(run_app, run_client, runner, inst, secret):
+    _write_config(inst, enrich=True)
+    _scenario(inst, _portion(25, 0, lines=["eine Zeile"], wait_for="go"))
+    job = _start(run_client, runner)
+    # The tab was closed: another browser session (no state of the first) opens the overview.
+    page = logged_in(run_app.test_client(), secret).get(f"{BASE}/").get_data(as_text=True)
+    assert "eine Zeile" in page and 'hx-trigger="every 1s"' in page and "läuft" in page
+    assert "Anhalten" in page and "Abbrechen" in page
+    assert '<button class="btn primary" type="submit" disabled>Jetzt aktualisieren</button>' in page
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+
+
+def test_stop_and_cancel_need_the_own_origin(run_client, runner, inst):
+    _write_config(inst, enrich=True)
+    _scenario(inst, _portion(25, 50, wait_for="go"))
+    job = _start(run_client, runner)
+    for path in ("/run/stop", "/run/cancel", "/update"):
+        assert run_client.post(f"{BASE}{path}").status_code == 403
+        assert run_client.post(f"{BASE}{path}",
+                               headers={"Origin": "http://evil.example"}).status_code == 403
+    assert job.state == "running" and not job.stop_requested and runner.current() is job
+    response = run_client.post(f"{BASE}/run/stop", headers=OWN)
+    assert response.status_code == 303 and response.headers["Location"] == "/"
+    assert job.stop_requested
+    part = run_client.get(f"{BASE}/run").get_data(as_text=True)
+    assert "hält nach dieser Portion an" in part
+    response = run_client.post(f"{BASE}/run/cancel", headers=OWN)
+    assert response.status_code == 303 and response.headers["Location"] == "/"
+    assert job.wait(TIMEOUT) and job.state == "cancelled"
+    assert "abgebrochen" in run_client.get(f"{BASE}/").get_data(as_text=True)
+
+
+def test_quit_during_a_run_asks_first(run_client, runner, inst, shutdown):
+    _write_config(inst)
+    _scenario(inst, {"wait_for": "go"})
+    job = _start(run_client, runner)
+    with run_client.post(f"{BASE}/quit", headers=OWN) as response:
+        assert response.status_code == 200
+        page = response.get_data(as_text=True)
+    assert shutdown.calls == 0 and job.state == "running"
+    assert "Lauf abbrechen und beenden" in page
+    assert '<input type="hidden" name="cancel" value="1">' in page
+    assert '<a class="btn plain" href="/">Weiterlaufen lassen</a>' in page
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT) and job.state == "done"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="process groups are POSIX")
+def test_quit_with_cancel_leaves_no_child(run_client, runner, inst, shutdown):
+    _write_config(inst)
+    _scenario(inst, {"grandchild": True, "wait_for": "go"})
+    job = _start(run_client, runner)
+    child, grandchild = int(_value(job, "pid ")), int(_value(job, "grandchild "))
+    with run_client.post(f"{BASE}/quit", data={"cancel": "1"}, headers=OWN) as response:
+        assert response.status_code == 200
+        assert "beendet" in response.get_data(as_text=True)
+    assert shutdown.calls == 1
+    assert job.wait(TIMEOUT) and job.state == "cancelled"
+    assert not _alive(child)
+    _wait_until(lambda: not _alive(grandchild))        # reaped by init once it is dead
+
+
+def test_quit_with_cancel_without_a_run_quits(run_client, shutdown):
+    with run_client.post(f"{BASE}/quit", data={"cancel": "1"}, headers=OWN) as response:
+        assert response.status_code == 200 and "beendet" in response.get_data(as_text=True)
+    assert shutdown.calls == 1
+
+
+def test_output_is_escaped(run_client, runner, inst):
+    _write_config(inst)
+    _scenario(inst, {"lines": ["<script>alert(1)</script>"]})
+    run_client.post(f"{BASE}/update", headers=OWN)
+    assert runner.current().wait(TIMEOUT)
+    for path in ("/", "/run"):
+        page = run_client.get(f"{BASE}{path}").get_data(as_text=True)
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
+        assert "<script>alert" not in page
+
+
+def test_htmx_is_vendored(client, secret):
+    assert hashlib.sha256(HTMX.read_bytes()).hexdigest() == HTMX_SHA256
+    response = client.get(f"{BASE}/static/htmx.min.js")      # a static file: no cookie needed
+    assert response.status_code == 200
+    response.close()
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert '<script src="/static/htmx.min.js" defer></script>' in page
+
+
+@pytest.mark.parametrize("config, command", [
+    (dict(sinks=False), "spine ingest"),
+    (dict(), "spine run"),
+    (dict(enrich=True), "spine run --enrich --limit 25"),
+    (dict(enrich=True, extra="[app]\nenrich_batch = 7\n"), "spine run --enrich --limit 7"),
+])
+def test_overview_names_the_command_of_the_button(client, inst, secret, config, command):
+    # Nothing is possible only through the page: under the button stands the same command for the
+    # terminal, run in the folder of the spine.toml.
+    _write_config(inst, **config)
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert '<button class="btn primary" type="submit">Jetzt aktualisieren</button>' in page
+    assert f"<code>{command}</code>" in page
+    assert "cd " not in page                            # the hint of stage A is gone
+
+
+def test_overview_names_a_config_of_another_name_in_the_command(tmp_path, shutdown):
+    folder = tmp_path / "inst"
+    folder.mkdir()
+    config = folder / "other.toml"
+    config.write_text('db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n',
+                      encoding="utf-8")
+    inst = open_instance(str(config))
+    secret = load_or_create_secret(inst)
+    app = create_app(inst, secret=secret, port=PORT, shutdown=shutdown)
+    page = logged_in(app.test_client(), secret).get(f"{BASE}/").get_data(as_text=True)
+    assert "<code>spine ingest --config other.toml</code>" in page
+
+
+@pytest.mark.parametrize("text", [
+    'db = "spine.db"\n',                                                    # no source yet
+    '[[sink]]\nname = "x"\nprovider = "hindsight"\naproval = "auto"\n',     # rejected by the core
+    'db = "spine.db"\n[[knowledge]]\npath = "c"\nformat = "claude-chat"\n[app]\nenrich_batch = 0\n',
+])
+def test_the_button_is_locked_without_a_usable_config(client, inst, secret, text):
+    inst.config_path.write_text(text, encoding="utf-8")
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert '<button class="btn primary" type="submit" disabled>Jetzt aktualisieren</button>' in page
+
+
+def test_a_fresh_instance_says_a_source_is_needed(client, secret):
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert "Noch keine Daten eingelesen" in page and "[[knowledge]]" in page

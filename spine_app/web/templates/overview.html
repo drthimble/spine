@@ -3,8 +3,16 @@
 {% block main %}
 <div class="top">
   <div><div class="eyebrow">{{ day|german_date }}</div><h2>Übersicht</h2></div>
-  <div class="config" title="Die Übersicht liest diese Datei">{{ config_path }}</div>
+  <div class="tools">
+    <form method="post" action="{{ url_for('routes.update') }}"><button class="btn primary" type="submit"{% if locked %} disabled{% endif %}>Jetzt aktualisieren</button></form>
+    {% if command %}<div class="cmd" title="Dasselbe im Terminal, im Ordner der spine.toml">im Terminal: <code>{{ command }}</code></div>{% endif %}
+    <div class="config" title="Die Übersicht liest diese Datei">{{ config_path }}</div>
+  </div>
 </div>
+{% if error %}
+<div class="note warn"><div class="t">{{ error }}</div></div>
+{% endif %}
+{% if job %}{% include "_run.html" %}{% endif %}
 {% if ov.config_error %}
 <div class="note warn">
   <div class="t">Die spine.toml lässt sich nicht verwenden</div>
@@ -12,14 +20,20 @@
   <p>Datei: <code>{{ config_path }}</code></p>
 </div>
 {% else %}
+{% if settings_error %}
+<div class="note warn">
+  <div class="t">Die spine.toml lässt sich nicht verwenden</div>
+  <p>{{ settings_error }}</p>
+  <p>Datei: <code>{{ config_path }}</code></p>
+</div>
+{% endif %}
 {% if ov.db_missing %}
 <div class="note">
   <div class="t">Noch keine Daten eingelesen</div>
   {% if not ov.sources %}
   <p>Zuerst braucht die spine.toml eine Quelle: einen Eintrag <code>[[knowledge]]</code> mit <code>path</code> und <code>format</code> (siehe spine.toml.example).</p>
   {% endif %}
-  <p>Bis die App das selbst kann, liest dieser Befehl die Quellen ein und gibt sie an die Ziele weiter:</p>
-  <p><code>{{ run_command }}</code></p>
+  <p>„Jetzt aktualisieren“ liest die Quellen ein und gibt sie an die Ziele weiter.</p>
 </div>
 {% elif ov.db_error %}
 <div class="note warn">

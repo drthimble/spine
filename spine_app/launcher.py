@@ -21,6 +21,7 @@ from collections.abc import Callable
 from logging.handlers import RotatingFileHandler
 from urllib.parse import quote
 
+from spine_app.actions import Runner
 from spine_app.instance import (Instance, InstanceError, health_proof, load_or_create_secret,
                                 open_instance)
 from spine_app.settings import AppSettingsError, read_app_settings
@@ -174,9 +175,10 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
     """Serve the app of `instance` with waitress on 127.0.0.1:`port` (0: a port of the OS) until
     POST /quit (or Ctrl-C). Once it listens, it writes app.json ({"port", "pid", "instance"})
     and calls on_ready with the port it got. At the end it stops waitress's worker threads,
-    closes the server and removes app.json if it still holds this process's pid (a later start
-    may have written its own). A port it cannot bind, or an app.json it cannot write, is an
-    OSError."""
+    closes the server, removes app.json if it still holds this process's pid (a later start
+    may have written its own) and shuts the app's Runner down: a job still running is cancelled
+    with its child, also after Ctrl-C. A port it cannot bind, or an app.json it cannot write, is
+    an OSError."""
     import waitress
     from spine_app.web import create_app
 
@@ -190,23 +192,29 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
         if once.acquire(blocking=False):
             server.trigger.pull_trigger(lambda: _stop(server))
 
-    app = create_app(instance, secret=secret, port=port, shutdown=shutdown)
-    server = waitress.create_server(app, host=HOST, port=port, threads=4)
-    port = int(server.effective_port)       # waitress gives it as a string (getnameinfo)
-    app.config["PORT"] = port               # the guard's port: the real one when `port` was 0
+    runner = Runner(instance.config_path, instance.logs_dir)
     try:
-        instance.app_json.write_text(
-            json.dumps({"port": port, "pid": os.getpid(), "instance": instance.instance_id}),
-            encoding="utf-8")
-        on_ready(port)
-        server.run()
-        log.info("stopped")
+        app = create_app(instance, secret=secret, port=port, shutdown=shutdown, runner=runner)
+        server = waitress.create_server(app, host=HOST, port=port, threads=4)
+        port = int(server.effective_port)       # waitress gives it as a string (getnameinfo)
+        app.config["PORT"] = port               # the guard's port: the real one when `port` was 0
+        try:
+            instance.app_json.write_text(
+                json.dumps({"port": port, "pid": os.getpid(), "instance": instance.instance_id}),
+                encoding="utf-8")
+            on_ready(port)
+            server.run()
+            log.info("stopped")
+        finally:
+            # A quit has stopped the threads and closed the server already, Ctrl-C (server.run)
+            # the threads; an app.json that could not be written has done neither.
+            server.task_dispatcher.shutdown()
+            server.close()
+            _remove_own_app_json(instance)
     finally:
-        # A quit has stopped the threads and closed the server already, Ctrl-C (server.run) the
-        # threads; an app.json that could not be written has done neither.
-        server.task_dispatcher.shutdown()
-        server.close()
-        _remove_own_app_json(instance)
+        # After the server: no request can start a job any more. A quit with "Lauf abbrechen
+        # und beenden" has cancelled the job already; this waits for its child.
+        runner.shutdown()
 
 
 def _stop(server) -> None:

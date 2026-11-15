@@ -234,3 +234,4 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # only makes sure it is a table. Leave it out for the defaults.
 # [app]
 # port = 47117                            # the port on 127.0.0.1 (default 47117); if another program holds it, the app takes a free one
+# enrich_batch = 25                       # chats per portion of "Jetzt aktualisieren" (`spine run --enrich --limit N`)

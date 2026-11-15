@@ -29,6 +29,7 @@ from spine_app.instance import MINIMAL_CONFIG, load_or_create_secret, open_insta
 
 ROOT = Path(__file__).resolve().parent.parent
 HOST = "127.0.0.1"
+FAKE = Path(__file__).resolve().parent / "app_fake_spine.py"
 
 
 def _needs_the_extra():
@@ -68,6 +69,14 @@ def _free_port() -> int:
 def _write_app_json(inst, port, pid=12345):
     inst.app_json.write_text(json.dumps({"port": port, "pid": pid, "instance": inst.instance_id}),
                              encoding="utf-8")
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 def _must_not_serve(*args, **kwargs):
@@ -521,6 +530,45 @@ def test_serve_keeps_an_app_json_of_another_process(tmp_path):
         thread.join(timeout=5)
         assert not thread.is_alive() and outcome == [None]
     assert json.loads(inst.app_json.read_text(encoding="utf-8"))["pid"] == os.getpid() + 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the fake's wait and SIGTERM are POSIX here")
+def test_serve_shuts_the_runner_down_after_ctrl_c(tmp_path, monkeypatch):
+    # Ctrl-C ends server.run with a KeyboardInterrupt: the running job is cancelled with its
+    # child, as at a quit, and serve leaves no thread of waitress behind.
+    _needs_the_extra()
+    import waitress.server
+    from spine_app.actions import Runner
+
+    inst = open_instance(None, home=tmp_path / "inst")
+    secret = load_or_create_secret(inst)
+    (inst.home / "fake.json").write_text(json.dumps([{"wait_for": "go"}]), encoding="utf-8")
+    runners, jobs = [], []
+
+    def fake_runner(config_path, logs_dir):
+        runner = Runner(config_path, logs_dir, command=(sys.executable, str(FAKE)))
+        runners.append(runner)
+        return runner
+
+    def interrupted(server):
+        job = runners[0].start("t", lambda job: None if job.steps else ["run"])
+        jobs.append(job)
+        deadline = time.monotonic() + 20
+        while "waiting" not in job.tail(100) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(launcher, "Runner", fake_runner)
+    monkeypatch.setattr(waitress.server.BaseWSGIServer, "run", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        launcher.serve(inst, port=0, secret=secret, on_ready=lambda port: None)
+    [job] = jobs
+    assert "waiting" in job.tail(100)
+    pid = int(next(line[4:] for line in job.tail(100) if line.startswith("pid ")))
+    assert job.wait(0) and job.state == "cancelled"     # shut down within serve
+    assert not _alive(pid)
+    assert not inst.app_json.exists()
+    assert _no_waitress_threads()
 
 
 def test_secret_not_in_log(tmp_path, monkeypatch, capsys):

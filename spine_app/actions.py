@@ -46,6 +46,10 @@ class ActionError(Exception):
     """The action cannot start; the message is for the page."""
 
 
+class NoSource(ActionError):
+    """The spine.toml has no [[knowledge]] source yet."""
+
+
 @dataclass(frozen=True)
 class Step:
     argv: tuple[str, ...]    # without --config
@@ -72,6 +76,7 @@ class Job:
         self.finished_at: str | None = None
         self.log_path = log_path
         self.steps: list[Step] = []
+        self.step_argv: tuple[str, ...] | None = None   # the running step's argv, None between
         self.stop_requested = False
         # The max of the steps' rc once done (0 without a step; at least 2 when the plan or the
         # worker failed); None while running or cancelled.
@@ -179,6 +184,7 @@ class Runner:
                     rcs = [step.rc for step in job.steps if step.rc is not None]
                     job.rc = max(rcs + ([2] if failed else []), default=0)
                 job._proc = job._exited = None
+                job.step_argv = None
             job._ended.set()
 
     def _run_steps(self, job: Job, plan: Plan, log: TextIO) -> tuple[bool, bool]:
@@ -198,12 +204,15 @@ class Runner:
                 return False, False
             argv = tuple(argv)
             before = self._last_run_id()
+            with self._lock:
+                job.step_argv = argv
             _emit(job, log, f"$ spine {shlex.join(argv)}")
             rc, started = self._run_child(job, argv, log)
             _emit(job, log, "cancelled" if rc is None else f"rc={rc}")
             run = self._run_record(argv, before) if started and before is not None else None
             with self._lock:
                 job.steps.append(Step(argv=argv, rc=rc, run=run))
+                job.step_argv = None
             if rc is None:
                 return True, False
             if not started:
@@ -353,6 +362,15 @@ class Progress:
     failed: int         # the distinct chats that failed in this job
 
 
+def update_command(*, enrich: bool, sinks: bool, batch: int) -> list[str]:
+    """The first step of "Jetzt aktualisieren" (update_plan): `run --enrich --limit <batch>`,
+    without [enrich] `run`, without a [[sink]] `ingest`. The same argv of `spine` in a terminal
+    does what the button does, but for the portions after the first."""
+    if not sinks:
+        return ["ingest"]
+    return ["run", "--enrich", "--limit", str(batch)] if enrich else ["run"]
+
+
 def update_plan(*, enrich: bool, sinks: bool, batch: int) -> Plan:
     """The plan of "Jetzt aktualisieren". Without a [[sink]] it is `ingest` (a `run` would fail
     in its sync for a missing provider), without [enrich] `run`, each one step. Otherwise it is
@@ -361,23 +379,21 @@ def update_plan(*, enrich: bool, sinks: bool, batch: int) -> Plan:
     that failed in an earlier portion, so a chat that keeps failing goes to the LLM once per
     update. A portion that enriched nothing (its candidates all failed, say), that failed
     before enriching or that was cancelled ends it."""
+    first = update_command(enrich=enrich, sinks=sinks, batch=batch)
     if enrich and sinks:
-        portion = ["run", "--enrich", "--limit", str(batch)]
-
         def portions(job: Job) -> list[str] | None:
             steps = list(job.steps)
             if not steps:
-                return list(portion)
+                return list(first)
             last = steps[-1]
             summary = _enrich_summary(last)
             if (last.rc is None or summary is None
                     or summary.get("n_left", 0) <= 0 or summary.get("n_enriched", 0) <= 0):
                 return None
-            return portion + [arg for document_id in _failed_ids(steps)
-                              for arg in ("--skip", document_id)]
+            return first + [arg for document_id in _failed_ids(steps)
+                            for arg in ("--skip", document_id)]
 
         return portions
-    first = ["run"] if sinks else ["ingest"]
     return lambda job: None if job.steps else list(first)
 
 
@@ -395,7 +411,7 @@ def update_progress(job: Job) -> Progress | None:
 def start_update(runner: Runner, config_path: Path, batch: int) -> Job:
     """Start "Jetzt aktualisieren" (update_plan) on `runner` for the spine.toml at `config_path`,
     `batch` chats per portion. A spine.toml the core rejects or cannot read, or one without a
-    [[knowledge]] source, is an ActionError; Busy while a job runs."""
+    [[knowledge]] source (NoSource), is an ActionError; Busy while a job runs."""
     try:
         config = load_config(config_path)
     except ConfigError as exc:
@@ -405,7 +421,7 @@ def start_update(runner: Runner, config_path: Path, batch: int) -> Job:
     except UnicodeDecodeError:
         raise ActionError(f"{config_path} is not UTF-8 text") from None
     if not config.knowledge:
-        raise ActionError("spine.toml has no [[knowledge]] source yet")
+        raise NoSource("spine.toml has no [[knowledge]] source yet")
     return runner.start(UPDATE_TITLE, update_plan(enrich=config.enrich is not None,
                                                   sinks=bool(config.sinks), batch=batch))
 

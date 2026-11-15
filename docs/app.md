@@ -1,8 +1,9 @@
 # The local app
 
 `spine-app` is a small web app on your own machine: it serves an overview of one instance on
-`127.0.0.1` and opens it in your browser. It only reads; everything that changes something
-still goes through the CLI (`spine …`). The app lives in the same repository and distribution
+`127.0.0.1` and opens it in your browser, and its button **Jetzt aktualisieren** brings the
+instance up to date. The app never writes the data itself: what changes something runs the CLI
+(`spine …`) as a child process, and the page names the same command for the terminal. The app lives in the same repository and distribution
 as the core (`spine_app/` next to `spine/`); the core stays standard-library only, and the app
 brings its two packages, Flask and waitress, as the optional extra `app`.
 
@@ -41,13 +42,15 @@ runs, `app.json` (its port and process id).
   the same data the CLI works on with the same `--config`. A path that is no file stops the app
   with `no spine.toml at <path>` (rc 2).
 
-The app prefers the port in the `[app]` table of `spine.toml`:
+The app reads its settings from the `[app]` table of `spine.toml`:
 
 ```toml
 [app]
 port = 47117        # the default; an integer from 1024 to 65535
+enrich_batch = 25   # the default; chats per portion of "Jetzt aktualisieren" (at least 1)
 ```
 
+The app prefers that port.
 If another program holds it (it accepts connections there, or the port cannot be bound), the
 app takes a free port and says so (`port 47117 is taken; using 53412`). Once it listens it
 prints `spine-app: http://127.0.0.1:<port>` and opens the browser. A server that cannot start
@@ -65,16 +68,58 @@ sources (`[[knowledge]]`, marked when their path is missing) and the sinks (`[[s
 for another reason shows the core's message on the page instead.
 
 The overview only reads. It opens `spine.db` read-only, and only when the file exists; it never
-creates or changes it, and never waits for a CLI run that is writing it. To fill or update the
-instance, run the CLI in the instance's folder, `cd <the instance's folder> && spine run`: the
-CLI reads relative `[[knowledge]]` paths against the current folder (and needs at least one
-`[[knowledge]]` entry). The page names that command while the instance has no database yet, and
-says when `spine.toml` has no source yet.
+creates or changes it, and never waits for a CLI run that is writing it. While the instance has
+no database yet the page says so, and says when `spine.toml` has no source yet.
+
+## Jetzt aktualisieren
+
+The button in the overview's header fills and updates the instance. It runs the CLI as a child
+process, `python -m spine <command> --config <spine.toml>`, with the app's Python, in the folder
+of `spine.toml` (the CLI reads relative `[[knowledge]]` paths against the current folder):
+
+- with `[enrich]` and a `[[sink]]`: `spine run --enrich --limit N` in **portions** until nothing
+  is left, `N` being `[app] enrich_batch` (default 25). After each portion the app reads its
+  record in the run log: another portion follows while the last one enriched chats and left
+  some. A portion that enriched nothing (only chats that keep failing are left, say), one that
+  failed before enriching, or one that was cancelled ends the update. The enrichment takes the
+  newest chats first, and every portion syncs what it enriched.
+- with a `[[sink]]` but no `[enrich]`: one `spine run`;
+- without a `[[sink]]`: one `spine ingest` (a `run` would fail in its sync without a sink).
+
+Under the button the page names the same command for the terminal (`spine run --enrich --limit
+25`, `spine run` or `spine ingest`, with `--config <name>` for a file not named `spine.toml`), to
+run in the folder of `spine.toml`: nothing is possible only through the page. The terminal runs
+one portion; run it again for the next.
+
+While it runs, the page shows its output live (the last 200 lines, fetched every second) and,
+for the portions, "x von y angereichert" (x the chats the portions enriched, y that plus the
+chats the last portion left). Chats whose enrichment failed are shown apart ("k gescheitert"):
+a later portion of the same update skips them (`run --skip`), so a chat that keeps failing is
+tried once per update, and the next update tries it again. Once the run ends the page reloads
+and shows its result, the overview's last run among it.
+
+- **Anhalten** (only for the portions) lets the running portion end regularly and starts no
+  further one.
+- **Abbrechen** ends the running command now, with the processes it started (on Windows the
+  command alone): terminate, and kill after ten seconds. What it wrote until then stays; its run
+  stays unfinished in the run log.
+
+One run at a time: while one runs the button is locked, and so it is while `spine.toml` cannot
+be used or has no source yet. A run that cannot start says why on the page (another one runs,
+`spine.toml` cannot be used, with the message of the core, or it has no source). Runs started in
+a terminal at the same time are not prevented.
+
+A run belongs to the app, not to the tab: close the tab and it goes on, and the overview shows it
+with its output when you open it again. Its full output goes to `logs/run-<date>-<time>-<n>.log`
+of the instance (the newest 50 such files are kept).
 
 ## Quitting, and starting again
 
 The app runs until you quit it with **Beenden** in the sidebar (or Ctrl-C in the terminal it was
 started from). Closing the tab quits nothing: start `spine-app` again to get the page back.
+During a run **Beenden** asks first: **Lauf abbrechen und beenden** cancels the run and quits
+(the app waits for the cancelled command to end), **Weiterlaufen lassen** goes back to the
+overview. Ctrl-C cancels a running run as well.
 
 A second start of the same instance starts no second server. It finds the running app through
 `app.json`, opens the browser on it and ends (`spine-app is already running:
@@ -126,6 +171,7 @@ logged.
 
 ## Everything else: the CLI
 
-Stage A of the app is this overview. Ingesting, syncing, the enrichment, the wikis, approvals
-and deleting all stay with the CLI (see the [README](../README.md) and the other documents in
-`docs/`), pointed at the same instance with `--config`.
+The app has the overview and "Jetzt aktualisieren". Everything else (single commands such as
+`sync --replay`, the wikis, approvals, deleting) stays with the CLI (see the
+[README](../README.md) and the other documents in `docs/`), pointed at the same instance with
+`--config`.
