@@ -176,3 +176,13 @@ def test_append_table_adds_an_entry_to_an_array_of_tables(before, after):
     doc = tomlkit.parse(before)
     config_edit.append_table(doc, "knowledge", {"path": "p", "format": "claude-chat"})
     assert tomlkit.dumps(doc) == after
+
+
+@pytest.mark.parametrize("before", ['knowledge = "x"\n', "knowledge = 3\n",
+                                    '[knowledge]\npath = "a"\n', 'knowledge = ["a"]\n'])
+def test_append_table_refuses_a_key_that_is_no_array_of_tables(before):
+    # A hand-written value of another type is no crash: the form shows why.
+    doc = tomlkit.parse(before)
+    with pytest.raises(ConfigRejected, match=r"knowledge must be an array of tables"):
+        config_edit.append_table(doc, "knowledge", {"path": "p", "format": "claude-chat"})
+    assert tomlkit.dumps(doc) == before

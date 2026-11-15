@@ -90,12 +90,16 @@ fieldset{border:0;margin:0;padding:0;min-width:0;display:flex;flex-wrap:wrap;gap
 form.inline fieldset{align-items:center;margin-top:8px}
 .field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
 .field.grow{flex:1;min-width:180px}
-input[type=text],select{font:inherit;font-size:13px;color:var(--text);padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;min-width:0}
+.field.wide{flex:1 1 100%}
+input[type=text],input[type=password],input[type=number],select,textarea{font:inherit;font-size:13px;color:var(--text);padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;min-width:0}
+textarea{font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical;width:100%;box-sizing:border-box}
+input[type=number]{width:90px}
 input[type=file]{font-size:12px;max-width:100%}
 .hint{font-size:12px;color:var(--faint)}
 .help{padding:0 16px 14px;font-size:12.5px;color:var(--muted)}
 .help p{margin:8px 0 0;overflow-wrap:anywhere}
 .help.plain{padding:0}
+.help pre{margin:6px 0 0;padding:8px 10px;background:#fafafc;border:1px solid var(--line2);border-radius:6px;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .note.inset{margin:0 16px 10px}
 
 /* A page without the sidebar: the locked page, the refused request. */

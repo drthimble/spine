@@ -83,6 +83,7 @@
 
 <section class="card" id="enrich">
   <div class="card-h"><h3>Sprachmodell</h3>{% if view.enrich %}{{ check_button("enrich", checks_locked) }}{% endif %}</div>
+  {{ section_error("enrich") }}
   {% if view.enrich %}
   <div class="row">
     <div class="grow">
@@ -90,20 +91,68 @@
       <div class="d">{{ view.enrich.base_url or "–" }} · Sprache {{ view.enrich.language }}</div>
     </div>
     <span class="chip">Schlüssel {{ secret_state(view.enrich) }}</span>
+    <form method="post" action="{{ url_for('settings.remove_enrich') }}"><fieldset{{ off }}>
+      <button class="btn plain" type="submit" title="Entfernt [enrich] aus der spine.toml; die Schlüsseldatei und die Bereiche bleiben">Entfernen</button>
+    </fieldset></form>
   </div>
-  <div class="row"><div class="d">Chats je Portion von „Jetzt aktualisieren“: {{ view.batch }}</div></div>
   {% else %}
   <div class="row"><div class="d">Nicht eingerichtet: Die Chats werden eingelesen und weitergegeben, aber nicht zusammengefasst.</div></div>
   {% endif %}
+  {% set given = inputs.get("enrich") %}
+  {% set current = view.enrich %}
+  <form class="row form" method="post" action="{{ url_for('settings.save_enrich') }}"><fieldset{{ off }}>
+    <label class="field grow">Adresse (base_url)
+      <input type="text" name="base_url" value="{{ given.base_url if given else (current.base_url if current else '') }}" placeholder="http://127.0.0.1:4000/v1">
+    </label>
+    <label class="field grow">Modell
+      <input type="text" name="model" value="{{ given.model if given else (current.model if current else '') }}">
+    </label>
+    <label class="field">Sprache
+      <input type="text" name="language" value="{{ given.language if given else (current.language if current else 'German') }}" placeholder="German">
+    </label>
+    <label class="field">Schlüssel
+      <input type="password" name="api_key" autocomplete="new-password">
+    </label>
+    <button class="btn primary" type="submit">Speichern</button>
+  </fieldset></form>
+  <div class="help">
+    <p>Ein Endpunkt, der die OpenAI-Schnittstelle spricht (etwa LiteLLM oder Ollama), mit seiner Adresse <code>http(s)://host[:port][/pfad]</code> ohne Benutzer und Passwort. Die Sprache gilt für die Zusammenfassungen; leer heißt <code>German</code>.</p>
+    <p>Der Schlüssel landet in <code>secrets/{{ key_name }}</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt ein gesetzter Schlüssel, wie er ist. Wer ihn nicht in den Browser tippen will, legt die Datei <code>secrets/{{ key_name }}</code> selbst an und speichert mit leerem Feld. Ein neuer Schlüssel ersetzt den alten (auch eine Umgebungsvariable <code>api_key_env</code>).</p>
+    <p>Gespeichert wird <code>areas = "{{ areas_file }}"</code>: Die Bereiche müssen also vorher gespeichert sein. Weitere Schlüssel in <code>[enrich]</code> (etwa <code>timeout</code> oder <code>extra_body</code>) setzt man von Hand; das Formular lässt sie stehen.</p>
+  </div>
+  {{ section_error("app") }}
+  {% set batch = inputs.get("app", {}).get("enrich_batch", view.batch) %}
+  <form class="row form" method="post" action="{{ url_for('settings.save_app') }}"><fieldset{{ off }}>
+    <label class="field">Chats je Portion
+      <input type="number" min="1" step="1" name="enrich_batch" value="{{ batch }}">
+    </label>
+    <button class="btn plain" type="submit">Speichern</button>
+    <span class="hint">So viele Chats fasst „Jetzt aktualisieren“ je Portion zusammen (<code>[app] enrich_batch</code>).</span>
+  </fieldset></form>
 </section>
 
 <section class="card" id="areas">
   <div class="card-h"><h3>Bereiche</h3></div>
-  {% if view.areas_text %}
-  <div class="out"><pre>{{ view.areas_text }}</pre></div>
-  {% else %}
-  <div class="row"><div class="d">Keine Bereichsdatei.</div></div>
+  {{ section_error("areas") }}
+  {% if view.areas_elsewhere %}
+  <div class="note inset"><p>Das Sprachmodell liest die Bereiche zurzeit aus <code>{{ view.areas_elsewhere }}</code> (von Hand eingetragen). Dieses Feld schreibt <code>{{ areas_file }}</code>; das Sprachmodell nimmt sie erst, nachdem „Sprachmodell“ gespeichert ist.</p></div>
   {% endif %}
+  {% set given = inputs.get("areas") %}
+  <form class="row form" method="post" action="{{ url_for('settings.save_areas') }}"><fieldset{{ off }}>
+    <label class="field wide">Ein Bereich je Zeile, in <code>{{ areas_file }}</code> der Instanz
+      <textarea name="areas" rows="10">{{ given.areas if given else view.areas_text }}</textarea>
+    </label>
+    <button class="btn primary" type="submit">Speichern</button>
+  </fieldset></form>
+  <div class="help">
+    <p>Je Zeile ein Bereich als Kürzel aus Kleinbuchstaben, Ziffern und <code>-</code>, nach einem Doppelpunkt wahlweise ein Hinweis, was dazugehört. Leere Zeilen und Zeilen mit <code>#</code> am Anfang zählen nicht. Bereiche sind die oberste Ebene, breite Gebiete, etwa 8 bis 12; Themen und Projekte liegen darunter. Die Liste pflegst du selbst, nach der Vorgabe deines Teams. Beispiel:</p>
+    {# The areas of areas.txt.example (repo root, not shipped with the app); a test keeps them equal. #}
+    <pre class="example">homelab: servers, network, self-hosting, containers, reverse proxy
+ai: LLMs, machine learning, models, agents, prompting
+garden: plants, soil, vegetables, plant care
+medai: medicine, health, medical AI
+baking: bread, sourdough, cakes, recipes</pre>
+  </div>
 </section>
 
 <section class="card" id="wiki">
@@ -137,6 +186,6 @@
   {% endfor %}
 </section>
 
-<div class="help plain">Sprachmodell, Bereiche, Wiki und Hindsight lassen sich vorerst nur in der spine.toml ändern; sie bleibt maßgeblich und lässt sich weiter von Hand bearbeiten.</div>
+<div class="help plain">Wiki und Hindsight lassen sich vorerst nur in der spine.toml ändern; sie bleibt maßgeblich und lässt sich weiter von Hand bearbeiten.</div>
 </div>
 {% endblock %}

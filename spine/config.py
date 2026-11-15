@@ -584,6 +584,8 @@ def load_config(path) -> Config:
         author = author.strip()
 
     knowledge: list[KnowledgeEntry] = []
+    if not isinstance(data.get("knowledge", []), list):
+        raise ConfigError("knowledge must be an array of tables ([[knowledge]])")
     for i, entry in enumerate(data.get("knowledge", []), start=1):
         if not isinstance(entry, dict) or "path" not in entry or "format" not in entry:
             raise ConfigError(f"[[knowledge]] #{i} needs both `path` and `format`")

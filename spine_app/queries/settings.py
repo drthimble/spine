@@ -17,6 +17,10 @@ from spine_app.settings import read_app_settings
 
 # The files below secrets/ the forms write (spec §5.4); one placed there by hand counts as set.
 ENRICH_KEY_NAME = "llm-api-key"
+# The formats read where their tool keeps them, never copied into (spec §5.8): no upload.
+READ_IN_PLACE = frozenset({"claude-code"})
+# The area file the form "Bereiche" writes, in the instance's folder (spec §5.8).
+AREAS_FILE = "areas.txt"
 
 
 def wiki_token_name(name: str) -> str:
@@ -37,7 +41,8 @@ class SourceForm:
     resolved: Path          # a relative path against the config's folder, where the CLI runs
     exists: bool
     files: int | None       # the files its format's files_glob finds; None when unknown
-    upload_dir: bool        # whether `resolved` is a folder (files can be added to it)
+    upload_dir: bool        # whether `resolved` is a folder files can be added to (not one of
+                            # a READ_IN_PLACE format)
     pattern: str            # the format's files_glob; "" for a format the core does not know
 
 
@@ -81,7 +86,8 @@ class SettingsView:
     editable: bool                # tomllib could parse it
     sources: tuple[SourceForm, ...]
     enrich: EnrichForm | None
-    areas_text: str               # the area file's text, "" without one
+    areas_text: str               # the text of the form's area file (AREAS_FILE), "" without one
+    areas_elsewhere: str | None   # [enrich] areas as written, when it names another file (by hand)
     wiki: WikiForm | None         # the home wiki
     hindsight: tuple[HindsightForm, ...]
     batch: int
@@ -95,8 +101,8 @@ def read_settings(instance: Instance) -> SettingsView:
     it, and the page must not show it)."""
     config_path = instance.config_path
     batch = read_app_settings(config_path).enrich_batch
-    locked = dict(editable=False, sources=(), enrich=None, areas_text="", wiki=None,
-                  hindsight=(), batch=batch)
+    locked = dict(editable=False, sources=(), enrich=None, areas_text="", areas_elsewhere=None,
+                  wiki=None, hindsight=(), batch=batch)
     try:
         text = config_path.read_bytes().decode("utf-8")
     except FileNotFoundError:
@@ -128,7 +134,8 @@ def read_settings(instance: Instance) -> SettingsView:
     return SettingsView(
         config_error=config_error, editable=True, sources=sources,
         enrich=None if enrich is None else _enrich(enrich, instance),
-        areas_text=_areas_text(enrich, config_dir), wiki=_home_wiki(sinks, instance),
+        areas_text=_areas_text(config_dir), areas_elsewhere=_areas_elsewhere(enrich, config_dir),
+        wiki=_home_wiki(sinks, instance),
         hindsight=tuple(_hindsight(s, instance) for s in sinks if s.get("provider") == "hindsight"),
         batch=batch)
 
@@ -144,17 +151,24 @@ def _url(table: dict, key: str) -> str:
     return "" if "@" in value else value
 
 
-def _anchored(value: str, config_dir: Path) -> Path:
+def anchored(value: str, config_dir: Path) -> Path:
     """A path of spine.toml as the core anchors it: ~ expanded, a relative one below the config's
     folder."""
     return config_dir / Path(value).expanduser()
 
 
-def _non_empty_file(path: Path) -> bool:
+def non_empty_file(path: Path) -> bool:
+    """Whether `path` is a file that is there and not empty."""
     try:
         return path.is_file() and path.stat().st_size > 0
     except OSError:
         return False
+
+
+def named_file_is_set(value: object, config_dir: Path) -> bool:
+    """Whether a `…_file` value of spine.toml (`value`, as written) names a file that is there and
+    not empty."""
+    return isinstance(value, str) and bool(value) and non_empty_file(anchored(value, config_dir))
 
 
 def _secret(table: dict, key: str, form_file: str, instance: Instance) -> tuple[bool, str | None]:
@@ -162,10 +176,9 @@ def _secret(table: dict, key: str, form_file: str, instance: Instance) -> tuple[
     file that is there and not empty, when `<key>_env` names a variable (by hand), or when the
     file the form would write (secrets/`form_file`) is there and not empty."""
     env = _str(table, f"{key}_env") or None
-    file = _str(table, f"{key}_file")
     is_set = (env is not None
-              or (bool(file) and _non_empty_file(_anchored(file, instance.config_path.parent)))
-              or _non_empty_file(instance.secrets_dir / form_file))
+              or named_file_is_set(table.get(f"{key}_file"), instance.config_path.parent)
+              or non_empty_file(instance.secrets_dir / form_file))
     return is_set, env
 
 
@@ -183,7 +196,8 @@ def _source(index: int, entry: object, config_dir: Path) -> SourceForm:
         files = 1
     return SourceForm(index=index, path=path, format=fmt, resolved=resolved,
                       exists=bool(path) and os.path.exists(resolved), files=files,
-                      upload_dir=is_dir, pattern=normalizer.files_glob if normalizer else "")
+                      upload_dir=is_dir and fmt not in READ_IN_PLACE,
+                      pattern=normalizer.files_glob if normalizer else "")
 
 
 def _enrich(table: dict, instance: Instance) -> EnrichForm:
@@ -193,15 +207,25 @@ def _enrich(table: dict, instance: Instance) -> EnrichForm:
                       key_set=key_set, key_env=key_env)
 
 
-def _areas_text(enrich: dict | None, config_dir: Path) -> str:
-    """The area file's text; "" without [enrich] areas, or when it cannot be read as UTF-8."""
-    areas = _str(enrich or {}, "areas")
-    if not areas:
-        return ""
+def _areas_text(config_dir: Path) -> str:
+    """The text of the form's area file; "" without one, or when it cannot be read as UTF-8.
+    It is read whether [enrich] names it or not: the areas come first when setting up."""
     try:
-        return _anchored(areas, config_dir).read_text(encoding="utf-8")
+        return (config_dir / AREAS_FILE).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return ""
+
+
+def _areas_elsewhere(enrich: dict | None, config_dir: Path) -> str | None:
+    """[enrich] areas as written, when it names another file than the form's AREAS_FILE."""
+    areas = _str(enrich or {}, "areas")
+    if not areas:
+        return None
+    try:
+        same = anchored(areas, config_dir).resolve() == (config_dir / AREAS_FILE).resolve()
+    except (OSError, RuntimeError, ValueError):
+        same = False
+    return None if same else areas
 
 
 def _home_wiki(sinks: list[dict], instance: Instance) -> WikiForm | None:
@@ -216,7 +240,7 @@ def _home_wiki(sinks: list[dict], instance: Instance) -> WikiForm | None:
     return WikiForm(name=name, web_url=_url(table, "web_url"), branch=_str(table, "branch"),
                     language=_str(table, "language"), repo=repo,
                     repo_exists=bool(repo) and os.path.isdir(
-                        _anchored(repo, instance.config_path.parent)),
+                        anchored(repo, instance.config_path.parent)),
                     key_set=key_set, key_env=key_env)
 
 

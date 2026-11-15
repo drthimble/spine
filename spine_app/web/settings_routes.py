@@ -2,13 +2,17 @@
 per section. A form changes its section through config_edit.edit_config, so whatever the core's
 load_config accepts is saved and anything else is refused with its message; a refusal renders
 the page with 422, the message at the section and the inputs kept (never a secret). Uploads land
-in the folder of their source only. "Prüfen" runs `spine check` as a job of the runner, shown in
-the run panel of the page."""
+in the folder of their source only. A secret goes into a file of its own under secrets/ once
+spine.toml took the change that names it (Ruling B3-R3); its value is never shown, logged or put
+back into a form. "Prüfen" runs `spine check` as a job of the runner, shown in the run panel of
+the page."""
 from __future__ import annotations
 
 import logging
 import os
+import re
 import shutil
+import tempfile
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import IO
@@ -16,11 +20,14 @@ from typing import IO
 import flask
 from werkzeug.utils import secure_filename
 
+from spine.enrich.areas import AreaListError, load_areas
 from spine.normalizer import NORMALIZERS
 from spine_app.actions import Busy, Runner, start_command
-from spine_app.config_edit import ConfigRejected, append_table, edit_config
+from spine_app.config_edit import (ConfigRejected, append_table, edit_config, write_secret,
+                                   write_text_file)
 from spine_app.instance import Instance
-from spine_app.queries.settings import SettingsView, read_settings
+from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, READ_IN_PLACE, SettingsView,
+                                        named_file_is_set, non_empty_file, read_settings)
 from spine_app.web.routes import JOB_ERRORS, run_context
 
 log = logging.getLogger(__name__)
@@ -33,6 +40,11 @@ SUGGESTED_PATHS = {"claude-chat": INSTANCE_CHAT_FOLDER, "claude-code": "~/.claud
 # "Prüfen" of a section that is no sink: its title and the argv of `spine`.
 CHECKS = {"sources": ("Prüfen: Quellen", ("check", "--sources")),
           "enrich": ("Prüfen: Sprachmodell", ("check", "--enrich"))}
+
+NO_AREAS = ("Zuerst die Bereiche speichern (Abschnitt „Bereiche“): Ohne gültige Bereichsdatei "
+            f"{AREAS_FILE} lehnt der Kern das Sprachmodell ab.")
+DEFAULT_LANGUAGE = "German"
+_DIGITS = re.compile(r"[0-9]+")
 
 STALE = ("Die Quellen in der spine.toml haben sich inzwischen geändert. "
          "Bitte die Seite neu laden und es noch einmal versuchen.")
@@ -58,7 +70,8 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         run_part = run_context(runner.current(), "settings")
         return flask.render_template(
             "settings.html", view=view, config_path=config_path, formats=sorted(NORMALIZERS),
-            suggested=SUGGESTED_PATHS, errors={section: message} if section else {},
+            suggested=SUGGESTED_PATHS, areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME,
+            errors={section: message} if section else {},
             inputs={section: inputs} if section else {},
             checks_locked=view.config_error is not None or run_part["running"],
             error=JOB_ERRORS.get(flask.request.args.get("error", "")), **run_part), status
@@ -132,6 +145,9 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         source = next((s for s in view.sources if s.index == index), None)
         if source is None or source.path != flask.request.form.get("path"):
             return render(422, "sources", STALE)
+        if source.format in READ_IN_PLACE:
+            return render(422, "sources", "Diese Quelle wird dort gelesen, wo ihr Programm sie "
+                                          "ablegt; die App kopiert keine Dateien hinein.")
         if not source.upload_dir or not source.pattern:
             return render(422, "sources", "Diese Quelle hat keinen Ordner, in den eine Datei "
                                           "kommen könnte.")
@@ -152,6 +168,109 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             return render(422, "sources", f"Die Datei lässt sich nicht speichern: "
                                           f"{exc.strerror or exc}")
         return saved("sources")
+
+    @settings.post("/settings/areas")
+    def save_areas():
+        given = flask.request.form.get("areas", "")
+        text = given.replace("\r\n", "\n").replace("\r", "\n")     # a textarea sends CRLF
+        if text and not text.endswith("\n"):
+            text += "\n"
+        folder = config_path.parent
+        try:
+            problem = _area_problem(folder, text)
+            if problem is None:
+                write_text_file(folder / AREAS_FILE, text)
+        except OSError as exc:
+            return render(422, "areas", f"Die Bereiche lassen sich nicht speichern: "
+                                        f"{exc.strerror or exc}", areas=given)
+        if problem is not None:
+            return render(422, "areas", f"Die Bereiche lassen sich so nicht speichern: {problem}",
+                          areas=given)
+        return saved("areas")
+
+    @settings.post("/settings/enrich")
+    def save_enrich():
+        form = flask.request.form
+        base_url, model = form.get("base_url", "").strip(), form.get("model", "").strip()
+        language = form.get("language", "").strip() or DEFAULT_LANGUAGE
+        api_key = form.get("api_key", "").strip()       # never logged, never shown again
+        # The inputs for a refusal: never the key, nor a URL that may hold a password.
+        kept = dict(base_url="" if "@" in base_url else base_url, model=model,
+                    language=form.get("language", ""))
+        try:
+            load_areas(config_path.parent / AREAS_FILE)
+        except FileNotFoundError:
+            return render(422, "enrich", NO_AREAS, **kept)
+        except (OSError, UnicodeDecodeError, AreaListError) as exc:
+            return render(422, "enrich", f"{NO_AREAS} ({exc})", **kept)
+        key_file = f"secrets/{ENRICH_KEY_NAME}"
+
+        def change(doc) -> None:
+            values = {"base_url": base_url, "model": model, "language": language,
+                      "areas": AREAS_FILE}
+            enrich = doc.get("enrich")
+            if enrich is None:
+                doc["enrich"] = values
+                enrich = doc["enrich"]
+            elif not isinstance(enrich, dict):
+                raise ConfigRejected("[enrich] must be a table")
+            else:
+                enrich.update(values)       # other keys (by hand) stay as they are
+            if api_key:
+                enrich.pop("api_key_env", None)
+                enrich["api_key_file"] = key_file
+            elif ("api_key_env" not in enrich
+                  and not named_file_is_set(enrich.get("api_key_file"), config_path.parent)
+                  and non_empty_file(instance.secrets_dir / ENRICH_KEY_NAME)):
+                enrich["api_key_file"] = key_file       # a key file placed by hand
+
+        try:
+            edit_config(config_path, change)
+        except ConfigRejected as exc:
+            return render(422, "enrich", str(exc), **kept)
+        except OSError as exc:
+            return render(422, "enrich", _not_saved(exc), **kept)
+        if api_key:
+            try:
+                write_secret(instance, ENRICH_KEY_NAME, api_key)
+            except OSError as exc:
+                return render(422, "enrich", f"Der Schlüssel lässt sich nicht speichern: "
+                                             f"{exc.strerror or exc}", **kept)
+        return saved("enrich")
+
+    @settings.post("/settings/enrich/remove")
+    def remove_enrich():
+        try:
+            edit_config(config_path, lambda doc: doc.pop("enrich", None))
+        except ConfigRejected as exc:
+            return render(422, "enrich", str(exc))
+        except OSError as exc:
+            return render(422, "enrich", _not_saved(exc))
+        return saved("enrich")
+
+    @settings.post("/settings/app")
+    def save_app():
+        given = flask.request.form.get("enrich_batch", "")
+        batch = int(given.strip()) if _DIGITS.fullmatch(given.strip()) else 0
+        if batch < 1:
+            return render(422, "app", "Bitte eine ganze Zahl ab 1 angeben.", enrich_batch=given)
+
+        def change(doc) -> None:
+            app = doc.get("app")
+            if app is None:
+                doc["app"] = {"enrich_batch": batch}
+            elif isinstance(app, dict):
+                app["enrich_batch"] = batch
+            else:
+                raise ConfigRejected("[app] must be a table")
+
+        try:
+            edit_config(config_path, change)
+        except ConfigRejected as exc:
+            return render(422, "app", str(exc), enrich_batch=given)
+        except OSError as exc:
+            return render(422, "app", _not_saved(exc), enrich_batch=given)
+        return saved("enrich")
 
     @settings.app_errorhandler(413)
     def too_large(error):
@@ -184,6 +303,23 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
 
 def _not_saved(exc: OSError) -> str:
     return f"Die spine.toml lässt sich nicht speichern: {exc.strerror or exc}"
+
+
+def _area_problem(folder: Path, text: str) -> str | None:
+    """What the core's load_areas finds wrong with `text` as an area file, or None: checked on a
+    temporary file in `folder` (the instance's), removed again. The message names the line, not
+    the temporary file. OSError (writing it) goes to the caller."""
+    fd, name = tempfile.mkstemp(dir=folder, prefix=f".{AREAS_FILE}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        load_areas(name)
+    except AreaListError as exc:
+        detail = str(exc).removeprefix(f"{name}:")
+        return f"Zeile {detail}" if detail[:1].isdigit() else detail.strip()
+    finally:
+        Path(name).unlink(missing_ok=True)
+    return None
 
 
 def _sink_names(view: SettingsView) -> set[str]:

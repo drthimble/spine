@@ -95,6 +95,14 @@ path = "/data/gpt"
         load_config(p)
 
 
+@pytest.mark.parametrize("text", ['knowledge = 3\n', 'knowledge = "x"\n',
+                                  '[knowledge]\npath = "a"\nformat = "chatgpt"\n'])
+def test_knowledge_of_another_type_is_an_error(tmp_path, text):
+    # Hand-written: a value that is no array of tables is a ConfigError, not a crash.
+    with pytest.raises(ConfigError, match=r"knowledge must be an array of tables"):
+        load_config(_write(tmp_path, text))
+
+
 def test_unknown_format_rejected_with_valid_list(tmp_path):
     p = _write(tmp_path, """
 [[knowledge]]

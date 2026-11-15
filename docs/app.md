@@ -135,12 +135,49 @@ extension; where such a name would no longer match the pattern (chatgpt reads ex
 `conversations.json`), the upload is refused. An upload may be up to 512 MB; a larger one is
 refused with a message on the page.
 
-**Sprachmodell** (`[enrich]`), **Bereiche** (the area file), **Wiki** (the home wiki) and
-**Hindsight** (the Hindsight sinks) are shown, for now without forms: change them in
-`spine.toml` by hand. A secret (an `api_key` or a token) shows only as "gesetzt" or "nicht
-gesetzt", never its value: it is set when `spine.toml` names a file that is there and not empty
-(`…_file`) or an environment variable (`…_env`), or when the file the app would write for it
-under `secrets/` is there and not empty. A URL holding a user or password is not shown.
+**Datei hinzufügen** is not offered for a `claude-code` source: Claude Code is read where it
+keeps its transcripts, and the app copies nothing into that folder.
+
+**Bereiche** writes the instance's area file `areas.txt` (next to `spine.toml`) from a text
+field, in the format of `areas.txt.example`: one area per line as a lowercase slug (`a-z`,
+`0-9`, `-`), optionally followed by `: ` and a hint; blank lines and lines starting with `#`
+are skipped. The help shows the format and the example's areas; the field starts empty, as the
+app ships no list of its own (keep it after your team's list). Once saved, the field shows the
+file to edit it. Before writing, the core's area loader checks the text (on a temporary file
+in the instance's folder, removed again): a name that is no slug, a duplicate or a list without
+areas is refused with the line it is on, the file unchanged and the text still in the field.
+The file is replaced atomically. Saving the areas does not touch `spine.toml`. When `[enrich]
+areas` names another file (by hand), the section names it: the field still writes `areas.txt`,
+which the language model takes once **Sprachmodell** is saved.
+
+**Sprachmodell** writes `[enrich]`: `base_url` (an OpenAI-compatible endpoint, checked by the
+core: http or https, a host, no user or password), `model`, `language` (empty means `German`),
+`areas = "areas.txt"` and the key. Save the areas first: without a valid `areas.txt` the form is
+refused with a message pointing at **Bereiche**. Other keys of `[enrich]` written by hand
+(`timeout`, `extra_body`, `max_input_tokens`, …) and comments stay. **Entfernen** takes
+`[enrich]` out of `spine.toml`; the key file and `areas.txt` stay.
+
+The key never goes into `spine.toml`, the page, a message or the log. A key typed into the
+password field goes into `secrets/llm-api-key` of the instance (mode 0600 on macOS and Linux),
+which `spine.toml` names as `api_key_file = "secrets/llm-api-key"`; it replaces a key there and
+an `api_key_env` written by hand. The file is written only after `spine.toml` took the change,
+so a refused form changes no key. An empty field keeps a key that is set as it is. To keep the
+key out of the browser, place the file by hand (`secrets/llm-api-key`, the key on one line)
+and save with the field empty: the form then names that file.
+
+**Chats je Portion** (in the same card) sets `[app] enrich_batch`, the chats one portion of
+**Jetzt aktualisieren** enriches: an integer of at least 1, else the form says so.
+
+**Wiki** (the home wiki) and **Hindsight** (the Hindsight sinks) are shown, for now without
+forms: change them in `spine.toml` by hand. A secret (an `api_key` or a token) shows only as
+"gesetzt" or "nicht gesetzt", never its value: it is set when `spine.toml` names a file that is
+there and not empty (`…_file`) or an environment variable (`…_env`, "gesetzt (Umgebungsvariable
+…)"), or when the file the app would write for it under `secrets/` is there and not empty. A
+URL holding a user or password is not shown, and a refused form does not show it again.
+
+A value written by hand that the forms cannot change (`knowledge = "x"` instead of
+`[[knowledge]]`, `[enrich]` or `[app]` that is no table) is refused with a message at the form:
+repair it by hand.
 
 **Prüfen** (for the sources, the language model, the wiki and each Hindsight sink) runs `spine
 check --sources`, `--enrich` or `--sink <name>` as a job, like **Jetzt aktualisieren**: one at a

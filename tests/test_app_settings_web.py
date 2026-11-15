@@ -18,6 +18,7 @@ from spine.config import load_config                            # noqa: E402
 from spine_app.actions import Runner                            # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
 from spine_app.queries.settings import read_settings            # noqa: E402
+from spine_app.settings import read_app_settings                # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
 
 FAKE = Path(__file__).parent / "app_fake_spine.py"
@@ -404,3 +405,232 @@ def test_a_url_with_credentials_is_never_shown(client, inst):
     page = _page(client)
     assert "base_url must not hold a user or password" in page        # the core refuses it
     assert "pass@" not in page and "user:" not in page
+
+
+def test_a_claude_code_source_offers_no_upload(client, inst, tmp_path):
+    # Claude Code is read where it keeps its transcripts, never copied into (spec §5.8).
+    projects = tmp_path / "projects"
+    projects.mkdir()
+    assert _add(client, "claude-code", str(projects)).status_code == 303
+    page = _page(client)
+    assert str(projects) in page and "/settings/sources/0/upload" not in page
+    response = _upload(client, 0, "x.jsonl", path=str(projects))
+    assert response.status_code == 422
+    assert list(projects.iterdir()) == []
+
+
+@pytest.mark.parametrize("hand_written", ['knowledge = "x"\n', "knowledge = 3\n",
+                                          '[knowledge]\npath = "a"\n'])
+def test_a_source_list_of_another_type_is_refused(client, inst, hand_written):
+    inst.config_path.write_text('db = "spine.db"\n' + hand_written, encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    response = _add(client, "claude-chat", "chats")
+    assert response.status_code == 422
+    assert "knowledge must be an array of tables" in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+
+
+# --- Sprachmodell, Bereiche, [app] ----------------------------------------------------------
+
+KEY = "sk-test-123"          # made up
+AREAS = "homelab: servers, network\nai\n"
+
+
+def _areas(client, text):
+    return client.post(f"{BASE}/settings/areas", data={"areas": text}, headers=OWN)
+
+
+def _enrich(client, **fields):
+    data = {"base_url": "http://llm:4000/v1", "model": "m", "language": "", "api_key": ""}
+    return client.post(f"{BASE}/settings/enrich", data=data | fields, headers=OWN)
+
+
+def _no_key_anywhere(inst, *texts):
+    for text in texts:
+        assert KEY not in text
+    for path in (inst.home / "logs").rglob("*"):
+        if path.is_file():
+            assert KEY.encode() not in path.read_bytes(), path
+    assert KEY not in inst.config_path.read_text(encoding="utf-8")
+
+
+def test_areas_round_trip_and_invalid_area_is_refused(client, inst):
+    page = _page(client)
+    # Help with the format and the example of areas.txt.example; no list filled in.
+    example = (Path(__file__).parent.parent / "areas.txt.example").read_text(encoding="utf-8")
+    areas = [line for line in example.splitlines() if line and not line.startswith("#")]
+    assert len(areas) >= 3 and "\n".join(areas) in page
+    assert '<textarea name="areas" rows="10"></textarea>' in page
+    response = _areas(client, "homelab: Server\r\nai\r\n")
+    assert response.status_code == 303 and response.headers["Location"] == "/settings#areas"
+    areas = inst.home / "areas.txt"
+    assert areas.read_bytes() == b"homelab: Server\nai\n"
+    assert "[enrich]" not in inst.config_path.read_text(encoding="utf-8")
+    assert "homelab: Server\nai\n</textarea>" in _page(client)        # edited from here on
+    for text, message in (("Homelab: Server\n", "Zeile 1: area &#39;Homelab&#39; is not"),
+                          ("ai\nai\n", "Zeile 2: duplicate area &#39;ai&#39;"),
+                          ("# only a comment\n", "no areas"), ("", "no areas")):
+        response = _areas(client, text)
+        assert response.status_code == 422, text
+        page = response.get_data(as_text=True)
+        assert message in page and "Bereiche" in page
+        assert f'<textarea name="areas" rows="10">{text}</textarea>' in page    # kept
+        assert ".areas" not in page                                   # no temporary path
+    assert areas.read_bytes() == b"homelab: Server\nai\n"
+    assert sorted(p.name for p in inst.home.iterdir() if p.name.startswith(".")) == []
+
+
+def test_areas_named_elsewhere_by_hand_are_said(client, inst):
+    (inst.home / "mine.txt").write_text("only-mine\n", encoding="utf-8")
+    inst.config_path.write_text(
+        SOURCE + '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\nareas = "mine.txt"\n',
+        encoding="utf-8")
+    page = _page(client)
+    assert "mine.txt" in page and "only-mine" not in page
+    assert "erst, nachdem „Sprachmodell“ gespeichert ist" in page
+
+
+def test_enrich_saves_with_key_file_and_never_echoes_the_key(client, inst, caplog):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _areas(client, AREAS).status_code == 303
+    response = _enrich(client, api_key=KEY)
+    assert response.status_code == 303 and response.headers["Location"] == "/settings#enrich"
+    enrich = load_config(inst.config_path).enrich
+    assert enrich.base_url == "http://llm:4000/v1" and enrich.model == "m"
+    assert enrich.language == "German"                              # the default
+    assert enrich.areas == str(inst.home / "areas.txt")
+    assert enrich.api_key_file == str(inst.home / "secrets" / "llm-api-key")
+    assert 'api_key_file = "secrets/llm-api-key"' in inst.config_path.read_text(encoding="utf-8")
+    secret_file = inst.secrets_dir / "llm-api-key"
+    assert secret_file.read_text(encoding="utf-8") == KEY + "\n"
+    if sys.platform != "win32":
+        assert secret_file.stat().st_mode & 0o777 == 0o600
+    page = _page(client)
+    assert "Schlüssel gesetzt" in page and 'value="m"' in page
+    assert '<input type="password" name="api_key" autocomplete="new-password">' in page
+    _no_key_anywhere(inst, response.get_data(as_text=True), page, caplog.text)
+
+
+def test_enrich_rejected_writes_no_secret_and_shows_no_url(client, inst, caplog):
+    # The core refuses a base_url with a user or password; neither it nor the key comes back,
+    # and the key is not written (B3-R3: spine.toml first).
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _areas(client, AREAS).status_code == 303
+    before = inst.config_path.read_bytes()
+    response = _enrich(client, base_url="http://user:pw@llm:4000", model="mine", api_key=KEY)
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "base_url must not hold a user or password" in page
+    assert "pw@" not in page and 'value="mine"' in page              # other inputs kept
+    assert inst.config_path.read_bytes() == before
+    assert not (inst.secrets_dir / "llm-api-key").exists()
+    _no_key_anywhere(inst, page, caplog.text)
+
+
+def test_enrich_without_areas_is_refused_unchanged(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    response = _enrich(client, model="mine", api_key=KEY)
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "„Bereiche“" in page and 'value="mine"' in page
+    assert inst.config_path.read_bytes() == before
+    assert not (inst.secrets_dir / "llm-api-key").exists()
+    (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")   # invalid by hand
+    response = _enrich(client, api_key=KEY)
+    assert response.status_code == 422
+    assert "„Bereiche“" in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+
+
+def test_enrich_blank_key_keeps_the_old_one(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _areas(client, AREAS).status_code == 303
+    assert _enrich(client, api_key=KEY).status_code == 303
+    assert _enrich(client, model="other", language="English").status_code == 303
+    enrich = load_config(inst.config_path).enrich
+    assert enrich.model == "other" and enrich.language == "English"
+    assert enrich.api_key_file == str(inst.home / "secrets" / "llm-api-key")
+    assert (inst.secrets_dir / "llm-api-key").read_text(encoding="utf-8") == KEY + "\n"
+    # A new key replaces the old one.
+    assert _enrich(client, api_key="sk-test-456").status_code == 303
+    assert (inst.secrets_dir / "llm-api-key").read_text(encoding="utf-8") == "sk-test-456\n"
+
+
+def test_enrich_takes_a_key_file_placed_by_hand(client, inst):
+    # Without a key in spine.toml, a blank field and secrets/llm-api-key placed by hand: the
+    # form names that file, so the key never has to be typed into a browser.
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    inst.config_path.write_text(
+        SOURCE + '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\nareas = "areas.txt"\n',
+        encoding="utf-8")
+    assert _enrich(client).status_code == 303
+    assert load_config(inst.config_path).enrich.api_key_file is None      # none there: none named
+    (inst.secrets_dir / "llm-api-key").write_text(KEY + "\n", encoding="utf-8")
+    assert "Schlüssel gesetzt" in _page(client)
+    assert _enrich(client).status_code == 303
+    assert load_config(inst.config_path).enrich.api_key_file == str(
+        inst.secrets_dir / "llm-api-key")
+    assert (inst.secrets_dir / "llm-api-key").read_text(encoding="utf-8") == KEY + "\n"
+
+
+def test_enrich_keeps_hand_made_keys_and_a_new_key_replaces_the_env(client, inst):
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    inst.config_path.write_text(
+        SOURCE + '\n# my model\n[enrich]\nbase_url = "http://old:1"\nmodel = "m"  # fast\n'
+                 'areas = "areas.txt"\napi_key_env = "MY_LLM_KEY"\ntimeout = 60\n'
+                 'extra_body = { think = false }\n', encoding="utf-8")
+    assert "gesetzt (Umgebungsvariable MY_LLM_KEY)" in _page(client)
+    assert _enrich(client, model="n").status_code == 303           # blank: the env stays
+    text = inst.config_path.read_text(encoding="utf-8")
+    assert "# my model" in text and 'model = "n"  # fast' in text
+    enrich = load_config(inst.config_path).enrich
+    assert enrich.api_key_env == "MY_LLM_KEY" and enrich.api_key_file is None
+    assert enrich.timeout == 60 and enrich.extra_body == {"think": False}
+    assert _enrich(client, api_key=KEY).status_code == 303
+    enrich = load_config(inst.config_path).enrich
+    assert enrich.api_key_env is None
+    assert enrich.api_key_file == str(inst.secrets_dir / "llm-api-key")
+    assert enrich.timeout == 60 and enrich.extra_body == {"think": False}
+
+
+def test_enrich_remove_keeps_the_key_file(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _areas(client, AREAS).status_code == 303
+    assert _enrich(client, api_key=KEY).status_code == 303
+    response = client.post(f"{BASE}/settings/enrich/remove", headers=OWN)
+    assert response.status_code == 303 and response.headers["Location"] == "/settings#enrich"
+    assert load_config(inst.config_path).enrich is None
+    assert "[enrich]" not in inst.config_path.read_text(encoding="utf-8")
+    assert (inst.secrets_dir / "llm-api-key").read_text(encoding="utf-8") == KEY + "\n"
+    assert (inst.home / "areas.txt").exists()
+    assert "Nicht eingerichtet" in _page(client)
+
+
+def test_enrich_batch_saved(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    response = client.post(f"{BASE}/settings/app", data={"enrich_batch": " 7 "}, headers=OWN)
+    assert response.status_code == 303 and response.headers["Location"] == "/settings#enrich"
+    assert read_app_settings(inst.config_path).enrich_batch == 7
+    assert 'name="enrich_batch" value="7"' in _page(client)
+    before = inst.config_path.read_bytes()
+    for value in ("0", "-1", "x", "", "2.5"):
+        response = client.post(f"{BASE}/settings/app", data={"enrich_batch": value}, headers=OWN)
+        assert response.status_code == 422, value
+        page = response.get_data(as_text=True)
+        assert "ganze Zahl ab 1" in page and f'name="enrich_batch" value="{value}"' in page
+    assert inst.config_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("url, data, hand_written, message", [
+    ("/settings/enrich", {"model": "m", "base_url": "http://llm:1"}, "enrich = 3\n",
+     "[enrich] must be a table"),
+    ("/settings/app", {"enrich_batch": "5"}, "app = 3\n", "[app] must be a table")])
+def test_a_table_of_another_type_is_refused(client, inst, url, data, hand_written, message):
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    inst.config_path.write_text(hand_written + SOURCE, encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    response = client.post(f"{BASE}{url}", data=data, headers=OWN)
+    assert response.status_code == 422
+    assert message in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
