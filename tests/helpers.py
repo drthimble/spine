@@ -2,9 +2,14 @@
 """Shared helpers for the tests of several modules."""
 from __future__ import annotations
 
+import io
 import json
 import os
 import shutil
+import socket
+import threading
+import urllib.error
+import urllib.request
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -81,6 +86,53 @@ def capture_posts(monkeypatch, module) -> list[dict]:
 
     monkeypatch.setattr(module.urllib.request, "urlopen", fake_urlopen)
     return calls
+
+
+def answer_probes(monkeypatch, status: int, body: bytes = b"") -> list[dict]:
+    """Patch `urllib.request.urlopen` to answer every request with `status` and `body`: a 2xx as
+    a FakeResponse, any other status raised as an HTTPError carrying `body`. Every request is
+    recorded as {"url", "method", "auth", "timeout", "error" (the HTTPError raised, or None)}."""
+    calls = []
+
+    def fake_urlopen(req, timeout):
+        call = {"url": req.full_url, "method": req.get_method(),
+                "auth": req.get_header("Authorization"), "timeout": timeout, "error": None}
+        calls.append(call)
+        if 200 <= status < 300:
+            return FakeResponse(status, body)
+        call["error"] = urllib.error.HTTPError(req.full_url, status, "status", {},
+                                               io.BytesIO(body))
+        raise call["error"]
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    return calls
+
+
+@contextmanager
+def silent_endpoint() -> Iterator[str]:
+    """An HTTP endpoint that accepts every connection and never answers: a socket on 127.0.0.1
+    whose thread accepts and holds the connections. Yields its base URL
+    ("http://127.0.0.1:<port>"); afterwards the thread ends and every socket is closed."""
+    server = socket.create_server(("127.0.0.1", 0))
+    address = server.getsockname()
+    held: list[socket.socket] = []
+    stop = threading.Event()
+
+    def accept() -> None:
+        while not stop.is_set():
+            held.append(server.accept()[0])
+
+    thread = threading.Thread(target=accept, daemon=True)
+    thread.start()
+    try:
+        yield f"http://{address[0]}:{address[1]}"
+    finally:
+        stop.set()
+        socket.create_connection(address).close()    # wakes the accept, so the thread ends
+        thread.join(timeout=5)
+        for conn in held:
+            conn.close()
+        server.close()
 
 
 def text(path: Path) -> str:

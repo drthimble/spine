@@ -4,6 +4,7 @@ import json
 import re
 import socket
 import ssl
+import time
 import urllib.error
 import urllib.request
 
@@ -12,7 +13,9 @@ import pytest
 from spine.config import EnrichConfig
 from spine.enrich.llm import (LLM_PROVIDERS, Completion, FakeChatClient, LLMCallError, LLMTally,
                               OpenAIChatClient, ask_json, strict_object)
-from tests.helpers import LENGTH_ERROR, REPAIR
+from spine import probe
+from spine.probe import ProbeError
+from tests.helpers import LENGTH_ERROR, REPAIR, answer_probes, silent_endpoint
 
 USER = [{"role": "user", "content": "x"}]
 
@@ -308,6 +311,110 @@ def test_openai_provider_is_registered(monkeypatch):
     body = json.loads(req.data)
     assert body["max_tokens"] == 256
     assert body["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+# --- probe: a read-only, bounded check of the endpoint ---
+
+KEY = "sk-very-secret-key"
+MODELS = json.dumps({"object": "list", "data": [{"id": "other"}, {"id": "m"}]}).encode("utf-8")
+
+
+@pytest.fixture
+def short_probe(monkeypatch):
+    monkeypatch.setattr(probe, "PROBE_TIMEOUT", 0.2)
+
+
+def test_probe_gets_models_with_the_key_and_the_probe_timeout(monkeypatch, short_probe):
+    calls = answer_probes(monkeypatch, 200, MODELS)
+    assert OpenAIChatClient("http://llm/v1/", "m", api_key=KEY).probe() == \
+        "reachable; model m listed"
+    assert [(c["method"], c["url"], c["auth"], c["timeout"]) for c in calls] == \
+        [("GET", "http://llm/v1/models", f"Bearer {KEY}", 0.2)]
+    OpenAIChatClient("http://llm/v1", "m").probe()
+    assert calls[1]["url"] == "http://llm/v1/models" and calls[1]["auth"] is None
+
+
+def test_probe_names_a_model_the_endpoint_does_not_list(monkeypatch, short_probe):
+    answer_probes(monkeypatch, 200, MODELS)
+    assert OpenAIChatClient("http://llm/v1", "missing").probe() == \
+        "reachable; model missing not listed"
+
+
+def test_probe_of_an_endpoint_without_models(monkeypatch, short_probe):
+    calls = answer_probes(monkeypatch, 404, b"Not Found")
+    assert OpenAIChatClient("http://llm/v1", "m").probe() == "reachable (no /models)"
+    assert calls[0]["error"].fp.closed
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_probe_fails_when_the_endpoint_refuses_the_key(monkeypatch, short_probe, status):
+    calls = answer_probes(monkeypatch, status, b'{"error": "invalid key"}')
+    with pytest.raises(ProbeError,
+                       match=rf"^the endpoint refused the key \(HTTP {status}\)$"):
+        OpenAIChatClient("http://llm/v1", "m", api_key=KEY).probe()
+    assert calls[0]["error"].fp.closed
+
+
+def test_probe_fails_on_another_http_status(monkeypatch, short_probe):
+    calls = answer_probes(monkeypatch, 502, b"upstream down")
+    with pytest.raises(ProbeError, match=r"^the endpoint answered HTTP 502$"):
+        OpenAIChatClient("http://llm/v1", "m").probe()
+    assert calls[0]["error"].fp.closed
+
+
+@pytest.mark.parametrize("body", [b"<html>proxy</html>", b'{"data": "x"}', b"[]",
+                                  b'{"data": ["m"]}'], ids=["html", "data-text", "list",
+                                                           "ids-bare"])
+def test_probe_fails_on_a_models_answer_that_is_no_model_list(monkeypatch, short_probe, body):
+    answer_probes(monkeypatch, 200, body)
+    with pytest.raises(ProbeError, match=r"^the endpoint's /models answer is no model list$"):
+        OpenAIChatClient("http://llm/v1", "m").probe()
+
+
+@pytest.mark.parametrize("error, reason", [
+    (urllib.error.URLError(ConnectionRefusedError(61, "Connection refused")),
+     "[Errno 61] Connection refused"),
+    (urllib.error.URLError(socket.gaierror(8, "nodename nor servname provided, or not known")),
+     "[Errno 8] nodename nor servname provided, or not known"),
+    (urllib.error.URLError("unknown url type: llm"), "unknown url type: llm"),
+    (TimeoutError("timed out"), "timed out"),
+    (http.client.RemoteDisconnected("Remote end closed connection without response"),
+     "Remote end closed connection without response"),
+    (http.client.BadStatusLine(""), "BadStatusLine: ''"),
+], ids=["refused", "dns", "urlerror-text", "timeout", "remote-disconnected", "bad-status"])
+def test_probe_fails_with_the_reason_when_the_endpoint_cannot_be_reached(
+        monkeypatch, short_probe, error, reason):
+    def fake_urlopen(req, timeout):
+        raise error
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(ProbeError, match=f"^{re.escape(reason)}$"):
+        OpenAIChatClient("http://llm/v1", "m").probe()
+
+
+def test_probe_times_out_on_a_silent_endpoint(short_probe):
+    with silent_endpoint() as base_url:
+        start = time.monotonic()
+        with pytest.raises(ProbeError, match="timed out"):
+            OpenAIChatClient(f"{base_url}/v1", "m", api_key=KEY).probe()
+        assert time.monotonic() - start < 2
+
+
+@pytest.mark.parametrize("status, body", [
+    (200, MODELS), (200, b"not json"), (404, b""), (401, b""), (403, b""),
+    (500, f"echo: Authorization: Bearer {KEY}".encode("utf-8")),
+], ids=["listed", "no-list", "no-models", "401", "403", "500-echoing-the-key"])
+def test_probe_messages_hold_no_key(monkeypatch, short_probe, status, body):
+    answer_probes(monkeypatch, status, body)
+    try:
+        message = OpenAIChatClient("http://llm/v1", "m", api_key=KEY).probe()
+    except ProbeError as exc:
+        message = str(exc)
+    assert KEY not in message and "Bearer" not in message and "Authorization" not in message
+
+
+def test_fake_client_probe_needs_no_endpoint():
+    assert FakeChatClient([]).probe() == "fake client (no endpoint)"
 
 
 # --- ask_json: one call with a repair round ---
