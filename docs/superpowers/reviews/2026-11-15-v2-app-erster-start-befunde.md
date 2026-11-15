@@ -59,7 +59,8 @@ Grundlage für den nächsten Plan, **[Frage]** = braucht eine Entscheidung des N
    standardmäßig; die Vorgabe `max_output_tokens = 8192` reicht dann nicht. In `m3.toml` standen
    `max_output_tokens = 16384` und `extra_body = { chat_template_kwargs = { enable_thinking =
    false } }`. Das Formular kann beides nicht setzen (nur von Hand); mit beiden Werten von Hand
-   lief die Portion sauber (24 von 25 angereichert, Ø 7 s statt 20 s).
+   lief die Portion sauber (24 von 25 angereichert, der eine an einem ungültigen Themenpfad;
+   Ø 8 s je Chat statt 20 s).
    - Meldung **[Plan]**: nennt den aktuellen Wert und den Denkmodus; in der App ein deutscher
      Hinweis, wo man es einstellt.
    - **[Frage]** Gehören `max_output_tokens` und „Denkmodus aus“ ins Formular (etwa als
@@ -101,13 +102,39 @@ Grundlage für den nächsten Plan, **[Frage]** = braucht eine Entscheidung des N
 20. `README.txt` im Zip ist englisch, die App deutsch; sie sagt nicht, dass `install.sh` die App
     am Ende selbst startet. **[Frage]** (Doku-Sprache englisch ist Projektregel; README.txt ist
     reine Nutzer-Anleitung.)
-21. **Chats freigeben geht nur im Terminal.** Der Nutzer suchte in der App, wie man Chats
-    freigibt. Freigaben gibt es nur für Hindsight-Ziele mit „Freigabe durch mich“ und nur per
-    `spine approvals` / `spine approve`; die Wiki braucht keine. **[offen]** (Freigabe-Seite in der
-    App: eigenes Design, mit dem Nutzer brainstormen.)
+21. **Chats freigeben geht nur im Terminal, und die Ziele zeigen nicht, was sie tun.** Der Nutzer
+    suchte in der App, wie man Chats freigibt, und ob eine Wiki direkt nach `main` schreibt oder
+    über Pull-Requests, ob alle Chats hineinkommen oder nur freigegebene. Freigaben (`approval =
+    "manual"`) gelten für jedes Ziel, Wiki wie Hindsight, und gehen nur per `spine approvals` /
+    `spine approve` / `spine reject`; `mode`, `approval` und `tags` einer Wiki sind in der App weder
+    sichtbar noch einstellbar. **[Plan]** im zweiten Plan
+    `docs/superpowers/plans/2026-11-15-v2-app-ziele-und-freigaben.md` (zieht einen Teil von
+    Stufe E vor; Entwurf, vom Nutzer zu bestätigen).
+
+## Lauf und Übersicht
+
+22. Ein einziger gescheiterter Themenpfad (`PAGE FAILED …`) macht den ganzen Lauf zu rc 2:
+    Laufbereich „fertig, mit Fehlern (rc 2)“, Übersicht „mit Meldungen“, ohne zu sagen, was. Die
+    Übersicht liest `finish` nicht (Push/Pull-Request, `publish_error`, `page_failures`). **[Plan]**
+    (E3 im zweiten Plan).
+23. Ergebnis der Probe in der Übersicht: 835 Chats, 77 Themen mit Seite, letzter Lauf „24
+    angereichert, 462 offen“, `testpipelineinstall: 372 übertragen · 463 wartet`; Wiki nach `main`
+    gepusht.
+24. Nach einem Neustart der App ist der Laufbereich leer (der letzte Job lebt nur im Speicher);
+    die Übersicht zeigt den letzten Lauf trotzdem. In Ordnung so.
+
+## Lebenszyklus (alles wie dokumentiert)
+
+- Doppelstart (`spine-app` bei laufender App): `spine-app is already running: …` in 0,25 s.
+- `spine-app --quit`: `spine-app stopped` (rc 0), `app.json` weg, Log `stopped`; ein zweites
+  `--quit`: `spine-app is not running` (rc 0).
+- Zwei gleichzeitige Starts (`--no-browser`): ein Server, der zweite gibt ab.
+- „Beenden“ in der Oberfläche: Seite „Die App ist beendet.“, Prozess weg, `app.json` weg.
+- „Abbrechen“ während eines Laufs: `cancelled`; „Anhalten“: „hält nach dieser Portion an“, die
+  Portion endete regulär, keine weitere startete.
 
 ## Noch nicht ausprobiert
 
 - Upload über „Datei hinzufügen“ (Export `~/Downloads/claude-export.json`).
-- Hindsight-Ziel (nur gegen eine Wegwerf-Bank).
-- Doppelstart, „Beenden“ und `spine-app --quit` stehen im Abschnitt unten, sobald geprüft.
+- Hindsight-Ziel (nur gegen eine Wegwerf-Bank, mit OK des Nutzers).
+- Update über `install.sh` bei laufender App (folgt mit dem neuen Zip nach den Nachbesserungen).
