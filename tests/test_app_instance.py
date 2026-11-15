@@ -163,6 +163,34 @@ def test_a_secret_created_meanwhile_counts(tmp_path, monkeypatch):
     assert [p.name for p in inst.secrets_dir.iterdir()] == ["app.secret"]   # no draft left
 
 
+def test_a_draft_that_cannot_be_removed_does_not_fail_the_start(tmp_path, monkeypatch):
+    # On Windows a virus scanner may hold the fresh draft open: the secret is published by then,
+    # so removing the draft is best effort.
+    inst = open_instance(None, home=tmp_path)
+    real_unlink = Path.unlink
+
+    def held_by_a_scanner(self, *args, **kwargs):
+        if self.name.startswith(".app.secret."):
+            raise PermissionError(13, "held by another process", str(self))
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", held_by_a_scanner)
+    secret = load_or_create_secret(inst)
+    assert (inst.secrets_dir / "app.secret").read_text(encoding="utf-8") == secret + "\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a symlink needs a privilege on Windows")
+def test_a_dangling_symlink_as_the_secret_file_is_refused(tmp_path):
+    # It reads as missing, yet blocks the link into place: without a bound, every round would
+    # try again.
+    inst = open_instance(None, home=tmp_path)
+    path = inst.secrets_dir / "app.secret"
+    path.symlink_to(tmp_path / "gone")
+    with pytest.raises(InstanceError) as exc:
+        load_or_create_secret(inst)
+    assert str(path) in str(exc.value)
+
+
 def test_an_empty_secret_file_is_refused(tmp_path):
     inst = open_instance(None, home=tmp_path)
     (inst.secrets_dir / "app.secret").write_text(" \n", encoding="utf-8")

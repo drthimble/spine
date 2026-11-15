@@ -38,11 +38,13 @@ winget install Git.Git                      # Windows
 
 Then run the script of your system in the extracted folder:
 
-- **macOS:** in the Terminal, `sh install.sh`. A double-click on a script from the internet
-  fails on Gatekeeper.
+- **macOS:** in the Terminal, `sh install.sh`. A double-click opens the script instead of
+  running it.
 - **Windows:** a double-click on `install.cmd`. It starts `install.ps1` with PowerShell and
   `-ExecutionPolicy Bypass` for that run only, and keeps its window open until you press a key.
-  If a company policy refuses scripts even so, ask your IT.
+  If SmartScreen says it protected your PC, click *More info*, then *Run anyway*. If a company
+  policy refuses scripts even so, ask your IT. `install.cmd` stops with "extract the whole zip
+  first" when `install.ps1` is not next to it (as when it is opened from inside the zip).
 
 The script
 
@@ -50,13 +52,19 @@ The script
 2. looks for uv (on `PATH`, or where uv's official installer puts it) and, if there is none,
    fetches it with that installer from astral.sh;
 3. quits a running Spine with `spine-app --quit` (see
-   [Quitting, and starting again](#quitting-and-starting-again)); if it does not stop, the script
-   stops and changes nothing. Then it installs the wheel into an environment of its own:
-   `uv tool install --force "<wheel>[app]"`; uv finds or fetches a matching Python itself;
+   [Quitting, and starting again](#quitting-and-starting-again)); if it does not stop (rc 2), or
+   `spine-app` itself does not run (any other rc: a broken installation, which the message says
+   how to remove), the script stops and changes nothing. Then it installs the wheel into an
+   environment of its own: `uv tool install --force --python '>=3.11' "<wheel>[app]"` with
+   `UV_PYTHON_PREFERENCE=only-managed`, so uv always uses a Python of its own, fetched once from
+   GitHub, whatever Python the machine has (Homebrew, the Microsoft Store or a fresh Mac's
+   `/usr/bin/python3` 3.9 do not count);
 4. makes the shortcut **Spine**: on macOS a small `~/Applications/Spine.app` (made on your
    machine, so it carries no quarantine flag), on Windows the Start menu entry `Spine.lnk` on
    `spine-app.exe`. On Linux, `install.sh` installs without a shortcut;
-5. starts the app once.
+5. starts the app once; on macOS through the shortcut with `open`, as every later start, so
+   the app does not hang on the Terminal window (where `open --env` is missing, before macOS
+   13, it runs the shortcut's program directly).
 
 Start Spine from then on with the shortcut: from `~/Applications`, Launchpad or Spotlight on
 macOS, from the Start menu on Windows. The shortcut runs `spine-app` without `--config`, so it
@@ -75,12 +83,12 @@ version), makes the shortcut anew and starts the app. The instance folder stays 
 
 **Uninstall:** `sh install.sh --uninstall` on macOS, `install.cmd -Uninstall` in a Command
 Prompt on Windows, in the extracted folder. It quits Spine and removes its environment and the
-shortcut. uv stays, and so does the instance folder with your data
+shortcut. uv and its Python stay, and so does the instance folder with your data
 (`~/Library/Application Support/spine/`, `%LOCALAPPDATA%\spine\`): delete it yourself when you
 no longer need it.
 
 **Network:** the scripts need astral.sh (for uv, when it is missing), GitHub (where uv fetches
-Python, when the machine has none it can use) and PyPI (the packages, Flask and waitress). uv
+its own Python, on the first install) and PyPI (the packages, Flask and waitress). uv
 uses the proxy named in `HTTPS_PROXY`. Where a company proxy blocks those hosts, the way out is a
 zip that also carries uv and the wheels of the packages, installed with `uv tool install
 --offline --find-links <folder>`; this zip does not do that yet.

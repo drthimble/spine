@@ -3,6 +3,7 @@
 a stub uv (a sh script that writes a fake wheel), so no test runs the real build."""
 import importlib.util
 import os
+import subprocess
 import zipfile
 from pathlib import Path
 
@@ -181,3 +182,13 @@ def test_main_rejects_unknown_arguments(capsys):
     assert exc.value.code == 2
     assert "--bogus" in capsys.readouterr().err
 
+
+
+@pytest.mark.skipif(not Path("/usr/bin/python3").exists(), reason="needs /usr/bin/python3")
+def test_the_script_runs_under_the_system_python():
+    # docs/app.md says `python3 tools/build_app_zip.py`; on a Mac that may be /usr/bin/python3,
+    # which is 3.9: PEP 604 annotations would fail at import there.
+    out = subprocess.run(["/usr/bin/python3", "-I", str(ROOT / "tools" / "build_app_zip.py"),
+                          "--help"], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert "--out-dir" in out.stdout

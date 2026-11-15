@@ -1,12 +1,15 @@
 # tests/test_installer_sh.py
-"""tools/installer/install.sh against stubs: uv, git, curl and spine-app are small sh scripts that
-append their call to $HOME/calls.log. HOME is a tmp folder, PATH holds the stubs and the system
-folders only, and the environment is otherwise empty, so no run touches the real profile."""
+"""tools/installer/install.sh against stubs: uv, git, curl, open and spine-app are small sh scripts
+that append their call to $HOME/calls.log. HOME is a tmp folder, PATH holds the stubs and the
+system folders only, and the environment is otherwise empty, so no run touches the real profile
+(the open stub keeps LaunchServices out of it)."""
+import re
 import shutil
 import stat
 import subprocess
 import sys
 import time
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,6 +18,8 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "tools" / "installer" / "install.sh"
 WHEEL = "spine-0.1.0-py3-none-any.whl"
+REQUIRES_PYTHON = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+    "project"]["requires-python"]
 darwin_only = pytest.mark.skipif(sys.platform != "darwin", reason="the shortcut is macOS-only")
 
 
@@ -42,10 +47,17 @@ class Kit:
     def bundle(self) -> Path:
         return self.home / "Applications" / "Spine.app"
 
-    def run(self, *args: str) -> subprocess.CompletedProcess:
-        env = {"HOME": str(self.home), "PATH": f"{self.stubs}:/usr/bin:/bin"}
-        return subprocess.run(["/bin/sh", str(self.zipdir / "install.sh"), *args], env=env,
-                              capture_output=True, text=True, timeout=60)
+    @property
+    def install_call(self) -> str:
+        return f"uv tool install --force --python {REQUIRES_PYTHON} {self.wheel}[app]"
+
+    def run(self, *args: str, env: dict[str, str] | None = None, cwd: Path | None = None,
+            script: str | None = None) -> subprocess.CompletedProcess:
+        """install.sh with `args`; `env` adds to the minimal environment, `script` is the path
+        sh gets (default: the absolute one), `cwd` its working folder."""
+        full_env = {"HOME": str(self.home), "PATH": f"{self.stubs}:/usr/bin:/bin", **(env or {})}
+        return subprocess.run(["/bin/sh", script or str(self.zipdir / "install.sh"), *args],
+                              env=full_env, cwd=cwd, capture_output=True, text=True, timeout=60)
 
     def calls(self) -> list[str]:
         log = self.home / "calls.log"
@@ -86,11 +98,15 @@ if [ -f "$HOME/quit_rc" ]; then exit "$(cat "$HOME/quit_rc")"; fi
 printf '%s\\n' "uv $*" >> "$HOME/calls.log"
 bin="$HOME/.local/bin"
 case "$*" in
-  "tool dir --bin") printf '%s\\n' "$bin" ;;
-  "tool install --force "*)
+  "tool dir --bin")
+    if [ -f "$HOME/bin_dir" ]; then cat "$HOME/bin_dir"; else printf '%s\\n' "$bin"; fi ;;
+  "tool install --force --python "*)
+    printf '%s\\n' "uv python preference: ${{UV_PYTHON_PREFERENCE-unset}}" >> "$HOME/calls.log"
     mkdir -p "$bin"
     cp '{templates}/spine-app' "$bin/spine-app" ;;
-  "tool list") if [ -e "$bin/spine-app" ]; then printf 'spine v0.1.0\\n- spine\\n- spine-app\\n'; fi ;;
+  "tool list")
+    if [ -f "$HOME/list_rc" ]; then exit "$(cat "$HOME/list_rc")"; fi
+    if [ -e "$bin/spine-app" ]; then printf 'spine v0.1.0\\n- spine\\n- spine-app\\n'; fi ;;
   "tool uninstall spine") rm -f "$bin/spine-app" ;;
   *) echo "uv stub: unexpected call: $*" >&2; exit 99 ;;
 esac
@@ -98,13 +114,21 @@ esac
     shutil.copy(templates / "uv", stubs / "uv")
     _write_stub(stubs / "git", 'printf \'%s\\n\' "git $*" >> "$HOME/calls.log"\n')
     # Prints a script that does what the official installer does to the stub world: uv in
-    # ~/.local/bin.
+    # $XDG_BIN_HOME, or in ~/.local/bin without it.
     _write_stub(stubs / "curl", f"""\
 printf '%s\\n' "curl $*" >> "$HOME/calls.log"
 cat <<'EOS'
-mkdir -p "$HOME/.local/bin"
-cp '{templates}/uv' "$HOME/.local/bin/uv"
+dir="${{XDG_BIN_HOME:-$HOME/.local/bin}}"
+mkdir -p "$dir"
+cp '{templates}/uv' "$dir/uv"
 EOS
+""")
+    # open --env HOME=<home> <bundle>: logs the call and runs the bundle's program, as
+    # LaunchServices would; the real open would register the tmp bundle in the user's session.
+    _write_stub(stubs / "open", """\
+printf '%s\\n' "open $*" >> "$HOME/calls.log"
+for last in "$@"; do :; done
+exec "$last/Contents/MacOS/Spine"
 """)
     return Kit(home=home, zipdir=zipdir, stubs=stubs, templates=templates)
 
@@ -113,12 +137,21 @@ def test_install_runs_the_steps_in_order(kit):
     out = kit.run()
     assert out.returncode == 0, out.stderr
     calls = kit.wait_for_start()
-    install = f"uv tool install --force {kit.wheel}[app]"
+    install = kit.install_call
     assert install in calls
     assert calls.index(install) < calls.index("spine-app")
+    # A Python of uv's own, whatever Python the machine has (a fresh Mac: /usr/bin/python3 3.9).
+    assert calls[calls.index(install) + 1] == "uv python preference: only-managed"
     # There was no spine-app yet, so nothing to quit.
     assert "spine-app --quit" not in calls
     assert str(kit.bin) in out.stdout
+
+
+def test_the_python_uv_installs_with_is_the_projects():
+    # The value in the script is the one in pyproject.toml, quoted ('>' unquoted redirects).
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert re.findall(r"--python '([^']*)'", text) == [REQUIRES_PYTHON]
+    assert "UV_PYTHON_PREFERENCE=only-managed " in text
 
 
 @darwin_only
@@ -140,10 +173,48 @@ def test_install_makes_an_app_bundle(kit):
     assert key("CFBundleShortVersionString") == "0.1.0"
     assert key("CFBundleVersion") == "0.1.0"
     assert key("LSUIElement") == "true"
+    architectures = subprocess.run(["/usr/bin/plutil", "-extract", "LSArchitecturePriority",
+                                    "json", "-o", "-", str(plist)], capture_output=True,
+                                   text=True, check=True).stdout.strip()
+    assert architectures == '["arm64","x86_64"]'
     program = kit.bundle / "Contents" / "MacOS" / "Spine"
     assert program.stat().st_mode & stat.S_IXUSR
-    assert f'"{kit.bin}/spine-app"' in program.read_text(encoding="utf-8")
+    # Detached from the bundle's program, which ends at once.
+    assert (f'"{kit.bin}/spine-app" </dev/null >/dev/null 2>&1 &\n'
+            in program.read_text(encoding="utf-8"))
     assert str(kit.bundle) in out.stdout
+
+
+@darwin_only
+def test_first_start_goes_through_launch_services(kit):
+    out = kit.run()
+    assert out.returncode == 0, out.stderr
+    calls = kit.wait_for_start()
+    opened = f"open --env HOME={kit.home} {kit.bundle}"
+    assert calls.index(kit.install_call) < calls.index(opened) < calls.index("spine-app")
+
+
+@darwin_only
+def test_first_start_runs_the_program_when_open_fails(kit):
+    # open --env needs macOS 13.
+    _write_stub(kit.stubs / "open", 'printf \'%s\\n\' "open $*" >> "$HOME/calls.log"\nexit 1\n')
+    out = kit.run()
+    assert out.returncode == 0, out.stderr
+    calls = kit.wait_for_start()
+    assert calls.index(f"open --env HOME={kit.home} {kit.bundle}") < calls.index("spine-app")
+    assert "starting its program directly" in out.stdout
+
+
+@darwin_only
+def test_a_bin_folder_the_shortcut_cannot_name_stops_before_anything_changes(kit):
+    assert kit.run().returncode == 0
+    kit.wait_for_start()
+    kit.forget_calls()
+    (kit.home / "bin_dir").write_text(f'{kit.home}/b"in\n', encoding="utf-8")
+    out = kit.run()
+    assert out.returncode == 1
+    assert "cannot make the shortcut" in out.stderr
+    assert kit.calls() == ["uv tool dir --bin"]
 
 
 def test_update_quits_the_running_app_first(kit):
@@ -153,18 +224,32 @@ def test_update_quits_the_running_app_first(kit):
     out = kit.run()
     assert out.returncode == 0, out.stderr
     calls = kit.wait_for_start()
-    install = f"uv tool install --force {kit.wheel}[app]"
+    install = kit.install_call
     assert calls.index("spine-app --quit") < calls.index(install) < calls.index("spine-app")
 
 
-def test_update_stops_when_the_app_does_not_quit(kit):
+QUIT_RC2 = ("install.sh: Spine did not stop, or its instance folder could not be read "
+            "(spine-app --quit: rc 2); quit it with Beenden and run this script again\n")
+
+
+def _quit_failed(kit: Kit, rc: int) -> str:
+    """The message of install.sh when spine-app --quit ends with `rc` (not 0)."""
+    if rc == 2:
+        return QUIT_RC2
+    return (f"install.sh: could not run spine-app --quit (rc {rc}). If Spine is not running, "
+            f'remove the broken installation with "{kit.stubs}/uv" tool uninstall spine and '
+            "run this script again\n")
+
+
+@pytest.mark.parametrize("rc", [2, 1])
+def test_update_stops_when_the_app_does_not_quit(kit, rc):
     assert kit.run().returncode == 0
     kit.wait_for_start()
     kit.forget_calls()
-    (kit.home / "quit_rc").write_text("2")
+    (kit.home / "quit_rc").write_text(str(rc))
     out = kit.run()
     assert out.returncode == 1
-    assert "Beenden" in out.stderr
+    assert out.stderr == _quit_failed(kit, rc)
     calls = kit.calls()
     assert "spine-app --quit" in calls
     assert not any(c.startswith("uv tool install") for c in calls), calls
@@ -190,8 +275,30 @@ def test_missing_uv_is_fetched_with_the_official_installer(kit):
     assert out.returncode == 0, out.stderr
     calls = kit.wait_for_start()
     fetch = "curl -LsSf https://astral.sh/uv/install.sh"
-    install = f"uv tool install --force {kit.wheel}[app]"
+    install = kit.install_call
     assert calls.index(fetch) < calls.index(install) < calls.index("spine-app")
+
+
+def test_fetched_uv_is_found_in_xdg_bin_home(kit):
+    # uv's installer puts uv in $XDG_BIN_HOME when it is set, as install.ps1 knows as well.
+    kit.without_uv()
+    xdg_bin = kit.home / "xdg bin"
+    out = kit.run(env={"XDG_BIN_HOME": str(xdg_bin)})
+    assert out.returncode == 0, out.stderr
+    calls = kit.wait_for_start()
+    assert kit.install_call in calls
+    assert (xdg_bin / "uv").exists()
+    assert not (kit.bin / "uv").exists()
+
+
+def test_a_relative_script_path_ignores_cdpath(kit, tmp_path):
+    # With CDPATH set, cd "spine app 0.1.0" would go to the decoy folder of that name (no wheel).
+    decoy = tmp_path / "decoy"
+    (decoy / kit.zipdir.name).mkdir(parents=True)
+    out = kit.run(env={"CDPATH": str(decoy)}, cwd=kit.zipdir.parent,
+                  script=f"{kit.zipdir.name}/install.sh")
+    assert out.returncode == 0, out.stderr
+    assert kit.install_call in kit.wait_for_start()
 
 
 def test_missing_uv_that_the_installer_does_not_bring_stops(kit):
@@ -250,14 +357,28 @@ def test_uninstall_removes_app_and_shortcut_keeps_the_instance(kit):
         assert str(instance) in out.stdout
 
 
-def test_uninstall_stops_when_the_app_does_not_quit(kit):
+@pytest.mark.parametrize("rc", [2, 1])
+def test_uninstall_stops_when_the_app_does_not_quit(kit, rc):
     assert kit.run().returncode == 0
     kit.wait_for_start()
     kit.forget_calls()
-    (kit.home / "quit_rc").write_text("2")
+    (kit.home / "quit_rc").write_text(str(rc))
     out = kit.run("--uninstall")
     assert out.returncode == 1
-    assert "Beenden" in out.stderr
+    assert out.stderr == _quit_failed(kit, rc)
+    assert "uv tool uninstall spine" not in kit.calls()
+    assert (kit.bin / "spine-app").exists()
+
+
+def test_uninstall_stops_when_uv_cannot_list_its_tools(kit):
+    # Not a silent skip: Spine would stay installed while the script reports success.
+    assert kit.run().returncode == 0
+    kit.wait_for_start()
+    kit.forget_calls()
+    (kit.home / "list_rc").write_text("1")
+    out = kit.run("--uninstall")
+    assert out.returncode == 1
+    assert "uv tool list failed" in out.stderr
     assert "uv tool uninstall spine" not in kit.calls()
     assert (kit.bin / "spine-app").exists()
 

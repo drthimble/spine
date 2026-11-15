@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -103,6 +104,41 @@ def test_ps1_enables_tls12_in_the_process_that_fetches_uv():
     assert lines, "no irm call"
     for line in lines:
         assert "powershell.exe" in line and "Tls12" in line, line
+
+
+def test_ps1_installs_with_a_python_of_uvs_own_matching_the_project():
+    # A fresh machine may only have a Python older than requires-python, which uv would pick.
+    requires = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
+        "project"]["requires-python"]
+    code = "\n".join(_code_lines())
+    assert re.findall(r"'--python', '([^']*)'", code) == [requires]
+    # Set around the install only, and restored, so that the app started after it does not
+    # inherit it.
+    set_at = code.index("$env:UV_PYTHON_PREFERENCE = 'only-managed'")
+    install_at = code.index("'--python'")
+    restore_at = code.index("$env:UV_PYTHON_PREFERENCE = $savedPreference")
+    assert set_at < install_at < restore_at < code.index("Start-Process -FilePath $app ")
+
+
+def test_ps1_quit_messages_tell_rc_2_from_a_spine_app_that_did_not_run():
+    code = "\n".join(_code_lines())
+    assert ("Die 'Spine did not stop, or its instance folder could not be read (spine-app "
+            "--quit: rc 2); quit it with Beenden and run this script again'") in code
+    assert ('Die "could not run spine-app --quit (rc $rc). If Spine is not running, remove the '
+            'broken installation with `"$Uv`" tool uninstall spine and run this script again"'
+            ) in code
+    # Both callers hand uv over, so the message names it.
+    assert len(re.findall(r"Stop-RunningApp .+ \$uv$", code, re.MULTILINE)) == 2
+
+
+def test_cmd_stops_when_the_ps1_is_not_next_to_it():
+    # Opened from inside the zip, Windows extracts install.cmd alone to a temporary folder.
+    text = CMD.read_text(encoding="ascii")
+    check = text.index('if not exist "%~dp0install.ps1" (')
+    block = text[check:text.index(")", check)]
+    assert "extract the whole zip first" in block
+    assert "pause" in block and "exit /b 1" in block
+    assert check < text.index("powershell.exe")
 
 
 def test_cmd_starts_the_ps1_with_bypass_and_passes_arguments():

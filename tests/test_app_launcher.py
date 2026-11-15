@@ -393,13 +393,17 @@ def test_simultaneous_starts_make_one_server(tmp_path):
         while sum(p.poll() is not None for p in starts) < 2 and time.monotonic() < deadline:
             time.sleep(0.05)
         ended = [p for p in starts if p.poll() is not None]
-        [server] = [p for p in starts if p.poll() is None]
-        assert len(ended) == 2
+        running = [p for p in starts if p.poll() is None]
+        # Counts first, with what the ended ones said: unpacking alone would fail on a bare
+        # ValueError that hides why a start ended (or why none did).
+        outputs = {start.pid: (start.returncode, *start.communicate()) for start in ended}
+        assert (len(ended), len(running)) == (2, 1), outputs
+        [server] = running
         port = _wait_for_port(inst)
         assert json.loads(inst.app_json.read_text(encoding="utf-8"))["pid"] == server.pid
         secret = load_or_create_secret(inst)        # the one the starts created
         for start in ended:
-            out, err = start.communicate()
+            _, out, err = outputs[start.pid]
             assert start.returncode == 0, err
             assert f"spine-app is already running: http://{HOST}:{port}\n" in out
             assert secret not in out + err
@@ -657,6 +661,30 @@ def test_stop_running_never_signals_a_pid_of_another_port(tmp_path, monkeypatch)
     with try_lock(inst) as held:
         assert held is not None
         assert launcher.stop_running(inst, "s3cret", timeout=0.2, interval=0.01) == "timeout"
+
+
+@pytest.mark.parametrize("error", [OSError(22, "The parameter is incorrect"),
+                                   PermissionError(13, "Access is denied")], ids=repr)
+def test_stop_running_takes_a_failed_signal_to_a_pid_that_just_ended(tmp_path, monkeypatch,
+                                                                     error):
+    # On Windows os.kill of a pid that has just ended raises OSError (winerror 87) or
+    # PermissionError, not ProcessLookupError: the rounds of try_lock decide instead.
+    inst = open_instance(None, home=tmp_path / "inst")
+    port = 4711
+    monkeypatch.setattr(launcher, "find_running", lambda *a, **k: port)
+    _write_app_json(inst, port, pid=os.getpid() + 1)
+    held = try_lock(inst)
+    assert held is not None
+
+    def kill_a_pid_that_just_ended(pid, sig):
+        held.release()
+        raise error
+
+    monkeypatch.setattr(os, "kill", kill_a_pid_that_just_ended)
+    try:
+        assert launcher.stop_running(inst, "s3cret", timeout=2, interval=0.01) == "stopped"
+    finally:
+        held.release()
 
 
 @pytest.mark.parametrize("pid", [0, -1, True, "123", None], ids=repr)

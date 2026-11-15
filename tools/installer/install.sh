@@ -46,7 +46,8 @@ instance_dir() {
 # Sets wheel (absolute path) and version: exactly one spine wheel must lie next to this script,
 # so that an update never installs a stale one by accident.
 find_wheel() {
-    here=$(cd "$(dirname "$0")" && pwd -P)
+    # CDPATH= keeps cd from searching CDPATH for a relative folder (and printing where it went).
+    here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
     count=0
     for candidate in "$here"/spine-*-py3-none-any.whl; do
         [ -e "$candidate" ] || continue
@@ -74,50 +75,83 @@ need_git() {
     fi
 }
 
-# Sets uv to the uv on PATH or in ~/.local/bin (where its official installer puts it); sets it
-# empty when there is none.
-find_uv() {
-    uv=$(command -v uv) || uv=""
-    if [ -z "$uv" ] && [ -x "$HOME/.local/bin/uv" ]; then
-        uv="$HOME/.local/bin/uv"
-    fi
+# Sets uv to the uv where its official installer puts it, as install.ps1 looks for it:
+# $UV_INSTALL_DIR (or its bin), else $XDG_BIN_HOME, else $XDG_DATA_HOME/../bin, else
+# ~/.local/bin; older installers used ~/.cargo/bin. Only set variables count. Sets it empty when
+# there is none.
+find_installed_uv() {
+    for dir in ${UV_INSTALL_DIR:+"$UV_INSTALL_DIR" "$UV_INSTALL_DIR/bin"} \
+        ${XDG_BIN_HOME:+"$XDG_BIN_HOME"} ${XDG_DATA_HOME:+"$XDG_DATA_HOME/../bin"} \
+        "$HOME/.local/bin" "$HOME/.cargo/bin"; do
+        if [ -x "$dir/uv" ]; then
+            uv="$dir/uv"
+            return 0
+        fi
+    done
+    uv=""
 }
 
-# Like find_uv, but fetches uv with its official installer when there is none; that installer
-# puts it in ~/.local/bin and adds the folder to the shell profiles, for later terminals.
+# Sets uv to the uv on PATH or, failing that, the one find_installed_uv finds; sets it empty
+# when there is none.
+find_uv() {
+    uv=$(command -v uv) || uv=""
+    [ -n "$uv" ] || find_installed_uv
+}
+
+# Like find_uv, but fetches uv with its official installer when there is none. That installer
+# adds its folder to the shell profiles, for later terminals, not to this process: hence the
+# lookup in its folders afterwards.
 need_uv() {
     find_uv
     [ -n "$uv" ] && return 0
     say "uv is missing; fetching it with its official installer ($uv_installer)"
     # A failed download or install shows in the check below, with a clearer message.
     curl -LsSf "$uv_installer" | sh || true
-    [ -x "$HOME/.local/bin/uv" ] ||
+    find_installed_uv
+    [ -n "$uv" ] ||
         die "uv could not be installed. Check the network or ask about a proxy, then run this script again."
-    uv="$HOME/.local/bin/uv"
 }
 
 # Stops a running Spine before anything changes: an update must not swap the files of a running
-# app, and a Spine that does not stop leaves everything as it was.
+# app, and a Spine that does not stop leaves everything as it was. rc 2 is spine-app's own
+# answer (it did not stop, or the instance could not be read); any other rc means spine-app
+# itself did not run, e.g. an installation whose environment is broken.
 quit_app() {
     [ -x "$bin/spine-app" ] || return 0
-    "$bin/spine-app" --quit ||
-        die "Spine is still running and did not stop; quit it with Beenden and run this script again"
+    quit_rc=0
+    "$bin/spine-app" --quit || quit_rc=$?
+    case $quit_rc in
+        0) ;;
+        2) die "Spine did not stop, or its instance folder could not be read (spine-app --quit: rc 2); quit it with Beenden and run this script again" ;;
+        *) die "could not run spine-app --quit (rc $quit_rc). If Spine is not running, remove the broken installation with \"$uv\" tool uninstall spine and run this script again" ;;
+    esac
+}
+
+# The bundle's program names $bin in double quotes: a folder that holds a quote, $, ` or \
+# would break it. Checked before anything changes.
+check_bin_for_bundle() {
+    case "$bin" in
+        *[\"\$\`\\]*) die "cannot make the shortcut: the folder $bin holds a quote, \$, \` or \\" ;;
+    esac
 }
 
 install_app() {
     say "installing Spine $version with uv"
-    # --force also takes a rebuilt wheel of the version that is already installed.
-    "$uv" tool install --force "${wheel}[app]" || die "uv could not install $wheel"
+    # --force also takes a rebuilt wheel of the version that is already installed. uv uses a
+    # Python of its own (only-managed, fetched from GitHub once): otherwise it would take
+    # whatever Python it finds first, on a fresh Mac /usr/bin/python3 3.9, which the wheel's
+    # requires-python refuses. The variable applies to this one call, not to the app.
+    UV_PYTHON_PREFERENCE=only-managed "$uv" tool install --force --python '>=3.11' "${wheel}[app]" ||
+        die "uv could not install $wheel"
 }
 
 # The program of the bundle starts spine-app in the background and ends at once. Were the server
 # itself the bundle's program, LaunchServices would hand a second double-click to the running
 # bundle, and a closed tab could not be opened again. LSUIElement keeps a short-lived Dock icon
-# away. The bundle is made here, so it carries no quarantine flag.
+# away. A program that is a script names no architecture: without LSArchitecturePriority, a Mac
+# with Apple Silicon and no Rosetta may ask to install Rosetta first. The bundle is made here, so
+# it carries no quarantine flag.
 make_bundle() {
-    case "$bin" in
-        *[\"\$\`\\]*) die "cannot make the shortcut: the folder $bin holds a quote, \$, \` or \\" ;;
-    esac
     rm -rf "$app_bundle"
     mkdir -p "$app_bundle/Contents/MacOS"
     cat >"$app_bundle/Contents/Info.plist" <<EOF
@@ -141,6 +175,11 @@ make_bundle() {
     <string>$version</string>
     <key>LSUIElement</key>
     <true/>
+    <key>LSArchitecturePriority</key>
+    <array>
+        <string>arm64</string>
+        <string>x86_64</string>
+    </array>
 </dict>
 </plist>
 EOF
@@ -153,12 +192,18 @@ EOF
     chmod 755 "$app_bundle/Contents/MacOS/Spine"
 }
 
-# Runs the bundle's program directly, not with open: LaunchServices would give the app the
-# session's environment instead of this script's.
+# On macOS through the shortcut, with open: the first start is then a LaunchServices start like
+# every later one, not a child of the Terminal (closing its window would offer to end the app,
+# and the Terminal's environment would hide what a start from the shortcut lacks, e.g. PATH).
+# HOME is passed on, so that a run with another HOME never starts the instance of the real one.
+# Where open fails (open --env needs macOS 13), the bundle's program runs directly.
 start_app() {
     say "starting Spine"
     if is_darwin; then
-        "$app_bundle/Contents/MacOS/Spine"
+        open --env HOME="$HOME" "$app_bundle" || {
+            say "open could not start $app_bundle; starting its program directly"
+            "$app_bundle/Contents/MacOS/Spine"
+        }
     else
         "$bin/spine-app" </dev/null >/dev/null 2>&1 &
     fi
@@ -169,6 +214,9 @@ run_install() {
     need_git
     need_uv
     bin=$("$uv" tool dir --bin) || die "uv tool dir --bin failed"
+    if is_darwin; then
+        check_bin_for_bundle
+    fi
     quit_app
     install_app
     if is_darwin; then
@@ -194,7 +242,8 @@ run_uninstall() {
     if [ -n "$uv" ]; then
         bin=$("$uv" tool dir --bin) || die "uv tool dir --bin failed"
         quit_app
-        if "$uv" tool list 2>/dev/null | grep -q '^spine '; then
+        tools=$("$uv" tool list) || die "uv tool list failed"
+        if printf '%s\n' "$tools" | grep -q '^spine '; then
             "$uv" tool uninstall spine || die "uv could not uninstall spine"
             say "removed Spine"
         fi

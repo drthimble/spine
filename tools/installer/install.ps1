@@ -209,17 +209,19 @@ function Get-ToolBin([string]$Uv) {
 # leaves everything as it was. spine-app.exe is a GUI program (made by uv for gui-scripts): &
 # would neither wait for it nor set $LASTEXITCODE, so Start-Process waits and hands back the
 # exit code. The working folder is $bin, not this folder, which a running program would lock.
-function Stop-RunningApp([string]$App, [string]$Bin) {
+# rc 2 is spine-app's own answer (it did not stop, or the instance could not be read); any other
+# rc means spine-app itself did not run, e.g. an installation whose environment is broken.
+function Stop-RunningApp([string]$App, [string]$Bin, [string]$Uv) {
     if (-not (Test-Path -LiteralPath $App -PathType Leaf)) {
         return
     }
     $process = Start-Process -FilePath $App -ArgumentList '--quit' -WorkingDirectory $Bin -Wait -PassThru
     $rc = $process.ExitCode
     if ($rc -eq 2) {
-        Die 'Spine is still running and did not stop; quit it with Beenden and run this script again'
+        Die 'Spine did not stop, or its instance folder could not be read (spine-app --quit: rc 2); quit it with Beenden and run this script again'
     }
     if ($rc -ne 0) {
-        Die "could not check whether Spine is running (rc $rc)"
+        Die "could not run spine-app --quit (rc $rc). If Spine is not running, remove the broken installation with `"$Uv`" tool uninstall spine and run this script again"
     }
 }
 
@@ -260,12 +262,21 @@ function Install-Spine {
     $uv = Get-OrInstallUv
     $bin = Get-ToolBin $uv
     $app = Join-Path $bin 'spine-app.exe'
-    Stop-RunningApp $app $bin
+    Stop-RunningApp $app $bin $uv
 
     Say "installing Spine $version with uv"
     # The extra is appended outside a string: in PowerShell "$wheel[app]" would index $wheel.
-    # --force also takes a rebuilt wheel of the version that is already installed.
-    Invoke-Native "uv could not install $($wheel.FullName)" $uv @('tool', 'install', '--force', ($wheel.FullName + '[app]'))
+    # --force also takes a rebuilt wheel of the version that is already installed. uv uses a
+    # Python of its own (only-managed, fetched from GitHub once): otherwise it would take
+    # whatever Python it finds first, which the wheel's requires-python may refuse. The variable
+    # is set for this one call and restored, so that the app started below does not inherit it.
+    $savedPreference = $env:UV_PYTHON_PREFERENCE
+    $env:UV_PYTHON_PREFERENCE = 'only-managed'
+    try {
+        Invoke-Native "uv could not install $($wheel.FullName)" $uv @('tool', 'install', '--force', '--python', '>=3.11', ($wheel.FullName + '[app]'))
+    } finally {
+        $env:UV_PYTHON_PREFERENCE = $savedPreference
+    }
     New-Shortcut $lnk $app $bin
 
     Say 'starting Spine'
@@ -285,7 +296,7 @@ function Uninstall-Spine {
     $uv = Find-Uv
     if ($uv) {
         $bin = Get-ToolBin $uv
-        Stop-RunningApp (Join-Path $bin 'spine-app.exe') $bin
+        Stop-RunningApp (Join-Path $bin 'spine-app.exe') $bin $uv
         $tools = Invoke-Native 'uv tool list failed' $uv @('tool', 'list')
         if (@($tools) -match '^spine ') {
             Invoke-Native 'uv could not uninstall spine' $uv @('tool', 'uninstall', 'spine')

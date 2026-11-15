@@ -6,6 +6,9 @@ and README.txt. The version is the one in pyproject.toml.
 
 Standard library only; the wheel is built with uv (uv build), which must be on PATH.
 """
+# Runs under macOS's /usr/bin/python3 (3.9) as well: the PEP 604 annotations stay unevaluated.
+from __future__ import annotations
+
 import argparse
 import os
 import re

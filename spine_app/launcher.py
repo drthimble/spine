@@ -177,9 +177,10 @@ def stop_running(instance: Instance, secret: str, *, timeout: float = QUIT_TIMEO
     app.json (only when it still names the same port) gets SIGTERM, once; then it sleeps
     `interval`. Without that proof no pid is signalled: an app.json may be left behind by a
     crash and name a process that is no app of the instance by now, and a start that holds the
-    lock but does not answer yet is waited for. An app.lock that does not exist is "not
-    running" (it is not created); one that cannot be opened is an OSError, as is a signal that
-    cannot be sent for another reason than a process that has ended meanwhile."""
+    lock but does not answer yet is waited for. A signal that cannot be sent (on Windows also
+    the error for a process that has just ended) leaves the decision to the following rounds of
+    try_lock. An app.lock that does not exist is "not running" (it is not created); one that
+    cannot be opened is an OSError."""
     if not instance.app_lock.exists():
         return "not running"
     deadline = time.monotonic() + timeout
@@ -195,7 +196,10 @@ def stop_running(instance: Instance, secret: str, *, timeout: float = QUIT_TIMEO
             if pid is not None:
                 try:
                     os.kill(pid, signal.SIGTERM)    # on Windows: TerminateProcess
-                except ProcessLookupError:          # it ended meanwhile: its lock is free soon
+                except OSError:
+                    # The app ended meanwhile: on POSIX that is ProcessLookupError, on Windows an
+                    # OSError (winerror 87) or PermissionError. Any other failure to signal shows
+                    # as well in the rounds of try_lock below: the lock stays held until timeout.
                     pass
                 signalled = True
         if time.monotonic() >= deadline:
