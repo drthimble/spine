@@ -188,11 +188,29 @@ def test_a_key_or_cookie_that_is_not_ascii_is_refused(client, inst):
     assert client.get(f"{BASE}/").status_code == 401
 
 
-def test_cookie_of_other_instance_is_not_accepted(tmp_path, client, inst):
+def test_cookie_of_other_instance_is_not_accepted(tmp_path, app, inst, shutdown):
+    # A real cookie value of another instance's app lets in there, but not here: neither under
+    # that instance's cookie name nor under this one's.
     other = open_instance(None, home=tmp_path / "other")
+    other_secret = load_or_create_secret(other)
+    other_client = logged_in(create_app(other, secret=other_secret, port=PORT,
+                                        shutdown=shutdown).test_client(), other_secret)
+    value = other_client.get_cookie(cookie_name(other), domain="127.0.0.1").value
+    assert other_client.get(f"{BASE}/").status_code == 200
     assert cookie_name(other) != cookie_name(inst)
-    client.set_cookie(cookie_name(other), load_or_create_secret(other), domain="127.0.0.1")
-    assert client.get(f"{BASE}/").status_code == 401
+    for name in (cookie_name(other), cookie_name(inst)):
+        client = app.test_client()
+        client.set_cookie(name, value, domain="127.0.0.1")
+        assert client.get(f"{BASE}/").status_code == 401, name
+
+
+def test_a_refused_htmx_request_reloads_the_page(client):
+    # A tab of an earlier start keeps polling GET /run: htmx does not swap a 401, so it is told
+    # to load the page anew, which then shows the locked page.
+    response = client.get(f"{BASE}/run", headers={"HX-Request": "true"})
+    assert response.status_code == 401 and response.headers["HX-Refresh"] == "true"
+    response = client.get(f"{BASE}/run")
+    assert response.status_code == 401 and "HX-Refresh" not in response.headers
 
 
 def test_post_without_origin_is_refused(client, secret, shutdown):
@@ -537,6 +555,32 @@ def test_update_without_a_source_shows_nosource(run_client, runner, inst):
     assert runner.current() is None
 
 
+def test_update_whose_log_cannot_be_created_shows_log(inst, secret, shutdown):
+    # logs/ cannot be written (here a file is in its way): the page says so, no bare 500.
+    blocked = inst.home / "blocked"
+    blocked.write_text("", encoding="utf-8")
+    runner = Runner(inst.config_path, blocked / "logs", command=(sys.executable, str(FAKE)))
+    client = logged_in(create_app(inst, secret=secret, port=PORT, shutdown=shutdown,
+                                  today=lambda: TODAY, runner=runner).test_client(), secret)
+    _write_config(inst)
+    response = client.post(f"{BASE}/update", headers=OWN)
+    assert response.status_code == 303 and response.headers["Location"] == "/?error=log"
+    page = client.get(f"{BASE}/?error=log").get_data(as_text=True)
+    assert ("Der Lauf ist nicht gestartet: Die Logdatei unter logs/ lässt sich nicht anlegen."
+            in page)
+    assert runner.current() is None
+
+
+def test_progress_counts_failed_chats_in_the_total(run_client, runner, inst):
+    _write_config(inst, enrich=True)
+    enrich = {"n_enriched": 0, "n_left": 0, "failed": [["A", "HTTP 500"]]}
+    _scenario(inst, {"run": {"command": "run", "details": {"enrich": enrich}}, "rc": 1})
+    run_client.post(f"{BASE}/update", headers=OWN)
+    assert runner.current().wait(TIMEOUT)
+    page = run_client.get(f"{BASE}/").get_data(as_text=True)
+    assert "0 von 1 angereichert · 1 gescheitert" in page
+
+
 def test_an_unknown_error_code_shows_nothing(run_client):
     page = run_client.get(f"{BASE}/", query_string={"error": "<b>frei</b>"}).get_data(as_text=True)
     assert "frei" not in page and "nicht gestartet" not in page
@@ -556,15 +600,17 @@ def test_run_partial_polls_while_running_and_refreshes_when_done(run_client, run
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
     response = run_client.get(f"{BASE}/run")
-    assert response.status_code == 200 and response.headers["HX-Refresh"] == "true"
+    # To the overview itself: a reload would keep an ?error= of the address.
+    assert response.status_code == 200 and response.headers["HX-Redirect"] == "/"
+    assert "HX-Refresh" not in response.headers
     part = response.get_data(as_text=True)
     assert "hx-trigger" not in part and "fertig" in part
     assert "Abbrechen" not in part
 
 
-def test_run_partial_without_a_job_refreshes(run_client):
+def test_run_partial_without_a_job_goes_to_the_overview(run_client):
     response = run_client.get(f"{BASE}/run")
-    assert response.status_code == 200 and response.headers["HX-Refresh"] == "true"
+    assert response.status_code == 200 and response.headers["HX-Redirect"] == "/"
     assert "hx-trigger" not in response.get_data(as_text=True)
 
 

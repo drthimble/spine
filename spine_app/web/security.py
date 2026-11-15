@@ -49,11 +49,13 @@ def install_guard(app: flask.Flask, *, token: str, cookie: str) -> None:
        Origin is the app's origin, or, without an Origin, its Referer lies below it.
     3. Outside the start, the health check and the static files the cookie `cookie` holds
        `token`, the value of this start of the app (never the app's secret), else 401 with the
-       page that asks to open the app through its shortcut.
+       page that asks to open the app through its shortcut. A request of htmx (HX-Request: a
+       tab of an earlier start that still polls) gets HX-Refresh as well: htmx swaps no 401,
+       so the tab loads anew and shows that page.
 
     Every response, a refusal as well, carries NO_FRAMING: no page may show the app in a frame.
     """
-    def guard() -> tuple[str, int] | None:
+    def guard() -> tuple[str, int, dict[str, str]] | None:
         request = flask.request
         if request.host not in allowed_hosts(app.config["PORT"]):
             flask.abort(403)
@@ -61,7 +63,8 @@ def install_guard(app: flask.Flask, *, token: str, cookie: str) -> None:
             flask.abort(403)
         if (request.endpoint not in OPEN_ENDPOINTS
                 and not matches(request.cookies.get(cookie), token)):
-            return flask.render_template("locked.html"), 401
+            headers = {"HX-Refresh": "true"} if "HX-Request" in request.headers else {}
+            return flask.render_template("locked.html"), 401, headers
         return None
 
     def forbid_framing(response: flask.Response) -> flask.Response:

@@ -3,6 +3,7 @@ the overview, the runs ("Jetzt aktualisieren" with its live output, Anhalten, Ab
 quitting. They only call the queries and the actions and render templates."""
 from __future__ import annotations
 
+import logging
 import shlex
 from collections.abc import Callable
 from datetime import date, datetime
@@ -19,12 +20,15 @@ from spine_app.web.security import matches
 COOKIE_MAX_AGE = 31_536_000         # a year: it outlives a restart of the browser, not of the app
 RUN_LINES = 200                     # the output lines the page shows of a job
 
+log = logging.getLogger(__name__)
+
 # Why POST /update started nothing: the codes of /?error=<code> and their text. The page shows
 # only these texts, never text from the address.
 UPDATE_ERRORS = {
     "busy": "Es läuft schon ein Lauf.",
     "config": "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden.",
     "nosource": "Der Lauf ist nicht gestartet: Die spine.toml hat noch keine Quelle.",
+    "log": "Der Lauf ist nicht gestartet: Die Logdatei unter logs/ lässt sich nicht anlegen.",
 }
 
 _WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
@@ -137,18 +141,22 @@ def blueprint(instance: Instance, *, secret: str, token: str, cookie: str,
             code = "nosource"
         except (ActionError, AppSettingsError):
             code = "config"
+        except OSError as exc:              # the run's log file: logs/ not writable, disk full
+            log.error("cannot create the run's log file: %s", exc)
+            code = "log"
         else:
             return _to_overview()
         return _to_overview(error=code)
 
     @routes.get("/run")
     def run():
-        # The part htmx polls every second while a job runs. Once it no longer runs, HX-Refresh
-        # has the page load anew: the overview then shows the job's result.
+        # The part htmx polls every second while a job runs. Once it no longer runs, HX-Redirect
+        # has the browser load the overview: it then shows the job's result. To the overview
+        # itself, not a reload: an ?error= of the address would show again.
         context = run_context(runner.current())
         response = flask.make_response(flask.render_template("_run.html", **context))
         if not context["running"]:
-            response.headers["HX-Refresh"] = "true"
+            response.headers["HX-Redirect"] = flask.url_for("routes.overview")
         return response
 
     @routes.post("/run/stop")
