@@ -2,6 +2,7 @@
 """spine_app.instance and spine_app.settings: where an instance lives, what opening one creates,
 the app's secret, the lock per instance and the [app] table. None of it needs Flask."""
 import os
+import secrets
 import stat
 import subprocess
 import sys
@@ -143,6 +144,23 @@ def test_secret_is_created_once_and_private(tmp_path):
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
     path.write_text(f"  {secret}\n\n", encoding="utf-8")
     assert load_or_create_secret(inst) == secret
+
+
+def test_a_secret_created_meanwhile_counts(tmp_path, monkeypatch):
+    # Two first starts at once: both miss app.secret, the other one creates it first. This start
+    # takes the other's secret instead of failing or overwriting it.
+    inst = open_instance(None, home=tmp_path)
+    path = inst.secrets_dir / "app.secret"
+    real = secrets.token_urlsafe
+
+    def the_other_start_was_quicker(nbytes):
+        path.write_text("theirs\n", encoding="utf-8")
+        return real(nbytes)
+
+    monkeypatch.setattr(secrets, "token_urlsafe", the_other_start_was_quicker)
+    assert load_or_create_secret(inst) == "theirs"
+    assert path.read_text(encoding="utf-8") == "theirs\n"
+    assert [p.name for p in inst.secrets_dir.iterdir()] == ["app.secret"]   # no draft left
 
 
 def test_an_empty_secret_file_is_refused(tmp_path):

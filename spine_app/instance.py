@@ -176,23 +176,39 @@ def try_lock(instance: Instance) -> InstanceLock | None:
 
 def load_or_create_secret(instance: Instance) -> str:
     """The app's secret from secrets/app.secret, without surrounding whitespace. A missing file is
-    created (O_EXCL, never overwriting one that appeared meanwhile; mode 0o600 on POSIX) with a
-    new secrets.token_urlsafe(32). An empty file is an InstanceError, since an empty secret would
-    let anyone in, and so is one that is no UTF-8 text. Messages name the file, never the
-    secret."""
+    created with a new secrets.token_urlsafe(32): written to a draft of its own (mode 0o600 on
+    POSIX) and linked into place, so that it never overwrites one that appeared meanwhile and no
+    reader sees it half written. When another start of the instance created it first, its secret
+    counts. An empty file is an InstanceError, since an empty secret would let anyone in, and so
+    is one that is no UTF-8 text. Messages name the file, never the secret."""
     path = instance.secrets_dir / "app.secret"
     try:
         secret = path.read_text(encoding="utf-8").strip()
     except UnicodeDecodeError:
         raise InstanceError(f"{path} is not UTF-8 text") from None
     except FileNotFoundError:
-        secret = secrets.token_urlsafe(32)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(secret + "\n")
-        return secret
+        created = _create_secret(path)
+        return created if created is not None else load_or_create_secret(instance)
     if not secret:
         raise InstanceError(f"the app secret file {path} is empty; delete it to get a new one")
+    return secret
+
+
+def _create_secret(path: Path) -> str | None:
+    """A new secret, written to a draft beside `path` and hard linked to `path`; None when
+    `path` exists by then (two first starts at once: the other one was quicker). The draft is
+    removed either way."""
+    secret = secrets.token_urlsafe(32)
+    draft = path.with_name(f".{path.name}.{secrets.token_hex(8)}")
+    fd = os.open(draft, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(secret + "\n")
+        os.link(draft, path)
+    except FileExistsError:
+        return None
+    finally:
+        draft.unlink(missing_ok=True)
     return secret
 
 

@@ -380,12 +380,11 @@ def test_main_gives_up_on_a_silent_holder(tmp_path, monkeypatch, capsys):
 
 
 def test_simultaneous_starts_make_one_server(tmp_path):
-    # A double-click on the shortcut, and one more: three starts at once make one server, the
-    # others hand over to it.
+    # A double-click on the shortcut, and one more, on the first start of the instance (no
+    # secret yet): three starts at once make one server, the others hand over to it.
     _needs_the_extra()
     config = _config(tmp_path, MINIMAL_CONFIG + f"[app]\nport = {_free_port()}\n")
     inst = open_instance(str(config))
-    secret = load_or_create_secret(inst)
     starts = [subprocess.Popen([sys.executable, "-m", "spine_app", "--config", str(config),
                                 "--no-browser"], cwd=ROOT, stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, text=True) for _ in range(3)]
@@ -398,6 +397,7 @@ def test_simultaneous_starts_make_one_server(tmp_path):
         assert len(ended) == 2
         port = _wait_for_port(inst)
         assert json.loads(inst.app_json.read_text(encoding="utf-8"))["pid"] == server.pid
+        secret = load_or_create_secret(inst)        # the one the starts created
         for start in ended:
             out, err = start.communicate()
             assert start.returncode == 0, err
