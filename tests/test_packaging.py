@@ -61,6 +61,13 @@ def test_app_script_and_extra_declared():
     assert {"templates/*.html", "static/*.css", "static/*.js"} <= set(patterns)
 
 
+def _build_dependency_not_cached(stderr: str) -> bool:
+    """Whether a failed `uv build --offline` failed for a build dependency missing from uv's
+    cache (it says so: "… was not found in the cache …", "… the network was disabled …"), not
+    for the project itself."""
+    return "not found in the cache" in stderr or "network was disabled" in stderr
+
+
 @pytest.mark.skipif(shutil.which("uv") is None, reason="builds the wheel with uv")
 def test_wheel_ships_the_app_files(tmp_path):
     # Built from a copy of the sources, so the build leaves nothing in the repository (build/,
@@ -74,6 +81,8 @@ def test_wheel_ships_the_app_files(tmp_path):
     out = subprocess.run(["uv", "build", "--wheel", "--offline",
                           "--out-dir", str(tmp_path / "dist"), str(src)],
                          capture_output=True, text=True)
+    if out.returncode != 0 and _build_dependency_not_cached(out.stderr):
+        pytest.skip("uv's cache lacks a build dependency (setuptools) for an offline build")
     assert out.returncode == 0, out.stderr
     [wheel] = (tmp_path / "dist").glob("*.whl")
     with zipfile.ZipFile(wheel) as archive:
@@ -81,3 +90,15 @@ def test_wheel_ships_the_app_files(tmp_path):
     assert {"spine_app/web/static/htmx.min.js", "spine_app/web/static/app.css",
             "spine_app/web/templates/_run.html", "spine_app/web/templates/quit_running.html",
             "spine_app/web/templates/overview.html"} <= names
+
+
+def test_a_missing_build_dependency_is_told_apart_from_a_build_error():
+    # uv's words when setuptools is not in its cache (uv 0.13); any other failure is an error.
+    uncached = ("  × Failed to resolve requirements from `build-system.requires`\n"
+                "  ╰─▶ Because setuptools was not found in the cache and you require "
+                "setuptools>=61, we can conclude that your requirements are unsatisfiable.\n\n"
+                "      hint: Packages were unavailable because the network was disabled. When "
+                "the network is disabled, registry packages may only be read from the cache.\n")
+    assert _build_dependency_not_cached(uncached)
+    assert not _build_dependency_not_cached("error: Failed to build `spine`: invalid "
+                                            "pyproject.toml\n")

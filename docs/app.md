@@ -91,7 +91,9 @@ of `spine.toml` (the CLI reads relative `[[knowledge]]` paths against the curren
   is left, `N` being `[app] enrich_batch` (default 25). After each portion the app reads its
   record in the run log: another portion follows while the last one enriched chats and left
   some. A portion that enriched nothing (only chats that keep failing are left, say), one that
-  failed before enriching, or one that was cancelled ends the update. The enrichment takes the
+  failed before enriching, one that was cancelled, or one that left no fewer chats than the
+  portion before ends the update: a chat that grows while the update runs (a session still in
+  use) is stale again, and must not keep the update going for good. The enrichment takes the
   newest chats first, and every portion syncs what it enriched.
 - with a `[[sink]]` but no `[enrich]`: one `spine run`;
 - without a `[[sink]]`: one `spine ingest` (a `run` would fail in its sync without a sink).
@@ -103,10 +105,11 @@ one portion; run it again for the next.
 
 While it runs, the page shows its output live (the last 200 lines, fetched every second) and,
 for the portions, "x von y angereichert" (x the chats the portions enriched, y that plus the
-chats the last portion left). Chats whose enrichment failed are shown apart ("k gescheitert"):
-a later portion of the same update skips them (`run --skip`), so a chat that keeps failing is
-tried once per update, and the next update tries it again. Once the run ends the page reloads
-and shows its result, the overview's last run among it.
+chats the last portion left plus the chats that failed). Chats whose enrichment failed are
+shown apart ("k gescheitert"): a later portion of the same update skips them (`run --skip`), so
+a chat that keeps failing is tried once per update, and the next update tries it again. Once
+the run ends the page loads the overview anew and shows its result, the overview's last run
+among it.
 
 - **Anhalten** (only for the portions) lets the running portion end regularly and starts no
   further one.
@@ -116,8 +119,9 @@ and shows its result, the overview's last run among it.
 
 One run at a time: while one runs the button is locked, and so it is while `spine.toml` cannot
 be used or has no source yet. A run that cannot start says why on the page (another one runs,
-`spine.toml` cannot be used, with the message of the core, or it has no source). Runs started in
-a terminal at the same time are not prevented.
+`spine.toml` cannot be used, with the message of the core, it has no source, or its log file
+under `logs/` cannot be created). Runs started in a terminal at the same time are not
+prevented.
 
 A run belongs to the app, not to the tab: close the tab and it goes on, and the overview shows it
 with its output when you open it again. Its full output goes to `logs/run-<date>-<time>-<n>.log`
@@ -129,7 +133,12 @@ The app runs until you quit it with **Beenden** in the sidebar (or Ctrl-C in the
 started from). Closing the tab quits nothing: start `spine-app` again to get the page back.
 During a run **Beenden** asks first: **Lauf abbrechen und beenden** cancels the run and quits
 (the app waits for the cancelled command to end), **Weiterlaufen lassen** goes back to the
-overview. Ctrl-C cancels a running run as well.
+overview. Ctrl-C cancels a running run as well, and so do, on macOS and Linux, `kill`, closing
+the terminal it was started from and logging out (SIGTERM, SIGHUP): the app quits as with
+**Beenden**. On Windows, closing its console window or ending it in the Task Manager ends the
+app at once, without that: a running command goes on without the app until it next writes
+output, which then has nowhere to go, and ends with an error (its run in the run log shows that
+error or stays unfinished). Quit with **Beenden** or Ctrl-C there.
 
 A second start of the same instance starts no second server. It finds the running app through
 `app.json`, opens the browser on it and ends (`spine-app is already running:
@@ -154,8 +163,9 @@ users anyone can reach it. So:
   the secret itself, and redirects to the overview without the key in the address bar. Every
   start of the app makes a new value: a cookie of an earlier start no longer lets in. Without
   a valid cookie a page says "Bitte über die Verknüpfung öffnen": start `spine-app` again,
-  which opens the start URL (also when the app is already running). So a bookmark works while
-  the app that set its cookie runs; after a start with `--no-browser` it lands on that page
+  which opens the start URL (also when the app is already running). A tab of an earlier start
+  that still shows a run loads anew and shows that page. So a bookmark works while the app
+  that set its cookie runs; after a start with `--no-browser` it lands on that page
   until `spine-app` (the shortcut) is started without `--no-browser` and opens the start URL.
   The cookie's name carries the instance's id, so two instances on one machine neither
   overwrite nor accept each other's cookie.
