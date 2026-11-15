@@ -104,6 +104,9 @@ def test_a_secret_file_that_is_not_utf8_is_refused(tmp_path):
     assert str(exc.value) == f"{path} is not UTF-8 text"
 
 
+BATCH_MESSAGE = "[app] enrich_batch must be a positive integer up to 10000"
+
+
 def _fallback(config) -> str:
     """The error of read_app_settings for `config`, which falls back to the defaults."""
     settings = read_app_settings(config)
@@ -134,12 +137,14 @@ def test_read_app_settings_enrich_batch(tmp_path):
     assert read_app_settings(config).enrich_batch == DEFAULT_ENRICH_BATCH == 25
     config.write_text("[app]\nenrich_batch = 10\n", encoding="utf-8")
     assert read_app_settings(config) == AppSettings(port=47117, enrich_batch=10)
-    for bad in ("0", "-1", "true", '"5"', "5.0"):
+    config.write_text("[app]\nenrich_batch = 10000\n", encoding="utf-8")
+    assert read_app_settings(config).enrich_batch == 10000
+    for bad in ("0", "-1", "true", '"5"', "5.0", "10001"):
         config.write_text(f"[app]\nenrich_batch = {bad}\n", encoding="utf-8")
-        assert _fallback(config) == "[app] enrich_batch must be a positive integer"
+        assert _fallback(config) == BATCH_MESSAGE
     # A good port next to a bad enrich_batch falls back as well: one default, not a mix.
     config.write_text("[app]\nport = 8123\nenrich_batch = 0\n", encoding="utf-8")
-    assert _fallback(config) == "[app] enrich_batch must be a positive integer"
+    assert _fallback(config) == BATCH_MESSAGE
 
 
 def test_read_app_settings(tmp_path):

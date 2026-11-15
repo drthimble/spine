@@ -31,12 +31,13 @@ from spine.enrich.areas import AreaListError, load_areas
 from spine.normalizer import NORMALIZERS
 from spine.wiki.forge import DEFAULT_BRANCH
 from spine_app.actions import Busy, Runner, start_command
-from spine_app.config_edit import (ConfigRejected, append_table, edit_config, tables,
-                                   write_secret, write_text_file)
+from spine_app.config_edit import (ConfigRejected, append_table, edit_config, new_hidden_file,
+                                   tables, write_secret, write_text_file)
 from spine_app.instance import Instance
 from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, GERMAN, READ_IN_PLACE,
                                         SettingsView, hindsight_key_name, named_file_is_set,
                                         non_empty_file, read_settings, wiki_token_name)
+from spine_app.settings import MAX_ENRICH_BATCH
 from spine_app.web.routes import JOB_ERRORS, run_context
 
 log = logging.getLogger(__name__)
@@ -92,6 +93,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         return flask.render_template(
             "settings.html", view=view, config_path=config_path, formats=sorted(NORMALIZERS),
             suggested=SUGGESTED_PATHS, areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME,
+            german=GERMAN, max_batch=MAX_ENRICH_BATCH,
             errors={section: message} if section else {},
             inputs={section: inputs} if section else {},
             checks_locked=view.config_error is not None or run_part["running"],
@@ -272,9 +274,12 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
     @settings.post("/settings/app")
     def save_app():
         given = flask.request.form.get("enrich_batch", "")
-        batch = int(given.strip()) if _DIGITS.fullmatch(given.strip()) else 0
-        if batch < 1:
-            return render(422, "app", "Bitte eine ganze Zahl ab 1 angeben.", enrich_batch=given)
+        digits = given.strip()
+        # A long string of digits is out of range anyway (and int() refuses a very long one).
+        batch = int(digits) if _DIGITS.fullmatch(digits) and len(digits) <= 6 else 0
+        if not 1 <= batch <= MAX_ENRICH_BATCH:
+            return render(422, "app", f"Bitte eine ganze Zahl von 1 bis {MAX_ENRICH_BATCH} "
+                                      f"angeben.", enrich_batch=given)
 
         def change(doc) -> None:
             app = doc.get("app")
@@ -524,27 +529,43 @@ def _name_secret(instance: Instance, table, key: str, form_file: str, typed: boo
 def _save_upload(stream: IO[bytes], folder: Path, name: str, pattern: str) -> Path:
     """Write `stream` into `folder` as `name` (a secure_filename that matches `pattern`), never
     over a file that is there: else as `<stem>-1<suffix>`, `-2`, … (_NameTaken once such a name no
-    longer matches `pattern`). The file lands directly in `folder`, never elsewhere; a write that
-    fails leaves no part behind."""
+    longer matches `pattern`). The file lands directly in `folder`, never elsewhere.
+    A run may read the folder meanwhile, so the upload is written whole under a hidden name no
+    pattern matches (new_hidden_file) and only then given its name, by a hard link, which fails
+    on a name that is there (neither a file nor a symlink is replaced); the hidden name goes
+    again. A file system without hard links gets os.rename after a check that the name is free:
+    a file that lands under that name in between is replaced (a tiny race, accepted there). A
+    write that fails leaves nothing behind."""
     folder = folder.resolve()
     stem, suffix = Path(name).stem, Path(name).suffix
-    n = 0
-    while True:
-        candidate = name if n == 0 else f"{stem}-{n}{suffix}"
-        if not fnmatchcase(candidate, pattern):
-            raise _NameTaken
-        target = folder / candidate
-        if Path(candidate).name != candidate or target.parent.resolve() != folder:
-            raise OSError(f"{candidate} would not land in the source's folder")
-        try:
-            out = open(target, "xb")        # O_EXCL: neither a file nor a symlink is replaced
-        except FileExistsError:
+    fd, part = new_hidden_file(folder, name, ".part")
+    try:
+        with os.fdopen(fd, "wb") as out:
+            shutil.copyfileobj(stream, out, 1024 * 1024)
+        n = 0
+        while True:
+            candidate = name if n == 0 else f"{stem}-{n}{suffix}"
+            if not fnmatchcase(candidate, pattern):
+                raise _NameTaken
+            target = folder / candidate
+            if Path(candidate).name != candidate or target.parent.resolve() != folder:
+                raise OSError(f"{candidate} would not land in the source's folder")
+            if _put_in_place(part, target):
+                return target
             n += 1
-            continue
-        try:
-            with out:
-                shutil.copyfileobj(stream, out, 1024 * 1024)
-        except BaseException:
-            target.unlink(missing_ok=True)
-            raise
-        return target
+    finally:
+        part.unlink(missing_ok=True)        # after the link (or gone by the rename), or left
+
+
+def _put_in_place(part: Path, target: Path) -> bool:
+    """Give the written file `part` the name `target`, if that is free: True once done, False
+    when `target` is there (as a file, a folder or a link)."""
+    try:
+        os.link(part, target)
+    except FileExistsError:
+        return False
+    except OSError:                         # no hard links here (FAT, some network shares)
+        if os.path.lexists(target):
+            return False
+        os.rename(part, target)
+    return True

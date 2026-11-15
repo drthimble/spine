@@ -614,12 +614,16 @@ def test_enrich_batch_saved(client, inst):
     assert read_app_settings(inst.config_path).enrich_batch == 7
     assert 'name="enrich_batch" value="7"' in _page(client)
     before = inst.config_path.read_bytes()
-    for value in ("0", "-1", "x", "", "2.5"):
+    for value in ("0", "-1", "x", "", "2.5", "10001", "99999999999999999999"):
         response = client.post(f"{BASE}/settings/app", data={"enrich_batch": value}, headers=OWN)
         assert response.status_code == 422, value
         page = response.get_data(as_text=True)
-        assert "ganze Zahl ab 1" in page and f'name="enrich_batch" value="{value}"' in page
+        assert "ganze Zahl von 1 bis 10000" in page
+        assert f'name="enrich_batch" value="{value}"' in page
     assert inst.config_path.read_bytes() == before
+    response = client.post(f"{BASE}/settings/app", data={"enrich_batch": "10000"}, headers=OWN)
+    assert response.status_code == 303
+    assert read_app_settings(inst.config_path).enrich_batch == 10000
 
 
 @pytest.mark.parametrize("url, data, hand_written, message", [
@@ -897,3 +901,116 @@ def test_author_saved_with_the_bank(client, inst):
     assert load_config(inst.config_path).author == "Bo"
     lines = inst.config_path.read_text(encoding="utf-8").splitlines()
     assert [line for line in lines if line.startswith("author")] == ['author = "Bo"']
+
+
+# --- the final review's fixes -----------------------------------------------------------------
+
+def test_upload_is_never_visible_half_written(client, chat_folder, monkeypatch):
+    # A run in progress reads every claude-export*.json of the folder: while the upload is being
+    # written, no file of the source's pattern may be there, and a failed write leaves nothing.
+    from fnmatch import fnmatchcase
+    from spine_app.web import settings_routes
+    seen = []
+    real_copy = settings_routes.shutil.copyfileobj
+
+    def copy(source, target, length=0):
+        seen.append(sorted(p.name for p in chat_folder.iterdir()))
+        real_copy(source, target, length)
+
+    monkeypatch.setattr(settings_routes.shutil, "copyfileobj", copy)
+    for content in (b"[1]", b"[2]"):
+        assert _upload(client, 0, "claude-export.json", content).status_code == 303
+    # While written, the upload has a hidden name no pattern matches; only the first file is there.
+    assert [[name for name in names if fnmatchcase(name, "claude-export*.json")]
+            for names in seen] == [[], ["claude-export.json"]]
+    assert all(len(names) == len(set(names)) and any(name.startswith(".") for name in names)
+               for names in seen)
+    assert sorted(p.name for p in chat_folder.iterdir()) == ["claude-export-1.json",
+                                                              "claude-export.json"]
+    assert (chat_folder / "claude-export-1.json").read_bytes() == b"[2]"
+
+    def broken(source, target, length=0):
+        target.write(b"[half")
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(settings_routes.shutil, "copyfileobj", broken)
+    response = _upload(client, 0, "claude-export.json", b"[3]")
+    assert response.status_code == 422
+    assert "No space left on device" in response.get_data(as_text=True)
+    assert sorted(p.name for p in chat_folder.iterdir()) == ["claude-export-1.json",
+                                                              "claude-export.json"]
+
+
+def test_upload_without_hard_links_falls_back_to_rename(client, chat_folder, monkeypatch):
+    from spine_app.web import settings_routes
+
+    def no_link(source, target):
+        raise OSError(1, "Operation not permitted")
+
+    monkeypatch.setattr(settings_routes.os, "link", no_link)
+    for content in (b"[1]", b"[2]"):
+        assert _upload(client, 0, "claude-export.json", content).status_code == 303
+    assert (chat_folder / "claude-export.json").read_bytes() == b"[1]"
+    assert (chat_folder / "claude-export-1.json").read_bytes() == b"[2]"
+    assert sorted(p.name for p in chat_folder.iterdir()) == ["claude-export-1.json",
+                                                              "claude-export.json"]
+
+
+def test_the_areas_come_before_the_language_model(client):
+    page = _page(client)
+    assert page.index('id="sources"') < page.index('id="areas"') < page.index('id="enrich"')
+
+
+def test_an_app_table_the_app_cannot_use_is_said(client, inst):
+    inst.config_path.write_text(SOURCE + "[app]\nfoo = 1\n", encoding="utf-8")
+    page = _page(client)
+    assert "[app]: unknown key(s): foo" in page
+    assert "lehnen die Formulare jede Änderung ab" in page
+    assert read_settings(inst).app_error == "[app]: unknown key(s): foo; valid: enrich_batch, port"
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert read_settings(inst).app_error is None
+    assert "lehnen die Formulare jede Änderung ab" not in _page(client)
+
+
+@pytest.mark.parametrize("language", ["german", "Deutsch", "GERMAN"])
+def test_wiki_language_hint_takes_german_in_any_case(client, inst, language):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client, language=language).status_code == 303
+    assert "deutsche Überschriften" not in _page(client)
+
+
+def test_source_count_stops_at_the_limit(client, inst, chat_folder, monkeypatch):
+    from spine_app.queries import settings as settings_query
+    monkeypatch.setattr(settings_query, "COUNT_LIMIT", 3, raising=False)
+    for i in range(3):
+        (chat_folder / f"claude-export-{i}.json").write_bytes(b"[]")
+    (chat_folder / "notes.txt").write_bytes(b"x")
+    assert read_settings(inst).sources[0].files == 3
+    assert "3 Dateien" in _page(client) and "mehr als" not in _page(client)
+    (chat_folder / "claude-export-3.json").write_bytes(b"[]")
+    source = read_settings(inst).sources[0]
+    assert (source.files, source.files_more) == (3, True)
+    assert "mehr als 3 Dateien" in _page(client)
+
+
+def test_a_recursive_source_in_a_huge_tree_is_not_counted(client, inst, tmp_path, monkeypatch):
+    # A mistyped "~" for claude-code would walk the whole home folder on every page load.
+    from spine_app.queries import settings as settings_query
+    projects = tmp_path / "projects"
+    for name in ("a/x", "b/y"):
+        (projects / name).mkdir(parents=True)
+        (projects / name / "s.jsonl").write_bytes(b"")
+    (projects / "top.jsonl").write_bytes(b"")
+    (projects / "a" / "x" / "no.txt").write_bytes(b"")
+    assert _add(client, "claude-code", str(projects)).status_code == 303
+    assert read_settings(inst).sources[0].files == 3
+    monkeypatch.setattr(settings_query, "WALK_LIMIT", 4, raising=False)
+    source = read_settings(inst).sources[0]
+    assert (source.files, source.files_more) == (None, False)
+    sources_card = _page(client).split('id="sources"')[1].split("</section>")[0]
+    assert str(projects) in sources_card and '<span class="chip">' not in sources_card
+
+
+def test_claude_chat_help_says_where_the_export_comes_from(client):
+    page = _page(client)
+    assert "tools/claude_chat_export.js" in page and "docs/claude-chat-import.md" in page

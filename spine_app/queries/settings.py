@@ -7,10 +7,10 @@ from __future__ import annotations
 import os
 import tomllib
 from dataclasses import dataclass
+from fnmatch import fnmatch
 from pathlib import Path
 
 from spine.config import ConfigError, load_config
-from spine.ingest import _iter_files
 from spine.normalizer import NORMALIZERS
 from spine_app.instance import Instance
 from spine_app.settings import read_app_settings
@@ -23,6 +23,13 @@ READ_IN_PLACE = frozenset({"claude-code"})
 AREAS_FILE = "areas.txt"
 # The language of [enrich] when none is given, and the one of the shipped page template's headings.
 GERMAN = "German"
+# The values of `language` that mean the shipped template's language, in any case.
+_GERMAN_NAMES = frozenset({"german", "deutsch"})
+# The page counts a source's files on every load: it stops at COUNT_LIMIT files ("mehr als"), and
+# skips the count of a recursive pattern once it has searched WALK_LIMIT folders (a mistyped
+# path such as the home folder).
+COUNT_LIMIT = 10000
+WALK_LIMIT = 10000
 
 
 def wiki_token_name(name: str) -> str:
@@ -42,7 +49,9 @@ class SourceForm:
     format: str
     resolved: Path          # a relative path against the config's folder, where the CLI runs
     exists: bool
-    files: int | None       # the files its format's files_glob finds; None when unknown
+    files: int | None       # the files its format's files_glob finds (at most COUNT_LIMIT);
+                            # None when unknown or not counted (WALK_LIMIT)
+    files_more: bool        # there are more than `files` (COUNT_LIMIT) files
     upload_dir: bool        # whether `resolved` is a folder files can be added to (not one of
                             # a READ_IN_PLACE format)
     pattern: str            # the format's files_glob; "" for a format the core does not know
@@ -86,6 +95,8 @@ class HindsightForm:
 @dataclass(frozen=True)
 class SettingsView:
     config_error: str | None      # load_config's message, or that the file is no TOML/UTF-8
+    app_error: str | None         # why [app] is unusable (read_app_settings): every save of a
+                                  # form is refused then, unless it repairs [app]
     editable: bool                # tomllib could parse it
     sources: tuple[SourceForm, ...]
     enrich: EnrichForm | None
@@ -105,9 +116,11 @@ def read_settings(instance: Instance) -> SettingsView:
     the wrong type as absent; a URL holding a user or password shows as "" (the core refuses
     it, and the page must not show it)."""
     config_path = instance.config_path
-    batch = read_app_settings(config_path).enrich_batch
-    locked = dict(editable=False, sources=(), enrich=None, areas_text="", areas_elsewhere=None,
-                  wiki=None, other_wikis=(), hindsight=(), author="", batch=batch)
+    app = read_app_settings(config_path)
+    batch = app.enrich_batch
+    locked = dict(app_error=app.error, editable=False, sources=(), enrich=None, areas_text="",
+                  areas_elsewhere=None, wiki=None, other_wikis=(), hindsight=(), author="",
+                  batch=batch)
     try:
         text = config_path.read_bytes().decode("utf-8")
     except FileNotFoundError:
@@ -140,7 +153,7 @@ def read_settings(instance: Instance) -> SettingsView:
     home = _home_wiki(wikis)
     enrich_language = _str(enrich or {}, "language") or GERMAN
     return SettingsView(
-        config_error=config_error, editable=True, sources=sources,
+        config_error=config_error, app_error=app.error, editable=True, sources=sources,
         enrich=None if enrich is None else _enrich(enrich, instance),
         areas_text=_areas_text(config_dir), areas_elsewhere=_areas_elsewhere(enrich, config_dir),
         wiki=None if home is None else _wiki(home, instance, enrich_language),
@@ -198,16 +211,49 @@ def _source(index: int, entry: object, config_dir: Path) -> SourceForm:
     resolved = config_dir / path            # the core reads it against the CLI's folder
     normalizer = NORMALIZERS.get(fmt)
     is_dir = bool(path) and os.path.isdir(resolved)
-    files = None
+    files, more = None, False
     if is_dir and normalizer is not None:
-        found, _ = _iter_files(resolved, normalizer)
-        files = len(found)
+        files, more = _count_files(resolved, normalizer.files_glob)
     elif path and os.path.isfile(resolved):
         files = 1
     return SourceForm(index=index, path=path, format=fmt, resolved=resolved,
                       exists=bool(path) and os.path.exists(resolved), files=files,
+                      files_more=more,
                       upload_dir=is_dir and fmt not in READ_IN_PLACE,
                       pattern=normalizer.files_glob if normalizer else "")
+
+
+def _count_files(folder: Path, pattern: str) -> tuple[int | None, bool]:
+    """(n, more): the regular files below `folder` that the files_glob `pattern` finds, as the
+    core's ingest finds them (a flat name pattern, or `**/<name pattern>`, which searches every
+    folder below and follows no symlink to a folder), but never more than COUNT_LIMIT: (COUNT_LIMIT,
+    True) when there are more. (None, False) once a recursive search has passed WALK_LIMIT
+    folders, and for a pattern of another shape. Folders and entries that cannot be read are
+    passed over (`spine check --sources` names them)."""
+    recursive = pattern.startswith("**/")
+    names = pattern.removeprefix("**/")
+    if "/" in names:
+        return None, False
+    n, folders, pending = 0, 0, [folder]
+    while pending:
+        folders += 1
+        if folders > WALK_LIMIT:
+            return None, False
+        try:
+            with os.scandir(pending.pop()) as entries:
+                for entry in entries:
+                    try:
+                        if recursive and entry.is_dir(follow_symlinks=False):
+                            pending.append(entry.path)
+                        elif fnmatch(entry.name, names) and entry.is_file():
+                            n += 1
+                            if n > COUNT_LIMIT:
+                                return COUNT_LIMIT, True
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return n, False
 
 
 def _enrich(table: dict, instance: Instance) -> EnrichForm:
@@ -254,7 +300,7 @@ def _wiki(table: dict, instance: Instance, enrich_language: str) -> WikiForm:
                     repo_exists=bool(repo) and os.path.isdir(
                         anchored(repo, instance.config_path.parent)),
                     key_set=key_set, key_env=key_env,
-                    language_hint=((language or enrich_language) != GERMAN
+                    language_hint=((language or enrich_language).casefold() not in _GERMAN_NAMES
                                    and "page_template" not in table))
 
 

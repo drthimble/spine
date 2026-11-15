@@ -31,7 +31,15 @@
   <p>Datei: <code>{{ config_path }}</code></p>
   {% if not view.editable %}<p>Bis die Datei von Hand repariert ist, sind die Formulare gesperrt.</p>{% endif %}
 </div>
-{% elif not view.sources %}
+{% endif %}
+{% if view.app_error and view.editable and view.app_error != view.config_error %}
+<div class="note warn">
+  <div class="t">Der Abschnitt [app] der spine.toml lässt sich nicht verwenden</div>
+  <p>{{ view.app_error }}</p>
+  <p>Solange das so ist, lehnen die Formulare jede Änderung ab, die [app] nicht repariert; „Chats je Portion“ (bei Sprachmodell) setzt <code>enrich_batch</code>, alles andere in [app] repariert man in der Datei von Hand: <code>{{ config_path }}</code></p>
+</div>
+{% endif %}
+{% if not view.config_error and not view.sources %}
 <div class="note">
   <div class="t">Zuerst eine Quelle eintragen</div>
   <p>Eine Quelle ist ein Ordner mit Chats und ihr Format. Sobald eine eingetragen ist, zeigt die Übersicht die Instanz, und „Jetzt aktualisieren“ liest die Chats ein.</p>
@@ -46,7 +54,7 @@
   {% for source in view.sources %}
   <div class="row top-aligned">
     <div class="grow">
-      <div class="t">{{ source.format or "?" }}{% if not source.exists %}<span class="chip red">fehlt</span>{% elif source.files is not none %}<span class="chip">{{ source.files }} {{ "Datei" if source.files == 1 else "Dateien" }}</span>{% endif %}</div>
+      <div class="t">{{ source.format or "?" }}{% if not source.exists %}<span class="chip red">fehlt</span>{% elif source.files is not none %}<span class="chip">{% if source.files_more %}mehr als {{ source.files }} Dateien{% else %}{{ source.files }} {{ "Datei" if source.files == 1 else "Dateien" }}{% endif %}</span>{% endif %}</div>
       <div class="d" title="{{ source.resolved }}">{{ source.path }}</div>
       {% if source.upload_dir and source.pattern %}
       <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('settings.upload_source', index=source.index) }}"><fieldset{{ off }}>
@@ -75,9 +83,33 @@
     <button class="btn primary" type="submit">Quelle hinzufügen</button>
   </fieldset></form>
   <div class="help">
-    <p><b>claude-chat</b> (claude.ai): Leer gelassen, wird es der Ordner <code>{{ suggested["claude-chat"] }}</code> der Instanz; Export-Dateien kommen dann über „Datei hinzufügen“ hinein, und der nächste Lauf liest sie ein.</p>
+    <p><b>claude-chat</b> (claude.ai): Leer gelassen, wird es der Ordner <code>{{ suggested["claude-chat"] }}</code> der Instanz; Export-Dateien kommen dann über „Datei hinzufügen“ hinein, und der nächste Lauf liest sie ein. Eine Export-Datei <code>claude-export-&lt;Datum&gt;.json</code> lädt das Skript <code>tools/claude_chat_export.js</code> aus dem Repository herunter, eingefügt in die Browser-Konsole eines angemeldeten claude.ai-Tabs; Schritt für Schritt in <code>docs/claude-chat-import.md</code>.</p>
     <p><b>claude-code</b>: Leer gelassen, wird es <code>{{ suggested["claude-code"] }}</code> (unter Windows <code>%USERPROFILE%\.claude\projects</code>), direkt gelesen, nicht kopiert. Claude Code löscht Verläufe nach <code>cleanupPeriodDays</code> Tagen (Vorgabe 30), einstellbar in <code>~/.claude/settings.json</code>. Die App liest nur, solange sie offen ist: Wer sie seltener als monatlich öffnet, verliert Chats. Die App ändert diese Datei nicht; den Wert setzt du dort bei Bedarf selbst höher.</p>
     <p>Ein relativer Pfad gilt ab dem Ordner der spine.toml, <code>~</code> wird beim Speichern aufgelöst.</p>
+  </div>
+</section>
+
+<section class="card" id="areas">
+  <div class="card-h"><h3>Bereiche</h3></div>
+  {{ section_error("areas") }}
+  {% if view.areas_elsewhere %}
+  <div class="note inset"><p>Das Sprachmodell liest die Bereiche zurzeit aus <code>{{ view.areas_elsewhere }}</code> (von Hand eingetragen). Dieses Feld schreibt <code>{{ areas_file }}</code>; das Sprachmodell nimmt sie erst, nachdem „Sprachmodell“ gespeichert ist.</p></div>
+  {% endif %}
+  {% set given = inputs.get("areas") %}
+  <form class="row form" method="post" action="{{ url_for('settings.save_areas') }}"><fieldset{{ off }}>
+    <label class="field wide">Ein Bereich je Zeile, in <code>{{ areas_file }}</code> der Instanz
+      <textarea name="areas" rows="10">{{ given.areas if given else view.areas_text }}</textarea>
+    </label>
+    <button class="btn primary" type="submit">Speichern</button>
+  </fieldset></form>
+  <div class="help">
+    <p>Je Zeile ein Bereich als Kürzel aus Kleinbuchstaben, Ziffern und <code>-</code>, nach einem Doppelpunkt wahlweise ein Hinweis, was dazugehört. Leere Zeilen und Zeilen mit <code>#</code> am Anfang zählen nicht. Bereiche sind die oberste Ebene, breite Gebiete, etwa 8 bis 12; Themen und Projekte liegen darunter. Die Liste pflegst du selbst, nach der Vorgabe deines Teams. Beispiel:</p>
+    {# The areas of areas.txt.example (repo root, not shipped with the app); a test keeps them equal. #}
+    <pre class="example">homelab: servers, network, self-hosting, containers, reverse proxy
+ai: LLMs, machine learning, models, agents, prompting
+garden: plants, soil, vegetables, plant care
+medai: medicine, health, medical AI
+baking: bread, sourdough, cakes, recipes</pre>
   </div>
 </section>
 
@@ -108,7 +140,7 @@
       <input type="text" name="model" value="{{ given.model if given else (current.model if current else '') }}">
     </label>
     <label class="field">Sprache
-      <input type="text" name="language" value="{{ given.language if given else (current.language if current else 'German') }}" placeholder="German">
+      <input type="text" name="language" value="{{ given.language if given else (current.language if current else german) }}" placeholder="{{ german }}">
     </label>
     <label class="field">Schlüssel
       <input type="password" name="api_key" autocomplete="new-password">
@@ -116,7 +148,7 @@
     <button class="btn primary" type="submit">Speichern</button>
   </fieldset></form>
   <div class="help">
-    <p>Ein Endpunkt, der die OpenAI-Schnittstelle spricht (etwa LiteLLM oder Ollama), mit seiner Adresse <code>http(s)://host[:port][/pfad]</code> ohne Benutzer und Passwort. Die Sprache gilt für die Zusammenfassungen; leer heißt <code>German</code>.</p>
+    <p>Ein Endpunkt, der die OpenAI-Schnittstelle spricht (etwa LiteLLM oder Ollama), mit seiner Adresse <code>http(s)://host[:port][/pfad]</code> ohne Benutzer und Passwort. Die Sprache gilt für die Zusammenfassungen; leer heißt <code>{{ german }}</code>.</p>
     <p>Der Schlüssel landet in <code>secrets/{{ key_name }}</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt ein gesetzter Schlüssel, wie er ist. Wer ihn nicht in den Browser tippen will, legt die Datei <code>secrets/{{ key_name }}</code> selbst an und speichert mit leerem Feld. Ein neuer Schlüssel ersetzt den alten (auch eine Umgebungsvariable <code>api_key_env</code>).</p>
     <p>Gespeichert wird <code>areas = "{{ areas_file }}"</code>: Die Bereiche müssen also vorher gespeichert sein. Weitere Schlüssel in <code>[enrich]</code> (etwa <code>timeout</code> oder <code>extra_body</code>) setzt man von Hand; das Formular lässt sie stehen.</p>
   </div>
@@ -124,35 +156,11 @@
   {% set batch = inputs.get("app", {}).get("enrich_batch", view.batch) %}
   <form class="row form" method="post" action="{{ url_for('settings.save_app') }}"><fieldset{{ off }}>
     <label class="field">Chats je Portion
-      <input type="number" min="1" step="1" name="enrich_batch" value="{{ batch }}">
+      <input type="number" min="1" max="{{ max_batch }}" step="1" name="enrich_batch" value="{{ batch }}">
     </label>
     <button class="btn plain" type="submit">Speichern</button>
     <span class="hint">So viele Chats fasst „Jetzt aktualisieren“ je Portion zusammen (<code>[app] enrich_batch</code>).</span>
   </fieldset></form>
-</section>
-
-<section class="card" id="areas">
-  <div class="card-h"><h3>Bereiche</h3></div>
-  {{ section_error("areas") }}
-  {% if view.areas_elsewhere %}
-  <div class="note inset"><p>Das Sprachmodell liest die Bereiche zurzeit aus <code>{{ view.areas_elsewhere }}</code> (von Hand eingetragen). Dieses Feld schreibt <code>{{ areas_file }}</code>; das Sprachmodell nimmt sie erst, nachdem „Sprachmodell“ gespeichert ist.</p></div>
-  {% endif %}
-  {% set given = inputs.get("areas") %}
-  <form class="row form" method="post" action="{{ url_for('settings.save_areas') }}"><fieldset{{ off }}>
-    <label class="field wide">Ein Bereich je Zeile, in <code>{{ areas_file }}</code> der Instanz
-      <textarea name="areas" rows="10">{{ given.areas if given else view.areas_text }}</textarea>
-    </label>
-    <button class="btn primary" type="submit">Speichern</button>
-  </fieldset></form>
-  <div class="help">
-    <p>Je Zeile ein Bereich als Kürzel aus Kleinbuchstaben, Ziffern und <code>-</code>, nach einem Doppelpunkt wahlweise ein Hinweis, was dazugehört. Leere Zeilen und Zeilen mit <code>#</code> am Anfang zählen nicht. Bereiche sind die oberste Ebene, breite Gebiete, etwa 8 bis 12; Themen und Projekte liegen darunter. Die Liste pflegst du selbst, nach der Vorgabe deines Teams. Beispiel:</p>
-    {# The areas of areas.txt.example (repo root, not shipped with the app); a test keeps them equal. #}
-    <pre class="example">homelab: servers, network, self-hosting, containers, reverse proxy
-ai: LLMs, machine learning, models, agents, prompting
-garden: plants, soil, vegetables, plant care
-medai: medicine, health, medical AI
-baking: bread, sourdough, cakes, recipes</pre>
-  </div>
 </section>
 
 <section class="card" id="wiki">
@@ -171,7 +179,7 @@ baking: bread, sourdough, cakes, recipes</pre>
     {% endif %}
   </div>
   {% if wiki.language_hint %}
-  <div class="note inset"><p>Die Seiten dieser Wiki sind nicht deutsch ({{ wiki.language or (view.enrich.language if view.enrich else "German") }}), die mitgelieferte Seitenvorlage hat aber deutsche Überschriften: Für eine andere Sprache braucht die Wiki eine eigene Seitenvorlage, <code>page_template</code> in ihrem <code>[[sink]]</code> (von Hand).</p></div>
+  <div class="note inset"><p>Die Seiten dieser Wiki sind nicht deutsch ({{ wiki.language or (view.enrich.language if view.enrich else german) }}), die mitgelieferte Seitenvorlage hat aber deutsche Überschriften: Für eine andere Sprache braucht die Wiki eine eigene Seitenvorlage, <code>page_template</code> in ihrem <code>[[sink]]</code> (von Hand).</p></div>
   {% endif %}
   {% else %}
   <div class="row"><div class="d">Keine eigene Wiki.</div></div>

@@ -12,6 +12,8 @@ from pathlib import Path
 
 DEFAULT_PORT = 47117
 DEFAULT_ENRICH_BATCH = 25
+# The largest enrich_batch: a portion is one run of the CLI; a larger one is a typo.
+MAX_ENRICH_BATCH = 10000
 _APP_KEYS = frozenset({"port", "enrich_batch"})
 
 
@@ -27,8 +29,8 @@ def read_app_settings(config_path: Path) -> AppSettings:
     """The [app] table of the spine.toml at `config_path`; the defaults when the file or the
     table is missing. A file that cannot be read or is no UTF-8 text, malformed TOML, an [app]
     that is no table, an unknown key, a port that is no integer from 1024 to 65535, or an
-    enrich_batch that is no integer of at least 1 gives the defaults with `error` saying so
-    (never a value of the file: it may hold a secret written by hand)."""
+    enrich_batch that is no integer from 1 to MAX_ENRICH_BATCH gives the defaults with `error`
+    saying so (never a value of the file: it may hold a secret written by hand)."""
     try:
         return _read(config_path)
     except _Unusable as exc:
@@ -63,6 +65,6 @@ def _read(config_path: Path) -> AppSettings:
     if isinstance(port, bool) or not isinstance(port, int) or not 1024 <= port <= 65535:
         raise _Unusable("[app] port must be an integer from 1024 to 65535")
     batch = app.get("enrich_batch", DEFAULT_ENRICH_BATCH)
-    if isinstance(batch, bool) or not isinstance(batch, int) or batch < 1:
-        raise _Unusable("[app] enrich_batch must be a positive integer")
+    if isinstance(batch, bool) or not isinstance(batch, int) or not 1 <= batch <= MAX_ENRICH_BATCH:
+        raise _Unusable(f"[app] enrich_batch must be a positive integer up to {MAX_ENRICH_BATCH}")
     return AppSettings(port=port, enrich_batch=batch)
