@@ -303,8 +303,10 @@ instance's folder) and `token_file = "secrets/wiki-<name>-token"`. **Arbeitskopi
 the repository into `repo`; the card says whether the working copy is there yet, and offers the
 button only while it is not. **Prüfen** asks the forge before that already: whether it shows
 the repository to the token, whether the token may push to it, and whether the repository is
-empty or has the branch; it still fails until the working copy is there (`spine check`, see
-[sinks.md](sinks.md#checking-the-setup-spine-check)). An empty language means `[enrich] language`. The shipped page
+empty or has the branch. It still fails until the working copy is there; its line says
+`(run spine wiki init)` only while cloning is the next step, else it names the problem to fix
+first (`spine check`, see [sinks.md](sinks.md#checking-the-setup-spine-check)). An empty
+language means `[enrich] language`. The shipped page
 template has German headings, so a wiki whose pages are in another language needs a
 `page_template` of its own: the card says so until its `[[sink]]` names one (by hand); the
 language `German` or `Deutsch`, in any case, needs none. Other

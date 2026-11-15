@@ -24,7 +24,7 @@ from spine.log import EventLog
 from spine.normalizer import NORMALIZERS
 from spine.probe import Notice, ProbeError
 from spine.template import TemplateFileError
-from spine.wiki.forge import DEFAULT_BRANCH, ForgeError, RepositoryNotFound
+from spine.wiki.forge import DEFAULT_BRANCH, Forge, ForgeError, RepositoryNotFound
 from spine.wiki.init import missing_branch_message
 from spine.wiki.remote import auth_refused, check_origin, has_origin, token_hint
 from spine.wiki.repo import WikiRepoError
@@ -194,7 +194,7 @@ def _check_sink(cfg: Config, name: str) -> CheckResult:
             return CheckResult("fail", subject, error.removeprefix(f"{subject}: "))
         provider = resolved.config.provider
         if provider == "wiki":
-            return _check_wiki(subject, built)
+            return _check_wiki(subject, built, wiring.token_source(resolved.config))
         return _probe(subject, built, CheckResult("skip", subject,
                                                   f"no reachability check for {provider}"))
     except _SINK_FAILURES as exc:
@@ -205,55 +205,77 @@ def _check_forge_ahead(subject: str, sink: SinkConfig) -> CheckResult:
     """A wiki [[sink]] with a forge whose repo is not there yet: its token read and its forge
     built as for a run (wiring.wiki_forge), then the forge asked what the clone and the first
     push need: that it shows the repository (Forge.repository), that the token may push to it
-    (in mode direct_write and with a token only: pr_only pushes nothing to the branch, and
-    without a token git pushes with your own credentials, which the API does not see), and that
-    the repository is empty or has the branch (Forge.branches; else missing_branch_message).
-    Always a fail, since a run fails without the repo: `wiki repo <repo> does not exist (run
-    spine wiki init); ` and the first problem (a token that cannot be read, the forge's error,
-    a refused token or a repository not shown to it with the hint at the token's source as a
-    publish gives it), else `the forge is ready: <owner/repo> <empty|has branch '<branch>'>,
-    <the token can push|changes go as pull requests (mode pr_only)|no token: …>`. One or two
-    GETs, nothing written."""
-    def fail(finding: str) -> CheckResult:
-        return CheckResult("fail", subject,
-                           f"wiki repo {sink.repo} does not exist (run spine wiki init); {finding}")
-
+    (spine pushes its branch, or in mode pr_only spine/<name>, there), and that the repository
+    is empty or has the branch (Forge.has_branch; else missing_branch_message with
+    Forge.branches). Always a fail, since a run fails without the repo. A problem that would
+    make spine wiki init fail as well is the detail alone: a token that cannot be read, the
+    forge's error (_forge_failure), `the token cannot push to <owner/repo>: …`, the missing
+    branch. Else cloning is the next step: `wiki repo <repo> does not exist (run spine wiki
+    init); the forge is ready: <owner/repo> <empty|has branch '<branch>'>, <the token can
+    push[, changes go as pull requests (mode pr_only)]|no token: …>`. Without a token git
+    clones and pushes with your own credentials, which the API does not see: the right to push
+    is not asked, and a repository the forge does not show to an anonymous user is `…; the
+    forge was not checked: …`. Two GETs at most while all is well, nothing written."""
     try:
         forge, token = wiring.wiki_forge(sink)
     except ValueError as exc:
-        return fail(str(exc))
+        return CheckResult("fail", subject, str(exc))
     source = wiring.token_source(sink)
     branch = sink.branch or DEFAULT_BRANCH
+    missing = f"wiki repo {sink.repo} does not exist (run spine wiki init)"
     try:
-        empty, can_push = forge.repository()
-        if sink.mode != "pr_only" and token is not None and not can_push:
-            return fail(f"the token cannot push to {forge.full_name}: it needs write access to "
-                        f"this repository ({token_hint(source)})")
-        names = [] if empty else forge.branches()
+        try:
+            empty, can_push = forge.repository()
+        except RepositoryNotFound:
+            if token is not None:
+                raise
+            return CheckResult("fail", subject, (
+                f"{missing}; the forge was not checked: it shows no repository "
+                f"{forge.full_name} without a token (git uses your own credentials)"))
+        if token is not None and not can_push:
+            return CheckResult("fail", subject, _cannot_push(forge, source))
+        if not empty and not forge.has_branch(branch):
+            return CheckResult("fail", subject, missing_branch_message(branch, forge.branches()))
     except ForgeError as exc:
-        # Without a token, RepositoryNotFound says how to give one already.
-        hinted = (isinstance(exc, RepositoryNotFound) and token is not None
-                  or auth_refused(str(exc)))
-        return fail(f"{exc} ({token_hint(source)})" if hinted else str(exc))
-    if not empty and branch not in names:
-        return fail(missing_branch_message(branch, names))
-    if sink.mode == "pr_only":
-        pushes = "changes go as pull requests (mode pr_only)"
-    elif token is None:
+        return CheckResult("fail", subject, _forge_failure(exc, token is not None, source))
+    if token is None:
         pushes = "no token: pushes go with your own git credentials (not checked)"
+    elif sink.mode == "pr_only":
+        pushes = "the token can push, changes go as pull requests (mode pr_only)"
     else:
         pushes = "the token can push"
     state = "empty" if empty else f"has branch {branch!r}"
-    return fail(f"the forge is ready: {forge.full_name} {state}, {pushes}")
+    return CheckResult("fail", subject,
+                       f"{missing}; the forge is ready: {forge.full_name} {state}, {pushes}")
 
 
-def _check_wiki(subject: str, wiki) -> CheckResult:
+def _cannot_push(forge: Forge, source: str) -> str:
+    """The detail for a token whose user may not push to the forge's repository."""
+    return (f"the token cannot push to {forge.full_name}: it needs write access to this "
+            f"repository ({token_hint(source)})")
+
+
+def _forge_failure(exc: ForgeError, has_token: bool, source: str) -> str:
+    """The forge's error as a check's detail, with the hint at the token's source (`source`,
+    remote.token_hint) as a publish gives it when the forge refused the token
+    (remote.auth_refused) or, with a token, shows no repository to it."""
+    message = str(exc)
+    if (isinstance(exc, RepositoryNotFound) and has_token) or auth_refused(message):
+        return f"{message} ({token_hint(source)})"
+    return message
+
+
+def _check_wiki(subject: str, wiki, source: str) -> CheckResult:
     """A built wiki: without a forge its repo is all (sink_for checked it); with one, origin must
     be the forge's repository (read from git's configuration, no fetch). Then, in mode pr_only,
-    changes go as pull requests (the branch's rights do not matter); else the forge tells the
-    token's rights on the branch: can push, or protected (a pull request then), or neither,
-    which fails with a token and is fine without one (git pushes with the user's own
-    credentials, which the forge's API does not see). Raises WikiRepoError or ForgeError."""
+    changes go as pull requests: the branch's rights do not matter, but spine pushes
+    spine/<name> into the repository, so the token (pr_only needs one) must be allowed to push
+    there (Forge.repository). Else the forge tells the token's rights on the branch: can push,
+    or protected (a pull request then), or neither, which fails. Without a token the forge's
+    answer is an anonymous user's (a 404, or no right to push) and git pushes with the user's
+    own credentials, which the forge's API does not see: protected, or not checked. A forge
+    error is the detail as _forge_failure gives it, with the hint at the token's source
+    (`source`). Raises WikiRepoError."""
     publisher = wiki.publisher
     if publisher is None:
         return CheckResult("ok", subject, "local repo")
@@ -262,14 +284,20 @@ def _check_wiki(subject: str, wiki) -> CheckResult:
         return CheckResult("fail", subject,
                            f"wiki repo {repo} has no remote 'origin' (forge needs one)")
     check_origin(repo, forge.full_name)
-    if publisher.mode == "pr_only":
-        return CheckResult("ok", subject, "changes go as pull requests (mode pr_only)")
-    protected, can_push = forge.branch_rights(branch)
-    if can_push:
+    token = publisher.has_token
+    try:
+        if publisher.mode == "pr_only":
+            if token and not forge.repository()[1]:
+                return CheckResult("fail", subject, _cannot_push(forge, source))
+            return CheckResult("ok", subject, "changes go as pull requests (mode pr_only)")
+        protected, can_push = forge.branch_rights(branch)
+    except ForgeError as exc:
+        return CheckResult("fail", subject, _forge_failure(exc, token, source))
+    if can_push and token:
         return CheckResult("ok", subject, f"can push to {branch}")
     if protected:
         return CheckResult("ok", subject, f"{branch} is protected: changes go as pull requests")
-    if publisher.has_token:
+    if token:
         return CheckResult("fail", subject, f"the token cannot push to {branch}")
     return CheckResult("ok", subject,
                        "no token: pushes go with your own git credentials (not checked)")

@@ -278,30 +278,38 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
   there, for a sink that copies from the home wiki also the home wiki's repo), then a Hindsight
   bank's document listing (`warn` while the bank does not exist yet), a wiki's forge (origin is
   the repository `web_url` names; then, by the forge's answer for the token on `branch`:
-  `can push to <branch>`; `<branch> is protected: changes go as pull requests`; with
-  `mode = "pr_only"` `changes go as pull requests (mode pr_only)` without asking; a token that
-  may not push to a branch that is not protected fails, `the token cannot push to <branch>`;
-  without a token git pushes with your own credentials, which the forge's API cannot see:
-  `no token: pushes go with your own git credentials (not checked)`. Forgejo answers 404 for a
-  branch that does not exist yet and for any branch of a repository the token cannot see, so
-  the repository is asked then: one the forge does not show fails, `the forge shows no
-  repository you/wiki to this token (HTTP 404: it does not exist, or the token has no
-  access)`). A wiki without a forge is `local repo`. The radar has no check (`skip`).
+  `can push to <branch>`; `<branch> is protected: changes go as pull requests`; a token that
+  may not push to a branch that is not protected fails, `the token cannot push to <branch>`.
+  Forgejo answers 404 for a branch that does not exist yet and for any branch of a repository
+  the token cannot see, so the repository is asked then: one the forge does not show fails,
+  `the forge shows no repository you/wiki to this token (HTTP 404: it does not exist, or the token has no access) (check the token in token_env SPINE_WIKI_TOKEN)`.
+  With `mode = "pr_only"` the branch's rights do not matter, but spine pushes its branch
+  `spine/<name>` into the repository, so the token must be allowed to push there:
+  `changes go as pull requests (mode pr_only)`, else
+  `the token cannot push to you/wiki: it needs write access to this repository (check the token in …)`.
+  Without a token git pushes with your own credentials, which the forge's API cannot see (to
+  it you are an anonymous user, who may push nowhere and sees no private repository):
+  `no token: pushes go with your own git credentials (not checked)`. A wiki without a forge is
+  `local repo`. The radar has no check (`skip`).
 - **A forge wiki whose repo is not there yet** (before `spine wiki init`) fails, since a run
-  fails without it, `wiki repo <repo> does not exist (run spine wiki init); …`, but asks the
-  forge already (one or two GETs): the repository, then its branches unless it is empty. All
-  is well:
-  `…; the forge is ready: you/wiki has branch 'main', the token can push` (`you/wiki empty`
-  for an empty repository; in `mode = "pr_only"` and without a token the right to push is not
-  asked, as above). Else the first problem: the forge shows no repository to the token (as
-  above, with `(check the token in token_env SPINE_WIKI_TOKEN)`; without a token
-  `… without a token (HTTP 404: it does not exist, or it is not public; set token_env or token_file)`),
-  `the token cannot push to you/wiki: it needs write access to this repository (check the token in …)`,
-  a repository with commits but without `branch` (its branches named, as `spine wiki init`
-  names them), a refused token (the forge's error with the same hint), or a token that cannot
-  be read. Whether the token may push is its user's permission on the repository, as the
-  forge reports it; the API does not show a token's scopes, so a token whose scope is
-  read-only can still look like one that can push.
+  fails without it, but asks the forge already: the repository, then the branch by name
+  unless the repository is empty (and only when the branch is missing the list of branches).
+  While all is in place cloning is the next step:
+  `wiki repo <repo> does not exist (run spine wiki init); the forge is ready: you/wiki has branch 'main', the token can push`
+  (`you/wiki empty` for an empty repository; in `mode = "pr_only"`
+  `…, the token can push, changes go as pull requests (mode pr_only)`; without a token the
+  right to push is not asked: `…, no token: pushes go with your own git credentials (not checked)`).
+  A problem that would make `spine wiki init` fail as well is the line alone, without
+  `(run spine wiki init)`: the forge shows no repository to the token (as above), the token
+  cannot push to it (also in `mode = "pr_only"`), the repository has commits but not `branch`
+  (its branches named, as `spine wiki init` names them), a refused token (the forge's error
+  with the same hint), any other error of the forge, or a token that cannot be read. Without
+  a token, a repository the forge does not show to an anonymous user may still be yours (git
+  clones with your own credentials):
+  `wiki repo <repo> does not exist (run spine wiki init); the forge was not checked: it shows no repository you/wiki without a token (git uses your own credentials)`.
+  Whether the token may push is its user's permission on the repository, as the forge reports
+  it; the API does not show a token's scopes, so a token whose scope is read-only can still
+  look like one that can push.
 
 `warn` (fine, but worth a note) and `skip` (nothing to check) are no problems: rc 0. Any `fail`
 ends it with rc 2. No line holds a key or a token: a message names a secret's source

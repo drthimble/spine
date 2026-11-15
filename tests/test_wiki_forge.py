@@ -121,6 +121,27 @@ def test_branch_rights_in_a_repository_the_token_cannot_see():
     assert transport.calls == [("GET", f"{API}/branches/main", None), ("GET", API, None)]
 
 
+def test_branch_rights_of_a_missing_branch_without_a_token():
+    """Anonymous, a 404 cannot tell a missing branch from a repository the forge shows only to
+    a user, and git pushes with the user's own credentials: (False, True), as for a missing
+    branch, without asking further."""
+    forge, transport = _forge((404, {"message": "Not Found"}), token=None)
+    assert forge.branch_rights("main") == (False, True)
+    assert transport.calls == [("GET", f"{API}/branches/main", None)]
+
+
+def test_has_branch_asks_for_the_branch_by_name():
+    forge, transport = _forge((200, {"name": "spine/wiki", "protected": False}),
+                              (404, {"message": "branch does not exist"}))
+    assert forge.has_branch("spine/wiki") is True
+    assert forge.has_branch("dev") is False
+    assert transport.calls == [("GET", f"{API}/branches/spine/wiki", None),
+                               ("GET", f"{API}/branches/dev", None)]
+    forge, _ = _forge((500, None))
+    with pytest.raises(ForgeError, match=r"branches/main: HTTP 500$"):
+        forge.has_branch("main")
+
+
 def test_repository_reads_empty_and_the_push_permission():
     forge, transport = _forge(
         (200, _REPO), (200, {**_REPO, "empty": True,

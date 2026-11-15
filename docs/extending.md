@@ -378,6 +378,7 @@ class Forge(Protocol):
     def edit_url(self, branch: str, path: str) -> str: ...          # the web editor of a file
     def history_url(self, branch: str, path: str) -> str: ...       # the commits that changed it
     def repository(self) -> tuple[bool, bool]: ...                  # (empty, user_can_push)
+    def has_branch(self, branch: str) -> bool: ...                  # asked for by name
     def branches(self) -> list[str]: ...                            # the branches' names
     def branch_rights(self, branch: str) -> tuple[bool, bool]: ...  # (protected, user_can_push)
     def find_pull(self, head: str, base: str) -> str | None: ...    # an open pull request's URL
@@ -391,14 +392,16 @@ class Forge(Protocol):
 - `repository` tells whether the repository has no commit yet and whether the token's user may
   push to it (best effort: the user's permission, not the token's scopes). A repository the
   forge does not show (it does not exist, or the token may not see it) raises
-  `RepositoryNotFound` (a `ForgeError`) with a message that says so. `branches` lists the
-  branch names (one page of the forge's listing is enough). `spine check` asks both while the
-  wiki's repo is not cloned yet.
+  `RepositoryNotFound` (a `ForgeError`) with a message that says so. `has_branch` asks for one
+  branch by name (`spine check` asks `repository` first); `branches` lists the branch names to
+  name them in a message (one page of the forge's listing is enough). `spine check` asks them
+  while the wiki's repo is not cloned yet, and `repository` in `mode = "pr_only"`.
 - `branch_rights` of a branch that does not exist is `(False, True)`: nothing protects it. Where
   the forge answers "not found" also for a branch of a repository the token cannot see
-  (Forgejo does), ask `repository` then, so that this is a `RepositoryNotFound`, not a branch
-  anyone may push to. The `Publisher` falls back to a pull request only for `(True, False)`,
-  after a refused push.
+  (Forgejo does), ask `repository` then when there is a token, so that this is a
+  `RepositoryNotFound`, not a branch anyone may push to. Without a token the answer is an
+  anonymous user's, and git pushes with the user's own credentials: keep `(False, True)`. The
+  `Publisher` falls back to a pull request only for `(True, False)`, after a refused push.
 - `find_pull` returns the open pull request from `head` into `base`, or `None`; the `Publisher`
   then calls `open_pull`, so a match it misses means a second pull request.
 - **Raise `ForgeError` on every failure** — a status outside 2xx, a network failure, an answer

@@ -331,11 +331,24 @@ def test_a_forge_wiki_that_can_push_is_ok(tmp_path, monkeypatch, protected):
 
 @needs_git
 def test_a_forge_wiki_in_mode_pr_only_goes_by_pull_requests(tmp_path, monkeypatch):
+    """pr_only pushes nothing to the branch (its rights are not asked), but spine's own branch
+    spine/<name> into the repository: the token (pr_only needs one) must be allowed to push
+    there."""
     wiki = _ForgeWiki(tmp_path, monkeypatch, 'mode = "pr_only"\n')
-    wiki.forge.rights = (False, False)                     # not asked: pr_only never pushes there
+    wiki.forge.rights = (False, False)
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
         "ok", "sink 'wiki'", "changes go as pull requests (mode pr_only)")
-    assert wiki.forge.calls == []
+    assert wiki.forge.calls == [("repository",)]
+
+
+@needs_git
+def test_a_forge_wiki_in_mode_pr_only_whose_token_cannot_push_fails(tmp_path, monkeypatch):
+    wiki = _ForgeWiki(tmp_path, monkeypatch, 'mode = "pr_only"\n')
+    wiki.forge.repo = (False, False)
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
+        "fail", "sink 'wiki'", "the token cannot push to o/wiki: it needs write access to this "
+                               "repository (check the token in token_env SPINE_TEST_TOKEN)")
+    assert wiki.forge.calls == [("repository",)]
 
 
 @needs_git
@@ -347,10 +360,13 @@ def test_a_forge_wiki_whose_token_cannot_push_fails(tmp_path, monkeypatch):
 
 
 @needs_git
-def test_a_forge_wiki_without_a_token_pushes_with_your_own_credentials(tmp_path, monkeypatch):
-    # Anonymous, the forge answers (False, False) for any public repository.
+@pytest.mark.parametrize("rights", [(False, False), (False, True)])
+def test_a_forge_wiki_without_a_token_pushes_with_your_own_credentials(tmp_path, monkeypatch,
+                                                                       rights):
+    # Anonymous, the forge answers (False, False) for an existing branch of a public repository,
+    # and a 404, (False, True), for a missing one or any of a repository it does not show.
     wiki = _ForgeWiki(tmp_path, monkeypatch, token=False)
-    wiki.forge.rights = (False, False)
+    wiki.forge.rights = rights
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
         "ok", "sink 'wiki'", "no token: pushes go with your own git credentials (not checked)")
     assert wiki.built == [(WEB_URL, None)]
@@ -394,30 +410,51 @@ def test_a_forge_wiki_without_origin_fails(tmp_path, monkeypatch):
                                  f"wiki repo {wiki.repo} has no remote 'origin' (forge needs one)")
 
 
+API = "https://forge.invalid/api/v1/repos/o/wiki"
+
+
+def _not_found(calls):
+    """A forge transport that notes each URL and answers 404 to all."""
+    def transport(method, url, body):
+        calls.append(url)
+        return 404, {"message": "Not Found"}
+    return transport
+
+
 @needs_git
 def test_a_forge_wiki_whose_repository_the_token_cannot_see_fails(tmp_path, monkeypatch):
     """Forgejo answers 404 for the branch of a repository the token cannot see, too: that is no
     missing branch the token could push to."""
     wiki = _ForgeWiki(tmp_path, monkeypatch)
     calls = []
-
-    def transport(method, url, body):
-        calls.append(url)
-        return 404, {"message": "Not Found"}
-
-    monkeypatch.setitem(FORGES, "forgejo",
-                        lambda web_url, token: ForgejoForge(web_url, token, transport=transport))
+    monkeypatch.setitem(FORGES, "forgejo", lambda web_url, token: ForgejoForge(
+        web_url, token, transport=_not_found(calls)))
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
         "fail", "sink 'wiki'", "the forge shows no repository o/wiki to this token (HTTP 404: it "
-                               "does not exist, or the token has no access)")
-    assert calls == ["https://forge.invalid/api/v1/repos/o/wiki/branches/main",
-                     "https://forge.invalid/api/v1/repos/o/wiki"]
+                               "does not exist, or the token has no access) (check the token in "
+                               "token_env SPINE_TEST_TOKEN)")
+    assert calls == [f"{API}/branches/main", API]
+
+
+@needs_git
+def test_a_forge_wiki_without_a_token_whose_repository_the_forge_does_not_show_is_ok(
+        tmp_path, monkeypatch):
+    """Without a token git clones and pushes with your own credentials: a private repository
+    the API does not show to an anonymous user is no failure."""
+    wiki = _ForgeWiki(tmp_path, monkeypatch, token=False)
+    calls = []
+    monkeypatch.setitem(FORGES, "forgejo", lambda web_url, token: ForgejoForge(
+        web_url, token, transport=_not_found(calls)))
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
+        "ok", "sink 'wiki'", "no token: pushes go with your own git credentials (not checked)")
+    assert calls == [f"{API}/branches/main"]
 
 
 class _ForgeAhead:
     """A wiki [[sink]] with a forge whose repo is not there yet (spine wiki init clones it):
     FORGES["forgejo"] builds `forge` (a FakeForge), or a ForgejoForge with `transport` when one
-    is given; the token is in SPINE_TEST_TOKEN. `missing` is what the check says first."""
+    is given; the token is in SPINE_TEST_TOKEN. `missing` is what the check says first while
+    cloning is the next step."""
 
     def __init__(self, tmp_path, monkeypatch, keys="", token=True, transport=None):
         from tests.wiki_helpers import FakeForge
@@ -439,16 +476,16 @@ class _ForgeAhead:
         self.missing = f"wiki repo {self.repo} does not exist (run spine wiki init)"
 
 
-@pytest.mark.parametrize("empty, names, calls, state", [
-    (True, [], [("repository",)], "o/wiki empty"),
-    (False, ["dev", "main"], [("repository",), ("branches",)], "o/wiki has branch 'main'"),
+@pytest.mark.parametrize("empty, calls, state", [
+    (True, [("repository",)], "o/wiki empty"),
+    (False, [("repository",), ("has_branch", "main")], "o/wiki has branch 'main'"),
 ])
 def test_a_forge_wiki_without_repo_asks_the_forge_and_still_fails(tmp_path, monkeypatch, empty,
-                                                                  names, calls, state):
-    """Before spine wiki init the forge is asked what the clone and the first push need; the
-    check fails all the same, as spine run would without the repo."""
+                                                                  calls, state):
+    """Before spine wiki init the forge is asked what the clone and the first push need; with
+    all in place the check fails all the same, as spine run would without the repo."""
     wiki = _ForgeAhead(tmp_path, monkeypatch)
-    wiki.forge.repo, wiki.forge.branch_names = (empty, True), names
+    wiki.forge.repo = (empty, True)
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
         "fail", "sink 'wiki'",
         f"{wiki.missing}; the forge is ready: {state}, the token can push")
@@ -457,75 +494,112 @@ def test_a_forge_wiki_without_repo_asks_the_forge_and_still_fails(tmp_path, monk
     assert not wiki.repo.exists()
 
 
-def test_a_forge_wiki_without_repo_whose_repository_has_another_branch_fails(tmp_path,
-                                                                            monkeypatch):
-    wiki = _ForgeAhead(tmp_path, monkeypatch, 'branch = "testinstall"\n')
-    wiki.forge.branch_names = ["team", "main"]
-    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
-        "fail", "sink 'wiki'",
-        f"{wiki.missing}; the repository has commits but no branch 'testinstall' (its branches: "
-        f"main, team); set branch to one of them, create 'testinstall' in the forge, or use an "
-        f"empty repository")
-
-
-def test_a_forge_wiki_without_repo_whose_token_cannot_push_fails(tmp_path, monkeypatch):
-    wiki = _ForgeAhead(tmp_path, monkeypatch)
-    wiki.forge.repo = (False, False)
-    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
-        "fail", "sink 'wiki'",
-        f"{wiki.missing}; the token cannot push to o/wiki: it needs write access to this "
-        f"repository (check the token in token_env SPINE_TEST_TOKEN)")
-    assert wiki.forge.calls == [("repository",)]
-
-
-@pytest.mark.parametrize("keys, token, tail", [
-    ('mode = "pr_only"\n', True, "changes go as pull requests (mode pr_only)"),
-    ("", False, "no token: pushes go with your own git credentials (not checked)"),
+@pytest.mark.parametrize("keys, token, repo, tail", [
+    ('mode = "pr_only"\n', True, (False, True),
+     "the token can push, changes go as pull requests (mode pr_only)"),
+    ("", False, (False, False),
+     "no token: pushes go with your own git credentials (not checked)"),
 ])
-def test_a_forge_wiki_without_repo_needs_no_push_right_without_direct_pushes(
-        tmp_path, monkeypatch, keys, token, tail):
-    """In mode pr_only no push goes to the branch; without a token git pushes with your own
-    credentials, which the forge's API does not see. The repository and its branch count."""
+def test_a_forge_wiki_without_repo_in_mode_pr_only_or_without_a_token(tmp_path, monkeypatch,
+                                                                      keys, token, repo, tail):
+    """Without a token git pushes with your own credentials, which the forge's API does not see:
+    the right to push is not asked. The repository and its branch count all the same."""
     wiki = _ForgeAhead(tmp_path, monkeypatch, keys, token=token)
-    wiki.forge.repo = (False, False)
+    wiki.forge.repo = repo
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
         "fail", "sink 'wiki'", f"{wiki.missing}; the forge is ready: o/wiki has branch 'main', "
                                f"{tail}")
     wiki.forge.branch_names = ["dev"]
-    detail = _one(_sinks(tmp_path, wiki.text, "wiki")).detail
-    assert detail.startswith(f"{wiki.missing}; the repository has commits but no branch 'main' "
-                             f"(its branches: dev)")
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")).detail.startswith(
+        "the repository has commits but no branch 'main' (its branches: dev)")
 
 
-@pytest.mark.parametrize("token, token_key, expected", [
-    (TOKEN, 'token_env = "SPINE_TEST_TOKEN"\n',
-     "the forge shows no repository o/wiki to this token (HTTP 404: it does not exist, or the "
-     "token has no access) (check the token in token_env SPINE_TEST_TOKEN)"),
-    (TOKEN, "token_file = \"{token_file}\"\n",
-     "the forge shows no repository o/wiki to this token (HTTP 404: it does not exist, or the "
-     "token has no access) (check the token in token_file {token_file})"),
-    (None, "",
-     "the forge shows no repository o/wiki without a token (HTTP 404: it does not exist, or it "
-     "is not public; set token_env or token_file)"),
-])
-def test_a_forge_wiki_without_repo_whose_repository_the_forge_does_not_show_fails(
-        tmp_path, monkeypatch, token, token_key, expected):
-    token_file = tmp_path / "token"
-    token_file.write_text(TOKEN)
+def test_a_forge_wiki_without_repo_whose_repository_has_another_branch_fails(tmp_path,
+                                                                            monkeypatch):
+    """spine wiki init would fail: the problem alone, without "(run spine wiki init)"."""
+    wiki = _ForgeAhead(tmp_path, monkeypatch, 'branch = "testinstall"\n')
+    wiki.forge.branch_names = ["team", "main"]
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
+        "fail", "sink 'wiki'",
+        "the repository has commits but no branch 'testinstall' (its branches: main, team); set "
+        "branch to one of them, create 'testinstall' in the forge, or use an empty repository")
+    assert wiki.forge.calls == [("repository",), ("has_branch", "testinstall"), ("branches",)]
+
+
+def test_a_forge_wiki_without_repo_asks_for_its_branch_by_name(tmp_path, monkeypatch):
+    """A branch beyond the first page of the forge's listing is still found: the listing only
+    names the branches when the one asked for is missing."""
+    names = [f"b{i:02}" for i in range(50)]
+    answers = {API: (200, {"empty": False, "permissions": {"push": True}}),
+               f"{API}/branches/zz": (200, {"name": "zz", "protected": False,
+                                            "user_can_push": True}),
+               f"{API}/branches/main": (404, {"message": "branch does not exist"}),
+               f"{API}/branches?limit=50": (200, [{"name": name} for name in names])}
     calls = []
 
     def transport(method, url, body):
-        calls.append((method, url))
-        return 404, {"message": f"Not Found {TOKEN}"}
+        calls.append(url)
+        return answers[url]
 
+    wiki = _ForgeAhead(tmp_path, monkeypatch, 'branch = "zz"\n', transport=transport)
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
+        "fail", "sink 'wiki'", f"{wiki.missing}; the forge is ready: o/wiki has branch 'zz', "
+                               f"the token can push")
+    assert calls == [API, f"{API}/branches/zz"]
+    calls.clear()
+    wiki = _ForgeAhead(tmp_path, monkeypatch, transport=transport)
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")).detail == (
+        f"the repository has commits but no branch 'main' (its branches: "
+        f"{', '.join(names[:10])}, …); set branch to one of them, create 'main' in the forge, or "
+        f"use an empty repository")
+    assert calls == [API, f"{API}/branches/main", f"{API}/branches?limit=50"]
+
+
+@pytest.mark.parametrize("keys", ["", 'mode = "pr_only"\n'])
+def test_a_forge_wiki_without_repo_whose_token_cannot_push_fails(tmp_path, monkeypatch, keys):
+    """Also in mode pr_only: spine pushes its branch spine/<name> into the repository."""
+    wiki = _ForgeAhead(tmp_path, monkeypatch, keys)
+    wiki.forge.repo = (False, False)
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
+        "fail", "sink 'wiki'",
+        "the token cannot push to o/wiki: it needs write access to this repository (check the "
+        "token in token_env SPINE_TEST_TOKEN)")
+    assert wiki.forge.calls == [("repository",)]
+
+
+@pytest.mark.parametrize("token_key, source", [
+    ('token_env = "SPINE_TEST_TOKEN"\n', "token_env SPINE_TEST_TOKEN"),
+    ('token_file = "{token_file}"\n', "token_file {token_file}"),
+])
+def test_a_forge_wiki_without_repo_whose_repository_the_token_cannot_see_fails(
+        tmp_path, monkeypatch, token_key, source):
+    token_file = tmp_path / "token"
+    token_file.write_text(TOKEN)
+    calls = []
     wiki = _ForgeAhead(tmp_path, monkeypatch, token_key.format(token_file=token_file),
-                       token=False, transport=transport)
+                       token=False, transport=_not_found(calls))
     result = _one(_sinks(tmp_path, wiki.text, "wiki"))
     assert result == CheckResult(
-        "fail", "sink 'wiki'", f"{wiki.missing}; {expected.format(token_file=token_file)}")
-    assert calls == [("GET", "https://forge.invalid/api/v1/repos/o/wiki")]
-    assert wiki.built == [(WEB_URL, token)]
+        "fail", "sink 'wiki'",
+        f"the forge shows no repository o/wiki to this token (HTTP 404: it does not exist, or the "
+        f"token has no access) (check the token in {source.format(token_file=token_file)})")
+    assert calls == [API]
+    assert wiki.built == [(WEB_URL, TOKEN)]
     assert TOKEN not in result.detail
+
+
+def test_a_forge_wiki_without_repo_or_token_whose_repository_the_forge_does_not_show(
+        tmp_path, monkeypatch):
+    """Without a token git clones with your own credentials: a repository the API does not show
+    to an anonymous user may still be yours. Cloning stays the next step."""
+    calls = []
+    wiki = _ForgeAhead(tmp_path, monkeypatch, token=False, transport=_not_found(calls))
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
+        "fail", "sink 'wiki'",
+        f"{wiki.missing}; the forge was not checked: it shows no repository o/wiki without a "
+        f"token (git uses your own credentials)")
+    assert calls == [API]
+    assert wiki.built == [(WEB_URL, None)]
 
 
 @pytest.mark.parametrize("status, expected", [
@@ -536,20 +610,20 @@ def test_a_forge_wiki_without_repo_whose_repository_the_forge_does_not_show_fail
 def test_a_forge_wiki_without_repo_whose_forge_fails_says_why(tmp_path, monkeypatch, status,
                                                              expected):
     """A refused token gets the hint at its source, as a publish gives it; any other failure is
-    the forge's error as it is."""
+    the forge's error as it is. Either alone: the clone would fail as well."""
     def transport(method, url, body):
         return status, {"message": "token is required"}
 
     wiki = _ForgeAhead(tmp_path, monkeypatch, transport=transport)
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
-        "fail", "sink 'wiki'", f"{wiki.missing}; {expected}")
+        "fail", "sink 'wiki'", expected)
 
 
 def test_a_forge_wiki_without_repo_whose_token_cannot_be_read_fails(tmp_path, monkeypatch):
     wiki = _ForgeAhead(tmp_path, monkeypatch)
     monkeypatch.delenv("SPINE_TEST_TOKEN")
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
-        "fail", "sink 'wiki'", f"{wiki.missing}; token_env SPINE_TEST_TOKEN is not set")
+        "fail", "sink 'wiki'", "token_env SPINE_TEST_TOKEN is not set")
     assert wiki.built == []
 
 

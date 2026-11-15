@@ -65,13 +65,20 @@ class Forge(Protocol):
         forge does not show is a RepositoryNotFound."""
         ...
 
+    def has_branch(self, branch: str) -> bool:
+        """Whether the repository has `branch`, asked for by name. Ask repository first where
+        the forge answers "not found" also for a repository the token cannot see."""
+        ...
+
     def branches(self) -> list[str]:
         """The names of the repository's branches (one page of the forge's listing)."""
         ...
 
     def branch_rights(self, branch: str) -> tuple[bool, bool]:
-        """(protected, user_can_push) of `branch` for the token's user; a missing branch in a
-        repository the forge shows (repository) is (False, True)."""
+        """(protected, user_can_push) of `branch` for the token's user; a missing branch is
+        (False, True), with a token only in a repository the forge shows (repository; else its
+        RepositoryNotFound). Without a token the answer is an anonymous user's, which git's own
+        credentials may outdo."""
         ...
 
     def find_pull(self, head: str, base: str) -> str | None:
@@ -186,9 +193,19 @@ class ForgejoForge:
                              f"'permissions.push'")
         return found
 
+    def has_branch(self, branch: str) -> bool:
+        """GET /branches/<branch>: True for 2xx, False for 404 (which Forgejo answers for any
+        branch of a repository the token cannot see, too); any other status is a ForgeError."""
+        url = self._branch_url(branch)
+        status, data = self._transport("GET", url, None)
+        if status == 404:
+            return False
+        self._check("GET", url, status, data)
+        return True
+
     def branches(self) -> list[str]:
         """Reads one page: at most 50 branches (Forgejo's default maximum per page), in the
-        forge's order. With more, the others go unseen."""
+        forge's order. With more, the others go unseen: has_branch asks for one by name."""
         url = f"{self._api}/branches?limit=50"
         status, data = self._transport("GET", url, None)
         self._check("GET", url, status, data)
@@ -199,13 +216,15 @@ class ForgejoForge:
         return names
 
     def branch_rights(self, branch: str) -> tuple[bool, bool]:
-        # "/" stays as is: Forgejo takes a branch name with slashes in this path.
-        url = f"{self._api}/branches/{urllib.parse.quote(branch)}"
+        url = self._branch_url(branch)
         status, data = self._transport("GET", url, None)
         if status == 404:
-            # Forgejo answers 404 as well when the token may not see the repository: only in a
-            # repository it shows (else RepositoryNotFound) is the branch missing.
-            self.repository()
+            # Forgejo answers 404 as well when the token may not see the repository: with a
+            # token the branch is missing only in a repository the forge shows (else
+            # RepositoryNotFound). Anonymous, a 404 cannot tell, and git pushes with the user's
+            # own credentials.
+            if self._token:
+                self.repository()
             return False, True    # no such branch (yet): nothing protects it
         self._check("GET", url, status, data)
         fields = data if isinstance(data, dict) else {}
@@ -239,6 +258,11 @@ class ForgejoForge:
         return self._html_url("POST", url, data)
 
     # -- helpers -------------------------------------------------------------------------------
+
+    def _branch_url(self, branch: str) -> str:
+        """The API URL of `branch`; "/" stays as is: Forgejo takes a branch name with slashes in
+        this path."""
+        return f"{self._api}/branches/{urllib.parse.quote(branch)}"
 
     def _check(self, method: str, url: str, status: int, data: object) -> None:
         """ForgeError for a status outside 2xx, with the start of the answer on one line."""

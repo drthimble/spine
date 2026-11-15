@@ -90,10 +90,11 @@ def page_reply(topic: str, *refs: str, overview: str = "") -> str:
 
 class FakeForge:
     """The forge's API for the repository o/wiki: the same rights on every branch, the
-    repository's (empty, can_push) in `repo` and its branches in `branch_names`, and pull
-    requests kept in `open` ((head, base) -> web URL): find_pull gives the open one, open_pull
-    opens the next. `calls` notes each API call, `opened` each opened pull request with its
-    title and body. `fail` maps a method's name to the ForgeError it raises."""
+    repository's (empty, can_push) in `repo` and its branches in `branch_names` (has_branch
+    looks there), and pull requests kept in `open` ((head, base) -> web URL): find_pull gives
+    the open one, open_pull opens the next. `calls` notes each API call, `opened` each opened
+    pull request with its title and body. `fail` maps a method's name to the ForgeError it
+    raises."""
 
     full_name = "o/wiki"
 
@@ -119,6 +120,10 @@ class FakeForge:
     def repository(self):
         self._call("repository")
         return self.repo
+
+    def has_branch(self, branch):
+        self._call("has_branch", branch)
+        return branch in self.branch_names
 
     def branches(self):
         self._call("branches")
