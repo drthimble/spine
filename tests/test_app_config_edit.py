@@ -186,3 +186,61 @@ def test_append_table_refuses_a_key_that_is_no_array_of_tables(before):
     with pytest.raises(ConfigRejected, match=r"knowledge must be an array of tables"):
         config_edit.append_table(doc, "knowledge", {"path": "p", "format": "claude-chat"})
     assert tomlkit.dumps(doc) == before
+
+
+def test_write_secret_replaces_the_file_instead_of_truncating_it(inst):
+    # A reader that has the old file open (or a hard link to it) keeps the old content whole:
+    # the new value goes into a new file put in place by os.replace, never truncated in place.
+    write_secret(inst, "x.key", "old")
+    if sys.platform == "win32":
+        pytest.skip("hard links of a file that is replaced")
+    os.link(inst.secrets_dir / "x.key", inst.home / "old-link")
+    write_secret(inst, "x.key", "new")
+    assert (inst.secrets_dir / "x.key").read_text(encoding="utf-8") == "new\n"
+    assert (inst.home / "old-link").read_text(encoding="utf-8") == "old\n"
+    assert stat.S_IMODE((inst.secrets_dir / "x.key").stat().st_mode) == 0o600
+    assert [p.name for p in inst.secrets_dir.iterdir()] == ["x.key"]   # no temporary file left
+
+
+def _record_sync(monkeypatch) -> list:
+    """The os.fsync and os.replace calls of config_edit, in order."""
+    calls = []
+    real_fsync, real_replace = os.fsync, os.replace
+
+    def fsync(fd):
+        calls.append("fsync")
+        real_fsync(fd)
+
+    def replace(src, dst):
+        calls.append("replace")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(config_edit.os, "fsync", fsync)
+    monkeypatch.setattr(config_edit.os, "replace", replace)
+    return calls
+
+
+def test_every_write_is_synced_before_it_replaces(inst, tmp_path, monkeypatch):
+    calls = _record_sync(monkeypatch)
+    edit_config(inst.config_path, _set_port(8123))
+    assert calls == ["fsync", "replace"]
+    calls.clear()
+    write_text_file(tmp_path / "areas.txt", "ai\n")
+    assert calls == ["fsync", "replace"]
+    calls.clear()
+    write_secret(inst, "x.key", "v")
+    assert calls == ["fsync", "replace"]
+
+
+def test_write_text_file_gives_a_new_file_the_mode_of_the_umask(tmp_path):
+    if sys.platform == "win32":
+        pytest.skip("POSIX modes")
+    mask = os.umask(0o027)
+    try:
+        write_text_file(tmp_path / "areas.txt", "ai\n")
+    finally:
+        os.umask(mask)
+    assert stat.S_IMODE((tmp_path / "areas.txt").stat().st_mode) == 0o640
+    (tmp_path / "areas.txt").chmod(0o600)                   # a file that was there keeps its mode
+    write_text_file(tmp_path / "areas.txt", "homelab\n")
+    assert stat.S_IMODE((tmp_path / "areas.txt").stat().st_mode) == 0o600

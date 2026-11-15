@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import os
 import re
+import secrets
 import shutil
-import sys
 import tempfile
 import threading
 from collections.abc import Callable
@@ -107,34 +107,37 @@ def append_table(doc: tomlkit.TOMLDocument, key: str, values: dict) -> None:
 
 
 def write_secret(instance: Instance, name: str, value: str) -> str:
-    """Write the secret `value` into secrets/`name` of `instance` (replacing the file's content;
-    mode 0o600 on POSIX, also for a file that was there) and return "secrets/<name>", the
-    relative path for spine.toml. A `value` that is empty or only whitespace, or a `name` that is
-    no plain file name, is a ValueError, which never holds the value."""
+    """Write the secret `value` into secrets/`name` of `instance` and return "secrets/<name>", the
+    relative path for spine.toml. The value goes into a new private file (mkstemp: mode 0o600 on
+    POSIX) put in place with os.replace, never into the old file truncated: a reader sees the
+    old secret or the new one, and a secret placed by hand with a wider mode is replaced by a
+    0o600 file. A `value` that is empty or only whitespace, or a `name` that is no plain file
+    name, is a ValueError, which never holds the value."""
     if not _SECRET_NAME.fullmatch(name):
         raise ValueError(f"not a file name for a secret: {name!r}")
     if not value.strip():
         raise ValueError("the secret is empty")
     instance.secrets_dir.mkdir(mode=0o700, exist_ok=True)
-    path = instance.secrets_dir / name
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
-        if sys.platform != "win32":
-            os.chmod(fh.fileno(), 0o600)    # O_CREAT's mode does not change a file that was there
-        fh.write(value + "\n")
+    fd, tmp = tempfile.mkstemp(dir=instance.secrets_dir, prefix=f".{name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+            _synced(fh, value + "\n")
+        os.replace(tmp, instance.secrets_dir / name)
+    finally:
+        Path(tmp).unlink(missing_ok=True)   # gone after os.replace; left by an error
     return f"secrets/{name}"
 
 
 def write_text_file(path: Path, text: str) -> None:
     """Write `text` (UTF-8, line ends as given) to `path` atomically: into a temporary file in the
     same folder, put in place with os.replace, so a reader sees the old file or the new one,
-    never a part. A file that was there keeps its mode."""
+    never a part. A file that was there keeps its mode; a new one gets the mode the umask
+    gives."""
     path = Path(path)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    os.close(fd)
-    tmp_path = Path(tmp)
+    fd, tmp_path = new_hidden_file(path.parent, path.name, ".tmp")
     try:
-        _write(tmp_path, text)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+            _synced(fh, text)
         if path.exists():
             shutil.copymode(path, tmp_path)
         os.replace(tmp_path, path)
@@ -142,6 +145,29 @@ def write_text_file(path: Path, text: str) -> None:
         tmp_path.unlink(missing_ok=True)
 
 
+def new_hidden_file(folder: Path, name: str, suffix: str) -> tuple[int, Path]:
+    """A new file `.<name>.<random><suffix>` in `folder`, created exclusively (O_EXCL: never a
+    file or a link that is there) with the mode the umask gives, unlike mkstemp's 0o600:
+    (its descriptor, open for writing in binary; its path). Hidden, and with a `suffix` no
+    source's pattern ends in, no run ever reads it as a part."""
+    flags = (os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+             | getattr(os, "O_NOINHERIT", 0))
+    while True:
+        path = Path(folder) / f".{name}.{secrets.token_hex(6)}{suffix}"
+        try:
+            return os.open(path, flags, 0o666), path
+        except FileExistsError:
+            continue
+
+
 def _write(path: Path, text: str) -> None:
     with open(path, "w", encoding="utf-8", newline="") as fh:
-        fh.write(text)
+        _synced(fh, text)
+
+
+def _synced(fh, text: str) -> None:
+    """Write `text` to the open file `fh` and flush it to the disk (fsync) before the caller puts
+    the file in place with os.replace: after a crash the new name never holds an empty file."""
+    fh.write(text)
+    fh.flush()
+    os.fsync(fh.fileno())
