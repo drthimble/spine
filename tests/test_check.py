@@ -437,6 +437,30 @@ def test_a_forge_wiki_whose_repository_the_token_cannot_see_fails(tmp_path, monk
 
 
 @needs_git
+@pytest.mark.parametrize("push, expected", [
+    (True, CheckResult("ok", "sink 'wiki'", "can push to main")),
+    (False, CheckResult("fail", "sink 'wiki'", "the token cannot push to main")),
+])
+def test_a_forge_wiki_whose_branch_is_not_there_yet_asks_the_push_right(tmp_path, monkeypatch,
+                                                                        push, expected):
+    """spine wiki init of an empty repository pushes nothing: until the first run the branch is
+    missing (404). Whether the token may push to it is then its right on the repository."""
+    wiki = _ForgeWiki(tmp_path, monkeypatch)
+    answers = {f"{API}/branches/main": (404, {"message": "branch does not exist"}),
+               API: (200, {"empty": True, "permissions": {"push": push, "pull": True}})}
+    calls = []
+
+    def transport(method, url, body):
+        calls.append(url)
+        return answers[url]
+
+    monkeypatch.setitem(FORGES, "forgejo",
+                        lambda web_url, token: ForgejoForge(web_url, token, transport=transport))
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == expected
+    assert calls == [f"{API}/branches/main", API]
+
+
+@needs_git
 def test_a_forge_wiki_without_a_token_whose_repository_the_forge_does_not_show_is_ok(
         tmp_path, monkeypatch):
     """Without a token git clones and pushes with your own credentials: a private repository

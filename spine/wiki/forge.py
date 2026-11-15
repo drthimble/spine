@@ -75,10 +75,11 @@ class Forge(Protocol):
         ...
 
     def branch_rights(self, branch: str) -> tuple[bool, bool]:
-        """(protected, user_can_push) of `branch` for the token's user; a missing branch is
-        (False, True), with a token only in a repository the forge shows (repository; else its
-        RepositoryNotFound). Without a token the answer is an anonymous user's, which git's own
-        credentials may outdo."""
+        """(protected, user_can_push) of `branch` for the token's user. A missing branch is not
+        protected; with a token it is asked of the repository (repository: its RepositoryNotFound
+        when the forge does not show it, else the user's right to push to it), without one it is
+        (False, True): the answer is an anonymous user's, which git's own credentials may
+        outdo."""
         ...
 
     def find_pull(self, head: str, base: str) -> str | None:
@@ -219,13 +220,14 @@ class ForgejoForge:
         url = self._branch_url(branch)
         status, data = self._transport("GET", url, None)
         if status == 404:
-            # Forgejo answers 404 as well when the token may not see the repository: with a
-            # token the branch is missing only in a repository the forge shows (else
-            # RepositoryNotFound). Anonymous, a 404 cannot tell, and git pushes with the user's
-            # own credentials.
+            # No such branch (yet): nothing protects it. Forgejo answers 404 as well when the
+            # token may not see the repository: with a token the branch is missing only in a
+            # repository the forge shows (else RepositoryNotFound), and the user may push to it
+            # as far as to the repository (an empty one stays so until the first push).
+            # Anonymous, a 404 cannot tell, and git pushes with the user's own credentials.
             if self._token:
-                self.repository()
-            return False, True    # no such branch (yet): nothing protects it
+                return False, self.repository()[1]
+            return False, True
         self._check("GET", url, status, data)
         fields = data if isinstance(data, dict) else {}
         rights = (fields.get("protected"), fields.get("user_can_push"))

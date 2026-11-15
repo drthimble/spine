@@ -400,12 +400,14 @@ class Forge(Protocol):
   branch by name (`spine check` asks `repository` first); `branches` lists the branch names to
   name them in a message (one page of the forge's listing is enough). `spine check` asks them
   while the wiki's repo is not cloned yet, and `repository` in `mode = "pr_only"`.
-- `branch_rights` of a branch that does not exist is `(False, True)`: nothing protects it. Where
-  the forge answers "not found" also for a branch of a repository the token cannot see
-  (Forgejo does), ask `repository` then when there is a token, so that this is a
-  `RepositoryNotFound`, not a branch anyone may push to. Without a token the answer is an
-  anonymous user's, and git pushes with the user's own credentials: keep `(False, True)`. The
-  `Publisher` falls back to a pull request only for `(True, False)`, after a refused push.
+- `branch_rights` of a branch that does not exist is not protected. With a token, ask
+  `repository` then: where the forge answers "not found" also for a branch of a repository the
+  token cannot see (Forgejo does), that is a `RepositoryNotFound`, not a branch anyone may push
+  to; else the token's user may push to the missing branch as far as to the repository
+  (`(False, user_can_push)`; an empty repository has no branch until its first push). Without
+  a token the answer is an anonymous user's, and git pushes with the user's own credentials:
+  `(False, True)`. The `Publisher` falls back to a pull request only for `(True, False)`,
+  after a refused push.
 - `find_pull` returns the open pull request from `head` into `base`, or `None`; the `Publisher`
   then calls `open_pull`, so a match it misses means a second pull request.
 - **Raise `ForgeError` on every failure** — a status outside 2xx, a network failure, an answer

@@ -100,12 +100,17 @@ _REPO = {"empty": False, "permissions": {"admin": False, "push": True, "pull": T
 
 def test_branch_rights_of_a_missing_branch():
     """The forge answers 404 for a branch that does not exist, and also for one in a repository
-    the token cannot see: only once the repository is there is it a missing branch."""
+    the token cannot see: only once the repository is there is it a missing branch, which the
+    token's user may push to as far as it may push to the repository."""
+    read_only = {**_REPO, "empty": True,
+                 "permissions": {"admin": False, "push": False, "pull": True}}
     forge, transport = _forge((404, {"message": "branch does not exist [name: dev]"}),
-                              (200, _REPO), (404, None), (200, {**_REPO, "empty": True}))
+                              (200, _REPO), (404, None), (200, {**_REPO, "empty": True}),
+                              (404, None), (200, read_only))
     assert forge.branch_rights("dev") == (False, True)
     assert forge.branch_rights("dev") == (False, True)
-    assert transport.calls == [("GET", f"{API}/branches/dev", None), ("GET", API, None)] * 2
+    assert forge.branch_rights("dev") == (False, False)
+    assert transport.calls == [("GET", f"{API}/branches/dev", None), ("GET", API, None)] * 3
     # Any other error status is an error, not a missing branch.
     forge, transport = _forge((403, {"message": "forbidden"}))
     with pytest.raises(ForgeError, match="HTTP 403"):
