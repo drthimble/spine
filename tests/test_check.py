@@ -6,14 +6,16 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sqlite3
 import urllib.error
+import urllib.request
 from contextlib import closing
 
 import pytest
 
 from spine import wiring
-from spine.check import CheckResult, run_checks
+from spine.check import CheckResult, iter_checks, run_checks
 from spine.config import load_config
 from spine.ingest import ingest_path
 from spine.log import EventLog
@@ -123,6 +125,21 @@ def test_a_source_file_is_one_file(tmp_path):
     cfg = _config(tmp_path, f'[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n')
     result = _one(run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"})))
     assert result == CheckResult("ok", f"source perplexity {BASE}", "1 file")
+
+
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0,
+                    reason="needs POSIX file modes and a user other than root")
+def test_an_unreadable_source_file_fails(tmp_path):
+    source = tmp_path / "chat.md"
+    source.write_text("x", encoding="utf-8")
+    source.chmod(0)
+    try:
+        cfg = _config(tmp_path, f'[[knowledge]]\npath = "{source}"\nformat = "perplexity"\n')
+        result = _one(run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"})))
+    finally:
+        source.chmod(0o600)
+    assert result == CheckResult("fail", f"source perplexity {source}",
+                                 "cannot be read (Permission denied)")
 
 
 def test_a_missing_source_fails(tmp_path, monkeypatch):
@@ -281,7 +298,7 @@ class _ForgeWiki:
     """A wiki [[sink]] with a forge: the repo has the bare repository o/wiki.git as its origin,
     FORGES["forgejo"] builds `forge` (a FakeForge), the token is in SPINE_TEST_TOKEN."""
 
-    def __init__(self, tmp_path, monkeypatch, keys=""):
+    def __init__(self, tmp_path, monkeypatch, keys="", token=True):
         from tests.wiki_helpers import FakeForge, git, init_repo
         self.repo = init_repo(tmp_path / "wiki")
         origin = tmp_path / "o" / "wiki.git"
@@ -296,18 +313,47 @@ class _ForgeWiki:
 
         monkeypatch.setitem(FORGES, "forgejo", build)
         monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
+        token_key = 'token_env = "SPINE_TEST_TOKEN"\n' if token else ""
         self.text = (f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{self.repo}"\n'
-                     f'forge = "forgejo"\nweb_url = "{WEB_URL}"\n'
-                     f'token_env = "SPINE_TEST_TOKEN"\n{keys}')
+                     f'forge = "forgejo"\nweb_url = "{WEB_URL}"\n{token_key}{keys}')
 
 
 @needs_git
-def test_a_forge_wiki_that_can_push_is_ok(tmp_path, monkeypatch):
+@pytest.mark.parametrize("protected", [False, True])
+def test_a_forge_wiki_that_can_push_is_ok(tmp_path, monkeypatch, protected):
     wiki = _ForgeWiki(tmp_path, monkeypatch)
+    wiki.forge.rights = (protected, True)
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
         "ok", "sink 'wiki'", "can push to main")
     assert wiki.forge.calls == [("branch_rights", "main")]
     assert wiki.built == [(WEB_URL, TOKEN)]                 # built once, by sink_for
+
+
+@needs_git
+def test_a_forge_wiki_in_mode_pr_only_goes_by_pull_requests(tmp_path, monkeypatch):
+    wiki = _ForgeWiki(tmp_path, monkeypatch, 'mode = "pr_only"\n')
+    wiki.forge.rights = (False, False)                     # not asked: pr_only never pushes there
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
+        "ok", "sink 'wiki'", "changes go as pull requests (mode pr_only)")
+    assert wiki.forge.calls == []
+
+
+@needs_git
+def test_a_forge_wiki_whose_token_cannot_push_fails(tmp_path, monkeypatch):
+    wiki = _ForgeWiki(tmp_path, monkeypatch)
+    wiki.forge.rights = (False, False)
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
+        "fail", "sink 'wiki'", "the token cannot push to main")
+
+
+@needs_git
+def test_a_forge_wiki_without_a_token_pushes_with_your_own_credentials(tmp_path, monkeypatch):
+    # Anonymous, the forge answers (False, False) for any public repository.
+    wiki = _ForgeWiki(tmp_path, monkeypatch, token=False)
+    wiki.forge.rights = (False, False)
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
+        "ok", "sink 'wiki'", "no token: pushes go with your own git credentials (not checked)")
+    assert wiki.built == [(WEB_URL, None)]
 
 
 @needs_git
@@ -384,6 +430,19 @@ def test_without_parts_every_part_is_checked_in_order(tmp_path, monkeypatch):
     assert subjects == ["db", f"source perplexity {FIX}", "[enrich]", "sink 'main'", "sink 'b'"]
 
 
+def test_iter_checks_yields_each_result_before_the_next_check_runs(tmp_path, monkeypatch):
+    fake_bank(monkeypatch)
+    built = _llm(monkeypatch, "reachable")
+    cfg = _config(tmp_path, _HINDSIGHT + enrich_block(tmp_path))
+    checks = iter_checks(cfg, db=str(tmp_path / "d.db"))
+    assert next(checks).subject == "db"
+    assert built == []                                     # [enrich] not checked yet
+    assert [r.subject for r in checks] == ["sources", "[enrich]", "sink 'main'"]
+    assert len(built) == 1
+    with pytest.raises(ValueError, match="unknown check part"):
+        iter_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"nope"}))
+
+
 def test_parts_select_the_checks(tmp_path, monkeypatch):
     fake_bank(monkeypatch)
     cfg = _config(tmp_path, _HINDSIGHT + _HINDSIGHT.replace('"main"', '"b"')
@@ -404,7 +463,9 @@ def test_check_never_writes_the_ssot(tmp_path, monkeypatch):
     cfg = _config(tmp_path, text)
     db = tmp_path / "spine.db"
     _ssot(db, BASE)
-    # Out of WAL mode: a store that opens it for writing would switch it back (and change it).
+    # Out of WAL mode (journal_mode=DELETE): a store that opens it for writing would switch it
+    # back (and change it). In WAL mode SQLite's mode=ro open may create the -shm/-wal side
+    # files; the database file itself stays byte-identical either way.
     with closing(sqlite3.connect(db)) as con:
         con.execute("PRAGMA journal_mode=DELETE")
     before = db.read_bytes()

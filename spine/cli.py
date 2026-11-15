@@ -12,7 +12,7 @@ from pathlib import Path
 
 from spine import wiring
 from spine.approvals import ApprovalStore
-from spine.check import run_checks
+from spine.check import iter_checks
 from spine.config import Config, ConfigError, SinkConfig, home_wiki, load_config
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
@@ -900,17 +900,17 @@ def _cmd_stats(args) -> int:
 
 def _cmd_check(args) -> int:
     """Check the configuration and what it reaches, read-only (spine.check): one line per check,
-    `<status>  <subject>: <detail>`, then `all checks passed` or `<n> problem(s)`; rc 2 when a
-    check failed (a warn or a skip is no problem). The flags narrow it to their parts; none
-    checks everything. Writes no run record."""
+    `<status>  <subject>: <detail>`, printed (and flushed) as its check ends, then `all checks
+    passed` or `<n> problem(s)`; rc 2 when a check failed (a warn or a skip is no problem). The
+    flags narrow it to their parts; none checks everything. Writes no run record."""
     parts = {part for part, given in (("db", args.ssot), ("sources", args.sources),
                                       ("enrich", args.enrich)) if given}
     parts |= {f"sink:{name}" for name in args.sink or ()}
-    results = run_checks(args._config or Config(), db=_resolve_db(args),
-                         parts=frozenset(parts) or None)
-    for result in results:
-        print(f"{result.status:<4}  {result.subject}: {result.detail}")
-    failed = sum(result.status == "fail" for result in results)
+    failed = 0
+    for result in iter_checks(args._config or Config(), db=_resolve_db(args),
+                              parts=frozenset(parts) or None):
+        print(f"{result.status:<4}  {result.subject}: {result.detail}", flush=True)
+        failed += result.status == "fail"
     print(f"{failed} problem(s)" if failed else "all checks passed")
     return 2 if failed else 0
 

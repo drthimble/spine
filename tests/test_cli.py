@@ -2152,6 +2152,26 @@ def test_check_prints_a_line_per_check_and_ends_with_rc_2_on_a_failure(tmp_path,
     assert not db.parent.exists()
 
 
+def test_check_prints_each_line_as_its_check_ends(tmp_path, monkeypatch, capsys):
+    # The app shows the output live: a probe may take PROBE_TIMEOUT.
+    from spine import wiring
+    from tests.cli_helpers import enrich_block
+
+    class Client:
+        def probe(self):
+            seen.append(capsys.readouterr().out)
+            return "reachable"
+
+    seen = []
+    monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: Client())
+    cfg = toml(tmp_path, enrich_block(tmp_path))
+    assert main(["check", "--config", str(cfg), "--db", str(tmp_path / "d.db")]) == 0
+    assert seen == ["ok    db: not created yet; the first run creates it\n"
+                    "skip  sources: no [[knowledge]] in spine.toml\n"]
+    assert capsys.readouterr().out.splitlines() == [
+        "ok    [enrich]: reachable", "skip  sinks: no [[sink]] in spine.toml", "all checks passed"]
+
+
 def test_check_passes_with_warnings_and_skips(tmp_path, monkeypatch, capsys):
     from tests.cli_helpers import fake_bank
     fake_bank(monkeypatch)

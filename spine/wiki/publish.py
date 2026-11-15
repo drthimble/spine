@@ -62,6 +62,16 @@ class Publisher:
         """The forge branch it pulls and publishes."""
         return self._branch
 
+    @property
+    def mode(self) -> str:
+        """How it publishes: "direct_write" or "pr_only"."""
+        return self._mode
+
+    @property
+    def has_token(self) -> bool:
+        """Whether it has a token; without one git pushes with the user's own credentials."""
+        return bool(self._token)
+
     def pull(self) -> str:
         """Bring the forge's branch in before a run: check the repo, that it has a remote origin
         and is on `branch` (an unborn HEAD is pointed at it, remote.check_branch), commit what an
