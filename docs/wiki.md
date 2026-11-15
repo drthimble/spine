@@ -646,7 +646,8 @@ before the first commit. Missing parent folders are made, and `core.autocrlf` is
 clone from the start, so no checkout rewrites line endings. The token (`token_env` or
 `token_file`) goes to git as everywhere else, in the environment only: never into the remote
 URL, `.git/config` or a message. git clones into a temp folder `.<name>.init-<random>` beside
-`repo`, renamed once the clone is on its branch; a failure removes it and leaves nothing behind.
+`repo`, renamed once the clone is on its branch; a failure removes the temp folder (parent
+folders it made for `repo` stay).
 It needs no `[enrich]` and no `maintain_pages`, and is recorded in the run log as `wiki`
 (`{"action": "init", "sink": …, "result": "cloned" | "present"}`).
 
@@ -664,7 +665,10 @@ It needs no `[enrich]` and no `maintain_pages`, and is recorded in the run log a
   `wiki init: [[sink]] 'wiki' has no forge; set up a wiki without a forge with git init`, rc 2.
 
 A command that writes into a wiki with a forge whose `repo` does not exist says what to do:
-`sink 'wiki': wiki repo /home/you/wiki does not exist (run spine wiki init)`.
+`sink 'wiki': wiki repo /home/you/wiki does not exist (run spine wiki init)`; so does
+`spine check`, also on the line of a sink that copies from such a home wiki. A `repo` that is a
+link to nothing is not missing: `spine wiki init` refuses it, and the other commands say
+`(git init or clone it first)`.
 
 ### Pulling before every run
 

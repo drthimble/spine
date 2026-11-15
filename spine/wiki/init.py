@@ -31,8 +31,11 @@ def init_wiki(repo: Path, web_url: str, branch: str, token: str | None) -> str:
     a project with commits but without the branch is a WikiRepoError `the forge has no branch
     '<branch>'`. Only then is the temp folder renamed to `repo`; on any failure it is removed.
     A failing git command is a WikiRepoError with git's message, which never holds the token;
-    a failing file operation an OSError."""
-    repo = Path(repo)
+    a failing file operation an OSError. A relative `repo` is taken against the current folder.
+    """
+    # Absolute: git clones from inside the parent folder, where a relative temp path would land
+    # one level too deep (and be left behind).
+    repo = Path(repo).absolute()
     full_name = _repository_of(web_url)
     if os.path.lexists(repo):
         try:

@@ -406,6 +406,35 @@ def test_a_forge_wiki_whose_repo_is_missing_says_run_wiki_init(tmp_path, monkeyp
 
 
 @needs_git
+def test_a_forge_wiki_whose_repo_is_a_dangling_link_does_not_say_run_wiki_init(tmp_path,
+                                                                               monkeypatch):
+    # spine wiki init refuses a dangling link ("exists but is not a clone"): no loop between them.
+    monkeypatch.setitem(FORGES, "forgejo", lambda web_url, token: None)
+    monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
+    repo = tmp_path / "wiki"
+    repo.symlink_to(tmp_path / "gone")
+    text = (f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{repo}"\nforge = "forgejo"\n'
+            f'web_url = "{WEB_URL}"\ntoken_env = "SPINE_TEST_TOKEN"\n')
+    assert _one(_sinks(tmp_path, text, "wiki")) == CheckResult(
+        "fail", "sink 'wiki'", f"wiki repo {repo} does not exist (git init or clone it first)")
+
+
+@needs_git
+def test_a_summary_sink_whose_forge_home_wiki_is_missing_says_run_wiki_init(tmp_path,
+                                                                             monkeypatch):
+    # As the home wiki's own line says it.
+    fake_bank(monkeypatch)
+    repo = tmp_path / "wiki"
+    text = (f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{repo}"\nforge = "forgejo"\n'
+            f'web_url = "{WEB_URL}"\n'
+            + _HINDSIGHT.replace('"main"', '"team"').replace('"knowledge"', '"team"')
+            + 'content = "summary"\n')
+    assert _one(_sinks(tmp_path, text, "team")) == CheckResult(
+        "fail", "sink 'team'",
+        f"the home wiki 'wiki': wiki repo {repo} does not exist (run spine wiki init)")
+
+
+@needs_git
 def test_a_summary_sink_whose_home_wiki_is_no_repo_fails(tmp_path, monkeypatch):
     fake_bank(monkeypatch)
     (tmp_path / "wiki").mkdir()

@@ -2,6 +2,7 @@
 as the forge: the branch, an existing folder, a failure that leaves nothing behind, and the
 token, which reaches git only in its environment."""
 import base64
+from pathlib import Path
 
 import pytest
 
@@ -68,6 +69,17 @@ def test_init_clones_an_empty_project_onto_another_branch(tmp_path, forge):
     repo = tmp_path / "wiki"
     assert init_wiki(repo, WEB_URL, "wiki", None) == "cloned"
     assert git(repo, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/wiki"
+
+
+def test_init_clones_into_a_relative_repo_below_the_current_folder(tmp_path, forge, monkeypatch):
+    """A relative repo is taken against the current folder: the clone lands there, once (not in
+    <parent>/<parent>/...), and no temp folder is left."""
+    monkeypatch.chdir(tmp_path)
+    assert init_wiki(Path("home") / "wiki", WEB_URL, "main", None) == "cloned"
+    repo = tmp_path / "home" / "wiki"
+    assert git(repo, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/main"
+    assert not (tmp_path / "home" / "home").exists()
+    assert _leftovers(repo) == []
 
 
 def test_init_clones_a_project_with_commits(tmp_path, forge):
