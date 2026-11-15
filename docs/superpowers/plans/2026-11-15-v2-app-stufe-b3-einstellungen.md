@@ -38,6 +38,11 @@ Job über den `Runner` aus B2 (`spine check …`, `spine wiki init …`).
 
 ## Rulings dieses Plans
 
+- **Stand nach B1/B2:** `spine check [--ssot] [--sources] [--enrich] [--sink NAME]…` gibt je
+  Prüfung eine Zeile aus, sobald sie fertig ist; `load_config` lehnt ein `base_url` mit
+  Zugangsdaten, ohne Schema oder mit ungültigem Host ab (die Formulare zeigen diese Meldung);
+  der `Runner`, `_run.html` und die festen Fehler-Codes aus B2 werden wiederverwendet;
+  `MAX_CONTENT_LENGTH` steht noch auf 64 KB.
 - **Kaputte `spine.toml`** (kein UTF-8, kein TOML, unbrauchbares `[app]`): `read_app_settings`
   gibt die Vorgaben mit `error` zurück, die App startet, die Einstellungen zeigen die Meldung und
   den Pfad. Ein Roh-Editor der Datei kommt nicht (er zeigte von Hand eingetragene Geheimnisse);
@@ -45,6 +50,12 @@ Job über den `Runner` aus B2 (`spine check …`, `spine wiki init …`).
 - **Upload:** Die Datei muss zum Suchmuster des Formats passen (`files_glob`, etwa
   `claude-export*.json`), sonst Meldung mit dem Muster. Gleicher Name → Zusatz `-1`, `-2`, … vor
   der Endung. Höchstgröße `MAX_CONTENT_LENGTH = 512 * 1024 * 1024`.
+- **Geheimnis „gesetzt“:** Ein Geheimnis gilt als gesetzt, wenn `spine.toml` auf eine
+  vorhandene, nicht leere Datei zeigt (`…_file`) oder eine Umgebungsvariable nennt (`…_env`,
+  Handarbeit), **oder** wenn die Datei, die das Formular schreiben würde (`secrets/<name>`),
+  schon existiert und nicht leer ist. Ein leeres Feld lässt ein gesetztes Geheimnis unverändert
+  und trägt im letzten Fall `…_file = "secrets/<name>"` ein. So kann man die Datei auch von Hand
+  ablegen, ohne den Wert in den Browser zu tippen.
 - **Namen** von Sinks im Formular: `[a-z0-9][a-z0-9-]{0,39}`; sie stecken in Dateinamen unter
   `secrets/`.
 - **Eine Wiki** im Formular (die eigene, `home`); weitere Wikis bleiben Handarbeit.
@@ -156,7 +167,12 @@ def read_settings(instance: Instance) -> SettingsView: ...
   - `POST /settings/sources/<int:index>/upload` (Datei in den Ordner der Quelle, Rulings)
   - `POST /settings/check/<part>` mit `part` ∈ `sources`, `enrich`, `sink-<name>` →
     `start_command(runner, "Prüfen: …", ["check", "--sources" | "--enrich" | "--sink", name])`,
-    303 auf `/settings`; der Lauf erscheint dort im Teilstück aus B2.
+    303 auf `/settings`; der Lauf erscheint dort im Teilstück aus B2. Das Teilstück fragt
+    `GET /run?back=settings` ab; die letzte Abfrage leitet per `HX-Redirect` auf die Seite
+    zurück, von der sie kam (feste Liste: `overview` → `/`, `settings` → `/settings`; alles
+    andere → `/`), statt immer auf `/`.
+  - Fehler beim Start eines Jobs wie in B2 über feste Codes (`?error=busy` usw.), nie freier
+    Text aus der Adresse.
 - Startlogik: `GET /` → 303 auf `/settings`, wenn `read_overview(...).config_error` gesetzt ist
   oder keine Quelle eingetragen ist.
 - 403-Seite: `forbidden.html`, deutsch („Diese Anfrage nimmt die App nicht an“, mit dem Grund
