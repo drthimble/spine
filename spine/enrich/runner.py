@@ -41,13 +41,15 @@ class EnrichRunner:
     every candidate as stale. Candidates are `document_ids` in the given order, else every chat
     of the log, newest activity first; deleted chats drop out, and with `since` (YYYY-MM-DD) so
     does every chat whose last turn is before that date. `document_ids` must be chats of the
-    SSOT: the caller checks them (the CLI with `_chat_error`). `limit` caps the chats sent to
-    the LLM (a failed one counts); the stale chats after it are left for the next run."""
+    SSOT: the caller checks them (the CLI with `_chat_error`). The chats in `skip` are no
+    candidates at all (an id of no chat is no error): the app leaves out the chats that failed
+    in an earlier portion of the same update. `limit` caps the chats sent to the LLM (a failed
+    one counts); the stale chats after it are left for the next run."""
 
     def __init__(self, log: EventLog, store: EnrichStore, enricher: Enricher, *,
                  force: bool = False, document_ids: Sequence[str] = (),
                  since: str | None = None, limit: int | None = None,
-                 progress: ProgressFn | None = None):
+                 skip: Sequence[str] = (), progress: ProgressFn | None = None):
         self.log = log
         self.store = store
         self.enricher = enricher
@@ -55,6 +57,7 @@ class EnrichRunner:
         self.document_ids = tuple(document_ids)
         self.since = since
         self.limit = limit
+        self.skip = frozenset(skip)
         self.progress = progress
 
     def _candidates(self) -> list[str]:
@@ -63,6 +66,7 @@ class EnrichRunner:
             ids = [d for d in self.document_ids if not self.log.is_deleted(d)]
         else:
             ids = [d for d in last_ts if not self.log.is_deleted(d)]    # newest first
+        ids = [d for d in ids if d not in self.skip]
         if self.since is not None:
             # ISO timestamps compared as text, as everywhere in the log.
             ids = [d for d in ids if last_ts[d] >= self.since]

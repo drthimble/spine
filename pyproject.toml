@@ -1,20 +1,40 @@
+# A real build backend: uv installs the project (and its entry points spine and spine-app) into
+# its environment instead of treating it as a virtual project.
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "spine"
 version = "0.1.0"
 description = "Knowledge-pipeline Spine: normalize + append-only SSOT"
 requires-python = ">=3.11"
 
+# The local app (spine_app) needs Flask, waitress and tomlkit (which edits spine.toml keeping its
+# comments); the core needs no package. waitress is held below 4: the in-loop stop of
+# spine_app.launcher relies on its internals.
+[project.optional-dependencies]
+app = ["flask>=3.0", "waitress>=3.0,<4", "tomlkit>=0.12"]
+
 [project.scripts]
 spine = "spine.cli:main"
 
-# Only the spine package ships; spike/ and knowledge/ sit next to it in the flat layout.
+# A gui script: on Windows spine-app.exe opens no console window (the app talks through the
+# browser); on macOS and Linux it is an ordinary executable.
+[project.gui-scripts]
+spine-app = "spine_app.launcher:main"
+
+# Two packages ship, spine (the core) and spine_app (the local app), both matched by spine*;
+# spike/ and knowledge/ sit next to them in the flat layout.
 [tool.setuptools.packages.find]
 include = ["spine*"]
 
-# The default prompts, the templates and the files copied into a wiki are data files, not code.
+# The default prompts, the templates, the app's static files (its CSS and the vendored htmx) and
+# the files copied into a wiki are data files, not code.
 [tool.setuptools.package-data]
 "spine.enrich" = ["prompts/*.md"]
 "spine.wiki" = ["templates/*.md", "templates/*.toml", "prompts/*.md"]
+"spine_app.web" = ["templates/*.html", "static/*.css", "static/*.js"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

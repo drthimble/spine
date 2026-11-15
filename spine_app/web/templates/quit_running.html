@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Beenden?{% endblock %}
+{% block main %}
+<div class="top">
+  <div><h2>Beenden?</h2></div>
+</div>
+<div class="note">
+  <div class="t">Es läuft noch ein Lauf: {{ job.title }}</div>
+  <p>Beim Beenden bricht er ab. Was er bis dahin geschrieben hat, bleibt; der nächste Lauf macht dort weiter.</p>
+  <p>Lässt du ihn weiterlaufen, kannst du den Tab schließen: Er läuft weiter, und die Übersicht zeigt ihn beim nächsten Öffnen.</p>
+</div>
+<div class="actions">
+  <form method="post" action="{{ url_for('routes.quit') }}">
+    <input type="hidden" name="cancel" value="1">
+    <button class="btn primary" type="submit">Lauf abbrechen und beenden</button>
+  </form>
+  <a class="btn plain" href="{{ url_for('routes.overview') }}">Weiterlaufen lassen</a>
+</div>
+{% endblock %}

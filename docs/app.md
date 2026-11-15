@@ -1,0 +1,533 @@
+# The local app
+
+`spine-app` is a small web app on your own machine: it serves an overview of one instance on
+`127.0.0.1` and opens it in your browser, its button **Jetzt aktualisieren** brings the
+instance up to date, and its settings page sets the instance up. The app never writes the
+data itself: what changes something runs the CLI (`spine …`) as a child process, and the page
+names the same command for the terminal. The app lives in the same repository and distribution
+as the core (`spine_app/` next to `spine/`); the core stays standard-library only, and the app
+brings its packages, Flask, waitress and tomlkit (which edits `spine.toml` keeping its
+comments), as the optional extra `app`.
+
+## Installing
+
+Colleagues install the app from a zip, `spine-app-<version>.zip`, with a script for macOS and
+one for Windows: see [Installing from the zip](#installing-from-the-zip). For development, use
+the repository:
+
+```bash
+pip install '.[app]'                        # the core and the app; the command spine-app
+uv run --extra app spine-app                # or, without installing, from the repository root
+```
+
+`python -m spine_app` is the same as `spine-app` (as `python -m spine` is `spine`); the
+examples below use `spine-app`. Without the extra, the app stops with `spine-app needs the app
+extra: pip install 'spine[app]'` (rc 2).
+
+## Installing from the zip
+
+The zip holds one folder, `spine-app-<version>/`: the wheel `spine-<version>-py3-none-any.whl`,
+`install.sh` (macOS), `install.ps1` with `install.cmd` (Windows) and a short guide,
+`README.txt`. Extract the zip first: the scripts install the wheel next to them, and they stop
+when they find no wheel or more than one.
+
+Install git first, once (the wikis of the core are git repositories). The scripts check for it
+but do not install it themselves, which needs administrator rights or a dialog:
+
+```bash
+xcode-select --install                      # macOS
+winget install Git.Git                      # Windows
+```
+
+Then run the script of your system in the extracted folder:
+
+- **macOS:** in the Terminal, `sh install.sh`. A double-click opens the script instead of
+  running it.
+- **Windows:** a double-click on `install.cmd`. It starts `install.ps1` with PowerShell and
+  `-ExecutionPolicy Bypass` for that run only, and keeps its window open until you press a key.
+  If SmartScreen says it protected your PC, click *More info*, then *Run anyway*. If a company
+  policy refuses scripts even so, ask your IT. `install.cmd` stops with "extract the whole zip
+  first" when `install.ps1` is not next to it (as when it is opened from inside the zip).
+
+The script
+
+1. checks for git; without it, it stops and names the line above that installs it;
+2. looks for uv (on `PATH`, or where uv's official installer puts it) and, if there is none,
+   fetches it with that installer from astral.sh;
+3. quits a running Spine with `spine-app --quit` (see
+   [Quitting, and starting again](#quitting-and-starting-again)); if it does not stop (rc 2), or
+   `spine-app` itself does not run (any other rc: a broken installation, which the message says
+   how to remove), the script stops and changes nothing. Then it installs the wheel into an
+   environment of its own: `uv tool install --force --python '>=3.11' "<wheel>[app]"` with
+   `UV_PYTHON_PREFERENCE=only-managed`, so uv always uses a Python of its own, fetched once from
+   GitHub, whatever Python the machine has (Homebrew, the Microsoft Store or a fresh Mac's
+   `/usr/bin/python3` 3.9 do not count);
+4. makes the shortcut **Spine**: on macOS a small `~/Applications/Spine.app` (made on your
+   machine, so it carries no quarantine flag), on Windows the Start menu entry `Spine.lnk` on
+   `spine-app.exe`. On Linux, `install.sh` installs without a shortcut;
+5. starts the app once; on macOS through the shortcut with `open`, as every later start, so
+   the app does not hang on the Terminal window (where `open --env` is missing, before macOS
+   13, it runs the shortcut's program directly).
+
+Start Spine from then on with the shortcut: from `~/Applications`, Launchpad or Spotlight on
+macOS, from the Start menu on Windows. The shortcut runs `spine-app` without `--config`, so it
+opens the instance in your user folder (see [Starting](#starting)). The commands `spine` and
+`spine-app` land in uv's folder for tools (`uv tool dir --bin`, usually `~/.local/bin`); when
+that folder is not on your `PATH`, the script says so and names the `uv tool update-shell` that
+puts it there for new terminals.
+
+On Windows `spine-app` is a GUI program: it opens no console window, and started in a terminal
+it prints nothing there, and the terminal does not wait for it. Most of what a start reports
+(its port, a start that fails) is in its log instead (see [The log](#the-log)).
+
+**Update:** extract the new zip and run its script the same way. It quits the running app,
+installs the new wheel over the old one (`--force` also takes a rebuilt wheel of the same
+version), makes the shortcut anew and starts the app. The instance folder stays untouched. A run
+that is going on ends with the app; on Windows, where `--quit` terminates the app, its command
+ends with it through a Job Object (see
+[Quitting, and starting again](#quitting-and-starting-again)). Should the update on Windows still
+stop because a file is in use, a command of a run has outlived the app: wait a few minutes (or
+sign out of Windows and in again) and run the script again; to update during a run, quit Spine
+first with **Beenden** → **Lauf abbrechen und beenden**. If it keeps failing (a failed install can
+leave the environment half removed), remove the installation with `uv tool uninstall spine` and
+run the script again. The script's message says the same.
+
+**Uninstall:** `sh install.sh --uninstall` on macOS, `install.cmd -Uninstall` in a Command Prompt
+on Windows, in the extracted folder. It quits Spine (a run that is going on ends with it, as for
+an update) and removes its environment and the shortcut; should that stop on a file in use, wait a
+few minutes and run it again. uv and its Python stay, and so does the instance folder with your
+data (`~/Library/Application Support/spine/`, `%LOCALAPPDATA%\spine\`): delete it yourself when
+you no longer need it.
+
+**Network:** the scripts need astral.sh (for uv, when it is missing), GitHub (where uv fetches
+its own Python, on the first install) and PyPI (the packages: Flask, waitress and tomlkit). uv
+uses the proxy named in `HTTPS_PROXY`. Where a company proxy blocks those hosts, the way out is
+a zip that also carries uv and the wheels of the packages, installed with `uv tool install
+--offline --find-links <folder>`; this zip does not do that yet.
+
+## Building the zip
+
+```bash
+python3 tools/build_app_zip.py              # dist/spine-app-<version>.zip
+python3 tools/build_app_zip.py --out-dir DIR
+```
+
+The script needs uv on `PATH`. It builds the wheel with `uv build` into a temporary folder (the
+sdist first, then the wheel from the sdist, so only what the sdist holds gets into the wheel,
+never a stale `build/lib`), puts the wheel, the scripts of `tools/installer/` and `README.txt`
+(with the version filled in) into the zip, and prints the zip's path. It sets the line endings
+itself, LF for `install.sh` and `README.txt`, CRLF for `install.ps1` and `install.cmd`, however
+git checked them out. An existing zip of the same name is replaced. Without uv, or when the
+build fails (uv's output above says why), it stops with rc 2. git ignores `dist/`.
+
+The version is `version` in `pyproject.toml`. Raise it before every zip you hand out, so that a
+zip, its folder and the installed Spine name one build.
+
+## Starting
+
+```bash
+spine-app                                   # the instance in your user folder
+spine-app --config ~/knowledge/spine.toml   # the instance of an existing spine.toml
+spine-app --no-browser                      # serve, but do not open the browser
+spine-app --quit                            # stop the running app of the instance
+```
+
+An **instance** is one folder: its `spine.toml`, the `spine.db` it names, and what the app keeps
+next to them: `secrets/` (the app's secret, readable by you only), `logs/`, `app.lock` (the lock
+of one app per instance; never delete it) and, while the app runs, `app.json` (its port and
+process id).
+
+- **Without `--config`** the app uses a folder of your user and creates it on the first start,
+  with a minimal `spine.toml` (`db = "spine.db"`) and no sources yet, so the app opens on its
+  settings page:
+  - macOS: `~/Library/Application Support/spine/`
+  - Windows: `%LOCALAPPDATA%\spine\` (not the roaming `%APPDATA%`: on a network share SQLite's
+    WAL mode fails)
+  - elsewhere: `$XDG_DATA_HOME/spine/`, or `~/.local/share/spine/` without `XDG_DATA_HOME`
+- **With `--config PATH`** the folder of that `spine.toml` is the instance, so the app shows
+  the same data the CLI works on with the same `--config`. A path that is no file stops the app
+  with `no spine.toml at <path>` (rc 2).
+
+The app reads its settings from the `[app]` table of `spine.toml`:
+
+```toml
+[app]
+port = 47117        # the default; an integer from 1024 to 65535
+enrich_batch = 25   # the default; chats per portion of "Jetzt aktualisieren" (1 to 10000)
+```
+
+When the app changes `spine.toml` itself, it goes through the core's check: it reads the file
+afresh (with `tomlkit`, part of the app extra), applies the change, writes the result as
+`spine.toml.new` in the same folder (so relative paths resolve as they will), and puts it in
+place only if `load_config` (and the app's check of `[app]`) accepts it; otherwise the file stays
+byte for byte as it was, and the core's message is shown. What the change does not touch stays
+as it was, comments and order included. Secrets never go into `spine.toml`: the app writes each
+into a file of its own under `secrets/` (mode `0600` on macOS and Linux), which `spine.toml`
+names by a relative path such as `token_file = "secrets/<name>"`; no page, log or message shows
+them. Every file the app writes (`spine.toml`, `areas.txt`, a secret) is written whole into a
+temporary file next to it, flushed to the disk and then put in place with one rename, so a
+reader sees the old file or the new one, never a part; a new `areas.txt` gets the mode your
+umask gives, a secret file always `0600`.
+
+The app prefers that port.
+If another program holds it (it accepts connections there, or the port cannot be bound), the
+app takes a free port and says so (`port 47117 is taken; using 53412`). Once it listens it
+prints `spine-app: http://127.0.0.1:<port>` and opens the browser. A server that cannot start
+after all (another program took the port in that moment, or `app.json` cannot be written) stops
+it with `cannot serve on 127.0.0.1:<port>: <why>` (rc 2).
+
+## The overview
+
+One page for the instance: the number of chats (and how many had activity in the last seven
+days), the topics with a page in the home wiki, the last run of the CLI and how it ended, the
+sources (`[[knowledge]]`, marked when their path is missing) and the sinks (`[[sink]]`) of
+`spine.toml`. The header names the
+`spine.toml` the page reads. A broken `spine.toml` does not stop the start: one that cannot be
+read, is no UTF-8 text or no valid TOML, or whose `[app]` table the app cannot use, is reported
+on stderr and in `logs/app.log`, and the app starts with the default `[app]` settings, so you
+can repair the file while the app runs. The overview is only for an instance that is set up:
+while the core rejects `spine.toml` (or it cannot be read) or it has no `[[knowledge]]` source
+yet, `/` sends you to the settings page, which shows the core's message with the path. An
+`[app]` table the app cannot use shows its message on the overview.
+
+For the last run the overview takes what the run recorded in the run log. A run that enriched
+says how many chats it enriched and how many stale ones it left for a later run ("3 angereichert,
+7 offen"). Each sink of the run gets a line with its counts above 0: the chats it sent
+("übertragen", also those its correction pass sent again), the deferred ones ("wartet", in grey:
+they wait for a precondition such as their enrichment and go out with a later run, which is no
+error), those an `approval = "manual"` sink holds back ("ohne Freigabe") and the failed ones
+("Fehler", in red). A sink that could not be set up, or whose finish failed, shows the core's
+message in red; one with nothing to do says "nichts Neues". An older run that did not record
+these counts shows none of them; a recorded value of an unexpected type counts as absent.
+
+The overview only reads. It opens `spine.db` read-only, and only when the file exists; it never
+creates or changes it, and never waits for a CLI run that is writing it. While the instance has
+no database yet the page says so. A database a first run left without chats (it failed before
+it read anything in) counts as an empty one: no chats, and the run with its error.
+
+When the home wiki has a forge and its working copy is not there yet, the overview says so and
+points to **Arbeitskopie anlegen** in the settings (`spine wiki init`); **Jetzt aktualisieren**
+stays usable, and its run says `wiki repo … does not exist (run spine wiki init)` as well.
+
+## The settings
+
+**Einstellungen** in the sidebar shows the sections of `spine.toml`, each as a card. The page
+reads the file as it is (raw TOML), so it also shows a file the core rejects, next to the
+core's message. A file that is no TOML (or no UTF-8 text, or cannot be read) only shows its
+message and the path: the forms stay locked until it is repaired by hand. An `[app]` table the
+app cannot use shows its message as well: every form is refused while it stands, except
+**Chats je Portion** when that repairs it.
+
+A form changes its section only, the way the app always writes `spine.toml` (above): what the
+core's `load_config` accepts is saved, anything else is refused with the core's message at the
+form, the file left byte for byte as it was and your input still in the form. A saving error
+(a full disk, no permission) shows at the form as well.
+
+**Quellen** are the `[[knowledge]]` entries: format and path, whether the path is there and
+how many files its format finds there. The page counts them on every load, so it stops at
+10000 files ("mehr als 10000 Dateien"), and leaves out the count of a recursive format
+(`claude-code`) once its search has passed 10000 folders (a mistyped path such as `~`). **Quelle hinzufügen** offers every format the core knows.
+An empty path takes the format's suggestion:
+
+- `claude-chat` (claude.ai exports): the folder `knowledge/claude-chat` of the instance, created
+  on saving.
+- `claude-code`: `~/.claude/projects` (on Windows `%USERPROFILE%\.claude\projects`), read where
+  Claude Code keeps its transcripts, not copied. Claude Code deletes transcripts older than
+  `cleanupPeriodDays` (default 30 days, set in `~/.claude/settings.json`), and the app reads
+  only while it runs: opened less than monthly, it misses chats. The page says so; the app never
+  changes that file, raise the value there yourself.
+
+Other formats need a path. A path starting with `~` is saved expanded; a relative one counts
+from the folder of `spine.toml`, where the CLI runs. **Entfernen** takes the entry out of
+`spine.toml`; its files stay. A form whose entry has moved in the meantime (the file was
+edited by hand) is refused: reload the page.
+
+**Datei hinzufügen** (for a source whose path is a folder) uploads a file into that folder,
+where the next run reads it, as one placed there by hand. The help of `claude-chat` says where
+the export comes from ([Claude chat import](claude-chat-import.md)). Its name must match the format's
+pattern (`claude-export*.json` for claude-chat), else the page names the pattern. The file
+lands directly in the source's folder and nowhere else (the name is reduced to a plain file
+name), and it never replaces a file: a name that is taken gets `-1`, `-2`, … before its
+extension; where such a name would no longer match the pattern (chatgpt reads exactly
+`conversations.json`), the upload is refused. An upload may be up to 512 MB; a larger one is
+refused with a message on the page. A run may read the folder meanwhile, so the upload is
+written whole under a hidden name no pattern matches (`.<name>.<random>.part`) and only then
+given its name with a hard link, which never replaces a file. On a file system without hard
+links it is renamed after a check that the name is free; a file placed under that name in the
+same moment would be replaced (a tiny race, accepted there).
+
+**Datei hinzufügen** is not offered for a `claude-code` source: Claude Code is read where it
+keeps its transcripts, and the app copies nothing into that folder.
+
+The cards come in the order of setting up: **Quellen**, **Bereiche**, **Sprachmodell** (it
+needs the areas), **Wiki**, **Hindsight**.
+
+**Bereiche** writes the instance's area file `areas.txt` (next to `spine.toml`) from a text
+field, in the format of `areas.txt.example`: one area per line as a lowercase slug (`a-z`,
+`0-9`, `-`), optionally followed by `: ` and a hint; blank lines and lines starting with `#`
+are skipped. The help shows the format and the example's areas; the field starts empty, as the
+app ships no list of its own (keep it after your team's list). Once saved, the field shows the
+file to edit it. Before writing, the core's area loader checks the text (on a temporary file
+in the instance's folder, removed again): a name that is no slug, a duplicate or a list without
+areas is refused with the line it is on, the file unchanged and the text still in the field.
+The file is replaced atomically. Saving the areas does not touch `spine.toml`. When `[enrich]
+areas` names another file (by hand), the section names it: the field still writes `areas.txt`,
+which the language model takes once **Sprachmodell** is saved.
+
+**Sprachmodell** writes `[enrich]`: `base_url` (an OpenAI-compatible endpoint, checked by the
+core: http or https, a host, no user or password), `model`, `language` (empty means `German`),
+`areas = "areas.txt"` and the key. Save the areas first: without a valid `areas.txt` the form is
+refused with a message pointing at **Bereiche**. Other keys of `[enrich]` written by hand
+(`timeout`, `extra_body`, `max_input_tokens`, …) and comments stay. **Entfernen** takes
+`[enrich]` out of `spine.toml`; the key file and `areas.txt` stay.
+
+The key never goes into `spine.toml`, the page, a message or the log. A key typed into the
+password field goes into `secrets/llm-api-key` of the instance (mode 0600 on macOS and Linux),
+which `spine.toml` names as `api_key_file = "secrets/llm-api-key"`; it replaces a key there and
+an `api_key_env` written by hand. The file is written only after `spine.toml` took the change,
+so a refused form changes no key. An empty field keeps a key that is set as it is. To keep the
+key out of the browser, place the file by hand (`secrets/llm-api-key`, the key on one line)
+and save with the field empty: the form then names that file.
+
+**Chats je Portion** (in the same card) sets `[app] enrich_batch`, the chats one portion of
+**Jetzt aktualisieren** enriches: an integer from 1 to 10000, else the form says so.
+
+**Wiki** writes your own wiki, the home wiki, as a `[[sink]]` with `provider = "wiki"`. The app
+sets up wikis with a forge only, Forgejo for now: first create an empty repository in Forgejo
+(no README), then enter its address `https://host/owner/repo` (no `.git`, no user or password)
+with a name (default `wiki`), the branch (default `main`), the language of its pages and the
+token (a Forgejo access token that may write to the repository), and save. The form writes
+`forge = "forgejo"`, `web_url`, `branch`, `repo = "wikis/<name>"` (the working copy in the
+instance's folder) and `token_file = "secrets/wiki-<name>-token"`. **Arbeitskopie anlegen** runs
+`spine wiki init --sink <name>` as a job (its output in the page, like **Prüfen**), which clones
+the repository into `repo`; the card says whether the working copy is there yet, and offers the
+button only while it is not. An empty language means `[enrich] language`. The shipped page
+template has German headings, so a wiki whose pages are in another language needs a
+`page_template` of its own: the card says so until its `[[sink]]` names one (by hand); the
+language `German` or `Deutsch`, in any case, needs none. Other
+keys of that `[[sink]]` written by hand (`tags`, `mode`, `push_attempts`, …) stay, and so does a
+`repo` it has already. Further wikis (a team wiki, say) are set up in `spine.toml` by hand; the
+card shows them, with **Prüfen**, but has no form for them.
+
+**Hindsight** lists the Hindsight sinks, each with **Prüfen**, **Entfernen** (the `[[sink]]`
+goes, its key file stays) and **Ändern**, and a form to add one: name, `base_url`, `bank`, what
+the bank gets (`content`: **ganze Chats** = `chat`, **Zusammenfassungen** = `summary`), the
+approval (`approval`: **automatisch** = `auto`, **durch mich** = `manual`), **mit Autor**
+(`with_author = true`) and the key (`api_key_file = "secrets/hindsight-<name>-key"`). The help
+gives the recommendation of
+[What a Hindsight sink gets](sinks.md#what-a-hindsight-sink-gets-content): your own bank `chat`
+(Hindsight's advice is to keep the richest form), a team bank rather `summary` with `approval =
+"manual"`, so you approve exactly the text it gets. **Zusammenfassungen** can be chosen only
+once a wiki is set up (the summaries are the home wiki's chat files); the core checks it anyway,
+like the other rules of [Sharing chats with a team bank](sinks.md#sharing-chats-with-a-team-bank)
+(a summary or manual sink needs a bank of its own, `with_author` needs a top-level `author`).
+**Autor** sets that top-level `author` in the same save (it is for every sink with
+`with_author`: whoever shares the bank sees whom a chat is from); left empty, an `author` that is
+there stays as it is. Other keys of the `[[sink]]` written by hand (`tags`,
+`timeout`, `async_sources`, …) stay.
+
+The names of sinks in these forms are lowercase letters, digits and `-` (at most 40, not
+starting with `-`): they are part of the secret file's name. A name another `[[sink]]` has
+already is refused at the form. A sink of these forms renamed keeps the secret file (and, for
+the wiki, the `repo`) it names; a secret typed in with the new name goes into the file of the
+new name. A sink with `approval = "manual"` cannot be renamed in the form: its approvals are
+kept under its name (in the SSOT), so a new name would show every chat as open again; add a new
+sink instead and approve its chats anew. A sink written by hand under a name of another form is
+changed by hand, or renamed in the form.
+
+The token and the keys are handled like the language model's key: written into their file
+under `secrets/` (mode 0600) only after `spine.toml` took the change, never shown, an empty
+field keeps one that is set, a new one replaces a `…_env` written by hand, and a file placed
+there by hand is named once the form is saved with the field empty. A secret (an `api_key` or a
+token) shows only as "gesetzt" or "nicht gesetzt", never its value: it is set when `spine.toml`
+names a file that is there and not empty (`…_file`) or an environment variable (`…_env`,
+"gesetzt (Umgebungsvariable …)"), or when the file the app would write for it under `secrets/`
+is there and not empty. A URL holding a user or password is not shown, and a refused form does
+not show it again.
+
+Limits of the forms, each a change by hand:
+
+- Removing the last source takes the whole `[[knowledge]]` array out; `tomlkit` can drop a
+  comment that stands just before the next table with it.
+- Renaming a wiki with `mode = "pr_only"` leaves the pull-request branch of its old name
+  (`spine/<old name>`) in the forge: merge or delete it there.
+- A sink with `approval = "manual"` cannot be renamed in the form, but one can set it to
+  `auto`, rename it and set it back: its approvals stay under the old name, every chat is open
+  again.
+- The **Autor** field never clears the top-level `author` (empty keeps it); remove it by hand.
+- A `spine.toml` that is a symlink is replaced by a regular file when a form saves it (the
+  rename puts the new file where the link was); the file the link pointed to stays unchanged.
+
+A value written by hand that the forms cannot change (`knowledge = "x"` instead of
+`[[knowledge]]`, a `sink` that is no array of tables, `[enrich]` or `[app]` that is no table) is
+refused with a message at the form: repair it by hand.
+
+**Prüfen** (for the sources, the language model, each wiki and each Hindsight sink) runs `spine
+check --sources`, `--enrich` or `--sink <name>` as a job, like **Jetzt aktualisieren**: one at a
+time, its output live in the page, one line per check as it finishes, and the page shows its
+result once it ends. It is locked while the core rejects `spine.toml` (the message is on the
+page already) or a job runs.
+
+## Jetzt aktualisieren
+
+The button in the overview's header fills and updates the instance. It runs the CLI as a child
+process, `python -m spine <command> --config <spine.toml>`, with the app's Python, in the folder
+of `spine.toml` (the CLI reads relative `[[knowledge]]` paths against the current folder):
+
+- with `[enrich]` and a `[[sink]]`: `spine run --enrich --limit N` in **portions** until nothing
+  is left, `N` being `[app] enrich_batch` (default 25). After each portion the app reads its
+  record in the run log: another portion follows while the last one enriched chats and left
+  some. A portion that enriched nothing (only chats that keep failing are left, say), one that
+  failed before enriching, one that was cancelled, or one that left no fewer chats than the
+  portion before ends the update: a chat that grows while the update runs (a session still in
+  use) is stale again, and must not keep the update going for good. The enrichment takes the
+  newest chats first, and every portion syncs what it enriched.
+- with a `[[sink]]` but no `[enrich]`: one `spine run`;
+- without a `[[sink]]`: one `spine ingest` (a `run` would fail in its sync without a sink).
+
+Under the button the page names the same command for the terminal (`spine run --enrich --limit
+25`, `spine run` or `spine ingest`, with `--config <name>` for a file not named `spine.toml`), to
+run in the folder of `spine.toml`: nothing is possible only through the page. The terminal runs
+one portion; run it again for the next.
+
+While it runs, the page shows its output live (the last 200 lines, fetched every second) and,
+for the portions, "x von y angereichert" (x the chats the portions enriched, y that plus the
+chats the last portion left plus the chats that failed). Chats whose enrichment failed are
+shown apart ("k gescheitert"): a later portion of the same update skips them (`run --skip`), so
+a chat that keeps failing is tried once per update, and the next update tries it again. Once
+the run ends the page it runs on (the overview, or the settings for **Prüfen**) loads anew and
+shows its result, the overview's last run among it. **Anhalten** and **Abbrechen** return to
+that page as well.
+
+- **Anhalten** (only for the portions) lets the running portion end regularly and starts no
+  further one.
+- **Abbrechen** ends the running command now, with the processes it started (on Windows the
+  command alone; the processes it started end with the app at the latest): terminate, and kill
+  after ten seconds. What it wrote until then stays; its run stays unfinished in the run log.
+
+One run at a time: while one runs the button is locked, and so it is while the `[app]` table
+cannot be used. A run that cannot start says why on the page (another one runs, `spine.toml`
+cannot be used, with the message of the core, it has no source, or its log file under `logs/`
+cannot be created; the first two show on the settings page). Runs started in a terminal at the
+same time are not prevented.
+
+A run belongs to the app, not to the tab: close the tab and it goes on, and the overview shows it
+with its output when you open it again. Its full output goes to `logs/run-<date>-<time>-<n>.log`
+of the instance (the newest 50 such files are kept).
+
+## Quitting, and starting again
+
+The app runs until you quit it with **Beenden** in the sidebar or with `spine-app --quit`. Where
+it runs in a terminal, Ctrl-C there quits it as well: on macOS and Linux `spine-app` started in
+one, on Windows only `python -m spine_app` (with uv: `uv run --extra app python -m spine_app`).
+The installed app on Windows is a GUI program without a console window (see
+[Installing from the zip](#installing-from-the-zip)): there only **Beenden** and
+`spine-app --quit` quit it. Closing the tab quits nothing: start `spine-app` again to get the
+page back. During a run **Beenden** asks first: **Lauf abbrechen und beenden** cancels the run
+and quits (the app waits for the cancelled command to end), **Weiterlaufen lassen** goes back to
+the overview. Ctrl-C cancels a running run as well, and so do, on macOS and Linux,
+`spine-app --quit`, `kill`, closing the terminal it was started from and logging out (SIGTERM,
+SIGHUP): the app quits as with **Beenden**; started with `nohup spine-app &`, closing the
+terminal leaves it running (an ignored SIGHUP stays ignored).
+
+On Windows, `spine-app --quit`, ending the app in the Task Manager or closing the console window
+of `python -m spine_app` end it at once (Windows can only terminate the process), without that
+cleanup. A running command ends with it all the same: the app puts every command it runs into a
+Windows Job Object, which ends the command and the processes it started once the app has ended,
+however it ended. Its run stays unfinished in the run log. Should the app not get the Job Object
+(it logs a warning, see [The log](#the-log)), the command goes on without the app until it next
+writes output, which then has nowhere to go, and ends with an error (its run in the run log shows
+that error or stays unfinished). To end a run cleanly, quit with **Beenden** → **Lauf abbrechen
+und beenden**.
+
+A second start of the same instance starts no second server. It finds the running app through
+`app.json`, opens the browser on it and ends (`spine-app is already running:
+http://127.0.0.1:<port>`). It hands over only to a server that proves it holds the instance's
+secret: it asks `/health` with a fresh random challenge, and the answer must carry an HMAC of
+that challenge with the secret. An `app.json` left behind by a crash, or one pointing at a port
+where something else answers (even another user's program on that port), is ignored and the
+app starts as usual; the start URL with its key never goes there.
+
+Two starts at once (a double-click on the shortcut) make one server as well. Each start takes the
+instance's lock `app.lock` before it chooses a port and holds it until its server has stopped and,
+after that, its wait for a cancelled run's command has ended (up to 15 s); a start that finds the
+lock held waits up to 20 s for the other one to come up (then it hands over to it) or to go down
+(then it starts itself). One that is still waiting after that stops with `another start of this
+instance holds <home>/app.lock and does not answer within 20 s` (rc 2). The end of the process
+releases the lock, also after a crash, so a crashed app never blocks the next start. Never delete
+`app.lock`: deleting it while an app holds it would let the next start lock a new file beside it
+and start a second server.
+
+`spine-app --quit` stops the running app of the instance (with `--config PATH`, of that
+instance) and waits until it has stopped; the installer uses it before an update or uninstall,
+since Windows keeps the files of a running program locked. It ends with:
+
+- `spine-app is not running` (rc 0): no app of the instance runs. `--quit` creates nothing, not
+  even the instance folder.
+- `spine-app stopped` (rc 0): the app has stopped. On macOS and Linux it ends as with
+  **Beenden**: it cancels a run that is going on, removes its `app.json` and logs `stopped`. On
+  Windows it is terminated at once, and the command of a running run ends with it (the Job
+  Object, see above).
+- `the app of <home> did not stop within 20 s` (rc 2), or a message about the instance (a
+  `--config` that is no file, a secret it cannot read; rc 2). The 20 s cover the cancel of a run:
+  the app gives the cancelled command 10 s before it kills it, and releases its lock only after
+  that.
+
+It stops only the instance's own app: it sends the signal (SIGTERM; on Windows the process is
+terminated at once, and its `app.json` stays behind) only to the process of `app.json` after
+the app on that port has proved, as for a second start, that it holds the instance's secret. A
+process named by an `app.json` left behind by a crash is never touched. `--quit` and
+`--no-browser` together are an error (rc 2).
+
+## Protection
+
+Any web page in your browser can send requests to `127.0.0.1`, and on a machine with several
+users anyone can reach it. So:
+
+- The app listens on `127.0.0.1` only; there is no option for another address.
+- Every request must name the app's own host (`127.0.0.1:<port>` or `localhost:<port>`),
+  against DNS rebinding; every request that changes something (a POST) must come from the
+  app's own pages (its `Origin`, or else its `Referer`), against forms of foreign pages.
+- Every page needs the instance's cookie. The app's secret lives in `secrets/app.secret`; the
+  launcher opens the start URL `/start?key=<secret>` once, the app checks the key and sets the
+  cookie (`HttpOnly`, `SameSite=Strict`) to a random value of this start of the app, never to
+  the secret itself, and redirects to the overview without the key in the address bar. Every
+  start of the app makes a new value: a cookie of an earlier start no longer lets in. Without
+  a valid cookie a page says "Bitte über die Verknüpfung öffnen": start `spine-app` again,
+  which opens the start URL (also when the app is already running). A tab of an earlier start
+  that still shows a run loads anew and shows that page. So a bookmark works while the app
+  that set its cookie runs; after a start with `--no-browser` it lands on that page
+  until `spine-app` (the shortcut) is started without `--no-browser` and opens the start URL.
+  The cookie's name carries the instance's id, so two instances on one machine neither
+  overwrite nor accept each other's cookie.
+- A request refused for its host, for coming from a foreign page, or for a wrong key at the
+  start URL gets a German page saying so ("Diese Anfrage nimmt die App nicht an", status 403),
+  with the reason in plain words; it changed nothing.
+- No page may be shown in a frame (`X-Frame-Options: DENY`, `Content-Security-Policy:
+  frame-ancestors 'none'`, on every answer). For the browser a page on another port of
+  `127.0.0.1` is the same site (`SameSite` ignores ports), so it could otherwise show the app in
+  a frame and trick your clicks into it.
+
+Browsers keep cookies by host, not by port: the cookie of `127.0.0.1` goes to every port there,
+so any other local server you open in the browser receives the app's cookie. It receives only
+the value of the current start, never the secret: a leaked value lets in until the app quits,
+and the next start makes a new one. The secret itself goes only into the start URL the launcher
+opens; to rotate it, stop the app and delete `secrets/app.secret`, and the next start creates a
+new one.
+
+## The log
+
+The app logs into `logs/app.log` of the instance (rotated at 1 MB, three old files kept): its
+port, a port it had to change, its stop, a message that ends a start (rc 2) once the log is set
+up, a `spine.toml` it starts despite (as a warning), on Windows a command it could not put into
+its Job Object (as a warning, see [Quitting, and starting again](#quitting-and-starting-again)),
+and errors of the app and of waitress. It never holds the secret: only the app's root URL
+`http://127.0.0.1:<port>` is logged, never the start URL with its key, and requests are not
+logged.
+
+## Everything else: the CLI
+
+The app has the overview, "Jetzt aktualisieren" and the settings. Everything else (single
+commands such as `sync --replay`, the wikis, approvals, deleting) stays with the CLI (see the
+[README](../README.md) and the other documents in `docs/`), pointed at the same instance with
+`--config`.

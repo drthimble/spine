@@ -18,6 +18,7 @@ from spine.enrich.store import EnrichStore
 from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.runlog import RunLog
+from spine.schema import RawEvent, finalize
 from spine.sink.base import FakeSink
 from tests.cli_helpers import WIKI, hindsight_posts
 from tests.enrich_helpers import valid_result
@@ -29,6 +30,7 @@ GROW = FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md"   # BASE,
 LORA = FIX / "How Creating a LoRA for Image Generating AI Works.md"
 ING = "2026-06-06T00:00:00+00:00"        # BASE
 LATER = "2026-06-08T00:00:00+00:00"      # LORA, so the newest chat
+OLD = "2026-06-01T00:00:00+00:00"        # a synthetic third chat, the oldest
 AI = json.dumps(valid_result())                                    # areas ["ai"]
 HOMELAB = json.dumps(valid_result(areas=["homelab"], topics=[]))   # areas ["homelab"]
 NON_LLM = "no [enrich] in spine.toml (non-LLM mode)"
@@ -153,6 +155,33 @@ def test_enrich_with_an_unknown_llm_provider_is_rc2(tmp_path, capsys):
     assert main(["enrich", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
         "enrich: unknown LLM provider 'bogus'; valid: openai"]
+
+
+def test_enrich_names_a_missing_llm_key_file(tmp_path, monkeypatch, capsys):
+    db = tmp_path / "t.db"
+    cfg = _config(tmp_path, f'db = "{db}"\n')
+    cfg.write_text(cfg.read_text(encoding="utf-8") + 'api_key_file = "secrets/llm.key"\n',
+                   encoding="utf-8")
+    built = []
+    monkeypatch.setattr(wiring, "build_llm_client", lambda enrich: built.append(enrich))
+    assert main(["enrich", "--config", str(cfg)]) == 2
+    key = tmp_path / "secrets" / "llm.key"
+    assert capsys.readouterr().out.splitlines() == [
+        f"enrich: the api_key file {str(key)!r} cannot be read (No such file or directory)"]
+    assert built == []
+
+
+def test_enrich_hands_the_llm_client_the_key_from_its_environment_variable(tmp_path, monkeypatch):
+    db = tmp_path / "t.db"
+    cfg = _config(tmp_path, f'db = "{db}"\n')
+    cfg.write_text(cfg.read_text(encoding="utf-8") + 'api_key_env = "SPINE_TEST_LLM_KEY"\n',
+                   encoding="utf-8")
+    monkeypatch.setenv("SPINE_TEST_LLM_KEY", " s3cr3t\n")
+    built = []
+    monkeypatch.setattr(wiring, "build_llm_client",
+                        lambda enrich: built.append(enrich) or FakeChatClient([]))
+    assert main(["enrich", "--config", str(cfg)]) == 0
+    assert [enrich.api_key for enrich in built] == ["s3cr3t"]
 
 
 def test_enrich_with_a_missing_area_list_is_rc2_without_traceback(tmp_path, capsys):
@@ -543,6 +572,100 @@ def test_run_with_enrich_still_syncs_when_one_chat_fails(tmp_path, monkeypatch, 
     assert (main_sink["n_items"], main_sink["n_deferred"]) == (1, 1)   # the failed chat waits
 
 
+def _run_config(tmp_path):
+    """BASE and LORA in a [[knowledge]] folder, a Hindsight sink and [enrich]; returns (db, cfg)."""
+    knowledge = tmp_path / "ppx"
+    knowledge.mkdir()
+    shutil.copy(BASE, knowledge)
+    shutil.copy(LORA, knowledge)
+    db = tmp_path / "t.db"
+    return db, _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{knowledge}"\n'
+                                 f'format = "perplexity"\n' + _HINDSIGHT)
+
+
+def test_run_limit_enriches_at_most_n_and_records_the_rest(tmp_path, monkeypatch, capsys):
+    db, cfg = _run_config(tmp_path)
+    posted = hindsight_posts(monkeypatch)
+    client = _client(monkeypatch, _PerChat({"LoRA": AI, "Perplexity": HOMELAB}))
+
+    assert main(["run", "--enrich", "--limit", "1", "--config", str(cfg)]) == 0
+    r = _last_run(db)
+    assert (r.command, r.rc) == ("run", 0)
+    assert (r.details["enrich"]["n_enriched"], r.details["enrich"]["n_left"]) == (1, 1)
+    assert len(client.calls) == 1 and len(_stored(db)) == 1
+    assert r.details["sinks"]["main"]["n_deferred"] == 1          # the other chat waits
+
+    assert main(["run", "--enrich", "--limit", "1", "--config", str(cfg)]) == 0
+    r = _last_run(db)
+    assert (r.details["enrich"]["n_enriched"], r.details["enrich"]["n_left"]) == (1, 0)
+    assert len(client.calls) == 2 and len(_stored(db)) == 2
+    assert len(posted) == 2                                       # now both are delivered
+
+
+def test_run_limit_needs_enrich(tmp_path, monkeypatch, capsys):
+    db, cfg = _run_config(tmp_path)
+    client = _client(monkeypatch, [AI, AI])
+    message = "run: --limit needs --enrich"
+    assert main(["run", "--limit", "1", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [message]
+    r = _last_run(db)
+    assert (r.command, r.rc, r.details) == ("run", 2, {"error": message})
+    assert _n_events(db) == 0 and client.calls == []              # nothing read in or sent
+
+
+def test_run_limit_must_be_positive(tmp_path, monkeypatch, capsys):
+    db, cfg = _run_config(tmp_path)
+    client = _client(monkeypatch, [AI, AI])
+    message = "run: --limit must be a positive integer"
+    for limit in ("0", "-3"):
+        assert main(["run", "--enrich", "--limit", limit, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [message]
+        r = _last_run(db)
+        assert (r.command, r.rc, r.details) == ("run", 2, {"error": message})
+    assert _n_events(db) == 0 and client.calls == []              # nothing read in or sent
+
+
+def test_run_skip_needs_enrich(tmp_path, monkeypatch, capsys):
+    db, cfg = _run_config(tmp_path)
+    client = _client(monkeypatch, [AI, AI])
+    message = "run: --skip needs --enrich"
+    assert main(["run", "--skip", "perplexity:x", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [message]
+    r = _last_run(db)
+    assert (r.command, r.rc, r.details) == ("run", 2, {"error": message})
+    assert _n_events(db) == 0 and client.calls == []              # nothing read in or sent
+
+
+def test_run_skip_with_limit_takes_the_next_chat(tmp_path, monkeypatch, capsys):
+    db, cfg, base, lora = _ssot(tmp_path)
+    log = EventLog(db)
+    q = finalize(RawEvent("perplexity", "perplexity:old", "user", "Which port?", OLD, "original",
+                          {"title": "Old"}), prev_id=None, ingested_at=OLD)
+    log.append([q])
+    log.close()
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{empty}"\n'
+                            f'format = "perplexity"\n' + _HINDSIGHT)
+    hindsight_posts(monkeypatch)
+    client = _client(monkeypatch, _PerChat({"LoRA": AI, "Perplexity": HOMELAB}))
+    # Three stale chats, newest first lora, base, old: lora skipped, so --limit 1 takes base.
+    assert main(["run", "--enrich", "--limit", "1", "--skip", lora, "--skip", "perplexity:gone",
+                 "--config", str(cfg)]) == 0
+    assert len(client.calls) == 1 and _stored(db) == {base: ("homelab",)}
+    enrich = _last_run(db).details["enrich"]
+    assert (enrich["n_total"], enrich["n_enriched"], enrich["n_left"]) == (2, 1, 1)
+    assert _summary(total=2, enriched=1, left=1, input_tokens=100, output_tokens=10) \
+        in capsys.readouterr().out
+
+
+def test_enrich_skip(tmp_path, monkeypatch, capsys):
+    db, cfg, base, lora = _ssot(tmp_path)
+    client = _client(monkeypatch, [AI])
+    assert main(["enrich", "--skip", lora, "--config", str(cfg)]) == 0
+    assert len(client.calls) == 1 and list(_stored(db)) == [base]
+
+
 def test_ingest_with_enrich_but_no_block_errors_before_ingesting(tmp_path, monkeypatch, capsys):
     base = BASE.resolve()
     (tmp_path / "empty").mkdir()
@@ -853,6 +976,15 @@ def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
         assert main([*argv, "--config", str(cfg)]) == 2
         assert capsys.readouterr().out.splitlines() == [f"{argv[0]}: {error}"]
         assert _last_run(db).details == {"error": f"{argv[0]}: {error}"}
+
+    # A wiki with a forge gets its working copy from `spine wiki init`, so the hint names that.
+    forge = WIKI + 'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n'
+    cfg = _config(tmp_path, f'db = "{db}"\n' + forge)
+    error = (f"sink 'wiki': wiki repo {tmp_path / 'wiki'} does not exist "
+             f"(run spine wiki init)")
+    for argv in (["enrich"], ["run", "--enrich"]):
+        assert main([*argv, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [f"{argv[0]}: {error}"]
 
     cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI.replace('repo = "wiki"\n', ""))
     for argv in (["enrich"], ["run", "--enrich"]):

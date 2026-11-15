@@ -1,0 +1,314 @@
+"""The settings page: what its forms show of one instance's spine.toml. Read raw with tomllib, so a
+spine.toml the core rejects still shows what it holds (next to the core's message); only a file
+that is no TOML (or cannot be read) leaves the forms empty and locked. A secret is never read:
+the page learns only whether one is set."""
+from __future__ import annotations
+
+import os
+import tomllib
+from dataclasses import dataclass
+from fnmatch import fnmatch
+from pathlib import Path
+
+from spine.config import ConfigError, load_config
+from spine.normalizer import NORMALIZERS
+from spine_app.instance import Instance
+from spine_app.settings import read_app_settings
+
+# The files below secrets/ the forms write (spec §5.4); one placed there by hand counts as set.
+ENRICH_KEY_NAME = "llm-api-key"
+# The formats read where their tool keeps them, never copied into (spec §5.8): no upload.
+READ_IN_PLACE = frozenset({"claude-code"})
+# The area file the form "Bereiche" writes, in the instance's folder (spec §5.8).
+AREAS_FILE = "areas.txt"
+# The language of [enrich] when none is given, and the one of the shipped page template's headings.
+GERMAN = "German"
+# The values of `language` that mean the shipped template's language, in any case.
+_GERMAN_NAMES = frozenset({"german", "deutsch"})
+# The page counts a source's files on every load: it stops at COUNT_LIMIT files ("mehr als"), and
+# skips the count of a recursive pattern once it has searched WALK_LIMIT folders (a mistyped
+# path such as the home folder).
+COUNT_LIMIT = 10000
+WALK_LIMIT = 10000
+
+
+def wiki_token_name(name: str) -> str:
+    """The secret file of the wiki sink `name`'s forge token."""
+    return f"wiki-{name}-token"
+
+
+def hindsight_key_name(name: str) -> str:
+    """The secret file of the Hindsight sink `name`'s api_key."""
+    return f"hindsight-{name}-key"
+
+
+@dataclass(frozen=True)
+class SourceForm:
+    index: int              # its place among the [[knowledge]] entries, from 0
+    path: str               # as written in spine.toml
+    format: str
+    resolved: Path          # a relative path against the config's folder, where the CLI runs
+    exists: bool
+    files: int | None       # the files its format's files_glob finds (at most COUNT_LIMIT);
+                            # None when unknown or not counted (WALK_LIMIT)
+    files_more: bool        # there are more than `files` (COUNT_LIMIT) files
+    upload_dir: bool        # whether `resolved` is a folder files can be added to (not one of
+                            # a READ_IN_PLACE format)
+    pattern: str            # the format's files_glob; "" for a format the core does not know
+
+
+@dataclass(frozen=True)
+class EnrichForm:
+    base_url: str           # "" when absent, or when it holds a user or password
+    model: str
+    language: str
+    areas: str              # the area file as written in [enrich]
+    key_set: bool
+    key_env: str | None     # an api_key_env written by hand
+
+
+@dataclass(frozen=True)
+class WikiForm:
+    name: str
+    web_url: str            # "" when absent, or when it holds a user or password
+    branch: str
+    language: str           # "" means [enrich] language
+    repo: str
+    repo_exists: bool
+    key_set: bool
+    key_env: str | None     # a token_env written by hand
+    language_hint: bool     # its pages are not German, and it has no page_template of its own
+
+
+@dataclass(frozen=True)
+class HindsightForm:
+    name: str
+    base_url: str           # "" when absent, or when it holds a user or password
+    bank: str
+    content: str            # "chat" or "summary" (as written; "chat" when absent)
+    approval: str
+    with_author: bool
+    key_set: bool
+    key_env: str | None     # an api_key_env written by hand
+
+
+@dataclass(frozen=True)
+class SettingsView:
+    config_error: str | None      # load_config's message, or that the file is no TOML/UTF-8
+    app_error: str | None         # why [app] is unusable (read_app_settings): every save of a
+                                  # form is refused then, unless it repairs [app]
+    editable: bool                # tomllib could parse it
+    sources: tuple[SourceForm, ...]
+    enrich: EnrichForm | None
+    areas_text: str               # the text of the form's area file (AREAS_FILE), "" without one
+    areas_elsewhere: str | None   # [enrich] areas as written, when it names another file (by hand)
+    wiki: WikiForm | None         # the home wiki
+    other_wikis: tuple[WikiForm, ...]   # the other wiki sinks (by hand; the page only shows them)
+    hindsight: tuple[HindsightForm, ...]
+    author: str                   # the top-level author, "" without one
+    batch: int
+
+
+def read_settings(instance: Instance) -> SettingsView:
+    """What the settings page shows of `instance`. `config_error` is the core's message for a
+    spine.toml it rejects, or why the file cannot be read, is no UTF-8 text or no TOML; in the
+    last cases the view is empty and not `editable`. Values are taken as written, a value of
+    the wrong type as absent; a URL holding a user or password shows as "" (the core refuses
+    it, and the page must not show it)."""
+    config_path = instance.config_path
+    app = read_app_settings(config_path)
+    batch = app.enrich_batch
+    locked = dict(app_error=app.error, editable=False, sources=(), enrich=None, areas_text="",
+                  areas_elsewhere=None, wiki=None, other_wikis=(), hindsight=(), author="",
+                  batch=batch)
+    try:
+        text = config_path.read_bytes().decode("utf-8")
+    except FileNotFoundError:
+        text = ""                           # the forms start an empty spine.toml
+    except UnicodeDecodeError:
+        return SettingsView(config_error=f"{config_path} is not UTF-8 text", **locked)
+    except OSError as exc:
+        return SettingsView(config_error=f"cannot read {config_path}: {exc.strerror or exc}",
+                            **locked)
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        return SettingsView(config_error=f"{config_path}: {exc}", **locked)
+    config_error = None
+    try:
+        load_config(config_path)
+    except ConfigError as exc:
+        config_error = str(exc)
+    except OSError as exc:                  # e.g. gone since: load_config lets it by
+        config_error = f"cannot read {config_path}: {exc.strerror or exc}"
+    config_dir = config_path.parent
+    knowledge = data.get("knowledge")
+    sources = tuple(_source(i, entry, config_dir)
+                    for i, entry in enumerate(knowledge if isinstance(knowledge, list) else ()))
+    enrich = data.get("enrich")
+    enrich = enrich if isinstance(enrich, dict) else None
+    sinks = data.get("sink")
+    sinks = [s for s in sinks if isinstance(s, dict)] if isinstance(sinks, list) else []
+    wikis = [s for s in sinks if s.get("provider") == "wiki"]
+    home = _home_wiki(wikis)
+    enrich_language = _str(enrich or {}, "language") or GERMAN
+    return SettingsView(
+        config_error=config_error, app_error=app.error, editable=True, sources=sources,
+        enrich=None if enrich is None else _enrich(enrich, instance),
+        areas_text=_areas_text(config_dir), areas_elsewhere=_areas_elsewhere(enrich, config_dir),
+        wiki=None if home is None else _wiki(home, instance, enrich_language),
+        other_wikis=tuple(_wiki(w, instance, enrich_language) for w in wikis if w is not home),
+        hindsight=tuple(_hindsight(s, instance) for s in sinks if s.get("provider") == "hindsight"),
+        author=_str(data, "author"),
+        batch=batch)
+
+
+def _str(table: dict, key: str, default: str = "") -> str:
+    value = table.get(key)
+    return value if isinstance(value, str) else default
+
+
+def _url(table: dict, key: str) -> str:
+    """A URL of `table` for the page: "" when it holds an "@" (a user or password, maybe)."""
+    value = _str(table, key)
+    return "" if "@" in value else value
+
+
+def anchored(value: str, config_dir: Path) -> Path:
+    """A path of spine.toml as the core anchors it: ~ expanded, a relative one below the config's
+    folder."""
+    return config_dir / Path(value).expanduser()
+
+
+def non_empty_file(path: Path) -> bool:
+    """Whether `path` is a file that is there and not empty."""
+    try:
+        return path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def named_file_is_set(value: object, config_dir: Path) -> bool:
+    """Whether a `…_file` value of spine.toml (`value`, as written) names a file that is there and
+    not empty."""
+    return isinstance(value, str) and bool(value) and non_empty_file(anchored(value, config_dir))
+
+
+def _secret(table: dict, key: str, form_file: str, instance: Instance) -> tuple[bool, str | None]:
+    """(set, env) of the secret `key` (api_key, token) of `table`: set when `<key>_file` names a
+    file that is there and not empty, when `<key>_env` names a variable (by hand), or when the
+    file the form would write (secrets/`form_file`) is there and not empty."""
+    env = _str(table, f"{key}_env") or None
+    is_set = (env is not None
+              or named_file_is_set(table.get(f"{key}_file"), instance.config_path.parent)
+              or non_empty_file(instance.secrets_dir / form_file))
+    return is_set, env
+
+
+def _source(index: int, entry: object, config_dir: Path) -> SourceForm:
+    entry = entry if isinstance(entry, dict) else {}
+    path, fmt = _str(entry, "path"), _str(entry, "format")
+    resolved = config_dir / path            # the core reads it against the CLI's folder
+    normalizer = NORMALIZERS.get(fmt)
+    is_dir = bool(path) and os.path.isdir(resolved)
+    files, more = None, False
+    if is_dir and normalizer is not None:
+        files, more = _count_files(resolved, normalizer.files_glob)
+    elif path and os.path.isfile(resolved):
+        files = 1
+    return SourceForm(index=index, path=path, format=fmt, resolved=resolved,
+                      exists=bool(path) and os.path.exists(resolved), files=files,
+                      files_more=more,
+                      upload_dir=is_dir and fmt not in READ_IN_PLACE,
+                      pattern=normalizer.files_glob if normalizer else "")
+
+
+def _count_files(folder: Path, pattern: str) -> tuple[int | None, bool]:
+    """(n, more): the regular files below `folder` that the files_glob `pattern` finds, as the
+    core's ingest finds them (a flat name pattern, or `**/<name pattern>`, which searches every
+    folder below and follows no symlink to a folder), but never more than COUNT_LIMIT: (COUNT_LIMIT,
+    True) when there are more. (None, False) once a recursive search has passed WALK_LIMIT
+    folders, and for a pattern of another shape. Folders and entries that cannot be read are
+    passed over (`spine check --sources` names them)."""
+    recursive = pattern.startswith("**/")
+    names = pattern.removeprefix("**/")
+    if "/" in names:
+        return None, False
+    n, folders, pending = 0, 0, [folder]
+    while pending:
+        folders += 1
+        if folders > WALK_LIMIT:
+            return None, False
+        try:
+            with os.scandir(pending.pop()) as entries:
+                for entry in entries:
+                    try:
+                        if recursive and entry.is_dir(follow_symlinks=False):
+                            pending.append(entry.path)
+                        elif fnmatch(entry.name, names) and entry.is_file():
+                            n += 1
+                            if n > COUNT_LIMIT:
+                                return COUNT_LIMIT, True
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return n, False
+
+
+def _enrich(table: dict, instance: Instance) -> EnrichForm:
+    key_set, key_env = _secret(table, "api_key", ENRICH_KEY_NAME, instance)
+    return EnrichForm(base_url=_url(table, "base_url"), model=_str(table, "model"),
+                      language=_str(table, "language", GERMAN), areas=_str(table, "areas"),
+                      key_set=key_set, key_env=key_env)
+
+
+def _areas_text(config_dir: Path) -> str:
+    """The text of the form's area file; "" without one, or when it cannot be read as UTF-8.
+    It is read whether [enrich] names it or not: the areas come first when setting up."""
+    try:
+        return (config_dir / AREAS_FILE).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def _areas_elsewhere(enrich: dict | None, config_dir: Path) -> str | None:
+    """[enrich] areas as written, when it names another file than the form's AREAS_FILE."""
+    areas = _str(enrich or {}, "areas")
+    if not areas:
+        return None
+    try:
+        same = anchored(areas, config_dir).resolve() == (config_dir / AREAS_FILE).resolve()
+    except (OSError, RuntimeError, ValueError):
+        same = False
+    return None if same else areas
+
+
+def _home_wiki(wikis: list[dict]) -> dict | None:
+    """The home wiki's table as home_wiki finds it: the wiki sink with home = true, else the only
+    one."""
+    return next((w for w in wikis if w.get("home") is True), wikis[0] if len(wikis) == 1 else None)
+
+
+def _wiki(table: dict, instance: Instance, enrich_language: str) -> WikiForm:
+    name = _str(table, "name")
+    key_set, key_env = _secret(table, "token", wiki_token_name(name), instance)
+    repo = _str(table, "repo")
+    language = _str(table, "language")
+    return WikiForm(name=name, web_url=_url(table, "web_url"), branch=_str(table, "branch"),
+                    language=language, repo=repo,
+                    repo_exists=bool(repo) and os.path.isdir(
+                        anchored(repo, instance.config_path.parent)),
+                    key_set=key_set, key_env=key_env,
+                    language_hint=((language or enrich_language).casefold() not in _GERMAN_NAMES
+                                   and "page_template" not in table))
+
+
+def _hindsight(table: dict, instance: Instance) -> HindsightForm:
+    name = _str(table, "name")
+    key_set, key_env = _secret(table, "api_key", hindsight_key_name(name), instance)
+    return HindsightForm(name=name, base_url=_url(table, "base_url"), bank=_str(table, "bank"),
+                         content=_str(table, "content", "chat"),
+                         approval=_str(table, "approval", "auto"),
+                         with_author=table.get("with_author") is True,
+                         key_set=key_set, key_env=key_env)

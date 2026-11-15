@@ -13,9 +13,15 @@ the SSOT file, never in `events`.
    each topic is a path `area/topic[/subtopic]` below one of them.
 2. **`[enrich]` in `spine.toml`** (see `spine.toml.example`): `base_url`, `model` and `areas` are
    required; `provider` (default `openai`: any OpenAI-compatible `/chat/completions`, such as a
-   LiteLLM proxy, vLLM or Ollama), `api_key`, `language` (default `German`), `max_input_tokens`,
-   `chars_per_token` (default `3.0`), `max_output_tokens`, `timeout`, `extra_body`, `prompt` and
-   `merge_prompt` are optional. There are no CLI flags for it.
+   LiteLLM proxy, vLLM or Ollama), `api_key_file` or `api_key_env`, `language` (default
+   `German`), `max_input_tokens`, `chars_per_token` (default `3.0`), `max_output_tokens`,
+   `timeout`, `extra_body`, `prompt` and `merge_prompt` are optional. There are no CLI flags for
+   it. The endpoint's key never stands in `spine.toml`, so the file can be passed on without it:
+   `api_key_file` names the file that holds it (relative to the config file's directory, e.g.
+   `secrets/llm.key`), `api_key_env` instead the environment variable, not both. A source that
+   is missing, empty or unreadable stops the command before the first LLM call and names the
+   source, never the key (`enrich: the api_key file '/…/secrets/llm.key' cannot be read (No such
+   file or directory)`, rc 2).
 3. **The prompts (optional).** The system prompts are files: `prompt` for each chat (or each part
    of a split chat), `merge_prompt` for merging the parts. Without the keys the shipped defaults
    `spine/enrich/prompts/enrich.md` and `merge.md` are used. To adapt one — another LLM, or other
@@ -37,6 +43,8 @@ python -m spine enrich --since 2026-07-10     # only chats whose last turn is on
 python -m spine enrich perplexity:3f2a… claude-code:9b1c…   # only these chats
 python -m spine enrich --all                  # re-enrich every chat, current or not (narrow it with ids or --since)
 python -m spine run --enrich                  # ingest -> enrich -> sync (also: ingest --enrich, import --enrich)
+python -m spine run --enrich --limit 40       # the same, at most 40 chats to the LLM; the rest waits (left=…)
+python -m spine run --enrich --skip perplexity:3f2a…   # leave this chat out of this run (repeatable; also on enrich)
 ```
 
 An enrichment is **current** when it was made from the chat as it is now (its content
@@ -64,7 +72,15 @@ nothing is stored for it, the others go on, the next run retries it, and the com
 rc 2. A chat above
 `max_input_tokens` (estimated as characters / `chars_per_token`) is split at turn boundaries, one
 call per part plus one call that merges the parts. `run --enrich` still syncs when single chats
-failed (they wait there) and then ends with rc 2. `spine enrich` checks `[enrich]`, the provider,
+failed (they wait there) and then ends with rc 2. `run --enrich --limit N` enriches in portions:
+at most N chats go to the LLM, the rest (`left`, recorded as `n_left`) waits in every sink that
+needs the enrichment until a later run enriches it; `--limit` without `--enrich`, or below 1, is
+a message and rc 2 before anything is read in. `--skip DOCUMENT_ID` (repeatable; on `run` only
+with `--enrich`, else a message and rc 2 before anything is read in; also on `spine enrich`)
+leaves that chat out of this run's candidates: it is not sent and not counted (`total`, `left`),
+and an id of no chat is no error. The app passes it for every chat that failed in an earlier
+portion of the same update, so a chat that keeps failing costs one LLM call per update, not one
+per portion. `spine enrich` checks `[enrich]`, the provider,
 the area list, both prompt files, the vocabulary of every wiki sink (its repo and `topics.toml`),
 `--since`, `--limit` and every id before the first LLM call; `--enrich` checks the first five
 before anything is read in. A problem is a message and rc 2,

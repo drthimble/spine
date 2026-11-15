@@ -51,10 +51,20 @@ flag without `--sink` among several sinks, or `--provider` next to a `[[sink]]` 
 there (`run: unknown --sink 'nope'; defined: main`, rc 2).
 Every `[[sink]]` names its `provider`. When `spine.toml` is loaded, it checks which keys that
 provider takes (`[[sink]] 'main': not taken by provider 'hindsight': repo; valid: …`, rc 2) and
-that `base_url`, `bank` and `api_key` are non-empty strings. `--provider` is for a sync from flags
-alone; next to a `[[sink]]` it is an error, even when it repeats the configured provider
-(`sync: --provider applies only without a [[sink]] in spine.toml (every [[sink]] names its
-provider)`, rc 2). The other override flags still patch the sink they target; one its provider
+that `base_url` and `bank` are non-empty strings, the `base_url` an address
+`http(s)://host[:port][/path]` without a user or password (`[[sink]] 'main': base_url must not
+hold a user or password (an address http(s)://host[:port][/path])`; the message never repeats
+the URL; `[enrich] base_url` and `--base-url` likewise). A Hindsight or radar sink's key never stands in
+`spine.toml`, so the file can be passed on (say, to a colleague who helps) without it:
+`api_key_file` names the file that holds it (relative to the config file's directory, e.g.
+`secrets/main.key`), `api_key_env` instead the environment variable; each a non-empty string,
+not both. The key is read when the sink is built; a source that is missing, empty or unreadable,
+or that holds more than one word, is that sink's error and names the source, never the key
+(`sink 'main': the api_key file '/…/secrets/main.key' cannot be read (No such file or
+directory)`, rc 2). `--api-key` replaces it (the file is then not read). `--provider` is for a
+sync from flags alone; next to a `[[sink]]` it is an error, even when it repeats the configured
+provider (`sync: --provider applies only without a [[sink]] in spine.toml (every [[sink]] names
+its provider)`, rc 2). The other override flags still patch the sink they target; one its provider
 does not take is an error (`sink 'wiki': provider 'wiki' does not take --bank`, rc 2).
 
 If nothing is enriched yet, sync defers everything and warns ``<n> conversation(s) wait for a
@@ -224,3 +234,58 @@ is, so your own bank keeps `chat`. The trial behind this is in
   copies of an SSOT), each with a summary sink on the same bank, would send their own version
   over the other's on every run. The rule of a bank of its own cannot see that: one instance
   does not see the other's configuration. A colleague's chats have other ids and are left alone.
+
+## Checking the setup: `spine check`
+
+`spine check` tells whether the configuration works and what it reaches, before a run finds
+out. It changes nothing: it opens the database read-only (a missing one is not created; the
+database file itself stays byte-identical, though SQLite's read-only open of a database in WAL
+mode may create its `-shm` and `-wal` side files), only lists the sources (a single file is
+opened for reading), builds the sinks without the enrichment store, sends each service at most
+one GET (each bounded by a timeout), reads a wiki's origin from git's configuration (no fetch,
+no commit, no push), and writes no run record.
+
+```bash
+spine check                      # everything
+spine check --ssot --sources     # the database and the [[knowledge]] entries
+spine check --enrich             # [enrich]
+spine check --sink main --sink team
+```
+
+`--db PATH` and `--config PATH` work as for every command. It prints one line per check,
+`<status>  <subject>: <detail>`, each as soon as its check ends (a service that does not answer
+takes up to its timeout), then `all checks passed` or `<n> problem(s)`:
+
+```text
+ok    db: 1520 chats
+ok    source claude-code /Users/ada/.claude/projects: 312 files
+fail  source perplexity knowledge/perplexity: missing
+ok    [enrich]: reachable; model qwen3 listed
+warn  sink 'team': bank team does not exist yet (the first delivery creates it)
+ok    sink 'wiki': main is protected: changes go as pull requests
+ok    sink 'notes': no token: pushes go with your own git credentials (not checked)
+1 problem(s)
+```
+
+- **`db`**: the number of chats, `not created yet; the first run creates it`, or why the file
+  cannot be used.
+- **`source <format> <path>`**: the path relative to the current folder, as `spine ingest` reads
+  it: `1 file` (opened once), or the files its format's search pattern finds in the folder;
+  `missing`, or why it cannot be read (`cannot be read (Permission denied)`).
+- **`[enrich]`**: the area list, the prompts, the key's source and the LLM endpoint
+  (`GET <base_url>/models`), the first failure ending it; `skip` without `[enrich]`.
+- **`sink '<name>'`**: the sink built as a sync builds it (its key or token read, a wiki's repo
+  there, for a sink that copies from the home wiki also the home wiki's repo), then a Hindsight
+  bank's document listing (`warn` while the bank does not exist yet), a wiki's forge (origin is
+  the repository `web_url` names; then, by the forge's answer for the token on `branch`:
+  `can push to <branch>`; `<branch> is protected: changes go as pull requests`; with
+  `mode = "pr_only"` `changes go as pull requests (mode pr_only)` without asking; a token that
+  may not push to a branch that is not protected fails, `the token cannot push to <branch>`;
+  without a token git pushes with your own credentials, which the forge's API cannot see:
+  `no token: pushes go with your own git credentials (not checked)`). A wiki without a forge is
+  `local repo`. The radar has no check (`skip`). A forge wiki whose repo is missing says
+  `(run spine wiki init)`.
+
+`warn` (fine, but worth a note) and `skip` (nothing to check) are no problems: rc 0. Any `fail`
+ends it with rc 2. No line holds a key or a token: a message names a secret's source
+(`api_key_env SPINE_KEY is not set`), never its value.

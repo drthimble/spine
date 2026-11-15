@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Callable, Protocol, TypeVar
 
 from spine.config import EnrichConfig
+from spine.probe import Notice, ProbeError, probe_get
 
 # The mechanics of ask_json, so they stay in code. REPAIR is part of the enrichment's message
 # layout and so under ENRICH_VERSION (spine/enrich/schema.py). The wiki's page and split calls
@@ -49,7 +50,8 @@ class OpenAIChatClient:
     urllib, so the runtime stays stdlib-only. `extra_body` is merged into every request and wins
     over the default fields. `transport` is injectable for tests: it takes the request body and
     returns the parsed response (default: a real HTTP POST, sent once more when the connection
-    dropped; an injected transport is not retried)."""
+    dropped; an injected transport is not retried). `probe` checks the endpoint over HTTP, also
+    with an injected transport."""
 
     def __init__(self, base_url: str, model: str, *, api_key: str | None = None,
                  timeout: float = EnrichConfig.timeout,
@@ -57,7 +59,8 @@ class OpenAIChatClient:
                  extra_body: dict | None = None,
                  transport: Callable[[dict], dict] | None = None):
         self.model = model
-        self._url = f"{base_url.rstrip('/')}/chat/completions"
+        self._base_url = base_url.rstrip("/")
+        self._url = f"{self._base_url}/chat/completions"
         self._api_key = api_key
         self._timeout = timeout
         self._max_output_tokens = max_output_tokens
@@ -69,7 +72,7 @@ class OpenAIChatClient:
         req = urllib.request.Request(self._url, data=body, method="POST")
         req.add_header("Content-Type", "application/json")
         if self._api_key:
-            req.add_header("Authorization", f"Bearer {self._api_key}")
+            req.add_unredirected_header("Authorization", f"Bearer {self._api_key}")
         try:
             return self._post(req)
         except (ConnectionError, urllib.error.URLError) as exc:
@@ -90,6 +93,31 @@ class OpenAIChatClient:
             reason = exc.read().decode("utf-8", errors="replace")
             exc.close()                    # the error carries the open response body
             raise RuntimeError(f"LLM endpoint: HTTP {exc.code}: {reason[:500]}") from None
+
+    def probe(self) -> str:
+        """The optional probe hook (spine/probe.py): GET <base_url>/models with the key, once,
+        within PROBE_TIMEOUT. "reachable; model <model> listed", or the Notice "… not listed",
+        from an OpenAI-style model list, "reachable (no /models)" on a 404 (not every endpoint has
+        one; a base_url with a wrong path prefix answers 404 too, which cannot be told apart).
+        Raises ProbeError "the endpoint refused the key (HTTP 401|403)", "the endpoint answered
+        HTTP <code>", "the endpoint's /models answer is no model list", INVALID_URL, or the
+        reason it could not be reached."""
+        status, body = probe_get(f"{self._base_url}/models", self._api_key)
+        if status == 404:
+            return "reachable (no /models)"
+        if status in (401, 403):
+            raise ProbeError(f"the endpoint refused the key (HTTP {status})")
+        if not 200 <= status < 300:
+            raise ProbeError(f"the endpoint answered HTTP {status}")
+        try:
+            data = json.loads(body.decode("utf-8")).get("data")
+        except (ValueError, AttributeError):          # not JSON, or JSON but not an object
+            data = None
+        if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+            raise ProbeError("the endpoint's /models answer is no model list")
+        if any(item.get("id") == self.model for item in data):
+            return f"reachable; model {self.model} listed"
+        return Notice(f"reachable; model {self.model} not listed")    # the calls would fail
 
     def complete(self, messages: list[dict], response_format: dict | None) -> Completion:
         payload = {"model": self.model, "messages": messages, "temperature": 0,
@@ -133,6 +161,10 @@ class FakeChatClient:
         self.model = model
         self._replies = list(replies)
         self.calls: list[tuple[list[dict], dict | None]] = []
+
+    def probe(self) -> str:
+        """The probe hook (spine/probe.py) without an endpoint to check."""
+        return "fake client (no endpoint)"
 
     def complete(self, messages: list[dict], response_format: dict | None) -> Completion:
         self.calls.append((list(messages), response_format))

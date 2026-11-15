@@ -1,0 +1,32 @@
+Spine {version}: the local app
+
+This folder installs Spine on your computer: the wheel
+spine-{version}-py3-none-any.whl and the scripts that install it. Extract the
+zip first; the scripts need the wheel next to them.
+
+Once, before you start, install git:
+  macOS:    xcode-select --install
+  Windows:  winget install Git.Git
+
+The installer needs the network: astral.sh (uv, if it is missing), GitHub
+(a Python of uv's own, whatever Python the computer has) and PyPI (the
+packages). If it cannot reach them, ask about a proxy.
+
+macOS: open the Terminal, change into this folder (type cd and a space, drag
+the folder onto the window, press Return) and run
+  sh install.sh
+A double-click does not work: it opens the script instead of running it.
+Then start Spine from ~/Applications, Launchpad or Spotlight.
+
+Windows: double-click install.cmd. Then start Spine from the Start menu.
+If Windows says it protected your PC, click More info, then Run anyway.
+If a company policy refuses to run the script, ask your IT.
+
+Update: extract the new zip and run the same script again; your data stay.
+
+Uninstall, in this folder: on macOS run sh install.sh --uninstall in the
+Terminal, on Windows install.cmd -Uninstall in a Command Prompt. uv and its
+Python stay. Your data stay in the instance folder; delete it yourself if you
+no longer need them:
+  macOS:    ~/Library/Application Support/spine
+  Windows:  %LOCALAPPDATA%\spine

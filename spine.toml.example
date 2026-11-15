@@ -1,6 +1,8 @@
 # spine.toml.example — copy to spine.toml and fill in. spine.toml is gitignored
-# (it holds a token + private paths). All commands auto-read ./spine.toml; override
-# the location with --config PATH.
+# (it holds private paths). Secrets never stand in it: every token and api_key lives in a
+# file of its own (`*_file`) or an environment variable (`*_env`), so a spine.toml can be
+# passed on (say, to a colleague who helps) without them. All commands auto-read
+# ./spine.toml; override the location with --config PATH.
 
 # Path/name of the SQLite SSOT. Built-in default: knowledge/spine.db (gitignored).
 # A relative `db` is resolved against THIS config file's directory (so spine.toml is
@@ -50,7 +52,7 @@ name     = "main"
 provider = "hindsight"
 base_url = "http://192.0.2.10:8989"
 bank     = "knowledge"
-api_key  = "YOUR_TOKEN_HERE"             # optional; omit for an unauthenticated sink
+api_key_file = "secrets/main.key"        # optional: the file that holds the key (or api_key_env = "VAR"); omit for an unauthenticated sink
 # Sources whose (large) documents are submitted with async=true — Hindsight returns at once
 # and extracts in the background (recommended for claude-code, whose sessions are big; the
 # sink would otherwise block past `timeout`). Valid names: perplexity, chatgpt, claude-code.
@@ -80,7 +82,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # provider = "radar"
 # base_url = "http://192.0.2.10:8765"
 # bank     = "radar"
-# api_key  = "YOUR_INTAKE_KEY_HERE"      # the radar's intake.key (NOT its MCP key)
+# api_key_file = "secrets/radar.key"     # holds the radar's intake.key, NOT its MCP key (or api_key_env = "VAR")
 # No `tags`: every conversation's user turns go to the radar. To narrow it later:
 # tags     = ["homelab", "ai"]            # areas; needs [enrich] + `spine enrich`
 
@@ -123,11 +125,12 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # are its summaries, and the pages are written through the [enrich] LLM, in the wiki's
 # `language` (default: `[enrich] language`); without it `sync` skips this sink as a config
 # error) and gives `spine enrich` its topic vocabulary. `repo` must be the top of a git work tree
-# (git init it, or clone the forge's repo, first). It takes no base_url, bank, api_key,
-# async_sources or timeout. repo, the templates, the prompts, language, the thresholds, the forge
-# keys, maintain_pages and home below apply to provider = "wiki" only. Any number of other wiki
-# sinks may stand beside it: this one is then the home wiki (home = true), and every other copies
-# its chat files from it (see the shared wiki below and "Several wikis" in docs/wiki.md).
+# (git init it, or clone the forge's repo, first). It takes no base_url, bank, api_key_env,
+# api_key_file, async_sources or timeout. repo, the templates, the prompts, language, the
+# thresholds, the forge keys, maintain_pages and home below apply to provider = "wiki" only. Any
+# number of other wiki sinks may stand beside it: this one is then the home wiki (home = true),
+# and every other copies its chat files from it (see the shared wiki below and "Several wikis" in
+# docs/wiki.md).
 # [[sink]]
 # name          = "wiki"
 # provider      = "wiki"
@@ -203,7 +206,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # model    = "qwen3-32b"                  # the model name the endpoint expects; after a change: `spine enrich --all`, then `spine sync --replay --sink NAME`
 # areas    = "areas.txt"                  # the area list (see areas.txt.example), relative to the config file's directory
 # provider = "openai"                     # LLM adapter (default "openai": any OpenAI-compatible /chat/completions)
-# api_key  = "YOUR_LLM_KEY_HERE"          # optional bearer token; omit for an open endpoint
+# api_key_file = "secrets/llm.key"        # optional: the file that holds the bearer token (or api_key_env = "VAR"); omit for an open endpoint
 # language = "German"                     # the enrichment's prose, so the chat files too (default German); after a change: `spine enrich --all`, then `spine sync --replay --sink NAME`
 #                                         # a wiki's pages follow the wiki's own `language` (default: this one)
 # Input budget per call, in tokens. Set it to the model's context minus twice max_output_tokens
@@ -226,3 +229,9 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # Merged into every request body as-is and wins over the default fields (model, messages,
 # temperature, max_tokens, response_format). Qwen: switch thinking off for reliable JSON.
 # extra_body = { chat_template_kwargs = { enable_thinking = false } }
+
+# Optional: the local app (spine-app). The app reads and checks this table itself; the pipeline
+# only makes sure it is a table. Leave it out for the defaults.
+# [app]
+# port = 47117                            # the port on 127.0.0.1 (default 47117); if another program holds it, the app takes a free one
+# enrich_batch = 25                       # chats per portion of "Jetzt aktualisieren" (`spine run --enrich --limit N`)

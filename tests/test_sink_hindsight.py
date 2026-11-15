@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import time
 import urllib.error
 import urllib.parse
 from dataclasses import replace
@@ -10,15 +11,18 @@ from pathlib import Path
 import pytest
 
 from spine.branches import Branch, enumerate_branches
+from spine import probe
 from spine.config import SinkConfig
 from spine.log import content_fingerprint
+from spine.probe import INVALID_URL, Notice, ProbeError
 from spine.schema import RawEvent, finalize
 from spine.sink import SINK_BUILDERS, ResolvedSink, hindsight
 from spine.sink.base import SinkDocument
 from spine.sink.hindsight import HindsightSink, HindsightSummarySink
 from spine.sink.render import author_context, render_branch, summary_context
 from spine.wiki.chatfile import chat_file_body, chat_paths, home_chat_file
-from tests.helpers import FakeResponse, capture_posts, make_event
+from tests.helpers import (FakeResponse, answer_probes, auth_follows_redirect, capture_posts,
+                           make_event, silent_endpoint)
 
 ING = "2026-06-06T00:00:00+00:00"
 
@@ -471,6 +475,19 @@ def test_delivered_sends_the_api_key(monkeypatch):
     assert headers == [("Bearer k", 9.0)]
 
 
+def test_the_api_key_does_not_follow_a_redirect(monkeypatch):
+    seen = []
+
+    def fake_urlopen(req, timeout):
+        seen.append(req)
+        return FakeResponse(body=b'{"items": [], "total": 0}')
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    assert _summary_sink(api_key="k").delivered() == {}
+    assert seen[0].get_header("Authorization") == "Bearer k"
+    assert not auth_follows_redirect(seen[0])
+
+
 def test_delivered_stops_on_an_empty_page_when_total_is_stale(monkeypatch):
     fake, seen = _fake_documents([{"id": "x:1#summary", "content_hash": "abc"}], total=5)
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake)
@@ -627,3 +644,111 @@ def test_builder_builds_the_summary_sink_for_content_summary():
         plain = SINK_BUILDERS["hindsight"](ResolvedSink(replace(resolved.config, content=content),
                                                         author="Ada"), {})
         assert type(plain) is HindsightSink and getattr(plain, "home", None) is None
+
+
+# --- probe: a read-only, bounded check of the bank ---
+
+KEY = "hs-very-secret-key"
+LISTING = json.dumps({"items": [{"id": "x:1#summary"}], "total": 42}).encode("utf-8")
+NO_BANK = b'{"detail": "Bank \'team\' not found"}'
+
+
+@pytest.fixture
+def short_probe(monkeypatch):
+    monkeypatch.setattr(probe, "PROBE_TIMEOUT", 0.2)
+
+
+@pytest.mark.parametrize("make", [
+    lambda: HindsightSink("http://h:8888/", "team", api_key=KEY, timeout=120.0),
+    lambda: HindsightSummarySink("http://h:8888/", "team", home="/w", api_key=KEY),
+], ids=["chat", "summary"])
+def test_probe_lists_one_document_with_the_key_and_the_probe_timeout(monkeypatch, short_probe,
+                                                                     make):
+    calls = answer_probes(monkeypatch, 200, LISTING)
+    finding = make().probe()
+    assert finding == "bank reachable (42 documents)" and not isinstance(finding, Notice)
+    assert [(c["method"], c["url"], c["auth"], c["timeout"]) for c in calls] == \
+        [("GET", "http://h:8888/v1/default/banks/team/documents?limit=1&offset=0",
+          f"Bearer {KEY}", 0.2)]
+
+
+def test_probe_of_a_bank_not_created_yet(monkeypatch, short_probe):
+    calls = answer_probes(monkeypatch, 404, NO_BANK)
+    finding = HindsightSink("http://h", "team").probe()
+    assert finding == "bank team does not exist yet (the first delivery creates it)"
+    assert isinstance(finding, Notice)                 # spine check shows it as warn
+    assert calls[0]["auth"] is None and calls[0]["error"].fp.closed
+
+
+@pytest.mark.parametrize("body", [b'{"detail": "Not Found"}', b"not found", b""],
+                         ids=["route", "text", "empty"])
+def test_probe_fails_on_another_404(monkeypatch, short_probe, body):
+    """A 404 that is not Hindsight's missing bank, e.g. from a wrong base_url."""
+    calls = answer_probes(monkeypatch, 404, body)
+    with pytest.raises(ProbeError, match=r"^Hindsight answered HTTP 404$"):
+        HindsightSink("http://h", "team").probe()
+    assert calls[0]["error"].fp.closed
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_probe_fails_when_hindsight_refuses_the_key(monkeypatch, short_probe, status):
+    calls = answer_probes(monkeypatch, status, b'{"detail": "invalid token"}')
+    with pytest.raises(ProbeError, match=rf"^Hindsight refused the key \(HTTP {status}\)$"):
+        HindsightSink("http://h", "team", api_key=KEY).probe()
+    assert calls[0]["error"].fp.closed
+
+
+def test_probe_fails_on_another_http_status(monkeypatch, short_probe):
+    calls = answer_probes(monkeypatch, 500, b"store unavailable")
+    with pytest.raises(ProbeError, match=r"^Hindsight answered HTTP 500$"):
+        HindsightSink("http://h", "team").probe()
+    assert calls[0]["error"].fp.closed
+
+
+@pytest.mark.parametrize("body", [b"<html>proxy</html>", b'{"items": []}', b'{"total": true}',
+                                  b"[]"], ids=["html", "no-total", "bool-total", "list"])
+def test_probe_fails_on_an_answer_that_is_no_document_listing(monkeypatch, short_probe, body):
+    answer_probes(monkeypatch, 200, body)
+    with pytest.raises(ProbeError, match=r"^Hindsight's answer is no document listing$"):
+        HindsightSink("http://h", "team").probe()
+
+
+def test_probe_fails_with_the_reason_when_hindsight_cannot_be_reached(monkeypatch, short_probe):
+    def fake_urlopen(req, timeout):
+        raise urllib.error.URLError(ConnectionRefusedError(61, "Connection refused"))
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(ProbeError, match=r"^\[Errno 61\] Connection refused$"):
+        HindsightSink("http://h", "team").probe()
+
+
+@pytest.mark.parametrize("base_url", ["h:8888", "http://user:s3cret@h:8888"],
+                         ids=["no-scheme", "userinfo"])
+def test_probe_fails_on_an_invalid_base_url_without_repeating_it(monkeypatch, short_probe,
+                                                                  base_url):
+    calls = answer_probes(monkeypatch, 200, LISTING)
+    with pytest.raises(ProbeError) as exc_info:
+        HindsightSink(base_url, "team", api_key=KEY).probe()
+    assert str(exc_info.value) == INVALID_URL and calls == []
+    assert "s3cret" not in str(exc_info.value)
+
+
+def test_probe_times_out_on_a_silent_endpoint(short_probe):
+    with silent_endpoint() as base_url:
+        start = time.monotonic()
+        with pytest.raises(ProbeError, match="timed out"):
+            HindsightSink(base_url, "team", api_key=KEY).probe()
+        assert time.monotonic() - start < 2
+
+
+@pytest.mark.parametrize("status, body", [
+    (200, LISTING), (200, b"not json"), (404, NO_BANK), (404, b""), (401, b""), (403, b""),
+    (500, f"echo: Authorization: Bearer {KEY}".encode("utf-8")),
+], ids=["listing", "no-listing", "no-bank", "other-404", "401", "403", "500-echoing-the-key"])
+def test_probe_messages_hold_no_key(monkeypatch, short_probe, status, body):
+    answer_probes(monkeypatch, status, body)
+    try:
+        message = HindsightSink("http://h", "team", api_key=KEY).probe()
+    except ProbeError as exc:
+        message = str(exc)
+    assert KEY not in message and "Bearer" not in message and "Authorization" not in message

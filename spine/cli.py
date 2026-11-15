@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import sqlite3
+from collections.abc import Sequence
 from contextlib import ExitStack, closing, suppress
 from dataclasses import asdict
 from datetime import date, datetime, timezone
@@ -12,11 +13,10 @@ from pathlib import Path
 
 from spine import wiring
 from spine.approvals import ApprovalStore
+from spine.check import iter_checks
 from spine.config import Config, ConfigError, SinkConfig, home_wiki, load_config
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
-from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, MERGE_PROMPT_REQUIRED,
-                          PROMPT_REQUIRED, EnrichRunner, EnrichStore, Enricher, Vocabulary,
-                          load_prompt, merge_vocabularies)
+from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
 from spine.log import EventLog, document_title
@@ -26,9 +26,9 @@ from spine.schema import NormalizationError
 from spine.sink import CursorStore, SinkDocument, SinkRunner
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
 from spine.sink.wiki import PublishError
-from spine.template import TemplateFileError
 from spine.wiki.chatfile import ChatFile
-from spine.wiki.forge import DEFAULT_BRANCH
+from spine.wiki.forge import DEFAULT_BRANCH, read_token
+from spine.wiki.init import init_wiki
 from spine.wiki.repo import WikiRepoError
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules, TopicsFileError
@@ -392,6 +392,42 @@ def _cmd_wiki(args) -> int:
     return 2 if _print_finish(shown, resolved.config.branch) else 0
 
 
+def _cmd_wiki_init(args) -> int:
+    """`spine wiki init` clones the forge repository of a wiki (--sink, else the home wiki) into
+    its repo, on its branch (spine.wiki.init.init_wiki); a repo that is a clone of it already is
+    left as it is. Needs no [enrich] and no maintain_pages, and does not check the repo as sync
+    does (that refuses a missing one). A wiki without a forge is rc 2; so are a token that
+    cannot be read, a clone that fails and a repo that is no clone of it, each
+    `sink '<name>': <reason>` (a failing file operation `sink '<name>': wiki repo <repo>:
+    <the OS's message>`). Recorded as the run's "wiki": the action, the sink and the
+    result ("cloned" or "present")."""
+    sink_cfg, error = wiring.wiki_sink(args._config, args.sink)
+    if error is not None:
+        return _error(args, error)
+    name = sink_cfg.name
+    if sink_cfg.forge is None:
+        return _error(args, f"wiki init: [[sink]] {name!r} has no forge; set up a wiki without "
+                            f"a forge with git init")
+    try:
+        token = read_token(sink_cfg.token_env, sink_cfg.token_file)
+    except ValueError as exc:
+        return _error(args, f"sink {name!r}: {exc}")
+    try:
+        result = init_wiki(Path(sink_cfg.repo), sink_cfg.web_url,
+                           sink_cfg.branch or DEFAULT_BRANCH, token)
+    except WikiRepoError as exc:
+        return _error(args, f"sink {name!r}: {exc}")
+    except OSError as exc:
+        # Making the parent folders or renaming the clone: the OS's message, with the repo.
+        return _error(args, f"sink {name!r}: wiki repo {sink_cfg.repo}: {wiring.reason(exc)}")
+    args._run_details["wiki"] = {"action": "init", "sink": name, "result": result}
+    if result == "cloned":
+        print(f"wiki init: cloned {sink_cfg.web_url} into {sink_cfg.repo}")
+    else:
+        print(f"wiki init: {sink_cfg.repo} is already set up")
+    return 0
+
+
 def _cmd_delete(args) -> int:
     """Delete one whole chat from the SSOT and from every targeted sink that can delete. Without
     --yes only a preview is printed (rc 2). A run that failed halfway is resumed by re-running.
@@ -696,8 +732,14 @@ def _cmd_docs(args) -> int:
 
 
 def _cmd_run(args) -> int:
-    # Every error of the sink selection before anything is read in or enriched; the sync
-    # selects again.
+    # --limit, --skip and every error of the sink selection before anything is read in or
+    # enriched; the sync selects again.
+    if args.limit is not None and not args.enrich:
+        return _error(args, "run: --limit needs --enrich")
+    if args.limit is not None and args.limit <= 0:
+        return _error(args, "run: --limit must be a positive integer")
+    if args.skip and not args.enrich:
+        return _error(args, "run: --skip needs --enrich")
     _, error = wiring.select_sinks(getattr(args, "_config", None), wiring.sink_flags(args),
                                    args.sink, "run")
     if error is not None:
@@ -716,7 +758,7 @@ def _cmd_run(args) -> int:
     if enricher is not None:
         print("--- enrich ---")
         # A failed chat does not stop the sync: it waits there, and the run ends with rc 2.
-        enrich_rc = _run_enrichment(args, enricher)
+        enrich_rc = _run_enrichment(args, enricher, limit=args.limit, skip=args.skip or ())
     print("--- sync ---")     # visual break between the ingest and sync phases
     sync_rc = _cmd_sync(args)  # re-opens the db; resolves + validates sink args itself
     return max(sync_rc, enrich_rc, warned, rejected)
@@ -741,17 +783,9 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
     area_list, area_error = wiring.area_list(enrich)
     if area_error is not None:
         return None, f"{cmd}: {area_error}", []
-    prompts = []
-    for path, required in ((enrich.prompt or str(DEFAULT_PROMPT), PROMPT_REQUIRED),
-                           (enrich.merge_prompt or str(DEFAULT_MERGE_PROMPT),
-                            MERGE_PROMPT_REQUIRED)):
-        try:
-            prompts.append(load_prompt(path, required=required))
-        except (OSError, UnicodeDecodeError) as exc:
-            return None, (f"{cmd}: the [enrich] prompt {path!r} cannot be read "
-                          f"({wiring.reason(exc)})"), []
-        except TemplateFileError as exc:
-            return None, f"{cmd}: the [enrich] prompt is invalid: {exc}", []
+    prompts, prompt_error = wiring.enrich_prompts(enrich)
+    if prompt_error is not None:
+        return None, f"{cmd}: {prompt_error}", []
     prompt, merge_prompt = prompts
     home = home_wiki(cfg)
     vocabularies, warnings = [], []
@@ -773,8 +807,10 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
 def _wiki_vocabulary(wiki: SinkConfig) -> tuple[Vocabulary | None, str | None]:
     """The vocabulary of a wiki sink's working copy, or why it cannot be read: a repo that is
     missing or not the top of a work tree, a topics.toml or mapping.toml that is invalid or
-    cannot be read."""
+    cannot be read. A missing repo of a wiki with a forge says `run spine wiki init`
+    (wiring.check_wiki_repo)."""
     try:
+        wiring.check_wiki_repo(wiki)
         return load_vocabulary(wiki.repo, Rules(**wiki.wiki_rules)), None
     except WikiRepoError as exc:
         return None, str(exc)
@@ -805,14 +841,16 @@ def _enrich_progress(i: int, n: int, document_id: str, status: str, detail: str)
 
 def _run_enrichment(args, enricher: Enricher, *, force: bool = False,
                     document_ids: tuple[str, ...] = (), since: str | None = None,
-                    limit: int | None = None) -> int:
+                    limit: int | None = None, skip: Sequence[str] = ()) -> int:
     """Enrich the chats whose enrichment is missing or stale (`force`: every candidate; the
-    candidates as EnrichRunner selects them). Prints a line per chat sent to the LLM, the totals
-    and the failed chats, and records the counts as the run's "enrich". rc 2 if a chat failed."""
+    candidates as EnrichRunner selects them, without `skip`). Prints a line per chat sent to the
+    LLM, the totals and the failed chats, and records the counts as the run's "enrich". rc 2 if
+    a chat failed."""
     db = _resolve_db(args)
     with closing(EventLog(db)) as log, closing(EnrichStore(db)) as store:
         runner = EnrichRunner(log, store, enricher, force=force, document_ids=document_ids,
-                              since=since, limit=limit, progress=_enrich_progress)
+                              since=since, limit=limit, skip=skip,
+                              progress=_enrich_progress)
         summary = runner.run(now=datetime.now(timezone.utc).isoformat())
     print(f"total={summary.n_total} enriched={summary.n_enriched} skipped={summary.n_skipped} "
           f"failed={summary.n_failed} left={summary.n_left} split={summary.n_split} "
@@ -847,7 +885,8 @@ def _cmd_enrich(args) -> int:
     if errors:
         return _error(args, "\n".join(errors))
     return max(warned, _run_enrichment(args, enricher, force=args.all, document_ids=ids,
-                                       since=since, limit=args.limit))
+                                       since=since, limit=args.limit,
+                                       skip=args.skip or ()))
 
 
 def _cmd_stats(args) -> int:
@@ -865,6 +904,23 @@ def _cmd_stats(args) -> int:
     else:
         print("last_run: none")
     return 0
+
+
+def _cmd_check(args) -> int:
+    """Check the configuration and what it reaches, read-only (spine.check): one line per check,
+    `<status>  <subject>: <detail>`, printed (and flushed) as its check ends, then `all checks
+    passed` or `<n> problem(s)`; rc 2 when a check failed (a warn or a skip is no problem). The
+    flags narrow it to their parts; none checks everything. Writes no run record."""
+    parts = {part for part, given in (("db", args.ssot), ("sources", args.sources),
+                                      ("enrich", args.enrich)) if given}
+    parts |= {f"sink:{name}" for name in args.sink or ()}
+    failed = 0
+    for result in iter_checks(args._config or Config(), db=_resolve_db(args),
+                              parts=frozenset(parts) or None):
+        print(f"{result.status:<4}  {result.subject}: {result.detail}", flush=True)
+        failed += result.status == "fail"
+    print(f"{failed} problem(s)" if failed else "all checks passed")
+    return 2 if failed else 0
 
 
 def _run_recorded(args) -> int:
@@ -954,6 +1010,11 @@ def main(argv=None) -> int:
     pr.add_argument("--strict", action="store_true")
     pr.add_argument("--error-log", default=None)
     add_enrich_optin(pr, "between ingest and sync")
+    pr.add_argument("--limit", type=int, default=None, metavar="N",
+                    help="with --enrich: send at most N chats to the LLM; the rest waits for "
+                         "the next run")
+    pr.add_argument("--skip", action="append", default=None, metavar="DOCUMENT_ID",
+                    help="leave this chat out of the enrichment of this run (repeatable)")
     add_common(pr)
     pr.set_defaults(func=_cmd_run)
 
@@ -967,6 +1028,8 @@ def main(argv=None) -> int:
                     help="only chats whose last turn is on or after this day")
     pn.add_argument("--limit", type=int, default=None, metavar="N",
                     help="send at most N chats to the LLM; the rest waits for the next run")
+    pn.add_argument("--skip", action="append", default=None, metavar="DOCUMENT_ID",
+                    help="leave this chat out of the enrichment of this run (repeatable)")
     add_common(pn)
     pn.set_defaults(func=_cmd_enrich)
 
@@ -1005,17 +1068,24 @@ def main(argv=None) -> int:
     pj.add_argument("document_ids", nargs="+", metavar="DOCUMENT_ID")
     add_manual_sink(pj, _cmd_reject)
 
-    pw = command("wiki", help="rebuild the wiki's topic pages, or relabel its chat files "
-                              "(needs a wiki [[sink]] and [enrich])")
-    wiki_sub = pw.add_subparsers(dest="wiki_cmd", required=True, metavar="{regen,relabel}")
+    pw = command("wiki", help="clone a wiki's forge repository, rebuild the wiki's topic "
+                              "pages, or relabel its chat files (needs a wiki [[sink]]; regen "
+                              "and relabel need [enrich])")
+    wiki_sub = pw.add_subparsers(dest="wiki_cmd", required=True,
+                                 metavar="{init,regen,relabel}")
 
-    def wiki_command(name, **kwargs):
+    def wiki_command(name, func=_cmd_wiki, **kwargs):
         sp = wiki_sub.add_parser(name, allow_abbrev=False, **kwargs)
         sp.add_argument("--sink", default=None, metavar="NAME",
                         help="the wiki [[sink]] (default: the home wiki)")
         add_common(sp)
-        sp.set_defaults(func=_cmd_wiki)
+        sp.set_defaults(func=func)
         return sp
+
+    wiki_command("init", func=_cmd_wiki_init,
+                 help="clone the wiki's forge repository (web_url) into its repo, on its branch, "
+                      "with the token in git's environment only; a clone already there is left "
+                      "as it is")
 
     pg = wiki_command("regen", help="rebuild topic pages from all their chats through the LLM "
                                     "(edited summaries flow in)")
@@ -1032,6 +1102,21 @@ def main(argv=None) -> int:
     pc.add_argument("--source", default=None, choices=sorted(NORMALIZERS))
     add_common(pc)
     pc.set_defaults(func=_cmd_docs)
+
+    pk = command("check", help="check the configuration and what it reaches, read-only: the "
+                               "database, the sources, [enrich], the sinks (no flag: all)")
+    pk.add_argument("--ssot", action="store_true",
+                    help="the database: opened read-only, its chats counted (a missing one is "
+                         "not created)")
+    pk.add_argument("--sources", action="store_true",
+                    help="every [[knowledge]] entry: there, and how many files its format finds")
+    pk.add_argument("--enrich", action="store_true",
+                    help="[enrich]: the area list, the prompts, the key and the LLM endpoint")
+    pk.add_argument("--sink", action="append", default=None, metavar="NAME",
+                    help="this [[sink]]: its key or token, its repo, and its service or forge "
+                         "(repeatable)")
+    add_common(pk)
+    pk.set_defaults(func=_cmd_check)
 
     args = p.parse_args(argv)
     try:

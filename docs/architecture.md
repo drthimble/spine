@@ -129,7 +129,8 @@ problem is a message and rc 2, and no request is sent.
    after changing any of them (or `language`), run `spine enrich --all`, then
    `spine sync --replay --sink NAME` (see the end of this section). A chat that fails in that run
    keeps its previous enrichment, which still counts as current; enrich its id again with `--all`.
-   `--limit` caps the chats sent to the LLM; the stale chats after it count as `left`.
+   `--limit` caps the chats sent to the LLM; the stale chats after it count as `left`. `--skip`
+   leaves chats out of the candidates (the app: chats that failed in an earlier portion).
 3. `Enricher.enrich` (`enrich/enricher.py`) takes the branch with the newest turn and sends the
    whole chat, its turns labelled by `label_turn`, as the sinks render them, in one request
    through the `ChatClient`, with a strict structured-output schema built from the area list. The

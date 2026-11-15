@@ -33,7 +33,7 @@ class RadarSink:
         req = urllib.request.Request(self._url, data=body, method="POST")
         req.add_header("Content-Type", "application/json")
         if self._api_key:
-            req.add_header("Authorization", f"Bearer {self._api_key}")
+            req.add_unredirected_header("Authorization", f"Bearer {self._api_key}")
         # urllib raises HTTPError for any status outside 2xx that it does not follow.
         with urllib.request.urlopen(req, timeout=self._timeout):
             pass

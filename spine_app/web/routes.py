@@ -1,0 +1,209 @@
+"""The routes: the start URL that sets the instance's cookie, the health check the launcher asks,
+the overview, the runs ("Jetzt aktualisieren" with its live output, Anhalten, Abbrechen) and
+quitting. They only call the queries and the actions and render templates. The settings page has
+a blueprint of its own (settings_routes)."""
+from __future__ import annotations
+
+import logging
+import shlex
+from collections.abc import Callable
+from datetime import date, datetime
+
+import flask
+
+from spine_app.actions import (ActionError, Busy, Job, NoSource, Runner, start_update,
+                               update_command, update_progress)
+from spine_app.instance import HEALTH_NONCE, Instance, health_proof
+from spine_app.queries.overview import Overview, read_overview
+from spine_app.settings import read_app_settings
+from spine_app.web.security import matches
+
+COOKIE_MAX_AGE = 31_536_000         # a year: it outlives a restart of the browser, not of the app
+RUN_LINES = 200                     # the output lines the page shows of a job
+
+log = logging.getLogger(__name__)
+
+# Why a job did not start (POST /update, the settings' "Prüfen"): the codes of ?error=<code> and
+# their text. The pages show only these texts, never text from the address.
+JOB_ERRORS = {
+    "busy": "Es läuft schon ein Lauf.",
+    "config": "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden.",
+    "nosource": "Der Lauf ist nicht gestartet: Die spine.toml hat noch keine Quelle.",
+    "log": "Der Lauf ist nicht gestartet: Die Logdatei unter logs/ lässt sich nicht anlegen.",
+}
+
+# The pages a run panel returns to once its job ended (GET /run?back=<page>, the panel's
+# buttons): a fixed list, so the address never sends the browser elsewhere; anything else is the
+# overview.
+RUN_BACK = {"overview": "routes.overview", "settings": "settings.page"}
+
+_WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
+_MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
+           "Oktober", "November", "Dezember")
+
+
+def german_date(day: date) -> str:
+    """"Samstag, 14. November": the weekday and month names do not depend on the locale."""
+    return f"{_WEEKDAYS[day.weekday()]}, {day.day}. {_MONTHS[day.month - 1]}"
+
+
+def german_time(timestamp: str) -> str:
+    """An ISO timestamp of the core (UTC) in local time, "14. November 2026, 09:41"; a value
+    that is no ISO timestamp as it is."""
+    try:
+        moment = datetime.fromisoformat(timestamp).astimezone()
+    except ValueError:
+        return timestamp
+    return f"{moment.day}. {_MONTHS[moment.month - 1]} {moment.year}, {moment:%H:%M}"
+
+
+def cli_command(argv: list[str], config_name: str) -> str:
+    """`spine <argv>` as a terminal runs it in the folder of the spine.toml named `config_name`:
+    with --config only for a file of another name (spine reads spine.toml there by itself)."""
+    command = shlex.join(["spine", *argv])
+    if config_name != "spine.toml":
+        command += f" --config {shlex.quote(config_name)}"
+    return command
+
+
+def run_context(job: Job | None, back: str = "overview") -> dict:
+    """What _run.html shows of `job` (the runner's current one, or None), read once: whether it
+    runs, its last RUN_LINES lines, its Progress and whether it can be stopped after a step
+    ("Anhalten" makes sense only for the portions of `run --enrich`). `back` (a key of RUN_BACK)
+    is the page the panel is on and returns to."""
+    if job is None:
+        return dict(job=None, running=False, back=back)
+    running = job.state == "running"
+    argvs = [step.argv for step in list(job.steps)] + [job.step_argv or ()]
+    return dict(job=job, running=running, back=back, lines=job.tail(RUN_LINES),
+                progress=update_progress(job),
+                stoppable=running and any("--enrich" in argv for argv in argvs))
+
+
+def blueprint(instance: Instance, *, secret: str, token: str, cookie: str,
+              shutdown: Callable[[], None], today: Callable[[], date],
+              runner: Runner) -> flask.Blueprint:
+    """The blueprint `routes` of `instance`: /start sets the cookie `cookie` to `token`, the
+    value of this start of the app, when its key is `secret`; POST /quit calls `shutdown` once
+    its page has gone out; `today` dates the overview; `runner` runs the jobs."""
+    routes = flask.Blueprint("routes", __name__)
+    routes.add_app_template_filter(german_date)
+    routes.add_app_template_filter(german_time)
+
+    @routes.get("/start")
+    def start():
+        if not matches(flask.request.args.get("key"), secret):
+            flask.abort(403, "key")
+        # 303 to the overview: the address bar no longer shows the key.
+        response = flask.redirect(flask.url_for("routes.overview"), code=303)
+        response.set_cookie(cookie, token, max_age=COOKIE_MAX_AGE, path="/", httponly=True,
+                            samesite="Strict")
+        return response
+
+    @routes.get("/health")
+    def health():
+        # The launcher's challenge: with a nonce the answer carries the proof of the secret
+        # (never the secret itself), so the launcher hands the start URL only to this app.
+        answer = {"app": "spine-app", "instance": instance.instance_id}
+        nonce = flask.request.args.get("nonce", "")
+        if HEALTH_NONCE.fullmatch(nonce):
+            answer["proof"] = health_proof(secret, nonce)
+        return answer
+
+    @routes.get("/")
+    def overview():
+        # The start logic: an instance the core rejects, or one without a source, is not set up
+        # yet; the settings page shows why and has the forms. A known error code goes along.
+        day = today()
+        ov = read_overview(instance.config_path, today=day)
+        error = flask.request.args.get("error", "")
+        if ov.config_error is not None or not ov.sources:
+            args = {"error": error} if error in JOB_ERRORS else {}
+            return flask.redirect(flask.url_for("settings.page", **args), code=303)
+        settings_error, command = _settings_and_command(ov)
+        run_part = run_context(runner.current())
+        locked = settings_error is not None or run_part["running"]
+        return flask.render_template(
+            "overview.html", day=day, config_path=instance.config_path, ov=ov,
+            settings_error=settings_error, command=command, locked=locked,
+            error=JOB_ERRORS.get(error), **run_part)
+
+    def _settings_and_command(ov: Overview) -> tuple[str | None, str | None]:
+        """The message of an [app] table the app cannot use, and the CLI command of "Jetzt
+        aktualisieren" (None then). `ov` is of a spine.toml the core accepts."""
+        settings = read_app_settings(instance.config_path)
+        if settings.error is not None:
+            return settings.error, None
+        argv = update_command(enrich=ov.enrich, sinks=bool(ov.sinks), batch=settings.enrich_batch)
+        return None, cli_command(argv, instance.config_path.name)
+
+    @routes.post("/update")
+    def update():
+        # Why nothing started goes to the overview as a fixed code: the page reads the
+        # spine.toml afresh and shows the core's (or the app's) message from there.
+        settings = read_app_settings(instance.config_path)
+        if settings.error is not None:      # also a spine.toml that cannot be read at all
+            return _to_overview(error="config")
+        try:
+            start_update(runner, instance.config_path, settings.enrich_batch)
+        except Busy:
+            code = "busy"
+        except NoSource:
+            code = "nosource"
+        except ActionError:                 # the core's check, reading spine.toml included
+            code = "config"
+        except OSError as exc:              # Runner.start's log file: logs/ not writable, full
+            log.error("cannot create the run's log file: %s", exc)
+            code = "log"
+        else:
+            return _to_overview()
+        return _to_overview(error=code)
+
+    @routes.get("/run")
+    def run():
+        # The part htmx polls every second while a job runs. Once it no longer runs, HX-Redirect
+        # has the browser load the page the panel is on (`back`, of RUN_BACK): it then shows the
+        # job's result. To the page itself, not a reload: an ?error= of the address would show
+        # again.
+        back = _back(flask.request.args)
+        context = run_context(runner.current(), back)
+        response = flask.make_response(flask.render_template("_run.html", **context))
+        if not context["running"]:
+            response.headers["HX-Redirect"] = flask.url_for(RUN_BACK[back])
+        return response
+
+    @routes.post("/run/stop")
+    def stop():
+        runner.stop()
+        return flask.redirect(flask.url_for(RUN_BACK[_back(flask.request.form)]), code=303)
+
+    @routes.post("/run/cancel")
+    def cancel():
+        runner.cancel()
+        return flask.redirect(flask.url_for(RUN_BACK[_back(flask.request.form)]), code=303)
+
+    @routes.post("/quit", endpoint="quit")
+    def quit_app():
+        # During a run the page asks first; with cancel=1 the run is cancelled, and the
+        # launcher's runner.shutdown() waits for its child at the end.
+        job = runner.current()
+        if flask.request.form.get("cancel") == "1":
+            runner.cancel()
+        elif job is not None and job.state == "running":
+            return flask.render_template("quit_running.html", job=job)
+        response = flask.make_response(flask.render_template("bye.html"))
+        response.call_on_close(shutdown)    # after the page has gone out, not before
+        return response
+
+    return routes
+
+
+def _back(values) -> str:
+    """The key of RUN_BACK that `values` (the query or the form) names as `back`; "overview" for
+    anything else."""
+    back = values.get("back", "")
+    return back if back in RUN_BACK else "overview"
+
+
+def _to_overview(**args: str) -> flask.Response:
+    return flask.redirect(flask.url_for("routes.overview", **args), code=303)

@@ -14,8 +14,27 @@ knowledge/*
 *.db-wal
 *.db-shm
 
-# Local config: holds a token + private paths. Commit spine.toml.example instead.
+# Local config: holds private paths (its secrets sit in files of their own, e.g. under secrets/).
+# Commit spine.toml.example instead.
 spine.toml
+
+# The local app's files next to a spine.toml in the repo root (spine-app --config spine.toml):
+# the secrets folder, the logs, the running app's app.json and the lock of its starts.
+/secrets/
+/logs/
+/app.json
+/app.lock
+
+# Virtual environment and lock file of uv run --extra app (the app ships as a wheel; no lock),
+# and the metadata setuptools writes when uv or pip installs the project from here.
+.venv/
+uv.lock
+*.egg-info/
+
+# What uv build and tools/build_app_zip.py leave in the repository: dist/ the zip, build/ what a
+# build straight from the tree (pip, uv build --wheel) leaves behind.
+/dist/
+/build/
 
 # Brainstorming companion: local mockup server state (finished mockups live in docs/)
 .superpowers/

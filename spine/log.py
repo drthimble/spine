@@ -61,11 +61,19 @@ class DocumentInfo:
     last_ts: str
 
 
-def connect(db_path: str | Path, ddl: str) -> sqlite3.Connection:
+def connect(db_path: str | Path, ddl: str, *, readonly: bool = False) -> sqlite3.Connection:
     """A connection to the SSOT file `db_path` in WAL mode, with the tables of `ddl` created
     (every store keeps its tables in that one file). When that fails (a file that is no
     database, a read-only or locked one, ...) the connection is closed again before the error
-    goes on, so a store that cannot use its database leaves none open."""
+    goes on, so a store that cannot use its database leaves none open.
+    With `readonly` the file is opened read-only (SQLite's mode=ro) and `ddl` is not run: the
+    connection never creates the file and never alters it (no table, no journal mode), takes
+    no write lock and refuses every write; beside a WAL database SQLite may leave its -shm and
+    an empty -wal file. A missing file is an sqlite3.OperationalError, a store whose tables are
+    missing fails at its first query."""
+    if readonly:
+        # as_uri percent-encodes what a URI cannot hold as it is (a space, "?", "#", "%").
+        return sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)
     con = sqlite3.connect(str(db_path))
     try:
         con.execute("PRAGMA journal_mode=WAL")
@@ -92,13 +100,18 @@ def document_title(meta: dict, content: str) -> str:
 
 
 class EventLog:
-    def __init__(self, db_path: str | Path):
+    def __init__(self, db_path: str | Path, *, readonly: bool = False):
+        """The event log in the SSOT file `db_path`, created with its folder when missing.
+        `readonly` is for readers: it never creates anything (no folder, no file, no table) and
+        never alters the file; a missing file is an sqlite3.OperationalError, and every write
+        fails (see connect)."""
         db_path = Path(db_path)
-        try:
-            db_path.parent.mkdir(parents=True, exist_ok=True)  # default DB lives in knowledge/
-        except OSError as exc:      # a file in the way, no permission: the database cannot be used
-            raise sqlite3.OperationalError(str(exc)) from exc
-        self._con = connect(db_path, _DDL)
+        if not readonly:
+            try:
+                db_path.parent.mkdir(parents=True, exist_ok=True)  # default DB lives in knowledge/
+            except OSError as exc:  # a file in the way, no permission: the database is unusable
+                raise sqlite3.OperationalError(str(exc)) from exc
+        self._con = connect(db_path, _DDL, readonly=readonly)
 
     def close(self) -> None:
         self._con.close()

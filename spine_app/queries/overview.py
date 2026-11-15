@@ -1,0 +1,240 @@
+"""The overview: chat counts, the last run, the topics with a page, the sources and the sinks of
+one spine.toml, read through the core's classes."""
+from __future__ import annotations
+
+import os
+import sqlite3
+from collections import Counter
+from contextlib import closing
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from pathlib import Path
+
+from spine.config import (Config, ConfigError, KnowledgeEntry, SinkConfig, home_wiki,
+                          load_config)
+from spine.log import EventLog
+from spine.runlog import RunLog, RunRecord
+
+
+@dataclass(frozen=True)
+class SourceInfo:
+    format: str
+    path: str            # as written in [[knowledge]]
+    # A relative path against the config file's folder: the app runs the CLI there (spec §5.3).
+    resolved: Path
+    exists: bool
+
+
+@dataclass(frozen=True)
+class SinkInfo:
+    name: str
+    provider: str
+    # hindsight/radar: "<base_url> · <bank>" (a missing part as "?"); wiki: web_url, else repo.
+    # The core refuses a base_url or web_url with credentials.
+    target: str
+    approval: str
+    content: str | None  # hindsight only; None means "chat"
+
+
+@dataclass(frozen=True)
+class SinkRunInfo:
+    """What one sink did in a run: counts of chats, from details["sinks"][name]."""
+    name: str
+    # sent: the processed chats that were not deferred, excluded, unapproved or failed, plus
+    # those the correction pass sent again (n_synced). A failure of the correction pass also
+    # counts in n_failed, so this can be a little low then (never below 0).
+    delivered: int
+    waiting: int          # n_deferred: held back until a precondition is ready, not an error
+    unapproved: int       # n_unapproved
+    failed: int           # n_failed
+    error: str | None     # "error" (the sink could not be set up), else "finish_error"
+
+
+@dataclass(frozen=True)
+class RunInfo:
+    command: str
+    started_at: str
+    finished_at: str | None
+    rc: int | None
+    error: str | None    # details["error"]
+    n_warnings: int      # len(details.get("warnings", []))
+    # The run's enrichment (details["enrich"]): chats enriched in this run, and the stale ones it
+    # left for a later run; None when the run did not enrich (or an older run did not record it).
+    enriched: int | None = None
+    left: int | None = None
+    sinks: tuple[SinkRunInfo, ...] = ()   # details["sinks"], in the order the run took them
+
+    @property
+    def state(self) -> str:
+        """The run's state: "unfinished" (still going on, or killed), "ok" (rc 0) or "issues"
+        (any other rc)."""
+        if self.finished_at is None:
+            return "unfinished"
+        return "ok" if self.rc == 0 else "issues"
+
+
+@dataclass(frozen=True)
+class Overview:
+    config_error: str | None = None
+    db_path: Path | None = None
+    db_missing: bool = False
+    db_error: str | None = None
+    chats_total: int = 0
+    chats_this_week: int = 0
+    chats_by_source: dict[str, int] = field(default_factory=dict)
+    topics: int | None = None          # page data files of the home wiki; None without one
+    last_run: RunInfo | None = None
+    sources: tuple[SourceInfo, ...] = ()
+    sinks: tuple[SinkInfo, ...] = ()
+    enrich: bool = False                # whether spine.toml has [enrich]
+    # The home wiki has a forge, and its working copy is not there yet (`spine wiki init`).
+    wiki_without_copy: bool = False
+
+
+def ssot_path(cfg: Config, config_path: Path) -> Path:
+    """The SSOT file of the spine.toml at `config_path`, loaded as `cfg`: its `db` (anchored by
+    the core), else the core's default knowledge/spine.db below the config's folder, where the app
+    runs the CLI."""
+    if cfg.db is not None:
+        return Path(cfg.db)
+    return config_path.parent / "knowledge" / "spine.db"
+
+
+def read_overview(config_path: Path, *, today: date) -> Overview:
+    """The overview of the spine.toml at `config_path`. A spine.toml the core rejects, or one
+    that cannot be read or is no UTF-8 text, gives only a message (config_error). The database
+    is `db` (anchored by the core), else the core's default knowledge/spine.db below the
+    config's folder, where the app runs the CLI. With nothing at that path it is db_missing and
+    stays unopened. An existing one is opened read-only, so reading never writes the SSOT nor
+    waits for a run that writes it. A database the core cannot read, or one holding a stored
+    JSON value that is broken, gives db_error; one from before the run log (no runs table) only
+    lacks last_run, and one without an events table (a first run that failed before it read
+    anything in) counts as one without chats. The sources, the sinks and the topics are filled either way. "This week" is
+    `today` and the six days before it."""
+    try:
+        cfg = load_config(config_path)
+    except ConfigError as exc:
+        return Overview(config_error=str(exc))
+    except OSError as exc:                  # no permission, an I/O error: load_config lets it by
+        return Overview(config_error=f"cannot read {config_path}: {exc.strerror or exc}")
+    except UnicodeDecodeError:
+        return Overview(config_error=f"{config_path} is not UTF-8 text")
+    config_dir = config_path.parent
+    db_path = ssot_path(cfg, config_path)
+    sources = tuple(_source_info(entry, config_dir) for entry in cfg.knowledge)
+    home = home_wiki(cfg)
+    common = dict(db_path=db_path, topics=_count_topics(home), sources=sources,
+                  sinks=tuple(_sink_info(sink) for sink in cfg.sinks.values()),
+                  enrich=cfg.enrich is not None,
+                  # as the core's check_wiki_repo tells it (a dangling link is not missing)
+                  wiki_without_copy=(home is not None and home.forge is not None
+                                     and not os.path.lexists(home.repo)))
+    if not os.path.exists(db_path):         # never raises, unlike Path.exists
+        return Overview(db_missing=True, **common)
+    try:
+        chats = _chats(db_path)
+        last_run = _last_run(db_path)
+    except sqlite3.Error as exc:
+        return Overview(db_error=str(exc), **common)
+    except ValueError as exc:               # a stored JSON value (meta, details) that is broken
+        return Overview(db_error=f"malformed data in the database: {exc}", **common)
+    week_start = (today - timedelta(days=6)).isoformat()
+    return Overview(
+        chats_total=len(chats),
+        chats_this_week=sum(1 for chat in chats if chat.last_ts[:10] >= week_start),
+        chats_by_source=dict(sorted(Counter(chat.source for chat in chats).items())),
+        last_run=last_run,
+        **common)
+
+
+def _source_info(entry: KnowledgeEntry, config_dir: Path) -> SourceInfo:
+    resolved = config_dir / entry.path      # an absolute path stays as it is
+    return SourceInfo(format=entry.format, path=entry.path, resolved=resolved,
+                      exists=os.path.exists(resolved))
+
+
+def _sink_info(sink: SinkConfig) -> SinkInfo:
+    if sink.provider == "wiki":
+        target = sink.web_url or sink.repo
+    else:
+        target = f"{sink.base_url or '?'} · {sink.bank or '?'}"
+    return SinkInfo(name=sink.name, provider=sink.provider, target=target,
+                    approval=sink.approval, content=sink.content)
+
+
+def _count_topics(wiki: SinkConfig | None) -> int | None:
+    """The page data files of `wiki` (_meta/pages/**/*.json: a topic id is a path, as the core's
+    PageStore reads them); None without a wiki or without that folder."""
+    if wiki is None:
+        return None
+    pages = Path(wiki.repo) / "_meta" / "pages"
+    if not os.path.isdir(pages):
+        return None
+    return sum(1 for _ in pages.glob("**/*.json"))
+
+
+def _chats(db_path: Path) -> list:
+    """The chats of `db_path` (EventLog.document_overview), opened read-only; [] when it has no
+    events table yet: a first run that failed before it read anything in leaves only the run log,
+    and a read-only EventLog cannot create the table. Any other sqlite3.Error goes on."""
+    try:
+        with closing(EventLog(db_path, readonly=True)) as log:
+            return log.document_overview()
+    except sqlite3.OperationalError as exc:
+        if str(exc).startswith("no such table: events"):
+            return []
+        raise
+
+
+def _last_run(db_path: Path) -> RunInfo | None:
+    """The last run in the run log of `db_path`, opened read-only; None when there is none, also
+    in a database from before the run log, whose runs table a read-only RunLog cannot create.
+    Any other sqlite3.Error goes on."""
+    try:
+        with closing(RunLog(db_path, readonly=True)) as runs:
+            last = runs.last(1)
+    except sqlite3.OperationalError as exc:
+        if str(exc).startswith("no such table: runs"):
+            return None
+        raise
+    return _run_info(last[0]) if last else None
+
+
+def _run_info(run: RunRecord) -> RunInfo:
+    """The run as the overview shows it. The details are what the run recorded: an older run
+    lacks keys, and a value of an unexpected type (a hand-edited row) counts as absent."""
+    details = run.details if isinstance(run.details, dict) else {}
+    error = details.get("error")
+    warnings = details.get("warnings")
+    enrich = details.get("enrich")
+    enrich = enrich if isinstance(enrich, dict) else {}
+    sinks = details.get("sinks")
+    sinks = sinks if isinstance(sinks, dict) else {}
+    return RunInfo(command=run.command, started_at=run.started_at, finished_at=run.finished_at,
+                   rc=run.rc, error=error if isinstance(error, str) else None,
+                   n_warnings=len(warnings) if isinstance(warnings, list) else 0,
+                   enriched=_count(enrich, "n_enriched"), left=_count(enrich, "n_left"),
+                   sinks=tuple(_sink_run_info(name, value) for name, value in sinks.items()
+                               if isinstance(value, dict)))
+
+
+def _count(values: dict, key: str) -> int | None:
+    value = values.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _sink_run_info(name: str, values: dict) -> SinkRunInfo:
+    """One entry of details["sinks"]: a SyncSummary as a dict, or {"error": ...} for a sink
+    the run could not set up."""
+    def count(key: str) -> int:
+        return _count(values, key) or 0
+
+    error = values.get("error")
+    if not isinstance(error, str):
+        error = values.get("finish_error")
+    held_back = count("n_deferred") + count("n_excluded") + count("n_unapproved")
+    delivered = max(0, count("n_conversations") - held_back - count("n_failed"))
+    return SinkRunInfo(name=name, delivered=delivered + count("n_synced"),
+                       waiting=count("n_deferred"), unapproved=count("n_unapproved"),
+                       failed=count("n_failed"),
+                       error=error if isinstance(error, str) and error else None)

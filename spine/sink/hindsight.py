@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -10,6 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from spine.branches import Branch
+from spine.probe import Notice, ProbeError, probe_get
 from spine.schema import Event
 from spine.sink.base import SinkDocument
 from spine.sink.render import author_context, render_branch, summary_context
@@ -22,6 +24,9 @@ _DOCUMENTS_PAGE = 100
 # The document id of a chat's summary is the chat's id with this suffix. Like a branch id
 # (`<chat id>#<16 hex>`), it leads back to the chat by the part before the first `#`.
 SUMMARY_SUFFIX = "#summary"
+# The `detail` of Hindsight's 404 for a bank it has not created yet: "Bank '<bank>' not found".
+# Any other 404 (e.g. from a wrong base_url) is not that.
+_NO_BANK = re.compile(r"Bank (?:'.*' )?not found")
 
 
 class HindsightSink:
@@ -138,12 +143,37 @@ class HindsightSink:
             raise RuntimeError("cannot list open operations: unexpected response")
         return operations, total
 
+    def probe(self) -> str:
+        """The optional probe hook (spine/probe.py): GET .../documents?limit=1&offset=0 with the
+        key, once, within PROBE_TIMEOUT. "bank reachable (<total> documents)", or the Notice
+        "bank <bank> does not exist yet (the first delivery creates it)" on Hindsight's 404 for
+        a missing bank. Raises ProbeError "Hindsight refused the key (HTTP 401|403)", "Hindsight
+        answered HTTP <code>" (another 404 included), "Hindsight's answer is no document
+        listing", INVALID_URL, or the reason it could not be reached."""
+        query = urllib.parse.urlencode({"limit": 1, "offset": 0})
+        status, body = probe_get(f"{self._documents_url}?{query}", self._api_key)
+        if status == 404 and _NO_BANK.fullmatch(_detail(body)):
+            return Notice(f"bank {self.namespace} does not exist yet "
+                          f"(the first delivery creates it)")
+        if status in (401, 403):
+            raise ProbeError(f"Hindsight refused the key (HTTP {status})")
+        if not 200 <= status < 300:
+            raise ProbeError(f"Hindsight answered HTTP {status}")
+        try:
+            total = json.loads(body.decode("utf-8")).get("total")
+        except (ValueError, AttributeError):          # not JSON, or JSON but not an object
+            total = None
+        if not isinstance(total, int) or isinstance(total, bool):
+            raise ProbeError("Hindsight's answer is no document listing")
+        return f"bank reachable ({total} documents)"
+
     def _request(self, url: str, method: str = "GET",
                  body: bytes | None = None) -> urllib.request.Request:
-        """A request to the bank, with the api key (if any) as its bearer token."""
+        """A request to the bank, with the api key (if any) as its bearer token (which does not
+        follow a redirect)."""
         req = urllib.request.Request(url, data=body, method=method)
         if self._api_key:
-            req.add_header("Authorization", f"Bearer {self._api_key}")
+            req.add_unredirected_header("Authorization", f"Bearer {self._api_key}")
         return req
 
     def _document_url(self, document_id: str) -> str:
@@ -265,6 +295,15 @@ class HindsightSummarySink(HindsightSink):
             raise RuntimeError(f"cannot read {doc.document_id} from the bank: unexpected response")
         text = document.get("original_text")
         return not isinstance(text, str) or _normalised(text) != _normalised(doc.content)
+
+
+def _detail(body: bytes) -> str:
+    """The `detail` of an error body like {"detail": "..."}; "" for any other body."""
+    try:
+        detail = json.loads(body.decode("utf-8")).get("detail")
+    except (ValueError, AttributeError):          # not JSON, or JSON but not an object
+        return ""
+    return detail if isinstance(detail, str) else ""
 
 
 def _normalised(text: str) -> str:

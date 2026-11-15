@@ -8,10 +8,11 @@ import pytest
 
 from spine.cli import main
 from spine.ingest import IngestSummary
+from spine.sink import hindsight
 from spine.sink.runner import SyncSummary
 from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, NoDeleteSink, delete_setup,
                                enrich_block, enrich_now, hindsight_posts, log_state, runs, toml)
-from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, dir_with_a_latin1_file,
+from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, capture_posts, dir_with_a_latin1_file,
                            needs_an_unlistable_folder, unlistable_folder, unsearchable_folder)
 
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
@@ -316,8 +317,9 @@ name = "main"
 provider = "hindsight"
 base_url = "http://cfg-host:8989"
 bank = "knowledge"
-api_key = "cfgtok"
+api_key_file = "hs.key"
 """)
+    (tmp_path / "hs.key").write_text("cfgtok\n", encoding="utf-8")
     rc = main(["sync", "--config", str(cfg)])         # no sink flags
     assert rc == 0
     assert captured == {"provider": "hindsight", "base_url": "http://cfg-host:8989",
@@ -349,6 +351,61 @@ bank = "knowledge"
     rc = main(["sync", "--config", str(cfg), "--base-url", "http://flag-host:1"])
     assert rc == 0
     assert captured["base_url"] == "http://flag-host:1"   # flag wins over config
+
+
+def test_cli_a_base_url_flag_with_credentials_is_refused(tmp_path, monkeypatch, capsys):
+    # As a base_url in spine.toml: the message names the rule, never the URL.
+    from spine import wiring
+    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: pytest.fail("built"))
+    cfg = toml(tmp_path, f'db = "{tmp_path / "s.db"}"\n' + ONE_SINK)
+    rc = main(["sync", "--config", str(cfg), "--base-url", "http://u:s3cret@flag-host:1"])
+    out = capsys.readouterr()
+    assert rc == 2
+    assert ("sink 'main': --base-url must not hold a user or password (an address "
+            "http(s)://host[:port][/path])") in out.out
+    assert "s3cret" not in out.out + out.err
+
+
+# --- a sink's api_key comes from its file (or environment variable), never from spine.toml ---
+
+def _api_key_file_config(tmp_path):
+    """One chat in an SSOT and a spine.toml whose Hindsight sink 'main' reads its api_key from
+    secrets/hs.key next to it (not created here); returns (spine.toml, the key file)."""
+    db = _ingest_one(tmp_path)
+    cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK + 'api_key_file = "secrets/hs.key"\n')
+    return cfg, tmp_path / "secrets" / "hs.key"
+
+
+def test_sync_sends_the_api_key_from_its_file(tmp_path, monkeypatch):
+    cfg, key = _api_key_file_config(tmp_path)
+    key.parent.mkdir()
+    key.write_text("s3cr3t\n", encoding="utf-8")
+    calls = capture_posts(monkeypatch, hindsight)
+    assert main(["sync", "--config", str(cfg)]) == 0
+    assert [call["auth"] for call in calls] == ["Bearer s3cr3t"]
+
+
+def test_sync_names_a_missing_api_key_file_not_the_key(tmp_path, monkeypatch, capsys):
+    cfg, key = _api_key_file_config(tmp_path)
+    calls = capture_posts(monkeypatch, hindsight)
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert (f"sink 'main': the api_key file {str(key)!r} cannot be read "
+            f"(No such file or directory)") in capsys.readouterr().out.splitlines()
+    assert calls == []                                     # the sink posts nothing
+
+
+def test_api_key_flag_overrides_the_file(tmp_path, monkeypatch):
+    cfg, key = _api_key_file_config(tmp_path)
+    key.parent.mkdir()
+    key.write_text("s3cr3t\n", encoding="utf-8")
+    calls = capture_posts(monkeypatch, hindsight)
+    assert main(["sync", "--config", str(cfg), "--sink", "main", "--api-key", "flagkey"]) == 0
+    assert [call["auth"] for call in calls] == ["Bearer flagkey"]
+    key.unlink()                                           # with the flag, the file is not read
+    assert main(["sync", "--config", str(cfg), "--sink", "main", "--api-key", "flagkey",
+                 "--replay"]) == 0
+    assert [call["auth"] for call in calls] == ["Bearer flagkey"] * 2
 
 
 def test_cli_sync_missing_sink_config_errors(tmp_path, capsys, monkeypatch):
@@ -970,7 +1027,7 @@ name = "a"
 provider = "hindsight"
 base_url = "http://a"
 bank = "a"
-api_key = "ka"
+api_key_env = "SPINE_TEST_KEY_A"
 timeout = 5
 with_author = true
 [[sink]]
@@ -987,6 +1044,7 @@ bank = "b"
         return FakeSink(resolved.config.bank)
 
     monkeypatch.setattr(wiring, "build_sink", build)
+    monkeypatch.setenv("SPINE_TEST_KEY_A", "ka")
     assert main(["sync", "--config", str(cfg)]) == 0
     a, b = built["a"], built["b"]
     assert (a._timeout, a._api_key, a._author) == (5.0, "ka", "Ada Example")
@@ -1909,7 +1967,8 @@ def test_cli_a_sink_config_error_stops_every_command(tmp_path, capsys, argv):
     assert main([*argv, "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
         "config error: [[sink]] 'news': not taken by provider 'radar': with_author; valid: "
-        "api_key, approval, bank, base_url, include_untagged, name, provider, tags, timeout"]
+        "api_key_env, api_key_file, approval, bank, base_url, include_untagged, name, provider, "
+        "tags, timeout"]
 
 
 # --- a database the command cannot use ----------------------------------------------------------
@@ -2072,3 +2131,78 @@ def test_the_run_s_own_error_wins_over_one_while_recording_it(tmp_path, monkeypa
     with pytest.raises(RuntimeError, match="boom"):
         main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
               "--base-url", "http://x"])
+
+
+# -- spine check -------------------------------------------------------------------------------
+
+def test_check_prints_a_line_per_check_and_ends_with_rc_2_on_a_failure(tmp_path, monkeypatch,
+                                                                      capsys):
+    from tests.cli_helpers import fake_bank
+    fake_bank(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    db = tmp_path / "knowledge" / "spine.db"
+    cfg = toml(tmp_path, '[[knowledge]]\npath = "nope"\nformat = "perplexity"\n' + ONE_SINK)
+    assert main(["check", "--config", str(cfg), "--db", str(db)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "ok    db: not created yet; the first run creates it",
+        "fail  source perplexity nope: missing",
+        "skip  [enrich]: no [enrich] (non-LLM mode)",
+        "warn  sink 'main': bank knowledge does not exist yet (the first delivery creates it)",
+        "1 problem(s)"]
+    assert not db.parent.exists()
+
+
+def test_check_prints_each_line_as_its_check_ends(tmp_path, monkeypatch, capsys):
+    # The app shows the output live: a probe may take PROBE_TIMEOUT.
+    from spine import wiring
+    from tests.cli_helpers import enrich_block
+
+    class Client:
+        def probe(self):
+            seen.append(capsys.readouterr().out)
+            return "reachable"
+
+    seen = []
+    monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: Client())
+    cfg = toml(tmp_path, enrich_block(tmp_path))
+    assert main(["check", "--config", str(cfg), "--db", str(tmp_path / "d.db")]) == 0
+    assert seen == ["ok    db: not created yet; the first run creates it\n"
+                    "skip  sources: no [[knowledge]] in spine.toml\n"]
+    assert capsys.readouterr().out.splitlines() == [
+        "ok    [enrich]: reachable", "skip  sinks: no [[sink]] in spine.toml", "all checks passed"]
+
+
+def test_check_passes_with_warnings_and_skips(tmp_path, monkeypatch, capsys):
+    from tests.cli_helpers import fake_bank
+    fake_bank(monkeypatch)
+    db = tmp_path / "spine.db"
+    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)]) == 0
+    capsys.readouterr()
+    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
+                         + ONE_SINK)
+    assert main(["check", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "ok    db: 1 chat"
+    assert out[-1] == "all checks passed"
+    assert len(runs(db)) == 1                       # the ingest; check writes no run record
+
+
+def test_check_flags_select_the_parts(tmp_path, monkeypatch, capsys):
+    from tests.cli_helpers import fake_bank
+    fake_bank(monkeypatch)
+    cfg = toml(tmp_path, f'[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n' + ONE_SINK
+                         + ONE_SINK.replace('"main"', '"b"').replace('"knowledge"', '"other"')
+                         + ONE_SINK.replace('"main"', '"c"').replace('"knowledge"', '"third"'))
+    db = str(tmp_path / "d.db")
+    assert main(["check", "--config", str(cfg), "--db", db, "--ssot", "--sources"]) == 0
+    assert [line.split(":")[0] for line in capsys.readouterr().out.splitlines()] == [
+        "ok    db", f"ok    source perplexity {BASE}", "all checks passed"]
+    assert main(["check", "--config", str(cfg), "--db", db, "--sink", "c", "--sink", "b"]) == 0
+    assert [line.split(":")[0] for line in capsys.readouterr().out.splitlines()] == [
+        "warn  sink 'b'", "warn  sink 'c'", "all checks passed"]
+    assert main(["check", "--config", str(cfg), "--db", db, "--enrich"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "skip  [enrich]: no [enrich] (non-LLM mode)", "all checks passed"]
+    assert main(["check", "--config", str(cfg), "--db", db, "--sink", "nope"]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "fail  sink 'nope': no such [[sink]] in spine.toml; defined: main, b, c", "1 problem(s)"]

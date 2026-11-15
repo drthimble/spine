@@ -566,14 +566,17 @@ the edit in.
 
 1. Create the repo on the forge (private, if your summaries are) and a token for spine with the
    permission "repository: read and write" (Forgejo: Settings → Applications → Access tokens).
-2. Clone the repo (with your own git credentials) by the forge's own clone URL; the clone is the
-   wiki's `repo`:
+2. Give the wiki `[[sink]]` the forge (below).
+3. Let spine clone the repo into the wiki's `repo` (see [`spine wiki init`](#spine-wiki-init)):
 
    ```bash
-   git clone https://git.example/you/wiki.git ~/wiki
+   python -m spine wiki init
    ```
 
-3. Give the wiki `[[sink]]` the forge:
+   Or clone it yourself, with your own git credentials, by the forge's own clone URL
+   (`git clone https://git.example/you/wiki.git ~/wiki`); the clone is the wiki's `repo`.
+
+The forge in the wiki's `[[sink]]`:
 
 ```toml
 [[sink]]
@@ -629,6 +632,43 @@ fails the command like one out of reach — over http(s) after a minute below 10
 (a forge that stalls in the TLS handshake only after curl's connect timeout of 300 seconds, so
 up to five minutes), over ssh after 15 seconds without a connection or a minute without an
 answer.
+
+### `spine wiki init`
+
+```bash
+python -m spine wiki init                 # the home wiki
+python -m spine wiki init --sink team     # another wiki
+```
+
+clones the repository `web_url` names (by `web_url` itself) into the wiki's `repo` and puts it
+on `branch`: the forge's branch is checked out; an empty repository's clone is pointed at it
+before the first commit. Missing parent folders are made, and `core.autocrlf` is `false` in the
+clone from the start, so no checkout rewrites line endings. The token (`token_env` or
+`token_file`) goes to git as everywhere else, in the environment only: never into the remote
+URL, `.git/config` or a message. git clones into a temp folder `.<name>.init-<random>` beside
+`repo`, renamed once the clone is on its branch; a failure removes the temp folder (parent
+folders it made for `repo` stay).
+It needs no `[enrich]` and no `maintain_pages`, and is recorded in the run log as `wiki`
+(`{"action": "init", "sink": …, "result": "cloned" | "present"}`).
+
+- `wiki init: cloned https://git.example/you/wiki into /home/you/wiki`, rc 0.
+- A `repo` that is a clone of the repository already (its origin as spine compares it, see
+  above) is left as it is: `wiki init: /home/you/wiki is already set up`, rc 0.
+- Anything else at `repo` (an empty folder, a clone of another repository, a work tree without
+  origin, a file) stays untouched:
+  `sink 'wiki': wiki repo /home/you/wiki exists but is not a clone of you/wiki`, rc 2.
+- A repository with commits but without `branch`: `sink 'wiki': the forge has no branch 'main'`,
+  rc 2.
+- A token that cannot be read, or a clone that fails, is `sink 'wiki': <reason>` (git's message
+  for the clone), rc 2.
+- A wiki without a forge has nothing to clone:
+  `wiki init: [[sink]] 'wiki' has no forge; set up a wiki without a forge with git init`, rc 2.
+
+A command that writes into a wiki with a forge whose `repo` does not exist says what to do:
+`sink 'wiki': wiki repo /home/you/wiki does not exist (run spine wiki init)`; so does
+`spine check`, also on the line of a sink that copies from such a home wiki. A `repo` that is a
+link to nothing is not missing: `spine wiki init` refuses it, and the other commands say
+`(git init or clone it first)`.
 
 ### Pulling before every run
 

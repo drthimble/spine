@@ -171,6 +171,23 @@ regen`/`relabel` before the run; the runner never does. A `WikiRepoError` it rai
 sink's error (`sink '<name>': <reason>`): `sync` skips that sink (rc 2), the other commands stop
 before they change anything.
 
+**Optional: probe the provider.** To let `spine check` tell whether your provider is reachable
+and takes the key, give the sink a `probe() -> str` method: one read-only request (a GET, never
+a write), bounded by `PROBE_TIMEOUT` (`spine/probe.py`; read it at call time, as `probe_get`
+there does, so a test can set it small). Return a short finding (`"bank reachable (42
+documents)"`) — `spine check` shows it as ok; raise `ProbeError` (same module) with the reason
+when the provider cannot be used — unreachable, no answer in time, the key refused, an invalid
+URL, an unexpected answer — shown as fail. A state that is fine but worth a note (a bank not
+created yet) is a returned `Notice` (same module, a `str`), which `spine check` shows as warn;
+the check never reads the text to decide. Neither the finding nor the error may hold the key, a
+header, the URL (it may carry a user and password) or the response body (a server may echo the
+request). `probe_get(url, api_key)` sends the GET with the key as bearer token and gives
+`(status, body)` for every HTTP answer, reading and closing an error's body; everything else,
+an invalid URL and a failure while reading included, is a `ProbeError`. `HindsightSink.probe` is
+the example: `GET …/banks/{bank}/documents?limit=1&offset=0`; Hindsight's 404 `Bank '<bank>' not
+found` is the bank its first delivery creates (a `Notice`), any other 404 (a wrong `base_url`)
+an error.
+
 **Optional: declare the enrichment it depends on.** Two class attributes, both
 `frozenset[str]` and empty when absent, name parts of the enrichment from `ENRICHMENT_PARTS`
 (`spine/enrich/schema.py`: `"areas"`, `"topics"`, `"summary"`): `requires` — the sink cannot work
@@ -226,17 +243,21 @@ it, and a test holds the table equal to `SINK_BUILDERS`; any other key on a `[[s
 provider is then an error when `spine.toml` is loaded. A key of its own needs a `SinkConfig`
 field (`None` when absent) and its check in `_parse_sink`; from there it reaches your builder as
 `resolved.config.<key>` (hand it to the sink through `_given` when the sink has a default for
-it). The CLI requires `base_url` and `bank` (from the `[[sink]]` or a flag) for every sink but
-the wiki. A provider without banks still takes `bank` as its `namespace`: it only names the sync
-cursor (`bank = "radar"`).
+it). A key (a secret) never stands in `spine.toml`: a provider that needs one takes
+`api_key_env` and `api_key_file`, and `wiring._resolve` reads the key from there (or takes
+`--api-key`) into `resolved.config.api_key`, which the builder hands on. The CLI requires
+`base_url` and `bank` (from the `[[sink]]` or a flag) for every sink but the wiki. A provider
+without banks still takes `bank` as its `namespace`: it only names the sync cursor
+(`bank = "radar"`).
 
 The CLI `--provider` choices come from this dict (all but the wiki, which needs a `[[sink]]`).
 If your provider needs CLI flags the others don't, add them in `spine/wiring.py`: to
 `add_sink_flags` (the flags `sync` and `run` both take), to `SinkFlags`, and to
 `_SINK_OVERRIDE_FLAGS` when they override a sink's config (named after the `SinkConfig` field
 they override; a `store_true` flag to `_SINK_BOOL_FLAGS` too): then they require `--sink` once
-more than one sink is defined, they are an error at a sink whose provider does not take the key,
-and the CLI puts them into `resolved.config` in place of the `[[sink]]`'s value.
+more than one sink is defined, they are an error at a sink whose provider does not take the key
+(`--api-key`: `api_key_file`), and the CLI puts them into `resolved.config` in place of the
+`[[sink]]`'s value.
 
 **3. Mind the contract the engine assumes:**
 
@@ -305,6 +326,14 @@ class ChatClient(Protocol):
   the connection dropped (a `ConnectionError` such as "Connection reset by peer", also inside a
   `URLError`); HTTP errors and timeouts are not retried.
 - `model` — the model name; it is stored with every enrichment.
+- Optional: `probe() -> str` for `spine check`, with the rules of a sink's probe (read-only,
+  bounded by `PROBE_TIMEOUT`, a `Notice` for warn, `ProbeError` with a reason that never holds
+  the key or the URL; see "Optional: probe the provider" above). It is not part of the Protocol,
+  so a client without it still works. `OpenAIChatClient.probe` sends `GET <base_url>/models` and
+  answers `"reachable; model <model> listed"`, the `Notice` `"… not listed"` (the calls would
+  fail), or `"reachable (no /models)"` for a 404 (an endpoint without that route, or a
+  `base_url` with a wrong path prefix: the two cannot be told apart); `FakeChatClient.probe`
+  answers without a request.
 
 **2. Register it** in `LLM_PROVIDERS` (same file):
 
@@ -316,12 +345,13 @@ LLM_PROVIDERS = {
 ```
 
 `[enrich] provider = "yourapi"` picks it (the default is `"openai"`). The builder gets the whole
-`EnrichConfig`; pass on what the client needs — `base_url`, `model`, `api_key`, `timeout`,
-`max_output_tokens`, `extra_body`. `areas`, `language` and `max_input_tokens` belong to the
-enricher. `extra_body` is a free-form TOML table: `OpenAIChatClient` merges it into every request
-body, where it wins over the default fields (that is how `chat_template_kwargs` reaches a Qwen
-model). Give it the meaning that fits your API; if it has none, raise on a non-empty one rather
-than drop it silently.
+`EnrichConfig`; pass on what the client needs — `base_url`, `model`, `api_key` (the key
+`wiring.llm_client` read from `[enrich] api_key_env` or `api_key_file`; `None` without them),
+`timeout`, `max_output_tokens`, `extra_body`. `areas`, `language` and `max_input_tokens` belong
+to the enricher. `extra_body` is a free-form TOML table: `OpenAIChatClient` merges it into every
+request body, where it wins over the default fields (that is how `chat_template_kwargs` reaches
+a Qwen model). Give it the meaning that fits your API; if it has none, raise on a non-empty one
+rather than drop it silently.
 
 **3. Test** without the network: give the client an injectable `transport` like
 `OpenAIChatClient`'s (the request body in, the parsed response out), or stub

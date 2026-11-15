@@ -1,0 +1,1016 @@
+"""spine_app.web: the settings page (spec §5.7, §5.8). The start logic opens it while the instance
+is not configured; its forms change spine.toml through the core's check (config_edit), uploads
+land in the source's folder only, "Prüfen" runs `spine check` as a job (tests/app_fake_spine.py
+in place of `python -m spine`), and a refused request gets a German page."""
+import io
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+flask = pytest.importorskip("flask")
+pytest.importorskip("tomlkit")
+
+from spine.config import load_config                            # noqa: E402
+from spine_app.actions import Runner                            # noqa: E402
+from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
+from spine_app.queries.settings import read_settings            # noqa: E402
+from spine_app.settings import read_app_settings                # noqa: E402
+from spine_app.web import create_app                            # noqa: E402
+
+FAKE = Path(__file__).parent / "app_fake_spine.py"
+TIMEOUT = 20.0
+PORT = 47117
+BASE = f"http://127.0.0.1:{PORT}"
+OWN = {"Origin": BASE}
+SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
+
+
+@pytest.fixture
+def inst(tmp_path):
+    return open_instance(None, home=tmp_path / "inst")       # fresh: no source yet
+
+
+@pytest.fixture
+def secret(inst):
+    return load_or_create_secret(inst)
+
+
+@pytest.fixture
+def runner(inst):
+    runner = Runner(inst.config_path, inst.logs_dir, command=(sys.executable, str(FAKE)))
+    yield runner
+    runner.shutdown()
+
+
+@pytest.fixture
+def app(inst, secret, runner):
+    return create_app(inst, secret=secret, port=PORT, shutdown=lambda: None, runner=runner)
+
+
+@pytest.fixture
+def client(app, secret):
+    client = app.test_client()
+    response = client.get(f"{BASE}/start", query_string={"key": secret})
+    assert response.status_code == 303
+    return client
+
+
+def _page(client) -> str:
+    response = client.get(f"{BASE}/settings")
+    assert response.status_code == 200
+    return response.get_data(as_text=True)
+
+
+def _add(client, fmt, path=""):
+    return client.post(f"{BASE}/settings/sources/add", data={"format": fmt, "path": path},
+                       headers=OWN)
+
+
+def _upload(client, index, name, content=b"[]", path="knowledge/claude-chat"):
+    return client.post(f"{BASE}/settings/sources/{index}/upload",
+                       data={"path": path, "file": (io.BytesIO(content), name)},
+                       content_type="multipart/form-data", headers=OWN)
+
+
+def _wait_until(condition, timeout: float = TIMEOUT) -> None:
+    deadline = time.monotonic() + timeout
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError("condition not reached in time")
+        time.sleep(0.01)
+
+
+# --- the start logic --------------------------------------------------------------------------
+
+def test_unconfigured_instance_opens_settings(client, inst):
+    # A fresh instance (no [[knowledge]]) and one the core rejects both open the settings.
+    response = client.get(f"{BASE}/")
+    assert response.status_code == 303 and response.headers["Location"] == "/settings"
+    page = _page(client)
+    assert "<h2>Einstellungen</h2>" in page and "Quellen" in page
+    assert "Zuerst eine Quelle eintragen" in page
+    inst.config_path.write_text(SOURCE + "[enrich]\nmodel = 1\n", encoding="utf-8")
+    response = client.get(f"{BASE}/")
+    assert response.status_code == 303 and response.headers["Location"] == "/settings"
+    page = _page(client)
+    assert "Die spine.toml lässt sich nicht verwenden" in page
+    assert "[enrich]" in page and str(inst.config_path) in page
+    # A known error code goes along; anything else does not.
+    response = client.get(f"{BASE}/", query_string={"error": "nosource"})
+    assert response.headers["Location"] == "/settings?error=nosource"
+    response = client.get(f"{BASE}/", query_string={"error": "<b>frei</b>"})
+    assert response.headers["Location"] == "/settings"
+    page = client.get(f"{BASE}/settings?error=nosource").get_data(as_text=True)
+    assert "Die spine.toml hat noch keine Quelle." in page
+
+
+def test_configured_instance_opens_overview(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    response = client.get(f"{BASE}/")
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    assert "<h2>Übersicht</h2>" in page
+
+
+def test_navigation_marks_the_current_page(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    overview = client.get(f"{BASE}/").get_data(as_text=True)
+    settings = _page(client)
+    assert '<a class="on" href="/">' in overview and '<a href="/settings">' in overview
+    assert '<a href="/">' in settings and '<a class="on" href="/settings">' in settings
+
+
+# --- sources ----------------------------------------------------------------------------------
+
+def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    response = _add(client, "claude-chat")              # empty path: the instance's own folder
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings#sources"
+    assert (inst.home / "knowledge" / "claude-chat").is_dir()
+    response = _add(client, "claude-code", "~/.claude/projects")
+    assert response.status_code == 303
+    projects = str(tmp_path / "home" / ".claude" / "projects")       # ~ expanded when saved
+    entries = [(e.format, e.path) for e in load_config(inst.config_path).knowledge]
+    assert entries == [("claude-chat", "knowledge/claude-chat"), ("claude-code", projects)]
+    page = _page(client)
+    assert "knowledge/claude-chat" in page and projects in page
+    response = client.post(f"{BASE}/settings/sources/0/remove",
+                           data={"path": "knowledge/claude-chat"}, headers=OWN)
+    assert response.status_code == 303
+    entries = [(e.format, e.path) for e in load_config(inst.config_path).knowledge]
+    assert entries == [("claude-code", projects)]
+    assert (inst.home / "knowledge" / "claude-chat").is_dir()     # the folder stays
+    client.post(f"{BASE}/settings/sources/0/remove", data={"path": projects}, headers=OWN)
+    assert load_config(inst.config_path).knowledge == []
+    assert "knowledge" not in inst.config_path.read_text(encoding="utf-8")
+    assert client.get(f"{BASE}/").headers["Location"] == "/settings"
+
+
+def test_claude_code_without_a_path_takes_the_suggestion(client, inst, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    assert _add(client, "claude-code").status_code == 303
+    assert load_config(inst.config_path).knowledge[0].path == str(
+        tmp_path / "home" / ".claude" / "projects")
+    page = _page(client)
+    assert "~/.claude/projects" in page and "cleanupPeriodDays" in page
+    assert "~/.claude/settings.json" in page
+
+
+def test_rejected_source_keeps_the_input_and_the_file(client, inst):
+    before = inst.config_path.read_bytes()
+    response = _add(client, "no-such-format", "some/where")
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "unknown format &#39;no-such-format&#39;" in page        # the core's message
+    assert 'value="some/where"' in page                           # the input is kept
+    assert inst.config_path.read_bytes() == before
+    assert not (inst.home / "spine.toml.new").exists()
+    response = _add(client, "hermes", "  ")                       # no folder, no suggestion
+    assert response.status_code == 422
+    assert "Bitte einen Pfad angeben" in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+
+
+def test_remove_of_a_changed_list_is_refused(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    for index, path in ((0, "other"), (3, "chats")):
+        response = client.post(f"{BASE}/settings/sources/{index}/remove", data={"path": path},
+                               headers=OWN)
+        assert response.status_code == 422
+        assert "inzwischen geändert" in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+
+
+# --- uploads ----------------------------------------------------------------------------------
+
+@pytest.fixture
+def chat_folder(client, inst):
+    assert _add(client, "claude-chat").status_code == 303
+    return inst.home / "knowledge" / "claude-chat"
+
+
+def test_upload_lands_in_the_source_folder(client, chat_folder):
+    response = _upload(client, 0, "claude-export-2026-11-15.json", b'[{"x": 1}]')
+    assert response.status_code == 303 and response.headers["Location"] == "/settings#sources"
+    assert (chat_folder / "claude-export-2026-11-15.json").read_bytes() == b'[{"x": 1}]'
+    page = _page(client)
+    assert "1 Datei" in page
+
+
+def test_upload_name_must_match_the_pattern(client, chat_folder):
+    response = _upload(client, 0, "notes.txt")
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "claude-export*.json" in page
+    assert list(chat_folder.iterdir()) == []
+
+
+def test_upload_never_overwrites(client, chat_folder):
+    for content in (b"[1]", b"[2]", b"[3]"):
+        assert _upload(client, 0, "claude-export.json", content).status_code == 303
+    assert (chat_folder / "claude-export.json").read_bytes() == b"[1]"
+    assert (chat_folder / "claude-export-1.json").read_bytes() == b"[2]"
+    assert (chat_folder / "claude-export-2.json").read_bytes() == b"[3]"
+
+
+def test_upload_whose_new_name_misses_the_pattern_is_refused(client, inst, tmp_path):
+    # chatgpt reads exactly conversations.json: a second one cannot get another name.
+    folder = tmp_path / "gpt"
+    folder.mkdir()
+    (folder / "conversations.json").write_bytes(b"old")
+    assert _add(client, "chatgpt", str(folder)).status_code == 303
+    response = _upload(client, 0, "conversations.json", b"new", path=str(folder))
+    assert response.status_code == 422
+    assert "liegt schon" in response.get_data(as_text=True)
+    assert sorted(p.name for p in folder.iterdir()) == ["conversations.json"]
+    assert (folder / "conversations.json").read_bytes() == b"old"
+
+
+def test_upload_path_traversal_stays_inside(client, inst, chat_folder):
+    (chat_folder / "claude-export").mkdir()            # a folder fnmatch's * would walk through
+    for name in ("../../claude-export.json", "/tmp/claude-export.json",
+                 "..\\..\\claude-export.json", "claude-export/../../claude-export-evil.json"):
+        response = _upload(client, 0, name)
+        assert response.status_code in (303, 422), name
+    inside = sorted(p.name for p in chat_folder.iterdir() if p.is_file())
+    assert all(name.startswith("claude-export") for name in inside) and inside
+    assert not (inst.home / "claude-export.json").exists()
+    assert not (inst.home / "knowledge" / "claude-export.json").exists()
+    assert not (inst.home.parent / "claude-export.json").exists()
+    assert not (inst.home / "knowledge" / "claude-export-evil.json").exists()
+    assert list((chat_folder / "claude-export").iterdir()) == []
+    for name in ("..", ".json", ""):
+        response = _upload(client, 0, name)
+        assert response.status_code in (400, 422), name
+
+
+def test_upload_too_large_is_refused_in_german(app, client, chat_folder):
+    app.config["MAX_CONTENT_LENGTH"] = 1000
+    response = _upload(client, 0, "claude-export.json", b"x" * 5000)
+    assert response.status_code == 413
+    page = response.get_data(as_text=True)
+    assert "zu groß" in page and "Request Entity Too Large" not in page
+    assert list(chat_folder.iterdir()) == []
+
+
+def test_the_upload_limit_is_512_mb(app):
+    assert app.config["MAX_CONTENT_LENGTH"] == 512 * 1024 * 1024
+
+
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0,
+                    reason="a folder mode that keeps its owner out (POSIX, not root)")
+def test_upload_into_a_folder_that_cannot_be_written_shows_why(client, chat_folder):
+    chat_folder.chmod(0o500)
+    try:
+        response = _upload(client, 0, "claude-export.json")
+    finally:
+        chat_folder.chmod(0o700)
+    assert response.status_code == 422
+    assert "Die Datei lässt sich nicht speichern" in response.get_data(as_text=True)
+
+
+# --- the guard's refusals ---------------------------------------------------------------------
+
+def test_foreign_form_is_refused_in_german(client, inst):
+    before = inst.config_path.read_bytes()
+    for headers in ({}, {"Origin": "http://evil.example"}):
+        response = client.post(f"{BASE}/settings/sources/add",
+                               data={"format": "claude-chat", "path": ""}, headers=headers)
+        assert response.status_code == 403
+        page = response.get_data(as_text=True)
+        assert "Diese Anfrage nimmt die App nicht an" in page
+        assert "Forbidden" not in page
+    assert inst.config_path.read_bytes() == before
+    assert not (inst.home / "knowledge").exists()
+
+
+def test_wrong_key_and_foreign_host_get_the_german_page(app, secret):
+    client = app.test_client()
+    for url in (f"{BASE}/start?key={secret}x", f"http://evil.example:{PORT}/settings"):
+        response = client.get(url)
+        assert response.status_code == 403
+        page = response.get_data(as_text=True)
+        assert "Diese Anfrage nimmt die App nicht an" in page
+        assert secret not in page
+
+
+# --- Prüfen -----------------------------------------------------------------------------------
+
+def test_check_button_runs_spine_check(client, inst, runner):
+    inst.config_path.write_text(
+        SOURCE + '[[sink]]\nname = "own"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+                 'bank = "b"\n', encoding="utf-8")
+    for part, title, argv in (("sources", "Prüfen: Quellen", ["check", "--sources"]),
+                              ("enrich", "Prüfen: Sprachmodell", ["check", "--enrich"]),
+                              ("sink-own", "Prüfen: own", ["check", "--sink", "own"])):
+        response = client.post(f"{BASE}/settings/check/{part}", headers=OWN)
+        assert response.status_code == 303 and response.headers["Location"] == "/settings"
+        job = runner.current()
+        assert job is not None and job.title == title
+        assert job.wait(TIMEOUT)
+        line = "argv " + json.dumps(argv + ["--config", str(inst.config_path.resolve())])
+        assert line in job.tail(100)
+        page = _page(client)
+        assert title in page
+    # The run panel of the settings polls with back=settings and returns there.
+    response = client.get(f"{BASE}/run", query_string={"back": "settings"})
+    assert response.headers["HX-Redirect"] == "/settings"
+    for back in ("overview", "elsewhere", "https://evil.example/"):
+        response = client.get(f"{BASE}/run", query_string={"back": back})
+        assert response.headers["HX-Redirect"] == "/"
+
+
+def test_check_of_an_unknown_part_is_not_found(client, inst, runner):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    for part in ("sink-nope", "everything", "sink-"):
+        assert client.post(f"{BASE}/settings/check/{part}", headers=OWN).status_code == 404
+    assert runner.current() is None
+
+
+def test_check_while_running_shows_busy(client, inst, runner):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    (inst.home / "fake.json").write_text('[{"wait_for": "go"}]', encoding="utf-8")
+    assert client.post(f"{BASE}/settings/check/sources", headers=OWN).status_code == 303
+    job = runner.current()
+    _wait_until(lambda: "waiting" in job.tail(100))
+    page = _page(client)
+    assert 'hx-get="/run?back=settings"' in page
+    response = client.post(f"{BASE}/settings/check/sources", headers=OWN)
+    assert response.headers["Location"] == "/settings?error=busy"
+    assert "Es läuft schon ein Lauf." in client.get(
+        f"{BASE}/settings?error=busy").get_data(as_text=True)
+    response = client.post(f"{BASE}/run/cancel", data={"back": "settings"}, headers=OWN)
+    assert response.headers["Location"] == "/settings"
+    assert job.wait(TIMEOUT)
+
+
+# --- a broken spine.toml ----------------------------------------------------------------------
+
+def test_broken_toml_shows_message_and_locks_forms(client, inst):
+    inst.config_path.write_text("[[knowledge]\npath = 1\n", encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    page = _page(client)
+    assert "Die spine.toml lässt sich nicht verwenden" in page
+    assert str(inst.config_path) in page
+    assert "<fieldset disabled>" in page and "<fieldset>" not in page
+    response = _add(client, "claude-chat")
+    assert response.status_code == 422
+    assert inst.config_path.read_bytes() == before
+    assert not (inst.home / "knowledge").exists()        # nothing made for a refused save
+    inst.config_path.write_bytes(b"db = \"\xff\"\n")
+    page = _page(client)
+    assert "is not UTF-8 text" in page and "<fieldset disabled>" in page
+
+
+# --- what the page shows of the other sections ------------------------------------------------
+
+def test_secrets_show_only_whether_they_are_set(client, inst):
+    (inst.home / "areas.txt").write_text("Homelab: Server\n", encoding="utf-8")
+    inst.config_path.write_text(
+        SOURCE + '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\nareas = "areas.txt"\n'
+                 'api_key_file = "secrets/llm-api-key"\n'
+                 '[[sink]]\nname = "own"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+                 'bank = "b"\napi_key_env = "OWN_KEY"\n', encoding="utf-8")
+    (inst.secrets_dir / "llm-api-key").write_text("sk-VERY-SECRET\n", encoding="utf-8")
+    view = read_settings(inst)
+    assert view.editable and view.config_error is None
+    assert view.enrich.key_set and view.enrich.key_env is None
+    assert view.areas_text == "Homelab: Server\n"
+    assert view.hindsight[0].key_set and view.hindsight[0].key_env == "OWN_KEY"
+    page = _page(client)
+    assert "sk-VERY-SECRET" not in page and "gesetzt" in page
+    (inst.secrets_dir / "llm-api-key").write_text("", encoding="utf-8")       # empty: not set
+    assert not read_settings(inst).enrich.key_set
+
+
+def test_a_secret_placed_by_hand_counts_as_set(inst):
+    inst.config_path.write_text(
+        SOURCE + '[[sink]]\nname = "w"\nprovider = "wiki"\nrepo = "wikis/w"\n', encoding="utf-8")
+    assert not read_settings(inst).wiki.key_set
+    (inst.secrets_dir / "wiki-w-token").write_text("tok\n", encoding="utf-8")
+    view = read_settings(inst)
+    assert view.wiki.name == "w" and view.wiki.key_set
+
+
+def test_a_url_with_credentials_is_never_shown(client, inst):
+    inst.config_path.write_text(
+        SOURCE + '[[sink]]\nname = "own"\nprovider = "hindsight"\n'
+                 'base_url = "http://user:pass@host:1"\nbank = "b"\n', encoding="utf-8")
+    page = _page(client)
+    assert "base_url must not hold a user or password" in page        # the core refuses it
+    assert "pass@" not in page and "user:" not in page
+
+
+def test_a_claude_code_source_offers_no_upload(client, inst, tmp_path):
+    # Claude Code is read where it keeps its transcripts, never copied into (spec §5.8).
+    projects = tmp_path / "projects"
+    projects.mkdir()
+    assert _add(client, "claude-code", str(projects)).status_code == 303
+    page = _page(client)
+    assert str(projects) in page and "/settings/sources/0/upload" not in page
+    response = _upload(client, 0, "x.jsonl", path=str(projects))
+    assert response.status_code == 422
+    assert list(projects.iterdir()) == []
+
+
+@pytest.mark.parametrize("hand_written", ['knowledge = "x"\n', "knowledge = 3\n",
+                                          '[knowledge]\npath = "a"\n'])
+def test_a_source_list_of_another_type_is_refused(client, inst, hand_written):
+    inst.config_path.write_text('db = "spine.db"\n' + hand_written, encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    response = _add(client, "claude-chat", "chats")
+    assert response.status_code == 422
+    assert "knowledge must be an array of tables" in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+
+
+# --- Sprachmodell, Bereiche, [app] ----------------------------------------------------------
+
+KEY = "sk-test-123"          # made up
+AREAS = "homelab: servers, network\nai\n"
+
+
+def _areas(client, text):
+    return client.post(f"{BASE}/settings/areas", data={"areas": text}, headers=OWN)
+
+
+def _enrich(client, **fields):
+    data = {"base_url": "http://llm:4000/v1", "model": "m", "language": "", "api_key": ""}
+    return client.post(f"{BASE}/settings/enrich", data=data | fields, headers=OWN)
+
+
+def _no_key_anywhere(inst, *texts):
+    for text in texts:
+        assert KEY not in text
+    for path in (inst.home / "logs").rglob("*"):
+        if path.is_file():
+            assert KEY.encode() not in path.read_bytes(), path
+    assert KEY not in inst.config_path.read_text(encoding="utf-8")
+
+
+def test_areas_round_trip_and_invalid_area_is_refused(client, inst):
+    page = _page(client)
+    # Help with the format and the example of areas.txt.example; no list filled in.
+    example = (Path(__file__).parent.parent / "areas.txt.example").read_text(encoding="utf-8")
+    areas = [line for line in example.splitlines() if line and not line.startswith("#")]
+    assert len(areas) >= 3 and "\n".join(areas) in page
+    assert '<textarea name="areas" rows="10"></textarea>' in page
+    response = _areas(client, "homelab: Server\r\nai\r\n")
+    assert response.status_code == 303 and response.headers["Location"] == "/settings#areas"
+    areas = inst.home / "areas.txt"
+    assert areas.read_bytes() == b"homelab: Server\nai\n"
+    assert "[enrich]" not in inst.config_path.read_text(encoding="utf-8")
+    assert "homelab: Server\nai\n</textarea>" in _page(client)        # edited from here on
+    for text, message in (("Homelab: Server\n", "Zeile 1: area &#39;Homelab&#39; is not"),
+                          ("ai\nai\n", "Zeile 2: duplicate area &#39;ai&#39;"),
+                          ("# only a comment\n", "no areas"), ("", "no areas")):
+        response = _areas(client, text)
+        assert response.status_code == 422, text
+        page = response.get_data(as_text=True)
+        assert message in page and "Bereiche" in page
+        assert f'<textarea name="areas" rows="10">{text}</textarea>' in page    # kept
+        assert ".areas" not in page                                   # no temporary path
+    assert areas.read_bytes() == b"homelab: Server\nai\n"
+    assert sorted(p.name for p in inst.home.iterdir() if p.name.startswith(".")) == []
+
+
+def test_areas_named_elsewhere_by_hand_are_said(client, inst):
+    (inst.home / "mine.txt").write_text("only-mine\n", encoding="utf-8")
+    inst.config_path.write_text(
+        SOURCE + '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\nareas = "mine.txt"\n',
+        encoding="utf-8")
+    page = _page(client)
+    assert "mine.txt" in page and "only-mine" not in page
+    assert "erst, nachdem „Sprachmodell“ gespeichert ist" in page
+
+
+def test_enrich_saves_with_key_file_and_never_echoes_the_key(client, inst, caplog):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _areas(client, AREAS).status_code == 303
+    response = _enrich(client, api_key=KEY)
+    assert response.status_code == 303 and response.headers["Location"] == "/settings#enrich"
+    enrich = load_config(inst.config_path).enrich
+    assert enrich.base_url == "http://llm:4000/v1" and enrich.model == "m"
+    assert enrich.language == "German"                              # the default
+    assert enrich.areas == str(inst.home / "areas.txt")
+    assert enrich.api_key_file == str(inst.home / "secrets" / "llm-api-key")
+    assert 'api_key_file = "secrets/llm-api-key"' in inst.config_path.read_text(encoding="utf-8")
+    secret_file = inst.secrets_dir / "llm-api-key"
+    assert secret_file.read_text(encoding="utf-8") == KEY + "\n"
+    if sys.platform != "win32":
+        assert secret_file.stat().st_mode & 0o777 == 0o600
+    page = _page(client)
+    assert "Schlüssel gesetzt" in page and 'value="m"' in page
+    assert '<input type="password" name="api_key" autocomplete="new-password">' in page
+    _no_key_anywhere(inst, response.get_data(as_text=True), page, caplog.text)
+
+
+def test_enrich_rejected_writes_no_secret_and_shows_no_url(client, inst, caplog):
+    # The core refuses a base_url with a user or password; neither it nor the key comes back,
+    # and the key is not written (B3-R3: spine.toml first).
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _areas(client, AREAS).status_code == 303
+    before = inst.config_path.read_bytes()
+    response = _enrich(client, base_url="http://user:pw@llm:4000", model="mine", api_key=KEY)
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "base_url must not hold a user or password" in page
+    assert "pw@" not in page and 'value="mine"' in page              # other inputs kept
+    assert inst.config_path.read_bytes() == before
+    assert not (inst.secrets_dir / "llm-api-key").exists()
+    _no_key_anywhere(inst, page, caplog.text)
+
+
+def test_enrich_without_areas_is_refused_unchanged(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    response = _enrich(client, model="mine", api_key=KEY)
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "„Bereiche“" in page and 'value="mine"' in page
+    assert inst.config_path.read_bytes() == before
+    assert not (inst.secrets_dir / "llm-api-key").exists()
+    (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")   # invalid by hand
+    response = _enrich(client, api_key=KEY)
+    assert response.status_code == 422
+    assert "„Bereiche“" in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+
+
+def test_enrich_blank_key_keeps_the_old_one(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _areas(client, AREAS).status_code == 303
+    assert _enrich(client, api_key=KEY).status_code == 303
+    assert _enrich(client, model="other", language="English").status_code == 303
+    enrich = load_config(inst.config_path).enrich
+    assert enrich.model == "other" and enrich.language == "English"
+    assert enrich.api_key_file == str(inst.home / "secrets" / "llm-api-key")
+    assert (inst.secrets_dir / "llm-api-key").read_text(encoding="utf-8") == KEY + "\n"
+    # A new key replaces the old one.
+    assert _enrich(client, api_key="sk-test-456").status_code == 303
+    assert (inst.secrets_dir / "llm-api-key").read_text(encoding="utf-8") == "sk-test-456\n"
+
+
+def test_enrich_takes_a_key_file_placed_by_hand(client, inst):
+    # Without a key in spine.toml, a blank field and secrets/llm-api-key placed by hand: the
+    # form names that file, so the key never has to be typed into a browser.
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    inst.config_path.write_text(
+        SOURCE + '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\nareas = "areas.txt"\n',
+        encoding="utf-8")
+    assert _enrich(client).status_code == 303
+    assert load_config(inst.config_path).enrich.api_key_file is None      # none there: none named
+    (inst.secrets_dir / "llm-api-key").write_text(KEY + "\n", encoding="utf-8")
+    assert "Schlüssel gesetzt" in _page(client)
+    assert _enrich(client).status_code == 303
+    assert load_config(inst.config_path).enrich.api_key_file == str(
+        inst.secrets_dir / "llm-api-key")
+    assert (inst.secrets_dir / "llm-api-key").read_text(encoding="utf-8") == KEY + "\n"
+
+
+def test_enrich_keeps_hand_made_keys_and_a_new_key_replaces_the_env(client, inst):
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    inst.config_path.write_text(
+        SOURCE + '\n# my model\n[enrich]\nbase_url = "http://old:1"\nmodel = "m"  # fast\n'
+                 'areas = "areas.txt"\napi_key_env = "MY_LLM_KEY"\ntimeout = 60\n'
+                 'extra_body = { think = false }\n', encoding="utf-8")
+    assert "gesetzt (Umgebungsvariable MY_LLM_KEY)" in _page(client)
+    assert _enrich(client, model="n").status_code == 303           # blank: the env stays
+    text = inst.config_path.read_text(encoding="utf-8")
+    assert "# my model" in text and 'model = "n"  # fast' in text
+    enrich = load_config(inst.config_path).enrich
+    assert enrich.api_key_env == "MY_LLM_KEY" and enrich.api_key_file is None
+    assert enrich.timeout == 60 and enrich.extra_body == {"think": False}
+    assert _enrich(client, api_key=KEY).status_code == 303
+    enrich = load_config(inst.config_path).enrich
+    assert enrich.api_key_env is None
+    assert enrich.api_key_file == str(inst.secrets_dir / "llm-api-key")
+    assert enrich.timeout == 60 and enrich.extra_body == {"think": False}
+
+
+def test_enrich_remove_keeps_the_key_file(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _areas(client, AREAS).status_code == 303
+    assert _enrich(client, api_key=KEY).status_code == 303
+    response = client.post(f"{BASE}/settings/enrich/remove", headers=OWN)
+    assert response.status_code == 303 and response.headers["Location"] == "/settings#enrich"
+    assert load_config(inst.config_path).enrich is None
+    assert "[enrich]" not in inst.config_path.read_text(encoding="utf-8")
+    assert (inst.secrets_dir / "llm-api-key").read_text(encoding="utf-8") == KEY + "\n"
+    assert (inst.home / "areas.txt").exists()
+    assert "Nicht eingerichtet" in _page(client)
+
+
+def test_enrich_batch_saved(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    response = client.post(f"{BASE}/settings/app", data={"enrich_batch": " 7 "}, headers=OWN)
+    assert response.status_code == 303 and response.headers["Location"] == "/settings#enrich"
+    assert read_app_settings(inst.config_path).enrich_batch == 7
+    assert 'name="enrich_batch" value="7"' in _page(client)
+    before = inst.config_path.read_bytes()
+    for value in ("0", "-1", "x", "", "2.5", "10001", "99999999999999999999"):
+        response = client.post(f"{BASE}/settings/app", data={"enrich_batch": value}, headers=OWN)
+        assert response.status_code == 422, value
+        page = response.get_data(as_text=True)
+        assert "ganze Zahl von 1 bis 10000" in page
+        assert f'name="enrich_batch" value="{value}"' in page
+    assert inst.config_path.read_bytes() == before
+    response = client.post(f"{BASE}/settings/app", data={"enrich_batch": "10000"}, headers=OWN)
+    assert response.status_code == 303
+    assert read_app_settings(inst.config_path).enrich_batch == 10000
+
+
+@pytest.mark.parametrize("url, data, hand_written, message", [
+    ("/settings/enrich", {"model": "m", "base_url": "http://llm:1"}, "enrich = 3\n",
+     "[enrich] must be a table"),
+    ("/settings/app", {"enrich_batch": "5"}, "app = 3\n", "[app] must be a table"),
+    ("/settings/hindsight", {"name": "own", "base_url": "http://h:1", "bank": "b"}, "sink = 3\n",
+     "sink must be an array of tables"),
+    ("/settings/wiki", {"web_url": "https://f.example/me/wiki"}, 'sink = "x"\n',
+     "sink must be an array of tables")])
+def test_a_table_of_another_type_is_refused(client, inst, url, data, hand_written, message):
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    inst.config_path.write_text(hand_written + SOURCE, encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    response = client.post(f"{BASE}{url}", data=data, headers=OWN)
+    assert response.status_code == 422
+    assert message in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+
+
+# --- Wiki (Forgejo) and Hindsight -------------------------------------------------------------
+
+TOKEN = "forgejo-test-token-789"     # made up
+HKEY = "hs-test-key-321"             # made up
+WEB = "https://forgejo.example/me/wiki"
+
+
+def _wiki(client, **fields):
+    data = {"name": "", "original_name": "", "web_url": WEB, "branch": "", "language": "",
+            "token": ""}
+    return client.post(f"{BASE}/settings/wiki", data=data | fields, headers=OWN)
+
+
+def _bank(client, **fields):
+    data = {"name": "own", "original_name": "", "base_url": "http://hindsight:8888",
+            "bank": "own", "content": "chat", "approval": "auto", "api_key": ""}
+    return client.post(f"{BASE}/settings/hindsight", data=data | fields, headers=OWN)
+
+
+def test_wiki_saved_with_forge_and_token_file(client, inst):
+    inst.config_path.write_text("# mine\n" + SOURCE, encoding="utf-8")
+    page = _page(client)
+    assert "Keine eigene Wiki" in page and "leeres Repository" in page
+    response = _wiki(client, token=TOKEN)
+    assert response.status_code == 303 and response.headers["Location"] == "/settings#wiki"
+    sink = load_config(inst.config_path).sinks["wiki"]                # the default name
+    assert (sink.provider, sink.forge, sink.web_url, sink.branch) == (
+        "wiki", "forgejo", WEB, "main")
+    assert sink.repo == str(inst.home / "wikis" / "wiki") and sink.language is None
+    assert sink.token_file == str(inst.secrets_dir / "wiki-wiki-token")
+    text = inst.config_path.read_text(encoding="utf-8")
+    assert text.startswith("# mine\n")
+    assert 'repo = "wikis/wiki"' in text and 'token_file = "secrets/wiki-wiki-token"' in text
+    token_file = inst.secrets_dir / "wiki-wiki-token"
+    assert token_file.read_text(encoding="utf-8") == TOKEN + "\n"
+    if sys.platform != "win32":
+        assert token_file.stat().st_mode & 0o777 == 0o600
+    page = _page(client)
+    assert "Token gesetzt" in page and f'value="{WEB}"' in page and "ohne Arbeitskopie" in page
+    assert '<input type="password" name="token" autocomplete="new-password">' in page
+    # Edit: hand-made keys stay, a blank token keeps the one that is set.
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write("push_attempts = 5\n")
+    assert _wiki(client, original_name="wiki", name="wiki", branch="dev").status_code == 303
+    sink = load_config(inst.config_path).sinks["wiki"]
+    assert sink.branch == "dev" and sink.push_attempts == 5
+    assert sink.token_file == str(token_file)
+    assert token_file.read_text(encoding="utf-8") == TOKEN + "\n"
+    # A name of the wrong form, or one another [[sink]] has, is refused at the form.
+    assert _bank(client).status_code == 303
+    before = inst.config_path.read_bytes()
+    for name, message in (("Mein Wiki", "Kleinbuchstaben"), ("own", "schon vergeben")):
+        response = _wiki(client, original_name="wiki", name=name)
+        assert response.status_code == 422, name
+        page = response.get_data(as_text=True)
+        assert message in page and f'value="{name}"' in page
+    assert inst.config_path.read_bytes() == before
+    # A rename keeps the working copy and the token file it has.
+    assert _wiki(client, original_name="wiki", name="mine").status_code == 303
+    sinks = load_config(inst.config_path).sinks
+    assert "wiki" not in sinks and sinks["mine"].repo == str(inst.home / "wikis" / "wiki")
+    assert sinks["mine"].token_file == str(token_file)
+
+
+def test_wiki_init_button_runs_wiki_init(client, inst, runner):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    response = client.post(f"{BASE}/settings/wiki/init", headers=OWN)
+    assert response.status_code == 422
+    assert "Zuerst die Wiki speichern" in response.get_data(as_text=True)
+    assert runner.current() is None
+    assert _wiki(client, name="team-wiki").status_code == 303
+    page = _page(client)
+    assert 'action="/settings/wiki/init"' in page and "ohne Arbeitskopie" in page
+    assert 'action="/settings/check/sink-team-wiki"' in page          # "Prüfen" of the wiki
+    response = client.post(f"{BASE}/settings/wiki/init", headers=OWN)
+    assert response.status_code == 303 and response.headers["Location"] == "/settings"
+    job = runner.current()
+    assert job is not None and job.title == "Arbeitskopie anlegen"
+    assert job.wait(TIMEOUT)
+    argv = ["wiki", "init", "--sink", "team-wiki", "--config", str(inst.config_path.resolve())]
+    assert "argv " + json.dumps(argv) in job.tail(100)
+    (inst.home / "wikis" / "team-wiki").mkdir(parents=True)
+    page = _page(client)
+    assert "Arbeitskopie vorhanden" in page and 'action="/settings/wiki/init"' not in page
+    assert "<h3>Arbeitskopie anlegen</h3>" in page          # the job in the run panel
+
+
+def test_wiki_language_hint(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    hint = "deutsche Überschriften"
+    assert _wiki(client, language="English").status_code == 303
+    assert load_config(inst.config_path).sinks["wiki"].language == "English"
+    page = _page(client)
+    assert hint in page and "page_template" in page and 'value="English"' in page
+    assert _wiki(client, original_name="wiki", language="").status_code == 303
+    assert load_config(inst.config_path).sinks["wiki"].language is None    # like [enrich]
+    assert "language" not in inst.config_path.read_text(encoding="utf-8")
+    assert hint not in _page(client)
+    # Empty follows [enrich] language; a page_template of its own needs no hint.
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    text = inst.config_path.read_text(encoding="utf-8")
+    inst.config_path.write_text(
+        text.replace(SOURCE, SOURCE + '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\n'
+                                      'areas = "areas.txt"\nlanguage = "English"\n'),
+        encoding="utf-8")
+    assert load_config(inst.config_path).enrich.language == "English"
+    assert hint in _page(client)
+    assert _wiki(client, original_name="wiki", language="German").status_code == 303
+    assert hint not in _page(client)
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write('page_template = "mine.md"\n')
+    assert _wiki(client, original_name="wiki", language="English").status_code == 303
+    assert hint not in _page(client)
+
+
+def test_hindsight_add_edit_remove(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    page = _page(client)
+    assert "Keine Bank" in page and "Team-Bank" in page
+    response = _bank(client, api_key=HKEY)
+    assert response.status_code == 303 and response.headers["Location"] == "/settings#hindsight"
+    own = load_config(inst.config_path).sinks["own"]
+    assert (own.provider, own.base_url, own.bank, own.content, own.approval, own.with_author) \
+        == ("hindsight", "http://hindsight:8888", "own", "chat", "auto", False)
+    key_file = inst.secrets_dir / "hindsight-own-key"
+    assert own.api_key_file == str(key_file)
+    assert key_file.read_text(encoding="utf-8") == HKEY + "\n"
+    page = _page(client)
+    assert "Schlüssel gesetzt" in page
+    assert 'action="/settings/check/sink-own"' in page
+    assert 'action="/settings/hindsight/own/remove"' in page
+    # with_author needs a top-level author: the core says so, the file stays.
+    before = inst.config_path.read_bytes()
+    team = dict(name="team", bank="team", approval="manual", with_author="on")
+    response = _bank(client, **team)
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "needs a top-level author" in page and 'value="team"' in page
+    assert inst.config_path.read_bytes() == before
+    inst.config_path.write_text('author = "Ada Example"\n' + before.decode(), encoding="utf-8")
+    assert _bank(client, **team).status_code == 303
+    sink = load_config(inst.config_path).sinks["team"]
+    assert sink.approval == "manual" and sink.with_author and sink.api_key_file is None
+    # Edit: hand-made keys stay; an unticked box takes with_author away.
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write("timeout = 30\n")
+    assert _bank(client, original_name="team", name="team", bank="team2").status_code == 303
+    sink = load_config(inst.config_path).sinks["team"]
+    assert (sink.bank, sink.approval, sink.with_author, sink.timeout) == (
+        "team2", "auto", False, 30.0)
+    # A rename keeps the key file the sink names.
+    assert _bank(client, original_name="own", name="mine").status_code == 303
+    sinks = load_config(inst.config_path).sinks
+    assert "own" not in sinks and sinks["mine"].api_key_file == str(key_file)
+    # Gone in the meantime, or a name another sink has: refused, the file unchanged.
+    before = inst.config_path.read_bytes()
+    for fields, message in (({"original_name": "gone", "name": "gone"}, "inzwischen geändert"),
+                            ({"name": "team"}, "schon vergeben")):
+        response = _bank(client, **fields)
+        assert response.status_code == 422
+        assert message in response.get_data(as_text=True)
+    response = client.post(f"{BASE}/settings/hindsight/gone/remove", headers=OWN)
+    assert response.status_code == 422
+    assert inst.config_path.read_bytes() == before
+    for name in ("team", "mine"):
+        response = client.post(f"{BASE}/settings/hindsight/{name}/remove", headers=OWN)
+        assert response.status_code == 303
+        assert response.headers["Location"] == "/settings#hindsight"
+    assert load_config(inst.config_path).sinks == {}
+    assert "sink" not in inst.config_path.read_text(encoding="utf-8")
+    assert key_file.read_text(encoding="utf-8") == HKEY + "\n"           # the key file stays
+
+
+def test_summary_needs_a_wiki(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    page = _page(client)
+    assert '<option value="summary" disabled>' in page
+    before = inst.config_path.read_bytes()
+    response = _bank(client, content="summary", api_key=HKEY)       # forced past the form
+    assert response.status_code == 422
+    assert "needs a wiki sink" in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+    assert not (inst.secrets_dir / "hindsight-own-key").exists()
+    assert _wiki(client).status_code == 303
+    page = _page(client)
+    assert '<option value="summary">' in page and '<option value="summary" disabled>' not in page
+    assert _bank(client, content="summary").status_code == 303
+    assert load_config(inst.config_path).sinks["own"].content == "summary"
+
+
+def test_secrets_never_echoed(client, inst, caplog):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    secrets = (TOKEN, HKEY, "forgejo-test-token-other", "hs-test-key-other")
+    texts = [_wiki(client, token=TOKEN).get_data(as_text=True),
+             _bank(client, api_key=HKEY).get_data(as_text=True)]
+    # Refused (a URL with credentials): neither the secret nor the URL comes back, and no
+    # secret file changes.
+    response = _wiki(client, original_name="wiki", web_url="https://u:pw@forgejo.example/me/w",
+                     token=secrets[2])
+    assert response.status_code == 422
+    texts.append(response.get_data(as_text=True))
+    response = _bank(client, original_name="own", base_url="http://u:pw@h:1", api_key=secrets[3])
+    assert response.status_code == 422
+    texts.append(response.get_data(as_text=True))
+    texts.append(_page(client))
+    assert (inst.secrets_dir / "wiki-wiki-token").read_text(encoding="utf-8") == TOKEN + "\n"
+    assert (inst.secrets_dir / "hindsight-own-key").read_text(encoding="utf-8") == HKEY + "\n"
+    texts += [caplog.text, inst.config_path.read_text(encoding="utf-8")]
+    texts += [p.read_text(encoding="utf-8", errors="replace")
+              for p in (inst.home / "logs").rglob("*") if p.is_file()]
+    for text in texts:
+        assert "u:pw@" not in text
+        for value in secrets:
+            assert value not in text
+    assert '<input type="password" name="api_key" autocomplete="new-password">' in texts[4]
+
+
+def test_rename_of_a_manual_sink_is_refused(client, inst):
+    # Approvals are kept per sink name: a renamed manual sink would see every chat open again.
+    inst.config_path.write_text('author = "Ada Example"\n' + SOURCE, encoding="utf-8")
+    assert _bank(client, name="team", bank="team", approval="manual").status_code == 303
+    before = inst.config_path.read_bytes()
+    response = _bank(client, original_name="team", name="team2", bank="team", approval="manual")
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "Freigaben hängen am Namen" in page and 'value="team2"' in page
+    assert inst.config_path.read_bytes() == before
+    # Unrenamed it saves; an auto sink renames.
+    response = _bank(client, original_name="team", name="team", bank="team", approval="manual",
+                     base_url="http://other:1")
+    assert response.status_code == 303
+    assert _bank(client).status_code == 303
+    assert _bank(client, original_name="own", name="mine").status_code == 303
+    assert set(load_config(inst.config_path).sinks) == {"team", "mine"}
+
+
+def test_author_saved_with_the_bank(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    page = _page(client)
+    assert 'name="author" value=""' in page and "von wem" in page
+    before = inst.config_path.read_bytes()
+    response = _bank(client, with_author="on")                     # no author anywhere
+    assert response.status_code == 422
+    assert "needs a top-level author" in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+    response = _bank(client, with_author="on", author=" Ada Example ")
+    assert response.status_code == 303
+    config = load_config(inst.config_path)
+    assert config.author == "Ada Example" and config.sinks["own"].with_author
+    assert 'name="author" value="Ada Example"' in _page(client)
+    # Empty leaves it as it is; a value replaces it.
+    assert _bank(client, original_name="own", with_author="on").status_code == 303
+    assert load_config(inst.config_path).author == "Ada Example"
+    assert _bank(client, original_name="own", with_author="on", author="Bo").status_code == 303
+    assert load_config(inst.config_path).author == "Bo"
+    lines = inst.config_path.read_text(encoding="utf-8").splitlines()
+    assert [line for line in lines if line.startswith("author")] == ['author = "Bo"']
+
+
+# --- the final review's fixes -----------------------------------------------------------------
+
+def test_upload_is_never_visible_half_written(client, chat_folder, monkeypatch):
+    # A run in progress reads every claude-export*.json of the folder: while the upload is being
+    # written, no file of the source's pattern may be there, and a failed write leaves nothing.
+    from fnmatch import fnmatchcase
+    from spine_app.web import settings_routes
+    seen = []
+    real_copy = settings_routes.shutil.copyfileobj
+
+    def copy(source, target, length=0):
+        seen.append(sorted(p.name for p in chat_folder.iterdir()))
+        real_copy(source, target, length)
+
+    monkeypatch.setattr(settings_routes.shutil, "copyfileobj", copy)
+    for content in (b"[1]", b"[2]"):
+        assert _upload(client, 0, "claude-export.json", content).status_code == 303
+    # While written, the upload has a hidden name no pattern matches; only the first file is there.
+    assert [[name for name in names if fnmatchcase(name, "claude-export*.json")]
+            for names in seen] == [[], ["claude-export.json"]]
+    assert all(len(names) == len(set(names)) and any(name.startswith(".") for name in names)
+               for names in seen)
+    assert sorted(p.name for p in chat_folder.iterdir()) == ["claude-export-1.json",
+                                                              "claude-export.json"]
+    assert (chat_folder / "claude-export-1.json").read_bytes() == b"[2]"
+
+    def broken(source, target, length=0):
+        target.write(b"[half")
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(settings_routes.shutil, "copyfileobj", broken)
+    response = _upload(client, 0, "claude-export.json", b"[3]")
+    assert response.status_code == 422
+    assert "No space left on device" in response.get_data(as_text=True)
+    assert sorted(p.name for p in chat_folder.iterdir()) == ["claude-export-1.json",
+                                                              "claude-export.json"]
+
+
+def test_upload_without_hard_links_falls_back_to_rename(client, chat_folder, monkeypatch):
+    from spine_app.web import settings_routes
+
+    def no_link(source, target):
+        raise OSError(1, "Operation not permitted")
+
+    monkeypatch.setattr(settings_routes.os, "link", no_link)
+    for content in (b"[1]", b"[2]"):
+        assert _upload(client, 0, "claude-export.json", content).status_code == 303
+    assert (chat_folder / "claude-export.json").read_bytes() == b"[1]"
+    assert (chat_folder / "claude-export-1.json").read_bytes() == b"[2]"
+    assert sorted(p.name for p in chat_folder.iterdir()) == ["claude-export-1.json",
+                                                              "claude-export.json"]
+
+
+def test_the_areas_come_before_the_language_model(client):
+    page = _page(client)
+    assert page.index('id="sources"') < page.index('id="areas"') < page.index('id="enrich"')
+
+
+def test_an_app_table_the_app_cannot_use_is_said(client, inst):
+    inst.config_path.write_text(SOURCE + "[app]\nfoo = 1\n", encoding="utf-8")
+    page = _page(client)
+    assert "[app]: unknown key(s): foo" in page
+    assert "lehnen die Formulare jede Änderung ab" in page
+    assert read_settings(inst).app_error == "[app]: unknown key(s): foo; valid: enrich_batch, port"
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert read_settings(inst).app_error is None
+    assert "lehnen die Formulare jede Änderung ab" not in _page(client)
+
+
+@pytest.mark.parametrize("language", ["german", "Deutsch", "GERMAN"])
+def test_wiki_language_hint_takes_german_in_any_case(client, inst, language):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client, language=language).status_code == 303
+    assert "deutsche Überschriften" not in _page(client)
+
+
+def test_source_count_stops_at_the_limit(client, inst, chat_folder, monkeypatch):
+    from spine_app.queries import settings as settings_query
+    monkeypatch.setattr(settings_query, "COUNT_LIMIT", 3, raising=False)
+    for i in range(3):
+        (chat_folder / f"claude-export-{i}.json").write_bytes(b"[]")
+    (chat_folder / "notes.txt").write_bytes(b"x")
+    assert read_settings(inst).sources[0].files == 3
+    assert "3 Dateien" in _page(client) and "mehr als" not in _page(client)
+    (chat_folder / "claude-export-3.json").write_bytes(b"[]")
+    source = read_settings(inst).sources[0]
+    assert (source.files, source.files_more) == (3, True)
+    assert "mehr als 3 Dateien" in _page(client)
+
+
+def test_a_recursive_source_in_a_huge_tree_is_not_counted(client, inst, tmp_path, monkeypatch):
+    # A mistyped "~" for claude-code would walk the whole home folder on every page load.
+    from spine_app.queries import settings as settings_query
+    projects = tmp_path / "projects"
+    for name in ("a/x", "b/y"):
+        (projects / name).mkdir(parents=True)
+        (projects / name / "s.jsonl").write_bytes(b"")
+    (projects / "top.jsonl").write_bytes(b"")
+    (projects / "a" / "x" / "no.txt").write_bytes(b"")
+    assert _add(client, "claude-code", str(projects)).status_code == 303
+    assert read_settings(inst).sources[0].files == 3
+    monkeypatch.setattr(settings_query, "WALK_LIMIT", 4, raising=False)
+    source = read_settings(inst).sources[0]
+    assert (source.files, source.files_more) == (None, False)
+    sources_card = _page(client).split('id="sources"')[1].split("</section>")[0]
+    assert str(projects) in sources_card and '<span class="chip">' not in sources_card
+
+
+def test_claude_chat_help_says_where_the_export_comes_from(client):
+    page = _page(client)
+    assert "tools/claude_chat_export.js" in page and "docs/claude-chat-import.md" in page

@@ -11,15 +11,19 @@ spine.cli (which this module never imports) reaches build_llm_client only throug
 from __future__ import annotations
 
 import argparse
+import os
 from dataclasses import dataclass, fields, replace
 from functools import partial
 
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import (COMMON_SINK_KEYS, SINK_PROVIDER_KEYS, Config, ConfigError, EnrichConfig,
                           SinkConfig, home_wiki, is_summary_sink, resolve_routing)
-from spine.enrich import (ENRICHMENT_PARTS, LLM_PROVIDERS, AreaList, AreaListError, ChatClient,
-                          EnrichStore, load_areas)
+from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
+                          MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, AreaList, AreaListError,
+                          ChatClient, EnrichStore, load_areas, load_prompt)
 from spine.log import EventLog
+from spine.probe import url_problem
+from spine.secret import read_secret
 from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, ResolvedSink,
                         SinkRunner)
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent, Precondition
@@ -164,20 +168,25 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
     """Resolve ONE sink: (its ResolvedSink, None), or (None, the error message, not yet printed;
     the caller prints and records it). Its config is the [[sink]] with the override flags given
     (precedence flag > this sink's config): base_url, bank, api_key, timeout and the routing
-    (tags, include_untagged; the invariant checked by resolve_routing). A value neither gives
-    stays None, so the sink's constructor holds its default. The provider is the sink's own
-    (spine.toml has checked its keys for it); only the sink of the flags path takes it from
-    --provider. The author is the top-level `author` for a `with_author` sink, else None; the
-    home is the home wiki's [[sink]] (home_wiki; as configured, unchecked: sink_for checks it)
-    for a sink that takes the home wiki's chat files — another wiki than the home wiki
-    (§5.5.5) and a summary sink (provider "hindsight", content = "summary") — else (the home
-    wiki itself, any other sink, the flags path) None. `flags` is None for a command without
+    (tags, include_untagged; the invariant checked by resolve_routing). The api_key is --api-key
+    when given, else read from the sink's api_key_env or api_key_file (read_secret; the file is
+    not read when the flag is given). A value neither gives stays None, so the sink's
+    constructor holds its default. The provider is the sink's own (spine.toml has checked its
+    keys for it); only the sink of the flags path takes it from --provider. The author is the
+    top-level `author` for a `with_author` sink, else None; the home is the home wiki's [[sink]]
+    (home_wiki; as configured, unchecked: sink_for checks it) for a sink that takes the home
+    wiki's chat files — another wiki than the home wiki (§5.5.5) and a summary sink (provider
+    "hindsight", content = "summary") — else (the home wiki itself, any other sink, the flags
+    path) None. `flags` is None for a command without
     the sink flags: as if none were given. An error, `sink '<name>': …`: a value the provider
     needs is unresolved (any but a wiki: provider/base_url/bank; the message names their flags
     only where the command has them), an override flag is given that the provider does not take
-    (--base-url, --bank, --api-key or --timeout at a wiki), or the routing invariant is violated
-    (its message names --tags only where the command has it). In fan-out the override flags are
-    gated out (select_sinks), so none is given."""
+    (--base-url, --bank, --api-key or --timeout at a wiki; --api-key goes with api_key_file), a
+    --base-url that spine.toml would refuse (spine.probe.url_problem; the message names the rule,
+    never the URL), the
+    routing invariant is violated (its message names --tags only where the command has it), or
+    the api_key's source is missing, empty or unreadable (the message names the source, never
+    the key). In fan-out the override flags are gated out (select_sinks), so none is given."""
     name = sink.name
     has_flags = flags is not None
     flags = SinkFlags() if flags is None else flags
@@ -195,16 +204,29 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
             return None, (f"sink {name!r}: missing {', '.join(key for key, _ in missing)} "
                           f"(set in [[sink]]{hint})")
     # A field flag the provider does not take; every provider takes the common keys (routing).
+    # --api-key replaces the key that api_key_env or api_key_file names: a provider takes it
+    # along with them.
+    takes = COMMON_SINK_KEYS | SINK_PROVIDER_KEYS[provider]
     refused = [_SINK_OVERRIDE_FLAGS[key] for key in given
-               if key not in COMMON_SINK_KEYS | SINK_PROVIDER_KEYS[provider]]
+               if ("api_key_file" if key == "api_key" else key) not in takes]
     if refused:
         return None, f"sink {name!r}: provider {provider!r} does not take {', '.join(refused)}"
+    problem = url_problem(given["base_url"]) if "base_url" in given else None
+    if problem is not None:
+        # As load_config checks a base_url in spine.toml: the rule, never the URL.
+        return None, (f"sink {name!r}: --base-url {problem} (an address "
+                      f"http(s)://host[:port][/path])")
     try:
         tags, include_untagged = resolve_routing(
             given.get("tags", sink.tags), given.get("include_untagged", sink.include_untagged),
             has_flags=has_flags)
     except ConfigError as exc:
         return None, f"sink {name!r}: {exc}"
+    if "api_key" not in given:
+        try:
+            given["api_key"] = read_secret("api_key", sink.api_key_env, sink.api_key_file)
+        except ValueError as exc:
+            return None, f"sink {name!r}: {exc}"
     config = replace(sink, **(given | {"provider": provider, "tags": tags,
                                        "include_untagged": include_untagged}))
     # with_author stands only on a [[sink]] of spine.toml, so cfg is set when it is true.
@@ -216,15 +238,26 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
     return ResolvedSink(config, author=author, home=home), None
 
 
-def _check_home(resolved: ResolvedSink) -> str | None:
+def check_wiki_repo(wiki: SinkConfig) -> None:
+    """The repo of the wiki [[sink]] `wiki` as check_repo checks it, but a missing repo of a wiki
+    with a forge is `wiki repo <repo> does not exist (run spine wiki init)` (check_repo's "git
+    init or clone it first" is for a wiki without a forge). A dangling link is not missing: it
+    gets check_repo's message, as `spine wiki init` refuses it. Raises WikiRepoError."""
+    if wiki.forge is not None and not os.path.lexists(wiki.repo):
+        raise WikiRepoError(f"wiki repo {wiki.repo} does not exist (run spine wiki init)")
+    check_repo(wiki.repo)
+
+
+def check_home(resolved: ResolvedSink) -> str | None:
     """The home wiki's repo of a sink that takes the home wiki's chat files (`resolved.home`:
-    another wiki, a summary sink): the error message (not yet printed) when check_repo refuses
-    it, `sink '<name>': the home wiki '<home>': <reason>`; else (also without a home) None."""
+    another wiki, a summary sink): the error message (not yet printed) when check_wiki_repo
+    refuses it, `sink '<name>': the home wiki '<home>': <reason>`; else (also without a home)
+    None."""
     home = resolved.home
     if home is None:
         return None
     try:
-        check_repo(home.repo)
+        check_wiki_repo(home)
     except WikiRepoError as exc:
         return f"sink {resolved.config.name!r}: the home wiki {home.name!r}: {exc}"
     return None
@@ -232,16 +265,19 @@ def _check_home(resolved: ResolvedSink) -> str | None:
 
 def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None]:
     """The part of _prepare_wiki that `spine delete` runs as well: the repo must be the top of a
-    git work tree (never a folder inside another repo, where its commit would land); with a
-    forge, its token is read (token_env or token_file: a missing, empty or unreadable source
-    names itself, never the token) and the forge built (FORGES[forge](web_url, token)). Returns
-    (the Publisher's keywords, None): {} without a forge, else the forge, the token and its
-    source (`forge`, `token`, `token_source`); or (None, the error message, not yet printed).
-    Deleting never reads the home wiki, so its repo is not checked here (_check_home is for a
+    git work tree (never a folder inside another repo, where its commit would land;
+    check_wiki_repo: a missing repo of a wiki with a forge is `wiki repo <repo> does not exist
+    (run spine wiki init)`);
+    with a forge, its token is read (token_env or token_file: a missing, empty or unreadable
+    source names itself, never the token) and the forge built (FORGES[forge](web_url, token)).
+    Returns (the Publisher's keywords, None): {} without a forge, else the forge, the token and
+    its source (`forge`, `token`, `token_source`); or (None, the error message, not yet
+    printed).
+    Deleting never reads the home wiki, so its repo is not checked here (check_home is for a
     sink prepared whole). No template, prompt or LLM, nothing on the network."""
     c = resolved.config
     try:
-        check_repo(c.repo)
+        check_wiki_repo(c)
     except WikiRepoError as exc:
         return None, f"sink {c.name!r}: {exc}"
     if c.forge is None:
@@ -292,7 +328,7 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
     maintain_pages = maintains_pages(c)
     files = []
     if home is not None:
-        error = _check_home(resolved)
+        error = check_home(resolved)
         if error is not None:
             return None, error
     else:
@@ -345,13 +381,19 @@ def build_llm_client(cfg: EnrichConfig) -> ChatClient:
 
 
 def llm_client(enrich: EnrichConfig) -> tuple[ChatClient | None, str | None]:
-    """The LLM client of [enrich] (build_llm_client), or the error message without the caller's
-    prefix (not yet printed) when `[enrich] provider` is unknown: _prepare_wiki puts
-    `sink '<name>': ` before it, cli._enrich_setup `<cmd>: `."""
+    """The LLM client of [enrich] (build_llm_client, handed `enrich` with its api_key read from
+    api_key_env or api_key_file by read_secret; None without either), or the error message
+    without the caller's prefix (not yet printed) when `[enrich] provider` is unknown or the
+    key's source is missing, empty or unreadable (the message names the source, never the key):
+    _prepare_wiki puts `sink '<name>': ` before it, cli._enrich_setup `<cmd>: `."""
     if enrich.provider not in LLM_PROVIDERS:
         return None, (f"unknown LLM provider {enrich.provider!r}; "
                       f"valid: {', '.join(sorted(LLM_PROVIDERS))}")
-    return build_llm_client(enrich), None
+    try:
+        key = read_secret("api_key", enrich.api_key_env, enrich.api_key_file)
+    except ValueError as exc:
+        return None, str(exc)
+    return build_llm_client(replace(enrich, api_key=key)), None
 
 
 def sink_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
@@ -360,10 +402,10 @@ def sink_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
     """Resolve ONE sink (_resolve), prepare a wiki and build it: (resolved, the built sink,
     None), or (None, None, the error message) — not yet printed or recorded; the caller does
     that. With `enrich_store` a wiki is prepared whole (_prepare_wiki: sync, the approval
-    commands, `spine wiki`) and a summary sink gets the home wiki's repo checked (_check_home:
+    commands, `spine wiki`) and a summary sink gets the home wiki's repo checked (check_home:
     it sends the chat files from there); without it a wiki gets only its repo and forge checked
     (_prepare_wiki_forge: `spine delete`, which writes no chat file and reads no home
-    wiki)."""
+    wiki, and `spine check`, which checks the home wiki's repo itself)."""
     resolved, error = _resolve(cfg, sink, flags)
     if error is not None:
         return None, None, error
@@ -377,7 +419,7 @@ def sink_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
         if error is not None:
             return None, None, error
     elif resolved.home is not None and enrich_store is not None:
-        error = _check_home(resolved)                  # a summary sink
+        error = check_home(resolved)                  # a summary sink
         if error is not None:
             return None, None, error
     return resolved, build_sink(resolved, prepared), None
@@ -411,6 +453,23 @@ def area_list(enrich: EnrichConfig | None) -> tuple[AreaList | None, str | None]
         return None, f"the [enrich] area list {enrich.areas!r} cannot be read ({reason(exc)})"
     except AreaListError as exc:
         return None, f"the [enrich] area list is invalid: {exc}"
+
+
+def enrich_prompts(enrich: EnrichConfig) -> tuple[tuple[str, str] | None, str | None]:
+    """The prompt and the merge prompt of [enrich] (`enrich`; each configured or shipped), read
+    and checked, as ((prompt, merge prompt), None); or (None, the error message without the
+    caller's prefix, not yet printed) for the first that cannot be read or is invalid."""
+    prompts = []
+    for path, required in ((enrich.prompt or str(DEFAULT_PROMPT), PROMPT_REQUIRED),
+                           (enrich.merge_prompt or str(DEFAULT_MERGE_PROMPT),
+                            MERGE_PROMPT_REQUIRED)):
+        try:
+            prompts.append(load_prompt(path, required=required))
+        except (OSError, UnicodeDecodeError) as exc:
+            return None, f"the [enrich] prompt {path!r} cannot be read ({reason(exc)})"
+        except TemplateFileError as exc:
+            return None, f"the [enrich] prompt is invalid: {exc}"
+    return (prompts[0], prompts[1]), None
 
 
 def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store: EnrichStore,
