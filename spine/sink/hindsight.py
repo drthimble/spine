@@ -11,7 +11,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from spine.branches import Branch
-from spine.probe import ProbeError, probe_get
+from spine.probe import Notice, ProbeError, probe_get
 from spine.schema import Event
 from spine.sink.base import SinkDocument
 from spine.sink.render import author_context, render_branch, summary_context
@@ -145,15 +145,16 @@ class HindsightSink:
 
     def probe(self) -> str:
         """The optional probe hook (spine/probe.py): GET .../documents?limit=1&offset=0 with the
-        key, once, within PROBE_TIMEOUT. "bank reachable (<total> documents)", or "bank <bank>
-        does not exist yet (the first delivery creates it)" on Hindsight's 404 for a missing
-        bank. Raises ProbeError "Hindsight refused the key (HTTP 401|403)", "Hindsight answered
-        HTTP <code>" (another 404 included), "Hindsight's answer is no document listing", or
-        the reason it could not be reached."""
+        key, once, within PROBE_TIMEOUT. "bank reachable (<total> documents)", or the Notice
+        "bank <bank> does not exist yet (the first delivery creates it)" on Hindsight's 404 for
+        a missing bank. Raises ProbeError "Hindsight refused the key (HTTP 401|403)", "Hindsight
+        answered HTTP <code>" (another 404 included), "Hindsight's answer is no document
+        listing", INVALID_URL, or the reason it could not be reached."""
         query = urllib.parse.urlencode({"limit": 1, "offset": 0})
-        status, body = probe_get(self._request(f"{self._documents_url}?{query}"))
+        status, body = probe_get(f"{self._documents_url}?{query}", self._api_key)
         if status == 404 and _NO_BANK.fullmatch(_detail(body)):
-            return f"bank {self.namespace} does not exist yet (the first delivery creates it)"
+            return Notice(f"bank {self.namespace} does not exist yet "
+                          f"(the first delivery creates it)")
         if status in (401, 403):
             raise ProbeError(f"Hindsight refused the key (HTTP {status})")
         if not 200 <= status < 300:

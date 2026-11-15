@@ -98,13 +98,11 @@ class OpenAIChatClient:
         """The optional probe hook (spine/probe.py): GET <base_url>/models with the key, once,
         within PROBE_TIMEOUT. "reachable; model <model> listed" (or "not listed") from an
         OpenAI-style model list, "reachable (no /models)" on a 404 (not every endpoint has
-        one). Raises ProbeError "the endpoint refused the key (HTTP 401|403)", "the endpoint
-        answered HTTP <code>", "the endpoint's /models answer is no model list", or the reason
-        it could not be reached."""
-        req = urllib.request.Request(f"{self._base_url}/models", method="GET")
-        if self._api_key:
-            req.add_header("Authorization", f"Bearer {self._api_key}")
-        status, body = probe_get(req)
+        one; a base_url with a wrong path prefix answers 404 too, which cannot be told apart).
+        Raises ProbeError "the endpoint refused the key (HTTP 401|403)", "the endpoint answered
+        HTTP <code>", "the endpoint's /models answer is no model list", INVALID_URL, or the
+        reason it could not be reached."""
+        status, body = probe_get(f"{self._base_url}/models", self._api_key)
         if status == 404:
             return "reachable (no /models)"
         if status in (401, 403):

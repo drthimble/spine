@@ -14,7 +14,7 @@ from spine.branches import Branch, enumerate_branches
 from spine import probe
 from spine.config import SinkConfig
 from spine.log import content_fingerprint
-from spine.probe import ProbeError
+from spine.probe import INVALID_URL, Notice, ProbeError
 from spine.schema import RawEvent, finalize
 from spine.sink import SINK_BUILDERS, ResolvedSink, hindsight
 from spine.sink.base import SinkDocument
@@ -652,7 +652,8 @@ def short_probe(monkeypatch):
 def test_probe_lists_one_document_with_the_key_and_the_probe_timeout(monkeypatch, short_probe,
                                                                      make):
     calls = answer_probes(monkeypatch, 200, LISTING)
-    assert make().probe() == "bank reachable (42 documents)"
+    finding = make().probe()
+    assert finding == "bank reachable (42 documents)" and not isinstance(finding, Notice)
     assert [(c["method"], c["url"], c["auth"], c["timeout"]) for c in calls] == \
         [("GET", "http://h:8888/v1/default/banks/team/documents?limit=1&offset=0",
           f"Bearer {KEY}", 0.2)]
@@ -660,8 +661,9 @@ def test_probe_lists_one_document_with_the_key_and_the_probe_timeout(monkeypatch
 
 def test_probe_of_a_bank_not_created_yet(monkeypatch, short_probe):
     calls = answer_probes(monkeypatch, 404, NO_BANK)
-    assert HindsightSink("http://h", "team").probe() == \
-        "bank team does not exist yet (the first delivery creates it)"
+    finding = HindsightSink("http://h", "team").probe()
+    assert finding == "bank team does not exist yet (the first delivery creates it)"
+    assert isinstance(finding, Notice)                 # spine check shows it as warn
     assert calls[0]["auth"] is None and calls[0]["error"].fp.closed
 
 
@@ -705,6 +707,17 @@ def test_probe_fails_with_the_reason_when_hindsight_cannot_be_reached(monkeypatc
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
     with pytest.raises(ProbeError, match=r"^\[Errno 61\] Connection refused$"):
         HindsightSink("http://h", "team").probe()
+
+
+@pytest.mark.parametrize("base_url", ["h:8888", "http://user:s3cret@h:8888"],
+                         ids=["no-scheme", "userinfo"])
+def test_probe_fails_on_an_invalid_base_url_without_repeating_it(monkeypatch, short_probe,
+                                                                  base_url):
+    calls = answer_probes(monkeypatch, 200, LISTING)
+    with pytest.raises(ProbeError) as exc_info:
+        HindsightSink(base_url, "team", api_key=KEY).probe()
+    assert str(exc_info.value) == INVALID_URL and calls == []
+    assert "s3cret" not in str(exc_info.value)
 
 
 def test_probe_times_out_on_a_silent_endpoint(short_probe):

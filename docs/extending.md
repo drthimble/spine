@@ -175,14 +175,18 @@ before they change anything.
 and takes the key, give the sink a `probe() -> str` method: one read-only request (a GET, never
 a write), bounded by `PROBE_TIMEOUT` (`spine/probe.py`; read it at call time, as `probe_get`
 there does, so a test can set it small). Return a short finding (`"bank reachable (42
-documents)"`); raise `ProbeError` (same module) with the reason when the provider cannot be
-used — unreachable, no answer in time, the key refused, an unexpected answer. A state that is
-fine but worth a note (a bank not created yet) is a returned finding, not an error. Neither the
-finding nor the error may hold the key, a header or the response body (a server may echo the
-request). `probe_get(req)` sends the request and gives `(status, body)` for every HTTP answer,
-closing an error's body, and raises `ProbeError` for everything else. `HindsightSink.probe` is
+documents)"`) — `spine check` shows it as ok; raise `ProbeError` (same module) with the reason
+when the provider cannot be used — unreachable, no answer in time, the key refused, an invalid
+URL, an unexpected answer — shown as fail. A state that is fine but worth a note (a bank not
+created yet) is a returned `Notice` (same module, a `str`), which `spine check` shows as warn;
+the check never reads the text to decide. Neither the finding nor the error may hold the key, a
+header, the URL (it may carry a user and password) or the response body (a server may echo the
+request). `probe_get(url, api_key)` sends the GET with the key as bearer token and gives
+`(status, body)` for every HTTP answer, reading and closing an error's body; everything else,
+an invalid URL and a failure while reading included, is a `ProbeError`. `HindsightSink.probe` is
 the example: `GET …/banks/{bank}/documents?limit=1&offset=0`; Hindsight's 404 `Bank '<bank>' not
-found` is the bank its first delivery creates, any other 404 (a wrong `base_url`) an error.
+found` is the bank its first delivery creates (a `Notice`), any other 404 (a wrong `base_url`)
+an error.
 
 **Optional: declare the enrichment it depends on.** Two class attributes, both
 `frozenset[str]` and empty when absent, name parts of the enrichment from `ENRICHMENT_PARTS`
@@ -323,11 +327,12 @@ class ChatClient(Protocol):
   `URLError`); HTTP errors and timeouts are not retried.
 - `model` — the model name; it is stored with every enrichment.
 - Optional: `probe() -> str` for `spine check`, with the rules of a sink's probe (read-only,
-  bounded by `PROBE_TIMEOUT`, `ProbeError` with a reason that never holds the key; see
-  "Optional: probe the provider" above). It is not part of the Protocol, so a client without it
-  still works. `OpenAIChatClient.probe` sends `GET <base_url>/models` and answers
-  `"reachable; model <model> listed"` (or `not listed`), or `"reachable (no /models)"` for an
-  endpoint without that route; `FakeChatClient.probe` answers without a request.
+  bounded by `PROBE_TIMEOUT`, a `Notice` for warn, `ProbeError` with a reason that never holds
+  the key or the URL; see "Optional: probe the provider" above). It is not part of the Protocol,
+  so a client without it still works. `OpenAIChatClient.probe` sends `GET <base_url>/models` and
+  answers `"reachable; model <model> listed"` (or `not listed`), or `"reachable (no /models)"`
+  for a 404 (an endpoint without that route, or a `base_url` with a wrong path prefix: the two
+  cannot be told apart); `FakeChatClient.probe` answers without a request.
 
 **2. Register it** in `LLM_PROVIDERS` (same file):
 

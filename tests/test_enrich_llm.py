@@ -14,7 +14,7 @@ from spine.config import EnrichConfig
 from spine.enrich.llm import (LLM_PROVIDERS, Completion, FakeChatClient, LLMCallError, LLMTally,
                               OpenAIChatClient, ask_json, strict_object)
 from spine import probe
-from spine.probe import ProbeError
+from spine.probe import INVALID_URL, Notice, ProbeError
 from tests.helpers import LENGTH_ERROR, REPAIR, answer_probes, silent_endpoint
 
 USER = [{"role": "user", "content": "x"}]
@@ -390,6 +390,22 @@ def test_probe_fails_with_the_reason_when_the_endpoint_cannot_be_reached(
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     with pytest.raises(ProbeError, match=f"^{re.escape(reason)}$"):
         OpenAIChatClient("http://llm/v1", "m").probe()
+
+
+@pytest.mark.parametrize("base_url", ["localhost/v1", "http://user:s3cret@llm/v1"],
+                         ids=["no-scheme", "userinfo"])
+def test_probe_fails_on_an_invalid_base_url_without_repeating_it(monkeypatch, short_probe,
+                                                                  base_url):
+    calls = answer_probes(monkeypatch, 200, MODELS)
+    with pytest.raises(ProbeError) as exc_info:
+        OpenAIChatClient(base_url, "m", api_key=KEY).probe()
+    assert str(exc_info.value) == INVALID_URL and calls == []
+    assert "s3cret" not in str(exc_info.value)
+
+
+def test_probe_findings_are_no_notices(monkeypatch, short_probe):
+    answer_probes(monkeypatch, 200, MODELS)
+    assert not isinstance(OpenAIChatClient("http://llm/v1", "m").probe(), Notice)
 
 
 def test_probe_times_out_on_a_silent_endpoint(short_probe):
