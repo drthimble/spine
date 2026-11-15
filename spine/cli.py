@@ -397,10 +397,10 @@ def _cmd_wiki_init(args) -> int:
     its repo, on its branch (spine.wiki.init.init_wiki); a repo that is a clone of it already is
     left as it is. Needs no [enrich] and no maintain_pages, and does not check the repo as sync
     does (that refuses a missing one). A wiki without a forge is rc 2; so are a token that
-    cannot be read, a clone that fails and a repo that is no clone of it, each
-    `sink '<name>': <reason>` (a failing file operation `sink '<name>': wiki repo <repo>:
-    <the OS's message>`). Recorded as the run's "wiki": the action, the sink and the
-    result ("cloned" or "present")."""
+    cannot be read, a clone that fails (one the forge refuses names the token's source,
+    wiring.token_source) and a repo that is no clone of it, each `sink '<name>': <reason>` (a
+    failing file operation `sink '<name>': wiki repo <repo>: <the OS's message>`). Recorded as
+    the run's "wiki": the action, the sink and the result ("cloned" or "present")."""
     sink_cfg, error = wiring.wiki_sink(args._config, args.sink)
     if error is not None:
         return _error(args, error)
@@ -414,7 +414,8 @@ def _cmd_wiki_init(args) -> int:
         return _error(args, f"sink {name!r}: {exc}")
     try:
         result = init_wiki(Path(sink_cfg.repo), sink_cfg.web_url,
-                           sink_cfg.branch or DEFAULT_BRANCH, token)
+                           sink_cfg.branch or DEFAULT_BRANCH, token,
+                           token_source=wiring.token_source(sink_cfg))
     except WikiRepoError as exc:
         return _error(args, f"sink {name!r}: {exc}")
     except OSError as exc:

@@ -246,3 +246,19 @@ def unauthorized(handler):
     handler.send_header("WWW-Authenticate", 'Basic realm="wiki"')
     handler.send_header("Content-Length", "0")
     handler.end_headers()
+
+
+def answer_with(status: int, body: str = ""):
+    """A Server answer: HTTP `status` (401 asking for a Basic login), with `body` as plain text,
+    which git shows as `remote: <body>` lines before its own."""
+    def answer(handler):
+        data = body.encode("utf-8")
+        handler.send_response(status)
+        if status == 401:
+            handler.send_header("WWW-Authenticate", 'Basic realm="wiki"')
+        if data:
+            handler.send_header("Content-Type", "text/plain; charset=utf-8")
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
+    return answer

@@ -657,10 +657,18 @@ It needs no `[enrich]` and no `maintain_pages`, and is recorded in the run log a
 - Anything else at `repo` (an empty folder, a clone of another repository, a work tree without
   origin, a file) stays untouched:
   `sink 'wiki': wiki repo /home/you/wiki exists but is not a clone of you/wiki`, rc 2.
-- A repository with commits but without `branch`: `sink 'wiki': the forge has no branch 'main'`,
-  rc 2.
-- A token that cannot be read, or a clone that fails, is `sink 'wiki': <reason>` (git's message
-  for the clone), rc 2.
+- spine makes a new branch only in an empty repository. A repository with commits but without
+  `branch` names its branches (sorted, the first ten, then `…`) and the ways out, rc 2:
+  `sink 'wiki': the repository has commits but no branch 'main' (its branches: team, wiki); set branch to one of them, create 'main' in the forge, or use an empty repository`.
+- A clone the forge refuses (401, 403, `Authentication failed`, `could not read Username`) says
+  so and where the token comes from, with git's last line behind it, rc 2:
+  `sink 'wiki': the forge refused access to you/wiki: the token needs read and write access to this repository (check the token in token_env SPINE_WIKI_TOKEN); git: fatal: unable to access 'https://git.example/you/wiki/': The requested URL returned error: 403`
+  (the token file, or `(no token configured: set token_env or token_file)`, as above).
+- A repository the forge does not show (git's `repository '…' not found`, a forge's
+  `Repository not found`), likewise:
+  `sink 'wiki': the forge shows no repository you/wiki: it does not exist, or the token cannot see it (check the token in token_env SPINE_WIKI_TOKEN); git: fatal: repository 'https://git.example/you/wiki/' not found`.
+- A token that cannot be read, or a clone that fails otherwise, is `sink 'wiki': <reason>`
+  (`git clone failed: <git's message>` for the clone), rc 2.
 - A wiki without a forge has nothing to clone:
   `wiki init: [[sink]] 'wiki' has no forge; set up a wiki without a forge with git init`, rc 2.
 

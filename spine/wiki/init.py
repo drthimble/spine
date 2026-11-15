@@ -5,12 +5,20 @@ it is; anything else in its place is refused, untouched."""
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import shutil
 from pathlib import Path
 
-from spine.wiki.remote import _local, _message, _repository_of, auth_env, check_origin
+from spine.wiki.remote import (_local, _message, _repository_of, auth_env, auth_refused,
+                               check_origin)
 from spine.wiki.repo import WikiRepoError, _run, check_repo
+
+# How many of the repository's branches missing_branch_message names before "…".
+_BRANCHES_SHOWN = 10
+# git's words when the forge shows no repository at the URL (HTTP 404): its own
+# "repository '<url>' not found", or a forge's "Repository not found" (a `remote:` line).
+_NOT_FOUND = re.compile(r"repository '.*' not found|Repository not found")
 
 
 def clone_url(web_url: str) -> str:
@@ -19,19 +27,23 @@ def clone_url(web_url: str) -> str:
     return web_url
 
 
-def init_wiki(repo: Path, web_url: str, branch: str, token: str | None) -> str:
+def init_wiki(repo: Path, web_url: str, branch: str, token: str | None, *,
+              token_source: str = "") -> str:
     """Clone the repository `web_url` names (owner/repo) into `repo` and put it on `branch`:
     "cloned". `repo` already there (a folder, a file, a link) is "present" when it is the top of
     a git work tree whose origin check_origin takes for owner/repo, and nothing changes; else a
     WikiRepoError `wiki repo <repo> exists but is not a clone of <owner/repo>`.
     The clone goes into a temp folder `.<name>.init-<random>` beside `repo` (missing parent
     folders are made), with core.autocrlf false from the start (no checkout rewrites line
-    endings), and git's authentication from auth_env(`token`). On `branch` then: the forge's
-    branch checked out (tracking origin/<branch>); an empty project's unborn HEAD pointed at it;
-    a project with commits but without the branch is a WikiRepoError `the forge has no branch
-    '<branch>'`. Only then is the temp folder renamed to `repo`; on any failure it is removed.
-    A failing git command is a WikiRepoError with git's message, which never holds the token;
-    a failing file operation an OSError. A relative `repo` is taken against the current folder.
+    endings), and git's authentication from auth_env(`token`). A clone the forge refuses is a
+    WikiRepoError that says why (_clone_failure; `token_source`, "token_env NAME" or
+    "token_file PATH", names the token there, "" says none is configured). On `branch` then:
+    the forge's branch checked out (tracking origin/<branch>); an empty project's unborn HEAD
+    pointed at it; a project with commits but without the branch is a WikiRepoError with
+    missing_branch_message (the clone's branches, origin/HEAD left out). Only then is the temp
+    folder renamed to `repo`; on any failure it is removed. Any other failing git command is a WikiRepoError
+    with git's message; no message ever holds the token. A failing file operation is an
+    OSError. A relative `repo` is taken against the current folder.
     """
     # Absolute: git clones from inside the parent folder, where a relative temp path would land
     # one level too deep (and be left behind).
@@ -51,7 +63,7 @@ def init_wiki(repo: Path, web_url: str, branch: str, token: str | None) -> str:
         done = _run(repo.parent, "clone", "--quiet", "--config", "core.autocrlf=false",
                     clone_url(web_url), str(temp), extra_env=auth_env(token))
         if done.returncode != 0:
-            raise WikiRepoError(f"git clone failed: {_message(done)}")
+            raise WikiRepoError(_clone_failure(_message(done), full_name, token_source))
         _on_branch(temp, branch)
         os.rename(temp, repo)
     except BaseException:
@@ -68,8 +80,49 @@ def _on_branch(clone: Path, branch: str) -> None:
         _step(clone, "checkout", "-q", "-B", branch, "--track", f"origin/{branch}")
         return
     if _step(clone, "rev-list", "-n", "1", "--all").strip():
-        raise WikiRepoError(f"the forge has no branch {branch!r}")
+        prefix = "refs/remotes/origin/"
+        refs = _step(clone, "for-each-ref", "--format=%(refname)", prefix).splitlines()
+        # origin/HEAD is no branch: it names the forge's default one.
+        branches = [ref.removeprefix(prefix) for ref in refs if ref != f"{prefix}HEAD"]
+        raise WikiRepoError(missing_branch_message(branch, branches))
     _step(clone, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
+
+
+def missing_branch_message(branch: str, branches: list[str]) -> str:
+    """The message for a repository with commits but without `branch`: `the repository has
+    commits but no branch '<branch>' (its branches: <branches>); set branch to one of them,
+    create '<branch>' in the forge, or use an empty repository`, the branch names sorted, the
+    first _BRANCHES_SHOWN of them and then "…". Without `branches` (the commits only under tags)
+    neither the list nor the advice to pick one of them."""
+    names = sorted(branches)
+    if not names:
+        return (f"the repository has commits but no branch {branch!r}; create {branch!r} in the "
+                f"forge, or use an empty repository")
+    shown = ", ".join(names[:_BRANCHES_SHOWN]) + (", …" if len(names) > _BRANCHES_SHOWN else "")
+    return (f"the repository has commits but no branch {branch!r} (its branches: {shown}); set "
+            f"branch to one of them, create {branch!r} in the forge, or use an empty repository")
+
+
+def _clone_failure(message: str, full_name: str, token_source: str) -> str:
+    """The WikiRepoError's message for a clone that failed with git's `message`. The forge
+    refusing the token (remote.auth_refused) is `the forge refused access to <owner/repo>: the
+    token needs read and write access to this repository`, the forge showing none (_NOT_FOUND)
+    `the forge shows no repository <owner/repo>: it does not exist, or the token cannot see
+    it`; either with a hint at the token as Publisher gives it (`(check the token in
+    <token_source>)`, without one `(no token configured: set token_env or token_file)`) and
+    git's last line behind (`; git: <line>`). Any other failure is `git clone failed:
+    <message>`."""
+    if auth_refused(message):
+        reason = (f"the forge refused access to {full_name}: the token needs read and write "
+                  f"access to this repository")
+    elif _NOT_FOUND.search(message):
+        reason = (f"the forge shows no repository {full_name}: it does not exist, or the token "
+                  f"cannot see it")
+    else:
+        return f"git clone failed: {message}"
+    hint = (f"check the token in {token_source}" if token_source
+            else "no token configured: set token_env or token_file")
+    return f"{reason} ({hint}); git: {message.splitlines()[-1]}"
 
 
 def _step(clone: Path, *args: str) -> str:

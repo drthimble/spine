@@ -287,12 +287,17 @@ def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None
         forge = FORGES[c.forge](c.web_url, token)
     except ValueError as exc:
         return None, f"sink {c.name!r}: {exc}"
-    source = ""
-    if c.token_env is not None:
-        source = f"token_env {c.token_env}"
-    elif c.token_file is not None:
-        source = f"token_file {c.token_file}"
-    return {"forge": forge, "token": token, "token_source": source}, None
+    return {"forge": forge, "token": token, "token_source": token_source(c)}, None
+
+
+def token_source(sink: SinkConfig) -> str:
+    """How messages name the forge token of the wiki `sink`: "token_env NAME" or
+    "token_file PATH"; "" when it sets neither. Never the token."""
+    if sink.token_env is not None:
+        return f"token_env {sink.token_env}"
+    if sink.token_file is not None:
+        return f"token_file {sink.token_file}"
+    return ""
 
 
 def maintains_pages(sink: SinkConfig) -> bool:
