@@ -54,8 +54,14 @@ damit CLI und App dieselbe Liste zeigen.
 - R4: Bereichsfilter als Häkchen aus `areas.txt`; keins = alle Bereiche (kein `tags`); dazu
   „auch Chats ohne Bereich“ (`include_untagged`, nur mit Filter). Kosten: ein von Hand gesetzter
   Bereich, der nicht in der Liste steht, wird angezeigt und bleibt nur, wenn er angehakt bleibt.
-- R5: Team-Wikis (weitere Wikis) bekommen weiterhin keine Formulare; ihre Eigenschaften werden aber
-  angezeigt, und ihre Freigaben stehen auf der Freigabe-Seite. Radar bleibt aus den Einstellungen.
+- R5 (geändert nach Nutzerwunsch): weitere Wikis bekommen Formulare (E6); bis dahin werden ihre
+  Eigenschaften angezeigt (auch „mit Autor“), und ihre Freigaben stehen auf der Freigabe-Seite.
+  Radar bleibt aus den Einstellungen.
+- Reihenfolge: E1 (fertig) → E2 → E7 → E3 → E4 → E6 → E5.
+- R6 (Nutzerfrage 2026-11-15 nachts: „Ist Author eine Hindsight Einstellung, oder eigentlich
+  universell für alle Sinks … Dann sollte es aber kein Hindsight Setting sein.“): `author` ist
+  oberster Schlüssel und gilt für alle Ziele; `with_author` ist ein Schalter je Ziel (Wiki und
+  Hindsight). Die App setzt `author` daher in einer eigenen Karte, nicht im Hindsight-Formular.
 
 ## Task E1: Freigabe-Liste und Vorschau als Kernfunktionen, read-only (Kern)
 
@@ -119,11 +125,52 @@ Tests, `docs/app.md`.
   braucht ein Token, prüft der Kern), „Freigabe: automatisch / durch mich“ (`approval`; Umbenennen
   eines manuellen Ziels bleibt gesperrt wie bei Hindsight), „Bereiche“ (R4).
 - Hindsight-Formular: „Bereiche“ (R4).
+- **Autor** (R6): Das Feld „Autor (für alle Ziele)“ verlässt das Hindsight-Formular und wird eine
+  eigene kleine Karte „Autor“ vor den Zielen (setzt das oberste `author` der spine.toml; Hilfe:
+  gilt für jedes Ziel mit „mit Autor“, Wiki wie Bank). „mit Autor“ (`with_author`) kommt als
+  Schalter ins Wiki-Formular; im Hindsight-Formular bleibt nur der Schalter. Ohne `author` ist
+  „mit Autor“ gesperrt bzw. der Kern lehnt ab (Meldung am Formular, Hinweis auf die Karte).
 - Formularseitige Prüfung: angehakte Bereiche müssen in der Bereichsliste stehen; ohne gültige
   Bereichsliste ist der Filter gesperrt (Hinweis auf „Bereiche“).
 - Je Feld ein Satz Hilfe: was „durch mich“ bedeutet (Freigabe-Seite), was ein Pull-Request
   bedeutet (Merge in Forgejo durch dich oder das Team), was der Filter tut (nur Chats mit diesen
   Bereichen; bereits Übertragenes bleibt).
+
+## Task E6: Mehrere Wikis anlegen, ändern, entfernen
+
+Auftrag (2026-11-15 nachts): „man sollte mehrere Wikis und Hindsights anlegen können. – Und die
+Settings jeweils auch wieder löschen können.“ (Mehrere Banken gibt es schon.)
+
+- Je Wiki ein Formular wie das der eigenen (Name, Adresse, Zweig, Sprache, Token, Veröffentlichen,
+  Freigabe, Bereiche, mit Autor, Seitenpflege `maintain_pages`), „Wiki hinzufügen“ für eine
+  weitere, „Entfernen“ für jede (auch die eigene: dann bleiben Token-Datei und Arbeitskopie
+  liegen, wie bei den Banken; der Kern lehnt ab, was die Regeln bricht, Meldung am Formular).
+- Die Regeln für mehrere Wikis prüft der Kern (genau eine `home = true` bei mehreren, eigenes Repo
+  und eigenes (web_url, branch), Bereiche einer weiteren Wiki innerhalb der eigenen,
+  `chat_template` nur an der eigenen). Die App schreibt beim Hinzufügen der zweiten Wiki
+  `home = true` an die bestehende eigene und nichts an die neue; die Heimat wechselt nicht über
+  die App (Hinweis: von Hand).
+- „Arbeitskopie anlegen“ und „Prüfen“ je Wiki.
+
+## Task E7: Einstellungen einklappbar
+
+Auftrag (2026-11-15 nachts): „Ich bin mir nicht sicher, ob alle Einstellungen auf eine Seite
+passen, insbesondere, wenn sie nicht eingeklappt werden können.“
+
+- R7: eine Seite mit einklappbaren Karten (`<details>`/`<summary>`, kein JavaScript), statt
+  Unterseiten (Kosten, falls falsch: die Karten wandern auf eigene Routen, fast nur Vorlagen).
+- Jede Karte zeigt eingeklappt eine Zeile Stand (etwa „Sprachmodell: ExampleLLM“, „2 Wikis · 1
+  Bank“, „Bereiche: 6“). Offen ist eine Karte, wenn dort noch etwas fehlt (die Einrichtung
+  verlangt es als Nächstes), sie gerade gespeichert wurde (`?saved=`) oder einen Fehler zeigt.
+- Innerhalb einer Karte stehen Wikis und Banken als Zeilen mit ihren Merkmalen; ihr Formular
+  klappt unter „Ändern“ auf, „… hinzufügen“ ebenso.
+- Reihenfolge: nach E2, vor E3 (E3, E4, E6 setzen in die neue Struktur ein).
+
+## Löschen (über E4, E6, E7 verteilt)
+
+Quellen, Sprachmodell und Banken haben „Entfernen“; neu: Wikis (E6) und der Autor (E4, Karte
+„Autor“ mit „Entfernen“; der Kern lehnt ab, solange ein Ziel „mit Autor“ hat). Die Bereichsliste
+bleibt ohne „Entfernen“ (ohne `[enrich]` ungenutzt, mit `[enrich]` Pflicht).
 
 ## Task E5: Doku und Spec-Nachtrag
 
