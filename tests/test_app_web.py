@@ -428,11 +428,15 @@ def test_the_last_run_says_where_a_wiki_published(client, inst, secret):
     assert f'<div class="s">wiki: 1 übertragen · {link} (Zweig geschützt)</div>' in page
 
 
-def test_a_pull_request_with_an_odd_address_is_named_without_a_link(client, inst, secret):
-    _wiki_finish(inst, {"pull_request": "javascript:alert(1)"})
-    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+@pytest.mark.parametrize("url", ["javascript:alert(1)", "https://[x", "http://[abc]/pulls/7"])
+def test_a_pull_request_with_an_odd_address_is_named_without_a_link(client, inst, secret, url):
+    # Also one urlsplit refuses: the page still loads.
+    _wiki_finish(inst, {"pull_request": url})
+    response = logged_in(client, secret).get(f"{BASE}/")
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
     assert '<div class="s">wiki: 1 übertragen · Pull-Request</div>' in page
-    assert "javascript:" not in page
+    assert url not in page
 
 
 def test_the_last_run_shows_a_failed_publish_and_failed_pages_in_red(client, inst, secret):

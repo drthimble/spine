@@ -69,11 +69,14 @@ class SinkRunInfo:
     @property
     def pull_request_link(self) -> str | None:
         """The pull request's address when it is one to link: http or https with a host. It
-        comes from the forge's answer, so anything else (javascript:, a relative path) is
-        shown without a link."""
+        comes from the forge's answer, so anything else (javascript:, a relative path, one
+        urlsplit refuses such as a malformed bracketed host) is shown without a link."""
         if self.pull_request is None:
             return None
-        parts = urlsplit(self.pull_request)
+        try:
+            parts = urlsplit(self.pull_request)
+        except ValueError:
+            return None
         return self.pull_request if parts.scheme in ("http", "https") and parts.netloc else None
 
 

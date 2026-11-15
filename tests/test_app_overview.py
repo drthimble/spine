@@ -357,9 +357,11 @@ def test_a_wiki_run_names_its_pull_request_and_the_fallback(tmp_path):
 
 
 @pytest.mark.parametrize("url", ["javascript:alert(1)", "ftp://forgejo.example/pulls/7",
-                                 "//forgejo.example/pulls/7", "https://", "pulls/7"])
+                                 "//forgejo.example/pulls/7", "https://", "pulls/7",
+                                 "https://[x", "http://[abc]/pulls/7"])
 def test_a_pull_request_is_a_link_only_with_an_http_address(tmp_path, url):
-    # The address comes from the forge's answer: the page links only http(s) addresses.
+    # The address comes from the forge's answer: the page links only http(s) addresses. One
+    # urlsplit refuses (a malformed bracketed host) is no address to link either.
     run = _wiki_run(tmp_path, {"pull_request": url})
     assert run.pull_request == url and run.pull_request_link is None
 

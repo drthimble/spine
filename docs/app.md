@@ -218,8 +218,8 @@ for `approval = "manual"` (N its chats open for approval now, a link to **Freiga
 cannot be counted, the chip has no number and its tooltip says why); "Bereiche: a, b" for a `tags`
 filter (with "+ ohne Bereich" for `include_untagged`; no chip without a filter: it takes every
 area); "alle Chats" for an `approval = "auto"` sink without a filter only (with one, its
-"Bereiche" chip says what goes in); and "mit Autor" (`with_author`). The counts are the same the sidebar's **Freigaben** shows, read once per page
-load.
+"Bereiche" chip says what goes in); and "mit Autor" (`with_author`). The counts are the same the
+sidebar's **Freigaben** shows, read once per page load.
 
 The overview only reads. It opens `spine.db` read-only, and only when the file exists; it never
 creates or changes it, and never waits for a CLI run that is writing it. While the instance has
@@ -274,12 +274,12 @@ a card. **Prüfen** of a card shows in its head while it is open. A card is open
 
 In **Wiki** and **Hindsight**, each wiki and bank is a row with its facts and the chips of the
 overview's **Ziele** (how a wiki publishes, what a bank gets, only approved chats with the number
-open, the areas, all chats when neither applies, the author), read from the file as written, so they show what a key
-set by hand does (while the core rejects `spine.toml` nothing is counted: "nur freigegebene" then
-has no number and no link); its form folds under
-**Ändern**, and the form that adds one under **Wiki hinzufügen** or **Bank hinzufügen**. Such a
-form is open once it was refused, and after a save of its sink (the address names it,
-`?saved=hindsight&item=<name>`); the form that adds one is open while there is none yet.
+open, the areas, all chats when neither applies, the author), read from the file as written, so
+they show what a key set by hand does (while the core rejects `spine.toml` nothing is counted:
+"nur freigegebene" then has no number and no link); its form folds under **Ändern**, and the form
+that adds one under **Wiki hinzufügen** or **Bank hinzufügen**. Such a form is open once it was
+refused, and after a save of its sink (the address names it, `?saved=hindsight&item=<name>`); the
+form that adds one is open while there is none yet.
 
 **Quellen** are the `[[knowledge]]` entries: format and path, whether the path is there and
 how many files its format finds there. The page counts them on every load, so it stops at
