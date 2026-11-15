@@ -28,7 +28,8 @@ from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
 from spine.sink.wiki import PublishError
 from spine.template import TemplateFileError
 from spine.wiki.chatfile import ChatFile
-from spine.wiki.forge import DEFAULT_BRANCH
+from spine.wiki.forge import DEFAULT_BRANCH, read_token
+from spine.wiki.init import init_wiki
 from spine.wiki.repo import WikiRepoError
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules, TopicsFileError
@@ -390,6 +391,42 @@ def _cmd_wiki(args) -> int:
             ("relabeled", "relabeled"), ("unchanged", "relabel_unchanged"),
             ("skipped", "relabel_skipped"))))
     return 2 if _print_finish(shown, resolved.config.branch) else 0
+
+
+def _cmd_wiki_init(args) -> int:
+    """`spine wiki init` clones the forge repository of a wiki (--sink, else the home wiki) into
+    its repo, on its branch (spine.wiki.init.init_wiki); a repo that is a clone of it already is
+    left as it is. Needs no [enrich] and no maintain_pages, and does not check the repo as sync
+    does (that refuses a missing one). A wiki without a forge is rc 2; so are a token that
+    cannot be read, a clone that fails and a repo that is no clone of it, each
+    `sink '<name>': <reason>` (a failing file operation `sink '<name>': wiki repo <repo>:
+    <the OS's message>`). Recorded as the run's "wiki": the action, the sink and the
+    result ("cloned" or "present")."""
+    sink_cfg, error = wiring.wiki_sink(args._config, args.sink)
+    if error is not None:
+        return _error(args, error)
+    name = sink_cfg.name
+    if sink_cfg.forge is None:
+        return _error(args, f"wiki init: [[sink]] {name!r} has no forge; set up a wiki without "
+                            f"a forge with git init")
+    try:
+        token = read_token(sink_cfg.token_env, sink_cfg.token_file)
+    except ValueError as exc:
+        return _error(args, f"sink {name!r}: {exc}")
+    try:
+        result = init_wiki(Path(sink_cfg.repo), sink_cfg.web_url,
+                           sink_cfg.branch or DEFAULT_BRANCH, token)
+    except WikiRepoError as exc:
+        return _error(args, f"sink {name!r}: {exc}")
+    except OSError as exc:
+        # Making the parent folders or renaming the clone: the OS's message, with the repo.
+        return _error(args, f"sink {name!r}: wiki repo {sink_cfg.repo}: {wiring.reason(exc)}")
+    args._run_details["wiki"] = {"action": "init", "sink": name, "result": result}
+    if result == "cloned":
+        print(f"wiki init: cloned {sink_cfg.web_url} into {sink_cfg.repo}")
+    else:
+        print(f"wiki init: {sink_cfg.repo} is already set up")
+    return 0
 
 
 def _cmd_delete(args) -> int:
@@ -1012,17 +1049,24 @@ def main(argv=None) -> int:
     pj.add_argument("document_ids", nargs="+", metavar="DOCUMENT_ID")
     add_manual_sink(pj, _cmd_reject)
 
-    pw = command("wiki", help="rebuild the wiki's topic pages, or relabel its chat files "
-                              "(needs a wiki [[sink]] and [enrich])")
-    wiki_sub = pw.add_subparsers(dest="wiki_cmd", required=True, metavar="{regen,relabel}")
+    pw = command("wiki", help="clone a wiki's forge repository, rebuild the wiki's topic "
+                              "pages, or relabel its chat files (needs a wiki [[sink]]; regen "
+                              "and relabel need [enrich])")
+    wiki_sub = pw.add_subparsers(dest="wiki_cmd", required=True,
+                                 metavar="{init,regen,relabel}")
 
-    def wiki_command(name, **kwargs):
+    def wiki_command(name, func=_cmd_wiki, **kwargs):
         sp = wiki_sub.add_parser(name, allow_abbrev=False, **kwargs)
         sp.add_argument("--sink", default=None, metavar="NAME",
                         help="the wiki [[sink]] (default: the home wiki)")
         add_common(sp)
-        sp.set_defaults(func=_cmd_wiki)
+        sp.set_defaults(func=func)
         return sp
+
+    wiki_command("init", func=_cmd_wiki_init,
+                 help="clone the wiki's forge repository (web_url) into its repo, on its branch, "
+                      "with the token in git's environment only; a clone already there is left "
+                      "as it is")
 
     pg = wiki_command("regen", help="rebuild topic pages from all their chats through the LLM "
                                     "(edited summaries flow in)")

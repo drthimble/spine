@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 from dataclasses import dataclass, fields, replace
 from functools import partial
+from pathlib import Path
 
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import (COMMON_SINK_KEYS, SINK_PROVIDER_KEYS, Config, ConfigError, EnrichConfig,
@@ -244,14 +245,20 @@ def _check_home(resolved: ResolvedSink) -> str | None:
 
 def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None]:
     """The part of _prepare_wiki that `spine delete` runs as well: the repo must be the top of a
-    git work tree (never a folder inside another repo, where its commit would land); with a
-    forge, its token is read (token_env or token_file: a missing, empty or unreadable source
-    names itself, never the token) and the forge built (FORGES[forge](web_url, token)). Returns
-    (the Publisher's keywords, None): {} without a forge, else the forge, the token and its
-    source (`forge`, `token`, `token_source`); or (None, the error message, not yet printed).
+    git work tree (never a folder inside another repo, where its commit would land; a missing
+    repo of a wiki with a forge is `wiki repo <repo> does not exist (run spine wiki init)`);
+    with a forge, its token is read (token_env or token_file: a missing, empty or unreadable
+    source names itself, never the token) and the forge built (FORGES[forge](web_url, token)).
+    Returns (the Publisher's keywords, None): {} without a forge, else the forge, the token and
+    its source (`forge`, `token`, `token_source`); or (None, the error message, not yet
+    printed).
     Deleting never reads the home wiki, so its repo is not checked here (_check_home is for a
     sink prepared whole). No template, prompt or LLM, nothing on the network."""
     c = resolved.config
+    if c.forge is not None and not Path(c.repo).exists():
+        # `spine wiki init` clones it; check_repo's "git init or clone it first" is for a wiki
+        # without a forge.
+        return None, f"sink {c.name!r}: wiki repo {c.repo} does not exist (run spine wiki init)"
     try:
         check_repo(c.repo)
     except WikiRepoError as exc:

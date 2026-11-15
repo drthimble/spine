@@ -1111,6 +1111,131 @@ def test_the_wiki_builder_fails_without_the_prepared_forge_of_a_forge_wiki(tmp_p
         SINK_BUILDERS["wiki"](ResolvedSink(config), {})
 
 
+@needs_git
+@pytest.mark.parametrize("argv", [["sync"], ["wiki", "relabel"]])
+def test_a_forge_wiki_without_its_repo_names_wiki_init(tmp_path, monkeypatch, capsys, argv):
+    """A wiki with a forge whose repo does not exist: `spine wiki init` clones it, and the
+    message says so (rc 2), in sync as in `spine wiki`."""
+    w = _ForgeWiki(tmp_path, monkeypatch)
+    shutil.rmtree(w.repo)
+    error = f"sink 'wiki': wiki repo {w.repo} does not exist (run spine wiki init)"
+    capsys.readouterr()
+    assert main([*argv, "--config", str(w.cfg)]) == 2
+    assert error in capsys.readouterr().out.splitlines()
+    assert not w.repo.exists()
+
+
+# --- spine wiki init: clone a forge wiki's repository ------------------------------------------
+
+def _init_setup(tmp_path, monkeypatch, wiki_keys: str = _FORGE_KEYS, *sinks: str):
+    """A spine.toml without [enrich] with the wiki [[sink]] (repo `wiki`, not yet there) plus
+    `wiki_keys`, then `sinks`; the token in SPINE_TEST_TOKEN; the forge's repository o/wiki an
+    empty bare repo, which clone_url gives. Returns (db, cfg, the bare repo)."""
+    from spine.wiki import init
+    from tests.wiki_helpers import git
+    db = tmp_path / "w.db"
+    bare = tmp_path / "o" / "wiki.git"
+    git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(bare))
+    monkeypatch.setattr(init, "clone_url", lambda web_url: str(bare))
+    monkeypatch.setenv("SPINE_TEST_TOKEN", _TOKEN)
+    cfg = toml(tmp_path, f'db = "{db}"\n' + WIKI + wiki_keys + "".join(sinks))
+    return db, cfg, bare
+
+
+@needs_git
+def test_wiki_init_cli_clones_the_home_wiki(tmp_path, monkeypatch, capsys):
+    """`spine wiki init` clones the home wiki's forge repository into its repo, without [enrich]
+    and whatever maintain_pages says; a second call finds it set up. Each is recorded as the
+    run's "wiki"."""
+    from tests.wiki_helpers import git
+    db, cfg, _ = _init_setup(tmp_path, monkeypatch, _FORGE_KEYS + "maintain_pages = false\n")
+    repo = tmp_path / "wiki"
+    capsys.readouterr()
+    assert main(["wiki", "init", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"wiki init: cloned {_WEB_URL} into {repo}"]
+    assert git(repo, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/main"
+    assert runs(db)[0].details == {"wiki": {"action": "init", "sink": "wiki",
+                                            "result": "cloned"}}
+    assert main(["wiki", "init", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"wiki init: {repo} is already set up"]
+    assert runs(db)[0].details == {"wiki": {"action": "init", "sink": "wiki",
+                                            "result": "present"}}
+
+
+@needs_git
+def test_wiki_init_cli_clones_the_named_wiki_onto_its_branch(tmp_path, monkeypatch, capsys):
+    """--sink names the wiki; its branch is the one the clone is put on."""
+    from tests.wiki_helpers import git
+    team = (f'[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "team"\n' + _FORGE_KEYS
+            + 'branch = "wiki"\n')
+    db, cfg, _ = _init_setup(tmp_path, monkeypatch, "home = true\n", team)
+    capsys.readouterr()
+    assert main(["wiki", "init", "--sink", "team", "--config", str(cfg)]) == 0
+    repo = tmp_path / "team"
+    assert capsys.readouterr().out.splitlines() == [f"wiki init: cloned {_WEB_URL} into {repo}"]
+    assert git(repo, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/wiki"
+    assert not (tmp_path / "wiki").exists()
+    assert runs(db)[0].details["wiki"] == {"action": "init", "sink": "team", "result": "cloned"}
+
+
+@needs_git
+def test_wiki_init_without_forge_is_refused(tmp_path, monkeypatch, capsys):
+    """A wiki without a forge has nothing to clone: rc 2, recorded as the run's error."""
+    db, cfg, _ = _init_setup(tmp_path, monkeypatch, "")
+    error = "wiki init: [[sink]] 'wiki' has no forge; set up a wiki without a forge with git init"
+    capsys.readouterr()
+    assert main(["wiki", "init", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [error]
+    assert runs(db)[0].details == {"error": error}
+    assert not (tmp_path / "wiki").exists()
+
+
+@needs_git
+def test_wiki_init_names_a_missing_token_file(tmp_path, monkeypatch, capsys):
+    """A token file that cannot be read is `sink '<name>': <reason>` (rc 2), before anything is
+    cloned."""
+    keys = f'forge = "forgejo"\nweb_url = "{_WEB_URL}"\ntoken_file = "missing-token"\n'
+    db, cfg, _ = _init_setup(tmp_path, monkeypatch, keys)
+    error = (f"sink 'wiki': the token file '{tmp_path / 'missing-token'}' cannot be read "
+             f"(No such file or directory)")
+    capsys.readouterr()
+    assert main(["wiki", "init", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [error]
+    assert runs(db)[0].details == {"error": error}
+    assert not (tmp_path / "wiki").exists()
+
+
+@needs_git
+def test_wiki_init_refuses_a_foreign_folder(tmp_path, monkeypatch, capsys):
+    """A repo folder that is no clone of web_url's repository: `sink '<name>': <reason>`, rc 2,
+    and the folder stays as it was."""
+    db, cfg, _ = _init_setup(tmp_path, monkeypatch)
+    repo = tmp_path / "wiki"
+    repo.mkdir()
+    error = f"sink 'wiki': wiki repo {repo} exists but is not a clone of o/wiki"
+    capsys.readouterr()
+    assert main(["wiki", "init", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [error]
+    assert runs(db)[0].details == {"error": error}
+    assert list(repo.iterdir()) == []
+
+
+@needs_git
+def test_wiki_init_names_the_repo_when_its_folder_cannot_be_made(tmp_path, monkeypatch, capsys):
+    """A parent of the repo that is a file: the OS's message with the repo, rc 2, never a
+    traceback."""
+    db, cfg, _ = _init_setup(tmp_path, monkeypatch)
+    cfg.write_text(cfg.read_text(encoding="utf-8").replace('repo = "wiki"',
+                                                           'repo = "blocker/wiki"'),
+                   encoding="utf-8")
+    (tmp_path / "blocker").write_text("a file\n", encoding="utf-8")
+    error = f"sink 'wiki': wiki repo {tmp_path / 'blocker' / 'wiki'}: File exists"
+    capsys.readouterr()
+    assert main(["wiki", "init", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [error]
+    assert runs(db)[0].details == {"error": error}
+
+
 # --- a wiki's language: its pages are written in it, else in [enrich] language -----------------
 
 def _prepared_wiki(tmp_path, monkeypatch, close_after, enrich_language: str, **wiki_keys):
