@@ -235,17 +235,18 @@ All cards are on one page, and each folds (an HTML `<details>`, no JavaScript): 
 shows its title and one line of state, never an address or a secret: the formats of **Quellen**,
 the number of **Bereiche** (or `keine`, `Liste ungültig`), the model of **Sprachmodell** (or
 `nicht eingerichtet`), the home wiki with whether its working copy is there (and how many further
-wikis), the number of Hindsight banks. Click the head (or focus it and press Enter or Space) to
-open or close a card. **Prüfen** of a card shows in its head while it is open. A card is open
-when:
+wikis), the number of Hindsight banks. A key or token that is "nicht gesetzt" is added to that
+line (`· Schlüssel nicht gesetzt`, for a wiki with a forge `· Token nicht gesetzt`, with the names
+when the card has several). Click the head (or focus it and press Enter or Space) to open or close
+a card. **Prüfen** of a card shows in its head while it is open. A card is open when:
 
 - the setup still needs something there: **Quellen** without a source, or with one whose path is
   missing or holds no file of its format; **Bereiche** without a valid `areas.txt` while
   `[enrich]` reads it, or with one the core's area loader refuses; **Sprachmodell** while `[app]`
-  is unusable (its **Chats je Portion** repairs that), once valid areas are saved but `[enrich]`
-  is not, or while its key is "nicht gesetzt"; **Wiki** while a wiki has no working copy, or a
-  wiki with a forge has no token; **Hindsight** while a bank's key is "nicht gesetzt". A key your
-  endpoint does not need keeps its card open (when unsure, open). While the core rejects
+  is unusable (its **Chats je Portion** repairs that), or once valid areas are saved but
+  `[enrich]` is not; **Wiki** while a wiki has no working copy. A missing key or token alone opens
+  no card: the core takes each as optional (an endpoint without a key, Hindsight without
+  authentication, a wiki pushing with your own git credentials). While the core rejects
   `spine.toml`, every card is open: its message may be about any of them;
 - its form was refused, or has just been saved (the addresses above);
 - the address names it as `?open=<card>` (`sources`, `areas`, `enrich`, `wiki`, `hindsight`;

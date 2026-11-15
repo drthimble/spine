@@ -496,12 +496,12 @@ def needs_attention(view: SettingsView) -> frozenset[str]:
     else
     - sources: no source yet, or one whose path is missing or holds no file of its format;
     - areas: no valid area file while [enrich] reads it, or one the core's load_areas refuses;
-    - enrich: [app] unusable (its form "Chats je Portion" repairs that), valid areas but no
-      [enrich] yet (the areas are for the language model), or its key "nicht gesetzt";
-    - wiki: a wiki without its working copy, or one with a forge (an address) whose token is
-      "nicht gesetzt" (a wiki without a forge takes no token);
-    - hindsight: a bank with its key "nicht gesetzt".
-    A key no endpoint needs stays "nicht gesetzt", so its card stays open: when unsure, open."""
+    - enrich: [app] unusable (its form "Chats je Portion" repairs that), or valid areas but no
+      [enrich] yet (the areas are for the language model);
+    - wiki: a wiki without its working copy.
+    A key or token "nicht gesetzt" alone opens no card: the core takes each as optional (an
+    endpoint without a key, Hindsight without auth, pushes with your own git credentials); the
+    card's state line says it instead."""
     if view.config_error is not None:
         return frozenset(CARDS)
     cards = set()
@@ -510,14 +510,10 @@ def needs_attention(view: SettingsView) -> frozenset[str]:
     if view.area_count is None and ((view.enrich and not view.areas_elsewhere)
                                     or view.areas_text.strip()):
         cards.add("areas")
-    if (view.app_error or (view.enrich is None and view.area_count)
-            or (view.enrich and not view.enrich.key_set)):
+    if view.app_error or (view.enrich is None and view.area_count):
         cards.add("enrich")
-    wikis = (*([view.wiki] if view.wiki else ()), *view.other_wikis)
-    if any(not w.repo_exists or (w.web_url and not w.key_set) for w in wikis):
+    if any(not w.repo_exists for w in (*([view.wiki] if view.wiki else ()), *view.other_wikis)):
         cards.add("wiki")
-    if any(not bank.key_set for bank in view.hindsight):
-        cards.add("hindsight")
     return frozenset(cards)
 
 

@@ -6,7 +6,8 @@
    job runs. A secret shows only as "gesetzt" or "nicht gesetzt", never its value. A section says
    why a form was refused, or (after the redirect of a saved form) that it was saved.
    A card folds (card(): <details>, no JavaScript); closed, its summary shows the title and one line
-   of state, never an address or a secret. `opened` names the open cards (settings_routes.open_cards:
+   of state, never an address or a secret; a key or token "nicht gesetzt" opens no card, so the line
+   says it (unset(): the names only when the card has several). `opened` names the open cards (settings_routes.open_cards:
    where the setup needs something, a refused or saved form, ?open=). "Prüfen" of a card stands in
    its body (card-tools, shown in the head's row): a control inside <summary> would be invalid.
    Wikis and banks are rows; their forms fold under "Ändern" and "… hinzufügen" (form_fold()). #}
@@ -15,6 +16,10 @@
   <summary class="card-h"><h3>{{ title }}</h3><span class="state">{{ state }}</span></summary>
 {{ caller() }}
 </details></section>
+{%- endmacro %}
+{% macro unset(what, items) -%}
+{% set names = items|rejectattr("key_set")|map(attribute="name")|list %}
+{%- if names %} · {{ what }} nicht gesetzt{% if items|length > 1 %}: {{ names|join(", ") }}{% endif %}{% endif %}
 {%- endmacro %}
 {% macro form_fold(label, is_open, adds=false) -%}
 <details class="edit{% if adds %} add{% endif %}"{% if is_open %} open{% endif %}><summary>{{ label }}</summary>
@@ -132,7 +137,8 @@ baking: bread, sourdough, cakes, recipes</pre>
   </div>
 {% endcall %}
 
-{% call card("enrich", "Sprachmodell", (view.enrich.model or "ohne Modell") if view.enrich else "nicht eingerichtet") %}
+{% set enrich_state %}{% if view.enrich %}{{ view.enrich.model or "ohne Modell" }}{% if not view.enrich.key_set %} · Schlüssel nicht gesetzt{% endif %}{% else %}nicht eingerichtet{% endif %}{% endset %}
+{% call card("enrich", "Sprachmodell", enrich_state) %}
   {% if view.enrich %}<div class="card-tools">{{ check_button("enrich", checks_locked) }}</div>{% endif %}
   {{ section_note("enrich") }}
   {% if view.enrich %}
@@ -183,7 +189,7 @@ baking: bread, sourdough, cakes, recipes</pre>
 {% endcall %}
 
 {% set wiki = view.wiki %}
-{% set wiki_state %}{% if wiki %}{{ wiki.name }} ({{ "Arbeitskopie vorhanden" if wiki.repo_exists else "ohne Arbeitskopie" }}){% else %}keine{% endif %}{% if view.other_wikis %} · {{ view.other_wikis|length }} weitere{% endif %}{% endset %}
+{% set wiki_state %}{% if wiki %}{{ wiki.name }} ({{ "Arbeitskopie vorhanden" if wiki.repo_exists else "ohne Arbeitskopie" }}){% else %}keine{% endif %}{% if view.other_wikis %} · {{ view.other_wikis|length }} weitere{% endif %}{{ unset("Token", (([wiki] if wiki else []) + view.other_wikis|list)|selectattr("web_url")|list) }}{% endset %}
 {% call card("wiki", "Wiki", wiki_state) %}
   {% if wiki %}<div class="card-tools">{{ check_button("sink-" ~ wiki.name, checks_locked) }}</div>{% endif %}
   {{ section_note("wiki") }}
@@ -278,7 +284,8 @@ baking: bread, sourdough, cakes, recipes</pre>
 {%- endmacro %}
 
 {% set banks = view.hindsight|length %}
-{% call card("hindsight", "Hindsight", "keine" if not banks else banks ~ (" Bank" if banks == 1 else " Banken")) %}
+{% set hindsight_state %}{{ "keine" if not banks else banks ~ (" Bank" if banks == 1 else " Banken") }}{{ unset("Schlüssel", view.hindsight) }}{% endset %}
+{% call card("hindsight", "Hindsight", hindsight_state) %}
   {{ section_note("hindsight") }}
   {% set given = inputs.get("hindsight") %}
   {% set has_wiki = view.wiki is not none %}

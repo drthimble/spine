@@ -1292,18 +1292,36 @@ def _no_enrich(inst):
     (lambda inst: (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8"),
      "areas"),                                                              # the core refuses it
     (_no_enrich, "enrich"),                                 # areas saved: the language model next
-    (lambda inst: (inst.secrets_dir / "llm-api-key").unlink(), "enrich"),   # "nicht gesetzt"
     (lambda inst: inst.config_path.write_text(
         COMPLETE + "[app]\nfoo = 1\n", encoding="utf-8"), "enrich"),       # its [app] form repairs
     (lambda inst: shutil.rmtree(inst.home / "wikis" / HOME), "wiki"),       # no working copy
-    (lambda inst: (inst.secrets_dir / f"wiki-{HOME}-token").unlink(), "wiki"),
-    (lambda inst: (inst.secrets_dir / "hindsight-own-key").unlink(), "hindsight"),
 ])
 def test_a_card_opens_while_its_setup_misses_something(client, complete, change, card):
     change(complete)
     page = _page(client)
     assert read_settings(complete).config_error is None
     assert _opened(page) == {card}
+
+
+def test_a_missing_key_alone_opens_no_card_but_the_state_says_so(client, complete):
+    # Keys and tokens are optional in the core (an endpoint without a key, Hindsight without
+    # auth, pushes with your own git credentials): "nicht gesetzt" opens nothing, but the state
+    # line of the closed card says it, as the row does.
+    inst = complete
+    for name in ("llm-api-key", f"wiki-{HOME}-token", "hindsight-own-key"):
+        (inst.secrets_dir / name).unlink()
+    page = _page(client)
+    assert _opened(page) == set()
+    assert _states(page) == {
+        "sources": "claude-chat", "areas": "2", "enrich": "ExampleLLM · Schlüssel nicht gesetzt",
+        "wiki": f"{HOME} (Arbeitskopie vorhanden) · Token nicht gesetzt",
+        "hindsight": "1 Bank · Schlüssel nicht gesetzt"}
+    assert "Schlüssel nicht gesetzt" in _card(page, "enrich")       # the chip in the row
+    # With several, the line names those without one.
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write('[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+                 'bank = "team"\napi_key_env = "TEAM_KEY"\n')
+    assert _states(_page(client))["hindsight"] == "2 Banken · Schlüssel nicht gesetzt: own"
 
 
 def test_without_enrich_and_areas_nothing_misses(client, complete):
@@ -1321,6 +1339,7 @@ def test_a_further_wiki_without_working_copy_opens_the_wiki_card(client, complet
     page = _page(client)
     assert read_settings(complete).config_error is None
     assert _opened(page) == {"wiki"} and "Token nicht gesetzt" in _card(page, "wiki")
+    assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · 1 weitere"
     (complete.home / "wikis" / "teamwiki").mkdir()
     assert _opened(_page(client)) == set()
 
