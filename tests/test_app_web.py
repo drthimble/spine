@@ -374,6 +374,21 @@ def test_overview_renders_db_error(client, inst, secret):
     assert "file is not a database" in response.get_data(as_text=True)
 
 
+def test_overview_points_a_forge_wiki_without_working_copy_to_the_settings(client, inst,
+                                                                           secret):
+    inst.config_path.write_text(
+        CONFIGURED + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\n'
+                     'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n',
+        encoding="utf-8")
+    note = "Die Wiki hat noch keine Arbeitskopie."
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert note in page and 'href="/settings#wiki"' in page
+    # The button stays: the note only says where the working copy is made.
+    assert '<button class="btn primary" type="submit">Jetzt aktualisieren</button>' in page
+    (inst.home / "wiki").mkdir()
+    assert note not in client.get(f"{BASE}/").get_data(as_text=True)
+
+
 def test_every_response_forbids_framing(client, secret):
     # Another port of 127.0.0.1 is the same site for the browser (SameSite ignores ports): its page
     # could show the app in a frame and trick clicks into it, unless every answer forbids frames.

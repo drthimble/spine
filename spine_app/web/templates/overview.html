@@ -23,6 +23,11 @@
   <p>Datei: <code>{{ config_path }}</code></p>
 </div>
 {% endif %}
+{% if ov.wiki_without_copy %}
+<div class="note">
+  <p>Die Wiki hat noch keine Arbeitskopie. In den <a href="{{ url_for('settings.page', _anchor='wiki') }}">Einstellungen</a> „Arbeitskopie anlegen“.</p>
+</div>
+{% endif %}
 {% if ov.db_missing %}
 <div class="note">
   <div class="t">Noch keine Daten eingelesen</div>

@@ -87,6 +87,8 @@ class Overview:
     sources: tuple[SourceInfo, ...] = ()
     sinks: tuple[SinkInfo, ...] = ()
     enrich: bool = False                # whether spine.toml has [enrich]
+    # The home wiki has a forge, and its working copy is not there yet (`spine wiki init`).
+    wiki_without_copy: bool = False
 
 
 def ssot_path(cfg: Config, config_path: Path) -> Path:
@@ -106,7 +108,8 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
     stays unopened. An existing one is opened read-only, so reading never writes the SSOT nor
     waits for a run that writes it. A database the core cannot read, or one holding a stored
     JSON value that is broken, gives db_error; one from before the run log (no runs table) only
-    lacks last_run. The sources, the sinks and the topics are filled either way. "This week" is
+    lacks last_run, and one without an events table (a first run that failed before it read
+    anything in) counts as one without chats. The sources, the sinks and the topics are filled either way. "This week" is
     `today` and the six days before it."""
     try:
         cfg = load_config(config_path)
@@ -119,14 +122,17 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
     config_dir = config_path.parent
     db_path = ssot_path(cfg, config_path)
     sources = tuple(_source_info(entry, config_dir) for entry in cfg.knowledge)
-    common = dict(db_path=db_path, topics=_count_topics(home_wiki(cfg)), sources=sources,
+    home = home_wiki(cfg)
+    common = dict(db_path=db_path, topics=_count_topics(home), sources=sources,
                   sinks=tuple(_sink_info(sink) for sink in cfg.sinks.values()),
-                  enrich=cfg.enrich is not None)
+                  enrich=cfg.enrich is not None,
+                  # as the core's check_wiki_repo tells it (a dangling link is not missing)
+                  wiki_without_copy=(home is not None and home.forge is not None
+                                     and not os.path.lexists(home.repo)))
     if not os.path.exists(db_path):         # never raises, unlike Path.exists
         return Overview(db_missing=True, **common)
     try:
-        with closing(EventLog(db_path, readonly=True)) as log:
-            chats = log.document_overview()
+        chats = _chats(db_path)
         last_run = _last_run(db_path)
     except sqlite3.Error as exc:
         return Overview(db_error=str(exc), **common)
@@ -165,6 +171,19 @@ def _count_topics(wiki: SinkConfig | None) -> int | None:
     if not os.path.isdir(pages):
         return None
     return sum(1 for _ in pages.glob("**/*.json"))
+
+
+def _chats(db_path: Path) -> list:
+    """The chats of `db_path` (EventLog.document_overview), opened read-only; [] when it has no
+    events table yet: a first run that failed before it read anything in leaves only the run log,
+    and a read-only EventLog cannot create the table. Any other sqlite3.Error goes on."""
+    try:
+        with closing(EventLog(db_path, readonly=True)) as log:
+            return log.document_overview()
+    except sqlite3.OperationalError as exc:
+        if str(exc).startswith("no such table: events"):
+            return []
+        raise
 
 
 def _last_run(db_path: Path) -> RunInfo | None:

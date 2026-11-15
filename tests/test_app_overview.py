@@ -99,11 +99,13 @@ def test_overview_leaves_the_db_unchanged(tmp_path):
     assert _tables(db) == tables
 
 
-def test_empty_db_file_reports_error_and_stays_empty(tmp_path):
+def test_empty_db_file_counts_as_an_empty_database_and_stays_empty(tmp_path):
+    # SQLite reads an empty file as a database without tables: no chats, no run, no error.
     cfg = _config(tmp_path, 'db = "spine.db"\n')
     (tmp_path / "spine.db").write_bytes(b"")
     ov = read_overview(cfg, today=TODAY)
-    assert ov.db_error and not ov.db_missing and ov.chats_total == 0
+    assert ov.db_error is None and not ov.db_missing
+    assert ov.chats_total == 0 and ov.last_run is None
     assert (tmp_path / "spine.db").stat().st_size == 0
 
 
@@ -269,3 +271,34 @@ def test_enrich_says_whether_enrich_is_configured(tmp_path):
     cfg.write_text('[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n',
                    encoding="utf-8")
     assert read_overview(cfg, today=TODAY).enrich is True
+
+
+def test_db_of_a_run_that_failed_before_ingest_counts_as_empty(tmp_path):
+    # A first run that fails before it reads anything in leaves a spine.db with only the run log:
+    # no chats yet, and the run (with its error) is shown, not "no such table: events".
+    cfg = _config(tmp_path, 'db = "spine.db"\n')
+    db = tmp_path / "spine.db"
+    with closing(RunLog(db)) as runs:
+        run_id = runs.start("run", "2026-11-14T08:00:00+00:00")
+        runs.finish(run_id, "2026-11-14T08:01:00+00:00", 2, {"error": "run: boom"})
+    assert "events" not in _tables(db)
+    ov = read_overview(cfg, today=TODAY)
+    assert ov.db_error is None and not ov.db_missing
+    assert ov.chats_total == 0 and ov.chats_this_week == 0 and ov.chats_by_source == {}
+    assert ov.last_run.command == "run" and ov.last_run.error == "run: boom"
+    assert "events" not in _tables(db)
+
+
+_FORGE_WIKI = ('[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\nforge = "forgejo"\n'
+               'web_url = "https://forgejo.example/me/wiki"\n')
+
+
+def test_home_wiki_with_a_forge_and_no_working_copy_is_flagged(tmp_path):
+    cfg = _config(tmp_path, _FORGE_WIKI)
+    assert read_overview(cfg, today=TODAY).wiki_without_copy is True
+    (tmp_path / "wiki").mkdir()
+    assert read_overview(cfg, today=TODAY).wiki_without_copy is False
+    # A wiki without a forge is set up by hand (git init), not by `spine wiki init`.
+    cfg = _config(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "gone"\n')
+    assert read_overview(cfg, today=TODAY).wiki_without_copy is False
+    assert read_overview(_config(tmp_path, ""), today=TODAY).wiki_without_copy is False
