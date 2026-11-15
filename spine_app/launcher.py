@@ -25,7 +25,7 @@ from collections.abc import Callable
 from logging.handlers import RotatingFileHandler
 from urllib.parse import quote
 
-from spine_app.actions import Runner
+from spine_app.actions import STOP_GRACE, Runner
 from spine_app.instance import (Instance, InstanceError, InstanceLock, health_proof,
                                 load_or_create_secret, locate_instance, open_instance, try_lock)
 from spine_app.settings import read_app_settings
@@ -34,7 +34,10 @@ HOST = "127.0.0.1"          # the only address the app listens on; there is no o
 LOG_MAX_BYTES = 1_000_000
 LOG_BACKUPS = 3
 START_TIMEOUT = 20.0        # seconds a start waits for another start of the instance to settle
-QUIT_TIMEOUT = 10.0         # seconds --quit waits for the app of the instance to stop
+# Seconds --quit waits for the app of the instance to stop. The app releases its lock only once
+# its Runner has shut down, which takes up to STOP_GRACE + 5 s (a cancelled child gets
+# STOP_GRACE before the kill); derived from it, so that the two cannot drift apart.
+QUIT_TIMEOUT = STOP_GRACE + 10.0
 
 log = logging.getLogger(__name__)
 
@@ -48,7 +51,8 @@ def main(argv: list[str] | None = None) -> int:
     exit code 2 goes there as well. A spine.toml the app cannot use (no UTF-8, no TOML, a bad
     [app]) stops nothing: its error goes to stderr and the log, and the app starts with the
     default settings and shows the error on its pages. The lock is held from before the port is
-    chosen until the server has stopped: two starts at once make one server, the other hands
+    chosen until the server has stopped and the app's Runner has shut down after it (a running
+    job cancelled, its child waited for): two starts at once make one server, the other hands
     over to it.
 
     With --quit it stops the app of the instance instead (stop_running) and creates nothing, not
@@ -305,8 +309,9 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
     holds this process's pid (a later start may have written its own), shuts the app's Runner
     down (a job still running is cancelled with its child) and puts the signal handlers it
     replaced back. (On Windows os.kill terminates the process at once: no handler runs and
-    app.json stays, which find_running copes with.) A port it cannot bind, or an app.json it
-    cannot write, is an OSError."""
+    app.json stays, which find_running copes with; the child of a running job ends with the
+    process, through the Runner's Job Object.) A port it cannot bind, or an app.json it cannot
+    write, is an OSError."""
     import waitress
     from spine_app.web import create_app
 

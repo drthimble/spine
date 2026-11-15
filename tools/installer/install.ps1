@@ -69,8 +69,9 @@ function Get-ShortcutPath {
 # Runs a native program and aborts with its command line when its exit code is not 0:
 # $ErrorActionPreference = 'Stop' does not look at the exit codes of native programs. Returns
 # what the program writes to stdout; its stderr goes to the console untouched (never redirect
-# it: under 5.1, 2>&1 or 2>$null turns every stderr line into an error record).
-function Invoke-Native([string]$Failure, [string]$FilePath, [string[]]$ArgumentList) {
+# it: under 5.1, 2>&1 or 2>$null turns every stderr line into an error record). A $Hint, when
+# given, follows the failure as a line of its own: what to do about it.
+function Invoke-Native([string]$Failure, [string]$FilePath, [string[]]$ArgumentList, [string]$Hint) {
     # Here the exit code alone decides. Should the host itself redirect stderr (e.g. when the
     # output of install.ps1 goes to a file), 5.1 makes error records of the program's stderr
     # even so, and with Stop the first progress line of uv would abort the script.
@@ -98,9 +99,15 @@ function Invoke-Native([string]$Failure, [string]$FilePath, [string[]]$ArgumentL
             if ($_ -match '\s') { '"' + $_ + '"' } else { $_ }
         }) -join ' '
         if ($null -eq $rc) {
-            Die "$Failure (it did not start): $line"
+            $reason = "$Failure (it did not start): $line"
+        } else {
+            $reason = "$Failure (rc $rc): $line"
         }
-        Die "$Failure (rc $rc): $line"
+        if ($Hint) {
+            [Console]::Error.WriteLine("install.ps1: $reason")
+            Die $Hint
+        }
+        Die $reason
     }
     $output
 }
@@ -265,6 +272,11 @@ function Install-Spine {
     Stop-RunningApp $app $bin $uv
 
     Say "installing Spine $version with uv"
+    # A command of a run that outlived the app keeps files of the environment in use, which uv
+    # cannot replace: the app ends its commands with it (its Job Object), but should that have
+    # failed, such a command goes on until its next output. A failed install may also leave the
+    # environment half removed.
+    $installHint = "If Windows reported a file in use, a run of Spine may still be going on: wait a few minutes (or sign out of Windows and in again) and run this script again; to update during a run, quit Spine first with Beenden -> Lauf abbrechen und beenden. If it keeps failing, remove the installation with `"$uv`" tool uninstall spine and run this script again; your data stay."
     # The extra is appended outside a string: in PowerShell "$wheel[app]" would index $wheel.
     # --force also takes a rebuilt wheel of the version that is already installed. uv uses a
     # Python of its own (only-managed, fetched from GitHub once): otherwise it would take
@@ -273,7 +285,7 @@ function Install-Spine {
     $savedPreference = $env:UV_PYTHON_PREFERENCE
     $env:UV_PYTHON_PREFERENCE = 'only-managed'
     try {
-        Invoke-Native "uv could not install $($wheel.FullName)" $uv @('tool', 'install', '--force', '--python', '>=3.11', ($wheel.FullName + '[app]'))
+        Invoke-Native "uv could not install $($wheel.FullName)" $uv @('tool', 'install', '--force', '--python', '>=3.11', ($wheel.FullName + '[app]')) $installHint
     } finally {
         $env:UV_PYTHON_PREFERENCE = $savedPreference
     }
@@ -299,7 +311,7 @@ function Uninstall-Spine {
         Stop-RunningApp (Join-Path $bin 'spine-app.exe') $bin $uv
         $tools = Invoke-Native 'uv tool list failed' $uv @('tool', 'list')
         if (@($tools) -match '^spine ') {
-            Invoke-Native 'uv could not uninstall spine' $uv @('tool', 'uninstall', 'spine')
+            Invoke-Native 'uv could not uninstall spine' $uv @('tool', 'uninstall', 'spine') 'If Windows reported a file in use, a run of Spine may still be going on: wait a few minutes (or sign out of Windows and in again) and run this script again.'
             Say 'removed Spine'
         }
     }

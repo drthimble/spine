@@ -681,6 +681,29 @@ def test_quit_never_signals_a_foreign_pid(tmp_path, monkeypatch, capsys):
         foreign.wait(timeout=10)
 
 
+def test_quit_waits_longer_than_a_running_job_may_take_to_stop(tmp_path, monkeypatch, capsys):
+    # serve releases the lock only once the Runner has shut down: a cancelled child gets
+    # STOP_GRACE before the kill, and the worker up to STOP_GRACE + 5 s. --quit must not report
+    # "did not stop" (rc 2, and the installer aborts) just before the app stops.
+    from spine_app import actions
+    assert launcher.QUIT_TIMEOUT == actions.STOP_GRACE + 10.0 == 20.0
+    config = _config(tmp_path)
+    inst = open_instance(str(config))
+    load_or_create_secret(inst)
+    try_lock(inst).release()
+    timeouts = []
+
+    def stop_running(instance, secret, *, timeout):
+        timeouts.append(timeout)
+        return "timeout"
+
+    monkeypatch.setattr(launcher, "stop_running", stop_running)
+    assert launcher.main(["--quit", "--config", str(config)]) == 2
+    assert timeouts == [20.0]
+    assert capsys.readouterr().err == (f"spine-app: the app of {inst.home} did not stop "
+                                       f"within 20 s\n")
+
+
 def test_stop_running_never_signals_a_pid_of_another_port(tmp_path, monkeypatch):
     # The app that answers proves the secret, but app.json now names another port (a later
     # start rewrote it): its pid is not the one that answered.

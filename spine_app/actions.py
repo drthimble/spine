@@ -4,10 +4,12 @@
 A Runner runs one job at a time. A job is a sequence of steps, each one child process; which step
 comes next a plan decides, from the steps so far and the run records they wrote (read read-only
 from the run log). A worker thread starts the children and reads their output line by line into a
-bounded buffer, which the web layer polls, and into a log file below the instance's logs/. No
+bounded buffer, which the web layer polls, and into a log file below the instance's logs/. On
+Windows each child goes into the Runner's Job Object (winjob), so that it ends with the app. No
 Flask here."""
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shlex
@@ -27,6 +29,7 @@ from typing import TextIO
 
 from spine.config import ConfigError, load_config
 from spine.runlog import RunLog, RunRecord
+from spine_app import winjob
 from spine_app.queries.overview import ssot_path
 
 SPINE = (sys.executable, "-m", "spine")
@@ -36,6 +39,9 @@ STOP_GRACE = 10.0            # seconds between terminate and kill
 
 _LOG_NAME = re.compile(r"run-(\d{8}-\d{6})-(\d+)\.log")
 _RECENT_RUNS = 50            # run records looked at to find the one a step wrote
+_JOB_OBJECT = sys.platform == "win32"   # each child into the Runner's Job Object (_tie_to_app)
+
+log = logging.getLogger(__name__)
 
 
 class Busy(Exception):
@@ -115,6 +121,9 @@ class Runner:
         self._job: Job | None = None
         self._thread: threading.Thread | None = None
         self._next_id = 1
+        # Windows: the Job Object of the children (_tie_to_app); None before the first child,
+        # False once it could not be made.
+        self._app_job: winjob.KillOnCloseJob | None | bool = None
 
     def start(self, title: str, plan: Plan) -> Job:
         """Start a job whose steps `plan` gives, in a worker thread; Busy while a job runs. The
@@ -244,6 +253,8 @@ class Runner:
             return 2, False
         exited = threading.Event()
         with proc:
+            if _JOB_OBJECT:
+                self._tie_to_app(proc)
             with self._lock:
                 job._proc, job._exited = proc, exited
                 if job._cancel_requested:           # cancel() came while it was starting
@@ -259,6 +270,25 @@ class Runner:
         with self._lock:
             job._proc = job._exited = None
             return (None if job._cancel_requested else proc.returncode), True
+
+    def _tie_to_app(self, proc: subprocess.Popen) -> None:
+        """Windows: put the step's child into the Runner's Job Object (winjob.KillOnCloseJob),
+        made with the first child and kept open for the rest of the process. When the app ends
+        without its cleanup (spine-app --quit and the Task Manager terminate it, a crash), Windows
+        closes the job's handle, which ends the child with the processes it started. Any failure
+        (a call of kernel32, a Popen without its handle) is a warning in the app's log, and the
+        run goes on as without the job; a job that cannot be made is not tried again. Called by
+        the worker only."""
+        if self._app_job is False:
+            return
+        try:
+            if self._app_job is None:
+                self._app_job = False                   # until it is made
+                self._app_job = winjob.KillOnCloseJob()
+            self._app_job.assign(int(proc._handle))
+        except Exception as exc:        # never the run's failure: it only loses the tie
+            log.warning("cannot put the command into the app's Windows Job Object (%s): should "
+                        "the app be terminated, the command goes on without it", exc)
 
     # --- the run log, read-only ---
 

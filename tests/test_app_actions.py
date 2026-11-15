@@ -1,8 +1,10 @@
 """spine_app.actions: the Runner runs `spine` as a child process (here tests/app_fake_spine.py in
 its place), one job at a time, into a buffer and a log file. None of it needs Flask."""
 import json
+import logging
 import os
 import signal
+import subprocess
 import sys
 import time
 from contextlib import closing
@@ -11,10 +13,11 @@ from pathlib import Path
 import pytest
 
 from spine.runlog import RunLog
-from spine_app import actions
+from spine_app import actions, winjob
 from spine_app.actions import (BUFFER_LINES, LOG_KEEP, ActionError, Busy, NoSource, Progress,
                                Runner, start_update, update_command, update_plan,
                                update_progress)
+from tests.app_fake_kernel32 import JOB, WINERROR, fake_windows, limit_flags
 
 FAKE = Path(__file__).parent / "app_fake_spine.py"
 TIMEOUT = 20.0
@@ -210,6 +213,108 @@ def test_cancel_kills_a_child_that_ended_its_output_but_ignores_terminate(make_r
     finally:
         if _alive(pid):
             os.kill(pid, signal.SIGKILL)
+
+
+class _HandlePopen(subprocess.Popen):
+    """Popen with the attribute that Popen has on Windows only, _handle (the process handle):
+    here a number made from the pid, so that a test can tell the children apart."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._handle = 50_000 + self.pid
+
+
+@pytest.fixture
+def windows_job(monkeypatch, caplog):
+    """windows_job(fail=…, handles=True): the Runner's Windows path for the Job Object on any
+    system, on a FakeKernel32 whose functions named in `fail` fail, and (with `handles`)
+    children whose Popen has a _handle; the fake, to look at its calls. The children start as
+    on POSIX."""
+    caplog.set_level(logging.WARNING, logger="spine_app.actions")
+
+    def make(fail=(), handles=True):
+        kernel32 = fake_windows(monkeypatch, fail)
+        monkeypatch.setattr(actions, "_JOB_OBJECT", True)
+        if handles:
+            monkeypatch.setattr(actions.subprocess, "Popen", _HandlePopen)
+        return kernel32
+
+    return make
+
+
+def _pids(job) -> list[int]:
+    """The pids the fake children printed, in order."""
+    return [int(line.removeprefix("pid ")) for line in job.tail(10**6) if line.startswith("pid ")]
+
+
+def _warnings(caplog) -> list[str]:
+    return [r.getMessage() for r in caplog.records
+            if r.name == "spine_app.actions" and r.levelno >= logging.WARNING]
+
+
+def test_on_windows_every_child_goes_into_the_runners_job_object(make_runner, windows_job,
+                                                                 caplog):
+    # The job dies with the app however the app ends (--quit, the Task Manager): Windows closes
+    # the job's handle with the app, and KILL_ON_JOB_CLOSE ends every process in it.
+    kernel32 = windows_job()
+    runner = make_runner([{"rc": 0}, {"rc": 1}, {"rc": 0}])
+    job = _finished(runner.start("t", _steps(["run"], ["ingest"])))
+    assert job.state == "done" and job.rc == 1
+    assert kernel32.names()[:2] == ["CreateJobObjectW", "SetInformationJobObject"]
+    [set_information] = kernel32.args("SetInformationJobObject")
+    assert limit_flags(set_information) == 0x2000
+    second = _finished(runner.start("t", _steps(["run"])))
+    pids = _pids(job) + _pids(second)
+    assert len(pids) == 3
+    # One job per Runner, kept open across its jobs; each child in it with its own handle.
+    assert kernel32.names().count("CreateJobObjectW") == 1
+    assert kernel32.args("AssignProcessToJobObject") == [(JOB, 50_000 + pid) for pid in pids]
+    assert "CloseHandle" not in kernel32.names()
+    assert _warnings(caplog) == []
+
+
+@pytest.mark.parametrize("fail", ["CreateJobObjectW", "SetInformationJobObject",
+                                  "AssignProcessToJobObject"])
+def test_on_windows_a_failing_job_object_is_a_warning_and_the_run_goes_on(make_runner,
+                                                                          windows_job, caplog,
+                                                                          fail):
+    kernel32 = windows_job(fail=(fail,))
+    job = _finished(make_runner([{"lines": ["hello"], "rc": 0}])
+                    .start("t", _steps(["run"], ["run"])))
+    assert job.state == "done" and job.rc == 0 and [s.rc for s in job.steps] == [0, 0]
+    assert "hello" in job.tail(100)
+    warnings = _warnings(caplog)
+    assert warnings and all(f"{fail} failed (winerror {WINERROR})" in w for w in warnings)
+    # A job that cannot be made is not tried again; a child that cannot join it is told each.
+    assert kernel32.names().count("CreateJobObjectW") == 1
+    assert len(warnings) == (2 if fail == "AssignProcessToJobObject" else 1)
+
+
+@pytest.mark.parametrize("broken", ["no kernel32", "no process handle"])
+def test_on_windows_any_other_error_of_the_job_object_is_a_warning(make_runner, windows_job,
+                                                                   monkeypatch, caplog, broken):
+    windows_job(handles=broken != "no process handle")
+    if broken == "no kernel32":
+        def missing():
+            raise AttributeError("function 'CreateJobObjectW' not found")
+
+        monkeypatch.setattr(winjob, "_kernel32", missing)
+    job = _finished(make_runner([{"rc": 3}]).start("t", _steps(["run"])))
+    assert job.state == "done" and job.rc == 3
+    [warning] = _warnings(caplog)
+    assert ("CreateJobObjectW" if broken == "no kernel32" else "_handle") in warning
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the POSIX path")
+def test_on_posix_no_job_object_is_made(make_runner, monkeypatch, caplog):
+    assert actions._JOB_OBJECT is False
+    made = []
+    monkeypatch.setattr(winjob, "KillOnCloseJob", lambda: made.append("job"))
+    monkeypatch.setattr(winjob, "_kernel32", lambda: made.append("kernel32"))
+    job = _finished(make_runner().start("t", _steps(["run"])))
+    assert job.state == "done" and job.rc == 0
+    assert made == []
+    assert _warnings(caplog) == []
 
 
 def test_a_relative_config_path_is_resolved(make_runner, instance, monkeypatch):

@@ -131,6 +131,26 @@ def test_ps1_quit_messages_tell_rc_2_from_a_spine_app_that_did_not_run():
     assert len(re.findall(r"Stop-RunningApp .+ \$uv$", code, re.MULTILINE)) == 2
 
 
+def test_ps1_failed_install_points_to_beenden_and_uninstall():
+    # A command of Spine that still runs (should the app's Job Object have failed) keeps a file
+    # of the environment in use, which uv cannot replace; a failed install may leave the
+    # environment half removed. The message says the failure first, then what to do.
+    code = "\n".join(_code_lines())
+    [install] = [line for line in _code_lines() if "@('tool', 'install'" in line]
+    assert install.rstrip().endswith(" $installHint"), install
+    hint = re.search(r'^\s*\$installHint = "(.*)"$', code, re.MULTILINE).group(1)
+    assert "quit Spine first with Beenden -> Lauf abbrechen und beenden" in hint
+    assert ('remove the installation with `"$uv`" tool uninstall spine and run this script '
+            'again') in hint
+    # The same for the uninstall, which a file in use stops as well.
+    [uninstall] = [line for line in _code_lines() if "@('tool', 'uninstall', 'spine')" in line]
+    assert "'If Windows reported a file in use, a run of Spine may still be going on" in uninstall
+    helper = code[code.index("function Invoke-Native"):code.index("function Find-Wheel")]
+    assert "[string]$Hint" in helper
+    told, hinted = helper.index('WriteLine("install.ps1: $reason")'), helper.index("Die $Hint")
+    assert told < hinted < helper.index("Die $reason")
+
+
 def test_cmd_stops_when_the_ps1_is_not_next_to_it():
     # Opened from inside the zip, Windows extracts install.cmd alone to a temporary folder.
     text = CMD.read_text(encoding="ascii")
