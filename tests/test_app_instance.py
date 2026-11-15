@@ -1,18 +1,21 @@
 # tests/test_app_instance.py
 """spine_app.instance and spine_app.settings: where an instance lives, what opening one creates,
-the app's secret and the [app] table. None of it needs Flask."""
+the app's secret, the lock per instance and the [app] table. None of it needs Flask."""
 import os
 import stat
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from spine.config import load_config
-from spine_app.instance import (MINIMAL_CONFIG, InstanceError, default_home,
-                                load_or_create_secret, open_instance)
+from spine_app.instance import (MINIMAL_CONFIG, Instance, InstanceError, default_home,
+                                load_or_create_secret, locate_instance, open_instance, try_lock)
 from spine_app.settings import AppSettings, AppSettingsError, read_app_settings
 
 PORT_MESSAGE = r"^\[app\] port must be an integer from 1024 to 65535$"
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_default_home_per_platform(tmp_path):
@@ -74,6 +77,60 @@ def test_instance_id_is_stable_and_differs_per_home(tmp_path):
     assert a.instance_id == open_instance(None, home=tmp_path / "a").instance_id
     assert a.instance_id == open_instance(str(a.config_path)).instance_id
     assert a.instance_id == open_instance(None, home=tmp_path / "b" / ".." / "a").instance_id
+
+
+def test_locate_instance_creates_nothing(tmp_path):
+    home = tmp_path / "x"
+    located = locate_instance(None, home=home)
+    assert located == Instance(home=home, config_path=home / "spine.toml")
+    assert not home.exists()
+    opened = open_instance(None, home=home)
+    assert (opened.home, opened.config_path) == (located.home, located.config_path)
+    assert locate_instance(str(opened.config_path)) == open_instance(str(opened.config_path))
+    with pytest.raises(InstanceError, match="^no spine.toml at "):
+        locate_instance(str(tmp_path / "missing.toml"))
+    assert not (tmp_path / "missing.toml").exists()
+    with pytest.raises(ValueError, match="config or home, not both"):
+        locate_instance(str(opened.config_path), home=home)
+
+
+def test_lock_is_exclusive_and_released(tmp_path):
+    inst = open_instance(None, home=tmp_path)
+    assert inst.app_lock == tmp_path / "app.lock"
+    lock = try_lock(inst)
+    assert lock is not None
+    if os.name == "posix":
+        assert stat.S_IMODE(inst.app_lock.stat().st_mode) == 0o600
+    assert try_lock(inst) is None           # flock holds per open file, also in one process
+    lock.release()
+    lock.release()                          # a second release is no error
+    with try_lock(inst) as again:
+        assert again is not None and try_lock(inst) is None
+    assert inst.app_lock.exists()           # never deleted: deleting it would lift a lock
+    with try_lock(inst) as third:
+        assert third is not None
+
+
+def test_lock_of_a_crashed_holder_is_free(tmp_path):
+    inst = open_instance(None, home=tmp_path)
+    holder = ("import sys, time\n"
+              "from pathlib import Path\n"
+              "from spine_app.instance import Instance, try_lock\n"
+              "home = Path(sys.argv[1])\n"
+              "lock = try_lock(Instance(home=home, config_path=home / 'spine.toml'))\n"
+              "print('locked' if lock is not None else 'busy', flush=True)\n"
+              "time.sleep(60)\n")
+    child = subprocess.Popen([sys.executable, "-c", holder, str(tmp_path)], cwd=ROOT,
+                             stdout=subprocess.PIPE, text=True)
+    try:
+        assert child.stdout.readline() == "locked\n"
+        assert try_lock(inst) is None
+    finally:
+        child.kill()                        # a crash: the holder never releases
+        child.wait(timeout=5)
+        child.stdout.close()
+    with try_lock(inst) as lock:
+        assert lock is not None
 
 
 def test_secret_is_created_once_and_private(tmp_path):

@@ -1,6 +1,7 @@
 """The start of the app (spine-app): it opens the instance, hands over to an app of the same
-instance that already runs, or picks a port, serves the app with waitress on 127.0.0.1 and opens
-the browser on the start URL; the app runs until its page "Beenden" quits it.
+instance that already runs (or waits for its turn while another start of the instance comes up
+or goes down), or takes the instance's lock, picks a port, serves the app with waitress on
+127.0.0.1 and opens the browser on the start URL; the app runs until its page "Beenden" quits it.
 
 The module imports without the app extra (the entry point must resolve, and handing over needs
 no Flask): Flask and waitress are imported within main and serve only."""
@@ -16,18 +17,20 @@ import secrets
 import socket
 import sys
 import threading
+import time
 import webbrowser
 from collections.abc import Callable
 from logging.handlers import RotatingFileHandler
 from urllib.parse import quote
 
-from spine_app.instance import (Instance, InstanceError, health_proof, load_or_create_secret,
-                                open_instance)
+from spine_app.instance import (Instance, InstanceError, InstanceLock, health_proof,
+                                load_or_create_secret, open_instance, try_lock)
 from spine_app.settings import AppSettingsError, read_app_settings
 
 HOST = "127.0.0.1"          # the only address the app listens on; there is no option for another
 LOG_MAX_BYTES = 1_000_000
 LOG_BACKUPS = 3
+START_TIMEOUT = 20.0        # seconds a start waits for another start of the instance to settle
 
 log = logging.getLogger(__name__)
 
@@ -35,9 +38,11 @@ log = logging.getLogger(__name__)
 def main(argv: list[str] | None = None) -> int:
     """spine-app [--config PATH] [--no-browser]. Exit code 0 once the app has quit or after
     handing over to a running one; 2 when the instance cannot be opened (the message on stderr
-    names the path, never the secret), the app extra is missing, or the server cannot start
-    (its port was taken meanwhile, app.json cannot be written). Once the log is set up, a
-    message of exit code 2 goes there as well."""
+    names the path, never the secret), another start of the instance holds its lock and does
+    not answer within START_TIMEOUT, the app extra is missing, or the server cannot start (its
+    port was taken meanwhile, app.json cannot be written). Once the log is set up, a message of
+    exit code 2 goes there as well. The lock is held from before the port is chosen until the
+    server has stopped: two starts at once make one server, the other hands over to it."""
     parser = argparse.ArgumentParser(
         prog="spine-app", allow_abbrev=False,
         description="The local app on 127.0.0.1: an overview of the instance in the browser.")
@@ -65,40 +70,71 @@ def main(argv: list[str] | None = None) -> int:
     except (InstanceError, AppSettingsError, OSError) as exc:
         return fail(f"spine-app: {exc}")
 
-    running = find_running(instance, secret)
+    timeout = START_TIMEOUT                 # read now, so that a test can lower it
+    try:
+        lock, running = wait_for_turn(instance, secret, timeout=timeout)
+    except OSError as exc:                  # an app.lock that cannot be opened
+        return fail(f"spine-app: {exc}")
     if running is not None:
         if not args.no_browser:
             webbrowser.open(start_url(running, secret))
         print(f"spine-app is already running: http://{HOST}:{running}")
         return 0
+    if lock is None:
+        return fail(f"spine-app: another start of this instance holds {instance.app_lock} "
+                    f"and does not answer within {timeout:g} s")
 
-    try:
-        import flask        # noqa: F401  (only to check that the extra is installed)
-        import waitress     # noqa: F401
-    except ImportError:
-        return fail("spine-app needs the app extra: pip install 'spine[app]'")
+    with lock:
+        try:
+            import flask        # noqa: F401  (only to check that the extra is installed)
+            import waitress     # noqa: F401
+        except ImportError:
+            return fail("spine-app needs the app extra: pip install 'spine[app]'")
 
-    port = choose_port(settings.port)
-    if port != settings.port:
-        message = f"port {settings.port} is taken; using {port}"
-        print(f"spine-app: {message}")
-        log.info(message)
+        # Only the holder of the lock chooses a port: two starts would both find the same one
+        # free, and the second would fail to bind it.
+        port = choose_port(settings.port)
+        if port != settings.port:
+            message = f"port {settings.port} is taken; using {port}"
+            print(f"spine-app: {message}")
+            log.info(message)
 
-    def on_ready(port: int) -> None:
-        url = f"http://{HOST}:{port}"
-        print(f"spine-app: {url}", flush=True)      # without the key: the start URL holds it
-        log.info("serving on %s", url)
-        if not args.no_browser:
-            webbrowser.open(start_url(port, secret))
+        def on_ready(port: int) -> None:
+            url = f"http://{HOST}:{port}"
+            print(f"spine-app: {url}", flush=True)  # without the key: the start URL holds it
+            log.info("serving on %s", url)
+            if not args.no_browser:
+                webbrowser.open(start_url(port, secret))
 
-    try:
-        serve(instance, port=port, secret=secret, on_ready=on_ready)
-    except OSError as exc:              # a bind that lost a race, an app.json it cannot write
-        reason = exc.strerror or str(exc)
-        if exc.filename is not None:
-            reason = f"{reason}: {exc.filename}"
-        return fail(f"spine-app: cannot serve on {HOST}:{port}: {reason}")
+        try:
+            serve(instance, port=port, secret=secret, on_ready=on_ready)
+        except OSError as exc:          # a bind that lost a race, an app.json it cannot write
+            reason = exc.strerror or str(exc)
+            if exc.filename is not None:
+                reason = f"{reason}: {exc.filename}"
+            return fail(f"spine-app: cannot serve on {HOST}:{port}: {reason}")
     return 0
+
+
+def wait_for_turn(instance: Instance, secret: str, *, timeout: float = START_TIMEOUT,
+                  interval: float = 0.2) -> tuple[InstanceLock | None, int | None]:
+    """Wait until this start may run the app of `instance`, for up to `timeout` seconds. Each
+    round asks find_running first, then try_lock, then sleeps `interval`: (None, port) once an
+    app of the instance answers on port, (lock, None) once the lock is this start's, (None, None)
+    when neither happened in time. The order covers both ways another start ends its turn: it
+    comes up (it answers) or goes down (it releases the lock). An app.lock that cannot be opened
+    is an OSError (try_lock)."""
+    deadline = time.monotonic() + timeout
+    while True:
+        port = find_running(instance, secret)
+        if port is not None:
+            return None, port
+        lock = try_lock(instance)
+        if lock is not None:
+            return lock, None
+        if time.monotonic() >= deadline:
+            return None, None
+        time.sleep(interval)
 
 
 def choose_port(preferred: int) -> int:
