@@ -18,8 +18,9 @@ from pathlib import Path
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import (COMMON_SINK_KEYS, SINK_PROVIDER_KEYS, Config, ConfigError, EnrichConfig,
                           SinkConfig, home_wiki, is_summary_sink, resolve_routing)
-from spine.enrich import (ENRICHMENT_PARTS, LLM_PROVIDERS, AreaList, AreaListError, ChatClient,
-                          EnrichStore, load_areas)
+from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
+                          MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, AreaList, AreaListError,
+                          ChatClient, EnrichStore, load_areas, load_prompt)
 from spine.log import EventLog
 from spine.secret import read_secret
 from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, ResolvedSink,
@@ -229,7 +230,7 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
     return ResolvedSink(config, author=author, home=home), None
 
 
-def _check_home(resolved: ResolvedSink) -> str | None:
+def check_home(resolved: ResolvedSink) -> str | None:
     """The home wiki's repo of a sink that takes the home wiki's chat files (`resolved.home`:
     another wiki, a summary sink): the error message (not yet printed) when check_repo refuses
     it, `sink '<name>': the home wiki '<home>': <reason>`; else (also without a home) None."""
@@ -252,7 +253,7 @@ def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None
     Returns (the Publisher's keywords, None): {} without a forge, else the forge, the token and
     its source (`forge`, `token`, `token_source`); or (None, the error message, not yet
     printed).
-    Deleting never reads the home wiki, so its repo is not checked here (_check_home is for a
+    Deleting never reads the home wiki, so its repo is not checked here (check_home is for a
     sink prepared whole). No template, prompt or LLM, nothing on the network."""
     c = resolved.config
     if c.forge is not None and not Path(c.repo).exists():
@@ -311,7 +312,7 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
     maintain_pages = maintains_pages(c)
     files = []
     if home is not None:
-        error = _check_home(resolved)
+        error = check_home(resolved)
         if error is not None:
             return None, error
     else:
@@ -385,10 +386,10 @@ def sink_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
     """Resolve ONE sink (_resolve), prepare a wiki and build it: (resolved, the built sink,
     None), or (None, None, the error message) — not yet printed or recorded; the caller does
     that. With `enrich_store` a wiki is prepared whole (_prepare_wiki: sync, the approval
-    commands, `spine wiki`) and a summary sink gets the home wiki's repo checked (_check_home:
+    commands, `spine wiki`) and a summary sink gets the home wiki's repo checked (check_home:
     it sends the chat files from there); without it a wiki gets only its repo and forge checked
     (_prepare_wiki_forge: `spine delete`, which writes no chat file and reads no home
-    wiki)."""
+    wiki, and `spine check`, which checks the home wiki's repo itself)."""
     resolved, error = _resolve(cfg, sink, flags)
     if error is not None:
         return None, None, error
@@ -402,7 +403,7 @@ def sink_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
         if error is not None:
             return None, None, error
     elif resolved.home is not None and enrich_store is not None:
-        error = _check_home(resolved)                  # a summary sink
+        error = check_home(resolved)                  # a summary sink
         if error is not None:
             return None, None, error
     return resolved, build_sink(resolved, prepared), None
@@ -436,6 +437,23 @@ def area_list(enrich: EnrichConfig | None) -> tuple[AreaList | None, str | None]
         return None, f"the [enrich] area list {enrich.areas!r} cannot be read ({reason(exc)})"
     except AreaListError as exc:
         return None, f"the [enrich] area list is invalid: {exc}"
+
+
+def enrich_prompts(enrich: EnrichConfig) -> tuple[tuple[str, str] | None, str | None]:
+    """The prompt and the merge prompt of [enrich] (`enrich`; each configured or shipped), read
+    and checked, as ((prompt, merge prompt), None); or (None, the error message without the
+    caller's prefix, not yet printed) for the first that cannot be read or is invalid."""
+    prompts = []
+    for path, required in ((enrich.prompt or str(DEFAULT_PROMPT), PROMPT_REQUIRED),
+                           (enrich.merge_prompt or str(DEFAULT_MERGE_PROMPT),
+                            MERGE_PROMPT_REQUIRED)):
+        try:
+            prompts.append(load_prompt(path, required=required))
+        except (OSError, UnicodeDecodeError) as exc:
+            return None, f"the [enrich] prompt {path!r} cannot be read ({reason(exc)})"
+        except TemplateFileError as exc:
+            return None, f"the [enrich] prompt is invalid: {exc}"
+    return (prompts[0], prompts[1]), None
 
 
 def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store: EnrichStore,

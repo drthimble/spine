@@ -52,6 +52,16 @@ class Publisher:
         # Whether origin was fetched in this process (by pull, or once by publish itself).
         self._fetched = False
 
+    @property
+    def forge(self) -> Forge:
+        """The forge it publishes to (`spine check` asks it about the branch)."""
+        return self._forge
+
+    @property
+    def branch(self) -> str:
+        """The forge branch it pulls and publishes."""
+        return self._branch
+
     def pull(self) -> str:
         """Bring the forge's branch in before a run: check the repo, that it has a remote origin
         and is on `branch` (an unborn HEAD is pointed at it, remote.check_branch), commit what an

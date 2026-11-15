@@ -1,0 +1,452 @@
+"""spine check (spine/check.py): the configuration and what it reaches, read-only. The network
+is never reached: Hindsight answers through FakeBank or a patched urlopen, the LLM through a fake
+client (wiring.build_llm_client patched) or a patched urlopen, the forge through FakeForge
+(FORGES patched) or a ForgejoForge with a fake transport."""
+from __future__ import annotations
+
+import io
+import json
+import sqlite3
+import urllib.error
+from contextlib import closing
+
+import pytest
+
+from spine import wiring
+from spine.check import CheckResult, run_checks
+from spine.config import load_config
+from spine.ingest import ingest_path
+from spine.log import EventLog
+from spine.probe import Notice, ProbeError
+from spine.wiki.forge import FORGES, ForgeError, ForgejoForge
+from tests.cli_helpers import BASE, FIX, LORA, enrich_block, fake_bank, toml
+from tests.helpers import needs_git
+
+SECRET = "s3cret-K3y-value"
+TOKEN = "s3cret-T0ken"
+WEB_URL = "https://forge.invalid/o/wiki"
+
+
+def _config(tmp_path, text):
+    return load_config(toml(tmp_path, text))
+
+
+def _by_subject(results: list[CheckResult]) -> dict[str, CheckResult]:
+    return {result.subject: result for result in results}
+
+
+def _one(results: list[CheckResult]) -> CheckResult:
+    (result,) = results
+    return result
+
+
+class _Client:
+    """An LLM client whose probe returns `finding` or raises it."""
+
+    def __init__(self, finding):
+        self.finding = finding
+
+    def probe(self):
+        if isinstance(self.finding, Exception):
+            raise self.finding
+        return self.finding
+
+
+def _llm(monkeypatch, finding) -> list:
+    """Every LLM client is built as _Client(finding); returns the list of the configs built."""
+    built = []
+
+    def build(cfg):
+        built.append(cfg)
+        return _Client(finding)
+
+    monkeypatch.setattr(wiring, "build_llm_client", build)
+    return built
+
+
+def _ssot(path, *files):
+    log = EventLog(path)
+    try:
+        for file in files:
+            ingest_path(file, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    finally:
+        log.close()
+
+
+# -- db ----------------------------------------------------------------------------------------
+
+def test_a_missing_db_is_ok_and_is_not_created(tmp_path):
+    db = tmp_path / "knowledge" / "spine.db"
+    result = _one(run_checks(_config(tmp_path, ""), db=str(db), parts=frozenset({"db"})))
+    assert result == CheckResult("ok", "db", "not created yet; the first run creates it")
+    assert not db.parent.exists()
+
+
+def test_the_db_counts_its_chats(tmp_path):
+    db = tmp_path / "spine.db"
+    _ssot(db, BASE, LORA)
+    result = _one(run_checks(_config(tmp_path, ""), db=str(db), parts=frozenset({"db"})))
+    assert result == CheckResult("ok", "db", "2 chats")
+
+
+def test_a_db_that_is_no_database_fails(tmp_path):
+    db = tmp_path / "spine.db"
+    db.write_bytes(b"not sqlite at all, just text" * 10)
+    result = _one(run_checks(_config(tmp_path, ""), db=str(db), parts=frozenset({"db"})))
+    assert result == CheckResult("fail", "db", "file is not a database")
+
+
+def test_a_db_that_is_a_folder_fails(tmp_path):
+    db = tmp_path / "spine.db"
+    db.mkdir()
+    result = _one(run_checks(_config(tmp_path, ""), db=str(db), parts=frozenset({"db"})))
+    assert result == CheckResult("fail", "db", "is a folder")
+
+
+# -- sources -----------------------------------------------------------------------------------
+
+def test_a_source_folder_counts_the_files_of_its_format(tmp_path, monkeypatch):
+    inbox = tmp_path / "inbox"
+    (inbox / "sub").mkdir(parents=True)
+    for name in ("a.md", "b.md", "sub/c.md", "notes.txt"):
+        (inbox / name).write_text("x", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)                 # relative to the current folder, as ingest
+    cfg = _config(tmp_path, '[[knowledge]]\npath = "inbox"\nformat = "perplexity"\n'
+                            '[[knowledge]]\npath = "inbox"\nformat = "claude-code"\n')
+    results = run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"}))
+    # perplexity: *.md, flat; claude-code: **/*.jsonl, recursive
+    assert results == [CheckResult("ok", "source perplexity inbox", "2 files"),
+                       CheckResult("ok", "source claude-code inbox", "0 files")]
+
+
+def test_a_source_file_is_one_file(tmp_path):
+    cfg = _config(tmp_path, f'[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n')
+    result = _one(run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"})))
+    assert result == CheckResult("ok", f"source perplexity {BASE}", "1 file")
+
+
+def test_a_missing_source_fails(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    cfg = _config(tmp_path, '[[knowledge]]\npath = "nope"\nformat = "perplexity"\n'
+                            f'[[knowledge]]\npath = "{FIX}"\nformat = "perplexity"\n')
+    results = run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"}))
+    n = len(list(FIX.glob("*.md")))
+    assert results == [CheckResult("fail", "source perplexity nope", "missing"),
+                       CheckResult("ok", f"source perplexity {FIX}", f"{n} files")]
+
+
+def test_no_source_is_a_skip(tmp_path):
+    result = _one(run_checks(_config(tmp_path, ""), db=str(tmp_path / "d.db"),
+                             parts=frozenset({"sources"})))
+    assert result == CheckResult("skip", "sources", "no [[knowledge]] in spine.toml")
+
+
+# -- enrich ------------------------------------------------------------------------------------
+
+def _enrich(tmp_path, monkeypatch, finding, extra=""):
+    built = _llm(monkeypatch, finding)
+    cfg = _config(tmp_path, enrich_block(tmp_path) + extra)
+    return run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"})), built
+
+
+def test_no_enrich_is_a_skip(tmp_path):
+    result = _one(run_checks(_config(tmp_path, ""), db=str(tmp_path / "d.db"),
+                             parts=frozenset({"enrich"})))
+    assert result == CheckResult("skip", "[enrich]", "no [enrich] (non-LLM mode)")
+
+
+def test_enrich_is_ok_with_the_finding_of_the_probe(tmp_path, monkeypatch):
+    results, built = _enrich(tmp_path, monkeypatch, "reachable; model m listed")
+    assert _one(results) == CheckResult("ok", "[enrich]", "reachable; model m listed")
+    assert len(built) == 1
+
+
+def test_a_notice_of_the_llm_probe_is_a_warn(tmp_path, monkeypatch):
+    results, _ = _enrich(tmp_path, monkeypatch, Notice("reachable; model m not listed"))
+    assert _one(results) == CheckResult("warn", "[enrich]", "reachable; model m not listed")
+
+
+def test_a_failing_llm_probe_fails(tmp_path, monkeypatch):
+    results, _ = _enrich(tmp_path, monkeypatch, ProbeError("the endpoint answered HTTP 500"))
+    assert _one(results) == CheckResult("fail", "[enrich]", "the endpoint answered HTTP 500")
+
+
+def test_a_missing_area_list_fails_before_the_client_is_built(tmp_path, monkeypatch):
+    built = _llm(monkeypatch, "fine")
+    cfg = _config(tmp_path, '[enrich]\nbase_url = "http://x"\nmodel = "m"\n'
+                            'areas = "nope.txt"\n')
+    result = _one(run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"})))
+    assert result.status == "fail"
+    assert result.detail == (f"the [enrich] area list {str(tmp_path / 'nope.txt')!r} cannot be "
+                             f"read (No such file or directory)")
+    assert built == []
+
+
+def test_an_invalid_prompt_fails(tmp_path, monkeypatch):
+    prompt = tmp_path / "prompt.md"
+    prompt.write_text("no placeholders at all", encoding="utf-8")
+    results, built = _enrich(tmp_path, monkeypatch, "fine", f'prompt = "{prompt}"\n')
+    result = _one(results)
+    assert result.status == "fail"
+    assert result.detail.startswith("the [enrich] prompt is invalid: ")
+    assert built == []
+
+
+def test_a_missing_llm_key_source_fails(tmp_path, monkeypatch):
+    monkeypatch.delenv("SPINE_TEST_LLM_KEY", raising=False)
+    results, built = _enrich(tmp_path, monkeypatch, "fine",
+                             'api_key_env = "SPINE_TEST_LLM_KEY"\n')
+    result = _one(results)
+    assert result.status == "fail"
+    assert "SPINE_TEST_LLM_KEY" in result.detail
+    assert built == []
+
+
+# -- sinks -------------------------------------------------------------------------------------
+
+_HINDSIGHT = '[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http://x"\n' \
+             'bank = "knowledge"\n'
+
+
+def _sinks(tmp_path, text, *names):
+    parts = frozenset(f"sink:{name}" for name in names)
+    return run_checks(_config(tmp_path, text), db=str(tmp_path / "d.db"), parts=parts)
+
+
+def test_a_reachable_hindsight_bank_is_ok(tmp_path, monkeypatch):
+    bank = fake_bank(monkeypatch)
+    bank.docs["knowledge"] = {"a": "x", "b": "y"}
+    assert _one(_sinks(tmp_path, _HINDSIGHT, "main")) == CheckResult(
+        "ok", "sink 'main'", "bank reachable (2 documents)")
+
+
+def test_a_hindsight_bank_not_created_yet_is_a_warn(tmp_path, monkeypatch):
+    fake_bank(monkeypatch)
+    assert _one(_sinks(tmp_path, _HINDSIGHT, "main")) == CheckResult(
+        "warn", "sink 'main'", "bank knowledge does not exist yet (the first delivery creates it)")
+
+
+def test_an_unreachable_hindsight_fails(tmp_path, monkeypatch):
+    def refuse(req, timeout):
+        raise urllib.error.URLError("Connection refused")
+
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    assert _one(_sinks(tmp_path, _HINDSIGHT, "main")) == CheckResult(
+        "fail", "sink 'main'", "Connection refused")
+
+
+def test_a_sink_that_cannot_be_built_fails_with_the_reason(tmp_path, monkeypatch):
+    monkeypatch.delenv("SPINE_TEST_SINK_KEY", raising=False)
+    result = _one(_sinks(tmp_path, _HINDSIGHT + 'api_key_env = "SPINE_TEST_SINK_KEY"\n', "main"))
+    assert result.status == "fail"
+    assert result.subject == "sink 'main'"
+    assert "SPINE_TEST_SINK_KEY" in result.detail
+    assert not result.detail.startswith("sink 'main'")      # the subject names it once
+
+
+def test_a_radar_sink_is_a_skip(tmp_path):
+    text = '[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://x"\nbank = "b"\n'
+    assert _one(_sinks(tmp_path, text, "radar")) == CheckResult(
+        "skip", "sink 'radar'", "no reachability check for radar")
+
+
+def test_an_unknown_sink_fails(tmp_path):
+    assert _one(_sinks(tmp_path, _HINDSIGHT, "nope")) == CheckResult(
+        "fail", "sink 'nope'", "no such [[sink]] in spine.toml; defined: main")
+
+
+def test_no_sink_is_a_skip(tmp_path):
+    results = run_checks(_config(tmp_path, ""), db=str(tmp_path / "d.db"))
+    assert results[-1] == CheckResult("skip", "sinks", "no [[sink]] in spine.toml")
+
+
+@needs_git
+def test_a_local_wiki_is_ok(tmp_path):
+    from tests.wiki_helpers import init_repo
+    repo = init_repo(tmp_path / "wiki")
+    text = f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{repo}"\n'
+    assert _one(_sinks(tmp_path, text, "wiki")) == CheckResult("ok", "sink 'wiki'", "local repo")
+
+
+@needs_git
+def test_a_wiki_whose_repo_is_no_work_tree_fails(tmp_path):
+    (tmp_path / "wiki").mkdir()
+    text = f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{tmp_path / "wiki"}"\n'
+    result = _one(_sinks(tmp_path, text, "wiki"))
+    assert result.status == "fail"
+    assert result.subject == "sink 'wiki'"
+
+
+class _ForgeWiki:
+    """A wiki [[sink]] with a forge: the repo has the bare repository o/wiki.git as its origin,
+    FORGES["forgejo"] builds `forge` (a FakeForge), the token is in SPINE_TEST_TOKEN."""
+
+    def __init__(self, tmp_path, monkeypatch, keys=""):
+        from tests.wiki_helpers import FakeForge, git, init_repo
+        self.repo = init_repo(tmp_path / "wiki")
+        origin = tmp_path / "o" / "wiki.git"
+        git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(origin))
+        git(self.repo, "remote", "add", "origin", str(origin))
+        self.forge = FakeForge()
+        self.built = []
+
+        def build(web_url, token):
+            self.built.append((web_url, token))
+            return self.forge
+
+        monkeypatch.setitem(FORGES, "forgejo", build)
+        monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
+        self.text = (f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{self.repo}"\n'
+                     f'forge = "forgejo"\nweb_url = "{WEB_URL}"\n'
+                     f'token_env = "SPINE_TEST_TOKEN"\n{keys}')
+
+
+@needs_git
+def test_a_forge_wiki_that_can_push_is_ok(tmp_path, monkeypatch):
+    wiki = _ForgeWiki(tmp_path, monkeypatch)
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
+        "ok", "sink 'wiki'", "can push to main")
+    assert wiki.forge.calls == [("branch_rights", "main")]
+    assert wiki.built == [(WEB_URL, TOKEN)]                 # built once, by sink_for
+
+
+@needs_git
+def test_a_forge_wiki_on_a_protected_branch_goes_by_pull_requests(tmp_path, monkeypatch):
+    wiki = _ForgeWiki(tmp_path, monkeypatch, 'branch = "dev"\n')
+    wiki.forge.rights = (True, False)
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
+        "ok", "sink 'wiki'", "dev is protected: changes go as pull requests")
+    assert wiki.forge.calls == [("branch_rights", "dev")]
+
+
+@needs_git
+def test_a_forge_error_fails(tmp_path, monkeypatch):
+    wiki = _ForgeWiki(tmp_path, monkeypatch)
+    wiki.forge.fail["branch_rights"] = ForgeError("Forgejo API GET /x: HTTP 500")
+    assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
+        "fail", "sink 'wiki'", "Forgejo API GET /x: HTTP 500")
+
+
+@needs_git
+def test_a_forge_wiki_whose_origin_is_another_repository_fails(tmp_path, monkeypatch):
+    from tests.wiki_helpers import git
+    wiki = _ForgeWiki(tmp_path, monkeypatch)
+    git(wiki.repo, "remote", "set-url", "origin", str(tmp_path / "o" / "other.git"))
+    result = _one(_sinks(tmp_path, wiki.text, "wiki"))
+    assert result.status == "fail"
+    assert "origin is o/other but web_url names o/wiki" in result.detail
+    assert wiki.forge.calls == []
+
+
+@needs_git
+def test_a_forge_wiki_without_origin_fails(tmp_path, monkeypatch):
+    from tests.wiki_helpers import git
+    wiki = _ForgeWiki(tmp_path, monkeypatch)
+    git(wiki.repo, "remote", "remove", "origin")
+    result = _one(_sinks(tmp_path, wiki.text, "wiki"))
+    assert result == CheckResult("fail", "sink 'wiki'",
+                                 f"wiki repo {wiki.repo} has no remote 'origin' (forge needs one)")
+
+
+@needs_git
+def test_a_forge_wiki_whose_repo_is_missing_says_run_wiki_init(tmp_path, monkeypatch):
+    monkeypatch.setitem(FORGES, "forgejo", lambda web_url, token: None)
+    monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
+    repo = tmp_path / "wiki"
+    text = (f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{repo}"\nforge = "forgejo"\n'
+            f'web_url = "{WEB_URL}"\ntoken_env = "SPINE_TEST_TOKEN"\n')
+    assert _one(_sinks(tmp_path, text, "wiki")) == CheckResult(
+        "fail", "sink 'wiki'", f"wiki repo {repo} does not exist (run spine wiki init)")
+
+
+@needs_git
+def test_a_summary_sink_whose_home_wiki_is_no_repo_fails(tmp_path, monkeypatch):
+    fake_bank(monkeypatch)
+    (tmp_path / "wiki").mkdir()
+    text = (f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{tmp_path / "wiki"}"\n'
+            + _HINDSIGHT.replace('"main"', '"team"').replace('"knowledge"', '"team"')
+            + 'content = "summary"\n')
+    result = _one(_sinks(tmp_path, text, "team"))
+    assert result.status == "fail"
+    assert result.detail.startswith("the home wiki 'wiki': ")
+
+
+# -- parts, the whole run, nothing written, no secret ------------------------------------------
+
+def test_without_parts_every_part_is_checked_in_order(tmp_path, monkeypatch):
+    fake_bank(monkeypatch)
+    _llm(monkeypatch, "reachable")
+    cfg = _config(tmp_path, f'[[knowledge]]\npath = "{FIX}"\nformat = "perplexity"\n'
+                            + _HINDSIGHT + _HINDSIGHT.replace('"main"', '"b"')
+                                                    .replace('"knowledge"', '"other"')
+                            + enrich_block(tmp_path))
+    subjects = [r.subject for r in run_checks(cfg, db=str(tmp_path / "d.db"))]
+    assert subjects == ["db", f"source perplexity {FIX}", "[enrich]", "sink 'main'", "sink 'b'"]
+
+
+def test_parts_select_the_checks(tmp_path, monkeypatch):
+    fake_bank(monkeypatch)
+    cfg = _config(tmp_path, _HINDSIGHT + _HINDSIGHT.replace('"main"', '"b"')
+                                                   .replace('"knowledge"', '"other"'))
+    results = run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"db", "sink:b"}))
+    assert [r.subject for r in results] == ["db", "sink 'b'"]
+
+
+@needs_git
+def test_check_never_writes_the_ssot(tmp_path, monkeypatch):
+    fake_bank(monkeypatch)
+    _llm(monkeypatch, "reachable")
+    from tests.wiki_helpers import init_repo
+    repo = init_repo(tmp_path / "wiki")
+    text = (f'[[knowledge]]\npath = "{FIX}"\nformat = "perplexity"\n' + _HINDSIGHT
+            + f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{repo}"\n'
+            + enrich_block(tmp_path))
+    cfg = _config(tmp_path, text)
+    db = tmp_path / "spine.db"
+    _ssot(db, BASE)
+    # Out of WAL mode: a store that opens it for writing would switch it back (and change it).
+    with closing(sqlite3.connect(db)) as con:
+        con.execute("PRAGMA journal_mode=DELETE")
+    before = db.read_bytes()
+    assert _one(run_checks(cfg, db=str(db), parts=frozenset({"db"}))).detail == "1 chat"
+    run_checks(cfg, db=str(db))
+    assert db.read_bytes() == before
+    missing = tmp_path / "nowhere" / "spine.db"
+    run_checks(cfg, db=str(missing))
+    assert not missing.parent.exists()
+
+
+@needs_git
+def test_check_messages_hold_no_secret(tmp_path, monkeypatch):
+    """Every key and token is read (from the environment) and sent where it goes, and each
+    service refuses it: no detail repeats one."""
+    def refuse(req, timeout):
+        assert SECRET in req.get_header("Authorization")
+        raise urllib.error.HTTPError(req.full_url, 401, "Unauthorized", {},
+                                     io.BytesIO(json.dumps({"detail": SECRET}).encode()))
+
+    monkeypatch.setattr(urllib.request, "urlopen", refuse)
+    monkeypatch.setenv("SPINE_TEST_KEY", SECRET)
+    monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
+
+    def transport(method, url, body):
+        return 401, {"message": "token is required"}
+
+    monkeypatch.setitem(FORGES, "forgejo",
+                        lambda web_url, token: ForgejoForge(web_url, token, transport=transport))
+    from tests.wiki_helpers import git, init_repo
+    repo = init_repo(tmp_path / "wiki")
+    git(tmp_path, "init", "-q", "--bare", str(tmp_path / "o" / "wiki.git"))
+    git(repo, "remote", "add", "origin", str(tmp_path / "o" / "wiki.git"))
+    text = (_HINDSIGHT + 'api_key_env = "SPINE_TEST_KEY"\n'
+            + f'[[sink]]\nname = "url"\nprovider = "hindsight"\n'
+              f'base_url = "http://u:{SECRET}@x"\nbank = "b"\n'
+            + f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{repo}"\n'
+              f'forge = "forgejo"\nweb_url = "{WEB_URL}"\ntoken_env = "SPINE_TEST_TOKEN"\n'
+            + enrich_block(tmp_path) + 'api_key_env = "SPINE_TEST_KEY"\n')
+    results = run_checks(_config(tmp_path, text), db=str(tmp_path / "d.db"))
+    by = _by_subject(results)
+    assert [by[s].status for s in ("[enrich]", "sink 'main'", "sink 'url'", "sink 'wiki'")] == [
+        "fail"] * 4
+    for result in results:
+        assert SECRET not in result.detail and TOKEN not in result.detail, result

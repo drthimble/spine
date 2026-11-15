@@ -231,3 +231,49 @@ is, so your own bank keeps `chat`. The trial behind this is in
   copies of an SSOT), each with a summary sink on the same bank, would send their own version
   over the other's on every run. The rule of a bank of its own cannot see that: one instance
   does not see the other's configuration. A colleague's chats have other ids and are left alone.
+
+## Checking the setup: `spine check`
+
+`spine check` tells whether the configuration works and what it reaches, before a run finds
+out. It changes nothing: it opens the database read-only (a missing one is not created), only
+lists the sources, builds the sinks without the enrichment store, sends each service at most
+one GET (each bounded by a timeout), reads a wiki's origin from git's configuration (no fetch,
+no commit, no push), and writes no run record.
+
+```bash
+spine check                      # everything
+spine check --ssot --sources     # the database and the [[knowledge]] entries
+spine check --enrich             # [enrich]
+spine check --sink main --sink team
+```
+
+`--db PATH` and `--config PATH` work as for every command. It prints one line per check,
+`<status>  <subject>: <detail>`, then `all checks passed` or `<n> problem(s)`:
+
+```text
+ok    db: 1520 chats
+ok    source claude-code /Users/ada/.claude/projects: 312 files
+fail  source perplexity knowledge/perplexity: missing
+ok    [enrich]: reachable; model qwen3 listed
+warn  sink 'team': bank team does not exist yet (the first delivery creates it)
+ok    sink 'wiki': main is protected: changes go as pull requests
+1 problem(s)
+```
+
+- **`db`**: the number of chats, `not created yet; the first run creates it`, or why the file
+  cannot be used.
+- **`source <format> <path>`**: the path relative to the current folder, as `spine ingest` reads
+  it: `1 file`, or the files its format's search pattern finds in the folder; `missing`, or why
+  it cannot be read.
+- **`[enrich]`**: the area list, the prompts, the key's source and the LLM endpoint
+  (`GET <base_url>/models`), the first failure ending it; `skip` without `[enrich]`.
+- **`sink '<name>'`**: the sink built as a sync builds it (its key or token read, a wiki's repo
+  there, for a sink that copies from the home wiki also the home wiki's repo), then a Hindsight
+  bank's document listing (`warn` while the bank does not exist yet), a wiki's forge (origin is
+  the repository `web_url` names; `can push to <branch>` or `<branch> is protected: changes go as
+  pull requests`; a wiki without a forge is `local repo`). The radar has no check (`skip`). A
+  forge wiki whose repo is missing says `(run spine wiki init)`.
+
+`warn` (fine, but worth a note) and `skip` (nothing to check) are no problems: rc 0. Any `fail`
+ends it with rc 2. No line holds a key or a token: a message names a secret's source
+(`api_key_env SPINE_KEY is not set`), never its value.

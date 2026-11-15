@@ -2118,3 +2118,58 @@ def test_the_run_s_own_error_wins_over_one_while_recording_it(tmp_path, monkeypa
     with pytest.raises(RuntimeError, match="boom"):
         main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
               "--base-url", "http://x"])
+
+
+# -- spine check -------------------------------------------------------------------------------
+
+def test_check_prints_a_line_per_check_and_ends_with_rc_2_on_a_failure(tmp_path, monkeypatch,
+                                                                      capsys):
+    from tests.cli_helpers import fake_bank
+    fake_bank(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    db = tmp_path / "knowledge" / "spine.db"
+    cfg = toml(tmp_path, '[[knowledge]]\npath = "nope"\nformat = "perplexity"\n' + ONE_SINK)
+    assert main(["check", "--config", str(cfg), "--db", str(db)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "ok    db: not created yet; the first run creates it",
+        "fail  source perplexity nope: missing",
+        "skip  [enrich]: no [enrich] (non-LLM mode)",
+        "warn  sink 'main': bank knowledge does not exist yet (the first delivery creates it)",
+        "1 problem(s)"]
+    assert not db.parent.exists()
+
+
+def test_check_passes_with_warnings_and_skips(tmp_path, monkeypatch, capsys):
+    from tests.cli_helpers import fake_bank
+    fake_bank(monkeypatch)
+    db = tmp_path / "spine.db"
+    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)]) == 0
+    capsys.readouterr()
+    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
+                         + ONE_SINK)
+    assert main(["check", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == "ok    db: 1 chat"
+    assert out[-1] == "all checks passed"
+    assert len(runs(db)) == 1                       # the ingest; check writes no run record
+
+
+def test_check_flags_select_the_parts(tmp_path, monkeypatch, capsys):
+    from tests.cli_helpers import fake_bank
+    fake_bank(monkeypatch)
+    cfg = toml(tmp_path, f'[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n' + ONE_SINK
+                         + ONE_SINK.replace('"main"', '"b"').replace('"knowledge"', '"other"')
+                         + ONE_SINK.replace('"main"', '"c"').replace('"knowledge"', '"third"'))
+    db = str(tmp_path / "d.db")
+    assert main(["check", "--config", str(cfg), "--db", db, "--ssot", "--sources"]) == 0
+    assert [line.split(":")[0] for line in capsys.readouterr().out.splitlines()] == [
+        "ok    db", f"ok    source perplexity {BASE}", "all checks passed"]
+    assert main(["check", "--config", str(cfg), "--db", db, "--sink", "c", "--sink", "b"]) == 0
+    assert [line.split(":")[0] for line in capsys.readouterr().out.splitlines()] == [
+        "warn  sink 'b'", "warn  sink 'c'", "all checks passed"]
+    assert main(["check", "--config", str(cfg), "--db", db, "--enrich"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "skip  [enrich]: no [enrich] (non-LLM mode)", "all checks passed"]
+    assert main(["check", "--config", str(cfg), "--db", db, "--sink", "nope"]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "fail  sink 'nope': no such [[sink]] in spine.toml; defined: main, b, c", "1 problem(s)"]
