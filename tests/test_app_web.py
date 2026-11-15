@@ -395,12 +395,14 @@ def test_the_targets_say_what_each_sink_does(client, inst, secret):
     team_wiki = _target(page, "team-wiki")
     assert chip("Pull-Request") in team_wiki and "direkt nach" not in team_wiki
     assert chip("Bereiche: ai, homelab + ohne Bereich") in team_wiki
-    assert "mit Autor" not in team_wiki
+    # An auto sink with a filter takes the chats of its areas: its "Bereiche" chip says so.
+    assert "mit Autor" not in team_wiki and "alle Chats" not in team_wiki
     local = _target(page, "local")                   # no forge: it publishes nowhere
     assert "direkt nach" not in local and "Pull-Request" not in local
     assert chip("ganze Chats") in _target(page, "own") and chip("alle Chats") in _target(page, "own")
     team = _target(page, "team")
     assert chip("Zusammenfassungen") in team and chip("Bereiche: ai") in team
+    assert "alle Chats" not in team
     radar = _target(page, "r")
     assert chip("alle Chats") in radar and "ganze Chats" not in radar
 

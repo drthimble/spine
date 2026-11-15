@@ -1505,14 +1505,15 @@ def test_the_rows_say_what_the_sinks_do(client, complete):
     wiki = _row_head(card, HOME)
     assert _chip("Pull-Request") in wiki and "direkt nach" not in wiki
     assert _chip("Bereiche: ai, homelab + ohne Bereich") in wiki and _chip("mit Autor") in wiki
+    assert "alle Chats" not in wiki             # auto with a filter: the areas say what goes in
     team = _row_head(card, "teamwiki")
     # No forge: it publishes nowhere. No SSOT yet: nothing open.
     assert "Pull-Request" not in team and "direkt nach" not in team
     assert '<a class="chip" href="/approvals">nur freigegebene · 0 offen</a>' in team
-    assert _chip("Bereiche: ai") in team and "mit Autor" not in team
+    assert _chip("Bereiche: ai") in team and "mit Autor" not in team    # manual and filtered
     own = _row_head(_card(page, "hindsight"), "own")
     assert _chip("Zusammenfassungen") in own and _chip("Bereiche: homelab") in own
-    assert _chip("mit Autor") in own and "ohne Bereich" not in own
+    assert _chip("mit Autor") in own and "ohne Bereich" not in own and "alle Chats" not in own
     assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · Pull-Request · 1 weitere"
 
 
