@@ -11,7 +11,7 @@ import shutil
 from pathlib import Path
 
 from spine.wiki.remote import (_local, _message, _repository_of, auth_env, auth_refused,
-                               check_origin)
+                               check_origin, token_hint)
 from spine.wiki.repo import WikiRepoError, _run, check_repo
 
 # How many of the repository's branches missing_branch_message names before "…".
@@ -120,9 +120,7 @@ def _clone_failure(message: str, full_name: str, token_source: str) -> str:
                   f"cannot see it")
     else:
         return f"git clone failed: {message}"
-    hint = (f"check the token in {token_source}" if token_source
-            else "no token configured: set token_env or token_file")
-    return f"{reason} ({hint}); git: {message.splitlines()[-1]}"
+    return f"{reason} ({token_hint(token_source)}); git: {message.splitlines()[-1]}"
 
 
 def _step(clone: Path, *args: str) -> str:

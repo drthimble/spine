@@ -674,7 +674,11 @@ It needs no `[enrich]` and no `maintain_pages`, and is recorded in the run log a
 
 A command that writes into a wiki with a forge whose `repo` does not exist says what to do:
 `sink 'wiki': wiki repo /home/you/wiki does not exist (run spine wiki init)`; so does
-`spine check`, also on the line of a sink that copies from such a home wiki. A `repo` that is a
+`spine check`, also on the line of a sink that copies from such a home wiki. On the wiki's own
+line `spine check` asks the forge already whether the clone and the first push would work:
+whether it shows the repository to the token, whether the token may push to it, and whether
+the repository is empty or has `branch` (see
+[Checking the setup](sinks.md#checking-the-setup-spine-check)). A `repo` that is a
 link to nothing is not missing: `spine wiki init` refuses it, and the other commands say
 `(git init or clone it first)`.
 

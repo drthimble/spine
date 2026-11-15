@@ -8,7 +8,8 @@ import urllib.response
 
 import pytest
 
-from spine.wiki.forge import FORGES, ForgeError, ForgejoForge, parse_web_url, read_token
+from spine.wiki.forge import (FORGES, ForgeError, ForgejoForge, RepositoryNotFound, parse_web_url,
+                              read_token)
 
 WEB = "https://git.example/Karl/wiki"
 API = "https://git.example/api/v1/repos/Karl/wiki"
@@ -94,15 +95,86 @@ def test_branch_rights_reads_protected_and_user_can_push():
             forge.branch_rights("main")
 
 
+_REPO = {"empty": False, "permissions": {"admin": False, "push": True, "pull": True}}
+
+
 def test_branch_rights_of_a_missing_branch():
-    forge, transport = _forge((404, {"message": "branch does not exist [name: dev]"}), (404, None))
+    """The forge answers 404 for a branch that does not exist, and also for one in a repository
+    the token cannot see: only once the repository is there is it a missing branch."""
+    forge, transport = _forge((404, {"message": "branch does not exist [name: dev]"}),
+                              (200, _REPO), (404, None), (200, {**_REPO, "empty": True}))
     assert forge.branch_rights("dev") == (False, True)
     assert forge.branch_rights("dev") == (False, True)
-    assert transport.calls[0] == ("GET", f"{API}/branches/dev", None)
+    assert transport.calls == [("GET", f"{API}/branches/dev", None), ("GET", API, None)] * 2
     # Any other error status is an error, not a missing branch.
-    forge, _ = _forge((403, {"message": "forbidden"}))
+    forge, transport = _forge((403, {"message": "forbidden"}))
     with pytest.raises(ForgeError, match="HTTP 403"):
         forge.branch_rights("main")
+    assert len(transport.calls) == 1
+
+
+def test_branch_rights_in_a_repository_the_token_cannot_see():
+    forge, transport = _forge((404, {"message": "Not Found"}), (404, {"message": "Not Found"}))
+    with pytest.raises(RepositoryNotFound, match=re.escape(
+            "the forge shows no repository Karl/wiki to this token (HTTP 404: ")):
+        forge.branch_rights("main")
+    assert transport.calls == [("GET", f"{API}/branches/main", None), ("GET", API, None)]
+
+
+def test_repository_reads_empty_and_the_push_permission():
+    forge, transport = _forge(
+        (200, _REPO), (200, {**_REPO, "empty": True,
+                             "permissions": {"admin": False, "push": False, "pull": True}}))
+    assert forge.repository() == (False, True)
+    assert forge.repository() == (True, False)
+    assert transport.calls == [("GET", API, None)] * 2
+    # An answer without the two booleans fails loud instead of guessing.
+    for answer in ({"empty": "no", "permissions": {"push": True}}, {"empty": False},
+                   {"empty": False, "permissions": {"push": 1}},
+                   {"empty": False, "permissions": None}, [], None):
+        forge, _ = _forge((200, answer))
+        with pytest.raises(ForgeError, match=r"^Forgejo API GET /api/v1/repos/Karl/wiki: "
+                                             r".*'empty'.*'permissions.push'"):
+            forge.repository()
+
+
+def test_a_repository_the_forge_does_not_show():
+    """Forgejo answers 404 for a repository that does not exist and for one the token may not
+    see: the message says both, and how to give a token when there is none."""
+    forge, _ = _forge((404, {"message": f"Not Found {TOKEN}"}))
+    with pytest.raises(RepositoryNotFound) as exc_info:
+        forge.repository()
+    assert str(exc_info.value) == ("the forge shows no repository Karl/wiki to this token "
+                                   "(HTTP 404: it does not exist, or the token has no access)")
+    assert isinstance(exc_info.value, ForgeError)
+    forge, _ = _forge((404, None), token=None)
+    with pytest.raises(RepositoryNotFound) as exc_info:
+        forge.repository()
+    assert str(exc_info.value) == ("the forge shows no repository Karl/wiki without a token "
+                                   "(HTTP 404: it does not exist, or it is not public; set "
+                                   "token_env or token_file)")
+    # Any other error status is the forge's error, as for every call.
+    forge, _ = _forge((401, {"message": "token is required"}))
+    with pytest.raises(ForgeError) as exc_info:
+        forge.repository()
+    assert not isinstance(exc_info.value, RepositoryNotFound)
+    assert str(exc_info.value) == ('Forgejo API GET /api/v1/repos/Karl/wiki: HTTP 401: '
+                                   '{"message": "token is required"}')
+
+
+def test_branches_lists_the_names():
+    forge, transport = _forge((200, [{"name": "main"}, {"name": "spine/wiki"}]), (200, []))
+    assert forge.branches() == ["main", "spine/wiki"]
+    assert forge.branches() == []
+    assert transport.calls == [("GET", f"{API}/branches?limit=50", None)] * 2
+    for answer in ({"message": "?"}, [{"name": "main"}, {"commit": {}}], [{"name": 7}], None):
+        forge, _ = _forge((200, answer))
+        with pytest.raises(ForgeError, match=r"^Forgejo API GET /api/v1/repos/Karl/wiki/"
+                                             r"branches\?limit=50: .*list of branches"):
+            forge.branches()
+    forge, _ = _forge((500, None))
+    with pytest.raises(ForgeError, match=r"branches\?limit=50: HTTP 500$"):
+        forge.branches()
 
 
 # A branch's side of a pull request in the wiki's repository, and in a fork of it.
@@ -328,6 +400,7 @@ def test_default_transport_refuses_redirects(monkeypatch):
 def test_default_transport_maps_http_errors_and_network_failures(monkeypatch):
     _stub_https(monkeypatch,
                 (404, "", {}),                                  # empty body: a missing branch
+                (200, _REPO, {}),                               # ... in a repository it shows
                 (500, {"message": "internal"}, {}),             # JSON error body
                 (503, "Service Unavailable\n", {}))             # text error body
     forge = ForgejoForge(WEB, TOKEN)

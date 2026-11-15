@@ -301,7 +301,10 @@ token (a Forgejo access token that may write to the repository), and save. The f
 instance's folder) and `token_file = "secrets/wiki-<name>-token"`. **Arbeitskopie anlegen** runs
 `spine wiki init --sink <name>` as a job (its output in the page, like **Prüfen**), which clones
 the repository into `repo`; the card says whether the working copy is there yet, and offers the
-button only while it is not. An empty language means `[enrich] language`. The shipped page
+button only while it is not. **Prüfen** asks the forge before that already: whether it shows
+the repository to the token, whether the token may push to it, and whether the repository is
+empty or has the branch; it still fails until the working copy is there (`spine check`, see
+[sinks.md](sinks.md#checking-the-setup-spine-check)). An empty language means `[enrich] language`. The shipped page
 template has German headings, so a wiki whose pages are in another language needs a
 `page_template` of its own: the card says so until its `[[sink]]` names one (by hand); the
 language `German` or `Deutsch`, in any case, needs none. Other

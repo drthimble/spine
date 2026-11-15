@@ -282,9 +282,26 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
   `mode = "pr_only"` `changes go as pull requests (mode pr_only)` without asking; a token that
   may not push to a branch that is not protected fails, `the token cannot push to <branch>`;
   without a token git pushes with your own credentials, which the forge's API cannot see:
-  `no token: pushes go with your own git credentials (not checked)`). A wiki without a forge is
-  `local repo`. The radar has no check (`skip`). A forge wiki whose repo is missing says
-  `(run spine wiki init)`.
+  `no token: pushes go with your own git credentials (not checked)`. Forgejo answers 404 for a
+  branch that does not exist yet and for any branch of a repository the token cannot see, so
+  the repository is asked then: one the forge does not show fails, `the forge shows no
+  repository you/wiki to this token (HTTP 404: it does not exist, or the token has no
+  access)`). A wiki without a forge is `local repo`. The radar has no check (`skip`).
+- **A forge wiki whose repo is not there yet** (before `spine wiki init`) fails, since a run
+  fails without it, `wiki repo <repo> does not exist (run spine wiki init); …`, but asks the
+  forge already (one or two GETs): the repository, then its branches unless it is empty. All
+  is well:
+  `…; the forge is ready: you/wiki has branch 'main', the token can push` (`you/wiki empty`
+  for an empty repository; in `mode = "pr_only"` and without a token the right to push is not
+  asked, as above). Else the first problem: the forge shows no repository to the token (as
+  above, with `(check the token in token_env SPINE_WIKI_TOKEN)`; without a token
+  `… without a token (HTTP 404: it does not exist, or it is not public; set token_env or token_file)`),
+  `the token cannot push to you/wiki: it needs write access to this repository (check the token in …)`,
+  a repository with commits but without `branch` (its branches named, as `spine wiki init`
+  names them), a refused token (the forge's error with the same hint), or a token that cannot
+  be read. Whether the token may push is its user's permission on the repository, as the
+  forge reports it; the API does not show a token's scopes, so a token whose scope is
+  read-only can still look like one that can push.
 
 `warn` (fine, but worth a note) and `skip` (nothing to check) are no problems: rc 0. Any `fail`
 ends it with rc 2. No line holds a key or a token: a message names a secret's source

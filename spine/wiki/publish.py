@@ -10,7 +10,7 @@ from pathlib import Path
 from spine.wiki.forge import DEFAULT_BRANCH, MODES, Forge, ForgeError
 from spine.wiki.remote import (auth_refused, behind, check_branch, check_origin, commit_pending,
                                differs, fetch, has_origin, head_commit, merge_remote, push,
-                               remote_commit)
+                               remote_commit, token_hint)
 from spine.wiki.repo import WikiRepoError, check_repo
 
 # The message of the commit of what an aborted run left.
@@ -187,6 +187,4 @@ class Publisher:
         refused it (remote.auth_refused)."""
         if not auth_refused(message):
             return message
-        if self._token_source:
-            return f"{message} (check the token in {self._token_source})"
-        return f"{message} (no token configured: set token_env or token_file)"
+        return f"{message} ({token_hint(self._token_source)})"

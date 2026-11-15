@@ -30,7 +30,7 @@ from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent, Precond
 from spine.sink.wiki import DEFAULT_MAINTAIN_PAGES
 from spine.template import TemplateFileError
 from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, load_chat_template
-from spine.wiki.forge import FORGES, read_token
+from spine.wiki.forge import FORGES, Forge, read_token
 from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE, load_page_template, page_template_findings
 from spine.wiki.repo import WikiRepoError, check_repo
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
@@ -268,8 +268,8 @@ def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None
     git work tree (never a folder inside another repo, where its commit would land;
     check_wiki_repo: a missing repo of a wiki with a forge is `wiki repo <repo> does not exist
     (run spine wiki init)`);
-    with a forge, its token is read (token_env or token_file: a missing, empty or unreadable
-    source names itself, never the token) and the forge built (FORGES[forge](web_url, token)).
+    with a forge, its token is read and the forge built (wiki_forge: a missing, empty or
+    unreadable source names itself, never the token).
     Returns (the Publisher's keywords, None): {} without a forge, else the forge, the token and
     its source (`forge`, `token`, `token_source`); or (None, the error message, not yet
     printed).
@@ -283,11 +283,20 @@ def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None
     if c.forge is None:
         return {}, None
     try:
-        token = read_token(c.token_env, c.token_file)
-        forge = FORGES[c.forge](c.web_url, token)
+        forge, token = wiki_forge(c)
     except ValueError as exc:
         return None, f"sink {c.name!r}: {exc}"
     return {"forge": forge, "token": token, "token_source": token_source(c)}, None
+
+
+def wiki_forge(sink: SinkConfig) -> tuple[Forge, str | None]:
+    """(the forge, its token) of the wiki [[sink]] `sink`, which has a forge: the token read
+    from token_env or token_file (None without either) and the forge built
+    (FORGES[forge](web_url, token)); nothing on the network. A source that is missing, empty or
+    unreadable, or a token or web_url the forge refuses, is a ValueError that names the source,
+    never the token."""
+    token = read_token(sink.token_env, sink.token_file)
+    return FORGES[sink.forge](sink.web_url, token), token
 
 
 def token_source(sink: SinkConfig) -> str:

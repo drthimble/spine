@@ -89,7 +89,8 @@ def page_reply(topic: str, *refs: str, overview: str = "") -> str:
 
 
 class FakeForge:
-    """The forge's API for the repository o/wiki: the same rights on every branch, and pull
+    """The forge's API for the repository o/wiki: the same rights on every branch, the
+    repository's (empty, can_push) in `repo` and its branches in `branch_names`, and pull
     requests kept in `open` ((head, base) -> web URL): find_pull gives the open one, open_pull
     opens the next. `calls` notes each API call, `opened` each opened pull request with its
     title and body. `fail` maps a method's name to the ForgeError it raises."""
@@ -98,6 +99,8 @@ class FakeForge:
 
     def __init__(self, rights=(False, True)):
         self.rights = rights
+        self.repo = (False, True)
+        self.branch_names = ["main"]
         self.fail: dict[str, ForgeError] = {}
         self.open: dict[tuple[str, str], str] = {}
         self.opened: list[tuple[str, str, str, str]] = []
@@ -112,6 +115,14 @@ class FakeForge:
     def branch_rights(self, branch):
         self._call("branch_rights", branch)
         return self.rights
+
+    def repository(self):
+        self._call("repository")
+        return self.repo
+
+    def branches(self):
+        self._call("branches")
+        return list(self.branch_names)
 
     def find_pull(self, head, base):
         self._call("find_pull", head, base)

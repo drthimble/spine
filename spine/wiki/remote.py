@@ -318,6 +318,15 @@ def auth_refused(message: str) -> bool:
     return _AUTH_FAILURE.search(message) is not None
 
 
+def token_hint(token_source: str) -> str:
+    """The hint at the forge token that a message about a refused or blind token ends with:
+    `check the token in <token_source>` ("token_env NAME" or "token_file PATH"), or, for ""
+    (no token), `no token configured: set token_env or token_file`. Never the token."""
+    if token_source:
+        return f"check the token in {token_source}"
+    return "no token configured: set token_env or token_file"
+
+
 def _commit_of(repo: Path, rev: str) -> str | None:
     """The commit `rev` names in `repo`, or None when it names none. Raises WikiRepoError when
     git fails otherwise (no repo)."""

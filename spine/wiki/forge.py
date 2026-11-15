@@ -35,7 +35,12 @@ _WEB_URL = re.compile(rf"(https?)://({_HOST})/({_NAME})/({_NAME})")
 class ForgeError(Exception):
     """A forge API call failed. The message names the method, the path and the HTTP status (or
     the network failure), plus the start of the answer on one line; never a header or the
-    token."""
+    token. (RepositoryNotFound says what its HTTP 404 means instead.)"""
+
+
+class RepositoryNotFound(ForgeError):
+    """The forge shows no repository at web_url: it does not exist, or the token (or, without
+    one, an anonymous user) may not see it. The forge cannot tell which, nor can its HTTP 404."""
 
 
 class Forge(Protocol):
@@ -53,9 +58,20 @@ class Forge(Protocol):
         """The web page with the commits that changed `path` on `branch`."""
         ...
 
+    def repository(self) -> tuple[bool, bool]:
+        """(empty, user_can_push) of the repository for the token's user: whether it has no
+        commit yet, and whether the user may push to it. Best effort: the user's permission on
+        the repository, not the token's scopes, which the API does not show. A repository the
+        forge does not show is a RepositoryNotFound."""
+        ...
+
+    def branches(self) -> list[str]:
+        """The names of the repository's branches (one page of the forge's listing)."""
+        ...
+
     def branch_rights(self, branch: str) -> tuple[bool, bool]:
-        """(protected, user_can_push) of `branch` for the token's user; a missing branch is
-        (False, True)."""
+        """(protected, user_can_push) of `branch` for the token's user; a missing branch in a
+        repository the forge shows (repository) is (False, True)."""
         ...
 
     def find_pull(self, head: str, base: str) -> str | None:
@@ -145,11 +161,51 @@ class ForgejoForge:
 
     # -- API -----------------------------------------------------------------------------------
 
+    def repository(self) -> tuple[bool, bool]:
+        """From `empty` and `permissions.push` of GET /repos/<owner>/<repo>; an answer without
+        these booleans is a ForgeError. Forgejo answers 404 for a repository that does not
+        exist and for one the token may not see alike: a RepositoryNotFound that says both (and,
+        without a token, how to give one)."""
+        url = self._api
+        status, data = self._transport("GET", url, None)
+        if status == 404:
+            if self._token:
+                raise RepositoryNotFound(
+                    f"the forge shows no repository {self.full_name} to this token (HTTP 404: "
+                    f"it does not exist, or the token has no access)")
+            raise RepositoryNotFound(
+                f"the forge shows no repository {self.full_name} without a token (HTTP 404: it "
+                f"does not exist, or it is not public; set token_env or token_file)")
+        self._check("GET", url, status, data)
+        fields = data if isinstance(data, dict) else {}
+        permissions = fields.get("permissions")
+        push = permissions.get("push") if isinstance(permissions, dict) else None
+        found = (fields.get("empty"), push)
+        if not all(isinstance(value, bool) for value in found):
+            raise ForgeError(f"{_where('GET', url)}: the answer has no booleans 'empty' and "
+                             f"'permissions.push'")
+        return found
+
+    def branches(self) -> list[str]:
+        """Reads one page: at most 50 branches (Forgejo's default maximum per page), in the
+        forge's order. With more, the others go unseen."""
+        url = f"{self._api}/branches?limit=50"
+        status, data = self._transport("GET", url, None)
+        self._check("GET", url, status, data)
+        names = ([branch.get("name") if isinstance(branch, dict) else None for branch in data]
+                 if isinstance(data, list) else None)
+        if names is None or not all(isinstance(name, str) for name in names):
+            raise ForgeError(f"{_where('GET', url)}: the answer is not a list of branches")
+        return names
+
     def branch_rights(self, branch: str) -> tuple[bool, bool]:
         # "/" stays as is: Forgejo takes a branch name with slashes in this path.
         url = f"{self._api}/branches/{urllib.parse.quote(branch)}"
         status, data = self._transport("GET", url, None)
         if status == 404:
+            # Forgejo answers 404 as well when the token may not see the repository: only in a
+            # repository it shows (else RepositoryNotFound) is the branch missing.
+            self.repository()
             return False, True    # no such branch (yet): nothing protects it
         self._check("GET", url, status, data)
         fields = data if isinstance(data, dict) else {}
