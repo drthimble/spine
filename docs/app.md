@@ -25,11 +25,13 @@ extra: pip install 'spine[app]'` (rc 2).
 spine-app                                   # the instance in your user folder
 spine-app --config ~/knowledge/spine.toml   # the instance of an existing spine.toml
 spine-app --no-browser                      # serve, but do not open the browser
+spine-app --quit                            # stop the running app of the instance
 ```
 
 An **instance** is one folder: its `spine.toml`, the `spine.db` it names, and what the app keeps
-next to them: `secrets/` (the app's secret, readable by you only), `logs/` and, while the app
-runs, `app.json` (its port and process id).
+next to them: `secrets/` (the app's secret, readable by you only), `logs/`, `app.lock` (the lock
+of one app per instance; never delete it) and, while the app runs, `app.json` (its port and
+process id).
 
 - **Without `--config`** the app uses a folder of your user and creates it on the first start,
   with a minimal `spine.toml` (`db = "spine.db"`) and no sources yet:
@@ -73,8 +75,9 @@ says when `spine.toml` has no source yet.
 
 ## Quitting, and starting again
 
-The app runs until you quit it with **Beenden** in the sidebar (or Ctrl-C in the terminal it was
-started from). Closing the tab quits nothing: start `spine-app` again to get the page back.
+The app runs until you quit it with **Beenden** in the sidebar, with `spine-app --quit`, by
+logging out (the session's SIGTERM), or with Ctrl-C in the terminal it was started from.
+Closing the tab quits nothing: start `spine-app` again to get the page back.
 
 A second start of the same instance starts no second server. It finds the running app through
 `app.json`, opens the browser on it and ends (`spine-app is already running:
@@ -83,6 +86,32 @@ secret: it asks `/health` with a fresh random challenge, and the answer must car
 that challenge with the secret. An `app.json` left behind by a crash, or one pointing at a port
 where something else answers (even another user's program on that port), is ignored and the
 app starts as usual; the start URL with its key never goes there.
+
+Two starts at once (a double-click on the shortcut) make one server as well. Each start takes
+the instance's lock `app.lock` before it chooses a port and holds it until its server has
+stopped; a start that finds the lock held waits up to 20 s for the other one to come up (then it
+hands over to it) or to go down (then it starts itself). One that is still waiting after that
+stops with `another start of this instance holds <home>/app.lock and does not answer within
+20 s` (rc 2). The end of the process releases the lock, also after a crash, so a crashed app
+never blocks the next start. Never delete `app.lock`: deleting it while an app holds it would
+let the next start lock a new file beside it and start a second server.
+
+`spine-app --quit` stops the running app of the instance (with `--config PATH`, of that
+instance) and waits until it has stopped; the installer uses it before an update or uninstall,
+since Windows keeps the files of a running program locked. It ends with:
+
+- `spine-app is not running` (rc 0): no app of the instance runs. `--quit` creates nothing, not
+  even the instance folder.
+- `spine-app stopped` (rc 0): the app has stopped. On macOS and Linux it ends as with
+  **Beenden**: it removes its `app.json` and logs `stopped`.
+- `the app of <home> did not stop within 10 s` (rc 2), or a message about the instance (a
+  `--config` that is no file, a secret it cannot read; rc 2).
+
+It stops only the instance's own app: it sends the signal (SIGTERM; on Windows the process is
+terminated at once, and its `app.json` stays behind) only to the process of `app.json` after
+the app on that port has proved, as for a second start, that it holds the instance's secret. A
+process named by an `app.json` left behind by a crash is never touched. `--quit` and
+`--no-browser` together are an error (rc 2).
 
 ## Protection
 

@@ -588,6 +588,127 @@ def test_main_serves_on_another_port_when_taken_and_opens_the_browser(tmp_path, 
     assert f"spine-app: http://127.0.0.1:{port}\n" in out
 
 
+# --- spine-app --quit -------------------------------------------------------------------------
+
+@pytest.mark.parametrize("with_config", [False, True], ids=["default folder", "--config"])
+def test_quit_without_an_instance_creates_nothing(tmp_path, monkeypatch, capsys, with_config):
+    home = tmp_path / "user" / "spine"
+    monkeypatch.setattr("spine_app.instance.default_home", lambda: home)
+    monkeypatch.setattr(launcher, "find_running", lambda *a, **k: pytest.fail("asked /health"))
+    argv = ["--quit"]
+    if with_config:
+        config = _config(tmp_path)
+        argv += ["--config", str(config)]
+    assert launcher.main(argv) == 0
+    assert capsys.readouterr() == ("spine-app is not running\n", "")
+    assert not home.exists() and not (tmp_path / "user").exists()
+    if with_config:
+        assert sorted(p.name for p in config.parent.iterdir()) == ["spine.toml"]
+
+
+def test_quit_when_the_app_has_ended(tmp_path, monkeypatch, capsys):
+    # A former app left its secret, its app.lock and an app.json behind: the free lock says
+    # that no app of the instance runs, and nothing is asked or signalled.
+    config = _config(tmp_path)
+    inst = open_instance(str(config))
+    load_or_create_secret(inst)
+    try_lock(inst).release()
+    _write_app_json(inst, _free_port())
+    monkeypatch.setattr(launcher, "find_running", lambda *a, **k: pytest.fail("asked /health"))
+    monkeypatch.setattr(os, "kill", lambda *a: pytest.fail("sent a signal"))
+    assert launcher.main(["--quit", "--config", str(config)]) == 0
+    assert capsys.readouterr() == ("spine-app is not running\n", "")
+
+
+def test_quit_never_signals_a_foreign_pid(tmp_path, monkeypatch, capsys):
+    # A start holds the lock but does not answer; app.json names a foreign process and a port
+    # where nothing listens. Without the proof of find_running no signal goes out.
+    config = _config(tmp_path)
+    inst = open_instance(str(config))
+    secret = load_or_create_secret(inst)
+    foreign = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        _write_app_json(inst, _free_port(), pid=foreign.pid)
+        monkeypatch.setattr(launcher, "QUIT_TIMEOUT", 0.5)
+        with try_lock(inst) as held:
+            assert held is not None
+            started = time.monotonic()
+            assert launcher.main(["--quit", "--config", str(config)]) == 2
+            assert time.monotonic() - started < 5
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert captured.err == (f"spine-app: the app of {inst.home} did not stop "
+                                f"within 0.5 s\n")
+        assert secret not in captured.err
+        time.sleep(0.2)
+        assert foreign.poll() is None
+    finally:
+        foreign.kill()
+        foreign.wait(timeout=10)
+
+
+def test_stop_running_never_signals_a_pid_of_another_port(tmp_path, monkeypatch):
+    # The app that answers proves the secret, but app.json now names another port (a later
+    # start rewrote it): its pid is not the one that answered.
+    inst = open_instance(None, home=tmp_path / "inst")
+    monkeypatch.setattr(launcher, "find_running", lambda *a, **k: 4711)
+    monkeypatch.setattr(os, "kill", lambda *a: pytest.fail("sent a signal"))
+    _write_app_json(inst, 4712, pid=os.getpid() + 1)
+    with try_lock(inst) as held:
+        assert held is not None
+        assert launcher.stop_running(inst, "s3cret", timeout=0.2, interval=0.01) == "timeout"
+
+
+@pytest.mark.parametrize("pid", [0, -1, True, "123", None], ids=repr)
+def test_stop_running_never_signals_an_odd_pid(tmp_path, monkeypatch, pid):
+    # os.kill(0) signals the process group, os.kill(-1) every process the user may signal.
+    inst = open_instance(None, home=tmp_path / "inst")
+    port = 4711
+    monkeypatch.setattr(launcher, "find_running", lambda *a, **k: port)
+    monkeypatch.setattr(os, "kill", lambda *a: pytest.fail("sent a signal"))
+    _write_app_json(inst, port, pid=pid)
+    with try_lock(inst) as held:
+        assert held is not None
+        assert launcher.stop_running(inst, "s3cret", timeout=0.2, interval=0.01) == "timeout"
+
+
+def test_quit_and_no_browser_exclude_each_other(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(launcher, "serve", _must_not_serve)
+    with pytest.raises(SystemExit) as exited:
+        launcher.main(["--quit", "--no-browser", "--config", str(_config(tmp_path))])
+    assert exited.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
+
+
+def test_quit_stops_a_running_app(tmp_path, capsys):
+    _needs_the_extra()
+    config = _config(tmp_path, MINIMAL_CONFIG + f"[app]\nport = {_free_port()}\n")
+    inst = open_instance(str(config))
+    app = subprocess.Popen([sys.executable, "-m", "spine_app", "--config", str(config),
+                            "--no-browser"], cwd=ROOT, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, text=True)
+    try:
+        port = _wait_for_port(inst, timeout=15)
+        secret = load_or_create_secret(inst)        # the one the app created
+        assert launcher.main(["--quit", "--config", str(config)]) == 0
+        captured = capsys.readouterr()
+        assert captured == ("spine-app stopped\n", "")
+        out, err = app.communicate(timeout=5)
+        assert app.returncode == 0, err
+        assert f"spine-app: http://{HOST}:{port}\n" in out
+        assert not inst.app_json.exists()
+        log = (inst.logs_dir / "app.log").read_text(encoding="utf-8")
+        assert "INFO spine_app.launcher: stopped" in log
+        assert "Traceback" not in log + err
+        assert secret not in captured.out + captured.err + out + err + log
+    finally:
+        if app.poll() is None:
+            app.kill()
+        app.wait(timeout=10)
+        app.stdout.close()
+        app.stderr.close()
+
+
 # --- the server -------------------------------------------------------------------------------
 
 def test_serve_answers_and_quits(tmp_path, caplog):
