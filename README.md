@@ -89,8 +89,8 @@ Three extension seams: **normalizers** (a per-source `Normalizer`), **sinks** (a
   verified for Hindsight — see [`spike/RESULTS.md`](spike/RESULTS.md)).
 - **stdlib-only runtime.** No third-party runtime dependencies (`sqlite3`, `hashlib`, `json`,
   `urllib`, …). `pytest` is the only dev dependency of the core; the tests of the local app
-  also need its extra (Flask and waitress): `uv run --extra app --with pytest python -m pytest
-  -q` runs the whole suite, while `python -m pytest -q` without the extra skips them.
+  also need its extra (Flask, waitress and tomlkit): `uv run --extra app --with pytest python -m
+  pytest -q` runs the whole suite, while `python -m pytest -q` without the extra skips them.
 
 ## Quickstart
 
@@ -154,7 +154,7 @@ everything else still goes through the CLI. See [`docs/app.md`](docs/app.md).
 - [`docs/wiki.md`](docs/wiki.md) — the wiki sink (`provider = "wiki"`), your own wiki and any other: the repo and its chat files, `topics.toml` and the topic model, `review.md`, the thresholds, the topic pages (how they are written, corrected and split), `spine wiki regen` / `relabel`, deleting, a forge (`spine wiki init`, pull, push and its retry, pull requests, edit links), `approval` and `maintain_pages`, several wikis (the home wiki, the copies in the others, what a colleague sets), reading it through the knowledge-proxy, the vocabulary for the enrichment, the templates and prompts.
 - [`docs/sinks.md`](docs/sinks.md) — area routing into separate banks (`[[sink]]` tables with a `tags` filter), sharing chats with a team bank (`approval = "manual"`, `spine approvals` / `approve` / `reject`), sending a bank the home wiki's summaries instead of the transcripts (`content = "summary"`), and checking the setup read-only (`spine check`).
 - [`docs/deleting.md`](docs/deleting.md) — `spine delete`: removing one whole chat from the SSOT and every sink, and what it does not reach.
-- [`docs/app.md`](docs/app.md) — the local app `spine-app`: installing it with the extra, the instance folder, the overview, the settings (the forms for `spine.toml`, uploads, secrets, "Prüfen"), "Jetzt aktualisieren" (portions, Anhalten, Abbrechen, its logs), quitting and a second start, its protection on `127.0.0.1`, its log.
+- [`docs/app.md`](docs/app.md) — the local app `spine-app`: installing it with the extra or from the zip (`install.sh`, `install.cmd`; update, uninstall) and building that zip, the instance folder, the overview, the settings (the forms for `spine.toml`, uploads, secrets, "Prüfen"), "Jetzt aktualisieren" (portions, Anhalten, Abbrechen, its logs), quitting (Beenden, `spine-app --quit`) and a second start (the lock `app.lock`), its protection on `127.0.0.1`, its log.
 - [`docs/architecture.md`](docs/architecture.md) — the lineage model, the two pipelines, how components communicate, invariants & gotchas.
 - [`docs/extending.md`](docs/extending.md) — how to add a new **normalizer**, **sink**, **LLM provider** or **forge**.
 - [`docs/superpowers/specs/`](docs/superpowers/specs/) — design specs (German), V1 and V2.

@@ -6,7 +6,8 @@ instance up to date, and its settings page sets the instance up. The app never w
 data itself: what changes something runs the CLI (`spine …`) as a child process, and the page
 names the same command for the terminal. The app lives in the same repository and distribution
 as the core (`spine_app/` next to `spine/`); the core stays standard-library only, and the app
-brings its two packages, Flask and waitress, as the optional extra `app`.
+brings its packages, Flask, waitress and tomlkit (which edits `spine.toml` keeping its
+comments), as the optional extra `app`.
 
 ## Installing
 
@@ -81,18 +82,27 @@ it prints nothing there, and the terminal does not wait for it. Most of what a s
 
 **Update:** extract the new zip and run its script the same way. It quits the running app,
 installs the new wheel over the old one (`--force` also takes a rebuilt wheel of the same
-version), makes the shortcut anew and starts the app. The instance folder stays untouched.
+version), makes the shortcut anew and starts the app. The instance folder stays untouched. A run
+that is going on ends with the app; on Windows, where `--quit` terminates the app, its command
+ends with it through a Job Object (see
+[Quitting, and starting again](#quitting-and-starting-again)). Should the update on Windows still
+stop because a file is in use, a command of a run has outlived the app: wait a few minutes (or
+sign out of Windows and in again) and run the script again; to update during a run, quit Spine
+first with **Beenden** → **Lauf abbrechen und beenden**. If it keeps failing (a failed install can
+leave the environment half removed), remove the installation with `uv tool uninstall spine` and
+run the script again. The script's message says the same.
 
-**Uninstall:** `sh install.sh --uninstall` on macOS, `install.cmd -Uninstall` in a Command
-Prompt on Windows, in the extracted folder. It quits Spine and removes its environment and the
-shortcut. uv and its Python stay, and so does the instance folder with your data
-(`~/Library/Application Support/spine/`, `%LOCALAPPDATA%\spine\`): delete it yourself when you
-no longer need it.
+**Uninstall:** `sh install.sh --uninstall` on macOS, `install.cmd -Uninstall` in a Command Prompt
+on Windows, in the extracted folder. It quits Spine (a run that is going on ends with it, as for
+an update) and removes its environment and the shortcut; should that stop on a file in use, wait a
+few minutes and run it again. uv and its Python stay, and so does the instance folder with your
+data (`~/Library/Application Support/spine/`, `%LOCALAPPDATA%\spine\`): delete it yourself when
+you no longer need it.
 
 **Network:** the scripts need astral.sh (for uv, when it is missing), GitHub (where uv fetches
-its own Python, on the first install) and PyPI (the packages, Flask and waitress). uv
-uses the proxy named in `HTTPS_PROXY`. Where a company proxy blocks those hosts, the way out is a
-zip that also carries uv and the wheels of the packages, installed with `uv tool install
+its own Python, on the first install) and PyPI (the packages: Flask, waitress and tomlkit). uv
+uses the proxy named in `HTTPS_PROXY`. Where a company proxy blocks those hosts, the way out is
+a zip that also carries uv and the wheels of the packages, installed with `uv tool install
 --offline --find-links <folder>`; this zip does not do that yet.
 
 ## Building the zip
@@ -392,8 +402,8 @@ that page as well.
 - **Anhalten** (only for the portions) lets the running portion end regularly and starts no
   further one.
 - **Abbrechen** ends the running command now, with the processes it started (on Windows the
-  command alone): terminate, and kill after ten seconds. What it wrote until then stays; its run
-  stays unfinished in the run log.
+  command alone; the processes it started end with the app at the latest): terminate, and kill
+  after ten seconds. What it wrote until then stays; its run stays unfinished in the run log.
 
 One run at a time: while one runs the button is locked, and so it is while the `[app]` table
 cannot be used. A run that cannot start says why on the page (another one runs, `spine.toml`
@@ -407,18 +417,28 @@ of the instance (the newest 50 such files are kept).
 
 ## Quitting, and starting again
 
-The app runs until you quit it with **Beenden** in the sidebar, with `spine-app --quit`, or with
-Ctrl-C in the terminal it was started from. Closing the tab quits nothing: start `spine-app`
-again to get the page back. During a run **Beenden** asks first: **Lauf abbrechen und beenden**
-cancels the run and quits (the app waits for the cancelled command to end), **Weiterlaufen
-lassen** goes back to the overview. Ctrl-C cancels a running run as well, and so do, on macOS and
-Linux, `spine-app --quit`, `kill`, closing the terminal it was started from and logging out
-(SIGTERM, SIGHUP): the app quits as with **Beenden**; started with `nohup spine-app &`, closing
-the terminal leaves it running (an ignored SIGHUP stays ignored). On Windows, closing its console
-window, ending it in the Task Manager or `spine-app --quit` (which can only terminate the process
-there) end the app at once, without that: a running command goes on without the app until it
-next writes output, which then has nowhere to go, and ends with an error (its run in the run log
-shows that error or stays unfinished). During a run, quit with **Beenden** or Ctrl-C there.
+The app runs until you quit it with **Beenden** in the sidebar or with `spine-app --quit`. Where
+it runs in a terminal, Ctrl-C there quits it as well: on macOS and Linux `spine-app` started in
+one, on Windows only `python -m spine_app` (with uv: `uv run --extra app python -m spine_app`).
+The installed app on Windows is a GUI program without a console window (see
+[Installing from the zip](#installing-from-the-zip)): there only **Beenden** and
+`spine-app --quit` quit it. Closing the tab quits nothing: start `spine-app` again to get the
+page back. During a run **Beenden** asks first: **Lauf abbrechen und beenden** cancels the run
+and quits (the app waits for the cancelled command to end), **Weiterlaufen lassen** goes back to
+the overview. Ctrl-C cancels a running run as well, and so do, on macOS and Linux,
+`spine-app --quit`, `kill`, closing the terminal it was started from and logging out (SIGTERM,
+SIGHUP): the app quits as with **Beenden**; started with `nohup spine-app &`, closing the
+terminal leaves it running (an ignored SIGHUP stays ignored).
+
+On Windows, `spine-app --quit`, ending the app in the Task Manager or closing the console window
+of `python -m spine_app` end it at once (Windows can only terminate the process), without that
+cleanup. A running command ends with it all the same: the app puts every command it runs into a
+Windows Job Object, which ends the command and the processes it started once the app has ended,
+however it ended. Its run stays unfinished in the run log. Should the app not get the Job Object
+(it logs a warning, see [The log](#the-log)), the command goes on without the app until it next
+writes output, which then has nowhere to go, and ends with an error (its run in the run log shows
+that error or stays unfinished). To end a run cleanly, quit with **Beenden** → **Lauf abbrechen
+und beenden**.
 
 A second start of the same instance starts no second server. It finds the running app through
 `app.json`, opens the browser on it and ends (`spine-app is already running:
@@ -428,14 +448,15 @@ that challenge with the secret. An `app.json` left behind by a crash, or one poi
 where something else answers (even another user's program on that port), is ignored and the
 app starts as usual; the start URL with its key never goes there.
 
-Two starts at once (a double-click on the shortcut) make one server as well. Each start takes
-the instance's lock `app.lock` before it chooses a port and holds it until its server has
-stopped; a start that finds the lock held waits up to 20 s for the other one to come up (then it
-hands over to it) or to go down (then it starts itself). One that is still waiting after that
-stops with `another start of this instance holds <home>/app.lock and does not answer within
-20 s` (rc 2). The end of the process releases the lock, also after a crash, so a crashed app
-never blocks the next start. Never delete `app.lock`: deleting it while an app holds it would
-let the next start lock a new file beside it and start a second server.
+Two starts at once (a double-click on the shortcut) make one server as well. Each start takes the
+instance's lock `app.lock` before it chooses a port and holds it until its server has stopped and,
+after that, its wait for a cancelled run's command has ended (up to 15 s); a start that finds the
+lock held waits up to 20 s for the other one to come up (then it hands over to it) or to go down
+(then it starts itself). One that is still waiting after that stops with `another start of this
+instance holds <home>/app.lock and does not answer within 20 s` (rc 2). The end of the process
+releases the lock, also after a crash, so a crashed app never blocks the next start. Never delete
+`app.lock`: deleting it while an app holds it would let the next start lock a new file beside it
+and start a second server.
 
 `spine-app --quit` stops the running app of the instance (with `--config PATH`, of that
 instance) and waits until it has stopped; the installer uses it before an update or uninstall,
@@ -444,9 +465,13 @@ since Windows keeps the files of a running program locked. It ends with:
 - `spine-app is not running` (rc 0): no app of the instance runs. `--quit` creates nothing, not
   even the instance folder.
 - `spine-app stopped` (rc 0): the app has stopped. On macOS and Linux it ends as with
-  **Beenden**: it removes its `app.json` and logs `stopped`.
-- `the app of <home> did not stop within 10 s` (rc 2), or a message about the instance (a
-  `--config` that is no file, a secret it cannot read; rc 2).
+  **Beenden**: it cancels a run that is going on, removes its `app.json` and logs `stopped`. On
+  Windows it is terminated at once, and the command of a running run ends with it (the Job
+  Object, see above).
+- `the app of <home> did not stop within 20 s` (rc 2), or a message about the instance (a
+  `--config` that is no file, a secret it cannot read; rc 2). The 20 s cover the cancel of a run:
+  the app gives the cancelled command 10 s before it kills it, and releases its lock only after
+  that.
 
 It stops only the instance's own app: it sends the signal (SIGTERM; on Windows the process is
 terminated at once, and its `app.json` stays behind) only to the process of `app.json` after
@@ -494,9 +519,11 @@ new one.
 
 The app logs into `logs/app.log` of the instance (rotated at 1 MB, three old files kept): its
 port, a port it had to change, its stop, a message that ends a start (rc 2) once the log is set
-up, a `spine.toml` it starts despite (as a warning), and errors of the app and of waitress. It
-never holds the secret: only the app's root URL `http://127.0.0.1:<port>` is logged, never the
-start URL with its key, and requests are not logged.
+up, a `spine.toml` it starts despite (as a warning), on Windows a command it could not put into
+its Job Object (as a warning, see [Quitting, and starting again](#quitting-and-starting-again)),
+and errors of the app and of waitress. It never holds the secret: only the app's root URL
+`http://127.0.0.1:<port>` is logged, never the start URL with its key, and requests are not
+logged.
 
 ## Everything else: the CLI
 
