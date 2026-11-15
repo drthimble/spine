@@ -21,6 +21,8 @@ ENRICH_KEY_NAME = "llm-api-key"
 READ_IN_PLACE = frozenset({"claude-code"})
 # The area file the form "Bereiche" writes, in the instance's folder (spec §5.8).
 AREAS_FILE = "areas.txt"
+# The language of [enrich] when none is given, and the one of the shipped page template's headings.
+GERMAN = "German"
 
 
 def wiki_token_name(name: str) -> str:
@@ -66,6 +68,7 @@ class WikiForm:
     repo_exists: bool
     key_set: bool
     key_env: str | None     # a token_env written by hand
+    language_hint: bool     # its pages are not German, and it has no page_template of its own
 
 
 @dataclass(frozen=True)
@@ -89,6 +92,7 @@ class SettingsView:
     areas_text: str               # the text of the form's area file (AREAS_FILE), "" without one
     areas_elsewhere: str | None   # [enrich] areas as written, when it names another file (by hand)
     wiki: WikiForm | None         # the home wiki
+    other_wikis: tuple[WikiForm, ...]   # the other wiki sinks (by hand; the page only shows them)
     hindsight: tuple[HindsightForm, ...]
     batch: int
 
@@ -102,7 +106,7 @@ def read_settings(instance: Instance) -> SettingsView:
     config_path = instance.config_path
     batch = read_app_settings(config_path).enrich_batch
     locked = dict(editable=False, sources=(), enrich=None, areas_text="", areas_elsewhere=None,
-                  wiki=None, hindsight=(), batch=batch)
+                  wiki=None, other_wikis=(), hindsight=(), batch=batch)
     try:
         text = config_path.read_bytes().decode("utf-8")
     except FileNotFoundError:
@@ -131,11 +135,15 @@ def read_settings(instance: Instance) -> SettingsView:
     enrich = enrich if isinstance(enrich, dict) else None
     sinks = data.get("sink")
     sinks = [s for s in sinks if isinstance(s, dict)] if isinstance(sinks, list) else []
+    wikis = [s for s in sinks if s.get("provider") == "wiki"]
+    home = _home_wiki(wikis)
+    enrich_language = _str(enrich or {}, "language") or GERMAN
     return SettingsView(
         config_error=config_error, editable=True, sources=sources,
         enrich=None if enrich is None else _enrich(enrich, instance),
         areas_text=_areas_text(config_dir), areas_elsewhere=_areas_elsewhere(enrich, config_dir),
-        wiki=_home_wiki(sinks, instance),
+        wiki=None if home is None else _wiki(home, instance, enrich_language),
+        other_wikis=tuple(_wiki(w, instance, enrich_language) for w in wikis if w is not home),
         hindsight=tuple(_hindsight(s, instance) for s in sinks if s.get("provider") == "hindsight"),
         batch=batch)
 
@@ -203,7 +211,7 @@ def _source(index: int, entry: object, config_dir: Path) -> SourceForm:
 def _enrich(table: dict, instance: Instance) -> EnrichForm:
     key_set, key_env = _secret(table, "api_key", ENRICH_KEY_NAME, instance)
     return EnrichForm(base_url=_url(table, "base_url"), model=_str(table, "model"),
-                      language=_str(table, "language", "German"), areas=_str(table, "areas"),
+                      language=_str(table, "language", GERMAN), areas=_str(table, "areas"),
                       key_set=key_set, key_env=key_env)
 
 
@@ -228,20 +236,24 @@ def _areas_elsewhere(enrich: dict | None, config_dir: Path) -> str | None:
     return None if same else areas
 
 
-def _home_wiki(sinks: list[dict], instance: Instance) -> WikiForm | None:
-    """The home wiki as home_wiki finds it: the wiki sink with home = true, else the only one."""
-    wikis = [s for s in sinks if s.get("provider") == "wiki"]
-    table = next((w for w in wikis if w.get("home") is True), wikis[0] if len(wikis) == 1 else None)
-    if table is None:
-        return None
+def _home_wiki(wikis: list[dict]) -> dict | None:
+    """The home wiki's table as home_wiki finds it: the wiki sink with home = true, else the only
+    one."""
+    return next((w for w in wikis if w.get("home") is True), wikis[0] if len(wikis) == 1 else None)
+
+
+def _wiki(table: dict, instance: Instance, enrich_language: str) -> WikiForm:
     name = _str(table, "name")
     key_set, key_env = _secret(table, "token", wiki_token_name(name), instance)
     repo = _str(table, "repo")
+    language = _str(table, "language")
     return WikiForm(name=name, web_url=_url(table, "web_url"), branch=_str(table, "branch"),
-                    language=_str(table, "language"), repo=repo,
+                    language=language, repo=repo,
                     repo_exists=bool(repo) and os.path.isdir(
                         anchored(repo, instance.config_path.parent)),
-                    key_set=key_set, key_env=key_env)
+                    key_set=key_set, key_env=key_env,
+                    language_hint=((language or enrich_language) != GERMAN
+                                   and "page_template" not in table))
 
 
 def _hindsight(table: dict, instance: Instance) -> HindsightForm:

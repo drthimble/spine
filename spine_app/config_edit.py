@@ -77,18 +77,26 @@ def edit_config(config_path: Path, change: Callable[[tomlkit.TOMLDocument], None
             new.unlink(missing_ok=True)     # gone after os.replace; left by a rejection or error
 
 
+def tables(doc: tomlkit.TOMLDocument, key: str) -> list:
+    """The array of tables `key` of `doc` (`[[key]]`), itself (changing it changes `doc`); []
+    without `key`. A `key` that holds anything else (`key = "x"`, a `[key]` table, by hand) is a
+    ConfigRejected."""
+    entries = doc.get(key)
+    if entries is None:
+        return []
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+        raise ConfigRejected(f"{key} must be an array of tables ([[{key}]]); spine.toml has "
+                             f"something else there, which only a change by hand can repair")
+    return entries
+
+
 def append_table(doc: tomlkit.TOMLDocument, key: str, values: dict) -> None:
     """Append a table of `values` to the array of tables `key` of `doc` (`[[key]]`), which a
     missing or empty `key` starts at the end of the document, after a blank line. A `key` that
-    holds anything else than an array of tables (`key = "x"`, a `[key]` table, by hand) is a
-    ConfigRejected, `doc` unchanged. For a `change` of edit_config: the routes never import
-    tomlkit."""
-    entries = doc.get(key)
-    if entries is not None and (not isinstance(entries, list)
-                                or not all(isinstance(entry, dict) for entry in entries)):
-        raise ConfigRejected(f"{key} must be an array of tables ([[{key}]]); spine.toml has "
-                             f"something else there, which only a change by hand can repair")
-    if entries is None or entries == []:
+    holds anything else than an array of tables is a ConfigRejected (`tables`), `doc`
+    unchanged. For a `change` of edit_config: the routes never import tomlkit."""
+    entries = tables(doc, key)
+    if entries == []:
         doc.pop(key, None)
         text = tomlkit.dumps(doc)
         if text and not text.endswith("\n\n"):

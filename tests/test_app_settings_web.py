@@ -625,7 +625,11 @@ def test_enrich_batch_saved(client, inst):
 @pytest.mark.parametrize("url, data, hand_written, message", [
     ("/settings/enrich", {"model": "m", "base_url": "http://llm:1"}, "enrich = 3\n",
      "[enrich] must be a table"),
-    ("/settings/app", {"enrich_batch": "5"}, "app = 3\n", "[app] must be a table")])
+    ("/settings/app", {"enrich_batch": "5"}, "app = 3\n", "[app] must be a table"),
+    ("/settings/hindsight", {"name": "own", "base_url": "http://h:1", "bank": "b"}, "sink = 3\n",
+     "sink must be an array of tables"),
+    ("/settings/wiki", {"web_url": "https://f.example/me/wiki"}, 'sink = "x"\n',
+     "sink must be an array of tables")])
 def test_a_table_of_another_type_is_refused(client, inst, url, data, hand_written, message):
     (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
     inst.config_path.write_text(hand_written + SOURCE, encoding="utf-8")
@@ -634,3 +638,220 @@ def test_a_table_of_another_type_is_refused(client, inst, url, data, hand_writte
     assert response.status_code == 422
     assert message in response.get_data(as_text=True)
     assert inst.config_path.read_bytes() == before
+
+
+# --- Wiki (Forgejo) and Hindsight -------------------------------------------------------------
+
+TOKEN = "forgejo-test-token-789"     # made up
+HKEY = "hs-test-key-321"             # made up
+WEB = "https://forgejo.example/me/wiki"
+
+
+def _wiki(client, **fields):
+    data = {"name": "", "original_name": "", "web_url": WEB, "branch": "", "language": "",
+            "token": ""}
+    return client.post(f"{BASE}/settings/wiki", data=data | fields, headers=OWN)
+
+
+def _bank(client, **fields):
+    data = {"name": "own", "original_name": "", "base_url": "http://hindsight:8888",
+            "bank": "own", "content": "chat", "approval": "auto", "api_key": ""}
+    return client.post(f"{BASE}/settings/hindsight", data=data | fields, headers=OWN)
+
+
+def test_wiki_saved_with_forge_and_token_file(client, inst):
+    inst.config_path.write_text("# mine\n" + SOURCE, encoding="utf-8")
+    page = _page(client)
+    assert "Keine eigene Wiki" in page and "leeres Repository" in page
+    response = _wiki(client, token=TOKEN)
+    assert response.status_code == 303 and response.headers["Location"] == "/settings#wiki"
+    sink = load_config(inst.config_path).sinks["wiki"]                # the default name
+    assert (sink.provider, sink.forge, sink.web_url, sink.branch) == (
+        "wiki", "forgejo", WEB, "main")
+    assert sink.repo == str(inst.home / "wikis" / "wiki") and sink.language is None
+    assert sink.token_file == str(inst.secrets_dir / "wiki-wiki-token")
+    text = inst.config_path.read_text(encoding="utf-8")
+    assert text.startswith("# mine\n")
+    assert 'repo = "wikis/wiki"' in text and 'token_file = "secrets/wiki-wiki-token"' in text
+    token_file = inst.secrets_dir / "wiki-wiki-token"
+    assert token_file.read_text(encoding="utf-8") == TOKEN + "\n"
+    if sys.platform != "win32":
+        assert token_file.stat().st_mode & 0o777 == 0o600
+    page = _page(client)
+    assert "Token gesetzt" in page and f'value="{WEB}"' in page and "ohne Arbeitskopie" in page
+    assert '<input type="password" name="token" autocomplete="new-password">' in page
+    # Edit: hand-made keys stay, a blank token keeps the one that is set.
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write("push_attempts = 5\n")
+    assert _wiki(client, original_name="wiki", name="wiki", branch="dev").status_code == 303
+    sink = load_config(inst.config_path).sinks["wiki"]
+    assert sink.branch == "dev" and sink.push_attempts == 5
+    assert sink.token_file == str(token_file)
+    assert token_file.read_text(encoding="utf-8") == TOKEN + "\n"
+    # A name of the wrong form, or one another [[sink]] has, is refused at the form.
+    assert _bank(client).status_code == 303
+    before = inst.config_path.read_bytes()
+    for name, message in (("Mein Wiki", "Kleinbuchstaben"), ("own", "schon vergeben")):
+        response = _wiki(client, original_name="wiki", name=name)
+        assert response.status_code == 422, name
+        page = response.get_data(as_text=True)
+        assert message in page and f'value="{name}"' in page
+    assert inst.config_path.read_bytes() == before
+    # A rename keeps the working copy and the token file it has.
+    assert _wiki(client, original_name="wiki", name="mine").status_code == 303
+    sinks = load_config(inst.config_path).sinks
+    assert "wiki" not in sinks and sinks["mine"].repo == str(inst.home / "wikis" / "wiki")
+    assert sinks["mine"].token_file == str(token_file)
+
+
+def test_wiki_init_button_runs_wiki_init(client, inst, runner):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    response = client.post(f"{BASE}/settings/wiki/init", headers=OWN)
+    assert response.status_code == 422
+    assert "Zuerst die Wiki speichern" in response.get_data(as_text=True)
+    assert runner.current() is None
+    assert _wiki(client, name="team-wiki").status_code == 303
+    page = _page(client)
+    assert 'action="/settings/wiki/init"' in page and "ohne Arbeitskopie" in page
+    assert 'action="/settings/check/sink-team-wiki"' in page          # "Prüfen" of the wiki
+    response = client.post(f"{BASE}/settings/wiki/init", headers=OWN)
+    assert response.status_code == 303 and response.headers["Location"] == "/settings"
+    job = runner.current()
+    assert job is not None and job.title == "Arbeitskopie anlegen"
+    assert job.wait(TIMEOUT)
+    argv = ["wiki", "init", "--sink", "team-wiki", "--config", str(inst.config_path.resolve())]
+    assert "argv " + json.dumps(argv) in job.tail(100)
+    (inst.home / "wikis" / "team-wiki").mkdir(parents=True)
+    page = _page(client)
+    assert "Arbeitskopie vorhanden" in page and 'action="/settings/wiki/init"' not in page
+    assert "<h3>Arbeitskopie anlegen</h3>" in page          # the job in the run panel
+
+
+def test_wiki_language_hint(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    hint = "deutsche Überschriften"
+    assert _wiki(client, language="English").status_code == 303
+    assert load_config(inst.config_path).sinks["wiki"].language == "English"
+    page = _page(client)
+    assert hint in page and "page_template" in page and 'value="English"' in page
+    assert _wiki(client, original_name="wiki", language="").status_code == 303
+    assert load_config(inst.config_path).sinks["wiki"].language is None    # like [enrich]
+    assert "language" not in inst.config_path.read_text(encoding="utf-8")
+    assert hint not in _page(client)
+    # Empty follows [enrich] language; a page_template of its own needs no hint.
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    text = inst.config_path.read_text(encoding="utf-8")
+    inst.config_path.write_text(
+        text.replace(SOURCE, SOURCE + '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\n'
+                                      'areas = "areas.txt"\nlanguage = "English"\n'),
+        encoding="utf-8")
+    assert load_config(inst.config_path).enrich.language == "English"
+    assert hint in _page(client)
+    assert _wiki(client, original_name="wiki", language="German").status_code == 303
+    assert hint not in _page(client)
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write('page_template = "mine.md"\n')
+    assert _wiki(client, original_name="wiki", language="English").status_code == 303
+    assert hint not in _page(client)
+
+
+def test_hindsight_add_edit_remove(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    page = _page(client)
+    assert "Keine Bank" in page and "Team-Bank" in page
+    response = _bank(client, api_key=HKEY)
+    assert response.status_code == 303 and response.headers["Location"] == "/settings#hindsight"
+    own = load_config(inst.config_path).sinks["own"]
+    assert (own.provider, own.base_url, own.bank, own.content, own.approval, own.with_author) \
+        == ("hindsight", "http://hindsight:8888", "own", "chat", "auto", False)
+    key_file = inst.secrets_dir / "hindsight-own-key"
+    assert own.api_key_file == str(key_file)
+    assert key_file.read_text(encoding="utf-8") == HKEY + "\n"
+    page = _page(client)
+    assert "Schlüssel gesetzt" in page
+    assert 'action="/settings/check/sink-own"' in page
+    assert 'action="/settings/hindsight/own/remove"' in page
+    # with_author needs a top-level author: the core says so, the file stays.
+    before = inst.config_path.read_bytes()
+    team = dict(name="team", bank="team", approval="manual", with_author="on")
+    response = _bank(client, **team)
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "needs a top-level author" in page and 'value="team"' in page
+    assert inst.config_path.read_bytes() == before
+    inst.config_path.write_text('author = "Ada Example"\n' + before.decode(), encoding="utf-8")
+    assert _bank(client, **team).status_code == 303
+    sink = load_config(inst.config_path).sinks["team"]
+    assert sink.approval == "manual" and sink.with_author and sink.api_key_file is None
+    # Edit: hand-made keys stay; an unticked box takes with_author away.
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write("timeout = 30\n")
+    assert _bank(client, original_name="team", name="team", bank="team2").status_code == 303
+    sink = load_config(inst.config_path).sinks["team"]
+    assert (sink.bank, sink.approval, sink.with_author, sink.timeout) == (
+        "team2", "auto", False, 30.0)
+    # A rename keeps the key file the sink names.
+    assert _bank(client, original_name="own", name="mine").status_code == 303
+    sinks = load_config(inst.config_path).sinks
+    assert "own" not in sinks and sinks["mine"].api_key_file == str(key_file)
+    # Gone in the meantime, or a name another sink has: refused, the file unchanged.
+    before = inst.config_path.read_bytes()
+    for fields, message in (({"original_name": "gone", "name": "gone"}, "inzwischen geändert"),
+                            ({"name": "team"}, "schon vergeben")):
+        response = _bank(client, **fields)
+        assert response.status_code == 422
+        assert message in response.get_data(as_text=True)
+    response = client.post(f"{BASE}/settings/hindsight/gone/remove", headers=OWN)
+    assert response.status_code == 422
+    assert inst.config_path.read_bytes() == before
+    for name in ("team", "mine"):
+        response = client.post(f"{BASE}/settings/hindsight/{name}/remove", headers=OWN)
+        assert response.status_code == 303
+        assert response.headers["Location"] == "/settings#hindsight"
+    assert load_config(inst.config_path).sinks == {}
+    assert "sink" not in inst.config_path.read_text(encoding="utf-8")
+    assert key_file.read_text(encoding="utf-8") == HKEY + "\n"           # the key file stays
+
+
+def test_summary_needs_a_wiki(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    page = _page(client)
+    assert '<option value="summary" disabled>' in page
+    before = inst.config_path.read_bytes()
+    response = _bank(client, content="summary", api_key=HKEY)       # forced past the form
+    assert response.status_code == 422
+    assert "needs a wiki sink" in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+    assert not (inst.secrets_dir / "hindsight-own-key").exists()
+    assert _wiki(client).status_code == 303
+    page = _page(client)
+    assert '<option value="summary">' in page and '<option value="summary" disabled>' not in page
+    assert _bank(client, content="summary").status_code == 303
+    assert load_config(inst.config_path).sinks["own"].content == "summary"
+
+
+def test_secrets_never_echoed(client, inst, caplog):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    secrets = (TOKEN, HKEY, "forgejo-test-token-other", "hs-test-key-other")
+    texts = [_wiki(client, token=TOKEN).get_data(as_text=True),
+             _bank(client, api_key=HKEY).get_data(as_text=True)]
+    # Refused (a URL with credentials): neither the secret nor the URL comes back, and no
+    # secret file changes.
+    response = _wiki(client, original_name="wiki", web_url="https://u:pw@forgejo.example/me/w",
+                     token=secrets[2])
+    assert response.status_code == 422
+    texts.append(response.get_data(as_text=True))
+    response = _bank(client, original_name="own", base_url="http://u:pw@h:1", api_key=secrets[3])
+    assert response.status_code == 422
+    texts.append(response.get_data(as_text=True))
+    texts.append(_page(client))
+    assert (inst.secrets_dir / "wiki-wiki-token").read_text(encoding="utf-8") == TOKEN + "\n"
+    assert (inst.secrets_dir / "hindsight-own-key").read_text(encoding="utf-8") == HKEY + "\n"
+    texts += [caplog.text, inst.config_path.read_text(encoding="utf-8")]
+    texts += [p.read_text(encoding="utf-8", errors="replace")
+              for p in (inst.home / "logs").rglob("*") if p.is_file()]
+    for text in texts:
+        assert "u:pw@" not in text
+        for value in secrets:
+            assert value not in text
+    assert '<input type="password" name="api_key" autocomplete="new-password">' in texts[4]

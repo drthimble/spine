@@ -5,7 +5,14 @@ the page with 422, the message at the section and the inputs kept (never a secre
 in the folder of their source only. A secret goes into a file of its own under secrets/ once
 spine.toml took the change that names it (Ruling B3-R3); its value is never shown, logged or put
 back into a form. "Prüfen" runs `spine check` as a job of the runner, shown in the run panel of
-the page."""
+the page.
+
+Wiki and Hindsight are [[sink]] entries. The form "Wiki" writes the home wiki only, always with a
+forge (Forgejo) and its working copy below wikis/ (`spine wiki init` clones it, as a job); further
+wikis stay hand-made and are only shown. A form names the sink it edits by `original_name` and
+changes only the keys it has fields for. Renaming a sink keeps its repo and the secret file it
+names (both are tied to what is there already); a secret typed in goes into the file of the new
+name."""
 from __future__ import annotations
 
 import logging
@@ -22,12 +29,14 @@ from werkzeug.utils import secure_filename
 
 from spine.enrich.areas import AreaListError, load_areas
 from spine.normalizer import NORMALIZERS
+from spine.wiki.forge import DEFAULT_BRANCH
 from spine_app.actions import Busy, Runner, start_command
-from spine_app.config_edit import (ConfigRejected, append_table, edit_config, write_secret,
-                                   write_text_file)
+from spine_app.config_edit import (ConfigRejected, append_table, edit_config, tables,
+                                   write_secret, write_text_file)
 from spine_app.instance import Instance
-from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, READ_IN_PLACE, SettingsView,
-                                        named_file_is_set, non_empty_file, read_settings)
+from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, GERMAN, READ_IN_PLACE,
+                                        SettingsView, hindsight_key_name, named_file_is_set,
+                                        non_empty_file, read_settings, wiki_token_name)
 from spine_app.web.routes import JOB_ERRORS, run_context
 
 log = logging.getLogger(__name__)
@@ -43,11 +52,20 @@ CHECKS = {"sources": ("Prüfen: Quellen", ("check", "--sources")),
 
 NO_AREAS = ("Zuerst die Bereiche speichern (Abschnitt „Bereiche“): Ohne gültige Bereichsdatei "
             f"{AREAS_FILE} lehnt der Kern das Sprachmodell ab.")
-DEFAULT_LANGUAGE = "German"
 _DIGITS = re.compile(r"[0-9]+")
 
 STALE = ("Die Quellen in der spine.toml haben sich inzwischen geändert. "
          "Bitte die Seite neu laden und es noch einmal versuchen.")
+STALE_SINKS = ("Die Wikis und Banken in der spine.toml haben sich inzwischen geändert. "
+               "Bitte die Seite neu laden und es noch einmal versuchen.")
+
+# A sink's name in the forms: it goes into the name of its secret file (and a wiki's branch).
+SINK_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+BAD_NAME = ("Der Name darf nur aus Kleinbuchstaben, Ziffern und „-“ bestehen, beginnt nicht mit "
+            "„-“ und hat höchstens 40 Zeichen; er steckt im Namen der Geheimnis-Datei.")
+DEFAULT_WIKI = "wiki"
+WIKI_INIT_TITLE = "Arbeitskopie anlegen"
+NO_WIKI = "Zuerst die Wiki speichern: Die Arbeitskopie wird aus ihrer Adresse angelegt."
 
 
 class _Stale(Exception):
@@ -192,7 +210,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
     def save_enrich():
         form = flask.request.form
         base_url, model = form.get("base_url", "").strip(), form.get("model", "").strip()
-        language = form.get("language", "").strip() or DEFAULT_LANGUAGE
+        language = form.get("language", "").strip() or GERMAN
         api_key = form.get("api_key", "").strip()       # never logged, never shown again
         # The inputs for a refusal: never the key, nor a URL that may hold a password.
         kept = dict(base_url="" if "@" in base_url else base_url, model=model,
@@ -278,6 +296,128 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         size = f"{limit // 2**20} MB" if limit >= 2**20 else f"{limit} Bytes"
         return render(413, "sources", f"Die Datei ist zu groß: Die App nimmt höchstens {size} an.")
 
+    @settings.post("/settings/wiki")
+    def save_wiki():
+        form = flask.request.form
+        name = form.get("name", "").strip() or DEFAULT_WIKI
+        original = form.get("original_name", "").strip()
+        web_url = form.get("web_url", "").strip()
+        branch = form.get("branch", "").strip() or DEFAULT_BRANCH
+        language = form.get("language", "").strip()
+        token = form.get("token", "").strip()           # never logged, never shown again
+        kept = dict(name=form.get("name", ""), original_name=original,
+                    web_url="" if "@" in web_url else web_url, branch=form.get("branch", ""),
+                    language=form.get("language", ""))
+        if not SINK_NAME.fullmatch(name):
+            return render(422, "wiki", BAD_NAME, **kept)
+        token_name = wiki_token_name(name)
+
+        def change(doc) -> None:
+            sinks = tables(doc, "sink")
+            table = _named_sink(sinks, original, "wiki") if original else None
+            _refuse_taken(sinks, name, table)
+            values = {"provider": "wiki", "forge": "forgejo", "web_url": web_url,
+                      "branch": branch}
+            if table is None:
+                append_table(doc, "sink", {"name": name, "provider": "wiki",
+                                           "repo": f"wikis/{name}"})
+                table = tables(doc, "sink")[-1]
+            table["name"] = name
+            table.update(values)        # repo, the thresholds, … (by hand) stay as they are
+            if "repo" not in table:
+                table["repo"] = f"wikis/{name}"
+            if language:
+                table["language"] = language
+            else:
+                table.pop("language", None)     # like [enrich] language
+            _name_secret(instance, table, "token", token_name, bool(token))
+
+        response = _edit("wiki", change, kept)
+        if response is not None:
+            return response
+        if token:
+            try:
+                write_secret(instance, token_name, token)
+            except OSError as exc:
+                return render(422, "wiki", f"Das Token lässt sich nicht speichern: "
+                                           f"{exc.strerror or exc}", **kept)
+        return saved("wiki")
+
+    @settings.post("/settings/wiki/init")
+    def init_wiki():
+        wiki = read_settings(instance).wiki
+        if wiki is None:
+            return render(422, "wiki", NO_WIKI)
+        return _start(WIKI_INIT_TITLE, ("wiki", "init", "--sink", wiki.name))
+
+    @settings.post("/settings/hindsight")
+    def save_hindsight():
+        form = flask.request.form
+        name = form.get("name", "").strip()
+        original = form.get("original_name", "").strip()
+        base_url, bank = form.get("base_url", "").strip(), form.get("bank", "").strip()
+        content = form.get("content", "").strip() or "chat"
+        approval = form.get("approval", "").strip() or "auto"
+        with_author = "with_author" in form
+        api_key = form.get("api_key", "").strip()       # never logged, never shown again
+        kept = dict(name=form.get("name", ""), original_name=original,
+                    base_url="" if "@" in base_url else base_url, bank=bank, content=content,
+                    approval=approval, with_author="on" if with_author else "")
+        if not SINK_NAME.fullmatch(name):
+            return render(422, "hindsight", BAD_NAME, **kept)
+        key_name = hindsight_key_name(name)
+
+        def change(doc) -> None:
+            sinks = tables(doc, "sink")
+            table = _named_sink(sinks, original, "hindsight") if original else None
+            _refuse_taken(sinks, name, table)
+            if table is None:
+                append_table(doc, "sink", {"name": name, "provider": "hindsight"})
+                table = tables(doc, "sink")[-1]
+            table["name"] = name
+            # The core checks them all (content = "summary" needs a wiki, with_author an author).
+            table.update({"base_url": base_url, "bank": bank, "content": content,
+                          "approval": approval})
+            if with_author:
+                table["with_author"] = True
+            else:
+                table.pop("with_author", None)
+            _name_secret(instance, table, "api_key", key_name, bool(api_key))
+
+        response = _edit("hindsight", change, kept)
+        if response is not None:
+            return response
+        if api_key:
+            try:
+                write_secret(instance, key_name, api_key)
+            except OSError as exc:
+                return render(422, "hindsight", f"Der Schlüssel lässt sich nicht speichern: "
+                                                f"{exc.strerror or exc}", **kept)
+        return saved("hindsight")
+
+    @settings.post("/settings/hindsight/<name>/remove")
+    def remove_hindsight(name: str):
+        def change(doc) -> None:
+            sinks = tables(doc, "sink")
+            table = _named_sink(sinks, name, "hindsight")
+            del sinks[next(i for i, s in enumerate(sinks) if s is table)]
+            if not sinks:
+                del doc["sink"]             # no `sink = []` left behind
+
+        return _edit("hindsight", change, {}) or saved("hindsight")
+
+    def _edit(section: str, change, kept: dict):
+        """edit_config(change): None once saved, else the page with the reason at `section`."""
+        try:
+            edit_config(config_path, change)
+        except _Stale:
+            return render(422, section, STALE_SINKS, **kept)
+        except ConfigRejected as exc:
+            return render(422, section, str(exc), **kept)
+        except OSError as exc:
+            return render(422, section, _not_saved(exc), **kept)
+        return None
+
     @settings.post("/settings/check/<part>")
     def check(part: str):
         name = part.removeprefix("sink-")
@@ -287,6 +427,10 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             title, argv = f"Prüfen: {name}", ("check", "--sink", name)
         else:
             flask.abort(404)
+        return _start(title, argv)
+
+    def _start(title: str, argv) -> flask.Response:
+        """Start `spine <argv…>` as a job titled `title`; back to the page, which shows it."""
         try:
             start_command(runner, title, argv)
         except Busy:
@@ -323,11 +467,41 @@ def _area_problem(folder: Path, text: str) -> str | None:
 
 
 def _sink_names(view: SettingsView) -> set[str]:
-    """The sinks the page offers "Prüfen" for: the home wiki and the Hindsight banks."""
-    names = {sink.name for sink in view.hindsight}
+    """The sinks the page offers "Prüfen" for: the wikis and the Hindsight banks."""
+    names = {sink.name for sink in (*view.hindsight, *view.other_wikis)}
     if view.wiki is not None:
         names.add(view.wiki.name)
     return names
+
+
+def _named_sink(sinks: list, name: str, provider: str) -> dict:
+    """The [[sink]] table `name` of `provider` among `sinks`; _Stale when there is none."""
+    table = next((s for s in sinks if s.get("name") == name), None)
+    if table is None or table.get("provider") != provider:
+        raise _Stale
+    return table
+
+
+def _refuse_taken(sinks: list, name: str, table: dict | None) -> None:
+    """ConfigRejected when another [[sink]] than `table` has the name `name`."""
+    if any(s.get("name") == name and s is not table for s in sinks):
+        raise ConfigRejected(f"Der Name „{name}“ ist schon vergeben: Jeder Eintrag [[sink]] "
+                             f"braucht einen eigenen Namen.")
+
+
+def _name_secret(instance: Instance, table, key: str, form_file: str, typed: bool) -> None:
+    """Point the secret `key` (token, api_key) of the [[sink]] `table` at secrets/`form_file`:
+    when one was typed in (it replaces a `<key>_env`), or when none is set and that file was
+    placed there by hand. Else the table's secret stays as it is (a renamed sink keeps naming
+    the file of its old name)."""
+    path = f"secrets/{form_file}"
+    if typed:
+        table.pop(f"{key}_env", None)
+        table[f"{key}_file"] = path
+    elif (f"{key}_env" not in table
+          and not named_file_is_set(table.get(f"{key}_file"), instance.config_path.parent)
+          and non_empty_file(instance.secrets_dir / form_file)):
+        table[f"{key}_file"] = path
 
 
 def _save_upload(stream: IO[bytes], folder: Path, name: str, pattern: str) -> Path:

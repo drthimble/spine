@@ -168,18 +168,59 @@ and save with the field empty: the form then names that file.
 **Chats je Portion** (in the same card) sets `[app] enrich_batch`, the chats one portion of
 **Jetzt aktualisieren** enriches: an integer of at least 1, else the form says so.
 
-**Wiki** (the home wiki) and **Hindsight** (the Hindsight sinks) are shown, for now without
-forms: change them in `spine.toml` by hand. A secret (an `api_key` or a token) shows only as
-"gesetzt" or "nicht gesetzt", never its value: it is set when `spine.toml` names a file that is
-there and not empty (`…_file`) or an environment variable (`…_env`, "gesetzt (Umgebungsvariable
-…)"), or when the file the app would write for it under `secrets/` is there and not empty. A
-URL holding a user or password is not shown, and a refused form does not show it again.
+**Wiki** writes your own wiki, the home wiki, as a `[[sink]]` with `provider = "wiki"`. The app
+sets up wikis with a forge only, Forgejo for now: first create an empty repository in Forgejo
+(no README), then enter its address `https://host/owner/repo` (no `.git`, no user or password)
+with a name (default `wiki`), the branch (default `main`), the language of its pages and the
+token (a Forgejo access token that may write to the repository), and save. The form writes
+`forge = "forgejo"`, `web_url`, `branch`, `repo = "wikis/<name>"` (the working copy in the
+instance's folder) and `token_file = "secrets/wiki-<name>-token"`. **Arbeitskopie anlegen** runs
+`spine wiki init --sink <name>` as a job (its output in the page, like **Prüfen**), which clones
+the repository into `repo`; the card says whether the working copy is there yet, and offers the
+button only while it is not. An empty language means `[enrich] language`. The shipped page
+template has German headings, so a wiki whose pages are in another language needs a
+`page_template` of its own: the card says so until its `[[sink]]` names one (by hand). Other
+keys of that `[[sink]]` written by hand (`tags`, `mode`, `push_attempts`, …) stay, and so does a
+`repo` it has already. Further wikis (a team wiki, say) are set up in `spine.toml` by hand; the
+card shows them, with **Prüfen**, but has no form for them.
+
+**Hindsight** lists the Hindsight sinks, each with **Prüfen**, **Entfernen** (the `[[sink]]`
+goes, its key file stays) and **Ändern**, and a form to add one: name, `base_url`, `bank`, what
+the bank gets (`content`: **ganze Chats** = `chat`, **Zusammenfassungen** = `summary`), the
+approval (`approval`: **automatisch** = `auto`, **durch mich** = `manual`), **mit Autor**
+(`with_author = true`) and the key (`api_key_file = "secrets/hindsight-<name>-key"`). The help
+gives the recommendation of
+[What a Hindsight sink gets](sinks.md#what-a-hindsight-sink-gets-content): your own bank `chat`
+(Hindsight's advice is to keep the richest form), a team bank rather `summary` with `approval =
+"manual"`, so you approve exactly the text it gets. **Zusammenfassungen** can be chosen only
+once a wiki is set up (the summaries are the home wiki's chat files); the core checks it anyway,
+like the other rules of [Sharing chats with a team bank](sinks.md#sharing-chats-with-a-team-bank)
+(a summary or manual sink needs a bank of its own, `with_author` needs a top-level `author`,
+which you set in `spine.toml` by hand). Other keys of the `[[sink]]` written by hand (`tags`,
+`timeout`, `async_sources`, …) stay.
+
+The names of sinks in these forms are lowercase letters, digits and `-` (at most 40, not
+starting with `-`): they are part of the secret file's name. A name another `[[sink]]` has
+already is refused at the form. A sink of these forms renamed keeps the secret file (and, for
+the wiki, the `repo`) it names; a secret typed in with the new name goes into the file of the
+new name. A sink written by hand under a name of another form is changed by hand, or renamed in
+the form.
+
+The token and the keys are handled like the language model's key: written into their file
+under `secrets/` (mode 0600) only after `spine.toml` took the change, never shown, an empty
+field keeps one that is set, a new one replaces a `…_env` written by hand, and a file placed
+there by hand is named once the form is saved with the field empty. A secret (an `api_key` or a
+token) shows only as "gesetzt" or "nicht gesetzt", never its value: it is set when `spine.toml`
+names a file that is there and not empty (`…_file`) or an environment variable (`…_env`,
+"gesetzt (Umgebungsvariable …)"), or when the file the app would write for it under `secrets/`
+is there and not empty. A URL holding a user or password is not shown, and a refused form does
+not show it again.
 
 A value written by hand that the forms cannot change (`knowledge = "x"` instead of
-`[[knowledge]]`, `[enrich]` or `[app]` that is no table) is refused with a message at the form:
-repair it by hand.
+`[[knowledge]]`, a `sink` that is no array of tables, `[enrich]` or `[app]` that is no table) is
+refused with a message at the form: repair it by hand.
 
-**Prüfen** (for the sources, the language model, the wiki and each Hindsight sink) runs `spine
+**Prüfen** (for the sources, the language model, each wiki and each Hindsight sink) runs `spine
 check --sources`, `--enrich` or `--sink <name>` as a job, like **Jetzt aktualisieren**: one at a
 time, its output live in the page, one line per check as it finishes, and the page shows its
 result once it ends. It is locked while the core rejects `spine.toml` (the message is on the
