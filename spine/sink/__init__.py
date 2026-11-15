@@ -92,19 +92,9 @@ SINK_BUILDERS = {
     "wiki": _build_wiki,
 }
 
-
-def sink_type(config: SinkConfig) -> type:
-    """The class SINK_BUILDERS builds for the resolved [[sink]] `config` (a summary sink's is
-    HindsightSummarySink), unbuilt: its class attributes `requires` and `uses` say what a chat
-    waits for (wiring.gate_runner gates with them without building the sink)."""
-    if config.provider == "hindsight":
-        return HindsightSummarySink if is_summary_sink(config) else HindsightSink
-    return {"radar": RadarSink, "wiki": WikiSink}[config.provider]
-
-
 # The providers whose sink can delete a chat (`delete`); `spine delete --sink` names those it did
 # not touch without building them.
 DELETING_PROVIDERS = frozenset({"hindsight", "wiki"})
 
 __all__ = ["DELETING_PROVIDERS", "SINK_BUILDERS", "CursorStore", "ResolvedSink", "SinkDocument",
-           "SinkRunner", "sink_type"]
+           "SinkRunner"]

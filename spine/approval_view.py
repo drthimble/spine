@@ -2,10 +2,9 @@
 """What `spine approvals` shows, for the CLI and the app: the chats a sink with approval =
 "manual" waits to have decided (list_chats, with the decided ones on request), the number of
 open ones of every manual sink (open_counts) and what the sink would get for one chat (preview).
-Listing gates every chat as sync does, without building the sink (wiring.gate_runner: no key,
-token, own repo, template or LLM client is read; `spine approvals` builds it all the same, to
-refuse a sink sync could not run); the preview builds it (wiring.runner_for: its key or token,
-templates and repos are read, nothing goes on the network). With `readonly` the SSOT
+Each builds the sink and gates the chats as sync does (wiring.runner_for, without a cursor: its
+key or token, templates and repos are read, nothing goes on the network), so the app shows what
+`spine approvals` prints and refuses a sink where it does. With `readonly` the SSOT
 file is only read (spine.log.connect): no table, cursor, retry list entry or decision is written,
 no write lock taken, so the app reads while a CLI run writes. Deciding stays with `spine approve`
 and `spine reject`."""
@@ -21,7 +20,7 @@ from spine import wiring
 from spine.approvals import ApprovalStore
 from spine.config import Config, SinkConfig
 from spine.enrich import EnrichStore
-from spine.log import EventLog
+from spine.log import DocumentInfo, EventLog
 from spine.sink import SinkDocument, SinkRunner
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
 from spine.wiki.chatfile import ChatFile
@@ -84,50 +83,41 @@ def chat_error(log: EventLog, document_id: str) -> str | None:
 
 def list_chats(cfg: Config, name: str, db: str | Path, *, match: str | None = None,
                source: str | None = None, include_decided: bool = False,
-               readonly: bool = False, build_sink: bool = False) -> list[ApprovalChat]:
+               readonly: bool = False) -> list[ApprovalChat]:
     """The chats the manual sink `name` waits to have decided (status "new" or "changed"),
     newest activity first (EventLog.document_overview, which also applies `match` and
     `source`); `include_decided` adds the decided ones ("approved", "rejected"). Only a chat
     sync would deliver once approved is listed: one deleted, waiting for a precondition or
-    routed elsewhere by the tags filter is not. The chats are gated without building the sink
-    (wiring.gate_runner); with `build_sink` (`spine approvals`) the sink is built first, as sync
-    builds it (wiring.runner_for: its key or token, repos and templates read), and gated by that
-    runner, so a sink sync could not run is refused with sync's error. The SSOT is the file
-    `db`, opened read-only with `readonly`; a file the stores cannot open is an sqlite3 error,
-    as theirs. Raises ApprovalError (manual_sink), SinkError (the sink cannot be gated or
-    built)."""
+    routed elsewhere by the tags filter is not. The SSOT is the file `db`, opened read-only
+    with `readonly`; a file the stores cannot open is an sqlite3 error, as theirs. Raises
+    ApprovalError (manual_sink), SinkError (the sink cannot be built or gated)."""
     sink = manual_sink(cfg, name)
     with _stores(db, readonly) as (log, enrich_store, approval_store):
-        runner = (_built_runner if build_sink else _gate_runner)(cfg, sink, log, enrich_store,
-                                                                 approval_store)
-        chats = []
-        for info in log.document_overview(match=match, source=source):
-            status = _status(runner, info.document_id)
-            if status is None or not (include_decided or status in OPEN_STATUSES):
-                continue
-            chats.append(ApprovalChat(info.document_id, info.source, info.last_ts, info.n_events,
-                                      status, info.title))
-        return chats
+        runner = _built_runner(cfg, sink, log, enrich_store, approval_store)
+        return [ApprovalChat(info.document_id, info.source, info.last_ts, info.n_events, status,
+                             info.title)
+                for info, status in _listed(runner, log, match, source)
+                if include_decided or status in OPEN_STATUSES]
 
 
-def open_counts(cfg: Config, db: str | Path) -> dict[str, int | None]:
-    """The number of open chats (those list_chats gives by default) of every manual sink of
-    `cfg`, by name in spine.toml's order; None for a sink that cannot be gated (list_chats
-    raises its SinkError). The SSOT file `db` is always opened read-only, and not at all
-    without a manual sink ({})."""
+def open_counts(cfg: Config, db: str | Path) -> dict[str, int | str]:
+    """Per manual sink of `cfg`, by name in spine.toml's order: the number of its open chats
+    (int: those list_chats gives by default), or why they cannot be counted (str: the message of
+    the SinkError list_chats raises, as `spine approvals` prints it). The SSOT file `db` is
+    always opened read-only, and not at all without a manual sink ({})."""
     manual = [sink for sink in cfg.sinks.values() if sink.approval == "manual"]
     if not manual:
         return {}
-    counts: dict[str, int | None] = {}
+    counts: dict[str, int | str] = {}
     with _stores(db, True) as (log, enrich_store, approval_store):
-        document_ids = log.document_ids()
-        areas, area_error = wiring.area_list(cfg.enrich)
         for sink in manual:
-            runner, error = wiring.gate_runner(cfg, sink, log=log, enrich_store=enrich_store,
-                                               approval_store=approval_store, areas=areas,
-                                               area_error=area_error)
-            counts[sink.name] = None if error is not None else sum(
-                _status(runner, document_id) in OPEN_STATUSES for document_id in document_ids)
+            try:
+                runner = _built_runner(cfg, sink, log, enrich_store, approval_store)
+            except SinkError as exc:
+                counts[sink.name] = str(exc)
+                continue
+            counts[sink.name] = sum(status in OPEN_STATUSES
+                                    for _, status in _listed(runner, log, None, None))
     return counts
 
 
@@ -150,7 +140,7 @@ def preview(cfg: Config, name: str, db: str | Path, document_id: str, *,
     home wiki: <reason>)`, the reason render_chat gives (no file there yet, one that cannot be
     read, or one of an older state of the chat). The sink is built (wiring.runner_for) before
     the chat is looked at. Raises ApprovalError (manual_sink, chat_error), SinkError (the sink
-    cannot be built or gated)."""
+    cannot be built or gated), as list_chats."""
     sink = manual_sink(cfg, name)
     with _stores(db, readonly) as (log, enrich_store, approval_store):
         runner = _built_runner(cfg, sink, log, enrich_store, approval_store)
@@ -170,19 +160,6 @@ def _stores(db: str | Path,
                stack.enter_context(closing(ApprovalStore(db, readonly=readonly))))
 
 
-def _gate_runner(cfg: Config, sink: SinkConfig, log: EventLog, enrich_store: EnrichStore,
-                 approval_store: ApprovalStore) -> SinkRunner:
-    """wiring.gate_runner of `sink`, with [enrich]'s area list read; SinkError instead of its
-    error message."""
-    areas, area_error = wiring.area_list(cfg.enrich)
-    runner, error = wiring.gate_runner(cfg, sink, log=log, enrich_store=enrich_store,
-                                       approval_store=approval_store, areas=areas,
-                                       area_error=area_error)
-    if error is not None:
-        raise SinkError(error)
-    return runner
-
-
 def _built_runner(cfg: Config, sink: SinkConfig, log: EventLog, enrich_store: EnrichStore,
                   approval_store: ApprovalStore) -> SinkRunner:
     """wiring.runner_for of `sink` (built as sync builds it, no sink flags, no cursor), with
@@ -197,16 +174,18 @@ def _built_runner(cfg: Config, sink: SinkConfig, log: EventLog, enrich_store: En
     return runner
 
 
-def _status(runner: SinkRunner, document_id: str) -> str | None:
-    """The chat's status for a manual sink's list, or None when it is not listed (its gate is
-    neither "unapproved" nor "deliver"). A chat to deliver is approved; the approval is read
-    only for one not approved."""
-    kind = runner.gate(document_id).kind
-    if kind == "deliver":
-        return "approved"
-    if kind == "unapproved":
-        return runner.approvals.status(document_id)
-    return None
+def _listed(runner: SinkRunner, log: EventLog, match: str | None,
+            source: str | None) -> Iterator[tuple[DocumentInfo, str]]:
+    """The chats of a manual sink's list with their status, newest activity first
+    (EventLog.document_overview with `match` and `source`): those whose gate is "unapproved" or
+    "deliver"; a chat to deliver is "approved", the approval is read only for one not
+    approved. list_chats and open_counts both count from here."""
+    for info in log.document_overview(match=match, source=source):
+        kind = runner.gate(info.document_id).kind
+        if kind == "deliver":
+            yield info, "approved"
+        elif kind == "unapproved":
+            yield info, runner.approvals.status(info.document_id)
 
 
 def _texts(runner: SinkRunner, document_id: str) -> list[str]:

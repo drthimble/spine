@@ -5,20 +5,17 @@ from pathlib import Path
 
 import pytest
 
-from spine import approval_view, wiring
+from spine import approval_view
 from spine.approval_view import ApprovalChat, ApprovalError, SinkError
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.branches import enumerate_branches
 from spine.cli import main
 from spine.config import load_config
-from spine.enrich import EnrichStore
 from spine.ingest import ingest_path
 from spine.log import EventLog, document_title
 from spine.sink.radar import RadarSink
 from spine.sink.render import render_branch
 from tests.cli_helpers import enrich_now
-from tests.enrich_helpers import put_enrichment
-from tests.helpers import needs_git
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -194,73 +191,43 @@ def test_errors_carry_the_messages_of_spine_approvals(tmp_path):
     assert str(raised.value) == f"{lora} is deleted"
 
 
-def test_a_sink_that_cannot_be_gated_is_a_sink_error(tmp_path):
-    """wiring's message as it is: `spine approvals` prints it without its command; the open
-    count of such a sink is None, the others are counted."""
+def test_a_sink_sync_could_not_run_is_refused_as_by_spine_approvals(tmp_path, capsys):
+    """List, count and preview build the sink as sync does, as `spine approvals` does: a sink it
+    refuses (its gate: a tags filter naming an unknown area; building it: a key that cannot be
+    read, a wiki repo that is missing) is a SinkError with the message `spine approvals` prints,
+    and its open count is that message; the other sinks are counted."""
     sinks = _SINKS.replace('bank = "team"\napproval = "manual"\n',
                            'bank = "team"\napproval = "manual"\ntags = ["nope"]\n')
-    sinks += '\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://r"\n'
-    sinks += 'bank = "r"\napproval = "manual"\n'
+    sinks += ('\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://r"\n'
+              'bank = "r"\napproval = "manual"\n'
+              '\n[[sink]]\nname = "keyed"\nprovider = "hindsight"\nbase_url = "http://x"\n'
+              'bank = "keyed"\napproval = "manual"\napi_key_file = "no-such-key"\n')
     cfg, db, base, lora = _ssot(tmp_path, sinks=sinks, extra=_enrich(tmp_path))
-    message = ("sink 'team': tags filter names unknown area(s): nope; areas: ai, medical, "
-               "garden")
-    with pytest.raises(SinkError) as raised:
-        approval_view.list_chats(cfg, "team", db)
-    assert str(raised.value) == message
-    with pytest.raises(SinkError) as raised:
-        approval_view.preview(cfg, "team", db, base)
-    assert str(raised.value) == message
-    assert approval_view.open_counts(cfg, db) == {"team": None, "radar": 2}
-
-    no_enrich = _config(tmp_path, db, (
-        '\n[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\napproval = "manual"\n'),
-        name="wiki.toml")
-    with pytest.raises(SinkError) as raised:
-        approval_view.list_chats(no_enrich, "wiki", db)
-    assert str(raised.value) == ("sink 'wiki': needs summary, topics from the enrichment but "
-                                 "no [enrich] is configured (non-LLM mode)")
-
-
-def test_listing_reads_nothing_of_the_sink_but_the_preview_builds_it(tmp_path):
-    """Listing gates as sync does without building the sink, so a key that cannot be read does
-    not stop it; the preview builds the sink and names the key's source."""
-    sinks = _SINKS + 'api_key_file = "no-such-key"\n'
-    cfg, db, base, lora = _ssot(tmp_path, sinks=sinks)
-    assert sorted(_ids(approval_view.list_chats(cfg, "team", db))) == sorted([base, lora])
-    assert approval_view.open_counts(cfg, db) == {"team": 2}
-    for call in (lambda: approval_view.preview(cfg, "team", db, base),
-                 lambda: approval_view.list_chats(cfg, "team", db, build_sink=True)):
-        with pytest.raises(SinkError) as raised:
-            call()
-        assert str(raised.value).startswith("sink 'team': the api_key file ")
-        assert str(raised.value).endswith(
-            "no-such-key' cannot be read (No such file or directory)")
-
-
-@needs_git
-def test_listing_checks_the_home_wiki_it_reads_but_not_the_sinks_own_repo(tmp_path):
-    """Another wiki gates on the home wiki's chat files: a home wiki repo runner_for would refuse
-    is a SinkError for the listing too (open count None); the sink's own repo is not looked at
-    unless the sink is built."""
-    from tests.wiki_helpers import init_repo
-    sinks = ('\n[[sink]]\nname = "own"\nprovider = "wiki"\nrepo = "own"\nhome = true\n'
-             '\n[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "team"\napproval = "manual"\n')
-    cfg, db, base, lora = _ssot(tmp_path, sinks=sinks, extra=_enrich(tmp_path))
-    own = tmp_path / "own"
-    message = (f"sink 'team': the home wiki 'own': wiki repo {own} does not exist (git init or "
-               f"clone it first)")
-    with pytest.raises(SinkError) as raised:
-        approval_view.list_chats(cfg, "team", db)
-    assert str(raised.value) == message
-    assert approval_view.open_counts(cfg, db) == {"team": None}
-
-    init_repo(own)                                    # team's own repo is still missing
-    assert approval_view.list_chats(cfg, "team", db) == []       # nothing enriched: all wait
-    assert approval_view.open_counts(cfg, db) == {"team": 0}
-    with pytest.raises(SinkError) as raised:
-        approval_view.list_chats(cfg, "team", db, build_sink=True)
-    assert str(raised.value) == (f"sink 'team': wiki repo {tmp_path / 'team'} does not exist "
-                                 f"(git init or clone it first)")
+    wiki = _config(tmp_path, db, ('\n[[sink]]\nname = "wiki"\nprovider = "wiki"\n'
+                                  'repo = "wiki"\napproval = "manual"\n'), name="wiki.toml")
+    refused = {
+        (tmp_path / "spine.toml", "team"): ("sink 'team': tags filter names unknown area(s): "
+                                            "nope; areas: ai, medical, garden"),
+        (tmp_path / "spine.toml", "keyed"): (f"sink 'keyed': the api_key file "
+                                             f"{str(tmp_path / 'no-such-key')!r} cannot be read "
+                                             f"(No such file or directory)"),
+        (tmp_path / "wiki.toml", "wiki"): (f"sink 'wiki': wiki repo {tmp_path / 'wiki'} does not "
+                                           f"exist (git init or clone it first)")}
+    configs = {tmp_path / "spine.toml": cfg, tmp_path / "wiki.toml": wiki}
+    for (path, name), message in refused.items():
+        for call in (lambda: approval_view.list_chats(configs[path], name, db),
+                     lambda: approval_view.list_chats(configs[path], name, db, readonly=True),
+                     lambda: approval_view.preview(configs[path], name, db, base)):
+            with pytest.raises(SinkError) as raised:
+                call()
+            assert str(raised.value) == message
+        capsys.readouterr()
+        assert main(["approvals", "--sink", name, "--config", str(path)]) == 2
+        assert capsys.readouterr().out.splitlines() == [message]
+    assert approval_view.open_counts(cfg, db) == {
+        "team": refused[tmp_path / "spine.toml", "team"], "radar": 2,
+        "keyed": refused[tmp_path / "spine.toml", "keyed"]}
+    assert approval_view.open_counts(wiki, db) == {"wiki": refused[tmp_path / "wiki.toml", "wiki"]}
 
 
 def test_readonly_writes_nothing_and_needs_no_write_lock(tmp_path):
@@ -307,7 +274,7 @@ def test_open_counts_counts_the_open_chats_of_every_manual_sink(tmp_path):
     assert not missing.exists()
 
 
-def test_preview_gives_each_item_as_spine_approvals_show_prints_it(tmp_path, monkeypatch):
+def test_preview_gives_each_item_as_spine_approvals_show_prints_it(tmp_path):
     """One text per item (branch), each ending in a newline: a document with its header lines,
     an item of a sink's own shape as JSON."""
     sinks = _SINKS + ('\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://r"\n'
@@ -329,85 +296,3 @@ def test_preview_gives_each_item_as_spine_approvals_show_prints_it(tmp_path, mon
     texts = approval_view.preview(cfg, "team", db, base)
     assert len(texts) == 2 and all(text.endswith("\n") for text in texts)
     assert [text.splitlines()[0] for text in texts][0] == f"=== {base} ==="
-
-
-@needs_git
-def test_gate_runner_decides_as_the_built_runner(tmp_path, monkeypatch):
-    """The runner listing gates with (no sink built) gives every chat the verdict of the runner
-    sync builds, for every provider: the home wiki, another wiki, a summary sink, a Hindsight
-    sink with a tags filter and a radar; before and after the home wiki has a chat file."""
-    from spine.enrich.llm import FakeChatClient
-    from tests.wiki_helpers import init_repo
-    monkeypatch.setattr(wiring, "build_llm_client", lambda config: FakeChatClient([]))
-    sinks = """
-[[sink]]
-name = "own"
-provider = "wiki"
-repo = "own"
-home = true
-
-[[sink]]
-name = "team"
-provider = "wiki"
-repo = "team"
-approval = "manual"
-
-[[sink]]
-name = "summary"
-provider = "hindsight"
-base_url = "http://h"
-bank = "summary"
-content = "summary"
-approval = "manual"
-
-[[sink]]
-name = "garden"
-provider = "hindsight"
-base_url = "http://h"
-bank = "garden"
-tags = ["garden"]
-approval = "manual"
-
-[[sink]]
-name = "radar"
-provider = "radar"
-base_url = "http://r"
-bank = "r"
-"""
-    cfg, db, base, lora = _ssot(tmp_path, sinks=sinks, extra=_enrich(tmp_path))
-    init_repo(tmp_path / "own")
-    init_repo(tmp_path / "team")
-    log = EventLog(db)
-    put_enrichment(db, log, base, areas=("garden",), topics=("garden/topic-layer",))
-    log.close()
-    _decide(db, base, "approved", sink="team")
-
-    def verdicts(gate):
-        log, enrich, approvals = EventLog(db), EnrichStore(db), ApprovalStore(db)
-        areas, area_error = wiring.area_list(cfg.enrich)
-        try:
-            found = {}
-            for name, sink_cfg in cfg.sinks.items():
-                if gate:
-                    runner, error = wiring.gate_runner(
-                        cfg, sink_cfg, log=log, enrich_store=enrich, approval_store=approvals,
-                        areas=areas, area_error=area_error)
-                else:
-                    _, runner, error = wiring.runner_for(
-                        cfg, sink_cfg, None, log=log, cursor=None, enrich_store=enrich,
-                        approval_store=approvals, areas=areas, area_error=area_error)
-                assert error is None
-                found[name] = {doc: runner.gate(doc) for doc in (base, lora)}
-            return found
-        finally:
-            approvals.close()
-            enrich.close()
-            log.close()
-
-    before = verdicts(gate=False)
-    assert before["team"][base].waiting == ("home wiki",)
-    assert verdicts(gate=True) == before
-    assert main(["sync", "--sink", "own", "--config", str(tmp_path / "spine.toml")]) == 0
-    after = verdicts(gate=False)
-    assert after["team"][base].kind == "deliver" and after["summary"][base].kind == "unapproved"
-    assert verdicts(gate=True) == after

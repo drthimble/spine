@@ -551,10 +551,9 @@ def _chat_title(log: EventLog, document_id: str) -> str:
 def _cmd_approvals(args) -> int:
     """The list of approval_view.list_chats, one line per chat and `<n> open for <name>`; with
     --show the texts of approval_view.preview, a blank line between them. Both build the sink
-    as sync does (the list with build_sink), so a sink sync could not run is refused with its
-    error, as by approve and reject. The SSOT is opened as the approval commands open it
-    (created when missing). An error of the sink is printed as it is, any other after
-    `approvals: `."""
+    as sync does, so a sink sync could not run is refused with its error, as by approve and
+    reject. The SSOT is opened as the approval commands open it (created when missing). An error
+    of the sink is printed as it is, any other after `approvals: `."""
     misused = [flag for flag, given in (("--all", args.all), ("--match", args.match is not None),
                                         ("--source", args.source is not None)) if given]
     if args.show is not None and misused:
@@ -569,8 +568,7 @@ def _cmd_approvals(args) -> int:
                   end="")
             return 0
         chats = approval_view.list_chats(cfg, args.sink, _resolve_db(args), match=args.match,
-                                         source=args.source, include_decided=args.all,
-                                         build_sink=True)
+                                         source=args.source, include_decided=args.all)
     except SinkError as exc:
         return _error(args, str(exc))
     except ApprovalError as exc:
