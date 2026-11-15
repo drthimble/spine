@@ -10,10 +10,11 @@ version = "0.1.0"
 description = "Knowledge-pipeline Spine: normalize + append-only SSOT"
 requires-python = ">=3.11"
 
-# The local app (spine_app) needs Flask and waitress; the core needs no package. waitress is held
-# below 4: the in-loop stop of spine_app.launcher relies on its internals.
+# The local app (spine_app) needs Flask, waitress and tomlkit (which edits spine.toml keeping its
+# comments); the core needs no package. waitress is held below 4: the in-loop stop of
+# spine_app.launcher relies on its internals.
 [project.optional-dependencies]
-app = ["flask>=3.0", "waitress>=3.0,<4"]
+app = ["flask>=3.0", "waitress>=3.0,<4", "tomlkit>=0.12"]
 
 [project.scripts]
 spine = "spine.cli:main"

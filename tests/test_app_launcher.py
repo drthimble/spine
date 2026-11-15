@@ -403,13 +403,8 @@ def test_main_with_a_missing_config_fails(tmp_path, monkeypatch, capsys):
     (lambda inst: (inst.secrets_dir / "app.secret").mkdir(), "app.secret", True),
     (lambda inst: (inst.secrets_dir / "app.secret").write_bytes(b"\xc4\xff\n"),
      "app.secret is not UTF-8 text", True),
-    (lambda inst: inst.config_path.write_text("[app]\nport = 80\n", encoding="utf-8"),
-     "[app] port must be an integer from 1024 to 65535", False),
-    (lambda inst: inst.config_path.write_bytes(b'db = "\xc4.db"\n'),
-     "spine.toml is not UTF-8 text", False),
     (lambda inst: (inst.logs_dir / "app.log").mkdir(), "app.log", False),
-], ids=["empty secret", "secret is a folder", "secret not UTF-8", "bad [app]", "config not UTF-8",
-        "log is a folder"])
+], ids=["empty secret", "secret is a folder", "secret not UTF-8", "log is a folder"])
 def test_main_refuses_an_unusable_instance(tmp_path, monkeypatch, capsys, break_it, message,
                                            logged):
     config = _config(tmp_path)
@@ -426,6 +421,30 @@ def test_main_refuses_an_unusable_instance(tmp_path, monkeypatch, capsys, break_
             log.read_text(encoding="utf-8"))
     elif log.is_file():
         assert message not in log.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("content, message", [
+    (b"[app]\nport = 80\n", "[app] port must be an integer from 1024 to 65535"),
+    (b'db = "\xc4.db"\n', "spine.toml is not UTF-8 text"),
+    (b"[app\nport = 8123\n", "spine.toml: "),
+], ids=["bad [app]", "config not UTF-8", "config not TOML"])
+def test_main_starts_despite_a_broken_config(tmp_path, monkeypatch, capsys, content, message):
+    # A broken spine.toml no longer stops the start: the app says so on stderr and in the log,
+    # serves on the default port and shows the problem on its pages.
+    _needs_the_extra()
+    config = _config(tmp_path)
+    config.write_bytes(content)
+    inst = open_instance(str(config))
+    served = []
+    monkeypatch.setattr(launcher, "serve", lambda instance, **kwargs: served.append(kwargs))
+    monkeypatch.setattr(launcher, "choose_port", lambda preferred: preferred)
+    assert launcher.main(["--config", str(config), "--no-browser"]) == 0
+    assert [kwargs["port"] for kwargs in served] == [47117]
+    err = capsys.readouterr().err
+    assert err.startswith("spine-app: ") and message in err and "Traceback" not in err
+    line = err.strip().removeprefix("spine-app: ")
+    assert f"WARNING spine_app.launcher: {line}" in (
+        inst.logs_dir / "app.log").read_text(encoding="utf-8")
 
 
 def test_main_reports_a_server_that_cannot_start(tmp_path, monkeypatch, capsys):
@@ -627,6 +646,23 @@ def test_serve_shuts_the_runner_down_on_sigterm_and_sighup(tmp_path, monkeypatch
     assert not _alive(pid)
     assert not inst.app_json.exists()
     assert _no_waitress_threads()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGTERM and SIGHUP end a process there")
+@pytest.mark.parametrize("name", ["SIGTERM", "SIGHUP"])
+def test_an_ignored_signal_stays_ignored(name):
+    # Under `nohup spine-app &` SIGHUP is ignored: closing the terminal must not stop the app.
+    signum = getattr(signal, name)
+    previous = signal.signal(signum, signal.SIG_IGN)
+    replaced = {}
+    try:
+        replaced = launcher._stop_on_signals(lambda: None)
+        assert signal.getsignal(signum) is signal.SIG_IGN
+        assert signum not in replaced
+    finally:
+        for other, handler in replaced.items():     # the other signal got the app's handler
+            signal.signal(other, signal.SIG_DFL if handler is None else handler)
+        signal.signal(signum, previous)
 
 
 def test_secret_not_in_log(tmp_path, monkeypatch, capsys):

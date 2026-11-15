@@ -50,6 +50,16 @@ port = 47117        # the default; an integer from 1024 to 65535
 enrich_batch = 25   # the default; chats per portion of "Jetzt aktualisieren" (at least 1)
 ```
 
+When the app changes `spine.toml` itself, it goes through the core's check: it reads the file
+afresh (with `tomlkit`, part of the app extra), applies the change, writes the result as
+`spine.toml.new` in the same folder (so relative paths resolve as they will), and puts it in
+place only if `load_config` (and the app's check of `[app]`) accepts it; otherwise the file stays
+byte for byte as it was, and the core's message is shown. What the change does not touch stays
+as it was, comments and order included. Secrets never go into `spine.toml`: the app writes each
+into a file of its own under `secrets/` (mode `0600` on macOS and Linux), which `spine.toml`
+names by a relative path such as `token_file = "secrets/<name>"`; no page, log or message shows
+them.
+
 The app prefers that port.
 If another program holds it (it accepts connections there, or the port cannot be bound), the
 app takes a free port and says so (`port 47117 is taken; using 53412`). Once it listens it
@@ -63,9 +73,11 @@ One page for the instance: the number of chats (and how many had activity in the
 days), the topics with a page in the home wiki, the last run of the CLI and how it ended, the
 sources (`[[knowledge]]`, marked when their path is missing) and the sinks (`[[sink]]`) of
 `spine.toml`. The header names the
-`spine.toml` the page reads. A `spine.toml` that is no UTF-8 text or no valid TOML, or whose
-`[app]` table the app cannot use, stops the start with a message (rc 2); one the core rejects
-for another reason shows the core's message on the page instead.
+`spine.toml` the page reads. A broken `spine.toml` does not stop the start: one that cannot be
+read, is no UTF-8 text or no valid TOML, or whose `[app]` table the app cannot use, is reported
+on stderr and in `logs/app.log`, the app starts with the default `[app]` settings, and the
+overview shows the message with the path, so you can repair the file while the app runs. One
+the core rejects for another reason shows the core's message on the page as well.
 
 For the last run the overview takes what the run recorded in the run log. A run that enriched
 says how many chats it enriched and how many stale ones it left for a later run ("3 angereichert,
@@ -135,10 +147,11 @@ During a run **Beenden** asks first: **Lauf abbrechen und beenden** cancels the 
 (the app waits for the cancelled command to end), **Weiterlaufen lassen** goes back to the
 overview. Ctrl-C cancels a running run as well, and so do, on macOS and Linux, `kill`, closing
 the terminal it was started from and logging out (SIGTERM, SIGHUP): the app quits as with
-**Beenden**. On Windows, closing its console window or ending it in the Task Manager ends the
-app at once, without that: a running command goes on without the app until it next writes
-output, which then has nowhere to go, and ends with an error (its run in the run log shows that
-error or stays unfinished). Quit with **Beenden** or Ctrl-C there.
+**Beenden**; started with `nohup spine-app &`, closing the terminal leaves it running (an
+ignored SIGHUP stays ignored). On Windows, closing its console window or ending it in the Task
+Manager ends the app at once, without that: a running command goes on without the app until it
+next writes output, which then has nowhere to go, and ends with an error (its run in the run
+log shows that error or stays unfinished). Quit with **Beenden** or Ctrl-C there.
 
 A second start of the same instance starts no second server. It finds the running app through
 `app.json`, opens the browser on it and ends (`spine-app is already running:
@@ -185,7 +198,7 @@ new one.
 
 The app logs into `logs/app.log` of the instance (rotated at 1 MB, three old files kept): its
 port, a port it had to change, its stop, a message that ends a start (rc 2) once the log is set
-up, and errors of the app and of waitress. It never holds the secret: only the app's root URL
+up, a `spine.toml` it starts despite (as a warning), and errors of the app and of waitress. It never holds the secret: only the app's root URL
 `http://127.0.0.1:<port>` is logged, never the start URL with its key, and requests are not
 logged.
 

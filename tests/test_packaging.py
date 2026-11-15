@@ -53,7 +53,7 @@ def test_app_script_and_extra_declared():
     assert out.returncode == 0, out.stderr
     names = {re.match(r"[A-Za-z0-9._-]+", req).group() for req in
              data["project"]["optional-dependencies"]["app"]}
-    assert {"flask", "waitress"} <= names
+    assert {"flask", "waitress", "tomlkit"} <= names
     # The in-loop stop of launcher.serve relies on waitress internals; a major release may move
     # them.
     assert "waitress>=3.0,<4" in data["project"]["optional-dependencies"]["app"]

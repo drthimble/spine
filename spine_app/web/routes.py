@@ -14,7 +14,7 @@ from spine_app.actions import (ActionError, Busy, Job, NoSource, Runner, start_u
                                update_command, update_progress)
 from spine_app.instance import HEALTH_NONCE, Instance, health_proof
 from spine_app.queries.overview import Overview, read_overview
-from spine_app.settings import AppSettingsError, read_app_settings
+from spine_app.settings import read_app_settings
 from spine_app.web.security import matches
 
 COOKIE_MAX_AGE = 31_536_000         # a year: it outlives a restart of the browser, not of the app
@@ -121,27 +121,28 @@ def blueprint(instance: Instance, *, secret: str, token: str, cookie: str,
         aktualisieren" (None while the spine.toml cannot be used)."""
         if ov.config_error is not None:
             return None, None
-        try:
-            batch = read_app_settings(instance.config_path).enrich_batch
-        except AppSettingsError as exc:
-            return str(exc), None
-        argv = update_command(enrich=ov.enrich, sinks=bool(ov.sinks), batch=batch)
+        settings = read_app_settings(instance.config_path)
+        if settings.error is not None:
+            return settings.error, None
+        argv = update_command(enrich=ov.enrich, sinks=bool(ov.sinks), batch=settings.enrich_batch)
         return None, cli_command(argv, instance.config_path.name)
 
     @routes.post("/update")
     def update():
         # Why nothing started goes to the overview as a fixed code: the page reads the
         # spine.toml afresh and shows the core's (or the app's) message from there.
+        settings = read_app_settings(instance.config_path)
+        if settings.error is not None:      # also a spine.toml that cannot be read at all
+            return _to_overview(error="config")
         try:
-            batch = read_app_settings(instance.config_path).enrich_batch
-            start_update(runner, instance.config_path, batch)
+            start_update(runner, instance.config_path, settings.enrich_batch)
         except Busy:
             code = "busy"
         except NoSource:
             code = "nosource"
-        except (ActionError, AppSettingsError):
+        except ActionError:                 # the core's check, reading spine.toml included
             code = "config"
-        except OSError as exc:              # the run's log file: logs/ not writable, disk full
+        except OSError as exc:              # Runner.start's log file: logs/ not writable, full
             log.error("cannot create the run's log file: %s", exc)
             code = "log"
         else:

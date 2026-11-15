@@ -25,7 +25,7 @@ from urllib.parse import quote
 from spine_app.actions import Runner
 from spine_app.instance import (Instance, InstanceError, health_proof, load_or_create_secret,
                                 open_instance)
-from spine_app.settings import AppSettingsError, read_app_settings
+from spine_app.settings import read_app_settings
 
 HOST = "127.0.0.1"          # the only address the app listens on; there is no option for another
 LOG_MAX_BYTES = 1_000_000
@@ -39,7 +39,9 @@ def main(argv: list[str] | None = None) -> int:
     handing over to a running one; 2 when the instance cannot be opened (the message on stderr
     names the path, never the secret), the app extra is missing, or the server cannot start
     (its port was taken meanwhile, app.json cannot be written). Once the log is set up, a
-    message of exit code 2 goes there as well."""
+    message of exit code 2 goes there as well. A spine.toml the app cannot use (no UTF-8, no
+    TOML, a bad [app]) stops nothing: its error goes to stderr and the log, and the app starts
+    with the default settings and shows the error on its pages."""
     parser = argparse.ArgumentParser(
         prog="spine-app", allow_abbrev=False,
         description="The local app on 127.0.0.1: an overview of the instance in the browser.")
@@ -60,12 +62,15 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         instance = open_instance(args.config)
-        settings = read_app_settings(instance.config_path)
         configure_logging(instance)
         logging_ready = True
         secret = load_or_create_secret(instance)
-    except (InstanceError, AppSettingsError, OSError) as exc:
+    except (InstanceError, OSError) as exc:
         return fail(f"spine-app: {exc}")
+    settings = read_app_settings(instance.config_path)
+    if settings.error is not None:
+        print(f"spine-app: {settings.error}", file=sys.stderr)
+        log.warning("%s", settings.error)
 
     running = find_running(instance, secret)
     if running is not None:
@@ -232,9 +237,10 @@ def _stop_on_signals(stop: Callable[[], None]) -> dict[int, object]:
     """Have SIGTERM and SIGHUP (where there is one) call `stop`, when called on the main thread
     (only there can Python set handlers); the handlers they had, to put back. Without them the
     default action would end the process without serve's cleanup, and the child of a running
-    job, in a process group of its own, would live on. `stop` runs in a thread of its own: the
-    handler runs on the main thread between two bytecodes of the server's loop, possibly while
-    that holds the lock `stop` needs (waitress's trigger)."""
+    job, in a process group of its own, would live on. A signal that is ignored stays ignored:
+    under `nohup spine-app &` closing the terminal must not stop the app. `stop` runs in a
+    thread of its own: the handler runs on the main thread between two bytecodes of the
+    server's loop, possibly while that holds the lock `stop` needs (waitress's trigger)."""
     if threading.current_thread() is not threading.main_thread():
         return {}
 
@@ -244,7 +250,7 @@ def _stop_on_signals(stop: Callable[[], None]) -> dict[int, object]:
     replaced = {}
     for name in ("SIGTERM", "SIGHUP"):
         signum = getattr(signal, name, None)
-        if signum is not None:
+        if signum is not None and signal.getsignal(signum) is not signal.SIG_IGN:
             replaced[signum] = signal.signal(signum, handler)
     return replaced
 

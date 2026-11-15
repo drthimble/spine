@@ -1,0 +1,160 @@
+"""spine_app.config_edit: the app writes spine.toml through the core's check (spec §5.4), keeps
+what it does not change (comments, order, sections no form knows), and writes secrets as files of
+their own under secrets/. None of it needs Flask; tomlkit comes with the app extra."""
+import os
+import stat
+import sys
+
+import pytest
+
+tomlkit = pytest.importorskip("tomlkit")
+
+from spine.config import load_config                            # noqa: E402
+from spine_app import config_edit                               # noqa: E402
+from spine_app.config_edit import (ConfigRejected, edit_config, write_secret,  # noqa: E402
+                                   write_text_file)
+from spine_app.instance import open_instance                    # noqa: E402
+
+HAND_WRITTEN = """\
+# My own spine.toml: keep this comment.
+db = "spine.db"   # next to the file
+
+[[knowledge]]
+path = "chats"    # exported by hand
+format = "claude-chat"
+
+[enrich]
+base_url = "http://127.0.0.1:4000"
+model = "m"
+areas = "areas.toml"
+"""
+
+
+@pytest.fixture
+def inst(tmp_path):
+    return open_instance(None, home=tmp_path / "inst")
+
+
+def _set_port(port: int):
+    def change(doc):
+        doc.setdefault("app", tomlkit.table())["port"] = port
+    return change
+
+
+def test_edit_keeps_comments_and_unknown_sections(inst):
+    inst.config_path.write_text(HAND_WRITTEN, encoding="utf-8")
+    edit_config(inst.config_path, _set_port(8123))
+    assert inst.config_path.read_text(encoding="utf-8") == HAND_WRITTEN + "\n[app]\nport = 8123\n"
+    assert load_config(inst.config_path).enrich.model == "m"
+    assert not (inst.home / "spine.toml.new").exists()
+
+
+def test_edit_keeps_crlf_line_ends(inst):
+    inst.config_path.write_bytes(b'# kept\r\ndb = "spine.db"\r\n[app]\r\nport = 8000\r\n')
+    edit_config(inst.config_path, _set_port(8123))
+    assert inst.config_path.read_bytes() == b'# kept\r\ndb = "spine.db"\r\n[app]\r\nport = 8123\r\n'
+
+
+def test_edit_of_a_missing_file_starts_from_an_empty_document(tmp_path):
+    config = tmp_path / "spine.toml"
+    edit_config(config, lambda doc: doc.add("db", "spine.db"))
+    assert config.read_text(encoding="utf-8") == 'db = "spine.db"\n'
+
+
+@pytest.mark.parametrize("change, message", [
+    # The core's message: a key load_config does not know.
+    (lambda doc: doc.add("dbb", "x"), "unknown top-level key(s): dbb"),
+    # [app]'s message: the core leaves its keys to the app.
+    (_set_port(80), "[app] port must be an integer from 1024 to 65535"),
+], ids=["core", "app"])
+def test_rejected_edit_leaves_the_file_and_no_new_file(inst, change, message):
+    inst.config_path.write_text(HAND_WRITTEN, encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    with pytest.raises(ConfigRejected) as exc:
+        edit_config(inst.config_path, change)
+    assert message in str(exc.value)
+    assert inst.config_path.read_bytes() == before
+    assert not (inst.home / "spine.toml.new").exists()
+
+
+def test_relative_paths_resolve_in_the_same_folder(inst, monkeypatch):
+    # The file is checked where it will lie: a relative token_file is anchored to the instance,
+    # where write_secret put the token, not to the current folder or a temporary one.
+    write_secret(inst, "wiki.token", "t0ken")
+    seen = []
+
+    def checked(path):
+        config = load_config(path)
+        token_file = config.sinks["wiki"].token_file
+        seen.append((token_file, os.path.isfile(token_file)))
+        return config
+
+    monkeypatch.setattr(config_edit, "load_config", checked)
+
+    def add_wiki(doc):
+        sink = tomlkit.aot()
+        sink.append(tomlkit.item({"name": "wiki", "provider": "wiki", "repo": "wikis/wiki",
+                                  "forge": "forgejo", "web_url": "https://git.example/K/wiki",
+                                  "token_file": "secrets/wiki.token"}))
+        doc["sink"] = sink
+
+    edit_config(inst.config_path, add_wiki)
+    assert seen == [(str(inst.home / "secrets" / "wiki.token"), True)]
+    assert load_config(inst.config_path).sinks["wiki"].forge == "forgejo"
+
+
+@pytest.mark.parametrize("content", [b"[app\nport = 1\n", b'db = "\xc4.db"\n'],
+                         ids=["no TOML", "no UTF-8"])
+def test_unparsable_file_is_rejected_unchanged(inst, content):
+    inst.config_path.write_bytes(content)
+    called = []
+    with pytest.raises(ConfigRejected) as exc:
+        edit_config(inst.config_path, called.append)
+    assert str(exc.value)
+    assert called == []
+    assert inst.config_path.read_bytes() == content
+    assert not (inst.home / "spine.toml.new").exists()
+
+
+def test_edit_keeps_the_mode_of_the_file(inst):
+    if sys.platform == "win32":
+        pytest.skip("POSIX modes")
+    inst.config_path.chmod(0o600)
+    edit_config(inst.config_path, _set_port(8123))
+    assert stat.S_IMODE(inst.config_path.stat().st_mode) == 0o600
+
+
+def test_write_secret_mode_0600_and_value(inst):
+    path = inst.secrets_dir / "hindsight.key"
+    path.write_text("old\n", encoding="utf-8")
+    if sys.platform != "win32":
+        path.chmod(0o644)                   # a file placed by hand: the app tightens it
+    assert write_secret(inst, "hindsight.key", "s3cret") == "secrets/hindsight.key"
+    assert path.read_text(encoding="utf-8") == "s3cret\n"
+    if sys.platform != "win32":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    write_secret(inst, "new.key", "k")
+    if sys.platform != "win32":
+        assert stat.S_IMODE((inst.secrets_dir / "new.key").stat().st_mode) == 0o600
+
+
+def test_write_secret_refuses_empty(inst):
+    for value in ("", "  \n"):
+        with pytest.raises(ValueError):
+            write_secret(inst, "x.key", value)
+    assert not (inst.secrets_dir / "x.key").exists()
+
+
+@pytest.mark.parametrize("name", ["", "../x", "a/b", "a\\b", ".hidden", ".."])
+def test_write_secret_refuses_a_name_that_is_no_plain_file_name(inst, name):
+    with pytest.raises(ValueError):
+        write_secret(inst, name, "v")
+    assert sorted(p.name for p in inst.home.iterdir()) == ["logs", "secrets", "spine.toml"]
+
+
+def test_write_text_file_replaces_atomically(tmp_path):
+    path = tmp_path / "areas.toml"
+    write_text_file(path, "a\n")
+    write_text_file(path, "b\r\n")
+    assert path.read_bytes() == b"b\r\n"
+    assert [p.name for p in tmp_path.iterdir()] == ["areas.toml"]      # no temporary file left

@@ -571,6 +571,25 @@ def test_update_whose_log_cannot_be_created_shows_log(inst, secret, shutdown):
     assert runner.current() is None
 
 
+@pytest.mark.skipif(sys.platform == "win32" or os.geteuid() == 0,
+                    reason="a file mode that keeps its owner out (POSIX, not root)")
+def test_update_with_an_unreadable_config_shows_config(run_client, runner, inst):
+    # A spine.toml the app cannot read is the config's fault, not the log file's: "config",
+    # and the page shows why.
+    _write_config(inst)
+    inst.config_path.chmod(0)
+    try:
+        response = run_client.post(f"{BASE}/update", headers=OWN)
+        assert response.status_code == 303
+        assert response.headers["Location"] == "/?error=config"
+        page = run_client.get(f"{BASE}/?error=config").get_data(as_text=True)
+    finally:
+        inst.config_path.chmod(0o644)
+    assert "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden." in page
+    assert f"cannot read {inst.config_path}: " in page
+    assert runner.current() is None
+
+
 def test_progress_counts_failed_chats_in_the_total(run_client, runner, inst):
     _write_config(inst, enrich=True)
     enrich = {"n_enriched": 0, "n_left": 0, "failed": [["A", "HTTP 500"]]}

@@ -10,10 +10,9 @@ import pytest
 from spine.config import load_config
 from spine_app.instance import (MINIMAL_CONFIG, InstanceError, default_home,
                                 load_or_create_secret, open_instance)
-from spine_app.settings import (DEFAULT_ENRICH_BATCH, AppSettings, AppSettingsError,
-                                read_app_settings)
+from spine_app.settings import DEFAULT_ENRICH_BATCH, AppSettings, read_app_settings
 
-PORT_MESSAGE = r"^\[app\] port must be an integer from 1024 to 65535$"
+PORT_MESSAGE = "[app] port must be an integer from 1024 to 65535"
 
 
 def test_default_home_per_platform(tmp_path):
@@ -105,12 +104,29 @@ def test_a_secret_file_that_is_not_utf8_is_refused(tmp_path):
     assert str(exc.value) == f"{path} is not UTF-8 text"
 
 
-def test_a_config_that_is_not_utf8_is_an_app_settings_error(tmp_path):
+def _fallback(config) -> str:
+    """The error of read_app_settings for `config`, which falls back to the defaults."""
+    settings = read_app_settings(config)
+    assert (settings.port, settings.enrich_batch) == (47117, DEFAULT_ENRICH_BATCH)
+    assert settings.error is not None
+    return settings.error
+
+
+def test_read_app_settings_falls_back_with_error(tmp_path):
+    # A broken spine.toml no longer stops the app: the defaults, with the problem to show.
     config = tmp_path / "spine.toml"
     config.write_bytes(b'db = "\xc4.db"\n')
-    with pytest.raises(AppSettingsError) as exc:
-        read_app_settings(config)
-    assert str(exc.value) == f"{config} is not UTF-8 text"
+    assert _fallback(config) == f"{config} is not UTF-8 text"
+    config.write_text("[app\nport = 8123\n", encoding="utf-8")
+    assert _fallback(config).startswith(f"{config}: ")
+    config.write_text("[app]\nfoo = 1\n", encoding="utf-8")
+    assert _fallback(config) == "[app]: unknown key(s): foo; valid: enrich_batch, port"
+    config.write_text("app = 5\n", encoding="utf-8")
+    assert _fallback(config) == "[app] must be a table"
+    # A spine.toml that cannot be read (here a folder) as well, naming the path.
+    config.unlink()
+    config.mkdir()
+    assert _fallback(config).startswith(f"cannot read {config}: ")
 
 
 def test_read_app_settings_enrich_batch(tmp_path):
@@ -120,9 +136,10 @@ def test_read_app_settings_enrich_batch(tmp_path):
     assert read_app_settings(config) == AppSettings(port=47117, enrich_batch=10)
     for bad in ("0", "-1", "true", '"5"', "5.0"):
         config.write_text(f"[app]\nenrich_batch = {bad}\n", encoding="utf-8")
-        with pytest.raises(AppSettingsError,
-                           match=r"^\[app\] enrich_batch must be a positive integer$"):
-            read_app_settings(config)
+        assert _fallback(config) == "[app] enrich_batch must be a positive integer"
+    # A good port next to a bad enrich_batch falls back as well: one default, not a mix.
+    config.write_text("[app]\nport = 8123\nenrich_batch = 0\n", encoding="utf-8")
+    assert _fallback(config) == "[app] enrich_batch must be a positive integer"
 
 
 def test_read_app_settings(tmp_path):
@@ -134,22 +151,10 @@ def test_read_app_settings(tmp_path):
     assert read_app_settings(config) == AppSettings(port=47117)
     config.write_text("[app]\nport = 8123\n", encoding="utf-8")
     assert read_app_settings(config) == AppSettings(port=8123)
+    assert read_app_settings(config).error is None
     for bad in ("80", '"x"', "true", "65536", "1023.0"):
         config.write_text(f"[app]\nport = {bad}\n", encoding="utf-8")
-        with pytest.raises(AppSettingsError, match=PORT_MESSAGE):
-            read_app_settings(config)
-    config.write_text("[app]\nfoo = 1\n", encoding="utf-8")
-    with pytest.raises(AppSettingsError,
-                       match=r"^\[app\]: unknown key\(s\): foo; valid: enrich_batch, port$"):
-        read_app_settings(config)
+        assert _fallback(config) == PORT_MESSAGE
     # A top-level key written below [app] lands in that table: it is unknown there, not ignored.
     config.write_text('[app]\nport = 8123\ndb = "spine.db"\n', encoding="utf-8")
-    with pytest.raises(AppSettingsError, match=r"unknown key\(s\): db; "):
-        read_app_settings(config)
-    config.write_text("app = 5\n", encoding="utf-8")
-    with pytest.raises(AppSettingsError, match=r"^\[app\] must be a table$"):
-        read_app_settings(config)
-    config.write_text("[app\nport = 8123\n", encoding="utf-8")
-    with pytest.raises(AppSettingsError) as exc:
-        read_app_settings(config)
-    assert str(exc.value).startswith(f"{config}: ")
+    assert _fallback(config).startswith("[app]: unknown key(s): db; ")

@@ -67,19 +67,37 @@ def test_a_core_module_loads_only_core_modules(loaded, name, modules):
     assert loaded[name] == modules
 
 
+def _imports(path: Path) -> list[tuple[int, str]]:
+    """The absolute imports of the module at `path`: (line, module name)."""
+    found = []
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))):
+        if isinstance(node, ast.Import):
+            found += [(node.lineno, alias.name) for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0:
+            found.append((node.lineno, node.module))
+    return found
+
+
 def test_core_imports_only_the_standard_library():
     """Every import of a module under spine/ names the standard library or spine: the core
     installs without packages, also now that spine_app (with Flask) sits next to it."""
     allowed = sys.stdlib_module_names | {"spine"}
     foreign = []
     for path in sorted((ROOT / "spine").rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))):
-            if isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.level == 0:
-                names = [node.module]
-            else:
-                continue                    # no import, or a relative one (within spine)
-            foreign += [f"{path.relative_to(ROOT).as_posix()}:{node.lineno} {name}"
-                        for name in names if name.split(".")[0] not in allowed]
+        foreign += [f"{path.relative_to(ROOT).as_posix()}:{line} {name}"
+                    for line, name in _imports(path) if name.split(".")[0] not in allowed]
     assert foreign == []
+
+
+def test_only_web_imports_flask_and_only_config_edit_tomlkit():
+    """Only spine_app/web (and the launcher, within main) use Flask; only config_edit, which
+    writes spine.toml keeping its comments, uses tomlkit."""
+    found = []
+    for path in sorted((ROOT / "spine_app").rglob("*.py")):
+        rel = path.relative_to(ROOT).as_posix()
+        for line, name in _imports(path):
+            top = name.split(".")[0]
+            if (top == "flask" and not rel.startswith(("spine_app/web/", "spine_app/launcher"))
+                    or top == "tomlkit" and rel != "spine_app/config_edit.py"):
+                found.append(f"{rel}:{line} {name}")
+    assert found == []
