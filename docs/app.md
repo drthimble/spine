@@ -94,21 +94,27 @@ users anyone can reach it. So:
   against DNS rebinding; every request that changes something (a POST) must come from the
   app's own pages (its `Origin`, or else its `Referer`), against forms of foreign pages.
 - Every page needs the instance's cookie. The app's secret lives in `secrets/app.secret`; the
-  launcher opens the start URL `/start?key=<secret>` once, the app sets the cookie from it
-  (`HttpOnly`, `SameSite=Strict`, valid for a year) and redirects to the overview without the
-  key in the address bar. Without the cookie a page says "Bitte über die Verknüpfung öffnen":
-  start `spine-app` again. Bookmarks keep working as long as the cookie lives, also after a
-  restart. The cookie's name carries the instance's id, so two instances on one machine
-  neither overwrite nor accept each other's cookie.
+  launcher opens the start URL `/start?key=<secret>` once, the app checks the key and sets the
+  cookie (`HttpOnly`, `SameSite=Strict`) to a random value of this start of the app, never to
+  the secret itself, and redirects to the overview without the key in the address bar. Every
+  start of the app makes a new value: a cookie of an earlier start no longer lets in. Without
+  a valid cookie a page says "Bitte über die Verknüpfung öffnen": start `spine-app` again,
+  which opens the start URL (also when the app is already running). So a bookmark works while
+  the app that set its cookie runs; after a start with `--no-browser` it lands on that page
+  until `spine-app` (the shortcut) is started without `--no-browser` and opens the start URL.
+  The cookie's name carries the instance's id, so two instances on one machine neither
+  overwrite nor accept each other's cookie.
 - No page may be shown in a frame (`X-Frame-Options: DENY`, `Content-Security-Policy:
   frame-ancestors 'none'`, on every answer). For the browser a page on another port of
   `127.0.0.1` is the same site (`SameSite` ignores ports), so it could otherwise show the app in
   a frame and trick your clicks into it.
 
 Browsers keep cookies by host, not by port: the cookie of `127.0.0.1` goes to every port there,
-so any other local server you open in the browser receives the app's cookie. To rotate it, stop
-the app and delete `secrets/app.secret`: the next start creates a new secret, and every browser
-then needs the start URL again.
+so any other local server you open in the browser receives the app's cookie. It receives only
+the value of the current start, never the secret: a leaked value lets in until the app quits,
+and the next start makes a new one. The secret itself goes only into the start URL the launcher
+opens; to rotate it, stop the app and delete `secrets/app.secret`, and the next start creates a
+new one.
 
 ## The log
 

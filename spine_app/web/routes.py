@@ -12,7 +12,7 @@ from spine_app.instance import HEALTH_NONCE, Instance, health_proof
 from spine_app.queries.overview import read_overview
 from spine_app.web.security import matches
 
-COOKIE_MAX_AGE = 31_536_000         # a year: bookmarks keep working, also across restarts
+COOKIE_MAX_AGE = 31_536_000         # a year: it outlives a restart of the browser, not of the app
 
 _WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 _MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
@@ -44,11 +44,11 @@ def run_command(instance: Instance) -> str:
     return command if name == "spine.toml" else f"{command} --config {shlex.quote(name)}"
 
 
-def blueprint(instance: Instance, *, secret: str, cookie: str, shutdown: Callable[[], None],
-              today: Callable[[], date]) -> flask.Blueprint:
-    """The blueprint `routes` of `instance`: /start sets the cookie `cookie` when its key is
-    `secret`; POST /quit calls `shutdown` once its page has gone out; `today` dates the
-    overview."""
+def blueprint(instance: Instance, *, secret: str, token: str, cookie: str,
+              shutdown: Callable[[], None], today: Callable[[], date]) -> flask.Blueprint:
+    """The blueprint `routes` of `instance`: /start sets the cookie `cookie` to `token`, the
+    value of this start of the app, when its key is `secret`; POST /quit calls `shutdown` once
+    its page has gone out; `today` dates the overview."""
     routes = flask.Blueprint("routes", __name__)
     routes.add_app_template_filter(german_date)
     routes.add_app_template_filter(german_time)
@@ -59,7 +59,7 @@ def blueprint(instance: Instance, *, secret: str, cookie: str, shutdown: Callabl
             flask.abort(403)
         # 303 to the overview: the address bar no longer shows the key.
         response = flask.redirect(flask.url_for("routes.overview"), code=303)
-        response.set_cookie(cookie, secret, max_age=COOKIE_MAX_AGE, path="/", httponly=True,
+        response.set_cookie(cookie, token, max_age=COOKIE_MAX_AGE, path="/", httponly=True,
                             samesite="Strict")
         return response
 

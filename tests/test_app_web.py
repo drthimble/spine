@@ -137,6 +137,29 @@ def test_start_sets_the_cookie_and_redirects_without_the_key(client, inst, secre
     assert client.get(f"{BASE}/").status_code == 200
 
 
+def test_cookie_value_is_not_the_secret(client, inst, secret):
+    response = client.get(f"{BASE}/start", query_string={"key": secret})
+    assert response.status_code == 303
+    assert secret not in response.headers["Set-Cookie"]
+    value = client.get_cookie(cookie_name(inst), domain="127.0.0.1").value
+    assert value and value != secret
+    assert client.get(f"{BASE}/").status_code == 200
+    # The secret itself is no cookie value any more.
+    client.set_cookie(cookie_name(inst), secret, domain="127.0.0.1")
+    assert client.get(f"{BASE}/").status_code == 401
+
+
+def test_cookie_of_an_earlier_start_is_refused(inst, secret, shutdown):
+    earlier = create_app(inst, secret=secret, port=PORT, shutdown=shutdown)
+    value = logged_in(earlier.test_client(), secret).get_cookie(cookie_name(inst),
+                                                                domain="127.0.0.1").value
+    later = create_app(inst, secret=secret, port=PORT, shutdown=shutdown).test_client()
+    later.set_cookie(cookie_name(inst), value, domain="127.0.0.1")
+    assert later.get(f"{BASE}/").status_code == 401
+    logged_in(later, secret)                        # the start URL of the new start lets in
+    assert later.get(f"{BASE}/").status_code == 200
+
+
 def test_start_with_a_wrong_key_is_refused(client, secret):
     for query in ({"key": secret + "x"}, {}):
         response = client.get(f"{BASE}/start", query_string=query)
