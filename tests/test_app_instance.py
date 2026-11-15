@@ -1,18 +1,22 @@
 # tests/test_app_instance.py
 """spine_app.instance and spine_app.settings: where an instance lives, what opening one creates,
-the app's secret and the [app] table. None of it needs Flask."""
+the app's secret, the lock per instance and the [app] table. None of it needs Flask."""
 import os
+import secrets
 import stat
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
 from spine.config import load_config
-from spine_app.instance import (MINIMAL_CONFIG, InstanceError, default_home,
-                                load_or_create_secret, open_instance)
+from spine_app.instance import (MINIMAL_CONFIG, Instance, InstanceError, default_home,
+                                load_or_create_secret, locate_instance, open_instance, try_lock)
 from spine_app.settings import DEFAULT_ENRICH_BATCH, AppSettings, read_app_settings
 
 PORT_MESSAGE = "[app] port must be an integer from 1024 to 65535"
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def test_default_home_per_platform(tmp_path):
@@ -76,6 +80,60 @@ def test_instance_id_is_stable_and_differs_per_home(tmp_path):
     assert a.instance_id == open_instance(None, home=tmp_path / "b" / ".." / "a").instance_id
 
 
+def test_locate_instance_creates_nothing(tmp_path):
+    home = tmp_path / "x"
+    located = locate_instance(None, home=home)
+    assert located == Instance(home=home, config_path=home / "spine.toml")
+    assert not home.exists()
+    opened = open_instance(None, home=home)
+    assert (opened.home, opened.config_path) == (located.home, located.config_path)
+    assert locate_instance(str(opened.config_path)) == open_instance(str(opened.config_path))
+    with pytest.raises(InstanceError, match="^no spine.toml at "):
+        locate_instance(str(tmp_path / "missing.toml"))
+    assert not (tmp_path / "missing.toml").exists()
+    with pytest.raises(ValueError, match="config or home, not both"):
+        locate_instance(str(opened.config_path), home=home)
+
+
+def test_lock_is_exclusive_and_released(tmp_path):
+    inst = open_instance(None, home=tmp_path)
+    assert inst.app_lock == tmp_path / "app.lock"
+    lock = try_lock(inst)
+    assert lock is not None
+    if os.name == "posix":
+        assert stat.S_IMODE(inst.app_lock.stat().st_mode) == 0o600
+    assert try_lock(inst) is None           # flock holds per open file, also in one process
+    lock.release()
+    lock.release()                          # a second release is no error
+    with try_lock(inst) as again:
+        assert again is not None and try_lock(inst) is None
+    assert inst.app_lock.exists()           # never deleted: deleting it would lift a lock
+    with try_lock(inst) as third:
+        assert third is not None
+
+
+def test_lock_of_a_crashed_holder_is_free(tmp_path):
+    inst = open_instance(None, home=tmp_path)
+    holder = ("import sys, time\n"
+              "from pathlib import Path\n"
+              "from spine_app.instance import Instance, try_lock\n"
+              "home = Path(sys.argv[1])\n"
+              "lock = try_lock(Instance(home=home, config_path=home / 'spine.toml'))\n"
+              "print('locked' if lock is not None else 'busy', flush=True)\n"
+              "time.sleep(60)\n")
+    child = subprocess.Popen([sys.executable, "-c", holder, str(tmp_path)], cwd=ROOT,
+                             stdout=subprocess.PIPE, text=True)
+    try:
+        assert child.stdout.readline() == "locked\n"
+        assert try_lock(inst) is None
+    finally:
+        child.kill()                        # a crash: the holder never releases
+        child.wait(timeout=5)
+        child.stdout.close()
+    with try_lock(inst) as lock:
+        assert lock is not None
+
+
 def test_secret_is_created_once_and_private(tmp_path):
     inst = open_instance(None, home=tmp_path)
     secret = load_or_create_secret(inst)
@@ -86,6 +144,51 @@ def test_secret_is_created_once_and_private(tmp_path):
         assert stat.S_IMODE(path.stat().st_mode) == 0o600
     path.write_text(f"  {secret}\n\n", encoding="utf-8")
     assert load_or_create_secret(inst) == secret
+
+
+def test_a_secret_created_meanwhile_counts(tmp_path, monkeypatch):
+    # Two first starts at once: both miss app.secret, the other one creates it first. This start
+    # takes the other's secret instead of failing or overwriting it.
+    inst = open_instance(None, home=tmp_path)
+    path = inst.secrets_dir / "app.secret"
+    real = secrets.token_urlsafe
+
+    def the_other_start_was_quicker(nbytes):
+        path.write_text("theirs\n", encoding="utf-8")
+        return real(nbytes)
+
+    monkeypatch.setattr(secrets, "token_urlsafe", the_other_start_was_quicker)
+    assert load_or_create_secret(inst) == "theirs"
+    assert path.read_text(encoding="utf-8") == "theirs\n"
+    assert [p.name for p in inst.secrets_dir.iterdir()] == ["app.secret"]   # no draft left
+
+
+def test_a_draft_that_cannot_be_removed_does_not_fail_the_start(tmp_path, monkeypatch):
+    # On Windows a virus scanner may hold the fresh draft open: the secret is published by then,
+    # so removing the draft is best effort.
+    inst = open_instance(None, home=tmp_path)
+    real_unlink = Path.unlink
+
+    def held_by_a_scanner(self, *args, **kwargs):
+        if self.name.startswith(".app.secret."):
+            raise PermissionError(13, "held by another process", str(self))
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", held_by_a_scanner)
+    secret = load_or_create_secret(inst)
+    assert (inst.secrets_dir / "app.secret").read_text(encoding="utf-8") == secret + "\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a symlink needs a privilege on Windows")
+def test_a_dangling_symlink_as_the_secret_file_is_refused(tmp_path):
+    # It reads as missing, yet blocks the link into place: without a bound, every round would
+    # try again.
+    inst = open_instance(None, home=tmp_path)
+    path = inst.secrets_dir / "app.secret"
+    path.symlink_to(tmp_path / "gone")
+    with pytest.raises(InstanceError) as exc:
+        load_or_create_secret(inst)
+    assert str(path) in str(exc.value)
 
 
 def test_an_empty_secret_file_is_refused(tmp_path):
