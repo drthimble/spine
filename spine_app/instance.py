@@ -43,7 +43,8 @@ else:
     _HELD = BlockingIOError
 
 DIR_NAME = "spine"          # the instance folder's name, until the app has a name of its own
-MINIMAL_CONFIG = ('# spine.toml of this instance, created by spine-app; see spine.toml.example.\n'
+MINIMAL_CONFIG = ('# spine.toml of this instance, created by spine-app; its settings page\n'
+                  '# edits this file and keeps your comments.\n'
                   'db = "spine.db"\n')
 HEALTH_NONCE = re.compile(r"[0-9a-f]{32}")  # the challenge of GET /health: secrets.token_hex(16)
 

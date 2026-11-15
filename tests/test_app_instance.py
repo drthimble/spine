@@ -42,6 +42,12 @@ def test_open_instance_creates_home_and_minimal_config(tmp_path):
     assert inst.app_json == home / "app.json" and not inst.app_json.exists()
     assert inst.config_path.read_text(encoding="utf-8") == MINIMAL_CONFIG
     assert load_config(inst.config_path).db == str(home / "spine.db")
+    # Its comment names what a colleague has: the app's settings page, not spine.toml.example
+    # (which is not in the zip).
+    comment = " ".join(line.lstrip("# ") for line in MINIMAL_CONFIG.splitlines()
+                       if line.startswith("#"))
+    assert "spine.toml.example" not in MINIMAL_CONFIG
+    assert "its settings page edits this file and keeps your comments" in comment
     if os.name == "posix":
         assert stat.S_IMODE(inst.secrets_dir.stat().st_mode) == 0o700
 

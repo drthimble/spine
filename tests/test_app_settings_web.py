@@ -84,6 +84,17 @@ def _wait_until(condition, timeout: float = TIMEOUT) -> None:
         time.sleep(0.01)
 
 
+def _card(page: str, section: str) -> str:
+    """The card `section` of the settings page."""
+    start = page.index(f'<section class="card" id="{section}">')
+    return page[start:page.index("</section>", start)]
+
+
+def _note(text: str) -> str:
+    """The confirmation `text` of a saved form, as the page shows it at its section."""
+    return f'<div class="note ok inset" role="status"><p>{text}</p></div>'
+
+
 # --- the start logic --------------------------------------------------------------------------
 
 def test_unconfigured_instance_opens_settings(client, inst):
@@ -124,13 +135,67 @@ def test_navigation_marks_the_current_page(client, inst):
     assert '<a href="/">' in settings and '<a class="on" href="/settings">' in settings
 
 
+# --- the confirmation of a saved form ---------------------------------------------------------
+
+@pytest.mark.parametrize("query, card, text", [
+    ("saved=sources", "sources", "Gespeichert."),
+    ("uploaded=sources", "sources", "Datei hochgeladen."),
+    ("removed=sources", "sources", "Entfernt."),
+    ("saved=areas", "areas", "Gespeichert."),
+    ("saved=enrich", "enrich", "Gespeichert."),
+    ("removed=enrich", "enrich", "Entfernt."),
+    ("saved=app", "enrich", "Gespeichert."),
+    ("saved=wiki", "wiki", "Gespeichert."),
+    ("saved=hindsight", "hindsight", "Gespeichert."),
+    ("removed=hindsight", "hindsight", "Entfernt.")])
+def test_a_saved_form_says_so_at_its_section(client, query, card, text):
+    page = client.get(f"{BASE}/settings?{query}").get_data(as_text=True)
+    assert page.count('role="status"') == 1 and _note(text) in _card(page, card)
+
+
+def test_the_confirmation_stands_at_the_form_it_is_for(client):
+    # [app] and [enrich] share a card: each confirmation stands above its own form.
+    enrich = _card(client.get(f"{BASE}/settings?saved=enrich").get_data(as_text=True), "enrich")
+    assert enrich.index('role="status"') < enrich.index('action="/settings/enrich"')
+    app = _card(client.get(f"{BASE}/settings?saved=app").get_data(as_text=True), "enrich")
+    assert app.index('action="/settings/enrich"') < app.index('role="status"') \
+        < app.index('action="/settings/app"')
+
+
+@pytest.mark.parametrize("query", [
+    "saved=nope", "saved=%3Cb%3Ezzmark%3C%2Fb%3E", "saved=", "saved=Sources", "saved=sources%20",
+    "removed=zzmark", "done=sources", "gespeichert=wiki"])
+def test_an_unknown_confirmation_shows_nothing(client, query):
+    page = client.get(f"{BASE}/settings?{query}").get_data(as_text=True)
+    assert 'role="status"' not in page and "zzmark" not in page
+    assert "Gespeichert." not in page and "Entfernt." not in page
+
+
+def test_only_known_sections_are_confirmed():
+    # The page looks up its own section names only; the route keeps no other text either.
+    from spine_app.web.settings_routes import _confirmations
+    args = {"saved": "<b>zzmark</b>", "removed": "wiki", "uploaded": "", "done": "areas"}
+    assert _confirmations(args) == {"wiki": "Entfernt."}
+
+
+def test_a_refused_form_never_says_saved(client, inst):
+    # Not at its own section, nor at another one an address might name.
+    response = client.post(f"{BASE}/settings/areas?saved=areas&removed=wiki",
+                           data={"areas": "Not A Slug\n"}, headers=OWN)
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "Die Bereiche lassen sich so nicht speichern" in page and 'role="status"' not in page
+
+
 # --- sources ----------------------------------------------------------------------------------
 
 def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     response = _add(client, "claude-chat")              # empty path: the instance's own folder
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings#sources"
+    assert response.headers["Location"] == "/settings?saved=sources#sources"
+    page = client.get(f"{BASE}{response.headers['Location']}").get_data(as_text=True)
+    assert _note("Gespeichert.") in _card(page, "sources")       # the save is confirmed
     assert (inst.home / "knowledge" / "claude-chat").is_dir()
     response = _add(client, "claude-code", "~/.claude/projects")
     assert response.status_code == 303
@@ -142,6 +207,7 @@ def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
     response = client.post(f"{BASE}/settings/sources/0/remove",
                            data={"path": "knowledge/claude-chat"}, headers=OWN)
     assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?removed=sources#sources"
     entries = [(e.format, e.path) for e in load_config(inst.config_path).knowledge]
     assert entries == [("claude-code", projects)]
     assert (inst.home / "knowledge" / "claude-chat").is_dir()     # the folder stays
@@ -159,6 +225,11 @@ def test_claude_code_without_a_path_takes_the_suggestion(client, inst, tmp_path,
     page = _page(client)
     assert "~/.claude/projects" in page and "cleanupPeriodDays" in page
     assert "~/.claude/settings.json" in page
+    # Read on "Jetzt aktualisieren" only, never in the background (not "while the app is open").
+    assert ("Spine liest die Verläufe nur bei „Jetzt aktualisieren“ (es gibt keinen Lauf im "
+            "Hintergrund): Wer seltener als alle <code>cleanupPeriodDays</code> Tage "
+            "aktualisiert, verliert Chats.") in page
+    assert "solange sie offen ist" not in page
 
 
 def test_rejected_source_keeps_the_input_and_the_file(client, inst):
@@ -197,7 +268,8 @@ def chat_folder(client, inst):
 
 def test_upload_lands_in_the_source_folder(client, chat_folder):
     response = _upload(client, 0, "claude-export-2026-11-15.json", b'[{"x": 1}]')
-    assert response.status_code == 303 and response.headers["Location"] == "/settings#sources"
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?uploaded=sources#sources"
     assert (chat_folder / "claude-export-2026-11-15.json").read_bytes() == b'[{"x": 1}]'
     page = _page(client)
     assert "1 Datei" in page
@@ -451,6 +523,9 @@ def test_a_source_list_of_another_type_is_refused(client, inst, hand_written):
 
 KEY = "sk-test-123"          # made up
 AREAS = "homelab: servers, network\nai\n"
+# The text field of the areas, named for a screen reader (its visible label in the name).
+AREAS_FIELD = ('<textarea name="areas" rows="10" '
+               'aria-label="Bereiche: ein Bereich je Zeile, in areas.txt der Instanz">')
 
 
 def _areas(client, text):
@@ -477,9 +552,10 @@ def test_areas_round_trip_and_invalid_area_is_refused(client, inst):
     example = (Path(__file__).parent.parent / "areas.txt.example").read_text(encoding="utf-8")
     areas = [line for line in example.splitlines() if line and not line.startswith("#")]
     assert len(areas) >= 3 and "\n".join(areas) in page
-    assert '<textarea name="areas" rows="10"></textarea>' in page
+    assert f'{AREAS_FIELD}</textarea>' in page                      # with an accessible name
     response = _areas(client, "homelab: Server\r\nai\r\n")
-    assert response.status_code == 303 and response.headers["Location"] == "/settings#areas"
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?saved=areas#areas"
     areas = inst.home / "areas.txt"
     assert areas.read_bytes() == b"homelab: Server\nai\n"
     assert "[enrich]" not in inst.config_path.read_text(encoding="utf-8")
@@ -491,7 +567,7 @@ def test_areas_round_trip_and_invalid_area_is_refused(client, inst):
         assert response.status_code == 422, text
         page = response.get_data(as_text=True)
         assert message in page and "Bereiche" in page
-        assert f'<textarea name="areas" rows="10">{text}</textarea>' in page    # kept
+        assert f'{AREAS_FIELD}{text}</textarea>' in page                  # kept
         assert ".areas" not in page                                   # no temporary path
     assert areas.read_bytes() == b"homelab: Server\nai\n"
     assert sorted(p.name for p in inst.home.iterdir() if p.name.startswith(".")) == []
@@ -511,7 +587,8 @@ def test_enrich_saves_with_key_file_and_never_echoes_the_key(client, inst, caplo
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _areas(client, AREAS).status_code == 303
     response = _enrich(client, api_key=KEY)
-    assert response.status_code == 303 and response.headers["Location"] == "/settings#enrich"
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?saved=enrich#enrich"
     enrich = load_config(inst.config_path).enrich
     assert enrich.base_url == "http://llm:4000/v1" and enrich.model == "m"
     assert enrich.language == "German"                              # the default
@@ -616,7 +693,8 @@ def test_enrich_remove_keeps_the_key_file(client, inst):
     assert _areas(client, AREAS).status_code == 303
     assert _enrich(client, api_key=KEY).status_code == 303
     response = client.post(f"{BASE}/settings/enrich/remove", headers=OWN)
-    assert response.status_code == 303 and response.headers["Location"] == "/settings#enrich"
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?removed=enrich#enrich"
     assert load_config(inst.config_path).enrich is None
     assert "[enrich]" not in inst.config_path.read_text(encoding="utf-8")
     assert (inst.secrets_dir / "llm-api-key").read_text(encoding="utf-8") == KEY + "\n"
@@ -627,7 +705,8 @@ def test_enrich_remove_keeps_the_key_file(client, inst):
 def test_enrich_batch_saved(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     response = client.post(f"{BASE}/settings/app", data={"enrich_batch": " 7 "}, headers=OWN)
-    assert response.status_code == 303 and response.headers["Location"] == "/settings#enrich"
+    assert response.status_code == 303     # [app] has its form in the card of the language model
+    assert response.headers["Location"] == "/settings?saved=app#enrich"
     assert read_app_settings(inst.config_path).enrich_batch == 7
     assert 'name="enrich_batch" value="7"' in _page(client)
     before = inst.config_path.read_bytes()
@@ -666,6 +745,8 @@ def test_a_table_of_another_type_is_refused(client, inst, url, data, hand_writte
 TOKEN = "forgejo-test-token-789"     # made up
 HKEY = "hs-test-key-321"             # made up
 WEB = "https://forgejo.example/me/wiki"
+NEXT_INIT = ("Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt "
+             "„Jetzt aktualisieren“ in diese Wiki.")
 
 
 def _wiki(client, **fields):
@@ -685,7 +766,8 @@ def test_wiki_saved_with_forge_and_token_file(client, inst):
     page = _page(client)
     assert "Keine eigene Wiki" in page and "leeres Repository" in page
     response = _wiki(client, token=TOKEN)
-    assert response.status_code == 303 and response.headers["Location"] == "/settings#wiki"
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?saved=wiki#wiki"
     sink = load_config(inst.config_path).sinks["wiki"]                # the default name
     assert (sink.provider, sink.forge, sink.web_url, sink.branch) == (
         "wiki", "forgejo", WEB, "main")
@@ -727,6 +809,7 @@ def test_wiki_saved_with_forge_and_token_file(client, inst):
 
 def test_wiki_init_button_runs_wiki_init(client, inst, runner):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert NEXT_INIT not in _page(client)                           # no wiki yet
     response = client.post(f"{BASE}/settings/wiki/init", headers=OWN)
     assert response.status_code == 422
     assert "Zuerst die Wiki speichern" in response.get_data(as_text=True)
@@ -734,6 +817,10 @@ def test_wiki_init_button_runs_wiki_init(client, inst, runner):
     assert _wiki(client, name="team-wiki").status_code == 303
     page = _page(client)
     assert 'action="/settings/wiki/init"' in page and "ohne Arbeitskopie" in page
+    # Without a working copy, cloning is the next step: the main button, and a line says so.
+    init = page[page.index('action="/settings/wiki/init"'):]
+    assert 'class="btn primary"' in init[:init.index("</form>")]
+    assert NEXT_INIT in _card(page, "wiki")
     assert 'action="/settings/check/sink-team-wiki"' in page          # "Prüfen" of the wiki
     response = client.post(f"{BASE}/settings/wiki/init", headers=OWN)
     assert response.status_code == 303 and response.headers["Location"] == "/settings"
@@ -745,6 +832,7 @@ def test_wiki_init_button_runs_wiki_init(client, inst, runner):
     (inst.home / "wikis" / "team-wiki").mkdir(parents=True)
     page = _page(client)
     assert "Arbeitskopie vorhanden" in page and 'action="/settings/wiki/init"' not in page
+    assert NEXT_INIT not in page
     assert "<h3>Arbeitskopie anlegen</h3>" in page          # the job in the run panel
 
 
@@ -776,12 +864,29 @@ def test_wiki_language_hint(client, inst):
     assert hint not in _page(client)
 
 
+def test_the_name_of_a_sink_is_explained(client, inst):
+    # "Name" is the sink's name in Spine, not the repository's (or the bank's): the help says so,
+    # and every name field points at it for a screen reader.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _bank(client).status_code == 303                 # a bank: its form "Ändern" as well
+    page = _page(client)
+    wiki, banks = _card(page, "wiki"), _card(page, "hindsight")
+    assert ('<p id="wiki-name-help"><b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa '
+            'wiki), nicht der Name des Repositorys.</p>') in wiki
+    assert wiki.count('aria-describedby="wiki-name-help"') == 1
+    assert ('<p id="bank-name-help"><b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa '
+            'eigene), nicht der Name der Bank in Hindsight.</p>') in banks
+    assert banks.count('aria-describedby="bank-name-help"') == 2      # "Ändern" and the new one
+    assert page.count('aria-describedby="') == 3
+
+
 def test_hindsight_add_edit_remove(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     page = _page(client)
     assert "Keine Bank" in page and "Team-Bank" in page
     response = _bank(client, api_key=HKEY)
-    assert response.status_code == 303 and response.headers["Location"] == "/settings#hindsight"
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?saved=hindsight#hindsight"
     own = load_config(inst.config_path).sinks["own"]
     assert (own.provider, own.base_url, own.bank, own.content, own.approval, own.with_author) \
         == ("hindsight", "http://hindsight:8888", "own", "chat", "auto", False)
@@ -828,7 +933,7 @@ def test_hindsight_add_edit_remove(client, inst):
     for name in ("team", "mine"):
         response = client.post(f"{BASE}/settings/hindsight/{name}/remove", headers=OWN)
         assert response.status_code == 303
-        assert response.headers["Location"] == "/settings#hindsight"
+        assert response.headers["Location"] == "/settings?removed=hindsight#hindsight"
     assert load_config(inst.config_path).sinks == {}
     assert "sink" not in inst.config_path.read_text(encoding="utf-8")
     assert key_file.read_text(encoding="utf-8") == HKEY + "\n"           # the key file stays

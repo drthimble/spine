@@ -3,7 +3,8 @@
    fills the tab. System fonts only, no images from outside. */
 :root{
   --win:#ffffff; --side:#f6f6f8; --line:#e5e5ea; --line2:#eeeef1;
-  --text:#1d1d1f; --muted:#6e6e73; --faint:#8e8e93; --red-soft:#fdf0ef; --chip:#f2f2f5;
+  --text:#1d1d1f; --muted:#6e6e73; --faint:#8e8e93; --red-soft:#fdf0ef; --green-soft:#ebf8ef;
+  --chip:#f2f2f5;
   --accent:#0071e3;
 }
 *{box-sizing:border-box}
@@ -78,9 +79,11 @@ a.btn{display:inline-block;text-decoration:none}
 .run-actions form{margin:0}
 .note.run-hint{margin:10px 16px}
 
-/* A box with a message: a hint, or (warn) what keeps the overview from showing. */
+/* A box with a message: a hint, (warn) what keeps the overview from showing or a form from
+   saving, or (ok) that a form was saved. */
 .note{background:var(--chip);border-radius:10px;padding:12px 14px;margin:0 0 20px;font-size:13px;color:#3a3a3c}
 .note.warn{background:var(--red-soft)}
+.note.ok{background:var(--green-soft)}
 .note .t{font-weight:600;color:var(--text)}
 .note p{margin:4px 0 0;overflow-wrap:anywhere}
 code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#fff;border:1px solid var(--line2);border-radius:6px;padding:1px 6px}

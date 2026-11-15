@@ -138,8 +138,9 @@ of one app per instance; never delete it) and, while the app runs, `app.json` (i
 process id).
 
 - **Without `--config`** the app uses a folder of your user and creates it on the first start,
-  with a minimal `spine.toml` (`db = "spine.db"`) and no sources yet, so the app opens on its
-  settings page:
+  with a minimal `spine.toml` (a comment that the app's settings page edits the file and keeps
+  your comments, and `db = "spine.db"`) and no sources yet, so the app opens on its settings
+  page:
   - macOS: `~/Library/Application Support/spine/`
   - Windows: `%LOCALAPPDATA%\spine\` (not the roaming `%APPDATA%`: on a network share SQLite's
     WAL mode fails)
@@ -224,7 +225,11 @@ app cannot use shows its message as well: every form is refused while it stands,
 A form changes its section only, the way the app always writes `spine.toml` (above): what the
 core's `load_config` accepts is saved, anything else is refused with the core's message at the
 form, the file left byte for byte as it was and your input still in the form. A saving error
-(a full disk, no permission) shows at the form as well.
+(a full disk, no permission) shows at the form as well. A form that saved goes back to the page
+at its card and says so there: **Gespeichert.**, after an upload (**Datei hinzufügen**) **Datei
+hochgeladen.**, after **Entfernen** **Entfernt.** The address names it (`?saved=<section>`,
+`?uploaded=…` or `?removed=…`, the section one of `sources`, `areas`, `enrich`, `app`, `wiki`,
+`hindsight`; anything else shows nothing), so a reload of that address shows it again.
 
 **Quellen** are the `[[knowledge]]` entries: format and path, whether the path is there and
 how many files its format finds there. The page counts them on every load, so it stops at
@@ -236,9 +241,10 @@ An empty path takes the format's suggestion:
   on saving.
 - `claude-code`: `~/.claude/projects` (on Windows `%USERPROFILE%\.claude\projects`), read where
   Claude Code keeps its transcripts, not copied. Claude Code deletes transcripts older than
-  `cleanupPeriodDays` (default 30 days, set in `~/.claude/settings.json`), and the app reads
-  only while it runs: opened less than monthly, it misses chats. The page says so; the app never
-  changes that file, raise the value there yourself.
+  `cleanupPeriodDays` (default 30 days, set in `~/.claude/settings.json`), and Spine reads them
+  only on **Jetzt aktualisieren** (there is no run in the background): updated less often than
+  every `cleanupPeriodDays` days, it misses chats. The page says so; the app never changes that
+  file, raise the value there yourself.
 
 Other formats need a path. A path starting with `~` is saved expanded; a relative one counts
 from the folder of `spine.toml`, where the CLI runs. **Entfernen** takes the entry out of
@@ -296,26 +302,27 @@ and save with the field empty: the form then names that file.
 **Jetzt aktualisieren** enriches: an integer from 1 to 10000, else the form says so.
 
 **Wiki** writes your own wiki, the home wiki, as a `[[sink]]` with `provider = "wiki"`. The app
-sets up wikis with a forge only, Forgejo for now: first create an empty repository in Forgejo
-(no README), then enter its address `https://host/owner/repo` (no `.git`, no user or password)
-with a name (default `wiki`), the branch (default `main`), the language of its pages and the
-token (a Forgejo access token that may write to the repository), and save. The form writes
-`forge = "forgejo"`, `web_url`, `branch`, `repo = "wikis/<name>"` (the working copy in the
-instance's folder) and `token_file = "secrets/wiki-<name>-token"`. **Arbeitskopie anlegen** runs
-`spine wiki init --sink <name>` as a job (its output in the page, like **Prüfen**), which clones
-the repository into `repo`; the card says whether the working copy is there yet, and offers the
-button only while it is not. **Prüfen** asks the forge before that already: whether it shows
-the repository to the token, whether the token may push to it, and whether the repository is
-empty or has the branch. It still fails until the working copy is there; its line says
-`(run spine wiki init)` only while cloning is the next step, else it names the problem to fix
-first (`spine check`, see [sinks.md](sinks.md#checking-the-setup-spine-check)). An empty
-language means `[enrich] language`. The shipped page
-template has German headings, so a wiki whose pages are in another language needs a
-`page_template` of its own: the card says so until its `[[sink]]` names one (by hand); the
-language `German` or `Deutsch`, in any case, needs none. Other
-keys of that `[[sink]]` written by hand (`tags`, `mode`, `push_attempts`, …) stay, and so does a
-`repo` it has already. Further wikis (a team wiki, say) are set up in `spine.toml` by hand; the
-card shows them, with **Prüfen**, but has no form for them.
+sets up wikis with a forge only, Forgejo for now: first create an empty repository in Forgejo (no
+README), then enter its address `https://host/owner/repo` (no `.git`, no user or password) with a
+name (default `wiki`: the sink's name in Spine, free to choose, not the repository's name; the help
+says so), the branch (default `main`), the language of its pages and the token (a Forgejo access
+token that may write to the repository), and save. The form writes `forge = "forgejo"`, `web_url`,
+`branch`, `repo = "wikis/<name>"` (the working copy in the instance's folder) and `token_file =
+"secrets/wiki-<name>-token"`. **Arbeitskopie anlegen** runs `spine wiki init --sink <name>` as a
+job (its output in the page, like **Prüfen**), which clones the repository into `repo`; the card
+says whether the working copy is there yet, and offers the button only while it is not: then as the
+main button, with a line that it is the next step, as only then does **Jetzt aktualisieren** write
+into that wiki. **Prüfen** asks the forge before that already: whether it shows the repository to
+the token, whether the token may push to it, and whether the repository is empty or has the branch.
+It still fails until the working copy is there; its line says `(run spine wiki init)` only while
+cloning is the next step, else it names the problem to fix first (`spine check`, see
+[sinks.md](sinks.md#checking-the-setup-spine-check)). An empty language means `[enrich] language`.
+The shipped page template has German headings, so a wiki whose pages are in another language needs
+a `page_template` of its own: the card says so until its `[[sink]]` names one (by hand); the
+language `German` or `Deutsch`, in any case, needs none. Other keys of that `[[sink]]` written by
+hand (`tags`, `mode`, `push_attempts`, …) stay, and so does a `repo` it has already. Further wikis
+(a team wiki, say) are set up in `spine.toml` by hand; the card shows them, with **Prüfen**, but
+has no form for them.
 
 **Hindsight** lists the Hindsight sinks, each with **Prüfen**, **Entfernen** (the `[[sink]]`
 goes, its key file stays) and **Ändern**, and a form to add one: name, `base_url`, `bank`, what
@@ -334,11 +341,12 @@ like the other rules of [Sharing chats with a team bank](sinks.md#sharing-chats-
 there stays as it is. Other keys of the `[[sink]]` written by hand (`tags`,
 `timeout`, `async_sources`, …) stay.
 
-The names of sinks in these forms are lowercase letters, digits and `-` (at most 40, not
-starting with `-`): they are part of the secret file's name. A name another `[[sink]]` has
-already is refused at the form. A sink of these forms renamed keeps the secret file (and, for
-the wiki, the `repo`) it names; a secret typed in with the new name goes into the file of the
-new name. A sink with `approval = "manual"` cannot be renamed in the form: its approvals are
+The names of sinks in these forms are their names in Spine (`name` of the `[[sink]]`), not the
+repository's or the bank's; the help of each card says so. They are lowercase letters, digits and
+`-` (at most 40, not starting with `-`): they are part of the secret file's name. A name another
+`[[sink]]` has already is refused at the form. A sink of these forms renamed keeps the secret file
+(and, for the wiki, the `repo`) it names; a secret typed in with the new name goes into the file of
+the new name. A sink with `approval = "manual"` cannot be renamed in the form: its approvals are
 kept under its name (in the SSOT), so a new name would show every chat as open again; add a new
 sink instead and approve its chats anew. A sink written by hand under a name of another form is
 changed by hand, or renamed in the form.

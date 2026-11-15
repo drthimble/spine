@@ -1,11 +1,12 @@
 """The settings page (spec §5.7, §5.8): the sections of spine.toml with a form each, and "Prüfen"
 per section. A form changes its section through config_edit.edit_config, so whatever the core's
 load_config accepts is saved and anything else is refused with its message; a refusal renders
-the page with 422, the message at the section and the inputs kept (never a secret). Uploads land
-in the folder of their source only. A secret goes into a file of its own under secrets/ once
-spine.toml took the change that names it (Ruling B3-R3); its value is never shown, logged or put
-back into a form. "Prüfen" runs `spine check` as a job of the runner, shown in the run panel of
-the page.
+the page with 422, the message at the section and the inputs kept (never a secret); a save goes
+back to the page with `?saved=<section>` (`uploaded=`, `removed=`), which says so at the section.
+Uploads land in the folder of their source only. A secret goes into a file of its own under
+secrets/ once spine.toml took the change that names it (Ruling B3-R3); its value is never shown,
+logged or put back into a form. "Prüfen" runs `spine check` as a job of the runner, shown in the
+run panel of the page.
 
 Wiki and Hindsight are [[sink]] entries. The form "Wiki" writes the home wiki only, always with a
 forge (Forgejo) and its working copy below wikis/ (`spine wiki init` clones it, as a job); further
@@ -51,6 +52,13 @@ SUGGESTED_PATHS = {"claude-chat": INSTANCE_CHAT_FOLDER, "claude-code": "~/.claud
 CHECKS = {"sources": ("Prüfen: Quellen", ("check", "--sources")),
           "enrich": ("Prüfen: Sprachmodell", ("check", "--enrich"))}
 
+# The confirmation of a saved form: the redirect names the message by its parameter and the
+# section by its value; the page shows it for a known section only (no text of the address goes
+# into the page). [app] has its form in the card of the language model.
+SECTIONS = ("sources", "areas", "enrich", "app", "wiki", "hindsight")
+DONE = {"saved": "Gespeichert.", "uploaded": "Datei hochgeladen.", "removed": "Entfernt."}
+CARD = {"app": "enrich"}
+
 NO_AREAS = ("Zuerst die Bereiche speichern (Abschnitt „Bereiche“): Ohne gültige Bereichsdatei "
             f"{AREAS_FILE} lehnt der Kern das Sprachmodell ab.")
 _DIGITS = re.compile(r"[0-9]+")
@@ -87,7 +95,8 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
 
     def render(status: int = 200, section: str | None = None, message: str | None = None,
                **inputs: str) -> tuple[str, int]:
-        """The page; with `section`, `message` stands at it and `inputs` fill its form again."""
+        """The page; with `section`, `message` stands at it and `inputs` fill its form again,
+        else the confirmation of a saved form, if the address has one."""
         view = read_settings(instance)
         run_part = run_context(runner.current(), "settings")
         return flask.render_template(
@@ -96,11 +105,14 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             german=GERMAN, max_batch=MAX_ENRICH_BATCH,
             errors={section: message} if section else {},
             inputs={section: inputs} if section else {},
+            done={} if section else _confirmations(flask.request.args),
             checks_locked=view.config_error is not None or run_part["running"],
             error=JOB_ERRORS.get(flask.request.args.get("error", "")), **run_part), status
 
-    def saved(section: str) -> flask.Response:
-        return flask.redirect(flask.url_for("settings.page", _anchor=section), code=303)
+    def saved(section: str, done: str = "saved") -> flask.Response:
+        """Back to the page at the card of `section`, which says DONE[done] there."""
+        return flask.redirect(flask.url_for("settings.page", **{done: section},
+                                            _anchor=CARD.get(section, section)), code=303)
 
     @settings.get("/settings")
     def page():
@@ -159,7 +171,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             return render(422, "sources", str(exc))
         except OSError as exc:
             return render(422, "sources", _not_saved(exc))
-        return saved("sources")
+        return saved("sources", "removed")
 
     @settings.post("/settings/sources/<int:index>/upload")
     def upload_source(index: int):
@@ -190,7 +202,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         except OSError as exc:
             return render(422, "sources", f"Die Datei lässt sich nicht speichern: "
                                           f"{exc.strerror or exc}")
-        return saved("sources")
+        return saved("sources", "uploaded")
 
     @settings.post("/settings/areas")
     def save_areas():
@@ -269,7 +281,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             return render(422, "enrich", str(exc))
         except OSError as exc:
             return render(422, "enrich", _not_saved(exc))
-        return saved("enrich")
+        return saved("enrich", "removed")
 
     @settings.post("/settings/app")
     def save_app():
@@ -296,7 +308,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             return render(422, "app", str(exc), enrich_batch=given)
         except OSError as exc:
             return render(422, "app", _not_saved(exc), enrich_batch=given)
-        return saved("enrich")
+        return saved("app")
 
     @settings.app_errorhandler(413)
     def too_large(error):
@@ -418,7 +430,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             if not sinks:
                 del doc["sink"]             # no `sink = []` left behind
 
-        return _edit("hindsight", change, {}) or saved("hindsight")
+        return _edit("hindsight", change, {}) or saved("hindsight", "removed")
 
     def _edit(section: str, change, kept: dict):
         """edit_config(change): None once saved, else the page with the reason at `section`."""
@@ -457,6 +469,11 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         return flask.redirect(flask.url_for("settings.page", error=code), code=303)
 
     return settings
+
+
+def _confirmations(args) -> dict[str, str]:
+    """{section: message} of the confirmation in the query `args`: for known sections only."""
+    return {args[key]: text for key, text in DONE.items() if args.get(key) in SECTIONS}
 
 
 def _not_saved(exc: OSError) -> str:
