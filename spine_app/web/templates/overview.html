@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% set nav = "overview" %}
 {% block title %}Übersicht{% endblock %}
 {% block main %}
 <div class="top">
@@ -13,13 +14,8 @@
 <div class="note warn"><div class="t">{{ error }}</div></div>
 {% endif %}
 {% if job %}{% include "_run.html" %}{% endif %}
-{% if ov.config_error %}
-<div class="note warn">
-  <div class="t">Die spine.toml lässt sich nicht verwenden</div>
-  <p>{{ ov.config_error }}</p>
-  <p>Datei: <code>{{ config_path }}</code></p>
-</div>
-{% else %}
+{# A spine.toml the core rejects, or one without a source, never gets here: / sends it to the
+   settings. #}
 {% if settings_error %}
 <div class="note warn">
   <div class="t">Die spine.toml lässt sich nicht verwenden</div>
@@ -30,9 +26,6 @@
 {% if ov.db_missing %}
 <div class="note">
   <div class="t">Noch keine Daten eingelesen</div>
-  {% if not ov.sources %}
-  <p>Zuerst braucht die spine.toml eine Quelle: einen Eintrag <code>[[knowledge]]</code> mit <code>path</code> und <code>format</code> (siehe spine.toml.example).</p>
-  {% endif %}
   <p>„Jetzt aktualisieren“ liest die Quellen ein und gibt sie an die Ziele weiter.</p>
 </div>
 {% elif ov.db_error %}
@@ -104,5 +97,4 @@
     {% endfor %}
   </div>
 </div>
-{% endif %}
 {% endblock %}

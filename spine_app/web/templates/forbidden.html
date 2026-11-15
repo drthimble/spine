@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}Abgelehnt{% endblock %}
+{% block page %}
+<main class="notice">
+  <h2>Diese Anfrage nimmt die App nicht an</h2>
+  {% if reason %}<p>{{ reason }}</p>{% endif %}
+  <p>Die App lässt sich nur über ihre eigenen Seiten bedienen. Öffne sie über ihre Verknüpfung.</p>
+</main>
+{% endblock %}

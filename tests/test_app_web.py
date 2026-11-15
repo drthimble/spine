@@ -43,9 +43,16 @@ class Shutdown:
         self.calls += 1
 
 
+CONFIGURED = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
+
+
 @pytest.fixture
 def inst(tmp_path):
-    return open_instance(None, home=tmp_path / "inst")
+    """An instance with a source: / shows its overview (without one, / opens the settings, see
+    tests/test_app_settings_web.py)."""
+    inst = open_instance(None, home=tmp_path / "inst")
+    inst.config_path.write_text(CONFIGURED, encoding="utf-8")
+    return inst
 
 
 @pytest.fixture
@@ -192,6 +199,7 @@ def test_cookie_of_other_instance_is_not_accepted(tmp_path, app, inst, shutdown)
     # A real cookie value of another instance's app lets in there, but not here: neither under
     # that instance's cookie name nor under this one's.
     other = open_instance(None, home=tmp_path / "other")
+    other.config_path.write_text(CONFIGURED, encoding="utf-8")
     other_secret = load_or_create_secret(other)
     other_client = logged_in(create_app(other, secret=other_secret, port=PORT,
                                         shutdown=shutdown).test_client(), other_secret)
@@ -353,30 +361,10 @@ def test_overview_lists_sources_and_sinks(client, inst, secret):
     assert 'own<span class="chip">hindsight</span>' in page and ">http://h:1 · b</div>" in page
 
 
-def test_overview_hides_credentials_in_a_sink_url(client, inst, secret):
-    inst.config_path.write_text('[[sink]]\nname = "own"\nprovider = "hindsight"\n'
-                                'base_url = "http://user:pass@host:1"\nbank = "b"\n',
-                                encoding="utf-8")
-    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert "base_url must not hold a user or password" in page     # the core refuses it
-    assert "pass@" not in page and "user:" not in page
-
-
 def test_overview_names_the_config_it_reads(client, inst, secret):
     page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
     assert (f'<div class="config" title="Die Übersicht liest diese Datei">{inst.config_path}</div>'
             in page)
-
-
-def test_overview_renders_config_error(client, inst, secret):
-    inst.config_path.write_text('[[sink]]\nname = "x"\nprovider = "hindsight"\naproval = "auto"\n',
-                                encoding="utf-8")
-    response = logged_in(client, secret).get(f"{BASE}/")
-    assert response.status_code == 200
-    page = response.get_data(as_text=True)
-    assert "unknown key(s): aproval" in page
-    assert str(inst.config_path) in page
-    assert "Quellen" not in page        # only the box, no cards
 
 
 def test_overview_renders_db_error(client, inst, secret):
@@ -397,10 +385,12 @@ def test_every_response_forbids_framing(client, secret):
         client.get(f"{BASE}/static/app.css"),
         client.get(f"{BASE}/start", query_string={"key": secret}),      # 303
         client.get(f"{BASE}/"),                                         # 200, the overview
+        client.get(f"{BASE}/settings"),                                 # 200, the settings
         client.get(f"{BASE}/nothing-here"),                             # 404
         client.post(f"{BASE}/quit", headers={"Origin": BASE}),          # 200, the last page
     ]
-    assert [r.status_code for r in responses] == [401, 403, 403, 200, 200, 303, 200, 404, 200]
+    assert [r.status_code for r in responses] == [401, 403, 403, 200, 200, 303, 200, 200, 404,
+                                                  200]
     for response in responses:
         assert response.headers["X-Frame-Options"] == "DENY"
         assert response.headers["Content-Security-Policy"] == "frame-ancestors 'none'"
@@ -534,7 +524,9 @@ def test_update_with_broken_config_shows_config(run_client, runner, inst):
                                 encoding="utf-8")
     response = run_client.post(f"{BASE}/update", headers=OWN)
     assert response.status_code == 303 and response.headers["Location"] == "/?error=config"
-    page = run_client.get(f"{BASE}/?error=config").get_data(as_text=True)
+    # / sends a spine.toml the core rejects to the settings, the code along.
+    page = run_client.get(f"{BASE}/?error=config", follow_redirects=True).get_data(as_text=True)
+    assert "<h2>Einstellungen</h2>" in page
     assert "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden." in page
     assert "unknown key(s): aproval" in page            # the core's message, read afresh
     # An [app] table the app cannot use is the same error, with the app's message.
@@ -550,7 +542,9 @@ def test_update_without_a_source_shows_nosource(run_client, runner, inst):
     _write_config(inst, knowledge=False)
     response = run_client.post(f"{BASE}/update", headers=OWN)
     assert response.status_code == 303 and response.headers["Location"] == "/?error=nosource"
-    page = run_client.get(f"{BASE}/?error=nosource").get_data(as_text=True)
+    page = run_client.get(f"{BASE}/?error=nosource",
+                          follow_redirects=True).get_data(as_text=True)
+    assert "<h2>Einstellungen</h2>" in page
     assert "Der Lauf ist nicht gestartet: Die spine.toml hat noch keine Quelle." in page
     assert runner.current() is None
 
@@ -582,7 +576,8 @@ def test_update_with_an_unreadable_config_shows_config(run_client, runner, inst)
         response = run_client.post(f"{BASE}/update", headers=OWN)
         assert response.status_code == 303
         assert response.headers["Location"] == "/?error=config"
-        page = run_client.get(f"{BASE}/?error=config").get_data(as_text=True)
+        page = run_client.get(f"{BASE}/?error=config",
+                              follow_redirects=True).get_data(as_text=True)
     finally:
         inst.config_path.chmod(0o644)
     assert "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden." in page
@@ -612,7 +607,7 @@ def test_run_partial_polls_while_running_and_refreshes_when_done(run_client, run
     response = run_client.get(f"{BASE}/run")
     assert response.status_code == 200 and "HX-Refresh" not in response.headers
     part = response.get_data(as_text=True)
-    assert 'hx-get="/run"' in part and 'hx-trigger="every 1s"' in part
+    assert 'hx-get="/run?back=overview"' in part and 'hx-trigger="every 1s"' in part
     assert 'hx-swap="outerHTML"' in part
     assert "läuft" in part and "hallo" in part and "$ spine run" in part
     assert "Abbrechen" in part and "Anhalten" not in part
@@ -751,17 +746,10 @@ def test_overview_names_a_config_of_another_name_in_the_command(tmp_path, shutdo
     assert "<code>spine ingest --config other.toml</code>" in page
 
 
-@pytest.mark.parametrize("text", [
-    'db = "spine.db"\n',                                                    # no source yet
-    '[[sink]]\nname = "x"\nprovider = "hindsight"\naproval = "auto"\n',     # rejected by the core
-    'db = "spine.db"\n[[knowledge]]\npath = "c"\nformat = "claude-chat"\n[app]\nenrich_batch = 0\n',
-])
-def test_the_button_is_locked_without_a_usable_config(client, inst, secret, text):
-    inst.config_path.write_text(text, encoding="utf-8")
+def test_the_button_is_locked_with_an_unusable_app_table(client, inst, secret):
+    # A spine.toml the core rejects, or one without a source, opens the settings instead
+    # (tests/test_app_settings_web.py); an [app] the app cannot use shows the overview, locked.
+    inst.config_path.write_text(CONFIGURED + "[app]\nenrich_batch = 0\n", encoding="utf-8")
     page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
     assert '<button class="btn primary" type="submit" disabled>Jetzt aktualisieren</button>' in page
-
-
-def test_a_fresh_instance_says_a_source_is_needed(client, secret):
-    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert "Noch keine Daten eingelesen" in page and "[[knowledge]]" in page
+    assert "[app] enrich_batch must be a positive integer" in page

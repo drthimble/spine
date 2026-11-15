@@ -158,3 +158,21 @@ def test_write_text_file_replaces_atomically(tmp_path):
     write_text_file(path, "b\r\n")
     assert path.read_bytes() == b"b\r\n"
     assert [p.name for p in tmp_path.iterdir()] == ["areas.toml"]      # no temporary file left
+
+
+@pytest.mark.parametrize("before, after", [
+    # A missing array of tables is started at the end; the comment stays.
+    ('db = "x"  # mine\n',
+     'db = "x"  # mine\n\n[[knowledge]]\npath = "p"\nformat = "claude-chat"\n'),
+    # An empty one (`knowledge = []`) is replaced, not left as an inline array.
+    ('knowledge = []\ndb = "x"\n',
+     'db = "x"\n\n[[knowledge]]\npath = "p"\nformat = "claude-chat"\n'),
+    # Another entry is added after the last one, before a following table.
+    ('[[knowledge]]\npath = "a"  # first\nformat = "claude-code"\n\n[enrich]\nmodel = "m"\n',
+     '[[knowledge]]\npath = "a"  # first\nformat = "claude-code"\n\n'
+     '[[knowledge]]\npath = "p"\nformat = "claude-chat"\n[enrich]\nmodel = "m"\n'),
+])
+def test_append_table_adds_an_entry_to_an_array_of_tables(before, after):
+    doc = tomlkit.parse(before)
+    config_edit.append_table(doc, "knowledge", {"path": "p", "format": "claude-chat"})
+    assert tomlkit.dumps(doc) == after

@@ -53,14 +53,16 @@ def install_guard(app: flask.Flask, *, token: str, cookie: str) -> None:
        tab of an earlier start that still polls) gets HX-Refresh as well: htmx swaps no 401,
        so the tab loads anew and shows that page.
 
-    Every response, a refusal as well, carries NO_FRAMING: no page may show the app in a frame.
+    A 403 carries why as its description, "host" or "origin", for the German page of the app's
+    403 handler. Every response, a refusal as well, carries NO_FRAMING: no page may show the app
+    in a frame.
     """
     def guard() -> tuple[str, int, dict[str, str]] | None:
         request = flask.request
         if request.host not in allowed_hosts(app.config["PORT"]):
-            flask.abort(403)
+            flask.abort(403, "host")
         if request.method not in SAFE_METHODS and not _from_own_page(request):
-            flask.abort(403)
+            flask.abort(403, "origin")
         if (request.endpoint not in OPEN_ENDPOINTS
                 and not matches(request.cookies.get(cookie), token)):
             headers = {"HX-Refresh": "true"} if "HX-Request" in request.headers else {}

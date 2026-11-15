@@ -1,0 +1,223 @@
+"""The settings page (spec §5.7, §5.8): the sections of spine.toml with a form each, and "Prüfen"
+per section. A form changes its section through config_edit.edit_config, so whatever the core's
+load_config accepts is saved and anything else is refused with its message; a refusal renders
+the page with 422, the message at the section and the inputs kept (never a secret). Uploads land
+in the folder of their source only. "Prüfen" runs `spine check` as a job of the runner, shown in
+the run panel of the page."""
+from __future__ import annotations
+
+import logging
+import os
+import shutil
+from fnmatch import fnmatchcase
+from pathlib import Path
+from typing import IO
+
+import flask
+from werkzeug.utils import secure_filename
+
+from spine.normalizer import NORMALIZERS
+from spine_app.actions import Busy, Runner, start_command
+from spine_app.config_edit import ConfigRejected, append_table, edit_config
+from spine_app.instance import Instance
+from spine_app.queries.settings import SettingsView, read_settings
+from spine_app.web.routes import JOB_ERRORS, run_context
+
+log = logging.getLogger(__name__)
+
+# What an empty path of the form means for a format: claude.ai exports go into a folder of the
+# instance (created on saving); Claude Code is read where it keeps its transcripts.
+INSTANCE_CHAT_FOLDER = "knowledge/claude-chat"
+SUGGESTED_PATHS = {"claude-chat": INSTANCE_CHAT_FOLDER, "claude-code": "~/.claude/projects"}
+
+# "Prüfen" of a section that is no sink: its title and the argv of `spine`.
+CHECKS = {"sources": ("Prüfen: Quellen", ("check", "--sources")),
+          "enrich": ("Prüfen: Sprachmodell", ("check", "--enrich"))}
+
+STALE = ("Die Quellen in der spine.toml haben sich inzwischen geändert. "
+         "Bitte die Seite neu laden und es noch einmal versuchen.")
+
+
+class _Stale(Exception):
+    """The [[knowledge]] entry a form names is no longer at its place."""
+
+
+class _NameTaken(Exception):
+    """The upload's name is taken, and no other name would match the source's pattern."""
+
+
+def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
+    """The blueprint `settings` of `instance`; "Prüfen" runs on `runner`."""
+    settings = flask.Blueprint("settings", __name__)
+    config_path = instance.config_path
+
+    def render(status: int = 200, section: str | None = None, message: str | None = None,
+               **inputs: str) -> tuple[str, int]:
+        """The page; with `section`, `message` stands at it and `inputs` fill its form again."""
+        view = read_settings(instance)
+        run_part = run_context(runner.current(), "settings")
+        return flask.render_template(
+            "settings.html", view=view, config_path=config_path, formats=sorted(NORMALIZERS),
+            suggested=SUGGESTED_PATHS, errors={section: message} if section else {},
+            inputs={section: inputs} if section else {},
+            checks_locked=view.config_error is not None or run_part["running"],
+            error=JOB_ERRORS.get(flask.request.args.get("error", "")), **run_part), status
+
+    def saved(section: str) -> flask.Response:
+        return flask.redirect(flask.url_for("settings.page", _anchor=section), code=303)
+
+    @settings.get("/settings")
+    def page():
+        return render()
+
+    @settings.post("/settings/sources/add")
+    def add_source():
+        fmt = flask.request.form.get("format", "").strip()
+        given = flask.request.form.get("path", "")
+        path = given.strip() or SUGGESTED_PATHS.get(fmt, "")
+        if not path:
+            return render(422, "sources", "Bitte einen Pfad angeben: den Ordner (oder die Datei) "
+                                          "der Quelle.", format=fmt, path=given)
+        if path.startswith("~"):
+            path = os.path.expanduser(path)
+
+        def change(doc) -> None:
+            if path == INSTANCE_CHAT_FOLDER:
+                # Once the file could be read, before the core's check: a folder left by a
+                # refused save is empty and harmless.
+                try:
+                    (config_path.parent / path).mkdir(parents=True, exist_ok=True)
+                except OSError as exc:
+                    raise ConfigRejected(f"Der Ordner {path} lässt sich nicht anlegen: "
+                                         f"{exc.strerror or exc}") from None
+            append_table(doc, "knowledge", {"path": path, "format": fmt})
+
+        try:
+            edit_config(config_path, change)
+        except ConfigRejected as exc:
+            return render(422, "sources", str(exc), format=fmt, path=given)
+        except OSError as exc:
+            return render(422, "sources", _not_saved(exc), format=fmt, path=given)
+        return saved("sources")
+
+    @settings.post("/settings/sources/<int:index>/remove")
+    def remove_source(index: int):
+        expected = flask.request.form.get("path", "")
+
+        def change(doc) -> None:
+            entries = doc.get("knowledge")
+            if (not isinstance(entries, list) or not 0 <= index < len(entries)
+                    or not isinstance(entries[index], dict)
+                    or entries[index].get("path") != expected):
+                raise _Stale
+            if len(entries) == 1:
+                del doc["knowledge"]        # no `knowledge = []` left behind
+            else:
+                del entries[index]
+
+        try:
+            edit_config(config_path, change)
+        except _Stale:
+            return render(422, "sources", STALE)
+        except ConfigRejected as exc:
+            return render(422, "sources", str(exc))
+        except OSError as exc:
+            return render(422, "sources", _not_saved(exc))
+        return saved("sources")
+
+    @settings.post("/settings/sources/<int:index>/upload")
+    def upload_source(index: int):
+        upload = flask.request.files.get("file")      # above MAX_CONTENT_LENGTH: too_large
+        view = read_settings(instance)
+        source = next((s for s in view.sources if s.index == index), None)
+        if source is None or source.path != flask.request.form.get("path"):
+            return render(422, "sources", STALE)
+        if not source.upload_dir or not source.pattern:
+            return render(422, "sources", "Diese Quelle hat keinen Ordner, in den eine Datei "
+                                          "kommen könnte.")
+        if upload is None or not upload.filename:
+            return render(422, "sources", "Bitte eine Datei wählen.")
+        name = secure_filename(upload.filename)
+        pattern = source.pattern.rsplit("/", 1)[-1]   # the files directly in the folder
+        if not fnmatchcase(name, pattern):
+            return render(422, "sources", f"Die Datei passt nicht zu dieser Quelle: Ihr Name muss "
+                                          f"dem Muster {source.pattern} folgen.")
+        try:
+            _save_upload(upload.stream, Path(source.resolved), name, pattern)
+        except _NameTaken:
+            return render(422, "sources", f"Eine Datei namens {name} liegt schon im Ordner, und "
+                                          f"diese Quelle liest nur Dateien nach dem Muster "
+                                          f"{source.pattern}.")
+        except OSError as exc:
+            return render(422, "sources", f"Die Datei lässt sich nicht speichern: "
+                                          f"{exc.strerror or exc}")
+        return saved("sources")
+
+    @settings.app_errorhandler(413)
+    def too_large(error):
+        limit = flask.current_app.config["MAX_CONTENT_LENGTH"]
+        size = f"{limit // 2**20} MB" if limit >= 2**20 else f"{limit} Bytes"
+        return render(413, "sources", f"Die Datei ist zu groß: Die App nimmt höchstens {size} an.")
+
+    @settings.post("/settings/check/<part>")
+    def check(part: str):
+        name = part.removeprefix("sink-")
+        if part in CHECKS:
+            title, argv = CHECKS[part]
+        elif name != part and name and name in _sink_names(read_settings(instance)):
+            title, argv = f"Prüfen: {name}", ("check", "--sink", name)
+        else:
+            flask.abort(404)
+        try:
+            start_command(runner, title, argv)
+        except Busy:
+            code = "busy"
+        except OSError as exc:              # Runner.start's log file
+            log.error("cannot create the run's log file: %s", exc)
+            code = "log"
+        else:
+            return flask.redirect(flask.url_for("settings.page"), code=303)
+        return flask.redirect(flask.url_for("settings.page", error=code), code=303)
+
+    return settings
+
+
+def _not_saved(exc: OSError) -> str:
+    return f"Die spine.toml lässt sich nicht speichern: {exc.strerror or exc}"
+
+
+def _sink_names(view: SettingsView) -> set[str]:
+    """The sinks the page offers "Prüfen" for: the home wiki and the Hindsight banks."""
+    names = {sink.name for sink in view.hindsight}
+    if view.wiki is not None:
+        names.add(view.wiki.name)
+    return names
+
+
+def _save_upload(stream: IO[bytes], folder: Path, name: str, pattern: str) -> Path:
+    """Write `stream` into `folder` as `name` (a secure_filename that matches `pattern`), never
+    over a file that is there: else as `<stem>-1<suffix>`, `-2`, … (_NameTaken once such a name no
+    longer matches `pattern`). The file lands directly in `folder`, never elsewhere; a write that
+    fails leaves no part behind."""
+    folder = folder.resolve()
+    stem, suffix = Path(name).stem, Path(name).suffix
+    n = 0
+    while True:
+        candidate = name if n == 0 else f"{stem}-{n}{suffix}"
+        if not fnmatchcase(candidate, pattern):
+            raise _NameTaken
+        target = folder / candidate
+        if Path(candidate).name != candidate or target.parent.resolve() != folder:
+            raise OSError(f"{candidate} would not land in the source's folder")
+        try:
+            out = open(target, "xb")        # O_EXCL: neither a file nor a symlink is replaced
+        except FileExistsError:
+            n += 1
+            continue
+        try:
+            with out:
+                shutil.copyfileobj(stream, out, 1024 * 1024)
+        except BaseException:
+            target.unlink(missing_ok=True)
+            raise
+        return target

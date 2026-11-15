@@ -10,10 +10,19 @@ import flask
 
 from spine_app.actions import Runner
 from spine_app.instance import Instance
-from spine_app.web import routes
+from spine_app.web import routes, settings_routes
 from spine_app.web.security import cookie_name, install_guard
 
-MAX_CONTENT_LENGTH = 64 * 1024      # the app takes no uploads, only small forms
+MAX_CONTENT_LENGTH = 512 * 1024 * 1024      # an upload of the settings (an export file) at most
+
+# Why the guard or the start URL refused a request (the 403's description), as the page says it:
+# without technique, never with a value of the request.
+FORBIDDEN_REASONS = {
+    "host": "Sie ging nicht an die Adresse der App, sondern an einen anderen Namen.",
+    "origin": "Sie kam nicht von einer Seite der App. Eine fremde Webseite darf die App nicht "
+              "bedienen; es wurde nichts geändert.",
+    "key": "Der Schlüssel im Aufruf passt nicht zu dieser App.",
+}
 
 
 def create_app(instance: Instance, *, secret: str, port: int, shutdown: Callable[[], None],
@@ -43,4 +52,11 @@ def create_app(instance: Instance, *, secret: str, port: int, shutdown: Callable
         runner = Runner(instance.config_path, instance.logs_dir)
     app.register_blueprint(routes.blueprint(instance, secret=secret, token=token, cookie=cookie,
                                             shutdown=shutdown, today=today, runner=runner))
+    app.register_blueprint(settings_routes.blueprint(instance, runner=runner))
+
+    @app.errorhandler(403)
+    def forbidden(error):
+        reason = FORBIDDEN_REASONS.get(str(error.description))
+        return flask.render_template("forbidden.html", reason=reason), 403
+
     return app

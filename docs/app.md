@@ -1,9 +1,10 @@
 # The local app
 
 `spine-app` is a small web app on your own machine: it serves an overview of one instance on
-`127.0.0.1` and opens it in your browser, and its button **Jetzt aktualisieren** brings the
-instance up to date. The app never writes the data itself: what changes something runs the CLI
-(`spine …`) as a child process, and the page names the same command for the terminal. The app lives in the same repository and distribution
+`127.0.0.1` and opens it in your browser, its button **Jetzt aktualisieren** brings the
+instance up to date, and its settings page sets the instance up. The app never writes the
+data itself: what changes something runs the CLI (`spine …`) as a child process, and the page
+names the same command for the terminal. The app lives in the same repository and distribution
 as the core (`spine_app/` next to `spine/`); the core stays standard-library only, and the app
 brings its two packages, Flask and waitress, as the optional extra `app`.
 
@@ -33,7 +34,8 @@ next to them: `secrets/` (the app's secret, readable by you only), `logs/` and, 
 runs, `app.json` (its port and process id).
 
 - **Without `--config`** the app uses a folder of your user and creates it on the first start,
-  with a minimal `spine.toml` (`db = "spine.db"`) and no sources yet:
+  with a minimal `spine.toml` (`db = "spine.db"`) and no sources yet, so the app opens on its
+  settings page:
   - macOS: `~/Library/Application Support/spine/`
   - Windows: `%LOCALAPPDATA%\spine\` (not the roaming `%APPDATA%`: on a network share SQLite's
     WAL mode fails)
@@ -75,9 +77,11 @@ sources (`[[knowledge]]`, marked when their path is missing) and the sinks (`[[s
 `spine.toml`. The header names the
 `spine.toml` the page reads. A broken `spine.toml` does not stop the start: one that cannot be
 read, is no UTF-8 text or no valid TOML, or whose `[app]` table the app cannot use, is reported
-on stderr and in `logs/app.log`, the app starts with the default `[app]` settings, and the
-overview shows the message with the path, so you can repair the file while the app runs. One
-the core rejects for another reason shows the core's message on the page as well.
+on stderr and in `logs/app.log`, and the app starts with the default `[app]` settings, so you
+can repair the file while the app runs. The overview is only for an instance that is set up:
+while the core rejects `spine.toml` (or it cannot be read) or it has no `[[knowledge]]` source
+yet, `/` sends you to the settings page, which shows the core's message with the path. An
+`[app]` table the app cannot use shows its message on the overview.
 
 For the last run the overview takes what the run recorded in the run log. A run that enriched
 says how many chats it enriched and how many stale ones it left for a later run ("3 angereichert,
@@ -91,7 +95,58 @@ these counts shows none of them; a recorded value of an unexpected type counts a
 
 The overview only reads. It opens `spine.db` read-only, and only when the file exists; it never
 creates or changes it, and never waits for a CLI run that is writing it. While the instance has
-no database yet the page says so, and says when `spine.toml` has no source yet.
+no database yet the page says so.
+
+## The settings
+
+**Einstellungen** in the sidebar shows the sections of `spine.toml`, each as a card. The page
+reads the file as it is (raw TOML), so it also shows a file the core rejects, next to the
+core's message. A file that is no TOML (or no UTF-8 text, or cannot be read) only shows its
+message and the path: the forms stay locked until it is repaired by hand.
+
+A form changes its section only, the way the app always writes `spine.toml` (above): what the
+core's `load_config` accepts is saved, anything else is refused with the core's message at the
+form, the file left byte for byte as it was and your input still in the form. A saving error
+(a full disk, no permission) shows at the form as well.
+
+**Quellen** are the `[[knowledge]]` entries: format and path, whether the path is there and
+how many files its format finds there. **Quelle hinzufügen** offers every format the core knows.
+An empty path takes the format's suggestion:
+
+- `claude-chat` (claude.ai exports): the folder `knowledge/claude-chat` of the instance, created
+  on saving.
+- `claude-code`: `~/.claude/projects` (on Windows `%USERPROFILE%\.claude\projects`), read where
+  Claude Code keeps its transcripts, not copied. Claude Code deletes transcripts older than
+  `cleanupPeriodDays` (default 30 days, set in `~/.claude/settings.json`), and the app reads
+  only while it runs: opened less than monthly, it misses chats. The page says so; the app never
+  changes that file, raise the value there yourself.
+
+Other formats need a path. A path starting with `~` is saved expanded; a relative one counts
+from the folder of `spine.toml`, where the CLI runs. **Entfernen** takes the entry out of
+`spine.toml`; its files stay. A form whose entry has moved in the meantime (the file was
+edited by hand) is refused: reload the page.
+
+**Datei hinzufügen** (for a source whose path is a folder) uploads a file into that folder,
+where the next run reads it, as one placed there by hand. Its name must match the format's
+pattern (`claude-export*.json` for claude-chat), else the page names the pattern. The file
+lands directly in the source's folder and nowhere else (the name is reduced to a plain file
+name), and it never replaces a file: a name that is taken gets `-1`, `-2`, … before its
+extension; where such a name would no longer match the pattern (chatgpt reads exactly
+`conversations.json`), the upload is refused. An upload may be up to 512 MB; a larger one is
+refused with a message on the page.
+
+**Sprachmodell** (`[enrich]`), **Bereiche** (the area file), **Wiki** (the home wiki) and
+**Hindsight** (the Hindsight sinks) are shown, for now without forms: change them in
+`spine.toml` by hand. A secret (an `api_key` or a token) shows only as "gesetzt" or "nicht
+gesetzt", never its value: it is set when `spine.toml` names a file that is there and not empty
+(`…_file`) or an environment variable (`…_env`), or when the file the app would write for it
+under `secrets/` is there and not empty. A URL holding a user or password is not shown.
+
+**Prüfen** (for the sources, the language model, the wiki and each Hindsight sink) runs `spine
+check --sources`, `--enrich` or `--sink <name>` as a job, like **Jetzt aktualisieren**: one at a
+time, its output live in the page, one line per check as it finishes, and the page shows its
+result once it ends. It is locked while the core rejects `spine.toml` (the message is on the
+page already) or a job runs.
 
 ## Jetzt aktualisieren
 
@@ -120,8 +175,9 @@ for the portions, "x von y angereichert" (x the chats the portions enriched, y t
 chats the last portion left plus the chats that failed). Chats whose enrichment failed are
 shown apart ("k gescheitert"): a later portion of the same update skips them (`run --skip`), so
 a chat that keeps failing is tried once per update, and the next update tries it again. Once
-the run ends the page loads the overview anew and shows its result, the overview's last run
-among it.
+the run ends the page it runs on (the overview, or the settings for **Prüfen**) loads anew and
+shows its result, the overview's last run among it. **Anhalten** and **Abbrechen** return to
+that page as well.
 
 - **Anhalten** (only for the portions) lets the running portion end regularly and starts no
   further one.
@@ -129,11 +185,11 @@ among it.
   command alone): terminate, and kill after ten seconds. What it wrote until then stays; its run
   stays unfinished in the run log.
 
-One run at a time: while one runs the button is locked, and so it is while `spine.toml` cannot
-be used or has no source yet. A run that cannot start says why on the page (another one runs,
-`spine.toml` cannot be used, with the message of the core, it has no source, or its log file
-under `logs/` cannot be created). Runs started in a terminal at the same time are not
-prevented.
+One run at a time: while one runs the button is locked, and so it is while the `[app]` table
+cannot be used. A run that cannot start says why on the page (another one runs, `spine.toml`
+cannot be used, with the message of the core, it has no source, or its log file under `logs/`
+cannot be created; the first two show on the settings page). Runs started in a terminal at the
+same time are not prevented.
 
 A run belongs to the app, not to the tab: close the tab and it goes on, and the overview shows it
 with its output when you open it again. Its full output goes to `logs/run-<date>-<time>-<n>.log`
@@ -182,6 +238,9 @@ users anyone can reach it. So:
   until `spine-app` (the shortcut) is started without `--no-browser` and opens the start URL.
   The cookie's name carries the instance's id, so two instances on one machine neither
   overwrite nor accept each other's cookie.
+- A request refused for its host, for coming from a foreign page, or for a wrong key at the
+  start URL gets a German page saying so ("Diese Anfrage nimmt die App nicht an", status 403),
+  with the reason in plain words; it changed nothing.
 - No page may be shown in a frame (`X-Frame-Options: DENY`, `Content-Security-Policy:
   frame-ancestors 'none'`, on every answer). For the browser a page on another port of
   `127.0.0.1` is the same site (`SameSite` ignores ports), so it could otherwise show the app in
@@ -198,13 +257,13 @@ new one.
 
 The app logs into `logs/app.log` of the instance (rotated at 1 MB, three old files kept): its
 port, a port it had to change, its stop, a message that ends a start (rc 2) once the log is set
-up, a `spine.toml` it starts despite (as a warning), and errors of the app and of waitress. It never holds the secret: only the app's root URL
-`http://127.0.0.1:<port>` is logged, never the start URL with its key, and requests are not
-logged.
+up, a `spine.toml` it starts despite (as a warning), and errors of the app and of waitress. It
+never holds the secret: only the app's root URL `http://127.0.0.1:<port>` is logged, never the
+start URL with its key, and requests are not logged.
 
 ## Everything else: the CLI
 
-The app has the overview and "Jetzt aktualisieren". Everything else (single commands such as
-`sync --replay`, the wikis, approvals, deleting) stays with the CLI (see the
+The app has the overview, "Jetzt aktualisieren" and the settings. Everything else (single
+commands such as `sync --replay`, the wikis, approvals, deleting) stays with the CLI (see the
 [README](../README.md) and the other documents in `docs/`), pointed at the same instance with
 `--config`.

@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% set nav = "settings" %}
+{% block title %}Einstellungen{% endblock %}
+{# One card per section of spine.toml. A form's fieldset is disabled while the file is no TOML
+   (it must be repaired by hand first); "Prüfen" is disabled while the core rejects the file or a
+   job runs. A secret shows only as "gesetzt" or "nicht gesetzt", never its value. #}
+{% macro check_button(part, locked) -%}
+<form method="post" action="{{ url_for('settings.check', part=part) }}"><button class="btn plain" type="submit"{% if locked %} disabled{% endif %} title="Prüft diesen Abschnitt mit spine check">Prüfen</button></form>
+{%- endmacro %}
+{% macro secret_state(form) -%}
+{% if form.key_env %}gesetzt (Umgebungsvariable {{ form.key_env }}){% elif form.key_set %}gesetzt{% else %}nicht gesetzt{% endif %}
+{%- endmacro %}
+{% macro section_error(section) -%}
+{% if errors[section] %}<div class="note warn inset"><p>{{ errors[section] }}</p></div>{% endif %}
+{%- endmacro %}
+{% block main %}
+<div class="top">
+  <div><div class="eyebrow">Einrichtung</div><h2>Einstellungen</h2></div>
+  <div class="tools">
+    <div class="config" title="Die Einstellungen stehen in dieser Datei">{{ config_path }}</div>
+  </div>
+</div>
+{% if error %}
+<div class="note warn"><div class="t">{{ error }}</div></div>
+{% endif %}
+{% if job %}{% include "_run.html" %}{% endif %}
+{% if view.config_error %}
+<div class="note warn">
+  <div class="t">Die spine.toml lässt sich nicht verwenden</div>
+  <p>{{ view.config_error }}</p>
+  <p>Datei: <code>{{ config_path }}</code></p>
+  {% if not view.editable %}<p>Bis die Datei von Hand repariert ist, sind die Formulare gesperrt.</p>{% endif %}
+</div>
+{% elif not view.sources %}
+<div class="note">
+  <div class="t">Zuerst eine Quelle eintragen</div>
+  <p>Eine Quelle ist ein Ordner mit Chats und ihr Format. Sobald eine eingetragen ist, zeigt die Übersicht die Instanz, und „Jetzt aktualisieren“ liest die Chats ein.</p>
+</div>
+{% endif %}
+{% set off = "" if view.editable else " disabled" %}
+<div class="stack">
+
+<section class="card" id="sources">
+  <div class="card-h"><h3>Quellen</h3>{{ check_button("sources", checks_locked or not view.sources) }}</div>
+  {{ section_error("sources") }}
+  {% for source in view.sources %}
+  <div class="row top-aligned">
+    <div class="grow">
+      <div class="t">{{ source.format or "?" }}{% if not source.exists %}<span class="chip red">fehlt</span>{% elif source.files is not none %}<span class="chip">{{ source.files }} {{ "Datei" if source.files == 1 else "Dateien" }}</span>{% endif %}</div>
+      <div class="d" title="{{ source.resolved }}">{{ source.path }}</div>
+      {% if source.upload_dir and source.pattern %}
+      <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('settings.upload_source', index=source.index) }}"><fieldset{{ off }}>
+        <input type="hidden" name="path" value="{{ source.path }}">
+        <input type="file" name="file" required>
+        <button class="btn plain" type="submit">Datei hinzufügen</button>
+        <span class="hint">Name nach dem Muster <code>{{ source.pattern }}</code></span>
+      </fieldset></form>
+      {% endif %}
+    </div>
+    <form method="post" action="{{ url_for('settings.remove_source', index=source.index) }}"><fieldset{{ off }}>
+      <input type="hidden" name="path" value="{{ source.path }}">
+      <button class="btn plain" type="submit" title="Entfernt den Eintrag aus der spine.toml; die Dateien bleiben">Entfernen</button>
+    </fieldset></form>
+  </div>
+  {% endfor %}
+  {% set given = inputs.get("sources", {}) %}
+  {% set chosen = given.get("format") or "claude-chat" %}
+  <form class="row form" method="post" action="{{ url_for('settings.add_source') }}"><fieldset{{ off }}>
+    <label class="field">Format
+      <select name="format">{% for format in formats %}<option value="{{ format }}"{% if format == chosen %} selected{% endif %}>{{ format }}</option>{% endfor %}{% if chosen not in formats %}<option value="{{ chosen }}" selected>{{ chosen }}</option>{% endif %}</select>
+    </label>
+    <label class="field grow">Pfad (Ordner oder Datei)
+      <input type="text" name="path" value="{{ given.get('path', '') }}" placeholder="leer: der Vorschlag des Formats">
+    </label>
+    <button class="btn primary" type="submit">Quelle hinzufügen</button>
+  </fieldset></form>
+  <div class="help">
+    <p><b>claude-chat</b> (claude.ai): Leer gelassen, wird es der Ordner <code>{{ suggested["claude-chat"] }}</code> der Instanz; Export-Dateien kommen dann über „Datei hinzufügen“ hinein, und der nächste Lauf liest sie ein.</p>
+    <p><b>claude-code</b>: Leer gelassen, wird es <code>{{ suggested["claude-code"] }}</code> (unter Windows <code>%USERPROFILE%\.claude\projects</code>), direkt gelesen, nicht kopiert. Claude Code löscht Verläufe nach <code>cleanupPeriodDays</code> Tagen (Vorgabe 30), einstellbar in <code>~/.claude/settings.json</code>. Die App liest nur, solange sie offen ist: Wer sie seltener als monatlich öffnet, verliert Chats. Die App ändert diese Datei nicht; den Wert setzt du dort bei Bedarf selbst höher.</p>
+    <p>Ein relativer Pfad gilt ab dem Ordner der spine.toml, <code>~</code> wird beim Speichern aufgelöst.</p>
+  </div>
+</section>
+
+<section class="card" id="enrich">
+  <div class="card-h"><h3>Sprachmodell</h3>{% if view.enrich %}{{ check_button("enrich", checks_locked) }}{% endif %}</div>
+  {% if view.enrich %}
+  <div class="row">
+    <div class="grow">
+      <div class="t">{{ view.enrich.model or "–" }}</div>
+      <div class="d">{{ view.enrich.base_url or "–" }} · Sprache {{ view.enrich.language }}</div>
+    </div>
+    <span class="chip">Schlüssel {{ secret_state(view.enrich) }}</span>
+  </div>
+  <div class="row"><div class="d">Chats je Portion von „Jetzt aktualisieren“: {{ view.batch }}</div></div>
+  {% else %}
+  <div class="row"><div class="d">Nicht eingerichtet: Die Chats werden eingelesen und weitergegeben, aber nicht zusammengefasst.</div></div>
+  {% endif %}
+</section>
+
+<section class="card" id="areas">
+  <div class="card-h"><h3>Bereiche</h3></div>
+  {% if view.areas_text %}
+  <div class="out"><pre>{{ view.areas_text }}</pre></div>
+  {% else %}
+  <div class="row"><div class="d">Keine Bereichsdatei.</div></div>
+  {% endif %}
+</section>
+
+<section class="card" id="wiki">
+  <div class="card-h"><h3>Wiki</h3>{% if view.wiki %}{{ check_button("sink-" ~ view.wiki.name, checks_locked) }}{% endif %}</div>
+  {% if view.wiki %}
+  <div class="row">
+    <div class="grow">
+      <div class="t">{{ view.wiki.name }}{% if view.wiki.repo and not view.wiki.repo_exists %}<span class="chip">ohne Arbeitskopie</span>{% endif %}</div>
+      <div class="d">{{ view.wiki.web_url or view.wiki.repo or "–" }}{% if view.wiki.branch %} · {{ view.wiki.branch }}{% endif %}</div>
+    </div>
+    <span class="chip">Token {{ secret_state(view.wiki) }}</span>
+  </div>
+  {% else %}
+  <div class="row"><div class="d">Keine eigene Wiki.</div></div>
+  {% endif %}
+</section>
+
+<section class="card" id="hindsight">
+  <div class="card-h"><h3>Hindsight</h3></div>
+  {% for bank in view.hindsight %}
+  <div class="row">
+    <div class="grow">
+      <div class="t">{{ bank.name }}<span class="chip">{{ "Zusammenfassungen" if bank.content == "summary" else "ganze Chats" }}</span>{% if bank.approval == "manual" %}<span class="chip">Freigabe durch mich</span>{% endif %}{% if bank.with_author %}<span class="chip">mit Autor</span>{% endif %}</div>
+      <div class="d">{{ bank.base_url or "–" }} · {{ bank.bank or "–" }}</div>
+    </div>
+    <span class="chip">Schlüssel {{ secret_state(bank) }}</span>
+    {{ check_button("sink-" ~ bank.name, checks_locked) }}
+  </div>
+  {% else %}
+  <div class="row"><div class="d">Keine Bank.</div></div>
+  {% endfor %}
+</section>
+
+<div class="help plain">Sprachmodell, Bereiche, Wiki und Hindsight lassen sich vorerst nur in der spine.toml ändern; sie bleibt maßgeblich und lässt sich weiter von Hand bearbeiten.</div>
+</div>
+{% endblock %}

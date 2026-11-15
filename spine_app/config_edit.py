@@ -77,6 +77,21 @@ def edit_config(config_path: Path, change: Callable[[tomlkit.TOMLDocument], None
             new.unlink(missing_ok=True)     # gone after os.replace; left by a rejection or error
 
 
+def append_table(doc: tomlkit.TOMLDocument, key: str, values: dict) -> None:
+    """Append a table of `values` to the array of tables `key` of `doc` (`[[key]]`), which a
+    missing or empty `key` starts at the end of the document, after a blank line. For a `change`
+    of edit_config: the routes never import tomlkit."""
+    entries = doc.get(key)
+    if entries is None or entries == []:
+        doc.pop(key, None)
+        text = tomlkit.dumps(doc)
+        if text and not text.endswith("\n\n"):
+            doc.add(tomlkit.nl())
+        doc.append(key, tomlkit.aot())
+        entries = doc[key]
+    entries.append(values)
+
+
 def write_secret(instance: Instance, name: str, value: str) -> str:
     """Write the secret `value` into secrets/`name` of `instance` (replacing the file's content;
     mode 0o600 on POSIX, also for a file that was there) and return "secrets/<name>", the

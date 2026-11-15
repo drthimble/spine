@@ -351,6 +351,14 @@ def _abort(proc: subprocess.Popen, exited: threading.Event | None) -> None:
     threading.Thread(target=kill_later, name="spine-job-kill", daemon=True).start()
 
 
+def start_command(runner: Runner, title: str, argv: Sequence[str]) -> Job:
+    """Start a job of one step, `spine <argv…>`, titled `title` (the settings' "Prüfen": `check
+    --sources`, say). Busy while a job runs; an OSError creating its log file goes on. The command
+    itself checks spine.toml and reports in its output."""
+    step = tuple(argv)
+    return runner.start(title, lambda job: None if job.steps else step)
+
+
 # --- "Jetzt aktualisieren" ---
 
 UPDATE_TITLE = "Jetzt aktualisieren"
