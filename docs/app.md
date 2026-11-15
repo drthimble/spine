@@ -49,7 +49,7 @@ The app reads its settings from the `[app]` table of `spine.toml`:
 ```toml
 [app]
 port = 47117        # the default; an integer from 1024 to 65535
-enrich_batch = 25   # the default; chats per portion of "Jetzt aktualisieren" (at least 1)
+enrich_batch = 25   # the default; chats per portion of "Jetzt aktualisieren" (1 to 10000)
 ```
 
 When the app changes `spine.toml` itself, it goes through the core's check: it reads the file
@@ -60,7 +60,10 @@ byte for byte as it was, and the core's message is shown. What the change does n
 as it was, comments and order included. Secrets never go into `spine.toml`: the app writes each
 into a file of its own under `secrets/` (mode `0600` on macOS and Linux), which `spine.toml`
 names by a relative path such as `token_file = "secrets/<name>"`; no page, log or message shows
-them.
+them. Every file the app writes (`spine.toml`, `areas.txt`, a secret) is written whole into a
+temporary file next to it, flushed to the disk and then put in place with one rename, so a
+reader sees the old file or the new one, never a part; a new `areas.txt` gets the mode your
+umask gives, a secret file always `0600`.
 
 The app prefers that port.
 If another program holds it (it accepts connections there, or the port cannot be bound), the
@@ -95,14 +98,21 @@ these counts shows none of them; a recorded value of an unexpected type counts a
 
 The overview only reads. It opens `spine.db` read-only, and only when the file exists; it never
 creates or changes it, and never waits for a CLI run that is writing it. While the instance has
-no database yet the page says so.
+no database yet the page says so. A database a first run left without chats (it failed before
+it read anything in) counts as an empty one: no chats, and the run with its error.
+
+When the home wiki has a forge and its working copy is not there yet, the overview says so and
+points to **Arbeitskopie anlegen** in the settings (`spine wiki init`); **Jetzt aktualisieren**
+stays usable, and its run says `wiki repo … does not exist (run spine wiki init)` as well.
 
 ## The settings
 
 **Einstellungen** in the sidebar shows the sections of `spine.toml`, each as a card. The page
 reads the file as it is (raw TOML), so it also shows a file the core rejects, next to the
 core's message. A file that is no TOML (or no UTF-8 text, or cannot be read) only shows its
-message and the path: the forms stay locked until it is repaired by hand.
+message and the path: the forms stay locked until it is repaired by hand. An `[app]` table the
+app cannot use shows its message as well: every form is refused while it stands, except
+**Chats je Portion** when that repairs it.
 
 A form changes its section only, the way the app always writes `spine.toml` (above): what the
 core's `load_config` accepts is saved, anything else is refused with the core's message at the
@@ -110,7 +120,9 @@ form, the file left byte for byte as it was and your input still in the form. A 
 (a full disk, no permission) shows at the form as well.
 
 **Quellen** are the `[[knowledge]]` entries: format and path, whether the path is there and
-how many files its format finds there. **Quelle hinzufügen** offers every format the core knows.
+how many files its format finds there. The page counts them on every load, so it stops at
+10000 files ("mehr als 10000 Dateien"), and leaves out the count of a recursive format
+(`claude-code`) once its search has passed 10000 folders (a mistyped path such as `~`). **Quelle hinzufügen** offers every format the core knows.
 An empty path takes the format's suggestion:
 
 - `claude-chat` (claude.ai exports): the folder `knowledge/claude-chat` of the instance, created
@@ -127,16 +139,24 @@ from the folder of `spine.toml`, where the CLI runs. **Entfernen** takes the ent
 edited by hand) is refused: reload the page.
 
 **Datei hinzufügen** (for a source whose path is a folder) uploads a file into that folder,
-where the next run reads it, as one placed there by hand. Its name must match the format's
+where the next run reads it, as one placed there by hand. The help of `claude-chat` says where
+the export comes from ([Claude chat import](claude-chat-import.md)). Its name must match the format's
 pattern (`claude-export*.json` for claude-chat), else the page names the pattern. The file
 lands directly in the source's folder and nowhere else (the name is reduced to a plain file
 name), and it never replaces a file: a name that is taken gets `-1`, `-2`, … before its
 extension; where such a name would no longer match the pattern (chatgpt reads exactly
 `conversations.json`), the upload is refused. An upload may be up to 512 MB; a larger one is
-refused with a message on the page.
+refused with a message on the page. A run may read the folder meanwhile, so the upload is
+written whole under a hidden name no pattern matches (`.<name>.<random>.part`) and only then
+given its name with a hard link, which never replaces a file. On a file system without hard
+links it is renamed after a check that the name is free; a file placed under that name in the
+same moment would be replaced (a tiny race, accepted there).
 
 **Datei hinzufügen** is not offered for a `claude-code` source: Claude Code is read where it
 keeps its transcripts, and the app copies nothing into that folder.
+
+The cards come in the order of setting up: **Quellen**, **Bereiche**, **Sprachmodell** (it
+needs the areas), **Wiki**, **Hindsight**.
 
 **Bereiche** writes the instance's area file `areas.txt` (next to `spine.toml`) from a text
 field, in the format of `areas.txt.example`: one area per line as a lowercase slug (`a-z`,
@@ -166,7 +186,7 @@ key out of the browser, place the file by hand (`secrets/llm-api-key`, the key o
 and save with the field empty: the form then names that file.
 
 **Chats je Portion** (in the same card) sets `[app] enrich_batch`, the chats one portion of
-**Jetzt aktualisieren** enriches: an integer of at least 1, else the form says so.
+**Jetzt aktualisieren** enriches: an integer from 1 to 10000, else the form says so.
 
 **Wiki** writes your own wiki, the home wiki, as a `[[sink]]` with `provider = "wiki"`. The app
 sets up wikis with a forge only, Forgejo for now: first create an empty repository in Forgejo
@@ -179,7 +199,8 @@ instance's folder) and `token_file = "secrets/wiki-<name>-token"`. **Arbeitskopi
 the repository into `repo`; the card says whether the working copy is there yet, and offers the
 button only while it is not. An empty language means `[enrich] language`. The shipped page
 template has German headings, so a wiki whose pages are in another language needs a
-`page_template` of its own: the card says so until its `[[sink]]` names one (by hand). Other
+`page_template` of its own: the card says so until its `[[sink]]` names one (by hand); the
+language `German` or `Deutsch`, in any case, needs none. Other
 keys of that `[[sink]]` written by hand (`tags`, `mode`, `push_attempts`, …) stay, and so does a
 `repo` it has already. Further wikis (a team wiki, say) are set up in `spine.toml` by hand; the
 card shows them, with **Prüfen**, but has no form for them.
@@ -219,6 +240,19 @@ names a file that is there and not empty (`…_file`) or an environment variable
 "gesetzt (Umgebungsvariable …)"), or when the file the app would write for it under `secrets/`
 is there and not empty. A URL holding a user or password is not shown, and a refused form does
 not show it again.
+
+Limits of the forms, each a change by hand:
+
+- Removing the last source takes the whole `[[knowledge]]` array out; `tomlkit` can drop a
+  comment that stands just before the next table with it.
+- Renaming a wiki with `mode = "pr_only"` leaves the pull-request branch of its old name
+  (`spine/<old name>`) in the forge: merge or delete it there.
+- A sink with `approval = "manual"` cannot be renamed in the form, but one can set it to
+  `auto`, rename it and set it back: its approvals stay under the old name, every chat is open
+  again.
+- The **Autor** field never clears the top-level `author` (empty keeps it); remove it by hand.
+- A `spine.toml` that is a symlink is replaced by a regular file when a form saves it (the
+  rename puts the new file where the link was); the file the link pointed to stays unchanged.
 
 A value written by hand that the forms cannot change (`knowledge = "x"` instead of
 `[[knowledge]]`, a `sink` that is no array of tables, `[enrich]` or `[app]` that is no table) is
