@@ -18,6 +18,7 @@ from spine.enrich.store import EnrichStore
 from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.runlog import RunLog
+from spine.schema import RawEvent, finalize
 from spine.sink.base import FakeSink
 from tests.cli_helpers import WIKI, hindsight_posts
 from tests.enrich_helpers import valid_result
@@ -29,6 +30,7 @@ GROW = FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md"   # BASE,
 LORA = FIX / "How Creating a LoRA for Image Generating AI Works.md"
 ING = "2026-06-06T00:00:00+00:00"        # BASE
 LATER = "2026-06-08T00:00:00+00:00"      # LORA, so the newest chat
+OLD = "2026-06-01T00:00:00+00:00"        # a synthetic third chat, the oldest
 AI = json.dumps(valid_result())                                    # areas ["ai"]
 HOMELAB = json.dumps(valid_result(areas=["homelab"], topics=[]))   # areas ["homelab"]
 NON_LLM = "no [enrich] in spine.toml (non-LLM mode)"
@@ -621,6 +623,47 @@ def test_run_limit_must_be_positive(tmp_path, monkeypatch, capsys):
         r = _last_run(db)
         assert (r.command, r.rc, r.details) == ("run", 2, {"error": message})
     assert _n_events(db) == 0 and client.calls == []              # nothing read in or sent
+
+
+def test_run_skip_needs_enrich(tmp_path, monkeypatch, capsys):
+    db, cfg = _run_config(tmp_path)
+    client = _client(monkeypatch, [AI, AI])
+    message = "run: --skip needs --enrich"
+    assert main(["run", "--skip", "perplexity:x", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [message]
+    r = _last_run(db)
+    assert (r.command, r.rc, r.details) == ("run", 2, {"error": message})
+    assert _n_events(db) == 0 and client.calls == []              # nothing read in or sent
+
+
+def test_run_skip_with_limit_takes_the_next_chat(tmp_path, monkeypatch, capsys):
+    db, cfg, base, lora = _ssot(tmp_path)
+    log = EventLog(db)
+    q = finalize(RawEvent("perplexity", "perplexity:old", "user", "Which port?", OLD, "original",
+                          {"title": "Old"}), prev_id=None, ingested_at=OLD)
+    log.append([q])
+    log.close()
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    cfg = _config(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{empty}"\n'
+                            f'format = "perplexity"\n' + _HINDSIGHT)
+    hindsight_posts(monkeypatch)
+    client = _client(monkeypatch, _PerChat({"LoRA": AI, "Perplexity": HOMELAB}))
+    # Three stale chats, newest first lora, base, old: lora skipped, so --limit 1 takes base.
+    assert main(["run", "--enrich", "--limit", "1", "--skip", lora, "--skip", "perplexity:gone",
+                 "--config", str(cfg)]) == 0
+    assert len(client.calls) == 1 and _stored(db) == {base: ("homelab",)}
+    enrich = _last_run(db).details["enrich"]
+    assert (enrich["n_total"], enrich["n_enriched"], enrich["n_left"]) == (2, 1, 1)
+    assert _summary(total=2, enriched=1, left=1, input_tokens=100, output_tokens=10) \
+        in capsys.readouterr().out
+
+
+def test_enrich_skip(tmp_path, monkeypatch, capsys):
+    db, cfg, base, lora = _ssot(tmp_path)
+    client = _client(monkeypatch, [AI])
+    assert main(["enrich", "--skip", lora, "--config", str(cfg)]) == 0
+    assert len(client.calls) == 1 and list(_stored(db)) == [base]
 
 
 def test_ingest_with_enrich_but_no_block_errors_before_ingesting(tmp_path, monkeypatch, capsys):

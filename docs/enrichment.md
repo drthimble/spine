@@ -44,6 +44,7 @@ python -m spine enrich perplexity:3f2a… claude-code:9b1c…   # only these cha
 python -m spine enrich --all                  # re-enrich every chat, current or not (narrow it with ids or --since)
 python -m spine run --enrich                  # ingest -> enrich -> sync (also: ingest --enrich, import --enrich)
 python -m spine run --enrich --limit 40       # the same, at most 40 chats to the LLM; the rest waits (left=…)
+python -m spine run --enrich --skip perplexity:3f2a…   # leave this chat out of this run (repeatable; also on enrich)
 ```
 
 An enrichment is **current** when it was made from the chat as it is now (its content
@@ -74,7 +75,12 @@ call per part plus one call that merges the parts. `run --enrich` still syncs wh
 failed (they wait there) and then ends with rc 2. `run --enrich --limit N` enriches in portions:
 at most N chats go to the LLM, the rest (`left`, recorded as `n_left`) waits in every sink that
 needs the enrichment until a later run enriches it; `--limit` without `--enrich`, or below 1, is
-a message and rc 2 before anything is read in. `spine enrich` checks `[enrich]`, the provider,
+a message and rc 2 before anything is read in. `--skip DOCUMENT_ID` (repeatable; on `run` only
+with `--enrich`, else a message and rc 2 before anything is read in; also on `spine enrich`)
+leaves that chat out of this run's candidates: it is not sent and not counted (`total`, `left`),
+and an id of no chat is no error. The app passes it for every chat that failed in an earlier
+portion of the same update, so a chat that keeps failing costs one LLM call per update, not one
+per portion. `spine enrich` checks `[enrich]`, the provider,
 the area list, both prompt files, the vocabulary of every wiki sink (its repo and `topics.toml`),
 `--since`, `--limit` and every id before the first LLM call; `--enrich` checks the first five
 before anything is read in. A problem is a message and rc 2,

@@ -344,39 +344,52 @@ def _abort(proc: subprocess.Popen, exited: threading.Event | None) -> None:
 UPDATE_TITLE = "Jetzt aktualisieren"
 
 
+@dataclass(frozen=True)
+class Progress:
+    """How far "Jetzt aktualisieren" got: the page shows "x von y angereichert" with
+    x = enriched, y = enriched + left, and the failed chats apart."""
+    enriched: int       # the chats the portions enriched
+    left: int           # the chats the last portion left
+    failed: int         # the distinct chats that failed in this job
+
+
 def update_plan(*, enrich: bool, sinks: bool, batch: int) -> Plan:
     """The plan of "Jetzt aktualisieren". Without a [[sink]] it is `ingest` (a `run` would fail
     in its sync for a missing provider), without [enrich] `run`, each one step. Otherwise it is
     `run --enrich --limit <batch>` in portions: another portion follows while the last one wrote
-    an enrich summary with chats enriched and chats left. A portion that enriched nothing (its
-    candidates all failed, say), that failed before enriching or that was cancelled ends it."""
+    an enrich summary with chats enriched and chats left, and it skips (`--skip`) every chat
+    that failed in an earlier portion, so a chat that keeps failing goes to the LLM once per
+    update. A portion that enriched nothing (its candidates all failed, say), that failed
+    before enriching or that was cancelled ends it."""
     if enrich and sinks:
         portion = ["run", "--enrich", "--limit", str(batch)]
 
         def portions(job: Job) -> list[str] | None:
-            if not job.steps:
+            steps = list(job.steps)
+            if not steps:
                 return list(portion)
-            last = job.steps[-1]
+            last = steps[-1]
             summary = _enrich_summary(last)
-            if (last.rc is not None and summary is not None
-                    and summary.get("n_left", 0) > 0 and summary.get("n_enriched", 0) > 0):
-                return list(portion)
-            return None
+            if (last.rc is None or summary is None
+                    or summary.get("n_left", 0) <= 0 or summary.get("n_enriched", 0) <= 0):
+                return None
+            return portion + [arg for document_id in _failed_ids(steps)
+                              for arg in ("--skip", document_id)]
 
         return portions
     first = ["run"] if sinks else ["ingest"]
     return lambda job: None if job.steps else list(first)
 
 
-def update_progress(job: Job) -> tuple[int, int] | None:
-    """(x, y) for "x von y angereichert": x the chats the portions enriched, y that plus the
-    chats the last portion left; None before a step wrote an enrich summary."""
-    summaries = [summary for summary in map(_enrich_summary, list(job.steps))
-                 if summary is not None]
+def update_progress(job: Job) -> Progress | None:
+    """The Progress of a "Jetzt aktualisieren" job; None before a step wrote an enrich
+    summary."""
+    steps = list(job.steps)
+    summaries = [summary for summary in map(_enrich_summary, steps) if summary is not None]
     if not summaries:
         return None
-    enriched = sum(summary.get("n_enriched", 0) for summary in summaries)
-    return enriched, enriched + summaries[-1].get("n_left", 0)
+    return Progress(enriched=sum(summary.get("n_enriched", 0) for summary in summaries),
+                    left=summaries[-1].get("n_left", 0), failed=len(_failed_ids(steps)))
 
 
 def start_update(runner: Runner, config_path: Path, batch: int) -> Job:
@@ -403,3 +416,13 @@ def _enrich_summary(step: Step) -> dict | None:
         return None
     summary = step.run.details.get("enrich")
     return summary if isinstance(summary, dict) else None
+
+
+def _failed_ids(steps: Sequence[Step]) -> list[str]:
+    """The chats that failed in these steps (an enrich summary's `failed`, a list of
+    [document_id, reason]), once each, in the order they first failed."""
+    ids: dict[str, None] = {}
+    for summary in map(_enrich_summary, steps):
+        for failure in (summary or {}).get("failed", []):
+            ids.setdefault(failure[0])
+    return list(ids)

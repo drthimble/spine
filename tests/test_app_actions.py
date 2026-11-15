@@ -11,8 +11,8 @@ import pytest
 
 from spine.runlog import RunLog
 from spine_app import actions
-from spine_app.actions import (BUFFER_LINES, LOG_KEEP, ActionError, Busy, Runner, start_update,
-                               update_plan, update_progress)
+from spine_app.actions import (BUFFER_LINES, LOG_KEEP, ActionError, Busy, Progress, Runner,
+                               start_update, update_plan, update_progress)
 
 FAKE = Path(__file__).parent / "app_fake_spine.py"
 TIMEOUT = 20.0
@@ -298,11 +298,12 @@ def _update_config(cfg: Path, *, enrich: bool = True, sinks: bool = True,
     return cfg
 
 
-def _portion(n_enriched: int, n_left: int, **entry) -> dict:
-    """A fake call that writes a `run` record whose enrich summary has these counts."""
-    return {"run": {"command": "run",
-                    "details": {"enrich": {"n_enriched": n_enriched, "n_left": n_left}}},
-            **entry}
+def _portion(n_enriched: int, n_left: int, failed=(), **entry) -> dict:
+    """A fake call that writes a `run` record whose enrich summary has these counts and these
+    failed chats (as the core records them: [document_id, reason])."""
+    enrich = {"n_enriched": n_enriched, "n_left": n_left,
+              "failed": [[document_id, "HTTP 500"] for document_id in failed]}
+    return {"run": {"command": "run", "details": {"enrich": enrich}}, **entry}
 
 
 def test_update_runs_portions_until_nothing_is_left(make_runner, instance):
@@ -312,7 +313,7 @@ def test_update_runs_portions_until_nothing_is_left(make_runner, instance):
     assert job.state == "done" and job.rc == 0
     assert [s.argv for s in job.steps] == [PORTION] * 3
     assert [s.run.details["enrich"]["n_left"] for s in job.steps] == [50, 25, 0]
-    assert update_progress(job) == (75, 75)
+    assert update_progress(job) == Progress(enriched=75, left=0, failed=0)
 
 
 def test_update_stops_on_a_portion_without_progress(make_runner, instance):
@@ -320,7 +321,7 @@ def test_update_stops_on_a_portion_without_progress(make_runner, instance):
     job = _finished(start_update(runner, _update_config(instance), 25))
     assert [s.argv for s in job.steps] == [PORTION]
     assert job.state == "done" and job.rc == 0
-    assert update_progress(job) == (0, 3)
+    assert update_progress(job) == Progress(enriched=0, left=3, failed=0)
 
 
 def test_update_stops_when_a_portion_failed_before_enriching(make_runner, instance):
@@ -346,6 +347,25 @@ def test_update_without_sinks_is_ingest(make_runner, instance):
     assert [s.argv for s in job.steps] == [("ingest",)]
     assert json.loads(_value(job, "argv ")) == ["ingest", "--config", str(instance)]
     assert job.state == "done" and job.rc == 0
+
+
+def test_failed_chats_are_skipped_in_later_portions(make_runner, instance):
+    runner = make_runner([_portion(24, 50, failed=["A"]), _portion(23, 25, failed=["B", "A"]),
+                          _portion(25, 0), _portion(25, 0)])
+    job = _finished(start_update(runner, _update_config(instance), 25))
+    assert [s.argv for s in job.steps] == [PORTION, PORTION + ("--skip", "A"),
+                                          PORTION + ("--skip", "A", "--skip", "B")]
+    assert json.loads(_value(job, "argv "))[:4] == list(PORTION)   # the first call: no --skip
+    assert update_progress(job) == Progress(enriched=72, left=0, failed=2)
+    assert job.state == "done" and job.rc == 0
+
+
+def test_a_portion_with_failures_but_progress_continues(make_runner, instance):
+    runner = make_runner([_portion(24, 1, failed=["A"], rc=2), _portion(1, 0), _portion(1, 0)])
+    job = _finished(start_update(runner, _update_config(instance), 25))
+    assert [(s.argv, s.rc) for s in job.steps] == [(PORTION, 2), (PORTION + ("--skip", "A"), 0)]
+    assert job.state == "done" and job.rc == 2
+    assert update_progress(job) == Progress(enriched=25, left=0, failed=1)
 
 
 def test_update_plan():
@@ -384,7 +404,7 @@ def test_stop_lets_the_portion_finish(make_runner, instance):
     _finished(job)
     assert [(s.argv, s.rc) for s in job.steps] == [(PORTION, 0)]
     assert job.state == "done" and job.rc == 0
-    assert update_progress(job) == (25, 75)
+    assert update_progress(job) == Progress(enriched=25, left=50, failed=0)
 
 
 def test_start_update_refuses_a_broken_config_and_no_source(make_runner, instance):

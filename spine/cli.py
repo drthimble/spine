@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import sqlite3
+from collections.abc import Sequence
 from contextlib import ExitStack, closing, suppress
 from dataclasses import asdict
 from datetime import date, datetime, timezone
@@ -731,12 +732,14 @@ def _cmd_docs(args) -> int:
 
 
 def _cmd_run(args) -> int:
-    # --limit and every error of the sink selection before anything is read in or enriched; the
-    # sync selects again.
+    # --limit, --skip and every error of the sink selection before anything is read in or
+    # enriched; the sync selects again.
     if args.limit is not None and not args.enrich:
         return _error(args, "run: --limit needs --enrich")
     if args.limit is not None and args.limit <= 0:
         return _error(args, "run: --limit must be a positive integer")
+    if args.skip and not args.enrich:
+        return _error(args, "run: --skip needs --enrich")
     _, error = wiring.select_sinks(getattr(args, "_config", None), wiring.sink_flags(args),
                                    args.sink, "run")
     if error is not None:
@@ -755,7 +758,7 @@ def _cmd_run(args) -> int:
     if enricher is not None:
         print("--- enrich ---")
         # A failed chat does not stop the sync: it waits there, and the run ends with rc 2.
-        enrich_rc = _run_enrichment(args, enricher, limit=args.limit)
+        enrich_rc = _run_enrichment(args, enricher, limit=args.limit, skip=args.skip or ())
     print("--- sync ---")     # visual break between the ingest and sync phases
     sync_rc = _cmd_sync(args)  # re-opens the db; resolves + validates sink args itself
     return max(sync_rc, enrich_rc, warned, rejected)
@@ -836,14 +839,16 @@ def _enrich_progress(i: int, n: int, document_id: str, status: str, detail: str)
 
 def _run_enrichment(args, enricher: Enricher, *, force: bool = False,
                     document_ids: tuple[str, ...] = (), since: str | None = None,
-                    limit: int | None = None) -> int:
+                    limit: int | None = None, skip: Sequence[str] = ()) -> int:
     """Enrich the chats whose enrichment is missing or stale (`force`: every candidate; the
-    candidates as EnrichRunner selects them). Prints a line per chat sent to the LLM, the totals
-    and the failed chats, and records the counts as the run's "enrich". rc 2 if a chat failed."""
+    candidates as EnrichRunner selects them, without `skip`). Prints a line per chat sent to the
+    LLM, the totals and the failed chats, and records the counts as the run's "enrich". rc 2 if
+    a chat failed."""
     db = _resolve_db(args)
     with closing(EventLog(db)) as log, closing(EnrichStore(db)) as store:
         runner = EnrichRunner(log, store, enricher, force=force, document_ids=document_ids,
-                              since=since, limit=limit, progress=_enrich_progress)
+                              since=since, limit=limit, skip=skip,
+                              progress=_enrich_progress)
         summary = runner.run(now=datetime.now(timezone.utc).isoformat())
     print(f"total={summary.n_total} enriched={summary.n_enriched} skipped={summary.n_skipped} "
           f"failed={summary.n_failed} left={summary.n_left} split={summary.n_split} "
@@ -878,7 +883,8 @@ def _cmd_enrich(args) -> int:
     if errors:
         return _error(args, "\n".join(errors))
     return max(warned, _run_enrichment(args, enricher, force=args.all, document_ids=ids,
-                                       since=since, limit=args.limit))
+                                       since=since, limit=args.limit,
+                                       skip=args.skip or ()))
 
 
 def _cmd_stats(args) -> int:
@@ -1005,6 +1011,8 @@ def main(argv=None) -> int:
     pr.add_argument("--limit", type=int, default=None, metavar="N",
                     help="with --enrich: send at most N chats to the LLM; the rest waits for "
                          "the next run")
+    pr.add_argument("--skip", action="append", default=None, metavar="DOCUMENT_ID",
+                    help="leave this chat out of the enrichment of this run (repeatable)")
     add_common(pr)
     pr.set_defaults(func=_cmd_run)
 
@@ -1018,6 +1026,8 @@ def main(argv=None) -> int:
                     help="only chats whose last turn is on or after this day")
     pn.add_argument("--limit", type=int, default=None, metavar="N",
                     help="send at most N chats to the LLM; the rest waits for the next run")
+    pn.add_argument("--skip", action="append", default=None, metavar="DOCUMENT_ID",
+                    help="leave this chat out of the enrichment of this run (repeatable)")
     add_common(pn)
     pn.set_defaults(func=_cmd_enrich)
 

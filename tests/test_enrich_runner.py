@@ -180,6 +180,22 @@ def test_limit_takes_the_newest_stale_chats_and_counts_the_rest(tmp_path, close_
                                    (3, 3, old, "skipped")]
 
 
+def test_skip_leaves_chats_out_of_the_candidates(tmp_path, close_after):
+    log, store, base, lora = _ssot(tmp_path, close_after)
+    summary, client, progress = _run(log, store, [VALID], skip=[lora, "perplexity:gone"])
+    assert _counts(summary) == (1, 1, 0, 0, 0) and len(client.calls) == 1
+    assert _statuses(progress) == [(1, 1, base, "enriched")]
+    assert store.get(lora) is None
+    # Before the limit too: the skipped chat neither goes to the LLM nor counts as left.
+    old = _old_chat(log)
+    summary, client, progress = _run(log, store, [VALID], skip=[lora], limit=1)
+    assert _counts(summary) == (2, 1, 1, 0, 0) and len(client.calls) == 1
+    assert _statuses(progress) == [(1, 2, base, "skipped"), (2, 2, old, "enriched")]
+    # Explicit ids: skip wins.
+    summary, client, _ = _run(log, store, [], document_ids=[lora], skip=[lora])
+    assert _counts(summary) == (0, 0, 0, 0, 0) and client.calls == []
+
+
 def test_since_keeps_chats_active_on_or_after_the_date(tmp_path, close_after):
     log, store, base, lora = _ssot(tmp_path, close_after)
     summary, _, progress = _run(log, store, [VALID], since="2026-06-07")
