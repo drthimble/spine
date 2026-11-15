@@ -103,6 +103,10 @@ form.inline fieldset{align-items:center;margin-top:8px}
 .field.grow{flex:1;min-width:180px}
 .field.wide{flex:1 1 100%}
 .field.check{flex-direction:row;align-items:center;gap:6px;padding-bottom:7px}
+/* A sink's area filter: a box per area, wrapping; a hint beside a box stands at its height. */
+.field.areas .checks{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--text)}
+.field.areas label{display:inline-flex;align-items:center;gap:6px}
+.hint.check{padding-bottom:7px}
 details.edit>summary{padding:0 16px 8px;font-size:12px;color:var(--muted);cursor:pointer}
 details.edit.add{border-top:1px solid var(--line2)}
 details.edit.add>summary{padding-top:10px}

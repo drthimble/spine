@@ -245,32 +245,33 @@ form, the file left byte for byte as it was and your input still in the form. A 
 (a full disk, no permission) shows at the form as well. A form that saved goes back to the page
 at its card and says so there: **Gespeichert.**, after an upload (**Datei hinzufügen**) **Datei
 hochgeladen.**, after **Entfernen** **Entfernt.** The address names it (`?saved=<section>`,
-`?uploaded=…` or `?removed=…`, the section one of `sources`, `areas`, `enrich`, `app`, `wiki`,
-`hindsight`; anything else shows nothing), so a reload of that address shows it again.
+`?uploaded=…` or `?removed=…`, the section one of `sources`, `areas`, `enrich`, `app`, `author`,
+`wiki`, `hindsight`; anything else shows nothing), so a reload of that address shows it again.
 
 All cards are on one page, and each folds (an HTML `<details>`, no JavaScript): closed, a card
 shows its title and one line of state, never an address or a secret: the formats of **Quellen**,
 the number of **Bereiche** (or `keine`, `Liste ungültig`), the model of **Sprachmodell** (or
-`nicht eingerichtet`), the home wiki with whether its working copy is there, how it publishes
-(`direkt nach <branch>` or `Pull-Request`) and how many further wikis, the number of Hindsight
-banks. A key or token that is "nicht gesetzt" is added to that
-line (`· Schlüssel nicht gesetzt`, for a wiki with a forge `· Token nicht gesetzt`, with the names
-when the card has several). Click the head (or focus it and press Enter or Space) to open or close
-a card. **Prüfen** of a card shows in its head while it is open. A card is open when:
+`nicht eingerichtet`), the name of **Autor** (or `kein Autor`), the home wiki with whether its
+working copy is there, how it publishes (`direkt nach <branch>` or `Pull-Request`) and how many
+further wikis, the number of Hindsight banks. A key or token that is "nicht gesetzt" is added to
+that line (`· Schlüssel nicht gesetzt`, for a wiki with a forge `· Token nicht gesetzt`, with the
+names when the card has several). Click the head (or focus it and press Enter or Space) to open or
+close a card. **Prüfen** of a card shows in its head while it is open. A card is open when:
 
 - the setup still needs something there: **Quellen** without a source, or with one whose path is
   missing or holds no file of its format; **Bereiche** without a valid `areas.txt` while
   `[enrich]` reads it, or with one the core's area loader refuses; **Sprachmodell** while `[app]`
   is unusable (its **Chats je Portion** repairs that), or once valid areas are saved but
-  `[enrich]` is not; **Wiki** while a wiki has no working copy. A missing key or token alone opens
+  `[enrich]` is not; **Wiki** while a wiki has no working copy (**Autor** never: an author is
+  optional). A missing key or token alone opens
   no card: the core takes each as optional (an endpoint without a key, Hindsight without
   authentication, a wiki pushing with your own git credentials). While the core rejects
   `spine.toml`, every card is open: its message may be about any of them;
 - its form was refused, or has just been saved (the addresses above);
-- the address names it as `?open=<card>` (`sources`, `areas`, `enrich`, `wiki`, `hindsight`;
-  several are fine). The browser never sends the `#anchor` of a link, so the app's links to a card
-  say both, as `/settings?open=wiki#wiki` (the overview's note on a missing working copy, the
-  approvals page's link to **Hindsight**).
+- the address names it as `?open=<card>` (`sources`, `areas`, `enrich`, `author`, `wiki`,
+  `hindsight`; several are fine). The browser never sends the `#anchor` of a link, so the app's
+  links to a card say both, as `/settings?open=wiki#wiki` (the overview's note on a missing
+  working copy, the approvals page's link to **Hindsight**).
 
 In **Wiki** and **Hindsight**, each wiki and bank is a row with its facts and the chips of the
 overview's **Ziele** (how a wiki publishes, what a bank gets, only approved chats with the number
@@ -319,7 +320,7 @@ same moment would be replaced (a tiny race, accepted there).
 keeps its transcripts, and the app copies nothing into that folder.
 
 The cards come in the order of setting up: **Quellen**, **Bereiche**, **Sprachmodell** (it
-needs the areas), **Wiki**, **Hindsight**.
+needs the areas), **Autor** (before the sinks that may name it), **Wiki**, **Hindsight**.
 
 **Bereiche** writes the instance's area file `areas.txt` (next to `spine.toml`) from a text
 field, in the format of `areas.txt.example`: one area per line as a lowercase slug (`a-z`,
@@ -351,34 +352,49 @@ and save with the field empty: the form then names that file.
 **Chats je Portion** (in the same card) sets `[app] enrich_batch`, the chats one portion of
 **Jetzt aktualisieren** enriches: an integer from 1 to 10000, else the form says so.
 
+**Autor** sets the top-level `author` of `spine.toml`: the name every sink with **mit Autor**
+(`with_author = true`) sends, wiki and bank alike (a wiki writes an `author:` line into each chat
+file, a bank names the author in each chat's context), so whoever shares a sink with you sees whom
+a chat is from. **Speichern** writes the name (stripped; an empty field is refused and points at
+**Entfernen**); **Entfernen**, shown while an author is set, takes `author` out of `spine.toml`.
+The core refuses that while a sink has `with_author = true`, and its message, naming the sink,
+stands at the card: take **mit Autor** off that sink first. The card is open only after its form
+was refused or saved, or when the address names it (`?open=author`).
+
 **Wiki** writes your own wiki, the home wiki, as a `[[sink]]` with `provider = "wiki"`. The app
 sets up wikis with a forge only, Forgejo for now: first create an empty repository in Forgejo (no
 README), then enter its address `https://host/owner/repo` (no `.git`, no user or password) with a
 name (default `wiki`: the sink's name in Spine, free to choose, not the repository's name; the help
 says so), the branch (default `main`), the language of its pages and the token (a Forgejo access
-token that may write to the repository), and save. The form writes `forge = "forgejo"`, `web_url`,
+token that may write to the repository), how it publishes, the approval, the areas and **mit
+Autor** (below, for both sink forms), and save. The form writes `forge = "forgejo"`, `web_url`,
 `branch`, `repo = "wikis/<name>"` (the working copy in the instance's folder) and `token_file =
-"secrets/wiki-<name>-token"`. **Arbeitskopie anlegen** runs `spine wiki init --sink <name>` as a
-job (its output in the page, like **Prüfen**), which clones the repository into `repo`; the card
-says whether the working copy is there yet, and offers the button only while it is not: then as the
-main button, with a line that it is the next step, as only then does **Jetzt aktualisieren** write
-into that wiki. **Prüfen** asks the forge before that already: whether it shows the repository to
-the token, whether the token may push to it, and whether the repository is empty or has the branch.
+"secrets/wiki-<name>-token"`. **Veröffentlichen**: **direkt in den Zweig** removes `mode` (the
+default, `direct_write`: changes are pushed to the branch, as a pull request when it is
+protected; a `mode = "direct_write"` written by hand goes as well), **als Pull-Request** writes
+`mode = "pr_only"` (every change is proposed as a pull request from `spine/<name>`, which you or
+your team merge in Forgejo; the core refuses it without a token). **Arbeitskopie anlegen** runs
+`spine wiki init --sink <name>` as a job (its output in the page, like **Prüfen**), which clones
+the repository into `repo`; the card says whether the working copy is there yet, and offers the
+button only while it is not: then as the main button, with a line that it is the next step, as
+only then does **Jetzt aktualisieren** write into that wiki. **Prüfen** asks the forge before that
+already: whether it shows the repository to the token, whether the token may push to it, and
+whether the repository is empty or has the branch.
 It still fails until the working copy is there; its line says `(run spine wiki init)` only while
 cloning is the next step, else it names the problem to fix first (`spine check`, see
 [sinks.md](sinks.md#checking-the-setup-spine-check)). An empty language means `[enrich] language`.
 The shipped page template has German headings, so a wiki whose pages are in another language needs
 a `page_template` of its own: the card says so until its `[[sink]]` names one (by hand); the
 language `German` or `Deutsch`, in any case, needs none. Other keys of that `[[sink]]` written by
-hand (`tags`, `mode`, `push_attempts`, …) stay, and so does a `repo` it has already. Further wikis
+hand (`push_attempts`, `maintain_pages`, …) stay, and so does a `repo` it has already. Further wikis
 (a team wiki, say) are set up in `spine.toml` by hand; the card shows them, with **Prüfen**, but
 has no form for them.
 
 **Hindsight** lists the Hindsight sinks, each with **Prüfen**, **Entfernen** (the `[[sink]]`
 goes, its key file stays) and **Ändern**, and a form to add one: name, `base_url`, `bank`, what
-the bank gets (`content`: **ganze Chats** = `chat`, **Zusammenfassungen** = `summary`), the
-approval (`approval`: **automatisch** = `auto`, **durch mich** = `manual`), **mit Autor**
-(`with_author = true`) and the key (`api_key_file = "secrets/hindsight-<name>-key"`). The help
+the bank gets (`content`: **ganze Chats** = `chat`, **Zusammenfassungen** = `summary`), the key
+(`api_key_file = "secrets/hindsight-<name>-key"`), the approval, the areas and **mit Autor**
+(below). The help
 gives the recommendation of
 [What a Hindsight sink gets](sinks.md#what-a-hindsight-sink-gets-content): your own bank `chat`
 (Hindsight's advice is to keep the richest form), a team bank rather `summary` with `approval =
@@ -386,10 +402,27 @@ gives the recommendation of
 once a wiki is set up (the summaries are the home wiki's chat files); the core checks it anyway,
 like the other rules of [Sharing chats with a team bank](sinks.md#sharing-chats-with-a-team-bank)
 (a summary or manual sink needs a bank of its own, `with_author` needs a top-level `author`).
-**Autor** sets that top-level `author` in the same save (it is for every sink with
-`with_author`: whoever shares the bank sees whom a chat is from); left empty, an `author` that is
-there stays as it is. Other keys of the `[[sink]]` written by hand (`tags`,
-`timeout`, `async_sources`, …) stay.
+Other keys of the `[[sink]]` written by hand (`timeout`, `async_sources`, …) stay.
+
+Both sink forms, wiki and bank, set which chats the sink takes and how; the help says each in a
+sentence:
+
+- **Freigabe**: **automatisch (alle Chats)** writes `approval = "auto"`, **durch mich (nur
+  freigegebene)** `approval = "manual"`: only the chats you approve for this sink on the page
+  **Freigaben** go in.
+- **Bereiche** (`tags`): a box per area of `areas.txt` (the card **Bereiche**); only chats the
+  enrichment puts into a ticked area go in. No box ticked means every area, and the form writes no
+  `tags`. **auch Chats ohne Bereich** (`include_untagged = true`) adds the chats without an area,
+  with a filter only: without one the sink takes them anyway, and the form writes no
+  `include_untagged`. What a sink got already stays (a filter re-routes nothing). The core checks
+  the areas against the list only when it runs, so the form does: an area that is not in the list is
+  refused with its name. An area written by hand that is not in the list is shown ticked, marked
+  "nicht in der Liste", and stays only while it stays ticked. Without a valid `areas.txt` the boxes
+  are locked, show the filter as written with a pointer to **Bereiche**, and a save leaves `tags`
+  and `include_untagged` as they are.
+- **mit Autor** writes `with_author = true` (unticked, the key goes): the sink sends the name of
+  the card **Autor**. Without an author, the box says it needs one and points at that card, and
+  the core refuses the save with its message at the form.
 
 The names of sinks in these forms are their names in Spine (`name` of the `[[sink]]`), not the
 repository's or the bank's; the help of each card says so. They are lowercase letters, digits and
@@ -420,7 +453,6 @@ Limits of the forms, each a change by hand:
 - A sink with `approval = "manual"` cannot be renamed in the form, but one can set it to
   `auto`, rename it and set it back: its approvals stay under the old name, every chat is open
   again.
-- The **Autor** field never clears the top-level `author` (empty keeps it); remove it by hand.
 - A `spine.toml` that is a symlink is replaced by a regular file when a form saves it (the
   rename puts the new file where the link was); the file the link pointed to stays unchanged.
 

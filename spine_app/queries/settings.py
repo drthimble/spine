@@ -116,6 +116,8 @@ class SettingsView:
     areas_text: str               # the text of the form's area file (AREAS_FILE), "" without one
     area_count: int | None        # the areas load_areas finds in it; None without the file or when
                                   # load_areas refuses it
+    area_names: tuple[str, ...] | None  # those areas, in the file's order (area_names); None as
+                                        # area_count: the sinks' area filter is locked then
     areas_elsewhere: str | None   # [enrich] areas as written, when it names another file (by hand)
     wiki: WikiForm | None         # the home wiki
     other_wikis: tuple[WikiForm, ...]   # the other wiki sinks (by hand; the page only shows them)
@@ -134,8 +136,8 @@ def read_settings(instance: Instance) -> SettingsView:
     app = read_app_settings(config_path)
     batch = app.enrich_batch
     locked = dict(app_error=app.error, editable=False, sources=(), enrich=None, areas_text="",
-                  area_count=None, areas_elsewhere=None, wiki=None, other_wikis=(), hindsight=(),
-                  author="", batch=batch)
+                  area_count=None, area_names=None, areas_elsewhere=None, wiki=None,
+                  other_wikis=(), hindsight=(), author="", batch=batch)
     try:
         text = config_path.read_bytes().decode("utf-8")
     except FileNotFoundError:
@@ -167,10 +169,12 @@ def read_settings(instance: Instance) -> SettingsView:
     wikis = [s for s in sinks if s.get("provider") == "wiki"]
     home = _home_wiki(wikis)
     enrich_language = _str(enrich or {}, "language") or GERMAN
+    names = area_names(config_dir)
     return SettingsView(
         config_error=config_error, app_error=app.error, editable=True, sources=sources,
         enrich=None if enrich is None else _enrich(enrich, instance),
-        areas_text=_areas_text(config_dir), area_count=_area_count(config_dir),
+        areas_text=_areas_text(config_dir), area_count=None if names is None else len(names),
+        area_names=names,
         areas_elsewhere=_areas_elsewhere(enrich, config_dir),
         wiki=None if home is None else _wiki(home, instance, enrich_language),
         other_wikis=tuple(_wiki(w, instance, enrich_language) for w in wikis if w is not home),
@@ -288,11 +292,12 @@ def _areas_text(config_dir: Path) -> str:
         return ""
 
 
-def _area_count(config_dir: Path) -> int | None:
-    """The areas the core's load_areas finds in the form's area file; None without the file, or
-    when load_areas refuses it (no area, a name that is no slug, a duplicate, no UTF-8)."""
+def area_names(config_dir: Path) -> tuple[str, ...] | None:
+    """The areas the core's load_areas finds in the form's area file, in its order: what a sink's
+    area filter (`tags`) may name in the forms. None without the file, or when load_areas refuses
+    it (no area, a name that is no slug, a duplicate, no UTF-8)."""
     try:
-        return len(load_areas(config_dir / AREAS_FILE).names)
+        return tuple(load_areas(config_dir / AREAS_FILE).names)
     except (OSError, UnicodeDecodeError, AreaListError):
         return None
 

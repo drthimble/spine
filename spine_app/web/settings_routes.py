@@ -20,7 +20,10 @@ forge (Forgejo) and its working copy below wikis/ (`spine wiki init` clones it, 
 wikis stay hand-made and are only shown. A form names the sink it edits by `original_name` and
 changes only the keys it has fields for. Renaming a sink keeps its repo and the secret file it
 names (both are tied to what is there already); a secret typed in goes into the file of the new
-name."""
+name. Both forms set the approval, the area filter (`tags`, `include_untagged`: _set_filter checks
+the areas against the area list, which the core does only when it runs) and "mit Autor"; the
+name that "mit Autor" sends is the top-level `author` of the card "Autor", one for every sink
+(plan E4, R6)."""
 from __future__ import annotations
 
 import logging
@@ -28,6 +31,7 @@ import os
 import re
 import shutil
 import tempfile
+from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import IO
@@ -43,8 +47,9 @@ from spine_app.config_edit import (ConfigRejected, append_table, edit_config, ne
                                    tables, write_secret, write_text_file)
 from spine_app.instance import Instance
 from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, GERMAN, READ_IN_PLACE,
-                                        SettingsView, hindsight_key_name, named_file_is_set,
-                                        non_empty_file, read_settings, wiki_token_name)
+                                        SettingsView, area_names, hindsight_key_name,
+                                        named_file_is_set, non_empty_file, read_settings,
+                                        wiki_token_name)
 from spine_app.settings import MAX_ENRICH_BATCH
 from spine_app.web.routes import JOB_ERRORS, run_context
 
@@ -62,11 +67,11 @@ CHECKS = {"sources": ("Prüfen: Quellen", ("check", "--sources")),
 # The confirmation of a saved form: the redirect names the message by its parameter and the
 # section by its value; the page shows it for a known section only (no text of the address goes
 # into the page). [app] has its form in the card of the language model.
-SECTIONS = ("sources", "areas", "enrich", "app", "wiki", "hindsight")
+SECTIONS = ("sources", "areas", "enrich", "app", "author", "wiki", "hindsight")
 DONE = {"saved": "Gespeichert.", "uploaded": "Datei hochgeladen.", "removed": "Entfernt."}
 CARD = {"app": "enrich"}
 # The cards of the page, in its order; `?open=<card>` opens one of these.
-CARDS = ("sources", "areas", "enrich", "wiki", "hindsight")
+CARDS = ("sources", "areas", "enrich", "author", "wiki", "hindsight")
 
 NO_AREAS = ("Zuerst die Bereiche speichern (Abschnitt „Bereiche“): Ohne gültige Bereichsdatei "
             f"{AREAS_FILE} lehnt der Kern das Sprachmodell ab.")
@@ -82,8 +87,14 @@ SINK_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 BAD_NAME = ("Der Name darf nur aus Kleinbuchstaben, Ziffern und „-“ bestehen, beginnt nicht mit "
             "„-“ und hat höchstens 40 Zeichen; er steckt im Namen der Geheimnis-Datei.")
 DEFAULT_WIKI = "wiki"
+# A wiki's `mode` that the Publisher takes when there is none: the form writes no `mode` for it.
+DIRECT = "direct_write"
 WIKI_INIT_TITLE = "Arbeitskopie anlegen"
 NO_WIKI = "Zuerst die Wiki speichern: Die Arbeitskopie wird aus ihrer Adresse angelegt."
+NO_AUTHOR = ("Bitte einen Namen angeben. Ohne Autor: „Entfernen“ (geht, solange kein Ziel "
+             "„mit Autor“ hat).")
+NO_AREA_LIST = ("Ein Bereichsfilter braucht eine gültige Bereichsliste: zuerst die Bereiche "
+                "speichern (Abschnitt „Bereiche“).")
 NO_MANUAL_RENAME = ("Die Freigaben hängen am Namen: Ein Eintrag mit Freigabe durch dich lässt sich "
                     "nicht umbenennen, unter einem neuen Namen wären alle Chats wieder offen. Für "
                     "einen neuen Namen einen neuen Eintrag anlegen und seine Chats neu freigeben.")
@@ -324,6 +335,24 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             return render(422, "app", _not_saved(exc), enrich_batch=given)
         return saved("app")
 
+    @settings.post("/settings/author")
+    def save_author():
+        given = flask.request.form.get("author", "")
+        author = given.strip()
+        if not author:
+            return render(422, "author", NO_AUTHOR, author=given)
+
+        def change(doc) -> None:
+            doc["author"] = author              # the core checks it
+
+        return _edit("author", change, {"author": given}) or saved("author")
+
+    @settings.post("/settings/author/remove")
+    def remove_author():
+        # The core refuses while a sink has with_author = true; its message names the sink.
+        return (_edit("author", lambda doc: doc.pop("author", None), {})
+                or saved("author", "removed"))
+
     @settings.app_errorhandler(413)
     def too_large(error):
         limit = flask.current_app.config["MAX_CONTENT_LENGTH"]
@@ -338,13 +367,16 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         web_url = form.get("web_url", "").strip()
         branch = form.get("branch", "").strip() or DEFAULT_BRANCH
         language = form.get("language", "").strip()
+        mode = form.get("mode", "").strip() or DIRECT
         token = form.get("token", "").strip()           # never logged, never shown again
+        routing = _Routing.of(form)
         kept = dict(name=form.get("name", ""), original_name=original,
                     web_url="" if "@" in web_url else web_url, branch=form.get("branch", ""),
-                    language=form.get("language", ""))
+                    language=form.get("language", ""), mode=mode, **routing.kept())
         if not SINK_NAME.fullmatch(name):
             return render(422, "wiki", BAD_NAME, **kept)
         token_name = wiki_token_name(name)
+        names = area_names(config_path.parent)
 
         def change(doc) -> None:
             sinks = tables(doc, "sink")
@@ -365,6 +397,11 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
                 table["language"] = language
             else:
                 table.pop("language", None)     # like [enrich] language
+            if mode == DIRECT:
+                table.pop("mode", None)         # the default (R3)
+            else:
+                table["mode"] = mode            # the core checks it (pr_only needs a token)
+            routing.apply(table, names)
             _name_secret(instance, table, "token", token_name, bool(token))
 
         response = _edit("wiki", change, kept)
@@ -392,36 +429,28 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         original = form.get("original_name", "").strip()
         base_url, bank = form.get("base_url", "").strip(), form.get("bank", "").strip()
         content = form.get("content", "").strip() or "chat"
-        approval = form.get("approval", "").strip() or "auto"
-        with_author = "with_author" in form
-        author = form.get("author", "").strip()        # top level; empty: as it is
         api_key = form.get("api_key", "").strip()       # never logged, never shown again
+        routing = _Routing.of(form)
         kept = dict(name=form.get("name", ""), original_name=original,
                     base_url="" if "@" in base_url else base_url, bank=bank, content=content,
-                    approval=approval, with_author="on" if with_author else "",
-                    author=form.get("author", ""))
+                    **routing.kept())
         if not SINK_NAME.fullmatch(name):
             return render(422, "hindsight", BAD_NAME, **kept)
         key_name = hindsight_key_name(name)
+        names = area_names(config_path.parent)
 
         def change(doc) -> None:
             sinks = tables(doc, "sink")
             table = _named_sink(sinks, original, "hindsight") if original else None
             _refuse_taken(sinks, name, table)
             _refuse_manual_rename(table, name)
-            if author:
-                doc["author"] = author          # for with_author; the core checks it
             if table is None:
                 append_table(doc, "sink", {"name": name, "provider": "hindsight"})
                 table = tables(doc, "sink")[-1]
             table["name"] = name
-            # The core checks them all (content = "summary" needs a wiki, with_author an author).
-            table.update({"base_url": base_url, "bank": bank, "content": content,
-                          "approval": approval})
-            if with_author:
-                table["with_author"] = True
-            else:
-                table.pop("with_author", None)
+            # The core checks them (content = "summary" needs a wiki, with_author an author).
+            table.update({"base_url": base_url, "bank": bank, "content": content})
+            routing.apply(table, names)
             _name_secret(instance, table, "api_key", key_name, bool(api_key))
 
         response = _edit("hindsight", change, kept)
@@ -575,6 +604,68 @@ def _refuse_manual_rename(table: dict | None, name: str) -> None:
     again."""
     if table is not None and table.get("name") != name and table.get("approval") == "manual":
         raise ConfigRejected(NO_MANUAL_RENAME)
+
+
+@dataclass(frozen=True)
+class _Routing:
+    """The fields both sink forms have (wiki and Hindsight): which chats the sink takes and how,
+    as sent."""
+    approval: str               # "auto" (also when absent) or as sent; the core checks it
+    tags: tuple[str, ...]       # the areas ticked, in the form's order, each once
+    include_untagged: bool
+    with_author: bool
+
+    @classmethod
+    def of(cls, form) -> _Routing:
+        tags = (tag.strip() for tag in form.getlist("tags"))
+        return cls(approval=form.get("approval", "").strip() or "auto",
+                   tags=tuple(dict.fromkeys(tag for tag in tags if tag)),
+                   include_untagged="include_untagged" in form,
+                   with_author="with_author" in form)
+
+    def kept(self) -> dict:
+        """The inputs of a refused form, as the page fills them in again."""
+        return dict(approval=self.approval, tags=self.tags,
+                    include_untagged="on" if self.include_untagged else "",
+                    with_author="on" if self.with_author else "")
+
+    def apply(self, table, names: tuple[str, ...] | None) -> None:
+        """Set them in the [[sink]] `table`; `names` is the area list (area_names)."""
+        table["approval"] = self.approval     # written as it is ("auto" too), like the banks'
+        _set_filter(table, self.tags, self.include_untagged, names)
+        if self.with_author:
+            table["with_author"] = True       # the core checks the top-level author
+        else:
+            table.pop("with_author", None)
+
+
+def _set_filter(table, tags: tuple[str, ...], include_untagged: bool,
+                names: tuple[str, ...] | None) -> None:
+    """Set the area filter of the [[sink]] `table` (R4): `tags` as ticked, none ticked = every
+    area (no `tags`), `include_untagged` only with a filter (without one the sink takes the chats
+    without an area anyway). An area must be in the area list `names`, or (written by hand) in the
+    table's `tags` already: the core checks the areas only when it runs. Without a valid area list
+    (`names` None) the form's filter is locked: the table's keys stay as they are, and areas or
+    include_untagged sent anyway are refused."""
+    if names is None:
+        if tags or include_untagged:
+            raise ConfigRejected(NO_AREA_LIST)
+        return
+    written = table.get("tags")
+    known = set(names) | set(written if isinstance(written, list) else ())
+    unknown = [tag for tag in tags if tag not in known]
+    if unknown:
+        raise ConfigRejected(f"Diese Bereiche stehen nicht in der Bereichsliste: "
+                             f"{', '.join(unknown)}. Zuerst im Abschnitt „Bereiche“ eintragen.")
+    if not tags:
+        table.pop("tags", None)
+        table.pop("include_untagged", None)
+        return
+    table["tags"] = list(tags)
+    if include_untagged:
+        table["include_untagged"] = True
+    else:
+        table.pop("include_untagged", None)
 
 
 def _name_secret(instance: Instance, table, key: str, form_file: str, typed: bool) -> None:

@@ -147,6 +147,8 @@ def test_navigation_marks_the_current_page(client, inst):
     ("saved=enrich", "enrich", "Gespeichert."),
     ("removed=enrich", "enrich", "Entfernt."),
     ("saved=app", "enrich", "Gespeichert."),
+    ("saved=author", "author", "Gespeichert."),
+    ("removed=author", "author", "Entfernt."),
     ("saved=wiki", "wiki", "Gespeichert."),
     ("saved=hindsight", "hindsight", "Gespeichert."),
     ("removed=hindsight", "hindsight", "Entfernt.")])
@@ -1004,29 +1006,6 @@ def test_rename_of_a_manual_sink_is_refused(client, inst):
     assert set(load_config(inst.config_path).sinks) == {"team", "mine"}
 
 
-def test_author_saved_with_the_bank(client, inst):
-    inst.config_path.write_text(SOURCE, encoding="utf-8")
-    page = _page(client)
-    assert 'name="author" value=""' in page and "von wem" in page
-    before = inst.config_path.read_bytes()
-    response = _bank(client, with_author="on")                     # no author anywhere
-    assert response.status_code == 422
-    assert "needs a top-level author" in response.get_data(as_text=True)
-    assert inst.config_path.read_bytes() == before
-    response = _bank(client, with_author="on", author=" Ada Example ")
-    assert response.status_code == 303
-    config = load_config(inst.config_path)
-    assert config.author == "Ada Example" and config.sinks["own"].with_author
-    assert 'name="author" value="Ada Example"' in _page(client)
-    # Empty leaves it as it is; a value replaces it.
-    assert _bank(client, original_name="own", with_author="on").status_code == 303
-    assert load_config(inst.config_path).author == "Ada Example"
-    assert _bank(client, original_name="own", with_author="on", author="Bo").status_code == 303
-    assert load_config(inst.config_path).author == "Bo"
-    lines = inst.config_path.read_text(encoding="utf-8").splitlines()
-    assert [line for line in lines if line.startswith("author")] == ['author = "Bo"']
-
-
 # --- the final review's fixes -----------------------------------------------------------------
 
 def test_upload_is_never_visible_half_written(client, chat_folder, monkeypatch):
@@ -1142,7 +1121,7 @@ def test_claude_chat_help_says_where_the_export_comes_from(client):
 
 # --- collapsible cards ------------------------------------------------------------------------
 
-CARDS = ["sources", "areas", "enrich", "wiki", "hindsight"]
+CARDS = ["sources", "areas", "enrich", "author", "wiki", "hindsight"]
 CARD_HEAD = re.compile(r'<section class="card" id="([a-z]+)"><details class="fold"( open)?>')
 SUMMARY = re.compile(r'<summary class="card-h"><h3>([^<]*)</h3><span class="state">([^<]*)</span>'
                      r'</summary>')
@@ -1214,16 +1193,17 @@ def test_a_fresh_instance_opens_the_sources_only(client):
     assert _opened(page) == {"sources"}
     assert "Zuerst eine Quelle eintragen" in page
     assert _states(page) == {"sources": "keine", "areas": "keine",
-                             "enrich": "nicht eingerichtet", "wiki": "keine",
-                             "hindsight": "keine"}
+                             "enrich": "nicht eingerichtet", "author": "kein Autor",
+                             "wiki": "keine", "hindsight": "keine"}
     assert [title for title, _ in SUMMARY.findall(page)] == [
-        "Quellen", "Bereiche", "Sprachmodell", "Wiki", "Hindsight"]
+        "Quellen", "Bereiche", "Sprachmodell", "Autor", "Wiki", "Hindsight"]
 
 
 def test_a_complete_instance_shows_every_card_closed_with_its_state(client, complete):
     page = _page(client)
     assert _opened(page) == set()
     assert _states(page) == {"sources": "claude-chat", "areas": "2", "enrich": "ExampleLLM",
+                             "author": "kein Autor",
                              "wiki": f"{HOME} (Arbeitskopie vorhanden) · direkt nach main",
                              "hindsight": "1 Bank"}
 
@@ -1315,6 +1295,7 @@ def test_a_missing_key_alone_opens_no_card_but_the_state_says_so(client, complet
     assert _opened(page) == set()
     assert _states(page) == {
         "sources": "claude-chat", "areas": "2", "enrich": "ExampleLLM · Schlüssel nicht gesetzt",
+        "author": "kein Autor",
         "wiki": f"{HOME} (Arbeitskopie vorhanden) · direkt nach main · Token nicht gesetzt",
         "hindsight": "1 Bank · Schlüssel nicht gesetzt"}
     assert "Schlüssel nicht gesetzt" in _card(page, "enrich")       # the chip in the row
@@ -1361,6 +1342,7 @@ def test_every_card_opens_while_the_core_rejects_the_file(client, complete, text
     ("/settings/enrich", {"base_url": "ftp://llm", "model": "m", "language": "", "api_key": ""},
      "enrich"),
     ("/settings/app", {"enrich_batch": "0"}, "enrich"),
+    ("/settings/author", {"author": " "}, "author"),
     ("/settings/wiki", {"name": "Bad Name", "original_name": HOME, "web_url": WEB}, "wiki"),
     ("/settings/hindsight", {"name": "Bad Name", "original_name": "own"}, "hindsight"),
 ])
@@ -1380,7 +1362,8 @@ def test_a_too_large_upload_opens_the_sources(client, complete, app):
 @pytest.mark.parametrize("query, card", [
     ("saved=sources", "sources"), ("uploaded=sources", "sources"), ("removed=sources", "sources"),
     ("saved=areas", "areas"), ("saved=enrich", "enrich"), ("removed=enrich", "enrich"),
-    ("saved=app", "enrich"), ("saved=wiki", "wiki"), ("saved=hindsight", "hindsight"),
+    ("saved=app", "enrich"), ("saved=author", "author"), ("removed=author", "author"),
+    ("saved=wiki", "wiki"), ("saved=hindsight", "hindsight"),
     ("removed=hindsight", "hindsight")])
 def test_a_saved_form_opens_its_card(client, complete, query, card):
     page = client.get(f"{BASE}/settings?{query}").get_data(as_text=True)
@@ -1389,6 +1372,7 @@ def test_a_saved_form_opens_its_card(client, complete, query, card):
 
 @pytest.mark.parametrize("query, cards", [
     ("open=wiki", {"wiki"}), ("open=wiki&open=areas", {"wiki", "areas"}),
+    ("open=author", {"author"}),
     ("open=hindsight&saved=areas", {"hindsight", "areas"}), ("open=app", set()),
     ("open=nope", set()), ("open=", set()), ("open=Wiki", set()),
     ("open=%3Cb%3Ezzmark%3C%2Fb%3E", set())])
@@ -1548,3 +1532,237 @@ def test_the_settings_read_what_the_sinks_do_as_written(inst):
         encoding="utf-8")
     wiki = read_settings(inst).wiki
     assert (wiki.mode, wiki.publish_branch, wiki.branch) == ("direct_write", "main", "")
+
+
+# --- the author, and how a sink publishes and what it takes (plan E4) --------------------------
+
+def _author(client, author):
+    return client.post(f"{BASE}/settings/author", data={"author": author}, headers=OWN)
+
+
+def _sink_form(card: str):
+    """(the post of the form of `card`, the name it saves under by default)."""
+    return (_wiki, "wiki") if card == "wiki" else (_bank, "own")
+
+
+def _lines(inst, key: str) -> list[str]:
+    """The lines of spine.toml that set `key`."""
+    text = inst.config_path.read_text(encoding="utf-8")
+    return [line for line in text.splitlines() if line.split("=")[0].strip() == key]
+
+
+def test_the_author_has_a_card_of_its_own(client, inst):
+    # `author` is for every sink with "mit Autor", wiki and bank alike: its own card, not a
+    # field of the banks' form.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    page = _page(client)
+    card = _card(page, "author")
+    assert "author" not in _opened(page)                    # an author is optional
+    assert _states(page)["author"] == "kein Autor"
+    assert 'action="/settings/author/remove"' not in card   # nothing to remove
+    assert page.count('name="author"') == 1 and 'name="author" value=""' in card
+    response = _author(client, " Ada Example ")
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?saved=author#author"
+    assert load_config(inst.config_path).author == "Ada Example"
+    page = client.get(f"{BASE}{response.headers['Location']}").get_data(as_text=True)
+    card = _card(page, "author")
+    assert _note("Gespeichert.") in card and "author" in _opened(page)
+    assert 'name="author" value="Ada Example"' in card
+    assert _states(page)["author"] == "Ada Example"
+    assert 'action="/settings/author/remove"' in card
+    # Empty is refused (no author is "Entfernen"), the file unchanged, the input kept.
+    before = inst.config_path.read_bytes()
+    response = _author(client, "  ")
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    card = _card(page, "author")
+    assert "Bitte einen Namen angeben. Ohne Autor: „Entfernen“" in card
+    assert 'name="author" value="  "' in card and "author" in _opened(page)
+    assert inst.config_path.read_bytes() == before
+    # A name replaces the one there.
+    assert _author(client, "Bo").status_code == 303
+    assert _lines(inst, "author") == ['author = "Bo"']
+
+
+def test_removing_the_author(client, inst):
+    inst.config_path.write_text('author = "Ada Example"\n' + SOURCE, encoding="utf-8")
+    assert _bank(client, with_author="on").status_code == 303
+    # The core refuses while a sink names the author: its message at the card.
+    before = inst.config_path.read_bytes()
+    response = client.post(f"{BASE}/settings/author/remove", headers=OWN)
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "with_author = true needs a top-level author" in _card(page, "author")
+    assert "author" in _opened(page)
+    assert inst.config_path.read_bytes() == before
+    assert _bank(client, original_name="own").status_code == 303          # "mit Autor" off
+    response = client.post(f"{BASE}/settings/author/remove", headers=OWN)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?removed=author#author"
+    assert load_config(inst.config_path).author is None
+    assert "author" not in inst.config_path.read_text(encoding="utf-8")
+    page = client.get(f"{BASE}{response.headers['Location']}").get_data(as_text=True)
+    assert _note("Entfernt.") in _card(page, "author")
+
+
+def test_with_author_points_at_the_author_card(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client).status_code == 303 and _bank(client).status_code == 303
+    page = _page(client)
+    hint = "braucht einen Autor"
+    assert _card(page, "wiki").count(hint) == 1               # the wiki's "Ändern"
+    assert _card(page, "hindsight").count(hint) == 2          # "Ändern", "Bank hinzufügen"
+    before = inst.config_path.read_bytes()
+    response = _wiki(client, original_name="wiki", with_author="on")
+    assert response.status_code == 422
+    wiki = _card(response.get_data(as_text=True), "wiki")
+    assert "needs a top-level author" in wiki and 'name="with_author" checked' in wiki
+    assert inst.config_path.read_bytes() == before
+    assert _author(client, "Ada Example").status_code == 303
+    assert hint not in _page(client)
+    assert _wiki(client, original_name="wiki", with_author="on").status_code == 303
+    assert load_config(inst.config_path).sinks["wiki"].with_author
+    assert 'name="with_author" checked' in _card(_page(client), "wiki")
+    assert _wiki(client, original_name="wiki").status_code == 303        # unticked
+    assert not load_config(inst.config_path).sinks["wiki"].with_author
+    assert _lines(inst, "with_author") == []
+
+
+def test_the_wiki_publishes_directly_or_as_pull_requests(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    wiki = _card(_page(client), "wiki")
+    assert '<option value="direct_write" selected>direkt in den Zweig</option>' in wiki
+    assert '<option value="pr_only">als Pull-Request</option>' in wiki
+    # A pull request needs a token: the core says so, the file stays, the choice is kept.
+    before = inst.config_path.read_bytes()
+    response = _wiki(client, mode="pr_only")
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "needs forge, web_url and a token" in page
+    assert '<option value="pr_only" selected>' in _card(page, "wiki")
+    assert inst.config_path.read_bytes() == before
+    assert _wiki(client, mode="pr_only", token=TOKEN).status_code == 303
+    assert load_config(inst.config_path).sinks["wiki"].mode == "pr_only"
+    assert '<option value="pr_only" selected>' in _card(_page(client), "wiki")
+    # Directly is the default: the key goes, also a direct_write written by hand.
+    assert _wiki(client, original_name="wiki", mode="direct_write").status_code == 303
+    assert _lines(inst, "mode") == []
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write('mode = "direct_write"\n')
+    assert _wiki(client, original_name="wiki", mode="direct_write").status_code == 303
+    assert _lines(inst, "mode") == [] and load_config(inst.config_path).sinks["wiki"].mode is None
+
+
+@pytest.mark.parametrize("card", ["wiki", "hindsight"])
+def test_the_approval_says_what_goes_in(client, inst, card):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    post, name = _sink_form(card)
+    form = _card(_page(client), card)
+    assert '<option value="auto" selected>automatisch (alle Chats)</option>' in form
+    assert '<option value="manual">durch mich (nur freigegebene)</option>' in form
+    assert post(client, approval="manual").status_code == 303
+    assert load_config(inst.config_path).sinks[name].approval == "manual"
+    assert '<option value="manual" selected>' in _card(_page(client), card)
+    # Its approvals hang on its name: no rename while manual.
+    before = inst.config_path.read_bytes()
+    response = post(client, original_name=name, name="renamed", approval="manual")
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "Freigaben hängen am Namen" in page and 'value="renamed"' in page
+    assert inst.config_path.read_bytes() == before
+    assert post(client, original_name=name, name=name, approval="auto").status_code == 303
+    assert load_config(inst.config_path).sinks[name].approval == "auto"
+
+
+@pytest.mark.parametrize("card", ["wiki", "hindsight"])
+def test_the_area_filter_of_a_sink(client, inst, card):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")         # homelab, ai
+    assert read_settings(inst).area_names == ("homelab", "ai")
+    post, name = _sink_form(card)
+    form = _card(_page(client), card)
+    for area in ("homelab", "ai"):
+        assert f'<input type="checkbox" name="tags" value="{area}">' in form
+    assert '<input type="checkbox" name="include_untagged">' in form
+    assert post(client, tags=["ai"], include_untagged="on").status_code == 303
+    sink = load_config(inst.config_path).sinks[name]
+    assert (sink.tags, sink.include_untagged) == (("ai",), True)
+    form = _card(_page(client), card)
+    assert '<input type="checkbox" name="tags" value="ai" checked>' in form
+    assert '<input type="checkbox" name="tags" value="homelab">' in form
+    assert '<input type="checkbox" name="include_untagged" checked>' in form
+    # No area ticked: every chat, so no tags, and "ohne Bereich" means nothing and goes too.
+    assert post(client, original_name=name, include_untagged="on").status_code == 303
+    assert _lines(inst, "tags") == [] and _lines(inst, "include_untagged") == []
+    # An area not in the list is refused at the form (the core checks it only when it runs).
+    before = inst.config_path.read_bytes()
+    response = post(client, original_name=name, tags=["ai", "garden"])
+    assert response.status_code == 422
+    form = _card(response.get_data(as_text=True), card)
+    assert "nicht in der Bereichsliste: garden" in form
+    assert '<input type="checkbox" name="tags" value="ai" checked>' in form       # kept
+    assert inst.config_path.read_bytes() == before
+
+
+@pytest.mark.parametrize("card", ["wiki", "hindsight"])
+def test_an_area_written_by_hand_stays_while_ticked(client, inst, card):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    post, name = _sink_form(card)
+    assert post(client).status_code == 303
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write('tags = ["old", "ai"]\n')
+    form = _card(_page(client), card)
+    assert '<input type="checkbox" name="tags" value="old" checked>' in form
+    assert "nicht in der Liste" in form
+    assert post(client, original_name=name, tags=["ai", "old"]).status_code == 303
+    assert load_config(inst.config_path).sinks[name].tags == ("ai", "old")
+    assert post(client, original_name=name, tags=["ai"]).status_code == 303
+    assert load_config(inst.config_path).sinks[name].tags == ("ai",)
+    assert 'value="old"' not in _card(_page(client), card)
+    assert post(client, original_name=name, tags=["old"]).status_code == 422    # gone now
+
+
+@pytest.mark.parametrize("card", ["wiki", "hindsight"])
+@pytest.mark.parametrize("areas", [None, "Not A Slug\n"])
+def test_without_a_valid_area_list_the_filter_is_locked(client, inst, card, areas):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    if areas is not None:
+        (inst.home / "areas.txt").write_text(areas, encoding="utf-8")
+    post, name = _sink_form(card)
+    assert post(client).status_code == 303
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write('tags = ["ai"]\ninclude_untagged = true\n')
+    form = _card(_page(client), card)
+    assert '<input type="checkbox" name="tags" value="ai" checked disabled>' in form
+    assert '<input type="checkbox" name="include_untagged" checked disabled>' in form
+    assert 'href="/settings?open=areas#areas"' in form and "nicht in der Liste" not in form
+    # A save keeps the filter as written (a locked box sends nothing); areas sent past the
+    # form are refused.
+    assert post(client, original_name=name).status_code == 303
+    sink = load_config(inst.config_path).sinks[name]
+    assert (sink.tags, sink.include_untagged) == (("ai",), True)
+    before = inst.config_path.read_bytes()
+    response = post(client, original_name=name, tags=["ai"])
+    assert response.status_code == 422
+    assert "gültige Bereichsliste" in _card(response.get_data(as_text=True), card)
+    assert inst.config_path.read_bytes() == before
+    # A form refused for another reason still shows the filter as written, not what it sent.
+    response = post(client, original_name=name, name="Bad Name")
+    assert response.status_code == 422
+    form = _card(response.get_data(as_text=True), card)
+    assert '<input type="checkbox" name="tags" value="ai" checked disabled>' in form
+    assert '<input type="checkbox" name="include_untagged" checked disabled>' in form
+
+
+def test_the_fields_are_explained(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    page = _page(client)
+    wiki, banks, author = (_card(page, card) for card in ("wiki", "hindsight", "author"))
+    assert "den du oder dein Team in Forgejo mergt" in wiki
+    for card in (wiki, banks):
+        assert "auf der Seite „Freigaben“ (in der Navigation" in card
+        assert "was schon übertragen ist, bleibt" in card
+        assert "von wem ein Chat stammt" in card
+    assert "Wiki wie Bank" in author
