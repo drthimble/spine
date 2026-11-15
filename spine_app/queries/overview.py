@@ -37,6 +37,20 @@ class SinkInfo:
 
 
 @dataclass(frozen=True)
+class SinkRunInfo:
+    """What one sink did in a run: counts of chats, from details["sinks"][name]."""
+    name: str
+    # sent: the processed chats that were not deferred, excluded, unapproved or failed, plus
+    # those the correction pass sent again (n_synced). A failure of the correction pass also
+    # counts in n_failed, so this can be a little low then (never below 0).
+    delivered: int
+    waiting: int          # n_deferred: held back until a precondition is ready, not an error
+    unapproved: int       # n_unapproved
+    failed: int           # n_failed
+    error: str | None     # "error" (the sink could not be set up), else "finish_error"
+
+
+@dataclass(frozen=True)
 class RunInfo:
     command: str
     started_at: str
@@ -44,6 +58,11 @@ class RunInfo:
     rc: int | None
     error: str | None    # details["error"]
     n_warnings: int      # len(details.get("warnings", []))
+    # The run's enrichment (details["enrich"]): chats enriched in this run, and the stale ones it
+    # left for a later run; None when the run did not enrich (or an older run did not record it).
+    enriched: int | None = None
+    left: int | None = None
+    sinks: tuple[SinkRunInfo, ...] = ()   # details["sinks"], in the order the run took them
 
     @property
     def state(self) -> str:
@@ -163,6 +182,40 @@ def _last_run(db_path: Path) -> RunInfo | None:
 
 
 def _run_info(run: RunRecord) -> RunInfo:
+    """The run as the overview shows it. The details are what the run recorded: an older run
+    lacks keys, and a value of an unexpected type (a hand-edited row) counts as absent."""
+    details = run.details if isinstance(run.details, dict) else {}
+    error = details.get("error")
+    warnings = details.get("warnings")
+    enrich = details.get("enrich")
+    enrich = enrich if isinstance(enrich, dict) else {}
+    sinks = details.get("sinks")
+    sinks = sinks if isinstance(sinks, dict) else {}
     return RunInfo(command=run.command, started_at=run.started_at, finished_at=run.finished_at,
-                   rc=run.rc, error=run.details.get("error"),
-                   n_warnings=len(run.details.get("warnings", [])))
+                   rc=run.rc, error=error if isinstance(error, str) else None,
+                   n_warnings=len(warnings) if isinstance(warnings, list) else 0,
+                   enriched=_count(enrich, "n_enriched"), left=_count(enrich, "n_left"),
+                   sinks=tuple(_sink_run_info(name, value) for name, value in sinks.items()
+                               if isinstance(value, dict)))
+
+
+def _count(values: dict, key: str) -> int | None:
+    value = values.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _sink_run_info(name: str, values: dict) -> SinkRunInfo:
+    """One entry of details["sinks"]: a SyncSummary as a dict, or {"error": ...} for a sink
+    the run could not set up."""
+    def count(key: str) -> int:
+        return _count(values, key) or 0
+
+    error = values.get("error")
+    if not isinstance(error, str):
+        error = values.get("finish_error")
+    held_back = count("n_deferred") + count("n_excluded") + count("n_unapproved")
+    delivered = max(0, count("n_conversations") - held_back - count("n_failed"))
+    return SinkRunInfo(name=name, delivered=delivered + count("n_synced"),
+                       waiting=count("n_deferred"), unapproved=count("n_unapproved"),
+                       failed=count("n_failed"),
+                       error=error if isinstance(error, str) and error else None)

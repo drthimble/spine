@@ -65,6 +65,21 @@
     <div class="s">{{ run.started_at|german_time }}</div>
     <div class="s">{{ states[run.state] }}{% if run.n_warnings %} · {{ run.n_warnings }} {{ "Warnung" if run.n_warnings == 1 else "Warnungen" }}{% endif %}</div>
     {% if run.error %}<div class="s err">{{ run.error }}</div>{% endif %}
+    {% if run.enriched is not none or run.left is not none %}
+    {% set sep = joiner(", ") %}
+    <div class="s">{% if run.enriched is not none %}{{ sep() }}{{ run.enriched }} angereichert{% endif %}{% if run.left is not none %}{{ sep() }}{{ run.left }} offen{% endif %}</div>
+    {% endif %}
+    {% for sink in run.sinks %}
+    {% if sink.error %}
+    <div class="s err">{{ sink.name }}: {{ sink.error }}</div>
+    {% endif %}
+    {% if sink.delivered or sink.waiting or sink.unapproved or sink.failed %}
+    {% set sep = joiner(" ·") %}
+    <div class="s">{{ sink.name }}:{% if sink.delivered %}{{ sep() }} {{ sink.delivered }} übertragen{% endif %}{% if sink.waiting %}{{ sep() }} <span class="wait">{{ sink.waiting }} wartet</span>{% endif %}{% if sink.unapproved %}{{ sep() }} {{ sink.unapproved }} ohne Freigabe{% endif %}{% if sink.failed %}{{ sep() }} <span class="err">{{ sink.failed }} Fehler</span>{% endif %}</div>
+    {% elif not sink.error %}
+    <div class="s">{{ sink.name }}: nichts Neues</div>
+    {% endif %}
+    {% endfor %}
     {% else %}
     <div class="v">–</div>
     {% if not ov.db_error %}<div class="s">noch keiner</div>{% endif %}

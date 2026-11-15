@@ -47,6 +47,7 @@ a.btn{display:inline-block;text-decoration:none}
 .stat .v{font-size:26px;font-weight:600;letter-spacing:-.02em;margin-top:2px}
 .stat .s{font-size:12px;color:var(--faint)}
 .stat .err{color:#c4281c;overflow-wrap:anywhere}
+.stat .wait{color:var(--faint)}
 
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:20px}
 .cols>*,.stats>*{min-width:0}

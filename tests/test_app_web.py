@@ -276,6 +276,53 @@ def test_overview_shows_the_state_of_the_last_run(client, inst, secret):
     assert '<div class="v">run</div>' in page and "läuft oder abgebrochen" in page
 
 
+def _finished_run(inst, details) -> None:
+    """One finished `run` with `details` in the instance's spine.db (no chats)."""
+    db = inst.home / "spine.db"
+    EventLog(db).close()
+    with closing(RunLog(db)) as runs:
+        run_id = runs.start("run", "2026-11-14T08:00:00+00:00")
+        runs.finish(run_id, "2026-11-14T08:01:00+00:00", 0, details)
+
+
+def test_overview_shows_enrich_and_sink_counts(client, inst, secret):
+    own = {"n_conversations": 5, "n_failed": 1, "n_deferred": 0, "n_excluded": 0,
+           "n_unapproved": 2}
+    _finished_run(inst, {"enrich": {"n_enriched": 3, "n_left": 7}, "sinks": {"own": own}})
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert "3 angereichert, 7 offen" in page
+    assert ('own: 2 übertragen · 2 ohne Freigabe · <span class="err">1 Fehler</span>'
+            in page)
+    assert "wartet" not in page             # only counts above 0
+
+
+def test_deferred_shows_as_waiting_not_error(client, inst, secret):
+    own = {"n_conversations": 3, "n_failed": 0, "n_deferred": 3, "n_excluded": 0,
+           "n_unapproved": 0, "finish_error": None}
+    _finished_run(inst, {"sinks": {"own": own}})
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert 'own: <span class="wait">3 wartet</span></div>' in page
+    assert "übertragen" not in page and " Fehler</span>" not in page
+    assert 'class="err"' not in page and 'class="s err"' not in page
+    css = (Path(__file__).parent.parent / "spine_app" / "web" / "static" / "app.css").read_text()
+    assert ".stat .wait{color:var(--faint)}" in css
+
+
+def test_sink_error_is_shown(client, inst, secret):
+    _finished_run(inst, {"sinks": {"own": {"error": "cannot reach <hindsight>"},
+                                   "wiki": {"n_conversations": 0, "finish_error": "push failed"}}})
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert '<div class="s err">own: cannot reach &lt;hindsight&gt;</div>' in page
+    assert '<div class="s err">wiki: push failed</div>' in page
+    assert "nichts Neues" not in page       # a sink with an error has its error, not that
+
+
+def test_overview_says_when_a_sink_had_nothing_to_do(client, inst, secret):
+    _finished_run(inst, {"sinks": {"own": {"n_conversations": 0}}})
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert '<div class="s">own: nichts Neues</div>' in page
+
+
 def test_overview_lists_sources_and_sinks(client, inst, secret):
     (inst.home / "chats").mkdir()
     inst.config_path.write_text('[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'

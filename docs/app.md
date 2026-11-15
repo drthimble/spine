@@ -67,6 +67,16 @@ sources (`[[knowledge]]`, marked when their path is missing) and the sinks (`[[s
 `[app]` table the app cannot use, stops the start with a message (rc 2); one the core rejects
 for another reason shows the core's message on the page instead.
 
+For the last run the overview takes what the run recorded in the run log. A run that enriched
+says how many chats it enriched and how many stale ones it left for a later run ("3 angereichert,
+7 offen"). Each sink of the run gets a line with its counts above 0: the chats it sent
+("übertragen", also those its correction pass sent again), the deferred ones ("wartet", in grey:
+they wait for a precondition such as their enrichment and go out with a later run, which is no
+error), those an `approval = "manual"` sink holds back ("ohne Freigabe") and the failed ones
+("Fehler", in red). A sink that could not be set up, or whose finish failed, shows the core's
+message in red; one with nothing to do says "nichts Neues". An older run that did not record
+these counts shows none of them; a recorded value of an unexpected type counts as absent.
+
 The overview only reads. It opens `spine.db` read-only, and only when the file exists; it never
 creates or changes it, and never waits for a CLI run that is writing it. While the instance has
 no database yet the page says so, and says when `spine.toml` has no source yet.

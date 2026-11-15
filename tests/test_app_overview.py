@@ -3,15 +3,19 @@ the real CLI wrote. None of it needs Flask."""
 import os
 import sqlite3
 from contextlib import closing
+from dataclasses import asdict
 from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 
 from spine.cli import DEFAULT_DB, main
+from spine.enrich.runner import EnrichSummary
 from spine.log import EventLog
+from spine.runlog import RunLog
+from spine.sink.runner import SyncSummary
 from spine_app.instance import open_instance
-from spine_app.queries.overview import Overview, SinkInfo, read_overview
+from spine_app.queries.overview import Overview, SinkInfo, SinkRunInfo, read_overview
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 TODAY = date(2026, 11, 14)
@@ -124,6 +128,62 @@ def test_malformed_stored_json_reports_error(tmp_path):
     assert ov.db_error.startswith("malformed data in the database: ")
     assert ov.chats_total == 0 and ov.last_run is None and not ov.db_missing
     assert len(ov.sources) == 1
+
+
+def _last_run_with(tmp_path: Path, details) -> Path:
+    """A spine.toml whose spine.db (no chats) has one finished `run` with `details`."""
+    cfg = _config(tmp_path, 'db = "spine.db"\n')
+    db = tmp_path / "spine.db"
+    EventLog(db).close()
+    with closing(RunLog(db)) as runs:
+        run_id = runs.start("run", "2026-11-14T08:00:00+00:00")
+        runs.finish(run_id, "2026-11-14T08:01:00+00:00", 2, details)
+    return cfg
+
+
+def test_last_run_carries_enrich_and_sink_counts(tmp_path):
+    own = SyncSummary(n_conversations=9, n_failed=1, n_deferred=2, n_excluded=1,
+                      n_unapproved=1, failed=[("claude-code:x", "boom")])
+    wiki = SyncSummary(n_conversations=1, n_synced=2, finish_error="cannot push")
+    cfg = _last_run_with(tmp_path, {
+        "enrich": asdict(EnrichSummary(n_total=10, n_enriched=3, n_left=7)),
+        "sinks": {"own": asdict(own), "wiki": asdict(wiki), "gone": {"error": "no bank"}}})
+    run = read_overview(cfg, today=TODAY).last_run
+    assert run.enriched == 3 and run.left == 7
+    # delivered: the chats sent, not the deferred, excluded, unapproved or failed ones; the
+    # correction pass's chats (n_synced) were sent as well
+    assert run.sinks == (
+        SinkRunInfo(name="own", delivered=4, waiting=2, unapproved=1, failed=1, error=None),
+        SinkRunInfo(name="wiki", delivered=3, waiting=0, unapproved=0, failed=0,
+                    error="cannot push"),
+        SinkRunInfo(name="gone", delivered=0, waiting=0, unapproved=0, failed=0,
+                    error="no bank"))
+
+
+def test_older_run_without_enrich_and_sinks(tmp_path):
+    run = read_overview(_last_run_with(tmp_path, {}), today=TODAY).last_run
+    assert run.enriched is None and run.left is None and run.sinks == ()
+
+
+@pytest.mark.parametrize("details", [
+    {"enrich": "x", "sinks": ["own"]},
+    {"enrich": {"n_enriched": "3", "n_left": None}, "sinks": {"own": 5, "b": None}},
+    ["not", "a", "dict"],
+])
+def test_malformed_run_details_count_as_absent(tmp_path, details):
+    ov = read_overview(_last_run_with(tmp_path, details), today=TODAY)
+    assert ov.db_error is None
+    run = ov.last_run
+    assert run.enriched is None and run.left is None and run.sinks == ()
+    assert run.error is None and run.n_warnings == 0
+
+
+def test_malformed_sink_counts_count_as_zero(tmp_path):
+    cfg = _last_run_with(tmp_path, {"sinks": {"own": {"n_conversations": "9", "n_failed": True,
+                                                      "n_deferred": 2, "error": 5}}})
+    run = read_overview(cfg, today=TODAY).last_run
+    assert run.sinks == (SinkRunInfo(name="own", delivered=0, waiting=2, unapproved=0,
+                                     failed=0, error=None),)
 
 
 def test_rejected_config_shows_core_message(tmp_path):
