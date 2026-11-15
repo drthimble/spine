@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
-from spine.log import EventLog, connect, content_fingerprint
+from spine.log import EventLog, connect, content_fingerprint, no_such_table
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS approvals (
@@ -34,13 +35,24 @@ class ApprovalStore:
     the events table stays append-only). Like the cursor, it is sink-side state and not part of
     the export. A new decision replaces the old one."""
 
-    def __init__(self, db_path: str | Path):
-        self._con = connect(db_path, _DDL)
+    def __init__(self, db_path: str | Path, *, readonly: bool = False):
+        """The decisions in the SSOT file `db_path`, their table created when missing.
+        `readonly` is for readers (spine.approval_view): the file is opened read-only
+        (spine.log.connect: nothing is created or altered, every write fails, a missing file is
+        an sqlite3.OperationalError), and while it has no approvals table (a file from before
+        approvals, or one nobody decided on yet) it reads as a store without decisions."""
+        self._con = connect(db_path, _DDL, readonly=readonly)
+        self._readonly = readonly
 
     def get(self, sink: str, document_id: str) -> Approval | None:
-        row = self._con.execute(
-            "SELECT sink, document_id, decision, content_fp, decided_at FROM approvals "
-            "WHERE sink = ? AND document_id = ?", (sink, document_id)).fetchone()
+        try:
+            row = self._con.execute(
+                "SELECT sink, document_id, decision, content_fp, decided_at FROM approvals "
+                "WHERE sink = ? AND document_id = ?", (sink, document_id)).fetchone()
+        except sqlite3.OperationalError as exc:
+            if not (self._readonly and no_such_table(exc, "approvals")):
+                raise
+            row = None
         return Approval(*row) if row else None
 
     def set(self, approval: Approval) -> None:

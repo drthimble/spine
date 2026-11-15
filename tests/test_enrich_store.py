@@ -1,4 +1,7 @@
+import sqlite3
 from pathlib import Path
+
+import pytest
 
 from spine.enrich.schema import ENRICH_VERSION
 from spine.enrich.store import EnrichStore, Enrichment, is_current
@@ -92,3 +95,34 @@ def test_forget_removes_the_row(tmp_path):
     assert store.forget(base) == 0
     store.close()
     log.close()
+
+
+def _tables(db) -> set[str]:
+    con = sqlite3.connect(Path(db).resolve().as_uri() + "?mode=ro", uri=True)
+    try:
+        return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    finally:
+        con.close()
+
+
+def test_readonly_store_reads_without_making_the_table_and_refuses_writes(tmp_path):
+    """A read-only store makes nothing: a file without the enrichments table has no
+    enrichment; once a writer has stored one, the same store reads it. Every write fails."""
+    db, log, (base, lora) = _ssot(tmp_path)            # an EventLog alone: no enrichments table
+    ro = EnrichStore(db, readonly=True)
+    assert ro.get(base) is None and ro.areas(base) == () and ro.all() == []
+    with pytest.raises(sqlite3.OperationalError):
+        ro.put(_enrichment(base))
+    assert "enrichments" not in _tables(db)
+
+    stored = put_enrichment(db, log, base, areas=("ai",))
+    assert ro.get(base) == stored and ro.areas(base) == ("ai",) and ro.all() == [stored]
+    with pytest.raises(sqlite3.OperationalError, match="readonly"):
+        ro.forget(base)
+    assert ro.get(base) == stored
+    ro.close()
+    log.close()
+
+    with pytest.raises(sqlite3.OperationalError):
+        EnrichStore(tmp_path / "missing.db", readonly=True)
+    assert not (tmp_path / "missing.db").exists()

@@ -524,7 +524,7 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
 
 
 def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
-               log: EventLog, cursor: CursorStore, enrich_store: EnrichStore,
+               log: EventLog, cursor: CursorStore | None, enrich_store: EnrichStore,
                approval_store: ApprovalStore, areas: AreaList | None,
                area_error: str | None,
                progress=None) -> tuple[ResolvedSink | None, SinkRunner | None, str | None]:
@@ -538,7 +538,8 @@ def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
     takes the home wiki's chat files (a built sink with a `home`: another wiki than the home
     wiki, a summary sink) delivers a chat only once the home wiki has its file for the chat as
     it is now: its runner gets HomeWikiCurrent as a delivery precondition, checked past the tags
-    filter."""
+    filter. `cursor` is None for a runner that only gates and renders (spine.approval_view, which
+    writes nothing): its sync, replay and enqueue would fail."""
     resolved, built, error = sink_for(cfg, sink, flags, enrich_store=enrich_store)
     if error is not None:
         return None, None, error

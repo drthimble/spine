@@ -419,6 +419,9 @@ The CLI builds the sink's `SinkRunner` exactly as `sync` does and reads its `gat
 (the chat of a sink with a `home`, another wiki or a summary sink, that waits for the home wiki:
 `(waiting for the home wiki: <reason>)`; one that waits for its enrichment:
 `(waiting for the enrichment: <id>: <its state>)`, read from the runner's `EnrichmentCurrent`).
+The list and the preview live in `spine/approval_view.py`, which the local app reads as well,
+with the same runner (no cursor, nothing on the network) and read-only: no table, cursor or retry
+list entry is written, so it reads while a run writes, and it refuses a sink where the CLI does.
 `spine approve` refuses an *excluded* chat (it would never be delivered) and writes nothing unless
 every id is valid; it approves a *deferred* one too, marks it with what it waits for
 (the verdict's `waiting`: `(waits for its enrichment)` or `(waits for the home wiki)`) and
