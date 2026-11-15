@@ -103,11 +103,12 @@ class Job:
 
 class Runner:
     """Runs `command <argv…> --config <config_path>` in the config's folder, one job at a time.
-    `command` is the core's CLI by default (SPINE)."""
+    `command` is the core's CLI by default (SPINE). A relative `config_path` is resolved against
+    the current folder once, here: the child runs in the config's folder."""
 
     def __init__(self, config_path: Path, logs_dir: Path, *,
                  command: Sequence[str] = SPINE) -> None:
-        self._config_path = Path(config_path)
+        self._config_path = Path(config_path).resolve()
         self._logs_dir = Path(logs_dir)
         self._command = tuple(command)
         self._lock = threading.Lock()
@@ -337,12 +338,14 @@ def _signal(proc: subprocess.Popen, *, kill: bool) -> None:
 
 
 def _abort(proc: subprocess.Popen, exited: threading.Event | None) -> None:
-    """Terminate `proc` with its group now and kill it after STOP_GRACE unless its output ended
-    by then."""
+    """Terminate `proc` with its group now and kill it after STOP_GRACE unless by then its output
+    ended and it exited. (A child that closed its output but ignores the terminate would
+    otherwise keep the worker waiting for it for good.)"""
     _signal(proc, kill=False)
 
     def kill_later() -> None:
-        if exited is None or not exited.wait(STOP_GRACE):
+        output_ended = exited is not None and exited.wait(STOP_GRACE)
+        if not output_ended or proc.poll() is None:
             _signal(proc, kill=True)
 
     threading.Thread(target=kill_later, name="spine-job-kill", daemon=True).start()
@@ -356,10 +359,15 @@ UPDATE_TITLE = "Jetzt aktualisieren"
 @dataclass(frozen=True)
 class Progress:
     """How far "Jetzt aktualisieren" got: the page shows "x von y angereichert" with
-    x = enriched, y = enriched + left, and the failed chats apart."""
+    x = enriched and y = total, and the failed chats apart ("k gescheitert")."""
     enriched: int       # the chats the portions enriched
     left: int           # the chats the last portion left
     failed: int         # the distinct chats that failed in this job
+
+    @property
+    def total(self) -> int:
+        """The chats of the update: enriched, left and failed (a failed chat is not left)."""
+        return self.enriched + self.left + self.failed
 
 
 def update_command(*, enrich: bool, sinks: bool, batch: int) -> list[str]:
@@ -378,7 +386,9 @@ def update_plan(*, enrich: bool, sinks: bool, batch: int) -> Plan:
     an enrich summary with chats enriched and chats left, and it skips (`--skip`) every chat
     that failed in an earlier portion, so a chat that keeps failing goes to the LLM once per
     update. A portion that enriched nothing (its candidates all failed, say), that failed
-    before enriching or that was cancelled ends it."""
+    before enriching or that was cancelled ends it, and so does one that left no fewer chats than
+    the portion before: chats that grow while the update runs are stale again, and an active
+    session must not keep it going for good."""
     first = update_command(enrich=enrich, sinks=sinks, batch=batch)
     if enrich and sinks:
         def portions(job: Job) -> list[str] | None:
@@ -388,7 +398,10 @@ def update_plan(*, enrich: bool, sinks: bool, batch: int) -> Plan:
             last = steps[-1]
             summary = _enrich_summary(last)
             if (last.rc is None or summary is None
-                    or summary.get("n_left", 0) <= 0 or summary.get("n_enriched", 0) <= 0):
+                    or _count(summary, "n_left") <= 0 or _count(summary, "n_enriched") <= 0):
+                return None
+            earlier = [s for s in map(_enrich_summary, steps[:-1]) if s is not None]
+            if earlier and _count(summary, "n_left") >= _count(earlier[-1], "n_left"):
                 return None
             return first + [arg for document_id in _failed_ids(steps)
                             for arg in ("--skip", document_id)]
@@ -404,14 +417,16 @@ def update_progress(job: Job) -> Progress | None:
     summaries = [summary for summary in map(_enrich_summary, steps) if summary is not None]
     if not summaries:
         return None
-    return Progress(enriched=sum(summary.get("n_enriched", 0) for summary in summaries),
-                    left=summaries[-1].get("n_left", 0), failed=len(_failed_ids(steps)))
+    return Progress(enriched=sum(_count(summary, "n_enriched") for summary in summaries),
+                    left=_count(summaries[-1], "n_left"), failed=len(_failed_ids(steps)))
 
 
 def start_update(runner: Runner, config_path: Path, batch: int) -> Job:
     """Start "Jetzt aktualisieren" (update_plan) on `runner` for the spine.toml at `config_path`,
     `batch` chats per portion. A spine.toml the core rejects or cannot read, or one without a
-    [[knowledge]] source (NoSource), is an ActionError; Busy while a job runs."""
+    [[knowledge]] source (NoSource), is an ActionError; Busy while a job runs. A relative
+    `config_path` is resolved against the current folder."""
+    config_path = Path(config_path).resolve()
     try:
         config = load_config(config_path)
     except ConfigError as exc:
@@ -426,6 +441,10 @@ def start_update(runner: Runner, config_path: Path, batch: int) -> Job:
                                                   sinks=bool(config.sinks), batch=batch))
 
 
+# The run records come from the SSOT: a value the core never writes (a count that is no int, a
+# failure that is no [document_id, reason]) counts as absent, never as an error, since the page
+# reads them on every load.
+
 def _enrich_summary(step: Step) -> dict | None:
     """The enrich summary in the run record of a `run` step, None without one."""
     if step.argv[:1] != ("run",) or step.run is None or not isinstance(step.run.details, dict):
@@ -434,11 +453,20 @@ def _enrich_summary(step: Step) -> dict | None:
     return summary if isinstance(summary, dict) else None
 
 
+def _count(summary: dict, key: str) -> int:
+    """The count `key` of an enrich summary; 0 when it is absent or no int (a bool is none)."""
+    value = summary.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
 def _failed_ids(steps: Sequence[Step]) -> list[str]:
     """The chats that failed in these steps (an enrich summary's `failed`, a list of
     [document_id, reason]), once each, in the order they first failed."""
     ids: dict[str, None] = {}
     for summary in map(_enrich_summary, steps):
-        for failure in (summary or {}).get("failed", []):
-            ids.setdefault(failure[0])
+        failed = (summary or {}).get("failed")
+        for failure in failed if isinstance(failed, list) else ():
+            if (isinstance(failure, (list, tuple)) and len(failure) == 2
+                    and isinstance(failure[0], str)):
+                ids.setdefault(failure[0])
     return list(ids)

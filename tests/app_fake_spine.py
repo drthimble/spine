@@ -12,6 +12,8 @@ one again once the list is used up; the count is kept in fake.count). An entry m
 - "lines": [...]: lines to print; "repeat": n prints "line <i>" for i in range(n);
 - "raw_hex": bytes (as hex) written to stdout as they are;
 - "wait_for": a file name (relative to the cwd): print "waiting", then wait until it exists;
+- "close_output": a file name (relative to the cwd): point stdout and stderr at the null device,
+  which ends the output the parent reads, then create that file;
 - "sleep": seconds to sleep;
 - "rc": the exit code (default 0).
 """
@@ -74,6 +76,12 @@ def main(argv: list[str]) -> int:
         deadline = time.monotonic() + 30
         while not target.exists() and time.monotonic() < deadline:
             time.sleep(0.01)
+    if "close_output" in entry:
+        sys.stdout.flush()
+        null = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(null, 1)
+        os.dup2(null, 2)
+        Path(entry["close_output"]).touch()
     time.sleep(entry.get("sleep", 0))
     rc = entry.get("rc", 0)
     if runlog is not None:

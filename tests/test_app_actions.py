@@ -2,6 +2,7 @@
 its place), one job at a time, into a buffer and a log file. None of it needs Flask."""
 import json
 import os
+import signal
 import sys
 import time
 from contextlib import closing
@@ -189,6 +190,46 @@ def test_cancel_kills_a_child_that_ignores_terminate(make_runner, monkeypatch):
     assert job.state == "cancelled" and job.steps[0].rc is None
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="SIGTERM is POSIX")
+def test_cancel_kills_a_child_that_ended_its_output_but_ignores_terminate(make_runner, instance,
+                                                                          monkeypatch):
+    # Its output has ended, yet it lives on, and the worker waits for it: it is killed as well.
+    monkeypatch.setattr(actions, "STOP_GRACE", 0.2)
+    runner = make_runner([{"ignore_term": True, "close_output": "closed", "sleep": 60}])
+    job = runner.start("t", _steps(["run"]))
+    _wait_until(lambda: (instance.parent / "closed").exists())
+    _wait_until(lambda: any(line.startswith("pid ") for line in job.tail(100)))
+    pid = int(_value(job, "pid "))
+    try:
+        # Deterministic: the worker has read the end of the output before the cancel.
+        _wait_until(lambda: job._exited is not None and job._exited.is_set())
+        runner.cancel()
+        assert job.wait(5), "the job did not end: the child was not killed"
+        assert job.state == "cancelled" and job.steps[0].rc is None
+        assert not _alive(pid)
+    finally:
+        if _alive(pid):
+            os.kill(pid, signal.SIGKILL)
+
+
+def test_a_relative_config_path_is_resolved(make_runner, instance, monkeypatch):
+    # The child runs in the config's folder, so a relative --config would point below it.
+    monkeypatch.chdir(instance.parent.parent)
+    relative = Path(instance.parent.name) / instance.name
+    job = _finished(make_runner(config=relative).start("t", _steps(["ingest"])))
+    assert _value(job, "cwd ") == str(instance.parent)
+    assert json.loads(_value(job, "argv "))[-3:] == ["ingest", "--config", str(instance)]
+
+
+def test_start_update_names_a_relative_config_by_its_full_path(make_runner, instance,
+                                                               monkeypatch):
+    monkeypatch.chdir(instance.parent.parent)
+    instance.write_bytes(b'db = "\xc4.db"\n')
+    with pytest.raises(ActionError) as exc:
+        start_update(make_runner(), Path(instance.parent.name) / instance.name, 25)
+    assert str(exc.value) == f"{instance} is not UTF-8 text"
+
+
 def test_cancel_and_stop_without_a_job_do_nothing(make_runner):
     runner = make_runner()
     runner.stop()
@@ -344,6 +385,16 @@ def test_update_stops_when_a_portion_failed_before_enriching(make_runner, instan
     assert update_progress(job) is None
 
 
+def test_update_stops_when_the_chats_left_do_not_fall(make_runner, instance):
+    # Chats that grow while it runs are stale again: a portion that left no fewer chats than
+    # the one before ends it, so an active session cannot keep it going for good.
+    runner = make_runner([_portion(5, 3), _portion(5, 3), _portion(5, 0)])
+    job = _finished(start_update(runner, _update_config(instance), 5))
+    assert [s.argv for s in job.steps] == [PORTION[:3] + ("5",)] * 2
+    assert job.state == "done" and job.rc == 0
+    assert update_progress(job) == Progress(enriched=10, left=3, failed=0)
+
+
 def test_update_without_enrich_is_one_run(make_runner, instance):
     runner = make_runner([{"run": {"command": "run", "details": {}}}, _portion(25, 0)])
     job = _finished(start_update(runner, _update_config(instance, enrich=False), 25))
@@ -402,6 +453,42 @@ def test_update_plan():
     assert plan(job_with(run_step(None))) is None                 # no run record
     assert plan(job_with(run_step({}))) is None                   # no enrich summary
     assert plan(job_with(run_step(more, rc=None))) is None        # cancelled
+    # The chats left must fall from portion to portion.
+    left = lambda n: run_step({"enrich": {"n_enriched": 5, "n_left": n}})   # noqa: E731
+    assert plan(job_with(left(3), left(2))) == ["run", "--enrich", "--limit", "5"]
+    assert plan(job_with(left(3), left(3))) is None
+    assert plan(job_with(left(3), left(4))) is None
+    assert plan(job_with(left(9), run_step(None), left(9))) is None   # the last summaries count
+
+
+def test_progress_total_counts_the_failed_chats():
+    """y of "x von y angereichert": enriched + left + failed."""
+    assert Progress(enriched=0, left=0, failed=1).total == 1
+    assert Progress(enriched=72, left=3, failed=2).total == 77
+
+
+@pytest.mark.parametrize("enrich", [
+    {"n_enriched": "5", "n_left": "3", "failed": "AB"},
+    {"n_enriched": True, "n_left": True, "failed": [["A"], 5, None, [["x"], "r"], [1, "r"]]},
+    {"n_enriched": 2.5, "n_left": None, "failed": {"A": "r"}},
+    {"n_enriched": [1], "n_left": {"a": 1}, "failed": [("A", "r", "extra")]},
+])
+def test_malformed_enrich_summaries_count_as_absent(enrich):
+    """A run record is read from the SSOT: values the core never writes are absent, never an
+    error (the page reads them on every load)."""
+    record = type("R", (), {"details": {"enrich": enrich}})()
+    good = type("R", (), {"details": {"enrich": {"n_enriched": 2, "n_left": 1,
+                                                 "failed": [["B", "HTTP 500"]]}}})()
+    steps = [actions.Step(argv=PORTION, rc=0, run=good),
+             actions.Step(argv=PORTION, rc=0, run=record)]
+    job = type("J", (), {"steps": steps})()
+    assert update_progress(job) == Progress(enriched=2, left=0, failed=1)
+    plan = update_plan(enrich=True, sinks=True, batch=25)
+    assert plan(job) is None                                    # n_left absent: nothing left
+    assert actions._failed_ids(steps) == ["B"]
+    alone = type("J", (), {"steps": steps[1:]})()
+    assert update_progress(alone) == Progress(enriched=0, left=0, failed=0)
+    assert plan(alone) is None
 
 
 def test_update_command():
