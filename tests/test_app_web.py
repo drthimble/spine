@@ -15,6 +15,7 @@ import time                                                     # noqa: E402
 from contextlib import closing                                  # noqa: E402
 from datetime import date                                       # noqa: E402
 from pathlib import Path                                        # noqa: E402
+from types import SimpleNamespace                               # noqa: E402
 
 from spine.cli import main                                      # noqa: E402
 from spine.enrich.llm import LENGTH_ERROR                       # noqa: E402
@@ -22,8 +23,10 @@ from spine.log import EventLog                                  # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
 from spine_app.actions import Runner                            # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
+from spine_app.queries.overview import RunInfo                  # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
-from spine_app.web.routes import RUN_LINES, german_time, run_context, run_hints  # noqa: E402
+from spine_app.web.routes import (RUN_LINES, german_time, run_context, run_hints,  # noqa: E402
+                                  runs_now)
 from spine_app.web.security import cookie_name                  # noqa: E402
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
@@ -820,7 +823,8 @@ def test_the_last_run_says_it_runs_while_the_app_runs_a_job(run_client, runner, 
     _write_config(inst)
     EventLog(inst.home / "spine.db").close()
     _scenario(inst, {"run": {"command": "run", "details": {}}, "wait_for": "go"},
-              {"wait_for": "go2"})
+              {"wait_for": "go2"},
+              {"run": {"command": "sync", "details": {}}, "wait_for": "go3"})
     job = _start(run_client, runner)                    # its run is in the run log, unfinished
     page = run_client.get(f"{BASE}/").get_data(as_text=True)
     assert '<div class="v">run</div>' in page
@@ -830,15 +834,46 @@ def test_the_last_run_says_it_runs_while_the_app_runs_a_job(run_client, runner, 
     # Unfinished, and the app runs nothing: it may still run in a terminal, or was cancelled.
     page = run_client.get(f"{BASE}/").get_data(as_text=True)
     assert '<div class="s">läuft oder abgebrochen</div>' in page
-    # Nor does a job whose step records no run (a check) make that run its own.
+    # The next `spine run` of the app, before its child recorded its run: the cancelled run of
+    # the same command is still the last one, and it started before this job.
+    job = _start(run_client, runner)
+    assert job.step_argv == ("run",)
+    page = run_client.get(f"{BASE}/").get_data(as_text=True)
+    assert 'hx-trigger="every 1s"' in page                 # the job runs
+    assert '<div class="s">läuft oder abgebrochen</div>' in page
+    (inst.home / "go2").touch()
+    assert job.wait(TIMEOUT)
+    # A run that started during a job but is not its step's command (a terminal's `spine sync`
+    # beside a check) is not the job's either.
     assert run_client.post(f"{BASE}/settings/check/sources", headers=OWN).status_code == 303
     job = runner.current()
     _wait_until(lambda: "waiting" in job.tail(100))
     page = run_client.get(f"{BASE}/").get_data(as_text=True)
-    assert 'hx-trigger="every 1s"' in page                 # the check runs
+    assert '<div class="v">sync</div>' in page and 'hx-trigger="every 1s"' in page
     assert '<div class="s">läuft oder abgebrochen</div>' in page
-    (inst.home / "go2").touch()
+    (inst.home / "go3").touch()
     assert job.wait(TIMEOUT)
+
+
+def test_runs_now_compares_the_starts_as_times():
+    # A run that started when the job did, or later, is the job's; one a microsecond before is
+    # not. Compared as times, not as text; a start that is no ISO time with a zone is no proof.
+    job = SimpleNamespace(state="running", step_argv=("run",),
+                          started_at="2026-11-15T21:00:05.500000+00:00")
+
+    def run(started_at, command="run", finished_at=None):
+        return RunInfo(command=command, started_at=started_at, finished_at=finished_at, rc=None,
+                       error=None, n_warnings=0)
+    assert runs_now(run("2026-11-15T21:00:05.500000+00:00"), job)
+    assert runs_now(run("2026-11-15T21:00:06+00:00"), job)
+    assert runs_now(run("2026-11-15T22:00:05.5+01:00"), job)       # another zone, same moment
+    assert not runs_now(run("2026-11-15T21:00:05.499999+00:00"), job)
+    assert not runs_now(run("2026-11-15T21:00:05+00:00"), job)      # the same second, before
+    assert not runs_now(run("2026-11-15T21:00:06+00:00", command="sync"), job)
+    assert not runs_now(run("2026-11-15T21:00:06+00:00", finished_at="2026-11-15T21:00:07"), job)
+    assert not runs_now(run("gestern"), job)
+    assert not runs_now(run("2026-11-15T21:00:06"), job)            # no zone: not comparable
+    assert not runs_now(None, job) and not runs_now(run("2026-11-15T21:00:06+00:00"), None)
 
 
 def test_the_app_script_is_served_and_every_page_loads_it(client, secret):
@@ -849,7 +884,9 @@ def test_the_app_script_is_served_and_every_page_loads_it(client, secret):
     # The browser runs it, pytest cannot: at least the parts it is made of are there.
     for part in ('document.addEventListener("click"', "navigator.clipboard.writeText",
                  'document.execCommand("copy")', "Kopiert",
-                 'document.addEventListener("htmx:beforeRequest"', "event.preventDefault()"):
+                 'document.addEventListener("htmx:beforeRequest"', "event.preventDefault()",
+                 # only the panel's poll, and not while the pointer is on its "Kopieren"
+                 "event.detail.elt", '"#run [data-copy]:hover"'):
         assert part in script
     logged_in(client, secret)
     for path in ("/", "/settings"):

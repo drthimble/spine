@@ -1,6 +1,7 @@
 // The app's own script, beside htmx: the "Kopieren" buttons, and no poll of the run panel while
-// text in it is selected. A file, no inline script, no inline handler. The listeners sit on the
-// document, so they hold for the run panel htmx puts in anew every second.
+// text in it is selected or its "Kopieren" is in use. A file, no inline script, no inline
+// handler. The listeners sit on the document, so they hold for the run panel htmx puts in anew
+// every second.
 (function () {
   "use strict";
 
@@ -65,10 +66,16 @@
   });
 
   // htmx sends no request whose htmx:beforeRequest is cancelled; the poll tries again a second
-  // later. So the run panel stays while text in it is selected, and while its button says
-  // "Kopiert".
+  // later. So the run panel stays while text in it is selected, while the pointer is on its
+  // "Kopieren" (a click whose press and release met two panels would be lost) and while that
+  // says "Kopiert". Only the panel's own poll waits.
   document.addEventListener("htmx:beforeRequest", function (event) {
-    if (selectionInRun() || document.querySelector("#run [data-copied]") !== null) {
+    var run = document.getElementById("run");
+    if (run === null || !run.contains(event.detail.elt)) {
+      return;
+    }
+    if (selectionInRun() || document.querySelector("#run [data-copy]:hover") !== null ||
+        document.querySelector("#run [data-copied]") !== null) {
       event.preventDefault();
     }
   });

@@ -101,11 +101,18 @@ def run_context(job: Job | None, back: str = "overview") -> dict:
 
 def runs_now(run: RunInfo | None, job: Job | None) -> bool:
     """Whether `run` (the overview's last run) is the one `job` (the runner's current job) runs
-    now: the run is unfinished and the job's running step is the run's command. A step that
-    records no run (`spine check`) leaves an unfinished run of before as it is: it may run in a
-    terminal, or it was cancelled."""
-    return (run is not None and run.state == "unfinished" and job is not None
-            and job.state == "running" and (job.step_argv or ())[:1] == (run.command,))
+    now: the run is unfinished, the job's running step is the run's command, and the run started
+    once the job had. Else an unfinished run of before (cancelled, or running in a terminal)
+    would pass for the job's: beside a step that records no run (`spine check`), and while a
+    step's child has not yet recorded its own. The starts are compared as times (both ISO in
+    UTC to the microsecond); a start that is no ISO time with a zone does not count."""
+    if (run is None or run.state != "unfinished" or job is None or job.state != "running"
+            or (job.step_argv or ())[:1] != (run.command,)):
+        return False
+    try:
+        return datetime.fromisoformat(run.started_at) >= datetime.fromisoformat(job.started_at)
+    except (ValueError, TypeError):         # no ISO time; one without a zone (TypeError)
+        return False
 
 
 def blueprint(instance: Instance, *, secret: str, token: str, cookie: str,
