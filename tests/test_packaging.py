@@ -31,7 +31,9 @@ def test_build_backend_declared():
 
 def test_app_script_and_extra_declared():
     data = _pyproject()
-    target = data["project"]["scripts"]["spine-app"]
+    target = data["project"]["gui-scripts"]["spine-app"]
+    # Not also a console script: the two would claim the same file.
+    assert "spine-app" not in data["project"].get("scripts", {})
     assert target == "spine_app.launcher:main"
     # The entry point resolves to a function without the app extra, also where it is installed: in
     # a fresh interpreter that cannot import Flask or waitress. So launcher imports them only

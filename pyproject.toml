@@ -17,6 +17,10 @@ app = ["flask>=3.0", "waitress>=3.0,<4"]
 
 [project.scripts]
 spine = "spine.cli:main"
+
+# A gui script: on Windows spine-app.exe opens no console window (the app talks through the
+# browser); on macOS and Linux it is an ordinary executable.
+[project.gui-scripts]
 spine-app = "spine_app.launcher:main"
 
 # Two packages ship, spine (the core) and spine_app (the local app), both matched by spine*;
