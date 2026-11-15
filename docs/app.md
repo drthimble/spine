@@ -411,7 +411,8 @@ for the portions, "x von y angereichert" (x the chats the portions enriched, y t
 chats the last portion left plus the chats that failed). Chats whose enrichment failed are
 shown apart ("k gescheitert"): a later portion of the same update skips them (`run --skip`), so
 a chat that keeps failing is tried once per update, and the next update tries it again. Once
-the run ends the page it runs on (the overview, or the settings for **Prüfen**) loads anew and
+the run ends the page it runs on (the overview, the settings for **Prüfen**, or the approvals)
+loads anew and
 shows its result, the overview's last run among it. **Anhalten** and **Abbrechen** return to
 that page as well.
 
@@ -442,6 +443,59 @@ same time are not prevented.
 A run belongs to the app, not to the tab: close the tab and it goes on, and the overview shows it
 with its output when you open it again. Its full output goes to `logs/run-<date>-<time>-<n>.log`
 of the instance (the newest 50 such files are kept).
+
+## Approvals
+
+**Freigaben** in the sidebar is there while the core accepts `spine.toml` and it has a sink with
+`approval = "manual"`: a Hindsight bank with **Freigabe: durch mich**, or any `[[sink]]` with
+`approval = "manual"` written by hand (a wiki or radar as well). Its number is the chats these
+sinks wait to have decided, the sum of what `spine approvals` counts per sink; a sink whose chats
+cannot be counted adds nothing to it, and without open chats there is no number. Every page load
+counts afresh (some tens of milliseconds for hundreds of chats).
+
+The page has a card per manual sink, in the order of `spine.toml`: its name, its kind (Wiki,
+Hindsight, Radar), "N offen" and a table of its open chats, newest activity first, as `spine
+approvals --sink <name>` lists them: a checkbox, the title, the source, the date of its newest
+turn, and "neu" (never decided) or "geändert" (decided on an older state of the chat). Only chats
+the sink would get once approved are listed: one that waits for its enrichment or for the home
+wiki, or that the sink's `tags` filter keeps away, is not (see
+[Sharing chats with a team bank](sinks.md#sharing-chats-with-a-team-bank) and
+[Approval and `maintain_pages`](wiki.md#approval-and-maintain_pages)). The filter above the
+cards keeps, in every card, the chats whose title or document id contains its text (`--match`);
+**auch entschiedene zeigen** adds the decided ones, "freigegeben" and "abgelehnt" (`--all`). "N
+offen" stays the count of all open chats. A card lists at most 200 chats, the newest; for more it
+says how many there are and points to the filter. A sink the core cannot build (a key file that
+cannot be read, a `tags` filter naming an unknown area, a wiki without its working copy, …)
+shows the core's message in red instead of its table, as `spine approvals` refuses it.
+
+**Ansehen** opens one chat: exactly what the sink would get for it, as `spine approvals --show`
+prints it, with **Kopieren**, and **Freigeben** / **Ablehnen** for this chat. A chat the sink does
+not list (it waits, or the `tags` filter keeps it away) is shown without the buttons.
+
+**Ausgewählte freigeben** and **Ausgewählte ablehnen** run `spine approve <ids…> --sink <name>`
+or `spine reject <ids…> --sink <name>` as a job, like **Prüfen**: one at a time, its output live
+in the page, which loads anew once it ended. The app never writes the SSOT itself. It sends only
+chats the sink lists (open or decided), at most 200 per job, checked before the job starts; the
+CLI checks them again (an unknown or deleted id writes nothing, rc 2). With nothing selected,
+more than 200 chats, a list that changed meanwhile (reload the page), a sink that cannot be read
+or another job running, the page says so and starts nothing; the buttons are locked while a job
+runs.
+
+Approving only decides: the next run (**Jetzt aktualisieren**) delivers the chat. Rejecting
+removes the chat from this sink only, the SSOT and the other sinks keep it: from a Hindsight bank
+its documents, from a wiki its chat file in a commit that `reject` publishes at once (a push, or
+a pull request with `mode = "pr_only"`); a radar sink cannot delete, a copy it got stays. The
+button says so ("entfernt den Chat aus diesem Ziel; ändert er sich, wird er wieder gefragt"). To
+withdraw an approval, reject the chat.
+
+The help on top says what an approval binds: the chat's content as it is when you decide, not a
+text. A chat that grows (a new turn, a fork) is asked again ("geändert"); a summary corrected in
+the home wiki reaches every sink that has the chat with the next run, without a new approval.
+
+The page only reads, like the overview: it opens `spine.db` read-only, also while a CLI run
+writes it, and never creates it; without it the page says that nothing is read in yet, and a
+database the core cannot read shows its message. A `spine.toml` the core rejects sends you to
+the settings.
 
 ## Quitting, and starting again
 
@@ -555,7 +609,7 @@ logged.
 
 ## Everything else: the CLI
 
-The app has the overview, "Jetzt aktualisieren" and the settings. Everything else (single
-commands such as `sync --replay`, the wikis, approvals, deleting) stays with the CLI (see the
+The app has the overview, "Jetzt aktualisieren", the approvals and the settings. Everything else
+(single commands such as `sync --replay`, the wikis, deleting) stays with the CLI (see the
 [README](../README.md) and the other documents in `docs/`), pointed at the same instance with
 `--config`.

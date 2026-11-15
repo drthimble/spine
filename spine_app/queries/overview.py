@@ -100,25 +100,33 @@ def ssot_path(cfg: Config, config_path: Path) -> Path:
     return config_path.parent / "knowledge" / "spine.db"
 
 
+def load_checked(config_path: Path) -> tuple[Config | None, str | None]:
+    """(the Config, None) of the spine.toml at `config_path`, or (None, why not): the core's
+    message for a file it rejects, or that the file cannot be read or is no UTF-8 text."""
+    try:
+        return load_config(config_path), None
+    except ConfigError as exc:
+        return None, str(exc)
+    except OSError as exc:                  # no permission, an I/O error: load_config lets it by
+        return None, f"cannot read {config_path}: {exc.strerror or exc}"
+    except UnicodeDecodeError:
+        return None, f"{config_path} is not UTF-8 text"
+
+
 def read_overview(config_path: Path, *, today: date) -> Overview:
     """The overview of the spine.toml at `config_path`. A spine.toml the core rejects, or one
-    that cannot be read or is no UTF-8 text, gives only a message (config_error). The database
-    is `db` (anchored by the core), else the core's default knowledge/spine.db below the
-    config's folder, where the app runs the CLI. With nothing at that path it is db_missing and
-    stays unopened. An existing one is opened read-only, so reading never writes the SSOT nor
-    waits for a run that writes it. A database the core cannot read, or one holding a stored
-    JSON value that is broken, gives db_error; one from before the run log (no runs table) only
-    lacks last_run, and one without an events table (a first run that failed before it read
-    anything in) counts as one without chats. The sources, the sinks and the topics are filled either way. "This week" is
-    `today` and the six days before it."""
-    try:
-        cfg = load_config(config_path)
-    except ConfigError as exc:
-        return Overview(config_error=str(exc))
-    except OSError as exc:                  # no permission, an I/O error: load_config lets it by
-        return Overview(config_error=f"cannot read {config_path}: {exc.strerror or exc}")
-    except UnicodeDecodeError:
-        return Overview(config_error=f"{config_path} is not UTF-8 text")
+    that cannot be read or is no UTF-8 text, gives only a message (config_error, load_checked).
+    The database is `db` (anchored by the core), else the core's default knowledge/spine.db
+    below the config's folder, where the app runs the CLI. With nothing at that path it is
+    db_missing and stays unopened. An existing one is opened read-only, so reading never writes
+    the SSOT nor waits for a run that writes it. A database the core cannot read, or one holding
+    a stored JSON value that is broken, gives db_error; one from before the run log (no runs
+    table) only lacks last_run, and one without an events table (a first run that failed before
+    it read anything in) counts as one without chats. The sources, the sinks and the topics are
+    filled either way. "This week" is `today` and the six days before it."""
+    cfg, error = load_checked(config_path)
+    if cfg is None:
+        return Overview(config_error=error)
     config_dir = config_path.parent
     db_path = ssot_path(cfg, config_path)
     sources = tuple(_source_info(entry, config_dir) for entry in cfg.knowledge)

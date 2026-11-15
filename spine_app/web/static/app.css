@@ -23,6 +23,7 @@ body{margin:0;background:var(--win);color:var(--text);
 .nav a{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;color:var(--text);text-decoration:none;font-size:13.5px}
 .nav a.on{background:rgba(0,0,0,.065);font-weight:500}
 .nav svg{width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.nav .badge{margin-left:auto;background:var(--accent);color:#fff;border-radius:980px;font-size:11px;font-weight:600;line-height:18px;padding:0 7px}
 .side-foot{margin:auto 0 0;padding:12px 10px 4px;border-top:1px solid var(--line)}
 
 .main{padding:26px 36px 36px;min-width:0}
@@ -113,6 +114,22 @@ input[type=file]{font-size:12px;max-width:100%}
 .help pre{margin:6px 0 0;padding:8px 10px;background:#fafafc;border:1px solid var(--line2);border-radius:6px;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .note.inset{margin:0 16px 10px}
 
+/* The approvals: the filter above the cards, per sink a table of chats with the buttons below
+   it; one chat's text as the sink would get it, from its top. */
+form.filter{margin:14px 0 20px}
+.table-wrap{overflow-x:auto}
+table.chats{width:100%;border-collapse:collapse;font-size:13px}
+table.chats th{font-size:12px;font-weight:500;color:var(--muted);text-align:left;padding:6px 10px;border-top:1px solid var(--line2)}
+table.chats td{padding:8px 10px;border-top:1px solid var(--line2);vertical-align:top}
+table.chats th:first-child,table.chats td:first-child{padding-left:16px;width:1%}
+table.chats td.title{width:100%;overflow-wrap:anywhere}
+table.chats td:nth-child(3),table.chats td:nth-child(4),table.chats td:nth-child(5),table.chats td:nth-child(6){white-space:nowrap;color:var(--muted)}
+.decide{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 16px;border-top:1px solid var(--line2)}
+form.decide-one{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end}
+.card .out.preview{display:block;max-height:none}
+.back{margin:20px 0 0;font-size:13px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
 /* A page without the sidebar: the locked page, the refused request. */
 .notice{max-width:560px;margin:14vh auto 0;padding:0 24px}
 .notice h2{margin:0 0 8px}
@@ -129,6 +146,7 @@ input[type=file]{font-size:12px;max-width:100%}
   .window{grid-template-columns:1fr;grid-template-rows:auto 1fr}
   .side{flex-direction:row;align-items:center;gap:12px;border-right:0;border-bottom:1px solid var(--line);padding:10px 12px}
   .brand{padding:0 8px 0 0}
+  .nav{display:flex;flex-wrap:wrap;gap:2px}
   .side-foot{margin:0 0 0 auto;padding:0;border-top:0}
   .main{padding:20px}
   .top{flex-direction:column;align-items:flex-start}

@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% set nav = "approvals" %}
+{% block title %}Freigaben{% endblock %}
+{# One card per sink with approval = "manual" (queries.approvals): its open count and the chats
+   of its list, at most max_rows, each with a checkbox. The buttons run `spine approve|reject
+   <ids> --sink <name>` as a job (approvals_routes), locked while a job runs; the run panel shows
+   it, and the page loads anew once it ended. The filter (match, the decided ones) holds for
+   every card; the count is always that of the open chats. A sink that cannot be built shows the
+   core's message instead of its list. #}
+{% block main %}
+{% set kinds = {"wiki": "Wiki", "hindsight": "Hindsight", "radar": "Radar"} %}
+{% set statuses = {"new": "neu", "changed": "geändert", "approved": "freigegeben", "rejected": "abgelehnt"} %}
+<div class="top">
+  <div><div class="eyebrow">Ziele mit Freigabe durch dich</div><h2>Freigaben</h2></div>
+</div>
+{% if error %}
+<div class="note warn"><div class="t">{{ error }}</div></div>
+{% endif %}
+{% if job %}{% include "_run.html" %}{% endif %}
+<div class="help plain">
+  <p>Ein Ziel mit „Freigabe durch mich“ bekommt nur die Chats, die du hier freigibst. Eine Freigabe gilt für den Chat, wie er jetzt ist: für seine Inhalte, nicht für einen bestimmten Text. Wächst der Chat (eine neue Antwort, ein neuer Zweig), wird er wieder gefragt („geändert“). Eine korrigierte Zusammenfassung in der eigenen Wiki geht dagegen ohne neue Freigabe weiter: Jede Bank und jede weitere Wiki, die den Chat schon hat, bekommt sie am Ende des nächsten Laufs.</p>
+  <p>Freigegebene Chats überträgt der nächste Lauf („Jetzt aktualisieren“ in der Übersicht). „Ablehnen“ entfernt den Chat aus diesem einen Ziel, aus einer Wiki mit einem Commit, der gleich veröffentlicht wird; ändert er sich später, wird er wieder gefragt. Eine Freigabe zurücknehmen heißt: ablehnen.</p>
+  <p>Die Liste zeigt nur Chats, die das Ziel nach der Freigabe bekäme: Einer, der noch auf seine Zusammenfassung oder die eigene Wiki wartet oder den der Bereichsfilter des Ziels ausschließt, fehlt darin. „Ansehen“ zeigt genau den Text, den das Ziel bekäme. Dasselbe im Terminal: <code>spine approvals --sink &lt;name&gt;</code>, <code>spine approve &lt;id&gt; --sink &lt;name&gt;</code> und <code>spine reject &lt;id&gt; --sink &lt;name&gt;</code>.</p>
+</div>
+{% if not view.sinks %}
+<div class="note">
+  <div class="t">Kein Ziel hat „Freigabe durch mich“</div>
+  <p>Eine Bank mit „Freigabe: durch mich“ (in den <a href="{{ url_for('settings.page', _anchor='hindsight') }}">Einstellungen</a>) oder ein <code>[[sink]]</code> mit <code>approval = "manual"</code> in der spine.toml bekommt nur Chats, die du hier freigibst.</p>
+</div>
+{% else %}
+{% if view.db_missing %}
+<div class="note">
+  <div class="t">Noch keine Daten eingelesen</div>
+  <p>„Jetzt aktualisieren“ in der Übersicht liest die Quellen ein; danach stehen die Chats hier.</p>
+</div>
+{% elif view.db_error %}
+<div class="note warn">
+  <div class="t">Die Datenbank lässt sich nicht lesen</div>
+  <p>{{ view.db_error }}</p>
+  <p>Datei: <code>{{ view.db_path }}</code></p>
+</div>
+{% endif %}
+<form class="filter" method="get" action="{{ url_for('approvals.page') }}"><fieldset>
+  <label class="field grow">Filter: Titel oder Kennung enthält
+    <input type="text" name="match" value="{{ match }}">
+  </label>
+  <label class="field check"><input type="checkbox" name="all" value="1"{% if include_decided %} checked{% endif %}> auch entschiedene zeigen</label>
+  <button class="btn plain" type="submit">Filtern</button>
+  {% if match or include_decided %}<a class="btn plain" href="{{ url_for('approvals.page') }}">Nur offene, ohne Filter</a>{% endif %}
+</fieldset></form>
+<div class="stack">
+{% for sink in view.sinks %}
+<section class="card" id="sink-{{ sink.name }}">
+  <div class="card-h"><h3>{{ sink.name }}</h3><div><span class="chip">{{ kinds.get(sink.provider, sink.provider) }}</span>{% if sink.open is not none %}<span class="chip">{{ sink.open }} offen</span>{% endif %}</div></div>
+  {% if sink.error %}
+  <div class="note warn inset"><p>{{ sink.error }}</p></div>
+  {% elif sink.chats %}
+  <form method="post" action="{{ url_for('approvals.decide', command='approve') }}">
+    <input type="hidden" name="sink" value="{{ sink.name }}">
+    <div class="table-wrap"><table class="chats">
+      <thead><tr><th><span class="sr">Auswahl</span></th><th>Titel</th><th>Quelle</th><th>Datum</th><th>Stand</th><th><span class="sr">Vorschau</span></th></tr></thead>
+      <tbody>
+      {% for chat in sink.chats %}
+      <tr><td><input type="checkbox" name="id" value="{{ chat.document_id }}" aria-label="Auswählen: {{ chat.title }}"></td><td class="title" title="{{ chat.document_id }}">{{ chat.title }}</td><td>{{ chat.source }}</td><td>{{ chat.last_ts|german_time }}</td><td>{{ statuses.get(chat.status, chat.status) }}</td><td><a href="{{ url_for('approvals.chat', sink=sink.name, id=chat.document_id) }}">Ansehen</a></td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    {% if sink.listed > sink.chats|length %}
+    <div class="note inset"><p>{{ sink.listed }} Chats: Die Tabelle zeigt die neuesten {{ sink.chats|length }}. Der Filter grenzt sie ein.</p></div>
+    {% endif %}
+    <div class="decide">
+      <button class="btn primary" type="submit" formaction="{{ url_for('approvals.decide', command='approve') }}"{% if locked %} disabled{% endif %}>Ausgewählte freigeben</button>
+      <button class="btn plain" type="submit" formaction="{{ url_for('approvals.decide', command='reject') }}"{% if locked %} disabled{% endif %}>Ausgewählte ablehnen</button>
+      <span class="hint">entfernt den Chat aus diesem Ziel; ändert er sich, wird er wieder gefragt</span>
+    </div>
+  </form>
+  {% elif match %}
+  <div class="row"><div class="d">Kein Chat passt zu diesem Filter.</div></div>
+  {% elif not view.db_error %}
+  <div class="row"><div class="d">{{ "Keine Chats." if include_decided else "Keine offenen Chats." }}</div></div>
+  {% endif %}
+</section>
+{% endfor %}
+</div>
+{% endif %}
+{% endblock %}

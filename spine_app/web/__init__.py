@@ -10,7 +10,7 @@ import flask
 
 from spine_app.actions import Runner
 from spine_app.instance import Instance
-from spine_app.web import routes, settings_routes
+from spine_app.web import approvals_routes, routes, settings_routes
 from spine_app.web.security import cookie_name, install_guard
 
 MAX_CONTENT_LENGTH = 512 * 1024 * 1024      # an upload of the settings (an export file) at most
@@ -53,6 +53,7 @@ def create_app(instance: Instance, *, secret: str, port: int, shutdown: Callable
     app.register_blueprint(routes.blueprint(instance, secret=secret, token=token, cookie=cookie,
                                             shutdown=shutdown, today=today, runner=runner))
     app.register_blueprint(settings_routes.blueprint(instance, runner=runner))
+    app.register_blueprint(approvals_routes.blueprint(instance, runner=runner))
 
     @app.errorhandler(403)
     def forbidden(error):

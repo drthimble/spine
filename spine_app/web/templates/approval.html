@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% set nav = "approvals" %}
+{% block title %}Freigabe{% endblock %}
+{# One chat of a manual sink (queries.read_chat): exactly what the sink would get, as `spine
+   approvals --show` prints it, with "Kopieren" (app.js copies the element its data-copy names),
+   and "Freigeben" / "Ablehnen" for a chat the sink lists, locked while a job runs. #}
+{% block main %}
+{% set statuses = {"new": "neu", "changed": "geändert", "approved": "freigegeben", "rejected": "abgelehnt"} %}
+{% set chat = chat_view.chat %}
+<div class="top">
+  <div><div class="eyebrow"><a href="{{ url_for('approvals.page') }}">Freigaben</a> · {{ sink }}</div><h2>{{ chat.title if chat else document_id }}</h2></div>
+</div>
+{% if chat_view.missing or chat_view.db_missing %}
+<div class="note warn">
+  <div class="t">Diesen Chat gibt es für dieses Ziel nicht</div>
+  <p>{{ "Noch keine Daten eingelesen." if chat_view.db_missing else chat_view.missing }}</p>
+</div>
+{% elif chat_view.error %}
+<div class="note warn">
+  <div class="t">Was das Ziel bekäme, lässt sich nicht zeigen</div>
+  <p>{{ chat_view.error }}</p>
+</div>
+{% else %}
+{% if chat %}
+<div class="card">
+  <div class="row">
+    <div class="grow"><div class="t">{{ statuses.get(chat.status, chat.status) }}</div><div class="d">{{ chat.source }} · {{ chat.last_ts|german_time }} · <span title="Kennung">{{ chat.document_id }}</span></div></div>
+    <form method="post" action="{{ url_for('approvals.decide', command='approve') }}" class="decide-one">
+      <input type="hidden" name="sink" value="{{ sink }}">
+      <input type="hidden" name="id" value="{{ chat.document_id }}">
+      <button class="btn primary" type="submit" formaction="{{ url_for('approvals.decide', command='approve') }}"{% if locked %} disabled{% endif %}>Freigeben</button>
+      <button class="btn plain" type="submit" formaction="{{ url_for('approvals.decide', command='reject') }}"{% if locked %} disabled{% endif %}>Ablehnen</button>
+      <span class="hint">entfernt den Chat aus diesem Ziel; ändert er sich, wird er wieder gefragt</span>
+    </form>
+  </div>
+</div>
+{% if locked %}
+<div class="note"><p>Es läuft gerade ein Lauf; Freigeben und Ablehnen gehen erst danach (die <a href="{{ url_for('approvals.page') }}">Freigaben</a> zeigen ihn).</p></div>
+{% endif %}
+{% else %}
+<div class="note"><p>Dieser Chat steht nicht zur Freigabe an: Er wartet noch auf seine Zusammenfassung oder die eigene Wiki, oder der Bereichsfilter des Ziels schließt ihn aus.</p></div>
+{% endif %}
+<section class="card">
+  <div class="card-h"><h3>Das bekäme {{ sink }}</h3><button class="btn plain small" type="button" data-copy="preview">Kopieren</button></div>
+  <div class="out preview"><pre id="preview">{{ chat_view.texts|join("\n") }}</pre></div>
+</section>
+{% endif %}
+<p class="back"><a href="{{ url_for('approvals.page') }}">Zurück zu den Freigaben</a></p>
+{% endblock %}
