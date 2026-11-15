@@ -769,7 +769,7 @@ def test_page_cut_off_without_a_split_stays_a_failure(tmp_path):
     report, _ = run(tmp_path, bot, page_rules=SPLIT, today=LATER)
     assert [(kind, topic) for kind, topic, _ in bot.did()] == [
         ("page", "ai/big"), ("split", "ai/big")]
-    assert report.failures == [("ai/big", LENGTH_ERROR)]
+    assert report.failures == [("ai/big", LENGTH_ERROR.format(limit=""))]
     assert page(tmp_path, "ai/big") == written
     saved = data(tmp_path, "ai/big")
     # Checked at the chats that flow into the page, not at the sources folded so far.

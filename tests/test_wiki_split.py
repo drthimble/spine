@@ -2,6 +2,7 @@
 the chat files (rewrite_topics, split_labels, keep_split_labels)."""
 import dataclasses
 import json
+import re
 from string import Template
 
 import pytest
@@ -14,7 +15,7 @@ from spine.wiki.repo import write_file
 from spine.wiki.synth import (DEFAULT_SPLIT_PROMPT, SPLIT_PROMPT_REQUIRED, PageError, SourceChat,
                               Splitter, load_wiki_prompt)
 from spine.wiki.topics import ChatRecord, normalize_label
-from tests.helpers import REPAIR
+from tests.helpers import LENGTH_ERROR, REPAIR
 
 TOPIC = "ai/hermes-agent"
 # The reply form: {"subtopics": [{"slug": "skills", "chats": ["2026/…"]}]}, strict.
@@ -181,7 +182,7 @@ def test_empty_split_is_valid():
 
 def test_split_call_errors_are_page_errors():
     tally = LLMTally()
-    with pytest.raises(PageError, match=r"^output cut off \(finish_reason=length\)"):
+    with pytest.raises(PageError, match=f"^{re.escape(LENGTH_ERROR.format(limit=''))}$"):
         Splitter(FakeChatClient([Completion('{"subtopics": [', "length", 50, 4096)])).propose(
             TOPIC, _content(), CHATS, [], tally)
     assert tally == LLMTally(calls=1, repairs=0, input_tokens=50, output_tokens=4096)

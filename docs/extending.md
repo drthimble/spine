@@ -326,6 +326,10 @@ class ChatClient(Protocol):
   the connection dropped (a `ConnectionError` such as "Connection reset by peer", also inside a
   `URLError`); HTTP errors and timeouts are not retried.
 - `model` — the model name; it is stored with every enrichment.
+- Optional: `max_output_tokens: int` — the output limit the client sends (`OpenAIChatClient`
+  sends it as `max_tokens`). The failure of a cut-off answer names it (`output cut off at
+  max_output_tokens (8192): …`); a client without it gets the message without the number. Like
+  `probe`, it is not part of the Protocol.
 - Optional: `probe() -> str` for `spine check`, with the rules of a sink's probe (read-only,
   bounded by `PROBE_TIMEOUT`, a `Notice` for warn, `ProbeError` with a reason that never holds
   the key or the URL; see "Optional: probe the provider" above). It is not part of the Protocol,
