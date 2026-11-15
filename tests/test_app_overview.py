@@ -154,12 +154,11 @@ def test_last_run_carries_enrich_and_sink_counts(tmp_path):
     assert run.enriched == 3 and run.left == 7
     # delivered: the chats sent, not the deferred, excluded, unapproved or failed ones; the
     # correction pass's chats (n_synced) were sent as well
+    # The run's unapproved chats are left out (the sinks show the open approvals instead).
     assert run.sinks == (
-        SinkRunInfo(name="own", delivered=4, waiting=2, unapproved=1, failed=1, error=None),
-        SinkRunInfo(name="wiki", delivered=3, waiting=0, unapproved=0, failed=0,
-                    error="cannot push"),
-        SinkRunInfo(name="gone", delivered=0, waiting=0, unapproved=0, failed=0,
-                    error="no bank"))
+        SinkRunInfo(name="own", delivered=4, waiting=2, failed=1, error=None),
+        SinkRunInfo(name="wiki", delivered=3, waiting=0, failed=0, error="cannot push"),
+        SinkRunInfo(name="gone", delivered=0, waiting=0, failed=0, error="no bank"))
 
 
 def test_older_run_without_enrich_and_sinks(tmp_path):
@@ -184,8 +183,7 @@ def test_malformed_sink_counts_count_as_zero(tmp_path):
     cfg = _last_run_with(tmp_path, {"sinks": {"own": {"n_conversations": "9", "n_failed": True,
                                                       "n_deferred": 2, "error": 5}}})
     run = read_overview(cfg, today=TODAY).last_run
-    assert run.sinks == (SinkRunInfo(name="own", delivered=0, waiting=2, unapproved=0,
-                                     failed=0, error=None),)
+    assert run.sinks == (SinkRunInfo(name="own", delivered=0, waiting=2, failed=0, error=None),)
 
 
 def test_rejected_config_shows_core_message(tmp_path):
@@ -250,8 +248,9 @@ def test_sources_and_sinks_are_listed(tmp_path):
                  content=None),
         SinkInfo(name="r", provider="radar", target="http://r · ?", approval="manual",
                  content=None),
+        # a wiki without a forge publishes nowhere: no mode, no branch
         SinkInfo(name="wiki", provider="wiki", target=str(tmp_path / "wiki"), approval="auto",
-                 content=None),
+                 content=None, mode=None, publish_branch=None),
     )
 
 
@@ -302,3 +301,91 @@ def test_home_wiki_with_a_forge_and_no_working_copy_is_flagged(tmp_path):
     cfg = _config(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "gone"\n')
     assert read_overview(cfg, today=TODAY).wiki_without_copy is False
     assert read_overview(_config(tmp_path, ""), today=TODAY).wiki_without_copy is False
+
+
+def test_sinks_say_what_they_do(tmp_path):
+    # How a wiki publishes (its mode, the branch, main when it names none), whether a sink takes
+    # every chat or the approved ones, the areas it takes, what a bank gets, and the author.
+    cfg = _config(tmp_path, 'author = "Ada Example"\n'
+                            '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\n'
+                            'home = true\nforge = "forgejo"\n'
+                            'web_url = "https://forgejo.example/me/wiki"\nwith_author = true\n'
+                            '[[sink]]\nname = "team-wiki"\nprovider = "wiki"\nrepo = "team"\n'
+                            'forge = "forgejo"\nweb_url = "https://forgejo.example/team/wiki"\n'
+                            'branch = "dev"\nmode = "pr_only"\ntoken_env = "TEAM_TOKEN"\n'
+                            'approval = "manual"\ntags = ["ai", "homelab"]\n'
+                            'include_untagged = true\n'
+                            '[[sink]]\nname = "team"\nprovider = "hindsight"\n'
+                            'base_url = "http://h:1"\nbank = "team"\ncontent = "summary"\n'
+                            'approval = "manual"\ntags = ["ai"]\n')
+    wiki, team_wiki, team = read_overview(cfg, today=TODAY).sinks
+    assert (wiki.mode, wiki.publish_branch, wiki.approval, wiki.tags, wiki.include_untagged,
+            wiki.with_author) == ("direct_write", "main", "auto", (), False, True)
+    assert (team_wiki.mode, team_wiki.publish_branch, team_wiki.approval, team_wiki.tags,
+            team_wiki.include_untagged, team_wiki.with_author) == (
+        "pr_only", "dev", "manual", ("ai", "homelab"), True, False)
+    assert (team.mode, team.publish_branch, team.content, team.approval, team.tags,
+            team.include_untagged, team.with_author) == (
+        None, None, "summary", "manual", ("ai",), False, False)
+
+
+def _wiki_run(tmp_path: Path, finish) -> SinkRunInfo:
+    """The run's entry of the wiki sink whose finish recorded `finish`."""
+    summary = asdict(SyncSummary(n_conversations=1))
+    summary["finish"] = finish
+    (run,) = read_overview(_last_run_with(tmp_path, {"sinks": {"wiki": summary}}),
+                           today=TODAY).last_run.sinks
+    return run
+
+
+def test_a_wiki_run_says_where_it_published(tmp_path):
+    run = _wiki_run(tmp_path, {"chats_new": 1, "pushed": "main", "committed": True,
+                               "page_failures": []})
+    assert (run.pushed, run.pull_request, run.fallback, run.publish_error) == (
+        "main", None, False, None)
+    assert run.pages_failed == 0 and run.page_failures == ()
+
+
+def test_a_wiki_run_names_its_pull_request_and_the_fallback(tmp_path):
+    url = "https://forgejo.example/me/wiki/pulls/7"
+    run = _wiki_run(tmp_path, {"pull_request": url, "updated": True, "fallback": True})
+    assert (run.pushed, run.pull_request, run.pull_request_link, run.fallback) == (
+        None, url, url, True)
+    # Nothing to publish (pr_only): an empty pull request is none.
+    run = _wiki_run(tmp_path, {"pull_request": ""})
+    assert run.pull_request is None and run.pull_request_link is None and not run.fallback
+
+
+@pytest.mark.parametrize("url", ["javascript:alert(1)", "ftp://forgejo.example/pulls/7",
+                                 "//forgejo.example/pulls/7", "https://", "pulls/7"])
+def test_a_pull_request_is_a_link_only_with_an_http_address(tmp_path, url):
+    # The address comes from the forge's answer: the page links only http(s) addresses.
+    run = _wiki_run(tmp_path, {"pull_request": url})
+    assert run.pull_request == url and run.pull_request_link is None
+
+
+def test_a_wiki_run_names_its_publish_error_and_failed_pages(tmp_path):
+    run = _wiki_run(tmp_path, {"pages_failed": 1, "committed": True,
+                               "page_failures": ["ai/x: timed out", "ai/x: invalid page"],
+                               "publish_error": "git push to main failed: denied"})
+    assert run.publish_error == "git push to main failed: denied"
+    # The pages that failed, each once (pages_failed), and every failure with its reason.
+    assert run.pages_failed == 1
+    assert run.page_failures == ("ai/x: timed out", "ai/x: invalid page")
+    assert run.pushed is None and run.pull_request is None
+    # A run that recorded the failures only counts them.
+    run = _wiki_run(tmp_path, {"page_failures": ["ai/x: timed out", "ai/y: timed out"]})
+    assert run.pages_failed == 2
+
+
+@pytest.mark.parametrize("finish", [
+    None, "pushed=main", ["main"],
+    {"pushed": 5, "pull_request": ["x"], "fallback": "yes", "publish_error": {"a": 1},
+     "pages_failed": "2", "page_failures": "ai/x: boom"},
+    {"pushed": "", "publish_error": "", "pages_failed": True, "page_failures": [1, None]},
+])
+def test_a_malformed_or_missing_finish_shows_nothing_of_it(tmp_path, finish):
+    run = _wiki_run(tmp_path, finish)
+    assert (run.pushed, run.pull_request, run.fallback, run.publish_error, run.pages_failed,
+            run.page_failures) == (None, None, False, None, 0, ())
+    assert run.delivered == 1                       # the counts of the run stay

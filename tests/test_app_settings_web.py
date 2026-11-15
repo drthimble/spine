@@ -1224,7 +1224,8 @@ def test_a_complete_instance_shows_every_card_closed_with_its_state(client, comp
     page = _page(client)
     assert _opened(page) == set()
     assert _states(page) == {"sources": "claude-chat", "areas": "2", "enrich": "ExampleLLM",
-                             "wiki": f"{HOME} (Arbeitskopie vorhanden)", "hindsight": "1 Bank"}
+                             "wiki": f"{HOME} (Arbeitskopie vorhanden) · direkt nach main",
+                             "hindsight": "1 Bank"}
 
 
 def test_the_state_lines(client, complete):
@@ -1247,7 +1248,7 @@ def test_the_state_lines(client, complete):
     assert read_settings(inst).config_error is None
     states = _states(page)
     assert states["sources"] == "claude-chat, claude-code"        # each format once
-    assert states["wiki"] == f"{HOME} (ohne Arbeitskopie) · 1 weitere"
+    assert states["wiki"] == f"{HOME} (ohne Arbeitskopie) · direkt nach main · 1 weitere"
     assert states["hindsight"] == "2 Banken"
     (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")
     _edit(inst, 'model = "ExampleLLM"\n', "")
@@ -1314,7 +1315,7 @@ def test_a_missing_key_alone_opens_no_card_but_the_state_says_so(client, complet
     assert _opened(page) == set()
     assert _states(page) == {
         "sources": "claude-chat", "areas": "2", "enrich": "ExampleLLM · Schlüssel nicht gesetzt",
-        "wiki": f"{HOME} (Arbeitskopie vorhanden) · Token nicht gesetzt",
+        "wiki": f"{HOME} (Arbeitskopie vorhanden) · direkt nach main · Token nicht gesetzt",
         "hindsight": "1 Bank · Schlüssel nicht gesetzt"}
     assert "Schlüssel nicht gesetzt" in _card(page, "enrich")       # the chip in the row
     # With several, the line names those without one.
@@ -1339,7 +1340,7 @@ def test_a_further_wiki_without_working_copy_opens_the_wiki_card(client, complet
     page = _page(client)
     assert read_settings(complete).config_error is None
     assert _opened(page) == {"wiki"} and "Token nicht gesetzt" in _card(page, "wiki")
-    assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · 1 weitere"
+    assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · direkt nach main · 1 weitere"
     (complete.home / "wikis" / "teamwiki").mkdir()
     assert _opened(_page(client)) == set()
 
@@ -1462,3 +1463,87 @@ def test_the_banks_fold_their_forms(client, complete):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     banks = _card(_page(client), "hindsight")
     assert _forms(banks) == [("Bank hinzufügen", True)] and "Keine Bank." in banks
+
+
+# --- what the sinks do ------------------------------------------------------------------------
+
+def _row_head(card: str, name: str) -> str:
+    """The head of the row of the sink `name` in `card`: its name and chips."""
+    start = card.index(f'<div class="t">{name}<')
+    return card[start:card.index("</div>", start)]
+
+
+def _chip(text: str) -> str:
+    return f'<span class="chip">{text}</span>'
+
+
+def test_the_rows_say_what_the_sinks_do(client, complete):
+    inst = complete
+    page = _page(client)
+    wiki = _row_head(_card(page, "wiki"), HOME)
+    assert _chip("direkt nach main") in wiki and _chip("alle Chats") in wiki
+    assert "Bereiche" not in wiki and "mit Autor" not in wiki
+    own = _row_head(_card(page, "hindsight"), "own")
+    assert _chip("ganze Chats") in own and _chip("alle Chats") in own
+    assert "Bereiche" not in own and "mit Autor" not in own
+    # By hand: the home wiki as pull requests into its branch, with areas and the author; a
+    # further wiki without a forge, approved by me; a bank with areas and the author.
+    _edit(inst, 'provider = "wiki"\n',
+          'provider = "wiki"\nhome = true\nmode = "pr_only"\nbranch = "dev"\n'
+          'tags = ["ai", "homelab"]\ninclude_untagged = true\nwith_author = true\n')
+    _edit(inst, 'bank = "own"\n', 'bank = "own"\ntags = ["homelab"]\nwith_author = true\n'
+                                  'content = "summary"\n')
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write('[[sink]]\nname = "teamwiki"\nprovider = "wiki"\nrepo = "wikis/teamwiki"\n'
+                 'approval = "manual"\ntags = ["ai"]\n')
+    inst.config_path.write_text('author = "Ada Example"\n'
+                                + inst.config_path.read_text(encoding="utf-8"), encoding="utf-8")
+    (inst.home / "wikis" / "teamwiki").mkdir()
+    assert read_settings(inst).config_error is None
+    page = _page(client)
+    card = _card(page, "wiki")
+    wiki = _row_head(card, HOME)
+    assert _chip("Pull-Request") in wiki and "direkt nach" not in wiki
+    assert _chip("Bereiche: ai, homelab + ohne Bereich") in wiki and _chip("mit Autor") in wiki
+    team = _row_head(card, "teamwiki")
+    # No forge: it publishes nowhere. No SSOT yet: nothing open.
+    assert "Pull-Request" not in team and "direkt nach" not in team
+    assert '<a class="chip" href="/approvals">nur freigegebene · 0 offen</a>' in team
+    assert _chip("Bereiche: ai") in team and "mit Autor" not in team
+    own = _row_head(_card(page, "hindsight"), "own")
+    assert _chip("Zusammenfassungen") in own and _chip("Bereiche: homelab") in own
+    assert _chip("mit Autor") in own and "ohne Bereich" not in own
+    assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · Pull-Request · 1 weitere"
+
+
+def test_the_settings_read_what_the_sinks_do_as_written(inst):
+    # As written, a value of the wrong type as absent; a mode the core does not know shows none.
+    inst.config_path.write_text(
+        SOURCE + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\nhome = true\n'
+                 'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n'
+                 'mode = "pr_only"\nbranch = "dev"\napproval = "manual"\ntags = ["ai"]\n'
+                 'include_untagged = true\nwith_author = true\n'
+                 '[[sink]]\nname = "odd"\nprovider = "wiki"\nrepo = "odd"\nforge = "forgejo"\n'
+                 'mode = "sometimes"\ntags = "ai"\ninclude_untagged = "yes"\nwith_author = 1\n'
+                 '[[sink]]\nname = "local"\nprovider = "wiki"\nrepo = "local"\n'
+                 '[[sink]]\nname = "own"\nprovider = "hindsight"\ntags = ["ai", 3]\n'
+                 'include_untagged = true\n', encoding="utf-8")
+    view = read_settings(inst)
+    assert view.config_error is not None                   # the core rejects "odd"
+    wiki = view.wiki
+    assert (wiki.mode, wiki.publish_branch, wiki.branch, wiki.approval, wiki.tags,
+            wiki.include_untagged, wiki.with_author) == (
+        "pr_only", "dev", "dev", "manual", ("ai",), True, True)
+    odd, local = view.other_wikis
+    assert (odd.mode, odd.publish_branch, odd.branch, odd.approval, odd.tags,
+            odd.include_untagged, odd.with_author) == (None, None, "", "auto", (), False, False)
+    assert (local.mode, local.publish_branch) == (None, None)      # no forge: publishes nowhere
+    (own,) = view.hindsight
+    assert (own.tags, own.include_untagged) == (("ai",), True)
+    # A forge wiki without mode and branch: direct to the default branch.
+    inst.config_path.write_text(
+        SOURCE + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\n'
+                 'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n',
+        encoding="utf-8")
+    wiki = read_settings(inst).wiki
+    assert (wiki.mode, wiki.publish_branch, wiki.branch) == ("direct_write", "main", "")

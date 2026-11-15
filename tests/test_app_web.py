@@ -323,9 +323,9 @@ def test_overview_shows_enrich_and_sink_counts(client, inst, secret):
     _finished_run(inst, {"enrich": {"n_enriched": 3, "n_left": 7}, "sinks": {"own": own}})
     page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
     assert "3 angereichert, 7 offen" in page
-    assert ('own: 2 übertragen · 2 ohne Freigabe · <span class="err">1 Fehler</span>'
-            in page)
-    assert "wartet" not in page             # only counts above 0
+    # The run's unapproved chats are left out: the targets show the chats open now (plan R2).
+    assert 'own: 2 übertragen · <span class="err">1 Fehler</span></div>' in page
+    assert "wartet" not in page and "ohne Freigabe" not in page     # only counts above 0
 
 
 def test_deferred_shows_as_waiting_not_error(client, inst, secret):
@@ -365,6 +365,103 @@ def test_overview_lists_sources_and_sinks(client, inst, secret):
     assert "claude-chat" in page and "claude-code" in page and ">gone</div>" in page
     assert page.count("fehlt") == 1
     assert 'own<span class="chip">hindsight</span>' in page and ">http://h:1 · b</div>" in page
+
+
+def _target(page: str, name: str) -> str:
+    """The head of the row of the sink `name` in the overview's targets: its name and chips."""
+    start = page.index(f'<div class="t">{name}<span class="chip">')
+    return page[start:page.index("</div>", start)]
+
+
+def test_the_targets_say_what_each_sink_does(client, inst, secret):
+    inst.config_path.write_text(
+        'author = "Ada Example"\n' + CONFIGURED +
+        '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\nhome = true\n'
+        'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\nwith_author = true\n'
+        '[[sink]]\nname = "team-wiki"\nprovider = "wiki"\nrepo = "team"\nforge = "forgejo"\n'
+        'web_url = "https://forgejo.example/team/wiki"\nbranch = "dev"\nmode = "pr_only"\n'
+        'token_env = "TEAM_TOKEN"\ntags = ["ai", "homelab"]\ninclude_untagged = true\n'
+        '[[sink]]\nname = "local"\nprovider = "wiki"\nrepo = "local"\n'
+        '[[sink]]\nname = "own"\nprovider = "hindsight"\nbase_url = "http://h:1"\nbank = "own"\n'
+        '[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+        'bank = "team"\ncontent = "summary"\ntags = ["ai"]\n'
+        '[[sink]]\nname = "r"\nprovider = "radar"\nbase_url = "http://r:1"\nbank = "r"\n',
+        encoding="utf-8")
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    chip = '<span class="chip">{}</span>'.format
+    wiki = _target(page, "wiki")
+    assert chip("direkt nach main") in wiki and chip("alle Chats") in wiki
+    assert chip("mit Autor") in wiki and "Bereiche" not in wiki      # no filter: every area
+    team_wiki = _target(page, "team-wiki")
+    assert chip("Pull-Request") in team_wiki and "direkt nach" not in team_wiki
+    assert chip("Bereiche: ai, homelab + ohne Bereich") in team_wiki
+    assert "mit Autor" not in team_wiki
+    local = _target(page, "local")                   # no forge: it publishes nowhere
+    assert "direkt nach" not in local and "Pull-Request" not in local
+    assert chip("ganze Chats") in _target(page, "own") and chip("alle Chats") in _target(page, "own")
+    team = _target(page, "team")
+    assert chip("Zusammenfassungen") in team and chip("Bereiche: ai") in team
+    radar = _target(page, "r")
+    assert chip("alle Chats") in radar and "ganze Chats" not in radar
+
+
+def _wiki_finish(inst, finish, **counts) -> None:
+    """A finished run whose wiki sink sent one chat and recorded `finish`."""
+    _finished_run(inst, {"sinks": {"wiki": {"n_conversations": 1, **counts, "finish": finish}}})
+
+
+def test_the_last_run_says_where_a_wiki_published(client, inst, secret):
+    _wiki_finish(inst, {"chats_new": 1, "pushed": "main", "committed": True, "page_failures": []})
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert '<div class="s">wiki: 1 übertragen · nach main gepusht</div>' in page
+    url = "https://forgejo.example/me/wiki/pulls/7"
+    _wiki_finish(inst, {"pull_request": url, "updated": True})
+    page = client.get(f"{BASE}/").get_data(as_text=True)
+    link = f'<a href="{url}" target="_blank" rel="noreferrer">Pull-Request</a>'
+    assert f'<div class="s">wiki: 1 übertragen · {link}</div>' in page
+    assert "Zweig geschützt" not in page and "gepusht" not in page
+    # The push to the protected branch was refused: the pull request instead.
+    _wiki_finish(inst, {"pull_request": url, "fallback": True})
+    page = client.get(f"{BASE}/").get_data(as_text=True)
+    assert f'<div class="s">wiki: 1 übertragen · {link} (Zweig geschützt)</div>' in page
+
+
+def test_a_pull_request_with_an_odd_address_is_named_without_a_link(client, inst, secret):
+    _wiki_finish(inst, {"pull_request": "javascript:alert(1)"})
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert '<div class="s">wiki: 1 übertragen · Pull-Request</div>' in page
+    assert "javascript:" not in page
+
+
+def test_the_last_run_shows_a_failed_publish_and_failed_pages_in_red(client, inst, secret):
+    _wiki_finish(inst, {"pages_failed": 2, "committed": True,
+                        "page_failures": ["ai/x: timed out", "ai/y: <invalid> page"],
+                        "publish_error": "git push to main failed: <denied>"})
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert ('<div class="s err">wiki: Veröffentlichen gescheitert: git push to main failed: '
+            '&lt;denied&gt;</div>') in page
+    # The failures with their reasons in the title, one per line.
+    assert ('<div class="s">wiki: 1 übertragen · <span class="err" title="ai/x: timed out\n'
+            'ai/y: &lt;invalid&gt; page">2 Seiten gescheitert</span></div>') in page
+    _wiki_finish(inst, {"pages_failed": 1, "page_failures": ["ai/x: timed out"]},
+                 n_conversations=0)
+    page = client.get(f"{BASE}/").get_data(as_text=True)
+    assert ('<div class="s">wiki: <span class="err" title="ai/x: timed out">1 Seite '
+            'gescheitert</span></div>') in page
+    assert "nichts Neues" not in page
+
+
+def test_a_failed_publish_alone_is_no_nothing_new(client, inst, secret):
+    _wiki_finish(inst, {"publish_error": "boom"}, n_conversations=0)
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert '<div class="s err">wiki: Veröffentlichen gescheitert: boom</div>' in page
+    assert "nichts Neues" not in page
+
+
+def test_an_older_run_without_a_finish_shows_only_its_counts(client, inst, secret):
+    _wiki_finish(inst, "pushed=main")
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert '<div class="s">wiki: 1 übertragen</div>' in page
 
 
 def test_overview_names_the_config_it_reads(client, inst, secret):

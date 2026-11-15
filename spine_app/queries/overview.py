@@ -9,11 +9,13 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from spine.config import (Config, ConfigError, KnowledgeEntry, SinkConfig, home_wiki,
                           load_config)
 from spine.log import EventLog
 from spine.runlog import RunLog, RunRecord
+from spine.wiki.forge import DEFAULT_BRANCH
 
 
 @dataclass(frozen=True)
@@ -32,22 +34,47 @@ class SinkInfo:
     # hindsight/radar: "<base_url> · <bank>" (a missing part as "?"); wiki: web_url, else repo.
     # The core refuses a base_url or web_url with credentials.
     target: str
-    approval: str
+    approval: str        # "auto": every chat; "manual": only the chats approved for it
     content: str | None  # hindsight only; None means "chat"
+    # A wiki with a forge: how it publishes, "direct_write" (push to publish_branch) or "pr_only"
+    # (a pull request into it), and that branch (the core's DEFAULT_BRANCH when it names none).
+    # Both None for any other sink: a wiki without a forge publishes nowhere.
+    mode: str | None = None
+    publish_branch: str | None = None
+    tags: tuple[str, ...] = ()       # the areas it takes; () takes every chat
+    include_untagged: bool = False   # with tags: also the chats without an area
+    with_author: bool = False        # its chats name the top-level author
 
 
 @dataclass(frozen=True)
 class SinkRunInfo:
-    """What one sink did in a run: counts of chats, from details["sinks"][name]."""
+    """What one sink did in a run: counts of chats, from details["sinks"][name], and for a wiki
+    what its finish recorded of the pages and of publishing (its "finish")."""
     name: str
     # sent: the processed chats that were not deferred, excluded, unapproved or failed, plus
     # those the correction pass sent again (n_synced). A failure of the correction pass also
-    # counts in n_failed, so this can be a little low then (never below 0).
+    # counts in n_failed, so this can be a little low then (never below 0). The run's unapproved
+    # chats are not shown: the sinks show the chats open for approval now (plan R2).
     delivered: int
     waiting: int          # n_deferred: held back until a precondition is ready, not an error
-    unapproved: int       # n_unapproved
     failed: int           # n_failed
     error: str | None     # "error" (the sink could not be set up), else "finish_error"
+    pushed: str | None = None         # the branch it pushed to
+    pull_request: str | None = None   # the address of the pull request it opened or updated
+    fallback: bool = False            # the push to a protected branch became that pull request
+    publish_error: str | None = None  # why publishing failed (the next run tries again)
+    pages_failed: int = 0             # the pages that failed, each once
+    page_failures: tuple[str, ...] = ()   # every failure, "<topic>: <reason>"
+
+    @property
+    def pull_request_link(self) -> str | None:
+        """The pull request's address when it is one to link: http or https with a host. It
+        comes from the forge's answer, so anything else (javascript:, a relative path) is
+        shown without a link."""
+        if self.pull_request is None:
+            return None
+        parts = urlsplit(self.pull_request)
+        return self.pull_request if parts.scheme in ("http", "https") and parts.netloc else None
 
 
 @dataclass(frozen=True)
@@ -166,8 +193,13 @@ def _sink_info(sink: SinkConfig) -> SinkInfo:
         target = sink.web_url or sink.repo
     else:
         target = f"{sink.base_url or '?'} · {sink.bank or '?'}"
+    mode = branch = None
+    if sink.provider == "wiki" and sink.forge is not None:    # the Publisher's defaults
+        mode, branch = sink.mode or "direct_write", sink.branch or DEFAULT_BRANCH
     return SinkInfo(name=sink.name, provider=sink.provider, target=target,
-                    approval=sink.approval, content=sink.content)
+                    approval=sink.approval, content=sink.content, mode=mode,
+                    publish_branch=branch, tags=sink.tags,
+                    include_untagged=sink.include_untagged, with_author=sink.with_author)
 
 
 def _count_topics(wiki: SinkConfig | None) -> int | None:
@@ -233,7 +265,8 @@ def _count(values: dict, key: str) -> int | None:
 
 def _sink_run_info(name: str, values: dict) -> SinkRunInfo:
     """One entry of details["sinks"]: a SyncSummary as a dict, or {"error": ...} for a sink
-    the run could not set up."""
+    the run could not set up. Of its "finish" (a wiki's, spine.sink.wiki) the values of
+    publishing and the failed pages; a finish that is no dict, as of an older run, has none."""
     def count(key: str) -> int:
         return _count(values, key) or 0
 
@@ -242,7 +275,22 @@ def _sink_run_info(name: str, values: dict) -> SinkRunInfo:
         error = values.get("finish_error")
     held_back = count("n_deferred") + count("n_excluded") + count("n_unapproved")
     delivered = max(0, count("n_conversations") - held_back - count("n_failed"))
+    finish = values.get("finish")
+    finish = finish if isinstance(finish, dict) else {}
+    failures = finish.get("page_failures")
+    failures = tuple(entry for entry in failures if isinstance(entry, str)) \
+        if isinstance(failures, list) else ()
+    pages_failed = _count(finish, "pages_failed")
     return SinkRunInfo(name=name, delivered=delivered + count("n_synced"),
-                       waiting=count("n_deferred"), unapproved=count("n_unapproved"),
-                       failed=count("n_failed"),
-                       error=error if isinstance(error, str) and error else None)
+                       waiting=count("n_deferred"), failed=count("n_failed"),
+                       error=_text(error), pushed=_text(finish.get("pushed")),
+                       pull_request=_text(finish.get("pull_request")),
+                       fallback=finish.get("fallback") is True,
+                       publish_error=_text(finish.get("publish_error")),
+                       pages_failed=len(failures) if pages_failed is None else pages_failed,
+                       page_failures=failures)
+
+
+def _text(value: object) -> str | None:
+    """`value` when it is a str that is not empty, else None."""
+    return value if isinstance(value, str) and value else None

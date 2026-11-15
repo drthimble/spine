@@ -182,7 +182,7 @@ it with `cannot serve on 127.0.0.1:<port>: <why>` (rc 2).
 One page for the instance: the number of chats (and how many had activity in the last seven
 days), the topics with a page in the home wiki, the last run of the CLI and how it ended, the
 sources (`[[knowledge]]`, marked when their path is missing) and the sinks (`[[sink]]`) of
-`spine.toml`. The header names the
+`spine.toml` (**Ziele**, with what each does, below). The header names the
 `spine.toml` the page reads. A broken `spine.toml` does not stop the start: one that cannot be
 read, is no UTF-8 text or no valid TOML, or whose `[app]` table the app cannot use, is reported
 on stderr and in `logs/app.log`, and the app starts with the default `[app]` settings, so you
@@ -198,11 +198,28 @@ terminal, or it was cancelled or killed. A run that enriched says how many chats
 many stale ones it left for a later run ("3 angereichert, 7 offen"). Each sink of the run gets a
 line with its counts above 0: the chats it sent ("übertragen", also those its correction pass sent
 again), the deferred ones ("wartet", in grey: they wait for a precondition such as their enrichment
-and go out with a later run, which is no error), those an `approval = "manual"` sink holds back
-("ohne Freigabe") and the failed ones ("Fehler", in red). A sink that could not be set up, or whose
-finish failed, shows the core's message in red; one with nothing to do says "nichts Neues". An older
-run that did not record these counts shows none of them; a recorded value of an unexpected type
-counts as absent.
+and go out with a later run, which is no error) and the failed ones ("Fehler", in red). The chats an
+`approval = "manual"` sink held back are not the run's to count: they stay open until you decide,
+so the sink's chip under **Ziele** counts them as they are now. A wiki's line adds what its finish
+recorded: "nach <branch> gepusht", or "Pull-Request" as a link to the pull request it opened or
+updated (with "(Zweig geschützt)" when the push to a protected branch was refused and the pull
+request came instead; only an `http`/`https` address is linked, as it comes from the forge's
+answer), and "N Seiten gescheitert" in red, the failures with their reasons in the tooltip. A
+failed publish shows "Veröffentlichen gescheitert:" with the core's message in red (the next run
+tries again). A sink that could not be set up, or whose finish failed, shows the core's message in
+red; one with nothing to do says "nichts Neues". An older run that did not record these values
+shows none of them; a recorded value of an unexpected type counts as absent.
+
+**Ziele** lists each sink with its provider and target, and chips for what it does: a wiki with a
+forge "direkt nach <branch>" (`mode = "direct_write"`, the default; `branch` defaults to `main`)
+or "Pull-Request" (`mode = "pr_only"`), a wiki without a forge publishes nowhere and gets neither;
+a Hindsight bank "ganze Chats" or "Zusammenfassungen" (`content`); every sink "alle Chats"
+(`approval = "auto"`) or "nur freigegebene · N offen" (`approval = "manual"`, N its chats open for
+approval now, a link to **Freigaben**; when they cannot be counted, the chip has no number and its
+tooltip says why), "Bereiche: a, b" for a `tags` filter (with "+ ohne Bereich" for
+`include_untagged`; no chip without a filter: it takes every area) and "mit Autor"
+(`with_author`). The counts are the same the sidebar's **Freigaben** shows, read once per page
+load.
 
 The overview only reads. It opens `spine.db` read-only, and only when the file exists; it never
 creates or changes it, and never waits for a CLI run that is writing it. While the instance has
@@ -234,8 +251,9 @@ hochgeladen.**, after **Entfernen** **Entfernt.** The address names it (`?saved=
 All cards are on one page, and each folds (an HTML `<details>`, no JavaScript): closed, a card
 shows its title and one line of state, never an address or a secret: the formats of **Quellen**,
 the number of **Bereiche** (or `keine`, `Liste ungültig`), the model of **Sprachmodell** (or
-`nicht eingerichtet`), the home wiki with whether its working copy is there (and how many further
-wikis), the number of Hindsight banks. A key or token that is "nicht gesetzt" is added to that
+`nicht eingerichtet`), the home wiki with whether its working copy is there, how it publishes
+(`direkt nach <branch>` or `Pull-Request`) and how many further wikis, the number of Hindsight
+banks. A key or token that is "nicht gesetzt" is added to that
 line (`· Schlüssel nicht gesetzt`, for a wiki with a forge `· Token nicht gesetzt`, with the names
 when the card has several). Click the head (or focus it and press Enter or Space) to open or close
 a card. **Prüfen** of a card shows in its head while it is open. A card is open when:
@@ -254,7 +272,11 @@ a card. **Prüfen** of a card shows in its head while it is open. A card is open
   say both, as `/settings?open=wiki#wiki` (the overview's note on a missing working copy, the
   approvals page's link to **Hindsight**).
 
-In **Wiki** and **Hindsight**, each wiki and bank is a row with its facts; its form folds under
+In **Wiki** and **Hindsight**, each wiki and bank is a row with its facts and the chips of the
+overview's **Ziele** (how a wiki publishes, what a bank gets, all chats or only approved ones with
+the number open, the areas, the author), read from the file as written, so they show what a key
+set by hand does (while the core rejects `spine.toml` nothing is counted: "nur freigegebene" then
+has no number and no link); its form folds under
 **Ändern**, and the form that adds one under **Wiki hinzufügen** or **Bank hinzufügen**. Such a
 form is open once it was refused, and after a save of its sink (the address names it,
 `?saved=hindsight&item=<name>`); the form that adds one is open while there is none yet.

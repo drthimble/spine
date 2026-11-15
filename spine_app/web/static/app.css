@@ -63,6 +63,7 @@ a.btn{display:inline-block;text-decoration:none}
 .row .d{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chip{display:inline-block;background:var(--chip);color:var(--muted);border-radius:6px;font-size:11px;padding:1px 7px;margin-left:6px;font-weight:500;vertical-align:1px}
 .chip.red{background:var(--red-soft);color:#c4281c}
+a.chip{color:var(--accent);text-decoration:none}   /* a manual sink's open approvals */
 
 /* A job of the runner: its state with "Kopieren", its progress, its last lines of output, its
    buttons and the hints on the output. The output box scrolls from its end (column-reverse), so

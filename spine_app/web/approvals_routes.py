@@ -4,7 +4,8 @@ deciding. Deciding runs `spine approve|reject <ids…> --sink <name>` as a job o
 in the run panel of the page; the app never writes the SSOT itself. Only chats the sink lists are
 sent (at most MAX_IDS per job), so no text of a form reaches the CLI unchecked; the CLI checks
 them again. The navigation's item with the number of open chats comes from here as well
-(approvals_nav, read once per page load)."""
+(approvals_nav, read once per page load), and so does each manual sink's count on the overview
+and the settings page (approvals_open, from the same counts)."""
 from __future__ import annotations
 
 import logging
@@ -61,7 +62,13 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             panel's poll counts nothing."""
             view = view_of_request()
             return None if view.config_error is not None or not view.sinks else view.total
-        return {"approvals_nav": approvals_nav}
+
+        def approvals_open(name: str) -> int | str | None:
+            """The open chats of the manual sink `name` for its chip on the overview and the
+            settings page, or why they cannot be counted; None: the counts do not know it
+            (ApprovalsView.open_of)."""
+            return view_of_request().open_of(name)
+        return {"approvals_nav": approvals_nav, "approvals_open": approvals_open}
 
     @approvals.get("/approvals")
     def page():

@@ -49,6 +49,15 @@ class ApprovalsView:
         """The open chats of the sinks that could be counted: the navigation's number."""
         return sum(sink.open for sink in self.sinks if sink.open is not None)
 
+    def open_of(self, name: str) -> int | str | None:
+        """The open chats of the manual sink `name`, or why they cannot be counted (the sink's
+        message, or the database's); None when the view has no such sink (none of that name
+        with approval = "manual", or a spine.toml the core rejects)."""
+        sink = next((sink for sink in self.sinks if sink.name == name), None)
+        if sink is None:
+            return None
+        return sink.open if sink.open is not None else sink.error or self.db_error
+
 
 @dataclass(frozen=True)
 class ChatView:

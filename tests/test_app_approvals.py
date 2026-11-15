@@ -199,6 +199,63 @@ def test_the_navigation_reads_the_counts_once_per_page_load(client, inst, monkey
     assert calls == []
 
 
+def _sink_row(page: str, name: str) -> str:
+    """The head of the row of the sink `name` (its name and chips) on the overview or the
+    settings page."""
+    start = page.index(f'<div class="t">{name}<')
+    return page[start:page.index("</div>", start)]
+
+
+def test_the_sinks_show_their_open_approvals_where_they_are_listed(client, inst):
+    # The overview's targets and the settings' banks: an auto sink takes every chat, a manual
+    # one the approved ones, with the chats open now (not the last run's), a link to the page.
+    for path in ("/", "/settings"):
+        page = _get(client, path)
+        assert '<span class="chip">alle Chats</span>' in _sink_row(page, "main")
+        team = _sink_row(page, "team")
+        assert '<a class="chip" href="/approvals">nur freigegebene · 2 offen</a>' in team
+        assert "alle Chats" not in team
+    _decide(inst, BASE_ID, "approved")
+    team = _sink_row(_get(client, "/"), "team")
+    assert '<a class="chip" href="/approvals">nur freigegebene · 1 offen</a>' in team
+
+
+def test_a_sink_whose_approvals_cannot_be_counted_says_why_in_its_chip(client, inst):
+    _config(inst, TEAM, KEYED)
+    message = (f"sink 'keyed': the api_key file {str(inst.home / 'no-such-key')!r} cannot be read "
+               f"(No such file or directory)")
+    for path in ("/", "/settings"):
+        keyed = _sink_row(_get(client, path), "keyed")
+        assert (f'<a class="chip" href="/approvals" title="{escape(message)}">nur freigegebene</a>'
+                in keyed)
+    # The database cannot be read: its message, for every manual sink.
+    (inst.home / "spine.db").write_bytes(b"no database " * 100)
+    team = _sink_row(_get(client, "/"), "team")
+    assert ('<a class="chip" href="/approvals" title="file is not a database">nur freigegebene</a>'
+            in team)
+
+
+def test_without_counts_the_chip_has_no_number_and_no_link(client, inst):
+    # The settings show a spine.toml the core rejects: the approvals cannot be counted then, and
+    # their page would send back to the settings.
+    inst.config_path.write_text(SOURCE + TEAM + "aproval = 1\n", encoding="utf-8")
+    team = _sink_row(_get(client, "/settings"), "team")
+    assert '<span class="chip">nur freigegebene</span>' in team and "/approvals" not in team
+
+
+def test_open_of_gives_the_count_or_why_not(inst):
+    _config(inst, AUTO, TEAM, KEYED)
+    view = read_approvals(inst.config_path, with_chats=False)
+    assert view.open_of("team") == 2
+    assert view.open_of("keyed").startswith("sink 'keyed': the api_key file")
+    assert view.open_of("main") is None and view.open_of("gone") is None    # no manual sink
+    (inst.home / "spine.db").write_bytes(b"no database " * 100)
+    view = read_approvals(inst.config_path, with_chats=False)
+    assert view.open_of("team") == "file is not a database"
+    (inst.home / "spine.db").unlink()
+    assert read_approvals(inst.config_path, with_chats=False).open_of("team") == 0
+
+
 # --- the list -----------------------------------------------------------------------------------
 
 def test_the_page_lists_the_open_chats_of_each_manual_sink(client, inst):

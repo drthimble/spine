@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_sink_chips.html" import sink_chips, publish_mode with context %}
 {% set nav = "settings" %}
 {% block title %}Einstellungen{% endblock %}
 {# One card per section of spine.toml. A form's fieldset is disabled while the file is no TOML
@@ -10,7 +11,9 @@
    says it (unset(): the names only when the card has several). `opened` names the open cards (settings_routes.open_cards:
    where the setup needs something, a refused or saved form, ?open=). "Prüfen" of a card stands in
    its body (card-tools, shown in the head's row): a control inside <summary> would be invalid.
-   Wikis and banks are rows; their forms fold under "Ändern" and "… hinzufügen" (form_fold()). #}
+   Wikis and banks are rows; their forms fold under "Ändern" and "… hinzufügen" (form_fold()).
+   Each row says what its sink does (sink_chips(), as on the overview); the wiki's state line
+   names how the home wiki publishes. #}
 {% macro card(id, title, state) -%}
 <section class="card" id="{{ id }}"><details class="fold"{% if id in opened %} open{% endif %}>
   <summary class="card-h"><h3>{{ title }}</h3><span class="state">{{ state }}</span></summary>
@@ -189,14 +192,14 @@ baking: bread, sourdough, cakes, recipes</pre>
 {% endcall %}
 
 {% set wiki = view.wiki %}
-{% set wiki_state %}{% if wiki %}{{ wiki.name }} ({{ "Arbeitskopie vorhanden" if wiki.repo_exists else "ohne Arbeitskopie" }}){% else %}keine{% endif %}{% if view.other_wikis %} · {{ view.other_wikis|length }} weitere{% endif %}{{ unset("Token", (([wiki] if wiki else []) + view.other_wikis|list)|selectattr("web_url")|list) }}{% endset %}
+{% set wiki_state %}{% if wiki %}{{ wiki.name }} ({{ "Arbeitskopie vorhanden" if wiki.repo_exists else "ohne Arbeitskopie" }}){% if wiki.mode %} · {{ publish_mode(wiki) }}{% endif %}{% else %}keine{% endif %}{% if view.other_wikis %} · {{ view.other_wikis|length }} weitere{% endif %}{{ unset("Token", (([wiki] if wiki else []) + view.other_wikis|list)|selectattr("web_url")|list) }}{% endset %}
 {% call card("wiki", "Wiki", wiki_state) %}
   {% if wiki %}<div class="card-tools">{{ check_button("sink-" ~ wiki.name, checks_locked) }}</div>{% endif %}
   {{ section_note("wiki") }}
   {% if wiki %}
   <div class="row">
     <div class="grow">
-      <div class="t">{{ wiki.name }}{% if wiki.repo_exists %}<span class="chip">Arbeitskopie vorhanden</span>{% elif wiki.repo %}<span class="chip">ohne Arbeitskopie</span>{% endif %}</div>
+      <div class="t">{{ wiki.name }}{% if wiki.repo_exists %}<span class="chip">Arbeitskopie vorhanden</span>{% elif wiki.repo %}<span class="chip">ohne Arbeitskopie</span>{% endif %}{{ sink_chips(wiki, "wiki") }}</div>
       <div class="d">{{ wiki.web_url or "–" }}{% if wiki.branch %} · {{ wiki.branch }}{% endif %}{% if wiki.repo %} · <code>{{ wiki.repo }}</code>{% endif %}</div>
     </div>
     <span class="chip">Token {{ secret_state(wiki) }}</span>
@@ -244,7 +247,7 @@ baking: bread, sourdough, cakes, recipes</pre>
   {% for other in view.other_wikis %}
   <div class="row">
     <div class="grow">
-      <div class="t">{{ other.name }}<span class="chip">von Hand</span>{% if other.repo and not other.repo_exists %}<span class="chip">ohne Arbeitskopie</span>{% endif %}</div>
+      <div class="t">{{ other.name }}<span class="chip">von Hand</span>{% if other.repo and not other.repo_exists %}<span class="chip">ohne Arbeitskopie</span>{% endif %}{{ sink_chips(other, "wiki") }}</div>
       <div class="d">{{ other.web_url or other.repo or "–" }}{% if other.branch %} · {{ other.branch }}{% endif %}</div>
     </div>
     <span class="chip">Token {{ secret_state(other) }}</span>
@@ -293,7 +296,7 @@ baking: bread, sourdough, cakes, recipes</pre>
   {% set mine = given if given and given.original_name == bank.name else none %}
   <div class="row">
     <div class="grow">
-      <div class="t">{{ bank.name }}<span class="chip">{{ "Zusammenfassungen" if bank.content == "summary" else "ganze Chats" }}</span>{% if bank.approval == "manual" %}<span class="chip">Freigabe durch mich</span>{% endif %}{% if bank.with_author %}<span class="chip">mit Autor</span>{% endif %}</div>
+      <div class="t">{{ bank.name }}{{ sink_chips(bank, "hindsight") }}</div>
       <div class="d">{{ bank.base_url or "–" }} · {{ bank.bank or "–" }}</div>
     </div>
     <span class="chip">Schlüssel {{ secret_state(bank) }}</span>
