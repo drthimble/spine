@@ -326,6 +326,23 @@ def test_check_button_runs_spine_check(client, inst, runner):
         assert response.headers["HX-Redirect"] == "/"
 
 
+def test_the_run_panel_of_the_settings_has_its_hints_and_copy_button(client, inst, runner):
+    # "Prüfen" of a wiki whose working copy is missing: the core says so, the panel in German.
+    inst.config_path.write_text(
+        SOURCE + '[[sink]]\nname = "own"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+                 'bank = "b"\n', encoding="utf-8")
+    line = "[FAIL] sink own: wiki repo /w does not exist (run spine wiki init)"
+    (inst.home / "fake.json").write_text(json.dumps([{"lines": [line], "rc": 1}]),
+                                         encoding="utf-8")
+    assert client.post(f"{BASE}/settings/check/sink-own", headers=OWN).status_code == 303
+    assert runner.current().wait(TIMEOUT)
+    page = _page(client)
+    assert page.count("Die Arbeitskopie der Wiki fehlt noch: in den Einstellungen bei der Wiki "
+                      "„Arbeitskopie anlegen“.") == 1
+    assert 'type="button" data-copy="run-out">Kopieren</button>' in page
+    assert '<pre id="run-out">' in page
+
+
 def test_check_of_an_unknown_part_is_not_found(client, inst, runner):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     for part in ("sink-nope", "everything", "sink-"):

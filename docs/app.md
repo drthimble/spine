@@ -190,15 +190,17 @@ while the core rejects `spine.toml` (or it cannot be read) or it has no `[[knowl
 yet, `/` sends you to the settings page, which shows the core's message with the path. An
 `[app]` table the app cannot use shows its message on the overview.
 
-For the last run the overview takes what the run recorded in the run log. A run that enriched
-says how many chats it enriched and how many stale ones it left for a later run ("3 angereichert,
-7 offen"). Each sink of the run gets a line with its counts above 0: the chats it sent
+For the last run the overview takes what the run recorded in the run log. A run that has not
+finished says "läuft" while it is the app's own run (the app runs that command right now), and
+"läuft oder abgebrochen" otherwise: it may run in a terminal, or it was cancelled or killed. A run
+that enriched says how many chats it enriched and how many stale ones it left for a later run ("3
+angereichert, 7 offen"). Each sink of the run gets a line with its counts above 0: the chats it sent
 ("übertragen", also those its correction pass sent again), the deferred ones ("wartet", in grey:
 they wait for a precondition such as their enrichment and go out with a later run, which is no
 error), those an `approval = "manual"` sink holds back ("ohne Freigabe") and the failed ones
 ("Fehler", in red). A sink that could not be set up, or whose finish failed, shows the core's
-message in red; one with nothing to do says "nichts Neues". An older run that did not record
-these counts shows none of them; a recorded value of an unexpected type counts as absent.
+message in red; one with nothing to do says "nichts Neues". An older run that did not record these
+counts shows none of them; a recorded value of an unexpected type counts as absent.
 
 The overview only reads. It opens `spine.db` read-only, and only when the file exists; it never
 creates or changes it, and never waits for a CLI run that is writing it. While the instance has
@@ -392,8 +394,8 @@ of `spine.toml` (the CLI reads relative `[[knowledge]]` paths against the curren
 
 Under the button the page names the same command for the terminal (`spine run --enrich --limit
 25`, `spine run` or `spine ingest`, with `--config <name>` for a file not named `spine.toml`), to
-run in the folder of `spine.toml`: nothing is possible only through the page. The terminal runs
-one portion; run it again for the next.
+run in the folder of `spine.toml`, with **Kopieren** beside it: nothing is possible only through
+the page. The terminal runs one portion; run it again for the next.
 
 While it runs, the page shows its output live (the last 200 lines, fetched every second) and,
 for the portions, "x von y angereichert" (x the chats the portions enriched, y that plus the
@@ -409,6 +411,18 @@ that page as well.
 - **Abbrechen** ends the running command now, with the processes it started (on Windows the
   command alone; the processes it started end with the app at the latest): terminate, and kill
   after ten seconds. What it wrote until then stays; its run stays unfinished in the run log.
+
+The output box has a fixed height while the run goes on, so **Anhalten** and **Abbrechen** below
+it stay where they are; once the run ended it takes only the room its output needs.
+**Kopieren** at its top copies the lines it shows (the full output is in the log file, see
+below) and says "Kopiert" for a moment. While text in the output is selected, and while
+"Kopiert" shows, the page fetches nothing, so you can select and copy by hand; it goes on a
+second after. Under the output the page explains the messages of the core it knows, each once,
+in German: a home wiki whose working copy is missing (`(run spine wiki init)`: create it with
+**Arbeitskopie anlegen** in the settings), and answers of the language model cut off at
+`[enrich] max_output_tokens` (raise it, or turn off the model's thinking through
+`[enrich] extra_body`, by hand in `spine.toml`). The settings show the output of their jobs the
+same way.
 
 One run at a time: while one runs the button is locked, and so it is while the `[app]` table
 cannot be used. A run that cannot start says why on the page (another one runs, `spine.toml`

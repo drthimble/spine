@@ -1,0 +1,75 @@
+// The app's own script, beside htmx: the "Kopieren" buttons, and no poll of the run panel while
+// text in it is selected. A file, no inline script, no inline handler. The listeners sit on the
+// document, so they hold for the run panel htmx puts in anew every second.
+(function () {
+  "use strict";
+
+  var COPIED_MS = 1500;     // how long a button says "Kopiert"
+
+  // Whether text inside the run panel (#run) is selected: replacing the panel would drop it.
+  function selectionInRun() {
+    var run = document.getElementById("run");
+    var selection = window.getSelection();
+    return run !== null && selection !== null && selection.rangeCount > 0 &&
+      !selection.isCollapsed && selection.containsNode(run, true);
+  }
+
+  // The fallback without the Clipboard API: select the element's text and copy the selection.
+  // Once copied the selection goes again; otherwise it stays, to copy by hand.
+  function copyBySelection(element) {
+    var selection = window.getSelection();
+    var range = document.createRange();
+    range.selectNodeContents(element);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    var done = false;
+    try {
+      done = document.execCommand("copy");
+    } catch (error) {
+      done = false;
+    }
+    if (done) {
+      selection.removeAllRanges();
+    }
+    return done;
+  }
+
+  function showCopied(button) {
+    button.textContent = "Kopiert";
+    button.setAttribute("data-copied", "");
+    window.setTimeout(function () {
+      button.textContent = "Kopieren";
+      button.removeAttribute("data-copied");
+    }, COPIED_MS);
+  }
+
+  // A button with data-copy="<id>" copies the text of the element with that id: the run
+  // panel's output as shown, the command for the terminal.
+  document.addEventListener("click", function (event) {
+    var button = event.target instanceof Element ? event.target.closest("[data-copy]") : null;
+    var element = button && document.getElementById(button.getAttribute("data-copy"));
+    if (!element) {
+      return;
+    }
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(element.textContent).then(function () {
+        showCopied(button);
+      }, function () {
+        if (copyBySelection(element)) {
+          showCopied(button);
+        }
+      });
+    } else if (copyBySelection(element)) {
+      showCopied(button);
+    }
+  });
+
+  // htmx sends no request whose htmx:beforeRequest is cancelled; the poll tries again a second
+  // later. So the run panel stays while text in it is selected, and while its button says
+  // "Kopiert".
+  document.addEventListener("htmx:beforeRequest", function (event) {
+    if (selectionInRun() || document.querySelector("#run [data-copied]") !== null) {
+      event.preventDefault();
+    }
+  });
+})();

@@ -90,6 +90,7 @@ def test_wheel_ships_the_app_files(tmp_path):
     with zipfile.ZipFile(wheel) as archive:
         names = set(archive.namelist())
     assert {"spine_app/web/static/htmx.min.js", "spine_app/web/static/app.css",
+            "spine_app/web/static/app.js",
             "spine_app/web/templates/_run.html", "spine_app/web/templates/quit_running.html",
             "spine_app/web/templates/overview.html"} <= names
 

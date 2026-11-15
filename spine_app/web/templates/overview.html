@@ -6,7 +6,7 @@
   <div><div class="eyebrow">{{ day|german_date }}</div><h2>Übersicht</h2></div>
   <div class="tools">
     <form method="post" action="{{ url_for('routes.update') }}"><button class="btn primary" type="submit"{% if locked %} disabled{% endif %}>Jetzt aktualisieren</button></form>
-    {% if command %}<div class="cmd" title="Dasselbe im Terminal, im Ordner der spine.toml">im Terminal: <code>{{ command }}</code></div>{% endif %}
+    {% if command %}<div class="cmd" title="Dasselbe im Terminal, im Ordner der spine.toml">im Terminal: <code id="command">{{ command }}</code> <button class="btn plain small" type="button" data-copy="command">Kopieren</button></div>{% endif %}
     <div class="config" title="Die Übersicht liest diese Datei">{{ config_path }}</div>
   </div>
 </div>
@@ -61,7 +61,7 @@
     {% if run %}
     <div class="v">{{ run.command }}</div>
     <div class="s">{{ run.started_at|german_time }}</div>
-    <div class="s">{{ states[run.state] }}{% if run.n_warnings %} · {{ run.n_warnings }} {{ "Warnung" if run.n_warnings == 1 else "Warnungen" }}{% endif %}</div>
+    <div class="s">{{ "läuft" if last_run_runs else states[run.state] }}{% if run.n_warnings %} · {{ run.n_warnings }} {{ "Warnung" if run.n_warnings == 1 else "Warnungen" }}{% endif %}</div>
     {% if run.error %}<div class="s err">{{ run.error }}</div>{% endif %}
     {% if run.enriched is not none or run.left is not none %}
     {% set sep = joiner(", ") %}

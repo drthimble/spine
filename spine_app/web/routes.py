@@ -14,7 +14,7 @@ import flask
 from spine_app.actions import (ActionError, Busy, Job, NoSource, Runner, start_update,
                                update_command, update_progress)
 from spine_app.instance import HEALTH_NONCE, Instance, health_proof
-from spine_app.queries.overview import Overview, read_overview
+from spine_app.queries.overview import Overview, RunInfo, read_overview
 from spine_app.settings import read_app_settings
 from spine_app.web.security import matches
 
@@ -31,6 +31,19 @@ JOB_ERRORS = {
     "nosource": "Der Lauf ist nicht gestartet: Die spine.toml hat noch keine Quelle.",
     "log": "Der Lauf ist nicht gestartet: Die Logdatei unter logs/ lässt sich nicht anlegen.",
 }
+
+# Messages of the core a run panel explains in German, under the output: a part of an output
+# line (the core keeps these words in its message) and the hint. Each hint once, however many
+# lines carry its part.
+RUN_HINTS = (
+    ("(run spine wiki init)",
+     "Die Arbeitskopie der Wiki fehlt noch: in den Einstellungen bei der Wiki "
+     "„Arbeitskopie anlegen“."),
+    ("raise [enrich] max_output_tokens",
+     "Das Sprachmodell hat Antworten abgeschnitten. In der spine.toml unter [enrich] "
+     "max_output_tokens erhöhen oder den Denkmodus über extra_body abschalten (von Hand, siehe "
+     "Hilfe beim Sprachmodell)."),
+)
 
 # The pages a run panel returns to once its job ended (GET /run?back=<page>, the panel's
 # buttons): a fixed list, so the address never sends the browser elsewhere; anything else is the
@@ -66,18 +79,33 @@ def cli_command(argv: list[str], config_name: str) -> str:
     return command
 
 
+def run_hints(lines: list[str]) -> list[str]:
+    """The hints of RUN_HINTS whose part is in one of `lines`, in the table's order."""
+    return [hint for part, hint in RUN_HINTS if any(part in line for line in lines)]
+
+
 def run_context(job: Job | None, back: str = "overview") -> dict:
     """What _run.html shows of `job` (the runner's current one, or None), read once: whether it
-    runs, its last RUN_LINES lines, its Progress and whether it can be stopped after a step
-    ("Anhalten" makes sense only for the portions of `run --enrich`). `back` (a key of RUN_BACK)
-    is the page the panel is on and returns to."""
+    runs, its last RUN_LINES lines with the hints they give (run_hints), its Progress and whether
+    it can be stopped after a step ("Anhalten" makes sense only for the portions of
+    `run --enrich`). `back` (a key of RUN_BACK) is the page the panel is on and returns to."""
     if job is None:
         return dict(job=None, running=False, back=back)
     running = job.state == "running"
     argvs = [step.argv for step in list(job.steps)] + [job.step_argv or ()]
-    return dict(job=job, running=running, back=back, lines=job.tail(RUN_LINES),
+    lines = job.tail(RUN_LINES)
+    return dict(job=job, running=running, back=back, lines=lines, hints=run_hints(lines),
                 progress=update_progress(job),
                 stoppable=running and any("--enrich" in argv for argv in argvs))
+
+
+def runs_now(run: RunInfo | None, job: Job | None) -> bool:
+    """Whether `run` (the overview's last run) is the one `job` (the runner's current job) runs
+    now: the run is unfinished and the job's running step is the run's command. A step that
+    records no run (`spine check`) leaves an unfinished run of before as it is: it may run in a
+    terminal, or it was cancelled."""
+    return (run is not None and run.state == "unfinished" and job is not None
+            and job.state == "running" and (job.step_argv or ())[:1] == (run.command,))
 
 
 def blueprint(instance: Instance, *, secret: str, token: str, cookie: str,
@@ -121,12 +149,13 @@ def blueprint(instance: Instance, *, secret: str, token: str, cookie: str,
             args = {"error": error} if error in JOB_ERRORS else {}
             return flask.redirect(flask.url_for("settings.page", **args), code=303)
         settings_error, command = _settings_and_command(ov)
-        run_part = run_context(runner.current())
+        job = runner.current()
+        run_part = run_context(job)
         locked = settings_error is not None or run_part["running"]
         return flask.render_template(
             "overview.html", day=day, config_path=instance.config_path, ov=ov,
             settings_error=settings_error, command=command, locked=locked,
-            error=JOB_ERRORS.get(error), **run_part)
+            last_run_runs=runs_now(ov.last_run, job), error=JOB_ERRORS.get(error), **run_part)
 
     def _settings_and_command(ov: Overview) -> tuple[str | None, str | None]:
         """The message of an [app] table the app cannot use, and the CLI command of "Jetzt

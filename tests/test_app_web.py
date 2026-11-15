@@ -9,6 +9,7 @@ import hashlib                                                  # noqa: E402
 import hmac                                                     # noqa: E402
 import json                                                     # noqa: E402
 import os                                                       # noqa: E402
+import re                                                       # noqa: E402
 import sys                                                      # noqa: E402
 import time                                                     # noqa: E402
 from contextlib import closing                                  # noqa: E402
@@ -16,17 +17,19 @@ from datetime import date                                       # noqa: E402
 from pathlib import Path                                        # noqa: E402
 
 from spine.cli import main                                      # noqa: E402
+from spine.enrich.llm import LENGTH_ERROR                       # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
 from spine_app.actions import Runner                            # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
-from spine_app.web.routes import german_time                    # noqa: E402
+from spine_app.web.routes import RUN_LINES, german_time, run_context, run_hints  # noqa: E402
 from spine_app.web.security import cookie_name                  # noqa: E402
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 FAKE = Path(__file__).parent / "app_fake_spine.py"
 HTMX = Path(__file__).parent.parent / "spine_app" / "web" / "static" / "htmx.min.js"
+APP_CSS = Path(__file__).parent.parent / "spine_app" / "web" / "static" / "app.css"
 HTMX_SHA256 = "e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447"   # htmx 2.0.4
 TIMEOUT = 20.0
 PORT = 47117
@@ -723,6 +726,140 @@ def test_output_is_escaped(run_client, runner, inst):
         assert "<script>alert" not in page
 
 
+# --- the run panel's output: copying it, its height, the German hints ---------------------------
+
+COPY_RUN = '<button class="btn plain small" type="button" data-copy="run-out">Kopieren</button>'
+COPY_COMMAND = ('<button class="btn plain small" type="button" data-copy="command">Kopieren'
+                '</button>')
+# The core's messages the panel knows (verbatim, as the core says them) and its German hints.
+WIKI_LINE = "wiki repo /w/home-wiki does not exist (run spine wiki init)"
+TOKENS_LINE = "enrich A: " + LENGTH_ERROR.format(limit=" (8192)")
+WIKI_HINT = ("Die Arbeitskopie der Wiki fehlt noch: in den Einstellungen bei der Wiki "
+             "„Arbeitskopie anlegen“.")
+TOKENS_HINT = ("Das Sprachmodell hat Antworten abgeschnitten. In der spine.toml unter [enrich] "
+               "max_output_tokens erhöhen oder den Denkmodus über extra_body abschalten (von Hand, "
+               "siehe Hilfe beim Sprachmodell).")
+
+
+def test_run_hints_name_each_known_message_once():
+    assert run_hints(["$ spine run", WIKI_LINE, "noch einmal: " + WIKI_LINE]) == [WIKI_HINT]
+    assert run_hints([TOKENS_LINE, TOKENS_LINE]) == [TOKENS_HINT]
+    assert run_hints([TOKENS_LINE, WIKI_LINE]) == [WIKI_HINT, TOKENS_HINT]    # the table's order
+    assert run_hints(["spine wiki init", "max_output_tokens (8192)", ""]) == []
+    assert run_hints([]) == []
+
+
+def test_run_context_hints_at_the_lines_the_panel_shows(run_client, runner, inst):
+    _write_config(inst)
+    _scenario(inst, {"lines": [WIKI_LINE], "rc": 2},
+              {"lines": [WIKI_LINE], "repeat": RUN_LINES})
+    run_client.post(f"{BASE}/update", headers=OWN)
+    assert runner.current().wait(TIMEOUT)
+    assert run_context(runner.current())["hints"] == [WIKI_HINT]
+    # A line that left the last RUN_LINES the panel shows no longer gives its hint.
+    run_client.post(f"{BASE}/update", headers=OWN)
+    job = runner.current()
+    assert job.wait(TIMEOUT) and WIKI_LINE in job.tail(10**6)
+    assert run_context(job)["hints"] == []
+
+
+@pytest.mark.parametrize("line, hint, other", [(WIKI_LINE, WIKI_HINT, TOKENS_HINT),
+                                               (TOKENS_LINE, TOKENS_HINT, WIKI_HINT)])
+def test_the_run_panel_shows_a_hint_once_under_the_output(run_client, runner, inst, line, hint,
+                                                          other):
+    _write_config(inst)
+    _scenario(inst, {"lines": [line, "dazwischen", line], "rc": 1})
+    run_client.post(f"{BASE}/update", headers=OWN)
+    assert runner.current().wait(TIMEOUT)
+    page = run_client.get(f"{BASE}/").get_data(as_text=True)
+    assert page.count(hint) == 1 and other not in page
+    assert f'<div class="note run-hint">{hint}</div>' in page
+    assert page.index('<pre id="run-out">') < page.index(hint)
+
+
+def test_the_run_panel_shows_no_hint_for_other_output(run_client, runner, inst):
+    _write_config(inst)
+    _scenario(inst, {"lines": ["hallo"], "rc": 1})
+    run_client.post(f"{BASE}/update", headers=OWN)
+    assert runner.current().wait(TIMEOUT)
+    page = run_client.get(f"{BASE}/").get_data(as_text=True)
+    assert "hallo" in page and "run-hint" not in page
+
+
+def test_the_output_and_the_command_have_copy_buttons(run_client, runner, inst):
+    _write_config(inst)
+    _scenario(inst, {"lines": ["hallo"], "wait_for": "go"})
+    job = _start(run_client, runner)
+    page = run_client.get(f"{BASE}/").get_data(as_text=True)
+    # The button copies the element its data-copy names: the output as shown, the command.
+    assert '<code id="command">spine run</code> ' + COPY_COMMAND in page
+    for page in (page, run_client.get(f"{BASE}/run").get_data(as_text=True)):
+        assert page.count(COPY_RUN) == 1
+        assert page.index(COPY_RUN) < page.index('<pre id="run-out">') < page.index("hallo")
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+    assert COPY_RUN in run_client.get(f"{BASE}/").get_data(as_text=True)    # and once it ended
+
+
+def test_the_output_has_a_fixed_height_only_while_running(run_client, runner, inst):
+    # While the output grows, Anhalten and Abbrechen stay where they are.
+    _write_config(inst)
+    _scenario(inst, {"wait_for": "go"})
+    job = _start(run_client, runner)
+    for path in ("/", "/run"):
+        assert '<div class="out running">' in run_client.get(f"{BASE}{path}").get_data(
+            as_text=True)
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+    page = run_client.get(f"{BASE}/").get_data(as_text=True)
+    assert '<div class="out">' in page and "out running" not in page
+    assert ".card .out.running{height:320px}" in APP_CSS.read_text(encoding="utf-8")
+
+
+def test_the_last_run_says_it_runs_while_the_app_runs_a_job(run_client, runner, inst):
+    _write_config(inst)
+    EventLog(inst.home / "spine.db").close()
+    _scenario(inst, {"run": {"command": "run", "details": {}}, "wait_for": "go"},
+              {"wait_for": "go2"})
+    job = _start(run_client, runner)                    # its run is in the run log, unfinished
+    page = run_client.get(f"{BASE}/").get_data(as_text=True)
+    assert '<div class="v">run</div>' in page
+    assert '<div class="s">läuft</div>' in page and "läuft oder abgebrochen" not in page
+    run_client.post(f"{BASE}/run/cancel", headers=OWN)
+    assert job.wait(TIMEOUT) and job.state == "cancelled"
+    # Unfinished, and the app runs nothing: it may still run in a terminal, or was cancelled.
+    page = run_client.get(f"{BASE}/").get_data(as_text=True)
+    assert '<div class="s">läuft oder abgebrochen</div>' in page
+    # Nor does a job whose step records no run (a check) make that run its own.
+    assert run_client.post(f"{BASE}/settings/check/sources", headers=OWN).status_code == 303
+    job = runner.current()
+    _wait_until(lambda: "waiting" in job.tail(100))
+    page = run_client.get(f"{BASE}/").get_data(as_text=True)
+    assert 'hx-trigger="every 1s"' in page                 # the check runs
+    assert '<div class="s">läuft oder abgebrochen</div>' in page
+    (inst.home / "go2").touch()
+    assert job.wait(TIMEOUT)
+
+
+def test_the_app_script_is_served_and_every_page_loads_it(client, secret):
+    response = client.get(f"{BASE}/static/app.js")       # a static file: no cookie needed
+    assert response.status_code == 200
+    script = response.get_data(as_text=True)
+    response.close()
+    # The browser runs it, pytest cannot: at least the parts it is made of are there.
+    for part in ('document.addEventListener("click"', "navigator.clipboard.writeText",
+                 'document.execCommand("copy")', "Kopiert",
+                 'document.addEventListener("htmx:beforeRequest"', "event.preventDefault()"):
+        assert part in script
+    logged_in(client, secret)
+    for path in ("/", "/settings"):
+        page = client.get(f"{BASE}{path}").get_data(as_text=True)
+        assert '<script src="/static/app.js" defer></script>' in page
+        # No inline script and no inline handler: the pages stay fit for a strict CSP.
+        assert all(" src=" in tag for tag in re.findall(r"<script[^>]*>", page))
+        assert not re.search(r"\son[a-z]+=", page)
+
+
 def test_htmx_is_vendored(client, secret):
     assert hashlib.sha256(HTMX.read_bytes()).hexdigest() == HTMX_SHA256
     response = client.get(f"{BASE}/static/htmx.min.js")      # a static file: no cookie needed
@@ -744,7 +881,7 @@ def test_overview_names_the_command_of_the_button(client, inst, secret, config, 
     _write_config(inst, **config)
     page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
     assert '<button class="btn primary" type="submit">Jetzt aktualisieren</button>' in page
-    assert f"<code>{command}</code>" in page
+    assert f'<code id="command">{command}</code>' in page
     assert "cd " not in page                            # the hint of stage A is gone
 
 
@@ -758,7 +895,7 @@ def test_overview_names_a_config_of_another_name_in_the_command(tmp_path, shutdo
     secret = load_or_create_secret(inst)
     app = create_app(inst, secret=secret, port=PORT, shutdown=shutdown)
     page = logged_in(app.test_client(), secret).get(f"{BASE}/").get_data(as_text=True)
-    assert "<code>spine ingest --config other.toml</code>" in page
+    assert '<code id="command">spine ingest --config other.toml</code>' in page
 
 
 def test_the_button_is_locked_with_an_unusable_app_table(client, inst, secret):
