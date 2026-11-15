@@ -8,7 +8,9 @@ brings its two packages, Flask and waitress, as the optional extra `app`.
 
 ## Installing
 
-From the repository:
+Colleagues install the app from a zip, `spine-app-<version>.zip`, with a script for macOS and
+one for Windows: see [Installing from the zip](#installing-from-the-zip). For development, use
+the repository:
 
 ```bash
 pip install '.[app]'                        # the core and the app; the command spine-app
@@ -18,6 +20,88 @@ uv run --extra app spine-app                # or, without installing, from the r
 `python -m spine_app` is the same as `spine-app` (as `python -m spine` is `spine`); the
 examples below use `spine-app`. Without the extra, the app stops with `spine-app needs the app
 extra: pip install 'spine[app]'` (rc 2).
+
+## Installing from the zip
+
+The zip holds one folder, `spine-app-<version>/`: the wheel `spine-<version>-py3-none-any.whl`,
+`install.sh` (macOS), `install.ps1` with `install.cmd` (Windows) and a short guide,
+`README.txt`. Extract the zip first: the scripts install the wheel next to them, and they stop
+when they find no wheel or more than one.
+
+Install git first, once (the wikis of the core are git repositories). The scripts check for it
+but do not install it themselves, which needs administrator rights or a dialog:
+
+```bash
+xcode-select --install                      # macOS
+winget install Git.Git                      # Windows
+```
+
+Then run the script of your system in the extracted folder:
+
+- **macOS:** in the Terminal, `sh install.sh`. A double-click on a script from the internet
+  fails on Gatekeeper.
+- **Windows:** a double-click on `install.cmd`. It starts `install.ps1` with PowerShell and
+  `-ExecutionPolicy Bypass` for that run only, and keeps its window open until you press a key.
+  If a company policy refuses scripts even so, ask your IT.
+
+The script
+
+1. checks for git; without it, it stops and names the line above that installs it;
+2. looks for uv (on `PATH`, or where uv's official installer puts it) and, if there is none,
+   fetches it with that installer from astral.sh;
+3. quits a running Spine with `spine-app --quit` (see
+   [Quitting, and starting again](#quitting-and-starting-again)); if it does not stop, the script
+   stops and changes nothing. Then it installs the wheel into an environment of its own:
+   `uv tool install --force "<wheel>[app]"`; uv finds or fetches a matching Python itself;
+4. makes the shortcut **Spine**: on macOS a small `~/Applications/Spine.app` (made on your
+   machine, so it carries no quarantine flag), on Windows the Start menu entry `Spine.lnk` on
+   `spine-app.exe`. On Linux, `install.sh` installs without a shortcut;
+5. starts the app once.
+
+Start Spine from then on with the shortcut: from `~/Applications`, Launchpad or Spotlight on
+macOS, from the Start menu on Windows. The shortcut runs `spine-app` without `--config`, so it
+opens the instance in your user folder (see [Starting](#starting)). The commands `spine` and
+`spine-app` land in uv's folder for tools (`uv tool dir --bin`, usually `~/.local/bin`); when
+that folder is not on your `PATH`, the script says so and names the `uv tool update-shell` that
+puts it there for new terminals.
+
+On Windows `spine-app` is a GUI program: it opens no console window, and started in a terminal
+it prints nothing there, and the terminal does not wait for it. Most of what a start reports
+(its port, a start that fails) is in its log instead (see [The log](#the-log)).
+
+**Update:** extract the new zip and run its script the same way. It quits the running app,
+installs the new wheel over the old one (`--force` also takes a rebuilt wheel of the same
+version), makes the shortcut anew and starts the app. The instance folder stays untouched.
+
+**Uninstall:** `sh install.sh --uninstall` on macOS, `install.cmd -Uninstall` in a Command
+Prompt on Windows, in the extracted folder. It quits Spine and removes its environment and the
+shortcut. uv stays, and so does the instance folder with your data
+(`~/Library/Application Support/spine/`, `%LOCALAPPDATA%\spine\`): delete it yourself when you
+no longer need it.
+
+**Network:** the scripts need astral.sh (for uv, when it is missing), GitHub (where uv fetches
+Python, when the machine has none it can use) and PyPI (the packages, Flask and waitress). uv
+uses the proxy named in `HTTPS_PROXY`. Where a company proxy blocks those hosts, the way out is a
+zip that also carries uv and the wheels of the packages, installed with `uv tool install
+--offline --find-links <folder>`; this zip does not do that yet.
+
+## Building the zip
+
+```bash
+python3 tools/build_app_zip.py              # dist/spine-app-<version>.zip
+python3 tools/build_app_zip.py --out-dir DIR
+```
+
+The script needs uv on `PATH`. It builds the wheel with `uv build` into a temporary folder (the
+sdist first, then the wheel from the sdist, so only what the sdist holds gets into the wheel,
+never a stale `build/lib`), puts the wheel, the scripts of `tools/installer/` and `README.txt`
+(with the version filled in) into the zip, and prints the zip's path. It sets the line endings
+itself, LF for `install.sh` and `README.txt`, CRLF for `install.ps1` and `install.cmd`, however
+git checked them out. An existing zip of the same name is replaced. Without uv, or when the
+build fails (uv's output above says why), it stops with rc 2. git ignores `dist/`.
+
+The version is `version` in `pyproject.toml`. Raise it before every zip you hand out, so that a
+zip, its folder and the installed Spine name one build.
 
 ## Starting
 

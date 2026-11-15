@@ -31,5 +31,10 @@ spine.toml
 uv.lock
 *.egg-info/
 
+# What uv build and tools/build_app_zip.py leave in the repository: dist/ the zip, build/ what a
+# build straight from the tree (pip, uv build --wheel) leaves behind.
+dist/
+build/
+
 # Brainstorming companion: local mockup server state (finished mockups live in docs/)
 .superpowers/

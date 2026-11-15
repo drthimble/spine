@@ -1,0 +1,124 @@
+"""Builds dist/spine-app-<version>.zip, the zip that colleagues install Spine from: one folder
+spine-app-<version>/ with the wheel, install.sh (macOS), install.ps1 plus install.cmd (Windows)
+and README.txt. The version is the one in pyproject.toml.
+
+    python3 tools/build_app_zip.py [--out-dir DIR]
+
+Standard library only; the wheel is built with uv (uv build), which must be on PATH.
+"""
+import argparse
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+INSTALLER = ROOT / "tools" / "installer"
+
+_WHEEL_NAME = re.compile(r"^spine-([^-]+)-py3-none-any\.whl$")
+
+# (name in the zip, line ending, mode). The line endings are set here, whatever git checked out:
+# cmd.exe misreads a batch file with bare LF (a label or a line may be cut), and sh fails on a
+# script with CRLF (the \r ends up in every command).
+_SCRIPTS = [
+    ("install.sh", b"\n", 0o755),
+    ("install.ps1", b"\r\n", 0o644),
+    ("install.cmd", b"\r\n", 0o644),
+    ("README.txt", b"\n", 0o644),
+]
+
+
+def build_wheel(out_dir: Path) -> Path:
+    """Builds the project with `uv build --out-dir <out_dir>` in the repository and returns the
+    wheel. uv builds the sdist first and the wheel from the unpacked sdist, so nothing outside the
+    sdist (a stale build/lib of an earlier build) gets into the wheel. Raises FileNotFoundError
+    when there is no uv, subprocess.CalledProcessError when the build fails (uv's own output
+    goes to the terminal), and RuntimeError when out_dir then holds not exactly one wheel."""
+    subprocess.run(["uv", "build", "--out-dir", str(out_dir)], cwd=ROOT, check=True)
+    wheels = sorted(out_dir.glob("*.whl"))
+    if len(wheels) != 1:
+        raise RuntimeError(f"found {len(wheels)} wheels in {out_dir}, expected exactly one")
+    return wheels[0]
+
+
+def _zip_info(name: str, mode: int) -> zipfile.ZipInfo:
+    info = zipfile.ZipInfo(name, date_time=time.localtime()[:6])
+    # Unix, so that unzip and the Finder apply the mode, also to a zip built on Windows.
+    info.create_system = 3
+    info.external_attr = mode << 16
+    # writestr() takes the compression from the ZipInfo, not from the ZipFile.
+    info.compress_type = zipfile.ZIP_DEFLATED
+    return info
+
+
+def _with_line_ending(data: bytes, ending: bytes) -> bytes:
+    return data.replace(b"\r\n", b"\n").replace(b"\n", ending)
+
+
+def assemble(wheel: Path, dest_dir: Path) -> Path:
+    """Writes dest_dir/spine-app-<version>.zip, with <version> from the wheel's name, and returns
+    its path. The zip holds the folder spine-app-<version>/ with the wheel, the three install
+    scripts and README.txt (its `{version}` replaced by the version), all from INSTALLER. An
+    existing zip of that name is replaced; an interrupted run leaves it as it was. Raises
+    ValueError, before anything is written, when the name is not that of a pure-Python spine
+    wheel (spine-<version>-py3-none-any.whl)."""
+    match = _WHEEL_NAME.match(wheel.name)
+    if match is None:
+        raise ValueError(f"not a spine wheel: {wheel.name} "
+                         "(expected spine-<version>-py3-none-any.whl)")
+    version = match.group(1)
+    folder = f"spine-app-{version}/"
+    target = dest_dir / f"spine-app-{version}.zip"
+    partial = dest_dir / f".{target.name}.partial"
+    try:
+        with zipfile.ZipFile(partial, "w") as z:
+            directory = _zip_info(folder, 0o40755)
+            directory.external_attr |= 0x10  # the MS-DOS directory flag
+            directory.compress_type = zipfile.ZIP_STORED
+            z.writestr(directory, b"")
+            z.writestr(_zip_info(folder + wheel.name, 0o100644), wheel.read_bytes())
+            for name, ending, mode in _SCRIPTS:
+                data = (INSTALLER / name).read_bytes()
+                if name == "README.txt":
+                    data = data.replace(b"{version}", version.encode("ascii"))
+                z.writestr(_zip_info(folder + name, 0o100000 | mode),
+                           _with_line_ending(data, ending))
+        os.replace(partial, target)
+    finally:
+        partial.unlink(missing_ok=True)
+    return target
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Builds the wheel in a temporary folder and assembles the zip in --out-dir (default dist/
+    of the repository, created when missing); prints the zip's path. Without uv, or when the
+    build fails, it says so on stderr and returns 2; the out folder is then not touched."""
+    parser = argparse.ArgumentParser(prog="build_app_zip.py", description=__doc__.splitlines()[0])
+    parser.add_argument("--out-dir", type=Path, default=ROOT / "dist",
+                        help="where the zip goes (default: dist/ of the repository)")
+    args = parser.parse_args(argv)
+    with tempfile.TemporaryDirectory(prefix="spine-build-") as tmp:
+        try:
+            wheel = build_wheel(Path(tmp))
+        except FileNotFoundError:
+            print("build_app_zip.py: uv is missing; install it (https://docs.astral.sh/uv/) "
+                  "and run this again", file=sys.stderr)
+            return 2
+        except subprocess.CalledProcessError as exc:
+            print(f"build_app_zip.py: uv build failed (rc {exc.returncode}); its output is above",
+                  file=sys.stderr)
+            return 2
+        except RuntimeError as exc:
+            print(f"build_app_zip.py: {exc}", file=sys.stderr)
+            return 2
+        args.out_dir.mkdir(parents=True, exist_ok=True)
+        print(assemble(wheel, args.out_dir))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
