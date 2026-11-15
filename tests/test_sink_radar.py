@@ -11,7 +11,7 @@ from spine.log import EventLog
 from spine.sink import SINK_BUILDERS, ResolvedSink, radar
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
-from tests.helpers import FakeResponse, capture_posts, make_event
+from tests.helpers import FakeResponse, auth_follows_redirect, capture_posts, make_event
 
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
 FIX_CLAUDE_CHAT = Path(__file__).parent / "fixtures" / "claude_chat"
@@ -74,6 +74,20 @@ def test_upsert_posts_turns_to_intake_with_bearer(posted):
     assert posted == [{"url": "http://mini:8765/intake", "method": "POST",
                        "auth": "Bearer secret", "ctype": "application/json",
                        "body": {"turns": turns}, "timeout": 7.0}]
+
+
+def test_upsert_key_does_not_follow_a_redirect(monkeypatch):
+    seen = []
+
+    def fake_urlopen(req, timeout):
+        seen.append(req)
+        return FakeResponse()
+
+    monkeypatch.setattr(radar.urllib.request, "urlopen", fake_urlopen)
+    turns = [{"id": "a" * 64, "role": "user", "content": "hi", "ts": ING}]
+    radar.RadarSink("http://mini:8765", "radar", api_key="secret").upsert(turns)
+    assert seen[0].get_header("Authorization") == "Bearer secret"
+    assert not auth_follows_redirect(seen[0])
 
 
 def test_upsert_skips_a_branch_without_user_turns(posted):

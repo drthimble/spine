@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from spine.normalizer import NORMALIZERS
+from spine.probe import url_problem
 from spine.wiki.forge import DEFAULT_BRANCH, FORGES, MODES, parse_web_url
 
 
@@ -189,6 +190,16 @@ def _anchor(value: str, config_dir: Path) -> str:
     return str(q if q.is_absolute() else config_dir / q)
 
 
+def _check_base_url(url: str, what: str) -> None:
+    """Raise ConfigError when the base_url `url` is no address http(s)://host[:port][/path]
+    without a user or password (spine.probe.url_problem: a host getaddrinfo can encode, a port
+    from 0 to 65535). `what` starts the message, which names the rule and never the URL: it may
+    hold credentials."""
+    problem = url_problem(url)
+    if problem is not None:
+        raise ConfigError(f"{what} base_url {problem} (an address http(s)://host[:port][/path])")
+
+
 def _parse_api_key_source(table: dict, config_dir: Path, what: str) -> dict:
     """Where the key of a [[sink]] or of [enrich] (`table`) is: api_key_env and api_key_file as
     given, each a non-empty string, not both; a relative api_key_file anchored to `config_dir`.
@@ -317,7 +328,9 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     """Validate one [[sink]] table into a SinkConfig. `i` is its 1-based position (for errors
     before a name is known). In this order: a non-empty string `name`; no key outside
     _SINK_KEYS; a `provider` of SINK_PROVIDER_KEYS; no key that provider does not take (beside
-    the common ones); `repo` on a wiki; `base_url` and `bank`, where given, non-empty strings;
+    the common ones); `repo` on a wiki; `base_url` and `bank`, where given, non-empty strings,
+    the base_url an address http(s)://host[:port][/path] without a user or password
+    (_check_base_url);
     `api_key_env` and `api_key_file` likewise, not both (_parse_api_key_source; spine.wiring
     reads the key). base_url and bank may stay open here: a flag can give them, and the CLI
     names what is still missing when it runs. A relative path of WIKI_PATH_KEYS (`repo`, the
@@ -345,6 +358,8 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
         v = s.get(key)
         if key in s and (not isinstance(v, str) or not v.strip()):
             raise ConfigError(f"[[sink]] {name!r}: {key} must be a non-empty string")
+    if "base_url" in s:
+        _check_base_url(s["base_url"], f"[[sink]] {name!r}:")
     api_key_source = _parse_api_key_source(s, config_dir, f"[[sink]] {name!r}:")
     async_sources = s.get("async_sources", [])
     if not isinstance(async_sources, list) or not all(isinstance(x, str) for x in async_sources):
@@ -401,7 +416,8 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
 
 
 def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
-    """Validate the [enrich] table into an EnrichConfig. Required: base_url, model and areas;
+    """Validate the [enrich] table into an EnrichConfig. Required: base_url (an address
+    http(s)://host[:port][/path] without a user or password, _check_base_url), model and areas;
     a relative `areas`, `prompt`, `merge_prompt` or `api_key_file` is anchored to `config_dir`
     (~ expanded, absolute kept). `api_key_env` or `api_key_file` (not both;
     _parse_api_key_source) names where the key is. The provider name is not checked here but
@@ -415,6 +431,7 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
         v = e.get(key)
         if (key in required or key in e) and (not isinstance(v, str) or not v.strip()):
             raise ConfigError(f"[enrich] {key} must be a non-empty string")
+    _check_base_url(e["base_url"], "[enrich]")
     api_key_source = _parse_api_key_source(e, config_dir, "[enrich]")
     for key in ("max_input_tokens", "max_output_tokens"):
         v = e.get(key)
@@ -529,7 +546,8 @@ def load_config(path) -> Config:
     an unknown key in any table, an incomplete [[knowledge]] entry, an unknown format, a
     [[sink]] without a provider or with an unknown one, a [[sink]] key its provider does not
     take, a wiki without repo, a base_url, bank, api_key_env or api_key_file that is no
-    non-empty string, api_key_env and api_key_file together, a mistyped [[sink]] key, a content
+    non-empty string, a base_url that is no http(s) address with a valid host and port or that
+    holds a user or password, api_key_env and api_key_file together, a mistyped [[sink]] key, a content
     other than "chat" or "summary", async_sources on a summary sink (content = "summary"), a
     summary sink without a wiki sink, a sink with content = "summary" or approval = "manual"
     sharing its provider + bank, two wiki sinks on one repo or one forge branch, several wiki

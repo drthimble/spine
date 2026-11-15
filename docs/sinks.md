@@ -51,7 +51,10 @@ flag without `--sink` among several sinks, or `--provider` next to a `[[sink]]` 
 there (`run: unknown --sink 'nope'; defined: main`, rc 2).
 Every `[[sink]]` names its `provider`. When `spine.toml` is loaded, it checks which keys that
 provider takes (`[[sink]] 'main': not taken by provider 'hindsight': repo; valid: …`, rc 2) and
-that `base_url` and `bank` are non-empty strings. A Hindsight or radar sink's key never stands in
+that `base_url` and `bank` are non-empty strings, the `base_url` an address
+`http(s)://host[:port][/path]` without a user or password (`[[sink]] 'main': base_url must not
+hold a user or password (an address http(s)://host[:port][/path])`; the message never repeats
+the URL; `[enrich] base_url` and `--base-url` likewise). A Hindsight or radar sink's key never stands in
 `spine.toml`, so the file can be passed on (say, to a colleague who helps) without it:
 `api_key_file` names the file that holds it (relative to the config file's directory, e.g.
 `secrets/main.key`), `api_key_env` instead the environment variable; each a non-empty string,

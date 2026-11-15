@@ -10,6 +10,7 @@ import pytest
 
 from spine import probe
 from spine.probe import INVALID_URL, Notice, ProbeError, probe_get
+from tests.helpers import FakeResponse, auth_follows_redirect
 
 KEY = "pk-very-secret-key"
 
@@ -56,7 +57,11 @@ def test_a_failure_while_reading_an_error_body_is_a_probe_error(monkeypatch, err
     "http://user:s3cret@h/v1/models",
     "http://s3cret@h/v1/models",
     "http://h:s3cret/v1/models",           # a port that is no number
-], ids=["no-scheme", "host-as-scheme", "ftp", "no-host", "user-password", "user", "bad-port"])
+    "http://h:70000/v1/models",            # a port out of range
+    "http://a..b/",                        # an empty label (IDNA)
+    f"http://{'a' * 70}.lan/",             # a label too long (IDNA)
+], ids=["no-scheme", "host-as-scheme", "ftp", "no-host", "user-password", "user", "bad-port",
+        "port-range", "empty-label", "long-label"])
 def test_an_invalid_url_is_a_probe_error_that_does_not_repeat_it(monkeypatch, url):
     def fake_urlopen(req, timeout):
         raise AssertionError("no request for an invalid URL")
@@ -76,6 +81,29 @@ def test_an_invalid_url_http_client_refuses_is_a_probe_error_that_does_not_repea
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     with pytest.raises(ProbeError, match=f"^{re.escape(INVALID_URL)}$"):
         probe_get("http://h/banks/a b/documents", KEY)
+
+
+def test_a_unicode_error_while_sending_is_an_invalid_url(monkeypatch):
+    # getaddrinfo encodes the host with IDNA: its UnicodeError is a ValueError, not an OSError.
+    def fake_urlopen(req, timeout):
+        raise UnicodeEncodeError("idna", "h", 0, 1, "label empty or too long")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(ProbeError, match=f"^{re.escape(INVALID_URL)}$"):
+        probe_get("http://h/v1/models", KEY)
+
+
+def test_the_key_does_not_follow_a_redirect(monkeypatch):
+    seen = []
+
+    def fake_urlopen(req, timeout):
+        seen.append(req)
+        return FakeResponse(200, b"{}")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    assert probe_get("http://h/v1/models", KEY) == (200, b"{}")
+    assert seen[0].get_header("Authorization") == f"Bearer {KEY}"
+    assert not auth_follows_redirect(seen[0])
 
 
 def test_a_notice_is_a_str():

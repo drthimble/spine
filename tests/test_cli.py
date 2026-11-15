@@ -353,6 +353,19 @@ bank = "knowledge"
     assert captured["base_url"] == "http://flag-host:1"   # flag wins over config
 
 
+def test_cli_a_base_url_flag_with_credentials_is_refused(tmp_path, monkeypatch, capsys):
+    # As a base_url in spine.toml: the message names the rule, never the URL.
+    from spine import wiring
+    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: pytest.fail("built"))
+    cfg = toml(tmp_path, f'db = "{tmp_path / "s.db"}"\n' + ONE_SINK)
+    rc = main(["sync", "--config", str(cfg), "--base-url", "http://u:s3cret@flag-host:1"])
+    out = capsys.readouterr()
+    assert rc == 2
+    assert ("sink 'main': --base-url must not hold a user or password (an address "
+            "http(s)://host[:port][/path])") in out.out
+    assert "s3cret" not in out.out + out.err
+
+
 # --- a sink's api_key comes from its file (or environment variable), never from spine.toml ---
 
 def _api_key_file_config(tmp_path):

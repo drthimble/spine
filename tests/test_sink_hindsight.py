@@ -21,8 +21,8 @@ from spine.sink.base import SinkDocument
 from spine.sink.hindsight import HindsightSink, HindsightSummarySink
 from spine.sink.render import author_context, render_branch, summary_context
 from spine.wiki.chatfile import chat_file_body, chat_paths, home_chat_file
-from tests.helpers import (FakeResponse, answer_probes, capture_posts, make_event,
-                           silent_endpoint)
+from tests.helpers import (FakeResponse, answer_probes, auth_follows_redirect, capture_posts,
+                           make_event, silent_endpoint)
 
 ING = "2026-06-06T00:00:00+00:00"
 
@@ -473,6 +473,19 @@ def test_delivered_sends_the_api_key(monkeypatch):
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
     assert _summary_sink(api_key="k", timeout=9.0).delivered() == {}
     assert headers == [("Bearer k", 9.0)]
+
+
+def test_the_api_key_does_not_follow_a_redirect(monkeypatch):
+    seen = []
+
+    def fake_urlopen(req, timeout):
+        seen.append(req)
+        return FakeResponse(body=b'{"items": [], "total": 0}')
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    assert _summary_sink(api_key="k").delivered() == {}
+    assert seen[0].get_header("Authorization") == "Bearer k"
+    assert not auth_follows_redirect(seen[0])
 
 
 def test_delivered_stops_on_an_empty_page_when_total_is_stale(monkeypatch):

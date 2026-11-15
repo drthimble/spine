@@ -169,10 +169,11 @@ class HindsightSink:
 
     def _request(self, url: str, method: str = "GET",
                  body: bytes | None = None) -> urllib.request.Request:
-        """A request to the bank, with the api key (if any) as its bearer token."""
+        """A request to the bank, with the api key (if any) as its bearer token (which does not
+        follow a redirect)."""
         req = urllib.request.Request(url, data=body, method=method)
         if self._api_key:
-            req.add_header("Authorization", f"Bearer {self._api_key}")
+            req.add_unredirected_header("Authorization", f"Bearer {self._api_key}")
         return req
 
     def _document_url(self, document_id: str) -> str:

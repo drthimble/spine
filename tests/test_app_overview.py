@@ -193,19 +193,11 @@ def test_sources_and_sinks_are_listed(tmp_path):
     )
 
 
-def test_a_sink_url_is_shown_without_user_and_password(tmp_path):
-    # The core takes any non-empty base_url, credentials included (a wiki's web_url it refuses
-    # with credentials). A URL urlsplit cannot take apart, or one with an "@" but without an
-    # authority (no "//"), is shown as "?", never as it is.
+def test_a_sink_url_with_credentials_is_the_cores_message_without_them(tmp_path):
+    # The core refuses a base_url with credentials and its message does not repeat the URL.
     cfg = _config(tmp_path, '[[sink]]\nname = "h"\nprovider = "hindsight"\n'
-                            'base_url = "http://user:pass@host:1"\nbank = "b"\n'
-                            '[[sink]]\nname = "r"\nprovider = "radar"\n'
-                            'base_url = "https://a@b:c@r.example/v1"\n'
-                            '[[sink]]\nname = "odd"\nprovider = "radar"\n'
-                            'base_url = "http://u:p@[::1"\n'
-                            '[[sink]]\nname = "bare"\nprovider = "radar"\n'
-                            'base_url = "user:pass@host:1"\n')
+                            'base_url = "http://user:pass@host:1"\nbank = "b"\n')
     ov = read_overview(cfg, today=TODAY)
-    assert ov.config_error is None
-    assert [sink.target for sink in ov.sinks] == ["http://host:1 · b", "https://r.example/v1 · ?",
-                                                  "? · ?", "? · ?"]
+    assert ov.config_error == ("[[sink]] 'h': base_url must not hold a user or password (an "
+                               "address http(s)://host[:port][/path])")
+    assert ov.sinks == ()

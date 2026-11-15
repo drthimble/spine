@@ -15,7 +15,8 @@ from spine.enrich.llm import (LLM_PROVIDERS, Completion, FakeChatClient, LLMCall
                               OpenAIChatClient, ask_json, strict_object)
 from spine import probe
 from spine.probe import INVALID_URL, Notice, ProbeError
-from tests.helpers import LENGTH_ERROR, REPAIR, answer_probes, silent_endpoint
+from tests.helpers import (LENGTH_ERROR, REPAIR, answer_probes, auth_follows_redirect,
+                           silent_endpoint)
 
 USER = [{"role": "user", "content": "x"}]
 
@@ -154,6 +155,19 @@ def test_http_posts_to_chat_completions_with_optional_bearer(monkeypatch):
     assert seen[1][0].full_url == "http://llm/v1/chat/completions"
     assert not seen[1][0].has_header("Authorization")
     assert seen[1][1] == 900.0
+
+
+def test_http_key_does_not_follow_a_redirect(monkeypatch):
+    seen = []
+
+    def fake_urlopen(req, timeout):
+        seen.append(req)
+        return _Resp(_ok("hi"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    OpenAIChatClient("http://llm/v1", "m", api_key="k").complete(USER, None)
+    assert seen[0].get_header("Authorization") == "Bearer k"
+    assert not auth_follows_redirect(seen[0])
 
 
 def test_http_error_carries_status_and_body(monkeypatch):

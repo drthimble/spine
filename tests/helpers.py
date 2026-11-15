@@ -72,6 +72,14 @@ class FakeResponse:
         return self.body
 
 
+def auth_follows_redirect(req: urllib.request.Request) -> bool:
+    """Whether urllib's redirect handler would copy the Authorization header of `req` (a GET or
+    a POST) into the request it sends after a redirect to another host."""
+    new = urllib.request.HTTPRedirectHandler().redirect_request(
+        req, io.BytesIO(), 302, "Found", {}, "http://elsewhere.invalid/")
+    return new.has_header("Authorization")
+
+
 def capture_posts(monkeypatch, module) -> list[dict]:
     """Patch `module.urllib.request.urlopen`; every request is recorded as {"url", "method",
     "auth", "ctype", "body" (the parsed JSON), "timeout"} and answered with FakeResponse()."""

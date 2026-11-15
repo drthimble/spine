@@ -18,6 +18,34 @@ PROBE_TIMEOUT = 10.0
 INVALID_URL = "invalid URL: base_url needs http:// or https://, a host, and no user or password"
 
 
+def url_problem(url: str) -> str | None:
+    """What keeps `url` from being an address urllib can send to, http(s)://host[:port][/path]
+    without a user or password; None when nothing does. The reason never repeats the URL (a
+    user and password in it would end up in a message): "is no URL" (urlsplit refuses it),
+    "needs http:// or https://", "must not hold a user or password", "has a port that is no
+    number from 0 to 65535", "needs a host", or "has a host that is no valid name" (an empty
+    or too long label: getaddrinfo's IDNA encoding would raise a UnicodeError)."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return "is no URL"
+    if parts.scheme not in ("http", "https"):
+        return "needs http:// or https://"
+    if "@" in parts.netloc:
+        return "must not hold a user or password"
+    try:
+        parts.port
+    except ValueError:
+        return "has a port that is no number from 0 to 65535"
+    if not parts.hostname:
+        return "needs a host"
+    try:
+        parts.hostname.encode("idna")
+    except UnicodeError:
+        return "has a host that is no valid name"
+    return None
+
+
 class ProbeError(Exception):
     """The service cannot be used: unreachable, no answer within PROBE_TIMEOUT, the key refused,
     an invalid URL, or an unexpected answer. The message is the reason; it never holds the key, a
@@ -31,20 +59,20 @@ class Notice(str):
 
 def probe_get(url: str, api_key: str | None = None) -> tuple[int, bytes]:
     """GET `url` once, with `api_key` (if any) as its bearer token, within PROBE_TIMEOUT; (status,
-    body) for any HTTP answer, an error status included (its open body is read and closed).
-    Raises ProbeError with the reason when there is none: INVALID_URL for a URL that is not
-    http(s)://host... or holds a user, else the error's text (the type's name without one; for a
-    broken answer "<type>: <text>"), e.g. "timed out", also while reading an error's body."""
+    body) for any HTTP answer, an error status included (its open body is read and closed). The
+    token does not follow a redirect. Raises ProbeError with the reason when there is none:
+    INVALID_URL for a URL url_problem refuses, or one urllib cannot send, else the error's text
+    (the type's name without one; for a broken answer "<type>: <text>"), e.g. "timed out", also
+    while reading an error's body."""
     try:
-        parts = urllib.parse.urlsplit(url)
-        parts.port                         # raises ValueError for a port that is no number
-        if parts.scheme not in ("http", "https") or not parts.hostname or "@" in parts.netloc:
+        if url_problem(url) is not None:
             raise ValueError
         req = urllib.request.Request(url, method="GET")
     except ValueError:
         raise ProbeError(INVALID_URL) from None
     if api_key:
-        req.add_header("Authorization", f"Bearer {api_key}")
+        # Unredirected: urllib's redirect handler copies the other headers to another host.
+        req.add_unredirected_header("Authorization", f"Bearer {api_key}")
     try:
         try:
             with urllib.request.urlopen(req, timeout=PROBE_TIMEOUT) as resp:
@@ -54,6 +82,8 @@ def probe_get(url: str, api_key: str | None = None) -> tuple[int, bytes]:
                 return exc.code, exc.read()    # a failure while reading goes to the outer try
             finally:
                 exc.close()                # the error carries the open response body
+    except UnicodeError:                   # e.g. the host's IDNA encoding (a ValueError)
+        raise ProbeError(INVALID_URL) from None
     except OSError as exc:                 # URLError and a timeout ("timed out") among them
         cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
         raise ProbeError(str(cause) or type(cause).__name__) from None

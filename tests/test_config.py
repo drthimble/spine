@@ -379,6 +379,46 @@ def test_base_url_bank_and_api_key_sources_are_non_empty_strings(tmp_path, line,
     assert _config_error(tmp_path, text) == f"[[sink]] 's': {key} must be a non-empty string"
 
 
+_BAD_BASE_URLS = [
+    ("localhost:8888", "needs http:// or https://"),
+    ("ftp://h/v1", "needs http:// or https://"),
+    ("http:///v1", "needs a host"),
+    ("http://a..b:8888", "has a host that is no valid name"),
+    (f"http://{'a' * 70}.lan", "has a host that is no valid name"),
+    ("http://user:s3cret@h:8888", "must not hold a user or password"),
+    ("http://s3cret@h", "must not hold a user or password"),
+    ("http://h:s3cret", "has a port that is no number from 0 to 65535"),
+    ("http://h:70000", "has a port that is no number from 0 to 65535"),
+    ("http://[::1", "is no URL"),
+]
+
+
+@pytest.mark.parametrize("url, rule", _BAD_BASE_URLS)
+@pytest.mark.parametrize("provider", ["hindsight", "radar"])
+def test_a_sink_base_url_is_an_http_url_without_credentials(tmp_path, provider, url, rule):
+    text = f'[[sink]]\nname = "s"\nprovider = "{provider}"\nbase_url = "{url}"\nbank = "b"\n'
+    message = _config_error(tmp_path, text)
+    assert message == (f"[[sink]] 's': base_url {rule} (an address "
+                       f"http(s)://host[:port][/path])")
+    assert "s3cret" not in message and url not in message
+
+
+@pytest.mark.parametrize("url, rule", _BAD_BASE_URLS)
+def test_the_enrich_base_url_is_an_http_url_without_credentials(tmp_path, url, rule):
+    message = _config_error(tmp_path, _enrich_block(base_url=f'"{url}"'))
+    assert message == f"[enrich] base_url {rule} (an address http(s)://host[:port][/path])"
+    assert "s3cret" not in message and url not in message
+
+
+@pytest.mark.parametrize("url", ["http://h", "https://h.example:8888/v1/", "http://[::1]:4000",
+                                 "http://127.0.0.1:1/x?y=1", "HTTP://H"])
+def test_a_valid_base_url_loads(tmp_path, url):
+    cfg = load_config(_write(tmp_path, f'[[sink]]\nname = "s"\nprovider = "hindsight"\n'
+                                       f'base_url = "{url}"\nbank = "b"\n'
+                             + _enrich_block(base_url=f'"{url}"')))
+    assert cfg.sinks["s"].base_url == url and cfg.enrich.base_url == url
+
+
 # --- a secret never stands in spine.toml: api_key_env or api_key_file names where it is ---
 
 _HINDSIGHT = ('[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http://x"\n'

@@ -72,7 +72,7 @@ class OpenAIChatClient:
         req = urllib.request.Request(self._url, data=body, method="POST")
         req.add_header("Content-Type", "application/json")
         if self._api_key:
-            req.add_header("Authorization", f"Bearer {self._api_key}")
+            req.add_unredirected_header("Authorization", f"Bearer {self._api_key}")
         try:
             return self._post(req)
         except (ConnectionError, urllib.error.URLError) as exc:

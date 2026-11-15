@@ -58,8 +58,8 @@ it with `cannot serve on 127.0.0.1:<port>: <why>` (rc 2).
 
 One page for the instance: the number of chats (and how many had activity in the last seven
 days), the topics with a page in the home wiki, the last run of the CLI and how it ended, the
-sources (`[[knowledge]]`, marked when their path is missing) and the sinks (`[[sink]]`, a
-`base_url` without the user and password it may hold) of `spine.toml`. The header names the
+sources (`[[knowledge]]`, marked when their path is missing) and the sinks (`[[sink]]`) of
+`spine.toml`. The header names the
 `spine.toml` the page reads. A `spine.toml` that is no UTF-8 text or no valid TOML, or whose
 `[app]` table the app cannot use, stops the start with a message (rc 2); one the core rejects
 for another reason shows the core's message on the page instead.

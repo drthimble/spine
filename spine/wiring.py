@@ -22,6 +22,7 @@ from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS
                           MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, AreaList, AreaListError,
                           ChatClient, EnrichStore, load_areas, load_prompt)
 from spine.log import EventLog
+from spine.probe import url_problem
 from spine.secret import read_secret
 from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, ResolvedSink,
                         SinkRunner)
@@ -180,7 +181,9 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
     the sink flags: as if none were given. An error, `sink '<name>': …`: a value the provider
     needs is unresolved (any but a wiki: provider/base_url/bank; the message names their flags
     only where the command has them), an override flag is given that the provider does not take
-    (--base-url, --bank, --api-key or --timeout at a wiki; --api-key goes with api_key_file), the
+    (--base-url, --bank, --api-key or --timeout at a wiki; --api-key goes with api_key_file), a
+    --base-url that spine.toml would refuse (spine.probe.url_problem; the message names the rule,
+    never the URL), the
     routing invariant is violated (its message names --tags only where the command has it), or
     the api_key's source is missing, empty or unreadable (the message names the source, never
     the key). In fan-out the override flags are gated out (select_sinks), so none is given."""
@@ -208,6 +211,11 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
                if ("api_key_file" if key == "api_key" else key) not in takes]
     if refused:
         return None, f"sink {name!r}: provider {provider!r} does not take {', '.join(refused)}"
+    problem = url_problem(given["base_url"]) if "base_url" in given else None
+    if problem is not None:
+        # As load_config checks a base_url in spine.toml: the rule, never the URL.
+        return None, (f"sink {name!r}: --base-url {problem} (an address "
+                      f"http(s)://host[:port][/path])")
     try:
         tags, include_untagged = resolve_routing(
             given.get("tags", sink.tags), given.get("include_untagged", sink.include_untagged),

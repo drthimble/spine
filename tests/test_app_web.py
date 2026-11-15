@@ -261,8 +261,8 @@ def test_overview_hides_credentials_in_a_sink_url(client, inst, secret):
                                 'base_url = "http://user:pass@host:1"\nbank = "b"\n',
                                 encoding="utf-8")
     page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert ">http://host:1 · b</div>" in page and 'title="http://host:1 · b"' in page
-    assert "pass" not in page and "user:" not in page
+    assert "base_url must not hold a user or password" in page     # the core refuses it
+    assert "pass@" not in page and "user:" not in page
 
 
 def test_overview_without_data_shows_the_command(tmp_path, shutdown):

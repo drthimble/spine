@@ -438,15 +438,13 @@ def test_check_messages_hold_no_secret(tmp_path, monkeypatch):
     repo = init_repo(tmp_path / "wiki")
     git(tmp_path, "init", "-q", "--bare", str(tmp_path / "o" / "wiki.git"))
     git(repo, "remote", "add", "origin", str(tmp_path / "o" / "wiki.git"))
+    # A base_url with a user and password load_config refuses (tests/test_config.py).
     text = (_HINDSIGHT + 'api_key_env = "SPINE_TEST_KEY"\n'
-            + f'[[sink]]\nname = "url"\nprovider = "hindsight"\n'
-              f'base_url = "http://u:{SECRET}@x"\nbank = "b"\n'
             + f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{repo}"\n'
               f'forge = "forgejo"\nweb_url = "{WEB_URL}"\ntoken_env = "SPINE_TEST_TOKEN"\n'
             + enrich_block(tmp_path) + 'api_key_env = "SPINE_TEST_KEY"\n')
     results = run_checks(_config(tmp_path, text), db=str(tmp_path / "d.db"))
     by = _by_subject(results)
-    assert [by[s].status for s in ("[enrich]", "sink 'main'", "sink 'url'", "sink 'wiki'")] == [
-        "fail"] * 4
+    assert [by[s].status for s in ("[enrich]", "sink 'main'", "sink 'wiki'")] == ["fail"] * 3
     for result in results:
         assert SECRET not in result.detail and TOKEN not in result.detail, result
