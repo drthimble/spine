@@ -691,8 +691,10 @@ def test_cli_without_enrich_a_stored_enrichment_adds_no_tags(tmp_path, monkeypat
 @needs_git
 def test_sync_prints_side_wiki_area_warnings(tmp_path, monkeypatch, capsys):
     """A side wiki whose _meta/areas.txt is invalid (a colleague's typo) leaves out only its
-    areas: the sync prints the warning once, before the first sink, every sink still runs, and
-    the sync ends with rc 2. The run log keeps the warning."""
+    areas: with a tags filter among the sinks synced, the sync prints the warning once, before
+    the first sink, every sink still runs, and the sync ends with rc 2. The run log keeps the
+    warning. Only a filter makes the list matter to the sync: without one among the sinks
+    synced there is no warning."""
     from tests.wiki_helpers import git, init_repo
     init_repo(tmp_path / "wiki")
     team = init_repo(tmp_path / "team")
@@ -703,7 +705,7 @@ def test_sync_prints_side_wiki_area_warnings(tmp_path, monkeypatch, capsys):
     git(team, "commit", "-q", "-m", "areas")
     db = tmp_path / "t.db"
     cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
-                         + ONE_SINK + WIKI + 'home = true\n'
+                         + ONE_SINK + 'tags = ["ai"]\n' + WIKI + 'home = true\n'
                          + '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "team"\n'
                          + enrich_block(tmp_path, "ai\n"))
     assert main(["ingest", "--config", str(cfg)]) == 0
@@ -722,6 +724,9 @@ def test_sync_prints_side_wiki_area_warnings(tmp_path, monkeypatch, capsys):
     assert len(posted) == 1                                  # the Hindsight sink delivered
     (r,) = runs(db, 1)
     assert (r.command, r.rc, r.details["warnings"]) == ("sync", 2, [warning])
+
+    assert main(["sync", "--sink", "wiki", "--config", str(cfg)]) == 0      # no filter there
+    assert "WARNING" not in capsys.readouterr().out
 
 
 def _pre(log, store, sink, tags=(), cfg=None):
@@ -1693,13 +1698,16 @@ bank = "other"
     assert r.details["sinks"]["main"]["n_items"] == 1
 
 
-def test_cli_tags_filter_naming_an_unknown_area_is_a_sink_error(tmp_path, monkeypatch, capsys):
-    """Review Focus 4: an old `tags = ["Medical"]` after the switch to areas."""
+def test_sync_warns_on_a_stale_tag_and_still_runs(tmp_path, monkeypatch, capsys):
+    """A tags filter naming an area in no area list (an old `tags = ["Medical"]` after the
+    switch to areas, an area a team removed from its list) is a warning, not the sink's error:
+    the sink runs and filters as written, the sync ends with rc 2."""
     from spine import wiring
     from spine.sink.base import FakeSink
     from spine.sink.cursor import CursorStore
 
     db = _ingest_one(tmp_path)
+    enrich_now(db, ("ai",))
     cfg = toml(tmp_path, f'db = "{db}"\n' + """
 [[sink]]
 name = "med"
@@ -1718,15 +1726,21 @@ bank = "knowledge"
         sinks.setdefault(resolved.config.bank, FakeSink(namespace=resolved.config.bank))))
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
-    msg = "sink 'med': tags filter names unknown area(s): Medical; areas: ai, homelab"
-    assert capsys.readouterr().out.splitlines().count(msg) == 1
+    out = capsys.readouterr().out.splitlines()
+    warning = "  WARNING: sink 'med': tags filter names area(s) in no area list: Medical"
+    assert out.count(warning) == 1
+    assert out.index(warning) == out.index("--- sink: med ---") + 1
+    assert not [line for line in out if "error" in line.lower()]
     cur = CursorStore(db)
-    assert cur.get("hindsight", "med") == 0                # the filtered sink did not run at all
+    assert cur.get("hindsight", "med") > 0                 # the filtered sink ran
     cur.close()
-    assert sinks["knowledge"].calls == 1                   # main still synced
+    assert sinks["med"].docs == {}                         # ... and filtered as written
+    assert sinks["knowledge"].calls == 1                   # main synced
     r = runs(db)[0]
-    assert (r.command, r.rc) == ("sync", 2)
-    assert r.details["sinks"]["med"] == {"error": msg}
+    assert (r.command, r.rc, set(r.details)) == ("sync", 2, {"sinks"})
+    med = r.details["sinks"]["med"]
+    assert (med["stale_tags"], med["n_items"], med["n_excluded"]) == (["Medical"], 0, 1)
+    assert "stale_tags" not in r.details["sinks"]["main"]
     assert r.details["sinks"]["main"]["n_items"] == 1
 
 

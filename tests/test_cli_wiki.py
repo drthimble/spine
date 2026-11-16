@@ -1946,12 +1946,8 @@ def test_a_broken_or_missing_home_repo_names_the_home(tmp_path, monkeypatch, cap
         if make:
             own.mkdir()
         assert main(["sync", "--config", str(cfg)]) == 2
-        # Without a working copy the home wiki's areas are left out, too (a plain folder has
-        # no _meta/areas.txt: nothing to leave out).
-        left_out = [] if make else [
-            "WARNING: sink 'own': no working copy (run spine wiki init); its areas are left out"]
+        # No sink has a tags filter: the home wiki's areas left out are no warning of the sync.
         assert capsys.readouterr().out.splitlines() == [
-            *left_out,
             "--- sink: own ---", f"sink 'own': {reason}",
             "--- sink: team ---", f"sink 'team': the home wiki 'own': {reason}"]
         for argv in (["wiki", "relabel", "--sink", "team"], ["approvals", "--sink", "team"]):
@@ -2051,8 +2047,7 @@ def test_summary_sink_without_a_home_repo_is_skipped(tmp_path, monkeypatch, caps
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
     reason = f"wiki repo {repo} does not exist (run spine wiki init)"
-    assert capsys.readouterr().out.splitlines() == [
-        "WARNING: sink 'wiki': no working copy (run spine wiki init); its areas are left out",
+    assert capsys.readouterr().out.splitlines() == [        # no filter: no area warning
         "--- sink: wiki ---", f"sink 'wiki': {reason}",
         "--- sink: team ---", f"sink 'team': the home wiki 'wiki': {reason}",
         "--- sink: main ---", f"[1/1] {doc} -> 1 items", _SUMMARY_1]

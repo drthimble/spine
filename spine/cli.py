@@ -19,6 +19,7 @@ from spine.check import iter_checks
 from spine.config import Config, ConfigError, SinkConfig, home_wiki, load_config
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
+from spine.enrich.areas import AreaList
 from spine.enrich.thinking import THINKING_LINE
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
@@ -233,7 +234,12 @@ def _cmd_import(args) -> int:
     return 0
 
 
-def _cmd_sync(args) -> int:
+def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
+    """Sync every selected sink. The effective area list matters to the sync only through a
+    tags filter: its warnings (a wiki whose areas are left out) are printed when a sink synced
+    here has one, unless the caller printed them already (`area_warnings_shown`: run, after its
+    enrichment). A filter naming areas in no list is a WARNING of that sink, which still runs;
+    both make the rc 2."""
     cfg = getattr(args, "_config", None)
     flags = wiring.sink_flags(args)
     sinks, error = wiring.select_sinks(cfg, flags, args.sink, "sync")
@@ -250,14 +256,18 @@ def _cmd_sync(args) -> int:
         cursor = stack.enter_context(closing(CursorStore(db)))
         enrich_store = stack.enter_context(closing(EnrichStore(db)))
         approval_store = stack.enter_context(closing(ApprovalStore(db)))
-        # Read once for every sink; a side wiki left out of it warns once, before the first.
+        # Read once for every sink. A wiki whose areas are left out (the home wiki without its
+        # working copy too) warns once, before the first sink, when a sink here has a filter.
         areas = wiring.area_list(cfg)
         multi = len(sinks) > 1
 
         def _progress(i, n, document_id, items):
             print(f"[{i}/{n}] {document_id} -> {items} items")
 
-        overall_rc = _warn(args, list(areas.warnings))
+        filtered = bool(flags is not None and flags.tags) or any(s.tags for s in sinks)
+        overall_rc = 0
+        if filtered and not area_warnings_shown:
+            overall_rc = _warn(args, list(areas.warnings))
         seen_targets: dict[tuple, str] = {}  # (provider, namespace) -> first sink that claimed it
         for sink_cfg in sinks:
             if multi:                            # attribute output to the sink when fanning out
@@ -273,6 +283,10 @@ def _cmd_sync(args) -> int:
                 args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": error}
                 overall_rc = 2           # report + keep going so one bad sink can't block others
                 continue
+            stale = wiring.stale_tags(resolved.config.tags, areas.areas)
+            if stale:                    # it runs: the filter works as written
+                print(f"  WARNING: {wiring.stale_tags_warning(sink_cfg.name, stale)}")
+                overall_rc = 2
             # The cursor is keyed by (provider, the sink's namespace: a bank, a wiki's repo), not by
             # the sink's name — so two sinks with the same provider and namespace share one
             # cursor/retry set, and the second would process nothing.
@@ -286,6 +300,8 @@ def _cmd_sync(args) -> int:
                 seen_targets[target] = sink_cfg.name
             summary = runner.replay() if args.replay else runner.sync()
             args._run_details.setdefault("sinks", {})[sink_cfg.name] = asdict(summary)
+            if stale:
+                args._run_details["sinks"][sink_cfg.name]["stale_tags"] = list(stale)
             line = (f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
                     f"items={summary.n_items} deferred={summary.n_deferred} "
                     f"excluded={summary.n_excluded} failed={summary.n_failed} "
@@ -572,9 +588,10 @@ def _preview_delete(document_id: str, log: EventLog, sinks: list[tuple[str, obje
 
 def _with_manual_sink(args, cmd: str, action) -> int:
     """The frame of approve/reject: the one --sink NAME, which must have approval = "manual",
-    built into a SinkRunner over the stores of the SSOT file. A side wiki left out of the
-    effective area list (wiring.area_list) is printed as a WARNING first and makes the rc at
-    least 2. Returns action(args, runner, log, name)'s rc; the stores are closed on every path."""
+    built into a SinkRunner over the stores of the SSOT file. A wiki left out of the effective
+    area list (wiring.area_list), and a tags filter naming areas in no list (wiring.stale_tags),
+    are printed as a WARNING first and make the rc at least 2. Returns
+    action(args, runner, log, name)'s rc; the stores are closed on every path."""
     cfg = getattr(args, "_config", None)
     flags = wiring.sink_flags(args)
     _, error = wiring.select_sinks(cfg, flags, args.sink, cmd)
@@ -591,7 +608,7 @@ def _with_manual_sink(args, cmd: str, action) -> int:
         enrich_store = stack.enter_context(closing(EnrichStore(db)))
         approval_store = stack.enter_context(closing(ApprovalStore(db)))
         areas = wiring.area_list(cfg)
-        warned = _warn(args, list(areas.warnings))
+        warned = _warn(args, list(areas.warnings) + _stale_tags_warnings(sink_cfg, areas.areas))
         _, runner, error = wiring.runner_for(cfg, sink_cfg, flags, log=log, cursor=cursor,
                                              enrich_store=enrich_store,
                                              approval_store=approval_store,
@@ -599,6 +616,14 @@ def _with_manual_sink(args, cmd: str, action) -> int:
         if error is not None:
             return _error(args, error)
         return max(warned, action(args, runner, log, sink_cfg.name))
+
+
+def _stale_tags_warnings(sink_cfg: SinkConfig | None, areas: AreaList | None) -> list[str]:
+    """The warning (wiring.stale_tags_warning) for the areas of `sink_cfg`'s tags filter that
+    stand in no area list (`areas`, the effective list), as a list for _warn; none without a
+    sink, a filter or a list."""
+    stale = wiring.stale_tags(sink_cfg.tags, areas) if sink_cfg is not None else ()
+    return [wiring.stale_tags_warning(sink_cfg.name, stale)] if stale else []
 
 
 def _chat_error(cmd: str, document_id: str, log: EventLog) -> str | None:
@@ -626,11 +651,13 @@ def _cmd_approvals(args) -> int:
     _, error = wiring.select_sinks(cfg, None, args.sink, "approvals")
     if error is not None:
         return _error(args, error)
+    warned = _warn(args, _stale_tags_warnings(cfg.sinks.get(args.sink),
+                                              wiring.area_list(cfg).areas))
     try:
         if args.show is not None:
             print("\n".join(approval_view.preview(cfg, args.sink, _resolve_db(args), args.show)),
                   end="")
-            return 0
+            return warned
         chats = approval_view.list_chats(cfg, args.sink, _resolve_db(args), match=args.match,
                                          source=args.source, include_decided=args.all)
     except SinkError as exc:
@@ -641,7 +668,7 @@ def _cmd_approvals(args) -> int:
         print(f"{chat.document_id}  {chat.source}  {chat.last_ts}  {chat.n_events}  "
               f"{chat.status}  {chat.title}")
     print(f"{sum(chat.is_open for chat in chats)} open for {args.sink}")
-    return 0
+    return warned
 
 
 def _cmd_approve(args) -> int:
@@ -768,7 +795,9 @@ def _cmd_run(args) -> int:
         # A failed chat does not stop the sync: it waits there, and the run ends with rc 2.
         enrich_rc = _run_enrichment(args, enricher, limit=args.limit, skip=args.skip or ())
     print("--- sync ---")     # visual break between the ingest and sync phases
-    sync_rc = _cmd_sync(args)  # re-opens the db; resolves + validates sink args itself
+    # Re-opens the db and resolves + validates the sink args itself; the enrichment printed the
+    # area list's warnings already.
+    sync_rc = _cmd_sync(args, area_warnings_shown=enricher is not None)
     return max(sync_rc, enrich_rc, warned, rejected)
 
 

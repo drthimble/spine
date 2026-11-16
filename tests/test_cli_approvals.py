@@ -168,6 +168,54 @@ def test_approvals_refuses_a_sink_sync_could_not_build(tmp_path, capsys):
     assert _status(db, base_doc) == "new"
 
 
+def test_approvals_warn_on_a_stale_tag(tmp_path, monkeypatch, capsys):
+    """A tags filter naming an area in no area list (say the team removed it from its list) is
+    a warning, not the sink's error: approvals (also --show), approve and reject build the sink,
+    print the warning first and end with rc 2. The filter works as written: the old area still
+    takes the chats whose enrichment carries it."""
+    db, cfg, sinks, base_doc, lora_doc = _two_sinks(
+        tmp_path, monkeypatch, team_extra='tags = ["nope"]\n' + _enrich(tmp_path, "ai\n"))
+    enrich_now(db, ("nope",), base_doc)
+    enrich_now(db, ("ai",), lora_doc)
+    warning = "WARNING: sink 'team': tags filter names area(s) in no area list: nope"
+    capsys.readouterr()
+    assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out
+    assert out.splitlines()[0] == warning and out.count("WARNING") == 1
+    assert [r[0] for r in _rows(out)] == [base_doc]
+    assert out.splitlines()[-1] == "1 open for team"
+    assert main(["approvals", "--sink", "team", "--show", base_doc, "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out
+    assert out.splitlines()[0] == warning and f"=== {base_doc} ===" in out
+    assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        warning, f"approved {base_doc}  {_title(db, base_doc)}",
+        "next sync delivers 1 chat(s) to team"]
+    assert main(["reject", base_doc, "--sink", "team", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert out[0] == warning and out.count(warning) == 1
+    assert _status(db, base_doc) == "rejected"
+
+
+def test_an_unreadable_own_area_list_still_stops_a_filtered_sink(tmp_path, monkeypatch, capsys):
+    """Without the own area list there is no effective list: a sink with a tags filter stays
+    refused with that error (no warning about its areas), in the approval commands as in sync,
+    where the other sinks still run."""
+    db, cfg, sinks, base_doc, _ = _two_sinks(
+        tmp_path, monkeypatch, team_extra=('tags = ["ai"]\n\n[enrich]\nbase_url = "http://x"\n'
+                                           'model = "m"\nareas = "missing.txt"\n'))
+    error = (f"sink 'team': the [enrich] area list {str(tmp_path / 'missing.txt')!r} cannot be "
+             f"read (No such file or directory)")
+    capsys.readouterr()
+    for cmd in (["approvals"], ["approve", base_doc], ["reject", base_doc]):
+        assert main(cmd + ["--sink", "team", "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [error]
+    assert _status(db, base_doc) == "new"
+    assert main(["sync", "--config", str(cfg)]) == 2
+    assert error in capsys.readouterr().out.splitlines()
+    assert sinks["team"].calls == 0 and len(sinks["main"].docs) == 2
+
+
 def test_approvals_all_shows_decided_chats_with_their_status(tmp_path, monkeypatch, capsys):
     db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch)
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0

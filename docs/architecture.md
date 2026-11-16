@@ -365,11 +365,13 @@ the runner checks per conversation:
   `[enrich]` it reads `sink '<name>': needs areas from the enrichment but no [enrich] is
   configured (non-LLM mode)`; with `[enrich]`, a part the enrichment does not have (a typo in
   `requires`) reads `sink '<name>': needs <parts>, which the enrichment does not provide`.
-- A `tags` filter must name areas of the `[enrich]` area list. `sync` reads the list once
-  (`wiring.area_list`); if it cannot be read or is invalid, every sink with a filter gets that as
-  its error, and a filter naming an area the list does not have is that sink's error too
-  (`tags filter names unknown area(s): …; areas: …`) — each printed, recorded, skipped, rc 2.
-  The list matters only for a filter: a sink that just uses areas runs without it.
+- A `tags` filter needs the effective area list. `sync` reads it once (`wiring.area_list`); if
+  it cannot be read or is invalid, every sink with a filter gets that as its error — printed,
+  recorded, skipped, rc 2. A filter naming an area in no list (`wiring.stale_tags`) is only a
+  warning (`  WARNING: sink '<name>': tags filter names area(s) in no area list: …`, recorded as
+  the sink's `stale_tags`, rc 2): the sink runs and filters as written. The list matters only for
+  a filter: a sink that just uses areas runs without it, and the list's own warnings are printed
+  only when a sink synced has a filter.
 - Needed or used, and available → `EnrichmentCurrent(log, enrich_store)`: ready once the
   conversation's stored enrichment is *current* — made from its content as it is now (the
   `content_fingerprint` of its event ids) with the current `ENRICH_VERSION` (schema, message

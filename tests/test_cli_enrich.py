@@ -807,13 +807,15 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
     a colleague's typo in a shared wiki) does not stop the enrichment: a WARNING names its sink
     and the reason, the vocabulary of the home wiki still reaches $topics, the side wiki's does
     not, and the command goes on (`run --enrich` reads in, enriches and syncs the home wiki) and
-    ends with rc 2. The run log keeps the warning."""
+    ends with rc 2. The run log keeps the warning. The wikis filter by area, so the area list
+    matters to their sync too: a side wiki whose areas are left out warns once in `run --enrich`
+    (its sync does not repeat what the enrichment said) and once in a `run` without it."""
     from tests.wiki_helpers import init_repo
     home = init_repo(tmp_path / "wiki")
     (home / "_meta").mkdir()
     (home / "_meta" / "topics.toml").write_text(
         '[topics."ai/topic-layer"]\naliases = ["ai/topics"]\n', encoding="utf-8")
-    wikis = _TWO_WIKIS
+    wikis = WIKI + 'home = true\ntags = ["ai"]\n' + _TEAM + 'tags = ["ai"]\n'
     left_out = []                     # the warnings of the area list, before the vocabulary's
     if broken == "missing repo":
         reason = f"wiki repo {tmp_path / 'team'} does not exist (run spine wiki init)"
@@ -843,6 +845,7 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
     out = capsys.readouterr().out.splitlines()
     assert out[:len(warnings("run"))] == [f"WARNING: {w}" for w in warnings("run")]
     assert out.count(f"WARNING: {warning('run')}") == 1
+    assert not set(out) & {f"WARNING: {w}" for w in left_out}   # no repeat by the sync
     (system,) = _system_messages(client)                    # enriched all the same
     assert f"{_KNOWN}- ai/topic-layer (also: ai/topics)\n{_REUSE}" in system
     assert "ai/team-only" not in system
@@ -852,8 +855,7 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
     r = _last_run(db)
     assert (r.command, r.rc) == ("run", 2)
     assert list(r.details) == ["warnings", "ingest", "enrich", "sinks"]
-    # The sync prints the area list's warnings again, without the prefix of the enrichment.
-    assert r.details["warnings"] == warnings("run") + left_out
+    assert r.details["warnings"] == warnings("run")         # the sync does not repeat them
     assert (r.details["ingest"]["n_new"], r.details["enrich"]["n_enriched"]) == (4, 1)
     assert r.details["sinks"]["wiki"]["n_items"] == 1
 
@@ -876,6 +878,11 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
     assert out[-1] == _summary(total=1, skipped=1)
     assert _last_run(db).details["warnings"] == warnings("ingest")
 
+    if left_out:                      # without the enrichment, the sync warns them itself
+        assert main(["run", "--config", str(cfg)]) == 2
+        out = capsys.readouterr().out.splitlines()
+        assert [out.count(f"WARNING: {w}") for w in left_out] == [1] * len(left_out)
+        assert _last_run(db).details["warnings"] == left_out
 
 
 def _team_wiki_with_areas(tmp_path, areas: str):

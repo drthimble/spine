@@ -545,6 +545,22 @@ def enrich_prompts(enrich: EnrichConfig) -> tuple[tuple[str, str] | None, str | 
     return (prompts[0], prompts[1]), None
 
 
+def stale_tags(tags: Sequence[str], areas: AreaList | None) -> tuple[str, ...]:
+    """The areas of a tags filter (`tags`) that stand in no area list (`areas`, the effective
+    list), in the order of `tags`; () without a list. Such a filter is a warning, not an error:
+    the sink filters as written (the old area still takes the chats whose enrichment carries
+    it), so a team that removes an area from its list stops no member's sink."""
+    if areas is None:
+        return ()
+    return tuple(tag for tag in tags if tag not in areas.names)
+
+
+def stale_tags_warning(name: str, stale: Sequence[str]) -> str:
+    """The warning (not yet printed) for the sink `name` whose tags filter names the areas
+    `stale` (stale_tags)."""
+    return f"sink {name!r}: tags filter names area(s) in no area list: {', '.join(stale)}"
+
+
 def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store: EnrichStore,
                       enrich: EnrichConfig | None, *, areas: AreaList | None,
                       area_error: str | None) -> tuple[list[Precondition], str | None]:
@@ -552,11 +568,12 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
     printed). Needed = the sink type's `requires`, plus "areas" when a tags filter is set; used =
     its `uses`. Available are the ENRICHMENT_PARTS when [enrich] (`enrich`) is configured, else
     nothing. A needed part that is not available is a config error (without [enrich]: the
-    non-LLM mode). A tags filter must name areas of the area list, so it needs the list readable
-    and valid. A needed or used, available part makes the sink wait for a current enrichment (a
-    sink that only uses it waits too, so a chat is not sent without and right after with it).
-    Without [enrich], a sink that only uses areas pushes at once. `areas`/`area_error` come from
-    the function area_list."""
+    non-LLM mode). A tags filter needs the effective area list readable and valid; that it
+    names areas in no list is only a warning (stale_tags), the caller's to print. A needed or
+    used, available part makes the sink wait for a current enrichment (a sink that only uses it
+    waits too, so a chat is not sent without and right after with it). Without [enrich], a sink
+    that only uses areas pushes at once. `areas`/`area_error` come from the function
+    area_list."""
     name, tags = resolved.config.name, resolved.config.tags
     needed = set(getattr(sink, "requires", frozenset()))
     if tags:
@@ -570,13 +587,8 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
                         f"but no [enrich] is configured (non-LLM mode)")
         return [], (f"sink {name!r}: needs {', '.join(sorted(missing))}, which the enrichment "
                     f"does not provide")
-    if tags:
-        if area_error is not None:
-            return [], f"sink {name!r}: {area_error}"
-        unknown = set(tags) - set(areas.names)
-        if unknown:
-            return [], (f"sink {name!r}: tags filter names unknown area(s): "
-                        f"{', '.join(sorted(unknown))}; areas: {', '.join(areas.names)}")
+    if tags and area_error is not None:
+        return [], f"sink {name!r}: {area_error}"
     if (needed | used) & available:
         return [EnrichmentCurrent(log, enrich_store)], None
     return [], None

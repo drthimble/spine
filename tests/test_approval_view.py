@@ -262,12 +262,10 @@ def test_errors_carry_the_messages_of_spine_approvals(tmp_path):
 
 def test_a_sink_sync_could_not_run_is_refused_as_by_spine_approvals(tmp_path, capsys):
     """List, count and preview build the sink as sync does, as `spine approvals` does: a sink it
-    refuses (its gate: a tags filter naming an unknown area; building it: a key that cannot be
-    read, a wiki repo that is missing) is a SinkError with the message `spine approvals` prints,
-    and its open count is that message; the other sinks are counted."""
-    sinks = _SINKS.replace('bank = "team"\napproval = "manual"\n',
-                           'bank = "team"\napproval = "manual"\ntags = ["nope"]\n')
-    sinks += ('\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://r"\n'
+    refuses (building it: a key that cannot be read, a wiki repo that is missing) is a SinkError
+    with the message `spine approvals` prints, and its open count is that message; the other
+    sinks are counted."""
+    sinks = _SINKS + ('\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://r"\n'
               'bank = "r"\napproval = "manual"\n'
               '\n[[sink]]\nname = "keyed"\nprovider = "hindsight"\nbase_url = "http://x"\n'
               'bank = "keyed"\napproval = "manual"\napi_key_file = "no-such-key"\n')
@@ -275,8 +273,6 @@ def test_a_sink_sync_could_not_run_is_refused_as_by_spine_approvals(tmp_path, ca
     wiki = _config(tmp_path, db, ('\n[[sink]]\nname = "wiki"\nprovider = "wiki"\n'
                                   'repo = "wiki"\napproval = "manual"\n'), name="wiki.toml")
     refused = {
-        (tmp_path / "spine.toml", "team"): ("sink 'team': tags filter names unknown area(s): "
-                                            "nope; areas: ai, medical, garden"),
         (tmp_path / "spine.toml", "keyed"): (f"sink 'keyed': the api_key file "
                                              f"{str(tmp_path / 'no-such-key')!r} cannot be read "
                                              f"(No such file or directory)"),
@@ -294,9 +290,23 @@ def test_a_sink_sync_could_not_run_is_refused_as_by_spine_approvals(tmp_path, ca
         assert main(["approvals", "--sink", name, "--config", str(path)]) == 2
         assert capsys.readouterr().out.splitlines() == [message]
     assert approval_view.open_counts(cfg, db) == {
-        "team": refused[tmp_path / "spine.toml", "team"], "radar": 2,
-        "keyed": refused[tmp_path / "spine.toml", "keyed"]}
+        "team": 0, "radar": 2, "keyed": refused[tmp_path / "spine.toml", "keyed"]}
     assert approval_view.open_counts(wiki, db) == {"wiki": refused[tmp_path / "wiki.toml", "wiki"]}
+
+
+def test_a_filter_naming_an_area_in_no_list_still_builds_the_sink(tmp_path):
+    """A tags filter naming an area in no area list (say a team removed it from its list) is no
+    longer a refusal: list, count and preview build the sink, and the filter works as written —
+    the old area still takes the chats whose enrichment carries it."""
+    sinks = _SINKS.replace('bank = "team"\napproval = "manual"\n',
+                           'bank = "team"\napproval = "manual"\ntags = ["nope"]\n')
+    cfg, db, base, lora = _ssot(tmp_path, sinks=sinks, extra=_enrich(tmp_path))
+    enrich_now(db, ("nope",), base)
+    enrich_now(db, ("ai",), lora)
+    assert [chat.document_id for chat in approval_view.list_chats(cfg, "team", db)] == [base]
+    assert approval_view.open_counts(cfg, db) == {"team": 1}
+    (text,) = approval_view.preview(cfg, "team", db, base)
+    assert text.startswith(f"=== {base} ===\n")
 
 
 def test_readonly_writes_nothing_and_needs_no_write_lock(tmp_path):
