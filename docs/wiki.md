@@ -569,10 +569,11 @@ On GitLab a pull request is a **merge request**; this page says pull request for
    read and write it.
    - Forgejo: Settings → Applications → Access tokens, with the permission "repository: read
      and write".
-   - GitLab: a project access token or a personal access token, provisionally with the scopes
-     `api` and `write_repository` (confirmed against gitlab.com in a later step). Its role on the
-     project must be at least Developer; to push straight into a protected `main` it needs
-     Maintainer. gitlab.com protects `main` against Developers by default, so with
+   - GitLab: a project access token or a personal access token with the role Developer and
+     the scopes `api` and `write_repository`, the least that works (tried on gitlab.com):
+     `read_api` is not enough, since opening a merge request needs `api`, with `direct_write`
+     too when the branch is protected. To push straight into a protected `main` the token
+     needs Maintainer. gitlab.com protects `main` against Developers by default, so with
      `direct_write` and a Developer token the run's changes go as a merge request (the
      [fallback](#publishing-mode-and-the-fallback)).
 2. Give the wiki `[[sink]]` the forge (below).
@@ -660,7 +661,8 @@ python -m spine wiki init                 # the home wiki
 python -m spine wiki init --sink team     # another wiki
 ```
 
-clones the repository `web_url` names (by `web_url` itself) into the wiki's `repo` and puts it
+clones the repository `web_url` names (from `<web_url>.git`: GitLab redirects the bare address
+there, and spine never follows a redirect) into the wiki's `repo` and puts it
 on `branch`: the forge's branch is checked out; an empty repository's clone is pointed at it
 before the first commit. Missing parent folders are made, and `core.autocrlf` is `false` in the
 clone from the start, so no checkout rewrites line endings. The token (`token_env` or

@@ -23,9 +23,11 @@ _NOT_FOUND = re.compile(r"repository '.*' not found|Repository not found")
 
 
 def clone_url(web_url: str) -> str:
-    """The URL git clones the repository of `web_url` from: web_url itself (a forge serves git
-    at the repository's address). The tests put a local bare repo in its place."""
-    return web_url
+    """The URL git clones the repository of `web_url` from: `<web_url>.git`. GitLab answers git
+    at the bare address with a redirect to it, which spine never follows (remote.auth_env);
+    Forgejo serves git there as well. check_origin drops the ".git", so a clone from either
+    form passes. The tests put a local bare repo in its place."""
+    return web_url + ".git"
 
 
 def init_wiki(repo: Path, web_url: str, branch: str, token: str | None, *,
