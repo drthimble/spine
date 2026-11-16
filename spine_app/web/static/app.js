@@ -13,7 +13,9 @@
   var runOutOpen = null;
 
   // Whether a press on the run panel's "Ausgabe" goes on: from pointerdown until pointerup,
-  // pointercancel (a press the browser took over) or the click.
+  // pointercancel (a press the browser took over), contextmenu (a right-click or Ctrl+click,
+  // whose menu can swallow the pointerup; the poll would wait until the next click) or the
+  // click.
   var pressOnRunOut = false;
 
   // Whether text inside the run panel (#run) is selected: replacing the panel would drop it.
@@ -103,6 +105,7 @@
   }
   document.addEventListener("pointerup", pressEnded);
   document.addEventListener("pointercancel", pressEnded);
+  document.addEventListener("contextmenu", pressEnded);
   document.addEventListener("click", pressEnded);
 
   // The user opened or closed the run panel's output. "toggle" does not bubble, so the

@@ -264,8 +264,11 @@ class Runner:
             argv = tuple(argv)
             before = self._last_run_id()
             with self._lock:
-                job.step_argv = argv
+                # The reset first: a reader without the lock that reads the argv first
+                # (web.routes.run_bar) and sees the new one sees the new step's progress too,
+                # never the last step's.
                 job.step_progress = StepProgress()
+                job.step_argv = argv
             _emit(job, log, f"$ spine {shlex.join(argv)}")
             rc, started = self._run_child(job, argv, log)
             _emit(job, log, "cancelled" if rc is None else f"rc={rc}")

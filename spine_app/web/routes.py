@@ -146,17 +146,24 @@ def run_bar(job: Job) -> dict | None:
 
 def run_context(job: Job | None, back: str = "overview") -> dict:
     """What _run.html shows of `job` (the runner's current one, or None), read once: whether it
-    runs, its last RUN_LINES lines with the hints they give (run_hints), its Progress, the bar of
-    its running step (run_bar) and whether it can be stopped after a step ("Anhalten" makes
-    sense only for the portions of `run --enrich`; never for `check --enrich`, whose job writes
-    what it found after its step). `back` (a key of RUN_BACK) is the page the panel is on and
-    returns to."""
+    runs, its last RUN_LINES lines with the hints they give (run_hints), whether they show
+    unfolded (`out_open`), its Progress, the bar of its running step (run_bar) and whether it
+    can be stopped after a step ("Anhalten" makes sense only for the portions of
+    `run --enrich`; never for `check --enrich`, whose job writes what it found after its step).
+    `back` (a key of RUN_BACK) is the page the panel is on and returns to.
+
+    The output is folded while the job runs. Once it ended it is open after an error or a
+    cancel, so their messages are in view, and after a check (the settings' "Prüfen"), whose
+    output is its result: a line per check, and the app's own lines after `check --enrich`."""
     if job is None:
-        return dict(job=None, running=False, back=back, bar=None)
+        return dict(job=None, running=False, back=back, bar=None, out_open=False)
     running = job.state == "running"
-    argvs = [step.argv for step in list(job.steps)] + [job.step_argv or ()]
+    steps = list(job.steps)
+    argvs = [step.argv for step in steps] + [job.step_argv or ()]
     lines = job.tail(RUN_LINES)
+    checked = bool(steps) and steps[0].argv[:1] == ("check",)
     return dict(job=job, running=running, back=back, lines=lines, hints=run_hints(lines),
+                out_open=not running and (job.state == "cancelled" or bool(job.rc) or checked),
                 progress=update_progress(job), bar=run_bar(job),
                 stoppable=running and any(argv[:1] == ("run",) and "--enrich" in argv
                                           for argv in argvs))

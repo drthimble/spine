@@ -516,9 +516,10 @@ refused with a message at the form: repair it by hand.
 
 **Prüfen** (for the sources, the language model, each wiki and each Hindsight sink) runs `spine
 check --sources`, `--enrich` or `--sink <name>` as a job, like **Jetzt aktualisieren**: one at a
-time, its output live in the page, one line per check as it finishes, and the page shows its
-result once it ends. It is locked while the core rejects `spine.toml` (the message is on the
-page already) or a job runs, and so is **Arbeitskopie anlegen**.
+time, its output live in the page but folded under **Ausgabe** while it runs, one line per check as
+it finishes, and once it ends the page shows its result with that output open. It is locked while
+the core rejects `spine.toml` (the message is on the page already) or a job runs, and so is
+**Arbeitskopie anlegen**.
 
 **Prüfen** of the language model also asks the model a test question (see
 [Enrichment](enrichment.md) under "Thinking models"). When the model thinks first, the check finds
@@ -563,14 +564,15 @@ Under the button the page names the same command for the terminal (`spine run --
 run in the folder of `spine.toml`, with **Kopieren** beside it: nothing is possible only through
 the page. The terminal runs one portion; run it again for the next.
 
-While it runs, the page shows its output live (the last 200 lines, fetched every second) and,
-for the portions, "x von y angereichert" (x the chats the portions enriched, y that plus the
-chats the last portion left plus the chats that failed). Chats whose enrichment failed are
-shown apart ("k gescheitert"): a later portion of the same update skips them (`run --skip`), so
-a chat that keeps failing is tried once per update, and the next update tries it again. Once
-the run ends the page it runs on (the overview; the settings for **Prüfen** and **Arbeitskopie
-anlegen**; the approvals for approving and rejecting) loads anew and shows its result,
-the overview's last run among it. **Anhalten** and **Abbrechen** return to that page as well.
+While it runs, the page shows its output live, folded under **Ausgabe** (the last 200 lines, fetched
+every second; see below), and, for the portions, "x von y angereichert" (x the chats the portions
+enriched, y that plus the chats the last portion left plus the chats that failed). Chats whose
+enrichment failed are shown apart ("k gescheitert"): a later portion of the same update skips them
+(`run --skip`), so a chat that keeps failing is tried once per update, and the next update tries it
+again. Once the run ends the page it runs on (the overview; the settings for **Prüfen** and
+**Arbeitskopie anlegen**; the approvals for approving and rejecting) loads anew and shows its
+result, the overview's last run among it. **Anhalten** and **Abbrechen** return to that page as
+well.
 
 - **Anhalten** (only for the portions) lets the running portion end regularly and starts no
   further one.
@@ -578,17 +580,17 @@ the overview's last run among it. **Anhalten** and **Abbrechen** return to that 
   command alone; the processes it started end with the app at the latest): terminate, and kill
   after ten seconds. What it wrote until then stays; its run stays unfinished in the run log.
 
-Above the output a bar shows how far the running command got, read from the core's own lines:
-the section it is in (`--- enrich ---` is "Zusammenfassungen", `--- sync ---` "Übertragen",
-`--- sink: <name> ---`, printed with more than one sink, "Übertragen nach <name>", any other
-section its own name) and "i von n" from the section's line per chat (`[i/n] …`). It starts
-afresh with each section and each portion; before the first section of a `run` or an `ingest`
-it says "Quellen einlesen". Where the core counts nothing (reading the sources, **Prüfen**) the
-bar runs without a number; while a wiki builds its pages after its chats it stays full. It
-need not be exact: it shows that the run gets on. The output itself is folded under
-**Ausgabe**: closed while the run goes on and after a clean end, open after an error (rc not 0)
-or a cancel, so their messages are in view. Opened or closed by hand, it stays so while the
-page fetches the run anew, until the page loads again.
+Above the output a bar shows how far the running command got, read from the core's own lines: the
+section it is in (`--- enrich ---` is "Zusammenfassungen", `--- sync ---` "Übertragen", `--- sink:
+<name> ---`, printed with more than one sink, "Übertragen nach <name>", any other section its own
+name) and "i von n" from the section's line per chat (`[i/n] …`). It starts afresh with each section
+and each portion; before the first section of a `run` or an `ingest` it says "Quellen einlesen".
+Where the core counts nothing (reading the sources, **Prüfen**) the bar runs without a number; while
+a wiki builds its pages after its chats it stays full. It need not be exact: it shows that the run
+gets on. The output itself is folded under **Ausgabe**: closed while the run goes on and after a
+clean end, open after an error (rc not 0) or a cancel, so their messages are in view, and once a
+**Prüfen** ended, whose output is its result. Opened or closed by hand, it stays so while the page
+fetches the run anew, until the page loads again.
 
 The output box has a fixed height while the run goes on, so **Anhalten** and **Abbrechen** below it
 stay where they are; once the run ended it takes only the room its output needs. **Kopieren** at its
@@ -650,14 +652,14 @@ head, and a click opens it.
 prints it, with **Kopieren**, and **Freigeben** / **Ablehnen** for this chat. A chat the sink does
 not list (it waits, or the `tags` filter keeps it away) is shown without the buttons.
 
-**Ausgewählte freigeben** and **Ausgewählte ablehnen** run `spine approve <ids…> --sink <name>`
-or `spine reject <ids…> --sink <name>` as a job, like **Prüfen**: one at a time, its output live
-in the page, which loads anew once it ended. The app never writes the SSOT itself. It sends only
-chats the sink lists (open or decided), at most 200 per job, checked before the job starts; the
-CLI checks them again (an unknown or deleted id writes nothing, rc 2). With nothing selected,
-more than 200 chats, a list that changed meanwhile (reload the page), a sink that cannot be read
-or another job running, the page says so and starts nothing; the buttons are locked while a job
-runs.
+**Ausgewählte freigeben** and **Ausgewählte ablehnen** run `spine approve <ids…> --sink <name>` or
+`spine reject <ids…> --sink <name>` as a job, like **Prüfen**: one at a time, its output live in the
+page but folded under **Ausgabe** (open after an error or a cancel), and the page loads anew once it
+ended. The app never writes the SSOT itself. It sends only chats the sink lists (open or decided),
+at most 200 per job, checked before the job starts; the CLI checks them again (an unknown or deleted
+id writes nothing, rc 2). With nothing selected, more than 200 chats, a list that changed meanwhile
+(reload the page), a sink that cannot be read or another job running, the page says so and starts
+nothing; the buttons are locked while a job runs.
 
 Approving only decides: the next run (**Jetzt aktualisieren**) delivers the chat. Rejecting
 removes the chat from this sink only, the SSOT and the other sinks keep it: from a Hindsight bank

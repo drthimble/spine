@@ -948,7 +948,8 @@ def test_the_run_panel_shows_a_hint_once_under_the_output(run_client, runner, in
     page = run_client.get(f"{BASE}/").get_data(as_text=True)
     assert page.count(hint) == 1 and other not in page
     assert f'<div class="note run-hint">{hint}</div>' in page
-    assert page.index('<pre id="run-out">') < page.index(hint)
+    out = page.index('<pre id="run-out">')
+    assert out < page.index("</details>", out) < page.index(hint)     # outside the fold
 
 
 def test_the_run_panel_shows_no_hint_for_other_output(run_client, runner, inst):
@@ -1031,11 +1032,13 @@ def test_the_bar_names_nothing_between_two_steps(runner, inst):
         return None
 
     job = runner.start("t", plan)
-    assert asked.wait(TIMEOUT)
-    assert job.state == "running" and job.step_argv is None
-    assert job.step_progress == StepProgress("sync", 3, 7)
-    assert run_context(job)["bar"] == {"done": None, "total": None, "text": None}
-    go.set()
+    try:
+        assert asked.wait(TIMEOUT)
+        assert job.state == "running" and job.step_argv is None
+        assert job.step_progress == StepProgress("sync", 3, 7)
+        assert run_context(job)["bar"] == {"done": None, "total": None, "text": None}
+    finally:
+        go.set()                    # a failed assertion must not leave the plan waiting
     assert job.wait(TIMEOUT)
 
 
@@ -1085,6 +1088,19 @@ def test_the_output_of_an_ended_job_is_open_only_after_a_failure(run_client, run
     part = response.get_data(as_text=True)
     assert ('<details class="run-out" open>' in part) is is_open
     assert ('<details class="run-out">' in part) is not is_open
+
+
+def test_the_output_of_an_ended_check_is_open(run_client, runner, inst):
+    # A check's output is its result, a line per check: open once it ended, also without an
+    # error; folded only while it runs.
+    _scenario(inst, {"lines": ["ok    source claude-chat"], "wait_for": "go"})
+    job = runner.start("t", one_step(("check", "--sources")))
+    _wait_until(lambda: "waiting" in job.tail(100))
+    assert '<details class="run-out">' in run_client.get(f"{BASE}/run").get_data(as_text=True)
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT) and job.rc == 0
+    assert '<details class="run-out" open>' in run_client.get(f"{BASE}/run").get_data(
+        as_text=True)
 
 
 def test_the_output_of_a_cancelled_job_is_open(run_client, runner, inst):
@@ -1167,7 +1183,8 @@ def test_the_app_script_is_served_and_every_page_loads_it(client, secret):
                  # press on its "Ausgabe" goes on
                  "event.detail.elt", '"#run [data-copy]:hover"',
                  'document.addEventListener("pointerdown"', 'document.addEventListener("pointerup"',
-                 'document.addEventListener("pointercancel"', '"#run details.run-out > summary"',
+                 'document.addEventListener("pointercancel"',
+                 'document.addEventListener("contextmenu"', '"#run details.run-out > summary"',
                  # the folded output stays as the user set it across the poll
                  'document.addEventListener("toggle"', '"htmx:afterSwap"',
                  '"#run details.run-out"', "details.open = runOutOpen"):
