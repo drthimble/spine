@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from spine import wiring
-from spine.config import Config, EnrichConfig, KnowledgeEntry, SinkConfig
+from spine.config import Config, KnowledgeEntry, SinkConfig
 from spine.enrich.thinking import (ThinkingFinding, ThinkingWay, load_ways, probe_thinking,
                                    toml_inline)
 from spine.ingest import _iter_files
@@ -88,7 +88,7 @@ def _checks(cfg: Config, db: str, parts: frozenset[str] | None) -> Iterator[Chec
         for entry in cfg.knowledge:
             yield _check_source(entry)
     if wanted("enrich"):
-        yield _check_enrich(cfg.enrich)
+        yield _check_enrich(cfg)
     if parts is None:
         if not cfg.sinks:
             yield CheckResult("skip", "sinks", "no [[sink]] in spine.toml")
@@ -146,15 +146,17 @@ def _check_source(entry: KnowledgeEntry) -> CheckResult:
                                          f"cannot be read, e.g. {place} ({wiring.reason(exc)})"))
 
 
-def _check_enrich(enrich: EnrichConfig | None) -> CheckResult:
-    """[enrich], step by step, the first failure ending it: the area list, the prompts, the list
-    of ways to turn thinking off, the LLM client (its provider and key source), then the
-    client's probe and, after a finding that is no Notice, the test question (probe_thinking),
-    whose finding follows the probe's on the line (_thinking_result)."""
+def _check_enrich(cfg: Config) -> CheckResult:
+    """[enrich] of `cfg`, step by step, the first failure ending it: the area list (the
+    effective one, wiring.area_list), the prompts, the list of ways to turn thinking off, the
+    LLM client (its provider and key source), then the client's probe and, after a finding that
+    is no Notice, the test question (probe_thinking), whose finding follows the probe's on the
+    line (_thinking_result)."""
     subject = "[enrich]"
+    enrich = cfg.enrich
     if enrich is None:
         return CheckResult("skip", subject, "no [enrich] (non-LLM mode)")
-    _, error = wiring.area_list(enrich)
+    error = wiring.area_list(cfg).error
     if error is None:
         _, error = wiring.enrich_prompts(enrich)
     if error is None:

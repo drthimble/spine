@@ -10,11 +10,11 @@ from spine.cli import main
 from spine.ingest import IngestSummary
 from spine.sink import hindsight
 from spine.sink.runner import SyncSummary
-from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, NoDeleteSink, delete_setup,
+from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, delete_setup,
                                enrich_block, enrich_now, hindsight_posts, log_state, runs, toml)
 from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, REMINDERS, capture_posts,
-                           dir_with_a_latin1_file, needs_an_unlistable_folder, unlistable_folder,
-                           unsearchable_folder)
+                           dir_with_a_latin1_file, needs_an_unlistable_folder, needs_git,
+                           unlistable_folder, unsearchable_folder)
 
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
@@ -688,16 +688,51 @@ def test_cli_without_enrich_a_stored_enrichment_adds_no_tags(tmp_path, monkeypat
     assert len(posted) == 1 and "tags" not in posted[0]    # delivered, with tags == ()
 
 
+@needs_git
+def test_sync_prints_side_wiki_area_warnings(tmp_path, monkeypatch, capsys):
+    """A side wiki whose _meta/areas.txt is invalid (a colleague's typo) leaves out only its
+    areas: the sync prints the warning once, before the first sink, every sink still runs, and
+    the sync ends with rc 2. The run log keeps the warning."""
+    from tests.wiki_helpers import git, init_repo
+    init_repo(tmp_path / "wiki")
+    team = init_repo(tmp_path / "team")
+    (team / "_meta").mkdir()
+    area_file = team / "_meta" / "areas.txt"
+    area_file.write_text("Kunden\n", encoding="utf-8")
+    git(team, "add", "-A")
+    git(team, "commit", "-q", "-m", "areas")
+    db = tmp_path / "t.db"
+    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
+                         + ONE_SINK + WIKI + 'home = true\n'
+                         + '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "team"\n'
+                         + enrich_block(tmp_path, "ai\n"))
+    assert main(["ingest", "--config", str(cfg)]) == 0
+    enrich_now(db, ("ai",))
+    posted = hindsight_posts(monkeypatch)
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    warning = (f"sink 'team': its area list _meta/areas.txt is invalid: {area_file}:1: area "
+               f"'Kunden' is not a lowercase slug (a-z, 0-9, '-'); its areas are left out")
+    assert out[0] == f"WARNING: {warning}"
+    assert out.count(f"WARNING: {warning}") == 1
+    assert [line for line in out if line.startswith("--- sink:")] == [
+        "--- sink: wiki ---", "--- sink: main ---", "--- sink: team ---"]
+    assert not [line for line in out if "error" in line.lower()]
+    assert len(posted) == 1                                  # the Hindsight sink delivered
+    (r,) = runs(db, 1)
+    assert (r.command, r.rc, r.details["warnings"]) == ("sync", 2, [warning])
+
+
 def _pre(log, store, sink, tags=(), cfg=None):
     """wiring.preconditions_for for `sink` (named 's') as `sync` calls it."""
     from spine import wiring
     from spine.config import SinkConfig
     from spine.sink import ResolvedSink
     resolved = ResolvedSink(SinkConfig(name="s", provider="hindsight", tags=tuple(tags)))
-    enrich = cfg.enrich if cfg else None
-    area_list, area_error = wiring.area_list(enrich)
-    return wiring.preconditions_for(resolved, sink, log, store, enrich, areas=area_list,
-                                    area_error=area_error)
+    ea = wiring.area_list(cfg)
+    return wiring.preconditions_for(resolved, sink, log, store, cfg.enrich if cfg else None,
+                                    areas=ea.areas, area_error=ea.error)
 
 
 def _enrich_cfg(areas):

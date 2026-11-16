@@ -250,21 +250,21 @@ def _cmd_sync(args) -> int:
         cursor = stack.enter_context(closing(CursorStore(db)))
         enrich_store = stack.enter_context(closing(EnrichStore(db)))
         approval_store = stack.enter_context(closing(ApprovalStore(db)))
-        # Read once for every sink.
-        area_list, area_error = wiring.area_list(cfg.enrich if cfg is not None else None)
+        # Read once for every sink; a side wiki left out of it warns once, before the first.
+        areas = wiring.area_list(cfg)
         multi = len(sinks) > 1
 
         def _progress(i, n, document_id, items):
             print(f"[{i}/{n}] {document_id} -> {items} items")
 
-        overall_rc = 0
+        overall_rc = _warn(args, list(areas.warnings))
         seen_targets: dict[tuple, str] = {}  # (provider, namespace) -> first sink that claimed it
         for sink_cfg in sinks:
             if multi:                            # attribute output to the sink when fanning out
                 print(f"--- sink: {sink_cfg.name} ---")
             resolved, runner, error = wiring.runner_for(
                 cfg, sink_cfg, flags, log=log, cursor=cursor, enrich_store=enrich_store,
-                approval_store=approval_store, areas=area_list, area_error=area_error,
+                approval_store=approval_store, areas=areas.areas, area_error=areas.error,
                 progress=_progress)
             if error is None:
                 error = wiring.pull(sink_cfg.name, runner.sink)  # a wiki: the forge's branch first
@@ -572,8 +572,9 @@ def _preview_delete(document_id: str, log: EventLog, sinks: list[tuple[str, obje
 
 def _with_manual_sink(args, cmd: str, action) -> int:
     """The frame of approve/reject: the one --sink NAME, which must have approval = "manual",
-    built into a SinkRunner over the stores of the SSOT file. Returns action(args, runner, log,
-    name)'s rc; the stores are closed on every path."""
+    built into a SinkRunner over the stores of the SSOT file. A side wiki left out of the
+    effective area list (wiring.area_list) is printed as a WARNING first and makes the rc at
+    least 2. Returns action(args, runner, log, name)'s rc; the stores are closed on every path."""
     cfg = getattr(args, "_config", None)
     flags = wiring.sink_flags(args)
     _, error = wiring.select_sinks(cfg, flags, args.sink, cmd)
@@ -589,14 +590,15 @@ def _with_manual_sink(args, cmd: str, action) -> int:
         cursor = stack.enter_context(closing(CursorStore(db)))
         enrich_store = stack.enter_context(closing(EnrichStore(db)))
         approval_store = stack.enter_context(closing(ApprovalStore(db)))
-        area_list, area_error = wiring.area_list(cfg.enrich if cfg is not None else None)
+        areas = wiring.area_list(cfg)
+        warned = _warn(args, list(areas.warnings))
         _, runner, error = wiring.runner_for(cfg, sink_cfg, flags, log=log, cursor=cursor,
                                              enrich_store=enrich_store,
                                              approval_store=approval_store,
-                                             areas=area_list, area_error=area_error)
+                                             areas=areas.areas, area_error=areas.error)
         if error is not None:
             return _error(args, error)
-        return action(args, runner, log, sink_cfg.name)
+        return max(warned, action(args, runner, log, sink_cfg.name))
 
 
 def _chat_error(cmd: str, document_id: str, log: EventLog) -> str | None:
@@ -772,13 +774,15 @@ def _cmd_run(args) -> int:
 
 def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str]]:
     """The Enricher for `[enrich]` and its warnings, or the error message (none of them printed
-    yet; `cmd` starts each): no [enrich] (the non-LLM mode), an unknown provider, an area list or
-    a prompt file (configured or shipped) that cannot be read or is invalid, or a home wiki whose
-    vocabulary cannot be read. The vocabulary comes from the working copy of every wiki [[sink]]
-    (in the order of spine.toml), each as its last run left it, merged; without a wiki there is
-    none. A side wiki whose vocabulary cannot be read is left out with a warning naming its sink
-    (§5.5.5): a colleague's typo in a shared wiki must not stop every instance, and the sync
-    pulls the fix. Sends nothing, so it runs before anything is read in or sent to the LLM."""
+    yet; `cmd` starts each): no [enrich] (the non-LLM mode), an unknown provider, an own area
+    list or a prompt file (configured or shipped) that cannot be read or is invalid, or a home
+    wiki whose area list or vocabulary cannot be read. The areas are the effective list
+    (wiring.area_list); the vocabulary comes from the working copy of every wiki [[sink]] (in the
+    order of spine.toml), each as its last run left it, merged; without a wiki there is none. A
+    side wiki whose area list or vocabulary cannot be read is left out of it with a warning
+    naming its sink (§5.5.5): a colleague's typo in a shared wiki must not stop every instance,
+    and the sync pulls the fix. Sends nothing, so it runs before anything is read in or sent to
+    the LLM."""
     cfg = getattr(args, "_config", None)
     enrich = cfg.enrich if cfg is not None else None
     if enrich is None:
@@ -786,15 +790,15 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
     client, error = wiring.llm_client(enrich)
     if error is not None:
         return None, f"{cmd}: {error}", []
-    area_list, area_error = wiring.area_list(enrich)
-    if area_error is not None:
-        return None, f"{cmd}: {area_error}", []
+    areas = wiring.area_list(cfg)
+    if areas.error is not None:
+        return None, f"{cmd}: {areas.error}", []
     prompts, prompt_error = wiring.enrich_prompts(enrich)
     if prompt_error is not None:
         return None, f"{cmd}: {prompt_error}", []
     prompt, merge_prompt = prompts
     home = home_wiki(cfg)
-    vocabularies, warnings = [], []
+    vocabularies, warnings = [], [f"{cmd}: {warning}" for warning in areas.warnings]
     for wiki in (s for s in cfg.sinks.values() if s.provider == "wiki"):
         vocabulary, reason = _wiki_vocabulary(wiki)
         if reason is None:
@@ -803,7 +807,7 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
             return None, f"{cmd}: sink {wiki.name!r}: {reason}", []
         else:
             warnings.append(f"{cmd}: sink {wiki.name!r}: {reason}; enriching without its topics")
-    return Enricher(client, area_list, language=enrich.language,
+    return Enricher(client, areas.areas, language=enrich.language,
                     max_input_tokens=enrich.max_input_tokens,
                     chars_per_token=enrich.chars_per_token, prompt=prompt,
                     merge_prompt=merge_prompt,

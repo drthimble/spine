@@ -814,8 +814,10 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
     (home / "_meta" / "topics.toml").write_text(
         '[topics."ai/topic-layer"]\naliases = ["ai/topics"]\n', encoding="utf-8")
     wikis = _TWO_WIKIS
+    left_out = []                     # the warnings of the area list, before the vocabulary's
     if broken == "missing repo":
         reason = f"wiki repo {tmp_path / 'team'} does not exist (run spine wiki init)"
+        left_out = ["sink 'team': no working copy (run spine wiki init); its areas are left out"]
     else:
         team = init_repo(tmp_path / "team")
         (team / "_meta").mkdir()
@@ -833,10 +835,13 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
     def warning(cmd: str) -> str:
         return f"{cmd}: sink 'team': {reason}; enriching without its topics"
 
+    def warnings(cmd: str) -> list[str]:
+        return [f"{cmd}: {w}" for w in left_out] + [warning(cmd)]
+
     client = _client(monkeypatch, [AI])
     assert main(["run", "--enrich", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out.splitlines()
-    assert out[0] == f"WARNING: {warning('run')}"
+    assert out[:len(warnings("run"))] == [f"WARNING: {w}" for w in warnings("run")]
     assert out.count(f"WARNING: {warning('run')}") == 1
     (system,) = _system_messages(client)                    # enriched all the same
     assert f"{_KNOWN}- ai/topic-layer (also: ai/topics)\n{_REUSE}" in system
@@ -847,28 +852,84 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
     r = _last_run(db)
     assert (r.command, r.rc) == ("run", 2)
     assert list(r.details) == ["warnings", "ingest", "enrich", "sinks"]
-    assert r.details["warnings"] == [warning("run")]
+    # The sync prints the area list's warnings again, without the prefix of the enrichment.
+    assert r.details["warnings"] == warnings("run") + left_out
     assert (r.details["ingest"]["n_new"], r.details["enrich"]["n_enriched"]) == (4, 1)
     assert r.details["sinks"]["wiki"]["n_items"] == 1
 
     client = _client(monkeypatch, [AI])
     assert main(["enrich", "--all", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out.splitlines()
-    assert out[0] == f"WARNING: {warning('enrich')}"
+    assert out[:len(warnings("enrich"))] == [f"WARNING: {w}" for w in warnings("enrich")]
     assert out[-1] == _summary(total=1, enriched=1, input_tokens=100, output_tokens=10)
     (system,) = _system_messages(client)
     assert f"{_KNOWN}- ai/topic-layer (also: ai/topics)\n{_REUSE}" in system
     assert "ai/team-only" not in system
     r = _last_run(db)
     assert (r.command, r.rc, list(r.details)) == ("enrich", 2, ["warnings", "enrich"])
-    assert r.details["warnings"] == [warning("enrich")]
+    assert r.details["warnings"] == warnings("enrich")
 
     # Nothing new to read in, nothing stale: the warning alone makes it rc 2.
     assert main(["ingest", "--enrich", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out.splitlines()
-    assert out[0] == f"WARNING: {warning('ingest')}"
+    assert out[:len(warnings("ingest"))] == [f"WARNING: {w}" for w in warnings("ingest")]
     assert out[-1] == _summary(total=1, skipped=1)
-    assert _last_run(db).details["warnings"] == [warning("ingest")]
+    assert _last_run(db).details["warnings"] == warnings("ingest")
+
+
+
+def _team_wiki_with_areas(tmp_path, areas: str):
+    """The home wiki `wiki` and the team wiki `team` (its _meta/areas.txt holding `areas`, its
+    topics.toml the topic kunden/projekt-x), and BASE in a fresh SSOT with a spine.toml whose own
+    area list is "ai"; returns (db, cfg, doc, the team's area file)."""
+    from tests.wiki_helpers import init_repo
+    init_repo(tmp_path / "wiki")
+    team = init_repo(tmp_path / "team")
+    (team / "_meta").mkdir()
+    (team / "_meta" / "topics.toml").write_text('[topics."kunden/projekt-x"]\n',
+                                                encoding="utf-8")
+    area_file = team / "_meta" / "areas.txt"
+    area_file.write_text(areas, encoding="utf-8")
+    db = tmp_path / "t.db"
+    log = EventLog(db)
+    ingest_path(BASE, source="perplexity", log=log, now=ING)
+    (doc,) = log.document_ids()
+    log.close()
+    return db, _config(tmp_path, f'db = "{db}"\n' + _TWO_WIKIS, areas="ai\n"), doc, area_file
+
+
+@needs_git
+def test_enrich_offers_the_team_wikis_areas(tmp_path, monkeypatch):
+    """The areas of a wiki's _meta/areas.txt join the own list: the system message offers them
+    with their hints, the wiki's topics in them are no longer left out of the vocabulary, and
+    a result naming one of them is valid."""
+    db, cfg, doc, _ = _team_wiki_with_areas(tmp_path, "kunden: customers\n")
+    kunden = json.dumps(valid_result(areas=["kunden"],
+                                     topics=[{"raw": "kunden/projekt-x", "role": "primary"}]))
+    client = _client(monkeypatch, [kunden])
+    assert main(["enrich", "--config", str(cfg)]) == 0
+    (system,) = _system_messages(client)
+    assert "- ai\n- kunden: customers" in system
+    assert f"{_KNOWN}- kunden/projekt-x\n{_REUSE}" in system
+    assert _stored(db) == {doc: ("kunden",)}
+
+
+@needs_git
+def test_enrich_warns_on_an_invalid_side_wiki_area_file(tmp_path, monkeypatch, capsys):
+    """A side wiki whose _meta/areas.txt is invalid (a colleague's typo) leaves out only its
+    areas: a WARNING names its sink, the enrichment runs with the other lists, rc 2."""
+    db, cfg, doc, area_file = _team_wiki_with_areas(tmp_path, "Kunden\n")
+    client = _client(monkeypatch, [AI])
+    assert main(["enrich", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    warning = (f"enrich: sink 'team': its area list _meta/areas.txt is invalid: {area_file}:1: "
+               f"area 'Kunden' is not a lowercase slug (a-z, 0-9, '-'); its areas are left out")
+    assert out[0] == f"WARNING: {warning}"
+    (system,) = _system_messages(client)
+    assert "kunden" not in system.lower()
+    assert _stored(db) == {doc: ("ai",)}
+    r = _last_run(db)
+    assert (r.command, r.rc, r.details["warnings"]) == ("enrich", 2, [warning])
 
 
 @needs_git

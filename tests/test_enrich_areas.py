@@ -87,3 +87,8 @@ def test_merge_of_loaded_lists_matches_load_areas(tmp_path):
 def test_merge_of_a_list_without_hints_and_of_none():
     assert merge_area_lists([AreaList(("ai",), "- ai")]) == AreaList(("ai",), "- ai", ((),))
     assert merge_area_lists([]) == AreaList((), "", ())
+
+
+def test_merge_refuses_hints_that_do_not_match_the_names():
+    with pytest.raises(ValueError):
+        merge_area_lists([AreaList(("ai", "homelab"), "", (("models",),))])

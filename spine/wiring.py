@@ -473,19 +473,18 @@ def pull(name: str, sink) -> str | None:
     return None
 
 
-def area_list(enrich: EnrichConfig | None) -> tuple[AreaList | None, str | None]:
-    """The area list of [enrich] (`enrich`) as (list, error); (None, None) without [enrich]. A
-    file that cannot be read, or whose content is not a valid area list, gives the error message
-    (not yet printed) instead: every sink with a tags filter reports it as its own error, the
+def area_list(cfg: Config | None) -> EffectiveAreas:
+    """The effective area list of `cfg` (read_effective_areas): its [enrich] area list merged
+    with the _meta/areas.txt of every wiki [[sink]] in the order of spine.toml, the home wiki's
+    (home_wiki) a must; EffectiveAreas(None, None, (), ()) without a config or without [enrich].
+    Its error is not yet printed: every sink with a tags filter reports it as its own error, the
     others still run."""
-    if enrich is None:
-        return None, None
-    try:
-        return load_areas(enrich.areas), None
-    except (OSError, UnicodeDecodeError) as exc:
-        return None, f"the [enrich] area list {enrich.areas!r} cannot be read ({reason(exc)})"
-    except AreaListError as exc:
-        return None, f"the [enrich] area list is invalid: {exc}"
+    if cfg is None or cfg.enrich is None:
+        return EffectiveAreas(None, None, (), ())
+    home = home_wiki(cfg)
+    return read_effective_areas(Path(cfg.enrich.areas),
+                                [(sink.name, Path(sink.repo), sink is home)
+                                 for sink in cfg.sinks.values() if sink.provider == "wiki"])
 
 
 def read_effective_areas(own: Path, wikis: Sequence[tuple[str, Path, bool]]) -> EffectiveAreas:
@@ -523,7 +522,7 @@ def read_effective_areas(own: Path, wikis: Sequence[tuple[str, Path, bool]]) -> 
                 sources.append(AreaSource(name, areas))
             continue
         if is_home:
-            return EffectiveAreas(None, problem, (), ())
+            return EffectiveAreas(None, problem, tuple(warnings), ())
         warnings.append(f"{problem}; its areas are left out")
     return EffectiveAreas(merge_area_lists(s.areas for s in sources), None, tuple(warnings),
                           tuple(sources))

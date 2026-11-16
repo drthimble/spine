@@ -81,7 +81,7 @@ def merge_area_lists(lists: Iterable[AreaList]) -> AreaList:
     merged: dict[str, list[str]] = {}
     for area_list in lists:
         for name, hints in zip(area_list.names,
-                               area_list.hints or ((),) * len(area_list.names)):
+                               area_list.hints or ((),) * len(area_list.names), strict=True):
             kept = merged.setdefault(name, [])
             for hint in hints:
                 if hint.strip() not in kept:

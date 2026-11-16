@@ -1,4 +1,4 @@
-from spine.enrich.areas import AreaList, AreaSource
+from spine.enrich.areas import AreaList, AreaSource, EffectiveAreas
 from spine.wiring import read_effective_areas
 
 
@@ -67,7 +67,9 @@ def test_home_wiki_invalid_file_is_the_error(tmp_path):
     team = _wiki(tmp_path, "team", "Kunden\n")
     home = _wiki(tmp_path, "home", "ai\nai\n")
     eff = read_effective_areas(_own(tmp_path), [("team", team, False), ("home", home, True)])
-    assert eff.areas is None
+    assert (eff.areas, eff.sources) == (None, ())
+    (warning,) = eff.warnings                             # the side wiki's, read before the home
+    assert warning.startswith("sink 'team': its area list _meta/areas.txt is invalid: ")
     assert eff.error == (f"sink 'home': its area list _meta/areas.txt is invalid: "
                          f"{home / '_meta' / 'areas.txt'}:2: duplicate area 'ai'")
     (home / "_meta" / "areas.txt").unlink()
@@ -100,3 +102,34 @@ def test_own_list_error_is_the_error(tmp_path):
     eff = read_effective_areas(own, [("team", team, False)])
     assert eff.areas is None
     assert eff.error == f"the [enrich] area list is invalid: {own}: no areas"
+
+
+def test_area_list_of_a_config(tmp_path):
+    """wiring.area_list reads [enrich] areas and every wiki [[sink]] in the order of spine.toml,
+    the home wiki's file as a must; nothing without a config or without [enrich]."""
+    from spine.config import Config, EnrichConfig, SinkConfig
+    from spine.wiring import area_list
+    empty = EffectiveAreas(None, None, (), ())
+    assert area_list(None) == empty
+    assert area_list(Config()) == empty
+    own = _own(tmp_path)
+    team = _wiki(tmp_path, "team", "kunden: customers\n")
+    home = _wiki(tmp_path, "home", "ai\nai\n")
+    sinks = {"main": SinkConfig(name="main", provider="hindsight"),
+             "team": SinkConfig(name="team", provider="wiki", repo=str(team)),
+             "home": SinkConfig(name="home", provider="wiki", repo=str(home), home=True)}
+    cfg = Config(sinks=sinks, enrich=EnrichConfig(base_url="http://x", model="m",
+                                                 areas=str(own)))
+    assert area_list(cfg).error.startswith("sink 'home': its area list _meta/areas.txt is "
+                                           "invalid: ")
+    (home / "_meta" / "areas.txt").write_text("ai: models\n", encoding="utf-8")
+    eff = area_list(cfg)
+    assert eff.areas.names == ("homelab", "ai", "kunden")
+    assert [s.label for s in eff.sources] == ["own", "team", "home"]
+    (home / "_meta" / "areas.txt").write_text("Ai\n", encoding="utf-8")
+    del sinks["main"]
+    sinks["home"] = SinkConfig(name="home", provider="wiki", repo=str(home))   # not the home
+    sinks["team"] = SinkConfig(name="team", provider="wiki", repo=str(team), home=True)
+    eff = area_list(cfg)
+    assert eff.error is None
+    assert eff.warnings[0].startswith("sink 'home': its area list _meta/areas.txt is invalid: ")
