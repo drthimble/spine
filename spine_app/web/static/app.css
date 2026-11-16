@@ -61,6 +61,8 @@ a.btn{display:inline-block;text-decoration:none}
 .row .grow{flex:1;min-width:0}
 .row .t{font-weight:500}
 .row .d{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* A line that lists (the areas of a wiki) wraps rather than cut an entry off. */
+.row .d.list{white-space:normal;overflow-wrap:anywhere}
 .chip{display:inline-block;background:var(--chip);color:var(--muted);border-radius:6px;font-size:11px;padding:1px 7px;margin-left:6px;font-weight:500;vertical-align:1px}
 .chip.red{background:var(--red-soft);color:#c4281c}
 a.chip{color:var(--accent);text-decoration:none}   /* a manual sink's open approvals */

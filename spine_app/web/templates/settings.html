@@ -16,7 +16,11 @@
    Each row says what its sink does (sink_chips(), as on the overview); the wiki's state line
    names how the home wiki publishes. Both sink forms take the approval, the area filter and
    "mit Autor" (approval_field(), area_fields(), author_field(), explained by routing_help());
-   the name "mit Autor" sends is set in the card "Autor", for every sink. #}
+   the name "mit Autor" sends is set in the card "Autor", for every sink.
+   The card "Bereiche" edits the own list only; below it, read-only, the areas each wiki brings
+   along, the areas the lists describe differently, the core's warnings on the wikis' lists, and
+   why there is no effective list. A sink's row says which areas of its wiki its filter lacks and
+   which of its filter stand in no list, each with its button (area_notes()). #}
 {% macro card(id, title, state) -%}
 <section class="card" id="{{ id }}"><details class="fold"{% if id in opened %} open{% endif %}>
   <summary class="card-h"><h3>{{ title }}</h3><span class="state">{{ state }}</span></summary>
@@ -74,6 +78,28 @@
 {% macro author_field(checked, author) -%}
     <label class="field check"><input type="checkbox" name="with_author"{% if checked %} checked{% endif %}> mit Autor</label>
     {%- if not author %}<span class="hint check">braucht einen Autor (Abschnitt <a href="{{ url_for('settings.page', open='author', _anchor='author') }}">Autor</a>)</span>{% endif %}
+{%- endmacro %}
+{# The areas at a sink's row (settings_routes: take_in_areas, remove_areas): those of a wiki's own
+   _meta/areas.txt its filter lacks, with "Aufnehmen", and those of its filter in no list, with
+   "Entfernen"; each button sends the areas shown. When none would be left, the filter goes: the
+   note says so before the button. `off` locks the forms as the page's others. #}
+{% macro area_notes(sink, off) -%}
+  {% if sink.missing_areas %}
+  <div class="note inset"><p>Die Wiki führt Bereiche, die dein Filter nicht enthält: {{ sink.missing_areas|join(", ") }}</p>
+    <form class="inline" method="post" action="{{ url_for('settings.take_in_areas', name=sink.name) }}"><fieldset{{ off }}>
+      {%- for area in sink.missing_areas %}<input type="hidden" name="areas" value="{{ area }}">{% endfor %}
+      <button class="btn plain" type="submit" title="Nimmt diese Bereiche in den Filter dieses Ziels auf">Aufnehmen</button>
+    </fieldset></form></div>
+  {% endif %}
+  {% if sink.stale_areas %}
+  {% set left = sink.tags|reject("in", sink.stale_areas)|list %}
+  <div class="note inset"><p>Nicht mehr in der Liste: {{ sink.stale_areas|join(", ") }}</p>
+    {%- if not left %}<p>Danach nimmt der Sink alle Bereiche.</p>{% endif %}
+    <form class="inline" method="post" action="{{ url_for('settings.remove_areas', name=sink.name) }}"><fieldset{{ off }}>
+      {%- for area in sink.stale_areas %}<input type="hidden" name="areas" value="{{ area }}">{% endfor %}
+      <button class="btn plain" type="submit" title="Nimmt diese Bereiche aus dem Filter dieses Ziels">{{ "Entfernen" if left else "Entfernen (Filter fällt weg)" }}</button>
+    </fieldset></form></div>
+  {% endif %}
 {%- endmacro %}
 {% macro routing_help() -%}
     <p><b>Freigabe: durch mich</b> (<code>approval = "manual"</code>): Nur Chats, die du auf der Seite „Freigaben“ (in der Navigation, sobald es ein solches Ziel gibt) für dieses Ziel freigibst, kommen hinein; ein solches Ziel lässt sich nicht umbenennen, weil seine Freigaben an seinem Namen hängen.</p>
@@ -171,6 +197,20 @@
     </label>
     <button class="btn primary" type="submit">Speichern</button>
   </fieldset></form>
+  {% if view.area_error and view.areas_text.strip() %}
+  <div class="note warn inset"><p>{{ view.area_error }}</p></div>
+  {% endif %}
+  {% if view.wiki_areas %}
+  <div class="row"><div class="grow">
+    {%- for name, areas in view.wiki_areas %}<div class="d list">aus Wiki {{ name }}: {{ areas|join(", ") }}</div>{% endfor -%}
+  </div></div>
+  {% endif %}
+  {% for area, given in view.hint_conflicts %}
+  <div class="note inset"><p>„{{ area }}“ ist verschieden beschrieben: {% for label, hint in given %}{% if not loop.first %} · {% endif %}{{ "eigene Liste" if label == "own" else "Wiki " ~ label }}: {{ hint }}{% endfor %}</p></div>
+  {% endfor %}
+  {% for warning in view.area_warnings %}
+  <div class="note warn inset"><p>{{ warning }}</p></div>
+  {% endfor %}
   <div class="help">
     <p>Je Zeile ein Bereich als Kürzel aus Kleinbuchstaben, Ziffern und <code>-</code>, nach einem Doppelpunkt wahlweise ein Hinweis, was dazugehört. Leere Zeilen und Zeilen mit <code>#</code> am Anfang zählen nicht. Bereiche sind die oberste Ebene, breite Gebiete, etwa 8 bis 12; Themen und Projekte liegen darunter. Die Liste pflegst du selbst, nach der Vorgabe deines Teams. Beispiel:</p>
     {# The areas of areas.txt.example (repo root, not shipped with the app); a test keeps them equal. #}
@@ -332,6 +372,7 @@ baking: bread, sourdough, cakes, recipes</pre>
   {% if not each.repo_exists %}
   <div class="note inset"><p>{% if each.forge %}Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt „Jetzt aktualisieren“ in diese Wiki.{% else %}Als Nächstes: „Arbeitskopie anlegen“ legt sie als git-Repository an; erst dann schreibt „Jetzt aktualisieren“ in diese Wiki.{% endif %}</p></div>
   {% endif %}
+{{ area_notes(each, off) }}
   {% if each.language_hint %}
   <div class="note inset"><p>Die Seiten dieser Wiki sind nicht deutsch ({{ each.language or (view.enrich.language if view.enrich else german) }}), die mitgelieferte Seitenvorlage hat aber deutsche Überschriften: Für eine andere Sprache braucht die Wiki eine eigene Seitenvorlage, <code>page_template</code> in ihrem <code>[[sink]]</code> (von Hand).</p></div>
   {% endif %}
@@ -415,6 +456,7 @@ baking: bread, sourdough, cakes, recipes</pre>
       </fieldset></form>
     </div>
   </div>
+{{ area_notes(bank, off) }}
   {% call form_fold("Ändern", mine or (done.get("hindsight") and item == bank.name)) %}
   <form class="row form" method="post" action="{{ url_for('settings.save_hindsight') }}"><fieldset{{ off }}>
 {{ bank_fields(mine, bank, has_wiki, view.area_names, view.author) }}

@@ -1,7 +1,7 @@
-"""spine_app.queries.settings: what the settings page knows of the areas the wikis bring along
-(their _meta/areas.txt, merged with the instance's areas.txt by the core's read_effective_areas):
-the effective list, each wiki's areas, hints that differ, and per sink the areas its filter lacks
-or names in no list."""
+"""The areas the wikis bring along (their _meta/areas.txt, merged with the instance's areas.txt by
+the core's read_effective_areas) on the settings page: what spine_app.queries.settings knows of
+them (the effective list, each wiki's areas, hints that differ, per sink the areas its filter lacks
+or names in no list), how the page shows that, and its buttons "Aufnehmen" and "Entfernen"."""
 import sys
 from pathlib import Path
 
@@ -15,6 +15,7 @@ from spine_app.actions import Runner                            # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
 from spine_app.queries.settings import area_names, read_settings  # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
+from spine_app.web import settings_routes                        # noqa: E402
 
 FAKE = Path(__file__).parent / "app_fake_spine.py"
 PORT = 47117
@@ -95,6 +96,14 @@ def test_settings_wiki_row_lists_missing_areas(inst):
     assert _form(view, "home").missing_areas == ()           # no filter: it takes every area
 
 
+def test_settings_home_wiki_row_never_lists_missing_or_stale_areas(inst):
+    # Its filter exists only by hand: the app never edits it (it would offer the buttons).
+    _setup(inst, SOURCE + HOME + 'tags = ["ai", "alt"]\n', home="ai\ngarden\n")
+    home = read_settings(inst).wiki
+    assert home.tags == ("ai", "alt")
+    assert home.missing_areas == () and home.stale_areas == ()
+
+
 def test_settings_marks_stale_tags_of_any_sink(inst):
     config = (SOURCE + HOME + TEAM + 'tags = ["kunden", "alt"]\n' + BANK
               + 'tags = ["alt", "homelab"]\n')
@@ -125,9 +134,12 @@ def test_settings_an_invalid_list_of_the_home_wiki_is_the_core_s_error(inst):
     view = read_settings(inst)
     assert view.area_names == ("homelab", "ai", "garden") and len(view.area_warnings) == 1
     assert "sink 'team'" in view.area_warnings[0]
-    (inst.home / "wikis" / "home" / "_meta" / "areas.txt").write_text("Not A Slug\n")
+    assert view.area_error is None
+    (inst.home / "wikis" / "home" / "_meta" / "areas.txt").write_text("Not A Slug\n",
+                                                                       encoding="utf-8")
     view = read_settings(inst)
     assert view.area_names is None and view.area_count is None and view.wiki_areas == ()
+    assert view.area_error.startswith("sink 'home': its area list _meta/areas.txt is invalid")
 
 
 def test_settings_wiki_without_filter_has_no_missing(inst):
@@ -153,3 +165,171 @@ def test_sink_form_accepts_a_team_area(client, inst):
         "tags": ["kunden"]})
     assert response.status_code == 303
     assert load_config(inst.config_path).sinks["bank"].tags == ("kunden",)
+
+
+def test_wiki_form_accepts_a_team_area(client, inst):
+    _setup(inst, SOURCE + HOME + TEAM, home=None, team="kunden\n")
+    response = client.post(f"{BASE}/settings/wiki", headers=OWN, data={
+        "name": "extra", "original_name": "", "forge": "forgejo",
+        "web_url": "https://forge.example/me/extra", "branch": "", "language": "", "token": "",
+        "maintain_pages": "on", "approval": "auto", "areas_editable": "1", "tags": ["kunden"]})
+    assert response.status_code == 303
+    assert load_config(inst.config_path).sinks["extra"].tags == ("kunden",)
+
+
+def _post(client, name: str, action: str, areas: list[str]):
+    """Post the button "Aufnehmen" (`action` "take-in") or "Entfernen" ("remove") of the sink
+    `name`, sending `areas` as the page does."""
+    return client.post(f"{BASE}/settings/sinks/{name}/areas/{action}", headers=OWN,
+                       data={"areas": areas})
+
+
+def _page(client) -> str:
+    response = client.get(f"{BASE}/settings")
+    assert response.status_code == 200
+    return response.get_data(as_text=True)
+
+
+STALE_SINKS = ("Die Wikis und Banken in der spine.toml haben sich inzwischen geändert. "
+               "Bitte die Seite neu laden und es noch einmal versuchen.")
+
+
+def test_take_in_adds_the_areas_to_the_filter(client, inst):
+    _setup(inst, SOURCE + HOME + TEAM + 'tags = ["ai"]  # mine\n', home=None,
+           team="ai\nkunden\nnetz\n")
+    response = _post(client, "team", "take-in", ["kunden", "netz"])
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?saved=wiki#wiki"
+    assert load_config(inst.config_path).sinks["team"].tags == ("ai", "kunden", "netz")
+    # Only there: the home wiki's table is as it was; the comment stays.
+    text = inst.config_path.read_text(encoding="utf-8")
+    assert text == (SOURCE + HOME + TEAM + 'tags = ["ai", "kunden", "netz"]  # mine\n')
+    page = client.get(f"{BASE}/settings?saved=wiki").get_data(as_text=True)
+    assert "Gespeichert." in page and "Die Wiki führt Bereiche" not in page
+
+
+def test_take_in_shows_the_coverage_refusal(client, inst):
+    # The home wiki filtered by hand: the team's areas must lie within its own.
+    config = SOURCE + HOME + 'tags = ["ai"]\n' + TEAM + 'tags = ["ai"]\n'
+    _setup(inst, config, home=None, team="ai\nkunden\n")
+    response = _post(client, "team", "take-in", ["kunden"])
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "[[sink]] &#39;team&#39;: areas kunden not in the" in page
+    assert inst.config_path.read_text(encoding="utf-8") == config
+
+
+@pytest.mark.parametrize("name, areas", [
+    ("team", ["kunden"]),             # taken in already (another tab)
+    ("team", ["ai"]),                 # not what the page would show
+    ("team", []),
+    ("home", ["garden"]),             # the home wiki has no button
+    ("bank", ["kunden"]),             # a bank brings no areas
+    ("gone", ["kunden"]),
+])
+def test_take_in_refuses_a_stale_page(client, inst, name, areas):
+    config = (SOURCE + HOME + 'tags = ["ai", "kunden"]\n' + TEAM + 'tags = ["ai", "kunden"]\n'
+              + BANK + 'tags = ["ai"]\n')
+    _setup(inst, config, home="ai\nkunden\ngarden\n", team="ai\nkunden\n")
+    response = _post(client, name, "take-in", areas)
+    assert response.status_code == 422
+    assert STALE_SINKS in response.get_data(as_text=True)
+    assert inst.config_path.read_text(encoding="utf-8") == config
+
+
+@pytest.mark.parametrize("action, areas", [("take-in", ["kunden"]), ("remove", ["alt"])])
+def test_buttons_refuse_a_filter_changed_meantime(client, inst, monkeypatch, action, areas):
+    # The file changes between computing the areas and writing (another tab saved the form).
+    config = SOURCE + HOME + TEAM + 'tags = ["ai", "alt"]\n'
+    _setup(inst, config, home=None, team="ai\nkunden\n")
+    changed = config.replace('["ai", "alt"]', '["alt", "ai"]')
+
+    def read_then_change(instance):
+        view = read_settings(instance)
+        inst.config_path.write_text(changed, encoding="utf-8")
+        return view
+
+    monkeypatch.setattr(settings_routes, "read_settings", read_then_change)
+    response = _post(client, "team", action, areas)
+    assert response.status_code == 422
+    assert STALE_SINKS in response.get_data(as_text=True)
+    assert inst.config_path.read_text(encoding="utf-8") == changed
+
+
+def test_remove_drops_stale_areas(client, inst):
+    config = (SOURCE + HOME + TEAM + 'tags = ["alt", "kunden", "old"]\ninclude_untagged = true\n'
+              + BANK + 'tags = ["alt", "homelab"]\n')
+    _setup(inst, config, home=None, team="kunden\n")
+    response = _post(client, "bank", "remove", ["alt"])
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?removed=hindsight#hindsight"
+    sinks = load_config(inst.config_path).sinks
+    assert sinks["bank"].tags == ("homelab",)
+    response = _post(client, "team", "remove", ["alt", "old"])
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?removed=wiki#wiki"
+    sinks = load_config(inst.config_path).sinks
+    assert sinks["team"].tags == ("kunden",) and sinks["team"].include_untagged
+
+
+@pytest.mark.parametrize("name, areas", [
+    ("bank", ["alt", "homelab"]),     # homelab is in the list
+    ("bank", ["homelab"]),
+    ("bank", []),
+    ("home", ["alt"]),                # the app never edits the home wiki's filter
+    ("gone", ["alt"]),
+])
+def test_remove_refuses_a_stale_page(client, inst, name, areas):
+    config = (SOURCE + HOME + 'tags = ["alt", "homelab"]\n' + BANK + 'tags = ["alt", "homelab"]\n')
+    _setup(inst, config, home=None)
+    response = _post(client, name, "remove", areas)
+    assert response.status_code == 422
+    assert STALE_SINKS in response.get_data(as_text=True)
+    assert inst.config_path.read_text(encoding="utf-8") == config
+
+
+def test_remove_last_area_drops_the_filter(client, inst):
+    config = SOURCE + HOME + BANK + 'tags = ["alt"]\ninclude_untagged = true\nwith_author = false\n'
+    _setup(inst, config, home=None)
+    assert _post(client, "bank", "remove", ["alt"]).status_code == 303
+    text = inst.config_path.read_text(encoding="utf-8")
+    assert "tags" not in text and "include_untagged" not in text and "with_author" in text
+    assert load_config(inst.config_path).sinks["bank"].tags == ()
+
+
+def test_page_shows_wiki_areas_conflicts_and_buttons(client, inst):
+    other = '[[sink]]\nname = "other"\nprovider = "wiki"\nrepo = "wikis/other"\n'
+    config = (SOURCE + HOME + TEAM + 'tags = ["ai", "alt"]\n' + other + BANK + 'tags = ["alt"]\n')
+    _setup(inst, config, home="garden\n", team="homelab: company servers, VPN\nkunden\nai\n")
+    page = _page(client)
+    assert "aus Wiki home: garden" in page
+    assert "aus Wiki team: homelab, kunden, ai" in page
+    assert ("„homelab“ ist verschieden beschrieben: eigene Liste: servers, network · "
+            "Wiki team: company servers, VPN") in page
+    # The core's warning, as it writes it (wikis/other has no working copy).
+    assert ("sink &#39;other&#39;: no working copy (run spine wiki init); its areas are left out"
+            in page)
+    # The team's row: the gap with "Aufnehmen", the stale area with "Entfernen".
+    assert "Die Wiki führt Bereiche, die dein Filter nicht enthält: homelab, kunden" in page
+    assert 'action="/settings/sinks/team/areas/take-in"' in page
+    assert '<input type="hidden" name="areas" value="homelab">' in page
+    assert '<input type="hidden" name="areas" value="kunden">' in page
+    assert 'action="/settings/sinks/team/areas/remove"' in page
+    assert "Nicht mehr in der Liste: alt" in page
+    # The bank keeps no area: the button says that its filter goes.
+    assert 'action="/settings/sinks/bank/areas/remove"' in page
+    assert page.count("Danach nimmt der Sink alle Bereiche.") == 1
+    assert (page.index('id="hindsight"') < page.index("Danach nimmt der Sink alle Bereiche.")
+            < page.index('action="/settings/sinks/bank/areas/remove"'))
+    assert page.count(">Entfernen (Filter fällt weg)</button>") == 1
+    assert page.count("Aufnehmen</button>") == 1          # none at the home wiki
+    # The filter boxes offer every area of the effective list.
+    assert '<input type="checkbox" name="tags" value="kunden"' in page
+    assert '<input type="checkbox" name="tags" value="garden"' in page
+
+
+def test_page_shows_the_error_of_the_effective_list(client, inst):
+    _setup(inst, SOURCE + HOME, home="Not A Slug\n")
+    page = _page(client)
+    assert "Liste ungültig" in page
+    assert "sink &#39;home&#39;: its area list _meta/areas.txt is invalid" in page

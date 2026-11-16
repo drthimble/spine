@@ -33,7 +33,14 @@ names (both are tied to what is there already); a secret typed in goes into the 
 name. Both forms set the approval, the area filter (`tags`, `include_untagged`: _set_filter checks
 the areas against the area list, which the core does only when it runs) and "mit Autor"; the
 name that "mit Autor" sends is the top-level `author` of the card "Autor", one for every sink
-(plan E4, R6)."""
+(plan E4, R6).
+
+The areas the wikis bring along (their _meta/areas.txt) have two buttons at the sinks' rows, each
+sending the areas the page showed: "Aufnehmen" adds those of a wiki's own list that its filter
+lacks (WikiForm.missing_areas) to the end of its `tags`, "Entfernen" takes from a sink's `tags` the
+areas in no list (stale_areas), and the filter with include_untagged when none is left. Both
+compute the areas anew first: other ones than shown (another tab, a changed file) are STALE_SINKS.
+The home wiki has neither: its filter exists only by hand, the app never edits it."""
 from __future__ import annotations
 
 import logging
@@ -595,6 +602,44 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
 
         return _edit("hindsight", change, {}) or saved("hindsight", "removed")
 
+    @settings.post("/settings/sinks/<name>/areas/take-in")
+    def take_in_areas(name: str):
+        # Only this wiki's `tags`: the core refuses what breaks the coverage rule (a home wiki
+        # filtered by hand), its message stands at the card.
+        sent = tuple(flask.request.form.getlist("areas"))
+        wiki = next((w for w in _wikis(read_settings(instance)) if w.name == name), None)
+        if wiki is None or not sent or sent != wiki.missing_areas:
+            return render(422, "wiki", STALE_SINKS)
+
+        def change(doc) -> None:
+            _written_tags(_named_sink(tables(doc, "sink"), name, "wiki"), wiki.tags).extend(sent)
+
+        return _edit("wiki", change, {}) or saved("wiki")
+
+    @settings.post("/settings/sinks/<name>/areas/remove")
+    def remove_areas(name: str):
+        sent = tuple(flask.request.form.getlist("areas"))
+        view = read_settings(instance)
+        # A sink gone meantime has no card of its own: the message stands at the wikis'.
+        section, sink = next(((section, sink)
+                              for section, sinks in (("wiki", _wikis(view)),
+                                                     ("hindsight", view.hindsight))
+                              for sink in sinks if sink.name == name), ("wiki", None))
+        if sink is None or not sent or sent != sink.stale_areas:
+            return render(422, section, STALE_SINKS)
+
+        def change(doc) -> None:
+            table = _named_sink(tables(doc, "sink"), name, section)    # the card's provider
+            tags = _written_tags(table, sink.tags)
+            for i in reversed(range(len(tags))):
+                if tags[i] in sent:
+                    del tags[i]
+            if not tags:                    # no filter: the sink takes every area
+                del table["tags"]
+                table.pop("include_untagged", None)
+
+        return _edit(section, change, {}) or saved(section, "removed")
+
     def _edit(section: str, change, kept: dict, *, typed: str = "", what: str = ""):
         """edit_config(change): None once saved, else the page with the reason at `section`;
         `typed` is a secret typed into the form, `what` its word (_secret_not_kept)."""
@@ -767,6 +812,15 @@ def _named_sink(sinks: list, name: str, provider: str) -> dict:
     if table is None or table.get("provider") != provider:
         raise _Stale
     return table
+
+
+def _written_tags(table: dict, shown: tuple[str, ...]) -> list:
+    """The `tags` array of the [[sink]] `table`, itself (changing it changes the document); _Stale
+    unless it holds `shown`, the filter the page's areas were computed from."""
+    tags = table.get("tags")
+    if not isinstance(tags, list) or list(tags) != list(shown):
+        raise _Stale
+    return tags
 
 
 def _drop_sink(doc, sinks: list, table: dict) -> None:

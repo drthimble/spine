@@ -101,6 +101,7 @@ class WikiForm:
     # With a `tags` filter: the areas of this wiki's own _meta/areas.txt the filter lacks.
     missing_areas: tuple[str, ...] = ()
     # The areas of `tags` in no area list (stale_tags); () while the effective list is unknown.
+    # Both () for the home wiki: its filter exists only by hand, the app never edits it.
     stale_areas: tuple[str, ...] = ()
 
 
@@ -142,6 +143,8 @@ class SettingsView:
     # (sink name, its areas) per wiki whose _meta/areas.txt brings areas, in spine.toml order.
     wiki_areas: tuple[tuple[str, tuple[str, ...]], ...] = ()
     area_warnings: tuple[str, ...] = ()   # the core's warnings on the wikis' lists, as written
+    area_error: str | None = None         # why the core has no effective list (EffectiveAreas
+                                          # .error): the own list, or the home wiki's, as written
     # (area, ((label, hint), ...)) per area of the effective list that the lists describe in
     # more than one way; label "own" (the area file) or the wiki's sink name, in merge order.
     hint_conflicts: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = ()
@@ -198,8 +201,9 @@ def read_settings(instance: Instance) -> SettingsView:
         areas_text=_areas_text(config_dir), area_count=None if names is None else len(names),
         area_names=names,
         areas_elsewhere=_areas_elsewhere(enrich, config_dir),
-        wiki=None if home is None else _wiki(home, instance, enrich_language, effective),
-        other_wikis=tuple(_wiki(w, instance, enrich_language, effective)
+        wiki=None if home is None else _wiki(home, instance, enrich_language, effective,
+                                             is_home=True),
+        other_wikis=tuple(_wiki(w, instance, enrich_language, effective, is_home=False)
                           for w in wikis if w is not home),
         hindsight=tuple(_hindsight(s, instance, effective)
                         for s in sinks if s.get("provider") == "hindsight"),
@@ -209,6 +213,7 @@ def read_settings(instance: Instance) -> SettingsView:
         # named "own" too).
         wiki_areas=tuple((s.label, s.areas.names) for s in effective.sources[1:]),
         area_warnings=effective.warnings,
+        area_error=effective.error,
         hint_conflicts=_hint_conflicts(effective))
 
 
@@ -375,19 +380,17 @@ def _effective_areas(wikis: list[dict], config_dir: Path) -> EffectiveAreas:
 
 def _hint_conflicts(effective: EffectiveAreas
                     ) -> tuple[tuple[str, tuple[tuple[str, str], ...]], ...]:
-    """(area, ((label, hint), ...)) per area of the effective list whose lists give more than one
-    distinct hint (compared without surrounding whitespace): every (label, hint) with a hint, in
-    the order of the lists."""
+    """(area, ((label, hint), ...)) per area of the effective list for which the merge kept more
+    than one distinct hint: every (label, hint) the lists give it, in the order of the lists."""
     if effective.areas is None:
         return ()
     conflicts = []
-    for area in effective.areas.names:
-        given = tuple((source.label, hint.strip())
-                      for source in effective.sources
-                      for hint in dict(zip(source.areas.names, source.areas.hints)).get(area, ())
-                      if hint.strip())
-        if len({hint for _, hint in given}) > 1:
-            conflicts.append((area, given))
+    for area, hints in zip(effective.areas.names, effective.areas.hints, strict=True):
+        if len(hints) > 1:
+            conflicts.append((area, tuple(
+                (source.label, hint)
+                for source in effective.sources
+                for hint in dict(zip(source.areas.names, source.areas.hints)).get(area, ()))))
     return tuple(conflicts)
 
 
@@ -410,7 +413,9 @@ def _home_wiki(wikis: list[dict]) -> dict | None:
 
 
 def _wiki(table: dict, instance: Instance, enrich_language: str,
-          effective: EffectiveAreas) -> WikiForm:
+          effective: EffectiveAreas, *, is_home: bool) -> WikiForm:
+    """The form of the wiki sink `table`; `is_home`: it is the home wiki (_home_wiki), whose
+    filter the app never edits (no missing or stale areas)."""
     name = _str(table, "name")
     key_set, key_env = _secret(table, "token", wiki_token_name(name), instance)
     repo = _str(table, "repo")
@@ -437,8 +442,10 @@ def _wiki(table: dict, instance: Instance, enrich_language: str,
                     approval=_str(table, "approval", "auto"), forge=forge,
                     maintain_pages=maintain_pages,
                     home=table.get("home") is True,
-                    missing_areas=_missing_areas(name, routing["tags"], effective),
-                    stale_areas=stale_tags(routing["tags"], effective.areas), **routing)
+                    missing_areas=() if is_home else _missing_areas(name, routing["tags"],
+                                                                    effective),
+                    stale_areas=() if is_home else stale_tags(routing["tags"], effective.areas),
+                    **routing)
 
 
 def _missing_areas(name: str, tags: tuple[str, ...], effective: EffectiveAreas
