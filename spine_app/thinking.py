@@ -41,8 +41,8 @@ def check_enrich_plan(config_path: Path) -> Plan:
     """The plan of "Prüfen" of the language model for the spine.toml at `config_path`: one step,
     `spine check --enrich`; once it ended, the setting it found goes into spine.toml
     (apply_thinking) and the note of what was done into the job's output (Job.note). A step that
-    was cancelled or did not start, or a job stopped after it ("Anhalten"), ends before that: the
-    runner asks the plan no more."""
+    was cancelled or did not start ends the job before that: the runner asks the plan no more.
+    (The run panel offers no "Anhalten" for it, which would end it so too.)"""
     config_path = Path(config_path).resolve()
 
     def plan(job: Job) -> Sequence[str] | None:

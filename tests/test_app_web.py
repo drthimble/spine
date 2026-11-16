@@ -25,7 +25,7 @@ from spine.enrich.thinking import (THINKING_LINE, ThinkingFinding,  # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
 from spine.wiring import RUN_WIKI_INIT                          # noqa: E402
-from spine_app.actions import Runner                            # noqa: E402
+from spine_app.actions import Runner, one_step                  # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
 from spine_app.queries.overview import RunInfo                  # noqa: E402
 from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED,  # noqa: E402
@@ -752,6 +752,20 @@ def test_run_partial_polls_while_running_and_refreshes_when_done(run_client, run
     assert "Abbrechen" not in part
 
 
+@pytest.mark.parametrize("argv, stoppable", [(("run", "--enrich", "--limit", "25"), True),
+                                             (("check", "--enrich"), False),
+                                             (("run",), False)])
+def test_only_the_portions_of_run_enrich_can_be_stopped(runner, inst, argv, stoppable):
+    # "Anhalten" lets a portion end and starts no further one: a check of the language model
+    # (`check --enrich`) is no portion, and stopping it would skip what its job writes after it.
+    _scenario(inst, {"wait_for": "go"})
+    job = runner.start("t", one_step(argv))
+    _wait_until(lambda: "waiting" in job.tail(100))
+    assert run_context(job)["stoppable"] is stoppable
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+
+
 def test_run_partial_without_a_job_goes_to_the_overview(run_client):
     response = run_client.get(f"{BASE}/run")
     assert response.status_code == 200 and response.headers["HX-Redirect"] == "/"
@@ -876,6 +890,9 @@ DIRECT_HINT = "Das Modell antwortet direkt; nichts zu ändern."
 STUCK_HINT = ("Das Modell denkt und lässt sich nicht abschalten; die Hilfe beim Sprachmodell "
               "nennt, was bleibt.")
 CHANGED_HINT = "Nicht eingetragen: Das Modell wurde inzwischen geändert; noch einmal prüfen."
+HELD_HINT = "Die spine.toml enthält diese Einstellung schon; nichts geändert."
+NOT_WRITTEN_HINT = ("Die spine.toml ließ sich nicht schreiben; der Grund steht in der Zeile "
+                    "darüber. Danach noch einmal prüfen.")
 
 
 def _check_line(kind: str) -> str:
@@ -897,9 +914,10 @@ def test_run_hints_of_the_language_models_check():
     assert run_hints([_check_line("raise"), RAISE_SETTING, NOTE_RAISED]) == [RAISED_HINT]
     assert run_hints([_check_line("stuck"), "all checks passed"]) == [STUCK_HINT]
     assert run_hints([_check_line("off"), OFF_SETTING, NOTE_MODEL_CHANGED]) == [CHANGED_HINT]
-    assert run_hints([_check_line("off"), OFF_SETTING, NOTE_HELD]) == []
-    assert run_hints([_check_line("off"), OFF_SETTING,
-                      NOTE_NOT_WRITTEN + "[enrich] extra_body must be a table"]) == []
+    assert run_hints([_check_line("off"), OFF_SETTING, NOTE_HELD]) == [HELD_HINT]
+    assert run_hints([_check_line("raise"), RAISE_SETTING, NOTE_HELD]) == [HELD_HINT]
+    unwritten = NOTE_NOT_WRITTEN + "[enrich] extra_body must be a table"
+    assert run_hints([_check_line("off"), OFF_SETTING, unwritten]) == [NOT_WRITTEN_HINT]
 
 
 def test_run_context_hints_at_the_lines_the_panel_shows(run_client, runner, inst):

@@ -517,9 +517,11 @@ output says what it did (`spine-app: wrote [enrich] extra_body to spine.toml`, `
 max_output_tokens to 16384 …`, that `spine.toml` holds it already, that the model changed since
 the check, or why `spine.toml` could not be written), and the hint under the output says it in
 German: thinking turned off, `max_output_tokens` raised, the model answers directly, it thinks and
-no known way turns it off (the help of **Sprachmodell** names what is left), or not written
-because the model changed (check again). A check that fails, is cancelled or finds nothing to set
-writes nothing.
+no known way turns it off (the help of **Sprachmodell** names what is left), `spine.toml` holds it
+already (nothing changed), not written because the model changed (check again), or `spine.toml`
+could not be written (the reason is in the line above; check again after). A check that fails,
+is cancelled or finds nothing to set writes nothing. It has no **Anhalten**, only **Abbrechen**:
+it is no portion, and the job writes after its step.
 
 ## Jetzt aktualisieren
 

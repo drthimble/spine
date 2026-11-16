@@ -17,7 +17,8 @@ from spine_app.actions import (ActionError, Busy, Job, NoSource, Runner, start_u
 from spine_app.instance import HEALTH_NONCE, Instance, health_proof
 from spine_app.queries.overview import Overview, RunInfo, read_overview
 from spine_app.settings import read_app_settings
-from spine_app.thinking import NOTE_MODEL_CHANGED, NOTE_OFF, NOTE_RAISED
+from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED, NOTE_NOT_WRITTEN, NOTE_OFF,
+                                NOTE_RAISED)
 from spine_app.web.security import matches
 
 COOKIE_MAX_AGE = 31_536_000         # a year: it outlives a restart of the browser, not of the app
@@ -56,6 +57,10 @@ RUN_HINTS = (
      "Der Denkmodus lässt sich nicht abschalten; max_output_tokens steht jetzt auf 16384."),
     (NOTE_MODEL_CHANGED,
      "Nicht eingetragen: Das Modell wurde inzwischen geändert; noch einmal prüfen."),
+    (NOTE_HELD, "Die spine.toml enthält diese Einstellung schon; nichts geändert."),
+    (NOTE_NOT_WRITTEN,
+     "Die spine.toml ließ sich nicht schreiben; der Grund steht in der Zeile darüber. Danach noch "
+     "einmal prüfen."),
     ("; answers directly", "Das Modell antwortet direkt; nichts zu ändern."),
     ("thinks first and no known way turns it off",
      "Das Modell denkt und lässt sich nicht abschalten; die Hilfe beim Sprachmodell nennt, was "
@@ -106,7 +111,8 @@ def run_context(job: Job | None, back: str = "overview") -> dict:
     """What _run.html shows of `job` (the runner's current one, or None), read once: whether it
     runs, its last RUN_LINES lines with the hints they give (run_hints), its Progress and whether
     it can be stopped after a step ("Anhalten" makes sense only for the portions of
-    `run --enrich`). `back` (a key of RUN_BACK) is the page the panel is on and returns to."""
+    `run --enrich`; never for `check --enrich`, whose job writes what it found after its step).
+    `back` (a key of RUN_BACK) is the page the panel is on and returns to."""
     if job is None:
         return dict(job=None, running=False, back=back)
     running = job.state == "running"
@@ -114,7 +120,8 @@ def run_context(job: Job | None, back: str = "overview") -> dict:
     lines = job.tail(RUN_LINES)
     return dict(job=job, running=running, back=back, lines=lines, hints=run_hints(lines),
                 progress=update_progress(job),
-                stoppable=running and any("--enrich" in argv for argv in argvs))
+                stoppable=running and any(argv[:1] == ("run",) and "--enrich" in argv
+                                          for argv in argvs))
 
 
 def runs_now(run: RunInfo | None, job: Job | None) -> bool:
