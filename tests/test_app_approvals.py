@@ -2,6 +2,7 @@
 chats that wait for a decision (spine.approval_view, the SSOT read-only), shows what the sink would
 get for one chat, and decides only by running `spine approve|reject … --sink NAME` as a job
 (tests/app_fake_spine.py in place of `python -m spine`); the navigation counts the open chats."""
+import dataclasses
 import html
 import json
 import re
@@ -9,6 +10,7 @@ import sqlite3
 import sys
 import time
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -31,7 +33,9 @@ from spine_app.web import create_app                            # noqa: E402
 from spine_app.web import approvals_routes                      # noqa: E402
 from spine_app.web.routes import german_time                    # noqa: E402
 from spine_app.web.settings_routes import NO_MANUAL_RENAME      # noqa: E402
-from tests.helpers import make_event                            # noqa: E402
+from tests.enrich_helpers import put_enrichment                 # noqa: E402
+from tests.helpers import make_event, needs_git                 # noqa: E402
+from tests.wiki_helpers import init_repo                        # noqa: E402
 
 FAKE = Path(__file__).parent / "app_fake_spine.py"
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
@@ -56,6 +60,16 @@ TEAM = ('\n[[sink]]\nname = "team"\nprovider = "hindsight"\nbase_url = "http://h
         'bank = "team"\napproval = "manual"\n')
 RADAR = ('\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://r:1"\nbank = "r"\n'
          'approval = "manual"\n')
+# The sinks of summaries (`wiki`fixture): the home wiki, a manual wiki copying it, a manual bank
+# of summaries; [enrich] (a chat file is made from the enrichment).
+HOME = ('\n[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
+        'maintain_pages = false\n')
+WIKI = '\n[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wikis/team"\napproval = "manual"\n'
+SUMMARY = ('\n[[sink]]\nname = "summary"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+           'bank = "summary"\ncontent = "summary"\napproval = "manual"\n')
+ENRICH = '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n'
+SAVED = "Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf."
+EDIT_HINT = "Gilt für jedes Ziel, das diesen Chat bekommt"
 KEYED = ('\n[[sink]]\nname = "keyed"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
          'bank = "keyed"\napproval = "manual"\napi_key_file = "no-such-key"\n')
 
@@ -364,7 +378,8 @@ def test_the_help_says_what_an_approval_binds(client, inst):
     page = _get(client)
     help_ = page[page.index('<div class="help plain">'):page.index('id="sink-team"')]
     for part in ("für seine Inhalte", "Wächst der Chat", "wird er wieder gefragt",
-                 "korrigierte Zusammenfassung", "ohne neue Freigabe", "nächste Lauf"):
+                 "korrigierte Zusammenfassung", "ohne neue Freigabe", "nächste Lauf",
+                 "Korrigieren geht auf „Ansehen“, vor oder nach der Freigabe"):
         assert part in help_
 
 
@@ -738,3 +753,236 @@ def test_the_pages_have_no_inline_script(client, inst):
     chat = _get(client, "/approvals/chat", sink="team", id=BASE_ID)
     assert all(" src=" in tag for tag in re.findall(r"<script[^>]*>", chat))
     assert not re.search(r"\son[a-z]+=", chat)
+
+
+# --- editing a summary on the chat's page: `spine wiki edit` ------------------------------------
+
+@pytest.fixture
+def wiki(inst):
+    """`inst` with the sinks HOME, WIKI, SUMMARY, TEAM (whole chats) and RADAR and [enrich]:
+    BASE_ID enriched and its chat file written into the home wiki (`spine sync --sink home`),
+    LORA_ID not enriched (it waits). The path of BASE_ID's home file."""
+    db = inst.home / "spine.db"
+    log = EventLog(db)
+    try:
+        put_enrichment(db, log, BASE_ID, topics=("ai/topic-layer",))
+    finally:
+        log.close()
+    for repo in ("home", "team"):
+        init_repo(inst.home / "wikis" / repo)
+    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    _config(inst, HOME, WIKI, SUMMARY, TEAM, RADAR, ENRICH)
+    assert main(["sync", "--sink", "home", "--config", str(inst.config_path)]) == 0
+    [path] = (inst.home / "wikis" / "home" / "chats").rglob("*.md")
+    return path
+
+
+@pytest.fixture
+def edits(monkeypatch):
+    """run_spine of the routes replaced: the calls (config_path, argv, stdin) it got; each gives
+    edits.answer, (0, "wiki edit: … written") unless a test sets another."""
+    class Edits(list):
+        answer = (0, "wiki edit: chats/x.md written\n")
+
+    calls = Edits()
+
+    def run_spine(config_path, argv, *, stdin=""):
+        calls.append((config_path, tuple(argv), stdin))
+        return calls.answer
+
+    monkeypatch.setattr(approvals_routes, "run_spine", run_spine)
+    return calls
+
+
+def _pre(page: str) -> str:
+    """The text of the page's <pre id="preview">, unescaped."""
+    start = page.index('<pre id="preview">') + len('<pre id="preview">')
+    return html.unescape(page[start:page.index("</pre>", start)])
+
+
+def _field(page: str) -> str:
+    """The text of the page's field `body`, unescaped (the parser drops the one newline after
+    the opening tag)."""
+    start = page.index(">", page.index('<textarea id="body" name="body"')) + 1
+    return html.unescape(page[start:page.index("</textarea>", start)]).removeprefix("\n")
+
+
+def _edit(client, document_id=BASE_ID, sink="wiki", fingerprint="fp", body="Text.\n",
+          headers=OWN):
+    return client.post(f"{BASE}/approvals/edit", headers=headers,
+                       data={"sink": sink, "id": document_id, "fingerprint": fingerprint,
+                             "body": body})
+
+
+@needs_git
+def test_a_sink_of_summaries_shows_the_body_in_a_field_under_its_head(client, inst, wiki):
+    # Another wiki and a bank of summaries get the home wiki's chat file: its body is in the
+    # field, the rest of what the sink would get (the front matter, a document's head lines)
+    # stays in the <pre> above it.
+    cfg, db = load_config(inst.config_path), inst.home / "spine.db"
+    for name in ("wiki", "summary"):
+        page = _get(client, "/approvals/chat", sink=name, id=BASE_ID)
+        editable = approval_view.editable(cfg, name, db, BASE_ID)
+        [text] = approval_view.preview(cfg, name, db, BASE_ID)
+        assert editable is not None and "## Zusammenfassung" in editable.body
+        assert _field(page) == editable.body
+        assert _pre(page) + "\n" + editable.body == text.replace("\r\n", "\n")
+        assert "## Zusammenfassung" not in _pre(page)
+        assert f'<input type="hidden" name="fingerprint" value="{editable.fingerprint}">' in page
+        assert f'<input type="hidden" name="id" value="{BASE_ID}">' in page
+        assert re.search(r'<button class="btn primary" type="submit">Speichern</button>', page)
+        assert EDIT_HINT in page and 'action="/approvals/edit"' in page
+        assert 'spellcheck="true"' in page and SAVED not in page
+        # Kopieren copies the summary in the field.
+        assert 'data-copy="body">Kopieren</button>' in page
+    assert "content_fingerprint:" in _pre(_get(client, "/approvals/chat", sink="wiki",
+                                                id=BASE_ID))
+
+
+@needs_git
+def test_whole_chats_and_a_chat_not_listed_have_no_field(client, inst, wiki):
+    for name, document_id in (("team", BASE_ID), ("radar", BASE_ID), ("wiki", LORA_ID),
+                              ("summary", LORA_ID)):
+        page = _get(client, "/approvals/chat", sink=name, id=document_id)
+        assert '<pre id="preview">' in page, name
+        assert "<textarea" not in page and "Speichern" not in page and EDIT_HINT not in page
+    page = _get(client, "/approvals/chat", sink="team", id=BASE_ID)
+    assert "## Zusammenfassung" not in _pre(page)          # the chat's turns, no summary
+
+
+@needs_git
+def test_chat_view_is_editable_only_for_a_listed_chat_of_a_sink_of_summaries(client, inst, wiki):
+    # "medical" is a bank of summaries whose tags filter keeps BASE_ID (area ai) away: the home
+    # file is there, but the sink does not list the chat, so there is nothing to correct.
+    (inst.home / "areas.txt").write_text("ai\nmedical\n", encoding="utf-8")
+    medical = (SUMMARY.replace('name = "summary"', 'name = "medical"')
+               .replace('bank = "summary"', 'bank = "medical"') + 'tags = ["medical"]\n')
+    _config(inst, HOME, WIKI, SUMMARY, TEAM, medical, ENRICH)
+    cfg, db = load_config(inst.config_path), inst.home / "spine.db"
+    assert approval_view.editable(cfg, "medical", db, BASE_ID) is not None
+    assert approvals_query.read_chat(inst.config_path, "wiki", BASE_ID).editable is not None
+    for name, document_id in (("team", BASE_ID), ("wiki", LORA_ID), ("medical", BASE_ID)):
+        chat_view = approvals_query.read_chat(inst.config_path, name, document_id)
+        assert chat_view.editable is None and chat_view.head is None
+    page = _get(client, "/approvals/chat", sink="medical", id=BASE_ID)
+    assert "steht nicht zur Freigabe an" in page and "<textarea" not in page
+
+
+@needs_git
+def test_saving_runs_spine_wiki_edit_and_shows_the_chat_again(client, inst, wiki, edits):
+    body = "# T\r\n\r\nKorrigiert: Grüße & <Tags>.\r\n"
+    response = _edit(client, fingerprint="abc", body=body)
+    assert response.status_code == 303
+    location = urlsplit(response.headers["Location"])
+    assert location.path == "/approvals/chat"
+    assert parse_qs(location.query) == {"sink": ["wiki"], "id": [BASE_ID], "saved": ["1"]}
+    assert edits == [(inst.config_path,
+                      ("wiki", "edit", BASE_ID, "--fingerprint", "abc", "--file", "-"), body)]
+    page = _get(client, location.path, **{k: v[0] for k, v in parse_qs(location.query).items()})
+    assert SAVED in page
+    assert SAVED not in _get(client, "/approvals/chat", sink="wiki", id=BASE_ID)
+
+
+@needs_git
+def test_a_save_the_core_refuses_shows_its_message_and_keeps_the_text(client, inst, wiki, edits):
+    message = (f"wiki edit: {BASE_ID}: the chat changed since; its summary was written anew, "
+               f"reload it\n")
+    edits.answer = (2, message)
+    typed = "\nMein <b>Text</b> & mehr\n"
+    response = _edit(client, fingerprint="posted", body=typed)
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert str(escape(message.strip())) in page
+    assert page.index(str(escape(message.strip()))) < page.index("<textarea")
+    assert _field(page) == typed
+    # The fingerprint the text was written against: saving again is refused until the page is
+    # loaded anew, so the text never lands on a summary written since.
+    assert '<input type="hidden" name="fingerprint" value="posted">' in page
+    assert SAVED not in page and "<b>Text" not in page
+
+
+@needs_git
+def test_a_refusal_keeps_the_text_when_the_chat_is_no_longer_one_to_correct(client, inst, wiki,
+                                                                           edits, monkeypatch):
+    # The chat grew while the text was being written: the core refuses, and the page read
+    # afresh lists it no more (it waits for its enrichment). The message and the text stay.
+    edits.answer = (2, "wiki edit: the chat changed since\n")
+    read_chat = approvals_query.read_chat
+    monkeypatch.setattr(approvals_routes, "read_chat", lambda *args: dataclasses.replace(
+        read_chat(*args), chat=None, editable=None))
+    response = _edit(client, fingerprint="posted", body="Mein Text.\n")
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "steht nicht zur Freigabe an" in page and "formaction" not in page
+    assert "wiki edit: the chat changed since" in page and _field(page) == "Mein Text.\n"
+    assert '<input type="hidden" name="fingerprint" value="posted">' in page
+    assert f'<input type="hidden" name="id" value="{BASE_ID}">' in page
+
+
+@needs_git
+def test_saving_while_a_job_runs_is_refused(client, inst, wiki, runner, edits):
+    _scenario(inst, {"wait_for": "go"})
+    client.post(f"{BASE}/approvals/approve", headers=OWN, data={"sink": "team", "id": BASE_ID})
+    job = runner.current()
+    _wait_until(lambda: "waiting" in job.tail(100))
+    page = _get(client, "/approvals/chat", sink="wiki", id=BASE_ID)
+    assert '<button class="btn primary" type="submit" disabled>Speichern</button>' in page
+    assert "Freigeben, Ablehnen und Speichern gehen erst danach" in page
+    response = _edit(client, body="Mein Text.\n")
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "Es läuft schon ein Lauf." in page and _field(page) == "Mein Text.\n"
+    assert edits == []
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+
+
+@needs_git
+@pytest.mark.parametrize("sink, document_id", [
+    ("wiki", LORA_ID),                  # it waits for its enrichment: not listed
+    ("wiki", "perplexity:nope"),
+    ("wiki", "--all"),
+    ("home", BASE_ID),                  # no manual sink
+    ("nope", BASE_ID),
+    ("", BASE_ID),
+])
+def test_saving_a_chat_the_sink_does_not_list_is_refused(client, inst, wiki, edits, sink,
+                                                         document_id):
+    response = _edit(client, document_id=document_id, sink=sink)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/approvals?error=stale"
+    assert edits == []
+
+
+@needs_git
+def test_saving_needs_the_own_origin(client, inst, wiki, edits):
+    for headers in ({}, {"Origin": "http://evil.example"}):
+        assert _edit(client, headers=headers).status_code == 403
+    assert edits == []
+
+
+@needs_git
+def test_saving_writes_the_home_wiki_through_the_core(client, inst, wiki):
+    # The real CLI, `python -m spine wiki edit … --file -`: the home file gets the new body, the
+    # front matter stays; every sink of summaries shows it. A stale fingerprint writes nothing.
+    page = _get(client, "/approvals/chat", sink="wiki", id=BASE_ID)
+    fingerprint = re.search(r'name="fingerprint" value="([0-9a-f]+)"', page)[1]
+    head = _pre(page)
+    before = wiki.read_bytes()
+    body = "# T\r\n\r\n## Zusammenfassung\r\n\r\nVon Hand korrigiert: Grüße.\r\n"
+    response = _edit(client, fingerprint=fingerprint, body=body)
+    assert response.status_code == 303, response.get_data(as_text=True)
+    assert response.headers["Location"].endswith("&saved=1")
+    for name in ("wiki", "summary"):
+        page = _get(client, "/approvals/chat", sink=name, id=BASE_ID, saved="1")
+        assert _field(page) == "# T\n\n## Zusammenfassung\n\nVon Hand korrigiert: Grüße.\n"
+        assert SAVED in page
+    assert _pre(_get(client, "/approvals/chat", sink="wiki", id=BASE_ID)) == head
+    after = wiki.read_bytes()
+    assert after != before
+    assert after[:after.index(b"\n---")] == before[:before.index(b"\n---")]
+    response = _edit(client, fingerprint="0" * 64, body="Anders.\n")
+    assert response.status_code == 422
+    assert ("the chat changed since; its summary was written anew, reload it"
+            in response.get_data(as_text=True))
+    assert wiki.read_bytes() == after

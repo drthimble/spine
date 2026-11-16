@@ -3,9 +3,11 @@ decision (queries.approvals, the SSOT read-only), what the sink would get for on
 deciding. Deciding runs `spine approve|reject <ids…> --sink <name>` as a job of the runner, shown
 in the run panel of the page; the app never writes the SSOT itself. Only chats the sink lists are
 sent (at most MAX_IDS per job), so no text of a form reaches the CLI unchecked; the CLI checks
-them again. The navigation's item with the number of open chats comes from here as well
-(approvals_nav, read once per page load), and so does each manual sink's count on the overview
-and the settings page (approvals_open, from the same counts)."""
+them again. Saving a corrected summary on a chat's page runs `spine wiki edit` at once, waited
+for in the request (actions.run_spine), not as a job: it takes a moment, and the page shows the
+saved text or the core's message right after it. The navigation's item with the number of open
+chats comes from here as well (approvals_nav, read once per page load), and so does each manual
+sink's count on the overview and the settings page (approvals_open, from the same counts)."""
 from __future__ import annotations
 
 import logging
@@ -14,7 +16,7 @@ import sqlite3
 import flask
 
 from spine.approval_view import ApprovalError, SinkError
-from spine_app.actions import Busy, Runner, start_command
+from spine_app.actions import Busy, Runner, run_spine, start_command
 from spine_app.instance import Instance
 from spine_app.queries.approvals import (MAX_ROWS, ApprovalsView, ConfigUnusable, decidable,
                                          read_approvals, read_chat)
@@ -92,6 +94,10 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             max_rows=MAX_ROWS, locked=run_part["running"],
             error=ERRORS.get(args.get("error", "")), **run_part)
 
+    def running() -> bool:
+        job = runner.current()
+        return job is not None and job.state == "running"
+
     @approvals.get("/approvals/chat")
     def chat():
         args = flask.request.args
@@ -99,11 +105,46 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         chat_view = read_chat(config_path, name, document_id)
         if chat_view.config_error is not None:
             return flask.redirect(flask.url_for("settings.page"), code=303)
-        job = runner.current()
         status = 404 if chat_view.missing is not None or chat_view.db_missing else 200
         return flask.render_template(
             "approval.html", chat_view=chat_view, sink=name, document_id=document_id,
-            locked=job is not None and job.state == "running"), status
+            locked=running(), saved=args.get("saved") == "1"), status
+
+    @approvals.post("/approvals/edit")
+    def edit():
+        """Save the corrected summary of a chat the sink lists: `spine wiki edit <id>
+        --fingerprint <fp> --file -` with the text on stdin, which writes the home wiki's chat
+        file (every sink of summaries takes it from there). Refused while a job runs (it may
+        write that file); the core's refusal (the chat changed since, an empty text, …) is shown
+        above the field, which keeps the text and the fingerprint it was written against."""
+        form = flask.request.form
+        name, document_id = form.get("sink", ""), form.get("id", "")
+        fingerprint, body = form.get("fingerprint", ""), form.get("body", "")
+
+        def refused(message: str):
+            return flask.render_template(
+                "approval.html", chat_view=read_chat(config_path, name, document_id),
+                sink=name, document_id=document_id, locked=running(), saved=False,
+                edit_error=message, typed=body, typed_fingerprint=fingerprint), 422
+
+        if running():
+            return refused(JOB_ERRORS["busy"])
+        try:
+            allowed = decidable(config_path, name)
+        except ConfigUnusable:
+            return flask.redirect(flask.url_for("settings.page", error="config"), code=303)
+        except (SinkError, sqlite3.Error, ValueError):
+            return _to_page(error="unavailable")
+        except ApprovalError:               # no manual sink of that name (any more)
+            return _to_page(error="stale")
+        if document_id not in allowed:
+            return _to_page(error="stale")
+        rc, output = run_spine(config_path, ("wiki", "edit", document_id, "--fingerprint",
+                                             fingerprint, "--file", "-"), stdin=body)
+        if rc != 0:
+            return refused(output.strip() or f"spine wiki edit ended with rc {rc}")
+        return flask.redirect(flask.url_for("approvals.chat", sink=name, id=document_id,
+                                            saved="1"), code=303)
 
     @approvals.post("/approvals/<command>")
     def decide(command: str):

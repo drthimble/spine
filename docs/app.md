@@ -672,6 +672,22 @@ head, and a click opens it.
 prints it, with **Kopieren**, and **Freigeben** / **Ablehnen** for this chat. A chat the sink does
 not list (it waits, or the `tags` filter keeps it away) is shown without the buttons.
 
+For a sink of summaries (another wiki, a Hindsight bank with `content = "summary"`) a chat it
+lists can be corrected there, before or after the approval: the summary's text, the body of the
+home wiki's chat file, is in a field below the rest of what the sink gets (the front matter, a
+document's head lines), and **Kopieren** copies the field. **Speichern** runs `spine wiki edit <id>
+--fingerprint <fp> --file -` with the text on its input, waited for (at most 60 s) rather than as
+a job, and the page loads again with the saved text ("Gespeichert. …"). The correction is for
+every sink that gets the chat: the one in front of you once it is approved, and those that have
+the chat already with the next run, without a new approval. A refusal of the core (the chat
+changed since and its summary was written anew, an empty text, …) stands above the field, which
+keeps your text; it keeps the fingerprint of the summary you started from as well, so saving it
+again is refused until you load the page anew. A sink of whole chats (a Hindsight bank with
+`content = "chat"`, a radar sink) and a chat the sink does not list have no field. **Speichern**
+is locked while a job runs, as the buttons are. The fingerprint also catches a run in a terminal
+that wrote the chat file anew meanwhile; one that writes it at the very moment of saving is not
+caught.
+
 **Ausgewählte freigeben** and **Ausgewählte ablehnen** run `spine approve <ids…> --sink <name>` or
 `spine reject <ids…> --sink <name>` as a job, like **Prüfen**: one at a time, its output live in the
 page but folded under **Ausgabe** (open after an error or a cancel), and the page loads anew once it
@@ -691,7 +707,8 @@ Kopie bleibt; …"), on the list and on a chat. To withdraw an approval, reject 
 
 The help on top says what an approval binds: the chat's content as it is when you decide, not a
 text. A chat that grows (a new turn, a fork) is asked again ("geändert"); a summary corrected in
-the home wiki reaches every sink that has the chat with the next run, without a new approval.
+the home wiki reaches every sink that has the chat with the next run, without a new approval. It
+also says where to correct one: on **Ansehen**, before or after the approval.
 
 The decisions are kept in the SSOT under the sink's name, not with its entry in `spine.toml`.
 Removing a sink (**Entfernen** of a wiki or a bank) leaves them there, and a sink added again
