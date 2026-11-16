@@ -44,7 +44,7 @@ from werkzeug.utils import secure_filename
 from spine.enrich.areas import AreaListError, load_areas
 from spine.normalizer import NORMALIZERS
 from spine.wiki.forge import DEFAULT_BRANCH
-from spine_app.actions import Busy, Runner, start_command
+from spine_app.actions import Busy, Plan, Runner, one_step
 from spine_app.config_edit import (ConfigRejected, append_table, edit_config, new_hidden_file,
                                    tables, write_secret, write_text_file)
 from spine_app.instance import Instance
@@ -53,6 +53,7 @@ from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, GERMAN, REA
                                         named_file_is_set, non_empty_file, read_settings,
                                         wiki_token_name)
 from spine_app.settings import MAX_ENRICH_BATCH
+from spine_app.thinking import check_enrich_plan
 from spine_app.web.routes import JOB_ERRORS, run_context
 
 log = logging.getLogger(__name__)
@@ -62,9 +63,11 @@ log = logging.getLogger(__name__)
 INSTANCE_CHAT_FOLDER = "knowledge/claude-chat"
 SUGGESTED_PATHS = {"claude-chat": INSTANCE_CHAT_FOLDER, "claude-code": "~/.claude/projects"}
 
-# "Prüfen" of a section that is no sink: its title and the argv of `spine`.
-CHECKS = {"sources": ("Prüfen: Quellen", ("check", "--sources")),
-          "enrich": ("Prüfen: Sprachmodell", ("check", "--enrich"))}
+# "Prüfen" of a section that is no sink: its title and the argv of `spine`. That of the language
+# model is a job of its own (check_enrich_plan), which writes what its check found into
+# spine.toml.
+CHECKS = {"sources": ("Prüfen: Quellen", ("check", "--sources"))}
+ENRICH_CHECK_TITLE = "Prüfen: Sprachmodell"
 
 # The confirmation of a saved form: the redirect names the message by its parameter and the
 # section by its value; the page shows it for a known section only (no text of the address goes
@@ -460,7 +463,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             return render(422, "wiki", STALE_SINKS)
         if not wiki.forge:
             return render(422, "wiki", NO_LOCAL_INIT)
-        return _start(WIKI_INIT_TITLE, ("wiki", "init", "--sink", wiki.name))
+        return _start(WIKI_INIT_TITLE, one_step(("wiki", "init", "--sink", wiki.name)))
 
     @settings.post("/settings/wiki/<name>/remove")
     def remove_wiki(name: str):
@@ -549,18 +552,20 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
     @settings.post("/settings/check/<part>")
     def check(part: str):
         name = part.removeprefix("sink-")
+        if part == "enrich":
+            return _start(ENRICH_CHECK_TITLE, check_enrich_plan(config_path))
         if part in CHECKS:
             title, argv = CHECKS[part]
         elif name != part and name and name in _sink_names(read_settings(instance)):
             title, argv = f"Prüfen: {name}", ("check", "--sink", name)
         else:
             flask.abort(404)
-        return _start(title, argv)
+        return _start(title, one_step(argv))
 
-    def _start(title: str, argv) -> flask.Response:
-        """Start `spine <argv…>` as a job titled `title`; back to the page, which shows it."""
+    def _start(title: str, plan: Plan) -> flask.Response:
+        """Start the job of `plan` titled `title`; back to the page, which shows it."""
         try:
-            start_command(runner, title, argv)
+            runner.start(title, plan)
         except Busy:
             code = "busy"
         except OSError as exc:              # Runner.start's log file

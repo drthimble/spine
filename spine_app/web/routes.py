@@ -17,6 +17,7 @@ from spine_app.actions import (ActionError, Busy, Job, NoSource, Runner, start_u
 from spine_app.instance import HEALTH_NONCE, Instance, health_proof
 from spine_app.queries.overview import Overview, RunInfo, read_overview
 from spine_app.settings import read_app_settings
+from spine_app.thinking import NOTE_MODEL_CHANGED, NOTE_OFF, NOTE_RAISED
 from spine_app.web.security import matches
 
 COOKIE_MAX_AGE = 31_536_000         # a year: it outlives a restart of the browser, not of the app
@@ -33,18 +34,32 @@ JOB_ERRORS = {
     "log": "Der Lauf ist nicht gestartet: Die Logdatei unter logs/ lässt sich nicht anlegen.",
 }
 
-# Messages of the core a run panel explains in German, under the output: a part of an output
-# line (the core keeps these words in its message: RUN_WIKI_INIT is the core's own text, the
-# comment at spine.enrich.llm.LENGTH_ERROR keeps the other) and the hint. Each hint once, however
-# many lines carry its part.
+# Messages a run panel explains in German, under the output: a part of an output line and the
+# hint. Each hint once, however many lines carry its part. RUN_WIKI_INIT is the core's own text,
+# the comment at spine.enrich.llm.LENGTH_ERROR keeps the part of cut-off answers, the NOTE_ are
+# the app's own lines of the language model's check (spine_app.thinking), and the two after them
+# are of that check's [enrich] line (spine.check._thinking_result; tests/test_app_web.py takes
+# the lines from there).
+# The last part has no comma: the line of a raise ("thinks first, no known way turns it off;
+# set …") does not give its hint, NOTE_RAISED gives one.
 RUN_HINTS = (
     (RUN_WIKI_INIT,
      "Die Arbeitskopie der Wiki fehlt noch: in den Einstellungen bei der Wiki "
      "„Arbeitskopie anlegen“."),
     ("raise [enrich] max_output_tokens",
-     "Das Sprachmodell hat Antworten abgeschnitten. In der spine.toml unter [enrich] "
-     "max_output_tokens erhöhen oder den Denkmodus über extra_body abschalten (von Hand, siehe "
-     "Hilfe beim Sprachmodell)."),
+     "Das Sprachmodell hat Antworten abgeschnitten, vermutlich denkt es erst. Beim Sprachmodell "
+     "auf „Prüfen“ drücken: Das schaltet den Denkmodus ab oder erhöht die Ausgabegrenze."),
+    (NOTE_OFF,
+     "Der Denkmodus ist abgeschaltet; die Einstellung steht in der spine.toml unter [enrich] "
+     "extra_body."),
+    (NOTE_RAISED,
+     "Der Denkmodus lässt sich nicht abschalten; max_output_tokens steht jetzt auf 16384."),
+    (NOTE_MODEL_CHANGED,
+     "Nicht eingetragen: Das Modell wurde inzwischen geändert; noch einmal prüfen."),
+    ("; answers directly", "Das Modell antwortet direkt; nichts zu ändern."),
+    ("thinks first and no known way turns it off",
+     "Das Modell denkt und lässt sich nicht abschalten; die Hilfe beim Sprachmodell nennt, was "
+     "bleibt."),
 )
 
 # The pages a run panel returns to once its job ended (GET /run?back=<page>, the panel's

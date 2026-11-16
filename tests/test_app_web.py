@@ -17,14 +17,19 @@ from datetime import date                                       # noqa: E402
 from pathlib import Path                                        # noqa: E402
 from types import SimpleNamespace                               # noqa: E402
 
+from spine.check import _thinking_result                        # noqa: E402
 from spine.cli import main                                      # noqa: E402
 from spine.enrich.llm import LENGTH_ERROR                       # noqa: E402
+from spine.enrich.thinking import (THINKING_LINE, ThinkingFinding,  # noqa: E402
+                                   ThinkingWay)
 from spine.log import EventLog                                  # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
 from spine.wiring import RUN_WIKI_INIT                          # noqa: E402
 from spine_app.actions import Runner                            # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
 from spine_app.queries.overview import RunInfo                  # noqa: E402
+from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED,  # noqa: E402
+                                NOTE_NOT_WRITTEN, NOTE_OFF, NOTE_RAISED)
 from spine_app.web import create_app                            # noqa: E402
 from spine_app.web.routes import (RUN_LINES, german_time, run_context, run_hints,  # noqa: E402
                                   runs_now)
@@ -843,9 +848,9 @@ WIKI_LINE = f"wiki repo /w/home-wiki does not exist {RUN_WIKI_INIT}"
 TOKENS_LINE = "enrich A: " + LENGTH_ERROR.format(limit=" (8192)")
 WIKI_HINT = ("Die Arbeitskopie der Wiki fehlt noch: in den Einstellungen bei der Wiki "
              "„Arbeitskopie anlegen“.")
-TOKENS_HINT = ("Das Sprachmodell hat Antworten abgeschnitten. In der spine.toml unter [enrich] "
-               "max_output_tokens erhöhen oder den Denkmodus über extra_body abschalten (von Hand, "
-               "siehe Hilfe beim Sprachmodell).")
+TOKENS_HINT = ("Das Sprachmodell hat Antworten abgeschnitten, vermutlich denkt es erst. Beim "
+               "Sprachmodell auf „Prüfen“ drücken: Das schaltet den Denkmodus ab oder erhöht die "
+               "Ausgabegrenze.")
 
 
 def test_run_hints_name_each_known_message_once():
@@ -854,6 +859,47 @@ def test_run_hints_name_each_known_message_once():
     assert run_hints([TOKENS_LINE, WIKI_LINE]) == [WIKI_HINT, TOKENS_HINT]    # the table's order
     assert run_hints(["spine wiki init", "max_output_tokens (8192)", ""]) == []
     assert run_hints([]) == []
+
+
+# The language model's check (`spine check --enrich`): its [enrich] line after the test question,
+# as the core prints it, the setting it found and the note of the app's job.
+WAY = ThinkingWay("chat_template_kwargs.enable_thinking",
+                  {"chat_template_kwargs": {"enable_thinking": False}})
+OFF_SETTING = THINKING_LINE + json.dumps({"model": "m", "way": WAY.name,
+                                          "extra_body": WAY.extra_body})
+RAISE_SETTING = THINKING_LINE + '{"model":"m","max_output_tokens":16384}'
+OFF_HINT = ("Der Denkmodus ist abgeschaltet; die Einstellung steht in der spine.toml unter "
+            "[enrich] extra_body.")
+RAISED_HINT = ("Der Denkmodus lässt sich nicht abschalten; max_output_tokens steht jetzt auf "
+               "16384.")
+DIRECT_HINT = "Das Modell antwortet direkt; nichts zu ändern."
+STUCK_HINT = ("Das Modell denkt und lässt sich nicht abschalten; die Hilfe beim Sprachmodell "
+              "nennt, was bleibt.")
+CHANGED_HINT = "Nicht eingetragen: Das Modell wurde inzwischen geändert; noch einmal prüfen."
+
+
+def _check_line(kind: str) -> str:
+    """The [enrich] line of `spine check --enrich` whose test question found `kind` ("direct",
+    "off", "raise" or "stuck"), as spine.check words it and spine.cli prints it."""
+    finding = ThinkingFinding(kind, way=WAY.name if kind == "off" else None,
+                              extra_body=WAY.extra_body if kind == "off" else None,
+                              max_output_tokens=16384 if kind == "raise" else None)
+    result = _thinking_result("[enrich]", "reachable; model m listed; ", finding, "m", [WAY])
+    return f"{result.status:<4}  {result.subject}: {result.detail}"
+
+
+def test_run_hints_of_the_language_models_check():
+    assert run_hints([_check_line("off"), OFF_SETTING, NOTE_OFF]) == [OFF_HINT]
+    # The check's lines give no hint of a run's cut-off answers.
+    assert run_hints([_check_line("direct"), "all checks passed"]) == [DIRECT_HINT]
+    # The line of a raise and the stuck one both say no known way turns it off: only the stuck
+    # one gives its hint.
+    assert run_hints([_check_line("raise"), RAISE_SETTING, NOTE_RAISED]) == [RAISED_HINT]
+    assert run_hints([_check_line("stuck"), "all checks passed"]) == [STUCK_HINT]
+    assert run_hints([_check_line("off"), OFF_SETTING, NOTE_MODEL_CHANGED]) == [CHANGED_HINT]
+    assert run_hints([_check_line("off"), OFF_SETTING, NOTE_HELD]) == []
+    assert run_hints([_check_line("off"), OFF_SETTING,
+                      NOTE_NOT_WRITTEN + "[enrich] extra_body must be a table"]) == []
 
 
 def test_run_context_hints_at_the_lines_the_panel_shows(run_client, runner, inst):

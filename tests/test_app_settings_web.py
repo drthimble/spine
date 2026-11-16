@@ -437,6 +437,26 @@ def test_the_run_panel_of_the_settings_has_its_hints_and_copy_button(client, ins
     assert '<pre id="run-out">' in page
 
 
+def test_the_language_models_check_writes_what_it_found(client, inst, runner):
+    # The core's check finds the way that turns the model's thinking off; once it ended, the job
+    # writes it into [enrich] extra_body and the panel says so in German.
+    inst.config_path.write_text(
+        SOURCE + '[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\nareas = "areas.txt"\n'
+                 'extra_body = { top_k = 5 }  # by hand\n', encoding="utf-8")
+    setting = ('thinking-setting: {"model":"m","way":"chat_template_kwargs.enable_thinking",'
+               '"extra_body":{"chat_template_kwargs":{"enable_thinking":false}}}')
+    (inst.home / "fake.json").write_text(json.dumps([{"lines": [setting]}]), encoding="utf-8")
+    assert client.post(f"{BASE}/settings/check/enrich", headers=OWN).status_code == 303
+    job = runner.current()
+    assert job.title == "Prüfen: Sprachmodell" and job.wait(TIMEOUT)
+    assert job.tail(1) == ["spine-app: wrote [enrich] extra_body to spine.toml"]
+    assert load_config(inst.config_path).enrich.extra_body == {
+        "top_k": 5, "chat_template_kwargs": {"enable_thinking": False}}
+    assert "# by hand" in inst.config_path.read_text(encoding="utf-8")
+    assert _page(client).count("Der Denkmodus ist abgeschaltet; die Einstellung steht in der "
+                               "spine.toml unter [enrich] extra_body.") == 1
+
+
 def test_check_of_an_unknown_part_is_not_found(client, inst, runner):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     for part in ("sink-nope", "everything", "sink-"):
@@ -745,11 +765,14 @@ def test_enrich_batch_saved(client, inst):
     assert read_app_settings(inst.config_path).enrich_batch == 10000
 
 
-def test_the_cut_off_hint_points_at_help_that_names_both_keys(client, inst):
-    # The run panel's hint for answers cut off at max_output_tokens sends to the help of
-    # "Sprachmodell": that help names both keys to set by hand, as docs/enrichment.md does.
-    hint = dict(RUN_HINTS)["raise [enrich] max_output_tokens"]
-    assert "Hilfe beim Sprachmodell" in hint
+def test_the_hints_point_at_the_check_and_at_help_that_names_both_keys(client, inst):
+    # The run panel's hint for answers cut off at max_output_tokens sends to "Prüfen" of
+    # "Sprachmodell"; the one of a check that finds no way to turn the thinking off sends to the
+    # help of "Sprachmodell": that help names both keys to set by hand, as docs/enrichment.md
+    # does.
+    hints = dict(RUN_HINTS)
+    assert "Beim Sprachmodell auf „Prüfen“" in hints["raise [enrich] max_output_tokens"]
+    assert "Hilfe beim Sprachmodell" in hints["thinks first and no known way turns it off"]
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     card = _card(_page(client), "enrich")
     help_ = card[card.index('<div class="help">'):]

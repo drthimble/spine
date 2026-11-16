@@ -344,8 +344,9 @@ refused with a message pointing at **Bereiche**. Other keys of `[enrich]` writte
 hand when a model that thinks first spends its output on that and long chats fail:
 `max_output_tokens = 16384`, or the thinking turned off with
 `extra_body = { chat_template_kwargs = { enable_thinking = false } }` (vLLM/Qwen; check your own
-endpoint), as in [Enrichment](enrichment.md) under "Thinking models"; the run panel's hint points
-there. **Entfernen** takes `[enrich]` out of `spine.toml`; the key file and `areas.txt` stay.
+endpoint), as in [Enrichment](enrichment.md) under "Thinking models"; the run panel's hint after a
+**Prüfen** that finds no way to turn the thinking off points there. **Entfernen** takes `[enrich]`
+out of `spine.toml`; the key file and `areas.txt` stay.
 
 The key never goes into `spine.toml`, the page, a message or the log. A key typed into the
 password field goes into `secrets/llm-api-key` of the instance (mode 0600 on macOS and Linux),
@@ -504,6 +505,22 @@ time, its output live in the page, one line per check as it finishes, and the pa
 result once it ends. It is locked while the core rejects `spine.toml` (the message is on the
 page already) or a job runs, and so is **Arbeitskopie anlegen**.
 
+**Prüfen** of the language model also asks the model a test question (see
+[Enrichment](enrichment.md) under "Thinking models"). When the model thinks first, the check finds
+the way that turns the thinking off, or, with none, the higher `max_output_tokens` to set, and
+prints it as a line of its own (`thinking-setting: {…}`, never with the API key). Once the check
+ended, before the job counts as done, the app writes that into `[enrich]` of `spine.toml`, as the
+forms write (the core checks the result, comments stay): the way's piece laid over `extra_body`
+(its keys win, keys set by hand stay), `max_output_tokens` only raised, never lowered. It writes
+only while `[enrich] model` is still the model checked. A line of the app at the end of the
+output says what it did (`spine-app: wrote [enrich] extra_body to spine.toml`, `… raised [enrich]
+max_output_tokens to 16384 …`, that `spine.toml` holds it already, that the model changed since
+the check, or why `spine.toml` could not be written), and the hint under the output says it in
+German: thinking turned off, `max_output_tokens` raised, the model answers directly, it thinks and
+no known way turns it off (the help of **Sprachmodell** names what is left), or not written
+because the model changed (check again). A check that fails, is cancelled or finds nothing to set
+writes nothing.
+
 ## Jetzt aktualisieren
 
 The button in the overview's header fills and updates the instance. It runs the CLI as a child
@@ -546,12 +563,13 @@ stay where they are; once the run ended it takes only the room its output needs.
 top copies the lines it shows (the full output is in the log file, see below) and says "Kopiert" for
 a moment. While text in the output is selected, while the pointer is on its **Kopieren** and while
 "Kopiert" shows, the page fetches nothing, so you can select and copy by hand and no click is lost
-to the next fetch; it goes on a second after. Under the output the page explains the messages of the
-core it knows, each once, in German: a wiki whose working copy is missing (`(run spine wiki
-init)`: create it with **Arbeitskopie anlegen** in the settings), and answers of the language model
-cut off at `[enrich] max_output_tokens` (raise it, or turn off the model's thinking through
-`[enrich] extra_body`, by hand in `spine.toml`). The settings and the approvals show the output of
-their jobs the same way.
+to the next fetch; it goes on a second after. Under the output the page explains the messages it
+knows, each once, in German: a wiki whose working copy is missing (`(run spine wiki
+init)`: create it with **Arbeitskopie anlegen** in the settings), answers of the language model
+cut off at `[enrich] max_output_tokens` (the model probably thinks first: press **Prüfen** at the
+language model, which turns its thinking off or raises the limit), and what **Prüfen** of the
+language model found and wrote (above). The settings and the approvals show the output of their
+jobs the same way.
 
 One job at a time: while one runs (an update, a **Prüfen**, **Arbeitskopie anlegen**, approving or
 rejecting) the button is locked, and so it is while the `[app]` table cannot be used. A run that

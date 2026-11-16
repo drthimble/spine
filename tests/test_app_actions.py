@@ -135,6 +135,24 @@ def test_plan_runs_steps_until_none(make_runner):
     assert job.state == "done" and job.rc == 1
 
 
+def test_a_note_of_the_plan_goes_between_the_steps(make_runner):
+    # A line of the app itself, between two steps: in the buffer and in the log file in its
+    # place, which the next step's lines do not write over.
+    def plan(job):
+        if len(job.steps) == 1:
+            job.note("spine-app: wrote it")
+        return ["run"] if len(job.steps) < 2 else None
+
+    job = _finished(make_runner([{"lines": ["first"]}, {"lines": ["second"]}]).start("t", plan))
+    expected = ["first", "rc=0", "spine-app: wrote it", "$ spine run", "argv"]
+    log = job.log_path.read_text(encoding="utf-8").splitlines()
+    for lines in (job.tail(100), log):
+        start = lines.index("first")
+        assert [line[:4] if line.startswith("argv") else line
+                for line in lines[start:start + 5]] == expected
+        assert lines[-1] == "rc=0" and "second" in lines
+
+
 def test_stop_ends_after_the_running_step(make_runner, instance):
     runner = make_runner([{"wait_for": "go", "rc": 0}])
     job = runner.start("t", lambda job: ["run"])         # it would never end on its own
