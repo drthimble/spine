@@ -173,11 +173,12 @@ stünde die Team-Wiki bei jedem Mitglied still, bis jeder seinen Filter von Hand
 - **Hinweis an der Wiki-Zeile:** Hat eine Wiki einen `tags`-Filter, und nennt ihre eigene
   `_meta/areas.txt` Bereiche, die der Filter nicht enthält, steht an ihrer Zeile: „Die Wiki führt
   Bereiche, die dein Filter nicht enthält: x, y“ mit einem Knopf **Aufnehmen**.
-  - Der Knopf schreibt die Bereiche in `tags` dieses Sinks.
-  - Hat die eigene Wiki einen Filter ohne diese Bereiche, verlangt die Abdeckungsregel, sie dort
-    auch aufzunehmen. Der Hinweis sagt das vorher ausdrücklich („nimmt x, y auch in deine eigene
-    Wiki auf“), und der Knopf schreibt beide. Ohne diese Zeile im Hinweis schreibt er nichts in
-    die eigene Wiki.
+  - Der Knopf schreibt die Bereiche in `tags` dieses Sinks, nur dort.
+  - Nachtrag 2026-11-16 (nach dem Merge „Zusammenfassung lokal bearbeiten“): Die eigene Wiki ist
+    jetzt die lokale Heim-Wiki, die die App ohne Forge und ohne `tags` anlegt; die App bearbeitet
+    ihren Filter nicht. Ein Filter dort entsteht nur von Hand. Fehlt ihm ein aufgenommener
+    Bereich, lehnt der Kern das Speichern mit der Abdeckungsregel ab, und die Meldung steht an der
+    Zeile. Das frühere Mitschreiben in die eigene Wiki entfällt.
   - Ohne `tags`-Filter nimmt die Wiki ohnehin alle Bereiche; dann gibt es keinen Hinweis.
   - Gilt nur für Wiki-Sinks: Nur sie führen `_meta/areas.txt`. Eine Team-Bank in Hindsight hat
     keine Bereichsdatei.
@@ -189,14 +190,12 @@ stünde die Team-Wiki bei jedem Mitglied still, bis jeder seinen Filter von Hand
   Knopf **Entfernen**, der sie aus `tags` nimmt. Bleibt danach kein Bereich übrig, fragt der
   Hinweis nicht nach, sondern sagt vorher, dass der Sink dann alle Bereiche nimmt; der Knopf heißt
   dann **Entfernen (Filter fällt weg)**. Das gilt für jeden Sink mit Filter, auch eine Team-Bank.
-- **Beitreten bei gefilterter eigener Wiki** (entschieden 2026-11-16: zweistufig hingenommen). Hat
-  die eigene Wiki einen `tags`-Filter, verlangt die Abdeckungsregel schon beim Hinzufügen der
-  Team-Wiki einen Filter. Ihre Bereiche kennt die App aber erst nach **Arbeitskopie anlegen**. Der
-  Ablauf ist deshalb: mit einem gemeinsamen Bereich hinzufügen, Arbeitskopie anlegen, dann zeigt
-  die Zeile die Bereiche des Teams mit **Aufnehmen**. Die Hilfe des Formulars sagt das in einem
-  Satz, wenn die eigene Wiki einen Filter hat. Verworfen: `_meta/areas.txt` schon im Formular über
-  die Forgejo-API zu lesen (deutlich mehr Bau für einen Fall, der nur mit gefilterter eigener Wiki
-  auftritt).
+- **Beitreten bei gefilterter eigener Wiki** (entschieden 2026-11-16: zweistufig hingenommen;
+  Nachtrag nach dem Merge der lokalen Heim-Wiki: Der Fall tritt nur noch mit einem von Hand
+  geschriebenen Filter der Heim-Wiki auf, die App braucht dafür keinen eigenen Satz im Formular).
+  Der Ablauf bleibt: mit einem gemeinsamen Bereich hinzufügen, Arbeitskopie anlegen, dann zeigt
+  die Zeile die Bereiche des Teams mit **Aufnehmen**. Verworfen: `_meta/areas.txt` schon im
+  Formular über die Forge-API zu lesen.
 - Wie alle Speicher-Wege der App prüft der Kern die geänderte `spine.toml` vor dem Schreiben.
 
 ### Doku

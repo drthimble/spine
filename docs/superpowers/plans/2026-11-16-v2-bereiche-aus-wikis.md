@@ -142,8 +142,9 @@ tests/test_enrich_enricher.py -q` — PASS.
 ### Task 2: Die wirksame Liste für alle Leser im Kern
 
 **Files:**
-- Modify: `spine/wiring.py` (`area_list`), `spine/cli.py` (Sync ~Z. 252, Freigabe-Befehle ~Z. 532,
-  `_enrich_setup` ~Z. 729), `spine/approval_view.py` (`_built_runner`)
+- Modify: `spine/wiring.py` (`area_list`), `spine/cli.py` (die drei Aufrufe von
+  `wiring.area_list`: Sync, Freigabe-Befehle, `_enrich_setup`), `spine/approval_view.py`
+  (`_built_runner`)
 - Test: `tests/test_cli_enrich.py`, `tests/test_cli.py`
 
 **Interfaces:**
@@ -279,17 +280,15 @@ def test_check_areas_fails_on_the_own_list(...):               # fail, Text wie 
     `"own"` oder der Sink-Name.
   - `WikiForm.missing_areas: tuple[str, ...]` — nur bei nicht leerem `tags`: Bereiche aus der
     eigenen `_meta/areas.txt` dieser Wiki, die nicht in `tags` stehen.
-  - `WikiForm.home_too: tuple[str, ...]` — davon die, die auch im Filter der eigenen Wiki fehlen,
-    wenn diese einen Filter hat und diese Wiki nicht die eigene ist.
   - `WikiForm.stale_areas` und `HindsightForm.stale_areas: tuple[str, ...]` — `tags`, die nicht
     in der wirksamen Liste stehen; `()` solange `area_names` None ist.
-  - `SettingsView.home_filtered: bool` — die eigene Wiki hat einen `tags`-Filter (für den Satz im
-    Formular **Wiki hinzufügen**).
+  - (Nach dem Merge der lokalen Heim-Wiki entfallen: `home_too`, `home_filtered`. Die Heim-Wiki
+    hat in der App keinen Filter; einen von Hand geschriebenen meldet der Kern beim Speichern.)
 - Eigene Liste der App bleibt `config_dir / AREAS_FILE`; die Wikis kommen aus der rohen TOML
   (`name`, `anchored(repo)`, `is_home` per `_home_wiki`), Wikis ohne `repo` fallen weg.
 - `area_names(config_dir: Path)` wird `area_names(config_path: Path) -> tuple[str, ...] | None`
   und liefert die Namen der **wirksamen** Liste (liest dafür die rohe TOML; ist sie keine TOML,
-  nur die eigene Liste). Die Aufrufer in `settings_routes.py` (~Z. 443, 533) übergeben
+  nur die eigene Liste). Die Aufrufer in `settings_routes.py` (zwei Stellen) übergeben
   `config_path`; so lässt `_set_filter` beim Speichern eines Formulars Team-Bereiche zu.
 
 - [ ] **Step 1: Tests**
@@ -297,9 +296,8 @@ def test_check_areas_fails_on_the_own_list(...):               # fail, Text wie 
 ```python
 def test_settings_lists_the_areas_of_each_wiki(...)          # wiki_areas, area_count wirksam
 def test_settings_names_differing_hints(...)                 # hint_conflicts mit "own" und "team"
-def test_settings_wiki_row_lists_missing_and_home_too(...)   # home mit Filter ["ai"], team mit
-                                                             # ["ai"], team-Datei "ai\nkunden":
-                                                             # missing ("kunden",), home_too ("kunden",)
+def test_settings_wiki_row_lists_missing_areas(...)          # team mit ["ai"], team-Datei
+                                                             # "ai\nkunden": missing ("kunden",)
 def test_settings_marks_stale_tags_of_any_sink(...)          # Hindsight-Sink mit ["alt"]
 def test_settings_without_working_copy_shows_no_wiki_areas(...)  # keine Ausnahme, missing ()
 def test_settings_wiki_without_filter_has_no_missing(...)
@@ -324,9 +322,9 @@ def test_sink_form_accepts_a_team_area(...)                  # Hindsight-Formula
 - Consumes: die Felder aus Task 5; `_edit`, `tables`, `_named_sink`, `STALE_SINKS`, `saved`.
 - Produces:
   - `POST /settings/sinks/<name>/areas/take-in`, Formularfeld `areas` (mehrfach) = die auf der
-    Seite gezeigten `missing_areas`. Schreibt sie ans Ende von `tags` des Sinks und, wenn die
-    Seite `home_too` zeigte (Feld `home_too`, mehrfach), auch ans Ende von `tags` der eigenen
-    Wiki.
+    Seite gezeigten `missing_areas`. Schreibt sie ans Ende von `tags` des Sinks, nur dort. Lehnt
+    der Kern das mit der Abdeckungsregel ab (von Hand gefilterte Heim-Wiki), steht seine Meldung
+    an der Zeile (wie bei `_edit`).
   - `POST /settings/sinks/<name>/areas/remove`, Feld `areas` (mehrfach) = die gezeigten
     `stale_areas`. Nimmt sie aus `tags`; ist `tags` danach leer, fallen `tags` und
     `include_untagged` weg.
@@ -337,12 +335,12 @@ def test_sink_form_accepts_a_team_area(...)                  # Hindsight-Formula
 
 ```python
 def test_take_in_adds_the_areas_to_the_filter(...)          # tags ["ai","kunden"], 303
-def test_take_in_adds_to_the_home_wiki_too(...)             # beide Filter erweitert
+def test_take_in_shows_the_coverage_refusal(...)            # Heim-Wiki von Hand mit ["ai"]: 422,
+                                                            # Kern-Meldung, Datei unverändert
 def test_take_in_refuses_a_stale_page(...)                  # schon aufgenommen: STALE_SINKS
 def test_remove_drops_stale_areas(...)
 def test_remove_last_area_drops_the_filter(...)             # kein tags, kein include_untagged
 def test_page_shows_wiki_areas_conflicts_and_buttons(...)   # Texte unten auf der Seite
-def test_add_wiki_form_says_two_steps_when_home_filtered(...)
 ```
 
 - [ ] **Step 2: FAIL.**
@@ -352,15 +350,11 @@ def test_add_wiki_form_says_two_steps_when_home_filtered(...)
   - Abweichung: `„{area}“ ist verschieden beschrieben: {label}: {hint} · {label}: {hint}`, wobei
     `label` für `"own"` `eigene Liste` heißt, sonst `Wiki {name}`.
   - Warnungen der Wikis stehen unter der Karte, wie der Kern sie schreibt.
-  - Wiki-Zeile, Lücke: `Die Wiki führt Bereiche, die dein Filter nicht enthält: {a, b}`, mit
-    `home_too` zusätzlich ` Aufnehmen nimmt {c, d} auch in deine eigene Wiki auf.` Knopf
+  - Wiki-Zeile, Lücke: `Die Wiki führt Bereiche, die dein Filter nicht enthält: {a, b}`. Knopf
     **Aufnehmen**.
   - Zeile jedes Sinks, veraltet: `Nicht mehr in der Liste: {a, b}`. Knopf **Entfernen**; bleibt
     kein Bereich übrig, heißt er **Entfernen (Filter fällt weg)** und davor steht `Danach nimmt
     der Sink alle Bereiche.`
-  - Formular **Wiki hinzufügen** bei `home_filtered`: `Deine eigene Wiki hat einen Bereichsfilter:
-    Wähle zuerst einen gemeinsamen Bereich. Nach „Arbeitskopie anlegen“ bietet die Zeile die
-    Bereiche der Wiki zum Aufnehmen an.`
   - Filter-Kästchen: ein Kästchen je Name aus `area_names` (jetzt wirksam); „nicht in der Liste“
     wie bisher für Namen außerhalb.
 
