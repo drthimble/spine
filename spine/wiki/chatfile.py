@@ -7,7 +7,8 @@ labels of its chats: only the `topics` line is rewritten (rewrite_topics, split_
 chat file written anew or relabeled from its enrichment (relabel_chats) keeps the labels a split
 gave it (keep_split_labels). Another wiki copies the chat file of the home wiki (home_chat_file),
 with its own author line (set_author) and the labels of the enrichment (chat_labels); a summary
-sink sends its body (chat_file_body)."""
+sink sends its body (chat_file_body). `spine wiki edit` replaces the body of a home wiki's chat
+file (replace_body)."""
 from __future__ import annotations
 
 import json
@@ -198,6 +199,21 @@ def chat_file_body(text: str) -> str:
     to the bank's extraction. Raises FrontMatterError without a front matter."""
     lines, end = _front_matter(text)
     return "\n".join(lines[end + 1:]).replace("\r\n", "\n").strip() + "\n"
+
+
+def replace_body(text: str, body: str) -> str:
+    """`text` (a chat file) with its body, everything after the line `---` that closes its front
+    matter, made `body`: CRLF made LF, trimmed at both ends, then given the line ends of the
+    opening `---` line (CRLF or LF), after one blank line (as render_chat_file writes it), ending
+    in exactly one line end. The front matter stays byte for byte. What `spine wiki edit` writes
+    into the home wiki: a summary corrected by hand. Raises FrontMatterError without a front
+    matter, ValueError("empty body") on a body of whitespace only."""
+    lines, end = _front_matter(text)
+    body = body.replace("\r\n", "\n").strip()
+    if not body:
+        raise ValueError("empty body")
+    eol = "\r\n" if lines[0].endswith("\r") else "\n"
+    return "\n".join(lines[:end + 1]) + "\n" + eol + body.replace("\n", eol) + eol
 
 
 def split_labels(labels: Sequence[str], replaced: Collection[str], new: str) -> list[str]:

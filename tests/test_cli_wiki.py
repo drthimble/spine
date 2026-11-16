@@ -2163,3 +2163,191 @@ def test_a_failing_listing_is_finish_failed(tmp_path, monkeypatch, capsys):
         f"[1/1] {doc} -> 1 items", _SUMMARY_1 + " synced=0", f"  FINISH FAILED: {error}"]
     assert [item["document_id"] for item in bank.posts["team"]] == [f"{doc}#summary"]
     assert runs(db)[0].details["sinks"]["team"]["finish_error"] == error
+
+
+# --- spine wiki edit ---------------------------------------------------------------------------
+
+_GROW = FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md"     # BASE, grown
+_BODY = "# Korrigiert\n\nÄnderung über ein Textfeld: Größe und Maß\n"
+
+
+def _edit_setup(tmp_path, *, synced: bool = True):
+    """An SSOT with BASE enriched, a home wiki (the only wiki, without pages, so no LLM call)
+    and, with `synced`, BASE's chat file written into it by a sync: (db, doc, repo, cfg). The
+    sync needs [enrich]; `spine wiki edit` does not (test_wiki_edit_needs_no_enrich)."""
+    from tests.wiki_helpers import init_repo
+    db, doc = _wiki_ssot(tmp_path)
+    repo = init_repo(tmp_path / "wiki")
+    cfg = toml(tmp_path, f'db = "{db}"\n' + WIKI + "maintain_pages = false\n"
+                         + enrich_block(tmp_path))
+    if synced:
+        assert main(["sync", "--config", str(cfg)]) == 0
+    return db, doc, repo, cfg
+
+
+def _edit(cfg, doc, *flags) -> int:
+    return main(["wiki", "edit", doc, *flags, "--config", str(cfg)])
+
+
+@needs_git
+def test_wiki_edit_replaces_body(tmp_path, capsys):
+    """The chat file of the home wiki gets the new body (umlauts as written), its front matter
+    stays byte for byte, nothing is committed; the matching --fingerprint lets it through. The
+    run is recorded as the run's "wiki"."""
+    from spine.wiki.chatfile import read_front_matter
+    from tests.wiki_helpers import commits
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]
+    before = text(path)
+    front = before[:before.index("\n---\n") + len("\n---\n")]
+    n_commits = len(commits(repo))
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    capsys.readouterr()
+    fingerprint = read_front_matter(before)["content_fingerprint"]
+    assert _edit(cfg, doc, "--fingerprint", fingerprint, "--file", str(body)) == 0
+    assert capsys.readouterr().out == f"wiki edit: {path} written\n"
+    assert text(path) == front + "\n" + _BODY
+    assert len(commits(repo)) == n_commits
+    r = runs(db)[0]
+    assert (r.command, r.rc) == ("wiki", 0)
+    assert r.details["wiki"] == {"action": "edit", "sink": "wiki", "document_id": doc,
+                                 "result": "written"}
+
+
+@needs_git
+def test_wiki_edit_from_stdin(tmp_path, monkeypatch, capsys):
+    import io
+    import sys
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(_BODY))
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--file", "-") == 0
+    path = chat_files(repo)[doc]
+    assert capsys.readouterr().out == f"wiki edit: {path} written\n"
+    assert text(path).endswith("---\n\n" + _BODY)
+
+
+@needs_git
+def test_wiki_edit_unchanged(tmp_path, capsys):
+    """The body the file has already (here with CRLF and blank lines around it): rc 0,
+    `unchanged`, the file not written again."""
+    from spine.wiki.chatfile import chat_file_body
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]
+    before, mtime = text(path), path.stat().st_mtime_ns
+    body = tmp_path / "body.md"
+    body.write_bytes(("\r\n" + chat_file_body(before).replace("\n", "\r\n") + "\r\n")
+                     .encode("utf-8"))
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--file", str(body)) == 0
+    assert capsys.readouterr().out == f"wiki edit: {path} unchanged\n"
+    assert text(path) == before and path.stat().st_mtime_ns == mtime
+    assert runs(db)[0].details["wiki"]["result"] == "unchanged"
+
+
+@needs_git
+def test_wiki_edit_fingerprint_mismatch(tmp_path, capsys):
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]
+    before = text(path)
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--fingerprint", "deadbeef", "--file", str(body)) == 2
+    assert capsys.readouterr().out == (
+        f"wiki edit: {doc}: the chat changed since; its summary was written anew, reload it\n")
+    assert text(path) == before
+    assert runs(db)[0].rc == 2
+
+
+@needs_git
+def test_wiki_edit_older_state(tmp_path, capsys):
+    """The chat grew after the run: the home wiki's file is of an older state, rc 2, nothing
+    written."""
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    log = EventLog(db)
+    try:
+        ingest_path(_GROW, source="perplexity", log=log, now="2026-06-07T00:00:00+00:00")
+    finally:
+        log.close()
+    path = chat_files(repo)[doc]
+    before = text(path)
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--file", str(body)) == 2
+    assert capsys.readouterr().out == (
+        f"wiki edit: {doc}: the home wiki's chat file is of an older state of the chat\n")
+    assert text(path) == before
+
+
+@needs_git
+def test_wiki_edit_no_file_yet(tmp_path, capsys):
+    db, doc, repo, cfg = _edit_setup(tmp_path, synced=False)
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    assert _edit(cfg, doc, "--file", str(body)) == 2
+    assert capsys.readouterr().out == f"wiki edit: {doc}: no chat file in the home wiki yet\n"
+    assert chat_files(repo) == {}
+
+
+@needs_git
+def test_wiki_edit_unknown_chat(tmp_path, capsys):
+    db, doc, repo, cfg = _edit_setup(tmp_path, synced=False)
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    assert _edit(cfg, "perplexity:nope", "--file", str(body)) == 2
+    assert capsys.readouterr().out == "wiki edit: unknown document: perplexity:nope\n"
+
+
+@needs_git
+def test_wiki_edit_empty_body(tmp_path, capsys):
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]
+    before = text(path)
+    body = tmp_path / "body.md"
+    body.write_text(" \r\n\n ", encoding="utf-8")
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--file", str(body)) == 2
+    assert capsys.readouterr().out == f"wiki edit: {doc}: empty body\n"
+    assert text(path) == before
+
+
+@needs_git
+def test_wiki_edit_unreadable_file_is_rc2(tmp_path, capsys):
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]
+    before = text(path)
+    missing = tmp_path / "missing.md"
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--file", str(missing)) == 2
+    assert capsys.readouterr().out.startswith(f"wiki edit: cannot read {missing}: ")
+    assert text(path) == before
+
+
+@needs_git
+def test_wiki_edit_needs_no_enrich(tmp_path, capsys):
+    """A config without [enrich] (the chat file written by another config): edit works."""
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    plain = toml(tmp_path, f'db = "{db}"\n' + WIKI, name="plain.toml")
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    capsys.readouterr()
+    assert _edit(plain, doc, "--file", str(body)) == 0
+    assert text(chat_files(repo)[doc]).endswith("---\n\n" + _BODY)
+
+
+def test_wiki_edit_without_a_home_wiki_is_rc2(tmp_path, capsys):
+    cfg = toml(tmp_path, f'db = "{tmp_path / "w.db"}"\n' + ONE_SINK)
+    assert _edit(cfg, "perplexity:x", "--file", "-") == 2
+    assert capsys.readouterr().out == "wiki: no home wiki in spine.toml\n"
+
+
+def test_wiki_edit_has_no_sink_flag(tmp_path, capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["wiki", "edit", "perplexity:x", "--sink", "team", "--file", "f"])
+    assert exc.value.code == 2
+    assert "unrecognized arguments: --sink team" in capsys.readouterr().err

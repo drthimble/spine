@@ -20,6 +20,7 @@ from spine.wiki.chatfile import (
     parse_front_matter,
     read_front_matter,
     render_chat_file,
+    replace_body,
     scan_chats,
     set_author,
     struck,
@@ -523,3 +524,30 @@ def test_chat_file_body_is_the_text_after_the_front_matter_normalised():
 def test_chat_file_body_refuses_a_file_without_front_matter():
     with pytest.raises(FrontMatterError):
         chat_file_body("# no front matter\n")
+
+
+def test_replace_body_keeps_front_matter_and_lf():
+    text = "---\nchat_id: \"c:1\"\n---\n\n# Alt\n\nalter Text\n"
+    new = replace_body(text, "# Neu\r\n\r\nÄnderung über ein Textfeld\r\n")
+    assert new == "---\nchat_id: \"c:1\"\n---\n\n# Neu\n\nÄnderung über ein Textfeld\n"
+
+
+def test_replace_body_keeps_crlf_file_crlf():
+    text = "---\r\nchat_id: \"c:1\"\r\n---\r\n\r\n# Alt\r\n"
+    assert replace_body(text, "# Neu\nzwei") == (
+        "---\r\nchat_id: \"c:1\"\r\n---\r\n\r\n# Neu\r\nzwei\r\n")
+
+
+def test_replace_body_refuses_empty_and_missing_front_matter():
+    with pytest.raises(ValueError, match="empty body"):
+        replace_body("---\nchat_id: \"c:1\"\n---\n\nx\n", " \r\n ")
+    with pytest.raises(FrontMatterError):
+        replace_body("# kein Front Matter\n", "x")
+
+
+def test_replace_body_of_its_own_body_gives_the_rendered_file_back(tmp_path):
+    """A rendered chat file whose body is replaced by its own body (chat_file_body) stays byte
+    for byte the same: the blank line after the front matter is render_chat_file's."""
+    _, events, e = _chat(tmp_path)
+    rendered = render_chat_file(e, events, _default())
+    assert replace_body(rendered.text, chat_file_body(rendered.text)) == rendered.text

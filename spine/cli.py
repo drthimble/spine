@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import sqlite3
+import sys
 from collections.abc import Sequence
 from contextlib import ExitStack, closing, suppress
 from dataclasses import asdict
@@ -28,9 +29,10 @@ from spine.schema import NormalizationError
 from spine.sink import CursorStore, SinkRunner
 from spine.sink.preconditions import HomeWikiCurrent
 from spine.sink.wiki import PublishError
+from spine.wiki import chatfile
 from spine.wiki.forge import DEFAULT_BRANCH, read_token
 from spine.wiki.init import init_wiki
-from spine.wiki.repo import WikiRepoError
+from spine.wiki.repo import WikiRepoError, write_file
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules, TopicsFileError
 
@@ -427,6 +429,57 @@ def _cmd_wiki_init(args) -> int:
         print(f"wiki init: cloned {sink_cfg.web_url} into {sink_cfg.repo}")
     else:
         print(f"wiki init: {sink_cfg.repo} is already set up")
+    return 0
+
+
+def _cmd_wiki_edit(args) -> int:
+    """`spine wiki edit <document_id> --file PATH|-` replaces the body of the chat's file in the
+    home wiki's working copy (chatfile.replace_body: the front matter stays byte for byte),
+    written atomically; `-` reads the body from stdin. Only the home wiki, never another (they
+    copy it); no pull, no commit (the next run's commit takes it), no [enrich]. rc 2, nothing
+    written, on: no home wiki, a chat that is unknown or deleted (approval_view.chat_error), no
+    readable file of the chat's current state (chatfile.home_chat_file's reason), a
+    --fingerprint other than the file's `content_fingerprint` (a run wrote it anew for a grown
+    chat while the old text was being edited), a body file that cannot be read, an empty body,
+    a write that fails. Prints `wiki edit: <file> written` (or `unchanged`, the file then not
+    written) and records the run's "wiki": the action, the sink, the chat and the result."""
+    home = home_wiki(args._config) if args._config is not None else None
+    if home is None:
+        return _error(args, "wiki: no home wiki in spine.toml")
+    doc = args.document_id
+    with closing(EventLog(_resolve_db(args))) as log:
+        error = approval_view.chat_error(log, doc)
+        if error is not None:
+            return _error(args, f"wiki edit: {error}")
+        events = log.events_for_document(doc)
+    repo = Path(home.repo)
+    text, reason = chatfile.home_chat_file(repo, doc, events)
+    if reason is not None:
+        return _error(args, f"wiki edit: {doc}: {reason}")
+    if (args.fingerprint is not None
+            and args.fingerprint != chatfile.read_front_matter(text)["content_fingerprint"]):
+        return _error(args, f"wiki edit: {doc}: the chat changed since; its summary was written "
+                            f"anew, reload it")
+    try:
+        body = (sys.stdin.read() if args.file == "-"
+                else Path(args.file).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError) as exc:
+        return _error(args, f"wiki edit: cannot read {args.file}: {wiring.reason(exc)}")
+    try:
+        new = chatfile.replace_body(text, body)
+    except ValueError as exc:
+        return _error(args, f"wiki edit: {doc}: {exc}")
+    # home_chat_file found the file; find_chat_file names it.
+    name, _ = chatfile.find_chat_file(repo, doc, min(event.ts for event in events))
+    file = repo / name
+    try:
+        written = write_file(file, new)
+    except OSError as exc:
+        return _error(args, f"wiki edit: cannot write {file}: {wiring.reason(exc)}")
+    result = "written" if written else "unchanged"
+    args._run_details["wiki"] = {"action": "edit", "sink": home.name, "document_id": doc,
+                                 "result": result}
+    print(f"wiki edit: {file} {result}")
     return 0
 
 
@@ -1020,15 +1073,16 @@ def main(argv=None) -> int:
     add_manual_sink(pj, _cmd_reject)
 
     pw = command("wiki", help="clone a wiki's forge repository, rebuild the wiki's topic "
-                              "pages, or relabel its chat files (needs a wiki [[sink]]; regen "
-                              "and relabel need [enrich])")
+                              "pages, relabel its chat files, or edit a summary in the home "
+                              "wiki (needs a wiki [[sink]]; regen and relabel need [enrich])")
     wiki_sub = pw.add_subparsers(dest="wiki_cmd", required=True,
-                                 metavar="{init,regen,relabel}")
+                                 metavar="{init,regen,relabel,edit}")
 
-    def wiki_command(name, func=_cmd_wiki, **kwargs):
+    def wiki_command(name, func=_cmd_wiki, sink=True, **kwargs):
         sp = wiki_sub.add_parser(name, allow_abbrev=False, **kwargs)
-        sp.add_argument("--sink", default=None, metavar="NAME",
-                        help="the wiki [[sink]] (default: the home wiki)")
+        if sink:
+            sp.add_argument("--sink", default=None, metavar="NAME",
+                            help="the wiki [[sink]] (default: the home wiki)")
         add_common(sp)
         sp.set_defaults(func=func)
         return sp
@@ -1046,6 +1100,14 @@ def main(argv=None) -> int:
                     help="rebuild every generated page: LLM calls for every chat of every page")
     wiki_command("relabel", help="give every chat file the topic labels of its current "
                                  "enrichment (splits kept), then run the wiki")
+    pe = wiki_command("edit", func=_cmd_wiki_edit, sink=False,
+                      help="replace the body of a chat's file in the home wiki (a corrected "
+                           "summary; the front matter stays, nothing is committed)")
+    pe.add_argument("document_id", help="the chat's document_id (find it with `spine docs`)")
+    pe.add_argument("--file", required=True, metavar="PATH",
+                    help="the new body, UTF-8 (`-`: read it from stdin)")
+    pe.add_argument("--fingerprint", default=None, metavar="FP",
+                    help="write only if the file's content_fingerprint is FP")
 
     pc = command("docs", help="list chats: document_id, source, last ts, events, title")
     pc.add_argument("--match", default=None, metavar="TEXT",

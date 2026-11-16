@@ -135,8 +135,10 @@ sources keeps them and is not rebuilt; its new chats wait ("Pages behind"). A `R
 **A chat file is written once and rewritten only when the chat itself changes** (its content
 fingerprint), so your edits stay — also through `spine enrich --all`, a new `ENRICH_VERSION` or a
 `sync --replay`; in another wiki than the home wiki, a copy follows the home wiki's file instead
-(see "Always like the home wiki" under [Several wikis](#several-wikis)). Edits to chat files go
-into the next spine commit. Its `topics` line changes in two cases only: a split moves the chat
+(see "Always like the home wiki" under [Several wikis](#several-wikis)), so correct a summary
+in the home wiki (`spine wiki edit` or any editor, see
+[Correcting a summary](#correcting-a-summary-spine-wiki-edit)). Edits to chat files go into the
+next spine commit. Its `topics` line changes in two cases only: a split moves the chat
 to a subtopic (see "Splitting a page"), and `spine wiki relabel` gives it the labels of its
 current enrichment. A rewritten chat file keeps
 the labels a split gave it. To give every chat file the text of its current enrichment, delete
@@ -160,6 +162,35 @@ the generated files carry the dates of chats and pages, not today's. If `finish`
 prints `FINISH FAILED: <reason>` and ends with rc 2; a broken `topics.toml` or `mapping.toml`
 stops it before it writes anything. What that run left uncommitted (its chat files) is committed
 by the next run.
+
+### Correcting a summary: `spine wiki edit`
+
+```bash
+spine wiki edit perplexity:bfaa5514… --file corrected.md
+spine wiki edit perplexity:bfaa5514… --file - < corrected.md
+```
+
+replaces the body of the chat's file in the home wiki's working copy (the chat file is found
+under its three names as above) with the text of `--file` (UTF-8; `-` reads stdin): everything
+after the front matter, which stays byte for byte, `content_fingerprint`, `topics` and `author`
+included. The body is trimmed, written after one blank line and with the line ends the file has
+(CRLF stays CRLF), and the file is written atomically. It prints `wiki edit: <file> written`, or
+`unchanged` when the file has that body already (then it is not written). Only the home wiki:
+every other wiki and a summary bank copy its file at the end of their next run (its fingerprint
+did not change), with no new approval. The command needs no `[enrich]`, pulls nothing and commits
+nothing: the change goes into the next run's commit like any hand edit, and the topic pages take
+it in when they are next rebuilt (see "Correcting a page"). Any editor on
+`<home repo>/chats/<year>/<file>.md` does the same.
+
+`--fingerprint FP` writes only when the file's `content_fingerprint` is `FP`: a form that stayed
+open while a run wrote the summary anew for a grown chat cannot put the old text under the new
+front matter.
+
+It ends with rc 2 and writes nothing when there is no home wiki, the chat is unknown or deleted,
+the home wiki has no file of the chat yet (it waits for its enrichment or the next run) or only
+one of an older state of the chat (it grew; the next run writes it anew), that file cannot be
+read, `--fingerprint` differs (`the chat changed since; its summary was written anew, reload
+it`), `--file` cannot be read, or the body is empty (whitespace only).
 
 ## Topics
 
@@ -354,8 +385,9 @@ deletes its JSON and the generated page (`pages_deleted`).
 
 ### Correcting a page
 
-**Correct at the source**: edit the summary in the chat file (or the topics in
-`_meta/topics.toml`), then run `spine wiki regen <topic>`. A plain `sync` does not pick up an
+**Correct at the source**: edit the summary in the home wiki's chat file (`spine wiki edit` or
+any editor, see [Correcting a summary](#correcting-a-summary-spine-wiki-edit)), or the topics in
+`_meta/topics.toml`, then run `spine wiki regen <topic>`. A plain `sync` does not pick up an
 edit to a chat file (the chat itself did not change), and it leaves the page and the file alone,
 without an LLM call; the edit flows in when the page is next rebuilt — at once with
 `spine wiki regen`, and from then on it stays.
