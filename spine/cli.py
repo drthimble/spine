@@ -31,7 +31,7 @@ from spine.sink.preconditions import HomeWikiCurrent
 from spine.sink.wiki import PublishError
 from spine.wiki import chatfile
 from spine.wiki.forge import DEFAULT_BRANCH, read_token
-from spine.wiki.init import init_wiki
+from spine.wiki.init import init_local_wiki, init_wiki
 from spine.wiki.repo import WikiRepoError, write_file
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules, TopicsFileError
@@ -341,9 +341,10 @@ def _cmd_wiki(args) -> int:
     from all their chats; `spine wiki relabel` gives every chat file the labels of its current
     enrichment. Both then finish the wiki run as sync does (the pages, the derived files, one
     commit; another wiki first makes its copies equal to the home wiki's files). Without --sink
-    the wiki is the home wiki. The wiki is resolved and checked like a sync's (another wiki
-    with the home wiki's repo), and needs [enrich] (its LLM writes the pages) and
-    maintain_pages; every check comes before the first LLM call or write. With a
+    the wiki is the one that maintains pages (wiring.page_wiki: none or several is rc 2). The
+    wiki is resolved and checked like a sync's (another wiki with the home wiki's repo), and
+    needs [enrich] (its LLM writes the pages) and maintain_pages; every check comes before the
+    first LLM call or write. With a
     forge, the forge's branch is pulled first (a failure is `sink '<name>': <reason>`, rc 2)
     and the run published as sync's is. A broken wiki (its repo, an invalid topics.toml, a file
     that cannot be read) is `FINISH FAILED`, rc 2; so is a page that failed and a publish that
@@ -353,14 +354,15 @@ def _cmd_wiki(args) -> int:
     if action == "regen" and bool(args.topics) == args.all:
         return _error(args, "wiki regen: name topics or pass --all")
     cfg = args._config
-    sink_cfg, error = wiring.wiki_sink(cfg, args.sink)
+    sink_cfg, error = wiring.page_wiki(cfg, args.sink)
     if error is not None:
         return _error(args, error)
     if cfg.enrich is None:
         return _error(args, "wiki: needs [enrich] in spine.toml (the pages are written by the "
                             "LLM)")
     if not wiring.maintains_pages(sink_cfg):
-        # WikiSink's own refusal, before anything is read, pulled or written.
+        # A wiki named by --sink: WikiSink's own refusal, before anything is read, pulled or
+        # written.
         return _error(args, f"wiki {action}: this wiki does not maintain pages "
                             f"(maintain_pages = false)")
     with closing(EnrichStore(_resolve_db(args))) as enrich_store:
@@ -398,35 +400,39 @@ def _cmd_wiki(args) -> int:
 def _cmd_wiki_init(args) -> int:
     """`spine wiki init` clones the forge repository of a wiki (--sink, else the home wiki) into
     its repo, on its branch (spine.wiki.init.init_wiki); a repo that is a clone of it already is
-    left as it is. Needs no [enrich] and no maintain_pages, and does not check the repo as sync
-    does (that refuses a missing one). A wiki without a forge is rc 2; so are a token that
-    cannot be read, a clone that fails (one the forge refuses names the token's source,
-    wiring.token_source) and a repo that is no clone of it, each `sink '<name>': <reason>` (a
-    failing file operation `sink '<name>': wiki repo <repo>: <the OS's message>`). Recorded as
-    the run's "wiki": the action, the sink and the result ("cloned" or "present")."""
+    left as it is. A wiki without a forge gets a fresh git repository in its repo
+    (init_local_wiki); a git repository there already is left as it is. Needs no [enrich] and no
+    maintain_pages, and does not check the repo as sync does (that refuses a missing one). rc 2:
+    a token that cannot be read, a clone that fails (one the forge refuses names the token's
+    source, wiring.token_source), a repo that is no clone of it (without a forge: no git
+    repository), each `sink '<name>': <reason>` (a failing file operation `sink '<name>': wiki
+    repo <repo>: <the OS's message>`). Recorded as the run's "wiki": the action, the sink and
+    the result ("cloned", "created" or "present")."""
     sink_cfg, error = wiring.wiki_sink(args._config, args.sink)
     if error is not None:
         return _error(args, error)
     name = sink_cfg.name
-    if sink_cfg.forge is None:
-        return _error(args, f"wiki init: [[sink]] {name!r} has no forge; set up a wiki without "
-                            f"a forge with git init")
     try:
-        token = read_token(sink_cfg.token_env, sink_cfg.token_file)
-    except ValueError as exc:
-        return _error(args, f"sink {name!r}: {exc}")
-    try:
-        result = init_wiki(Path(sink_cfg.repo), sink_cfg.web_url,
-                           sink_cfg.branch or DEFAULT_BRANCH, token,
-                           token_source=wiring.token_source(sink_cfg))
+        if sink_cfg.forge is None:
+            result = init_local_wiki(Path(sink_cfg.repo))
+        else:
+            try:
+                token = read_token(sink_cfg.token_env, sink_cfg.token_file)
+            except ValueError as exc:
+                return _error(args, f"sink {name!r}: {exc}")
+            result = init_wiki(Path(sink_cfg.repo), sink_cfg.web_url,
+                               sink_cfg.branch or DEFAULT_BRANCH, token,
+                               token_source=wiring.token_source(sink_cfg))
     except WikiRepoError as exc:
         return _error(args, f"sink {name!r}: {exc}")
     except OSError as exc:
-        # Making the parent folders or renaming the clone: the OS's message, with the repo.
+        # Making the folders or renaming the clone: the OS's message, with the repo.
         return _error(args, f"sink {name!r}: wiki repo {sink_cfg.repo}: {wiring.reason(exc)}")
     args._run_details["wiki"] = {"action": "init", "sink": name, "result": result}
     if result == "cloned":
         print(f"wiki init: cloned {sink_cfg.web_url} into {sink_cfg.repo}")
+    elif result == "created":
+        print(f"wiki init: created a git repository in {sink_cfg.repo}")
     else:
         print(f"wiki init: {sink_cfg.repo} is already set up")
     return 0
@@ -1072,25 +1078,25 @@ def main(argv=None) -> int:
     pj.add_argument("document_ids", nargs="+", metavar="DOCUMENT_ID")
     add_manual_sink(pj, _cmd_reject)
 
-    pw = command("wiki", help="clone a wiki's forge repository, rebuild the wiki's topic "
+    pw = command("wiki", help="set up a wiki's repo, rebuild the wiki's topic "
                               "pages, relabel its chat files, or edit a summary in the home "
                               "wiki (needs a wiki [[sink]]; regen and relabel need [enrich])")
     wiki_sub = pw.add_subparsers(dest="wiki_cmd", required=True,
                                  metavar="{init,regen,relabel,edit}")
 
-    def wiki_command(name, func=_cmd_wiki, sink=True, **kwargs):
+    def wiki_command(name, func=_cmd_wiki, sink="the wiki that maintains pages", **kwargs):
         sp = wiki_sub.add_parser(name, allow_abbrev=False, **kwargs)
         if sink:
             sp.add_argument("--sink", default=None, metavar="NAME",
-                            help="the wiki [[sink]] (default: the home wiki)")
+                            help=f"the wiki [[sink]] (default: {sink})")
         add_common(sp)
         sp.set_defaults(func=func)
         return sp
 
-    wiki_command("init", func=_cmd_wiki_init,
+    wiki_command("init", func=_cmd_wiki_init, sink="the home wiki",
                  help="clone the wiki's forge repository (web_url) into its repo, on its branch, "
-                      "with the token in git's environment only; a clone already there is left "
-                      "as it is")
+                      "with the token in git's environment only; without a forge, git init its "
+                      "repo; a repo already set up is left as it is")
 
     pg = wiki_command("regen", help="rebuild topic pages from all their chats through the LLM "
                                     "(edited summaries flow in)")
@@ -1100,7 +1106,7 @@ def main(argv=None) -> int:
                     help="rebuild every generated page: LLM calls for every chat of every page")
     wiki_command("relabel", help="give every chat file the topic labels of its current "
                                  "enrichment (splits kept), then run the wiki")
-    pe = wiki_command("edit", func=_cmd_wiki_edit, sink=False,
+    pe = wiki_command("edit", func=_cmd_wiki_edit, sink=None,
                       help="replace the body of a chat's file in the home wiki (a corrected "
                            "summary; the front matter stays, nothing is committed)")
     pe.add_argument("document_id", help="the chat's document_id (find it with `spine docs`)")

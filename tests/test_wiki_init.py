@@ -72,7 +72,7 @@ def test_init_clones_an_empty_project_onto_the_branch(tmp_path, forge):
     assert init_wiki(repo, WEB_URL, "main", None) == "cloned"
     assert git(repo, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/main"
     check_origin(repo, "owner/wiki")
-    assert git(repo, "config", "core.autocrlf").stdout.strip() == "false"
+    assert git(repo, "config", "--local", "core.autocrlf").stdout.strip() == "false"
     assert _leftovers(repo) == []
 
 
@@ -103,7 +103,7 @@ def test_init_clones_a_project_with_commits(tmp_path, forge):
     assert git(repo, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/main"
     assert (repo / "README.md").read_text(encoding="utf-8") == "hello\n"
     assert git(repo, "status", "--porcelain").stdout == ""
-    assert git(repo, "config", "core.autocrlf").stdout.strip() == "false"
+    assert git(repo, "config", "--local", "core.autocrlf").stdout.strip() == "false"
 
 
 def test_init_checks_out_the_branch_beside_the_default(tmp_path, forge):
@@ -284,3 +284,46 @@ def test_token_never_lands_in_config_or_messages(tmp_path, forge, monkeypatch):
     assert message.startswith(f"{_REFUSED} {_IN_ENV}; git: ")
     assert TOKEN not in message and BASIC not in message
     assert not other.exists() and _leftovers(other) == []
+
+
+# --- a wiki without a forge: git init ------------------------------------------------------------
+
+def test_init_local_wiki_creates_repo(tmp_path):
+    """A missing repo is made a git repository (missing parent folders made), core.autocrlf
+    false as in a clone: "created"."""
+    from spine.wiki.init import init_local_wiki
+    repo = tmp_path / "wikis" / "home"
+    assert init_local_wiki(repo) == "created"
+    top = git(repo, "rev-parse", "--show-toplevel").stdout.strip()
+    assert Path(top).resolve() == repo.resolve()
+    assert git(repo, "config", "--local", "core.autocrlf").stdout.strip() == "false"
+
+
+def test_init_local_wiki_present(tmp_path):
+    """A repo that is the top of a git work tree already is left as it is: "present"."""
+    from spine.wiki.init import init_local_wiki
+    repo = init_repo(tmp_path / "home")
+    (repo / "note.md").write_text("mine\n", encoding="utf-8")
+    assert init_local_wiki(repo) == "present"
+    assert (repo / "note.md").read_text(encoding="utf-8") == "mine\n"
+    assert git(repo, "config", "--local", "--get", "core.autocrlf", check=False).stdout == ""
+
+
+@pytest.mark.parametrize("kind", ["folder", "file", "inside"])
+def test_init_local_wiki_refuses_plain_folder(tmp_path, kind):
+    """Anything else at repo (a plain folder, a file, a folder inside another work tree) is
+    refused, untouched."""
+    from spine.wiki.init import init_local_wiki
+    if kind == "folder":
+        repo = tmp_path / "home"
+        repo.mkdir()
+    elif kind == "file":
+        repo = tmp_path / "home"
+        repo.write_text("x\n", encoding="utf-8")
+    else:
+        repo = init_repo(tmp_path / "outer") / "home"
+        repo.mkdir()
+    with pytest.raises(WikiRepoError) as exc:
+        init_local_wiki(repo)
+    assert str(exc.value) == f"wiki repo {repo} exists but is not a git repository"
+    assert not (repo / ".git").exists()

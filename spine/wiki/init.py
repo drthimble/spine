@@ -1,7 +1,8 @@
 """`spine wiki init` (spec §6.4): clone the forge repository of a wiki into its repo, on its
-branch. The token reaches git only in its environment (remote.auth_env), never in the remote
-URL, `.git/config` or a message. An existing repo that is a clone of the repository is left as
-it is; anything else in its place is refused, untouched."""
+branch; a wiki without a forge gets a fresh git repository (init_local_wiki). The token reaches
+git only in its environment (remote.auth_env), never in the remote URL, `.git/config` or a
+message. An existing repo that is a clone of the repository (without a forge: any git
+repository) is left as it is; anything else in its place is refused, untouched."""
 from __future__ import annotations
 
 import os
@@ -75,6 +76,31 @@ def init_wiki(repo: Path, web_url: str, branch: str, token: str | None, *,
         shutil.rmtree(temp, ignore_errors=True)
         raise
     return "cloned"
+
+
+def init_local_wiki(repo: Path) -> str:
+    """Make `repo`, the repo of a wiki without a forge, a git repository: "created" (missing
+    parent folders are made; core.autocrlf false, as in a clone). `repo` already there (a
+    folder, a file, a link) is "present" when it is the top of a git work tree (check_repo),
+    and nothing changes; else a WikiRepoError `wiki repo <repo> exists but is not a git
+    repository`. A failing git command is a WikiRepoError with git's message (`repo` is then
+    removed again), a failing file operation an OSError."""
+    repo = Path(repo)
+    if os.path.lexists(repo):
+        try:
+            check_repo(repo)
+        except WikiRepoError:
+            raise WikiRepoError(f"wiki repo {repo} exists but is not a git repository") from None
+        return "present"
+    repo.mkdir(parents=True)
+    try:
+        _step(repo, "init", "--quiet")
+        _step(repo, "config", "core.autocrlf", "false")
+    except BaseException:
+        # Not left half set up, which the next call would refuse (parent folders stay).
+        shutil.rmtree(repo, ignore_errors=True)
+        raise
+    return "created"
 
 
 def _on_branch(clone: Path, branch: str) -> None:

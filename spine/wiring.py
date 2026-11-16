@@ -1,10 +1,10 @@
 # spine/wiring.py
 """How the commands get their sinks from spine.toml and the flags: select the [[sink]]s a command
-targets (select_sinks, wiki_sink), resolve one with the override flags (ResolvedSink), prepare a
-wiki (its repo, forge, templates, prompts and LLM client), build it (sink_for: the entry point)
-and gate it (runner_for: the preconditions and the SinkRunner); pull before writing, the area
-list, the LLM client of [enrich] (llm_client, for _prepare_wiki and spine.cli), and the flags
-`sync` and `run` share (add_sink_flags, SinkFlags). build_sink and build_llm_client are the test
+targets (select_sinks, wiki_sink, page_wiki), resolve one with the override flags
+(ResolvedSink), prepare a wiki (its repo, forge, templates, prompts and LLM client), build it
+(sink_for: the entry point) and gate it (runner_for: the preconditions and the SinkRunner); pull
+before writing, the area list, the LLM client of [enrich] (llm_client, for _prepare_wiki and
+spine.cli), and the flags `sync` and `run` share (add_sink_flags, SinkFlags). build_sink and build_llm_client are the test
 seams: tests patch them on this module, so they are called by their global name here, and
 spine.cli (which this module never imports) reaches build_llm_client only through
 `wiring.llm_client`."""
@@ -160,6 +160,22 @@ def wiki_sink(cfg: Config | None, name: str | None) -> tuple[SinkConfig | None, 
         return None, (f"wiki: --sink {name!r} is no wiki sink; wiki sinks: "
                       f"{', '.join(s.name for s in wikis)}")
     return chosen[0], None
+
+
+def page_wiki(cfg: Config | None, name: str | None) -> tuple[SinkConfig | None, str | None]:
+    """The wiki [[sink]] of `spine wiki regen` and `relabel`: the one named by --sink (`name`,
+    as wiki_sink takes it), else the one wiki that maintains pages (maintains_pages); or the
+    error message (not yet printed): none, or several (named in spine.toml's order)."""
+    wikis = [s for s in cfg.sinks.values() if s.provider == "wiki"] if cfg is not None else []
+    if name is not None or not wikis:
+        return wiki_sink(cfg, name)
+    pages = [s for s in wikis if maintains_pages(s)]
+    if not pages:
+        return None, "wiki: no wiki maintains pages (maintain_pages = false on every wiki)"
+    if len(pages) > 1:
+        return None, (f"wiki: several wikis maintain pages "
+                      f"({', '.join(s.name for s in pages)}); name one with --sink")
+    return pages[0], None
 
 
 def untouched_deleting_sinks(cfg: Config, touched: set[str]) -> list[str]:

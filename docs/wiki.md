@@ -17,6 +17,9 @@ wikis, a wiki you share with colleagues say; they copy their chat files from the
 git init ~/wiki                 # the wiki repo; its git user.name and user.email author the commits
 ```
 
+(Or let `spine wiki init` do it once the `[[sink]]` below is in `spine.toml`; see
+[`spine wiki init`](#spine-wiki-init).)
+
 (For a wiki on a forge, clone the forge's repo instead; see [A forge](#a-forge-forgejo-gitlab).
 On GitLab clone from the `.git` address, as GitLab's Clone button gives it, or use
 `spine wiki init`: a clone from the bare address leaves an origin that spine's fetch and push
@@ -446,10 +449,14 @@ python -m spine wiki regen --all                # rebuild every generated page
 python -m spine wiki relabel                    # the labels of the current enrichment, then a run
 ```
 
-Both need the wiki `[[sink]]` (`--sink NAME` names any wiki; by default the home wiki) and
-`[enrich]`; without them they stop with `wiki: no [[sink]] with provider 'wiki' in spine.toml` or
-`wiki: needs [enrich] in spine.toml (the pages are written by the LLM)`, rc 2. A wiki with
-`maintain_pages = false` has no pages to rebuild:
+Both need the wiki `[[sink]]` and `[enrich]`; without them they stop with
+`wiki: no [[sink]] with provider 'wiki' in spine.toml` or
+`wiki: needs [enrich] in spine.toml (the pages are written by the LLM)`, rc 2. `--sink NAME`
+names any wiki; without it they take the one wiki that maintains pages (whether it is the home
+wiki or not). If no wiki does, they stop with
+`wiki: no wiki maintains pages (maintain_pages = false on every wiki)`; if several do, with
+`wiki: several wikis maintain pages (wiki, team); name one with --sink` (in `spine.toml`'s
+order), rc 2. A wiki named with `maintain_pages = false` has no pages to rebuild:
 `wiki regen: this wiki does not maintain pages (maintain_pages = false)`, rc 2. The wiki is
 checked as in `sync` (the repo, the token and the forge, the templates, the prompts, the LLM
 provider) before the first call; with a forge, its branch is pulled first, as in `sync`. Then
@@ -712,6 +719,14 @@ python -m spine wiki init                 # the home wiki
 python -m spine wiki init --sink team     # another wiki
 ```
 
+sets up the wiki's `repo`. A wiki without a forge gets a fresh git repository there
+(`git init`; missing parent folders are made, `core.autocrlf` is `false`):
+`wiki init: created a git repository in /home/you/wiki`, rc 0. A `repo` that is the top of a git
+work tree already is left as it is (`wiki init: /home/you/wiki is already set up`, rc 0);
+anything else there (a plain folder, a file, a folder inside another work tree) stays untouched:
+`sink 'wiki': wiki repo /home/you/wiki exists but is not a git repository`, rc 2.
+
+A wiki with a forge: `spine wiki init`
 clones the repository `web_url` names (from `<web_url>.git`: GitLab redirects the bare address
 there, and spine never follows a redirect) into the wiki's `repo` and puts it on `branch`: the
 forge's branch is checked out; an empty repository's clone is pointed at it before the first
@@ -721,7 +736,7 @@ as everywhere else, in the environment only: never into the remote URL, `.git/co
 message. git clones into a temp folder `.<name>.init-<random>` beside `repo`, renamed once the
 clone is on its branch; a failure removes the temp folder (parent folders it made for `repo` stay).
 It needs no `[enrich]` and no `maintain_pages`, and is recorded in the run log as `wiki`
-(`{"action": "init", "sink": …, "result": "cloned" | "present"}`).
+(`{"action": "init", "sink": …, "result": "cloned" | "created" | "present"}`).
 
 - `wiki init: cloned https://git.example/you/wiki into /home/you/wiki`, rc 0.
 - A `repo` that is a clone of the repository already (its origin as spine compares it, see
@@ -742,8 +757,6 @@ It needs no `[enrich]` and no `maintain_pages`, and is recorded in the run log a
   `sink 'wiki': the forge shows no repository you/wiki: it does not exist, or the token cannot see it (check the token in token_env SPINE_WIKI_TOKEN); git: fatal: repository 'https://git.example/you/wiki/' not found`.
 - A token that cannot be read, or a clone that fails otherwise, is `sink 'wiki': <reason>`
   (`git clone failed: <git's message>` for the clone), rc 2.
-- A wiki without a forge has nothing to clone:
-  `wiki init: [[sink]] 'wiki' has no forge; set up a wiki without a forge with git init`, rc 2.
 
 A command that writes into a wiki with a forge whose `repo` does not exist says what to do:
 `sink 'wiki': wiki repo /home/you/wiki does not exist (run spine wiki init)`; so does
@@ -1009,7 +1022,8 @@ The rules, the same for every other wiki:
   files. `spine sync --sink team-ada` alone neither runs nor pulls the home wiki: it reads the
   home wiki's working copy as its last run left it.
 - `spine wiki regen` and `relabel` take any wiki that maintains pages; without `--sink` they
-  mean the home wiki. The vocabulary for the enrichment comes from every wiki (see
+  mean the one wiki that maintains pages, and with several they ask for `--sink` (see
+  [`spine wiki regen`](#spine-wiki-regen-and-spine-wiki-relabel)). The vocabulary for the enrichment comes from every wiki (see
   [The vocabulary for the enrichment](#the-vocabulary-for-the-enrichment)).
 - `spine delete` removes the chat's file from every wiki, `spine reject --sink <wiki>` from that
   wiki only (see [Deleting a chat](#deleting-a-chat)).
