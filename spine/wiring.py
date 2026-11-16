@@ -29,6 +29,7 @@ from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, Resolved
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent, Precondition
 from spine.sink.wiki import DEFAULT_MAINTAIN_PAGES
 from spine.template import TemplateFileError
+from spine.wiki.anchors import slug
 from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, load_chat_template
 from spine.wiki.forge import FORGES, Forge, read_token
 from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE, load_page_template, page_template_findings
@@ -330,12 +331,13 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
     (`chat_template`; another wiki has none) and, with maintain_pages (maintains_pages), the
     page template, the page prompt and the split prompt (`page_template`, `page_prompt`,
     `split_prompt`; each configured or shipped) readable and valid, the page template also in
-    the structure of the page it renders (page_template_findings, on an empty page); the chat
-    files come from the stored enrichments (`enrichment_of`). With maintain_pages and [enrich]
-    (`enrich`), its provider must be known (llm_client): the pages are written through its LLM
-    (`client`), in the wiki's `language`, else in `[enrich] language` (the one place that
-    chooses), and with its token estimate (`chars_per_token`); without [enrich] the wiki gets no
-    client (sync then skips it: it needs the enrichment). Without maintain_pages the page
+    the structure of the page it renders (page_template_findings, on an empty page, with the
+    anchor rule of the wiki's forge, Forgejo's without one); the chat files come from the stored
+    enrichments (`enrichment_of`). With maintain_pages and [enrich] (`enrich`), its provider must
+    be known (llm_client): the pages are written through its LLM (`client`), in the wiki's
+    `language`, else in `[enrich] language` (the one place that chooses), and with its token
+    estimate (`chars_per_token`); without [enrich] the wiki gets no client (sync then skips it:
+    it needs the enrichment). Without maintain_pages the page
     template, the prompts, the LLM and the language are left alone: another instance writes the
     pages. A progress line is printed per page fold or rebuild and per split check
     (`progress`)."""
@@ -373,7 +375,10 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
     prepared["progress"] = print
     if not maintain_pages:
         return prepared, None
-    findings = page_template_findings(prepared["page_template"])
+    # The anchors as the wiki's forge makes them; Forgejo's rule without a forge.
+    forge = prepared.get("forge")
+    findings = page_template_findings(prepared["page_template"],
+                                      slug=slug if forge is None else forge.slug)
     if findings:
         path = c.page_template or str(DEFAULT_PAGE_TEMPLATE)
         return None, (f"sink {name!r}: the page template is invalid: {path}: "

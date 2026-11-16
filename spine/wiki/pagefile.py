@@ -228,15 +228,17 @@ def template_headings(template: str) -> tuple[str, ...]:
                  if match and match.group(1) == "##")
 
 
-def page_template_findings(template: str) -> list[str]:
+def page_template_findings(template: str, *, slug: Slug = slug) -> list[str]:
     """validate_page's findings on the page that `template` (a checked page template text)
     renders for a two-segment topic without content, chats or links: what would make every page
     invalid, such as a missing H1. The template's own links are taken to exist; one that leaves
-    the repository is a finding."""
+    the repository is a finding. Its anchors are made and checked by the rule `slug`, the
+    wiki's forge's (as in PageContext)."""
     topic = "area/topic"
     data = PageData(topic, PageContent.empty(topic), {}, "2000-01-01", "new", 0)
-    text = render_page(data, PageContext("topic", None, (), (), (), {}), template)
-    return validate_page(text, template_headings(template), lambda path: True, page_path(topic))
+    text = render_page(data, PageContext("topic", None, (), (), (), {}, slug=slug), template)
+    return validate_page(text, template_headings(template), lambda path: True, page_path(topic),
+                         slug=slug)
 
 
 def render_page(data: PageData, ctx: PageContext, template: str) -> str:

@@ -1337,6 +1337,25 @@ def test_prepare_wiki_without_maintain_pages_takes_no_language(tmp_path, monkeyp
 
 
 @needs_git
+def test_prepare_wiki_checks_the_page_template_by_the_forges_anchor_rule(tmp_path, monkeypatch,
+                                                                       close_after):
+    """A template linking its punctuated heading by GitLab's anchor passes for a GitLab wiki and
+    is refused for a wiki without a forge (Forgejo's rule)."""
+    from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE
+    template = tmp_path / "page.md"
+    template.write_text(DEFAULT_PAGE_TEMPLATE.read_text(encoding="utf-8")
+                        + "\n## FAQ & Hinweise\n\n[faq](#faq--hinweise)\n", encoding="utf-8")
+    prepared, error = _prepared_wiki(tmp_path / "gitlab", monkeypatch, close_after, "German",
+                                     page_template=str(template), forge="gitlab",
+                                     web_url="https://gitlab.example/g/p")
+    assert error is None and prepared["forge"].full_name == "g/p"
+    _, error = _prepared_wiki(tmp_path / "local", monkeypatch, close_after, "German",
+                              page_template=str(template))
+    assert error == (f"sink 'wiki': the page template is invalid: {template}: "
+                     "anchor #faq--hinweise not found")
+
+
+@needs_git
 def test_the_wikis_language_reaches_the_page_prompt(tmp_path, monkeypatch, close_after):
     """The wiki built by wiring.sink_for writes its pages in the wiki's language, not in
     [enrich] language: the system prompt of the page call names the one, not the other."""

@@ -13,8 +13,8 @@ import spine.wiki.publish as publish_module
 from spine.delete import delete_document
 from spine.enrich.llm import FakeChatClient
 from spine.sink.wiki import WikiSink
-from spine.wiki.forge import ForgeError
 from spine.wiki.anchors import gitlab_slug
+from spine.wiki.forge import ForgeError
 from spine.wiki.pagefile import page_path, validate_page
 from spine.wiki.publish import Publisher
 from spine.wiki.remote import Pushed
@@ -1053,6 +1053,7 @@ def test_pages_of_a_wiki_on_gitlab_carry_gitlab_anchors(wiki):
     reply = json.loads(page_reply("ai/x", ref))
     reply["sections"] = [{"heading": "Fragen & Antworten", "text": f"Prosa [{ref}]."},
                          {"heading": "Version 3.5", "text": "Prosa."}]
+    # The fake forge stands in for GitLab's: its anchor rule, set on this instance only.
     wiki.forge.slug = gitlab_slug
     wiki.use(FakeChatClient([json.dumps(reply)]), rules=PROMOTE)
     summary = wiki.run()

@@ -341,6 +341,18 @@ def test_page_template_errors(tmp_path):
     assert load_page_template(path) == "${overview} $state $sections $sources $$5 {x}\n"
 
 
+def test_page_template_findings_check_anchors_by_the_forges_rule():
+    """A template that links its own punctuated heading: GitLab's anchor passes under GitLab's
+    rule and is refused under Forgejo's (the default), and the other way round."""
+    shipped = _template()
+    gitlab = shipped + "\n## FAQ & Hinweise\n\n[faq](#faq--hinweise)\n"
+    forgejo = shipped + "\n## FAQ & Hinweise\n\n[faq](#faq-hinweise)\n"
+    assert page_template_findings(gitlab, slug=gitlab_slug) == []
+    assert page_template_findings(gitlab) == ["anchor #faq--hinweise not found"]
+    assert page_template_findings(forgejo) == []
+    assert page_template_findings(forgejo, slug=gitlab_slug) == ["anchor #faq-hinweise not found"]
+
+
 def test_page_template_findings_check_the_structure_of_an_empty_page():
     shipped = _template()
     assert page_template_findings(shipped) == []
