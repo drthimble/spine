@@ -81,7 +81,8 @@ class WikiForm:
     repo_exists: bool
     key_set: bool
     key_env: str | None     # a token_env written by hand
-    language_hint: bool     # its pages are not German, and it has no page_template of its own
+    language_hint: bool     # it writes pages, they are not German, and it has no page_template
+                            # of its own
     # With a forge: how it publishes, "direct_write" (when absent) or "pr_only", and the branch
     # (DEFAULT_BRANCH when absent). Both None without a forge (it publishes nowhere) and for a
     # mode the core does not know.
@@ -91,8 +92,11 @@ class WikiForm:
     tags: tuple[str, ...] = ()       # the areas it takes; () takes every chat
     include_untagged: bool = False
     with_author: bool = False
-    forge: bool = False              # it has a forge (the app's forms edit only such wikis)
+    # Its forge, the key [[sink]] forge names ("forgejo", "gitlab"; one the core does not know
+    # as written), None without one: the app's forms edit only wikis with a forge.
+    forge: str | None = None
     maintain_pages: bool = True      # false only as written (`maintain_pages = false`)
+    home: bool = False               # home = true as written: the home wiki the app set up
 
 
 @dataclass(frozen=True)
@@ -356,8 +360,9 @@ def _wiki(table: dict, instance: Instance, enrich_language: str) -> WikiForm:
     language = _str(table, "language")
     branch = _str(table, "branch")
     mode = publish_branch = None
-    forge = isinstance(table.get("forge"), str)
-    if forge:                                       # the Publisher's defaults
+    maintain_pages = table.get("maintain_pages") is not False
+    forge = table.get("forge") if isinstance(table.get("forge"), str) else None
+    if forge is not None:                           # the Publisher's defaults
         mode = table.get("mode", "direct_write")
         mode = mode if mode in MODES else None
         publish_branch = (branch or DEFAULT_BRANCH) if mode else None
@@ -366,11 +371,14 @@ def _wiki(table: dict, instance: Instance, enrich_language: str) -> WikiForm:
                     repo_exists=bool(repo) and os.path.isdir(
                         anchored(repo, instance.config_path.parent)),
                     key_set=key_set, key_env=key_env,
-                    language_hint=((language or enrich_language).casefold() not in _GERMAN_NAMES
+                    language_hint=(maintain_pages
+                                   and (language or enrich_language).casefold()
+                                   not in _GERMAN_NAMES
                                    and "page_template" not in table),
                     mode=mode, publish_branch=publish_branch,
                     approval=_str(table, "approval", "auto"), forge=forge,
-                    maintain_pages=table.get("maintain_pages") is not False, **_routing(table))
+                    maintain_pages=maintain_pages,
+                    home=table.get("home") is True, **_routing(table))
 
 
 def _hindsight(table: dict, instance: Instance) -> HindsightForm:

@@ -1,11 +1,15 @@
 """Shared fixtures for the wiki tests."""
 from __future__ import annotations
 
+import http.client
 import http.server
+import io
 import json
 import os
 import subprocess
 import threading
+import urllib.request
+import urllib.response
 from pathlib import Path
 
 from spine.enrich.llm import FakeChatClient
@@ -16,8 +20,9 @@ from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent
 from spine.sink.runner import SinkRunner
 from spine.sink.wiki import WikiSink
+from spine.wiki.anchors import slug
 from spine.wiki.chatfile import read_front_matter
-from spine.wiki.forge import ForgeError
+from spine.wiki.forge import ForgeError, ForgejoForge
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, data_path, load_page_template,
                                  parse_page_data, ref_of, template_headings)
 from spine.wiki.topics import ChatRecord, Rules
@@ -35,7 +40,8 @@ PROMOTE = Rules(promote_chats=1, promote_days=0)
 HEADINGS = template_headings(load_page_template(DEFAULT_PAGE_TEMPLATE))
 
 
-def record(chat_id: str, chat_date: str, *labels: str, content_fp: str = "") -> ChatRecord:
+def record(chat_id: str, chat_date: str, *labels: str, content_fp: str = "",
+           body_fp: str = "") -> ChatRecord:
     """A chat as the wiki reads it back from its chat file: `labels` are its raw topic labels in
     their order, the title is the chat id. The path is `chats/<year>/<name>.md`, the name the
     chat id with `:` made `-`, cut to 20 characters. For an id of lowercase letters, digits, `-`
@@ -43,7 +49,8 @@ def record(chat_id: str, chat_date: str, *labels: str, content_fp: str = "") -> 
     chat file whose ref fits `pagefile.REF` (`2026/c-1`)."""
     return ChatRecord(chat_id=chat_id,
                       path=f"chats/{chat_date[:4]}/{chat_id.replace(':', '-')[:20]}.md",
-                      title=chat_id, chat_date=chat_date, labels=labels, content_fp=content_fp)
+                      title=chat_id, chat_date=chat_date, labels=labels, content_fp=content_fp,
+                      body_fp=body_fp)
 
 
 def git(repo, *args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -97,6 +104,7 @@ class FakeForge:
     raises."""
 
     full_name = "o/wiki"
+    slug = staticmethod(slug)
 
     def __init__(self, rights=(False, True)):
         self.rights = rights
@@ -144,6 +152,73 @@ class FakeForge:
         self.calls.append(call)
         if call[0] in self.fail:
             raise self.fail[call[0]]
+
+
+def forgejo_stand_in(build):
+    """`build(web_url, token)` as a stand-in for FORGES["forgejo"]: wiring builds the forge with
+    it, while config still checks web_url with ForgejoForge's own parse_web_url."""
+    build.parse_web_url = ForgejoForge.parse_web_url
+    return build
+
+
+class RecordingTransport:
+    """A recording fake transport: each call is kept in `calls` and answered with the next of
+    `answers`, (status, parsed json) pairs."""
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.calls = []
+
+    def __call__(self, method, url, body):
+        self.calls.append((method, url, body))
+        if not self.answers:
+            raise AssertionError("RecordingTransport: no answer left")
+        return self.answers.pop(0)
+
+
+class BrokenBody(io.BytesIO):
+    """A response body whose reading fails, as a connection timing out mid-answer."""
+
+    def __init__(self, error):
+        super().__init__()
+        self._error = error
+
+    def read(self, *args):
+        raise self._error
+
+
+def stub_https(monkeypatch, *answers):
+    """Each HTTPS request gets the next of `answers`: (status, body, headers), the body as bytes,
+    str or JSON-able value, or an exception that reading the body raises. Returns the list of
+    requests seen."""
+    seen = []
+
+    def https_open(handler, req):
+        seen.append(req)
+        if len(seen) > len(answers):
+            raise AssertionError("stub_https: no answer left")
+        status, body, headers = answers[len(seen) - 1]
+        if isinstance(body, BaseException):
+            fp = BrokenBody(body)
+        elif isinstance(body, str):
+            fp = io.BytesIO(body.encode("utf-8"))
+        elif isinstance(body, bytes):
+            fp = io.BytesIO(body)
+        else:
+            fp = io.BytesIO(json.dumps(body).encode("utf-8"))
+        message = http.client.HTTPMessage()
+        for name, value in headers.items():
+            message[name] = value
+        resp = urllib.response.addinfourl(fp, message, req.full_url, status)
+        resp.msg = http.client.responses.get(status, "")
+        return resp
+
+    def http_open(handler, req):
+        raise AssertionError("plain http in a test")
+
+    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", https_open)
+    monkeypatch.setattr(urllib.request.HTTPHandler, "http_open", http_open)
+    return seen
 
 
 def section(text: str, name: str) -> list[str]:

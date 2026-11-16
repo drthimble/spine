@@ -106,7 +106,9 @@ def plan_page(topic: str, data: PageData | None, want: Mapping[str, ChatRecord],
       a fold could not show the LLM that source, and a rebuild would drop it, to rebuild again
       once the file is fixed);
     - a source of `data` is not in `want`: rebuild from all, "source removed";
-    - a source's fingerprint differs from its chat's: rebuild from all, "changed chat";
+    - a source's fingerprint differs from its chat's `body_fp` (the body of its chat file
+      changed: corrected by hand, or written anew for a grown chat; the front matter does not
+      count): rebuild from all, "changed chat";
     - a new chat lies before the newest source, by (chat_date, chat_id): rebuild from all,
       "late chat";
     - new chats: fold them;
@@ -124,7 +126,7 @@ def plan_page(topic: str, data: PageData | None, want: Mapping[str, ChatRecord],
         return Action(topic, "keep", "", ())
     if any(ref not in want for ref in data.sources):
         return Action(topic, "rebuild", "source removed", every)
-    if any(want[ref].content_fp != fingerprint for ref, fingerprint in data.sources.items()):
+    if any(want[ref].body_fp != fingerprint for ref, fingerprint in data.sources.items()):
         return Action(topic, "rebuild", "changed chat", every)
     new = tuple(sorted((chat for ref, chat in want.items() if ref not in data.sources), key=_key))
     newest = max((_key(want[ref]) for ref in data.sources), default=None)

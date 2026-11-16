@@ -1,17 +1,16 @@
 # spine/wiring.py
 """How the commands get their sinks from spine.toml and the flags: select the [[sink]]s a command
-targets (select_sinks, wiki_sink), resolve one with the override flags (ResolvedSink), prepare a
-wiki (its repo, forge, templates, prompts and LLM client), build it (sink_for: the entry point)
-and gate it (runner_for: the preconditions and the SinkRunner); pull before writing, the area
-list, the LLM client of [enrich] (llm_client, for _prepare_wiki and spine.cli), and the flags
-`sync` and `run` share (add_sink_flags, SinkFlags). build_sink and build_llm_client are the test
+targets (select_sinks, wiki_sink, page_wiki), resolve one with the override flags
+(ResolvedSink), prepare a wiki (its repo, forge, templates, prompts and LLM client), build it
+(sink_for: the entry point) and gate it (runner_for: the preconditions and the SinkRunner); pull
+before writing, the area list, the LLM client of [enrich] (llm_client, for _prepare_wiki and
+spine.cli), and the flags `sync` and `run` share (add_sink_flags, SinkFlags). build_sink and build_llm_client are the test
 seams: tests patch them on this module, so they are called by their global name here, and
 spine.cli (which this module never imports) reaches build_llm_client only through
 `wiring.llm_client`."""
 from __future__ import annotations
 
 import argparse
-import os
 from dataclasses import dataclass, fields, replace
 from functools import partial
 
@@ -29,18 +28,13 @@ from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, Resolved
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent, Precondition
 from spine.sink.wiki import DEFAULT_MAINTAIN_PAGES
 from spine.template import TemplateFileError
+from spine.wiki.anchors import slug
 from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, load_chat_template
 from spine.wiki.forge import FORGES, Forge, read_token
 from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE, load_page_template, page_template_findings
 from spine.wiki.repo import WikiRepoError, check_repo
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
                               SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
-
-# The end of the message for a missing repo of a wiki with a forge (check_wiki_repo; spine check
-# says it as well). The app's run panel recognizes the message by it (spine_app.web.routes
-# RUN_HINTS imports it): change it here only.
-RUN_WIKI_INIT = "(run spine wiki init)"
-
 
 @dataclass(frozen=True)
 class SinkFlags:
@@ -161,6 +155,22 @@ def wiki_sink(cfg: Config | None, name: str | None) -> tuple[SinkConfig | None, 
     return chosen[0], None
 
 
+def page_wiki(cfg: Config | None, name: str | None) -> tuple[SinkConfig | None, str | None]:
+    """The wiki [[sink]] of `spine wiki regen` and `relabel`: the one named by --sink (`name`,
+    as wiki_sink takes it), else the one wiki that maintains pages (maintains_pages); or the
+    error message (not yet printed): none, or several (named in spine.toml's order)."""
+    wikis = [s for s in cfg.sinks.values() if s.provider == "wiki"] if cfg is not None else []
+    if name is not None or not wikis:
+        return wiki_sink(cfg, name)
+    pages = [s for s in wikis if maintains_pages(s)]
+    if not pages:
+        return None, "wiki: no wiki maintains pages (maintain_pages = false on every wiki)"
+    if len(pages) > 1:
+        return None, (f"wiki: several wikis maintain pages "
+                      f"({', '.join(s.name for s in pages)}); name one with --sink")
+    return pages[0], None
+
+
 def untouched_deleting_sinks(cfg: Config, touched: set[str]) -> list[str]:
     """The configured sinks outside `touched` (a --sink run) that could have deleted the chat,
     in spine.toml's order: known by their provider (DELETING_PROVIDERS), none is built."""
@@ -243,26 +253,15 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
     return ResolvedSink(config, author=author, home=home), None
 
 
-def check_wiki_repo(wiki: SinkConfig) -> None:
-    """The repo of the wiki [[sink]] `wiki` as check_repo checks it, but a missing repo of a wiki
-    with a forge is `wiki repo <repo> does not exist (run spine wiki init)` (check_repo's "git
-    init or clone it first" is for a wiki without a forge). A dangling link is not missing: it
-    gets check_repo's message, as `spine wiki init` refuses it. Raises WikiRepoError."""
-    if wiki.forge is not None and not os.path.lexists(wiki.repo):
-        raise WikiRepoError(f"wiki repo {wiki.repo} does not exist {RUN_WIKI_INIT}")
-    check_repo(wiki.repo)
-
-
 def check_home(resolved: ResolvedSink) -> str | None:
     """The home wiki's repo of a sink that takes the home wiki's chat files (`resolved.home`:
-    another wiki, a summary sink): the error message (not yet printed) when check_wiki_repo
-    refuses it, `sink '<name>': the home wiki '<home>': <reason>`; else (also without a home)
-    None."""
+    another wiki, a summary sink): the error message (not yet printed) when check_repo refuses
+    it, `sink '<name>': the home wiki '<home>': <reason>`; else (also without a home) None."""
     home = resolved.home
     if home is None:
         return None
     try:
-        check_wiki_repo(home)
+        check_repo(home.repo)
     except WikiRepoError as exc:
         return f"sink {resolved.config.name!r}: the home wiki {home.name!r}: {exc}"
     return None
@@ -271,9 +270,8 @@ def check_home(resolved: ResolvedSink) -> str | None:
 def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None]:
     """The part of _prepare_wiki that `spine delete` runs as well: the repo must be the top of a
     git work tree (never a folder inside another repo, where its commit would land;
-    check_wiki_repo: a missing repo of a wiki with a forge is `wiki repo <repo> does not exist
-    (run spine wiki init)`);
-    with a forge, its token is read and the forge built (wiki_forge: a missing, empty or
+    check_repo: a missing repo is `wiki repo <repo> does not exist (run spine wiki init)`); with
+    a forge, its token is read and the forge built (wiki_forge: a missing, empty or
     unreadable source names itself, never the token).
     Returns (the Publisher's keywords, None): {} without a forge, else the forge, the token and
     its source (`forge`, `token`, `token_source`); or (None, the error message, not yet
@@ -282,7 +280,7 @@ def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None
     sink prepared whole). No template, prompt or LLM, nothing on the network."""
     c = resolved.config
     try:
-        check_wiki_repo(c)
+        check_repo(c.repo)
     except WikiRepoError as exc:
         return None, f"sink {c.name!r}: {exc}"
     if c.forge is None:
@@ -330,12 +328,13 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
     (`chat_template`; another wiki has none) and, with maintain_pages (maintains_pages), the
     page template, the page prompt and the split prompt (`page_template`, `page_prompt`,
     `split_prompt`; each configured or shipped) readable and valid, the page template also in
-    the structure of the page it renders (page_template_findings, on an empty page); the chat
-    files come from the stored enrichments (`enrichment_of`). With maintain_pages and [enrich]
-    (`enrich`), its provider must be known (llm_client): the pages are written through its LLM
-    (`client`), in the wiki's `language`, else in `[enrich] language` (the one place that
-    chooses), and with its token estimate (`chars_per_token`); without [enrich] the wiki gets no
-    client (sync then skips it: it needs the enrichment). Without maintain_pages the page
+    the structure of the page it renders (page_template_findings, on an empty page, with the
+    anchor rule of the wiki's forge, Forgejo's without one); the chat files come from the stored
+    enrichments (`enrichment_of`). With maintain_pages and [enrich] (`enrich`), its provider must
+    be known (llm_client): the pages are written through its LLM (`client`), in the wiki's
+    `language`, else in `[enrich] language` (the one place that chooses), and with its token
+    estimate (`chars_per_token`); without [enrich] the wiki gets no client (sync then skips it:
+    it needs the enrichment). Without maintain_pages the page
     template, the prompts, the LLM and the language are left alone: another instance writes the
     pages. A progress line is printed per page fold or rebuild and per split check
     (`progress`)."""
@@ -373,7 +372,10 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
     prepared["progress"] = print
     if not maintain_pages:
         return prepared, None
-    findings = page_template_findings(prepared["page_template"])
+    # The anchors as the wiki's forge makes them; Forgejo's rule without a forge.
+    forge = prepared.get("forge")
+    findings = page_template_findings(prepared["page_template"],
+                                      slug=slug if forge is None else forge.slug)
     if findings:
         path = c.page_template or str(DEFAULT_PAGE_TEMPLATE)
         return None, (f"sink {name!r}: the page template is invalid: {path}: "

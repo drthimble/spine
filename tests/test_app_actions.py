@@ -15,8 +15,8 @@ import pytest
 from spine.runlog import RunLog
 from spine_app import actions, winjob
 from spine_app.actions import (BUFFER_LINES, LOG_KEEP, ActionError, Busy, NoSource, Progress,
-                               Runner, StepProgress, next_progress, one_step, start_update,
-                               update_command, update_plan, update_progress)
+                               Runner, StepProgress, next_progress, one_step, run_spine,
+                               start_update, update_command, update_plan, update_progress)
 from tests.app_fake_kernel32 import JOB, WINERROR, fake_windows, limit_flags
 
 FAKE = Path(__file__).parent / "app_fake_spine.py"
@@ -419,6 +419,68 @@ def test_missing_program_is_a_failed_step(make_runner):
     assert job.state == "done" and job.rc == 2
     assert [(s.argv, s.rc, s.run) for s in job.steps] == [(("run",), 2, None)]
     assert any("/nonexistent" in line for line in job.tail(100))
+
+
+# --- run_spine: one short command, waited for in the request ---
+
+def _run_fake(instance, scenario, argv=("wiki", "edit", "x"), config=None, **kw):
+    """run_spine on the fake with fake.json = scenario, for `config` (default: `instance`)."""
+    (instance.parent / "fake.json").write_text(json.dumps(scenario), encoding="utf-8")
+    return run_spine(config or instance, argv, command=(sys.executable, str(FAKE)), **kw)
+
+
+def test_run_spine_gives_rc_and_output_of_the_child(instance):
+    rc, output = _run_fake(instance, [{"lines": ["wiki edit: x written"], "rc": 3}])
+    assert rc == 3
+    lines = output.splitlines()
+    assert json.loads(lines[0].removeprefix("argv "))[-5:] == [
+        "wiki", "edit", "x", "--config", str(instance)]
+    assert f"cwd {instance.parent}" in lines and "PYTHONUTF8=1" in lines
+    assert "wiki edit: x written" in lines
+
+
+def _stdin(output: str) -> str:
+    """What the fake (echo_stdin) read from its stdin, byte for byte."""
+    [line] = [line for line in output.splitlines() if line.startswith("stdin ")]
+    return json.loads(line.removeprefix("stdin "))
+
+
+def test_run_spine_gives_the_child_its_stdin_as_utf8(instance):
+    rc, output = _run_fake(instance, [{"echo_stdin": True}],
+                           stdin="Grüße: äöü ß\nzweite Zeile")
+    assert rc == 0
+    assert _stdin(output) == "Grüße: äöü ß\nzweite Zeile"
+
+
+def test_run_spine_gives_the_child_crlf_as_lf(instance):
+    # A browser sends a field's text with CRLF; on Windows the text pipe would make each of
+    # them CR CR LF, two line ends for the child.
+    rc, output = _run_fake(instance, [{"echo_stdin": True}], stdin="eins\r\nzwei\r\n\r\ndrei")
+    assert rc == 0
+    assert _stdin(output) == "eins\nzwei\n\ndrei"
+
+
+def test_run_spine_names_a_relative_config_by_its_full_path(instance, monkeypatch):
+    # The child runs in the config's folder, so a relative --config would point below it.
+    monkeypatch.chdir(instance.parent.parent)
+    rc, output = _run_fake(instance, [{}], argv=("check",),
+                           config=Path(instance.parent.name) / instance.name)
+    assert rc == 0
+    assert f"cwd {instance.parent}" in output.splitlines()
+    assert json.loads(output.splitlines()[0].removeprefix("argv "))[-2:] == [
+        "--config", str(instance)]
+
+
+def test_run_spine_that_takes_too_long_is_rc_2(instance):
+    started = time.monotonic()
+    assert _run_fake(instance, [{"sleep": 10}], timeout=0.5) == (
+        2, "spine did not answer within 0.5 s")
+    assert time.monotonic() - started < 5
+
+
+def test_run_spine_without_its_program_is_rc_2(instance):
+    rc, output = run_spine(instance, ("check",), command=("/nonexistent",))
+    assert rc == 2 and output.startswith("cannot start /nonexistent: ")
 
 
 def test_a_failing_plan_ends_the_job(make_runner):

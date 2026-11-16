@@ -11,6 +11,33 @@ Markierung: **[behoben]** = auf diesem Zweig umgesetzt und reviewt (siehe Plan
 `docs/superpowers/plans/2026-11-15-v2-app-erster-start-nachbesserungen.md`), **[offen]** =
 Grundlage für den nächsten Plan, **[Frage]** = braucht eine Entscheidung des Nutzers.
 
+## Offen (Stand 2026-11-16 abends; Einzelheiten unten bei der Nummer)
+
+Zuletzt angefasst, als nächstes dran:
+- **37, zweiter Teil [offen]:** deutsche Hinweise zu den Warnungen eines Laufs, etwa „100 Chats
+  haben noch keine Zusammenfassung; jeder Lauf schafft eine Portion“, „1 Chat ist für die Bank
+  freigegeben, aber nicht in der Heimat-Wiki: dort zuerst freigeben“ (Balken und eingeklappte
+  Ausgabe sind erledigt).
+- **33 [offen]:** Claude-Code-Chats mit ihrem ursprünglichen Titel (`customTitle`), überall
+  derselbe angezeigte Titel.
+- **34 [offen]:** „Prüfen“ einer Hindsight-Bank zeigt eine rohe Systemmeldung (DNS-Fehler).
+- **35 [Frage]:** Soll ein abhängiges Ziel bei einer Heimat-Wiki mit „Freigabe: durch mich“
+  zusätzlich deren Freigabe verlangen?
+- **38 [offen], klein:** Bei schmalem Fenster ragt die Seitenleiste über den Rand.
+
+Ältere, offen oder mit Frage:
+- **1 [Frage]:** Wiki auf neuem Zweig in einem Repo mit anderem Inhalt erlauben?
+- **5 [offen]:** Umbenennen einer Wiki hinterlässt verwaiste Token-Dateien und den alten `repo`.
+- **8 [Frage]:** `max_output_tokens` und „Denkmodus aus“ ins Formular? Seit Befund 32 stellt
+  „Prüfen“ beides selbst ein; vermutlich erledigt, Bestätigung des Nutzers fehlt.
+- **9 [offen]:** Der Zähler des Kerns `[i/n]` zählt auch still übersprungene Chats mit.
+- **16 [offen]:** Hilfe zu claude-chat verweist auf Dateien, die das Zip nicht enthält.
+- **18 [offen]:** `[[knowledge]]`-Einträge ohne Leerzeile dazwischen (Kosmetik).
+- **19 [Frage]:** Ein Name für die Nutzer: „Knowledge“ oder „Spine“?
+- **20 [Frage]:** `README.txt` im Zip auf Deutsch, und dass `install.sh` die App selbst startet?
+
+Dazu die Liste „Noch nicht ausprobiert“ am Ende.
+
 ## Was gut lief
 
 - `install.sh` in etwa einer Sekunde (uv und ein uv-Python waren schon da), Ausgabe klar; die
@@ -266,6 +293,9 @@ Neue Befunde dabei:
     Kerns). Die Ausgabe ist unter „Ausgabe“ eingeklappt; offen nach Fehlern, Abbruch oder einem
     beendeten „Prüfen“ (dessen Ausgabe ist das Ergebnis).
     **[offen]**: die deutschen Hinweise zu den Warnungen.
+38. **Schmales Fenster: Die Seitenleiste ragt über den Rand** (beim Prüfen von Befund 37 im
+    Browser-Pane gesehen, etwa 360 px breit): Die Seite scrollt waagerecht, „Beenden“ ist
+    angeschnitten. Lag schon vorher so, nicht durch Befund 37. **[offen]**, klein.
 
 ## Noch nicht ausprobiert
 
@@ -273,3 +303,7 @@ Neue Befunde dabei:
 - Hindsight-Ziel gegen eine echte Bank (nur Wegwerf-Bank, mit OK des Nutzers).
 - Freigeben/Ablehnen als Job in der echten App (Ablehnen veröffentlicht bei einer Wiki sofort).
 - Safari und Firefox (geprüft nur im Chromium des Browser-Panes), Windows.
+- „Kopieren“ bei eingeklappter Ausgabe im eigenen Browser: Im Browser-Pane verweigert der
+  Browser den direkten Weg, der Ersatzweg meldete „Kopiert“ erst beim zweiten Klick.
+- „Prüfen“ beim Sprachmodell gegen ExampleLLM (Denkmodus abschalten, Befund 32): vom Nutzer noch
+  nicht bestätigt.

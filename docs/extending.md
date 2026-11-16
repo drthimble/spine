@@ -377,16 +377,21 @@ raised — and `calls` records each request's messages (a copy) and `response_fo
 ## Adding a forge (a new wiki host)
 
 A wiki `[[sink]]` with a forge pulls from and publishes to a repo there (see
-[A forge](wiki.md#a-forge-forgejo)). The git side — fetch, merge, push — is plain git and the same
-for every forge (`spine/wiki/remote.py`), and so is the `Publisher` that pulls and publishes
-with it (`spine/wiki/publish.py`); a forge adapter covers what differs: the web links and the API
-for a branch's protection and for pull requests. Forgejo is built in (`ForgejoForge`,
-which serves Gitea too); GitLab follows with project 2.
+[A forge](wiki.md#a-forge-forgejo-gitlab)). The git side — fetch, merge, push — is plain git and
+the same for every forge (`spine/wiki/remote.py`), and so is the `Publisher` that pulls and
+publishes with it (`spine/wiki/publish.py`); a forge adapter covers what differs: the addresses,
+the web links, the heading anchors and the API for a branch's protection and for pull requests.
+Two are built in: `ForgejoForge` (which serves Gitea too) and `GitLabForge` (gitlab.com and
+self-hosted, projects in subgroups). Both build on `_RestForge`, which holds what they share: the
+address check at construction, the token, the HTTP without redirects, `has_branch`, `branches`
+and `branch_rights`; a REST forge sets its name, addresses, auth header and API URLs.
 
 **1. Implement the `Forge` Protocol** (`spine/wiki/forge.py`):
 
 ```python
 class Forge(Protocol):
+    full_name: str    # the repository's path in web_url (owner/repo, group/…/project)
+    slug: Slug        # the rule of heading anchors (spine/wiki/anchors.py), a staticmethod
     def edit_url(self, branch: str, path: str) -> str: ...          # the web editor of a file
     def history_url(self, branch: str, path: str) -> str: ...       # the commits that changed it
     def repository(self) -> tuple[bool, bool]: ...                  # (empty, user_can_push)
@@ -395,10 +400,26 @@ class Forge(Protocol):
     def branch_rights(self, branch: str) -> tuple[bool, bool]: ...  # (protected, user_can_push)
     def find_pull(self, head: str, base: str) -> str | None: ...    # an open pull request's URL
     def open_pull(self, head: str, base: str, title: str, body: str) -> str: ...  # its URL
+
+# and on the class, which config calls without an instance:
+#     @staticmethod
+#     def parse_web_url(web_url: str) -> tuple[str, str]: ...      # (API base, full_name)
 ```
 
 - The constructor takes `(web_url, token)`: the repository's address from `[[sink]] web_url`,
   and the token (`None` without one). Raise `ValueError` for a value it cannot use.
+- `parse_web_url` is the forge's address check: the API base and `full_name` of a `web_url` of
+  its form, else a `ValueError` whose message names that form and never repeats the value (it
+  might hold credentials) — Forgejo `http(s)://host/owner/repo`, GitLab
+  `http(s)://host/group[/subgroup…]/project`. `load_config` reports that message as the
+  sink's config error, and the constructor runs the same check.
+- `full_name` is the repository's whole path; the wiki repo's `origin` must end in it
+  (`spine/wiki/remote.py` compares as many parts as it has, so subgroups work), and
+  `spine check` names the repository by it.
+- `slug` is the forge's rule of heading anchors, a function of `spine/wiki/anchors.py`
+  (`slug` for Forgejo, `gitlab_slug` for GitLab; add one there for a forge that builds anchors
+  otherwise). The pages' contents line links by it and the page check checks anchors by it; a
+  wiki without a forge uses `anchors.slug`.
 - The links go into the pages and `review.md` as they are: quote the branch and the path
   (`urllib.parse.quote`).
 - `repository` tells whether the repository has no commit yet and whether the token's user may
@@ -430,21 +451,21 @@ class Forge(Protocol):
 - HTTP over `urllib` only (stdlib). Give the class an injectable `transport` like
   `ForgejoForge`'s (`(method, url, body) -> (status, parsed JSON)`) for the tests.
 
-**2. Register it** in `FORGES` (same file):
+**2. Register it** in `FORGES` (same file), which today reads:
 
 ```python
 FORGES = {"forgejo": ForgejoForge, "gitlab": GitLabForge}
 ```
 
-`[[sink]] forge = "gitlab"` picks it: `load_config` checks the name against `FORGES`, the CLI
-builds the forge with `FORGES[forge](web_url, token)` (`wiring._prepare_wiki_forge`, where a
-`ValueError` skips the wiki with its message, rc 2), and the wiki builder (`_build_wiki`) builds
-the `Publisher` around it. The config checks `web_url` with
-`parse_web_url` (`http(s)://host/owner/repo`); a forge whose repositories have other addresses
-(GitLab's subgroups) needs that check per forge (`_parse_forge` in `spine/config.py`).
+`[[sink]] forge` names the entry (`forge = "gitlab"` picks `GitLabForge`): `load_config`
+checks the name against `FORGES` and `web_url` with `FORGES[forge].parse_web_url`
+(`_parse_forge` in `spine/config.py`), the CLI builds the forge with
+`FORGES[forge](web_url, token)` (`wiring._prepare_wiki_forge`, where a `ValueError` skips the
+wiki with its message, rc 2), the wiki builder (`_build_wiki`) builds the `Publisher` around it,
+and the wiki sink takes the forge's `slug` for its pages.
 
 **3. Test** without the network: the adapter through its `transport` (`tests/test_wiki_forge.py`
-records every request), the sink and the CLI with a fake forge (`FakeForge` in
-`tests/wiki_helpers.py`; the CLI tests patch `FORGES` with `monkeypatch.setitem`) and a local
-bare repo as `origin` (`tests/test_sink_wiki_remote.py`, the forge tests in
-`tests/test_cli_wiki.py`).
+and `tests/test_wiki_forge_gitlab.py` record every request), the sink and the CLI with a fake
+forge (`FakeForge` in `tests/wiki_helpers.py`; the CLI tests patch `FORGES` with
+`monkeypatch.setitem`) and a local bare repo as `origin` (`tests/test_sink_wiki_remote.py`, the
+forge tests in `tests/test_cli_wiki.py`).

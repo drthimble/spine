@@ -516,22 +516,29 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     text = re.sub(rf"(?m)^# (?=\w+\s*=\s*{value}\s*(#.*)?$|\[)", "",
                   _example().read_text(encoding="utf-8"))
     cfg = load_config(_write(tmp_path, text))
-    assert list(cfg.sinks) == ["main", "radar", "med", "team", "wiki", "team-wiki"]
+    assert list(cfg.sinks) == ["main", "radar", "med", "team", "home", "wiki", "team-wiki"]
     assert cfg.sinks["team"].approval == "manual" and cfg.author == "Your Name"
     assert cfg.sinks["team"].content == "summary"       # it needs the wiki below: it loads
+    # First the local home wiki: no forge, no pages, no approval, no tags (spec §5.1).
+    from spine.config import home_wiki
+    home = cfg.sinks["home"]
+    assert (home.provider, home.repo, home.home, home.maintain_pages, home.forge, home.web_url,
+            home.approval, home.tags, home.chat_template) == (
+        "wiki", str(tmp_path / "wikis" / "home"), True, False, None, None, "auto", (),
+        str(tmp_path / "chat-template.md"))
+    assert home_wiki(cfg) is home
+    # Then your own wiki on a forge, with pages, a further wiki that copies from the home wiki.
     wiki = cfg.sinks["wiki"]
-    assert (wiki.provider, wiki.repo, wiki.chat_template) == (
-        "wiki", str(Path.home() / "wiki"), str(tmp_path / "chat-template.md"))
-    # The forge keys and the switches, at their defaults (token_file is the alternative to
-    # token_env, so the example leaves it commented).
+    assert (wiki.provider, wiki.repo, wiki.chat_template, wiki.home) == (
+        "wiki", str(Path.home() / "wiki"), None, None)
+    # The forge keys and the switches (token_file is the alternative to token_env, so the
+    # example leaves it commented).
     assert (wiki.forge, wiki.web_url, wiki.token_env, wiki.token_file, wiki.branch, wiki.mode,
             wiki.approval, wiki.maintain_pages, wiki.push_attempts) == (
         "forgejo", "https://git.example/you/wiki", "SPINE_WIKI_TOKEN", None, "main",
-        "direct_write", "auto", True, 3)
+        "direct_write", "manual", True, 3)
     assert wiki.language == "English"
-    # The shared wiki beside it: the wiki above is the home wiki, the other copies from it.
-    from spine.config import home_wiki
-    assert wiki.home is True and home_wiki(cfg) is wiki
+    # The shared wiki beside it copies from the home wiki, too.
     shared = cfg.sinks["team-wiki"]
     assert (shared.provider, shared.repo, shared.home, shared.chat_template, shared.tags,
             shared.approval, shared.with_author, shared.maintain_pages, shared.token_file) == (
@@ -803,16 +810,49 @@ def test_wiki_forge_keys_parse(tmp_path):
         assert load_config(_write(tmp_path, _wiki(_FORGE, name))).sinks[name].forge == "forgejo"
 
 
+def test_config_web_url_without_forge(tmp_path):
+    """Without a forge no forge class checks web_url: even one no forge would take (a sub-path)
+    is the missing forge's error."""
+    assert _config_error(tmp_path, _wiki('web_url = "https://g.example/g/s/p"\n')) == (
+        "[[sink]] 'wiki': forge and web_url go together")
+
+
+def test_config_gitlab_web_url(tmp_path):
+    """forge = "gitlab" takes a project in subgroups; each forge's web_url error names its own
+    address form and never repeats the URL (it might hold credentials)."""
+    sink = load_config(_write(tmp_path, _wiki(
+        'forge = "gitlab"\nweb_url = "https://gitlab.com/g/s/p"\n'))).sinks["wiki"]
+    assert (sink.forge, sink.web_url) == ("gitlab", "https://gitlab.com/g/s/p")
+    gitlab = ("[[sink]] 'wiki': web_url must be the project's address "
+              "http(s)://host/group[/subgroup…]/project "
+              "(no credentials, no '.git', no '/' at the end)")
+    forgejo = ("[[sink]] 'wiki': web_url must be the repository's address "
+               "http(s)://host/owner/repo (no credentials, no '.git', no '/' at the end)")
+    for keys, message in (
+            ('forge = "gitlab"\nweb_url = "https://gitlab.com/p"\n', gitlab),
+            ('forge = "gitlab"\nweb_url = "https://u:pw@gitlab.com/g/p"\n', gitlab),
+            ('forge = "gitlab"\nweb_url = "https://gitlab.com/g/-/p"\n', gitlab),
+            ('forge = "gitlab"\nweb_url = 3\n', gitlab),
+            ('forge = "forgejo"\nweb_url = "https://h/g/s/p"\n', forgejo),
+            ('forge = "github"\nweb_url = "https://h/g/p"\n',
+             "[[sink]] 'wiki': unknown forge 'github'; valid: forgejo, gitlab")):
+        error = _config_error(tmp_path, _wiki(keys))
+        assert error == message, keys
+        assert "gitlab.com" not in error and "/g/" not in error and "pw" not in error, keys
+
+
 def test_wiki_forge_key_errors(tmp_path):
     def error(keys: str, name: str = "wiki") -> str:
         return _config_error(tmp_path, _wiki(keys, name))
 
-    web = "web_url must be the repository's address http(s)://host/owner/repo"
+    web = ("web_url must be the repository's address http(s)://host/owner/repo "
+           "(no credentials, no '.git', no '/' at the end)")
     pr_only = 'mode = "pr_only" needs forge, web_url and a token (token_env or token_file)'
     for keys, message in [
-            ('forge = "gitlab"\nweb_url = "https://g.example/o/r"\n',
-             "unknown forge 'gitlab'; valid: forgejo"),
-            ('forge = 3\nweb_url = "https://g.example/o/r"\n', "unknown forge 3; valid: forgejo"),
+            ('forge = "github"\nweb_url = "https://g.example/o/r"\n',
+             "unknown forge 'github'; valid: forgejo, gitlab"),
+            ('forge = 3\nweb_url = "https://g.example/o/r"\n',
+             "unknown forge 3; valid: forgejo, gitlab"),
             ('forge = "forgejo"\n', "forge and web_url go together"),
             ('web_url = "https://g.example/o/r"\n', "forge and web_url go together"),
             ('forge = "forgejo"\nweb_url = "https://g.example/o/r/"\n', web),

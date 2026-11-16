@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 import pytest
 
 from spine.enrich.llm import Completion, LLMTally
-from spine.wiki.chatfile import parse_front_matter
+from spine.wiki.chatfile import body_fingerprint, parse_front_matter, replace_body
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, PageContent, data_path, load_page_template,
                                  page_path, parse_page_data, template_headings, validate_page)
 from spine.wiki.pages import ALL, PageStatus, update_pages
@@ -175,7 +175,9 @@ def test_first_run_writes_page_and_data_for_every_promoted_topic(tmp_path):
     assert report.tally == LLMTally(calls=2, repairs=0, input_tokens=200, output_tokens=20)
     for topic, refs in (("ai/x", x), ("homelab/y", y)):
         saved = data(tmp_path, topic)
-        assert saved.sources == {ref: f"fp-{ref[5:]}" for ref in refs}
+        assert saved.sources == {
+            ref: body_fingerprint((tmp_path / "chats" / f"{ref}.md").read_text(encoding="utf-8"))
+            for ref in refs}
         assert (saved.regenerated, saved.reason, saved.since_regen) == (TODAY, "new", 0)
         assert saved.content.title == f"Page {topic}"
         assert valid(tmp_path, topic) == []
@@ -248,22 +250,41 @@ def test_late_chat_rebuilds_the_page(tmp_path):
     assert report.statuses["ai/x"].reason == "late chat"
 
 
-def test_edited_summary_reaches_the_page_only_on_force(tmp_path):
+def test_edited_summary_rebuilds_its_page(tmp_path):
+    """A source corrected by hand (its body; the chat and its fingerprint did not change) makes
+    the next run rebuild exactly its page, from all its chats, the LLM seeing the new text; the
+    run after needs no call."""
     x = chats(tmp_path, "x", "ai/x")
     chats(tmp_path, "y", "homelab/y")
     run(tmp_path, PageBot())
+    other = files(tmp_path)
     file = tmp_path / "chats" / f"{x[1]}.md"
-    file.write_text(file.read_text(encoding="utf-8").replace("Summary.", "Edited by hand."),
-                    encoding="utf-8")
-    before = files(tmp_path)
+    file.write_text(replace_body(file.read_text(encoding="utf-8"),
+                                 "# Chat x2\n\nEdited by hand."), encoding="utf-8")
     bot = PageBot()
-    run(tmp_path, bot, today=LATER)
-    # The fingerprint is that of the chat, not of the file: nothing to do.
-    assert (bot.calls, files(tmp_path)) == ([], before)
-    report, _ = run(tmp_path, bot, today=LATER, force=["ai/x", "ai/none"])
+    report, _ = run(tmp_path, bot, today=LATER)
     assert counts(report) == (0, 0, 1, 0, 0)
     assert bot.did() == [("page", "ai/x", tuple(x))]
     assert "# Chat x2\n\nEdited by hand." in bot.calls[0].user
+    saved = data(tmp_path, "ai/x")
+    assert (saved.regenerated, saved.reason) == (LATER, "changed chat")
+    assert saved.sources[x[1]] == body_fingerprint(file.read_text(encoding="utf-8"))
+    assert {path: content for path, content in files(tmp_path).items()
+            if "homelab" in path} == {path: content for path, content in other.items()
+                                      if "homelab" in path}
+    bot = PageBot()
+    report, _ = run(tmp_path, bot, today=LATER)
+    assert (bot.calls, counts(report)) == ([], (0, 0, 0, 0, 0))
+
+
+def test_force_rebuilds_the_named_pages(tmp_path):
+    x = chats(tmp_path, "x", "ai/x")
+    chats(tmp_path, "y", "homelab/y")
+    run(tmp_path, PageBot())
+    bot = PageBot()
+    report, _ = run(tmp_path, bot, today=LATER, force=["ai/x", "ai/none"])
+    assert counts(report) == (0, 0, 1, 0, 0)
+    assert bot.did() == [("page", "ai/x", tuple(x))]
     assert (data(tmp_path, "ai/x").regenerated, data(tmp_path, "ai/x").reason) == (
         LATER, "command")
     # A topic without a generated page is not ignored silently.

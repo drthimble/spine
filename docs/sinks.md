@@ -162,11 +162,13 @@ file next to the sync cursors and are **not part of `spine export`**: after a re
 A `[[sink]]` with `provider = "wiki"` writes one Markdown file per chat into a local git repo,
 maps the chats' topic labels onto topics, writes one page per topic through the `[enrich]` LLM
 (an index and a review view included), commits once per run and gives `spine enrich` its topic
-vocabulary; with a forge (Forgejo) it pulls before every run and publishes after it, pushed or
-as a pull request. It needs `[enrich]` and takes `repo` instead of `base_url` and `bank`;
-`approval = "manual"` and `with_author = true` work for it as for a Hindsight sink. There may be
-several wiki sinks: one is your own, the home wiki (`home = true`), and every other one — a
-wiki you share with colleagues, say — copies its chat files from it (see
+vocabulary; with a forge (Forgejo or GitLab) it pulls before every run and publishes after it,
+pushed or as a pull request (on GitLab a merge request). It needs `[enrich]` and takes `repo`
+instead of `base_url` and `bank`; `approval = "manual"` and `with_author = true` work for it as
+for a Hindsight sink. There may be several wiki sinks: one is your own, the home wiki
+(`home = true`), local on your computer without a forge and without pages (the
+[app](app.md#starting) sets it up), and every other one — your wiki with pages on a forge, a
+wiki you share with colleagues — copies its chat files from it (see
 [Several wikis](wiki.md#several-wikis)). See [The wiki](wiki.md).
 
 ## What a Hindsight sink gets: `content`
@@ -174,9 +176,10 @@ wiki you share with colleagues, say — copies its chat files from it (see
 `content` at a Hindsight `[[sink]]` sets what the bank gets of a chat:
 
 - **`chat`** (the default): one transcript per branch, as above.
-- **`summary`**: one document per chat, with the id `<chat id>#summary`. Its content is the home
-  wiki's chat file without the front matter (see [Several wikis](wiki.md#several-wikis)): the
-  summary you read and correct there, with LF line ends and trimmed. Its `context` is
+- **`summary`**: one document per chat, with the id `<chat id>#summary`. Its content is the chat
+  file of the home wiki, the local one on your computer, without the front matter (see
+  [Several wikis](wiki.md#several-wikis)): the summary you read and correct there, with LF line
+  ends and trimmed. Its `context` is
   `Summary of a conversation between Ada Example ("User") and an AI assistant: <title>` (the
   top-level `author`, with `with_author = true`; without it, `between a user and an AI
   assistant`). Its `timestamp` is the chat's newest turn and its tags are the chat's areas, as
@@ -205,12 +208,12 @@ is, so your own bank keeps `chat`. The trial behind this is in
   'main'; a sink with content = "summary" needs a bank of its own`); `async_sources` on it (`…
   async_sources is not used with content = "summary" (a summary is sent synchronously)`); and
   areas outside the home wiki's: when the home wiki has a `tags` filter, the summary sink needs
-  one within it, as another wiki does (`… the home wiki 'wiki' takes only the areas ai, homelab;
+  one within it, as another wiki does (`… the home wiki 'home' takes only the areas ai, homelab;
   give this sink a tags filter within them`).
 - **Errors of the run.** Without `[enrich]` (the non-LLM mode), `sync` skips it with
   `sink 'team': needs summary from the enrichment but no [enrich] is configured (non-LLM mode)`,
   rc 2, and still runs the other sinks; so it does when the home wiki's repo is missing
-  (`sink 'team': the home wiki 'wiki': wiki repo … does not exist (git init or clone it first)`).
+  (`sink 'team': the home wiki 'home': wiki repo … does not exist (run spine wiki init)`).
 - **Waiting for the home wiki.** A chat goes out only once the home wiki has its file for the
   chat as it is now. Until then it waits on the sink's retry list (`deferred`), with a warning
   when the run sent nothing, as in another wiki (see
@@ -288,8 +291,10 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
   the repository `web_url` names; then, by the forge's answer for the token on `branch`:
   `can push to <branch>`; `<branch> is protected: changes go as pull requests`; a token that
   may not push to a branch that is not protected fails, `the token cannot push to <branch>`.
-  Forgejo answers 404 for a branch that does not exist yet and for any branch of a repository
-  the token cannot see, so the repository is asked then: one the forge does not show fails,
+  Both forges answer 404 for a branch that does not exist yet, and for any branch of a
+  repository that does not exist or that the token cannot see (on GitLab a missing project's
+  404 is confirmed on gitlab.com, one the token cannot see answers 404 by GitLab's
+  documentation), so on both the repository is asked then: one the forge does not show fails,
   `the forge shows no repository you/wiki to this token (HTTP 404: it does not exist, or the token has no access) (check the token in token_env SPINE_WIKI_TOKEN)`.
   With `mode = "pr_only"` the branch's rights do not matter, but spine pushes its branch
   `spine/<name>` into the repository, so the token must be allowed to push there:
@@ -307,6 +312,9 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
   (`you/wiki empty` for an empty repository; in `mode = "pr_only"`
   `…, the token can push, changes go as pull requests (mode pr_only)`; without a token the
   right to push is not asked: `…, no token: pushes go with your own git credentials (not checked)`).
+  On GitLab the first push into an empty project may still be refused for a Developer
+  (gitlab.com protects the initial branch; the API does not show it), see
+  [A forge](wiki.md#a-forge-forgejo-gitlab).
   A problem that would make `spine wiki init` fail as well is the line alone, without
   `(run spine wiki init)`: the forge shows no repository to the token (as above), the token
   cannot push to it (also in `mode = "pr_only"`), the repository has commits but not `branch`

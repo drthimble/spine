@@ -171,6 +171,28 @@ temporary file next to it, flushed to the disk and then put in place with one re
 reader sees the old file or the new one, never a part; a new `areas.txt` gets the mode your
 umask gives, a secret file always `0600`.
 
+Before it answers, the app sets up the **home wiki**, your own wiki, the home of the summaries:
+once `spine.toml` has `[enrich]` (summaries are made) and no wiki sink with `home = true`, it
+appends
+
+```toml
+[[sink]]
+name = "home"
+provider = "wiki"
+repo = "wikis/home"
+home = true
+maintain_pages = false
+```
+
+through the core's check, and while the home wiki (one without a forge) has no working copy it
+runs `spine wiki init --sink <its name>`, which makes `wikis/home` a git repository. The home
+wiki stays on this computer: no forge, no pages, only the chat files with their summaries, which
+you can correct before they are shared. Every further wiki (with a forge) and every summary bank
+copies from it. Nothing happens without `[enrich]`, or while the core rejects `spine.toml` (the
+settings show why). What cannot be done (a sink already named `home`, a change the core refuses,
+`spine wiki init` failing) goes into `logs/app.log` as a warning (an unforeseen error with its
+traceback), and the app starts all the same; the next start tries again.
+
 The app prefers the port of `[app]`. If another program holds it (it accepts connections there,
 or the port cannot be bound), the app takes a free port and says so (`port 47117 is taken; using
 53412`). Once it listens it prints `spine-app: http://127.0.0.1:<port>` and opens the browser. A
@@ -180,7 +202,8 @@ cannot be written) stops it with `cannot serve on 127.0.0.1:<port>: <why>` (rc 2
 ## The overview
 
 One page for the instance: the number of chats (and how many had activity in the last seven
-days), the topics with a page in the home wiki, the last run of the CLI and how it ended, the
+days), the topics with a page (in the first wiki of `spine.toml` that maintains pages; the home
+wiki keeps none), the last run of the CLI and how it ended, the
 sources (`[[knowledge]]`, marked when their path is missing) and the sinks (`[[sink]]`) of
 `spine.toml` (**Ziele**, with what each does, below). The header names the `spine.toml` the page
 reads. A broken `spine.toml` does not stop the start: one that cannot be read, is no UTF-8 text
@@ -201,7 +224,8 @@ again), the deferred ones ("wartet", in grey: they wait for a precondition such 
 and go out with a later run, which is no error) and the failed ones ("Fehler", in red). The chats an
 `approval = "manual"` sink held back are not the run's to count: they stay open until you decide,
 so the sink's chip under **Ziele** counts them as they are now. A wiki's line adds what its finish
-recorded: "nach <branch> gepusht", or "Pull-Request" as a link to the pull request it opened or
+recorded: "nach <branch> gepusht", or "Pull-Request" ("Merge-Request" on GitLab, by the forge
+of the sink of that name in `spine.toml` now) as a link to the pull request it opened or
 updated (with "(Zweig geschützt)" when the push to a protected branch was refused and the pull
 request came instead; only an `http`/`https` address is linked, as it comes from the forge's
 answer), and "N Seiten gescheitert" in red, the failures with their reasons in the tooltip. A
@@ -212,7 +236,8 @@ shows none of them; a recorded value of an unexpected type counts as absent.
 
 **Ziele** lists each sink with its provider and target, and chips for what it does: a wiki with a
 forge "direkt nach <branch>" (`mode = "direct_write"`, the default; `branch` defaults to `main`)
-or "Pull-Request" (`mode = "pr_only"`), a wiki without a forge publishes nowhere and gets neither;
+or "Pull-Request" (`mode = "pr_only"`; "Merge-Request" on GitLab), a wiki without a forge
+publishes nowhere and gets neither;
 a Hindsight bank "ganze Chats" or "Zusammenfassungen" (`content`); "nur freigegebene · N offen"
 for `approval = "manual"` (N its chats open for approval now, a link to **Freigaben**; when they
 cannot be counted, the chip has no number and its tooltip says why); "Bereiche: a, b" for a `tags`
@@ -226,9 +251,12 @@ creates or changes it, and never waits for a CLI run that is writing it. While t
 no database yet the page says so. A database a first run left without chats (it failed before
 it read anything in) counts as an empty one: no chats, and the run with its error.
 
-When the home wiki has a forge and its working copy is not there yet, the overview says so and
+When a wiki with a forge has no working copy yet, the overview names the first such wiki and
 points to **Arbeitskopie anlegen** in the settings (`spine wiki init`); **Jetzt aktualisieren**
-stays usable, and its run says `wiki repo … does not exist (run spine wiki init)` as well.
+stays usable, and its run says `wiki repo … does not exist (run spine wiki init)` as well. While
+`spine.toml` has `[enrich]` but no wiki with `home = true`, or the home wiki (without a forge) has
+no working copy, the overview says that the own wiki is missing: the app sets it up at its start,
+and when that fails, the reason is in `logs/app.log`.
 
 ## The settings
 
@@ -259,11 +287,12 @@ the number of **Bereiche** (or `keine`, `Liste ungültig`), the model of **Sprac
 thinking off (each of the way's keys with exactly its value; the ways of the list `thinking_off`
 names, if any, and nothing when that list cannot be read), the name of **Autor** (or `kein Autor`),
 the home wiki with whether its working copy is there, how it publishes (`direkt nach <branch>` or
-`Pull-Request`) and how many further wikis, the number of Hindsight banks. A key or token that is
-"nicht gesetzt" is added to that line (`· Schlüssel nicht gesetzt`, for a wiki with a forge `· Token
-nicht gesetzt`, with the names when the card has several). Click the head (or focus it and press
-Enter or Space) to open or close a card. **Prüfen** of **Quellen** and **Sprachmodell** shows in the
-card's head while it is open; each wiki and bank has its own in its row. A card is open when:
+`Pull-Request`, `Merge-Request` on GitLab) and how many further wikis, the number of Hindsight
+banks. A key or token that is "nicht gesetzt" is added to that line (`· Schlüssel nicht gesetzt`,
+for a wiki with a forge `· Token nicht gesetzt`, with the names when the card has several). Click
+the head (or focus it and press Enter or Space) to open or close a card. **Prüfen** of **Quellen**
+and **Sprachmodell** shows in the card's head while it is open; each wiki and bank has its own in
+its row. A card is open when:
 
 - the setup still needs something there: **Quellen** without a source, or with one whose path is
   missing or holds no file of its format; **Bereiche** without a valid `areas.txt` while
@@ -361,7 +390,16 @@ does not know, in `extra_body` or a list of your own (`thinking_off`), as in
 [Enrichment](enrichment.md) under "Thinking models"; the run panel's hints after a **Prüfen** that
 finds the model answers directly or no way to turn its thinking off point there. To have the model
 think on purpose, do not press **Prüfen**, and set it again after changing the model here.
-**Entfernen** takes `[enrich]` out of `spine.toml`; the key file and `areas.txt` stay.
+Every save of **Sprachmodell** also sets up the home wiki, as the start does (see
+[Starting](#starting)): with `[enrich]` there are summaries, and the home wiki is their home. When
+that cannot be done, the model is saved all the same, the card says so below its confirmation
+(**Die eigene Wiki lässt sich nicht anlegen; der Grund steht in logs/app.log. Die App versucht es
+beim nächsten Start wieder.**, by the code `&error=home` of the address) and the reason goes into
+`logs/app.log`. Such a message of a save (also that its **Prüfen** could not start) stands at the
+card of the save; one without a card at the top of the page.
+**Entfernen** takes `[enrich]` out of `spine.toml`; the key file and `areas.txt` stay. The
+home wiki stays too, and every run then skips it (a wiki needs `[enrich]`): remove it under
+**Wiki**, which offers that once there is no `[enrich]`.
 
 The key never goes into `spine.toml`, the page, a message or the log. A key typed into the
 password field goes into `secrets/llm-api-key` of the instance (mode 0600 on macOS and Linux),
@@ -385,62 +423,82 @@ The core refuses that while a sink has `with_author = true`, and its message, na
 stands at the card: take **mit Autor** off that sink first. The card is open only after its form
 was refused or saved, or when the address names it (`?open=author`).
 
-**Wiki** lists the wiki sinks (`[[sink]]` with `provider = "wiki"`), your own wiki, the home
-wiki, first, each with **Prüfen**, **Arbeitskopie anlegen** (while its working copy is missing),
-**Entfernen** and **Ändern**, and a form to add one, **Wiki hinzufügen**. The app sets up wikis
-with a forge only, Forgejo for now: first create an empty repository in Forgejo (no README), then
-enter its address `https://host/owner/repo` (no `.git`, no user or password) with a name (for the
-first wiki `wiki` by default: the sink's name in Spine, free to choose, not the repository's name;
-the help says so), the branch (default `main`), the language of its pages and the token (a Forgejo
-access token that may write to the repository), how it publishes, **Seitenpflege**, the approval,
-the areas and **mit Autor** (below, for both sink forms), and save. The form writes `forge =
-"forgejo"`, `web_url`, `branch`, `repo = "wikis/<name>"` (the working copy in the instance's
-folder) and `token_file = "secrets/wiki-<name>-token"`. **Veröffentlichen**: **direkt in den
-Zweig** removes `mode` (the default, `direct_write`: changes are pushed to the branch, as a pull
-request when it is protected; a `mode = "direct_write"` written by hand goes as well), **als
-Pull-Request** writes `mode = "pr_only"` (every change is proposed as a pull request from
-`spine/<name>`, which you or your team merge in Forgejo; the core refuses it without a token).
-**Seitenpflege** ticked (the default) removes `maintain_pages` (a `maintain_pages = true` written
-by hand goes as well); unticked it writes `maintain_pages = false`: the wiki writes and publishes
-its chat files only, no topic pages and no LLM call, as when another instance maintains the pages
-of a team wiki (see [Approval and `maintain_pages`](wiki.md#approval-and-maintain_pages)).
-**Arbeitskopie anlegen** runs `spine wiki init --sink <name>` as a job (its output in the page,
-folded once it ended without an error), which clones the repository into `repo`; each row says
-whether its working copy is there yet, and offers the button only while it is not: then as the
-main button, with a line that it is the next step, as only then does **Jetzt aktualisieren**
-write into that wiki.
-**Prüfen** asks the forge before that already: whether it shows the repository to the token,
-whether the token may push to it, and whether the repository is empty or has the branch.
-It still fails until the working copy is there; its line says `(run spine wiki init)` only while
-cloning is the next step, else it names the problem to fix first (`spine check`, see
-[sinks.md](sinks.md#checking-the-setup-spine-check)). An empty language means `[enrich] language`.
-The shipped page template has German headings, so a wiki whose pages are in another language needs
-a `page_template` of its own: the row says so until its `[[sink]]` names one (by hand); the
-language `German` or `Deutsch`, in any case, needs none. Other keys of that `[[sink]]` written by
-hand (`push_attempts`, `page_template`, …) stay, and so does a `repo` it has already.
+**Wiki** lists the wiki sinks (`[[sink]]` with `provider = "wiki"`), your own wiki, the home wiki,
+first, each with **Prüfen**, **Arbeitskopie anlegen** (while its working copy is missing),
+**Entfernen** and **Ändern**, and a form to add one, **Wiki hinzufügen**. The home wiki is the one
+the app sets up itself ([Starting](#starting)): its row says **Heimat deiner Zusammenfassungen,
+bleibt auf diesem Rechner** and `wikis/home`, and it has no **Ändern**, and **Entfernen** only
+without `[enrich]`. The form sets up further wikis, each with a forge, Forgejo or GitLab (see
+[A forge](wiki.md#a-forge-forgejo-gitlab)): first create an empty repository on the forge (on GitLab
+a project; no README), then choose the **Forge** and enter the repository's address (no `.git`, no
+user or password: `https://host/owner/repo` on Forgejo, `https://host/group/project` on GitLab, in
+subgroups too) with a name (for the first wiki `wiki` by default: the sink's name in Spine, free to
+choose, not the repository's name; the help says so), the branch (default `main`), the language of
+its pages and the token (on Forgejo an access token that may write to the repository; on GitLab a
+project token with the role Developer or the personal token of a user who is at least Developer in
+the project, either with the scopes `api` and `write_repository`, `read_api` is not enough), how it
+publishes, **Seitenpflege**, the approval, the areas and **mit Autor** (below, for both sink forms),
+and save. The form writes `forge` (the one chosen), `web_url`, `branch`, `repo = "wikis/<name>"`
+(the working copy in the instance's folder) and `token_file = "secrets/wiki-<name>-token"`. A new
+wiki's form starts on Forgejo; a wiki's form shows its own forge, and saving it keeps that forge
+unless another is chosen (a form sent without the field, as from an older page, keeps it too, and a
+new wiki then gets Forgejo). The core checks the address by the forge chosen, and its message names
+the forge's address form, never the address: switching a GitLab wiki with a subgroup address to
+Forgejo is refused, the file unchanged. A forge the core does not know is refused at the form
+("Unbekannte Forge"); one written by hand (`forge = "GitLab"`) shows in the field as it is,
+"(unbekannt)", so saving the form unchanged is refused rather than switched to Forgejo. The help
+says what GitLab needs beyond that: the first push into an empty project needs a Maintainer (a token
+with the role Maintainer for the first run, or a Maintainer pushes the working copy's first commit
+with their own credentials; after that Developer is enough), which **Prüfen** cannot see beforehand,
+and gitlab.com protects `main` against Developers, so changes then come as a merge request.
+**Veröffentlichen**: **direkt in den Zweig** removes `mode` (the default, `direct_write`: changes
+are pushed to the branch, as a pull request when it is protected; a `mode = "direct_write"` written
+by hand goes as well), **als Pull-Request** (**als Merge-Request** on GitLab) writes `mode =
+"pr_only"` (every change is proposed as a pull request from `spine/<name>`, which you or your team
+merge on the forge; the core refuses it without a token). **Seitenpflege** ticked (the default)
+removes `maintain_pages` (a `maintain_pages = true` written by hand goes as well); unticked it
+writes `maintain_pages = false`: the wiki writes and publishes its chat files only, no topic pages
+and no LLM call, as when another instance maintains the pages of a team wiki (see
+[Approval and `maintain_pages`](wiki.md#approval-and-maintain_pages)). **Arbeitskopie anlegen** runs
+`spine wiki init --sink <name>` as a job (its output in the page, folded once it ended without an
+error), which clones the repository into `repo` (for a wiki without a forge it makes `repo` a git
+repository); each row says whether its working copy is there yet, and offers the button only while
+it is not: then as the main button, with a line that it is the next step, as only then does **Jetzt
+aktualisieren** write into that wiki. **Prüfen** asks the forge before that already: whether it
+shows the repository to the token, whether the token may push to it, and whether the repository is
+empty or has the branch. It still fails until the working copy is there; its line says `(run spine
+wiki init)` only while cloning is the next step, else it names the problem to fix first (`spine
+check`, see [sinks.md](sinks.md#checking-the-setup-spine-check)). An empty language means `[enrich]
+language`. The shipped page template has German headings, so a wiki whose pages are in another
+language needs a `page_template` of its own: the row says so until its `[[sink]]` names one (by
+hand); the language `German` or `Deutsch`, in any case, needs none. Other keys of that `[[sink]]`
+written by hand (`push_attempts`, `page_template`, …) stay, and so does a `repo` it has already.
 
 Several wikis (see [Several wikis](wiki.md#several-wikis)): every further wiki, a team wiki say,
-copies its chat files from the home wiki. **Wiki hinzufügen** adds one; with the second wiki the
-form writes `home = true` on the wiki that is there and nothing on the new one, and the home never
-moves through the app (change `home` in `spine.toml` by hand). With several wikis the row of the
-home wiki says **eigene Wiki**. The core checks the rules of several wikis on every save, and its
-message stands at the form, the file unchanged: each wiki needs a repo of its own and a forge
+copies its chat files from the home wiki. **Wiki hinzufügen** adds one; the form never writes
+`home`, neither on the new wiki nor on another one (without a home wiki the core asks for
+`home = true` on exactly one, and the app adds its own at the next start or save of
+**Sprachmodell**). With several wikis the row of the home wiki says **eigene Wiki**. The core
+checks the rules of several wikis on every save, and its message stands at the form, the file
+unchanged: each wiki needs a repo of its own and a forge
 branch of its own (the same `web_url` on another branch is fine); when the home wiki takes only
 some areas (`tags`), a further wiki needs a `tags` filter within them, and `include_untagged` only
 if the home wiki has it; `chat_template` belongs to the home wiki.
 
-**Entfernen** takes the wiki's `[[sink]]` out of `spine.toml`; its token file, its working copy
-and its approvals stay (a wiki added again under the same name finds that working copy and gets
-those approvals back, see [Approvals](#approvals)). The home wiki can be removed only as the last
-wiki: while further wikis copy from it, the form refuses (remove them first; which wiki is the
-home changes only by hand). The only wiki goes, unless a Hindsight bank with `content =
-"summary"` still needs it (the core says so at the form).
+**Entfernen** takes the wiki's `[[sink]]` out of `spine.toml`; its token file, its working copy and
+its approvals stay (a wiki added again under the same name finds that working copy and gets those
+approvals back, see [Approvals](#approvals)). The home wiki (`home = true`) stays while `[enrich]`
+is set up: a request to remove it is refused (taken out of `spine.toml` by hand, the app sets it up
+again at its next start). Without `[enrich]` (removed under **Sprachmodell**) it goes like any other
+wiki, and the app sets it up again only once there is a language model again. The only wiki goes,
+unless a Hindsight bank with `content = "summary"` still needs it (the core says so at the form).
 
-A wiki without a forge (a local wiki, written by hand) is shown with **lokal**, **Prüfen** and
-**Entfernen**, without a token state (the core takes no token there) and without **Ändern**: the
-app sets up wikis with a forge only, so such a wiki is changed in `spine.toml` by hand (a form sent
-for it anyway is refused). It has nothing to clone either: its row says to create the working copy
-by hand (`git init`).
+A wiki without a forge (a local wiki: the home wiki, or one written by hand) is shown with **lokal**
+and **Prüfen**, without a token state (the core takes no token there) and without **Ändern**: the
+form sets up wikis with a forge (Forgejo or GitLab), so such a wiki is changed in `spine.toml` by
+hand (a form sent for it anyway is refused). One that is not the home wiki has **Entfernen** as well
+(the home wiki only without `[enrich]`, see above). While its working copy is missing,
+**Arbeitskopie anlegen** makes it, as a git repository (`spine wiki init`).
 
 **Hindsight** lists the Hindsight sinks, each with **Prüfen**, **Entfernen** (the `[[sink]]`
 goes, its key file and its approvals stay) and **Ändern**, and a form to add one, **Bank
@@ -449,8 +507,9 @@ hinzufügen**: name, `base_url`, `bank`, what the bank gets (`content`: **ganze 
 approval, the areas and **mit Autor** (below). The help gives the recommendation of
 [What a Hindsight sink gets](sinks.md#what-a-hindsight-sink-gets-content): your own bank `chat`
 (Hindsight's advice is to keep the richest form), a team bank rather `summary` with `approval =
-"manual"`, so you approve exactly the text it gets. **Zusammenfassungen** can be chosen only
-once a wiki is set up (the summaries are the home wiki's chat files); the core checks it anyway,
+"manual"`, so you approve exactly the text it gets. The summaries are the chat files of the home
+wiki on this computer, which the app sets up with the language model; **Zusammenfassungen** can
+be chosen once there is a wiki, and the core checks it anyway,
 like the other rules of [Sharing chats with a team bank](sinks.md#sharing-chats-with-a-team-bank)
 (a summary or manual sink needs a bank of its own, `with_author` needs a top-level `author`).
 Other keys of the `[[sink]]` written by hand (`timeout`, `async_sources`, …) stay.
@@ -653,6 +712,22 @@ head, and a click opens it.
 prints it, with **Kopieren**, and **Freigeben** / **Ablehnen** for this chat. A chat the sink does
 not list (it waits, or the `tags` filter keeps it away) is shown without the buttons.
 
+For a sink of summaries (another wiki, a Hindsight bank with `content = "summary"`) a chat it
+lists can be corrected there, before or after the approval: the summary's text, the body of the
+home wiki's chat file, is in a field below the rest of what the sink gets (the front matter, a
+document's head lines), and **Kopieren** copies the field. **Speichern** runs `spine wiki edit <id>
+--fingerprint <fp> --file -` with the text on its input, waited for (at most 60 s) rather than as
+a job, and the page loads again with the saved text ("Gespeichert. …"). The correction is for
+every sink that gets the chat: the one in front of you once it is approved, and those that have
+the chat already with the next run, without a new approval. A refusal of the core (the chat
+changed since and its summary was written anew, an empty text, …) stands above the field, which
+keeps your text; it keeps the fingerprint of the summary you started from as well, so saving it
+again is refused until you load the page anew. A sink of whole chats (a Hindsight bank with
+`content = "chat"`, a radar sink) and a chat the sink does not list have no field. **Speichern**
+is locked while a job runs, as the buttons are. The fingerprint also catches a run in a terminal
+that wrote the chat file anew meanwhile; one that writes it at the very moment of saving is not
+caught.
+
 **Ausgewählte freigeben** and **Ausgewählte ablehnen** run `spine approve <ids…> --sink <name>` or
 `spine reject <ids…> --sink <name>` as a job, like **Prüfen**: one at a time, its output live in the
 page but folded under **Ausgabe** (open after an error or a cancel), and the page loads anew once it
@@ -672,7 +747,8 @@ Kopie bleibt; …"), on the list and on a chat. To withdraw an approval, reject 
 
 The help on top says what an approval binds: the chat's content as it is when you decide, not a
 text. A chat that grows (a new turn, a fork) is asked again ("geändert"); a summary corrected in
-the home wiki reaches every sink that has the chat with the next run, without a new approval.
+the home wiki reaches every sink that has the chat with the next run, without a new approval. It
+also says where to correct one: on **Ansehen**, before or after the approval.
 
 The decisions are kept in the SSOT under the sink's name, not with its entry in `spine.toml`.
 Removing a sink (**Entfernen** of a wiki or a bank) leaves them there, and a sink added again

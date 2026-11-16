@@ -9,7 +9,9 @@ that names it (Ruling B3-R3); its value is never shown, logged or put back into 
 "Prüfen" runs `spine check` as a job of the runner, shown in the run panel of the page. Saving a
 new language model (a new [enrich], another base_url or model) takes the old model's ways to turn
 thinking off out of extra_body and starts its "Prüfen" by itself (`?checking=enrich`;
-`?unchecked=enrich` while a job runs).
+`?unchecked=enrich` while a job runs). Every save of the language model sets up the home wiki as
+well (home_wiki.ensure_home_wiki), as the start does; a message of it, or an error it raises,
+goes into the log, the card says so (`&error=home`).
 
 Each section is a card that folds (<details>, no JavaScript): closed it shows its title and one line
 of state. A card is open where the setup still needs something (needs_attention), where a form was
@@ -18,12 +20,15 @@ a link to a card's #anchor names it so as well, since the browser never sends th
 Wiki and Hindsight cards each sink's form folds under "Ändern", the form that adds one as well; it
 is open once refused, and after a save of the sink the address names (`&item=<name>`).
 
-Wiki and Hindsight are [[sink]] entries. The form "Wiki" writes any wiki, always with a forge
-(Forgejo) and its working copy below wikis/ (`spine wiki init --sink <name>` clones it, as a job);
-a wiki without a forge (by hand) is shown, checked and removed, but has no form. The second wiki
-makes the one there the home wiki (`home = true`); the home never moves through the app, so it
-goes only once no further wiki copies from it. A form names the sink it edits by `original_name`
-and changes only the keys it has fields for. Renaming a sink keeps its repo and the secret file it
+Wiki and Hindsight are [[sink]] entries. The home wiki (`home = true`) is local, without a forge and
+without pages: the app sets it up itself (spine_app.home_wiki), and "Entfernen" takes it out only
+while there is no [enrich] (with one, the app would set it up again). The form "Wiki" writes a
+further wiki, always with a forge (the one chosen, Forgejo or GitLab: a form without the field keeps
+the wiki's, a new wiki gets Forgejo), never `home`, and its working copy below wikis/; `spine wiki
+init --sink <name>` makes that, as a job: a clone, or for a wiki without a forge a git repository. A
+wiki without a forge is shown, checked and given its working copy, but has no form. A form names the
+sink it edits by `original_name` and changes only the keys it has fields for. Renaming a sink keeps
+its repo and the secret file it
 names (both are tied to what is there already); a secret typed in goes into the file of the new
 name. Both forms set the approval, the area filter (`tags`, `include_untagged`: _set_filter checks
 the areas against the area list, which the core does only when it runs) and "mit Autor"; the
@@ -47,10 +52,11 @@ from werkzeug.utils import secure_filename
 from spine.enrich.areas import AreaListError, load_areas
 from spine.enrich.thinking import strip_ways
 from spine.normalizer import NORMALIZERS
-from spine.wiki.forge import DEFAULT_BRANCH
+from spine.wiki.forge import DEFAULT_BRANCH, FORGES
 from spine_app.actions import Busy, Plan, Runner, one_step
 from spine_app.config_edit import (ConfigRejected, append_table, edit_config, keep_only,
                                    new_hidden_file, tables, write_secret, write_text_file)
+from spine_app.home_wiki import ensure_home_wiki
 from spine_app.instance import Instance
 from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, GERMAN, READ_IN_PLACE,
                                         SettingsView, area_names, hindsight_key_name,
@@ -58,7 +64,7 @@ from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, GERMAN, REA
                                         thinking_ways, wiki_token_name)
 from spine_app.settings import MAX_ENRICH_BATCH
 from spine_app.thinking import check_enrich_plan
-from spine_app.web.routes import JOB_ERRORS, run_context
+from spine_app.web.routes import JOB_ERRORS, NEW_FORGE, forge_name, run_context
 
 log = logging.getLogger(__name__)
 
@@ -82,6 +88,11 @@ DONE = {"saved": "Gespeichert.", "uploaded": "Datei hochgeladen.", "removed": "E
         "unchecked": "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade ein Lauf "
                      "läuft; drück später auf Prüfen."}
 CARD = {"app": "enrich"}
+# The messages of `?error=<code>`: those of a job a save would have started, and that the home
+# wiki cannot be set up (save_enrich; why stands in the log). A saved card shows it, else the top.
+ERRORS = {**JOB_ERRORS,
+          "home": "Die eigene Wiki lässt sich nicht anlegen; der Grund steht in logs/app.log. "
+                  "Die App versucht es beim nächsten Start wieder."}
 # The cards of the page, in its order; `?open=<card>` opens one of these.
 CARDS = ("sources", "areas", "enrich", "author", "wiki", "hindsight")
 
@@ -111,15 +122,15 @@ DEFAULT_WIKI = "wiki"
 # A wiki's `mode` that the Publisher takes when there is none: the form writes no `mode` for it.
 DIRECT = "direct_write"
 WIKI_INIT_TITLE = "Arbeitskopie anlegen"
-NO_HOME_REMOVAL = ("Die eigene Wiki lässt sich nicht entfernen, solange es weitere Wikis gibt: Die "
-                   "weiteren kopieren ihre Chat-Dateien aus ihr. Zuerst die weiteren Wikis "
-                   "entfernen; welche Wiki die eigene ist (home = true), ändert man nur von Hand "
-                   "in der spine.toml.")
-NO_LOCAL_EDIT = ("Diese Wiki hat keine Forge: Die App richtet Wikis nur mit Forgejo ein; eine Wiki "
-                 "ohne Forge ändert man von Hand in der spine.toml.")
-NO_LOCAL_INIT = ("Diese Wiki hat keine Forge, aus der „Arbeitskopie anlegen“ klonen könnte: Die App "
-                 "richtet Wikis nur mit Forgejo ein; die Arbeitskopie einer Wiki ohne Forge legt "
-                 "man von Hand an (git init).")
+NO_HOME_REMOVAL = ("Die eigene Wiki bleibt: Sie ist die Heimat deiner Zusammenfassungen, die "
+                   "weiteren Wikis und die Banken kopieren aus ihr. Nimmt man sie von Hand aus der "
+                   "spine.toml, legt die App sie beim nächsten Start wieder an.")
+NO_LOCAL_EDIT = ("Diese Wiki hat keine Forge: Das Formular richtet Wikis mit einer Forge (Forgejo "
+                 "oder GitLab) ein; eine Wiki ohne Forge ändert man von Hand in der spine.toml.")
+# The forges of the wiki form, (key, name) in the order of the field: those the core knows.
+FORGE_CHOICES = tuple((key, forge_name(key)) for key in sorted(FORGES))
+UNKNOWN_FORGE = ("Unbekannte Forge: Die App richtet Wikis mit "
+                 + " oder ".join(name for _, name in FORGE_CHOICES) + " ein.")
 NO_AUTHOR = ("Bitte einen Namen angeben. Ohne Autor: „Entfernen“ (geht, solange kein Ziel "
              "„mit Autor“ hat).")
 NO_AREA_LIST = ("Ein Bereichsfilter braucht eine gültige Bereichsliste: zuerst die Bereiche "
@@ -152,21 +163,25 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         args = flask.request.args
         errors = {section: message} if section else {}
         done = {} if section else _confirmations(args)
+        error = None if section else ERRORS.get(args.get("error", ""))
+        # The message of the save stands at its card (the first one confirmed), else at the top.
+        saved_card = next(iter(done), None)
+        notes = {saved_card: error} if error and saved_card else {}
         return flask.render_template(
             "settings.html", view=view, config_path=config_path, formats=sorted(NORMALIZERS),
             suggested=SUGGESTED_PATHS, areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME,
-            german=GERMAN, max_batch=MAX_ENRICH_BATCH, errors=errors,
-            inputs={section: inputs} if section else {}, done=done,
+            german=GERMAN, max_batch=MAX_ENRICH_BATCH, forges=FORGE_CHOICES, new_forge=NEW_FORGE,
+            errors=errors, inputs={section: inputs} if section else {}, done=done,
             opened=open_cards(view, errors, done, args.getlist("open")),
             item="" if section else args.get("item", ""),
             checks_locked=view.config_error is not None or run_part["running"],
-            error=JOB_ERRORS.get(flask.request.args.get("error", "")), **run_part), status
+            error=None if notes else error, notes=notes, **run_part), status
 
     def saved(section: str, done: str = "saved", item: str = "",
               error: str = "") -> flask.Response:
         """Back to the page at the card of `section`, which says DONE[done] there; `item` names
-        the sink whose form was saved (its form "Ändern" stays open), `error` a JOB_ERRORS code
-        of a job the save would have started."""
+        the sink whose form was saved (its form "Ändern" stays open), `error` an ERRORS code: a
+        job the save would have started, or the home wiki it could not set up."""
         args = {done: section}
         if item:
             args["item"] = item
@@ -343,18 +358,30 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             except OSError as exc:
                 return refused(f"Der Schlüssel lässt sich nicht speichern: "
                                f"{exc.strerror or exc}")
+        # With [enrich] there are summaries: their home, as at the start. Its message (or an
+        # unforeseen error) goes into the log (the address carries only a code); the model is
+        # saved all the same.
+        try:
+            home = ensure_home_wiki(config_path)
+        except Exception:
+            log.exception("cannot set up the home wiki")
+            home_error = "home"
+        else:
+            if home is not None:
+                log.warning("%s", home)
+            home_error = "home" if home is not None else ""
         if not new_model:
-            return saved("enrich")
+            return saved("enrich", error=home_error)
         # "Prüfen" by itself, once spine.toml and the key are written: it finds what turns the
         # new model's thinking off and writes it.
         try:
             runner.start(ENRICH_CHECK_TITLE, check_enrich_plan(config_path))
         except Busy:
-            return saved("enrich", "unchecked")
+            return saved("enrich", "unchecked", error=home_error)
         except OSError as exc:              # Runner.start's log file
             log.error("cannot create the run's log file: %s", exc)
             return saved("enrich", error="log")
-        return saved("enrich", "checking")
+        return saved("enrich", "checking", error=home_error)
 
     @settings.post("/settings/enrich/remove")
     def remove_enrich():
@@ -422,6 +449,8 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         form = flask.request.form
         name = form.get("name", "").strip() or DEFAULT_WIKI
         original = form.get("original_name", "").strip()
+        forge = form.get("forge")       # None from a page without the field: the wiki's forge
+        forge = forge.strip() if forge is not None else None
         web_url = form.get("web_url", "").strip()
         branch = form.get("branch", "").strip() or DEFAULT_BRANCH
         language = form.get("language", "").strip()
@@ -429,7 +458,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         maintain_pages = "maintain_pages" in form
         token = form.get("token", "").strip()           # never logged, never shown again
         routing = _Routing.of(form)
-        kept = dict(name=form.get("name", ""), original_name=original,
+        kept = dict(name=form.get("name", ""), original_name=original, forge=forge or "",
                     web_url="" if "@" in web_url else web_url, branch=form.get("branch", ""),
                     language=form.get("language", ""), mode=mode,
                     maintain_pages="on" if maintain_pages else "", **routing.kept())
@@ -439,6 +468,8 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
 
         if not SINK_NAME.fullmatch(name):
             return refused(bad_name(name))
+        if forge is not None and forge not in FORGES:
+            return refused(UNKNOWN_FORGE)
         token_name = wiki_token_name(name)
         names = area_names(config_path.parent)
 
@@ -449,12 +480,13 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
                 raise ConfigRejected(NO_LOCAL_EDIT)
             _refuse_taken(sinks, name, table)
             _refuse_manual_rename(table, name)
-            values = {"provider": "wiki", "forge": "forgejo", "web_url": web_url,
+            # The core checks web_url by the forge written; a page without the field keeps the
+            # wiki's forge, a new wiki gets NEW_FORGE.
+            values = {"provider": "wiki", "forge": forge or NEW_FORGE, "web_url": web_url,
                       "branch": branch}
+            if forge is None and table is not None:
+                del values["forge"]
             if table is None:
-                wikis = [s for s in sinks if s.get("provider") == "wiki"]
-                if len(wikis) == 1:
-                    wikis[0]["home"] = True     # the second wiki: the one there is the home
                 append_table(doc, "sink", {"name": name, "provider": "wiki",
                                            "repo": f"wikis/{name}"})
                 table = tables(doc, "sink")[-1]
@@ -492,19 +524,17 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         wiki = next((w for w in _wikis(read_settings(instance)) if w.name == name), None)
         if wiki is None:
             return render(422, "wiki", STALE_SINKS)
-        if not wiki.forge:
-            return render(422, "wiki", NO_LOCAL_INIT)
         return _start(WIKI_INIT_TITLE, one_step(("wiki", "init", "--sink", wiki.name)))
 
     @settings.post("/settings/wiki/<name>/remove")
     def remove_wiki(name: str):
         # Its token file and working copy stay. The core refuses what breaks its rules (a summary
-        # bank needs a wiki); the home wiki goes only as the last one (the home never moves).
+        # bank needs a wiki); the home wiki goes only without [enrich] (with it, the app would set
+        # it up again; without, every run would skip it).
         def change(doc) -> None:
             sinks = tables(doc, "sink")
             table = _named_sink(sinks, name, "wiki")
-            further = [s for s in sinks if s.get("provider") == "wiki" and s is not table]
-            if further and table.get("home") is True:
+            if table.get("home") is True and "enrich" in doc:
                 raise ConfigRejected(NO_HOME_REMOVAL)
             _drop_sink(doc, sinks, table)
 

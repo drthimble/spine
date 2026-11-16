@@ -22,6 +22,7 @@ from spine.enrich.llm import ChatClient
 from spine.enrich.store import Enrichment
 from spine.log import content_fingerprint
 from spine.schema import Event
+from spine.wiki.anchors import slug
 from spine.wiki.chatfile import (DEFAULT_CHAT_TEMPLATE, READ_ERRORS, ChatFile, chat_labels,
                                  chat_paths, home_chat_file, keep_split_labels,
                                  load_chat_template, parse_front_matter, read_front_matter,
@@ -68,8 +69,9 @@ class WikiSink:
 
     With a `publisher` (spine/wiki/publish.py: the wiki's forge, spec §5.5.4) `pull()` brings
     the forge's branch in before a run, every commit of `finish` and `delete` is published
-    (`publish`), and the pages and review.md link the forge (Publisher.links). Without one the
-    wiki is local: no fetch, no push, no forge links.
+    (`publish`), the pages and review.md link the forge (Publisher.links), and the pages' heading
+    anchors follow the forge's rule (Forge.slug). Without one the wiki is local: no fetch, no
+    push, no forge links, anchors as Forgejo makes them (anchors.slug).
 
     With `maintain_pages` false another instance maintains the pages: `finish` commits the chat
     files and publishes, and touches nothing else (no topics.toml read, no page, derived file or
@@ -122,8 +124,10 @@ class WikiSink:
         self._maintain_pages = maintain_pages
         self.home = Path(home) if home is not None else None
         self._author = author
-        # (edit_url, history_url) of a path on the forge's branch, as pages and review.md link it.
+        # (edit_url, history_url) of a path on the forge's branch, as review.md links it.
         self._links = None if publisher is None else publisher.links
+        # The rule of the pages' heading anchors: the forge's, Forgejo's without one.
+        self._slug = slug if publisher is None else publisher.forge.slug
         # What publish returned in the last delete ({} before one, or when it failed): the CLI
         # names a pull request of a deletion from it.
         self.last_publish: dict = {}
@@ -349,7 +353,7 @@ class WikiSink:
                 root, state, self.rules, self.page_rules, writer=self._writer,
                 splitter=self._splitter, template=self._page_template, today=today,
                 chars_per_token=self._chars_per_token, force=force, progress=self._progress,
-                edit_url=self._links[0] if self._links else None)
+                slug=self._slug)
             self._write_derived(root, state, report)
             model = state.model
             topics = sum(1 for topic in model.topics.values() if topic.promoted)

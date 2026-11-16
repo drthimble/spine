@@ -3,6 +3,7 @@ straight to the branch (direct_write) or as a pull request from spine/<name> (pr
 fallback to a pull request when the forge refuses the push on a protected branch. A local bare
 repo is the forge's git side (`origin`), a fake forge its API, and a second clone its web
 editor."""
+import json
 import subprocess
 from pathlib import Path
 
@@ -12,6 +13,7 @@ import spine.wiki.publish as publish_module
 from spine.delete import delete_document
 from spine.enrich.llm import FakeChatClient
 from spine.sink.wiki import WikiSink
+from spine.wiki.anchors import gitlab_slug
 from spine.wiki.forge import ForgeError
 from spine.wiki.pagefile import page_path, validate_page
 from spine.wiki.publish import Publisher
@@ -1002,13 +1004,32 @@ def test_delete_publishes(wiki):
         assert git(wiki.origin, "cat-file", "-e", f"main:{gone}", check=False).returncode != 0
 
 
-def test_forge_wiki_pages_link_to_the_forge_editor(wiki):
-    """A page's sources and review.md's unreadable chat files link the forge's editor, review.md's
-    pages written their history: on the configured branch, with pr_only too (never on
-    spine/<name>). A run without changes renders the same links: it writes and commits nothing."""
+def test_page_has_no_edit_links(wiki):
+    """A page of a wiki with a forge links its sources' chat files without a link to the
+    forge's editor (a summary is corrected in the home wiki), and stays valid."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
-    path, page, broken = wiki.path_of(doc), page_path("ai/x"), "chats/2026/broken.md"
+    path, page = wiki.path_of(doc), page_path("ai/x")
+    wiki.use(FakeChatClient([page_reply("ai/x", wiki.ref(doc))]), rules=PROMOTE)
+    summary = wiki.run()
+    assert summary.finish_error is None
+    assert summary.finish["page_failures"] == []
+
+    text = wiki.text(page)
+    name = path.removeprefix("chats/2026/")
+    assert text.endswith(f"\n## Quellen\n\n- 2026-06-06 [T](../../chats/2026/{name})\n")
+    for edit_link in ("[✎]", "/_edit/", "/-/edit/"):
+        assert edit_link not in text
+    assert validate_page(text, HEADINGS, lambda p: (wiki.repo / p).is_file(), page) == []
+
+
+def test_review_keeps_edit_link_for_unreadable_chat(wiki):
+    """review.md's unreadable chat files link the forge's editor, its pages written their
+    history: on the configured branch, with pr_only too (never on spine/<name>). A run without
+    changes renders the same links: it writes and commits nothing."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    page, broken = page_path("ai/x"), "chats/2026/broken.md"
     (wiki.repo / broken).parent.mkdir(parents=True)
     (wiki.repo / broken).write_text("no front matter\n", encoding="utf-8")
     edit, history = "https://forge.invalid/o/wiki/_edit/trunk/", (
@@ -1020,19 +1041,13 @@ def test_forge_wiki_pages_link_to_the_forge_editor(wiki):
     assert summary.finish["page_failures"] == []
     assert summary.finish["pull_request"] == "https://forge.invalid/o/wiki/pulls/1"
 
-    text = wiki.text(page)
-    name = path.removeprefix("chats/2026/")
-    assert text.endswith(
-        f"\n## Quellen\n\n- 2026-06-06 [T](../../chats/2026/{name}) · [✎]({edit}{path})\n")
-    assert validate_page(text, HEADINGS, lambda p: (wiki.repo / p).is_file(), page) == []
     review = wiki.text("_meta/review.md")
     (line,) = section(review, "Unreadable chat files")
     assert line.startswith(f"- {broken}: no front matter")
     assert line.endswith(f" · [✎]({edit}{broken})")
     assert section(review, "Pages written") == [
         f"- {TODAY} **ai/x** (new) · [history]({history}{page})"]
-    for written in (text, review):
-        assert "spine/" not in written and "/main/" not in written
+    assert "spine/" not in review and "/main/" not in review
 
     before, head = wiki.files(), wiki.head()
     wiki.use(FakeChatClient([]), **use)
@@ -1040,6 +1055,28 @@ def test_forge_wiki_pages_link_to_the_forge_editor(wiki):
     assert summary.finish["committed"] is False
     assert wiki.files() == before
     assert wiki.head() == head
+
+
+def test_pages_of_a_wiki_on_gitlab_carry_gitlab_anchors(wiki):
+    """The contents line links each heading by the forge's anchor rule: a forge whose slug is
+    GitLab's keeps every hyphen, and validate_page checks the page by the same rule."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    ref, page = wiki.ref(doc), page_path("ai/x")
+    reply = json.loads(page_reply("ai/x", ref))
+    reply["sections"] = [{"heading": "Fragen & Antworten", "text": f"Prosa [{ref}]."},
+                         {"heading": "Version 3.5", "text": "Prosa."}]
+    # The fake forge stands in for GitLab's: its anchor rule, set on this instance only.
+    wiki.forge.slug = gitlab_slug
+    wiki.use(FakeChatClient([json.dumps(reply)]), rules=PROMOTE)
+    summary = wiki.run()
+    assert summary.finish_error is None
+    assert summary.finish["page_failures"] == []
+    text = wiki.text(page)
+    assert "[Fragen & Antworten](#fragen--antworten) · [Version 3.5](#version-35)" in text
+    assert "(#fragen-antworten)" not in text and "(#version-3-5)" not in text
+    exists = lambda p: (wiki.repo / p).is_file()      # noqa: E731
+    assert validate_page(text, HEADINGS, exists, page, slug=gitlab_slug) == []
 
 
 def _failing_fetch(message):

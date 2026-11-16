@@ -2,6 +2,7 @@
 as the forge: the branch, an existing folder, a failure that leaves nothing behind, and the
 token, which reaches git only in its environment."""
 import base64
+import os
 from pathlib import Path
 
 import pytest
@@ -48,8 +49,20 @@ def _leftovers(repo) -> list:
     return sorted(repo.parent.glob(f".{repo.name}.init-*"))
 
 
-def test_clone_url_is_the_web_url():
-    assert init.clone_url(WEB_URL) == WEB_URL
+def test_clone_url_is_the_web_url_with_dot_git():
+    assert init.clone_url(WEB_URL) == WEB_URL + ".git"
+
+
+@pytest.mark.parametrize("web_url, full_name", [
+    ("https://forge.test/owner/wiki", "owner/wiki"),
+    ("https://gitlab.com/g/s/p", "g/s/p"),
+])
+def test_an_origin_set_to_clone_url_passes_check_origin(tmp_path, web_url, full_name):
+    """An origin set to clone_url (<web_url>.git) names the repository web_url names (nothing
+    is cloned here), on a forge's owner/repo and on a GitLab subgroup's group/subgroup/project."""
+    repo = init_repo(tmp_path / "wiki")
+    git(repo, "remote", "add", "origin", init.clone_url(web_url))
+    check_origin(repo, full_name)
 
 
 def test_init_clones_an_empty_project_onto_the_branch(tmp_path, forge):
@@ -60,7 +73,7 @@ def test_init_clones_an_empty_project_onto_the_branch(tmp_path, forge):
     assert init_wiki(repo, WEB_URL, "main", None) == "cloned"
     assert git(repo, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/main"
     check_origin(repo, "owner/wiki")
-    assert git(repo, "config", "core.autocrlf").stdout.strip() == "false"
+    assert git(repo, "config", "--local", "core.autocrlf").stdout.strip() == "false"
     assert _leftovers(repo) == []
 
 
@@ -91,7 +104,7 @@ def test_init_clones_a_project_with_commits(tmp_path, forge):
     assert git(repo, "symbolic-ref", "HEAD").stdout.strip() == "refs/heads/main"
     assert (repo / "README.md").read_text(encoding="utf-8") == "hello\n"
     assert git(repo, "status", "--porcelain").stdout == ""
-    assert git(repo, "config", "core.autocrlf").stdout.strip() == "false"
+    assert git(repo, "config", "--local", "core.autocrlf").stdout.strip() == "false"
 
 
 def test_init_checks_out_the_branch_beside_the_default(tmp_path, forge):
@@ -272,3 +285,101 @@ def test_token_never_lands_in_config_or_messages(tmp_path, forge, monkeypatch):
     assert message.startswith(f"{_REFUSED} {_IN_ENV}; git: ")
     assert TOKEN not in message and BASIC not in message
     assert not other.exists() and _leftovers(other) == []
+
+
+# --- a wiki without a forge: git init ------------------------------------------------------------
+
+def test_init_local_wiki_creates_repo(tmp_path):
+    """A missing repo is made a git repository (missing parent folders made), core.autocrlf
+    false as in a clone: "created"."""
+    from spine.wiki.init import init_local_wiki
+    repo = tmp_path / "wikis" / "home"
+    assert init_local_wiki(repo) == "created"
+    top = git(repo, "rev-parse", "--show-toplevel").stdout.strip()
+    assert Path(top).resolve() == repo.resolve()
+    assert git(repo, "config", "--local", "core.autocrlf").stdout.strip() == "false"
+
+
+def test_init_local_wiki_present(tmp_path):
+    """A repo that is the top of a git work tree already is left as it is: "present"."""
+    from spine.wiki.init import init_local_wiki
+    repo = init_repo(tmp_path / "home")
+    (repo / "note.md").write_text("mine\n", encoding="utf-8")
+    assert init_local_wiki(repo) == "present"
+    assert (repo / "note.md").read_text(encoding="utf-8") == "mine\n"
+    assert git(repo, "config", "--local", "--get", "core.autocrlf", check=False).stdout == ""
+
+
+def _no_identity(monkeypatch, tmp_path, global_config: str | None = None) -> None:
+    """git without the user's configuration: none of the system, `global_config` (text) as the
+    global one (else none), no identity from the environment, and user.useConfigOnly, so git
+    refuses to guess one from the user and host names (as on a host without a domain)."""
+    for name in ("EMAIL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME",
+                 "GIT_COMMITTER_EMAIL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    if global_config is None:
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    else:
+        (tmp_path / "gitconfig").write_text(global_config, encoding="utf-8")
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "user.useConfigOnly")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "true")
+
+
+def _local_identity(repo) -> tuple[str, str]:
+    return tuple(git(repo, "config", "--local", "--get", key, check=False).stdout.strip()
+                 for key in ("user.name", "user.email"))
+
+
+def test_init_local_wiki_sets_an_identity_git_cannot_find(tmp_path, monkeypatch):
+    """Where git finds no identity, the new repo gets a local one, so its commits work; the
+    global configuration is not touched."""
+    from spine.wiki.init import init_local_wiki
+    _no_identity(monkeypatch, tmp_path)
+    assert git(tmp_path, "var", "GIT_COMMITTER_IDENT", check=False).returncode != 0
+    repo = tmp_path / "wikis" / "home"
+    assert init_local_wiki(repo) == "created"
+    assert _local_identity(repo) == ("spine", "spine@localhost")
+    (repo / "a.md").write_text("a\n", encoding="utf-8")
+    git(repo, "add", "a.md")
+    git(repo, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "first")
+    assert git(repo, "log", "--format=%an <%ae>").stdout == "spine <spine@localhost>\n"
+
+
+def test_init_local_wiki_keeps_an_identity_git_finds(tmp_path, monkeypatch):
+    from spine.wiki.init import init_local_wiki
+    _no_identity(monkeypatch, tmp_path, "[user]\n\tname = Ada\n\temail = ada@example.invalid\n")
+    repo = tmp_path / "home"
+    assert init_local_wiki(repo) == "created"
+    assert _local_identity(repo) == ("", "")
+
+
+def test_init_local_wiki_present_gets_no_identity(tmp_path, monkeypatch):
+    from spine.wiki.init import init_local_wiki
+    repo = tmp_path / "home"
+    git(tmp_path, "init", "-q", str(repo))
+    _no_identity(monkeypatch, tmp_path)
+    assert init_local_wiki(repo) == "present"
+    assert _local_identity(repo) == ("", "")
+
+
+@pytest.mark.parametrize("kind", ["folder", "file", "inside"])
+def test_init_local_wiki_refuses_plain_folder(tmp_path, kind):
+    """Anything else at repo (a plain folder, a file, a folder inside another work tree) is
+    refused, untouched."""
+    from spine.wiki.init import init_local_wiki
+    if kind == "folder":
+        repo = tmp_path / "home"
+        repo.mkdir()
+    elif kind == "file":
+        repo = tmp_path / "home"
+        repo.write_text("x\n", encoding="utf-8")
+    else:
+        repo = init_repo(tmp_path / "outer") / "home"
+        repo.mkdir()
+    with pytest.raises(WikiRepoError) as exc:
+        init_local_wiki(repo)
+    assert str(exc.value) == f"wiki repo {repo} exists but is not a git repository"
+    assert not (repo / ".git").exists()

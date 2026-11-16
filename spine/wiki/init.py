@@ -1,19 +1,23 @@
 """`spine wiki init` (spec §6.4): clone the forge repository of a wiki into its repo, on its
-branch. The token reaches git only in its environment (remote.auth_env), never in the remote
-URL, `.git/config` or a message. An existing repo that is a clone of the repository is left as
-it is; anything else in its place is refused, untouched."""
+branch; a wiki without a forge gets a fresh git repository (init_local_wiki). The token reaches
+git only in its environment (remote.auth_env), never in the remote URL, `.git/config` or a
+message. An existing repo that is a clone of the repository (without a forge: any git
+repository) is left as it is; anything else in its place is refused, untouched."""
 from __future__ import annotations
 
 import os
 import re
 import secrets
 import shutil
+import urllib.parse
 from pathlib import Path
 
-from spine.wiki.remote import (_local, _message, _repository_of, auth_env, auth_refused,
-                               check_origin, token_hint)
+from spine.wiki.remote import (_local, _message, auth_env, auth_refused, check_origin,
+                               token_hint)
 from spine.wiki.repo import WikiRepoError, _run, check_repo
 
+# The identity a new wiki without a forge gets when git finds none (init_local_wiki).
+LOCAL_NAME, LOCAL_EMAIL = "spine", "spine@localhost"
 # How many of the repository's branches missing_branch_message names before "…".
 _BRANCHES_SHOWN = 10
 # git's words when the forge shows no repository at the URL (HTTP 404): its own
@@ -22,17 +26,20 @@ _NOT_FOUND = re.compile(r"repository '.*' not found|Repository not found")
 
 
 def clone_url(web_url: str) -> str:
-    """The URL git clones the repository of `web_url` from: web_url itself (a forge serves git
-    at the repository's address). The tests put a local bare repo in its place."""
-    return web_url
+    """The URL git clones the repository of `web_url` from: `<web_url>.git`. GitLab answers git
+    at the bare address with a redirect to it, which spine never follows (remote.auth_env);
+    Forgejo serves git there as well. check_origin drops the ".git", so a clone from either
+    form passes. The tests put a local bare repo in its place."""
+    return web_url + ".git"
 
 
 def init_wiki(repo: Path, web_url: str, branch: str, token: str | None, *,
               token_source: str = "") -> str:
-    """Clone the repository `web_url` names (owner/repo) into `repo` and put it on `branch`:
-    "cloned". `repo` already there (a folder, a file, a link) is "present" when it is the top of
-    a git work tree whose origin check_origin takes for owner/repo, and nothing changes; else a
-    WikiRepoError `wiki repo <repo> exists but is not a clone of <owner/repo>`.
+    """Clone the repository `web_url` names (<full_name>, its whole path: owner/repo, or
+    group/subgroup/project on GitLab) into `repo` and put it on `branch`: "cloned". `repo`
+    already there (a folder, a file, a link) is "present" when it is the top of a git work tree
+    whose origin check_origin takes for <full_name>, and nothing changes; else a WikiRepoError
+    `wiki repo <repo> exists but is not a clone of <full_name>`.
     The clone goes into a temp folder `.<name>.init-<random>` beside `repo` (missing parent
     folders are made), with core.autocrlf false from the start (no checkout rewrites line
     endings), and git's authentication from auth_env(`token`). A clone the forge refuses is a
@@ -48,7 +55,8 @@ def init_wiki(repo: Path, web_url: str, branch: str, token: str | None, *,
     # Absolute: git clones from inside the parent folder, where a relative temp path would land
     # one level too deep (and be left behind).
     repo = Path(repo).absolute()
-    full_name = _repository_of(web_url)
+    # config checked web_url for its forge: its path is the repository's whole path.
+    full_name = urllib.parse.urlsplit(web_url).path.strip("/")
     if os.path.lexists(repo):
         try:
             check_repo(repo)
@@ -70,6 +78,39 @@ def init_wiki(repo: Path, web_url: str, branch: str, token: str | None, *,
         shutil.rmtree(temp, ignore_errors=True)
         raise
     return "cloned"
+
+
+def init_local_wiki(repo: Path) -> str:
+    """Make `repo`, the repo of a wiki without a forge, a git repository: "created" (missing
+    parent folders are made; core.autocrlf false, as in a clone; when git cannot resolve a
+    committer identity there, the repo's own user.name LOCAL_NAME and user.email LOCAL_EMAIL, so
+    the wiki's commits work). `repo` already there (a folder, a file, a link) is "present" when
+    it is the top of a git work tree (check_repo), and nothing changes; else a WikiRepoError
+    `wiki repo <repo> exists but is not a git repository`. A failing git command is a
+    WikiRepoError with git's message (`repo` is then removed again), a failing file operation an
+    OSError."""
+    repo = Path(repo)
+    if os.path.lexists(repo):
+        try:
+            check_repo(repo)
+        except WikiRepoError:
+            raise WikiRepoError(f"wiki repo {repo} exists but is not a git repository") from None
+        return "present"
+    repo.mkdir(parents=True)
+    try:
+        _step(repo, "init", "--quiet")
+        _step(repo, "config", "core.autocrlf", "false")
+        # Where git finds no identity (no user.email, a host without a domain), every commit
+        # of the wiki would fail: the repo gets one of its own (never the global config). Run
+        # in the user's environment, as the wiki's commits are.
+        if _run(repo, "var", "GIT_COMMITTER_IDENT").returncode != 0:
+            _step(repo, "config", "user.name", LOCAL_NAME)
+            _step(repo, "config", "user.email", LOCAL_EMAIL)
+    except BaseException:
+        # Not left half set up, which the next call would refuse (parent folders stay).
+        shutil.rmtree(repo, ignore_errors=True)
+        raise
+    return "created"
 
 
 def _on_branch(clone: Path, branch: str) -> None:
@@ -105,10 +146,10 @@ def missing_branch_message(branch: str, branches: list[str]) -> str:
 
 def _clone_failure(message: str, full_name: str, token_source: str) -> str:
     """The WikiRepoError's message for a clone that failed with git's `message`. The forge
-    refusing the token (remote.auth_refused) is `the forge refused access to <owner/repo>: the
+    refusing the token (remote.auth_refused) is `the forge refused access to <full_name>: the
     token is invalid or lacks read and write access to this repository`, without a token (no
-    `token_source`) `the forge refused anonymous access to <owner/repo>`; the forge showing none
-    (_NOT_FOUND) `the forge shows no repository <owner/repo>: it does not exist, or the token
+    `token_source`) `the forge refused anonymous access to <full_name>`; the forge showing none
+    (_NOT_FOUND) `the forge shows no repository <full_name>: it does not exist, or the token
     cannot see it`; each with a hint at the token as Publisher gives it (`(check the token in
     <token_source>)`, without one `(no token configured: set token_env or token_file)`) and
     git's last line behind (`; git: <line>`). Any other failure is `git clone failed:

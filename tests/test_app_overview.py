@@ -211,7 +211,7 @@ def test_unreadable_config_shows_a_message(tmp_path):
     assert ov == Overview(config_error=f"cannot read {cfg}: Permission denied")
 
 
-def test_topics_counts_page_data_of_the_home_wiki(tmp_path):
+def test_topics_counts_page_data_of_the_wiki_that_maintains_pages(tmp_path):
     cfg = _config(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\n')
     today = TODAY
     assert read_overview(cfg, today=today).topics is None        # no _meta/pages/ yet
@@ -225,6 +225,19 @@ def test_topics_counts_page_data_of_the_home_wiki(tmp_path):
     (pages / "ai" / "x.json").write_text("{}", encoding="utf-8")
     assert read_overview(cfg, today=today).topics == 3
     assert read_overview(_config(tmp_path, ""), today=today).topics is None
+
+
+def test_topics_skip_the_home_wiki_without_pages(tmp_path):
+    # The home wiki keeps no pages: the first wiki of spine.toml that maintains them counts.
+    cfg = _config(tmp_path, _HOME_WIKI + _forge_wiki("team") + _forge_wiki("other"))
+    for name, count in (("home", 5), ("team", 2), ("other", 1)):
+        pages = tmp_path / name / "_meta" / "pages"
+        pages.mkdir(parents=True)
+        for i in range(count):
+            (pages / f"{i}.json").write_text("{}", encoding="utf-8")
+    assert read_overview(cfg, today=TODAY).topics == 2
+    only_home = _config(tmp_path, _HOME_WIKI)
+    assert read_overview(only_home, today=TODAY).topics is None
 
 
 def test_sources_and_sinks_are_listed(tmp_path):
@@ -290,17 +303,47 @@ def test_db_of_a_run_that_failed_before_ingest_counts_as_empty(tmp_path):
 
 _FORGE_WIKI = ('[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\nforge = "forgejo"\n'
                'web_url = "https://forgejo.example/me/wiki"\n')
+_HOME_WIKI = ('[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "home"\nhome = true\n'
+              'maintain_pages = false\n')
 
 
-def test_home_wiki_with_a_forge_and_no_working_copy_is_flagged(tmp_path):
+def _forge_wiki(name: str) -> str:
+    """A further wiki `name` with a forge, its repo the folder `name`."""
+    return (f'[[sink]]\nname = "{name}"\nprovider = "wiki"\nrepo = "{name}"\n'
+            f'forge = "forgejo"\nweb_url = "https://forgejo.example/{name}/wiki"\n')
+
+
+_ENRICH = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
+
+
+def test_a_wiki_with_a_forge_and_no_working_copy_is_named(tmp_path):
     cfg = _config(tmp_path, _FORGE_WIKI)
-    assert read_overview(cfg, today=TODAY).wiki_without_copy is True
+    assert read_overview(cfg, today=TODAY).wiki_without_copy == "wiki"
     (tmp_path / "wiki").mkdir()
-    assert read_overview(cfg, today=TODAY).wiki_without_copy is False
-    # A wiki without a forge is set up by hand (git init), not by `spine wiki init`.
+    assert read_overview(cfg, today=TODAY).wiki_without_copy is None
+    # A further wiki as well: the first one without its copy, in the order of spine.toml.
+    cfg = _config(tmp_path, _HOME_WIKI + _FORGE_WIKI + _forge_wiki("team") + _forge_wiki("late"))
+    assert read_overview(cfg, today=TODAY).wiki_without_copy == "team"
+    # A wiki without a forge gets its copy otherwise (the home wiki: home_missing).
     cfg = _config(tmp_path, '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "gone"\n')
-    assert read_overview(cfg, today=TODAY).wiki_without_copy is False
-    assert read_overview(_config(tmp_path, ""), today=TODAY).wiki_without_copy is False
+    assert read_overview(cfg, today=TODAY).wiki_without_copy is None
+    assert read_overview(_config(tmp_path, ""), today=TODAY).wiki_without_copy is None
+
+
+def test_home_missing_with_enrich_and_no_home_wiki_or_its_copy(tmp_path):
+    assert read_overview(_config(tmp_path, _ENRICH), today=TODAY).home_missing is True
+    # A wiki that is the only one, but has no home = true: the app adds the home wiki.
+    cfg = _config(tmp_path, _ENRICH + _FORGE_WIKI)
+    (tmp_path / "wiki").mkdir()
+    assert read_overview(cfg, today=TODAY).home_missing is True
+    cfg = _config(tmp_path, _ENRICH + _HOME_WIKI)
+    assert read_overview(cfg, today=TODAY).home_missing is True          # no working copy
+    (tmp_path / "home").mkdir()
+    assert read_overview(cfg, today=TODAY).home_missing is False
+    # Without [enrich] there are no summaries: nothing is missing.
+    assert read_overview(_config(tmp_path, ""), today=TODAY).home_missing is False
+    (tmp_path / "home").rmdir()
+    assert read_overview(_config(tmp_path, _HOME_WIKI), today=TODAY).home_missing is False
 
 
 def test_sinks_say_what_they_do(tmp_path):
@@ -336,6 +379,25 @@ def _wiki_run(tmp_path: Path, finish) -> SinkRunInfo:
     (run,) = read_overview(_last_run_with(tmp_path, {"sinks": {"wiki": summary}}),
                            today=TODAY).last_run.sinks
     return run
+
+
+def test_sinks_and_runs_know_their_forge(tmp_path):
+    # The forge's key as written (its name and its "Merge-Request" are the page's), None for a
+    # wiki without one and any other sink; a run's sink has the forge of the sink of that name.
+    cfg = _last_run_with(tmp_path, {"sinks": {
+        name: asdict(SyncSummary(n_conversations=1)) for name in ("wiki", "team", "gone")}})
+    cfg.write_text('db = "spine.db"\n'
+                   '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\nhome = true\n'
+                   'forge = "gitlab"\nweb_url = "https://gitlab.com/g/s/p"\n'
+                   '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "team"\n'
+                   'forge = "forgejo"\nweb_url = "https://forgejo.example/team/wiki"\n'
+                   '[[sink]]\nname = "local"\nprovider = "wiki"\nrepo = "local"\n'
+                   '[[sink]]\nname = "own"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+                   'bank = "own"\n', encoding="utf-8")
+    overview = read_overview(cfg, today=TODAY)
+    assert [sink.forge for sink in overview.sinks] == ["gitlab", "forgejo", None, None]
+    assert {run.name: run.forge for run in overview.last_run.sinks} == {
+        "wiki": "gitlab", "team": "forgejo", "gone": None}
 
 
 def test_a_wiki_run_says_where_it_published(tmp_path):

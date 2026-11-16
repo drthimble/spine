@@ -810,6 +810,58 @@ def test_serve_answers_and_quits(tmp_path, caplog):
     assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == []
 
 
+@pytest.mark.parametrize("message", [None, "Die eigene Wiki lässt sich nicht anlegen: x"])
+def test_serve_sets_up_the_home_wiki_before_it_is_ready(tmp_path, monkeypatch, caplog, message):
+    # The home wiki is set up before the app answers; a message goes into the log, and the app
+    # starts all the same.
+    _needs_the_extra()
+    from spine_app import home_wiki
+
+    inst = open_instance(None, home=tmp_path / "inst")
+    secret = load_or_create_secret(inst)
+    calls, ready = [], queue.Queue()
+
+    def ensure(config_path, **kwargs):
+        calls.append((config_path, ready.empty()))
+        return message
+
+    monkeypatch.setattr(home_wiki, "ensure_home_wiki", ensure)
+    thread, outcome = _in_thread(launcher.serve, inst, port=0, secret=secret,
+                                 on_ready=ready.put)
+    port = ready.get(timeout=5)
+    assert calls == [(inst.config_path, True)]
+    _check_running(inst, port, secret)
+    with _quitting(port, secret):
+        thread.join(timeout=5)
+        assert not thread.is_alive() and outcome == [None]
+    warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert warnings == ([] if message is None else [message])
+
+
+def test_serve_starts_when_setting_up_the_home_wiki_raises(tmp_path, monkeypatch, caplog):
+    # An error the set-up did not foresee goes into the log with its traceback; the app starts.
+    _needs_the_extra()
+    from spine_app import home_wiki
+
+    inst = open_instance(None, home=tmp_path / "inst")
+    secret = load_or_create_secret(inst)
+    ready = queue.Queue()
+
+    def ensure(config_path, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(home_wiki, "ensure_home_wiki", ensure)
+    thread, outcome = _in_thread(launcher.serve, inst, port=0, secret=secret,
+                                 on_ready=ready.put)
+    port = ready.get(timeout=5)
+    _check_running(inst, port, secret)
+    with _quitting(port, secret):
+        thread.join(timeout=5)
+        assert not thread.is_alive() and outcome == [None]
+    errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
+    assert [r.exc_info[1].args for r in errors] == [("boom",)]
+
+
 def test_serve_keeps_an_app_json_of_another_process(tmp_path):
     _needs_the_extra()
     inst = open_instance(None, home=tmp_path / "inst")

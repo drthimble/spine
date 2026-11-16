@@ -26,14 +26,25 @@
       !selection.isCollapsed && selection.containsNode(run, true);
   }
 
+  // The text an element shows: a field's (textarea, input) as it is now, typed in included;
+  // any other element's text.
+  function shownText(element) {
+    return "value" in element ? element.value : element.textContent;
+  }
+
   // The fallback without the Clipboard API: select the element's text and copy the selection.
   // Once copied the selection goes again; otherwise it stays, to copy by hand.
   function copyBySelection(element) {
+    var field = "value" in element;
     var selection = window.getSelection();
-    var range = document.createRange();
-    range.selectNodeContents(element);
-    selection.removeAllRanges();
-    selection.addRange(range);
+    if (field) {
+      element.select();
+    } else {
+      var range = document.createRange();
+      range.selectNodeContents(element);
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
     var done = false;
     try {
       done = document.execCommand("copy");
@@ -41,7 +52,11 @@
       done = false;
     }
     if (done) {
-      selection.removeAllRanges();
+      if (field) {
+        element.setSelectionRange(element.value.length, element.value.length);
+      } else {
+        selection.removeAllRanges();
+      }
     }
     return done;
   }
@@ -56,7 +71,7 @@
   }
 
   // A button with data-copy="<id>" copies the text of the element with that id: the run
-  // panel's output as shown, the command for the terminal.
+  // panel's output as shown, the command for the terminal, a field's text as typed.
   document.addEventListener("click", function (event) {
     var button = event.target instanceof Element ? event.target.closest("[data-copy]") : null;
     var element = button && document.getElementById(button.getAttribute("data-copy"));
@@ -64,7 +79,7 @@
       return;
     }
     if (navigator.clipboard && window.isSecureContext) {
-      navigator.clipboard.writeText(element.textContent).then(function () {
+      navigator.clipboard.writeText(shownText(element)).then(function () {
         showCopied(button);
       }, function () {
         if (copyBySelection(element)) {

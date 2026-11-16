@@ -327,6 +327,29 @@ def test_check_origin_compares_owner_and_repo_not_the_host(tmp_path):
                               f"Karl/wiki; clone the repository web_url names")
 
 
+def test_check_origin_subgroup_forms(tmp_path):
+    """A full_name with subgroups (GitLab's g/s/p) is compared whole: as many path parts of the
+    URL as it has, in any form git takes and in any case; another group is refused, naming the
+    parts compared."""
+    repo = init_repo(tmp_path / "wiki")
+    git(repo, "remote", "add", "origin", "https://gitlab.com/g/s/p.git")
+    for url in ("https://gitlab.com/g/s/p.git", "git@gitlab.com:g/s/p.git",
+                "ssh://git@gitlab.com:22/G/S/P"):
+        git(repo, "remote", "set-url", "origin", url)
+        check_origin(repo, "g/s/p")
+    git(repo, "remote", "set-url", "origin", "https://gitlab.com/g2/s/p.git")
+    with pytest.raises(WikiRepoError) as exc:
+        check_origin(repo, "g/s/p")
+    assert str(exc.value) == (f"wiki repo {repo}: origin is g2/s/p but web_url names g/s/p; "
+                              f"clone the repository web_url names")
+
+
+def test_repository_of_depth():
+    """_repository_of takes the last `depth` parts of the path, two unless told otherwise."""
+    assert remote._repository_of("https://h/a/b/c.git", 3) == "a/b/c"
+    assert remote._repository_of("https://h/a/b/c.git") == "b/c"
+
+
 def test_fetch_failure_is_a_wiki_repo_error_with_gits_message(tmp_path):
     repo = init_repo(tmp_path / "wiki")
     assert not has_origin(repo)

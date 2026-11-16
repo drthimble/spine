@@ -281,7 +281,7 @@ def test_a_sink_sync_could_not_run_is_refused_as_by_spine_approvals(tmp_path, ca
                                              f"{str(tmp_path / 'no-such-key')!r} cannot be read "
                                              f"(No such file or directory)"),
         (tmp_path / "wiki.toml", "wiki"): (f"sink 'wiki': wiki repo {tmp_path / 'wiki'} does not "
-                                           f"exist (git init or clone it first)")}
+                                           f"exist (run spine wiki init)")}
     configs = {tmp_path / "spine.toml": cfg, tmp_path / "wiki.toml": wiki}
     for (path, name), message in refused.items():
         for call in (lambda: approval_view.list_chats(configs[path], name, db),
@@ -379,3 +379,113 @@ def test_preview_says_none_for_a_chat_without_a_context(tmp_path):
     (text,) = approval_view.preview(cfg, "team", db, doc)
     assert "\ncontext: (none)\n" in text
     assert "context: None" not in text
+
+
+# --- editable: the summary a chat's approval page lets you correct ---
+
+_EDITABLE_SINKS = """
+[[sink]]
+name = "home"
+provider = "wiki"
+repo = "home"
+home = true
+maintain_pages = false
+
+[[sink]]
+name = "team"
+provider = "wiki"
+repo = "team"
+approval = "manual"
+
+[[sink]]
+name = "summary"
+provider = "hindsight"
+base_url = "http://x"
+bank = "summary"
+content = "summary"
+approval = "manual"
+
+[[sink]]
+name = "chat"
+provider = "hindsight"
+base_url = "http://x"
+bank = "chat"
+approval = "manual"
+
+[[sink]]
+name = "radar"
+provider = "radar"
+base_url = "http://r"
+bank = "r"
+approval = "manual"
+"""
+
+
+def _home_file(tmp_path, db, doc, body, fingerprint=None) -> Path:
+    """The home wiki's (tmp_path/home) chat file of `doc` under its first name, of the chat as it
+    is now (or of `fingerprint`), with `body`, CRLF line ends: its path."""
+    from spine.wiki.chatfile import chat_paths
+    log = EventLog(db)
+    try:
+        events = log.events_for_document(doc)
+    finally:
+        log.close()
+    fingerprint = fingerprint or content_fingerprint([event.id for event in events])
+    path = tmp_path / "home" / chat_paths(doc, min(event.ts for event in events))[0]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = (f'---\nchat_id: "{doc}"\nchat_date: "2026-06-06"\n'
+            f'content_fingerprint: "{fingerprint}"\ntopics: ["ai/topic-layer"]\n---\n\n{body}')
+    path.write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+    return path
+
+
+def test_editable_gives_the_home_wiki_body_and_fingerprint_to_a_sink_of_summaries(tmp_path):
+    """Another wiki and a summary sink get the home wiki's chat file: editable gives its body
+    (chat_file_body: LF, trimmed, one newline at the end) and its content fingerprint; after an
+    edit of the home file, the new text."""
+    from spine.wiki.chatfile import replace_body
+    cfg, db, base, lora = _ssot(tmp_path, sinks=_EDITABLE_SINKS)
+    path = _home_file(tmp_path, db, base, "# Summary\n\nFirst text.\n\n")
+    log = EventLog(db)
+    fingerprint = content_fingerprint(log.event_ids_for_document(base))
+    log.close()
+    for name in ("team", "summary"):
+        assert approval_view.editable(cfg, name, db, base) == approval_view.Editable(
+            "# Summary\n\nFirst text.\n", fingerprint)
+    path.write_bytes(replace_body(path.read_bytes().decode("utf-8"),
+                                  "# Summary\n\nCorrected.").encode("utf-8"))
+    for name in ("team", "summary"):
+        assert approval_view.editable(cfg, name, db, base, readonly=True) == (
+            approval_view.Editable("# Summary\n\nCorrected.\n", fingerprint))
+
+
+def test_editable_is_none_for_a_sink_of_transcripts_and_without_a_current_home_file(tmp_path):
+    """None for a sink that gets no summary (Hindsight with content "chat", the radar), for a
+    chat without a home file, one whose home file is of an older state of the chat, and an
+    unknown or deleted chat."""
+    cfg, db, base, lora = _ssot(tmp_path, sinks=_EDITABLE_SINKS)
+    _home_file(tmp_path, db, base, "Text.\n")
+    for name in ("chat", "radar"):
+        assert approval_view.editable(cfg, name, db, base) is None
+    assert approval_view.editable(cfg, "team", db, base) is not None
+    assert approval_view.editable(cfg, "team", db, lora) is None          # no home file
+    _home_file(tmp_path, db, lora, "Text.\n", fingerprint="old")
+    assert approval_view.editable(cfg, "summary", db, lora) is None       # an older state
+    _ingest(db, GROW)                                                       # base grew
+    assert approval_view.editable(cfg, "team", db, base) is None
+    assert approval_view.editable(cfg, "team", db, "perplexity:nope") is None
+    log = EventLog(db)
+    log.mark_deleted(lora, [lora], LATER)
+    log.close()
+    _home_file(tmp_path, db, lora, "Text.\n")
+    assert approval_view.editable(cfg, "team", db, lora) is None
+
+
+def test_editable_refuses_a_sink_that_takes_no_approvals(tmp_path):
+    cfg, db, base, lora = _ssot(tmp_path, sinks=_EDITABLE_SINKS)
+    with pytest.raises(ApprovalError) as raised:
+        approval_view.editable(cfg, "home", db, base)
+    assert str(raised.value) == ('sink \'home\' has approval = "auto"; only sinks with '
+                                 'approval = "manual" take approvals')
+    with pytest.raises(ApprovalError, match=r"^unknown sink 'nope'; defined: "):
+        approval_view.editable(cfg, "nope", db, base)

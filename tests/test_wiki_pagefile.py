@@ -6,6 +6,7 @@ import tomllib
 import pytest
 
 from spine.template import TemplateFileError
+from spine.wiki.anchors import gitlab_slug
 from spine.wiki.chatfile import parse_front_matter
 from spine.wiki.pagefile import (
     CITE,
@@ -235,6 +236,40 @@ def test_slug_like_forgejo():
     assert slug("aktueller stand", seen) == "aktueller-stand-2"
 
 
+def test_forgejo_slug_unchanged():
+    assert slug("Fragen & Antworten", {}) == "fragen-antworten"
+    assert slug("Version 3.5", {}) == "version-3-5"
+
+
+def test_gitlab_slug():
+    assert gitlab_slug("Fragen & Antworten", {}) == "fragen--antworten"
+    assert gitlab_slug("Version 3.5", {}) == "version-35"
+    assert gitlab_slug("Ein/Aus", {}) == "einaus"
+    assert gitlab_slug("Größe und Ü", {}) == "größe-und-ü"
+    assert gitlab_slug("a - b", {}) == "a---b"
+    seen: dict[str, int] = {}
+    assert gitlab_slug("A b", seen) == "a-b"
+    assert gitlab_slug("A b", seen) == "a-b-1"
+
+
+def test_gitlab_contents_and_validation_agree():
+    content = dataclasses.replace(
+        CONTENT, sections=(Section("Fragen & Antworten", "Prosa."),
+                           Section("Version 3.5", "Prosa.")))
+    text = render_page(_data(content=content), _ctx(slug=gitlab_slug), _template())
+    assert "[Fragen & Antworten](#fragen--antworten) · [Version 3.5](#version-35)" in text
+    headings = template_headings(_template())
+
+    def anchor_findings(rule):
+        findings = validate_page(text, headings, lambda path: True, PAGE, slug=rule)
+        return [finding for finding in findings if finding.startswith("anchor ")]
+
+    assert anchor_findings(gitlab_slug) == []
+    # The cross-check: the same page under Forgejo's rule has dead anchors.
+    assert anchor_findings(slug) == ["anchor #fragen--antworten not found",
+                                     "anchor #version-35 not found"]
+
+
 def test_contents_lists_headings_with_counts_and_forgejo_anchors():
     content = dataclasses.replace(
         CONTENT, sections=(Section("Überblick", "Prosa.\n\n- keine Liste"),
@@ -304,6 +339,18 @@ def test_page_template_errors(tmp_path):
         load_page_template(path)
     path.write_text("${overview} $state $sections $sources $$5 {x}\n", encoding="utf-8")
     assert load_page_template(path) == "${overview} $state $sections $sources $$5 {x}\n"
+
+
+def test_page_template_findings_check_anchors_by_the_forges_rule():
+    """A template that links its own punctuated heading: GitLab's anchor passes under GitLab's
+    rule and is refused under Forgejo's (the default), and the other way round."""
+    shipped = _template()
+    gitlab = shipped + "\n## FAQ & Hinweise\n\n[faq](#faq--hinweise)\n"
+    forgejo = shipped + "\n## FAQ & Hinweise\n\n[faq](#faq-hinweise)\n"
+    assert page_template_findings(gitlab, slug=gitlab_slug) == []
+    assert page_template_findings(gitlab) == ["anchor #faq--hinweise not found"]
+    assert page_template_findings(forgejo) == []
+    assert page_template_findings(forgejo, slug=gitlab_slug) == ["anchor #faq-hinweise not found"]
 
 
 def test_page_template_findings_check_the_structure_of_an_empty_page():
@@ -417,40 +464,18 @@ def test_chat_title_falls_back_to_the_ref_in_sources():
     assert "\n- 2026-08-31 [2026/a](../../chats/2026/a.md)\n" in text
 
 
-EDIT = "https://git.example/o/wiki/_edit/main/"
-
-
-def test_sources_carry_edit_links_when_given():
-    asked = []
-
-    def edit_url(path: str) -> str:
-        asked.append(path)
-        return EDIT + path
-
+def test_sources_carry_no_edit_links():
+    """A page links its sources' chat files and nothing else: no link to a forge's editor (a
+    summary is corrected in the home wiki), and the page context has no editor to give one."""
     data = _data(sources={"2026/a": "fp-a", "2026/b": "fp-b", "2026/zzz": "fp-z"})
-    body = _body(render_page(data, _ctx(edit_url=edit_url), _template()))
-    # Every source line ends with a link to the forge's editor of its chat file (the path
-    # relative to the repo, not to the page), a source without a record too.
+    body = _body(render_page(data, _ctx(), _template()))
     assert body.endswith(
         "## Quellen\n\n"
-        f"- 2026-09-06 [Update](../../chats/2026/b.md) · [✎]({EDIT}chats/2026/b.md)\n"
-        f"- 2026-08-31 [Hindsight Memory](../../chats/2026/a.md) · [✎]({EDIT}chats/2026/a.md)\n"
-        f"- [2026/zzz](../../chats/2026/zzz.md) · [✎]({EDIT}chats/2026/zzz.md)\n")
-    assert sorted(asked) == ["chats/2026/a.md", "chats/2026/b.md", "chats/2026/zzz.md"]
-    # Only the sources: the citations elsewhere and the counts of the contents line stay.
-    assert body.count("✎") == 3
-    assert "[Quellen](#quellen) (3)\n" in body
-    plain = _body(render_page(data, _ctx(), _template()))
-    assert re.sub(r" · \[✎\]\([^)]*\)", "", body) == plain
-    assert "✎" not in plain
-
-
-def test_page_with_edit_links_is_still_valid():
-    template = _template()
-    text = render_page(_data(), _ctx(edit_url=lambda path: EDIT + path), template)
-    assert f"[✎]({EDIT}chats/2026/a.md)" in text
-    # The edit links have a scheme: validate_page does not look for them as files.
-    assert validate_page(text, template_headings(template), _exists(), PAGE) == []
+        "- 2026-09-06 [Update](../../chats/2026/b.md)\n"
+        "- 2026-08-31 [Hindsight Memory](../../chats/2026/a.md)\n"
+        "- [2026/zzz](../../chats/2026/zzz.md)\n")
+    assert "✎" not in body
+    assert "edit_url" not in {field.name for field in dataclasses.fields(PageContext)}
 
 
 def test_shipped_schema_files_parse():
