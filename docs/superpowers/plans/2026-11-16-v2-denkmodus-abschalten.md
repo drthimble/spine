@@ -198,8 +198,8 @@ Run: `python3 -m pytest -q` — Expected: grün.
 - Produces in `cli.py`: Nach einer Ergebniszeile mit `data` druckt `_cmd_check` eine Zeile
   `THINKING_LINE + json.dumps(data, ensure_ascii=False, separators=(",", ":"))`.
 - **`LENGTH_ERROR`** lautet neu: `output cut off at max_output_tokens{limit}: run spine check
-  --enrich (it turns the model's thinking off or says what is left), or raise [enrich]
-  max_output_tokens`. Das Merkmal `raise [enrich] max_output_tokens` bleibt drin.
+  --enrich (it finds what turns the model's thinking off, or says what is left), or raise
+  [enrich] max_output_tokens`. Das Merkmal `raise [enrich] max_output_tokens` bleibt drin.
 
 - [ ] **Step 1: Write the failing tests**
 

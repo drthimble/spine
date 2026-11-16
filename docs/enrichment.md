@@ -94,10 +94,10 @@ a run record like `ingest` and `sync`: the counts, the tokens, the failed chats 
 record.
 
 **Thinking models.** A chat whose answer was cut off fails with `output cut off at
-max_output_tokens (8192): run spine check --enrich (it turns the model's thinking off or says
-what is left), or raise [enrich] max_output_tokens`; the number is the `max_tokens` the client
-sent (a provider's client that does not name it leaves it out), and a wiki page fails the same
-way (`PAGE FAILED <topic>: …`). A model with a thinking mode writes its reasoning before the
+max_output_tokens (8192): run spine check --enrich (it finds what turns the model's thinking off,
+or says what is left), or raise [enrich] max_output_tokens`; the number is the `max_tokens` the
+client sent (a provider's client that does not name it leaves it out), and a wiki page fails the
+same way (`PAGE FAILED <topic>: …`). A model with a thinking mode writes its reasoning before the
 answer, and the reasoning counts against `max_output_tokens`: long chats can fail at the default
 8192 although the JSON alone would fit. Turn thinking off for the enrichment through
 `extra_body`, which is merged into every request body:

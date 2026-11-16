@@ -23,8 +23,8 @@ REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON objec
 # `limit` is " (<n>)" when the client names the max_tokens it sent, else "". Keep
 # "raise [enrich] max_output_tokens" in it: the app recognizes the failure by it (and no line of
 # `spine check` has it).
-LENGTH_ERROR = ("output cut off at max_output_tokens{limit}: run spine check --enrich (it turns "
-                "the model's thinking off or says what is left), or raise [enrich] "
+LENGTH_ERROR = ("output cut off at max_output_tokens{limit}: run spine check --enrich (it finds "
+                "what turns the model's thinking off, or says what is left), or raise [enrich] "
                 "max_output_tokens")
 
 # At most one fence around the whole reply: ``` or ```json.
