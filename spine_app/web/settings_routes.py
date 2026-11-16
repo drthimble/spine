@@ -15,10 +15,12 @@ a link to a card's #anchor names it so as well, since the browser never sends th
 Wiki and Hindsight cards each sink's form folds under "Ändern", the form that adds one as well; it
 is open once refused, and after a save of the sink the address names (`&item=<name>`).
 
-Wiki and Hindsight are [[sink]] entries. The form "Wiki" writes the home wiki only, always with a
-forge (Forgejo) and its working copy below wikis/ (`spine wiki init` clones it, as a job); further
-wikis stay hand-made and are only shown. A form names the sink it edits by `original_name` and
-changes only the keys it has fields for. Renaming a sink keeps its repo and the secret file it
+Wiki and Hindsight are [[sink]] entries. The form "Wiki" writes any wiki, always with a forge
+(Forgejo) and its working copy below wikis/ (`spine wiki init --sink <name>` clones it, as a job);
+a wiki without a forge (by hand) is shown, checked and removed, but has no form. The second wiki
+makes the one there the home wiki (`home = true`); the home never moves through the app, so it
+goes only once no further wiki copies from it. A form names the sink it edits by `original_name`
+and changes only the keys it has fields for. Renaming a sink keeps its repo and the secret file it
 names (both are tied to what is there already); a secret typed in goes into the file of the new
 name. Both forms set the approval, the area filter (`tags`, `include_untagged`: _set_filter checks
 the areas against the area list, which the core does only when it runs) and "mit Autor"; the
@@ -90,7 +92,15 @@ DEFAULT_WIKI = "wiki"
 # A wiki's `mode` that the Publisher takes when there is none: the form writes no `mode` for it.
 DIRECT = "direct_write"
 WIKI_INIT_TITLE = "Arbeitskopie anlegen"
-NO_WIKI = "Zuerst die Wiki speichern: Die Arbeitskopie wird aus ihrer Adresse angelegt."
+NO_HOME_REMOVAL = ("Die eigene Wiki lässt sich nicht entfernen, solange es weitere Wikis gibt: Die "
+                   "weiteren kopieren ihre Chat-Dateien aus ihr. Zuerst die weiteren Wikis "
+                   "entfernen; welche Wiki die eigene ist (home = true), ändert man nur von Hand "
+                   "in der spine.toml.")
+NO_LOCAL_EDIT = ("Diese Wiki hat keine Forge: Die App richtet Wikis nur mit Forgejo ein; eine Wiki "
+                 "ohne Forge ändert man von Hand in der spine.toml.")
+NO_LOCAL_INIT = ("Diese Wiki hat keine Forge, aus der „Arbeitskopie anlegen“ klonen könnte: Die App "
+                 "richtet Wikis nur mit Forgejo ein; die Arbeitskopie einer Wiki ohne Forge legt "
+                 "man von Hand an (git init).")
 NO_AUTHOR = ("Bitte einen Namen angeben. Ohne Autor: „Entfernen“ (geht, solange kein Ziel "
              "„mit Autor“ hat).")
 NO_AREA_LIST = ("Ein Bereichsfilter braucht eine gültige Bereichsliste: zuerst die Bereiche "
@@ -368,11 +378,13 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         branch = form.get("branch", "").strip() or DEFAULT_BRANCH
         language = form.get("language", "").strip()
         mode = form.get("mode", "").strip() or DIRECT
+        maintain_pages = "maintain_pages" in form
         token = form.get("token", "").strip()           # never logged, never shown again
         routing = _Routing.of(form)
         kept = dict(name=form.get("name", ""), original_name=original,
                     web_url="" if "@" in web_url else web_url, branch=form.get("branch", ""),
-                    language=form.get("language", ""), mode=mode, **routing.kept())
+                    language=form.get("language", ""), mode=mode,
+                    maintain_pages="on" if maintain_pages else "", **routing.kept())
         if not SINK_NAME.fullmatch(name):
             return render(422, "wiki", BAD_NAME, **kept)
         token_name = wiki_token_name(name)
@@ -381,11 +393,16 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         def change(doc) -> None:
             sinks = tables(doc, "sink")
             table = _named_sink(sinks, original, "wiki") if original else None
+            if table is not None and "forge" not in table:
+                raise ConfigRejected(NO_LOCAL_EDIT)
             _refuse_taken(sinks, name, table)
             _refuse_manual_rename(table, name)
             values = {"provider": "wiki", "forge": "forgejo", "web_url": web_url,
                       "branch": branch}
             if table is None:
+                wikis = [s for s in sinks if s.get("provider") == "wiki"]
+                if len(wikis) == 1:
+                    wikis[0]["home"] = True     # the second wiki: the one there is the home
                 append_table(doc, "sink", {"name": name, "provider": "wiki",
                                            "repo": f"wikis/{name}"})
                 table = tables(doc, "sink")[-1]
@@ -401,6 +418,10 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
                 table.pop("mode", None)         # the default (R3)
             else:
                 table["mode"] = mode            # the core checks it (pr_only needs a token)
+            if maintain_pages:
+                table.pop("maintain_pages", None)       # the default, like mode
+            else:
+                table["maintain_pages"] = False
             routing.apply(table, names)
             _name_secret(instance, table, "token", token_name, bool(token))
 
@@ -415,12 +436,28 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
                                            f"{exc.strerror or exc}", **kept)
         return saved("wiki", item=name)
 
-    @settings.post("/settings/wiki/init")
-    def init_wiki():
-        wiki = read_settings(instance).wiki
+    @settings.post("/settings/wiki/<name>/init")
+    def init_wiki(name: str):
+        wiki = next((w for w in _wikis(read_settings(instance)) if w.name == name), None)
         if wiki is None:
-            return render(422, "wiki", NO_WIKI)
+            return render(422, "wiki", STALE_SINKS)
+        if not wiki.forge:
+            return render(422, "wiki", NO_LOCAL_INIT)
         return _start(WIKI_INIT_TITLE, ("wiki", "init", "--sink", wiki.name))
+
+    @settings.post("/settings/wiki/<name>/remove")
+    def remove_wiki(name: str):
+        # Its token file and working copy stay. The core refuses what breaks its rules (a summary
+        # bank needs a wiki); the home wiki goes only as the last one (the home never moves).
+        def change(doc) -> None:
+            sinks = tables(doc, "sink")
+            table = _named_sink(sinks, name, "wiki")
+            further = [s for s in sinks if s.get("provider") == "wiki" and s is not table]
+            if further and table.get("home") is True:
+                raise ConfigRejected(NO_HOME_REMOVAL)
+            _drop_sink(doc, sinks, table)
+
+        return _edit("wiki", change, {}) or saved("wiki", "removed")
 
     @settings.post("/settings/hindsight")
     def save_hindsight():
@@ -468,10 +505,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
     def remove_hindsight(name: str):
         def change(doc) -> None:
             sinks = tables(doc, "sink")
-            table = _named_sink(sinks, name, "hindsight")
-            del sinks[next(i for i, s in enumerate(sinks) if s is table)]
-            if not sinks:
-                del doc["sink"]             # no `sink = []` left behind
+            _drop_sink(doc, sinks, _named_sink(sinks, name, "hindsight"))
 
         return _edit("hindsight", change, {}) or saved("hindsight", "removed")
 
@@ -541,7 +575,7 @@ def needs_attention(view: SettingsView) -> frozenset[str]:
         cards.add("areas")
     if view.app_error or (view.enrich is None and view.area_count):
         cards.add("enrich")
-    if any(not w.repo_exists for w in (*([view.wiki] if view.wiki else ()), *view.other_wikis)):
+    if any(not w.repo_exists for w in _wikis(view)):
         cards.add("wiki")
     return frozenset(cards)
 
@@ -575,12 +609,14 @@ def _area_problem(folder: Path, text: str) -> str | None:
     return None
 
 
+def _wikis(view: SettingsView) -> tuple:
+    """The wikis of `view`: the home wiki first, then the others in the order of spine.toml."""
+    return (*([view.wiki] if view.wiki else ()), *view.other_wikis)
+
+
 def _sink_names(view: SettingsView) -> set[str]:
     """The sinks the page offers "Prüfen" for: the wikis and the Hindsight banks."""
-    names = {sink.name for sink in (*view.hindsight, *view.other_wikis)}
-    if view.wiki is not None:
-        names.add(view.wiki.name)
-    return names
+    return {sink.name for sink in (*view.hindsight, *_wikis(view))}
 
 
 def _named_sink(sinks: list, name: str, provider: str) -> dict:
@@ -589,6 +625,14 @@ def _named_sink(sinks: list, name: str, provider: str) -> dict:
     if table is None or table.get("provider") != provider:
         raise _Stale
     return table
+
+
+def _drop_sink(doc, sinks: list, table: dict) -> None:
+    """Take the [[sink]] `table` out of `sinks`, the array of tables of `doc`; without a sink left
+    the array goes as well (no `sink = []` left behind)."""
+    del sinks[next(i for i, s in enumerate(sinks) if s is table)]
+    if not sinks:
+        del doc["sink"]
 
 
 def _refuse_taken(sinks: list, name: str, table: dict | None) -> None:

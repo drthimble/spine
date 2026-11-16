@@ -249,15 +249,18 @@ baking: bread, sourdough, cakes, recipes</pre>
   </div>
 {% endcall %}
 
-{# The fields of a wiki's form: `wiki` is its WikiForm (none for a new one: the defaults of the
-   home wiki), `given` a refused form's inputs; `original_name` names the sink it edits. #}
-{% macro wiki_fields(given, wiki, names, author) -%}
+{# The fields of a wiki's form: `wiki` is its WikiForm (none for a new one, named `new_name` at
+   first), `given` a refused form's inputs; `original_name` names the sink it edits. Every form's
+   name points at the one help paragraph "Name" (an id stands once, aria-describedby may name it
+   from several fields). #}
+{% macro wiki_fields(given, wiki, names, author, new_name="wiki") -%}
 {% set mode = given.mode if given else (wiki.mode if wiki else "direct_write") %}
+{% set maintain = (given.maintain_pages == "on") if given else (wiki.maintain_pages if wiki else true) %}
 {% set approval = given.approval if given else (wiki.approval if wiki else "auto") %}
 {% set with_author = (given.with_author == "on") if given else (wiki.with_author if wiki else false) %}
     <input type="hidden" name="original_name" value="{{ given.original_name if given else (wiki.name if wiki else '') }}">
     <label class="field">Name
-      <input type="text" name="name" value="{{ given.name if given else (wiki.name if wiki else 'wiki') }}" placeholder="wiki" aria-describedby="wiki-name-help">
+      <input type="text" name="name" value="{{ given.name if given else (wiki.name if wiki else new_name) }}" placeholder="wiki" aria-describedby="wiki-name-help">
     </label>
     <label class="field grow">Adresse in Forgejo (web_url)
       <input type="text" name="web_url" value="{{ given.web_url if given else (wiki.web_url if wiki else '') }}" placeholder="https://forgejo.example/ich/wiki">
@@ -274,62 +277,75 @@ baking: bread, sourdough, cakes, recipes</pre>
     <label class="field">Veröffentlichen
       <select name="mode"><option value="direct_write"{% if mode != "pr_only" %} selected{% endif %}>direkt in den Zweig</option><option value="pr_only"{% if mode == "pr_only" %} selected{% endif %}>als Pull-Request</option></select>
     </label>
+    <label class="field check"><input type="checkbox" name="maintain_pages"{% if maintain %} checked{% endif %}> Seitenpflege</label>
 {{ approval_field(approval) }}
 {{ author_field(with_author, author) }}
 {{ area_fields(given, wiki, names) }}
 {%- endmacro %}
 
+{# Every wiki is a row, the home wiki first ("eigene Wiki" once there are several), with its
+   buttons; a wiki with a forge has its form under "Ändern", one without (local, by hand) none and
+   no token state: the app sets up wikis with a forge only. #}
 {% set wiki = view.wiki %}
-{% set wiki_state %}{% if wiki %}{{ wiki.name }} ({{ "Arbeitskopie vorhanden" if wiki.repo_exists else "ohne Arbeitskopie" }}){% if wiki.mode %} · {{ publish_mode(wiki) }}{% endif %}{% else %}keine{% endif %}{% if view.other_wikis %} · {{ view.other_wikis|length }} weitere{% endif %}{{ unset("Token", (([wiki] if wiki else []) + view.other_wikis|list)|selectattr("web_url")|list) }}{% endset %}
+{% set wikis = ([wiki] if wiki else []) + view.other_wikis|list %}
+{% set wiki_state %}{% if wiki %}{{ wiki.name }} ({{ "Arbeitskopie vorhanden" if wiki.repo_exists else "ohne Arbeitskopie" }}){% if wiki.mode %} · {{ publish_mode(wiki) }}{% endif %}{% else %}keine{% endif %}{% if view.other_wikis %} · {{ view.other_wikis|length }} weitere{% endif %}{{ unset("Token", wikis|selectattr("forge")|list) }}{% endset %}
 {% call card("wiki", "Wiki", wiki_state) %}
-  {% if wiki %}<div class="card-tools">{{ check_button("sink-" ~ wiki.name, checks_locked) }}</div>{% endif %}
   {{ section_note("wiki") }}
-  {% if wiki %}
-  <div class="row">
-    <div class="grow">
-      <div class="t">{{ wiki.name }}{% if wiki.repo_exists %}<span class="chip">Arbeitskopie vorhanden</span>{% elif wiki.repo %}<span class="chip">ohne Arbeitskopie</span>{% endif %}{{ sink_chips(wiki, "wiki") }}</div>
-      <div class="d">{{ wiki.web_url or "–" }}{% if wiki.branch %} · {{ wiki.branch }}{% endif %}{% if wiki.repo %} · <code>{{ wiki.repo }}</code>{% endif %}</div>
-    </div>
-    <span class="chip">Token {{ secret_state(wiki) }}</span>
-    {% if not wiki.repo_exists %}
-    <form method="post" action="{{ url_for('settings.init_wiki') }}"><button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="Klont das Repository aus Forgejo in die Arbeitskopie (spine wiki init)">Arbeitskopie anlegen</button></form>
-    {% endif %}
-  </div>
-  {% if not wiki.repo_exists %}
-  <div class="note inset"><p>Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt „Jetzt aktualisieren“ in diese Wiki.</p></div>
-  {% endif %}
-  {% if wiki.language_hint %}
-  <div class="note inset"><p>Die Seiten dieser Wiki sind nicht deutsch ({{ wiki.language or (view.enrich.language if view.enrich else german) }}), die mitgelieferte Seitenvorlage hat aber deutsche Überschriften: Für eine andere Sprache braucht die Wiki eine eigene Seitenvorlage, <code>page_template</code> in ihrem <code>[[sink]]</code> (von Hand).</p></div>
-  {% endif %}
-  {% else %}
-  <div class="row"><div class="d">Keine eigene Wiki.</div></div>
-  {% endif %}
   {% set given = inputs.get("wiki") %}
-  {% call form_fold("Ändern" if wiki else "Wiki hinzufügen", given or not wiki or (done.get("wiki") and item == wiki.name), adds=not wiki) %}
+  {% for each in wikis %}
+  {% set mine = given if given and given.original_name == each.name else none %}
+  <div class="row sink">
+    <div class="grow">
+      <div class="t">{{ each.name }}{% if each is sameas wiki and wikis|length > 1 %}<span class="chip">eigene Wiki</span>{% endif %}{% if not each.forge %}<span class="chip">lokal</span>{% endif %}{% if each.repo_exists %}<span class="chip">Arbeitskopie vorhanden</span>{% elif each.repo %}<span class="chip">ohne Arbeitskopie</span>{% endif %}{{ sink_chips(each, "wiki") }}</div>
+      <div class="d">{{ each.web_url or "–" }}{% if each.branch %} · {{ each.branch }}{% endif %}{% if each.repo %} · <code>{{ each.repo }}</code>{% endif %}</div>
+    </div>
+    <div class="acts">
+      {% if each.forge %}<span class="chip">Token {{ secret_state(each) }}</span>{% endif %}
+      {% if each.forge and not each.repo_exists %}
+      <form method="post" action="{{ url_for('settings.init_wiki', name=each.name) }}"><button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="Klont das Repository aus Forgejo in die Arbeitskopie (spine wiki init)">Arbeitskopie anlegen</button></form>
+      {% endif %}
+      {{ check_button("sink-" ~ each.name, checks_locked) }}
+      <form method="post" action="{{ url_for('settings.remove_wiki', name=each.name) }}"><fieldset{{ off }}>
+        <button class="btn plain" type="submit" title="Entfernt den Eintrag aus der spine.toml; {{ "die Token-Datei und die Arbeitskopie bleiben" if each.forge else "die Arbeitskopie bleibt" }}">Entfernen</button>
+      </fieldset></form>
+    </div>
+  </div>
+  {% if not each.repo_exists %}
+  <div class="note inset"><p>{% if each.forge %}Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt „Jetzt aktualisieren“ in diese Wiki.{% else %}Als Nächstes: Ohne Forge legt man die Arbeitskopie von Hand an (<code>git init</code>); erst dann schreibt „Jetzt aktualisieren“ in diese Wiki.{% endif %}</p></div>
+  {% endif %}
+  {% if each.language_hint %}
+  <div class="note inset"><p>Die Seiten dieser Wiki sind nicht deutsch ({{ each.language or (view.enrich.language if view.enrich else german) }}), die mitgelieferte Seitenvorlage hat aber deutsche Überschriften: Für eine andere Sprache braucht die Wiki eine eigene Seitenvorlage, <code>page_template</code> in ihrem <code>[[sink]]</code> (von Hand).</p></div>
+  {% endif %}
+  {% if each.forge %}
+  {% call form_fold("Ändern", mine or (done.get("wiki") and item == each.name)) %}
   <form class="row form" method="post" action="{{ url_for('settings.save_wiki') }}"><fieldset{{ off }}>
-{{ wiki_fields(given, wiki, view.area_names, view.author) }}
+{{ wiki_fields(mine, each, view.area_names, view.author) }}
     <button class="btn primary" type="submit">Speichern</button>
   </fieldset></form>
   {% endcall %}
+  {% endif %}
+  {% else %}
+  <div class="row"><div class="d">Keine eigene Wiki.</div></div>
+  {% endfor %}
+  {% set new = given if given and not given.original_name else none %}
+  {% call form_fold("Wiki hinzufügen", new or not wikis, adds=true) %}
+  <form class="row form" method="post" action="{{ url_for('settings.save_wiki') }}"><fieldset{{ off }}>
+{{ wiki_fields(new, none, view.area_names, view.author, "" if wikis else "wiki") }}
+    <button class="btn primary" type="submit">Wiki hinzufügen</button>
+  </fieldset></form>
+  {% endcall %}
   <div class="help">
-    <p>Die eigene Wiki liegt in Forgejo. Zuerst dort ein leeres Repository anlegen (ohne README), dann hier seine Adresse <code>https://host/besitzer/repo</code> eintragen (ohne <code>.git</code>, ohne Benutzer und Passwort) und speichern. „Arbeitskopie anlegen“ klont es nach <code>wikis/&lt;name&gt;</code> der Instanz (<code>spine wiki init</code>).</p>
+    <p>Eine Wiki liegt in Forgejo. Zuerst dort ein leeres Repository anlegen (ohne README), dann hier seine Adresse <code>https://host/besitzer/repo</code> eintragen (ohne <code>.git</code>, ohne Benutzer und Passwort) und speichern. „Arbeitskopie anlegen“ klont es nach <code>wikis/&lt;name&gt;</code> der Instanz (<code>spine wiki init</code>).</p>
     <p id="wiki-name-help"><b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa wiki), nicht der Name des Repositorys.</p>
     <p>Das Token (ein Zugriffstoken aus Forgejo mit Schreibrecht auf das Repository) landet in <code>secrets/wiki-&lt;name&gt;-token</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt ein gesetztes Token, wie es ist; wer es nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld.</p>
-    <p>Die Sprache der Seiten leer gelassen heißt: wie beim Sprachmodell; die mitgelieferte Seitenvorlage ist für Deutsch gemacht. Weitere Schlüssel des <code>[[sink]]</code> (etwa <code>push_attempts</code> oder <code>maintain_pages</code>) setzt man von Hand; das Formular lässt sie stehen. Ein neuer Name behält die Arbeitskopie und die Token-Datei, die schon eingetragen sind.</p>
+    <p>Die Sprache der Seiten leer gelassen heißt: wie beim Sprachmodell; die mitgelieferte Seitenvorlage ist für Deutsch gemacht. Weitere Schlüssel des <code>[[sink]]</code> (etwa <code>push_attempts</code> oder <code>page_template</code>) setzt man von Hand; das Formular lässt sie stehen. Ein neuer Name behält die Arbeitskopie und die Token-Datei, die schon eingetragen sind.</p>
     <p><b>Veröffentlichen:</b> „direkt in den Zweig“ schreibt jede Änderung gleich in den Zweig (ist er geschützt, kommt sie als Pull-Request); „als Pull-Request“ schlägt jede Änderung als Pull-Request aus dem Zweig <code>spine/&lt;name&gt;</code> vor, den du oder dein Team in Forgejo mergt, und braucht das Token.</p>
+    <p><b>Seitenpflege</b> (<code>maintain_pages</code>): Die Wiki schreibt aus ihren Chats Themenseiten und Übersichten, mit dem Sprachmodell. Ohne Haken schreibt und veröffentlicht sie nur die Chat-Dateien, etwa wenn eine andere Instanz die Seiten einer Team-Wiki pflegt.</p>
 {{ routing_help() }}
+    <p><b>Mehrere Wikis:</b> Die erste ist die eigene Wiki; jede weitere (etwa eine Team-Wiki) kopiert ihre Chat-Dateien aus ihr. Eine weitere braucht ein eigenes Repository oder einen eigenen Zweig, und nimmt die eigene nur bestimmte Bereiche, nimmt die weitere nur Bereiche daraus. Mit der zweiten schreibt die App <code>home = true</code> an die eigene; welche Wiki die eigene ist, ändert man nur von Hand.</p>
+    <p><b>Entfernen</b> nimmt den Eintrag aus der spine.toml; die Token-Datei und die Arbeitskopie bleiben liegen. Die eigene Wiki lässt sich erst entfernen, wenn keine weitere mehr da ist.</p>
+    {% if wikis|rejectattr("forge")|list %}<p>Eine Wiki ohne Forge (lokal) ist von Hand eingerichtet: Die Seite zeigt sie mit „Prüfen“ und „Entfernen“, ändern lässt sie sich nur in der spine.toml; die App richtet Wikis nur mit Forgejo ein.</p>{% endif %}
   </div>
-  {% for other in view.other_wikis %}
-  <div class="row">
-    <div class="grow">
-      <div class="t">{{ other.name }}<span class="chip">von Hand</span>{% if other.repo and not other.repo_exists %}<span class="chip">ohne Arbeitskopie</span>{% endif %}{{ sink_chips(other, "wiki") }}</div>
-      <div class="d">{{ other.web_url or other.repo or "–" }}{% if other.branch %} · {{ other.branch }}{% endif %}</div>
-    </div>
-    <span class="chip">Token {{ secret_state(other) }}</span>
-    {{ check_button("sink-" ~ other.name, checks_locked) }}
-  </div>
-  {% endfor %}
-  {% if view.other_wikis %}<div class="help"><p>Weitere Wikis (etwa eine Team-Wiki) richtet man in der spine.toml von Hand ein; die Seite zeigt sie nur.</p></div>{% endif %}
 {% endcall %}
 
 {% macro bank_fields(given, bank, has_wiki, names, author) -%}
@@ -365,16 +381,18 @@ baking: bread, sourdough, cakes, recipes</pre>
   {% set has_wiki = view.wiki is not none %}
   {% for bank in view.hindsight %}
   {% set mine = given if given and given.original_name == bank.name else none %}
-  <div class="row">
+  <div class="row sink">
     <div class="grow">
       <div class="t">{{ bank.name }}{{ sink_chips(bank, "hindsight") }}</div>
       <div class="d">{{ bank.base_url or "–" }} · {{ bank.bank or "–" }}</div>
     </div>
-    <span class="chip">Schlüssel {{ secret_state(bank) }}</span>
-    {{ check_button("sink-" ~ bank.name, checks_locked) }}
-    <form method="post" action="{{ url_for('settings.remove_hindsight', name=bank.name) }}"><fieldset{{ off }}>
-      <button class="btn plain" type="submit" title="Entfernt den Eintrag aus der spine.toml; die Schlüsseldatei bleibt">Entfernen</button>
-    </fieldset></form>
+    <div class="acts">
+      <span class="chip">Schlüssel {{ secret_state(bank) }}</span>
+      {{ check_button("sink-" ~ bank.name, checks_locked) }}
+      <form method="post" action="{{ url_for('settings.remove_hindsight', name=bank.name) }}"><fieldset{{ off }}>
+        <button class="btn plain" type="submit" title="Entfernt den Eintrag aus der spine.toml; die Schlüsseldatei bleibt">Entfernen</button>
+      </fieldset></form>
+    </div>
   </div>
   {% call form_fold("Ändern", mine or (done.get("hindsight") and item == bank.name)) %}
   <form class="row form" method="post" action="{{ url_for('settings.save_hindsight') }}"><fieldset{{ off }}>

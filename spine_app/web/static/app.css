@@ -96,6 +96,11 @@ code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgr
 .stack>*{min-width:0}
 .card-h form,.row form{margin:0}
 .row.top-aligned{align-items:flex-start}
+/* A wiki's or bank's row: its controls (acts) wrap below its facts, as one group, rather than
+   squeeze them. */
+.row.sink{flex-wrap:wrap}
+.row.sink .grow{flex-basis:300px}
+.row.sink .acts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:flex-end;margin-left:auto}
 .row.form>fieldset{flex:1}
 fieldset{border:0;margin:0;padding:0;min-width:0;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 form.inline fieldset{align-items:center;margin-top:8px}

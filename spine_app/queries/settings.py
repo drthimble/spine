@@ -89,6 +89,8 @@ class WikiForm:
     tags: tuple[str, ...] = ()       # the areas it takes; () takes every chat
     include_untagged: bool = False
     with_author: bool = False
+    forge: bool = False              # it has a forge (the app's forms edit only such wikis)
+    maintain_pages: bool = True      # false only as written (`maintain_pages = false`)
 
 
 @dataclass(frozen=True)
@@ -120,7 +122,8 @@ class SettingsView:
                                         # area_count: the sinks' area filter is locked then
     areas_elsewhere: str | None   # [enrich] areas as written, when it names another file (by hand)
     wiki: WikiForm | None         # the home wiki
-    other_wikis: tuple[WikiForm, ...]   # the other wiki sinks (by hand; the page only shows them)
+    other_wikis: tuple[WikiForm, ...]   # the other wiki sinks, in the order of spine.toml (all
+                                        # of them while the core finds no home wiki)
     hindsight: tuple[HindsightForm, ...]
     author: str                   # the top-level author, "" without one
     batch: int
@@ -327,7 +330,8 @@ def _wiki(table: dict, instance: Instance, enrich_language: str) -> WikiForm:
     language = _str(table, "language")
     branch = _str(table, "branch")
     mode = publish_branch = None
-    if isinstance(table.get("forge"), str):         # the Publisher's defaults
+    forge = isinstance(table.get("forge"), str)
+    if forge:                                       # the Publisher's defaults
         mode = table.get("mode", "direct_write")
         mode = mode if mode in MODES else None
         publish_branch = (branch or DEFAULT_BRANCH) if mode else None
@@ -339,7 +343,8 @@ def _wiki(table: dict, instance: Instance, enrich_language: str) -> WikiForm:
                     language_hint=((language or enrich_language).casefold() not in _GERMAN_NAMES
                                    and "page_template" not in table),
                     mode=mode, publish_branch=publish_branch,
-                    approval=_str(table, "approval", "auto"), **_routing(table))
+                    approval=_str(table, "approval", "auto"), forge=forge,
+                    maintain_pages=table.get("maintain_pages") is not False, **_routing(table))
 
 
 def _hindsight(table: dict, instance: Instance) -> HindsightForm:

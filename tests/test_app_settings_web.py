@@ -751,12 +751,16 @@ HKEY = "hs-test-key-321"             # made up
 WEB = "https://forgejo.example/me/wiki"
 NEXT_INIT = ("Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt "
              "„Jetzt aktualisieren“ in diese Wiki.")
+NEXT_LOCAL = ("Als Nächstes: Ohne Forge legt man die Arbeitskopie von Hand an "
+              "(<code>git init</code>); erst dann schreibt „Jetzt aktualisieren“ in diese Wiki.")
 
 
 def _wiki(client, **fields):
+    """Post the wiki form; a field given as None is not sent (an unticked box)."""
     data = {"name": "", "original_name": "", "web_url": WEB, "branch": "", "language": "",
-            "token": ""}
-    return client.post(f"{BASE}/settings/wiki", data=data | fields, headers=OWN)
+            "token": "", "maintain_pages": "on"}
+    data = {key: value for key, value in (data | fields).items() if value is not None}
+    return client.post(f"{BASE}/settings/wiki", data=data, headers=OWN)
 
 
 def _bank(client, **fields):
@@ -814,19 +818,19 @@ def test_wiki_saved_with_forge_and_token_file(client, inst):
 def test_wiki_init_button_runs_wiki_init(client, inst, runner):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert NEXT_INIT not in _page(client)                           # no wiki yet
-    response = client.post(f"{BASE}/settings/wiki/init", headers=OWN)
+    response = client.post(f"{BASE}/settings/wiki/team-wiki/init", headers=OWN)
     assert response.status_code == 422
-    assert "Zuerst die Wiki speichern" in response.get_data(as_text=True)
+    assert "inzwischen geändert" in response.get_data(as_text=True)
     assert runner.current() is None
     assert _wiki(client, name="team-wiki").status_code == 303
     page = _page(client)
-    assert 'action="/settings/wiki/init"' in page and "ohne Arbeitskopie" in page
+    assert 'action="/settings/wiki/team-wiki/init"' in page and "ohne Arbeitskopie" in page
     # Without a working copy, cloning is the next step: the main button, and a line says so.
-    init = page[page.index('action="/settings/wiki/init"'):]
+    init = page[page.index('action="/settings/wiki/team-wiki/init"'):]
     assert 'class="btn primary"' in init[:init.index("</form>")]
     assert NEXT_INIT in _card(page, "wiki")
     assert 'action="/settings/check/sink-team-wiki"' in page          # "Prüfen" of the wiki
-    response = client.post(f"{BASE}/settings/wiki/init", headers=OWN)
+    response = client.post(f"{BASE}/settings/wiki/team-wiki/init", headers=OWN)
     assert response.status_code == 303 and response.headers["Location"] == "/settings"
     job = runner.current()
     assert job is not None and job.title == "Arbeitskopie anlegen"
@@ -835,7 +839,7 @@ def test_wiki_init_button_runs_wiki_init(client, inst, runner):
     assert "argv " + json.dumps(argv) in job.tail(100)
     (inst.home / "wikis" / "team-wiki").mkdir(parents=True)
     page = _page(client)
-    assert "Arbeitskopie vorhanden" in page and 'action="/settings/wiki/init"' not in page
+    assert "Arbeitskopie vorhanden" in page and '/init"' not in page
     assert NEXT_INIT not in page
     assert "<h3>Arbeitskopie anlegen</h3>" in page          # the job in the run panel
 
@@ -877,7 +881,7 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     wiki, banks = _card(page, "wiki"), _card(page, "hindsight")
     assert ('<p id="wiki-name-help"><b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa '
             'wiki), nicht der Name des Repositorys.</p>') in wiki
-    assert wiki.count('aria-describedby="wiki-name-help"') == 1
+    assert wiki.count('aria-describedby="wiki-name-help"') == 1       # "Wiki hinzufügen"
     assert ('<p id="bank-name-help"><b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa '
             'eigene), nicht der Name der Bank in Hindsight.</p>') in banks
     assert banks.count('aria-describedby="bank-name-help"') == 2      # "Ändern" and the new one
@@ -1239,7 +1243,7 @@ def test_the_state_lines(client, complete):
 def test_the_state_lines_never_show_an_address_or_a_secret(client, complete):
     page = _page(client)
     summaries = re.findall(r"<summary.*?</summary>", page, re.S)
-    assert len(summaries) == len(CARDS) + 3     # "Ändern" (wiki, bank) and "Bank hinzufügen"
+    assert len(summaries) == len(CARDS) + 4     # "Ändern" and "… hinzufügen" (wiki, bank)
     for summary in summaries:
         assert "http" not in summary and "made-up" not in summary and "secrets/" not in summary
 
@@ -1314,16 +1318,22 @@ def test_without_enrich_and_areas_nothing_misses(client, complete):
 
 
 def test_a_further_wiki_without_working_copy_opens_the_wiki_card(client, complete):
-    # A wiki without a forge takes no token (the core refuses one): it never misses it.
+    # A wiki without a forge takes no token (the core refuses one): it never misses it, and its
+    # row shows no token at all.
     _edit(complete, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
     with complete.config_path.open("a", encoding="utf-8") as fh:
         fh.write('[[sink]]\nname = "teamwiki"\nprovider = "wiki"\nrepo = "wikis/teamwiki"\n')
     page = _page(client)
     assert read_settings(complete).config_error is None
-    assert _opened(page) == {"wiki"} and "Token nicht gesetzt" in _card(page, "wiki")
+    card = _card(page, "wiki")
+    assert _opened(page) == {"wiki"} and "Token" not in _row(card, "teamwiki")
+    assert "Token gesetzt" in _row(card, HOME)
+    # Without a forge there is nothing to clone: the line says what to do instead.
+    assert NEXT_INIT not in card and NEXT_LOCAL in card
     assert _states(page)["wiki"] == f"{HOME} (Arbeitskopie vorhanden) · direkt nach main · 1 weitere"
     (complete.home / "wikis" / "teamwiki").mkdir()
-    assert _opened(_page(client)) == set()
+    page = _page(client)
+    assert _opened(page) == set() and NEXT_LOCAL not in page
 
 
 @pytest.mark.parametrize("text", [COMPLETE + "[enrich]\nmodel = 1\n", COMPLETE + "bogus = 1\n",
@@ -1363,7 +1373,7 @@ def test_a_too_large_upload_opens_the_sources(client, complete, app):
     ("saved=sources", "sources"), ("uploaded=sources", "sources"), ("removed=sources", "sources"),
     ("saved=areas", "areas"), ("saved=enrich", "enrich"), ("removed=enrich", "enrich"),
     ("saved=app", "enrich"), ("saved=author", "author"), ("removed=author", "author"),
-    ("saved=wiki", "wiki"), ("saved=hindsight", "hindsight"),
+    ("saved=wiki", "wiki"), ("removed=wiki", "wiki"), ("saved=hindsight", "hindsight"),
     ("removed=hindsight", "hindsight")])
 def test_a_saved_form_opens_its_card(client, complete, query, card):
     page = client.get(f"{BASE}/settings?{query}").get_data(as_text=True)
@@ -1402,14 +1412,20 @@ def test_links_to_a_card_open_it(client, complete):
 
 def test_the_wiki_folds_its_form(client, complete):
     page = _page(client)
-    assert _forms(_card(page, "wiki")) == [("Ändern", False)]
+    closed = [("Ändern", False), ("Wiki hinzufügen", False)]
+    assert _forms(_card(page, "wiki")) == closed
     response = _wiki(client, original_name=HOME, name="Bad Name")
     assert response.status_code == 422
-    assert _forms(_card(response.get_data(as_text=True), "wiki")) == [("Ändern", True)]
+    assert _forms(_card(response.get_data(as_text=True), "wiki")) == [
+        ("Ändern", True), ("Wiki hinzufügen", False)]
+    response = _wiki(client, name="Bad Name")
+    assert response.status_code == 422
+    assert _forms(_card(response.get_data(as_text=True), "wiki")) == [
+        ("Ändern", False), ("Wiki hinzufügen", True)]
     response = _wiki(client, original_name=HOME, name=HOME)
     assert response.headers["Location"] == f"/settings?saved=wiki&item={HOME}#wiki"
     page = client.get(f"{BASE}{response.headers['Location']}").get_data(as_text=True)
-    assert _forms(_card(page, "wiki")) == [("Ändern", True)]                # just saved
+    assert _forms(_card(page, "wiki")) == [("Ändern", True), ("Wiki hinzufügen", False)]
     # Without a wiki its form adds one, open: there is nothing else in the card.
     complete.config_path.write_text(SOURCE, encoding="utf-8")
     wiki = _card(_page(client), "wiki")
@@ -1455,6 +1471,13 @@ def _row_head(card: str, name: str) -> str:
     """The head of the row of the sink `name` in `card`: its name and chips."""
     start = card.index(f'<div class="t">{name}<')
     return card[start:card.index("</div>", start)]
+
+
+def _row(card: str, name: str) -> str:
+    """The row of the sink `name` in `card`: its facts, chips and buttons (not its form)."""
+    head = card.index(f'<div class="t">{name}<')
+    start = card.rindex('<div class="row', 0, head)
+    return card[start:card.index("\n  </div>", head)]
 
 
 def _chip(text: str) -> str:
@@ -1507,9 +1530,10 @@ def test_the_settings_read_what_the_sinks_do_as_written(inst):
         SOURCE + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\nhome = true\n'
                  'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n'
                  'mode = "pr_only"\nbranch = "dev"\napproval = "manual"\ntags = ["ai"]\n'
-                 'include_untagged = true\nwith_author = true\n'
+                 'include_untagged = true\nwith_author = true\nmaintain_pages = false\n'
                  '[[sink]]\nname = "odd"\nprovider = "wiki"\nrepo = "odd"\nforge = "forgejo"\n'
                  'mode = "sometimes"\ntags = "ai"\ninclude_untagged = "yes"\nwith_author = 1\n'
+                 'maintain_pages = "no"\n'
                  '[[sink]]\nname = "local"\nprovider = "wiki"\nrepo = "local"\n'
                  '[[sink]]\nname = "own"\nprovider = "hindsight"\ntags = ["ai", 3]\n'
                  'include_untagged = true\n', encoding="utf-8")
@@ -1517,12 +1541,14 @@ def test_the_settings_read_what_the_sinks_do_as_written(inst):
     assert view.config_error is not None                   # the core rejects "odd"
     wiki = view.wiki
     assert (wiki.mode, wiki.publish_branch, wiki.branch, wiki.approval, wiki.tags,
-            wiki.include_untagged, wiki.with_author) == (
-        "pr_only", "dev", "dev", "manual", ("ai",), True, True)
+            wiki.include_untagged, wiki.with_author, wiki.forge, wiki.maintain_pages) == (
+        "pr_only", "dev", "dev", "manual", ("ai",), True, True, True, False)
     odd, local = view.other_wikis
     assert (odd.mode, odd.publish_branch, odd.branch, odd.approval, odd.tags,
-            odd.include_untagged, odd.with_author) == (None, None, "", "auto", (), False, False)
+            odd.include_untagged, odd.with_author, odd.forge, odd.maintain_pages) == (
+        None, None, "", "auto", (), False, False, True, True)
     assert (local.mode, local.publish_branch) == (None, None)      # no forge: publishes nowhere
+    assert (local.forge, local.maintain_pages) == (False, True)
     (own,) = view.hindsight
     assert (own.tags, own.include_untagged) == (("ai",), True)
     # A forge wiki without mode and branch: direct to the default branch.
@@ -1611,7 +1637,7 @@ def test_with_author_points_at_the_author_card(client, inst):
     assert _wiki(client).status_code == 303 and _bank(client).status_code == 303
     page = _page(client)
     hint = "braucht einen Autor"
-    assert _card(page, "wiki").count(hint) == 1               # the wiki's "Ändern"
+    assert _card(page, "wiki").count(hint) == 2               # "Ändern", "Wiki hinzufügen"
     assert _card(page, "hindsight").count(hint) == 2          # "Ändern", "Bank hinzufügen"
     before = inst.config_path.read_bytes()
     response = _wiki(client, original_name="wiki", with_author="on")
@@ -1766,3 +1792,210 @@ def test_the_fields_are_explained(client, inst):
         assert "was schon übertragen ist, bleibt" in card
         assert "von wem ein Chat stammt" in card
     assert "Wiki wie Bank" in author
+
+
+# --- several wikis (plan E6) ------------------------------------------------------------------
+
+TEAM_WEB = "https://forgejo.example/team/wiki"
+NO_HOME_REMOVAL = "Die eigene Wiki lässt sich nicht entfernen, solange es weitere Wikis gibt"
+FORGE_ONLY = "richtet Wikis nur mit Forgejo ein"
+
+
+def _remove_wiki(client, name):
+    return client.post(f"{BASE}/settings/wiki/{name}/remove", headers=OWN)
+
+
+def test_several_wikis_add_change_remove(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client).status_code == 303                       # the home wiki, "wiki"
+    assert _lines(inst, "home") == []                            # the only one is the home
+    response = _wiki(client, name="team", web_url=TEAM_WEB, token=TOKEN)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?saved=wiki&item=team#wiki"
+    # The second wiki: home = true on the one there, nothing on the new one.
+    sinks = load_config(inst.config_path).sinks
+    assert sinks["wiki"].home is True and sinks["team"].home is None
+    assert _lines(inst, "home") == ["home = true"]
+    team = sinks["team"]
+    assert (team.forge, team.web_url, team.branch, team.repo, team.token_file) == (
+        "forgejo", TEAM_WEB, "main", str(inst.home / "wikis" / "team"),
+        str(inst.secrets_dir / "wiki-team-token"))
+    assert (inst.secrets_dir / "wiki-team-token").read_text(encoding="utf-8") == TOKEN + "\n"
+    # Each wiki is a row with its buttons and its form "Ändern"; the home wiki says it is one.
+    page = client.get(f"{BASE}{response.headers['Location']}").get_data(as_text=True)
+    card = _card(page, "wiki")
+    assert _forms(card) == [("Ändern", False), ("Ändern", True), ("Wiki hinzufügen", False)]
+    for name in ("wiki", "team"):
+        row = _row(card, name)
+        for action in (f"/settings/check/sink-{name}", f"/settings/wiki/{name}/init",
+                       f"/settings/wiki/{name}/remove"):
+            assert f'action="{action}"' in row, (name, action)
+        assert "Token " in row and f'name="original_name" value="{name}"' in card
+    assert _chip("eigene Wiki") in _row(card, "wiki") and "eigene Wiki" not in _row(card, "team")
+    assert _states(page)["wiki"] == ("wiki (ohne Arbeitskopie) · direkt nach main · 1 weitere"
+                                     " · Token nicht gesetzt: wiki")
+    # A third: the home wiki keeps its home = true, the new one gets nothing.
+    assert _wiki(client, name="third", web_url=TEAM_WEB, branch="other").status_code == 303
+    assert _lines(inst, "home") == ["home = true"]
+    assert load_config(inst.config_path).sinks["third"].home is None
+    # A further wiki changes through its form; its home stays unset.
+    response = _wiki(client, original_name="team", name="team", web_url=TEAM_WEB, branch="dev")
+    assert response.status_code == 303
+    assert load_config(inst.config_path).sinks["team"].branch == "dev"
+    assert _lines(inst, "home") == ["home = true"]
+    # The home wiki goes only once no further wiki copies from it: the file unchanged.
+    before = inst.config_path.read_bytes()
+    response = _remove_wiki(client, "wiki")
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert NO_HOME_REMOVAL in _card(page, "wiki") and "wiki" in _opened(page)
+    assert inst.config_path.read_bytes() == before
+    # A further wiki goes; its token file and its working copy stay.
+    (inst.home / "wikis" / "team").mkdir(parents=True)
+    response = _remove_wiki(client, "team")
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?removed=wiki#wiki"
+    assert set(load_config(inst.config_path).sinks) == {"wiki", "third"}
+    assert (inst.secrets_dir / "wiki-team-token").read_text(encoding="utf-8") == TOKEN + "\n"
+    assert (inst.home / "wikis" / "team").is_dir()
+    page = client.get(f"{BASE}{response.headers['Location']}").get_data(as_text=True)
+    assert _note("Entfernt.") in _card(page, "wiki") and "wiki" in _opened(page)
+    assert _remove_wiki(client, "third").status_code == 303
+    # The only wiki goes as well; one gone in the meantime is refused.
+    assert _remove_wiki(client, "wiki").status_code == 303
+    assert load_config(inst.config_path).sinks == {}
+    assert "sink" not in inst.config_path.read_text(encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    response = _remove_wiki(client, "wiki")
+    assert response.status_code == 422
+    assert "inzwischen geändert" in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+
+
+def test_the_rules_of_several_wikis_show_at_the_form(client, inst):
+    # The core checks them on save (a branch of its own, the areas within the home wiki's): its
+    # message stands at the form that adds the wiki, the inputs kept, the file unchanged.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")         # homelab, ai
+    assert _wiki(client, tags=["ai"]).status_code == 303
+    before = inst.config_path.read_bytes()
+    for fields, message in (
+            ({"web_url": WEB, "tags": ["ai"]}, "same forge branch"),
+            ({"web_url": TEAM_WEB}, "give this wiki a tags filter within them"),
+            ({"web_url": TEAM_WEB, "tags": ["homelab"]}, "homelab not in the home wiki")):
+        response = _wiki(client, name="team", **fields)
+        assert response.status_code == 422, fields
+        card = _card(response.get_data(as_text=True), "wiki")
+        assert message in card, fields
+        assert _forms(card) == [("Ändern", False), ("Wiki hinzufügen", True)]
+        assert 'name="name" value="team"' in card
+        assert inst.config_path.read_bytes() == before
+    assert _wiki(client, name="team", web_url=TEAM_WEB, tags=["ai"]).status_code == 303
+    assert load_config(inst.config_path).sinks["team"].tags == ("ai",)
+
+
+def test_the_only_wiki_stays_while_a_summary_bank_needs_it(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client).status_code == 303
+    assert _bank(client, content="summary").status_code == 303
+    before = inst.config_path.read_bytes()
+    response = _remove_wiki(client, "wiki")
+    assert response.status_code == 422
+    assert "needs a wiki sink" in _card(response.get_data(as_text=True), "wiki")
+    assert inst.config_path.read_bytes() == before
+
+
+def test_each_wiki_clones_its_own_working_copy(client, inst, runner):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _bank(client).status_code == 303
+    assert _wiki(client).status_code == 303
+    assert _wiki(client, name="team", web_url=TEAM_WEB).status_code == 303
+    (inst.home / "wikis" / "wiki").mkdir(parents=True)
+    card = _card(_page(client), "wiki")
+    assert "/init" not in _row(card, "wiki") and NEXT_INIT in card     # team has none yet
+    # Only a wiki of spine.toml: a bank, or a name it does not have, starts nothing.
+    for name in ("own", "gone"):
+        response = client.post(f"{BASE}/settings/wiki/{name}/init", headers=OWN)
+        assert response.status_code == 422, name
+        assert "inzwischen geändert" in response.get_data(as_text=True)
+        assert runner.current() is None
+    response = client.post(f"{BASE}/settings/wiki/team/init", headers=OWN)
+    assert response.status_code == 303
+    job = runner.current()
+    assert job is not None and job.title == "Arbeitskopie anlegen"
+    assert job.wait(TIMEOUT)
+    argv = ["wiki", "init", "--sink", "team", "--config", str(inst.config_path.resolve())]
+    assert "argv " + json.dumps(argv) in job.tail(100)
+
+
+def test_a_local_wiki_written_by_hand_keeps_working(client, complete, runner):
+    # A wiki without a forge (local): the app sets up none, but shows one written by hand, with
+    # "Prüfen" and "Entfernen"; it has no form, and nothing to clone.
+    inst = complete
+    _edit(inst, 'provider = "wiki"\n', 'provider = "wiki"\nhome = true\n')
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write('[[sink]]\nname = "local"\nprovider = "wiki"\nrepo = "wikis/local"\n')
+    (inst.home / "wikis" / "local").mkdir()
+    assert read_settings(inst).config_error is None
+    card = _card(_page(client), "wiki")
+    row = _row(card, "local")
+    assert _chip("lokal") in row and "Token" not in row
+    assert 'action="/settings/check/sink-local"' in row
+    assert 'action="/settings/wiki/local/remove"' in row and "/init" not in row
+    assert 'name="original_name" value="local"' not in card
+    assert _forms(card) == [("Ändern", False), ("Wiki hinzufügen", False)]
+    assert FORGE_ONLY in card                                       # the help says why
+    # Forced past the page: refused at the card, the file unchanged, no job.
+    refused = '<div class="note warn inset"><p>Diese Wiki hat keine Forge'
+    before = inst.config_path.read_bytes()
+    response = _wiki(client, original_name="local", name="local", web_url=TEAM_WEB)
+    assert response.status_code == 422
+    card = _card(response.get_data(as_text=True), "wiki")
+    assert refused in card and FORGE_ONLY in card[card.index(refused):card.index("</p>")]
+    response = client.post(f"{BASE}/settings/wiki/local/init", headers=OWN)
+    assert response.status_code == 422 and runner.current() is None
+    assert refused in _card(response.get_data(as_text=True), "wiki")
+    assert inst.config_path.read_bytes() == before
+    assert _remove_wiki(client, "local").status_code == 303
+    assert set(load_config(inst.config_path).sinks) == {HOME, "own"}
+
+
+def test_seitenpflege_of_a_wiki(client, inst):
+    # Ticked (the default) removes maintain_pages, unticked writes maintain_pages = false.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    card = _card(_page(client), "wiki")
+    assert '<input type="checkbox" name="maintain_pages" checked> Seitenpflege' in card
+    assert _wiki(client, maintain_pages=None).status_code == 303
+    assert load_config(inst.config_path).sinks["wiki"].maintain_pages is False
+    assert _lines(inst, "maintain_pages") == ["maintain_pages = false"]
+    edit, add = _card(_page(client), "wiki").split("<summary>Wiki hinzufügen</summary>")
+    assert '<input type="checkbox" name="maintain_pages"> Seitenpflege' in edit
+    assert '<input type="checkbox" name="maintain_pages" checked> Seitenpflege' in add
+    # A refused form keeps the box as it was sent.
+    response = _wiki(client, original_name="wiki", name="Bad Name")
+    assert response.status_code == 422
+    edit = _card(response.get_data(as_text=True), "wiki").split("Wiki hinzufügen")[0]
+    assert '<input type="checkbox" name="maintain_pages" checked> Seitenpflege' in edit
+    assert _wiki(client, original_name="wiki").status_code == 303
+    assert _lines(inst, "maintain_pages") == []
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write("maintain_pages = true\n")
+    assert _wiki(client, original_name="wiki").status_code == 303
+    assert _lines(inst, "maintain_pages") == []
+    assert load_config(inst.config_path).sinks["wiki"].maintain_pages is None
+
+
+def test_the_ids_of_the_settings_page_are_unique(client, inst):
+    # Several wikis and banks render a form each: an id stays unique on the page, and every
+    # aria-describedby points at one element that is there.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _wiki(client).status_code == 303
+    assert _wiki(client, name="team", web_url=TEAM_WEB).status_code == 303
+    assert _bank(client).status_code == 303
+    page = _page(client)
+    ids = re.findall(r'\sid="([^"]*)"', page)
+    assert ids and len(ids) == len(set(ids))
+    targets = re.findall(r'aria-describedby="([^"]*)"', page)
+    assert len(targets) == 5                    # 3 wiki forms, 2 bank forms
+    for target in targets:
+        assert all(part in ids for part in target.split()), target

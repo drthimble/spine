@@ -256,7 +256,8 @@ working copy is there, how it publishes (`direkt nach <branch>` or `Pull-Request
 further wikis, the number of Hindsight banks. A key or token that is "nicht gesetzt" is added to
 that line (`· Schlüssel nicht gesetzt`, for a wiki with a forge `· Token nicht gesetzt`, with the
 names when the card has several). Click the head (or focus it and press Enter or Space) to open or
-close a card. **Prüfen** of a card shows in its head while it is open. A card is open when:
+close a card. **Prüfen** of **Quellen** and **Sprachmodell** shows in the card's head while it is
+open; each wiki and bank has its own in its row. A card is open when:
 
 - the setup still needs something there: **Quellen** without a source, or with one whose path is
   missing or holds no file of its format; **Bereiche** without a valid `areas.txt` while
@@ -277,10 +278,11 @@ In **Wiki** and **Hindsight**, each wiki and bank is a row with its facts and th
 overview's **Ziele** (how a wiki publishes, what a bank gets, only approved chats with the number
 open, the areas, all chats when neither applies, the author), read from the file as written, so
 they show what a key set by hand does (while the core rejects `spine.toml` nothing is counted:
-"nur freigegebene" then has no number and no link); its form folds under **Ändern**, and the form
-that adds one under **Wiki hinzufügen** or **Bank hinzufügen**. Such a form is open once it was
-refused, and after a save of its sink (the address names it, `?saved=hindsight&item=<name>`); the
-form that adds one is open while there is none yet.
+"nur freigegebene" then has no number and no link), and its buttons; on a narrow window the
+buttons wrap below the facts. Its form folds under **Ändern**, and the form that adds one under
+**Wiki hinzufügen** or **Bank hinzufügen**. Such a form is open once it was refused, and after a
+save of its sink (the address names it, `?saved=hindsight&item=<name>`); the form that adds one is
+open while there is none yet.
 
 **Quellen** are the `[[knowledge]]` entries: format and path, whether the path is there and
 how many files its format finds there. The page counts them on every load, so it stops at
@@ -361,34 +363,60 @@ The core refuses that while a sink has `with_author = true`, and its message, na
 stands at the card: take **mit Autor** off that sink first. The card is open only after its form
 was refused or saved, or when the address names it (`?open=author`).
 
-**Wiki** writes your own wiki, the home wiki, as a `[[sink]]` with `provider = "wiki"`. The app
-sets up wikis with a forge only, Forgejo for now: first create an empty repository in Forgejo (no
-README), then enter its address `https://host/owner/repo` (no `.git`, no user or password) with a
-name (default `wiki`: the sink's name in Spine, free to choose, not the repository's name; the help
-says so), the branch (default `main`), the language of its pages and the token (a Forgejo access
-token that may write to the repository), how it publishes, the approval, the areas and **mit
-Autor** (below, for both sink forms), and save. The form writes `forge = "forgejo"`, `web_url`,
-`branch`, `repo = "wikis/<name>"` (the working copy in the instance's folder) and `token_file =
-"secrets/wiki-<name>-token"`. **Veröffentlichen**: **direkt in den Zweig** removes `mode` (the
-default, `direct_write`: changes are pushed to the branch, as a pull request when it is
-protected; a `mode = "direct_write"` written by hand goes as well), **als Pull-Request** writes
-`mode = "pr_only"` (every change is proposed as a pull request from `spine/<name>`, which you or
-your team merge in Forgejo; the core refuses it without a token). **Arbeitskopie anlegen** runs
-`spine wiki init --sink <name>` as a job (its output in the page, like **Prüfen**), which clones
-the repository into `repo`; the card says whether the working copy is there yet, and offers the
-button only while it is not: then as the main button, with a line that it is the next step, as
-only then does **Jetzt aktualisieren** write into that wiki. **Prüfen** asks the forge before that
-already: whether it shows the repository to the token, whether the token may push to it, and
-whether the repository is empty or has the branch.
+**Wiki** lists the wiki sinks (`[[sink]]` with `provider = "wiki"`), your own wiki, the home
+wiki, first, each with **Prüfen**, **Arbeitskopie anlegen** (while its working copy is missing),
+**Entfernen** and **Ändern**, and a form to add one, **Wiki hinzufügen**. The app sets up wikis
+with a forge only, Forgejo for now: first create an empty repository in Forgejo (no README), then
+enter its address `https://host/owner/repo` (no `.git`, no user or password) with a name (for the
+first wiki `wiki` by default: the sink's name in Spine, free to choose, not the repository's name;
+the help says so), the branch (default `main`), the language of its pages and the token (a Forgejo
+access token that may write to the repository), how it publishes, **Seitenpflege**, the approval,
+the areas and **mit Autor** (below, for both sink forms), and save. The form writes `forge =
+"forgejo"`, `web_url`, `branch`, `repo = "wikis/<name>"` (the working copy in the instance's
+folder) and `token_file = "secrets/wiki-<name>-token"`. **Veröffentlichen**: **direkt in den
+Zweig** removes `mode` (the default, `direct_write`: changes are pushed to the branch, as a pull
+request when it is protected; a `mode = "direct_write"` written by hand goes as well), **als
+Pull-Request** writes `mode = "pr_only"` (every change is proposed as a pull request from
+`spine/<name>`, which you or your team merge in Forgejo; the core refuses it without a token).
+**Seitenpflege** ticked (the default) removes `maintain_pages` (a `maintain_pages = true` written
+by hand goes as well); unticked it writes `maintain_pages = false`: the wiki writes and publishes
+its chat files only, no topic pages and no LLM call, as when another instance maintains the pages
+of a team wiki (see [Approval and `maintain_pages`](wiki.md#approval-and-maintain_pages)).
+**Arbeitskopie anlegen** runs `spine wiki init --sink <name>` as a job (its output in the page,
+like **Prüfen**), which clones the repository into `repo`; each row says whether its working copy
+is there yet, and offers the button only while it is not: then as the main button, with a line
+that it is the next step, as only then does **Jetzt aktualisieren** write into that wiki.
+**Prüfen** asks the forge before that already: whether it shows the repository to the token,
+whether the token may push to it, and whether the repository is empty or has the branch.
 It still fails until the working copy is there; its line says `(run spine wiki init)` only while
 cloning is the next step, else it names the problem to fix first (`spine check`, see
 [sinks.md](sinks.md#checking-the-setup-spine-check)). An empty language means `[enrich] language`.
 The shipped page template has German headings, so a wiki whose pages are in another language needs
-a `page_template` of its own: the card says so until its `[[sink]]` names one (by hand); the
+a `page_template` of its own: the row says so until its `[[sink]]` names one (by hand); the
 language `German` or `Deutsch`, in any case, needs none. Other keys of that `[[sink]]` written by
-hand (`push_attempts`, `maintain_pages`, …) stay, and so does a `repo` it has already. Further wikis
-(a team wiki, say) are set up in `spine.toml` by hand; the card shows them, with **Prüfen**, but
-has no form for them.
+hand (`push_attempts`, `page_template`, …) stay, and so does a `repo` it has already.
+
+Several wikis (see [Several wikis](wiki.md#several-wikis)): every further wiki, a team wiki say,
+copies its chat files from the home wiki. **Wiki hinzufügen** adds one; with the second wiki the
+form writes `home = true` on the wiki that is there and nothing on the new one, and the home never
+moves through the app (change `home` in `spine.toml` by hand). With several wikis the row of the
+home wiki says **eigene Wiki**. The core checks the rules of several wikis on every save, and its
+message stands at the form, the file unchanged: each wiki needs a repo of its own and a forge
+branch of its own (the same `web_url` on another branch is fine); when the home wiki takes only
+some areas (`tags`), a further wiki needs a `tags` filter within them, and `include_untagged` only
+if the home wiki has it; `chat_template` belongs to the home wiki.
+
+**Entfernen** takes the wiki's `[[sink]]` out of `spine.toml`; its token file and its working copy
+stay (a wiki added again under the same name finds that working copy). The home wiki can be
+removed only as the last wiki: while further wikis copy from it, the form refuses (remove them
+first; which wiki is the home changes only by hand). The only wiki goes, unless a Hindsight bank
+with `content = "summary"` still needs it (the core says so at the form).
+
+A wiki without a forge (a local wiki, written by hand) is shown with **lokal**, **Prüfen** and
+**Entfernen**, without a token state (the core takes no token there) and without **Ändern**: the
+app sets up wikis with a forge only, so such a wiki is changed in `spine.toml` by hand (a form sent
+for it anyway is refused). It has nothing to clone either: its row says to create the working copy
+by hand (`git init`).
 
 **Hindsight** lists the Hindsight sinks, each with **Prüfen**, **Entfernen** (the `[[sink]]`
 goes, its key file stays) and **Ändern**, and a form to add one: name, `base_url`, `bank`, what
