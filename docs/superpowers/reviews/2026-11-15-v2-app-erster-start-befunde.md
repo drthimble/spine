@@ -169,7 +169,8 @@ Neue Befunde dabei:
     `settings.html:116` setzt für die Zeile Stand der Karte die Template-Variable `formats` neu
     (die Formate der vorhandenen Quellen) und verdeckt damit `formats=sorted(NORMALIZERS)` der
     Route. Ohne Quelle bleibt nur die Ersatz-Option „claude-chat“, mit Quellen nur deren Formate.
-    **[offen]**, klein (Variable umbenennen, Test: das Formular bietet alle Formate an).
+    **[behoben]**: Variable in `source_formats` umbenannt; ein Test prüft, dass das Formular
+    ohne Quelle und mit einer claude-chat-Quelle alle Formate des Kerns anbietet.
 
 ## Noch nicht ausprobiert
 
