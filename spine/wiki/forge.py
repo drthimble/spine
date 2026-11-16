@@ -139,14 +139,18 @@ class _RestForge:
     """What the forge classes share: the address check of the class at construction, the token,
     and the HTTP below the API calls. A subclass sets NAME (the forge's name in a message, as in
     "Forgejo API GET /api/v1/repos/o/r: HTTP 500"), parse_web_url (its addresses: the API base
-    and `full_name` of a web_url, a ValueError for any other) and _auth_header (the header that
-    carries the token). `transport(method, url, body)` returns (status, parsed JSON) for every
-    HTTP status and is injectable for tests; the default goes over urllib with a 15 s timeout,
-    without following redirects, and sends the token in _auth_header when there is one. Every
-    failure is a ForgeError that names the method, the path (no host) and the HTTP status (or
-    the network failure), plus the start of the answer with the token blanked out."""
+    and `full_name` of a web_url, a ValueError for any other), _auth_header (the header that
+    carries the token), _PUSH_FIELD (the boolean of a branch's answer that says whether the user
+    may push to it), _branch_url, _branches_url and repository; has_branch, branches and
+    branch_rights are the same on both forges. `transport(method, url, body)` returns (status,
+    parsed JSON) for every HTTP status and is injectable for tests; the default goes over urllib
+    with a 15 s timeout, without following redirects, and sends the token in _auth_header when
+    there is one. Every failure is a ForgeError that names the method, the path (no host) and
+    the HTTP status (or the network failure), plus the start of the answer with the token blanked
+    out."""
 
     NAME: str
+    _PUSH_FIELD: str
 
     @staticmethod
     def parse_web_url(web_url: str) -> tuple[str, str]:
@@ -159,6 +163,18 @@ class _RestForge:
         """(name, value) of the request header that carries `token`."""
         raise NotImplementedError
 
+    def _branch_url(self, branch: str) -> str:
+        """The API URL of `branch`."""
+        raise NotImplementedError
+
+    def _branches_url(self) -> str:
+        """The API URL of one page of the repository's branches, as large as the forge allows."""
+        raise NotImplementedError
+
+    def repository(self) -> tuple[bool, bool]:
+        """See Forge.repository."""
+        raise NotImplementedError
+
     def __init__(self, web_url: str, token: str | None, *,
                  transport: Transport | None = None):
         self._api, self.full_name = self.parse_web_url(web_url)
@@ -167,6 +183,55 @@ class _RestForge:
             raise ValueError("the forge token is not one word of printable ASCII")
         self._token = token
         self._transport = transport or self._http
+
+    # -- API shared by the forges --------------------------------------------------------------
+
+    def has_branch(self, branch: str) -> bool:
+        """GET the branch by name: True for 2xx, False for 404 (which the forge answers for any
+        branch of a repository the token cannot see, too); any other status is a ForgeError."""
+        url = self._branch_url(branch)
+        status, data = self._transport("GET", url, None)
+        if status == 404:
+            return False
+        self._check("GET", url, status, data)
+        return True
+
+    def branches(self) -> list[str]:
+        """Reads one page (_branches_url: at most 50 branches on Forgejo, its default maximum per
+        page; 100 on GitLab, its maximum), in the forge's order. With more, the others go unseen:
+        has_branch asks for one by name."""
+        url = self._branches_url()
+        status, data = self._transport("GET", url, None)
+        self._check("GET", url, status, data)
+        names = ([branch.get("name") if isinstance(branch, dict) else None for branch in data]
+                 if isinstance(data, list) else None)
+        if names is None or not all(isinstance(name, str) for name in names):
+            raise ForgeError(f"{self._where('GET', url)}: the answer is not a list of branches")
+        return names
+
+    def branch_rights(self, branch: str) -> tuple[bool, bool]:
+        """`protected` and _PUSH_FIELD of the branch's answer; an answer without these booleans
+        is a ForgeError."""
+        url = self._branch_url(branch)
+        status, data = self._transport("GET", url, None)
+        if status == 404:
+            # No such branch (yet): nothing protects it. The forge answers 404 as well when the
+            # token may not see the repository: with a token the branch is missing only in a
+            # repository the forge shows (else RepositoryNotFound), and the user may push to it
+            # as far as to the repository (an empty one stays so until the first push).
+            # Anonymous, a 404 cannot tell, and git pushes with the user's own credentials.
+            if self._token:
+                return False, self.repository()[1]
+            return False, True
+        self._check("GET", url, status, data)
+        fields = data if isinstance(data, dict) else {}
+        rights = (fields.get("protected"), fields.get(self._PUSH_FIELD))
+        if not all(isinstance(value, bool) for value in rights):
+            raise ForgeError(f"{self._where('GET', url)}: the answer has no booleans 'protected' "
+                             f"and '{self._PUSH_FIELD}'")
+        return rights
+
+    # -- HTTP ----------------------------------------------------------------------------------
 
     def _where(self, method: str, url: str) -> str:
         """'Forgejo API GET /api/v1/repos/o/r/...' (the forge's NAME) for messages."""
@@ -241,6 +306,7 @@ class ForgejoForge(_RestForge):
     redirects, and sends `Authorization: token …` when there is a token."""
 
     NAME = "Forgejo"
+    _PUSH_FIELD = "user_can_push"
 
     @staticmethod
     def parse_web_url(web_url: str) -> tuple[str, str]:
@@ -291,48 +357,6 @@ class ForgejoForge(_RestForge):
                              f"'permissions.push'")
         return found
 
-    def has_branch(self, branch: str) -> bool:
-        """GET /branches/<branch>: True for 2xx, False for 404 (which Forgejo answers for any
-        branch of a repository the token cannot see, too); any other status is a ForgeError."""
-        url = self._branch_url(branch)
-        status, data = self._transport("GET", url, None)
-        if status == 404:
-            return False
-        self._check("GET", url, status, data)
-        return True
-
-    def branches(self) -> list[str]:
-        """Reads one page: at most 50 branches (Forgejo's default maximum per page), in the
-        forge's order. With more, the others go unseen: has_branch asks for one by name."""
-        url = f"{self._api}/branches?limit=50"
-        status, data = self._transport("GET", url, None)
-        self._check("GET", url, status, data)
-        names = ([branch.get("name") if isinstance(branch, dict) else None for branch in data]
-                 if isinstance(data, list) else None)
-        if names is None or not all(isinstance(name, str) for name in names):
-            raise ForgeError(f"{self._where('GET', url)}: the answer is not a list of branches")
-        return names
-
-    def branch_rights(self, branch: str) -> tuple[bool, bool]:
-        url = self._branch_url(branch)
-        status, data = self._transport("GET", url, None)
-        if status == 404:
-            # No such branch (yet): nothing protects it. Forgejo answers 404 as well when the
-            # token may not see the repository: with a token the branch is missing only in a
-            # repository the forge shows (else RepositoryNotFound), and the user may push to it
-            # as far as to the repository (an empty one stays so until the first push).
-            # Anonymous, a 404 cannot tell, and git pushes with the user's own credentials.
-            if self._token:
-                return False, self.repository()[1]
-            return False, True
-        self._check("GET", url, status, data)
-        fields = data if isinstance(data, dict) else {}
-        rights = (fields.get("protected"), fields.get("user_can_push"))
-        if not all(isinstance(value, bool) for value in rights):
-            raise ForgeError(f"{self._where('GET', url)}: the answer has no booleans 'protected' "
-                             f"and 'user_can_push'")
-        return rights
-
     def find_pull(self, head: str, base: str) -> str | None:
         """Only a pull request whose head lies in the base's repository: a fork's branch of the
         same name is not spine's. Reads one page: at most 50 open pull requests (Forgejo's
@@ -364,6 +388,9 @@ class ForgejoForge(_RestForge):
         this path."""
         return f"{self._api}/branches/{urllib.parse.quote(branch)}"
 
+    def _branches_url(self) -> str:
+        return f"{self._api}/branches?limit=50"
+
 
 class GitLabForge(_RestForge):
     """GitLab (gitlab.com and self-hosted). `web_url` is the project's address
@@ -372,6 +399,7 @@ class GitLabForge(_RestForge):
     default transport sends `PRIVATE-TOKEN: …` when there is a token."""
 
     NAME = "GitLab"
+    _PUSH_FIELD = "can_push"
 
     @staticmethod
     def parse_web_url(web_url: str) -> tuple[str, str]:
@@ -419,46 +447,6 @@ class GitLabForge(_RestForge):
             raise ForgeError(f"{self._where('GET', url)}: the answer has no boolean 'empty_repo'")
         return empty, bool(self._token) and self._member_can_push()
 
-    def has_branch(self, branch: str) -> bool:
-        """GET /repository/branches/<branch>: True for 2xx, False for 404; any other status is a
-        ForgeError."""
-        url = self._branch_url(branch)
-        status, data = self._transport("GET", url, None)
-        if status == 404:
-            return False
-        self._check("GET", url, status, data)
-        return True
-
-    def branches(self) -> list[str]:
-        """Reads one page: at most 100 branches (GitLab's maximum per page), in the forge's
-        order. With more, the others go unseen: has_branch asks for one by name."""
-        url = f"{self._api}/repository/branches?{urllib.parse.urlencode({'per_page': 100})}"
-        status, data = self._transport("GET", url, None)
-        self._check("GET", url, status, data)
-        names = ([branch.get("name") if isinstance(branch, dict) else None for branch in data]
-                 if isinstance(data, list) else None)
-        if names is None or not all(isinstance(name, str) for name in names):
-            raise ForgeError(f"{self._where('GET', url)}: the answer is not a list of branches")
-        return names
-
-    def branch_rights(self, branch: str) -> tuple[bool, bool]:
-        url = self._branch_url(branch)
-        status, data = self._transport("GET", url, None)
-        if status == 404:
-            # As with Forgejo: a missing branch is not protected, and with a token the user may
-            # push to it as far as to the project (repository: RepositoryNotFound for a project
-            # the forge does not show). Anonymous, a 404 cannot tell.
-            if self._token:
-                return False, self.repository()[1]
-            return False, True
-        self._check("GET", url, status, data)
-        fields = data if isinstance(data, dict) else {}
-        rights = (fields.get("protected"), fields.get("can_push"))
-        if not all(isinstance(value, bool) for value in rights):
-            raise ForgeError(f"{self._where('GET', url)}: the answer has no booleans 'protected' "
-                             f"and 'can_push'")
-        return rights
-
     def find_pull(self, head: str, base: str) -> str | None:
         """The open merge requests from `head` into `base`, filtered by the forge; only one from
         the project itself (source_project_id == target_project_id): a fork's branch of the same
@@ -490,6 +478,9 @@ class GitLabForge(_RestForge):
     def _branch_url(self, branch: str) -> str:
         """The API URL of `branch`, its name one path part ("/" as %2F)."""
         return f"{self._api}/repository/branches/{urllib.parse.quote(branch, safe='')}"
+
+    def _branches_url(self) -> str:
+        return f"{self._api}/repository/branches?{urllib.parse.urlencode({'per_page': 100})}"
 
     def _member_can_push(self) -> bool:
         """Whether the token's user (GET /user: its `id`) has the Developer role or higher in
