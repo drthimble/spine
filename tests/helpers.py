@@ -30,6 +30,11 @@ FOUR_EVENT_FILES = {
     "hermes": _FIXTURES / "hermes" / "session_export_multi.jsonl",
 }
 
+# What Claude Code puts in front of an operator's first message: injected notices (one with an
+# attribute) before the text the operator typed.
+REMINDERS = ("<system-reminder>\nYou are operating in a git worktree.\n</system-reminder>\n\n"
+             '<system-reminder origin="app">\nLinked sessions now: …\n</system-reminder>\n')
+
 # The rejection reason of `latin1.md` from dir_with_a_latin1_file.
 LATIN1_REASON = "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xc4 in position 2: invalid continuation byte"
 

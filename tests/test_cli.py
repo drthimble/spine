@@ -12,8 +12,9 @@ from spine.sink import hindsight
 from spine.sink.runner import SyncSummary
 from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, NoDeleteSink, delete_setup,
                                enrich_block, enrich_now, hindsight_posts, log_state, runs, toml)
-from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, capture_posts, dir_with_a_latin1_file,
-                           needs_an_unlistable_folder, unlistable_folder, unsearchable_folder)
+from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, REMINDERS, capture_posts,
+                           dir_with_a_latin1_file, needs_an_unlistable_folder, unlistable_folder,
+                           unsearchable_folder)
 
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
@@ -1486,6 +1487,33 @@ def test_cli_docs_lists_matching_chats(tmp_path, capsys):
 
     assert main(["docs", "--db", str(db), "--source", "chatgpt"]) == 0
     assert capsys.readouterr().out == ""
+
+
+def test_docs_titles_a_claude_code_chat_by_its_operator_text(tmp_path, capsys):
+    """Claude Code puts injected notices in front of the operator's first message; the title is
+    the text after them."""
+    import json
+
+    sid = "00000025-0000-0000-0000-000000000000"
+    records = [
+        {"type": "user", "sessionId": sid, "uuid": "u1", "parentUuid": None,
+         "timestamp": "2026-06-05T10:00:00.000Z",
+         "message": {"role": "user", "content": REMINDERS + "Mach einen Plan"}},
+        {"type": "assistant", "sessionId": sid, "uuid": "a1", "parentUuid": "u1",
+         "timestamp": "2026-06-05T10:00:01.000Z",
+         "message": {"role": "assistant", "content": "Gern."}},
+    ]
+    chat = tmp_path / f"{sid}.jsonl"
+    chat.write_text("\n".join(json.dumps(r) for r in records) + "\n", encoding="utf-8")
+    db = tmp_path / "db"
+    assert main(["ingest", str(chat), "--source", "claude-code", "--db", str(db)]) == 0
+    capsys.readouterr()
+
+    assert main(["docs", "--db", str(db)]) == 0
+    out = capsys.readouterr().out
+    (line,) = out.splitlines()
+    assert line.endswith("  Mach einen Plan")
+    assert "<system-reminder" not in out
 
 
 # --- run log ------------------------------------------------------------------------------------

@@ -574,16 +574,17 @@ sink that copies the home wiki's chat files, a further wiki or a summary bank).
 
 The page has a card per manual sink, in the order of `spine.toml`: its name, its kind (Wiki,
 Hindsight, Radar), "N offen" and a table of its open chats, newest activity first, as `spine
-approvals --sink <name>` lists them: a checkbox, the title, the source, the date of its newest
-turn, and "neu" (never decided) or "geändert" (decided on an older state of the chat). Only chats
-the sink would get once approved are listed: one that waits for its enrichment or for the home
-wiki, or that the sink's `tags` filter keeps away, is not (see
+approvals --sink <name>` lists them: a checkbox, the title (the one of the chat's enrichment when
+it has one, current or not, else the chat's own, as `spine docs` shows it), the source, the date
+of its newest turn, and "neu" (never decided) or "geändert" (decided on an older state of the
+chat). Only chats the sink would get once approved are listed: one that waits for its enrichment
+or for the home wiki, or that the sink's `tags` filter keeps away, is not (see
 [Sharing chats with a team bank](sinks.md#sharing-chats-with-a-team-bank) and
 [Approval and `maintain_pages`](wiki.md#approval-and-maintain_pages)). The filter above the
-cards keeps, in every card, the chats whose title or document id contains its text (`--match`);
-**auch entschiedene zeigen** adds the decided ones, "freigegeben" and "abgelehnt" (`--all`). "N
-offen" stays the count of all open chats. A card lists at most 200 chats, the newest; for more it
-says how many there are and points to the filter. A sink the core cannot build (a key file that
+cards keeps, in every card, the chats whose shown title or document id contains its text
+(`--match`); **auch entschiedene zeigen** adds the decided ones, "freigegeben" and "abgelehnt"
+(`--all`). "N offen" stays the count of all open chats. A card lists at most 200 chats, the
+newest; for more it says how many there are and points to the filter. A sink the core cannot build (a key file that
 cannot be read, a `tags` filter naming an unknown area, a wiki without its working copy, …)
 shows the core's message in red instead of its table, as `spine approvals` refuses it.
 

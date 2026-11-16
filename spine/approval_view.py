@@ -11,9 +11,9 @@ and `spine reject`."""
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, closing, contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from spine import wiring
@@ -44,7 +44,8 @@ class SinkError(ApprovalError):
 class ApprovalChat:
     """One chat of a manual sink's approvals, as `spine approvals` prints its line. `status` is
     "new" (never decided), "changed" (decided on an older state of the chat), "approved" or
-    "rejected"."""
+    "rejected". `title` is the title of the chat's stored enrichment (current or not), else the
+    chat's own (DocumentInfo.title)."""
     document_id: str
     source: str
     last_ts: str
@@ -85,18 +86,25 @@ def list_chats(cfg: Config, name: str, db: str | Path, *, match: str | None = No
                source: str | None = None, include_decided: bool = False,
                readonly: bool = False) -> list[ApprovalChat]:
     """The chats the manual sink `name` waits to have decided (status "new" or "changed"),
-    newest activity first (EventLog.document_overview, which also applies `match` and
-    `source`); `include_decided` adds the decided ones ("approved", "rejected"). Only a chat
-    sync would deliver once approved is listed: one deleted, waiting for a precondition or
-    routed elsewhere by the tags filter is not. The SSOT is the file `db`, opened read-only
-    with `readonly`; a file the stores cannot open is an sqlite3 error, as theirs. Raises
-    ApprovalError (manual_sink), SinkError (the sink cannot be built or gated)."""
+    newest activity first (EventLog.document_overview, which also applies `source`);
+    `include_decided` adds the decided ones ("approved", "rejected"). Each is titled by its
+    stored enrichment, current or not, else by its own title (_shown_title); `match` keeps the
+    chats whose shown title or document_id contains it, in any case (DocumentInfo.matches).
+    Only a chat sync would deliver once approved is listed: one deleted, waiting for a
+    precondition or routed elsewhere by the tags filter is not. The SSOT is the file `db`,
+    opened read-only with `readonly`; a file the stores cannot open is an sqlite3 error, as
+    theirs. Raises ApprovalError (manual_sink), SinkError (the sink cannot be built or
+    gated)."""
     sink = manual_sink(cfg, name)
     with _stores(db, readonly) as (log, enrich_store, approval_store):
         runner = _built_runner(cfg, sink, log, enrich_store, approval_store)
+        infos = [replace(info, title=_shown_title(info, enrich_store))
+                 for info in log.document_overview(source=source)]
+        if match is not None:
+            infos = [info for info in infos if info.matches(match)]
         return [ApprovalChat(info.document_id, info.source, info.last_ts, info.n_events, status,
                              info.title)
-                for info, status in _listed(runner, log, match, source)
+                for info, status in _listed(runner, infos)
                 if include_decided or status in OPEN_STATUSES]
 
 
@@ -117,7 +125,7 @@ def open_counts(cfg: Config, db: str | Path) -> dict[str, int | str]:
                 counts[sink.name] = str(exc)
                 continue
             counts[sink.name] = sum(status in OPEN_STATUSES
-                                    for _, status in _listed(runner, log, None, None))
+                                    for _, status in _listed(runner, log.document_overview()))
     return counts
 
 
@@ -174,13 +182,22 @@ def _built_runner(cfg: Config, sink: SinkConfig, log: EventLog, enrich_store: En
     return runner
 
 
-def _listed(runner: SinkRunner, log: EventLog, match: str | None,
-            source: str | None) -> Iterator[tuple[DocumentInfo, str]]:
-    """The chats of a manual sink's list with their status, newest activity first
-    (EventLog.document_overview with `match` and `source`): those whose gate is "unapproved" or
-    "deliver"; a chat to deliver is "approved", the approval is read only for one not
-    approved. list_chats and open_counts both count from here."""
-    for info in log.document_overview(match=match, source=source):
+def _shown_title(info: DocumentInfo, enrich_store: EnrichStore) -> str:
+    """The title a manual sink's list shows for the chat: its stored enrichment's, current or
+    not (a readable title even while a new one is due), on one line as DocumentInfo.title; else
+    the chat's own title (DocumentInfo.title)."""
+    enrichment = enrich_store.get(info.document_id)
+    return info.title if enrichment is None else " ".join(enrichment.title.split())
+
+
+def _listed(runner: SinkRunner,
+            infos: Iterable[DocumentInfo]) -> Iterator[tuple[DocumentInfo, str]]:
+    """The chats of `infos` a manual sink lists, with their status, in the order of `infos`
+    (the caller's EventLog.document_overview, titled and filtered by list_chats, as it is for
+    open_counts): those whose gate is "unapproved" or "deliver"; a chat to deliver is
+    "approved", the approval is read only for one not approved. list_chats and open_counts
+    both count from here."""
+    for info in infos:
         kind = runner.gate(info.document_id).kind
         if kind == "deliver":
             yield info, "approved"

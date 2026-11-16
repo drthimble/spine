@@ -16,6 +16,7 @@ from spine.log import EventLog, document_title
 from spine.sink.radar import RadarSink
 from spine.sink.render import render_branch
 from tests.cli_helpers import enrich_now
+from tests.enrich_helpers import put_enrichment
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -147,6 +148,48 @@ def test_list_chats_gives_the_open_chats_newest_first_and_the_decided_ones_on_re
     (changed,) = approval_view.list_chats(cfg, "team", db)
     assert (changed.document_id, changed.status, changed.n_events) == (base, "changed", 6)
     assert changed.is_open
+
+
+def _enriched_base(tmp_path, title="Perplexity-Export einrichten"):
+    """_ssot with an enrichment of base titled `title` (the sinks take no [enrich], so both
+    chats stay listed): (cfg, db, base, lora)."""
+    cfg, db, base, lora = _ssot(tmp_path)
+    log = EventLog(db)
+    try:
+        put_enrichment(db, log, base, title=title)
+    finally:
+        log.close()
+    return cfg, db, base, lora
+
+
+def test_list_chats_titles_a_chat_by_its_enrichment_when_it_has_one(tmp_path):
+    cfg, db, base, lora = _enriched_base(tmp_path)
+    chats = {c.document_id: c.title for c in approval_view.list_chats(cfg, "team", db)}
+    assert chats[base] == "Perplexity-Export einrichten"
+    assert chats[lora] == _title(db, lora)
+
+
+def test_list_chats_shows_an_enrichment_title_on_one_line(tmp_path):
+    """`spine approvals` prints one line per chat: an enrichment title's whitespace runs,
+    newlines included, become one space, as in a chat's own title."""
+    cfg, db, base, lora = _enriched_base(tmp_path, title="Perplexity-Export\n  einrichten ")
+    chats = {c.document_id: c.title for c in approval_view.list_chats(cfg, "team", db)}
+    assert chats[base] == "Perplexity-Export einrichten"
+
+
+def test_list_chats_matches_the_title_it_shows_and_the_document_id(tmp_path):
+    cfg, db, base, lora = _enriched_base(tmp_path)
+    old = _title(db, base)[:20]                       # only in the title the chat no longer shows
+    assert old.casefold() not in "Perplexity-Export einrichten".casefold()
+    assert _ids(approval_view.list_chats(cfg, "team", db, match="EXPORT EINRICHTEN")) == [base]
+    assert _ids(approval_view.list_chats(cfg, "team", db, match=base)) == [base]
+    assert _ids(approval_view.list_chats(cfg, "team", db, match=old)) == []
+
+
+def test_list_chats_titles_fall_back_without_an_enrichment_table(tmp_path):
+    cfg, db, base, lora = _ssot(tmp_path)             # events tables only
+    chats = approval_view.list_chats(cfg, "team", db, readonly=True)
+    assert {c.title for c in chats} == {_title(db, base), _title(db, lora)}
 
 
 def test_list_chats_leaves_out_deleted_deferred_and_excluded_chats(tmp_path):
