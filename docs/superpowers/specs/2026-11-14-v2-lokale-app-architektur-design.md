@@ -522,3 +522,140 @@ Stufe B. Jede Stufe bekommt einen eigenen Umsetzungsplan.
 - Der Installer installiert git nicht selbst, er bricht mit dem Einzeiler ab (§5.9).
 - Freigaben nie über MCP (§5.10).
 - Stufen A–E (§7).
+
+## 11. Nachtrag 2026-11-15/16: Erster Start und vorgezogene Teile von Stufe E
+
+**Status:** vom Nutzer zu bestätigen. Umgesetzt auf dem Zweig `claude/v2-app-erster-start-ce3cc8`
+(bis dba462b) nach den Plänen
+`docs/superpowers/plans/2026-11-15-v2-app-erster-start-nachbesserungen.md` und
+`docs/superpowers/plans/2026-11-15-v2-app-ziele-und-freigaben.md` (dieser ein Entwurf, vom Nutzer
+beauftragt, im Einzelnen nicht bestätigt). Das Verhalten beschreibt `docs/app.md`. Wo dieser
+Nachtrag von §5.7 oder §7 abweicht, gilt er, sobald der Nutzer ihn bestätigt.
+
+### 11.1 Was der erste Start als neuer Nutzer zeigte
+
+Am 2026-11-15 hat der Nutzer die App so installiert und eingerichtet, wie es ein neuer Nutzer täte: Zip
+aus `tools/build_app_zip.py`, `sh install.sh`, Einrichtung nur über die Oberfläche, die Instanz mit
+einer Kopie einer echten SSOT (734 Chats). Die Befunde stehen in
+`docs/superpowers/reviews/2026-11-15-v2-app-erster-start-befunde.md`; das Wichtigste:
+
+- Installation, Start, Doppelstart, `spine-app --quit`, „Beenden“, „Abbrechen“ und „Anhalten“
+  liefen wie dokumentiert. Geheimnisse landen als 0600-Dateien unter `secrets/`, die Seite zeigt
+  nur „gesetzt“.
+- Die Wiki einzurichten war der größte Stolperstein (Befunde 1–7): Meldungen ohne Ausweg (ein
+  neuer Zweig in einem Repo mit Inhalt, ein Token ohne Zugriff auf das Repo), „Prüfen“ fragte die
+  Forge erst mit Arbeitskopie, Forgejos 404 galt als „darf pushen“, das Feld „Name“ war
+  mehrdeutig. Der erste Plan hat das behoben: Die Meldungen nennen Zweige und Auswege, „Prüfen“
+  fragt die Forge schon vor dem Klonen, „Arbeitskopie anlegen“ ist ohne Arbeitskopie der
+  Hauptknopf.
+- Das Sprachmodell schnitt Antworten ab (Denkmodus, `max_output_tokens`; Befund 8): Die Meldung
+  nennt jetzt den Wert und den Denkmodus, die App sagt auf Deutsch, wo man beides von Hand setzt.
+- Laufausgabe und Formulare (Befunde 10–15): „Kopieren“, Markieren ohne Neuladen, Knöpfe an
+  fester Stelle, „läuft“ für den eigenen Lauf, „Gespeichert.“ am Abschnitt.
+- Befund 21: Chats freigeben ging nur im Terminal, und die Ziele zeigten nicht, was sie tun
+  (direkt in den Zweig oder als Pull-Request, alle Chats oder nur freigegebene, welche Bereiche).
+  Befund 22: Ein einziger gescheiterter Themenpfad machte den Lauf zu „mit Meldungen“, ohne zu
+  sagen, was. Daraus der zweite Plan; er zieht Teile von Stufe E vor.
+
+### 11.2 Aus Stufe E vorgezogen
+
+§7 sah für Stufe E „Freigaben, Team-Wikis“ vor, §5.7 nannte beides unter „Später“. Auf Wunsch des
+Nutzers (Aufträge vom 2026-11-15, im Plan zitiert) ist vorgezogen:
+
+- **Seite „Freigaben“:** je Sink mit `approval = "manual"` (Wiki, Hindsight, Radar von Hand) eine
+  Karte mit den offenen Chats, Filter und „auch entschiedene zeigen“; „Ansehen“ zeigt genau, was
+  das Ziel bekäme (§5.7, „Freigaben und Zusammenfassungen“); „Freigeben“ und „Ablehnen“ laufen als
+  Job über `spine approve|reject … --sink` (§4.2, §5.3), nie über MCP (§5.10). Die Navigation
+  zeigt die Zahl der offenen. Liste, Zählung und Vorschau liegen im Kern
+  (`spine/approval_view.py`, read-only); CLI und App nutzen dieselbe Funktion (§5.2, §6 Punkt 6).
+- **Ziele zeigen, was sie tun, und stellen es ein:** Chips in der Übersicht und an jeder Wiki und
+  Bank der Einstellungen (direkt nach `<Zweig>` oder Pull-Request, ganze Chats oder
+  Zusammenfassungen, nur freigegebene mit der Zahl der offenen, Bereiche, alle Chats, mit Autor).
+  Die Formulare setzen `mode`, `approval`, `tags` mit `include_untagged`, `with_author` und bei
+  der Wiki `maintain_pages` („Seitenpflege“). Der letzte Lauf zeigt je Wiki, wohin sie
+  veröffentlicht hat (gepusht, Pull-Request als Link, gescheiterte Seiten, Fehler beim
+  Veröffentlichen).
+- **Autor als eigene Karte** (R6): `author` gilt für jedes Ziel mit „mit Autor“, Wiki wie Bank.
+  Die Karte steht vor den Zielen; ihr „Entfernen“ lehnt der Kern ab, solange ein Ziel „mit Autor“
+  hat.
+- **Mehrere Wikis** (Team-Wikis als Formulare, R5): „Wiki hinzufügen“, je Wiki „Ändern“,
+  „Entfernen“, „Arbeitskopie anlegen“ und „Prüfen“. Mit der zweiten Wiki schreibt die App
+  `home = true` an die vorhandene; welche Wiki die eigene ist, ändert man nur von Hand, und die
+  eigene lässt sich erst als letzte entfernen. Die Regeln mehrerer Wikis prüft wie immer der Kern
+  (§5.4). Eine Wiki ohne Forge zeigt die App nur (mit „Prüfen“ und „Entfernen“); das Nicht-Ziel
+  aus §2 bleibt.
+- **Einklappbare Einstellungen** (R7): eine Seite, jede Karte ein `<details>` ohne JavaScript,
+  eingeklappt mit einer Zeile Stand; offen, wo die Einrichtung noch etwas braucht, wo ein Formular
+  abgelehnt oder gespeichert wurde oder wo die Adresse sie nennt (`?open=`).
+- **Entfernen je Einstellung:** Quellen, Sprachmodell, Autor, jede Wiki und jede Bank.
+  Geheimnis-Dateien, Arbeitskopien und `areas.txt` bleiben liegen; die Bereichsliste selbst hat
+  kein „Entfernen“ (ohne `[enrich]` ungenutzt, mit `[enrich]` Pflicht). Die Freigaben eines
+  entfernten Ziels bleiben in der SSOT unter seinem Namen: Ein Ziel, das unter demselben Namen mit
+  Freigabe durch dich wiederkommt, hat sie wieder, auch wenn es auf ein anderes Repo oder eine
+  andere Bank zeigt. Aus demselben Grund lässt sich ein solches Ziel im Formular nicht umbenennen.
+
+Radar bleibt aus den Einstellungen (von Hand in der `spine.toml`); seine Freigaben stehen trotzdem
+auf der Seite „Freigaben“. Damit fallen Freigaben und Team-Wikis aus der Liste „Später“ in §5.7;
+was von den Stufen D und E bleibt, steht in 11.4.
+
+### 11.3 Setzungen (Kosten, falls falsch)
+
+Aus dem Plan `2026-11-15-v2-app-ziele-und-freigaben.md`:
+
+- **R1:** Die Freigabe-Liste kommt aus einer Kernfunktion (read-only), nicht aus der geparsten
+  Ausgabe eines Jobs `spine approvals`, der „Jetzt aktualisieren“ sperren würde. Kosten: ein
+  Kernmodul mehr.
+- **R2:** Die Übersicht zeigt die echte Zahl offener Freigaben je Ziel, nicht das „ohne Freigabe“
+  des letzten Laufs (nach dem nächsten Lauf 0, obwohl die Chats offen sind). Kosten: eine Zählung
+  je Laden einer Seite; gemessen bei 835 Chats etwa 40–65 ms je Bank oder eigener Wiki, etwa
+  150 ms je Ziel, das aus der eigenen Wiki kopiert. Unter der Schwelle von 1 s, daher kein
+  Zwischenspeicher.
+- **R3:** „direkt in den Zweig“ entfernt `mode` (Vorgabe `direct_write`), „als Pull-Request“
+  schreibt `mode = "pr_only"`. Kosten: ein von Hand gesetztes `mode = "direct_write"` verschwindet
+  beim Speichern (gleiches Verhalten).
+- **R4:** Bereichsfilter als Häkchen aus `areas.txt`; keins heißt alle Bereiche (kein `tags`),
+  „auch Chats ohne Bereich“ (`include_untagged`) nur mit Filter. Kosten: ein von Hand gesetzter
+  Bereich, der nicht in der Liste steht, bleibt nur, solange er angehakt bleibt.
+- **R5** (nach Nutzerwunsch geändert): Weitere Wikis bekommen Formulare, nicht nur eine Anzeige;
+  Radar bleibt aus den Einstellungen. Kosten (hier ergänzt, der Plan nennt keine): die Formulare
+  weiterer Wikis wieder zurücknehmen (Anzeige und Freigaben blieben), oder später ein
+  Radar-Formular.
+- **R6** (Nutzerfrage 2026-11-15): `author` ist oberster Schlüssel und gilt für alle Ziele,
+  `with_author` ein Schalter je Ziel; die App setzt `author` in einer eigenen Karte, nicht im
+  Hindsight-Formular. Kosten (hier ergänzt): Ein Autor je Ziel bräuchte einen Schlüssel je
+  `[[sink]]` im Kern und ein Feld je Formular; die Karte fiele weg.
+- **R7:** eine Seite mit einklappbaren Karten statt Unterseiten (vom Nutzer bestätigt). Kosten:
+  Die Karten wandern auf eigene Routen, fast nur Vorlagen.
+
+Dazu Setzungen der Umsetzung, ebenfalls zu bestätigen:
+
+- „alle Chats“ nur an einem Ziel mit Freigabe automatisch und ohne Bereichsfilter; mit Filter sagt
+  der Chip „Bereiche: …“, was hineinkommt. Kosten: ein Chip mehr oder weniger.
+- Ein fehlender Schlüssel oder ein fehlendes Token allein öffnet keine Karte (der Kern nimmt beide
+  als optional); die Zeile Stand sagt „nicht gesetzt“. Kosten: Wer einen Schlüssel braucht, sieht
+  das Fehlen nur in der eingeklappten Zeile (und an der Meldung von „Prüfen“ oder des Laufs).
+- Die eigene Wiki lässt sich nicht entfernen, solange weitere Wikis aus ihr kopieren; die Heimat
+  wechselt nur von Hand. Kosten: eine Änderung von Hand an der `spine.toml`.
+
+### 11.4 Was für die Stufen D und E bleibt
+
+- **Stufe D (Inhalte):** Themen (Themenseite aus der Arbeitskopie, Entwurf Ansicht 2) und Chats
+  (Liste, Zusammenfassung, „Bearbeiten“ in der Forge, Löschen mit Vorschau). Dazu Bereiche und
+  Themen je Chat sichtbar machen, damit man sieht, warum ein Chat einem Ziel mit Bereichsfilter
+  fehlt (die ausgeschlossenen Chats, `n_excluded`, zeigt die Übersicht nicht).
+- **Stufe E (Teilen), der Rest:** Radar-Sinks in den Einstellungen; die Heimat mehrerer Wikis in
+  der App wechseln (heute nur `home` von Hand).
+- **Aus den Befunden offen:** das Export-Skript für claude.ai mit ausliefern (Befund 16: Die Hilfe
+  verweist auf `tools/claude_chat_export.js` und `docs/claude-chat-import.md`, das Zip enthält
+  beides nicht; etwa als Seite mit Kopier-Knopf und deutscher Anleitung); Reste beim Umbenennen
+  (Befund 5: alte Geheimnis-Dateien, `repo` behält den alten Namen); der Fortschritt `[1/835]`
+  der Anreicherung zählt auch aktuelle Chats (Befund 9); Leerzeilen zwischen `[[knowledge]]`
+  (Befund 18). Fragen an den Nutzer: eine Wiki auf einem neuen Zweig in einem Repo mit Inhalt
+  (Befund 1), `max_output_tokens` und „Denkmodus aus“ im Formular (Befund 8), der Name für
+  die Nutzer, „Knowledge“ oder „Spine“ (Befund 19), die Sprache von `README.txt` im Zip
+  (Befund 20).
+- **Noch nicht ausprobiert:** Upload über „Datei hinzufügen“, ein Hindsight-Ziel (nur gegen eine
+  Wegwerf-Bank), Update über `install.sh` bei laufender App; alles unter Windows (Stufe C).
+
+Die Reihenfolge von D und E und was davon vor der Ziellinie nötig ist, entscheidet weiter der
+Nutzer (§7).
