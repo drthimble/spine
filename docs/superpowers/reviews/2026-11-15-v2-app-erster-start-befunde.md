@@ -164,6 +164,13 @@ Neue Befunde dabei:
     **[offen]** (Kern, `spine/sink/render.py`.)
 27. Im Kopf der Chat-Seite der Freigaben überdeckt der Knopf „Freigeben“ das Merkmal „neu“
     (Layout). **[offen]**, klein.
+28. **Quellen: Das Auswahlfeld „Format“ bietet nur claude-chat an** (vom Nutzer gemeldet beim
+    neuen ersten Start, 2026-11-16). Ursache, Regression aus 1586fcf (einklappbare Karten):
+    `settings.html:116` setzt für die Zeile Stand der Karte die Template-Variable `formats` neu
+    (die Formate der vorhandenen Quellen) und verdeckt damit `formats=sorted(NORMALIZERS)` der
+    Route. Ohne Quelle bleibt nur die Ersatz-Option „claude-chat“, mit Quellen nur deren Formate.
+    **[behoben]**: Variable in `source_formats` umbenannt; ein Test prüft, dass das Formular
+    ohne Quelle und mit einer claude-chat-Quelle alle Formate des Kerns anbietet.
 
 ## Noch nicht ausprobiert
 

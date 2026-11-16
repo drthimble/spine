@@ -113,8 +113,9 @@
 {% set off = "" if view.editable else " disabled" %}
 <div class="stack">
 
-{% set formats = view.sources|map(attribute="format")|map("default", "?", true)|unique|list %}
-{% call card("sources", "Quellen", formats|join(", ") if formats else "keine") %}
+{# Not `formats`: that is every format the core reads, the options of the add-source form. #}
+{% set source_formats = view.sources|map(attribute="format")|map("default", "?", true)|unique|list %}
+{% call card("sources", "Quellen", source_formats|join(", ") if source_formats else "keine") %}
   <div class="card-tools">{{ check_button("sources", checks_locked or not view.sources) }}</div>
   {{ section_note("sources") }}
   {% for source in view.sources %}

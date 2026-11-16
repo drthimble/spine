@@ -17,6 +17,7 @@ flask = pytest.importorskip("flask")
 pytest.importorskip("tomlkit")
 
 from spine.config import load_config                            # noqa: E402
+from spine.normalizer import NORMALIZERS                        # noqa: E402
 from spine_app.actions import Runner                            # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
 from spine_app.queries.settings import read_settings            # noqa: E402
@@ -193,6 +194,21 @@ def test_a_refused_form_never_says_saved(client, inst):
 
 
 # --- sources ----------------------------------------------------------------------------------
+
+def _offered_formats(page: str) -> list[str]:
+    """The options of the add-source form's "Format" select."""
+    select = re.search(r'<select name="format">(.*?)</select>', page, re.S).group(1)
+    return re.findall(r'<option value="([^"]*)"', select)
+
+
+def test_the_add_source_form_offers_every_format(client, inst):
+    # Regression: the card's line of state once set the template's `formats` to the configured
+    # sources' formats, so a fresh instance offered only "claude-chat" and one with a claude-chat
+    # source nothing else either.
+    assert _offered_formats(_page(client)) == sorted(NORMALIZERS)
+    assert _add(client, "claude-chat").status_code == 303
+    assert _offered_formats(_page(client)) == sorted(NORMALIZERS)
+
 
 def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
