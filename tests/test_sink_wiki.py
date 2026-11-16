@@ -7,7 +7,7 @@ import pytest
 from spine.enrich.llm import Completion, FakeChatClient
 from spine.enrich.schema import ENRICH_VERSION
 from spine.sink.wiki import WikiSink
-from spine.wiki.chatfile import read_front_matter, rewrite_topics
+from spine.wiki.chatfile import body_fingerprint, read_front_matter, rewrite_topics
 from spine.wiki.pagefile import SCHEMA_MD, WIKI_SCHEMA, data_path, page_path, validate_page
 from spine.wiki.repo import WikiRepoError
 from spine.wiki.state import load_vocabulary
@@ -388,8 +388,7 @@ def test_sync_writes_pages_index_year_lists_schema_files_and_commits(wiki):
     text = wiki.text(page)
     assert validate_page(text, HEADINGS, lambda p: (wiki.repo / p).is_file(), page) == []
     assert f"Fact {ref}" in text
-    fingerprint = read_front_matter(wiki.text(path))["content_fingerprint"]
-    assert wiki.data(topic).sources == {ref: fingerprint}
+    assert wiki.data(topic).sources == {ref: body_fingerprint(wiki.text(path))}
     assert f"- [Page {topic}]({page}) — About {topic}. · 1 chats" in wiki.text("README.md")
     name = path.removeprefix("chats/2026/")
     assert wiki.text("chats/2026/README.md") == (
@@ -447,10 +446,11 @@ def test_second_sync_without_changes_calls_no_llm_and_commits_nothing(wiki):
     assert wiki.head() == head
 
 
-def test_edited_summary_flows_in_on_regenerate_and_survives_a_plain_sync(wiki):
+def test_edited_summary_flows_in_on_the_next_sync_and_stays(wiki):
     """Review Focus 1 (the gate of M3): the user edits the summary in a chat file (and commits
-    it). A sync without chat changes leaves chat file and page as they are: no LLM call, no
-    commit. `regenerate` brings the edit onto the page, and the next sync keeps it."""
+    it). The next sync, without chat changes, leaves the chat file as it is and rebuilds the
+    page from all its chats (its source's body changed): one LLM call, which sees the edit. The
+    sync and replay after need no call and change nothing; `regenerate` still rebuilds it."""
     base, lora = wiki.ingest(BASE), wiki.ingest(LORA)
     wiki.enrich(base, "ai/x")
     wiki.enrich(lora, "ai/x")
@@ -463,22 +463,16 @@ def test_edited_summary_flows_in_on_regenerate_and_survives_a_plain_sync(wiki):
     assert edited != wiki.text(path)
     (wiki.repo / path).write_text(edited, encoding="utf-8")
     git(wiki.repo, "commit", "-q", "-am", "my edit")
-    before, head = wiki.files(), wiki.head()
-
-    llm = FakeChatClient([])
-    wiki.use(llm, rules=PROMOTE)
-    summary = wiki.runner.sync()
-    assert (summary.finish["committed"], llm.calls) == (False, [])
-    assert (wiki.files(), wiki.head()) == (before, head)
 
     llm = FakeChatClient([page_reply("ai/x", *refs, overview="Export over the API.")])
     wiki.use(llm, rules=PROMOTE)
-    details = wiki.sink.regenerate(["AI/X"])         # normalised, like a label
+    details = wiki.runner.sync().finish
     assert (details["pages_rebuilt"], details["page_calls"], details["committed"]) == (1, 1, True)
     (user,) = user_messages(llm)
     assert "Edited by hand: the export runs over the API." in user
     data = wiki.data("ai/x")
-    assert (data.regenerated, data.reason, list(data.sources)) == (TODAY, "command", list(refs))
+    assert (data.regenerated, data.reason, list(data.sources)) == (
+        TODAY, "changed chat", list(refs))
     assert data.content.overview.startswith(f"Export over the API. [{refs[0]}]")
     assert "Export over the API." in wiki.text(page_path("ai/x"))
     assert wiki.text(path) == edited
@@ -492,6 +486,12 @@ def test_edited_summary_flows_in_on_regenerate_and_survives_a_plain_sync(wiki):
         assert summary.finish["committed"] is False
     assert llm.calls == []
     assert (wiki.files(), wiki.head()) == (after, head)
+
+    llm = FakeChatClient([page_reply("ai/x", *refs)])
+    wiki.use(llm, rules=PROMOTE)
+    details = wiki.sink.regenerate(["AI/X"])         # normalised, like a label
+    assert (details["pages_rebuilt"], wiki.data("ai/x").reason) == (1, "command")
+    assert "Edited by hand: the export runs over the API." in user_messages(llm)[0]
 
 
 def test_page_failures_are_in_the_details(wiki):
@@ -866,7 +866,7 @@ def test_maintain_pages_false_leaves_the_maintained_files_alone(wiki):
     wiki.use(FakeChatClient([page_reply("ai/x", ref)]), rules=PROMOTE)
     details = wiki.runner.sync().finish
     assert (details["pages_folded"] + details["pages_rebuilt"], details["committed"]) == (1, True)
-    assert wiki.data("ai/x").sources == {ref: grown.content_fp}
+    assert wiki.data("ai/x").sources == {ref: body_fingerprint(wiki.text(path))}
 
 
 def test_regenerate_without_maintain_pages_is_an_error(wiki):

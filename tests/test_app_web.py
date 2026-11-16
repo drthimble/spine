@@ -25,7 +25,7 @@ from spine.enrich.thinking import (THINKING_LINE, ThinkingFinding,  # noqa: E402
                                    ThinkingWay)
 from spine.log import EventLog                                  # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
-from spine.wiring import RUN_WIKI_INIT                          # noqa: E402
+from spine.wiki.repo import RUN_WIKI_INIT                       # noqa: E402
 from spine_app.actions import Runner, StepProgress, one_step    # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
 from spine_app.queries.overview import RunInfo                  # noqa: E402
@@ -533,13 +533,35 @@ def test_overview_points_a_forge_wiki_without_working_copy_to_the_settings(clien
         CONFIGURED + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\n'
                      'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n',
         encoding="utf-8")
-    note = "Die Wiki hat noch keine Arbeitskopie."
+    note = "Die Wiki „wiki“ hat noch keine Arbeitskopie."
     page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
     assert note in page and 'href="/settings?open=wiki#wiki"' in page     # opens the card
     # The button stays: the note only says where the working copy is made.
     assert '<button class="btn primary" type="submit">Jetzt aktualisieren</button>' in page
     (inst.home / "wiki").mkdir()
     assert note not in client.get(f"{BASE}/").get_data(as_text=True)
+
+
+HOME_MISSING = ("Die eigene Wiki fehlt oder hat keine Arbeitskopie. Die App legt sie beim Start "
+                "an; scheitert das, steht der Grund in logs/app.log.")
+
+
+def test_overview_says_when_the_home_wiki_is_missing(client, inst, secret):
+    enrich = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
+    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    inst.config_path.write_text(CONFIGURED + enrich, encoding="utf-8")
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert HOME_MISSING in page
+    inst.config_path.write_text(
+        CONFIGURED + enrich + '[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\n'
+                              'home = true\nmaintain_pages = false\n', encoding="utf-8")
+    assert HOME_MISSING in client.get(f"{BASE}/").get_data(as_text=True)
+    (inst.home / "wikis" / "home").mkdir(parents=True)
+    page = client.get(f"{BASE}/").get_data(as_text=True)
+    assert HOME_MISSING not in page and "keine Arbeitskopie" not in page
+    # Without [enrich] there is nothing to miss.
+    inst.config_path.write_text(CONFIGURED, encoding="utf-8")
+    assert HOME_MISSING not in client.get(f"{BASE}/").get_data(as_text=True)
 
 
 def test_every_response_forbids_framing(client, secret):

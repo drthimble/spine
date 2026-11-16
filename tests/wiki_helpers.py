@@ -40,7 +40,8 @@ PROMOTE = Rules(promote_chats=1, promote_days=0)
 HEADINGS = template_headings(load_page_template(DEFAULT_PAGE_TEMPLATE))
 
 
-def record(chat_id: str, chat_date: str, *labels: str, content_fp: str = "") -> ChatRecord:
+def record(chat_id: str, chat_date: str, *labels: str, content_fp: str = "",
+           body_fp: str = "") -> ChatRecord:
     """A chat as the wiki reads it back from its chat file: `labels` are its raw topic labels in
     their order, the title is the chat id. The path is `chats/<year>/<name>.md`, the name the
     chat id with `:` made `-`, cut to 20 characters. For an id of lowercase letters, digits, `-`
@@ -48,7 +49,8 @@ def record(chat_id: str, chat_date: str, *labels: str, content_fp: str = "") -> 
     chat file whose ref fits `pagefile.REF` (`2026/c-1`)."""
     return ChatRecord(chat_id=chat_id,
                       path=f"chats/{chat_date[:4]}/{chat_id.replace(':', '-')[:20]}.md",
-                      title=chat_id, chat_date=chat_date, labels=labels, content_fp=content_fp)
+                      title=chat_id, chat_date=chat_date, labels=labels, content_fp=content_fp,
+                      body_fp=body_fp)
 
 
 def git(repo, *args: str, check: bool = True) -> subprocess.CompletedProcess:

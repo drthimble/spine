@@ -44,7 +44,13 @@ def test_check_repo_refuses_a_missing_or_plain_folder(tmp_path, monkeypatch):
     missing = tmp_path / "missing"
     with pytest.raises(WikiRepoError) as exc:
         check_repo(missing)
-    assert str(exc.value) == f"wiki repo {missing} does not exist (git init or clone it first)"
+    assert str(exc.value) == f"wiki repo {missing} does not exist (run spine wiki init)"
+    # A dangling link is not missing: spine wiki init refuses it.
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "gone")
+    with pytest.raises(WikiRepoError) as exc:
+        check_repo(link)
+    assert str(exc.value) == f"wiki repo {link} does not exist (git init or clone it first)"
     plain = tmp_path / "plain"
     plain.mkdir()
     with pytest.raises(WikiRepoError) as exc:

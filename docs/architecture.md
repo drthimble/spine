@@ -311,7 +311,8 @@ rights, pull requests, the repository's path `full_name`, the anchor rule `slug`
 `parse_web_url` (its address form, which config checks `web_url` by) and `read_token`; the
 rules of heading anchors per forge are `wiki/anchors.py`. A publish that fails is the detail
 `publish_error`, never an exception, so the run's counts stay; the next run publishes.
-The pages' sources and `review.md` link the forge's editor and history on the configured branch.
+`review.md` links the forge's editor and history on the configured branch; the pages link
+no editor.
 With `maintain_pages = false`, `finish` commits and publishes the chat files only (no state
 read, no page, no derived file, no LLM).
 
@@ -425,6 +426,10 @@ The CLI builds the sink's `SinkRunner` exactly as `sync` does and reads its `gat
 The list and the preview live in `spine/approval_view.py`, which the local app reads as well,
 with the same runner (no cursor, nothing on the network) and read-only: no table, cursor or retry
 list entry is written, so it reads while a run writes, and it refuses a sink where the CLI does.
+For another wiki or a summary sink it also gives the summary to correct before deciding
+(`editable`): the body and content fingerprint of the home wiki's chat file of the chat
+as it is now, read without building the sink; `spine wiki edit --fingerprint` writes the
+correction.
 `spine approve` refuses an *excluded* chat (it would never be delivered) and writes nothing unless
 every id is valid; it approves a *deferred* one too, marks it with what it waits for
 (the verdict's `waiting`: `(waits for its enrichment)` or `(waits for the home wiki)`) and

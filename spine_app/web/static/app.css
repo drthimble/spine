@@ -162,6 +162,9 @@ table.chats td:nth-child(3),table.chats td:nth-child(4),table.chats td:nth-child
 .decide{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 16px;border-top:1px solid var(--line2)}
 form.decide-one{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;margin-left:auto}
 .card .out.preview{display:block;max-height:none}
+.edit-summary{padding:12px 16px;border-top:1px solid var(--line2)}
+.edit-summary .note{margin:0 0 10px}
+.edit-summary .row{padding:10px 0 0;border-top:0;flex-wrap:wrap}
 .back{margin:20px 0 0;font-size:13px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 

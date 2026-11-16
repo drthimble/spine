@@ -1004,13 +1004,32 @@ def test_delete_publishes(wiki):
         assert git(wiki.origin, "cat-file", "-e", f"main:{gone}", check=False).returncode != 0
 
 
-def test_forge_wiki_pages_link_to_the_forge_editor(wiki):
-    """A page's sources and review.md's unreadable chat files link the forge's editor, review.md's
-    pages written their history: on the configured branch, with pr_only too (never on
-    spine/<name>). A run without changes renders the same links: it writes and commits nothing."""
+def test_page_has_no_edit_links(wiki):
+    """A page of a wiki with a forge links its sources' chat files without a link to the
+    forge's editor (a summary is corrected in the home wiki), and stays valid."""
     doc = wiki.ingest(BASE)
     wiki.enrich(doc, "ai/x")
-    path, page, broken = wiki.path_of(doc), page_path("ai/x"), "chats/2026/broken.md"
+    path, page = wiki.path_of(doc), page_path("ai/x")
+    wiki.use(FakeChatClient([page_reply("ai/x", wiki.ref(doc))]), rules=PROMOTE)
+    summary = wiki.run()
+    assert summary.finish_error is None
+    assert summary.finish["page_failures"] == []
+
+    text = wiki.text(page)
+    name = path.removeprefix("chats/2026/")
+    assert text.endswith(f"\n## Quellen\n\n- 2026-06-06 [T](../../chats/2026/{name})\n")
+    for edit_link in ("[✎]", "/_edit/", "/-/edit/"):
+        assert edit_link not in text
+    assert validate_page(text, HEADINGS, lambda p: (wiki.repo / p).is_file(), page) == []
+
+
+def test_review_keeps_edit_link_for_unreadable_chat(wiki):
+    """review.md's unreadable chat files link the forge's editor, its pages written their
+    history: on the configured branch, with pr_only too (never on spine/<name>). A run without
+    changes renders the same links: it writes and commits nothing."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    page, broken = page_path("ai/x"), "chats/2026/broken.md"
     (wiki.repo / broken).parent.mkdir(parents=True)
     (wiki.repo / broken).write_text("no front matter\n", encoding="utf-8")
     edit, history = "https://forge.invalid/o/wiki/_edit/trunk/", (
@@ -1022,19 +1041,13 @@ def test_forge_wiki_pages_link_to_the_forge_editor(wiki):
     assert summary.finish["page_failures"] == []
     assert summary.finish["pull_request"] == "https://forge.invalid/o/wiki/pulls/1"
 
-    text = wiki.text(page)
-    name = path.removeprefix("chats/2026/")
-    assert text.endswith(
-        f"\n## Quellen\n\n- 2026-06-06 [T](../../chats/2026/{name}) · [✎]({edit}{path})\n")
-    assert validate_page(text, HEADINGS, lambda p: (wiki.repo / p).is_file(), page) == []
     review = wiki.text("_meta/review.md")
     (line,) = section(review, "Unreadable chat files")
     assert line.startswith(f"- {broken}: no front matter")
     assert line.endswith(f" · [✎]({edit}{broken})")
     assert section(review, "Pages written") == [
         f"- {TODAY} **ai/x** (new) · [history]({history}{page})"]
-    for written in (text, review):
-        assert "spine/" not in written and "/main/" not in written
+    assert "spine/" not in review and "/main/" not in review
 
     before, head = wiki.files(), wiki.head()
     wiki.use(FakeChatClient([]), **use)

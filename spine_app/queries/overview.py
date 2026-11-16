@@ -11,11 +11,11 @@ from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from spine.config import (Config, ConfigError, KnowledgeEntry, SinkConfig, home_wiki,
-                          load_config)
+from spine.config import Config, ConfigError, KnowledgeEntry, SinkConfig, load_config
 from spine.log import EventLog
 from spine.runlog import RunLog, RunRecord
 from spine.wiki.forge import DEFAULT_BRANCH
+from spine.wiring import maintains_pages
 
 
 @dataclass(frozen=True)
@@ -116,13 +116,18 @@ class Overview:
     chats_total: int = 0
     chats_this_week: int = 0
     chats_by_source: dict[str, int] = field(default_factory=dict)
-    topics: int | None = None          # page data files of the home wiki; None without one
+    # Page data files of the first wiki of spine.toml that maintains pages; None without one.
+    topics: int | None = None
     last_run: RunInfo | None = None
     sources: tuple[SourceInfo, ...] = ()
     sinks: tuple[SinkInfo, ...] = ()
     enrich: bool = False                # whether spine.toml has [enrich]
-    # The home wiki has a forge, and its working copy is not there yet (`spine wiki init`).
-    wiki_without_copy: bool = False
+    # The first wiki of spine.toml with a forge whose working copy is not there yet (`spine wiki
+    # init` clones it: "Arbeitskopie anlegen"), by name; None when every one has its copy.
+    wiki_without_copy: str | None = None
+    # [enrich] is set (summaries are made), and no wiki has home = true, or the home wiki without
+    # a forge lacks its working copy: the app sets it up at its start (spine_app.home_wiki).
+    home_missing: bool = False
 
 
 def ssot_path(cfg: Config, config_path: Path) -> Path:
@@ -164,13 +169,16 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
     config_dir = config_path.parent
     db_path = ssot_path(cfg, config_path)
     sources = tuple(_source_info(entry, config_dir) for entry in cfg.knowledge)
-    home = home_wiki(cfg)
-    common = dict(db_path=db_path, topics=_count_topics(home), sources=sources,
-                  sinks=tuple(_sink_info(sink) for sink in cfg.sinks.values()),
+    wikis = [sink for sink in cfg.sinks.values() if sink.provider == "wiki"]
+    home = next((wiki for wiki in wikis if wiki.home), None)     # home = true as written
+    common = dict(db_path=db_path,
+                  topics=_count_topics(next((w for w in wikis if maintains_pages(w)), None)),
+                  sources=sources, sinks=tuple(_sink_info(sink) for sink in cfg.sinks.values()),
                   enrich=cfg.enrich is not None,
-                  # as the core's check_wiki_repo tells it (a dangling link is not missing)
-                  wiki_without_copy=(home is not None and home.forge is not None
-                                     and not os.path.lexists(home.repo)))
+                  wiki_without_copy=next((w.name for w in wikis
+                                          if w.forge is not None and _without_copy(w)), None),
+                  home_missing=cfg.enrich is not None and (
+                      home is None or (home.forge is None and _without_copy(home))))
     if not os.path.exists(db_path):         # never raises, unlike Path.exists
         return Overview(db_missing=True, **common)
     try:
@@ -207,6 +215,12 @@ def _sink_info(sink: SinkConfig) -> SinkInfo:
                     approval=sink.approval, content=sink.content, mode=mode,
                     publish_branch=branch, forge=sink.forge, tags=sink.tags,
                     include_untagged=sink.include_untagged, with_author=sink.with_author)
+
+
+def _without_copy(wiki: SinkConfig) -> bool:
+    """Whether the working copy of `wiki` is missing, as the core's check_repo tells it (a
+    dangling link is not missing)."""
+    return not os.path.lexists(wiki.repo)
 
 
 def _count_topics(wiki: SinkConfig | None) -> int | None:

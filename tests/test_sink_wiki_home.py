@@ -18,7 +18,8 @@ from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
 from spine.sink.runner import SinkRunner
 from spine.sink.wiki import WikiSink
-from spine.wiki.chatfile import chat_paths, read_front_matter, rewrite_topics, set_author
+from spine.wiki.chatfile import (body_fingerprint, chat_paths, read_front_matter, rewrite_topics,
+                                 set_author)
 from spine.wiki.pagefile import data_path, page_path, parse_page_data, ref_of
 from tests.enrich_helpers import put_enrichment
 from tests.helpers import needs_git, text
@@ -322,11 +323,11 @@ def _head(repo: Path) -> str:
     return git(repo, "rev-parse", "HEAD").stdout
 
 
-def test_a_correction_in_the_home_is_synced_without_a_call(wikis):
+def test_a_correction_in_the_home_is_synced_and_rebuilds_the_page(wikis):
     """Review Focus 1: you correct a shared summary in your home wiki, the chat does not change.
-    The team wiki's next run takes the correction over, its own author kept: the chat is on a
-    page with data, whose fingerprint did not change, so nothing is folded, and the LLM (which
-    fails any call) is never asked. A second run changes nothing."""
+    The team wiki's next run takes the correction over, its own author kept, and rebuilds the
+    page the chat is on (its body changed): one call, which sees the correction. A second run
+    changes nothing and calls no LLM."""
     doc = wikis.chat("ai/x")
     wikis.home_runner.sync()
     path = wikis.names(doc)[0]
@@ -336,13 +337,11 @@ def test_a_correction_in_the_home_is_synced_without_a_call(wikis):
     details = wikis.team_runner.sync().finish
     assert (details["chats_new"], details["chats_synced"], details["pages_new"],
             details["page_failures"]) == (1, 0, 1, [])
-    fp = read_front_matter(text(wikis.team_repo / path))["content_fingerprint"]
-    page = {name: (wikis.team_repo / name).read_bytes()
-            for name in (page_path("ai/x"), data_path("ai/x"))}
-    assert parse_page_data(page[data_path("ai/x")].decode("utf-8"), "ai/x").sources == {ref: fp}
+    data = parse_page_data(text(wikis.team_repo / data_path("ai/x")), "ai/x")
+    assert data.sources == {ref: body_fingerprint(text(wikis.team_repo / path))}
 
     corrected = _correct(wikis.home_repo / path)
-    llm = FakeChatClient([])                                    # raises on any call
+    llm = FakeChatClient([page_reply("ai/x", ref)])
     wikis.use_team(author=AUTHOR, rules=PROMOTE, client=llm)
     summary = wikis.team_runner.sync()
     assert (summary.n_conversations, summary.finish_error) == (0, None)
@@ -350,21 +349,60 @@ def test_a_correction_in_the_home_is_synced_without_a_call(wikis):
     assert (details["chats_synced"], details["chats_new"], details["chats_rewritten"],
             details["chats_unchanged"], details["committed"]) == (1, 0, 0, 0, True)
     assert (details["page_calls"], details["pages_folded"], details["pages_rebuilt"],
-            details["pages_failed"], details["page_failures"]) == (0, 0, 0, 0, [])
+            details["pages_failed"], details["page_failures"]) == (1, 0, 1, 0, [])
     assert list(details)[:4] == ["chats_new", "chats_rewritten", "chats_unchanged",
                                  "chats_synced"]
+    (user,) = user_messages(llm)
+    assert CORRECTION[1] in user
     assert text(wikis.team_repo / path) == set_author(corrected, AUTHOR)
-    assert {name: (wikis.team_repo / name).read_bytes() for name in page} == page
+    data = parse_page_data(text(wikis.team_repo / data_path("ai/x")), "ai/x")
+    assert (data.reason, data.sources) == (
+        "changed chat", {ref: body_fingerprint(text(wikis.team_repo / path))})
     assert commits(wikis.team_repo)[0] == (
-        "spine: 0 new, 0 rewritten, 1 synced chats; 0 pages written; 1 topics, 0 candidates")
-    assert committed_files(wikis.team_repo) == [path]
+        "spine: 0 new, 0 rewritten, 1 synced chats; 1 pages written; 1 topics, 0 candidates")
+    assert {path, page_path("ai/x"), data_path("ai/x")} <= set(committed_files(wikis.team_repo))
     head = _head(wikis.team_repo)
 
+    llm = FakeChatClient([])                                    # raises on any call
+    wikis.use_team(author=AUTHOR, rules=PROMOTE, client=llm)
     details = wikis.team_runner.sync().finish
     assert (details["chats_synced"], details["committed"], details["page_calls"],
             details["page_failures"]) == (0, False, 0, [])
     assert _head(wikis.team_repo) == head
     assert llm.calls == []
+
+
+def test_copy_sync_does_not_rebuild_pages(wikis):
+    """The sync writes a copy whose body did not change: the home file got other labels, an
+    author line, another title and CRLF line ends; the copy takes the title and the line ends,
+    its labels and author stay its own. The team wiki maintains pages, and its page is not
+    rebuilt: no call (the LLM fails any), the page data stays, the page shows the new title."""
+    doc = wikis.chat("ai/x")
+    wikis.home_runner.sync()
+    path = wikis.names(doc)[0]
+    ref = ref_of(path)
+    wikis.use_team(author=AUTHOR, rules=PROMOTE,
+                   client=FakeChatClient([page_reply("ai/x", ref)]))
+    assert wikis.team_runner.sync().finish["pages_new"] == 1
+    data = (wikis.team_repo / data_path("ai/x")).read_bytes()
+    home_file = wikis.home_repo / path
+    title = read_front_matter(text(home_file))["title"]
+    home_text = set_author(rewrite_topics(text(home_file), ["ai/x", "web/y"]), "Bea Other")
+    home_text = home_text.replace(f'title: "{title}"', 'title: "Retitled by hand"')
+    home_file.write_bytes(home_text.replace("\n", "\r\n").encode("utf-8"))
+
+    llm = FakeChatClient([])
+    wikis.use_team(author=AUTHOR, rules=PROMOTE, client=llm)
+    details = wikis.team_runner.sync().finish
+    assert (details["chats_synced"], details["page_calls"], details["pages_rebuilt"],
+            details["page_failures"]) == (1, 0, 0, [])
+    assert llm.calls == []
+    copy = text(wikis.team_repo / path)
+    assert copy.endswith("\r\n")
+    assert (read_front_matter(copy)["title"], read_front_matter(copy)["topics"],
+            read_front_matter(copy)["author"]) == ("Retitled by hand", ["ai/x"], AUTHOR)
+    assert (wikis.team_repo / data_path("ai/x")).read_bytes() == data
+    assert "Retitled by hand" in text(wikis.team_repo / page_path("ai/x"))
 
 
 def test_a_home_author_line_stays_on_a_wiki_without_author(wikis):
@@ -557,7 +595,7 @@ def test_the_home_itself_does_not_sync(wikis):
 
 def test_regenerate_and_relabel_sync_first(wikis):
     """regenerate and relabel end with finish, so they sync too, before the page step: the page
-    regenerated is written from the corrected copy."""
+    regenerated is written from the corrected copy, and so is the one relabel rebuilds for it."""
     doc = wikis.chat("ai/x")
     wikis.home_runner.sync()
     path = wikis.names(doc)[0]
@@ -578,8 +616,11 @@ def test_regenerate_and_relabel_sync_first(wikis):
 
     again = corrected.replace(CORRECTION[1], "Corrected once more.")
     (wikis.home_repo / path).write_bytes(again.encode("utf-8"))
-    wikis.use_team(author=AUTHOR, rules=PROMOTE, client=FakeChatClient([]))
+    llm = FakeChatClient([page_reply("ai/x", ref)])
+    wikis.use_team(author=AUTHOR, rules=PROMOTE, client=llm)
     details = wikis.team.relabel()
-    assert (details["chats_synced"], details["relabel_unchanged"], details["page_calls"]) == (
-        1, 1, 0)
+    assert (details["chats_synced"], details["relabel_unchanged"], details["pages_rebuilt"]) == (
+        1, 1, 1)
+    (user,) = user_messages(llm)
+    assert "Corrected once more." in user
     assert text(wikis.team_repo / path) == set_author(again, AUTHOR)

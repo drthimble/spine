@@ -516,22 +516,29 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     text = re.sub(rf"(?m)^# (?=\w+\s*=\s*{value}\s*(#.*)?$|\[)", "",
                   _example().read_text(encoding="utf-8"))
     cfg = load_config(_write(tmp_path, text))
-    assert list(cfg.sinks) == ["main", "radar", "med", "team", "wiki", "team-wiki"]
+    assert list(cfg.sinks) == ["main", "radar", "med", "team", "home", "wiki", "team-wiki"]
     assert cfg.sinks["team"].approval == "manual" and cfg.author == "Your Name"
     assert cfg.sinks["team"].content == "summary"       # it needs the wiki below: it loads
+    # First the local home wiki: no forge, no pages, no approval, no tags (spec §5.1).
+    from spine.config import home_wiki
+    home = cfg.sinks["home"]
+    assert (home.provider, home.repo, home.home, home.maintain_pages, home.forge, home.web_url,
+            home.approval, home.tags, home.chat_template) == (
+        "wiki", str(tmp_path / "wikis" / "home"), True, False, None, None, "auto", (),
+        str(tmp_path / "chat-template.md"))
+    assert home_wiki(cfg) is home
+    # Then your own wiki on a forge, with pages, a further wiki that copies from the home wiki.
     wiki = cfg.sinks["wiki"]
-    assert (wiki.provider, wiki.repo, wiki.chat_template) == (
-        "wiki", str(Path.home() / "wiki"), str(tmp_path / "chat-template.md"))
-    # The forge keys and the switches, at their defaults (token_file is the alternative to
-    # token_env, so the example leaves it commented).
+    assert (wiki.provider, wiki.repo, wiki.chat_template, wiki.home) == (
+        "wiki", str(Path.home() / "wiki"), None, None)
+    # The forge keys and the switches (token_file is the alternative to token_env, so the
+    # example leaves it commented).
     assert (wiki.forge, wiki.web_url, wiki.token_env, wiki.token_file, wiki.branch, wiki.mode,
             wiki.approval, wiki.maintain_pages, wiki.push_attempts) == (
         "forgejo", "https://git.example/you/wiki", "SPINE_WIKI_TOKEN", None, "main",
-        "direct_write", "auto", True, 3)
+        "direct_write", "manual", True, 3)
     assert wiki.language == "English"
-    # The shared wiki beside it: the wiki above is the home wiki, the other copies from it.
-    from spine.config import home_wiki
-    assert wiki.home is True and home_wiki(cfg) is wiki
+    # The shared wiki beside it copies from the home wiki, too.
     shared = cfg.sinks["team-wiki"]
     assert (shared.provider, shared.repo, shared.home, shared.chat_template, shared.tags,
             shared.approval, shared.with_author, shared.maintain_pages, shared.token_file) == (

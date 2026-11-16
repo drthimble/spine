@@ -28,6 +28,11 @@ WIKI_PATHS = (":(glob)chats/**/*.md", "README.md", "_meta/mapping.toml", "_meta/
 _IGNORED_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_LITERAL_PATHSPECS",
                 "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
 
+# The end of the message for a missing wiki repo (check_repo; spine check says it as well): `spine
+# wiki init` clones a wiki's forge repo into it, or makes it a git repository. The app's run panel
+# recognizes the message by it (spine_app.web.routes RUN_HINTS imports it): change it here only.
+RUN_WIKI_INIT = "(run spine wiki init)"
+
 
 class WikiRepoError(Exception):
     """Raised on a wiki repo path that is not the top of a git work tree, a missing git, or a
@@ -37,7 +42,11 @@ class WikiRepoError(Exception):
 def check_repo(path: str | Path) -> Path:
     """The resolved path of the wiki repo `path`, which must be the top of a git work tree (not
     a folder inside one: a commit there would land in the other repo). Raises WikiRepoError
-    otherwise, or when git is missing."""
+    otherwise, or when git is missing: a missing repo is `wiki repo <path> does not exist (run
+    spine wiki init)`; a dangling link is not missing (`spine wiki init` refuses it), it is
+    `… does not exist (git init or clone it first)`."""
+    if not os.path.lexists(path):
+        raise WikiRepoError(f"wiki repo {path} does not exist {RUN_WIKI_INIT}")
     if not Path(path).exists():
         raise WikiRepoError(f"wiki repo {path} does not exist (git init or clone it first)")
     done = _run(path, "rev-parse", "--show-toplevel")

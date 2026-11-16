@@ -13,28 +13,33 @@ wikis, a wiki you share with colleagues say; they copy their chat files from the
 
 ## Setting it up
 
-```bash
-git init ~/wiki                 # the wiki repo; its git user.name and user.email author the commits
-```
-
-(For a wiki on a forge, clone the forge's repo instead; see [A forge](#a-forge-forgejo-gitlab).
-On GitLab clone from the `.git` address, as GitLab's Clone button gives it, or use
-`spine wiki init`: a clone from the bare address leaves an origin that spine's fetch and push
-cannot use, because GitLab redirects it and spine follows no redirect.)
+The home wiki is local: a git repo on your computer, without a forge and without pages, holding
+the chat files with their summaries, where you correct a summary before it is shared. The
+[local app](app.md#starting) sets it up by itself once `spine.toml` has `[enrich]`:
 
 ```toml
 [[sink]]
-name     = "wiki"
-provider = "wiki"
-repo     = "~/wiki"             # relative paths are anchored to the config file's directory
+name           = "home"
+provider       = "wiki"
+repo           = "wikis/home"    # relative paths are anchored to the config file's directory
+home           = true
+maintain_pages = false          # chat files only: the pages are a further wiki's
 # chat_template = "chat-template.md"   # optional, see "Your own chat template"
-# page_template = "page-template.md"   # optional, see "Your own page template and prompts"
-# promote_chats = 3             # the thresholds, see below
 ```
+
+and `spine wiki init --sink home` makes `wikis/home` a git repo (its git `user.name` and
+`user.email` author the commits, or a local identity of its own where git finds none; see
+[`spine wiki init`](#spine-wiki-init)). Without the app, write
+the `[[sink]]` and run the same command, or `git init` the folder yourself. A wiki on a forge,
+with its topic pages, is a further wiki that copies its chat files from the home wiki (see
+[Several wikis](#several-wikis) and [A forge](#a-forge-forgejo-gitlab)); `spine wiki init`
+clones it. (Cloning by hand on GitLab, clone from the `.git` address, as GitLab's Clone button
+gives it: a clone from the bare address leaves an origin that spine's fetch and push cannot use,
+because GitLab redirects it and spine follows no redirect.)
 
 ```bash
 python -m spine enrich          # the chat files are made from the enrichments
-python -m spine sync --sink wiki
+python -m spine sync --sink home
 ```
 
 - `repo` is required: without it, loading `spine.toml` fails (`[[sink]] 'wiki': provider 'wiki'
@@ -135,8 +140,10 @@ sources keeps them and is not rebuilt; its new chats wait ("Pages behind"). A `R
 **A chat file is written once and rewritten only when the chat itself changes** (its content
 fingerprint), so your edits stay — also through `spine enrich --all`, a new `ENRICH_VERSION` or a
 `sync --replay`; in another wiki than the home wiki, a copy follows the home wiki's file instead
-(see "Always like the home wiki" under [Several wikis](#several-wikis)). Edits to chat files go
-into the next spine commit. Its `topics` line changes in two cases only: a split moves the chat
+(see "Always like the home wiki" under [Several wikis](#several-wikis)), so correct a summary
+in the home wiki (`spine wiki edit` or any editor, see
+[Correcting a summary](#correcting-a-summary-spine-wiki-edit)). Edits to chat files go into the
+next spine commit. Its `topics` line changes in two cases only: a split moves the chat
 to a subtopic (see "Splitting a page"), and `spine wiki relabel` gives it the labels of its
 current enrichment. A rewritten chat file keeps
 the labels a split gave it. To give every chat file the text of its current enrichment, delete
@@ -160,6 +167,36 @@ the generated files carry the dates of chats and pages, not today's. If `finish`
 prints `FINISH FAILED: <reason>` and ends with rc 2; a broken `topics.toml` or `mapping.toml`
 stops it before it writes anything. What that run left uncommitted (its chat files) is committed
 by the next run.
+
+### Correcting a summary: `spine wiki edit`
+
+```bash
+spine wiki edit perplexity:bfaa5514… --file corrected.md
+spine wiki edit perplexity:bfaa5514… --file - < corrected.md
+```
+
+replaces the body of the chat's file in the home wiki's working copy (the chat file is found under
+its three names as above) with the text of `--file` (UTF-8 whatever the locale, a byte order mark
+dropped; `-` reads stdin): everything after the front matter, which stays byte for byte,
+`content_fingerprint`, `topics` and `author` included. The body is trimmed, written after one blank
+line and with the line ends the file has (CRLF stays CRLF), and the file is written atomically. It
+prints `wiki edit: <file> written`, or `unchanged` when the file has that body already (then it is
+not written). Only the home wiki: every other wiki and a summary bank copy its file at the end of
+their next run (its fingerprint did not change), with no new approval. The command needs no
+`[enrich]`, pulls nothing and commits nothing: the change goes into the next run's commit like any
+hand edit, and the next run of the wiki that maintains pages rebuilds the topic pages of the chat
+(see "Correcting a page"). Any editor on `<home repo>/chats/<year>/<file>.md` does the same.
+
+`--fingerprint FP` writes only when the file's `content_fingerprint` is `FP`: a form that stayed
+open while a run wrote the summary anew for a grown chat cannot put the old text under the new
+front matter.
+
+It ends with rc 2 and writes nothing when there is no home wiki, the chat is unknown or deleted,
+the home wiki has no file of the chat yet (it waits for its enrichment or the next run) or only
+one of an older state of the chat (it grew; the next run writes it anew), that file cannot be
+read, `--fingerprint` differs (`the chat changed since; its summary was written anew, reload
+it`), `--file` cannot be read or is no UTF-8, the body is empty (whitespace only), or the write
+fails.
 
 ## Topics
 
@@ -294,10 +331,10 @@ Every promoted topic (status topic or dormant) has a page, `pages/<topic>.md`, a
 page is a summary of the summaries: the chats of a topic overlap so much that nobody wants to
 read each one. Its content is written by the LLM, in the wiki's `language` (default:
 `[enrich] language`), and lies as JSON in `_meta/pages/<topic>.json`, together with its sources
-(each chat with its content fingerprint), when and why the page was last built from scratch and
-the state of splitting it. Spine renders the Markdown page from that JSON and the topics on
-every run, so the mechanical parts are always current: the related topics, the subpages, the
-contents line and the sources.
+(each chat with a fingerprint of its chat file's body), when and why the page was last built
+from scratch and the state of splitting it. Spine renders the Markdown page from that JSON and
+the topics on every run, so the mechanical parts are always current: the related topics, the
+subpages, the contents line and the sources.
 
 A page (the shipped template `spine/wiki/templates/page.md` has German headings) shows, in this
 order: the title; an overview whose length fits the topic; the number of chats and their dates;
@@ -332,7 +369,9 @@ whole new page. Each run, per page, the first case that fits:
   chats that can be read);
 - a source is gone (the chat was deleted, relabelled or moved by a split): rebuilt from all
   (`source removed`);
-- a source changed (its content fingerprint: the chat grew): rebuilt from all (`changed chat`);
+- a source changed (its text, an edit included, or the chat grew): rebuilt from all
+  (`changed chat`); only the body of the chat file counts, its front matter (labels, `author`)
+  does not;
 - a new chat lies before the newest source: rebuilt from all (`late chat`);
 - `spine wiki regen` names it: rebuilt from all (`command`); a split rebuilds it too (`split`),
   and so does page JSON that cannot be read (`invalid data`, listed under "Page problems");
@@ -354,11 +393,15 @@ deletes its JSON and the generated page (`pages_deleted`).
 
 ### Correcting a page
 
-**Correct at the source**: edit the summary in the chat file (or the topics in
-`_meta/topics.toml`), then run `spine wiki regen <topic>`. A plain `sync` does not pick up an
-edit to a chat file (the chat itself did not change), and it leaves the page and the file alone,
-without an LLM call; the edit flows in when the page is next rebuilt — at once with
-`spine wiki regen`, and from then on it stays.
+**Correct at the source**: edit the summary in the home wiki's chat file (`spine wiki edit` or
+any editor, see [Correcting a summary](#correcting-a-summary-spine-wiki-edit)). The next `sync` of
+the instance that maintains the wiki's pages takes the correction in: the edited body is a changed
+source, so every page the chat is on is rebuilt from all its chats (`changed chat`), one LLM pass
+per page, and from then on it stays; no `spine wiki regen` is needed for it. Another wiki copies
+the corrected file in its next run, before its page step, so the instance that maintains its
+pages rebuilds them in the same run; a copy pushed by a colleague is taken in by the
+maintainer's next run. A change to the topics in `_meta/topics.toml` reaches a page with
+`spine wiki regen <topic>`.
 
 **Hand edits to a generated page are lost on the next run**: spine renders it anew every time.
 Your own pages belong in `notes/`, which spine never touches; link them from a topic page with
@@ -414,10 +457,14 @@ python -m spine wiki regen --all                # rebuild every generated page
 python -m spine wiki relabel                    # the labels of the current enrichment, then a run
 ```
 
-Both need the wiki `[[sink]]` (`--sink NAME` names any wiki; by default the home wiki) and
-`[enrich]`; without them they stop with `wiki: no [[sink]] with provider 'wiki' in spine.toml` or
-`wiki: needs [enrich] in spine.toml (the pages are written by the LLM)`, rc 2. A wiki with
-`maintain_pages = false` has no pages to rebuild:
+Both need the wiki `[[sink]]` and `[enrich]`; without them they stop with
+`wiki: no [[sink]] with provider 'wiki' in spine.toml` or
+`wiki: needs [enrich] in spine.toml (the pages are written by the LLM)`, rc 2. `--sink NAME`
+names any wiki; without it they take the one wiki that maintains pages (whether it is the home
+wiki or not). If no wiki does, they stop with
+`wiki: no wiki maintains pages (maintain_pages = false on every wiki)`; if several do, with
+`wiki: several wikis maintain pages (wiki, team); name one with --sink` (in `spine.toml`'s
+order), rc 2. A wiki named with `maintain_pages = false` has no pages to rebuild:
 `wiki regen: this wiki does not maintain pages (maintain_pages = false)`, rc 2. The wiki is
 checked as in `sync` (the repo, the token and the forge, the templates, the prompts, the LLM
 provider) before the first call; with a forge, its branch is pulled first, as in `sync`. Then
@@ -561,10 +608,11 @@ from a `README.md`.
 ## A forge (Forgejo, GitLab)
 
 With a forge the wiki lives in a repo there too: before every run spine brings the forge's state
-in (a merge), after it publishes its commit, pushed to the branch or as a pull request. You can
-edit the wiki in the forge's web editor (every source on a page links to it); the next run takes
-the edit in. Two forges are known: Forgejo (and Gitea) and GitLab, on gitlab.com or self-hosted.
-On GitLab a pull request is a **merge request**; this page says pull request for both.
+in (a merge), after it publishes its commit, pushed to the branch or as a pull request. What
+changes on the forge (a merged pull request, your notes) comes in with the next run; a summary,
+though, is corrected in the home wiki (see "Correcting a page"). Two forges are known: Forgejo
+(and Gitea) and GitLab, on gitlab.com or self-hosted. On GitLab a pull request is a **merge
+request**; this page says pull request for both.
 
 ### Setting it up
 
@@ -680,6 +728,17 @@ python -m spine wiki init                 # the home wiki
 python -m spine wiki init --sink team     # another wiki
 ```
 
+sets up the wiki's `repo`. A wiki without a forge gets a fresh git repository there
+(`git init`; missing parent folders are made, `core.autocrlf` is `false`):
+`wiki init: created a git repository in /home/you/wiki`, rc 0. Where git cannot find an identity
+for commits (no `user.email`, a host without a domain), the new repository gets its own,
+`user.name = spine` and `user.email = spine@localhost`, so the wiki's commits work. A `repo`
+that is the top of a git work tree already is left as it is (`wiki init: /home/you/wiki is
+already set up`, rc 0);
+anything else there (a plain folder, a file, a folder inside another work tree) stays untouched:
+`sink 'wiki': wiki repo /home/you/wiki exists but is not a git repository`, rc 2.
+
+A wiki with a forge: `spine wiki init`
 clones the repository `web_url` names (from `<web_url>.git`: GitLab redirects the bare address
 there, and spine never follows a redirect) into the wiki's `repo` and puts it on `branch`: the
 forge's branch is checked out; an empty repository's clone is pointed at it before the first
@@ -689,7 +748,7 @@ as everywhere else, in the environment only: never into the remote URL, `.git/co
 message. git clones into a temp folder `.<name>.init-<random>` beside `repo`, renamed once the
 clone is on its branch; a failure removes the temp folder (parent folders it made for `repo` stay).
 It needs no `[enrich]` and no `maintain_pages`, and is recorded in the run log as `wiki`
-(`{"action": "init", "sink": …, "result": "cloned" | "present"}`).
+(`{"action": "init", "sink": …, "result": "cloned" | "created" | "present"}`).
 
 - `wiki init: cloned https://git.example/you/wiki into /home/you/wiki`, rc 0.
 - A `repo` that is a clone of the repository already (its origin as spine compares it, see
@@ -710,13 +769,11 @@ It needs no `[enrich]` and no `maintain_pages`, and is recorded in the run log a
   `sink 'wiki': the forge shows no repository you/wiki: it does not exist, or the token cannot see it (check the token in token_env SPINE_WIKI_TOKEN); git: fatal: repository 'https://git.example/you/wiki/' not found`.
 - A token that cannot be read, or a clone that fails otherwise, is `sink 'wiki': <reason>`
   (`git clone failed: <git's message>` for the clone), rc 2.
-- A wiki without a forge has nothing to clone:
-  `wiki init: [[sink]] 'wiki' has no forge; set up a wiki without a forge with git init`, rc 2.
 
-A command that writes into a wiki with a forge whose `repo` does not exist says what to do:
+A command that writes into a wiki whose `repo` does not exist says what to do:
 `sink 'wiki': wiki repo /home/you/wiki does not exist (run spine wiki init)`; so does
-`spine check`, also on the line of a sink that copies from such a home wiki. On the wiki's own
-line `spine check` asks the forge already whether the clone and the first push would work:
+`spine check`, also on the line of a sink that copies from such a home wiki. For a wiki with a
+forge, on the wiki's own line `spine check` asks the forge already whether the clone and the first push would work:
 whether it shows the repository to the token, whether the token may push to it, and whether
 the repository is empty or has `branch` (see
 [Checking the setup](sinks.md#checking-the-setup-spine-check)). It cannot see GitLab's
@@ -809,16 +866,16 @@ GitLab token under [A forge](#a-forge-forgejo-gitlab)).
 
 ### Edit links
 
-With a forge, the pages and `review.md` link to it. Every source on a page gets
-`[✎](https://git.example/you/wiki/_edit/main/chats/2026/….md)` after its date, the chat file in
-the forge's editor: correct the summary there, then `spine wiki regen <topic>` (see
-"Correcting a page"). In another wiki than the home wiki, the ✎ opens the copy, and a correction
-there is overwritten by its author's next run: correct a copy in its author's home wiki. In
-`review.md`, every unreadable chat file links its editor and every page under "Pages written"
-its history (`[history](…/commits/branch/main/pages/….md)`). The links always point at
-`branch`, with `pr_only` too: a page that exists only in an open pull request gives 404 there
-until the merge. Turning a forge on, or changing `branch`, rewrites every page and `review.md`
-once (their links), without an LLM call.
+With a forge, `review.md` links to it: every unreadable chat file gets
+`[✎](https://git.example/you/wiki/_edit/main/chats/2026/….md)`, the file in the forge's editor,
+and every page under "Pages written" its history (`[history](…/commits/branch/main/pages/….md)`).
+The pages link their sources' chat files without ✎: a summary is corrected in the home wiki, with
+`spine wiki edit` or any editor (see [Correcting a summary](#correcting-a-summary-spine-wiki-edit)),
+and the next run of the wiki that maintains the pages rebuilds them (see "Correcting a page"). A
+correction in another wiki's copy is overwritten by its author's next run. The links always point
+at `branch`, with `pr_only` too: a page that exists only in an open pull request gives 404 there
+until the merge. Turning a forge on, or changing `branch`, rewrites `review.md` once (its links),
+without an LLM call.
 
 ### Good to know
 
@@ -882,20 +939,31 @@ Spine writes as many wikis as you give it `[[sink]]` tables with `provider = "wi
 one of them is the **home wiki**, your own: the home of your chats' summaries, rendered there
 from the enrichment, and the place where you correct them. Every other wiki is the same sink with
 the same keys and switches (`approval`, `maintain_pages`, `mode`, `tags`, `with_author`, …); it
-differs only in that it copies its chat files from the home wiki. A Hindsight sink with
-`content = "summary"` copies from the home wiki as well: the body of each chat file goes into its
-bank (see [What a Hindsight sink gets](sinks.md#what-a-hindsight-sink-gets-content)). What
-another wiki is for is up to its configuration. The first case is a wiki you share with
+differs only in that it copies its chat files from the home wiki. The home wiki is local, without
+a forge and without pages (see [Setting it up](#setting-it-up)); a wiki on a forge is always a
+further wiki. A Hindsight sink with `content = "summary"` copies from the home wiki as well: the
+body of each chat file goes into its bank (see
+[What a Hindsight sink gets](sinks.md#what-a-hindsight-sink-gets-content)). What another wiki is
+for is up to its configuration: your own wiki with pages on a forge, and a wiki you share with
 colleagues:
 
 ```toml
 author = "Ada Example"                   # top level: your name, for with_author
 
 [[sink]]
-name     = "wiki"
-provider = "wiki"
-repo     = "~/wiki"
-home     = true                          # the home wiki: your own
+name           = "home"
+provider       = "wiki"
+repo           = "wikis/home"
+home           = true                    # the home wiki: your own, on this computer
+maintain_pages = false
+
+[[sink]]
+name       = "wiki"                      # your pages, on your forge
+provider   = "wiki"
+repo       = "wikis/wiki"
+forge      = "forgejo"
+web_url    = "https://git.example/ada/wiki"
+token_file = "secrets/wiki-wiki-token"
 
 [[sink]]
 name           = "team-ada"             # with your name in it: it names the branch spine/team-ada
@@ -914,26 +982,26 @@ maintain_pages = true                   # your instance writes the pages; a coll
 The rules, the same for every other wiki:
 
 - **The home wiki** has `home = true`. With two or more wiki sinks that is required, on exactly
-  one (`config error: wiki sinks 'wiki', 'team-ada': set home = true on exactly one (your own
+  one (`config error: wiki sinks 'home', 'team-ada': set home = true on exactly one (your own
   wiki, the home of the summaries)`). A single wiki sink is the home wiki without it, and
   `home = false` on it is an error. Every wiki needs a repo of its own, since the sync cursor
   and the retry list are keyed by the repo's path (`config error: [[sink]] 'team-ada': same repo
-  as 'wiki'; every wiki needs a repo of its own`), and a forge branch of its own: the same
+  as 'home'; every wiki needs a repo of its own`), and a forge branch of its own: the same
   `web_url` with the same `branch` (`main` when absent) twice is an error
-  (`config error: [[sink]] 'team-ada': same forge branch as 'wiki' (https://git.example/team/wiki
+  (`config error: [[sink]] 'team-ada': same forge branch as 'wiki' (https://git.example/ada/wiki
   main); every wiki needs a branch of its own`); the same forge repo on another branch is fine.
 - **Coverage.** What is not in the home wiki, no other wiki can get. So the areas of every other
   wiki lie within the home wiki's: when the home wiki has a `tags` filter, every other wiki needs
   one within it, and `include_untagged` only if the home wiki has it too. Else it is a config
-  error, such as `config error: [[sink]] 'team-ada': areas medai not in the home wiki 'wiki'
+  error, such as `config error: [[sink]] 'team-ada': areas medai not in the home wiki 'home'
   (tags ai, homelab)`. A home wiki without a filter takes every area.
 - **Copied chat files.** Another wiki renders no chat file from the enrichment: it copies the
   chat's file from the home wiki's working copy, your edits and its line ends included, under the
   chat's own name. So it has no chat template (`config error: [[sink]] 'team-ada': chat_template
-  belongs to the home wiki 'wiki': this wiki copies its chat files`), and `--show` prints that
+  belongs to the home wiki 'home': this wiki copies its chat files`), and `--show` prints that
   copy. Before every run it checks the home wiki's repo; a missing one skips it
-  (`sink 'team-ada': the home wiki 'wiki': wiki repo … does not exist (git init or clone it
-  first)`, rc 2).
+  (`sink 'team-ada': the home wiki 'home': wiki repo … does not exist (run spine wiki init)`,
+  rc 2).
 - **`author`.** With `with_author = true` a wiki sets `author: "<author>"` (the top-level
   `author`) in the front matter of every chat file it writes, the home wiki as well as another.
   Without it, a copy keeps the `author` line of the home wiki's file as it is, or none. Turning
@@ -961,7 +1029,8 @@ The rules, the same for every other wiki:
   file's text, with its own `topics` line (and its `author` line, with `with_author`). So a
   summary you correct in the home wiki reaches the other wiki on the next run (`chats_synced`
   on the `finish:` line, `… synced chats` in the commit message), and a change a colleague
-  makes to such a copy is overwritten. The limits:
+  makes to such a copy is overwritten. A wiki that maintains pages then rebuilds the pages of
+  a corrected chat in the same run (see "Correcting a page"). The limits:
   - A chat that changed (another content fingerprint) keeps its old copy until the run delivers
     the chat; with `approval = "manual"`, after you approve it again.
   - It never creates or removes a file: that stays with delivering (filter, approval), with
@@ -977,7 +1046,8 @@ The rules, the same for every other wiki:
   files. `spine sync --sink team-ada` alone neither runs nor pulls the home wiki: it reads the
   home wiki's working copy as its last run left it.
 - `spine wiki regen` and `relabel` take any wiki that maintains pages; without `--sink` they
-  mean the home wiki. The vocabulary for the enrichment comes from every wiki (see
+  mean the one wiki that maintains pages, and with several they ask for `--sink` (see
+  [`spine wiki regen`](#spine-wiki-regen-and-spine-wiki-relabel)). The vocabulary for the enrichment comes from every wiki (see
   [The vocabulary for the enrichment](#the-vocabulary-for-the-enrichment)).
 - `spine delete` removes the chat's file from every wiki, `spine reject --sink <wiki>` from that
   wiki only (see [Deleting a chat](#deleting-a-chat)).

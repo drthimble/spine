@@ -815,7 +815,7 @@ def test_an_unreadable_side_wiki_leaves_out_only_its_vocabulary(tmp_path, monkey
         '[topics."ai/topic-layer"]\naliases = ["ai/topics"]\n', encoding="utf-8")
     wikis = _TWO_WIKIS
     if broken == "missing repo":
-        reason = f"wiki repo {tmp_path / 'team'} does not exist (git init or clone it first)"
+        reason = f"wiki repo {tmp_path / 'team'} does not exist (run spine wiki init)"
     else:
         team = init_repo(tmp_path / "team")
         (team / "_meta").mkdir()
@@ -887,7 +887,7 @@ def test_an_unreadable_home_wiki_still_stops_before_anything(tmp_path, monkeypat
     client = _client(monkeypatch, [AI] * 9)
     topics = tmp_path / "wiki" / "_meta" / "topics.toml"
     cases = [
-        (side_first, f"wiki repo {tmp_path / 'wiki'} does not exist (git init or clone it first)"),
+        (side_first, f"wiki repo {tmp_path / 'wiki'} does not exist (run spine wiki init)"),
         (side_first, f"the wiki's topics are invalid: {topics}: [topics.'ai/a'] unknown key(s): "
                      f"alias; valid: aliases, see_also")]
     for wikis, reason in cases:
@@ -970,8 +970,7 @@ def test_enrich_with_a_missing_wiki_repo_is_rc2(tmp_path, monkeypatch, capsys):
     db, _, _, _ = _ssot(tmp_path)
     client = _client(monkeypatch, [AI] * 4)
     cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI)
-    error = (f"sink 'wiki': wiki repo {tmp_path / 'wiki'} does not exist "
-             f"(git init or clone it first)")
+    error = f"sink 'wiki': wiki repo {tmp_path / 'wiki'} does not exist (run spine wiki init)"
     for argv in (["enrich"], ["run", "--enrich"]):
         assert main([*argv, "--config", str(cfg)]) == 2
         assert capsys.readouterr().out.splitlines() == [f"{argv[0]}: {error}"]

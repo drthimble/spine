@@ -1067,7 +1067,8 @@ def test_cli_wiki_regen_and_relabel_pull_first(tmp_path, monkeypatch, capsys):
 def test_cli_wiki_without_maintain_pages(tmp_path, monkeypatch, capsys):
     """maintain_pages = false: sync writes and publishes the chat files without reading the page
     template or the prompts and without an LLM client; `spine wiki regen` and `relabel` are an
-    error (rc 2, no traceback) before anything is pulled or written."""
+    error (rc 2, no traceback) before anything is pulled or written: named by --sink, this wiki's
+    refusal (without --sink there is no wiki that maintains pages, test_relabel_no_page_wiki)."""
     from tests.wiki_helpers import committed_files
     w = _ForgeWiki(tmp_path, monkeypatch, wiki_keys='maintain_pages = false\n'
                                                     'page_template = "missing.md"\n')
@@ -1079,7 +1080,7 @@ def test_cli_wiki_without_maintain_pages(tmp_path, monkeypatch, capsys):
     assert committed_files(w.repo) == [w.chat_path()] and llm.configs == []
     back = w.unreachable()
     for action, argv in (("regen", ["regen", "--all"]), ("relabel", ["relabel"])):
-        assert main(["wiki", *argv, "--config", str(w.cfg)]) == 2
+        assert main(["wiki", *argv, "--sink", "wiki", "--config", str(w.cfg)]) == 2
         error = f"wiki {action}: this wiki does not maintain pages (maintain_pages = false)"
         assert capsys.readouterr().out.splitlines() == [error]
         assert runs(w.db)[0].details == {"error": error}
@@ -1202,15 +1203,40 @@ def test_wiki_init_cli_clones_the_named_wiki_onto_its_branch(tmp_path, monkeypat
 
 
 @needs_git
-def test_wiki_init_without_forge_is_refused(tmp_path, monkeypatch, capsys):
-    """A wiki without a forge has nothing to clone: rc 2, recorded as the run's error."""
+def test_wiki_init_local(tmp_path, monkeypatch, capsys):
+    """The home wiki without a forge: `spine wiki init` makes its missing repo a git repository
+    (git init, core.autocrlf false), rc 0; a second call finds it set up. Each is recorded as the
+    run's "wiki"."""
+    from tests.wiki_helpers import git
+    db, cfg, _ = _init_setup(tmp_path, monkeypatch, "maintain_pages = false\n")
+    repo = tmp_path / "wiki"
+    capsys.readouterr()
+    assert main(["wiki", "init", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"wiki init: created a git repository in {repo}"]
+    assert git(repo, "rev-parse", "--show-toplevel").stdout.strip() == str(repo.resolve())
+    assert git(repo, "config", "--local", "core.autocrlf").stdout.strip() == "false"
+    assert runs(db)[0].details == {"wiki": {"action": "init", "sink": "wiki",
+                                            "result": "created"}}
+    assert main(["wiki", "init", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"wiki init: {repo} is already set up"]
+    assert runs(db)[0].details == {"wiki": {"action": "init", "sink": "wiki",
+                                            "result": "present"}}
+
+
+@needs_git
+def test_wiki_init_local_refuses_a_folder_that_is_no_repository(tmp_path, monkeypatch, capsys):
+    """A wiki without a forge whose repo is a folder but no git repository: rc 2, untouched,
+    recorded as the run's error."""
     db, cfg, _ = _init_setup(tmp_path, monkeypatch, "")
-    error = "wiki init: [[sink]] 'wiki' has no forge; set up a wiki without a forge with git init"
+    repo = tmp_path / "wiki"
+    repo.mkdir()
+    error = f"sink 'wiki': wiki repo {repo} exists but is not a git repository"
     capsys.readouterr()
     assert main(["wiki", "init", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [error]
     assert runs(db)[0].details == {"error": error}
-    assert not (tmp_path / "wiki").exists()
+    assert list(repo.iterdir()) == []
 
 
 @needs_git
@@ -1481,15 +1507,15 @@ def _wikis_toml(tmp_path, db, *sinks: str, name: str = "spine.toml"):
                 + enrich_block(tmp_path), name=name)
 
 
-def _two_wikis(tmp_path, team_keys: str = "", team_first: bool = False):
+def _two_wikis(tmp_path, team_keys: str = "", team_first: bool = False, own_keys: str = ""):
     """BASE in a fresh SSOT, enriched on ai/topic-layer (which stays a candidate: no page, no
     LLM call), the fresh git repos `own` (the home wiki) and `team` (with_author), and a
-    spine.toml with both wikis (plus `team_keys` in the team wiki's table), the team wiki first
-    with `team_first`: (db, doc, own, team, cfg)."""
+    spine.toml with both wikis (plus `own_keys` and `team_keys` in their tables), the team wiki
+    first with `team_first`: (db, doc, own, team, cfg)."""
     from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
     own, team = init_repo(tmp_path / "own"), init_repo(tmp_path / "team")
-    sinks = [_OWN, _TEAM + team_keys]
+    sinks = [_OWN + own_keys, _TEAM + team_keys]
     cfg = _wikis_toml(tmp_path, db, *(sinks[::-1] if team_first else sinks))
     return db, doc, own, team, cfg
 
@@ -1646,28 +1672,61 @@ def test_a_correction_reaches_the_team_wiki_on_the_next_sync(tmp_path, monkeypat
 
 
 @needs_git
-def test_wiki_commands_default_to_the_home_wiki(tmp_path, monkeypatch, capsys):
-    """Without --sink, `spine wiki relabel` and `regen` mean the home wiki, also when spine.toml
-    names another wiki first; the other wiki is left alone."""
+def test_regen_defaults_to_page_wiki(tmp_path, monkeypatch, capsys):
+    """Without --sink, `spine wiki relabel` and `regen` mean the one wiki that maintains pages:
+    with a home wiki without pages, the other wiki, also when spine.toml names the home wiki
+    first; the home wiki is left alone."""
     from spine.log import EventLog
     from tests.enrich_helpers import put_enrichment
     from tests.wiki_helpers import commits
-    db, doc, own, team, cfg = _two_wikis(tmp_path, team_first=True)
+    db, doc, own, team, cfg = _two_wikis(tmp_path, own_keys="maintain_pages = false\n")
     _LLM(monkeypatch)
     assert main(["sync", "--config", str(cfg)]) == 0
     log = EventLog(db)
     put_enrichment(db, log, doc, topics=("ai/other",))
     log.close()
-    team_commits = commits(team)
+    own_commits = commits(own)
     capsys.readouterr()
     assert main(["wiki", "relabel", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines()[0] == "relabel: relabeled=1 unchanged=0 skipped=0"
-    assert 'topics: ["ai/other"]' in text(chat_files(own)[doc])
-    assert 'topics: ["ai/topic-layer"]' in text(chat_files(team)[doc])
-    assert runs(db)[0].details["wiki"]["sink"] == "own"
+    assert 'topics: ["ai/other"]' in text(chat_files(team)[doc])
+    assert 'topics: ["ai/topic-layer"]' in text(chat_files(own)[doc])
+    assert runs(db)[0].details["wiki"]["sink"] == "team"
     assert main(["wiki", "regen", "--all", "--config", str(cfg)]) == 0
-    assert runs(db)[0].details["wiki"]["sink"] == "own"
-    assert commits(team) == team_commits
+    assert runs(db)[0].details["wiki"]["sink"] == "team"
+    assert commits(own) == own_commits
+
+
+@pytest.mark.parametrize("team_first, names", [(False, "own, team"), (True, "team, own")])
+def test_regen_several_page_wikis_needs_sink(tmp_path, capsys, team_first, names):
+    """Several wikis that maintain pages: without --sink, `spine wiki regen` and `relabel` name
+    them (in spine.toml's order) and stop, rc 2, recorded as the run's error."""
+    db = tmp_path / "k.db"
+    sinks = [_OWN, _TEAM]
+    cfg = _wikis_toml(tmp_path, db, *(sinks[::-1] if team_first else sinks))
+    error = f"wiki: several wikis maintain pages ({names}); name one with --sink"
+    for argv in (["regen", "--all"], ["relabel"]):
+        capsys.readouterr()
+        assert main(["wiki", *argv, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [error]
+        assert runs(db)[0].details == {"error": error}
+
+
+def test_relabel_no_page_wiki(tmp_path, capsys):
+    """No wiki maintains pages: without --sink, `spine wiki relabel` and `regen` stop, rc 2;
+    with --sink the named wiki's own refusal."""
+    db = tmp_path / "k.db"
+    cfg = _wikis_toml(tmp_path, db, _OWN + "maintain_pages = false\n",
+                      _TEAM + "maintain_pages = false\n")
+    error = "wiki: no wiki maintains pages (maintain_pages = false on every wiki)"
+    for argv in (["relabel"], ["regen", "--all"]):
+        capsys.readouterr()
+        assert main(["wiki", *argv, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [error]
+        assert runs(db)[0].details == {"error": error}
+    assert main(["wiki", "relabel", "--sink", "team", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "wiki relabel: this wiki does not maintain pages (maintain_pages = false)"]
 
 
 @needs_git
@@ -1881,7 +1940,7 @@ def test_a_broken_or_missing_home_repo_names_the_home(tmp_path, monkeypatch, cap
     _LLM(monkeypatch)
     cfg = _wikis_toml(tmp_path, db, _OWN, _TEAM + 'approval = "manual"\n')
     capsys.readouterr()
-    for make, reason in ((False, f"wiki repo {own} does not exist (git init or clone it first)"),
+    for make, reason in ((False, f"wiki repo {own} does not exist (run spine wiki init)"),
                          (True, f"wiki repo {own} is not a git work tree (git init or clone it "
                                 f"first)")):
         if make:
@@ -1986,7 +2045,7 @@ def test_summary_sink_without_a_home_repo_is_skipped(tmp_path, monkeypatch, caps
     bank = fake_bank(monkeypatch)
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
-    reason = f"wiki repo {repo} does not exist (git init or clone it first)"
+    reason = f"wiki repo {repo} does not exist (run spine wiki init)"
     assert capsys.readouterr().out.splitlines() == [
         "--- sink: wiki ---", f"sink 'wiki': {reason}",
         "--- sink: team ---", f"sink 'team': the home wiki 'wiki': {reason}",
@@ -2163,3 +2222,226 @@ def test_a_failing_listing_is_finish_failed(tmp_path, monkeypatch, capsys):
         f"[1/1] {doc} -> 1 items", _SUMMARY_1 + " synced=0", f"  FINISH FAILED: {error}"]
     assert [item["document_id"] for item in bank.posts["team"]] == [f"{doc}#summary"]
     assert runs(db)[0].details["sinks"]["team"]["finish_error"] == error
+
+
+# --- spine wiki edit ---------------------------------------------------------------------------
+
+_GROW = FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md"     # BASE, grown
+_BODY = "# Korrigiert\n\nÄnderung über ein Textfeld: Größe und Maß\n"
+
+
+def _edit_setup(tmp_path, *, synced: bool = True):
+    """An SSOT with BASE enriched, a home wiki (the only wiki, without pages, so no LLM call)
+    and, with `synced`, BASE's chat file written into it by a sync: (db, doc, repo, cfg). The
+    sync needs [enrich]; `spine wiki edit` does not (test_wiki_edit_needs_no_enrich)."""
+    from tests.wiki_helpers import init_repo
+    db, doc = _wiki_ssot(tmp_path)
+    repo = init_repo(tmp_path / "wiki")
+    cfg = toml(tmp_path, f'db = "{db}"\n' + WIKI + "maintain_pages = false\n"
+                         + enrich_block(tmp_path))
+    if synced:
+        assert main(["sync", "--config", str(cfg)]) == 0
+    return db, doc, repo, cfg
+
+
+def _edit(cfg, doc, *flags) -> int:
+    return main(["wiki", "edit", doc, *flags, "--config", str(cfg)])
+
+
+@needs_git
+def test_wiki_edit_replaces_body(tmp_path, capsys):
+    """The chat file of the home wiki gets the new body (umlauts as written), its front matter
+    stays byte for byte, nothing is committed; the matching --fingerprint lets it through. The
+    run is recorded as the run's "wiki"."""
+    from spine.wiki.chatfile import read_front_matter
+    from tests.wiki_helpers import commits
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]
+    before = text(path)
+    front = before[:before.index("\n---\n") + len("\n---\n")]
+    n_commits = len(commits(repo))
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    capsys.readouterr()
+    fingerprint = read_front_matter(before)["content_fingerprint"]
+    assert _edit(cfg, doc, "--fingerprint", fingerprint, "--file", str(body)) == 0
+    assert capsys.readouterr().out == f"wiki edit: {path} written\n"
+    assert text(path) == front + "\n" + _BODY
+    assert len(commits(repo)) == n_commits
+    r = runs(db)[0]
+    assert (r.command, r.rc) == ("wiki", 0)
+    assert r.details["wiki"] == {"action": "edit", "sink": "wiki", "document_id": doc,
+                                 "result": "written"}
+
+
+def _stdin(data: bytes):
+    """A stdin whose bytes are `data` and whose locale encoding is not UTF-8 (as on Windows):
+    reading its text would garble the umlauts; `wiki edit -` reads its bytes as UTF-8."""
+    import io
+    return io.TextIOWrapper(io.BytesIO(data), encoding="cp1252")
+
+
+@needs_git
+def test_wiki_edit_from_stdin(tmp_path, monkeypatch, capsys):
+    import sys
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    monkeypatch.setattr(sys, "stdin", _stdin(_BODY.encode("utf-8")))
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--file", "-") == 0
+    path = chat_files(repo)[doc]
+    assert capsys.readouterr().out == f"wiki edit: {path} written\n"
+    assert text(path).endswith("---\n\n" + _BODY)
+
+
+@needs_git
+def test_wiki_edit_drops_a_byte_order_mark(tmp_path, monkeypatch, capsys):
+    """A BOM (Windows Notepad writes one) is no part of the body, from a file or from stdin."""
+    import sys
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]
+    body = tmp_path / "body.md"
+    body.write_bytes(b"\xef\xbb\xbf" + _BODY.encode("utf-8"))
+    assert _edit(cfg, doc, "--file", str(body)) == 0
+    assert text(path).endswith("---\n\n" + _BODY)
+    other = _BODY.replace("Korrigiert", "Nochmal")
+    monkeypatch.setattr(sys, "stdin", _stdin(b"\xef\xbb\xbf" + other.encode("utf-8")))
+    assert _edit(cfg, doc, "--file", "-") == 0
+    assert text(path).endswith("---\n\n" + other)
+
+
+@needs_git
+def test_wiki_edit_stdin_that_is_no_utf8_is_rc2(tmp_path, monkeypatch, capsys):
+    import sys
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]
+    before = text(path)
+    monkeypatch.setattr(sys, "stdin", _stdin("Größe".encode("latin-1")))
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--file", "-") == 2
+    assert capsys.readouterr().out.startswith("wiki edit: cannot read -: ")
+    assert text(path) == before
+
+
+@needs_git
+def test_wiki_edit_unchanged(tmp_path, capsys):
+    """The body the file has already (here with CRLF and blank lines around it): rc 0,
+    `unchanged`, the file not written again."""
+    from spine.wiki.chatfile import chat_file_body
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]
+    before, mtime = text(path), path.stat().st_mtime_ns
+    body = tmp_path / "body.md"
+    body.write_bytes(("\r\n" + chat_file_body(before).replace("\n", "\r\n") + "\r\n")
+                     .encode("utf-8"))
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--file", str(body)) == 0
+    assert capsys.readouterr().out == f"wiki edit: {path} unchanged\n"
+    assert text(path) == before and path.stat().st_mtime_ns == mtime
+    assert runs(db)[0].details["wiki"]["result"] == "unchanged"
+
+
+@needs_git
+def test_wiki_edit_fingerprint_mismatch(tmp_path, capsys):
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]
+    before = text(path)
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--fingerprint", "deadbeef", "--file", str(body)) == 2
+    assert capsys.readouterr().out == (
+        f"wiki edit: {doc}: the chat changed since; its summary was written anew, reload it\n")
+    assert text(path) == before
+    assert runs(db)[0].rc == 2
+
+
+@needs_git
+def test_wiki_edit_older_state(tmp_path, capsys):
+    """The chat grew after the run: the home wiki's file is of an older state, rc 2, nothing
+    written."""
+    from spine.ingest import ingest_path
+    from spine.log import EventLog
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    log = EventLog(db)
+    try:
+        ingest_path(_GROW, source="perplexity", log=log, now="2026-06-07T00:00:00+00:00")
+    finally:
+        log.close()
+    path = chat_files(repo)[doc]
+    before = text(path)
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--file", str(body)) == 2
+    assert capsys.readouterr().out == (
+        f"wiki edit: {doc}: the home wiki's chat file is of an older state of the chat\n")
+    assert text(path) == before
+
+
+@needs_git
+def test_wiki_edit_no_file_yet(tmp_path, capsys):
+    db, doc, repo, cfg = _edit_setup(tmp_path, synced=False)
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    assert _edit(cfg, doc, "--file", str(body)) == 2
+    assert capsys.readouterr().out == f"wiki edit: {doc}: no chat file in the home wiki yet\n"
+    assert chat_files(repo) == {}
+
+
+@needs_git
+def test_wiki_edit_unknown_chat(tmp_path, capsys):
+    db, doc, repo, cfg = _edit_setup(tmp_path, synced=False)
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    assert _edit(cfg, "perplexity:nope", "--file", str(body)) == 2
+    assert capsys.readouterr().out == "wiki edit: unknown document: perplexity:nope\n"
+
+
+@needs_git
+def test_wiki_edit_empty_body(tmp_path, capsys):
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]
+    before = text(path)
+    body = tmp_path / "body.md"
+    body.write_text(" \r\n\n ", encoding="utf-8")
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--file", str(body)) == 2
+    assert capsys.readouterr().out == f"wiki edit: {doc}: empty body\n"
+    assert text(path) == before
+
+
+@needs_git
+def test_wiki_edit_unreadable_file_is_rc2(tmp_path, capsys):
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]
+    before = text(path)
+    missing = tmp_path / "missing.md"
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--file", str(missing)) == 2
+    assert capsys.readouterr().out.startswith(f"wiki edit: cannot read {missing}: ")
+    assert text(path) == before
+
+
+@needs_git
+def test_wiki_edit_needs_no_enrich(tmp_path, capsys):
+    """A config without [enrich] (the chat file written by another config): edit works."""
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    plain = toml(tmp_path, f'db = "{db}"\n' + WIKI, name="plain.toml")
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+    capsys.readouterr()
+    assert _edit(plain, doc, "--file", str(body)) == 0
+    assert text(chat_files(repo)[doc]).endswith("---\n\n" + _BODY)
+
+
+def test_wiki_edit_without_a_home_wiki_is_rc2(tmp_path, capsys):
+    cfg = toml(tmp_path, f'db = "{tmp_path / "w.db"}"\n' + ONE_SINK)
+    assert _edit(cfg, "perplexity:x", "--file", "-") == 2
+    assert capsys.readouterr().out == "wiki: no home wiki in spine.toml\n"
+
+
+def test_wiki_edit_has_no_sink_flag(tmp_path, capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["wiki", "edit", "perplexity:x", "--sink", "team", "--file", "f"])
+    assert exc.value.code == 2
+    assert "unrecognized arguments: --sink team" in capsys.readouterr().err

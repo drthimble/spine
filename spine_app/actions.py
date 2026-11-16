@@ -5,8 +5,9 @@ A Runner runs one job at a time. A job is a sequence of steps, each one child pr
 comes next a plan decides, from the steps so far and the run records they wrote (read read-only
 from the run log). A worker thread starts the children and reads their output line by line into a
 bounded buffer, which the web layer polls, and into a log file below the instance's logs/. On
-Windows each child goes into the Runner's Job Object (winjob), so that it ends with the app. No
-Flask here."""
+Windows each child goes into the Runner's Job Object (winjob), so that it ends with the app. A
+command of a moment whose answer a page shows at once (`spine wiki edit`) runs without a job, waited
+for in the request (run_spine). No Flask here."""
 from __future__ import annotations
 
 import logging
@@ -434,6 +435,34 @@ def _abort(proc: subprocess.Popen, exited: threading.Event | None) -> None:
             _signal(proc, kill=True)
 
     threading.Thread(target=kill_later, name="spine-job-kill", daemon=True).start()
+
+
+def run_spine(config_path: Path, argv: Sequence[str], *, stdin: str = "", timeout: float = 60,
+              command: Sequence[str] = SPINE) -> tuple[int, str]:
+    """Run `command <argv…> --config <config_path>` in the config's folder and wait for it, with
+    `stdin` as its input: (its rc, its output, stdout then stderr). For a command of a moment
+    whose answer the page shows at once (`spine wiki edit`, say), not a job: no runner, no log
+    file, no Job Object. The child gets PYTHONUTF8=1, so it reads its input and writes its output
+    as UTF-8 also on Windows. Each CRLF of `stdin` is made LF first: a browser sends a field's
+    text with CRLF, and the text pipe writes each LF as os.linesep, so on Windows a CRLF would
+    arrive as CR CR LF, which the child reads as two line ends. A child that does not end within
+    `timeout` seconds is killed, and one that cannot start (OSError) is rc 2 as well; the output
+    then says why. A relative `config_path` is resolved against the current folder."""
+    config_path = Path(config_path).resolve()
+    kwargs: dict = {}
+    if sys.platform == "win32":
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        done = subprocess.run(
+            [*command, *argv, "--config", str(config_path)], cwd=config_path.parent,
+            env=dict(os.environ, PYTHONUTF8="1"), input=stdin.replace("\r\n", "\n"),
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+            **kwargs)
+    except subprocess.TimeoutExpired:
+        return 2, f"spine did not answer within {timeout:g} s"
+    except OSError as exc:
+        return 2, f"cannot start {command[0]}: {exc.strerror or exc}"
+    return done.returncode, done.stdout + done.stderr
 
 
 def one_step(argv: Sequence[str]) -> Plan:
