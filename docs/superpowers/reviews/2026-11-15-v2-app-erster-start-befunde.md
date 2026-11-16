@@ -213,7 +213,9 @@ Neue Befunde dabei:
     Nutzers: „Prüfen“ schickt eine winzige Testfrage. Denkt das Modell, probiert die App die
     bekannten Wege der Reihe nach; die Liste liegt in einer Datei, nicht im Code. Der erste, der
     wirkt, landet in `[enrich] extra_body`. Wirkt keiner, wird `max_output_tokens` erhöht, und die
-    App sagt das. Dasselbe läuft automatisch nach einem Lauf mit abgeschnittenen Antworten.
+    App sagt das. Danach entschieden: nur beim Prüfen, nicht nach einem Lauf. Das Prüfen läuft
+    einmal von selbst, wenn man ein Modell einrichtet; nach einem abgeschnittenen Lauf zeigt der
+    Hinweis auf „Prüfen“. Entwurf: `docs/superpowers/specs/2026-11-16-v2-denkmodus-abschalten-design.md`.
 33. **Claude-Code-Chats sollen ihre ursprünglichen Titel tragen** (vom Nutzer gemeldet; die ersten
     vier Einträge der Freigaben begannen mit `<system-reminder> …`, der Stand ohne Befund 25). Die
     Verläufe enthalten Einträge `type: "custom-title"` mit `customTitle`, bei ihm in 113 Dateien,
