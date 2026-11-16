@@ -304,6 +304,9 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
   (`you/wiki empty` for an empty repository; in `mode = "pr_only"`
   `…, the token can push, changes go as pull requests (mode pr_only)`; without a token the
   right to push is not asked: `…, no token: pushes go with your own git credentials (not checked)`).
+  On GitLab the first push into an empty project may still be refused for a Developer
+  (gitlab.com protects the initial branch; the API does not show it), see
+  [A forge](wiki.md#a-forge-forgejo-gitlab).
   A problem that would make `spine wiki init` fail as well is the line alone, without
   `(run spine wiki init)`: the forge shows no repository to the token (as above), the token
   cannot push to it (also in `mode = "pr_only"`), the repository has commits but not `branch`
