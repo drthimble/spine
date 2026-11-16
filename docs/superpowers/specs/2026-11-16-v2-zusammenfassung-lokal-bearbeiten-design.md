@@ -2,7 +2,7 @@
 
 Entwurf aus dem Gespräch mit dem Nutzer am 2026-11-16; Anstoß war die Frage eines Testers, ob man
 eine Zusammenfassung vor „ok, teile die Zusammenfassung“ (`approval = "manual"`, `spine approve`)
-noch lokal korrigieren kann.
+noch lokal korrigieren kann. Vom Nutzer am 2026-11-16 freigegeben („Freigegeben“).
 
 ## 1. Absicht
 
