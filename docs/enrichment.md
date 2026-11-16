@@ -163,11 +163,12 @@ holds the key.
 **Your own list of ways.** The list is a file, `spine/enrich/thinking_off.json`; a server the
 list does not know needs a new entry, not a new program. `thinking_off = "ways.json"` in
 `[enrich]` (relative to the config file's directory) names your own, which replaces the shipped
-list: a JSON list of objects with exactly the keys `name` (for the output) and `extra_body` (the
-piece to lay over yours, no empty table in it, every value one TOML can hold), tried in order,
-e.g. `[{"name": "think", "extra_body": {"think": false}}]`. A file that cannot be read or is no
-such list fails the check with its path and the reason (`…/ways.json: way 2: name must be a
-non-empty string`), before any request.
+list: a JSON list of objects with exactly the keys `name` (for the output, each way its own) and
+`extra_body` (the piece to lay over yours, no empty table in it, every value one TOML can hold),
+tried in order, e.g. `[{"name": "think", "extra_body": {"think": false}}]`. A file that cannot
+be read or is no such list fails the check with its path and the reason (`…/ways.json: way 2:
+name must be a non-empty string`, `…/ways.json: way 3 (think): name already used by way 1`),
+before any request.
 
 **Another model.** A way set for one model can trouble the next: a server in the OpenAI style
 answers an unknown `chat_template_kwargs` with HTTP 400, and the first test question fails. When

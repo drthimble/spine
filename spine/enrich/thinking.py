@@ -125,10 +125,11 @@ def _answers_directly(enrich: EnrichConfig, extra_body: dict,
 
 def load_ways(path: Path | None) -> list[ThinkingWay]:
     """The ways in the file at `path` (None: DEFAULT_WAYS): a JSON list (UTF-8) of objects with
-    exactly the keys `name` (a non-empty string) and `extra_body` (an object, no empty object in
-    it, every value one TOML can hold, so that spine.toml can take it). An empty list is no way to
-    try. Raises ValueError "<path>: <reason>" on a file that cannot be read or is not such a
-    list; the first fault is named, a way by its number from 1."""
+    exactly the keys `name` (a non-empty string, each way its own: the name tells the way) and
+    `extra_body` (an object, no empty object in it, every value one TOML can hold, so that
+    spine.toml can take it). An empty list is no way to try. Raises ValueError "<path>:
+    <reason>" on a file that cannot be read or is not such a list; the first fault is named, a
+    way by its number from 1."""
     path = DEFAULT_WAYS if path is None else Path(path)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -141,6 +142,7 @@ def load_ways(path: Path | None) -> list[ThinkingWay]:
     if not isinstance(data, list):
         raise ValueError(f'{path}: not a list of ways ({{"name": ..., "extra_body": {{...}}}})')
     ways = []
+    numbers: dict[str, int] = {}                 # the number of the way of each name
     for number, entry in enumerate(data, 1):
         if not isinstance(entry, dict) or set(entry) != {"name", "extra_body"}:
             raise ValueError(f"{path}: way {number}: must be an object with exactly the keys "
@@ -148,6 +150,10 @@ def load_ways(path: Path | None) -> list[ThinkingWay]:
         name, body = entry["name"], entry["extra_body"]
         if not isinstance(name, str) or not name.strip():
             raise ValueError(f"{path}: way {number}: name must be a non-empty string")
+        if name in numbers:
+            raise ValueError(f"{path}: way {number} ({name}): name already used by way "
+                             f"{numbers[name]}")
+        numbers[name] = number
         # An empty table sets no leaf: holds_way would find such a way in every extra_body.
         if not isinstance(body, dict) or _has_empty_table(body):
             raise ValueError(f"{path}: way {number} ({name}): extra_body must be an object "

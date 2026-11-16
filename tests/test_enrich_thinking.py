@@ -58,6 +58,10 @@ def test_a_custom_ways_file_loads(tmp_path):
      "way 1 (x): extra_body must be an object without an empty one in it"),
     (b'[{"name": "x", "extra_body": {"a": {"b": null}}}]',
      "way 1 (x): extra_body cannot be written to TOML: no TOML value for None"),
+    # The name tells the way (the check's data, the app's state line): one name, one way.
+    (b'[{"name": "a", "extra_body": {"a": 1}}, {"name": "b", "extra_body": {"b": 1}}, '
+     b'{"name": "a", "extra_body": {"c": 1}}]',
+     "way 3 (a): name already used by way 1"),
 ])
 def test_a_bad_ways_file_names_path_and_reason(tmp_path, content, reason):
     path = tmp_path / "ways.json"
