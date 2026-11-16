@@ -1,11 +1,16 @@
-// The app's own script, beside htmx: the "Kopieren" buttons, and no poll of the run panel while
-// text in it is selected or its "Kopieren" is in use. A file, no inline script, no inline
-// handler. The listeners sit on the document, so they hold for the run panel htmx puts in anew
-// every second.
+// The app's own script, beside htmx: the "Kopieren" buttons, no poll of the run panel while
+// text in it is selected or its "Kopieren" or "Ausgabe" is in use, and the run panel's folded
+// output kept as the user set it across the poll. A file, no inline script, no inline handler.
+// The listeners sit on the document, so they hold for the run panel htmx puts in anew every
+// second.
 (function () {
   "use strict";
 
   var COPIED_MS = 1500;     // how long a button says "Kopiert"
+
+  // Whether the user opened (true) or closed (false) the run panel's output on this page; null
+  // until they do, and the panel's own default holds (open only after an error or a cancel).
+  var runOutOpen = null;
 
   // Whether text inside the run panel (#run) is selected: replacing the panel would drop it.
   function selectionInRun() {
@@ -67,16 +72,36 @@
 
   // htmx sends no request whose htmx:beforeRequest is cancelled; the poll tries again a second
   // later. So the run panel stays while text in it is selected, while the pointer is on its
-  // "Kopieren" (a click whose press and release met two panels would be lost) and while that
-  // says "Kopiert". Only the panel's own poll waits.
+  // "Kopieren" or "Ausgabe" (a click whose press and release met two panels would be lost) and
+  // while "Kopieren" says "Kopiert". Only the panel's own poll waits.
   document.addEventListener("htmx:beforeRequest", function (event) {
     var run = document.getElementById("run");
     if (run === null || !run.contains(event.detail.elt)) {
       return;
     }
     if (selectionInRun() || document.querySelector("#run [data-copy]:hover") !== null ||
+        document.querySelector("#run details.run-out > summary:hover") !== null ||
         document.querySelector("#run [data-copied]") !== null) {
       event.preventDefault();
+    }
+  });
+
+  // The user opened or closed the run panel's output. "toggle" does not bubble, so the
+  // listener takes it in the capture phase. Setting the state on a new panel (below) fires
+  // "toggle" too, with the state held already; so does a panel the page loads open (after an
+  // error or a cancel), which is polled no more.
+  document.addEventListener("toggle", function (event) {
+    if (event.target instanceof Element && event.target.matches("#run details.run-out")) {
+      runOutOpen = event.target.open;
+    }
+  }, true);
+
+  // The panel htmx put in anew comes folded as the server renders it: give it the state the
+  // user chose, if they chose one on this page.
+  document.addEventListener("htmx:afterSettle", function () {
+    var details = document.querySelector("#run details.run-out");
+    if (details !== null && runOutOpen !== null) {
+      details.open = runOutOpen;
     }
   });
 })();

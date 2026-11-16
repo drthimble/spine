@@ -1,10 +1,14 @@
 {# The current job of the runner, or the last one. While it runs, htmx fetches this part anew every
    second (GET /run) and replaces it (app.js holds that back while text in it is selected); the
    output is text, autoescaped like everything else. `back` names the page the part is on
-   (routes.RUN_BACK): the poll and the buttons return there. "Kopieren" copies the output as
-   shown (app.js); while the job runs the output box has a fixed height, so the buttons below it
-   stay where they are. The hints explain known messages of the core in the output
-   (routes.RUN_HINTS). #}
+   (routes.RUN_BACK): the poll and the buttons return there. While the job runs a bar shows how
+   far its running step got (routes.run_bar): with a value once the step counts, else a bar
+   without one that only says it runs. The output folds under "Ausgabe": closed while the job
+   runs (app.js keeps it as the user set it across the poll) and after a clean end, open after
+   an error or a cancel, so their messages are in view. "Kopieren" copies the output as shown,
+   folded or not (app.js); while the job runs the output box has a fixed height, so the buttons
+   below it stay where they are. The hints explain known messages of the core in the output
+   (routes.RUN_HINTS); they stay outside the fold. #}
 {% if job %}
 <section class="card run" id="run"{% if running %} hx-get="{{ url_for('routes.run', back=back) }}" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
   <div class="card-h">
@@ -22,7 +26,12 @@
   {% if progress %}
   <div class="run-progress">{{ progress.enriched }} von {{ progress.total }} angereichert{% if progress.failed %} · {{ progress.failed }} gescheitert{% endif %}</div>
   {% endif %}
-  <div class="out{% if running %} running{% endif %}"><pre id="run-out">{{ lines|join("\n") }}</pre></div>
+  {% if bar %}
+  <div class="run-bar"><progress aria-label="Fortschritt"{% if bar.total %} max="{{ bar.total }}" value="{{ bar.done }}"{% endif %}></progress>{% if bar.text %}<span>{{ bar.text }}</span>{% endif %}</div>
+  {% endif %}
+  <details class="run-out"{% if not running and (job.state == "cancelled" or job.rc) %} open{% endif %}><summary>Ausgabe</summary>
+    <div class="out{% if running %} running{% endif %}"><pre id="run-out">{{ lines|join("\n") }}</pre></div>
+  </details>
   {% if running %}
   <div class="run-actions">
     {% if stoppable and not job.stop_requested %}

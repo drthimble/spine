@@ -72,6 +72,10 @@ RUN_HINTS = (
      "bleibt."),
 )
 
+# The German labels of the core's sections (`--- enrich ---`, `--- sync ---`) in a run panel's
+# bar (run_bar): the user reads what the step does, not the core's English name for it.
+SECTION_LABELS = {"enrich": "Zusammenfassungen", "sync": "Übertragen"}
+
 # The pages a run panel returns to once its job ended (GET /run?back=<page>, the panel's
 # buttons): a fixed list, so the address never sends the browser elsewhere; anything else is the
 # overview.
@@ -112,19 +116,48 @@ def run_hints(lines: list[str]) -> list[str]:
     return [hint for part, hint in RUN_HINTS if any(part in line for line in lines)]
 
 
+def run_bar(job: Job) -> dict | None:
+    """The bar of the run panel while `job` runs, else None: how far its running step got
+    (Job.step_progress), `done` of `total` (both None without a counter) and its `text`, the
+    German label of the step's section (SECTION_LABELS; "Übertragen nach <name>" for a
+    `sink: <name>`, any other section as it is) with "i von n" once there is a counter. Before
+    its first section a `run` or an `ingest` reads the sources; the other commands print no
+    sections, so no label. Between two steps the job still holds the last step's numbers, but
+    each step starts afresh: no number and no label then."""
+    if job.state != "running":
+        return None
+    argv = job.step_argv
+    if argv is None:
+        return dict(done=None, total=None, text=None)
+    progress = job.step_progress
+    section = progress.section
+    if section is None:
+        label = "Quellen einlesen" if argv[:1] in (("run",), ("ingest",)) else None
+    elif section.startswith("sink: "):
+        label = "Übertragen nach " + section.removeprefix("sink: ")
+    else:
+        label = SECTION_LABELS.get(section, section)
+    text = label
+    if progress.total is not None:
+        count = f"{progress.done} von {progress.total}"
+        text = f"{label}: {count}" if label else count
+    return dict(done=progress.done, total=progress.total, text=text)
+
+
 def run_context(job: Job | None, back: str = "overview") -> dict:
     """What _run.html shows of `job` (the runner's current one, or None), read once: whether it
-    runs, its last RUN_LINES lines with the hints they give (run_hints), its Progress and whether
-    it can be stopped after a step ("Anhalten" makes sense only for the portions of
-    `run --enrich`; never for `check --enrich`, whose job writes what it found after its step).
-    `back` (a key of RUN_BACK) is the page the panel is on and returns to."""
+    runs, its last RUN_LINES lines with the hints they give (run_hints), its Progress, the bar of
+    its running step (run_bar) and whether it can be stopped after a step ("Anhalten" makes
+    sense only for the portions of `run --enrich`; never for `check --enrich`, whose job writes
+    what it found after its step). `back` (a key of RUN_BACK) is the page the panel is on and
+    returns to."""
     if job is None:
-        return dict(job=None, running=False, back=back)
+        return dict(job=None, running=False, back=back, bar=None)
     running = job.state == "running"
     argvs = [step.argv for step in list(job.steps)] + [job.step_argv or ()]
     lines = job.tail(RUN_LINES)
     return dict(job=job, running=running, back=back, lines=lines, hints=run_hints(lines),
-                progress=update_progress(job),
+                progress=update_progress(job), bar=run_bar(job),
                 stoppable=running and any(argv[:1] == ("run",) and "--enrich" in argv
                                           for argv in argvs))
 

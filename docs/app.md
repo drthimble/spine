@@ -578,18 +578,30 @@ the overview's last run among it. **Anhalten** and **Abbrechen** return to that 
   command alone; the processes it started end with the app at the latest): terminate, and kill
   after ten seconds. What it wrote until then stays; its run stays unfinished in the run log.
 
+Above the output a bar shows how far the running command got, read from the core's own lines:
+the section it is in (`--- enrich ---` is "Zusammenfassungen", `--- sync ---` "Übertragen",
+`--- sink: <name> ---`, printed with more than one sink, "Übertragen nach <name>", any other
+section its own name) and "i von n" from the section's line per chat (`[i/n] …`). It starts
+afresh with each section and each portion; before the first section of a `run` or an `ingest`
+it says "Quellen einlesen". Where the core counts nothing (reading the sources, **Prüfen**) the
+bar runs without a number; while a wiki builds its pages after its chats it stays full. It
+need not be exact: it shows that the run gets on. The output itself is folded under
+**Ausgabe**: closed while the run goes on and after a clean end, open after an error (rc not 0)
+or a cancel, so their messages are in view. Opened or closed by hand, it stays so while the
+page fetches the run anew, until the page loads again.
+
 The output box has a fixed height while the run goes on, so **Anhalten** and **Abbrechen** below it
 stay where they are; once the run ended it takes only the room its output needs. **Kopieren** at its
-top copies the lines it shows (the full output is in the log file, see below) and says "Kopiert" for
-a moment. While text in the output is selected, while the pointer is on its **Kopieren** and while
-"Kopiert" shows, the page fetches nothing, so you can select and copy by hand and no click is lost
-to the next fetch; it goes on a second after. Under the output the page explains the messages it
-knows, each once, in German: a wiki whose working copy is missing (`(run spine wiki
-init)`: create it with **Arbeitskopie anlegen** in the settings), answers of the language model
-cut off at `[enrich] max_output_tokens` (the model probably thinks first: press **Prüfen** at the
-language model, which turns its thinking off or raises the limit), and what **Prüfen** of the
-language model found and wrote (above). The settings and the approvals show the output of their
-jobs the same way.
+top copies the lines it shows, folded or not (the full output is in the log file, see below), and
+says "Kopiert" for a moment. While text in the output is selected, while the pointer is on its
+**Kopieren** or on **Ausgabe** and while "Kopiert" shows, the page fetches nothing, so you can select
+and copy by hand and no click is lost to the next fetch; it goes on a second after. Under the output
+the page explains the messages it knows, each once, in German: a wiki whose working copy is missing
+(`(run spine wiki init)`: create it with **Arbeitskopie anlegen** in the settings), answers of the
+language model cut off at `[enrich] max_output_tokens` (the model probably thinks first: press
+**Prüfen** at the language model, which turns its thinking off or raises the limit), and what
+**Prüfen** of the language model found and wrote (above). The settings and the approvals show the
+output of their jobs the same way.
 
 One job at a time: while one runs (an update, a **Prüfen**, **Arbeitskopie anlegen**, approving or
 rejecting) the button is locked, and so it is while the `[app]` table cannot be used. A run that
