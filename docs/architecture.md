@@ -286,11 +286,11 @@ through `subprocess`); it returns the run's counts. `regenerate(topics)` (`spine
 and `relabel()` (`spine wiki relabel`) end with the same `finish`; `delete` removes a chat's
 file. Its cursor namespace is the repo's resolved path.
 
-With a **forge** (see [A forge](wiki.md#a-forge-forgejo)) the repo is a clone of the forge's
-repo, and the sink publishes through a `Publisher` (`wiki/publish.py`), which the wiki builder
-builds only for a wiki with a forge; `WikiSink.pull()` and `publish()` pass through to it
+With a **forge** (see [A forge](wiki.md#a-forge-forgejo-gitlab)) the repo is a clone of the
+forge's repo, and the sink publishes through a `Publisher` (`wiki/publish.py`), which the wiki
+builder builds only for a wiki with a forge; `WikiSink.pull()` and `publish()` pass through to it
 (`"local"` and `{}` without one). Its `pull()` commits what an aborted run left, checks that
-`origin` is the repository `web_url` names (owner/repo, not the host), fetches and merges
+`origin` is the repository `web_url` names (its whole path, not the host), fetches and merges
 `origin/<branch>` (never a rebase; a conflict in spine's generated files alone, own pages never,
 takes spine's side), and `finish` and `delete` publish their commit through its `publish()`:
 `mode = "direct_write"` pushes to the branch; a push git refuses because the branch moved on
@@ -305,9 +305,12 @@ a low-speed limit (a stalled forge fails the command; a stall in the TLS handsha
 curl's connect timeout of 300 seconds), English messages; a message that says the forge refused
 the token (`remote.auth_refused`: 401, 403, git's words for a refused login) names the token's
 source. `wiki/forge.py` is the adapter: the `Forge` protocol (edit and history links, a branch's
-rights, pull requests), the registry `FORGES` (`[[sink]] forge` names the entry; `forgejo` =
-`ForgejoForge` over urllib), `parse_web_url` and `read_token`. A publish that fails is the
-detail `publish_error`, never an exception, so the run's counts stay; the next run publishes.
+rights, pull requests, the repository's path `full_name`, the anchor rule `slug`), the registry
+`FORGES` (`[[sink]] forge` names the entry; `forgejo` = `ForgejoForge`, `gitlab` =
+`GitLabForge`, both over urllib on the shared base `_RestForge`), each class's static
+`parse_web_url` (its address form, which config checks `web_url` by) and `read_token`; the
+rules of heading anchors per forge are `wiki/anchors.py`. A publish that fails is the detail
+`publish_error`, never an exception, so the run's counts stay; the next run publishes.
 The pages' sources and `review.md` link the forge's editor and history on the configured branch.
 With `maintain_pages = false`, `finish` commits and publishes the chat files only (no state
 read, no page, no derived file, no LLM).

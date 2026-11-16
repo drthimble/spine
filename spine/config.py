@@ -57,7 +57,7 @@ class SinkConfig:
     # branch, mode and push_attempts are the Publisher's (branch: DEFAULT_BRANCH of
     # spine/wiki/forge.py), maintain_pages' is WikiSink's (DEFAULT_MAINTAIN_PAGES).
     forge: str | None = None              # wiki: a key of spine.wiki.forge.FORGES
-    web_url: str | None = None            # wiki: the repo's address http(s)://host/owner/repo
+    web_url: str | None = None            # wiki: the repo's address on the forge (FORGES)
     branch: str | None = None             # wiki: the forge's branch it pulls and publishes
     mode: str | None = None               # wiki: "direct_write" | "pr_only"
     token_env: str | None = None          # wiki: the forge token's environment variable ...
@@ -278,14 +278,13 @@ def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
     if "forge" in s and (not isinstance(forge, str) or forge not in FORGES):
         fail(f"unknown forge {forge!r}; valid: {', '.join(sorted(FORGES))}")
     if "web_url" in s and "forge" in s:
-        # The forge class checks its own addresses. Its message would be the same; it never
-        # repeats the value (credentials). Without a forge, "forge and web_url go together".
+        # The forge class checks its own addresses, and its message names its address form
+        # without repeating the value (credentials); a value that is no string is refused as ""
+        # is. Without a forge, "forge and web_url go together".
         try:
-            if not isinstance(web_url, str):
-                raise ValueError
-            FORGES[forge].parse_web_url(web_url)
-        except ValueError:
-            fail("web_url must be the repository's address http(s)://host/owner/repo")
+            FORGES[forge].parse_web_url(web_url if isinstance(web_url, str) else "")
+        except ValueError as exc:
+            fail(str(exc))
     values = {}
     for key in ("forge", "web_url", "branch", "mode", "maintain_pages", "home", "push_attempts"):
         if key in s:

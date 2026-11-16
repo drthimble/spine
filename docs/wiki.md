@@ -3,8 +3,8 @@
 The wiki sink writes your own wiki into a local git repo: one Markdown file per chat (its
 enrichment: title, summary, decisions, facts), the chats' topic labels mapped onto topics, one
 page per topic that the LLM writes as a summary of the chats' summaries, an index and a review
-view, and one commit per run. With a [forge](#a-forge-forgejo) it pulls the forge's state before
-every run and publishes after it, pushed or as a pull request. The repo is the wiki's whole
+view, and one commit per run. With a [forge](#a-forge-forgejo-gitlab) it pulls the forge's state
+before every run and publishes after it, pushed or as a pull request. The repo is the wiki's whole
 state; spine keeps no wiki state anywhere else. It needs the [enrichment](enrichment.md) — the
 chat files are made from it, and its LLM writes the pages — and gives the enrichment its topic
 vocabulary in return. Besides your own wiki, the home wiki, spine can write any number of other
@@ -17,7 +17,7 @@ wikis, a wiki you share with colleagues say; they copy their chat files from the
 git init ~/wiki                 # the wiki repo; its git user.name and user.email author the commits
 ```
 
-(For a wiki on a forge, clone the forge's repo instead; see [A forge](#a-forge-forgejo).)
+(For a wiki on a forge, clone the forge's repo instead; see [A forge](#a-forge-forgejo-gitlab).)
 
 ```toml
 [[sink]]
@@ -555,17 +555,26 @@ Spine writes two files on every run, byte for byte from the shipped ones in
 With the index and the year lists (`chats/<year>/README.md`), every chat file and page is linked
 from a `README.md`.
 
-## A forge (Forgejo)
+## A forge (Forgejo, GitLab)
 
 With a forge the wiki lives in a repo there too: before every run spine brings the forge's state
 in (a merge), after it publishes its commit, pushed to the branch or as a pull request. You can
 edit the wiki in the forge's web editor (every source on a page links to it); the next run takes
-the edit in.
+the edit in. Two forges are known: Forgejo (and Gitea) and GitLab, on gitlab.com or self-hosted.
+On GitLab a pull request is a **merge request**; this page says pull request for both.
 
 ### Setting it up
 
-1. Create the repo on the forge (private, if your summaries are) and a token for spine with the
-   permission "repository: read and write" (Forgejo: Settings → Applications → Access tokens).
+1. Create the repo on the forge (private, if your summaries are) and a token for spine that may
+   read and write it.
+   - Forgejo: Settings → Applications → Access tokens, with the permission "repository: read
+     and write".
+   - GitLab: a project access token or a personal access token, provisionally with the scopes
+     `api` and `write_repository` (confirmed against gitlab.com in a later step). Its role on the
+     project must be at least Developer; to push straight into a protected `main` it needs
+     Maintainer. gitlab.com protects `main` against Developers by default, so with
+     `direct_write` and a Developer token the run's changes go as a merge request (the
+     [fallback](#publishing-mode-and-the-fallback)).
 2. Give the wiki `[[sink]]` the forge (below).
 3. Let spine clone the repo into the wiki's `repo` (see [`spine wiki init`](#spine-wiki-init)):
 
@@ -590,10 +599,20 @@ token_file = ".forgejo-token"                  # or token_env = "SPINE_WIKI_TOKE
 # mode     = "direct_write"                    # or "pr_only", see "Publishing"
 ```
 
-- `forge` names the type of forge: `forgejo` (Forgejo and Gitea; GitLab follows with project 2).
-  `forge` and `web_url` go together; an unknown one is a config error that lists the known ones.
-- `web_url` is the repository's address `http(s)://host/owner/repo`, without credentials, `.git`
-  or a `/` at the end; anything else is a config error. The pages link to it.
+- `forge` names the type of forge: `forgejo` (Forgejo and Gitea) or `gitlab` (gitlab.com or
+  self-hosted). `forge` and `web_url` go together; an unknown one is a config error that lists
+  the known ones.
+- `web_url` is the repository's address, without credentials, `.git` or a `/` at the end; the
+  pages link to it. On Forgejo it is `http(s)://host/owner/repo`; on GitLab the project's
+  `http(s)://host/group[/subgroup…]/project`, in subgroups at any depth
+  (`https://gitlab.com/team/docs/wiki`). A GitLab installed under a sub-path of its host
+  (`https://host/gitlab/group/project`) cannot be told from a subgroup and is not supported.
+  Anything else is a config error that names the forge's address form, never the value:
+  `[[sink]] 'wiki': web_url must be the project's address http(s)://host/group[/subgroup…]/project (no credentials, no '.git', no '/' at the end)`.
+- The links of a page's contents line go to its headings' anchors, which spine builds by the
+  wiki's forge (`spine/wiki/anchors.py`): GitLab keeps every `-` ("Fragen & Antworten" →
+  `#fragen--antworten`), Forgejo, and a wiki without a forge, join the words by one
+  (`#fragen-antworten`).
 - `token_env` names an environment variable, `token_file` a file (relative to the config file's
   directory), that holds the token; one of them, not both. Without either, git uses its own
   credentials (a credential helper, an ssh remote) and the forge's API none. A variable that is
@@ -613,11 +632,12 @@ token_file = ".forgejo-token"                  # or token_env = "SPINE_WIKI_TOKE
 - `branch`, `mode`, `token_env`, `token_file` and `push_attempts` without a forge are a config
   error (`… not used without forge and web_url`), and so is `mode = "pr_only"` without forge,
   web_url and a token.
-- The repo's remote `origin` must be the repository `web_url` names: spine compares owner and
-  repo (in any case, with or without `.git`), in every form git takes (`https://…`, `ssh://…`,
-  `git@host:owner/repo.git`), and the URLs origin pushes to as well. The host is not compared, so
-  a clone over an internal name of the same forge is fine. Another repository skips the wiki
-  before anything is fetched or pushed:
+- The repo's remote `origin` must be the repository `web_url` names: spine compares its whole
+  path (owner and repo; on GitLab group, subgroups and project) in any case, with or without
+  `.git`, in every form git takes (`https://…`, `ssh://…`, `git@host:owner/repo.git`), and the
+  URLs origin pushes to as well. The host is not compared, so a clone over an internal name of
+  the same forge is fine. Another repository skips the wiki before anything is fetched or
+  pushed:
   `sink 'wiki': wiki repo /home/you/wiki: origin is other/wiki but web_url names you/wiki; clone the repository web_url names`.
 
 The token goes to git only in the environment of its commands, as the header of an
@@ -1027,10 +1047,11 @@ ignore = ["_meta/**", "SCHEMA.md"]   # spine's bookkeeping, not for search
 # token_file = "/run/secrets/wiki_token"   # read:repository, for a private repo
 ```
 
-`kp validate <clone>` checks the wiki against its `wiki-schema.toml`.
+`kp validate <clone>` checks the wiki against its `wiki-schema.toml`. The example is a wiki on
+Forgejo: the proxy has its own list of forges and builds heading anchors by Forgejo's rule, so
+on a wiki on GitLab a link to a heading may resolve there otherwise than in GitLab.
 
 ## Not yet
 
 Several instances that maintain the pages of one wiki (the retry of a push is a safety net; it
-computes no page again), GitLab as a forge, regenerating pages as a check, and compacting a
-page's history.
+computes no page again), regenerating pages as a check, and compacting a page's history.
