@@ -1198,7 +1198,7 @@ def test_enrich_block_parses_with_defaults(tmp_path):
     assert e.areas == str(tmp_path / "areas.txt")
     assert (e.base_url, e.model, e.api_key_env, e.api_key_file, e.api_key) == (
         "http://llm/v1", "m", None, None, None)
-    assert (e.prompt, e.merge_prompt, e.chars_per_token) == (None, None, 3.0)
+    assert (e.prompt, e.merge_prompt, e.chars_per_token, e.thinking_off) == (None, None, 3.0, None)
 
 
 def test_enrich_prompt_paths_expand_the_home_directory(tmp_path):
@@ -1213,16 +1213,28 @@ def test_enrich_block_reads_every_key(tmp_path):
         language='"English"',
         max_input_tokens="241_664", max_output_tokens="4096", timeout="60",
         extra_body="{ temperature = 0.2 }", prompt='"prompts/enrich.md"',
-        merge_prompt='"/abs/merge.md"', chars_per_token="4"))
+        merge_prompt='"/abs/merge.md"', chars_per_token="4", thinking_off='"ways.json"'))
     assert load_config(p).enrich == EnrichConfig(
         base_url="http://llm/v1", model="m", areas="/abs/areas.txt",   # absolute: kept
         provider="other", api_key_file=str(tmp_path / "secrets" / "llm.key"),
         language="English", max_input_tokens=241_664,
         max_output_tokens=4096, timeout=60.0, extra_body={"temperature": 0.2},
         prompt=str(tmp_path / "prompts" / "enrich.md"),   # relative: next to the config
-        merge_prompt="/abs/merge.md", chars_per_token=4.0)
+        merge_prompt="/abs/merge.md", chars_per_token=4.0,
+        thinking_off=str(tmp_path / "ways.json"))
     assert type(load_config(p).enrich.timeout) is float           # TOML int 60 -> 60.0
     assert type(load_config(p).enrich.chars_per_token) is float   # TOML int 4 -> 4.0
+
+
+def test_enrich_thinking_off_is_anchored_like_prompt(tmp_path):
+    for value, path in (('"ways.json"', str(tmp_path / "ways.json")),
+                        ('"~/ways.json"', str(Path.home() / "ways.json")),
+                        ('"/abs/ways.json"', "/abs/ways.json")):
+        e = load_config(_write(tmp_path, _enrich_block(thinking_off=value))).enrich
+        assert e.thinking_off == path
+    for bad in ("3", "true", '["ways.json"]', "{ path = \"ways.json\" }", '""'):
+        assert (_config_error(tmp_path, _enrich_block(thinking_off=bad))
+                == "[enrich] thinking_off must be a non-empty string")
 
 
 def test_enrich_extra_body_is_passed_through(tmp_path):
@@ -1241,7 +1253,7 @@ def test_enrich_string_keys_must_be_non_empty_strings(tmp_path):
         assert (_config_error(tmp_path, _enrich_block(**{key: None}))
                 == f"[enrich] {key} must be a non-empty string")
     for key in ("base_url", "model", "areas", "provider", "language", "prompt", "merge_prompt",
-                "api_key_env", "api_key_file"):
+                "api_key_env", "api_key_file", "thinking_off"):
         for bad in ('""', '"  "', "3"):
             assert (_config_error(tmp_path, _enrich_block(**{key: bad}))
                     == f"[enrich] {key} must be a non-empty string")
@@ -1292,7 +1304,7 @@ def test_enrich_rejects_bad_types(tmp_path):
 
 _ENRICH_VALID = ("api_key_env, api_key_file, areas, base_url, chars_per_token, extra_body, "
                  "language, max_input_tokens, max_output_tokens, merge_prompt, model, prompt, "
-                 "provider, timeout")
+                 "provider, thinking_off, timeout")
 
 
 def test_enrich_unknown_key_is_an_error(tmp_path):

@@ -84,6 +84,8 @@ class EnrichConfig:
     prompt: str | None = None         # prompt file, anchored like areas; None = shipped default
     merge_prompt: str | None = None   # prompt file for merging the parts of a split chat
     chars_per_token: float = 3.0      # the token estimate: characters per token
+    thinking_off: str | None = None   # the ways to turn thinking off (spine.enrich.thinking),
+                                      # anchored like areas; None = the shipped list
 
 
 @dataclass(frozen=True)
@@ -172,7 +174,8 @@ _SINK_KEYS = COMMON_SINK_KEYS.union(*SINK_PROVIDER_KEYS.values())
 # or api_key_file (the key itself never stands in spine.toml).
 _ENRICH_KEYS = frozenset({"base_url", "model", "areas", "provider", "api_key_env", "api_key_file",
                           "language", "max_input_tokens", "max_output_tokens", "timeout",
-                          "extra_body", "prompt", "merge_prompt", "chars_per_token"})
+                          "extra_body", "prompt", "merge_prompt", "chars_per_token",
+                          "thinking_off"})
 
 
 def _reject_unknown_keys(table: dict, valid: frozenset, what: str) -> None:
@@ -418,8 +421,8 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
 def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     """Validate the [enrich] table into an EnrichConfig. Required: base_url (an address
     http(s)://host[:port][/path] without a user or password, _check_base_url), model and areas;
-    a relative `areas`, `prompt`, `merge_prompt` or `api_key_file` is anchored to `config_dir`
-    (~ expanded, absolute kept). `api_key_env` or `api_key_file` (not both;
+    a relative `areas`, `prompt`, `merge_prompt`, `thinking_off` or `api_key_file` is anchored
+    to `config_dir` (~ expanded, absolute kept). `api_key_env` or `api_key_file` (not both;
     _parse_api_key_source) names where the key is. The provider name is not checked here but
     where the client is built, as for a sink; the files are not read here either, nor is the
     key (spine.wiring.llm_client reads it)."""
@@ -427,7 +430,7 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
         raise ConfigError("[enrich] must be a table")
     _reject_unknown_keys(e, _ENRICH_KEYS, "[enrich]: unknown key(s)")
     required = ("base_url", "model", "areas")
-    for key in required + ("provider", "language", "prompt", "merge_prompt"):
+    for key in required + ("provider", "language", "prompt", "merge_prompt", "thinking_off"):
         v = e.get(key)
         if (key in required or key in e) and (not isinstance(v, str) or not v.strip()):
             raise ConfigError(f"[enrich] {key} must be a non-empty string")
@@ -449,7 +452,7 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     # _ENRICH_KEYS are EnrichConfig's fields (but api_key): an absent key keeps its dataclass
     # default.
     values = dict(e) | api_key_source
-    for key in ("areas", "prompt", "merge_prompt"):
+    for key in ("areas", "prompt", "merge_prompt", "thinking_off"):
         if key in e:
             values[key] = _anchor(e[key], config_dir)
     for key in ("timeout", "chars_per_token"):

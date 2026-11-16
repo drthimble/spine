@@ -11,8 +11,8 @@ import urllib.request
 import pytest
 
 from spine.config import EnrichConfig
-from spine.enrich.llm import (LLM_PROVIDERS, Completion, FakeChatClient, LLMCallError, LLMTally,
-                              OpenAIChatClient, ask_json, strict_object)
+from spine.enrich.llm import (LLM_PROVIDERS, Completion, EndpointError, FakeChatClient,
+                              LLMCallError, LLMTally, OpenAIChatClient, ask_json, strict_object)
 from spine import probe
 from spine.probe import INVALID_URL, Notice, ProbeError
 from tests.helpers import (LENGTH_ERROR, REPAIR, answer_probes, auth_follows_redirect,
@@ -67,12 +67,13 @@ def test_completion_reads_content_finish_reason_and_usage():
     client = OpenAIChatClient("http://llm/v1", "m",
                               transport=lambda p: _ok('{"title": "t"}', finish="length"))
     assert client.complete(USER, None) == Completion('{"title": "t"}', "length", 7, 3)
-    # With thinking on, the message also carries reasoning_content: only `content` is read.
+    # With thinking on, the message also carries reasoning_content: the answer is `content`, the
+    # reasoning only marks it as thought first.
     reply = _ok("answer")
     reply["choices"][0]["message"]["reasoning_content"] = "thinking out loud"
     reply["usage"]["total_tokens"] = 10
     client = OpenAIChatClient("http://llm/v1", "m", transport=lambda p: reply)
-    assert client.complete(USER, None) == Completion("answer", "stop", 7, 3)
+    assert client.complete(USER, None) == Completion("answer", "stop", 7, 3, thinking=True)
     # A null content (e.g. the whole budget went into thinking) is an empty answer.
     client = OpenAIChatClient("http://llm/v1", "m", transport=lambda p: _ok(None, "length"))
     assert client.complete(USER, None) == Completion("", "length", 7, 3)
@@ -101,6 +102,35 @@ def test_usage_that_is_not_an_integer_gives_none_tokens(usage, tokens):
     reply["usage"] = usage
     client = OpenAIChatClient("http://llm/v1", "m", transport=lambda p: reply)
     assert client.complete(USER, None) == Completion("a", "stop", *tokens)
+
+
+@pytest.mark.parametrize("message, usage, expected", [
+    ({"content": "OK"}, {}, False),
+    ({"content": "OK", "reasoning_content": "hm"}, {}, True),
+    ({"content": "OK", "reasoning": "hm"}, {}, True),
+    ({"content": "OK"}, {"completion_tokens_details": {"reasoning_tokens": 12}}, True),
+    ({"content": "  <think>x</think>OK"}, {}, True),
+    ({"content": "OK", "reasoning_content": ""},
+     {"completion_tokens_details": {"reasoning_tokens": 0}}, False),
+    # Cut off while thinking: no content at all.
+    ({"content": None, "reasoning_content": "Let me"}, {}, True),
+    # Blank reasoning is none; a figure that is no count is none; <think> only at the start.
+    ({"content": "OK", "reasoning_content": " \n", "reasoning": None}, {}, False),
+    ({"content": "OK", "reasoning": ["hm"]}, {}, False),
+    ({"content": "OK"}, {"completion_tokens_details": {"reasoning_tokens": "12"}}, False),
+    ({"content": "OK"}, {"completion_tokens_details": {"reasoning_tokens": True}}, False),
+    ({"content": "OK"}, {"completion_tokens_details": None}, False),
+    ({"content": "OK <think>"}, {}, False),
+])
+def test_completion_tells_thinking(message, usage, expected):
+    reply = {"choices": [{"message": message, "finish_reason": "stop"}], "usage": usage}
+    client = OpenAIChatClient("http://llm/v1", "m", transport=lambda p: reply)
+    assert client.complete(USER, None).thinking is expected
+
+
+def test_a_completion_has_not_thought_unless_told():
+    assert Completion("a", "stop", 1, 2).thinking is False
+    assert FakeChatClient(["a"]).complete(USER, None).thinking is False
 
 
 def test_no_response_format_key_when_none():
@@ -189,6 +219,21 @@ def test_http_error_carries_status_and_body(monkeypatch):
     with pytest.raises(RuntimeError) as exc_info:
         client.complete(USER, None)
     assert str(exc_info.value) == "LLM endpoint: HTTP 500: " + "x" * 500
+
+
+@pytest.mark.parametrize("status", [400, 422, 503])
+def test_an_http_error_is_an_endpoint_error_with_its_status(monkeypatch, status):
+    def fake_urlopen(req, timeout):
+        raise urllib.error.HTTPError(req.full_url, status, "err", {},
+                                     io.BytesIO(b"unknown parameter: think"))
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(EndpointError) as exc_info:
+        OpenAIChatClient("http://llm/v1", "m", api_key="k").complete(USER, None)
+    assert exc_info.value.status == status
+    assert str(exc_info.value) == f"LLM endpoint: HTTP {status}: unknown parameter: think"
+    assert isinstance(exc_info.value, RuntimeError)     # what callers catch today
+    assert EndpointError(400, "x" * 600).args == ("LLM endpoint: HTTP 400: " + "x" * 500,)
 
 
 def _urlopen_failing(monkeypatch, *errors):

@@ -305,7 +305,7 @@ class ChatClient(Protocol):
     model: str
     def complete(self, messages: list[dict], response_format: dict | None) -> Completion: ...
 
-# Completion(content, finish_reason, input_tokens, output_tokens)
+# Completion(content, finish_reason, input_tokens, output_tokens, thinking=False)
 ```
 
 - `messages` — OpenAI-style `{"role": ..., "content": ...}` dicts; translate them if your API
@@ -318,13 +318,16 @@ class ChatClient(Protocol):
   equivalent to it — a cut-off answer fails the chat at once instead of being repaired);
   `input_tokens`/`output_tokens` are the API's usage figures as integers, or `None`, never
   anything else: they are summed up (`OpenAIChatClient` passes on `None` for a figure that is
-  missing or not an integer).
+  missing or not an integer); `thinking` is `True` when the answer shows that the model thought
+  first, if your API tells (`OpenAIChatClient`: reasoning text in the message, reasoning tokens
+  in the usage, or a `content` that starts with `<think>`). The calls read only `content`.
 - **Raise on any failure** (HTTP error, a response without an answer), with a message that says
-  why: it becomes the chat's failure reason. `OpenAIChatClient` raises
-  `RuntimeError("LLM endpoint: HTTP 400: <the first 500 characters of the body>")`, which carries
-  e.g. the endpoint's "context length exceeded". It sends a request once more, right away, when
-  the connection dropped (a `ConnectionError` such as "Connection reset by peer", also inside a
-  `URLError`); HTTP errors and timeouts are not retried.
+  why: it becomes the chat's failure reason. `OpenAIChatClient` raises an `EndpointError` (a
+  `RuntimeError` with the HTTP code in `status`) with the message `LLM endpoint: HTTP 400: <the
+  first 500 characters of the body>`, which carries e.g. the endpoint's "context length
+  exceeded". It sends a request once more, right away, when the connection dropped (a
+  `ConnectionError` such as "Connection reset by peer", also inside a `URLError`); HTTP errors
+  and timeouts are not retried.
 - `model` — the model name; it is stored with every enrichment.
 - Optional: `max_output_tokens: int` — the output limit the client sends (`OpenAIChatClient`
   sends it as `max_tokens`). The failure of a cut-off answer names it (`output cut off at

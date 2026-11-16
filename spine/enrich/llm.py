@@ -34,11 +34,14 @@ _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 class Completion:
     """One answer. `content` is the reply text ("" when the endpoint sent none); `finish_reason`
     is "stop", "length" (cut off at max_tokens), ... or None; the token counts are the endpoint's
-    usage figures, None when it reports none or no integer."""
+    usage figures, None when it reports none or no integer. `thinking` is True when the answer
+    shows that the model thought first (_thought says how it tells); ask_json reads only
+    `content`."""
     content: str
     finish_reason: str | None
     input_tokens: int | None
     output_tokens: int | None
+    thinking: bool = False
 
 
 class ChatClient(Protocol):
@@ -49,6 +52,16 @@ class ChatClient(Protocol):
     model: str
 
     def complete(self, messages: list[dict], response_format: dict | None) -> Completion: ...
+
+
+class EndpointError(RuntimeError):
+    """The endpoint answered a request with an HTTP error: `status` is its code, the message
+    "LLM endpoint: HTTP <status>: <reason>", the reason (the answer's body) cut to 500
+    characters. A RuntimeError like every other failure of a request."""
+
+    def __init__(self, status: int, reason: str):
+        super().__init__(f"LLM endpoint: HTTP {status}: {reason[:500]}")
+        self.status = status
 
 
 class OpenAIChatClient:
@@ -98,7 +111,7 @@ class OpenAIChatClient:
             # The body says why, e.g. a 400 for a request above the model's context length.
             reason = exc.read().decode("utf-8", errors="replace")
             exc.close()                    # the error carries the open response body
-            raise RuntimeError(f"LLM endpoint: HTTP {exc.code}: {reason[:500]}") from None
+            raise EndpointError(exc.code, reason) from None
 
     def probe(self) -> str:
         """The optional probe hook (spine/probe.py): GET <base_url>/models with the key, once,
@@ -135,7 +148,6 @@ class OpenAIChatClient:
         choices = data.get("choices")
         if not choices:
             raise RuntimeError("LLM response has no choices")
-        # Only `content` is read: a thinking model also sends `reasoning_content`.
         message = choices[0].get("message")
         if not isinstance(message, dict):
             raise RuntimeError("LLM response has no message")
@@ -148,7 +160,25 @@ class OpenAIChatClient:
         return Completion(content=content or "",
                           finish_reason=choices[0].get("finish_reason"),
                           input_tokens=_token_count(usage.get("prompt_tokens")),
-                          output_tokens=_token_count(usage.get("completion_tokens")))
+                          output_tokens=_token_count(usage.get("completion_tokens")),
+                          thinking=_thought(message, usage))
+
+
+def _thought(message: dict, usage: dict) -> bool:
+    """Whether an answer shows that the model thought first, by any of: reasoning text in the
+    message (`reasoning_content`, as SGLang, LiteLLM and older vLLM send it, or `reasoning`, as
+    vLLM and Ollama do now; blank text is none), reasoning tokens in the usage
+    (`completion_tokens_details.reasoning_tokens` above 0, as OpenAI counts them), or a
+    `content` that starts with a <think> block (a server that does not take the reasoning
+    apart)."""
+    if any(isinstance(text, str) and text.strip()
+           for text in (message.get("reasoning_content"), message.get("reasoning"))):
+        return True
+    details = usage.get("completion_tokens_details")
+    if isinstance(details, dict) and (_token_count(details.get("reasoning_tokens")) or 0) > 0:
+        return True
+    content = message.get("content")
+    return isinstance(content, str) and content.lstrip().startswith("<think>")
 
 
 def _token_count(value: object) -> int | None:
