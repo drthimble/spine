@@ -41,9 +41,9 @@ LATIN1_REASON = "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xc4 in pos
 # The texts of spine.enrich.llm, spelled out once so a change of them fails the tests.
 REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."
 # `limit` is " (8192)" for a client that names its max_output_tokens, "" for one that does not.
-LENGTH_ERROR = ("output cut off at max_output_tokens{limit}: raise [enrich] max_output_tokens, or "
-                "turn off the model's thinking through [enrich] extra_body (a thinking model "
-                "spends its output on reasoning first)")
+LENGTH_ERROR = ("output cut off at max_output_tokens{limit}: run spine check --enrich (it turns "
+                "the model's thinking off or says what is left), or raise [enrich] "
+                "max_output_tokens")
 
 # Marks a test that needs a folder its user cannot list (root lists any folder).
 needs_an_unlistable_folder = pytest.mark.skipif(

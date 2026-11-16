@@ -320,8 +320,10 @@ class ChatClient(Protocol):
   anything else: they are summed up (`OpenAIChatClient` passes on `None` for a figure that is
   missing or not an integer); `thinking` is `True` when the answer shows that the model thought
   first, if your API tells (`OpenAIChatClient`: reasoning text in the message, reasoning tokens
-  in the usage, or a `content` that starts with a `<think>` block with text in it). The calls
-  read only `content`.
+  in the usage, a `content` that starts with a `<think>` block with text in it, or one with text
+  before a `</think>` without the opening tag, which some chat templates put into the prompt,
+  e.g. Qwen3-*-Thinking-2507). The calls read only `content`; `spine check --enrich` reads
+  `thinking` to tell whether the model thinks first.
 - **Raise on any failure** (HTTP error, a response without an answer), with a message that says
   why: it becomes the chat's failure reason. `OpenAIChatClient` raises an `EndpointError` (a
   `RuntimeError` with the HTTP code in `status`) with the message `LLM endpoint: HTTP 400: <the
@@ -341,7 +343,9 @@ class ChatClient(Protocol):
   answers `"reachable; model <model> listed"`, the `Notice` `"… not listed"` (the calls would
   fail), or `"reachable (no /models)"` for a 404 (an endpoint without that route, or a
   `base_url` with a wrong path prefix: the two cannot be told apart); `FakeChatClient.probe`
-  answers without a request.
+  answers without a request. After a finding that is no `Notice`, `spine check` asks the model
+  a test question through `complete` (a client built with `max_output_tokens` 64 and `timeout`
+  60): see [Enrichment](enrichment.md), "Thinking models". A client without `probe` gets none.
 
 **2. Register it** in `LLM_PROVIDERS` (same file):
 

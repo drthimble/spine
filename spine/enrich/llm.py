@@ -21,15 +21,19 @@ from spine.probe import Notice, ProbeError, probe_get
 MAX_ATTEMPTS = 2
 REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."
 # `limit` is " (<n>)" when the client names the max_tokens it sent, else "". Keep
-# "raise [enrich] max_output_tokens" in it: the app recognizes the failure by it.
-LENGTH_ERROR = ("output cut off at max_output_tokens{limit}: raise [enrich] max_output_tokens, or "
-                "turn off the model's thinking through [enrich] extra_body (a thinking model "
-                "spends its output on reasoning first)")
+# "raise [enrich] max_output_tokens" in it: the app recognizes the failure by it (and no line of
+# `spine check` has it).
+LENGTH_ERROR = ("output cut off at max_output_tokens{limit}: run spine check --enrich (it turns "
+                "the model's thinking off or says what is left), or raise [enrich] "
+                "max_output_tokens")
 
 # At most one fence around the whole reply: ``` or ```json.
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
 # A <think> block at the start of a reply, closed or (cut off) not: its text is group 1.
 _THINK_BLOCK = re.compile(r"\s*<think>(.*?)(?:</think>|\Z)", re.DOTALL)
+# The text up to the first </think> of a reply without the opening tag, which the chat template
+# put into the prompt (e.g. Qwen3-*-Thinking-2507): group 1.
+_THINK_END = re.compile(r"(.*?)</think>", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -171,8 +175,9 @@ def _thought(message: dict, usage: dict) -> bool:
     message (`reasoning_content`, as SGLang, LiteLLM and older vLLM send it, or `reasoning`, as
     vLLM and Ollama do now; blank text is none), reasoning tokens in the usage
     (`completion_tokens_details.reasoning_tokens` above 0, as OpenAI counts them), or a
-    `content` that starts with a <think> block with text in it, closed or not (a server that does
-    not take the reasoning apart; an empty block is no thinking)."""
+    `content` that starts with a <think> block with text in it, closed or not, or that has text
+    before a </think> without the opening tag (a server that does not take the reasoning apart;
+    an empty block is no thinking)."""
     if any(isinstance(text, str) and text.strip()
            for text in (message.get("reasoning_content"), message.get("reasoning"))):
         return True
@@ -180,7 +185,9 @@ def _thought(message: dict, usage: dict) -> bool:
     if isinstance(details, dict) and (_token_count(details.get("reasoning_tokens")) or 0) > 0:
         return True
     content = message.get("content")
-    block = _THINK_BLOCK.match(content) if isinstance(content, str) else None
+    if not isinstance(content, str):
+        return False
+    block = _THINK_BLOCK.match(content) or _THINK_END.match(content)
     return bool(block and block.group(1).strip())
 
 

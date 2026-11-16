@@ -1,17 +1,25 @@
 """The ways to turn a model's thinking off. A thinking model spends its output on reasoning
 before it answers, so the enrichment's answers get cut off. Each way is a piece of
 `[enrich] extra_body` that some server takes as "no thinking"; `spine check --enrich` tries them
-in order. The list is a file, not code: DEFAULT_WAYS ships with the core, `[enrich]
-thinking_off` names one of your own. Here: loading it, and the table work on an extra_body that
-the check and the app share (laying a way over it, taking the ways out of it, telling the way it
-holds, writing it as a TOML inline table)."""
+in order (probe_thinking: a tiny test question per way). The list is a file, not code:
+DEFAULT_WAYS ships with the core, `[enrich] thinking_off` names one of your own. Here: loading
+it, the test question, and the table work on an extra_body that the check and the app share
+(laying a way over it, taking the ways out of it, telling the way it holds, writing it as a TOML
+inline table)."""
 from __future__ import annotations
 
 import copy
+import http.client
 import json
 import re
-from dataclasses import dataclass
+import urllib.error
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from pathlib import Path
+
+from spine.config import EnrichConfig
+from spine.enrich.llm import ChatClient, EndpointError
+from spine.probe import ProbeError
 
 # The shipped list, in the order they are tried:
 # - chat_template_kwargs.enable_thinking: vLLM and SGLang with a chat template that reads
@@ -21,6 +29,23 @@ from pathlib import Path
 #   /v1/chat/completions, which takes no `think`.
 # - reasoning_effort=minimal: OpenAI's gpt-5 family, which knows no "none".
 DEFAULT_WAYS = Path(__file__).with_name("thinking_off.json")
+
+# The test question: enough output for "OK" without thinking, too little for a model that thinks
+# first, which is cut off. Its own timeout: PROBE_TIMEOUT is too short for a model's answer.
+TEST_PROMPT = "Reply with the word OK only."
+TEST_MAX_TOKENS = 64
+TEST_TIMEOUT = 60.0
+# The max_output_tokens recommended when no way works and the configured one is lower: it leaves
+# room in a 128K context next to the default max_input_tokens. Never more, never lower.
+RAISE_TO = 16384
+
+# `spine check --enrich` prints this, then the data of its [enrich] line as one line of JSON,
+# after a line that has some (spine/cli.py). The app reads that line: keep the prefix.
+THINKING_LINE = "thinking-setting: "
+
+# A refusal of a test request: the request's body is wrong for this server (an unknown
+# parameter, a value it does not take), so a way it holds does not work.
+_REFUSED = (400, 422)
 
 _BARE_KEY = re.compile(r"[A-Za-z0-9_-]+")
 _ESCAPES = {'"': '\\"', "\\": "\\\\", "\b": "\\b", "\t": "\\t", "\n": "\\n", "\f": "\\f",
@@ -34,6 +59,68 @@ class ThinkingWay:
     leaf), and `extra_body`, the piece laid over the configured extra_body."""
     name: str
     extra_body: dict
+
+
+@dataclass(frozen=True)
+class ThinkingFinding:
+    """What probe_thinking found. `kind` is "direct" (the model answers without thinking with the
+    configured extra_body), "off" (it thinks, and the way named `way` turns it off: `extra_body`
+    is the whole configured extra_body with the way laid over it), "raise" (no way works: set
+    max_output_tokens to `max_output_tokens`, which is RAISE_TO) or "stuck" (no way works and
+    max_output_tokens is RAISE_TO or more already)."""
+    kind: str
+    way: str | None = None
+    extra_body: dict | None = None
+    max_output_tokens: int | None = None
+
+
+def probe_thinking(enrich: EnrichConfig, ways: list[ThinkingWay],
+                   build: Callable[[EnrichConfig], ChatClient]) -> ThinkingFinding:
+    """Whether the model of `enrich` (its api_key read) thinks first, and what turns it off: the
+    test question (TEST_PROMPT, no response_format) to a client that `build` makes of `enrich`
+    with TEST_MAX_TOKENS, TEST_TIMEOUT and the configured extra_body, then, while the model
+    thinks, with each of `ways` laid over it (merged), in order; at most one request per way and
+    the first. The model answers directly when the answer is finished ("stop"), has text, and
+    shows no thinking (Completion.thinking). A way the server refuses (HTTP 400 or 422) does not
+    work, and the next one follows. Raises ProbeError, which ends the probe, when the server
+    refuses the configured extra_body ("the endpoint refused a test request (HTTP <code>)"),
+    answers with any other HTTP error ("the endpoint answered a test request with HTTP <code>":
+    a 429 or a 5xx says nothing about a way), or a request fails otherwise ("a test request
+    failed: <reason>", e.g. "timed out"). A message never repeats the endpoint's answer (a server
+    may echo the key) or the URL."""
+    if _answers_directly(enrich, enrich.extra_body, build, trying_way=False):
+        return ThinkingFinding("direct")
+    for way in ways:
+        body = merged(enrich.extra_body, way.extra_body)
+        if _answers_directly(enrich, body, build, trying_way=True):
+            return ThinkingFinding("off", way=way.name, extra_body=body)
+    if enrich.max_output_tokens < RAISE_TO:
+        return ThinkingFinding("raise", max_output_tokens=RAISE_TO)
+    return ThinkingFinding("stuck")
+
+
+def _answers_directly(enrich: EnrichConfig, extra_body: dict,
+                      build: Callable[[EnrichConfig], ChatClient], *, trying_way: bool) -> bool:
+    """One test question with `extra_body`: whether the model answered directly. A refusal is
+    False while `trying_way`, else a ProbeError, as is every other failure."""
+    client = build(replace(enrich, extra_body=extra_body, max_output_tokens=TEST_MAX_TOKENS,
+                           timeout=TEST_TIMEOUT))
+    try:
+        reply = client.complete([{"role": "user", "content": TEST_PROMPT}], None)
+    except EndpointError as exc:
+        if exc.status not in _REFUSED:
+            raise ProbeError(f"the endpoint answered a test request with HTTP {exc.status}") \
+                from None
+        if trying_way:
+            return False
+        raise ProbeError(f"the endpoint refused a test request (HTTP {exc.status})") from None
+    # A timeout or a connection that failed (URLError and TimeoutError are OSErrors), a broken
+    # answer (http.client), one that is no JSON (ValueError) or has no answer (RuntimeError).
+    except (OSError, http.client.HTTPException, ValueError, RuntimeError) as exc:
+        cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+        raise ProbeError(f"a test request failed: {str(cause) or type(cause).__name__}") \
+            from None
+    return reply.finish_reason == "stop" and bool(reply.content.strip()) and not reply.thinking
 
 
 def load_ways(path: Path | None) -> list[ThinkingWay]:

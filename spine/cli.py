@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sqlite3
 from collections.abc import Sequence
@@ -17,6 +18,7 @@ from spine.check import iter_checks
 from spine.config import Config, ConfigError, SinkConfig, home_wiki, load_config
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
+from spine.enrich.thinking import THINKING_LINE
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
 from spine.log import EventLog, document_title
@@ -852,9 +854,11 @@ def _cmd_stats(args) -> int:
 
 def _cmd_check(args) -> int:
     """Check the configuration and what it reaches, read-only (spine.check): one line per check,
-    `<status>  <subject>: <detail>`, printed (and flushed) as its check ends, then `all checks
-    passed` or `<n> problem(s)`; rc 2 when a check failed (a warn or a skip is no problem). The
-    flags narrow it to their parts; none checks everything. Writes no run record."""
+    `<status>  <subject>: <detail>`, printed (and flushed) as its check ends, a line with data
+    followed by THINKING_LINE and the data as one line of JSON (the app reads it), then `all
+    checks passed` or `<n> problem(s)`; rc 2 when a check failed (a warn or a skip is no
+    problem). The flags narrow it to their parts; none checks everything. Writes no run
+    record."""
     parts = {part for part, given in (("db", args.ssot), ("sources", args.sources),
                                       ("enrich", args.enrich)) if given}
     parts |= {f"sink:{name}" for name in args.sink or ()}
@@ -862,6 +866,9 @@ def _cmd_check(args) -> int:
     for result in iter_checks(args._config or Config(), db=_resolve_db(args),
                               parts=frozenset(parts) or None):
         print(f"{result.status:<4}  {result.subject}: {result.detail}", flush=True)
+        if result.data is not None:
+            print(THINKING_LINE + json.dumps(result.data, ensure_ascii=False,
+                                             separators=(",", ":")), flush=True)
         failed += result.status == "fail"
     print(f"{failed} problem(s)" if failed else "all checks passed")
     return 2 if failed else 0

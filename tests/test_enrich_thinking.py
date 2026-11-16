@@ -1,13 +1,20 @@
 import json
+import socket
 import tomllib
+import urllib.error
 from pathlib import Path
 
 import pytest
 
-from spine.enrich.thinking import (DEFAULT_WAYS, ThinkingWay, holds_way, load_ways, merged,
-                                   strip_ways, toml_inline)
+from spine.config import EnrichConfig
+from spine.enrich.llm import EndpointError, OpenAIChatClient
+from spine.enrich.thinking import (DEFAULT_WAYS, RAISE_TO, TEST_MAX_TOKENS, TEST_PROMPT,
+                                   TEST_TIMEOUT, ThinkingFinding, ThinkingWay, holds_way,
+                                   load_ways, merged, probe_thinking, strip_ways, toml_inline)
+from spine.probe import ProbeError
 
 OFF = {"chat_template_kwargs": {"enable_thinking": False}}
+KEY = "sekret-123"
 
 
 def test_shipped_ways_load():
@@ -143,3 +150,197 @@ def test_toml_inline_refuses_what_toml_cannot_hold(value):
 
 def test_the_default_ways_file_sits_next_to_the_module():
     assert DEFAULT_WAYS == Path(__file__).parent.parent / "spine" / "enrich" / "thinking_off.json"
+
+
+# -- the test question -------------------------------------------------------------------------
+
+OK = {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}
+THINKS = {"choices": [{"message": {"content": None}, "finish_reason": "length"}]}
+
+
+def _cfg(**kwargs) -> EnrichConfig:
+    return EnrichConfig("http://llm/v1", "m", "areas.txt", api_key=KEY, **kwargs)
+
+
+def _off(payload) -> bool:
+    return payload.get("chat_template_kwargs", {}).get("enable_thinking") is False
+
+
+def _builder(answer=None):
+    """A build for probe_thinking: an OpenAIChatClient over a transport that hands each payload
+    to `answer` and returns its reply, or raises it when it is an exception. The default answer:
+    "OK" once the request turns enable_thinking off, else an answer cut off in thought. Returns
+    (build, the configs built, the payloads sent)."""
+    answer = answer or (lambda payload: OK if _off(payload) else THINKS)
+    built, sent = [], []
+
+    def build(cfg):
+        built.append(cfg)
+
+        def transport(payload):
+            sent.append(payload)
+            reply = answer(payload)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        return OpenAIChatClient(cfg.base_url, cfg.model, api_key=cfg.api_key,
+                                timeout=cfg.timeout, max_output_tokens=cfg.max_output_tokens,
+                                extra_body=cfg.extra_body, transport=transport)
+    return build, built, sent
+
+
+def test_a_direct_model_needs_nothing():
+    build, built, sent = _builder(lambda payload: OK)
+    assert probe_thinking(_cfg(), load_ways(None), build) == ThinkingFinding("direct")
+    (cfg,) = built
+    assert (cfg.max_output_tokens, cfg.timeout, cfg.api_key) == (TEST_MAX_TOKENS, TEST_TIMEOUT,
+                                                                  KEY)
+    (payload,) = sent                        # one request, no response_format
+    assert payload == {"model": "m", "messages": [{"role": "user", "content": TEST_PROMPT}],
+                       "temperature": 0, "max_tokens": TEST_MAX_TOKENS}
+
+
+def test_the_test_values():
+    assert (TEST_PROMPT, TEST_MAX_TOKENS, TEST_TIMEOUT, RAISE_TO) == (
+        "Reply with the word OK only.", 64, 60.0, 16384)
+
+
+@pytest.mark.parametrize("message, finish_reason", [
+    ({"content": None}, "length"),                          # cut off in thought
+    ({"content": "OK"}, "length"),
+    ({"content": " \n"}, "stop"),                           # no answer
+    ({"content": "OK", "reasoning_content": "Let me see."}, "stop"),
+    ({"content": "<think>OK?</think>OK"}, "stop"),
+    ({"content": "OK"}, None),
+])
+def test_only_a_finished_answer_without_thinking_is_direct(message, finish_reason):
+    reply = {"choices": [{"message": message, "finish_reason": finish_reason}]}
+    build, _, sent = _builder(lambda payload: OK if payload is not sent[0] else reply)
+    finding = probe_thinking(_cfg(), load_ways(None), build)
+    assert (finding.kind, len(sent)) == ("off", 2)
+
+
+def test_the_first_working_way_is_found():
+    build, built, sent = _builder()
+    f = probe_thinking(_cfg(), load_ways(None), build)
+    assert (f.kind, f.way) == ("off", "chat_template_kwargs.enable_thinking")
+    assert f.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert f.max_output_tokens is None
+    assert len(sent) == 2 and "chat_template_kwargs" not in sent[0]
+    assert [cfg.extra_body for cfg in built] == [{}, OFF]
+
+
+def test_a_refused_way_is_skipped():
+    def answer(payload):
+        kwargs = payload.get("chat_template_kwargs", {})
+        if "enable_thinking" in kwargs:
+            return EndpointError(400, "unknown parameter")
+        return OK if kwargs.get("thinking") is False else THINKS
+
+    build, _, sent = _builder(answer)
+    f = probe_thinking(_cfg(), load_ways(None), build)
+    assert (f.kind, f.way, f.extra_body) == ("off", "chat_template_kwargs.thinking",
+                                             {"chat_template_kwargs": {"thinking": False}})
+    assert len(sent) == 3
+
+
+def test_a_way_refused_with_422_is_skipped_too():
+    def answer(payload):
+        if _off(payload):
+            return EndpointError(422, "unprocessable")
+        return OK if payload.get("reasoning_effort") == "none" else THINKS
+
+    build, _, _ = _builder(answer)
+    f = probe_thinking(_cfg(), load_ways(None), build)
+    assert (f.kind, f.way) == ("off", "reasoning_effort=none")
+
+
+@pytest.mark.parametrize("error, reason", [
+    (EndpointError(503, "busy"), "the endpoint answered a test request with HTTP 503"),
+    (EndpointError(429, "slow down"), "the endpoint answered a test request with HTTP 429"),
+    (EndpointError(404, "no such model"), "the endpoint answered a test request with HTTP 404"),
+    (TimeoutError("timed out"), "a test request failed: timed out"),
+    (urllib.error.URLError(ConnectionRefusedError(61, "Connection refused")),
+     "a test request failed: [Errno 61] Connection refused"),
+    (socket.timeout(), "a test request failed: TimeoutError"),
+    (json.JSONDecodeError("Expecting value", "<html>", 0),
+     "a test request failed: Expecting value: line 1 column 1 (char 0)"),
+])
+def test_a_server_error_ends_the_probe(error, reason):
+    # Only a refusal (400, 422) says a way does not work; anything else says nothing about it.
+    build, _, sent = _builder(lambda payload: error if _off(payload) else THINKS)
+    with pytest.raises(ProbeError) as exc:
+        probe_thinking(_cfg(), load_ways(None), build)
+    assert str(exc.value) == reason
+    assert len(sent) == 2                                    # no further way is tried
+
+
+def test_an_answer_without_choices_ends_the_probe():
+    build, _, _ = _builder(lambda payload: {"choices": []})
+    with pytest.raises(ProbeError, match="^a test request failed: LLM response has no choices$"):
+        probe_thinking(_cfg(), load_ways(None), build)
+
+
+@pytest.mark.parametrize("status", [400, 422])
+def test_a_refused_configured_body_is_an_error(status):
+    build, _, sent = _builder(lambda payload: EndpointError(status, "unknown parameter"))
+    with pytest.raises(ProbeError) as exc:
+        probe_thinking(_cfg(extra_body={"bogus": 1}), load_ways(None), build)
+    assert str(exc.value) == f"the endpoint refused a test request (HTTP {status})"
+    assert len(sent) == 1
+
+
+def test_nothing_works_recommends_16384():
+    build, _, sent = _builder(lambda payload: THINKS)
+    ways = load_ways(None)
+    assert probe_thinking(_cfg(max_output_tokens=8192), ways, build) == ThinkingFinding(
+        "raise", max_output_tokens=16384)
+    assert len(sent) == 1 + len(ways)                       # the first, then one per way
+    assert [payload.get("reasoning_effort") for payload in sent] == [None, None, None, "none",
+                                                                    "minimal"]
+
+
+@pytest.mark.parametrize("max_output_tokens", [16384, 32768])
+def test_nothing_works_with_16384_is_stuck(max_output_tokens):
+    build, _, _ = _builder(lambda payload: THINKS)
+    assert probe_thinking(_cfg(max_output_tokens=max_output_tokens), load_ways(None),
+                          build) == ThinkingFinding("stuck")
+
+
+def test_no_way_to_try_goes_straight_to_the_limit():
+    build, _, sent = _builder()
+    assert probe_thinking(_cfg(), [], build).kind == "raise"
+    assert len(sent) == 1
+
+
+def test_hand_set_keys_stay_in_the_found_body():
+    build, _, sent = _builder()
+    body = {"top_k": 5, "chat_template_kwargs": {"a": 1}}
+    f = probe_thinking(_cfg(extra_body=body), load_ways(None), build)
+    assert f.extra_body == {"top_k": 5, "chat_template_kwargs": {"a": 1, "enable_thinking": False}}
+    assert sent[1]["top_k"] == 5 and sent[1]["chat_template_kwargs"] == f.extra_body[
+        "chat_template_kwargs"]
+    assert body == {"top_k": 5, "chat_template_kwargs": {"a": 1}}       # left as it was
+
+
+def test_a_hand_set_body_that_works_is_direct():
+    build, _, sent = _builder()
+    assert probe_thinking(_cfg(extra_body=OFF), load_ways(None), build).kind == "direct"
+    assert len(sent) == 1
+
+
+@pytest.mark.parametrize("first, error", [
+    (True, EndpointError(400, f"bad key {KEY}")),
+    (False, EndpointError(503, f"bad key {KEY}")),
+    (False, EndpointError(500, f"Authorization: Bearer {KEY}")),
+    (False, EndpointError(422, f"bad key {KEY}")),        # a way refused, then nothing works
+])
+def test_the_key_never_reaches_a_message(first, error):
+    # The endpoint's answer is not repeated: a server may echo what it was sent.
+    build, _, _ = _builder(lambda payload: error if first or _off(payload) else THINKS)
+    try:
+        finding = probe_thinking(_cfg(), load_ways(None), build)
+    except ProbeError as exc:
+        assert KEY not in str(exc)
+    else:
+        assert KEY not in repr(finding)

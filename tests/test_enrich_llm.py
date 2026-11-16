@@ -126,6 +126,12 @@ def test_usage_that_is_not_an_integer_gives_none_tokens(usage, tokens):
     ({"content": "<think>I am asked for OK.</think>\n\nOK"}, {}, True),
     ({"content": "<think>reasoning…"}, {}, True),
     ({"content": "<think>\n"}, {}, False),
+    # The text up to a </think> without the opening tag (the chat template put <think> into the
+    # prompt, e.g. Qwen3-*-Thinking-2507): thinking with text before it.
+    ({"content": "reasoning…</think>OK"}, {}, True),
+    ({"content": "\nI am asked for OK.\n</think>\n\nOK"}, {}, True),
+    ({"content": "</think>OK"}, {}, False),
+    ({"content": " \n</think>\n\nOK"}, {}, False),
 ])
 def test_completion_tells_thinking(message, usage, expected):
     reply = {"choices": [{"message": message, "finish_reason": "stop"}], "usage": usage}

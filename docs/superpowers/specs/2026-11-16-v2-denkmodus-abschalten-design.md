@@ -91,7 +91,8 @@ Die Frage ist winzig, etwa „Reply with the word OK only.“, mit kleiner Ausga
 - Die Antwort wurde abgeschnitten (`finish_reason == "length"`), auch mit leerem `content`.
 - Die Nachricht trägt nicht leeren Denktext, also `reasoning_content` oder `reasoning`.
 - `usage.completion_tokens_details.reasoning_tokens` ist größer als 0.
-- `content` beginnt mit einem `<think>`-Block.
+- `content` beginnt mit einem `<think>`-Block, oder vor einem `</think>` ohne öffnendes Tag
+  steht Text (die Chat-Vorlage setzt `<think>` in den Prompt, etwa Qwen3-*-Thinking-2507).
 
 **Das Modell antwortet direkt:** fertig (`stop`) mit nicht leerem `content` und keinem dieser
 Merkmale. Ob die Antwort wirklich „OK“ heißt, spielt keine Rolle.
@@ -111,15 +112,21 @@ Anfragen wie Wege, dazu die erste.
 **Die Liste ist eine Datei.** Eine Fassung liegt beim Kern, etwa
 `spine/enrich/thinking_off.json`. Ein optionaler Schlüssel in `[enrich]` nennt eine eigene Datei
 und wird verankert wie `prompt`. Den Namen des Schlüssels wählt der Bauende. Jeder Eintrag hat
-einen kurzen Namen für die Ausgabe und das `extra_body`-Stück. Erste Fassung, die der Bauende
-gegen aktuelle Doku prüft:
+einen kurzen Namen für die Ausgabe und das `extra_body`-Stück. Der Schlüssel heißt
+`thinking_off`, die Datei ist JSON. Die ausgelieferte Fassung, gegen aktuelle Doku geprüft:
 
-1. `{"chat_template_kwargs": {"enable_thinking": false}}`: vLLM und SGLang mit Qwen3, GLM und
-   ähnlichen. Wirkt beim Nutzer (ExampleLLM über LiteLLM).
-2. `{"chat_template_kwargs": {"thinking": false}}`: Chat-Vorlagen im Stil von DeepSeek-V3.1.
-3. `{"reasoning_effort": "none"}`, dann `{"reasoning_effort": "minimal"}`: OpenAI-artige
-   Endpunkte und LiteLLM.
-4. `{"think": false}`: Ollama.
+1. `chat_template_kwargs.enable_thinking`, `{"chat_template_kwargs": {"enable_thinking": false}}`:
+   vLLM und SGLang mit Qwen3, GLM und ähnlichen, auch über LiteLLM. Wirkt beim Nutzer
+   (ExampleLLM über LiteLLM).
+2. `chat_template_kwargs.thinking`, `{"chat_template_kwargs": {"thinking": false}}`:
+   Chat-Vorlagen im Stil von DeepSeek-V3.1 (vLLM, SGLang).
+3. `reasoning_effort=none`, `{"reasoning_effort": "none"}`: OpenAI (ab gpt-5.1), vLLM, LiteLLM
+   und Ollama.
+4. `reasoning_effort=minimal`, `{"reasoning_effort": "minimal"}`: die gpt-5-Familie von OpenAI,
+   die „none“ nicht kennt.
+
+`{"think": false}` ist nicht in der Liste: Der Endpunkt `/v1` von Ollama, den der Client
+anspricht, kennt kein `think`; `reasoning_effort: "none"` deckt Ollama dort ab.
 
 **Wirkt kein Weg:** Die Empfehlung lautet `max_output_tokens = 16384`, aber nur, wenn der
 eingestellte Wert kleiner ist. Das ist der Wert, der beim Nutzer gewirkt hat. Er lässt bei der
@@ -134,8 +141,9 @@ Empfehlung, nur die Feststellung „denkt; lässt sich nicht abschalten“.
 - „answers directly“: `ok`.
 - „thinks first; turn it off with [enrich] extra_body = {…}“: `warn`, das Ergebnis als
   TOML-Inline-Tabelle, die man so in die Datei kopieren kann.
-- „thinks first and no known way turns it off; raise [enrich] max_output_tokens to 16384“: `warn`.
-  Ohne Empfehlung entfällt der zweite Teil.
+- „thinks first, no known way turns it off; set [enrich] max_output_tokens = 16384“: `warn`.
+  Ohne Empfehlung lautet sie „thinks first and no known way turns it off“. Keine Zeile der
+  Prüfung enthält „raise [enrich] max_output_tokens“, das Merkmal von `LENGTH_ERROR`.
 - Die Testfrage selbst scheitert, etwa weil das Modell unbekannt ist oder eine Zeitüberschreitung
   auftritt: `fail` mit dem Grund, wie heute bei der GET-Anfrage.
 

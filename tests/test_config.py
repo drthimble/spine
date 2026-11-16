@@ -554,6 +554,7 @@ def test_example_config_loads_with_every_commented_key_enabled(tmp_path):
     assert (e.provider, e.language, e.max_input_tokens, e.max_output_tokens, e.timeout) == (
         "openai", "German", 100_000, 8192, 900.0)
     assert e.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert e.thinking_off == str(tmp_path / "ways.json")
     # A secret never stands in spine.toml: the example names the file that holds it.
     assert (e.api_key_env, e.api_key_file, e.api_key) == (
         None, str(tmp_path / "secrets" / "llm.key"), None)
