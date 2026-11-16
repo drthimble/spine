@@ -11,9 +11,10 @@ from fnmatch import fnmatch
 from pathlib import Path
 
 from spine.config import ConfigError, load_config
-from spine.enrich.areas import AreaListError, load_areas
+from spine.enrich.areas import EffectiveAreas
 from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.normalizer import NORMALIZERS
+from spine.wiring import read_effective_areas, stale_tags
 from spine.wiki.forge import DEFAULT_BRANCH, MODES
 from spine_app.instance import Instance
 from spine_app.settings import read_app_settings
@@ -97,6 +98,10 @@ class WikiForm:
     forge: str | None = None
     maintain_pages: bool = True      # false only as written (`maintain_pages = false`)
     home: bool = False               # home = true as written: the home wiki the app set up
+    # With a `tags` filter: the areas of this wiki's own _meta/areas.txt the filter lacks.
+    missing_areas: tuple[str, ...] = ()
+    # The areas of `tags` in no area list (stale_tags); () while the effective list is unknown.
+    stale_areas: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -111,6 +116,7 @@ class HindsightForm:
     key_env: str | None     # an api_key_env written by hand
     tags: tuple[str, ...] = ()       # the areas it takes; () takes every chat
     include_untagged: bool = False
+    stale_areas: tuple[str, ...] = ()  # as WikiForm.stale_areas
 
 
 @dataclass(frozen=True)
@@ -122,10 +128,10 @@ class SettingsView:
     sources: tuple[SourceForm, ...]
     enrich: EnrichForm | None
     areas_text: str               # the text of the form's area file (AREAS_FILE), "" without one
-    area_count: int | None        # the areas load_areas finds in it; None without the file or when
-                                  # load_areas refuses it
-    area_names: tuple[str, ...] | None  # those areas, in the file's order (area_names); None as
-                                        # area_count: the sinks' area filter is locked then
+    area_count: int | None        # the areas of the effective list (area_names); None without
+                                  # one: no area file, or the core refuses a list
+    area_names: tuple[str, ...] | None  # those areas, in the order of the merge (area_names); None
+                                        # as area_count: the sinks' area filter is locked then
     areas_elsewhere: str | None   # [enrich] areas as written, when it names another file (by hand)
     wiki: WikiForm | None         # the home wiki
     other_wikis: tuple[WikiForm, ...]   # the other wiki sinks, in the order of spine.toml (all
@@ -133,6 +139,12 @@ class SettingsView:
     hindsight: tuple[HindsightForm, ...]
     author: str                   # the top-level author, "" without one
     batch: int
+    # (sink name, its areas) per wiki whose _meta/areas.txt brings areas, in spine.toml order.
+    wiki_areas: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    area_warnings: tuple[str, ...] = ()   # the core's warnings on the wikis' lists, as written
+    # (area, ((label, hint), ...)) per area of the effective list that the lists describe in
+    # more than one way; label "own" (the area file) or the wiki's sink name, in merge order.
+    hint_conflicts: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = ()
 
 
 def read_settings(instance: Instance) -> SettingsView:
@@ -178,18 +190,26 @@ def read_settings(instance: Instance) -> SettingsView:
     wikis = [s for s in sinks if s.get("provider") == "wiki"]
     home = _home_wiki(wikis)
     enrich_language = _str(enrich or {}, "language") or GERMAN
-    names = area_names(config_dir)
+    effective = _effective_areas(wikis, config_dir)
+    names = None if effective.areas is None else effective.areas.names
     return SettingsView(
         config_error=config_error, app_error=app.error, editable=True, sources=sources,
         enrich=None if enrich is None else _enrich(enrich, instance),
         areas_text=_areas_text(config_dir), area_count=None if names is None else len(names),
         area_names=names,
         areas_elsewhere=_areas_elsewhere(enrich, config_dir),
-        wiki=None if home is None else _wiki(home, instance, enrich_language),
-        other_wikis=tuple(_wiki(w, instance, enrich_language) for w in wikis if w is not home),
-        hindsight=tuple(_hindsight(s, instance) for s in sinks if s.get("provider") == "hindsight"),
+        wiki=None if home is None else _wiki(home, instance, enrich_language, effective),
+        other_wikis=tuple(_wiki(w, instance, enrich_language, effective)
+                          for w in wikis if w is not home),
+        hindsight=tuple(_hindsight(s, instance, effective)
+                        for s in sinks if s.get("provider") == "hindsight"),
         author=_str(data, "author"),
-        batch=batch)
+        batch=batch,
+        # sources[0] is the own list (any sources are), the rest the wikis' (a wiki sink may be
+        # named "own" too).
+        wiki_areas=tuple((s.label, s.areas.names) for s in effective.sources[1:]),
+        area_warnings=effective.warnings,
+        hint_conflicts=_hint_conflicts(effective))
 
 
 def _str(table: dict, key: str, default: str = "") -> str:
@@ -325,14 +345,50 @@ def _areas_text(config_dir: Path) -> str:
         return ""
 
 
-def area_names(config_dir: Path) -> tuple[str, ...] | None:
-    """The areas the core's load_areas finds in the form's area file, in its order: what a sink's
-    area filter (`tags`) may name in the forms. None without the file, or when load_areas refuses
-    it (no area, a name that is no slug, a duplicate, no UTF-8)."""
+def area_names(config_path: Path) -> tuple[str, ...] | None:
+    """The areas of the effective list of the spine.toml `config_path` (_effective_areas), in the
+    order of the merge: what a sink's area filter (`tags`) may name in the forms. The wikis come
+    from the raw TOML; a file that cannot be read or is no TOML names none (the own list alone).
+    None without the form's area file, or when the core refuses a list (read_effective_areas)."""
     try:
-        return tuple(load_areas(config_dir / AREAS_FILE).names)
-    except (OSError, UnicodeDecodeError, AreaListError):
-        return None
+        data = tomllib.loads(config_path.read_bytes().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        data = {}
+    sinks = data.get("sink")
+    wikis = ([s for s in sinks if isinstance(s, dict) and s.get("provider") == "wiki"]
+             if isinstance(sinks, list) else [])
+    effective = _effective_areas(wikis, config_path.parent)
+    return None if effective.areas is None else effective.areas.names
+
+
+def _effective_areas(wikis: list[dict], config_dir: Path) -> EffectiveAreas:
+    """The core's effective area list (read_effective_areas) for the wiki sinks `wikis` (their
+    tables as written, in spine.toml order) of the spine.toml in `config_dir`: the form's area
+    file as the own list, the working copy of each wiki that names a `repo`, anchored as the
+    core anchors it, the home wiki as _home_wiki finds it."""
+    home = _home_wiki(wikis)
+    return read_effective_areas(
+        config_dir / AREAS_FILE,
+        [(_str(w, "name"), anchored(_str(w, "repo"), config_dir), w is home)
+         for w in wikis if _str(w, "repo")])
+
+
+def _hint_conflicts(effective: EffectiveAreas
+                    ) -> tuple[tuple[str, tuple[tuple[str, str], ...]], ...]:
+    """(area, ((label, hint), ...)) per area of the effective list whose lists give more than one
+    distinct hint (compared without surrounding whitespace): every (label, hint) with a hint, in
+    the order of the lists."""
+    if effective.areas is None:
+        return ()
+    conflicts = []
+    for area in effective.areas.names:
+        given = tuple((source.label, hint.strip())
+                      for source in effective.sources
+                      for hint in dict(zip(source.areas.names, source.areas.hints)).get(area, ())
+                      if hint.strip())
+        if len({hint for _, hint in given}) > 1:
+            conflicts.append((area, given))
+    return tuple(conflicts)
 
 
 def _areas_elsewhere(enrich: dict | None, config_dir: Path) -> str | None:
@@ -353,7 +409,8 @@ def _home_wiki(wikis: list[dict]) -> dict | None:
     return next((w for w in wikis if w.get("home") is True), wikis[0] if len(wikis) == 1 else None)
 
 
-def _wiki(table: dict, instance: Instance, enrich_language: str) -> WikiForm:
+def _wiki(table: dict, instance: Instance, enrich_language: str,
+          effective: EffectiveAreas) -> WikiForm:
     name = _str(table, "name")
     key_set, key_env = _secret(table, "token", wiki_token_name(name), instance)
     repo = _str(table, "repo")
@@ -361,6 +418,7 @@ def _wiki(table: dict, instance: Instance, enrich_language: str) -> WikiForm:
     branch = _str(table, "branch")
     mode = publish_branch = None
     maintain_pages = table.get("maintain_pages") is not False
+    routing = _routing(table)
     forge = table.get("forge") if isinstance(table.get("forge"), str) else None
     if forge is not None:                           # the Publisher's defaults
         mode = table.get("mode", "direct_write")
@@ -378,16 +436,30 @@ def _wiki(table: dict, instance: Instance, enrich_language: str) -> WikiForm:
                     mode=mode, publish_branch=publish_branch,
                     approval=_str(table, "approval", "auto"), forge=forge,
                     maintain_pages=maintain_pages,
-                    home=table.get("home") is True, **_routing(table))
+                    home=table.get("home") is True,
+                    missing_areas=_missing_areas(name, routing["tags"], effective),
+                    stale_areas=stale_tags(routing["tags"], effective.areas), **routing)
 
 
-def _hindsight(table: dict, instance: Instance) -> HindsightForm:
+def _missing_areas(name: str, tags: tuple[str, ...], effective: EffectiveAreas
+                   ) -> tuple[str, ...]:
+    """The areas of the wiki sink `name`'s own _meta/areas.txt (its list among the effective
+    list's sources) that its `tags` filter lacks; () without a filter (it takes every area)."""
+    if not tags:
+        return ()
+    own = next((s.areas.names for s in effective.sources[1:] if s.label == name), ())
+    return tuple(area for area in own if area not in tags)
+
+
+def _hindsight(table: dict, instance: Instance, effective: EffectiveAreas) -> HindsightForm:
     name = _str(table, "name")
     key_set, key_env = _secret(table, "api_key", hindsight_key_name(name), instance)
+    routing = _routing(table)
     return HindsightForm(name=name, base_url=_url(table, "base_url"), bank=_str(table, "bank"),
                          content=_str(table, "content", "chat"),
                          approval=_str(table, "approval", "auto"), key_set=key_set,
-                         key_env=key_env, **_routing(table))
+                         key_env=key_env,
+                         stale_areas=stale_tags(routing["tags"], effective.areas), **routing)
 
 
 def _routing(table: dict) -> dict:

@@ -471,7 +471,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         if forge is not None and forge not in FORGES:
             return refused(UNKNOWN_FORGE)
         token_name = wiki_token_name(name)
-        names = area_names(config_path.parent)
+        names = area_names(config_path)
 
         def change(doc) -> None:
             sinks = tables(doc, "sink")
@@ -560,7 +560,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         if not SINK_NAME.fullmatch(name):
             return refused(bad_name(name))
         key_name = hindsight_key_name(name)
-        names = area_names(config_path.parent)
+        names = area_names(config_path)
 
         def change(doc) -> None:
             sinks = tables(doc, "sink")
