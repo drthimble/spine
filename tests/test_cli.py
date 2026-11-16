@@ -2185,10 +2185,15 @@ def test_check_prints_each_line_as_its_check_ends(tmp_path, monkeypatch, capsys)
     from spine import wiring
     from tests.cli_helpers import enrich_block
 
+    from spine.enrich.llm import Completion
+
     class Client:
         def probe(self):
             seen.append(capsys.readouterr().out)
             return "reachable"
+
+        def complete(self, messages, response_format):
+            return Completion("OK", "stop", 5, 1)
 
     seen = []
     monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: Client())
@@ -2197,7 +2202,63 @@ def test_check_prints_each_line_as_its_check_ends(tmp_path, monkeypatch, capsys)
     assert seen == ["ok    db: not created yet; the first run creates it\n"
                     "skip  sources: no [[knowledge]] in spine.toml\n"]
     assert capsys.readouterr().out.splitlines() == [
-        "ok    [enrich]: reachable", "skip  sinks: no [[sink]] in spine.toml", "all checks passed"]
+        "ok    [enrich]: reachable; answers directly", "skip  sinks: no [[sink]] in spine.toml",
+        "all checks passed"]
+
+
+@pytest.mark.parametrize("a_way_works, extra, setting", [
+    # A way works: the way and its piece of extra_body, the model's name as it is.
+    (True, 'model = "Qwen3 – 32B"\n',
+     'thinking-setting: {"model":"Qwen3 – 32B","way":"chat_template_kwargs.enable_thinking",'
+     '"extra_body":{"chat_template_kwargs":{"enable_thinking":false}}}'),
+    # None works: the limit to set.
+    (False, 'model = "m"\n', 'thinking-setting: {"model":"m","max_output_tokens":16384}'),
+])
+def test_check_prints_the_thinking_setting_after_its_line(tmp_path, monkeypatch, capsys,
+                                                          a_way_works, extra, setting):
+    # The app reads the line after `spine check --enrich` (spine.enrich.thinking.THINKING_LINE).
+    from spine import wiring
+    from spine.enrich.llm import Completion
+    from tests.cli_helpers import enrich_block
+
+    class Client:
+        def __init__(self, cfg):
+            self.off = cfg.extra_body.get("chat_template_kwargs", {}).get("enable_thinking")
+
+        def probe(self):
+            return "reachable"
+
+        def complete(self, messages, response_format):
+            if self.off is False and a_way_works:
+                return Completion("OK", "stop", 5, 1)
+            return Completion("", "length", 5, 64)
+
+    monkeypatch.setattr(wiring, "build_llm_client", Client)
+    cfg = toml(tmp_path, enrich_block(tmp_path).replace('model = "m"\n', extra))
+    assert main(["check", "--config", str(cfg), "--db", str(tmp_path / "d.db"), "--enrich"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("warn  [enrich]: reachable; thinks first")
+    assert out[1:] == [setting, "all checks passed"]
+
+
+def test_check_prints_no_thinking_setting_without_one(tmp_path, monkeypatch, capsys):
+    from spine import wiring
+    from spine.enrich.llm import Completion
+    from tests.cli_helpers import enrich_block
+
+    class Client:
+        def probe(self):
+            return "reachable"
+
+        def complete(self, messages, response_format):
+            return Completion("", "length", 5, 64)
+
+    monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: Client())
+    cfg = toml(tmp_path, enrich_block(tmp_path) + "max_output_tokens = 16384\n")
+    assert main(["check", "--config", str(cfg), "--db", str(tmp_path / "d.db"), "--enrich"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "warn  [enrich]: reachable; thinks first and no known way turns it off",
+        "all checks passed"]
 
 
 def test_check_passes_with_warnings_and_skips(tmp_path, monkeypatch, capsys):

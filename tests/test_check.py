@@ -17,12 +17,13 @@ import pytest
 from spine import wiring
 from spine.check import CheckResult, iter_checks, run_checks
 from spine.config import load_config
+from spine.enrich.llm import Completion, EndpointError, OpenAIChatClient
 from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.probe import Notice, ProbeError
 from spine.wiki.forge import FORGES, ForgeError, ForgejoForge
 from tests.cli_helpers import BASE, FIX, LORA, enrich_block, fake_bank, toml
-from tests.helpers import needs_git
+from tests.helpers import FakeResponse, needs_git
 
 SECRET = "s3cret-K3y-value"
 TOKEN = "s3cret-T0ken"
@@ -43,7 +44,8 @@ def _one(results: list[CheckResult]) -> CheckResult:
 
 
 class _Client:
-    """An LLM client whose probe returns `finding` or raises it."""
+    """An LLM client whose probe returns `finding` or raises it, and whose model answers the test
+    question directly."""
 
     def __init__(self, finding):
         self.finding = finding
@@ -52,6 +54,9 @@ class _Client:
         if isinstance(self.finding, Exception):
             raise self.finding
         return self.finding
+
+    def complete(self, messages, response_format):
+        return Completion("OK", "stop", 5, 1)
 
 
 def _llm(monkeypatch, finding) -> list:
@@ -174,18 +179,185 @@ def test_no_enrich_is_a_skip(tmp_path):
 
 def test_enrich_is_ok_with_the_finding_of_the_probe(tmp_path, monkeypatch):
     results, built = _enrich(tmp_path, monkeypatch, "reachable; model m listed")
-    assert _one(results) == CheckResult("ok", "[enrich]", "reachable; model m listed")
+    assert _one(results) == CheckResult("ok", "[enrich]",
+                                        "reachable; model m listed; answers directly")
+    assert len(built) == 2                       # the client of the GET, one test question
+
+
+def test_a_notice_of_the_llm_probe_is_a_warn_without_a_test_question(tmp_path, monkeypatch):
+    results, built = _enrich(tmp_path, monkeypatch, Notice("reachable; model m not listed"))
+    assert _one(results) == CheckResult("warn", "[enrich]", "reachable; model m not listed")
     assert len(built) == 1
 
 
-def test_a_notice_of_the_llm_probe_is_a_warn(tmp_path, monkeypatch):
-    results, _ = _enrich(tmp_path, monkeypatch, Notice("reachable; model m not listed"))
-    assert _one(results) == CheckResult("warn", "[enrich]", "reachable; model m not listed")
-
-
 def test_a_failing_llm_probe_fails(tmp_path, monkeypatch):
-    results, _ = _enrich(tmp_path, monkeypatch, ProbeError("the endpoint answered HTTP 500"))
+    results, built = _enrich(tmp_path, monkeypatch, ProbeError("the endpoint answered HTTP 500"))
     assert _one(results) == CheckResult("fail", "[enrich]", "the endpoint answered HTTP 500")
+    assert len(built) == 1                       # no test question
+
+
+OFF = {"chat_template_kwargs": {"enable_thinking": False}}
+OK = {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}
+THINKS = {"choices": [{"message": {"content": None}, "finish_reason": "length"}]}
+
+
+def _thinking(tmp_path, monkeypatch, answer, extra="") -> tuple[CheckResult, list]:
+    """The [enrich] check of a model behind an OpenAIChatClient whose GET finds it listed and
+    whose transport hands each test question's payload to `answer`, returning its reply or
+    raising it when it is an exception. Returns the result and the payloads sent."""
+    sent = []
+
+    def build(cfg):
+        def transport(payload):
+            sent.append(payload)
+            reply = answer(payload)
+            if isinstance(reply, Exception):
+                raise reply
+            return reply
+        client = OpenAIChatClient(cfg.base_url, cfg.model, api_key=cfg.api_key,
+                                  timeout=cfg.timeout, max_output_tokens=cfg.max_output_tokens,
+                                  extra_body=cfg.extra_body, transport=transport)
+        client.probe = lambda: "reachable; model m listed"
+        return client
+
+    monkeypatch.setattr(wiring, "build_llm_client", build)
+    cfg = _config(tmp_path, enrich_block(tmp_path) + extra)
+    return _one(run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))), sent
+
+
+def _thinks_unless_off(payload):
+    return OK if payload.get("chat_template_kwargs", {}).get("enable_thinking") is False \
+        else THINKS
+
+
+def test_a_model_that_answers_directly_is_ok(tmp_path, monkeypatch):
+    result, sent = _thinking(tmp_path, monkeypatch, _thinks_unless_off,
+                             "extra_body = { chat_template_kwargs = { enable_thinking = false } }"
+                             "\n")
+    assert result == CheckResult("ok", "[enrich]", "reachable; model m listed; answers directly")
+    assert len(sent) == 1
+
+
+def test_a_thinking_model_gets_the_way_to_turn_it_off(tmp_path, monkeypatch):
+    result, sent = _thinking(tmp_path, monkeypatch, _thinks_unless_off,
+                             "extra_body = { top_k = 5 }\n")
+    assert result == CheckResult(
+        "warn", "[enrich]",
+        "reachable; model m listed; thinks first; turn it off with [enrich] extra_body = "
+        "{ top_k = 5, chat_template_kwargs = { enable_thinking = false } }",
+        data={"model": "m", "way": "chat_template_kwargs.enable_thinking", "extra_body": OFF})
+    assert len(sent) == 2
+
+
+def test_a_way_of_your_own_list_is_found(tmp_path, monkeypatch):
+    ways = tmp_path / "ways.json"
+    ways.write_text(json.dumps([{"name": "think", "extra_body": {"think": False}}]),
+                    encoding="utf-8")
+    result, _ = _thinking(tmp_path, monkeypatch,
+                          lambda payload: OK if payload.get("think") is False else THINKS,
+                          'thinking_off = "ways.json"\n')
+    assert result.status == "warn"
+    assert result.detail.endswith("; turn it off with [enrich] extra_body = { think = false }")
+    assert result.data == {"model": "m", "way": "think", "extra_body": {"think": False}}
+
+
+def test_nothing_works_recommends_16384(tmp_path, monkeypatch):
+    result, sent = _thinking(tmp_path, monkeypatch, lambda payload: THINKS)
+    assert result == CheckResult(
+        "warn", "[enrich]",
+        "reachable; model m listed; thinks first, no known way turns it off; set [enrich] "
+        "max_output_tokens = 16384",
+        data={"model": "m", "max_output_tokens": 16384})
+    assert len(sent) == 5                        # the first, then the four shipped ways
+
+
+def test_nothing_works_with_16384_is_stuck(tmp_path, monkeypatch):
+    result, _ = _thinking(tmp_path, monkeypatch, lambda payload: THINKS,
+                          "max_output_tokens = 16384\n")
+    assert result == CheckResult(
+        "warn", "[enrich]",
+        "reachable; model m listed; thinks first and no known way turns it off")
+
+
+def test_a_failing_test_question_fails(tmp_path, monkeypatch):
+    result, sent = _thinking(tmp_path, monkeypatch, lambda payload: EndpointError(503, "busy"))
+    assert result == CheckResult("fail", "[enrich]",
+                                 "the endpoint answered a test request with HTTP 503")
+    assert len(sent) == 1
+
+
+def test_a_refused_test_question_fails(tmp_path, monkeypatch):
+    result, _ = _thinking(tmp_path, monkeypatch, lambda payload: EndpointError(400, "bad"),
+                          'extra_body = { bogus = 1 }\n')
+    assert result == CheckResult("fail", "[enrich]",
+                                 "the endpoint refused a test request (HTTP 400)")
+
+
+@pytest.mark.parametrize("answer, reason", [
+    ([1], "LLM response is not an object"),
+    ({"choices": [1]}, "LLM response has no message"),
+    ({"choices": "abc"}, "LLM response has no choices"),
+    ({"choices": {"a": 1}}, "LLM response has no choices"),
+])
+def test_a_malformed_answer_fails_the_test_question(tmp_path, monkeypatch, answer, reason):
+    # A 200 whose JSON has not the shape of an answer: a fail line, not a traceback.
+    result, sent = _thinking(tmp_path, monkeypatch, lambda payload: answer)
+    assert result == CheckResult("fail", "[enrich]", f"a test request failed: {reason}")
+    assert len(sent) == 1
+
+
+def test_a_foreign_error_of_the_test_question_fails_with_its_type(tmp_path, monkeypatch):
+    # A client of another provider raises its own exceptions: the check names the type only, for
+    # the message may repeat the endpoint's answer (and the key it echoes).
+    class SDKError(Exception):
+        pass
+
+    class Client:
+        def probe(self):
+            return "reachable; model m listed"
+
+        def complete(self, messages, response_format):
+            raise SDKError(f"Authorization: Bearer {SECRET}")
+
+    monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: Client())
+    cfg = _config(tmp_path, enrich_block(tmp_path))
+    result = _one(run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"})))
+    assert result == CheckResult("fail", "[enrich]", "a test request failed: SDKError")
+
+
+def test_check_texts_avoid_the_length_marker(tmp_path, monkeypatch):
+    # The app tells a run's cut-off answers by this part of LENGTH_ERROR: no check line has it.
+    details = [_thinking(tmp_path, monkeypatch, answer, extra)[0].detail for answer, extra in (
+        (_thinks_unless_off, ""), (_thinks_unless_off, "extra_body = { a = 1 }\n"),
+        (lambda payload: THINKS, ""), (lambda payload: THINKS, "max_output_tokens = 16384\n"),
+        (lambda payload: EndpointError(503, "x"), ""),
+        (lambda payload: EndpointError(400, "x"), ""))]
+    assert len(set(details)) == 6
+    for detail in details:
+        assert "raise [enrich] max_output_tokens" not in detail, detail
+
+
+def test_an_unreadable_list_of_ways_fails_before_the_client_is_built(tmp_path, monkeypatch):
+    results, built = _enrich(tmp_path, monkeypatch, "fine", 'thinking_off = "nope.json"\n')
+    path = tmp_path / "nope.json"
+    assert _one(results) == CheckResult(
+        "fail", "[enrich]", f"{path}: cannot read: No such file or directory")
+    assert built == []
+
+
+def test_a_client_without_a_probe_gets_no_test_question(tmp_path, monkeypatch):
+    built = []
+
+    class Bare:
+        def complete(self, messages, response_format):
+            raise AssertionError("no test question without a probe")
+
+    monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: built.append(cfg) or Bare())
+    cfg = _config(tmp_path, enrich_block(tmp_path))
+    result = _one(run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"})))
+    assert result == CheckResult("ok", "[enrich]", "area list and prompts readable; no "
+                                                   "reachability check for provider 'openai'")
+    assert len(built) == 1
 
 
 def test_a_missing_area_list_fails_before_the_client_is_built(tmp_path, monkeypatch):
@@ -713,7 +885,7 @@ def test_iter_checks_yields_each_result_before_the_next_check_runs(tmp_path, mon
     assert next(checks).subject == "db"
     assert built == []                                     # [enrich] not checked yet
     assert [r.subject for r in checks] == ["sources", "[enrich]", "sink 'main'"]
-    assert len(built) == 1
+    assert len(built) == 2                                 # the GET's client, a test question
     with pytest.raises(ValueError, match="unknown check part"):
         iter_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"nope"}))
 
@@ -784,3 +956,31 @@ def test_check_messages_hold_no_secret(tmp_path, monkeypatch):
     assert [by[s].status for s in ("[enrich]", "sink 'main'", "sink 'wiki'")] == ["fail"] * 3
     for result in results:
         assert SECRET not in result.detail and TOKEN not in result.detail, result
+
+
+def test_the_test_question_holds_no_secret(tmp_path, monkeypatch):
+    """The model is listed; the test question gets the key and an answer that echoes it: neither
+    the line nor its data repeats it, and the test question goes with the key and its own
+    timeout."""
+    requests = []
+
+    def endpoint(req, timeout):
+        requests.append((req.get_method(), req.get_header("Authorization"), timeout))
+        if req.get_method() == "GET":
+            return FakeResponse(200, json.dumps({"data": [{"id": "m"}]}).encode())
+        body = json.loads(req.data)
+        if body.get("chat_template_kwargs", {}).get("enable_thinking") is False:
+            raise urllib.error.HTTPError(req.full_url, 503, "busy", {},
+                                         io.BytesIO(f"no {SECRET} today".encode()))
+        reply = {"choices": [{"message": {"content": f"<think>{SECRET}"},
+                              "finish_reason": "length"}]}
+        return FakeResponse(200, json.dumps(reply).encode())
+
+    monkeypatch.setattr(urllib.request, "urlopen", endpoint)
+    monkeypatch.setenv("SPINE_TEST_KEY", SECRET)
+    cfg = _config(tmp_path, enrich_block(tmp_path) + 'api_key_env = "SPINE_TEST_KEY"\n')
+    result = _one(run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"})))
+    assert result == CheckResult("fail", "[enrich]",
+                                 "the endpoint answered a test request with HTTP 503")
+    assert [(method, auth == f"Bearer {SECRET}", timeout) for method, auth, timeout in requests] \
+        == [("GET", True, 10.0), ("POST", True, 60.0), ("POST", True, 60.0)]

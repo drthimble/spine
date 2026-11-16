@@ -106,6 +106,40 @@ def append_table(doc: tomlkit.TOMLDocument, key: str, values: dict) -> None:
     entries.append(values)
 
 
+def lay_over(table, piece: dict) -> None:
+    """Lay `piece` over `table` (a table of a tomlkit document), in place and deep, as
+    spine.enrich.thinking.merged does on plain dicts: where both hold a table, `piece`'s is laid
+    over it in turn; any other key of `piece` is set, a table as an inline table. The rest of
+    `table` stays as it is, its layout and comments included. For a `change` of edit_config."""
+    for key, value in piece.items():
+        if isinstance(value, dict) and isinstance(table.get(key), dict):
+            lay_over(table[key], value)
+        else:
+            table[key] = _inline(value)
+
+
+def keep_only(table, kept: dict) -> None:
+    """Take every key out of `table` (a table of a tomlkit document) that `kept` lacks, in place
+    and deep: where both hold a table, the same in turn. `kept` is `table` as plain data with
+    keys taken out (spine.enrich.thinking.strip_ways makes one). What stays keeps its layout and
+    comments. For a `change` of edit_config."""
+    for key in list(table):
+        if key not in kept:
+            del table[key]
+        elif isinstance(kept[key], dict) and isinstance(table[key], dict):
+            keep_only(table[key], kept[key])
+
+
+def _inline(value):
+    """`value` for a tomlkit document: a dict as an inline table, all the way down."""
+    if not isinstance(value, dict):
+        return value
+    table = tomlkit.inline_table()
+    for key, item in value.items():
+        table[key] = _inline(item)
+    return table
+
+
 def write_secret(instance: Instance, name: str, value: str) -> str:
     """Write the secret `value` into secrets/`name` of `instance` and return "secrets/<name>", the
     relative path for spine.toml. The value goes into a new private file (mkstemp: mode 0o600 on

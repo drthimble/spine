@@ -188,6 +188,49 @@ def test_append_table_refuses_a_key_that_is_no_array_of_tables(before):
     assert tomlkit.dumps(doc) == before
 
 
+PIECE = {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
+
+
+@pytest.mark.parametrize("before, after", [
+    # A new table is an inline table, at the end of the table it joins.
+    ('[enrich]\nmodel = "m"  # mine\n\n[app]\nport = 1\n',
+     '[enrich]\nmodel = "m"  # mine\nextra_body = {chat_template_kwargs = {enable_thinking = '
+     'false}}\n\n[app]\nport = 1\n'),
+    # Deep: the other keys of a table in both stay, the piece's keys win, comments stay.
+    ('[enrich]\nextra_body = { top_k = 5, chat_template_kwargs = { enable_thinking = true } }'
+     '  # mine\n',
+     '[enrich]\nextra_body = { top_k = 5, chat_template_kwargs = { enable_thinking = false } }'
+     '  # mine\n'),
+    # A table written as a table of its own stays one.
+    ('[enrich]\nmodel = "m"\n\n[enrich.extra_body]\ntop_k = 5  # k\n',
+     '[enrich]\nmodel = "m"\n\n[enrich.extra_body]\ntop_k = 5  # k\n'
+     'chat_template_kwargs = {enable_thinking = false}\n'),
+    # A key of the piece wins over a value that is no table.
+    ('[enrich]\nextra_body = { chat_template_kwargs = "x" }\n',
+     '[enrich]\nextra_body = { chat_template_kwargs = {enable_thinking = false} }\n'),
+])
+def test_lay_over_lays_a_piece_over_a_table_deep(before, after):
+    doc = tomlkit.parse(before)
+    config_edit.lay_over(doc["enrich"], PIECE)
+    assert tomlkit.dumps(doc) == after
+
+
+def test_keep_only_takes_out_the_keys_kept_lacks_deep():
+    # In place: inline tables stay inline, a table of its own keeps its comments.
+    doc = tomlkit.parse('[enrich]\nextra_body = { top_k = 5, chat_template_kwargs = { a = 1, '
+                        'enable_thinking = false } }  # mine\n\n[enrich.other]\n# note\nx = 1\n'
+                        'y = 2\n')
+    config_edit.keep_only(doc["enrich"], {"extra_body": {"top_k": 5,
+                                                         "chat_template_kwargs": {"a": 1}},
+                                          "other": {"x": 1}})
+    assert doc.unwrap() == {"enrich": {"extra_body": {"top_k": 5,
+                                                      "chat_template_kwargs": {"a": 1}},
+                                       "other": {"x": 1}}}
+    text = tomlkit.dumps(doc)
+    assert "extra_body = { top_k = 5, chat_template_kwargs = { a = 1" in text
+    assert "  # mine\n" in text and "[enrich.other]\n# note\nx = 1\n" in text
+
+
 def test_write_secret_replaces_the_file_instead_of_truncating_it(inst):
     # A reader that has the old file open (or a hard link to it) keeps the old content whole:
     # the new value goes into a new file put in place by os.replace, never truncated in place.

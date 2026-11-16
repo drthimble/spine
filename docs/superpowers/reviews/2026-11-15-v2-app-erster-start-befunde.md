@@ -209,11 +209,16 @@ Neue Befunde dabei:
     [enrich] max_output_tokens erhöhen oder den Denkmodus über extra_body abschalten (von Hand,
     siehe Hilfe beim Sprachmodell).“ Eine frische Instanz hat beides nicht. Der Kern liest nur
     `content` (`reasoning_content` und die Reasoning-Tokens in `usage` nicht), und „Prüfen“ beim
-    Sprachmodell ist nur eine GET-Anfrage. **[offen]**, eigener Entwurf und Plan. Entscheidung des
-    Nutzers: „Prüfen“ schickt eine winzige Testfrage. Denkt das Modell, probiert die App die
-    bekannten Wege der Reihe nach; die Liste liegt in einer Datei, nicht im Code. Der erste, der
-    wirkt, landet in `[enrich] extra_body`. Wirkt keiner, wird `max_output_tokens` erhöht, und die
-    App sagt das. Dasselbe läuft automatisch nach einem Lauf mit abgeschnittenen Antworten.
+    Sprachmodell ist nur eine GET-Anfrage. **[behoben]**: „Prüfen“ stellt eine Testfrage und trägt
+    den wirkenden Weg der Liste in `extra_body` ein (sonst ein höheres `max_output_tokens`); es
+    läuft von selbst beim Einrichten oder Wechseln des Modells, und die Karte zeigt „Denkmodus aus“.
+    Entscheidung des Nutzers: „Prüfen“ schickt eine winzige Testfrage. Denkt das Modell, probiert
+    die App die bekannten Wege der Reihe nach; die Liste liegt in einer Datei, nicht im Code. Der
+    erste, der wirkt, landet in `[enrich] extra_body`. Wirkt keiner, wird `max_output_tokens`
+    erhöht, und die App sagt das. Danach entschieden: nur beim Prüfen, nicht nach einem Lauf. Das
+    Prüfen läuft einmal von selbst, wenn man ein Modell einrichtet; nach einem abgeschnittenen Lauf
+    zeigt der Hinweis auf „Prüfen“.
+    Entwurf: `docs/superpowers/specs/2026-11-16-v2-denkmodus-abschalten-design.md`.
 33. **Claude-Code-Chats sollen ihre ursprünglichen Titel tragen** (vom Nutzer gemeldet; die ersten
     vier Einträge der Freigaben begannen mit `<system-reminder> …`, der Stand ohne Befund 25). Die
     Verläufe enthalten Einträge `type: "custom-title"` mit `customTitle`, bei ihm in 113 Dateien,
@@ -225,6 +230,35 @@ Neue Befunde dabei:
     Anreicherung. Sein Plan muss überall denselben gezeigten Titel ergeben: in den Freigaben, in
     der Ausgabe von `spine approve` (heute druckt `cli._chat_title` den eigenen Titel des Chats,
     die Freigaben zeigen den der Anreicherung) und in der Doku.
+34. **Prüfen einer Hindsight-Bank zeigt eine rohe Systemmeldung** (vom Nutzer gemeldet):
+    `fail  sink 'test-install': [Errno 8] nodename nor servname provided, or not known`. Ursache:
+    `base_url = "http://hindsight:8888"`. „hindsight“ ist der Rechnername im Docker-Netz des Mini
+    und von diesem Rechner aus nicht auflösbar. Die Meldung sagt das nicht. **[offen]**: Der Kern
+    sagt bei einem Namen, den das DNS nicht kennt, etwa „the host 'hindsight' cannot be found
+    (DNS); check the address and whether this computer can reach it“. Dazu kommt ein deutscher
+    Hinweis der App (unter Windows heißt der Fehler `getaddrinfo failed`).
+35. **Die Freigaben einer Zusammenfassungs-Bank zeigen Chats, die in der Heimat-Wiki nicht
+    freigegeben sind** (vom Nutzer gemeldet). Nur lesend nachgesehen:
+    - Die Heimat-Wiki `my-test-wiki` hat „Freigabe: durch mich“. Ihre Arbeitskopie stammt aus dem
+      Repo der Nacht und enthält schon 372 Chat-Dateien (Commit „spine: 372 new …“), geschrieben
+      von der vorigen Instanz.
+    - Ein abhängiges Ziel wartet nur darauf, dass die Heimat-Wiki die Datei des Chats im aktuellen
+      Stand hat, nicht auf ihre Freigabe. So gelten Dateien als freigegeben, die eine andere
+      Instanz geschrieben hat oder die vor dem Umschalten auf „nur freigegebene“ entstanden sind.
+      Heute listet `test-install` drei „neu“, die in der Wiki ebenfalls „neu“ sind.
+
+    **[Frage]**: Soll ein abhängiges Ziel bei einer Heimat-Wiki mit „Freigabe: durch mich“
+    zusätzlich deren Freigabe verlangen? Das passt zu Befund 31, der Freigabe in zwei Stufen.
+36. **Freigaben-Seite: Karten einklappbar wie in den Einstellungen** (Wunsch des Nutzers).
+    **[offen]**, klein.
+37. **Die Warnungen eines Laufs sagen einem Nutzer nichts** (vom Nutzer gemeldet). Beispiel:
+    `WARNING: 100 conversation(s) wait for a current enrichment and none were pushed — run spine
+    enrich …` und `WARNING: 1 conversation(s) wait for the home wiki …`, dazu `rc=2`. Englisch im
+    Terminal ist in Ordnung, aber damit anfangen kann man nichts. Wunsch des Nutzers: Auf Dauer ist
+    die Ausgabe anfangs verborgen oder eingeklappt, stattdessen läuft eine Art Fortschrittsbalken.
+    Dazu kommen verständliche deutsche Hinweise zu solchen Warnungen, etwa „100 Chats haben noch
+    keine Zusammenfassung; jeder Lauf schafft eine Portion“ und „1 Chat ist für die Bank
+    freigegeben, aber nicht in der Heimat-Wiki: dort zuerst freigeben“. **[offen]**.
 
 ## Noch nicht ausprobiert
 

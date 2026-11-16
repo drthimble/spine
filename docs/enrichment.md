@@ -15,7 +15,8 @@ the SSOT file, never in `events`.
    required; `provider` (default `openai`: any OpenAI-compatible `/chat/completions`, such as a
    LiteLLM proxy, vLLM or Ollama), `api_key_file` or `api_key_env`, `language` (default
    `German`), `max_input_tokens`, `chars_per_token` (default `3.0`), `max_output_tokens`,
-   `timeout`, `extra_body`, `prompt` and `merge_prompt` are optional. There are no CLI flags for
+   `timeout`, `extra_body`, `prompt`, `merge_prompt` and `thinking_off` (see "Thinking models"
+   below) are optional. There are no CLI flags for
    it. The endpoint's key never stands in `spine.toml`, so the file can be passed on without it:
    `api_key_file` names the file that holds it (relative to the config file's directory, e.g.
    `secrets/llm.key`), `api_key_env` instead the environment variable, not both. A source that
@@ -93,23 +94,94 @@ a run record like `ingest` and `sync`: the counts, the tokens, the failed chats 
 record.
 
 **Thinking models.** A chat whose answer was cut off fails with `output cut off at
-max_output_tokens (8192): raise [enrich] max_output_tokens, or turn off the model's thinking
-through [enrich] extra_body (a thinking model spends its output on reasoning first)`; the number
-is the `max_tokens` the client sent (a provider's client that does not name it leaves it out),
-and a wiki page fails the same way (`PAGE FAILED <topic>: …`). A model with a thinking mode
-writes its reasoning before the answer, and the reasoning counts against `max_output_tokens`:
-long chats can fail at the default 8192 although the JSON alone would fit. Turn thinking off for
-the enrichment through `extra_body`, which is merged into every request body:
+max_output_tokens (8192): run spine check --enrich (it finds what turns the model's thinking off,
+or says what is left), or raise [enrich] max_output_tokens`; the number is the `max_tokens` the
+client sent (a provider's client that does not name it leaves it out), and a wiki page fails the
+same way (`PAGE FAILED <topic>: …`). A model with a thinking mode writes its reasoning before the
+answer, and the reasoning counts against `max_output_tokens`: long chats can fail at the default
+8192 although the JSON alone would fit. Turn thinking off for the enrichment through
+`extra_body`, which is merged into every request body:
 
 ```toml
 [enrich]
 extra_body = { chat_template_kwargs = { enable_thinking = false } }
 ```
 
-That is the vLLM/Qwen style; other endpoints and models switch thinking off another way, so check
-your own endpoint. Raising `max_output_tokens` (say to 16384; leave room for it in
-`max_input_tokens`, see `spine.toml.example`) helps as well, but the reasoning still costs time
-and tokens.
+How a server switches thinking off differs, and **`spine check --enrich` finds it out**. Once the
+endpoint answered its `GET <base_url>/models` with the model listed (or without a `/models`), it
+asks the model a test question, `Reply with the word OK only.`, with the configured
+`extra_body`, at most 64 output tokens and a timeout of 60 seconds. The model answers directly
+when the answer is finished (`stop`), has text and shows no thinking: no reasoning text
+(`reasoning_content` or `reasoning`), no reasoning tokens in the usage, no `<think>` block with
+text at the start of the answer and no text before a `</think>` (a chat template that puts the
+opening tag into the prompt). A model that thinks first runs out of the 64 tokens or shows it.
+Then the check tries the known ways in order, each laid over the configured `extra_body` (deep:
+the way's keys win, `chat_template_kwargs` of the way joins yours, every other key stays), with
+one more test question each, until the model answers directly:
+
+| Way | `extra_body` | For |
+|---|---|---|
+| `chat_template_kwargs.enable_thinking` | `{ chat_template_kwargs = { enable_thinking = false } }` | vLLM and SGLang with Qwen3 and other templates that read `enable_thinking`, also behind LiteLLM |
+| `chat_template_kwargs.thinking` | `{ chat_template_kwargs = { thinking = false } }` | chat templates in the style of DeepSeek-V3.1 (vLLM, SGLang) |
+| `reasoning_effort=none` | `{ reasoning_effort = "none" }` | OpenAI (gpt-5.1 and later), vLLM, LiteLLM, and Ollama's `/v1` endpoint, which knows no `think` |
+| `reasoning_effort=minimal` | `{ reasoning_effort = "minimal" }` | OpenAI's gpt-5 family, which knows no `none` |
+
+A way the server refuses (HTTP 400 or 422, e.g. an unknown parameter) does not work, and the
+next one follows. Any other failure (a timeout, HTTP 429, a 5xx) says nothing about the way and
+ends the check as `fail`; so does a refusal of the configured `extra_body` itself. The check
+sends at most one test question per way and the first, and it changes nothing. Its line is one
+of these (after the finding of the `GET`, here `reachable; model qwen3 listed`):
+
+```text
+ok    [enrich]: reachable; model qwen3 listed; answers directly
+warn  [enrich]: reachable; model qwen3 listed; thinks first; turn it off with [enrich] extra_body = { chat_template_kwargs = { enable_thinking = false } }
+warn  [enrich]: reachable; model qwen3 listed; thinks first, no known way turns it off; set [enrich] max_output_tokens = 16384
+warn  [enrich]: reachable; model qwen3 listed; thinks first and no known way turns it off
+fail  [enrich]: the endpoint answered a test request with HTTP 503
+```
+
+- **answers directly**: nothing to do.
+- **turn it off with**: the whole `extra_body` to set, your own keys and the way's, as a TOML
+  inline table to copy into `[enrich]` as it stands.
+- **set max_output_tokens = 16384**: no way works, so leave room for the reasoning. The check
+  recommends 16384 only when the configured value is lower, never more: 16384 leaves room in a
+  128K context next to the default `max_input_tokens = 100000`. A model that needs more is your
+  call (raise `max_output_tokens` and lower `max_input_tokens` so that both fit the context).
+- **no known way turns it off**: `max_output_tokens` is 16384 or more already; nothing is
+  recommended. The reasoning still costs time and tokens.
+- **fail**: why the test question failed (`the endpoint refused a test request (HTTP 400)` when
+  the server refuses your `extra_body`, `the endpoint answered a test request with HTTP <code>`,
+  or `a test request failed: <reason>`, e.g. `timed out`). The endpoint's answer is not repeated:
+  a server may echo what it was sent.
+
+After the two `warn` lines that recommend a setting comes a line for programs (the local app reads
+it): `thinking-setting: ` and the setting as one line of JSON, with the model it was found for,
+`{"model":"qwen3","way":"chat_template_kwargs.enable_thinking","extra_body":{"chat_template_kwargs":{"enable_thinking":false}}}`
+(only the way's piece of `extra_body`) or `{"model":"qwen3","max_output_tokens":16384}`. It never
+holds the key.
+
+**Your own list of ways.** The list is a file, `spine/enrich/thinking_off.json`; a server the
+list does not know needs a new entry, not a new program. `thinking_off = "ways.json"` in
+`[enrich]` (relative to the config file's directory) names your own, which replaces the shipped
+list: a JSON list of objects with exactly the keys `name` (for the output, each way its own) and
+`extra_body` (the piece to lay over yours, no empty table in it, every value one TOML can hold),
+tried in order, e.g. `[{"name": "my_server_flag", "extra_body": {"my_server_flag": false}}]`
+(a made-up key: use the one your server documents). A file that cannot be read or is no such list
+fails the check with its path and the reason (`…/ways.json: way 2: name must be a non-empty
+string`, `…/ways.json: way 3 (my_server_flag): name already used by way 1`), before any request.
+
+**Another model.** A way set for one model can trouble the next: a server in the OpenAI style
+answers an unknown `chat_template_kwargs` with HTTP 400, and the first test question fails. When
+you change `base_url` or `model` in `spine.toml` by hand, take the way's setting out of
+`extra_body` yourself (the keys of the table above, with exactly that value), then run `spine
+check --enrich` again. The local app does both when you change the model there.
+
+**Thinking on purpose.** To have the model think during the enrichment (say
+`extra_body = { chat_template_kwargs = { enable_thinking = true } }` and a high
+`max_output_tokens`), do not press **Prüfen** at the language model in the local app: it turns
+thinking off where it can, for that is what it is for. The app also checks by itself when you set
+up or change the model there; set yours again after that. `spine check --enrich` in the terminal
+only says what it found and writes nothing.
 
 With `[enrich]` configured, a sink that uses or needs the enrichment waits until a chat's
 enrichment is current: a Hindsight sink always does (the chat's areas become its Hindsight tags),
