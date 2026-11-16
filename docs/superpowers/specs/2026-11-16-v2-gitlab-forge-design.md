@@ -197,6 +197,13 @@ Bedingung: eine Wiki ohne Forge braucht keine Forge-Instanz dafür.
     bis „Install Certificates.command“ oder `SSL_CERT_FILE`); das trifft die App, wenn sie nicht
     mit certifi gebündelt ist — Paketierung der App prüfen.
 
+**Stand 2026-11-16:** Die Punkte 1–5 (Forge-Wahl bleibt beim Speichern, forge-neutrale Texte und
+GitLab-Hilfe, Pull-/Merge-Request je Forge, `web_url` vom Kern je Forge abgelehnt, Hilfe zur Rolle
+Developer) sind in der App erledigt (Commit 5345496), ebenso die Hilfe zu 7–9; Punkt 6 (Tests) ist
+erledigt. Die geplanten „Links zum Bearbeiten“ einer Zusammenfassung gingen an den eigenen Entwurf
+„Zusammenfassung vor der Freigabe lokal bearbeiten“ (Branch `claude/summary-edit-before-approve`).
+Offen bleibt Punkt 10 (python.org-CA): die Paketierung der App prüfen.
+
 **knowledge-proxy (eigenes Repo):** hat eine eigene `FORGES`-Registry und bildet Anker wie Forgejo
 (`pagefile.py` verweist darauf). Für Wikis auf GitLab: Adapter dort ergänzen und die GitLab-Anker-
 Regel (§4) übernehmen, sonst lösen Links mit Ankern im Proxy anders auf als im Browser.

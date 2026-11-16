@@ -2447,9 +2447,8 @@ def test_switching_forge_checks_the_address_by_the_new_forge(client, inst):
 
 @pytest.mark.parametrize("original", ["", "wiki"])
 def test_an_unknown_forge_is_refused(client, inst, original):
-    inst.config_path.write_text(SOURCE + GITLAB_WIKI, encoding="utf-8")
-    if not original:
-        inst.config_path.write_text(SOURCE, encoding="utf-8")
+    # Editing refuses on the GitLab wiki there is, a new wiki on a file without one.
+    inst.config_path.write_text(SOURCE + GITLAB_WIKI if original else SOURCE, encoding="utf-8")
     before = inst.config_path.read_bytes()
     for forge in ("github", ""):
         response = _wiki(client, original_name=original, name="wiki", web_url=GITLAB_WEB,

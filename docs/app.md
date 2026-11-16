@@ -397,10 +397,11 @@ enter the repository's address (no `.git`, no user or password: `https://host/ow
 Forgejo, `https://host/group/project` on GitLab, in subgroups too) with a name (for the first
 wiki `wiki` by default: the sink's name in Spine, free to choose, not the repository's name; the
 help says so), the branch (default `main`), the language of its pages and the token (on Forgejo an
-access token that may write to the repository; on GitLab a project or personal access token with
-the role Developer and the scopes `api` and `write_repository`, `read_api` is not enough), how it
-publishes, **Seitenpflege**, the approval, the areas and **mit Autor** (below, for both sink
-forms), and save. The form writes `forge` (the one chosen), `web_url`, `branch`, `repo =
+access token that may write to the repository; on GitLab a project token with the role Developer
+or the personal token of a user who is at least Developer in the project, either with the scopes
+`api` and `write_repository`, `read_api` is not enough), how it publishes, **Seitenpflege**, the
+approval, the areas and **mit Autor** (below, for both sink forms), and save. The form writes
+`forge` (the one chosen), `web_url`, `branch`, `repo =
 "wikis/<name>"` (the working copy in the instance's folder) and `token_file =
 "secrets/wiki-<name>-token"`. A new wiki's form starts on Forgejo; a wiki's form shows its own
 forge, and saving it keeps that forge unless another is chosen (a form sent without the field, as

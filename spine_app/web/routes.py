@@ -97,11 +97,10 @@ FORGE_NAMES = {"forgejo": "Forgejo", "gitlab": "GitLab"}
 NEW_FORGE = "forgejo"               # the forge a new wiki starts with, and one sent without any
 
 
-def forge_name(forge: str | None) -> str:
-    """The name of the forge `forge` (its key in [[sink]] forge); None is NEW_FORGE's, a key
-    without a name in FORGE_NAMES shows as it is."""
-    key = forge or NEW_FORGE
-    return FORGE_NAMES.get(key, key)
+def forge_name(forge: str) -> str:
+    """The name of the forge `forge` (its key in [[sink]] forge); a key without a name in
+    FORGE_NAMES shows as it is."""
+    return FORGE_NAMES.get(forge, forge)
 
 
 def pr_term(forge: str | None) -> str:

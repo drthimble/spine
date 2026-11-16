@@ -58,6 +58,8 @@
 
 ### Task 2: Zum Bearbeiten ins Repository verlinken
 
+**Entfallen (2026-11-16):** gehört zum Entwurf „Zusammenfassung vor der Freigabe lokal bearbeiten“.
+
 **Files:** neu `spine/wiki/links.py` (Kern-Helfer), `spine_app/queries/approvals.py` (`ChatView`, `read_chat`), `spine_app/web/templates/approval.html`, `spine_app/web/templates/settings.html` (Wiki-Karte), `spine_app/queries/overview.py` + `overview.html` (Ziel einer Wiki als Link), `docs/app.md`, Tests `tests/test_wiki_links.py` (neu), `tests/test_app_approvals*.py`/`tests/test_app_web.py` (wo die Chat-Seite getestet wird), `tests/test_app_overview.py`.
 
 **Interfaces (Produces):**
