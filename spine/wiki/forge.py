@@ -91,21 +91,6 @@ class Forge(Protocol):
         ...
 
 
-def parse_web_url(web_url: str) -> tuple[str, str]:
-    """(the API base, web_url) of a repository address http(s)://host/owner/repo. Anything else
-    (a trailing "/", ".git", credentials, a sub-path, another scheme, a bad host or port, "." or
-    ".." as a name) is a ValueError; the message does not repeat the value, which might hold
-    credentials."""
-    match = _WEB_URL.fullmatch(web_url)
-    # "." and ".." would make the API base climb out of /repos/.
-    if (match is None or match.group(4).endswith(".git")
-            or {match.group(3), match.group(4)} & {".", ".."}):
-        raise ValueError("web_url must be the repository's address http(s)://host/owner/repo "
-                         "(no credentials, no '.git', no '/' at the end)")
-    scheme, host, owner, repo = match.groups()
-    return f"{scheme}://{host}/api/v1/repos/{owner}/{repo}", web_url
-
-
 def read_token(token_env: str | None, token_file: str | None) -> str | None:
     """The forge token from the environment variable `token_env` or the file `token_file`,
     without surrounding whitespace; None when neither is set. A missing, empty or unreadable
@@ -125,10 +110,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
-def _where(method: str, url: str) -> str:
-    """'Forgejo API GET /api/v1/repos/o/r/...' for messages: the URL's path and query, no host."""
+def _where(name: str, method: str, url: str) -> str:
+    """'Forgejo API GET /api/v1/repos/o/r/...' for messages, with the forge's `name`: the URL's
+    path and query, no host."""
     parts = urllib.parse.urlsplit(url)
-    return f"Forgejo API {method} {parts.path}{'?' + parts.query if parts.query else ''}"
+    return f"{name} API {method} {parts.path}{'?' + parts.query if parts.query else ''}"
 
 
 def _parse(raw: bytes) -> object:
@@ -142,21 +128,119 @@ def _parse(raw: bytes) -> object:
         return text
 
 
-class ForgejoForge:
+class _RestForge:
+    """What the forge classes share: the address check of the class at construction, the token,
+    and the HTTP below the API calls. A subclass sets NAME (the forge's name in a message, as in
+    "Forgejo API GET /api/v1/repos/o/r: HTTP 500"), parse_web_url (its addresses: the API base
+    and `full_name` of a web_url, a ValueError for any other) and _auth_header (the header that
+    carries the token). `transport(method, url, body)` returns (status, parsed JSON) for every
+    HTTP status and is injectable for tests; the default goes over urllib with a 15 s timeout,
+    without following redirects, and sends the token in _auth_header when there is one. Every
+    failure is a ForgeError that names the method, the path (no host) and the HTTP status (or
+    the network failure), plus the start of the answer with the token blanked out."""
+
+    NAME: str
+
+    @staticmethod
+    def parse_web_url(web_url: str) -> tuple[str, str]:
+        """(the API base, full_name) of the repository address `web_url`; a ValueError that does
+        not repeat the value (which might hold credentials) for an address of another form."""
+        raise NotImplementedError
+
+    @staticmethod
+    def _auth_header(token: str) -> tuple[str, str]:
+        """(name, value) of the request header that carries `token`."""
+        raise NotImplementedError
+
+    def __init__(self, web_url: str, token: str | None, *,
+                 transport: Transport | None = None):
+        self._api, self.full_name = self.parse_web_url(web_url)
+        self._web = web_url
+        if token is not None and not is_secret_word(token):
+            raise ValueError("the forge token is not one word of printable ASCII")
+        self._token = token
+        self._transport = transport or self._http
+
+    def _where(self, method: str, url: str) -> str:
+        """'Forgejo API GET /api/v1/repos/o/r/...' (the forge's NAME) for messages."""
+        return _where(self.NAME, method, url)
+
+    def _check(self, method: str, url: str, status: int, data: object) -> None:
+        """ForgeError for a status outside 2xx, with the start of the answer on one line."""
+        if 200 <= status < 300:
+            return
+        excerpt = self._excerpt(data)
+        raise ForgeError(f"{self._where(method, url)}: HTTP {status}"
+                         + (f": {excerpt}" if excerpt else ""))
+
+    def _excerpt(self, data: object) -> str:
+        """The answer on one line, at most EXCERPT_CHARS long; a token in it (an echoing proxy)
+        is blanked out."""
+        if data is None:
+            return ""
+        text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
+        if self._token:
+            text = text.replace(self._token, "<token>")
+        text = " ".join(text.split())
+        return text if len(text) <= EXCERPT_CHARS else text[:EXCERPT_CHARS - 1] + "…"
+
+    def _link(self, method: str, url: str, data: object, field: str) -> str:
+        """The non-empty string `field` of the answer `data` (the web URL of a pull request, say);
+        its absence is a ForgeError."""
+        link = data.get(field) if isinstance(data, dict) else None
+        if not isinstance(link, str) or not link:
+            raise ForgeError(f"{self._where(method, url)}: the answer has no {field}")
+        return link
+
+    def _http(self, method: str, url: str, body: dict | None) -> tuple[int, object]:
+        """The default transport: one request, (status, parsed answer) for every HTTP status. A
+        refused redirect and a failure below HTTP (DNS, refused, timeout, also while reading an
+        answer or an error body) are a ForgeError."""
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        req = urllib.request.Request(url, data=data, method=method)
+        req.add_header("Accept", "application/json")
+        if data is not None:
+            req.add_header("Content-Type", "application/json")
+        if self._token:
+            # Unredirected: never copied onto a follow-up request (none is made anyway).
+            req.add_unredirected_header(*self._auth_header(self._token))
+        try:
+            return _send(req, self.NAME)
+        except (OSError, http.client.HTTPException) as exc:
+            # URLError wraps a failure while connecting (DNS, refused, TLS); one while reading
+            # (a timeout, a dropped connection) comes as is.
+            reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+            detail = str(reason) or type(reason).__name__    # e.g. a bare TimeoutError()
+            raise ForgeError(f"{self._where(method, url)}: request failed ({detail})") from None
+
+
+class ForgejoForge(_RestForge):
     """Forgejo (and Gitea). `web_url` is the repository's address https://host/owner/repo
     (`full_name` owner/repo); the API lives at https://host/api/v1/repos/owner/repo.
     `transport(method, url, body)` returns (status, parsed JSON) for every HTTP status and is
     injectable for tests; the default goes over urllib with a 15 s timeout, without following
     redirects, and sends `Authorization: token …` when there is a token."""
 
-    def __init__(self, web_url: str, token: str | None, *,
-                 transport: Transport | None = None):
-        self._api, self._web = parse_web_url(web_url)
-        self.full_name = "/".join(web_url.rsplit("/", 2)[1:])
-        if token is not None and not is_secret_word(token):
-            raise ValueError("the forge token is not one word of printable ASCII")
-        self._token = token
-        self._transport = transport or self._http
+    NAME = "Forgejo"
+
+    @staticmethod
+    def parse_web_url(web_url: str) -> tuple[str, str]:
+        """(the API base, owner/repo) of a repository address http(s)://host/owner/repo.
+        Anything else (a trailing "/", ".git", credentials, a sub-path, another scheme, a bad
+        host or port, "." or ".." as a name) is a ValueError; the message does not repeat the
+        value, which might hold credentials."""
+        match = _WEB_URL.fullmatch(web_url)
+        # "." and ".." would make the API base climb out of /repos/.
+        if (match is None or match.group(4).endswith(".git")
+                or {match.group(3), match.group(4)} & {".", ".."}):
+            raise ValueError("web_url must be the repository's address http(s)://host/owner/repo "
+                             "(no credentials, no '.git', no '/' at the end)")
+        scheme, host, owner, repo = match.groups()
+        return f"{scheme}://{host}/api/v1/repos/{owner}/{repo}", f"{owner}/{repo}"
+
+    @staticmethod
+    def _auth_header(token: str) -> tuple[str, str]:
+        return "Authorization", f"token {token}"
 
     # -- links ---------------------------------------------------------------------------------
 
@@ -190,7 +274,7 @@ class ForgejoForge:
         push = permissions.get("push") if isinstance(permissions, dict) else None
         found = (fields.get("empty"), push)
         if not all(isinstance(value, bool) for value in found):
-            raise ForgeError(f"{_where('GET', url)}: the answer has no booleans 'empty' and "
+            raise ForgeError(f"{self._where('GET', url)}: the answer has no booleans 'empty' and "
                              f"'permissions.push'")
         return found
 
@@ -213,7 +297,7 @@ class ForgejoForge:
         names = ([branch.get("name") if isinstance(branch, dict) else None for branch in data]
                  if isinstance(data, list) else None)
         if names is None or not all(isinstance(name, str) for name in names):
-            raise ForgeError(f"{_where('GET', url)}: the answer is not a list of branches")
+            raise ForgeError(f"{self._where('GET', url)}: the answer is not a list of branches")
         return names
 
     def branch_rights(self, branch: str) -> tuple[bool, bool]:
@@ -232,7 +316,7 @@ class ForgejoForge:
         fields = data if isinstance(data, dict) else {}
         rights = (fields.get("protected"), fields.get("user_can_push"))
         if not all(isinstance(value, bool) for value in rights):
-            raise ForgeError(f"{_where('GET', url)}: the answer has no booleans 'protected' "
+            raise ForgeError(f"{self._where('GET', url)}: the answer has no booleans 'protected' "
                              f"and 'user_can_push'")
         return rights
 
@@ -245,11 +329,12 @@ class ForgejoForge:
         status, data = self._transport("GET", url, None)
         self._check("GET", url, status, data)
         if not isinstance(data, list):
-            raise ForgeError(f"{_where('GET', url)}: the answer is not a list of pull requests")
+            raise ForgeError(
+                f"{self._where('GET', url)}: the answer is not a list of pull requests")
         for pull in data:
             if (_ref(pull, "head") == head and _ref(pull, "base") == base
                     and _same_repo(pull)):
-                return self._html_url("GET", url, pull)
+                return self._link("GET", url, pull, "html_url")
         return None
 
     def open_pull(self, head: str, base: str, title: str, body: str) -> str:
@@ -257,7 +342,7 @@ class ForgejoForge:
         status, data = self._transport(
             "POST", url, {"head": head, "base": base, "title": title, "body": body})
         self._check("POST", url, status, data)
-        return self._html_url("POST", url, data)
+        return self._link("POST", url, data, "html_url")
 
     # -- helpers -------------------------------------------------------------------------------
 
@@ -266,59 +351,11 @@ class ForgejoForge:
         this path."""
         return f"{self._api}/branches/{urllib.parse.quote(branch)}"
 
-    def _check(self, method: str, url: str, status: int, data: object) -> None:
-        """ForgeError for a status outside 2xx, with the start of the answer on one line."""
-        if 200 <= status < 300:
-            return
-        excerpt = self._excerpt(data)
-        raise ForgeError(f"{_where(method, url)}: HTTP {status}"
-                         + (f": {excerpt}" if excerpt else ""))
-
-    def _excerpt(self, data: object) -> str:
-        """The answer on one line, at most EXCERPT_CHARS long; a token in it (an echoing proxy)
-        is blanked out."""
-        if data is None:
-            return ""
-        text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
-        if self._token:
-            text = text.replace(self._token, "<token>")
-        text = " ".join(text.split())
-        return text if len(text) <= EXCERPT_CHARS else text[:EXCERPT_CHARS - 1] + "…"
-
-    @staticmethod
-    def _html_url(method: str, url: str, data: object) -> str:
-        html_url = data.get("html_url") if isinstance(data, dict) else None
-        if not isinstance(html_url, str) or not html_url:
-            raise ForgeError(f"{_where(method, url)}: the answer has no html_url")
-        return html_url
-
-    def _http(self, method: str, url: str, body: dict | None) -> tuple[int, object]:
-        """The default transport: one request, (status, parsed answer) for every HTTP status. A
-        refused redirect and a failure below HTTP (DNS, refused, timeout, also while reading an
-        answer or an error body) are a ForgeError."""
-        data = json.dumps(body).encode("utf-8") if body is not None else None
-        req = urllib.request.Request(url, data=data, method=method)
-        req.add_header("Accept", "application/json")
-        if data is not None:
-            req.add_header("Content-Type", "application/json")
-        if self._token:
-            # Unredirected: never copied onto a follow-up request (none is made anyway).
-            req.add_unredirected_header("Authorization", f"token {self._token}")
-        try:
-            return _send(req)
-        except (OSError, http.client.HTTPException) as exc:
-            # URLError wraps a failure while connecting (DNS, refused, TLS); one while reading
-            # (a timeout, a dropped connection) comes as is.
-            reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
-            detail = str(reason) or type(reason).__name__    # e.g. a bare TimeoutError()
-            raise ForgeError(f"{_where(method, url)}: request failed ({detail})") from None
-
-
-def _send(req: urllib.request.Request) -> tuple[int, object]:
+def _send(req: urllib.request.Request, name: str) -> tuple[int, object]:
     """(status, parsed answer) of one request, also for an error status. A refused redirect is a
-    ForgeError. A failure below HTTP is raised as is, also one while reading an error status's
-    body; `_http` maps them all. (Raised in an `except HTTPError` block of `_http` itself, the
-    latter would escape the sibling `except` that maps them.)"""
+    ForgeError, its message naming the forge `name`. A failure below HTTP is raised as is, also one
+    while reading an error status's body; `_http` maps them all. (Raised in an `except HTTPError`
+    block of `_http` itself, the latter would escape the sibling `except` that maps them.)"""
     try:
         with _OPENER.open(req, timeout=TIMEOUT) as resp:
             return resp.status, _parse(resp.read())
@@ -326,7 +363,7 @@ def _send(req: urllib.request.Request) -> tuple[int, object]:
         try:
             if 300 <= exc.code < 400:
                 target = exc.headers.get("Location") if exc.headers else None
-                where = _where(req.get_method(), req.full_url)
+                where = _where(name, req.get_method(), req.full_url)
                 raise ForgeError(f"{where}: HTTP {exc.code}: a redirect to {target!r}, "
                                  f"not followed (check web_url)") from None
             return exc.code, _parse(exc.read())
@@ -356,4 +393,5 @@ def _field(pull: object, side: str, key: str) -> object:
 
 
 # `[[sink]] forge` names the entry; GitLab follows with project 2.
-FORGES: dict[str, Callable[..., Forge]] = {"forgejo": ForgejoForge}
+# Each entry is a class with a static parse_web_url, which config uses to check web_url.
+FORGES: dict[str, type] = {"forgejo": ForgejoForge}

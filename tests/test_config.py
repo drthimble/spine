@@ -802,6 +802,13 @@ def test_wiki_forge_keys_parse(tmp_path):
         assert load_config(_write(tmp_path, _wiki(_FORGE, name))).sinks[name].forge == "forgejo"
 
 
+def test_config_web_url_without_forge(tmp_path):
+    """Without a forge no forge class checks web_url: even one no forge would take (a sub-path)
+    is the missing forge's error."""
+    assert _config_error(tmp_path, _wiki('web_url = "https://g.example/g/s/p"\n')) == (
+        "[[sink]] 'wiki': forge and web_url go together")
+
+
 def test_wiki_forge_key_errors(tmp_path):
     def error(keys: str, name: str = "wiki") -> str:
         return _config_error(tmp_path, _wiki(keys, name))

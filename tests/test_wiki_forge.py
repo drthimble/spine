@@ -8,8 +8,7 @@ import urllib.response
 
 import pytest
 
-from spine.wiki.forge import (FORGES, ForgeError, ForgejoForge, RepositoryNotFound, parse_web_url,
-                              read_token)
+from spine.wiki.forge import FORGES, ForgeError, ForgejoForge, RepositoryNotFound, read_token
 
 WEB = "https://git.example/Karl/wiki"
 API = "https://git.example/api/v1/repos/Karl/wiki"
@@ -54,10 +53,10 @@ def test_full_name_is_web_urls_owner_and_repo():
 
 
 def test_api_base_from_web_url_and_bad_urls():
-    assert parse_web_url(WEB) == (API, WEB)
-    assert parse_web_url("http://localhost:3000/a-b/c_d.e") == (
-        "http://localhost:3000/api/v1/repos/a-b/c_d.e", "http://localhost:3000/a-b/c_d.e")
-    assert parse_web_url("https://[::1]:3000/Karl/..wiki")[0] == (
+    assert ForgejoForge.parse_web_url(WEB) == (API, "Karl/wiki")
+    assert ForgejoForge.parse_web_url("http://localhost:3000/a-b/c_d.e") == (
+        "http://localhost:3000/api/v1/repos/a-b/c_d.e", "a-b/c_d.e")
+    assert ForgejoForge.parse_web_url("https://[::1]:3000/Karl/..wiki")[0] == (
         "https://[::1]:3000/api/v1/repos/Karl/..wiki")
     bad = [WEB + "/", WEB + ".git", "ftp://git.example/Karl/wiki", "https://git.example/Karl",
            "https://git.example/Karl/wiki/src/branch/main", "git.example/Karl/wiki",
@@ -73,7 +72,7 @@ def test_api_base_from_web_url_and_bad_urls():
            "https://git.example/./wiki", "https://git.example/Karl/."]
     for value in bad:
         with pytest.raises(ValueError, match=re.escape("http(s)://host/owner/repo")) as exc_info:
-            parse_web_url(value)
+            ForgejoForge.parse_web_url(value)
         assert "pa55word" not in str(exc_info.value)
         with pytest.raises(ValueError):
             ForgejoForge(value, None, transport=_Transport())
@@ -336,6 +335,19 @@ def test_read_token_from_env_and_file(tmp_path, monkeypatch):
         read_token("SPINE_FORGE_TOKEN", None)
     with pytest.raises(ValueError, match=r"^token_env or token_file, not both$"):
         read_token("SPINE_FORGE_TOKEN", str(path))
+
+
+def test_forgejo_web_url_rules_unchanged():
+    """A sub-path (a GitLab subgroup) is no Forgejo repository; the message does not repeat it."""
+    with pytest.raises(ValueError, match=re.escape("http(s)://host/owner/repo")) as exc_info:
+        ForgejoForge.parse_web_url("https://h/g/s/p")
+    assert "g/s/p" not in str(exc_info.value)
+
+
+def test_error_prefix_names_the_forge():
+    with pytest.raises(ForgeError) as exc_info:
+        _forge((500, {"message": "internal"}))[0].repository()
+    assert str(exc_info.value).startswith("Forgejo API GET /api/v1/repos/")
 
 
 def test_forges_registry():

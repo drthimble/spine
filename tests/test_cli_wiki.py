@@ -717,7 +717,7 @@ class _ForgeWiki:
         from spine import wiring
         from spine.sink.base import FakeSink
         from spine.wiki.forge import FORGES
-        from tests.wiki_helpers import FakeForge, git, init_repo
+        from tests.wiki_helpers import FakeForge, forgejo_stand_in, git, init_repo
         self.db, self.doc = _wiki_ssot(tmp_path)
         self.repo = init_repo(tmp_path / "wiki")
         self.origin = tmp_path / "o" / "wiki.git"      # the repository of web_url
@@ -731,7 +731,7 @@ class _ForgeWiki:
             self.built.append((web_url, token))
             return self.forge
 
-        monkeypatch.setitem(FORGES, "forgejo", build)
+        monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(build))
         monkeypatch.setenv("SPINE_TEST_TOKEN", _TOKEN)
         self.other = FakeSink()
         real_build = wiring.build_sink

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from spine.normalizer import NORMALIZERS
 from spine.probe import url_problem
-from spine.wiki.forge import DEFAULT_BRANCH, FORGES, MODES, parse_web_url
+from spine.wiki.forge import DEFAULT_BRANCH, FORGES, MODES
 
 
 class ConfigError(Exception):
@@ -277,12 +277,13 @@ def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
     forge, web_url = s.get("forge"), s.get("web_url")
     if "forge" in s and (not isinstance(forge, str) or forge not in FORGES):
         fail(f"unknown forge {forge!r}; valid: {', '.join(sorted(FORGES))}")
-    if "web_url" in s:
-        # parse_web_url's message would be the same; it never repeats the value (credentials).
+    if "web_url" in s and "forge" in s:
+        # The forge class checks its own addresses. Its message would be the same; it never
+        # repeats the value (credentials). Without a forge, "forge and web_url go together".
         try:
             if not isinstance(web_url, str):
                 raise ValueError
-            parse_web_url(web_url)
+            FORGES[forge].parse_web_url(web_url)
         except ValueError:
             fail("web_url must be the repository's address http(s)://host/owner/repo")
     values = {}
@@ -466,7 +467,7 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
 def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
     """The checks across the wiki sinks (provider "wiki"), in this order. Each wiki has a repo of
     its own (compared resolved; a repo that does not resolve is the CLI's to name), and a forge
-    branch of its own: two with the same web_url (as given; parse_web_url takes it as it stands)
+    branch of its own: two with the same web_url (as given: no forge's parse_web_url changes it)
     and the same branch (DEFAULT_BRANCH when absent) would be two clones of one branch pushing
     competing commits and copying between themselves. The same forge repo on another branch is
     fine. Among several wikis exactly one has home = true; the only one is the home wiki, so

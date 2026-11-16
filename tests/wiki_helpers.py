@@ -17,7 +17,7 @@ from spine.sink.preconditions import EnrichmentCurrent
 from spine.sink.runner import SinkRunner
 from spine.sink.wiki import WikiSink
 from spine.wiki.chatfile import read_front_matter
-from spine.wiki.forge import ForgeError
+from spine.wiki.forge import ForgeError, ForgejoForge
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, data_path, load_page_template,
                                  parse_page_data, ref_of, template_headings)
 from spine.wiki.topics import ChatRecord, Rules
@@ -144,6 +144,13 @@ class FakeForge:
         self.calls.append(call)
         if call[0] in self.fail:
             raise self.fail[call[0]]
+
+
+def forgejo_stand_in(build):
+    """`build(web_url, token)` as a stand-in for FORGES["forgejo"]: wiring builds the forge with
+    it, while config still checks web_url with ForgejoForge's own parse_web_url."""
+    build.parse_web_url = ForgejoForge.parse_web_url
+    return build
 
 
 def section(text: str, name: str) -> list[str]:
