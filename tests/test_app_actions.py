@@ -439,11 +439,25 @@ def test_run_spine_gives_rc_and_output_of_the_child(instance):
     assert "wiki edit: x written" in lines
 
 
+def _stdin(output: str) -> str:
+    """What the fake (echo_stdin) read from its stdin, byte for byte."""
+    [line] = [line for line in output.splitlines() if line.startswith("stdin ")]
+    return json.loads(line.removeprefix("stdin "))
+
+
 def test_run_spine_gives_the_child_its_stdin_as_utf8(instance):
     rc, output = _run_fake(instance, [{"echo_stdin": True}],
                            stdin="Grüße: äöü ß\nzweite Zeile")
     assert rc == 0
-    assert "stdin Grüße: äöü ß\nzweite Zeile\n" in output
+    assert _stdin(output) == "Grüße: äöü ß\nzweite Zeile"
+
+
+def test_run_spine_gives_the_child_crlf_as_lf(instance):
+    # A browser sends a field's text with CRLF; on Windows the text pipe would make each of
+    # them CR CR LF, two line ends for the child.
+    rc, output = _run_fake(instance, [{"echo_stdin": True}], stdin="eins\r\nzwei\r\n\r\ndrei")
+    assert rc == 0
+    assert _stdin(output) == "eins\nzwei\n\ndrei"
 
 
 def test_run_spine_names_a_relative_config_by_its_full_path(instance, monkeypatch):

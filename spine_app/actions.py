@@ -443,9 +443,11 @@ def run_spine(config_path: Path, argv: Sequence[str], *, stdin: str = "", timeou
     `stdin` as its input: (its rc, its output, stdout then stderr). For a command of a moment
     whose answer the page shows at once (`spine wiki edit`, say), not a job: no runner, no log
     file, no Job Object. The child gets PYTHONUTF8=1, so it reads its input and writes its output
-    as UTF-8 also on Windows. A child that does not end within `timeout` seconds is killed, and
-    one that cannot start (OSError) is rc 2 as well; the output then says why. A relative
-    `config_path` is resolved against the current folder."""
+    as UTF-8 also on Windows. Each CRLF of `stdin` is made LF first: a browser sends a field's
+    text with CRLF, and the text pipe writes each LF as os.linesep, so on Windows a CRLF would
+    arrive as CR CR LF, which the child reads as two line ends. A child that does not end within
+    `timeout` seconds is killed, and one that cannot start (OSError) is rc 2 as well; the output
+    then says why. A relative `config_path` is resolved against the current folder."""
     config_path = Path(config_path).resolve()
     kwargs: dict = {}
     if sys.platform == "win32":
@@ -453,8 +455,9 @@ def run_spine(config_path: Path, argv: Sequence[str], *, stdin: str = "", timeou
     try:
         done = subprocess.run(
             [*command, *argv, "--config", str(config_path)], cwd=config_path.parent,
-            env=dict(os.environ, PYTHONUTF8="1"), input=stdin, capture_output=True, text=True,
-            encoding="utf-8", errors="replace", timeout=timeout, **kwargs)
+            env=dict(os.environ, PYTHONUTF8="1"), input=stdin.replace("\r\n", "\n"),
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+            **kwargs)
     except subprocess.TimeoutExpired:
         return 2, f"spine did not answer within {timeout:g} s"
     except OSError as exc:

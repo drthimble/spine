@@ -876,6 +876,7 @@ def test_saving_runs_spine_wiki_edit_and_shows_the_chat_again(client, inst, wiki
     location = urlsplit(response.headers["Location"])
     assert location.path == "/approvals/chat"
     assert parse_qs(location.query) == {"sink": ["wiki"], "id": [BASE_ID], "saved": ["1"]}
+    # The text as the form sent it, CRLF included: run_spine makes it LF (test_app_actions).
     assert edits == [(inst.config_path,
                       ("wiki", "edit", BASE_ID, "--fingerprint", "abc", "--file", "-"), body)]
     page = _get(client, location.path, **{k: v[0] for k, v in parse_qs(location.query).items()})

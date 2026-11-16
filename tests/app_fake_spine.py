@@ -10,7 +10,8 @@ one again once the list is used up; the count is kept in fake.count). An entry m
 - "grandchild": true: start `sleep 30` and print "grandchild <pid>";
 - "ignore_term": true: ignore SIGTERM;
 - "lines": [...]: lines to print; "repeat": n prints "line <i>" for i in range(n);
-- "echo_stdin": true: read stdin to its end and print "stdin <what it read>";
+- "echo_stdin": true: read stdin's bytes to their end and print "stdin <them as UTF-8, as a JSON
+  string>" (every CR shows as \\r: no newline translation on either side);
 - "raw_hex": bytes (as hex) written to stdout as they are;
 - "wait_for": a file name (relative to the cwd): print "waiting", then wait until it exists;
 - "close_output": a file name (relative to the cwd): point stdout and stderr at the null device,
@@ -68,7 +69,7 @@ def main(argv: list[str]) -> int:
     for i in range(entry.get("repeat", 0)):
         print(f"line {i}")
     if entry.get("echo_stdin"):
-        print("stdin " + sys.stdin.read())
+        print("stdin " + json.dumps(sys.stdin.buffer.read().decode("utf-8"), ensure_ascii=False))
     sys.stdout.flush()
     if "raw_hex" in entry:
         sys.stdout.buffer.write(bytes.fromhex(entry["raw_hex"]))
