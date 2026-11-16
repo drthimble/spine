@@ -251,6 +251,14 @@ Neue Befunde dabei:
     zusätzlich deren Freigabe verlangen? Das passt zu Befund 31, der Freigabe in zwei Stufen.
 36. **Freigaben-Seite: Karten einklappbar wie in den Einstellungen** (Wunsch des Nutzers).
     **[offen]**, klein.
+37. **Die Warnungen eines Laufs sagen einem Nutzer nichts** (vom Nutzer gemeldet). Beispiel:
+    `WARNING: 100 conversation(s) wait for a current enrichment and none were pushed — run spine
+    enrich …` und `WARNING: 1 conversation(s) wait for the home wiki …`, dazu `rc=2`. Englisch im
+    Terminal ist in Ordnung, aber damit anfangen kann man nichts. Wunsch des Nutzers: Auf Dauer ist
+    die Ausgabe anfangs verborgen oder eingeklappt, stattdessen läuft eine Art Fortschrittsbalken.
+    Dazu kommen verständliche deutsche Hinweise zu solchen Warnungen, etwa „100 Chats haben noch
+    keine Zusammenfassung; jeder Lauf schafft eine Portion“ und „1 Chat ist für die Bank
+    freigegeben, aber nicht in der Heimat-Wiki: dort zuerst freigeben“. **[offen]**.
 
 ## Noch nicht ausprobiert
 
