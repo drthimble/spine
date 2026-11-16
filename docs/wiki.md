@@ -107,6 +107,7 @@ A page that failed makes the run end with rc 2; the next run tries it again.
 ├── wiki-schema.toml        # page types for the knowledge-proxy's wiki check, generated
 ├── _meta/
 │   ├── topics.toml         # by hand; always wins
+│   ├── areas.txt           # by hand, optional: the areas this wiki brings along
 │   ├── mapping.toml        # where every other label went, generated
 │   ├── review.md           # the review view, generated
 │   └── pages/<topic>.json  # the content and the sources of each generated page
@@ -532,7 +533,8 @@ least its `vocabulary_chats` chats. The vocabularies of all wikis are merged int
 topic once, with the aliases any wiki gives it. So your chats land on topics that colleagues
 brought into a shared wiki or fixed in its `topics.toml`. (Each wiki still maps the labels with
 its own `topics.toml`; in the merged list an alias of one wiki may stand at two topics, or be
-another wiki's topic.) Topics whose area is not in the area list are left out. The enrichment
+another wiki's topic.) Topics whose area is in no area list are left out (the effective list,
+see [The areas a wiki brings along](#the-areas-a-wiki-brings-along-_metaareastxt)). The enrichment
 shows the model this list through `$topics` and marks each topic of a result `known` when its
 raw label is an id or an alias of it (see [Enrichment](enrichment.md)). So what the last wiki
 runs wrote is what the next `spine enrich` sees; an edit to a `topics.toml` counts from the next
@@ -1124,6 +1126,85 @@ from their enrichment, not copied, and `with_author` still puts their name in. I
 wiki of their own besides, that one has `home = true` and the shared wiki copies from it, as
 yours does. Two instances that publish to one branch at once are what the retry of a push is for
 (see "When another push came first" under [Publishing](#publishing-mode-and-the-fallback)).
+
+### The areas a wiki brings along: `_meta/areas.txt`
+
+A wiki may carry its own area list, `_meta/areas.txt` at the top of its repo, in the format of
+`areas.txt` (see [Enrichment](enrichment.md)): one area per line as a lowercase slug, optionally
+`: hint`; blank lines and `#` lines are skipped. It is optional and kept by hand, like
+`topics.toml`: whoever sets up a team wiki creates it with the team's areas and commits it, and
+the team keeps it there. Spine never writes it, never commits it (commit it yourself) and never
+resolves a merge conflict in it; the app never writes it either, so nobody's private list (say
+`garden`) ends up in a shared wiki.
+
+**The effective area list** is your own list (`[enrich] areas`) merged with the
+`_meta/areas.txt` of every wiki sink, the home wiki included, in the order of `spine.toml`. It is
+built anew on every read and stored nowhere:
+
+- Your own list comes first, in its order, then each wiki's; an area stands once, where it
+  first occurs.
+- An area's hints come from every list that gives it one, in the same order, each once
+  (compared without surrounding blanks), joined with `; `. Your `homelab: servers, network` and
+  the team's `homelab: company servers, VPN` give the model `- homelab: servers, network;
+  company servers, VPN`. A list without a hint for the area adds none; which wiki a hint came
+  from is not shown to the model. The app points out such differences (see
+  [The app](app.md)).
+- It is the area list everywhere one counts: `$areas` in the prompt, the schema and the check of
+  the model's answer, the vocabulary (topics whose area is in no list are left out), the check of
+  every `tags` filter, and the area boxes of the app's sink forms.
+
+So whoever joins a team wiki files their chats under the team's areas from the next run on,
+without keeping the team's areas in their own `areas.txt`; an area the team adds later counts
+the same way. Your own `areas.txt` is still required (`[enrich] areas`); a colleague whose only
+wiki is the team wiki writes the team's list into it, and equal entries merge. Areas mean the
+same in every list: there is no mapping of your `homelab` onto the team's `infra`.
+
+Each wiki is read from its working copy as its last run left it, as for the vocabulary: a change
+the team makes counts once a run has pulled it (`spine run --enrich` enriches before its sync
+pulls, so from the run after). A new area applies to chats enriched from then on, new and grown
+ones. Chats enriched before keep their areas until `spine enrich --all` and
+`spine sync --replay --sink NAME` (see [Enrichment](enrichment.md)).
+
+**A filter does not grow by itself.** A `tags` filter is your consent to what you share: an area
+the team adds reaches the team wiki from your instance only once you add it to that wiki's
+`tags` (in the app with **Aufnehmen**). Only the list of possible areas grows by itself.
+
+What goes wrong, and what it does:
+
+- **No `_meta/areas.txt`**, or one with no area (only blank and `#` lines): the wiki adds no
+  areas. Nothing is said.
+- **A wiki without its working copy** (the home wiki too): it adds no areas, with
+  `WARNING: … sink 'team-ada': no working copy (run spine wiki init); its areas are left out`,
+  rc 2. (The enrichment stops anyway on a home wiki without its working copy, for its
+  vocabulary.)
+- **Your own list cannot be read or is invalid**: an error, as without wikis: the enrichment
+  stops before anything is read in or sent, and every sink with a `tags` filter reports it and
+  is skipped (rc 2); the other sinks run.
+- **The home wiki's `_meta/areas.txt` cannot be read or is invalid**: the same error
+  (`sink 'home': its area list _meta/areas.txt is invalid: …:3: duplicate area 'ai'`).
+- **Another wiki's `_meta/areas.txt` cannot be read or is invalid** (a colleague's typo): only
+  that wiki's areas are left out,
+  `WARNING: … sink 'team-ada': its area list _meta/areas.txt is invalid: …; its areas are left out`,
+  the rest goes on and the command ends with rc 2. A sync pulls the fix. Chats enriched in the
+  meantime lack that wiki's areas and are not re-enriched by themselves, and a filter naming one
+  of them warns as below.
+
+These warnings come from `spine enrich` and `--enrich` (after `enrich:`), once per command; from
+`sync` and from `approvals`, `approve` and `reject` only when a sink they run has a `tags`
+filter (the list matters to a sink only through its filter); `spine run --enrich` prints them in
+its enrich phase and its sync does not repeat them. `spine check` names the effective list on its
+`areas` line (see [sinks.md](sinks.md#checking-the-setup-spine-check)). A command that writes a
+run record keeps them under `warnings`.
+
+**A filter naming an area in no list** — say the team removed or renamed `kunden` from its
+`_meta/areas.txt` while your `tags` still names it — is a warning, not an error:
+`WARNING: sink 'team-ada': tags filter names area(s) in no area list: kunden`, rc 2. The sink
+runs and filters as written (the old area still takes the chats whose enrichment carries it), so
+a team that changes its list stops no member's sink. `sync` and `run` record it as the sink's
+`stale_tags` in the run log; `approvals`, `approve` and `reject` warn the same way, and
+`spine check` on its `areas` line. Take the area out of the filter (in the app
+with **Entfernen**) to end the warning; see
+[Area routing](sinks.md#area-routing-into-separate-banks).
 
 ## Reading the wiki through the knowledge-proxy
 

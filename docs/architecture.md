@@ -116,9 +116,14 @@ second child of that parent.
 `spine enrich` — or `--enrich` on `ingest`/`import`/`run`, after the intake and, for `run`,
 before the sync — drives `EnrichRunner` (`enrich/runner.py`); without `[enrich]` (the non-LLM
 mode) it stops with rc 2 before anything else. The CLI first checks `[enrich]`, its provider
-(`wiring.llm_client`, against `LLM_PROVIDERS`), the area list (`enrich/areas.py`) and both
-prompt files (`load_prompt`), and for `spine enrich` also `--since`, `--limit` and every id; a
-problem is a message and rc 2, and no request is sent.
+(`wiring.llm_client`, against `LLM_PROVIDERS`), the area list and both prompt files
+(`load_prompt`), and for `spine enrich` also `--since`, `--limit` and every id; a problem is a
+message and rc 2, and no request is sent. The area list is the **effective** one
+(`wiring.area_list` → `read_effective_areas`, merged by `enrich/areas.py`
+`merge_area_lists`): `[enrich] areas` merged with the `_meta/areas.txt` of every wiki sink, in
+the order of `spine.toml`, read anew each time and stored nowhere. A wiki whose working copy is
+missing, or another wiki whose file cannot be read or is invalid, is left out with a warning
+(rc 2); the own list or the home wiki's file failing is the error.
 
 1. Candidates: the given ids in order (each once), else every chat of the log, newest activity
    first. Deleted chats drop out; `--since` drops the chats whose last turn is older.
@@ -370,8 +375,11 @@ the runner checks per conversation:
   recorded, skipped, rc 2. A filter naming an area in no list (`wiring.stale_tags`) is only a
   warning (`  WARNING: sink '<name>': tags filter names area(s) in no area list: …`, recorded as
   the sink's `stale_tags`, rc 2): the sink runs and filters as written. The list matters only for
-  a filter: a sink that just uses areas runs without it, and the list's own warnings are printed
-  only when a sink synced has a filter.
+  a filter: a sink that just uses areas runs without it, and the list's own warnings (a wiki
+  left out) are printed only when a sink synced has a filter. `run --enrich` prints them once,
+  in its enrich phase (`_enrich_setup`); its sync phase does not repeat them
+  (`_cmd_sync(area_warnings_shown=True)`). `approvals`, `approve` and `reject` print both kinds
+  as a `WARNING` first, for a sink with a filter only (`_area_warnings`), and end with rc 2.
 - Needed or used, and available → `EnrichmentCurrent(log, enrich_store)`: ready once the
   conversation's stored enrichment is *current* — made from its content as it is now (the
   `content_fingerprint` of its event ids) with the current `ENRICH_VERSION` (schema, message

@@ -282,10 +282,11 @@ nothing), so a reload of that address shows it again.
 
 All cards are on one page, and each folds (an HTML `<details>`, no JavaScript): closed, a card
 shows its title and one line of state, never an address or a secret: the formats of **Quellen**,
-the number of **Bereiche** (or `keine`, `Liste ungültig`), the model of **Sprachmodell** (or
-`nicht eingerichtet`) with `· Denkmodus aus` while its `extra_body` holds one of the ways to turn
-thinking off (each of the way's keys with exactly its value; the ways of the list `thinking_off`
-names, if any, and nothing when that list cannot be read), the name of **Autor** (or `kein Autor`),
+the number of **Bereiche** (of the effective list; or `keine`, `Liste ungültig`), the model of
+**Sprachmodell** (or `nicht eingerichtet`) with `· Denkmodus aus` while its `extra_body` holds
+one of the ways to turn thinking off (each of the way's keys with exactly its value; the ways of
+the list `thinking_off` names, if any, and nothing when that list cannot be read), the name of
+**Autor** (or `kein Autor`),
 the home wiki with whether its working copy is there, how it publishes (`direkt nach <branch>` or
 `Pull-Request`, `Merge-Request` on GitLab) and how many further wikis, the number of Hindsight
 banks. A key or token that is "nicht gesetzt" is added to that line (`· Schlüssel nicht gesetzt`,
@@ -296,7 +297,8 @@ its row. A card is open when:
 
 - the setup still needs something there: **Quellen** without a source, or with one whose path is
   missing or holds no file of its format; **Bereiche** without a valid `areas.txt` while
-  `[enrich]` reads it, or with one the core's area loader refuses; **Sprachmodell** while `[app]`
+  `[enrich]` reads it, or with one the core's area loader refuses, or while the core builds no
+  area list (below: the home wiki's `_meta/areas.txt` refused); **Sprachmodell** while `[app]`
   is unusable (its **Chats je Portion** repairs that), or once valid areas are saved but
   `[enrich]` is not; **Wiki** while a wiki has no working copy (**Autor** never: an author is
   optional). A missing key or token alone opens no card: the core takes each as optional (an
@@ -369,6 +371,23 @@ areas is refused with the line it is on, the file unchanged and the text still i
 The file is replaced atomically. Saving the areas does not touch `spine.toml`. When `[enrich]
 areas` names another file (by hand), the section names it: the field still writes `areas.txt`,
 which the language model takes once **Sprachmodell** is saved.
+
+The language model and the sinks use the **effective area list**: `areas.txt` merged with the
+`_meta/areas.txt` every wiki may bring along, in the order of `spine.toml` (see
+[The areas a wiki brings along](wiki.md#the-areas-a-wiki-brings-along-_metaareastxt)). The core
+builds it, from the working copies as they are, and the app shows what it found; the field edits
+`areas.txt` only, and the app never writes a wiki's `_meta/areas.txt`. The number in the card's
+head is that of the effective list ("Liste ungültig" while the core builds none from a text in
+the field). Below the field, read-only:
+
+- per wiki whose `_meta/areas.txt` brings areas, a line `aus Wiki <name>: <areas>`;
+- per area that the lists describe differently, a note naming each description and where it
+  stands (`„homelab“ ist verschieden beschrieben: eigene Liste: servers, network · Wiki team:
+  company servers, VPN`). A hint only: the model gets every description;
+- the core's warnings, each as it is: a wiki whose working copy is missing, or another wiki whose
+  `_meta/areas.txt` cannot be read or is invalid, is left out of the list;
+- why the core builds no list at all, once the field holds a text: `areas.txt` refused, or the
+  home wiki's `_meta/areas.txt` that cannot be read or is invalid (fixed in that wiki by hand).
 
 **Sprachmodell** writes `[enrich]`: `base_url` (an OpenAI-compatible endpoint, checked by the
 core: http or https, a host, no user or password), `model`, `language` (empty means `German`),
@@ -485,6 +504,27 @@ branch of its own (the same `web_url` on another branch is fine); when the home 
 some areas (`tags`), a further wiki needs a `tags` filter within them, and `include_untagged` only
 if the home wiki has it; `chat_template` belongs to the home wiki.
 
+The areas of the wikis show at the sinks' rows too, each note with a button that changes only that
+sink's `tags` and only through the core's check of `spine.toml`, like every save:
+
+- A wiki with a `tags` filter whose own `_meta/areas.txt` names areas the filter lacks says
+  **Die Wiki führt Bereiche, die dein Filter nicht enthält: x, y**. **Aufnehmen** adds them to the
+  end of its `tags`. A filter grows only so, never by itself: it is what you agreed to share. A
+  wiki without a filter takes every area and has no note. The note stays as long as the gap does;
+  there is no dismissing it.
+- A sink, wiki or Hindsight bank, whose `tags` names areas in no list says **Nicht mehr in der
+  Liste: x**. **Entfernen** takes them out of its `tags`. When none would be left, the note says
+  beforehand that the sink then takes every area (**Danach nimmt der Sink alle Bereiche.**), and
+  the button reads **Entfernen (Filter fällt weg)**: it removes `tags` and `include_untagged`.
+
+The home wiki has neither note: its filter exists only by hand, and the app never edits it. So a
+team wiki joined while the home wiki has a hand-written filter goes in two steps: add it with an
+area the two share, make its working copy, and its row then offers the team's areas with
+**Aufnehmen**; an area the home wiki's filter lacks is refused by the coverage rule above, with
+the core's message at the card. Each button sends the areas its page showed; when the app now
+finds others (another tab saved meanwhile, a file changed), the page asks to be reloaded and
+nothing is written.
+
 **Entfernen** takes the wiki's `[[sink]]` out of `spine.toml`; its token file, its working copy and
 its approvals stay (a wiki added again under the same name finds that working copy and gets those
 approvals back, see [Approvals](#approvals)). The home wiki (`home = true`) stays while `[enrich]`
@@ -520,18 +560,20 @@ sentence:
 - **Freigabe**: **automatisch (alle Chats)** writes `approval = "auto"`, **durch mich (nur
   freigegebene)** `approval = "manual"`: only the chats you approve for this sink on the page
   **Freigaben** go in.
-- **Bereiche** (`tags`): a box per area of `areas.txt` (the card **Bereiche**); only chats the
-  enrichment puts into a ticked area go in. No box ticked means every area, and the form writes no
-  `tags`. **auch Chats ohne Bereich** (`include_untagged = true`) adds the chats without an area,
-  with a filter only: without one the sink takes them anyway, and the form writes no
+- **Bereiche** (`tags`): a box per area of the effective list (the card **Bereiche**); only chats
+  the enrichment puts into a ticked area go in. No box ticked means every area, and the form writes
+  no `tags`. **auch Chats ohne Bereich** (`include_untagged = true`) adds the chats without an
+  area, with a filter only: without one the sink takes them anyway, and the form writes no
   `include_untagged`. What a sink got already stays (a filter re-routes nothing). The core checks
-  the areas against the list only when it runs, so the form does: an area that is not in the list is
-  refused with its name. An area written by hand that is not in the list is shown ticked, marked
-  "nicht in der Liste", and stays only while it stays ticked. Without a valid `areas.txt` the boxes
-  are locked, show the filter as written with a pointer to **Bereiche**, and a save leaves `tags`
-  and `include_untagged` as they are; so does the save of a form whose page showed them locked
-  when a valid list was saved meanwhile (only a form with unlocked boxes sets the filter, so a
-  hand-written filter of a team sink is never dropped by a page loaded before).
+  the areas against the list only when it runs, so the form does: an area that is in no list is
+  refused with its name. An area of the filter in no list (written by hand, or one a team took out
+  of its wiki's `_meta/areas.txt`) is shown ticked, marked "nicht in der Liste", and stays only
+  while it stays ticked. Without an effective list (no valid `areas.txt`, or the core refuses the
+  home wiki's `_meta/areas.txt`) the boxes are locked, show the filter as written with a pointer to
+  **Bereiche**, and a save leaves `tags` and `include_untagged` as they are; so does the save of a
+  form whose page showed them locked when a valid list was saved meanwhile (only a form with
+  unlocked boxes sets the filter, so a hand-written filter of a team sink is never dropped by a
+  page loaded before).
 - **mit Autor** writes `with_author = true` (unticked, the key goes): the sink sends the name of
   the card **Autor**. Without an author, the box says it needs one and points at that card, and
   the core refuses the save with its message at the form.

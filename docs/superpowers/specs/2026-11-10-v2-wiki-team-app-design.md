@@ -252,6 +252,10 @@ In V2 gilt:
   auf dem Mini nachsehen, welche Filter im Einsatz sind; `medai` dient dem Routing. Über denselben
   Filter hält man heikle Bereiche ganz aus der Wiki heraus.
 - Die `project:*`-Tags in Hindsight stammen nicht von der Pipeline und sind hier nicht betroffen.
+- Jede Wiki darf ihre Bereiche in `_meta/areas.txt` mitbringen; die wirksame Bereichsliste ist die
+  eigene vereinigt mit denen aller Wikis, und ein Filter mit einem Bereich, der in keiner Liste
+  steht, warnt nur noch (entschieden am 2026-11-16, Spec
+  `2026-11-16-v2-bereiche-aus-wikis-design.md`).
 
 ### 5.4 Sinks erklären, was sie brauchen
 
@@ -609,6 +613,11 @@ die Hauptwiki gemeint, „andere Wiki“ ist jede Nebenwiki.
   Befehl endet mit rc 2 (entschieden am 2026-11-13, nach dem Gesamt-Review). Der Sync holt die
   Korrektur, der nächste Lauf ist wieder heil. Sonst hielte ein Fehler in einer geteilten Wiki den
   Lauf jeder Instanz an, und er heilte nicht von selbst, weil der Pull erst im Sync käme.
+- **Bereiche aller Wikis** (entschieden am 2026-11-16, Spec
+  `2026-11-16-v2-bereiche-aus-wikis-design.md`): Wie das Vokabular werden auch die Bereiche aller
+  Wikis vereinigt, aus ihrer `_meta/areas.txt`, mit denselben Regeln für eine unlesbare Datei der
+  eigenen und einer anderen Wiki. Das Vokabular wird auf diese wirksame Liste beschnitten, nicht
+  mehr auf die eigene Bereichsliste.
 - **Wiederholschleife bei gleichzeitigen Pushes.** Lehnt die Forge einen Push mit `direct_write`
   ab, weil der Zweig inzwischen weiter ist (non-fast-forward), holt die Wiki per Merge wie vor dem
   Lauf (§5.5.4) und pusht erneut. Das geschieht höchstens `push_attempts`-mal insgesamt (Vorgabe 3,
@@ -1086,6 +1095,15 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
   Anreicherung, eine unlesbare Nebenwiki nur ihr Vokabular (Warnung, rc 2; so vom Nutzer
   entschieden); `with_author` gibt es nun auch für Wikis; der Zweig `spine/<sink-name>` bleibt,
   mehrere Instanzen brauchen verschiedene Sink-Namen (Doku).
+- Bereiche aus den Wikis (2026-11-16, Spec `2026-11-16-v2-bereiche-aus-wikis-design.md`): jede
+  Wiki darf `_meta/areas.txt` führen, von Hand gepflegt, nie von Spine oder der App geschrieben;
+  die wirksame Bereichsliste ist die eigene `areas.txt` vereinigt mit diesen Dateien, bei jedem
+  Lesen neu gebildet, Beschreibungen eines Bereichs alle, mit `; ` verbunden; eine unlesbare oder
+  ungültige Datei der eigenen Wiki ist ein Fehler, die einer anderen Wiki (oder eine fehlende
+  Arbeitskopie) eine Warnung mit rc 2; ein Filter, der einen Bereich in keiner Liste nennt, warnt
+  (rc 2) und läuft wie geschrieben; der Filter wächst nie von selbst, die App bietet
+  **Aufnehmen** und **Entfernen** an, nie an der Heim-Wiki; alte Chats bekommen neue Bereiche
+  erst nach `spine enrich --all` und Replay.
 
 ## 10. Risiken und offene Fragen
 
