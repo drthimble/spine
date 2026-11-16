@@ -157,13 +157,18 @@ Neue Befunde dabei:
     `<system-reminder> You are operating in a git worktree…` bzw. `<system-reminder> Linked
     sessions now…`: Der Titel kommt aus der ersten Nutzernachricht, und die beginnt bei Claude Code
     mit eingefügten Systemhinweisen. Nach diesem Titel kann niemand entscheiden, was er freigibt.
-    **[offen]** (Kern: Titel ohne `<system-reminder>`-Blöcke bilden, oder in der Liste den Titel
-    bzw. die Zusammenfassung aus der Anreicherung zeigen.)
-26. **`context: None` in der Hindsight-Vorschau.** Für einen Chat ohne Titel bekäme die Bank als
-    Kontext wörtlich „None“ (Darstellung von `None` statt eines leeren oder sinnvollen Kontexts).
-    **[offen]** (Kern, `spine/sink/render.py`.)
+    **[behoben]** (Kern): Die Freigaben zeigen den Titel aus der Anreicherung, wo es eine gibt;
+    sonst lässt der Titel führende `<system-reminder>`-Blöcke aus.
+26. **`context: None` in der Hindsight-Vorschau.** Für einen Chat ohne Titel zeigt die Vorschau
+    als Kontext wörtlich „None“ (Darstellung von `None` statt eines leeren oder sinnvollen
+    Kontexts). Richtigstellung: Anders als zuerst notiert bekommt die Bank in diesem Fall nicht
+    „None“, sondern keinen Kontext; `HindsightSink` lässt einen leeren Kontext aus dem Eintrag
+    weg. Nur die Vorschau zeigt „None“. **[behoben]** (Kern, `spine/approval_view.py`): Die
+    Vorschau zeigt dann `context: (none)`, wie die Zeile `tags` ohne Bereich.
 27. Im Kopf der Chat-Seite der Freigaben überdeckt der Knopf „Freigeben“ das Merkmal „neu“
-    (Layout). **[offen]**, klein.
+    (Layout). **[behoben]**: Der Kopf bricht um wie die Zeile eines Ziels; die Knöpfe mit dem
+    Hinweis rücken als Gruppe rechtsbündig unter die Angaben zum Chat, statt diese auf null Breite
+    zu drücken.
 28. **Quellen: Das Auswahlfeld „Format“ bietet nur claude-chat an** (vom Nutzer gemeldet beim
     neuen ersten Start, 2026-11-16). Ursache, Regression aus 1586fcf (einklappbare Karten):
     `settings.html:116` setzt für die Zeile Stand der Karte die Template-Variable `formats` neu
@@ -171,6 +176,55 @@ Neue Befunde dabei:
     Route. Ohne Quelle bleibt nur die Ersatz-Option „claude-chat“, mit Quellen nur deren Formate.
     **[behoben]**: Variable in `source_formats` umbenannt; ein Test prüft, dass das Formular
     ohne Quelle und mit einer claude-chat-Quelle alle Formate des Kerns anbietet.
+29. **Die Meldung zu einem ungültigen Namen wirkt seltsam** (vom Nutzer gemeldet beim neuen
+    ersten Start, 2026-11-16). Eine Wiki namens `my_test_wiki` wurde abgelehnt mit: „Der Name darf
+    nur aus Kleinbuchstaben, Ziffern und „-“ bestehen, beginnt nicht mit „-“ und hat höchstens 40
+    Zeichen; er steckt im Namen der Geheimnis-Datei.“ Dass der Unterstrich nicht geht, ist in
+    Ordnung; die Meldung aber mischt den Satzbau und nennt ein inneres Detail (die
+    Geheimnis-Datei) statt eines Auswegs. **[behoben]**: Wiki- und Hindsight-Formular sagen die
+    Regel in einem Satz („Der Name darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten,
+    nicht mit einem Bindestrich beginnen und höchstens 40 Zeichen lang sein.“) und schlagen einen
+    gültigen Namen vor, der aus der Eingabe gebildet ist (hier „Zum Beispiel: „my-test-wiki“.“).
+30. **Das Token ging bei der Ablehnung still verloren** (vom Nutzer gemeldet, 2026-11-16). Die
+    Wiki zeigte „Token nicht gesetzt“, obwohl er eines eingegeben hatte; seine Instanz hat weder
+    eine Token-Datei noch ein `token_file`. Ursache: Er tippte das Token in das Formular, das den
+    Namen `my_test_wiki` ablehnte (Befund 29). Ein abgelehntes Formular füllt ein Geheimnis mit
+    Absicht nie wieder ein; beim zweiten Speichern war das Feld also leer, und „leer gelassen
+    bleibt ein gesetztes Token, wie es ist“ hieß hier: keines. Die Anzeige stimmte, das stille
+    Leeren war der Fehler. **[behoben]**: Jede Ablehnung des Wiki-, des Hindsight- und des
+    Sprachmodell-Formulars, auch die des Kerns, sagt, wenn ein Geheimnis eingegeben war: „Das
+    eingegebene Token ist nicht gespeichert; gib es beim nächsten Speichern noch einmal ein.“
+    (beim Schlüssel: „Der eingegebene Schlüssel ist nicht gespeichert; gib ihn …“). Das Geheimnis
+    selbst kommt weiterhin nie auf die Seite.
+31. **Die Heimat-Wiki lässt sich auf „nur freigegebene“ stellen** (vom Nutzer gemeldet). Seine
+    Sorge: Die anderen Wikis bauen auf ihren Zusammenfassungen auf. Der Kern erlaubt das mit
+    Absicht (`docs/wiki.md`, „Waiting for the home wiki“). Weitere Wikis und Zusammenfassungs-Banken
+    listen zur Freigabe nur Chats, die die Heimat-Wiki schon hat. Daraus wird eine Freigabe in zwei
+    Stufen; ein Chat ohne Freigabe zu Hause fehlt bei den anderen kommentarlos, ein zu Hause
+    abgelehnter wartet dort für immer. Ein Bereichsfilter zu Hause bleibt verständlich, denn der
+    Kern hält die Bereiche der anderen innerhalb. **[Entscheidung]** des Nutzers: „Dann einfach so
+    lassen.“ Keine Änderung.
+32. **Abgeschnittene Antworten: Mit der Meldung kann ein Nutzer wenig anfangen** (vom Nutzer
+    gemeldet). Sie lautet: „Das Sprachmodell hat Antworten abgeschnitten. In der spine.toml unter
+    [enrich] max_output_tokens erhöhen oder den Denkmodus über extra_body abschalten (von Hand,
+    siehe Hilfe beim Sprachmodell).“ Eine frische Instanz hat beides nicht. Der Kern liest nur
+    `content` (`reasoning_content` und die Reasoning-Tokens in `usage` nicht), und „Prüfen“ beim
+    Sprachmodell ist nur eine GET-Anfrage. **[offen]**, eigener Entwurf und Plan. Entscheidung des
+    Nutzers: „Prüfen“ schickt eine winzige Testfrage. Denkt das Modell, probiert die App die
+    bekannten Wege der Reihe nach; die Liste liegt in einer Datei, nicht im Code. Der erste, der
+    wirkt, landet in `[enrich] extra_body`. Wirkt keiner, wird `max_output_tokens` erhöht, und die
+    App sagt das. Dasselbe läuft automatisch nach einem Lauf mit abgeschnittenen Antworten.
+33. **Claude-Code-Chats sollen ihre ursprünglichen Titel tragen** (vom Nutzer gemeldet; die ersten
+    vier Einträge der Freigaben begannen mit `<system-reminder> …`, der Stand ohne Befund 25). Die
+    Verläufe enthalten Einträge `type: "custom-title"` mit `customTitle`, bei ihm in 113 Dateien,
+    praktisch stabil (z. B. „V2 M1: Umsetzungsplan Anreicherung schreiben“). Der Normalizer
+    ignoriert sie. **[offen]**. Vorschlag: Der Normalizer übernimmt den letzten `customTitle` der
+    Sitzung als `meta["title"]` ihres ersten Ereignisses. `meta` steckt nicht im Hash der
+    Ereignisse, die Kennungen bleiben also. Schon eingelesene Chats bekommen den Titel erst nach
+    neuem Einlesen. Zu entscheiden: welcher Titel gewinnt, der aus Claude Code oder der aus der
+    Anreicherung. Sein Plan muss überall denselben gezeigten Titel ergeben: in den Freigaben, in
+    der Ausgabe von `spine approve` (heute druckt `cli._chat_title` den eigenen Titel des Chats,
+    die Freigaben zeigen den der Anreicherung) und in der Doku.
 
 ## Noch nicht ausprobiert
 

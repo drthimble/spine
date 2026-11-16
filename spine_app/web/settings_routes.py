@@ -1,12 +1,12 @@
 """The settings page (spec §5.7, §5.8): the sections of spine.toml with a form each, and "Prüfen"
 per section. A form changes its section through config_edit.edit_config, so whatever the core's
 load_config accepts is saved and anything else is refused with its message; a refusal renders
-the page with 422, the message at the section and the inputs kept (never a secret); a save goes
-back to the page with `?saved=<section>` (`uploaded=`, `removed=`), which says so at the section.
-Uploads land in the folder of their source only. A secret goes into a file of its own under
-secrets/ once spine.toml took the change that names it (Ruling B3-R3); its value is never shown,
-logged or put back into a form. "Prüfen" runs `spine check` as a job of the runner, shown in the
-run panel of the page.
+the page with 422, the message at the section and the inputs kept (never a secret: the message
+says a secret typed in is not saved); a save goes back to the page with `?saved=<section>`
+(`uploaded=`, `removed=`), which says so at the section. Uploads land in the folder of their
+source only. A secret goes into a file of its own under secrets/ once spine.toml took the change
+that names it (Ruling B3-R3); its value is never shown, logged or put back into a form.
+"Prüfen" runs `spine check` as a job of the runner, shown in the run panel of the page.
 
 Each section is a card that folds (<details>, no JavaScript): closed it shows its title and one line
 of state. A card is open where the setup still needs something (needs_attention), where a form was
@@ -84,10 +84,19 @@ STALE = ("Die Quellen in der spine.toml haben sich inzwischen geändert. "
 STALE_SINKS = ("Die Wikis und Banken in der spine.toml haben sich inzwischen geändert. "
                "Bitte die Seite neu laden und es noch einmal versuchen.")
 
-# A sink's name in the forms: it goes into the name of its secret file (and a wiki's branch).
+# A sink's name in the forms. The rule is this narrow because the name goes into the name of the
+# sink's secret file and into a wiki's branch; a refusal says the rule, not why (bad_name).
 SINK_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
-BAD_NAME = ("Der Name darf nur aus Kleinbuchstaben, Ziffern und „-“ bestehen, beginnt nicht mit "
-            "„-“ und hat höchstens 40 Zeichen; er steckt im Namen der Geheimnis-Datei.")
+NAME_RULE = ("Der Name darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten, nicht mit "
+             "einem Bindestrich beginnen und höchstens 40 Zeichen lang sein.")
+_UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
+_NOT_IN_NAME = re.compile(r"[^a-z0-9-]+")
+# A refused form never fills a secret in again: what its message adds when one was typed in, by
+# the secret's word on the page (_secret_not_kept).
+_NOT_KEPT = {"Token": "Das eingegebene Token ist nicht gespeichert; gib es beim nächsten "
+                      "Speichern noch einmal ein.",
+             "Schlüssel": "Der eingegebene Schlüssel ist nicht gespeichert; gib ihn beim "
+                          "nächsten Speichern noch einmal ein."}
 DEFAULT_WIKI = "wiki"
 # A wiki's `mode` that the Publisher takes when there is none: the form writes no `mode` for it.
 DIRECT = "direct_write"
@@ -268,12 +277,16 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         # The inputs for a refusal: never the key, nor a URL that may hold a password.
         kept = dict(base_url="" if "@" in base_url else base_url, model=model,
                     language=form.get("language", ""))
+
+        def refused(message: str) -> tuple[str, int]:
+            return render(422, "enrich", _secret_not_kept(message, api_key, "Schlüssel"), **kept)
+
         try:
             load_areas(config_path.parent / AREAS_FILE)
         except FileNotFoundError:
-            return render(422, "enrich", NO_AREAS, **kept)
+            return refused(NO_AREAS)
         except (OSError, UnicodeDecodeError, AreaListError) as exc:
-            return render(422, "enrich", f"{NO_AREAS} ({exc})", **kept)
+            return refused(f"{NO_AREAS} ({exc})")
         key_file = f"secrets/{ENRICH_KEY_NAME}"
 
         def change(doc) -> None:
@@ -298,15 +311,15 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         try:
             edit_config(config_path, change)
         except ConfigRejected as exc:
-            return render(422, "enrich", str(exc), **kept)
+            return refused(str(exc))
         except OSError as exc:
-            return render(422, "enrich", _not_saved(exc), **kept)
+            return refused(_not_saved(exc))
         if api_key:
             try:
                 write_secret(instance, ENRICH_KEY_NAME, api_key)
             except OSError as exc:
-                return render(422, "enrich", f"Der Schlüssel lässt sich nicht speichern: "
-                                             f"{exc.strerror or exc}", **kept)
+                return refused(f"Der Schlüssel lässt sich nicht speichern: "
+                               f"{exc.strerror or exc}")
         return saved("enrich")
 
     @settings.post("/settings/enrich/remove")
@@ -386,8 +399,12 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
                     web_url="" if "@" in web_url else web_url, branch=form.get("branch", ""),
                     language=form.get("language", ""), mode=mode,
                     maintain_pages="on" if maintain_pages else "", **routing.kept())
+
+        def refused(message: str) -> tuple[str, int]:
+            return render(422, "wiki", _secret_not_kept(message, token, "Token"), **kept)
+
         if not SINK_NAME.fullmatch(name):
-            return render(422, "wiki", BAD_NAME, **kept)
+            return refused(bad_name(name))
         token_name = wiki_token_name(name)
         names = area_names(config_path.parent)
 
@@ -426,15 +443,14 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             routing.apply(table, names)
             _name_secret(instance, table, "token", token_name, bool(token))
 
-        response = _edit("wiki", change, kept)
+        response = _edit("wiki", change, kept, typed=token, what="Token")
         if response is not None:
             return response
         if token:
             try:
                 write_secret(instance, token_name, token)
             except OSError as exc:
-                return render(422, "wiki", f"Das Token lässt sich nicht speichern: "
-                                           f"{exc.strerror or exc}", **kept)
+                return refused(f"Das Token lässt sich nicht speichern: {exc.strerror or exc}")
         return saved("wiki", item=name)
 
     @settings.post("/settings/wiki/<name>/init")
@@ -472,8 +488,13 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         kept = dict(name=form.get("name", ""), original_name=original,
                     base_url="" if "@" in base_url else base_url, bank=bank, content=content,
                     **routing.kept())
+
+        def refused(message: str) -> tuple[str, int]:
+            return render(422, "hindsight", _secret_not_kept(message, api_key, "Schlüssel"),
+                          **kept)
+
         if not SINK_NAME.fullmatch(name):
-            return render(422, "hindsight", BAD_NAME, **kept)
+            return refused(bad_name(name))
         key_name = hindsight_key_name(name)
         names = area_names(config_path.parent)
 
@@ -491,15 +512,15 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             routing.apply(table, names)
             _name_secret(instance, table, "api_key", key_name, bool(api_key))
 
-        response = _edit("hindsight", change, kept)
+        response = _edit("hindsight", change, kept, typed=api_key, what="Schlüssel")
         if response is not None:
             return response
         if api_key:
             try:
                 write_secret(instance, key_name, api_key)
             except OSError as exc:
-                return render(422, "hindsight", f"Der Schlüssel lässt sich nicht speichern: "
-                                                f"{exc.strerror or exc}", **kept)
+                return refused(f"Der Schlüssel lässt sich nicht speichern: "
+                               f"{exc.strerror or exc}")
         return saved("hindsight", item=name)
 
     @settings.post("/settings/hindsight/<name>/remove")
@@ -510,17 +531,20 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
 
         return _edit("hindsight", change, {}) or saved("hindsight", "removed")
 
-    def _edit(section: str, change, kept: dict):
-        """edit_config(change): None once saved, else the page with the reason at `section`."""
+    def _edit(section: str, change, kept: dict, *, typed: str = "", what: str = ""):
+        """edit_config(change): None once saved, else the page with the reason at `section`;
+        `typed` is a secret typed into the form, `what` its word (_secret_not_kept)."""
         try:
             edit_config(config_path, change)
         except _Stale:
-            return render(422, section, STALE_SINKS, **kept)
+            message = STALE_SINKS
         except ConfigRejected as exc:
-            return render(422, section, str(exc), **kept)
+            message = str(exc)
         except OSError as exc:
-            return render(422, section, _not_saved(exc), **kept)
-        return None
+            message = _not_saved(exc)
+        else:
+            return None
+        return render(422, section, _secret_not_kept(message, typed, what), **kept)
 
     @settings.post("/settings/check/<part>")
     def check(part: str):
@@ -591,6 +615,34 @@ def open_cards(view: SettingsView, errors: dict, done: dict, asked: list[str]) -
 
 def _not_saved(exc: OSError) -> str:
     return f"Die spine.toml lässt sich nicht speichern: {exc.strerror or exc}"
+
+
+def suggested_name(name: str) -> str | None:
+    """A sink name SINK_NAME takes, built from the refused `name`, or None: lowercased, ä/ö/ü/ß
+    as ae/oe/ue/ss, each run of other characters as one "-", without "-" at either end, cut to
+    40 characters (and a "-" left at the end dropped)."""
+    text = _NOT_IN_NAME.sub("-", name.lower().translate(_UMLAUTS)).strip("-")
+    text = text[:40].rstrip("-")
+    return text if SINK_NAME.fullmatch(text) else None
+
+
+def bad_name(name: str) -> str:
+    """The message for the sink name `name` that SINK_NAME refuses: the rule, and a valid name
+    built from it where there is one."""
+    suggestion = suggested_name(name)
+    return f"{NAME_RULE} Zum Beispiel: „{suggestion}“." if suggestion else NAME_RULE
+
+
+def _secret_not_kept(message: str, given: str, what: str) -> str:
+    """`message` of a refused form, and when a secret was typed in (`given`, never shown) the
+    sentence that it is not saved: the form does not fill it in again, and a save with the field
+    left empty keeps the secret as it was (none, on a new sink). `what` is the secret's word on
+    the page: "Token" or "Schlüssel". A `message` without a final period (the core's, an
+    OSError's) gets one first."""
+    if not given:
+        return message
+    end = "" if message.endswith((".", "!", "?")) else "."
+    return f"{message}{end} {_NOT_KEPT[what]}"
 
 
 def _area_problem(folder: Path, text: str) -> str | None:

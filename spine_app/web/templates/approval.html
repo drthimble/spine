@@ -24,7 +24,7 @@
 {% else %}
 {% if chat %}
 <div class="card">
-  <div class="row">
+  <div class="row chat-head">
     <div class="grow"><div class="t">{{ statuses.get(chat.status, chat.status) }}</div><div class="d">{{ chat.source }} · {{ chat.last_ts|german_time }} · <span title="Kennung">{{ chat.document_id }}</span></div></div>
     <form method="post" action="{{ url_for('approvals.decide', command='approve') }}" class="decide-one">
       <input type="hidden" name="sink" value="{{ sink }}">

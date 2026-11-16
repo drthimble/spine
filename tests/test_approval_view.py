@@ -11,17 +11,21 @@ from spine.approvals import ApprovalGate, ApprovalStore
 from spine.branches import enumerate_branches
 from spine.cli import main
 from spine.config import load_config
+from spine.enrich.schema import ENRICH_VERSION
+from spine.enrich.store import EnrichStore, is_current
 from spine.ingest import ingest_path
-from spine.log import EventLog, document_title
+from spine.log import EventLog, content_fingerprint, document_title
 from spine.sink.radar import RadarSink
 from spine.sink.render import render_branch
 from tests.cli_helpers import enrich_now
+from tests.enrich_helpers import put_enrichment
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
 GROW = FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md"   # BASE, grown
 FORK = FIX / "Wie kann ich aus Perplexity meine Chats exportiere-3.md"   # BASE, forked
 LORA = FIX / "How Creating a LoRA for Image Generating AI Works.md"
+FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 ING = "2026-06-06T00:00:00+00:00"
 LATER = "2026-11-15T00:00:00+00:00"
 
@@ -147,6 +151,71 @@ def test_list_chats_gives_the_open_chats_newest_first_and_the_decided_ones_on_re
     (changed,) = approval_view.list_chats(cfg, "team", db)
     assert (changed.document_id, changed.status, changed.n_events) == (base, "changed", 6)
     assert changed.is_open
+
+
+def _enriched_base(tmp_path, title="Perplexity-Export einrichten"):
+    """_ssot with an enrichment of base titled `title` (the sinks take no [enrich], so both
+    chats stay listed): (cfg, db, base, lora)."""
+    cfg, db, base, lora = _ssot(tmp_path)
+    log = EventLog(db)
+    try:
+        put_enrichment(db, log, base, title=title)
+    finally:
+        log.close()
+    return cfg, db, base, lora
+
+
+def test_list_chats_titles_a_chat_by_its_enrichment_when_it_has_one(tmp_path):
+    cfg, db, base, lora = _enriched_base(tmp_path)
+    chats = {c.document_id: c.title for c in approval_view.list_chats(cfg, "team", db)}
+    assert chats[base] == "Perplexity-Export einrichten"
+    assert chats[lora] == _title(db, lora)
+
+
+def test_list_chats_shows_an_enrichment_title_on_one_line(tmp_path):
+    """`spine approvals` prints one line per chat: an enrichment title's whitespace runs,
+    newlines included, become one space, as in a chat's own title."""
+    cfg, db, base, lora = _enriched_base(tmp_path, title="Perplexity-Export\n  einrichten ")
+    chats = {c.document_id: c.title for c in approval_view.list_chats(cfg, "team", db)}
+    assert chats[base] == "Perplexity-Export einrichten"
+
+
+def test_list_chats_titles_a_chat_by_its_enrichment_also_when_it_is_stale(tmp_path):
+    """A stale enrichment still titles its chat (a readable title while a new one is due):
+    base's chat grew after its enrichment (another content fingerprint), lora's enrichment was
+    made with an older ENRICH_VERSION."""
+    cfg, db, base, lora = _enriched_base(tmp_path)
+    log = EventLog(db)
+    try:
+        put_enrichment(db, log, lora, title="LoRA-Anleitung", version=ENRICH_VERSION - 1)
+    finally:
+        log.close()
+    _ingest(db, GROW)
+    log, store = EventLog(db), EnrichStore(db)
+    try:
+        for doc in (base, lora):
+            fp = content_fingerprint(log.event_ids_for_document(doc))
+            assert not is_current(store.get(doc), fp)
+    finally:
+        store.close()
+        log.close()
+    chats = {c.document_id: c.title for c in approval_view.list_chats(cfg, "team", db)}
+    assert chats == {base: "Perplexity-Export einrichten", lora: "LoRA-Anleitung"}
+
+
+def test_list_chats_matches_the_title_it_shows_and_the_document_id(tmp_path):
+    cfg, db, base, lora = _enriched_base(tmp_path)
+    old = _title(db, base)[:20]                       # only in the title the chat no longer shows
+    assert old.casefold() not in "Perplexity-Export einrichten".casefold()
+    assert _ids(approval_view.list_chats(cfg, "team", db, match="EXPORT EINRICHTEN")) == [base]
+    assert _ids(approval_view.list_chats(cfg, "team", db, match=base)) == [base]
+    assert _ids(approval_view.list_chats(cfg, "team", db, match=old)) == []
+
+
+def test_list_chats_titles_fall_back_without_an_enrichment_table(tmp_path):
+    cfg, db, base, lora = _ssot(tmp_path)             # events tables only
+    chats = approval_view.list_chats(cfg, "team", db, readonly=True)
+    assert {c.title for c in chats} == {_title(db, base), _title(db, lora)}
 
 
 def test_list_chats_leaves_out_deleted_deferred_and_excluded_chats(tmp_path):
@@ -296,3 +365,17 @@ def test_preview_gives_each_item_as_spine_approvals_show_prints_it(tmp_path):
     texts = approval_view.preview(cfg, "team", db, base)
     assert len(texts) == 2 and all(text.endswith("\n") for text in texts)
     assert [text.splitlines()[0] for text in texts][0] == f"=== {base} ==="
+
+
+def test_preview_says_none_for_a_chat_without_a_context(tmp_path):
+    """A Claude Code chat has no title, and the sink `team` no with_author: its document has no
+    context, which HindsightSink leaves out of the entry. The preview says `(none)`, never the
+    Python `None`."""
+    cfg, db, base, lora = _ssot(tmp_path)
+    log = EventLog(db)
+    ingest_path(FIX_CLAUDE_CODE / "linear.jsonl", source="claude-code", log=log, now=ING)
+    (doc,) = set(log.document_ids()) - {base, lora}
+    log.close()
+    (text,) = approval_view.preview(cfg, "team", db, doc)
+    assert "\ncontext: (none)\n" in text
+    assert "context: None" not in text

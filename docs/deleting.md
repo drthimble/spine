@@ -10,12 +10,14 @@ python -m spine delete perplexity:3f2a…        # preview: title, events, branc
 python -m spine delete perplexity:3f2a… --yes  # delete; prints one status per sink
 ```
 
-`spine docs` lists every chat, newest activity first; `--match TEXT` searches the title and the
-`document_id` (any case), `--source NAME` keeps one source. `spine delete` reads its sinks from
-the `[[sink]]` tables in `spine.toml` only (it takes no sink flags and refuses to run without a
-`[[sink]]`); `--sink NAME` limits it to one of them, and afterwards names the other sinks that
-could delete but were not touched (`not touched: … — re-run without --sink to delete there too`).
-It knows them by their `provider` (those whose sink can delete); none of them is built for that.
+`spine docs` lists every chat, newest activity first. Its title is the chat's own title, or else
+the first 60 characters of its first message without the leading `<system-reminder>` blocks
+Claude Code puts in front of it. `--match TEXT` searches the title and the `document_id` (any
+case), `--source NAME` keeps one source. `spine delete` reads its sinks from the `[[sink]]`
+tables in `spine.toml` only (it takes no sink flags and refuses to run without a `[[sink]]`);
+`--sink NAME` limits it to one of them, and afterwards names the other sinks that could delete
+but were not touched (`not touched: … — re-run without --sink to delete there too`). It knows
+them by their `provider` (those whose sink can delete); none of them is built for that.
 
 Before anything is deleted, every wiki is checked (its repo; with a forge, its token; the preview
 does this too) and, with `--yes` and a forge, pulled; a failure stops the command there.

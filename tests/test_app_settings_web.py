@@ -24,6 +24,7 @@ from spine_app.queries.settings import read_settings            # noqa: E402
 from spine_app.settings import read_app_settings                # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
 from spine_app.web.routes import RUN_HINTS                      # noqa: E402
+from spine_app.web.settings_routes import suggested_name        # noqa: E402
 
 FAKE = Path(__file__).parent / "app_fake_spine.py"
 TIMEOUT = 20.0
@@ -649,6 +650,7 @@ def test_enrich_without_areas_is_refused_unchanged(client, inst):
     assert response.status_code == 422
     page = response.get_data(as_text=True)
     assert "„Bereiche“" in page and 'value="mine"' in page
+    assert "Der eingegebene Schlüssel ist nicht gespeichert" in page
     assert inst.config_path.read_bytes() == before
     assert not (inst.secrets_dir / "llm-api-key").exists()
     (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")   # invalid by hand
@@ -923,6 +925,73 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     assert page.count('aria-describedby="') == 3
 
 
+NAME_RULE = ("Der Name darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten, nicht mit "
+             "einem Bindestrich beginnen und höchstens 40 Zeichen lang sein.")
+TOKEN_NOT_KEPT = ("Das eingegebene Token ist nicht gespeichert; gib es beim nächsten Speichern "
+                  "noch einmal ein.")
+KEY_NOT_KEPT = ("Der eingegebene Schlüssel ist nicht gespeichert; gib ihn beim nächsten "
+                "Speichern noch einmal ein.")
+
+
+@pytest.mark.parametrize("given, expected", [
+    ("my_test_wiki", "my-test-wiki"), ("Team Bank", "team-bank"), ("Prüf_Wiki", "pruef-wiki"),
+    ("-wiki-", "wiki"), ("___", None), ("a" * 45, "a" * 40),
+    ("a" * 39 + "_b", "a" * 39)])           # cut to 40, then the "-" at the end goes
+def test_suggested_name(given, expected):
+    assert suggested_name(given) == expected
+
+
+def test_bad_name_says_the_rule_and_suggests_a_name(client, inst):
+    # A refused name gets the rule in plain words and a valid name built from the input; the
+    # secret file the name goes into is an inner detail the page does not name (finding 29).
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    response = _wiki(client, name="my_test_wiki")
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert f"{NAME_RULE} Zum Beispiel: „my-test-wiki“." in page
+    assert "Geheimnis-Datei" not in page and 'value="my_test_wiki"' in page
+    # Nothing valid to build from the input: the rule alone.
+    response = _bank(client, name="___")
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert NAME_RULE in page and "Zum Beispiel" not in page
+    assert inst.config_path.read_bytes() == before
+
+
+def test_a_refused_form_says_a_typed_secret_is_not_kept(client, inst, caplog):
+    # A refused form never fills a secret in again, so its message says the one typed in is not
+    # saved: else the next save, with the field empty, leaves the sink without one (finding 30).
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _areas(client, AREAS).status_code == 303
+    before, files = inst.config_path.read_bytes(), sorted(inst.secrets_dir.iterdir())
+    response = _wiki(client, name="my_test_wiki", token=TOKEN)
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert f"„my-test-wiki“. {TOKEN_NOT_KEPT}" in page
+    assert TOKEN not in page
+    # Nothing typed in: nothing to say.
+    response = _wiki(client, name="my_test_wiki")
+    assert response.status_code == 422
+    assert "eingegebene" not in response.get_data(as_text=True)
+    # A bank's key, and the language model's key when the core refuses the form.
+    response = _bank(client, name="Team Bank", api_key=HKEY)
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert f"„team-bank“. {KEY_NOT_KEPT}" in page and HKEY not in page
+    response = _enrich(client, base_url="http://user:pw@llm:4000", api_key=KEY)
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "base_url must not hold a user or password" in page and KEY_NOT_KEPT in page
+    # The core's message has no final period: the sentence does not run into it.
+    assert f"[/path]). {KEY_NOT_KEPT}" in page
+    assert KEY not in page
+    assert inst.config_path.read_bytes() == before
+    assert sorted(inst.secrets_dir.iterdir()) == files              # no secret file written
+    for value in (TOKEN, HKEY, KEY):
+        assert value not in caplog.text
+
+
 def test_hindsight_add_edit_remove(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     page = _page(client)
@@ -1010,9 +1079,11 @@ def test_secrets_never_echoed(client, inst, caplog):
                      token=secrets[2])
     assert response.status_code == 422
     texts.append(response.get_data(as_text=True))
+    assert TOKEN_NOT_KEPT in texts[-1]          # the core's refusal says it as well
     response = _bank(client, original_name="own", base_url="http://u:pw@h:1", api_key=secrets[3])
     assert response.status_code == 422
     texts.append(response.get_data(as_text=True))
+    assert KEY_NOT_KEPT in texts[-1]
     texts.append(_page(client))
     assert (inst.secrets_dir / "wiki-wiki-token").read_text(encoding="utf-8") == TOKEN + "\n"
     assert (inst.secrets_dir / "hindsight-own-key").read_text(encoding="utf-8") == HKEY + "\n"

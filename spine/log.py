@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
@@ -60,6 +61,12 @@ class DocumentInfo:
     n_events: int
     last_ts: str
 
+    def matches(self, text: str) -> bool:
+        """Whether the title or the document_id contains `text`, in any case (the `--match` of
+        `spine docs` and `spine approvals`)."""
+        needle = text.casefold()
+        return needle in self.title.casefold() or needle in self.document_id.casefold()
+
 
 def connect(db_path: str | Path, ddl: str, *, readonly: bool = False) -> sqlite3.Connection:
     """A connection to the SSOT file `db_path` in WAL mode, with the tables of `ddl` created
@@ -99,11 +106,23 @@ def content_fingerprint(event_ids: list[str]) -> str:
     return hashlib.sha256("\n".join(event_ids).encode("utf-8")).hexdigest()
 
 
+_LEADING_REMINDER = re.compile(r"\s*<system-reminder\b[^>]*>.*?</system-reminder>", re.S)
+
+
 def document_title(meta: dict, content: str) -> str:
     """A chat's display title from its first event: meta["title"], else the first 60 characters
-    of the content. Whitespace runs collapse to one space so the title fits on one line."""
+    of the content without its leading `<system-reminder>` blocks. Claude Code puts injected
+    notices in front of the operator's first message; they are scaffolding, not the chat, and
+    the normalizer keeps them on purpose (spine/normalizer/claude_code.py), so the title skips
+    them here. A content that is nothing but such blocks is taken as it is. Whitespace runs
+    collapse to one space so the title fits on one line."""
     title = " ".join(str(meta.get("title") or "").split())
-    return title or " ".join(content.split())[:60]
+    if title:
+        return title
+    rest = content
+    while (m := _LEADING_REMINDER.match(rest)) is not None:
+        rest = rest[m.end():]
+    return " ".join((rest if rest.strip() else content).split())[:60]
 
 
 class EventLog:
@@ -228,9 +247,7 @@ class EventLog:
                  for document_id, src, meta, content, n, last_ts in
                  self._con.execute(sql, params)]
         if match is not None:
-            needle = match.casefold()
-            infos = [i for i in infos
-                     if needle in i.title.casefold() or needle in i.document_id.casefold()]
+            infos = [i for i in infos if i.matches(match)]
         infos.sort(key=lambda i: i.document_id)               # stable tie-break for equal last_ts
         infos.sort(key=lambda i: i.last_ts, reverse=True)
         return infos
