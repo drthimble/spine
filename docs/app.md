@@ -351,9 +351,11 @@ The key never goes into `spine.toml`, the page, a message or the log. A key type
 password field goes into `secrets/llm-api-key` of the instance (mode 0600 on macOS and Linux),
 which `spine.toml` names as `api_key_file = "secrets/llm-api-key"`; it replaces a key there and
 an `api_key_env` written by hand. The file is written only after `spine.toml` took the change,
-so a refused form changes no key. An empty field keeps a key that is set as it is. To keep the
-key out of the browser, place the file by hand (`secrets/llm-api-key`, the key on one line)
-and save with the field empty: the form then names that file.
+so a refused form changes no key; nor does it fill the key in again, so when one was typed in,
+its message says the key is not saved and is to be typed in again at the next save. An empty
+field keeps a key that is set as it is. To keep the key out of the browser, place the file by
+hand (`secrets/llm-api-key`, the key on one line) and save with the field empty: the form then
+names that file.
 
 **Chats je Portion** (in the same card) sets `[app] enrich_batch`, the chats one portion of
 **Jetzt aktualisieren** enriches: an integer from 1 to 10000, else the form says so.
@@ -460,13 +462,14 @@ sentence:
 
 The names of sinks in these forms are their names in Spine (`name` of the `[[sink]]`), not the
 repository's or the bank's; the help of each card says so. They are lowercase letters, digits and
-`-` (at most 40, not starting with `-`): they are part of the secret file's name. A name another
-`[[sink]]` has already is refused at the form. A sink of these forms renamed keeps the secret file
-(and, for the wiki, the `repo`) it names; a secret typed in with the new name goes into the file of
-the new name. A sink with `approval = "manual"` cannot be renamed in the form: its approvals are
-kept under its name (in the SSOT, see [Approvals](#approvals)), so a new name would show every
-chat as open again; add a new sink instead and approve its chats anew. A sink written by hand
-under a name of another form is changed by hand, or renamed in the form.
+`-` (at most 40, not starting with `-`): they are part of the secret file's name. A refused name
+gets a suggestion, a valid name built from the input (`my_test_wiki`: `my-test-wiki`). A name
+another `[[sink]]` has already is refused at the form. A sink of these forms renamed keeps the
+secret file (and, for the wiki, the `repo`) it names; a secret typed in with the new name goes into
+the file of the new name. A sink with `approval = "manual"` cannot be renamed in the form: its
+approvals are kept under its name (in the SSOT, see [Approvals](#approvals)), so a new name would
+show every chat as open again; add a new sink instead and approve its chats anew. A sink written by
+hand under a name of another form is changed by hand, or renamed in the form.
 
 The token and the keys are handled like the language model's key: written into their file
 under `secrets/` (mode 0600) only after `spine.toml` took the change, never shown, an empty

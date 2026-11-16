@@ -176,6 +176,26 @@ Neue Befunde dabei:
     Route. Ohne Quelle bleibt nur die Ersatz-Option „claude-chat“, mit Quellen nur deren Formate.
     **[behoben]**: Variable in `source_formats` umbenannt; ein Test prüft, dass das Formular
     ohne Quelle und mit einer claude-chat-Quelle alle Formate des Kerns anbietet.
+29. **Die Meldung zu einem ungültigen Namen wirkt seltsam** (vom Nutzer gemeldet beim neuen
+    ersten Start, 2026-11-16). Eine Wiki namens `my_test_wiki` wurde abgelehnt mit: „Der Name darf
+    nur aus Kleinbuchstaben, Ziffern und „-“ bestehen, beginnt nicht mit „-“ und hat höchstens 40
+    Zeichen; er steckt im Namen der Geheimnis-Datei.“ Dass der Unterstrich nicht geht, ist in
+    Ordnung; die Meldung aber mischt den Satzbau und nennt ein inneres Detail (die
+    Geheimnis-Datei) statt eines Auswegs. **[behoben]**: Wiki- und Hindsight-Formular sagen die
+    Regel in einem Satz („Der Name darf nur Kleinbuchstaben, Ziffern und Bindestriche enthalten,
+    nicht mit einem Bindestrich beginnen und höchstens 40 Zeichen lang sein.“) und schlagen einen
+    gültigen Namen vor, der aus der Eingabe gebildet ist (hier „Zum Beispiel: „my-test-wiki“.“).
+30. **Das Token ging bei der Ablehnung still verloren** (vom Nutzer gemeldet, 2026-11-16). Die
+    Wiki zeigte „Token nicht gesetzt“, obwohl er eines eingegeben hatte; seine Instanz hat weder
+    eine Token-Datei noch ein `token_file`. Ursache: Er tippte das Token in das Formular, das den
+    Namen `my_test_wiki` ablehnte (Befund 29). Ein abgelehntes Formular füllt ein Geheimnis mit
+    Absicht nie wieder ein; beim zweiten Speichern war das Feld also leer, und „leer gelassen
+    bleibt ein gesetztes Token, wie es ist“ hieß hier: keines. Die Anzeige stimmte, das stille
+    Leeren war der Fehler. **[behoben]**: Jede Ablehnung des Wiki-, des Hindsight- und des
+    Sprachmodell-Formulars, auch die des Kerns, sagt, wenn ein Geheimnis eingegeben war: „Das
+    eingegebene Token ist nicht gespeichert; gib es beim nächsten Speichern noch einmal ein.“
+    (beim Schlüssel: „Der eingegebene Schlüssel ist nicht gespeichert; gib ihn …“). Das Geheimnis
+    selbst kommt weiterhin nie auf die Seite.
 
 ## Noch nicht ausprobiert
 
