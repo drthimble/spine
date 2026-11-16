@@ -197,6 +197,62 @@ def test_approvals_warn_on_a_stale_tag(tmp_path, monkeypatch, capsys):
     assert _status(db, base_doc) == "rejected"
 
 
+_LEFT_OUT = "WARNING: sink 'side': no working copy (run spine wiki init); its areas are left out"
+
+
+def _side_wiki(tmp_path, monkeypatch, filtered):
+    """_two_sinks in the folder `tmp_path` (made here) with [enrich] and a wiki sink `side`
+    whose working copy is missing, so the effective area list warns that its areas are left
+    out; the team sink filters by the area ai when `filtered`. Every chat is enriched with ai."""
+    tmp_path.mkdir(exist_ok=True)
+    team = 'tags = ["ai"]\n' if filtered else ""
+    db, cfg, _, base_doc, _ = _two_sinks(
+        tmp_path, monkeypatch,
+        team_extra=(team + '\n[[sink]]\nname = "side"\nprovider = "wiki"\nrepo = "side"\n'
+                    + _enrich(tmp_path)))
+    enrich_now(db, ("ai",))
+    return db, cfg, base_doc
+
+
+def test_approvals_print_the_area_list_warnings_only_with_a_tags_filter(tmp_path, monkeypatch,
+                                                                       capsys):
+    """The area list matters to a sink only through its tags filter, as in sync: a wiki left out
+    of it is a WARNING first (rc 2) in approvals, list and --show, for a sink with a filter, and
+    nothing for one without."""
+    db, cfg, base_doc = _side_wiki(tmp_path, monkeypatch, True)
+    capsys.readouterr()
+    for show in ([], ["--show", base_doc]):
+        assert main(["approvals", "--sink", "team", *show, "--config", str(cfg)]) == 2
+        out = capsys.readouterr().out.splitlines()
+        assert out[0] == _LEFT_OUT and out.count(_LEFT_OUT) == 1
+
+    db, cfg, base_doc = _side_wiki(tmp_path / "unfiltered", monkeypatch, False)
+    capsys.readouterr()
+    for show in ([], ["--show", base_doc]):
+        assert main(["approvals", "--sink", "team", *show, "--config", str(cfg)]) == 0
+        assert "WARNING" not in capsys.readouterr().out
+
+
+def test_approve_and_reject_print_the_area_list_warnings_only_with_a_tags_filter(
+        tmp_path, monkeypatch, capsys):
+    """As approvals: approve and reject print the warnings of the area list first (rc 2) for a
+    sink with a tags filter, and none for a sink without; the decision is made either way."""
+    db, cfg, base_doc = _side_wiki(tmp_path, monkeypatch, True)
+    capsys.readouterr()
+    for cmd in ("approve", "reject"):
+        assert main([cmd, base_doc, "--sink", "team", "--config", str(cfg)]) == 2
+        out = capsys.readouterr().out.splitlines()
+        assert out[0] == _LEFT_OUT and out.count(_LEFT_OUT) == 1
+    assert _status(db, base_doc) == "rejected"
+
+    db, cfg, base_doc = _side_wiki(tmp_path / "unfiltered", monkeypatch, False)
+    capsys.readouterr()
+    for cmd in ("approve", "reject"):
+        assert main([cmd, base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+        assert "WARNING" not in capsys.readouterr().out
+    assert _status(db, base_doc) == "rejected"
+
+
 def test_an_unreadable_own_area_list_still_stops_a_filtered_sink(tmp_path, monkeypatch, capsys):
     """Without the own area list there is no effective list: a sink with a tags filter stays
     refused with that error (no warning about its areas), in the approval commands as in sync,

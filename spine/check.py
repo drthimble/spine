@@ -44,10 +44,10 @@ _SINK_FAILURES = (OSError, WikiRepoError, ForgeError, ProbeError, TemplateFileEr
 class CheckResult:
     """One line of `spine check`: `status` is "ok", "warn" (fine, but worth a note), "fail" (the
     command that needs it would fail) or "skip" (nothing to check); `subject` names what was
-    checked ("db", "source <format> <path>", "[enrich]", "sink '<name>'"), `detail` the finding
-    or the reason. `data` is what a program needs of the finding, for a line that has some: the
-    [enrich] line of a model that thinks first, the setting that helps (_thinking_result). It
-    never holds a key."""
+    checked ("db", "source <format> <path>", "areas", "[enrich]", "sink '<name>'"), `detail` the
+    finding or the reason. `data` is what a program needs of the finding, for a line that has
+    some: the [enrich] line of a model that thinks first, the setting that helps
+    (_thinking_result). It never holds a key."""
     status: str
     subject: str
     detail: str
@@ -63,8 +63,9 @@ def run_checks(cfg: Config, *, db: str,
 def iter_checks(cfg: Config, *, db: str,
                 parts: frozenset[str] | None = None) -> Iterator[CheckResult]:
     """Check `cfg` and what it reaches, in this order: the database file `db`, every
-    [[knowledge]] entry, [enrich], every [[sink]] (in spine.toml's order); each result is
-    yielded as its check ends, before the next one runs (a probe may take PROBE_TIMEOUT).
+    [[knowledge]] entry, the area list and [enrich] (the part "enrich"; no area list without
+    [enrich]), every [[sink]] (in spine.toml's order); each result is yielded as its check
+    ends, before the next one runs (a probe may take PROBE_TIMEOUT).
     `parts` narrows it to some of PARTS and to the sinks named `sink:<name>` (a name spine.toml
     does not define is a fail line); None checks everything. A part outside these is a
     ValueError, raised by the call itself, before any check."""
@@ -88,6 +89,8 @@ def _checks(cfg: Config, db: str, parts: frozenset[str] | None) -> Iterator[Chec
         for entry in cfg.knowledge:
             yield _check_source(entry)
     if wanted("enrich"):
+        if cfg.enrich is not None:
+            yield _check_areas(cfg)
         yield _check_enrich(cfg)
     if parts is None:
         if not cfg.sinks:
@@ -144,6 +147,27 @@ def _check_source(entry: KnowledgeEntry) -> CheckResult:
         return CheckResult("fail", subject, f"cannot be read ({wiring.reason(exc)})")
     return CheckResult("fail", subject, (f"{_count(len(files), 'file')}; {len(unreadable)} "
                                          f"cannot be read, e.g. {place} ({wiring.reason(exc)})"))
+
+
+def _check_areas(cfg: Config) -> CheckResult:
+    """The effective area list of `cfg` (wiring.area_list; [enrich] configured): `<n> areas
+    (own <n>, wiki '<name>' <n>, …)`, the count of the effective list and of each list that
+    contributes. A wiki left out of it and a tags filter naming areas in no list
+    (wiring.stale_tags; the sink still runs) follow as a warn, each after "; "; an own list (or
+    the home wiki's) that cannot be read or is invalid is a fail."""
+    effective = wiring.area_list(cfg)
+    if effective.error is not None:
+        return CheckResult("fail", "areas", effective.error)
+    own, *wikis = effective.sources
+    counts = ", ".join([f"own {len(own.areas.names)}",
+                        *(f"wiki {wiki.label!r} {len(wiki.areas.names)}" for wiki in wikis)])
+    warnings = list(effective.warnings)
+    for sink in cfg.sinks.values():
+        stale = wiring.stale_tags(sink.tags, effective.areas)
+        if stale:
+            warnings.append(wiring.stale_tags_warning(sink.name, stale))
+    detail = "; ".join([f"{_count(len(effective.areas.names), 'area')} ({counts})", *warnings])
+    return CheckResult("warn" if warnings else "ok", "areas", detail)
 
 
 def _check_enrich(cfg: Config) -> CheckResult:

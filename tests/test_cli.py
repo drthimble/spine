@@ -2249,7 +2249,8 @@ def test_check_prints_each_line_as_its_check_ends(tmp_path, monkeypatch, capsys)
     cfg = toml(tmp_path, enrich_block(tmp_path))
     assert main(["check", "--config", str(cfg), "--db", str(tmp_path / "d.db")]) == 0
     assert seen == ["ok    db: not created yet; the first run creates it\n"
-                    "skip  sources: no [[knowledge]] in spine.toml\n"]
+                    "skip  sources: no [[knowledge]] in spine.toml\n"
+                    "ok    areas: 4 areas (own 4)\n"]
     assert capsys.readouterr().out.splitlines() == [
         "ok    [enrich]: reachable; answers directly", "skip  sinks: no [[sink]] in spine.toml",
         "all checks passed"]
@@ -2286,8 +2287,9 @@ def test_check_prints_the_thinking_setting_after_its_line(tmp_path, monkeypatch,
     cfg = toml(tmp_path, enrich_block(tmp_path).replace('model = "m"\n', extra))
     assert main(["check", "--config", str(cfg), "--db", str(tmp_path / "d.db"), "--enrich"]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[0].startswith("warn  [enrich]: reachable; thinks first")
-    assert out[1:] == [setting, "all checks passed"]
+    assert out[0] == "ok    areas: 4 areas (own 4)"
+    assert out[1].startswith("warn  [enrich]: reachable; thinks first")
+    assert out[2:] == [setting, "all checks passed"]
 
 
 def test_check_prints_no_thinking_setting_without_one(tmp_path, monkeypatch, capsys):
@@ -2306,6 +2308,7 @@ def test_check_prints_no_thinking_setting_without_one(tmp_path, monkeypatch, cap
     cfg = toml(tmp_path, enrich_block(tmp_path) + "max_output_tokens = 16384\n")
     assert main(["check", "--config", str(cfg), "--db", str(tmp_path / "d.db"), "--enrich"]) == 0
     assert capsys.readouterr().out.splitlines() == [
+        "ok    areas: 4 areas (own 4)",
         "warn  [enrich]: reachable; thinks first and no known way turns it off",
         "all checks passed"]
 

@@ -19,7 +19,7 @@ from spine.check import iter_checks
 from spine.config import Config, ConfigError, SinkConfig, home_wiki, load_config
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
-from spine.enrich.areas import AreaList
+from spine.enrich.areas import EffectiveAreas
 from spine.enrich.thinking import THINKING_LINE
 from spine.export import export_jsonl, import_jsonl
 from spine.ingest import IngestSummary, ingest_path
@@ -588,10 +588,10 @@ def _preview_delete(document_id: str, log: EventLog, sinks: list[tuple[str, obje
 
 def _with_manual_sink(args, cmd: str, action) -> int:
     """The frame of approve/reject: the one --sink NAME, which must have approval = "manual",
-    built into a SinkRunner over the stores of the SSOT file. A wiki left out of the effective
-    area list (wiring.area_list), and a tags filter naming areas in no list (wiring.stale_tags),
-    are printed as a WARNING first and make the rc at least 2. Returns
-    action(args, runner, log, name)'s rc; the stores are closed on every path."""
+    built into a SinkRunner over the stores of the SSOT file. The warnings of the area list
+    (_area_warnings; only for a sink with a tags filter) are printed as a WARNING first and
+    make the rc at least 2. Returns action(args, runner, log, name)'s rc; the stores are closed
+    on every path."""
     cfg = getattr(args, "_config", None)
     flags = wiring.sink_flags(args)
     _, error = wiring.select_sinks(cfg, flags, args.sink, cmd)
@@ -608,7 +608,7 @@ def _with_manual_sink(args, cmd: str, action) -> int:
         enrich_store = stack.enter_context(closing(EnrichStore(db)))
         approval_store = stack.enter_context(closing(ApprovalStore(db)))
         areas = wiring.area_list(cfg)
-        warned = _warn(args, list(areas.warnings) + _stale_tags_warnings(sink_cfg, areas.areas))
+        warned = _warn(args, _area_warnings(sink_cfg, areas))
         _, runner, error = wiring.runner_for(cfg, sink_cfg, flags, log=log, cursor=cursor,
                                              enrich_store=enrich_store,
                                              approval_store=approval_store,
@@ -618,12 +618,18 @@ def _with_manual_sink(args, cmd: str, action) -> int:
         return max(warned, action(args, runner, log, sink_cfg.name))
 
 
-def _stale_tags_warnings(sink_cfg: SinkConfig | None, areas: AreaList | None) -> list[str]:
-    """The warning (wiring.stale_tags_warning) for the areas of `sink_cfg`'s tags filter that
-    stand in no area list (`areas`, the effective list), as a list for _warn; none without a
-    sink, a filter or a list."""
-    stale = wiring.stale_tags(sink_cfg.tags, areas) if sink_cfg is not None else ()
-    return [wiring.stale_tags_warning(sink_cfg.name, stale)] if stale else []
+def _area_warnings(sink_cfg: SinkConfig, areas: EffectiveAreas) -> list[str]:
+    """What an approval command warns about the effective area list (`areas`,
+    wiring.area_list) for the sink `sink_cfg`, as a list for _warn: the wikis left out of the
+    list, then the areas of its tags filter that stand in no list (wiring.stale_tags_warning).
+    The list matters to a sink only through its tags filter, as in sync: none without one."""
+    if not sink_cfg.tags:
+        return []
+    warnings = list(areas.warnings)
+    stale = wiring.stale_tags(sink_cfg.tags, areas.areas)
+    if stale:
+        warnings.append(wiring.stale_tags_warning(sink_cfg.name, stale))
+    return warnings
 
 
 def _chat_error(cmd: str, document_id: str, log: EventLog) -> str | None:
@@ -641,8 +647,10 @@ def _cmd_approvals(args) -> int:
     """The list of approval_view.list_chats, one line per chat and `<n> open for <name>`; with
     --show the texts of approval_view.preview, a blank line between them. Both build the sink
     as sync does, so a sink sync could not run is refused with its error, as by approve and
-    reject. The SSOT is opened as the approval commands open it (created when missing). An error
-    of the sink is printed as it is, any other after `approvals: `."""
+    reject. The SSOT is opened as the approval commands open it (created when missing). For a
+    sink with a tags filter, a wiki left out of the effective area list and a filter naming
+    areas in no list (_area_warnings) are printed as a WARNING first and make the rc 2. An
+    error of the sink is printed as it is, any other after `approvals: `."""
     misused = [flag for flag, given in (("--all", args.all), ("--match", args.match is not None),
                                         ("--source", args.source is not None)) if given]
     if args.show is not None and misused:
@@ -651,8 +659,7 @@ def _cmd_approvals(args) -> int:
     _, error = wiring.select_sinks(cfg, None, args.sink, "approvals")
     if error is not None:
         return _error(args, error)
-    warned = _warn(args, _stale_tags_warnings(cfg.sinks.get(args.sink),
-                                              wiring.area_list(cfg).areas))
+    warned = _warn(args, _area_warnings(cfg.sinks[args.sink], wiring.area_list(cfg)))
     try:
         if args.show is not None:
             print("\n".join(approval_view.preview(cfg, args.sink, _resolve_db(args), args.show)),
