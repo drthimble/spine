@@ -7,10 +7,12 @@ labels of its chats: only the `topics` line is rewritten (rewrite_topics, split_
 chat file written anew or relabeled from its enrichment (relabel_chats) keeps the labels a split
 gave it (keep_split_labels). Another wiki copies the chat file of the home wiki (home_chat_file),
 with its own author line (set_author) and the labels of the enrichment (chat_labels); a summary
-sink sends its body (chat_file_body). `spine wiki edit` replaces the body of a home wiki's chat
-file (replace_body)."""
+sink sends its body (chat_file_body), and a page keeps the fingerprint of the body of each source
+(body_fingerprint). `spine wiki edit` replaces the body of a home wiki's chat file
+(replace_body)."""
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
@@ -201,6 +203,14 @@ def chat_file_body(text: str) -> str:
     return "\n".join(lines[end + 1:]).replace("\r\n", "\n").strip() + "\n"
 
 
+def body_fingerprint(text: str) -> str:
+    """The SHA-256 (hex) of the body of a chat file `text` (chat_file_body: LF line ends,
+    trimmed; the front matter does not count). A page keeps it per source (PageData.sources), so
+    a changed summary (corrected by hand, or written anew for a grown chat) rebuilds the page,
+    and other labels or an author line do not. Raises FrontMatterError without a front matter."""
+    return hashlib.sha256(chat_file_body(text).encode("utf-8")).hexdigest()
+
+
 def replace_body(text: str, body: str) -> str:
     """`text` (a chat file) with its body, everything after the line `---` that closes its front
     matter, made `body`: CRLF made LF, trimmed at both ends, then given the line ends of the
@@ -332,7 +342,7 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
     the first readable file in path order; every later file with it is unreadable as a
     duplicate. Paths are relative to `repo`, with `/`; a reason never names a machine path.
     Every label of a record normalises to a topic path (read_front_matter checks it); labels are
-    kept as written, a missing title is ""."""
+    kept as written, a missing title is "". `body_fp` is the file's body_fingerprint."""
     repo = Path(repo)
     records: list[ChatRecord] = []
     unreadable: list[tuple[str, str]] = []
@@ -342,7 +352,8 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
             continue
         path = file.relative_to(repo).as_posix()
         try:
-            front = read_front_matter(file.read_text(encoding="utf-8"))
+            text = file.read_text(encoding="utf-8")
+            front = read_front_matter(text)
         except OSError as exc:
             # strerror alone: the path is already in the tuple, and no machine path goes into
             # review.md.
@@ -359,7 +370,8 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
         records.append(ChatRecord(chat_id=chat_id, path=path,
                                   title=front.get("title", ""), chat_date=front["chat_date"],
                                   labels=tuple(front["topics"]),
-                                  content_fp=front["content_fingerprint"]))
+                                  content_fp=front["content_fingerprint"],
+                                  body_fp=body_fingerprint(text)))
     return records, unreadable
 
 

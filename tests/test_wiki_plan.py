@@ -32,16 +32,16 @@ def refs(*chats: ChatRecord) -> dict[str, ChatRecord]:
 
 
 def data(topic: str, *sources: ChatRecord, **split) -> PageData:
-    """Page data of `topic` with `sources` folded in, by their fingerprint."""
+    """Page data of `topic` with `sources` folded in, by the fingerprint of their body."""
     return PageData(topic, PageContent.empty(topic),
-                    {ref_of(chat.path): chat.content_fp for chat in sources},
+                    {ref_of(chat.path): chat.body_fp for chat in sources},
                     "2026-05-01", "new", 0, **split)
 
 
 def test_helper_paths_are_chat_files():
     assert ref_of(record("c:1", "2026-05-01").path) == "2026/c-1"
     assert ref_of(record("c:a-b:2", "2025-12-31").path) == "2025/c-a-b-2"
-    assert record("c:1", "2026-05-01", "ai/x", content_fp="fp").content_fp == "fp"
+    assert record("c:1", "2026-05-01", "ai/x", body_fp="fp").body_fp == "fp"
 
 
 def test_page_topics_are_the_promoted_and_dormant_topics():
@@ -101,10 +101,10 @@ def test_new_page_rebuilds_from_all_wanted_in_date_order():
 
 
 def test_new_chats_after_the_newest_source_are_folded():
-    c1 = record("c:1", "2026-05-01", "ai/x", content_fp="a")
-    c2 = record("c:2", "2026-05-05", "ai/x", content_fp="b")
-    c3 = record("c:3", "2026-05-05", "ai/x", content_fp="c")  # same date, larger chat_id
-    c4 = record("c:4", "2026-05-09", "ai/x", content_fp="d")
+    c1 = record("c:1", "2026-05-01", "ai/x", body_fp="a")
+    c2 = record("c:2", "2026-05-05", "ai/x", body_fp="b")
+    c3 = record("c:3", "2026-05-05", "ai/x", body_fp="c")  # same date, larger chat_id
+    c4 = record("c:4", "2026-05-09", "ai/x", body_fp="d")
     assert plan_page("ai/x", data("ai/x", c1, c2), refs(c4, c1, c3, c2), None) == Action(
         "ai/x", "fold", "", (c3, c4))
     # Sources folded in any order: the newest one counts, not the last one listed.
@@ -116,46 +116,58 @@ def test_new_chats_after_the_newest_source_are_folded():
 
 
 def test_late_chat_rebuilds():
-    c1 = record("c:1", "2026-05-01", "ai/x", content_fp="a")
-    c2 = record("c:2", "2026-05-09", "ai/x", content_fp="b")
-    late = record("c:3", "2026-05-05", "ai/x", content_fp="c")
-    new = record("c:4", "2026-05-20", "ai/x", content_fp="d")
+    c1 = record("c:1", "2026-05-01", "ai/x", body_fp="a")
+    c2 = record("c:2", "2026-05-09", "ai/x", body_fp="b")
+    late = record("c:3", "2026-05-05", "ai/x", body_fp="c")
+    new = record("c:4", "2026-05-20", "ai/x", body_fp="d")
     assert plan_page("ai/x", data("ai/x", c1, c2), refs(new, late, c1, c2), None) == Action(
         "ai/x", "rebuild", "late chat", (c1, late, c2, new))
     # On the same date the chat_id decides: c:0 lies before c:2.
-    same_day = record("c:0", "2026-05-09", "ai/x", content_fp="e")
+    same_day = record("c:0", "2026-05-09", "ai/x", body_fp="e")
     assert plan_page("ai/x", data("ai/x", c1, c2), refs(c1, c2, same_day), None) == Action(
         "ai/x", "rebuild", "late chat", (c1, same_day, c2))
 
 
 def test_changed_fingerprint_rebuilds():
-    c1 = record("c:1", "2026-05-01", "ai/x", content_fp="a")
-    c2 = record("c:2", "2026-05-09", "ai/x", content_fp="b")
-    edited = record("c:1", "2026-05-01", "ai/x", content_fp="a2")
-    new = record("c:3", "2026-05-20", "ai/x", content_fp="c")
+    c1 = record("c:1", "2026-05-01", "ai/x", body_fp="a")
+    c2 = record("c:2", "2026-05-09", "ai/x", body_fp="b")
+    edited = record("c:1", "2026-05-01", "ai/x", body_fp="a2")
+    new = record("c:3", "2026-05-20", "ai/x", body_fp="c")
     assert plan_page("ai/x", data("ai/x", c1, c2), refs(c2, edited, new), None) == Action(
         "ai/x", "rebuild", "changed chat", (edited, c2, new))
 
 
+def test_plan_rebuilds_on_changed_body():
+    """A source whose chat file's body changed (a correction, or the chat grew) rebuilds the
+    page; the front matter (labels, author, the content fingerprint) does not count."""
+    chat = record("c:1", "2026-05-01", "ai/x", body_fp="neu")
+    old = PageData("ai/x", PageContent.empty("ai/x"), {"2026/c-1": "alt"}, "2026-05-01", "new",
+                   0)
+    assert plan_page("ai/x", old, refs(chat), None) == Action(
+        "ai/x", "rebuild", "changed chat", (chat,))
+    same = record("c:1", "2026-05-01", "ai/x", "web/y", content_fp="other", body_fp="alt")
+    assert plan_page("ai/x", old, refs(same), None) == Action("ai/x", "keep", "", ())
+
+
 def test_removed_source_rebuilds():
-    c1 = record("c:1", "2026-05-01", "ai/x", content_fp="a")
-    c2 = record("c:2", "2026-05-09", "ai/x", content_fp="b")
-    c3 = record("c:3", "2026-05-20", "ai/x", content_fp="c")
+    c1 = record("c:1", "2026-05-01", "ai/x", body_fp="a")
+    c2 = record("c:2", "2026-05-09", "ai/x", body_fp="b")
+    c3 = record("c:3", "2026-05-20", "ai/x", body_fp="c")
     assert plan_page("ai/x", data("ai/x", c1, c2), refs(c3, c2), None) == Action(
         "ai/x", "rebuild", "source removed", (c2, c3))
     # The first case that fits wins: a removed source before a changed one.
-    edited = record("c:2", "2026-05-09", "ai/x", content_fp="b2")
+    edited = record("c:2", "2026-05-09", "ai/x", body_fp="b2")
     assert plan_page("ai/x", data("ai/x", c1, c2), refs(edited), None).reason == "source removed"
     # ... a changed source before a late chat.
-    late = record("c:0", "2026-04-01", "ai/x", content_fp="z")
+    late = record("c:0", "2026-04-01", "ai/x", body_fp="z")
     assert plan_page("ai/x", data("ai/x", c1, c2), refs(c1, edited, late), None).reason == (
         "changed chat")
 
 
 def test_source_that_cannot_be_read_keeps_the_page():
-    c1 = record("c:1", "2026-05-01", "ai/x", content_fp="a")
-    c2 = record("c:2", "2026-05-09", "ai/x", content_fp="b")
-    new = record("c:3", "2026-05-20", "ai/x", content_fp="c")
+    c1 = record("c:1", "2026-05-01", "ai/x", body_fp="a")
+    c2 = record("c:2", "2026-05-09", "ai/x", body_fp="b")
+    new = record("c:3", "2026-05-20", "ai/x", body_fp="c")
     broken = {"2026/c-2"}
     keep = Action("ai/x", "keep", "", ())
     # c:2's chat file cannot be read: it is no removed source, and the page waits for it, new
@@ -171,8 +183,8 @@ def test_source_that_cannot_be_read_keeps_the_page():
 
 
 def test_forced_rebuilds_and_unchanged_keeps():
-    c1 = record("c:1", "2026-05-01", "ai/x", content_fp="a")
-    c2 = record("c:2", "2026-05-09", "ai/x", content_fp="b")
+    c1 = record("c:1", "2026-05-01", "ai/x", body_fp="a")
+    c2 = record("c:2", "2026-05-09", "ai/x", body_fp="b")
     want = refs(c2, c1)
     assert plan_page("ai/x", data("ai/x", c1, c2), want, None) == Action("ai/x", "keep", "", ())
     for forced in ("command", "split", "invalid data"):

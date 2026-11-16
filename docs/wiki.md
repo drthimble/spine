@@ -181,8 +181,9 @@ included. The body is trimmed, written after one blank line and with the line en
 `unchanged` when the file has that body already (then it is not written). Only the home wiki:
 every other wiki and a summary bank copy its file at the end of their next run (its fingerprint
 did not change), with no new approval. The command needs no `[enrich]`, pulls nothing and commits
-nothing: the change goes into the next run's commit like any hand edit, and the topic pages take
-it in when they are next rebuilt (see "Correcting a page"). Any editor on
+nothing: the change goes into the next run's commit like any hand edit, and the next run of the
+wiki that maintains pages rebuilds the topic pages of the chat (see "Correcting a page"). Any
+editor on
 `<home repo>/chats/<year>/<file>.md` does the same.
 
 `--fingerprint FP` writes only when the file's `content_fingerprint` is `FP`: a form that stayed
@@ -328,10 +329,10 @@ Every promoted topic (status topic or dormant) has a page, `pages/<topic>.md`, a
 page is a summary of the summaries: the chats of a topic overlap so much that nobody wants to
 read each one. Its content is written by the LLM, in the wiki's `language` (default:
 `[enrich] language`), and lies as JSON in `_meta/pages/<topic>.json`, together with its sources
-(each chat with its content fingerprint), when and why the page was last built from scratch and
-the state of splitting it. Spine renders the Markdown page from that JSON and the topics on
-every run, so the mechanical parts are always current: the related topics, the subpages, the
-contents line and the sources.
+(each chat with a fingerprint of its chat file's body), when and why the page was last built
+from scratch and the state of splitting it. Spine renders the Markdown page from that JSON and
+the topics on every run, so the mechanical parts are always current: the related topics, the
+subpages, the contents line and the sources.
 
 A page (the shipped template `spine/wiki/templates/page.md` has German headings) shows, in this
 order: the title; an overview whose length fits the topic; the number of chats and their dates;
@@ -366,7 +367,9 @@ whole new page. Each run, per page, the first case that fits:
   chats that can be read);
 - a source is gone (the chat was deleted, relabelled or moved by a split): rebuilt from all
   (`source removed`);
-- a source changed (its content fingerprint: the chat grew): rebuilt from all (`changed chat`);
+- a source changed (its text, an edit included, or the chat grew): rebuilt from all
+  (`changed chat`); only the body of the chat file counts, its front matter (labels, `author`)
+  does not;
 - a new chat lies before the newest source: rebuilt from all (`late chat`);
 - `spine wiki regen` names it: rebuilt from all (`command`); a split rebuilds it too (`split`),
   and so does page JSON that cannot be read (`invalid data`, listed under "Page problems");
@@ -389,11 +392,14 @@ deletes its JSON and the generated page (`pages_deleted`).
 ### Correcting a page
 
 **Correct at the source**: edit the summary in the home wiki's chat file (`spine wiki edit` or
-any editor, see [Correcting a summary](#correcting-a-summary-spine-wiki-edit)), or the topics in
-`_meta/topics.toml`, then run `spine wiki regen <topic>`. A plain `sync` does not pick up an
-edit to a chat file (the chat itself did not change), and it leaves the page and the file alone,
-without an LLM call; the edit flows in when the page is next rebuilt — at once with
-`spine wiki regen`, and from then on it stays.
+any editor, see [Correcting a summary](#correcting-a-summary-spine-wiki-edit)). The next `sync` of
+the instance that maintains the wiki's pages takes the correction in: the edited body is a changed
+source, so every page the chat is on is rebuilt from all its chats (`changed chat`), one LLM pass
+per page, and from then on it stays; no `spine wiki regen` is needed for it. Another wiki copies
+the corrected file in its next run, before its page step, so the instance that maintains its
+pages rebuilds them in the same run; a copy pushed by a colleague is taken in by the
+maintainer's next run. A change to the topics in `_meta/topics.toml` reaches a page with
+`spine wiki regen <topic>`.
 
 **Hand edits to a generated page are lost on the next run**: spine renders it anew every time.
 Your own pages belong in `notes/`, which spine never touches; link them from a topic page with

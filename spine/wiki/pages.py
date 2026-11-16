@@ -259,7 +259,7 @@ class _Step:
 
         def checkpoint(content: PageContent, folded: tuple[str, ...]) -> None:
             # A rebuild is dated by its first batch; a fold keeps the date and counts its chats.
-            sources = {**base, **{ref: want[ref].content_fp for ref in folded}}
+            sources = {**base, **{ref: want[ref].body_fp for ref in folded}}
             if rebuild:
                 dated = (self.today, action.reason, 0)
             else:

@@ -112,10 +112,10 @@ class PageContent:
 
 @dataclass(frozen=True)
 class PageData:
-    """The page data file: the content, the sources folded into it (ref -> the chat's content
-    fingerprint), when and why the page was last built from scratch, the chats folded since, and
-    the state of splitting it (the source count at the last check, the day and the subtopics of
-    the last split)."""
+    """The page data file: the content, the sources folded into it (ref -> the fingerprint of
+    the body of the chat's file, chatfile.body_fingerprint), when and why the page was last
+    built from scratch, the chats folded since, and the state of splitting it (the source count
+    at the last check, the day and the subtopics of the last split)."""
     topic: str
     content: PageContent
     sources: dict[str, str]
@@ -392,7 +392,7 @@ def _page_data(raw) -> PageData:
                             "since_regen"), split)
     sources = obj["sources"]
     if not isinstance(sources, dict):
-        raise _Invalid("sources: must be an object (ref -> content fingerprint)")
+        raise _Invalid("sources: must be an object (ref -> body fingerprint)")
     for ref, fingerprint in sources.items():
         _ref(ref, "sources")
         _str(fingerprint, f"sources[{ref!r}]")

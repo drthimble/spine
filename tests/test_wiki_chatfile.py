@@ -12,6 +12,7 @@ from spine.wiki.chatfile import (
     NONE,
     ChatFile,
     FrontMatterError,
+    body_fingerprint,
     chat_file_body,
     chat_labels,
     chat_paths,
@@ -254,7 +255,8 @@ def test_scan_lists_records_and_unreadable_files(tmp_path):
     records, unreadable = scan_chats(repo)
     assert records == [ChatRecord(chat_id=doc, path="chats/2026/perplexity-bfaa5514.md",
                                   title="T", chat_date=ING, labels=("ai/x",),
-                                  content_fp=enrichment.content_fp)]
+                                  content_fp=enrichment.content_fp,
+                                  body_fp=body_fingerprint(cf.text))]
     assert [path for path, _ in unreadable] == ["chats/2025/bad.md", "chats/2026/broken.md"]
     assert "utf-8" in unreadable[0][1]
     assert "no front matter" in unreadable[1][1]
@@ -279,13 +281,14 @@ def test_scan_never_returns_a_label_that_is_no_topic_path(tmp_path):
     chats = tmp_path / "chats" / "2026"
     chats.mkdir(parents=True)
     (chats / "a.md").write_text(_front_matter(**{**GOOD, "topics": "[ai]"}), encoding="utf-8")
-    (chats / "b.md").write_text(
-        _front_matter(**{**GOOD, "topics": "[Homelab/Reverse_Proxy]"}), encoding="utf-8")
+    b = _front_matter(**{**GOOD, "topics": "[Homelab/Reverse_Proxy]"})
+    (chats / "b.md").write_text(b, encoding="utf-8")
     (chats / "c.md").mkdir()       # an OSError: listed without the machine path in its reason
     records, unreadable = scan_chats(tmp_path)
     assert records == [ChatRecord(chat_id="perplexity:abc", path="chats/2026/b.md", title="",
                                   chat_date="2026-07-14T09:12:00Z",
-                                  labels=("Homelab/Reverse_Proxy",), content_fp="fp")]
+                                  labels=("Homelab/Reverse_Proxy",), content_fp="fp",
+                                  body_fp=body_fingerprint(b))]
     assert [path for path, _ in unreadable] == ["chats/2026/a.md", "chats/2026/c.md"]
     assert "'ai'" in unreadable[0][1]
     assert unreadable[1][1] == "Is a directory"
@@ -315,6 +318,18 @@ def test_records_carry_the_content_fingerprint(tmp_path):
     records, _ = scan_chats(tmp_path)
     assert [(record.path, record.content_fp) for record in records] == [
         ("chats/2026/a.md", "fp"), ("chats/2026/b.md", "other-fp")]
+
+
+def test_scan_chats_sets_body_fp(tmp_path):
+    chats = tmp_path / "chats" / "2026"
+    chats.mkdir(parents=True)
+    (chats / "a.md").write_text(_front_matter(**GOOD), encoding="utf-8")
+    (chats / "b.md").write_bytes(_front_matter(**{**GOOD, "chat_id": '"perplexity:b"'})
+                                 .replace("body", "other body").encode("utf-8"))
+    records, _ = scan_chats(tmp_path)
+    assert [record.body_fp for record in records] == [
+        body_fingerprint((chats / name).read_text(encoding="utf-8")) for name in ("a.md", "b.md")]
+    assert records[0].body_fp != records[1].body_fp
 
 
 def test_parse_front_matter_has_no_chat_checks():
@@ -524,6 +539,18 @@ def test_chat_file_body_is_the_text_after_the_front_matter_normalised():
 def test_chat_file_body_refuses_a_file_without_front_matter():
     with pytest.raises(FrontMatterError):
         chat_file_body("# no front matter\n")
+
+
+def test_body_fingerprint_ignores_front_matter_and_line_ends():
+    """The fingerprint a page keeps of a source: of its body (chat_file_body), so other labels,
+    an author line or CRLF line ends change nothing; one changed word does."""
+    lf = (_front_matter(**GOOD).replace("body\n", "") + "# Titel\n\nDer Text der Chat-Datei.\n")
+    other = _front_matter(**{**GOOD, "topics": '["ai/y", "web/z"]', "author": '"Ada"'})
+    crlf = (other.replace("body\n", "") + "# Titel\n\nDer Text der Chat-Datei.  \n\n").replace(
+        "\n", "\r\n")
+    assert body_fingerprint(lf) == body_fingerprint(crlf)
+    assert re.fullmatch(r"[0-9a-f]{64}", body_fingerprint(lf))
+    assert body_fingerprint(lf.replace("Text", "Wort")) != body_fingerprint(lf)
 
 
 def test_replace_body_keeps_front_matter_and_lf():
