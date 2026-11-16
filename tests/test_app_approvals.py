@@ -515,14 +515,14 @@ def test_chat_page_head_wraps_its_buttons_below_the_facts(client, inst):
     # took the width and ran over the state ("neu"). Like a sink's row it wraps: the facts first,
     # the buttons with the hint below them as one group, to the right.
     page = _get(client, "/approvals/chat", sink="team", id=BASE_ID)
-    assert '<div class="row decide">' in page
-    start = page.index('<div class="row decide">')
+    assert '<div class="row chat-head">' in page
+    start = page.index('<div class="row chat-head">')
     head = page[start:page.index("</form>", start)]
     assert head.index('<div class="t">neu</div>') < head.index('class="decide-one"')
     rules = _css_rules()
-    assert any(".row.decide" in selectors and "flex-wrap:wrap" in declarations
+    assert any(".row.chat-head" in selectors and "flex-wrap:wrap" in declarations
                for selectors, declarations in rules)
-    assert any(".row.decide .grow" in selectors and "flex-basis:300px" in declarations
+    assert any(".row.chat-head .grow" in selectors and "flex-basis:300px" in declarations
                for selectors, declarations in rules)
     assert any("form.decide-one" in selectors and "margin-left:auto" in declarations
                for selectors, declarations in rules)

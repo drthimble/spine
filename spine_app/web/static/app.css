@@ -98,8 +98,8 @@ code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgr
 .row.top-aligned{align-items:flex-start}
 /* A wiki's or bank's row, and the head of a chat on the approvals: its controls (acts, the
    decide-one form) wrap below its facts, as one group, rather than squeeze them. */
-.row.sink,.row.decide{flex-wrap:wrap}
-.row.sink .grow,.row.decide .grow{flex-basis:300px}
+.row.sink,.row.chat-head{flex-wrap:wrap}
+.row.sink .grow,.row.chat-head .grow{flex-basis:300px}
 .row.sink .acts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:flex-end;margin-left:auto}
 .row.form>fieldset{flex:1}
 fieldset{border:0;margin:0;padding:0;min-width:0;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
