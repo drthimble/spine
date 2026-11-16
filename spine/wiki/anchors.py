@@ -22,7 +22,9 @@ def slug(heading: str, seen: dict[str, int]) -> str:
 def gitlab_slug(heading: str, seen: dict[str, int]) -> str:
     """The anchor of `heading` as GitLab makes it, the rule of a wiki on GitLab: lowercase, every
     character but word characters, `-` and the space removed, then every space a `-` (no run of
-    `-` collapsed: "Fragen & Antworten" -> `fragen--antworten`). `seen` as in slug."""
+    `-` collapsed: "Fragen & Antworten" -> `fragen--antworten`), as gitlab.com does (checked
+    2026-11); an older self-hosted GitLab may join runs of `-` into one, so a contents-line link
+    to a heading with `&` or " - " may then jump nowhere. `seen` as in slug."""
     return _numbered(re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-"), seen)
 
 

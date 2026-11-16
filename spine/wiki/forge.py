@@ -454,9 +454,11 @@ class GitLabForge(_RestForge):
         return empty, bool(self._token) and self._member_can_push()
 
     def find_pull(self, head: str, base: str) -> str | None:
-        """The open merge requests from `head` into `base`, filtered by the forge; only one from
-        the project itself (source_project_id == target_project_id): a fork's branch of the same
-        name is not spine's. Reads one page of 100."""
+        """The open merge requests from `head` into `base`, filtered by the forge and checked
+        again here (source_branch, target_branch), so that a forge that ignores the filter cannot
+        make another merge request count; only one from the project itself (source_project_id ==
+        target_project_id): a fork's branch of the same name is not spine's. Reads one page of
+        100."""
         query = urllib.parse.urlencode({"state": "opened", "source_branch": head,
                                         "target_branch": base, "per_page": 100})
         url = f"{self._api}/merge_requests?{query}"
@@ -466,12 +468,16 @@ class GitLabForge(_RestForge):
             raise ForgeError(
                 f"{self._where('GET', url)}: the answer is not a list of merge requests")
         for pull in data:
-            source = pull.get("source_project_id") if isinstance(pull, dict) else None
-            if source is not None and source == pull.get("target_project_id"):
+            if not isinstance(pull, dict):
+                continue
+            source = pull.get("source_project_id")
+            if (pull.get("source_branch") == head and pull.get("target_branch") == base
+                    and source is not None and source == pull.get("target_project_id")):
                 return self._link("GET", url, pull, "web_url")
         return None
 
     def open_pull(self, head: str, base: str, title: str, body: str) -> str:
+        """`body` goes into the merge request's `description`; the answer's `web_url` returned."""
         url = f"{self._api}/merge_requests"
         status, data = self._transport(
             "POST", url,

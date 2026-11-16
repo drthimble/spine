@@ -212,12 +212,13 @@ def test_gitlab_branch_rights():
 def test_gitlab_find_pull_encodes_branches():
     url = (API + "/merge_requests?state=opened&source_branch=spine%2Fw&target_branch=main"
            "&per_page=100")
-    fork = {"source_project_id": 99, "target_project_id": 42,
+    branches = {"source_branch": "spine/w", "target_branch": "main"}
+    fork = {"source_project_id": 99, "target_project_id": 42, **branches,
             "web_url": WEB + "/-/merge_requests/1"}
-    own = {"source_project_id": 42, "target_project_id": 42,
+    own = {"source_project_id": 42, "target_project_id": 42, **branches,
            "web_url": WEB + "/-/merge_requests/2"}
     forge, transport = _forge((200, [fork, own]), (200, [fork]), (200, []),
-                              (200, [{"target_project_id": 42, "web_url": "x"}]))
+                              (200, [{"target_project_id": 42, **branches, "web_url": "x"}]))
     assert forge.find_pull("spine/w", "main") == WEB + "/-/merge_requests/2"
     assert forge.find_pull("spine/w", "main") is None
     assert forge.find_pull("spine/w", "main") is None
@@ -229,6 +230,19 @@ def test_gitlab_find_pull_encodes_branches():
     forge, _ = _forge((200, [{**own, "web_url": None}]))
     with pytest.raises(ForgeError, match="web_url"):
         forge.find_pull("spine/w", "main")
+
+
+def test_gitlab_find_pull_checks_the_branches():
+    # A server that ignores the filter cannot make a merge request of other branches count.
+    other = {"source_project_id": 42, "target_project_id": 42, "source_branch": "feature",
+             "target_branch": "main", "web_url": WEB + "/-/merge_requests/1"}
+    own = {"source_project_id": 42, "target_project_id": 42, "source_branch": "spine/w",
+           "target_branch": "main", "web_url": WEB + "/-/merge_requests/2"}
+    other_base = {**own, "target_branch": "dev", "web_url": WEB + "/-/merge_requests/3"}
+    forge, _ = _forge((200, [other, own]), (200, [other]), (200, [other_base]))
+    assert forge.find_pull("spine/w", "main") == WEB + "/-/merge_requests/2"
+    assert forge.find_pull("spine/w", "main") is None
+    assert forge.find_pull("spine/w", "main") is None
 
 
 def test_gitlab_open_pull():

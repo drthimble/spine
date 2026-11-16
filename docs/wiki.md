@@ -17,7 +17,10 @@ wikis, a wiki you share with colleagues say; they copy their chat files from the
 git init ~/wiki                 # the wiki repo; its git user.name and user.email author the commits
 ```
 
-(For a wiki on a forge, clone the forge's repo instead; see [A forge](#a-forge-forgejo-gitlab).)
+(For a wiki on a forge, clone the forge's repo instead; see [A forge](#a-forge-forgejo-gitlab).
+On GitLab clone from the `.git` address, as GitLab's Clone button gives it, or use
+`spine wiki init`: a clone from the bare address leaves an origin that spine's fetch and push
+cannot use, because GitLab redirects it and spine follows no redirect.)
 
 ```toml
 [[sink]]
@@ -583,6 +586,10 @@ On GitLab a pull request is a **merge request**; this page says pull request for
      first run, or let a Maintainer push the wiki repo's first commit with their own credentials
      (`git -C ~/wiki push origin main`) after a run committed it; after that a Developer token is
      enough. `spine check` cannot see this protection: it says "can push" beforehand.
+     The check of the right to push reads the token user's membership (`members/all`): an
+     instance admin who is not a member of the project is reported as unable to push by
+     `spine check` (the run itself is not affected: it pushes and only asks after a refused
+     push).
 2. Give the wiki `[[sink]]` the forge (below).
 3. Let spine clone the repo into the wiki's `repo` (see [`spine wiki init`](#spine-wiki-init)):
 
@@ -591,7 +598,10 @@ On GitLab a pull request is a **merge request**; this page says pull request for
    ```
 
    Or clone it yourself, with your own git credentials, by the forge's own clone URL
-   (`git clone https://git.example/you/wiki.git ~/wiki`); the clone is the wiki's `repo`.
+   (`git clone https://git.example/you/wiki.git ~/wiki`); the clone is the wiki's `repo`. On
+   GitLab clone from the `.git` address, as GitLab's Clone button gives it: a clone from the
+   bare address leaves an origin that spine's fetch and push cannot use, because GitLab
+   redirects it and spine follows no redirect.
 
 The forge in the wiki's `[[sink]]`:
 
@@ -619,7 +629,9 @@ token_file = ".forgejo-token"                  # or token_env = "SPINE_WIKI_TOKE
   `[[sink]] 'wiki': web_url must be the project's address http(s)://host/group[/subgroup…]/project (no credentials, no '.git', no '/' at the end)`.
 - The links of a page's contents line go to its headings' anchors, which spine builds by the
   wiki's forge (`spine/wiki/anchors.py`): GitLab keeps every `-` ("Fragen & Antworten" →
-  `#fragen--antworten`), Forgejo, and a wiki without a forge, join the words by one
+  `#fragen--antworten`), as gitlab.com does (checked 2026-11); an older self-hosted GitLab may
+  join runs of `-` into one, so a contents-line link to a heading with `&` or " - " may then
+  jump nowhere. Forgejo, and a wiki without a forge, join the words by one
   (`#fragen-antworten`).
 - `token_env` names an environment variable, `token_file` a file (relative to the config file's
   directory), that holds the token; one of them, not both. Without either, git uses its own
