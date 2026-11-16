@@ -92,6 +92,25 @@ def german_date(day: date) -> str:
     return f"{_WEEKDAYS[day.weekday()]}, {day.day}. {_MONTHS[day.month - 1]}"
 
 
+# A forge's name on the pages, by its key in spine.wiki.forge.FORGES.
+FORGE_NAMES = {"forgejo": "Forgejo", "gitlab": "GitLab"}
+# The forge of a NEW wiki: its form starts on it, and a new wiki sent without the field gets
+# it. An existing wiki keeps its own forge (also when sent without the field).
+NEW_FORGE = "forgejo"
+
+
+def forge_name(forge: str) -> str:
+    """The name of the forge `forge` (its key in [[sink]] forge); a key without a name in
+    FORGE_NAMES shows as it is."""
+    return FORGE_NAMES.get(forge, forge)
+
+
+def pr_term(forge: str | None) -> str:
+    """What the forge `forge` calls a pull request: "Merge-Request" on GitLab, else
+    "Pull-Request"."""
+    return "Merge-Request" if forge == "gitlab" else "Pull-Request"
+
+
 def german_time(timestamp: str) -> str:
     """An ISO timestamp of the core (UTC) in local time, "14. November 2026, 09:41"; a value
     that is no ISO timestamp as it is."""
@@ -194,6 +213,8 @@ def blueprint(instance: Instance, *, secret: str, token: str, cookie: str,
     routes = flask.Blueprint("routes", __name__)
     routes.add_app_template_filter(german_date)
     routes.add_app_template_filter(german_time)
+    routes.add_app_template_filter(forge_name)
+    routes.add_app_template_filter(pr_term)
 
     @routes.get("/start")
     def start():

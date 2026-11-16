@@ -717,7 +717,7 @@ class _ForgeWiki:
         from spine import wiring
         from spine.sink.base import FakeSink
         from spine.wiki.forge import FORGES
-        from tests.wiki_helpers import FakeForge, git, init_repo
+        from tests.wiki_helpers import FakeForge, forgejo_stand_in, git, init_repo
         self.db, self.doc = _wiki_ssot(tmp_path)
         self.repo = init_repo(tmp_path / "wiki")
         self.origin = tmp_path / "o" / "wiki.git"      # the repository of web_url
@@ -731,7 +731,7 @@ class _ForgeWiki:
             self.built.append((web_url, token))
             return self.forge
 
-        monkeypatch.setitem(FORGES, "forgejo", build)
+        monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(build))
         monkeypatch.setenv("SPINE_TEST_TOKEN", _TOKEN)
         self.other = FakeSink()
         real_build = wiring.build_sink
@@ -1127,14 +1127,15 @@ def test_a_forge_wiki_without_its_repo_names_wiki_init(tmp_path, monkeypatch, ca
 
 # --- spine wiki init: clone a forge wiki's repository ------------------------------------------
 
-def _init_setup(tmp_path, monkeypatch, wiki_keys: str = _FORGE_KEYS, *sinks: str):
+def _init_setup(tmp_path, monkeypatch, wiki_keys: str = _FORGE_KEYS, *sinks: str,
+                project: str = "o/wiki"):
     """A spine.toml without [enrich] with the wiki [[sink]] (repo `wiki`, not yet there) plus
-    `wiki_keys`, then `sinks`; the token in SPINE_TEST_TOKEN; the forge's repository o/wiki an
-    empty bare repo, which clone_url gives. Returns (db, cfg, the bare repo)."""
+    `wiki_keys`, then `sinks`; the token in SPINE_TEST_TOKEN; the forge's repository `project`
+    an empty bare repo, which clone_url gives. Returns (db, cfg, the bare repo)."""
     from spine.wiki import init
     from tests.wiki_helpers import git
     db = tmp_path / "w.db"
-    bare = tmp_path / "o" / "wiki.git"
+    bare = tmp_path / f"{project}.git"
     git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(bare))
     monkeypatch.setattr(init, "clone_url", lambda web_url: str(bare))
     monkeypatch.setenv("SPINE_TEST_TOKEN", _TOKEN)
@@ -1160,6 +1161,28 @@ def test_wiki_init_cli_clones_the_home_wiki(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out.splitlines() == [f"wiki init: {repo} is already set up"]
     assert runs(db)[0].details == {"wiki": {"action": "init", "sink": "wiki",
                                             "result": "present"}}
+
+
+@needs_git
+def test_wiki_init_cli_clones_a_gitlab_wiki_in_a_subgroup(tmp_path, monkeypatch, capsys):
+    """A GitLab wiki whose project lies in a subgroup (g/s/p): the second call finds the clone
+    set up, as origin's whole path g/s/p is compared; a clone of g2/s/p, alike in its last two
+    parts, is no clone of it."""
+    from tests.wiki_helpers import git
+    web_url = "https://gitlab.example/g/s/p"
+    keys = f'forge = "gitlab"\nweb_url = "{web_url}"\ntoken_env = "SPINE_TEST_TOKEN"\n'
+    db, cfg, _ = _init_setup(tmp_path, monkeypatch, keys, project="g/s/p")
+    repo = tmp_path / "wiki"
+    capsys.readouterr()
+    assert main(["wiki", "init", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"wiki init: cloned {web_url} into {repo}"]
+    assert main(["wiki", "init", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"wiki init: {repo} is already set up"]
+    git(repo, "remote", "set-url", "origin", "https://gitlab.example/g2/s/p.git")
+    error = f"sink 'wiki': wiki repo {repo} exists but is not a clone of g/s/p"
+    assert main(["wiki", "init", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [error]
+    assert runs(db)[0].details == {"error": error}
 
 
 @needs_git
@@ -1311,6 +1334,25 @@ def test_prepare_wiki_without_maintain_pages_takes_no_language(tmp_path, monkeyp
     prepared, error = _prepared_wiki(tmp_path, monkeypatch, close_after, "German",
                                      language="English", maintain_pages=False)
     assert error is None and "language" not in prepared and "client" not in prepared
+
+
+@needs_git
+def test_prepare_wiki_checks_the_page_template_by_the_forges_anchor_rule(tmp_path, monkeypatch,
+                                                                       close_after):
+    """A template linking its punctuated heading by GitLab's anchor passes for a GitLab wiki and
+    is refused for a wiki without a forge (Forgejo's rule)."""
+    from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE
+    template = tmp_path / "page.md"
+    template.write_text(DEFAULT_PAGE_TEMPLATE.read_text(encoding="utf-8")
+                        + "\n## FAQ & Hinweise\n\n[faq](#faq--hinweise)\n", encoding="utf-8")
+    prepared, error = _prepared_wiki(tmp_path / "gitlab", monkeypatch, close_after, "German",
+                                     page_template=str(template), forge="gitlab",
+                                     web_url="https://gitlab.example/g/p")
+    assert error is None and prepared["forge"].full_name == "g/p"
+    _, error = _prepared_wiki(tmp_path / "local", monkeypatch, close_after, "German",
+                              page_template=str(template))
+    assert error == (f"sink 'wiki': the page template is invalid: {template}: "
+                     "anchor #faq--hinweise not found")
 
 
 @needs_git

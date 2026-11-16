@@ -338,6 +338,25 @@ def _wiki_run(tmp_path: Path, finish) -> SinkRunInfo:
     return run
 
 
+def test_sinks_and_runs_know_their_forge(tmp_path):
+    # The forge's key as written (its name and its "Merge-Request" are the page's), None for a
+    # wiki without one and any other sink; a run's sink has the forge of the sink of that name.
+    cfg = _last_run_with(tmp_path, {"sinks": {
+        name: asdict(SyncSummary(n_conversations=1)) for name in ("wiki", "team", "gone")}})
+    cfg.write_text('db = "spine.db"\n'
+                   '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\nhome = true\n'
+                   'forge = "gitlab"\nweb_url = "https://gitlab.com/g/s/p"\n'
+                   '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "team"\n'
+                   'forge = "forgejo"\nweb_url = "https://forgejo.example/team/wiki"\n'
+                   '[[sink]]\nname = "local"\nprovider = "wiki"\nrepo = "local"\n'
+                   '[[sink]]\nname = "own"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+                   'bank = "own"\n', encoding="utf-8")
+    overview = read_overview(cfg, today=TODAY)
+    assert [sink.forge for sink in overview.sinks] == ["gitlab", "forgejo", None, None]
+    assert {run.name: run.forge for run in overview.last_run.sinks} == {
+        "wiki": "gitlab", "team": "forgejo", "gone": None}
+
+
 def test_a_wiki_run_says_where_it_published(tmp_path):
     run = _wiki_run(tmp_path, {"chats_new": 1, "pushed": "main", "committed": True,
                                "page_failures": []})

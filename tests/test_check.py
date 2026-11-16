@@ -24,6 +24,7 @@ from spine.probe import Notice, ProbeError
 from spine.wiki.forge import FORGES, ForgeError, ForgejoForge
 from tests.cli_helpers import BASE, FIX, LORA, enrich_block, fake_bank, toml
 from tests.helpers import FakeResponse, needs_git
+from tests.wiki_helpers import forgejo_stand_in
 
 SECRET = "s3cret-K3y-value"
 TOKEN = "s3cret-T0ken"
@@ -483,7 +484,7 @@ class _ForgeWiki:
             self.built.append((web_url, token))
             return self.forge
 
-        monkeypatch.setitem(FORGES, "forgejo", build)
+        monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(build))
         monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
         token_key = 'token_env = "SPINE_TEST_TOKEN"\n' if token else ""
         self.text = (f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{self.repo}"\n'
@@ -599,8 +600,8 @@ def test_a_forge_wiki_whose_repository_the_token_cannot_see_fails(tmp_path, monk
     missing branch the token could push to."""
     wiki = _ForgeWiki(tmp_path, monkeypatch)
     calls = []
-    monkeypatch.setitem(FORGES, "forgejo", lambda web_url, token: ForgejoForge(
-        web_url, token, transport=_not_found(calls)))
+    monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(lambda web_url, token: ForgejoForge(
+        web_url, token, transport=_not_found(calls))))
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
         "fail", "sink 'wiki'", "the forge shows no repository o/wiki to this token (HTTP 404: it "
                                "does not exist, or the token has no access) (check the token in "
@@ -626,8 +627,8 @@ def test_a_forge_wiki_whose_branch_is_not_there_yet_asks_the_push_right(tmp_path
         calls.append(url)
         return answers[url]
 
-    monkeypatch.setitem(FORGES, "forgejo",
-                        lambda web_url, token: ForgejoForge(web_url, token, transport=transport))
+    monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(
+        lambda web_url, token: ForgejoForge(web_url, token, transport=transport)))
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == expected
     assert calls == [f"{API}/branches/main", API]
 
@@ -639,8 +640,8 @@ def test_a_forge_wiki_without_a_token_whose_repository_the_forge_does_not_show_i
     the API does not show to an anonymous user is no failure."""
     wiki = _ForgeWiki(tmp_path, monkeypatch, token=False)
     calls = []
-    monkeypatch.setitem(FORGES, "forgejo", lambda web_url, token: ForgejoForge(
-        web_url, token, transport=_not_found(calls)))
+    monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(lambda web_url, token: ForgejoForge(
+        web_url, token, transport=_not_found(calls))))
     assert _one(_sinks(tmp_path, wiki.text, "wiki")) == CheckResult(
         "ok", "sink 'wiki'", "no token: pushes go with your own git credentials (not checked)")
     assert calls == [f"{API}/branches/main"]
@@ -664,7 +665,7 @@ class _ForgeAhead:
                 return ForgejoForge(web_url, token, transport=transport)
             return self.forge
 
-        monkeypatch.setitem(FORGES, "forgejo", build)
+        monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(build))
         monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
         token_key = 'token_env = "SPINE_TEST_TOKEN"\n' if token else ""
         self.text = (f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{self.repo}"\n'
@@ -827,7 +828,7 @@ def test_a_forge_wiki_without_repo_whose_token_cannot_be_read_fails(tmp_path, mo
 def test_a_forge_wiki_whose_repo_is_a_dangling_link_does_not_say_run_wiki_init(tmp_path,
                                                                                monkeypatch):
     # spine wiki init refuses a dangling link ("exists but is not a clone"): no loop between them.
-    monkeypatch.setitem(FORGES, "forgejo", lambda web_url, token: None)
+    monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(lambda web_url, token: None))
     monkeypatch.setenv("SPINE_TEST_TOKEN", TOKEN)
     repo = tmp_path / "wiki"
     repo.symlink_to(tmp_path / "gone")
@@ -940,8 +941,8 @@ def test_check_messages_hold_no_secret(tmp_path, monkeypatch):
     def transport(method, url, body):
         return 401, {"message": "token is required"}
 
-    monkeypatch.setitem(FORGES, "forgejo",
-                        lambda web_url, token: ForgejoForge(web_url, token, transport=transport))
+    monkeypatch.setitem(FORGES, "forgejo", forgejo_stand_in(
+        lambda web_url, token: ForgejoForge(web_url, token, transport=transport)))
     from tests.wiki_helpers import git, init_repo
     repo = init_repo(tmp_path / "wiki")
     git(tmp_path, "init", "-q", "--bare", str(tmp_path / "o" / "wiki.git"))

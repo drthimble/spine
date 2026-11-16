@@ -8,10 +8,11 @@ import os
 import re
 import secrets
 import shutil
+import urllib.parse
 from pathlib import Path
 
-from spine.wiki.remote import (_local, _message, _repository_of, auth_env, auth_refused,
-                               check_origin, token_hint)
+from spine.wiki.remote import (_local, _message, auth_env, auth_refused, check_origin,
+                               token_hint)
 from spine.wiki.repo import WikiRepoError, _run, check_repo
 
 # How many of the repository's branches missing_branch_message names before "…".
@@ -22,17 +23,20 @@ _NOT_FOUND = re.compile(r"repository '.*' not found|Repository not found")
 
 
 def clone_url(web_url: str) -> str:
-    """The URL git clones the repository of `web_url` from: web_url itself (a forge serves git
-    at the repository's address). The tests put a local bare repo in its place."""
-    return web_url
+    """The URL git clones the repository of `web_url` from: `<web_url>.git`. GitLab answers git
+    at the bare address with a redirect to it, which spine never follows (remote.auth_env);
+    Forgejo serves git there as well. check_origin drops the ".git", so a clone from either
+    form passes. The tests put a local bare repo in its place."""
+    return web_url + ".git"
 
 
 def init_wiki(repo: Path, web_url: str, branch: str, token: str | None, *,
               token_source: str = "") -> str:
-    """Clone the repository `web_url` names (owner/repo) into `repo` and put it on `branch`:
-    "cloned". `repo` already there (a folder, a file, a link) is "present" when it is the top of
-    a git work tree whose origin check_origin takes for owner/repo, and nothing changes; else a
-    WikiRepoError `wiki repo <repo> exists but is not a clone of <owner/repo>`.
+    """Clone the repository `web_url` names (<full_name>, its whole path: owner/repo, or
+    group/subgroup/project on GitLab) into `repo` and put it on `branch`: "cloned". `repo`
+    already there (a folder, a file, a link) is "present" when it is the top of a git work tree
+    whose origin check_origin takes for <full_name>, and nothing changes; else a WikiRepoError
+    `wiki repo <repo> exists but is not a clone of <full_name>`.
     The clone goes into a temp folder `.<name>.init-<random>` beside `repo` (missing parent
     folders are made), with core.autocrlf false from the start (no checkout rewrites line
     endings), and git's authentication from auth_env(`token`). A clone the forge refuses is a
@@ -48,7 +52,8 @@ def init_wiki(repo: Path, web_url: str, branch: str, token: str | None, *,
     # Absolute: git clones from inside the parent folder, where a relative temp path would land
     # one level too deep (and be left behind).
     repo = Path(repo).absolute()
-    full_name = _repository_of(web_url)
+    # config checked web_url for its forge: its path is the repository's whole path.
+    full_name = urllib.parse.urlsplit(web_url).path.strip("/")
     if os.path.lexists(repo):
         try:
             check_repo(repo)
@@ -105,10 +110,10 @@ def missing_branch_message(branch: str, branches: list[str]) -> str:
 
 def _clone_failure(message: str, full_name: str, token_source: str) -> str:
     """The WikiRepoError's message for a clone that failed with git's `message`. The forge
-    refusing the token (remote.auth_refused) is `the forge refused access to <owner/repo>: the
+    refusing the token (remote.auth_refused) is `the forge refused access to <full_name>: the
     token is invalid or lacks read and write access to this repository`, without a token (no
-    `token_source`) `the forge refused anonymous access to <owner/repo>`; the forge showing none
-    (_NOT_FOUND) `the forge shows no repository <owner/repo>: it does not exist, or the token
+    `token_source`) `the forge refused anonymous access to <full_name>`; the forge showing none
+    (_NOT_FOUND) `the forge shows no repository <full_name>: it does not exist, or the token
     cannot see it`; each with a hint at the token as Publisher gives it (`(check the token in
     <token_source>)`, without one `(no token configured: set token_env or token_file)`) and
     git's last line behind (`; git: <line>`). Any other failure is `git clone failed:

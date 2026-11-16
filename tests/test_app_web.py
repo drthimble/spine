@@ -435,6 +435,43 @@ def test_the_last_run_says_where_a_wiki_published(client, inst, secret):
     assert f'<div class="s">wiki: 1 übertragen · {link} (Zweig geschützt)</div>' in page
 
 
+def test_merge_request_wording_on_gitlab(client, inst, secret):
+    # GitLab says merge request: in the targets, the settings' rows and form, and the run line.
+    inst.config_path.write_text(
+        CONFIGURED +
+        '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\nhome = true\n'
+        'forge = "gitlab"\nweb_url = "https://gitlab.com/g/s/p"\nmode = "pr_only"\n'
+        'token_env = "WIKI_TOKEN"\n'
+        '[[sink]]\nname = "team-wiki"\nprovider = "wiki"\nrepo = "team"\nforge = "forgejo"\n'
+        'web_url = "https://forgejo.example/team/wiki"\nmode = "pr_only"\n'
+        'token_env = "TEAM_TOKEN"\n', encoding="utf-8")
+    mr = "https://gitlab.com/g/s/p/-/merge_requests/7"
+    pr = "https://forgejo.example/team/wiki/pulls/7"
+    _finished_run(inst, {"sinks": {"wiki": {"n_conversations": 1, "finish": {"pull_request": mr}},
+                                   "team-wiki": {"n_conversations": 1,
+                                                 "finish": {"pull_request": pr}}}})
+    chip = '<span class="chip">{}</span>'.format
+    page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert chip("Merge-Request") in _target(page, "wiki")
+    assert "Pull-Request" not in _target(page, "wiki")
+    assert chip("Pull-Request") in _target(page, "team-wiki")
+    link = '<a href="{}" target="_blank" rel="noreferrer">{}</a>'.format
+    assert f'<div class="s">wiki: 1 übertragen · {link(mr, "Merge-Request")}</div>' in page
+    assert f'<div class="s">team-wiki: 1 übertragen · {link(pr, "Pull-Request")}</div>' in page
+    settings = client.get(f"{BASE}/settings").get_data(as_text=True)
+    start = settings.index('<section class="card" id="wiki">')
+    card = settings[start:settings.index("</section>", start)]
+    rows, add = card.split("Wiki hinzufügen")[:2]
+    wiki, team = rows.split('<div class="row sink">')[1:]
+    assert chip("Merge-Request") in wiki and "Pull-Request" not in wiki
+    assert '<option value="pr_only" selected>als Merge-Request</option>' in wiki
+    assert chip("Pull-Request") in team and "Merge-Request" not in team
+    assert '<option value="pr_only" selected>als Pull-Request</option>' in team
+    assert '<option value="pr_only">als Pull-Request</option>' in add          # new: Forgejo
+    # The card's state line names the home wiki's way.
+    assert "wiki (ohne Arbeitskopie) · Merge-Request" in card
+
+
 @pytest.mark.parametrize("url", ["javascript:alert(1)", "https://[x", "http://[abc]/pulls/7"])
 def test_a_pull_request_with_an_odd_address_is_named_without_a_link(client, inst, secret, url):
     # Also one urlsplit refuses: the page still loads.

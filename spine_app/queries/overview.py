@@ -41,6 +41,7 @@ class SinkInfo:
     # Both None for any other sink: a wiki without a forge publishes nowhere.
     mode: str | None = None
     publish_branch: str | None = None
+    forge: str | None = None         # a wiki's forge (its key in FORGES), else None
     tags: tuple[str, ...] = ()       # the areas it takes; () takes every chat
     include_untagged: bool = False   # with tags: also the chats without an area
     with_author: bool = False        # its chats name the top-level author
@@ -65,6 +66,9 @@ class SinkRunInfo:
     publish_error: str | None = None  # why publishing failed (the next run tries again)
     pages_failed: int = 0             # the pages that failed, each once
     page_failures: tuple[str, ...] = ()   # every failure, "<topic>: <reason>"
+    # The forge of the sink of this name in spine.toml now (what it calls its pull request);
+    # None without one, also for a sink no longer there.
+    forge: str | None = None
 
     @property
     def pull_request_link(self) -> str | None:
@@ -171,7 +175,7 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
         return Overview(db_missing=True, **common)
     try:
         chats = _chats(db_path)
-        last_run = _last_run(db_path)
+        last_run = _last_run(db_path, {name: sink.forge for name, sink in cfg.sinks.items()})
     except sqlite3.Error as exc:
         return Overview(db_error=str(exc), **common)
     except ValueError as exc:               # a stored JSON value (meta, details) that is broken
@@ -201,7 +205,7 @@ def _sink_info(sink: SinkConfig) -> SinkInfo:
         mode, branch = sink.mode or "direct_write", sink.branch or DEFAULT_BRANCH
     return SinkInfo(name=sink.name, provider=sink.provider, target=target,
                     approval=sink.approval, content=sink.content, mode=mode,
-                    publish_branch=branch, tags=sink.tags,
+                    publish_branch=branch, forge=sink.forge, tags=sink.tags,
                     include_untagged=sink.include_untagged, with_author=sink.with_author)
 
 
@@ -229,10 +233,10 @@ def _chats(db_path: Path) -> list:
         raise
 
 
-def _last_run(db_path: Path) -> RunInfo | None:
-    """The last run in the run log of `db_path`, opened read-only; None when there is none, also
-    in a database from before the run log, whose runs table a read-only RunLog cannot create.
-    Any other sqlite3.Error goes on."""
+def _last_run(db_path: Path, forges: dict[str, str | None]) -> RunInfo | None:
+    """The last run in the run log of `db_path`, opened read-only, its sinks with their forge in
+    `forges` (by name); None when there is none, also in a database from before the run log,
+    whose runs table a read-only RunLog cannot create. Any other sqlite3.Error goes on."""
     try:
         with closing(RunLog(db_path, readonly=True)) as runs:
             last = runs.last(1)
@@ -240,10 +244,10 @@ def _last_run(db_path: Path) -> RunInfo | None:
         if str(exc).startswith("no such table: runs"):
             return None
         raise
-    return _run_info(last[0]) if last else None
+    return _run_info(last[0], forges) if last else None
 
 
-def _run_info(run: RunRecord) -> RunInfo:
+def _run_info(run: RunRecord, forges: dict[str, str | None]) -> RunInfo:
     """The run as the overview shows it. The details are what the run recorded: an older run
     lacks keys, and a value of an unexpected type (a hand-edited row) counts as absent."""
     details = run.details if isinstance(run.details, dict) else {}
@@ -257,8 +261,8 @@ def _run_info(run: RunRecord) -> RunInfo:
                    rc=run.rc, error=error if isinstance(error, str) else None,
                    n_warnings=len(warnings) if isinstance(warnings, list) else 0,
                    enriched=_count(enrich, "n_enriched"), left=_count(enrich, "n_left"),
-                   sinks=tuple(_sink_run_info(name, value) for name, value in sinks.items()
-                               if isinstance(value, dict)))
+                   sinks=tuple(_sink_run_info(name, value, forges.get(name))
+                               for name, value in sinks.items() if isinstance(value, dict)))
 
 
 def _count(values: dict, key: str) -> int | None:
@@ -266,7 +270,7 @@ def _count(values: dict, key: str) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-def _sink_run_info(name: str, values: dict) -> SinkRunInfo:
+def _sink_run_info(name: str, values: dict, forge: str | None) -> SinkRunInfo:
     """One entry of details["sinks"]: a SyncSummary as a dict, or {"error": ...} for a sink
     the run could not set up. Of its "finish" (a wiki's, spine.sink.wiki) the values of
     publishing and the failed pages; a finish that is no dict, as of an older run, has none."""
@@ -291,7 +295,7 @@ def _sink_run_info(name: str, values: dict) -> SinkRunInfo:
                        fallback=finish.get("fallback") is True,
                        publish_error=_text(finish.get("publish_error")),
                        pages_failed=len(failures) if pages_failed is None else pages_failed,
-                       page_failures=failures)
+                       page_failures=failures, forge=forge)
 
 
 def _text(value: object) -> str | None:

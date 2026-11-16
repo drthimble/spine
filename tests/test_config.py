@@ -803,16 +803,49 @@ def test_wiki_forge_keys_parse(tmp_path):
         assert load_config(_write(tmp_path, _wiki(_FORGE, name))).sinks[name].forge == "forgejo"
 
 
+def test_config_web_url_without_forge(tmp_path):
+    """Without a forge no forge class checks web_url: even one no forge would take (a sub-path)
+    is the missing forge's error."""
+    assert _config_error(tmp_path, _wiki('web_url = "https://g.example/g/s/p"\n')) == (
+        "[[sink]] 'wiki': forge and web_url go together")
+
+
+def test_config_gitlab_web_url(tmp_path):
+    """forge = "gitlab" takes a project in subgroups; each forge's web_url error names its own
+    address form and never repeats the URL (it might hold credentials)."""
+    sink = load_config(_write(tmp_path, _wiki(
+        'forge = "gitlab"\nweb_url = "https://gitlab.com/g/s/p"\n'))).sinks["wiki"]
+    assert (sink.forge, sink.web_url) == ("gitlab", "https://gitlab.com/g/s/p")
+    gitlab = ("[[sink]] 'wiki': web_url must be the project's address "
+              "http(s)://host/group[/subgroup…]/project "
+              "(no credentials, no '.git', no '/' at the end)")
+    forgejo = ("[[sink]] 'wiki': web_url must be the repository's address "
+               "http(s)://host/owner/repo (no credentials, no '.git', no '/' at the end)")
+    for keys, message in (
+            ('forge = "gitlab"\nweb_url = "https://gitlab.com/p"\n', gitlab),
+            ('forge = "gitlab"\nweb_url = "https://u:pw@gitlab.com/g/p"\n', gitlab),
+            ('forge = "gitlab"\nweb_url = "https://gitlab.com/g/-/p"\n', gitlab),
+            ('forge = "gitlab"\nweb_url = 3\n', gitlab),
+            ('forge = "forgejo"\nweb_url = "https://h/g/s/p"\n', forgejo),
+            ('forge = "github"\nweb_url = "https://h/g/p"\n',
+             "[[sink]] 'wiki': unknown forge 'github'; valid: forgejo, gitlab")):
+        error = _config_error(tmp_path, _wiki(keys))
+        assert error == message, keys
+        assert "gitlab.com" not in error and "/g/" not in error and "pw" not in error, keys
+
+
 def test_wiki_forge_key_errors(tmp_path):
     def error(keys: str, name: str = "wiki") -> str:
         return _config_error(tmp_path, _wiki(keys, name))
 
-    web = "web_url must be the repository's address http(s)://host/owner/repo"
+    web = ("web_url must be the repository's address http(s)://host/owner/repo "
+           "(no credentials, no '.git', no '/' at the end)")
     pr_only = 'mode = "pr_only" needs forge, web_url and a token (token_env or token_file)'
     for keys, message in [
-            ('forge = "gitlab"\nweb_url = "https://g.example/o/r"\n',
-             "unknown forge 'gitlab'; valid: forgejo"),
-            ('forge = 3\nweb_url = "https://g.example/o/r"\n', "unknown forge 3; valid: forgejo"),
+            ('forge = "github"\nweb_url = "https://g.example/o/r"\n',
+             "unknown forge 'github'; valid: forgejo, gitlab"),
+            ('forge = 3\nweb_url = "https://g.example/o/r"\n',
+             "unknown forge 3; valid: forgejo, gitlab"),
             ('forge = "forgejo"\n', "forge and web_url go together"),
             ('web_url = "https://g.example/o/r"\n', "forge and web_url go together"),
             ('forge = "forgejo"\nweb_url = "https://g.example/o/r/"\n', web),

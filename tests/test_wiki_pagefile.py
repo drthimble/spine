@@ -6,6 +6,7 @@ import tomllib
 import pytest
 
 from spine.template import TemplateFileError
+from spine.wiki.anchors import gitlab_slug
 from spine.wiki.chatfile import parse_front_matter
 from spine.wiki.pagefile import (
     CITE,
@@ -235,6 +236,40 @@ def test_slug_like_forgejo():
     assert slug("aktueller stand", seen) == "aktueller-stand-2"
 
 
+def test_forgejo_slug_unchanged():
+    assert slug("Fragen & Antworten", {}) == "fragen-antworten"
+    assert slug("Version 3.5", {}) == "version-3-5"
+
+
+def test_gitlab_slug():
+    assert gitlab_slug("Fragen & Antworten", {}) == "fragen--antworten"
+    assert gitlab_slug("Version 3.5", {}) == "version-35"
+    assert gitlab_slug("Ein/Aus", {}) == "einaus"
+    assert gitlab_slug("Größe und Ü", {}) == "größe-und-ü"
+    assert gitlab_slug("a - b", {}) == "a---b"
+    seen: dict[str, int] = {}
+    assert gitlab_slug("A b", seen) == "a-b"
+    assert gitlab_slug("A b", seen) == "a-b-1"
+
+
+def test_gitlab_contents_and_validation_agree():
+    content = dataclasses.replace(
+        CONTENT, sections=(Section("Fragen & Antworten", "Prosa."),
+                           Section("Version 3.5", "Prosa.")))
+    text = render_page(_data(content=content), _ctx(slug=gitlab_slug), _template())
+    assert "[Fragen & Antworten](#fragen--antworten) · [Version 3.5](#version-35)" in text
+    headings = template_headings(_template())
+
+    def anchor_findings(rule):
+        findings = validate_page(text, headings, lambda path: True, PAGE, slug=rule)
+        return [finding for finding in findings if finding.startswith("anchor ")]
+
+    assert anchor_findings(gitlab_slug) == []
+    # The cross-check: the same page under Forgejo's rule has dead anchors.
+    assert anchor_findings(slug) == ["anchor #fragen--antworten not found",
+                                     "anchor #version-35 not found"]
+
+
 def test_contents_lists_headings_with_counts_and_forgejo_anchors():
     content = dataclasses.replace(
         CONTENT, sections=(Section("Überblick", "Prosa.\n\n- keine Liste"),
@@ -304,6 +339,18 @@ def test_page_template_errors(tmp_path):
         load_page_template(path)
     path.write_text("${overview} $state $sections $sources $$5 {x}\n", encoding="utf-8")
     assert load_page_template(path) == "${overview} $state $sections $sources $$5 {x}\n"
+
+
+def test_page_template_findings_check_anchors_by_the_forges_rule():
+    """A template that links its own punctuated heading: GitLab's anchor passes under GitLab's
+    rule and is refused under Forgejo's (the default), and the other way round."""
+    shipped = _template()
+    gitlab = shipped + "\n## FAQ & Hinweise\n\n[faq](#faq--hinweise)\n"
+    forgejo = shipped + "\n## FAQ & Hinweise\n\n[faq](#faq-hinweise)\n"
+    assert page_template_findings(gitlab, slug=gitlab_slug) == []
+    assert page_template_findings(gitlab) == ["anchor #faq--hinweise not found"]
+    assert page_template_findings(forgejo) == []
+    assert page_template_findings(forgejo, slug=gitlab_slug) == ["anchor #faq-hinweise not found"]
 
 
 def test_page_template_findings_check_the_structure_of_an_empty_page():

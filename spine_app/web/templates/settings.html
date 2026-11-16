@@ -257,11 +257,14 @@ baking: bread, sourdough, cakes, recipes</pre>
 {% endcall %}
 
 {# The fields of a wiki's form: `wiki` is its WikiForm (none for a new one, named `new_name` at
-   first), `given` a refused form's inputs; `original_name` names the sink it edits. Every form's
-   name points at the one help paragraph "Name" (an id stands once, aria-describedby may name it
-   from several fields). #}
+   first), `given` a refused form's inputs; `original_name` names the sink it edits. The forge
+   is the one sent, else the wiki's, else new_forge; it names the mode's pull request. A forge
+   outside the choices (by hand, "GitLab") gets an option of its own, selected: saved unchanged
+   it is refused, never switched to the first choice. Every form's name points at the one help
+   paragraph "Name" (an id stands once, aria-describedby may name it from several fields). #}
 {% macro wiki_fields(given, wiki, names, author, new_name="wiki") -%}
 {% set mode = given.mode if given else (wiki.mode if wiki else "direct_write") %}
+{% set forge = given.forge if given and given.forge else (wiki.forge if wiki else new_forge) %}
 {% set maintain = (given.maintain_pages == "on") if given else (wiki.maintain_pages if wiki else true) %}
 {% set approval = given.approval if given else (wiki.approval if wiki else "auto") %}
 {% set with_author = (given.with_author == "on") if given else (wiki.with_author if wiki else false) %}
@@ -269,8 +272,11 @@ baking: bread, sourdough, cakes, recipes</pre>
     <label class="field">Name
       <input type="text" name="name" value="{{ given.name if given else (wiki.name if wiki else new_name) }}" placeholder="wiki" aria-describedby="wiki-name-help">
     </label>
-    <label class="field grow">Adresse in Forgejo (web_url)
-      <input type="text" name="web_url" value="{{ given.web_url if given else (wiki.web_url if wiki else '') }}" placeholder="https://forgejo.example/ich/wiki">
+    <label class="field">Forge
+      <select name="forge">{% for key, name in forges %}<option value="{{ key }}"{% if key == forge %} selected{% endif %}>{{ name }}</option>{% endfor %}{% if forge and forge not in forges|map("first") %}<option value="{{ forge }}" selected>{{ forge }} (unbekannt)</option>{% endif %}</select>
+    </label>
+    <label class="field grow">Adresse des Repositorys (web_url)
+      <input type="text" name="web_url" value="{{ given.web_url if given else (wiki.web_url if wiki else '') }}" placeholder="https://gitlab.com/gruppe/projekt">
     </label>
     <label class="field">Zweig
       <input type="text" name="branch" value="{{ given.branch if given else (wiki.branch if wiki else 'main') }}" placeholder="main">
@@ -282,7 +288,7 @@ baking: bread, sourdough, cakes, recipes</pre>
       <input type="password" name="token" autocomplete="new-password">
     </label>
     <label class="field">Veröffentlichen
-      <select name="mode"><option value="direct_write"{% if mode != "pr_only" %} selected{% endif %}>direkt in den Zweig</option><option value="pr_only"{% if mode == "pr_only" %} selected{% endif %}>als Pull-Request</option></select>
+      <select name="mode"><option value="direct_write"{% if mode != "pr_only" %} selected{% endif %}>direkt in den Zweig</option><option value="pr_only"{% if mode == "pr_only" %} selected{% endif %}>als {{ forge|pr_term }}</option></select>
     </label>
     <label class="field check"><input type="checkbox" name="maintain_pages"{% if maintain %} checked{% endif %}> Seitenpflege</label>
 {{ approval_field(approval) }}
@@ -309,7 +315,7 @@ baking: bread, sourdough, cakes, recipes</pre>
     <div class="acts">
       {% if each.forge %}<span class="chip">Token {{ secret_state(each) }}</span>{% endif %}
       {% if each.forge and not each.repo_exists %}
-      <form method="post" action="{{ url_for('settings.init_wiki', name=each.name) }}"><button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="Klont das Repository aus Forgejo in die Arbeitskopie (spine wiki init)">Arbeitskopie anlegen</button></form>
+      <form method="post" action="{{ url_for('settings.init_wiki', name=each.name) }}"><button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="Klont das Repository aus {{ each.forge|forge_name }} in die Arbeitskopie (spine wiki init)">Arbeitskopie anlegen</button></form>
       {% endif %}
       {{ check_button("sink-" ~ each.name, checks_locked) }}
       <form method="post" action="{{ url_for('settings.remove_wiki', name=each.name) }}"><fieldset{{ off }}>
@@ -342,16 +348,17 @@ baking: bread, sourdough, cakes, recipes</pre>
   </fieldset></form>
   {% endcall %}
   <div class="help">
-    <p>Eine Wiki liegt in Forgejo. Zuerst dort ein leeres Repository anlegen (ohne README), dann hier seine Adresse <code>https://host/besitzer/repo</code> eintragen (ohne <code>.git</code>, ohne Benutzer und Passwort) und speichern. „Arbeitskopie anlegen“ klont es nach <code>wikis/&lt;name&gt;</code> der Instanz (<code>spine wiki init</code>).</p>
+    <p>Eine Wiki liegt in einer Forge: Forgejo oder GitLab (gitlab.com oder selbst betrieben). Zuerst dort ein leeres Repository anlegen (bei GitLab ein Projekt), ohne README, dann hier die Forge wählen, seine Adresse eintragen (ohne <code>.git</code>, ohne Benutzer und Passwort) und speichern: bei Forgejo <code>https://host/besitzer/repo</code>, bei GitLab <code>https://host/gruppe/projekt</code>, auch mit Untergruppen (<code>https://gitlab.com/team/docs/wiki</code>). „Arbeitskopie anlegen“ klont es nach <code>wikis/&lt;name&gt;</code> der Instanz (<code>spine wiki init</code>).</p>
     <p id="wiki-name-help"><b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa wiki), nicht der Name des Repositorys.</p>
-    <p>Das Token (ein Zugriffstoken aus Forgejo mit Schreibrecht auf das Repository) landet in <code>secrets/wiki-&lt;name&gt;-token</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt ein gesetztes Token, wie es ist; wer es nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld.</p>
+    <p>Das Token ist bei Forgejo ein Zugriffstoken mit Schreibrecht auf das Repository, bei GitLab ein Projekt-Token mit der Rolle Developer oder das persönliche Token eines Nutzers, der im Projekt mindestens Developer ist, jeweils mit den Scopes <code>api</code> und <code>write_repository</code> (<code>read_api</code> reicht nicht). Es landet in <code>secrets/wiki-&lt;name&gt;-token</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt ein gesetztes Token, wie es ist; wer es nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld.</p>
+    <p><b>GitLab:</b> Der erste Push in ein leeres Projekt braucht einen Maintainer: Entweder bekommt die Wiki für den ersten Lauf ein Token mit der Rolle Maintainer, oder ein Maintainer pusht den ersten Commit der Arbeitskopie mit eigenen Zugangsdaten; danach reicht Developer. „Prüfen“ sieht das vorher nicht. gitlab.com schützt <code>main</code> gegen Developer: Änderungen kommen dann als Merge-Request.</p>
     <p>Die Sprache der Seiten leer gelassen heißt: wie beim Sprachmodell; die mitgelieferte Seitenvorlage ist für Deutsch gemacht. Weitere Schlüssel des <code>[[sink]]</code> (etwa <code>push_attempts</code> oder <code>page_template</code>) setzt man von Hand; das Formular lässt sie stehen. Ein neuer Name behält die Arbeitskopie und die Token-Datei, die schon eingetragen sind.</p>
-    <p><b>Veröffentlichen:</b> „direkt in den Zweig“ schreibt jede Änderung gleich in den Zweig (ist er geschützt, kommt sie als Pull-Request); „als Pull-Request“ schlägt jede Änderung als Pull-Request aus dem Zweig <code>spine/&lt;name&gt;</code> vor, den du oder dein Team in Forgejo mergt, und braucht das Token.</p>
+    <p><b>Veröffentlichen:</b> „direkt in den Zweig“ schreibt jede Änderung gleich in den Zweig (ist er geschützt, kommt sie als Pull-Request, bei GitLab als Merge-Request); „als Pull-Request“ (bei GitLab „als Merge-Request“) schlägt jede Änderung als Pull- bzw. Merge-Request aus dem Zweig <code>spine/&lt;name&gt;</code> vor, den du oder dein Team in der Forge mergt, und braucht das Token.</p>
     <p><b>Seitenpflege</b> (<code>maintain_pages</code>): Die Wiki schreibt aus ihren Chats Themenseiten und Übersichten, mit dem Sprachmodell. Ohne Haken schreibt und veröffentlicht sie nur die Chat-Dateien, etwa wenn eine andere Instanz die Seiten einer Team-Wiki pflegt.</p>
 {{ routing_help() }}
     <p><b>Mehrere Wikis:</b> Die erste ist die eigene Wiki; jede weitere (etwa eine Team-Wiki) kopiert ihre Chat-Dateien aus ihr. Eine weitere braucht ein eigenes Repository oder einen eigenen Zweig, und nimmt die eigene nur bestimmte Bereiche, nimmt die weitere nur Bereiche daraus. Mit der zweiten schreibt die App <code>home = true</code> an die eigene; welche Wiki die eigene ist, ändert man nur von Hand.</p>
     <p><b>Entfernen</b> nimmt den Eintrag aus der spine.toml; die Token-Datei und die Arbeitskopie bleiben liegen. Die eigene Wiki lässt sich erst entfernen, wenn keine weitere mehr da ist.</p>
-    {% if wikis|rejectattr("forge")|list %}<p>Eine Wiki ohne Forge (lokal) ist von Hand eingerichtet: Die Seite zeigt sie mit „Prüfen“ und „Entfernen“, ändern lässt sie sich nur in der spine.toml; die App richtet Wikis nur mit Forgejo ein.</p>{% endif %}
+    {% if wikis|rejectattr("forge")|list %}<p>Eine Wiki ohne Forge (lokal) ist von Hand eingerichtet: Die Seite zeigt sie mit „Prüfen“ und „Entfernen“, ändern lässt sie sich nur in der spine.toml; die App richtet Wikis nur mit einer Forge (Forgejo oder GitLab) ein.</p>{% endif %}
   </div>
 {% endcall %}
 

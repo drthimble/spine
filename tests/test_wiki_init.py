@@ -48,8 +48,20 @@ def _leftovers(repo) -> list:
     return sorted(repo.parent.glob(f".{repo.name}.init-*"))
 
 
-def test_clone_url_is_the_web_url():
-    assert init.clone_url(WEB_URL) == WEB_URL
+def test_clone_url_is_the_web_url_with_dot_git():
+    assert init.clone_url(WEB_URL) == WEB_URL + ".git"
+
+
+@pytest.mark.parametrize("web_url, full_name", [
+    ("https://forge.test/owner/wiki", "owner/wiki"),
+    ("https://gitlab.com/g/s/p", "g/s/p"),
+])
+def test_an_origin_set_to_clone_url_passes_check_origin(tmp_path, web_url, full_name):
+    """An origin set to clone_url (<web_url>.git) names the repository web_url names (nothing
+    is cloned here), on a forge's owner/repo and on a GitLab subgroup's group/subgroup/project."""
+    repo = init_repo(tmp_path / "wiki")
+    git(repo, "remote", "add", "origin", init.clone_url(web_url))
+    check_origin(repo, full_name)
 
 
 def test_init_clones_an_empty_project_onto_the_branch(tmp_path, forge):

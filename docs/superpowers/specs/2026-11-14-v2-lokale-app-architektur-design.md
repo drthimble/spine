@@ -40,7 +40,7 @@ bleibt und was billig umzubauen sein muss**, nicht den Feinschliff der Ansichten
   etwa Funktionen sperren, sobald Zeitpläne gesetzt sind (Nutzer).
 - Ein MCP-Server, ein eigenes Fenster, Autostart.
 - Der GitLab-Adapter in den Stufen A und B. Er folgt nach dem Vorführen als eigenes, kleines
-  Vorhaben, vor der Ziellinie (Nutzer, §7).
+  Vorhaben, vor der Ziellinie (Nutzer, §7). Kern umgesetzt und gegen gitlab.com geprüft am 2026-11-16 (Spec `2026-11-16-v2-gitlab-forge-design.md`); die App zieht nach (dort §7).
 - Eine rein lokale Wiki ohne Forge in der App. Ohne Forge fehlen Bearbeiten und Teilen, und lokales
   Bearbeiten nachzubauen wäre aufwendig (Nutzer). Der Kern kann sie weiter, auf der Kommandozeile.
 
@@ -270,7 +270,7 @@ Dateibaum ablesbar, und der Wächter-Test kann ganz `spine/` prüfen (Claudes Se
   Abschnitt ein Knopf „Prüfen“ (über `spine check`, §6).
 - **Wikis nur mit Forge:** In den Stufen A und B Forgejo (Adapter vorhanden); zum Zeigen reicht das
   (Nutzer). GitLab kommt nach dem Vorführen als eigenes, kleines Vorhaben (neuer
-  Forge-Adapter, Spec §6); zuerst will der Nutzer „was zum Anfassen“. Eine Wiki ist optional,
+  Forge-Adapter, Spec §6); zuerst will der Nutzer „was zum Anfassen“. Kern umgesetzt und gegen gitlab.com geprüft am 2026-11-16 (Spec `2026-11-16-v2-gitlab-forge-design.md`); die App zieht nach (dort §7). Eine Wiki ist optional,
   solange jeder Hindsight-Sink ganze Chats bekommt (`content = "chat"`); ein Sink mit
   `content = "summary"` braucht die eigene Wiki (siehe unten).
 - **Sprache:** Im Abschnitt Sprachmodell steht `[enrich] language`, die Sprache der
@@ -461,7 +461,7 @@ Klein und je für sich begründet; keine davon macht den Kern von der App abhän
 |---|---|---|
 | A: Gerüst | Kern-Änderungen 1, 2, 8; `spine_app` mit Instanz-Ordner, Launcher (Port, `app.json`, Browser, Beenden), Sicherheit (§5.11), Übersicht nur lesend mit echten Daten über `--config` | Demo auf dem Rechner des Nutzers. **Fertig am 2026-11-14** (bis 1f081d2). Gegen eine Kopie einer echten V2-Instanz geprüft: 734 Chats wie `spine docs`, 75 Themen wie `_meta/pages`, letzter Lauf richtig; Doppelstart übergibt, „Beenden“ nur mit eigenem Ursprung, kein Geheimnis im Log |
 | B: Einrichtung und Laufen | Einstellungen (Quellen mit Upload, Sprachmodell, Bereiche, eigene Wiki mit Forgejo, Hindsight), `spine check`, `spine wiki init`, `run --limit`, Speichern über tomlkit mit Prüfung durch den Kern, „Jetzt aktualisieren“ in Portionen mit Live-Ausgabe, Startlogik | Ein neuer Nutzer richtet in 15 Minuten ein; **„was zum Anfassen“** |
-| GitLab | Forge-Adapter für GitLab (eigener Plan, nach dem Vorführen; Nutzer: „sollte nicht so lange dauern“). Voraussetzung der Ziellinie: Andere erreichen das private Forgejo des Nutzers nicht | Wiki eines anderen Nutzers auf GitLab |
+| GitLab | Forge-Adapter für GitLab (eigener Plan, nach dem Vorführen; Nutzer: „sollte nicht so lange dauern“). Voraussetzung der Ziellinie: Andere erreichen das private Forgejo des Nutzers nicht | Wiki eines anderen Nutzers auf GitLab. **Kern umgesetzt und gegen gitlab.com geprüft am 2026-11-16 (Spec `2026-11-16-v2-gitlab-forge-design.md`); die App zieht nach (dort §7)** |
 | C: Installieren | Zip-Bau, `install.sh`, `install.ps1`/`install.cmd`, Verknüpfungen, Update, Deinstallieren; Windows-Test des Kerns (Änderung 7) | **Ziellinie:** Ein neuer Nutzer installiert selbst. **Auf macOS fertig am 2026-11-15** (bis db82338). Dazu gekommen: Sperre `app.lock` (zwei Doppelklicke, ein Server), `spine-app --quit` (Update und Deinstallation beenden die laufende App), uv nimmt immer ein eigenes Python (`--python '>=3.11'`, nur verwaltete; ein frischer Mac hat nur 3.9), das Bündel startet die App im Hintergrund und endet. In Wegwerf-HOMEs geprüft: Installation mit und ohne vorhandenes uv, Start über `Spine.app` per LaunchServices, Doppelstart, Update bei laufender App, Deinstallation (Instanz-Ordner bleibt). **Offen:** alles unter Windows (Kern-Testsuite, Installer nur statisch geprüft: ExecutionPolicy, SmartScreen, `core.autocrlf`, Trampolin von uv, Update bei gesperrten Dateien); auf einem frischen Mac ohne Rosetta der Doppelklick; restriktiver Proxy |
 | D: Inhalte | Themen, Chats (Bearbeiten-Link, Löschen) | |
 | E: Teilen | Freigaben, Team-Wikis | |

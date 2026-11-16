@@ -162,12 +162,12 @@ file next to the sync cursors and are **not part of `spine export`**: after a re
 A `[[sink]]` with `provider = "wiki"` writes one Markdown file per chat into a local git repo,
 maps the chats' topic labels onto topics, writes one page per topic through the `[enrich]` LLM
 (an index and a review view included), commits once per run and gives `spine enrich` its topic
-vocabulary; with a forge (Forgejo) it pulls before every run and publishes after it, pushed or
-as a pull request. It needs `[enrich]` and takes `repo` instead of `base_url` and `bank`;
-`approval = "manual"` and `with_author = true` work for it as for a Hindsight sink. There may be
-several wiki sinks: one is your own, the home wiki (`home = true`), and every other one — a
-wiki you share with colleagues, say — copies its chat files from it (see
-[Several wikis](wiki.md#several-wikis)). See [The wiki](wiki.md).
+vocabulary; with a forge (Forgejo or GitLab) it pulls before every run and publishes after it,
+pushed or as a pull request (on GitLab a merge request). It needs `[enrich]` and takes `repo`
+instead of `base_url` and `bank`; `approval = "manual"` and `with_author = true` work for it as
+for a Hindsight sink. There may be several wiki sinks: one is your own, the home wiki
+(`home = true`), and every other one — a wiki you share with colleagues, say — copies its chat
+files from it (see [Several wikis](wiki.md#several-wikis)). See [The wiki](wiki.md).
 
 ## What a Hindsight sink gets: `content`
 
@@ -288,8 +288,10 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
   the repository `web_url` names; then, by the forge's answer for the token on `branch`:
   `can push to <branch>`; `<branch> is protected: changes go as pull requests`; a token that
   may not push to a branch that is not protected fails, `the token cannot push to <branch>`.
-  Forgejo answers 404 for a branch that does not exist yet and for any branch of a repository
-  the token cannot see, so the repository is asked then: one the forge does not show fails,
+  Both forges answer 404 for a branch that does not exist yet, and for any branch of a
+  repository that does not exist or that the token cannot see (on GitLab a missing project's
+  404 is confirmed on gitlab.com, one the token cannot see answers 404 by GitLab's
+  documentation), so on both the repository is asked then: one the forge does not show fails,
   `the forge shows no repository you/wiki to this token (HTTP 404: it does not exist, or the token has no access) (check the token in token_env SPINE_WIKI_TOKEN)`.
   With `mode = "pr_only"` the branch's rights do not matter, but spine pushes its branch
   `spine/<name>` into the repository, so the token must be allowed to push there:
@@ -307,6 +309,9 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
   (`you/wiki empty` for an empty repository; in `mode = "pr_only"`
   `…, the token can push, changes go as pull requests (mode pr_only)`; without a token the
   right to push is not asked: `…, no token: pushes go with your own git credentials (not checked)`).
+  On GitLab the first push into an empty project may still be refused for a Developer
+  (gitlab.com protects the initial branch; the API does not show it), see
+  [A forge](wiki.md#a-forge-forgejo-gitlab).
   A problem that would make `spine wiki init` fail as well is the line alone, without
   `(run spine wiki init)`: the forge shows no repository to the token (as above), the token
   cannot push to it (also in `mode = "pr_only"`), the repository has commits but not `branch`
