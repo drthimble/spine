@@ -229,7 +229,10 @@ def _text(item, *, deferred: bool) -> str:
     """One item as preview gives it (`deferred`: its chat waits for a precondition)."""
     if isinstance(item, SinkDocument):
         shown = "(waiting for the enrichment)" if deferred else ", ".join(item.tags) or "(none)"
-        text = (f"=== {item.document_id} ===\ncontext: {item.context}\n"
+        # "(none)" as on the tags line: an empty context is left out of the entry
+        # (HindsightSink.upsert), so the bank gets none; never Python's "None".
+        context = item.context or "(none)"
+        text = (f"=== {item.document_id} ===\ncontext: {context}\n"
                 f"timestamp: {item.timestamp}\ntags: {shown}\n\n{item.content}")
         return text if item.content.endswith("\n") else text + "\n"
     if isinstance(item, ChatFile):

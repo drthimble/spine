@@ -120,9 +120,10 @@ python -m spine sync                                    # delivers them
   (`approved`, `rejected`). A chat a `tags` filter routes elsewhere, or one still waiting for its
   enrichment, is not listed.
 - `--show DOCUMENT_ID` prints what the sink would get, one block per branch: the document id,
-  `context` (with the author), `timestamp`, `tags` (the chat's areas; `(none)` without any,
-  `(waiting for the enrichment)` while its enrichment is not current) and the transcript. With
-  `content = "summary"` it is the one summary document (see below).
+  `context` (with the author; `(none)` when the sink gets none), `timestamp`, `tags` (the chat's
+  areas; `(none)` without any, `(waiting for the enrichment)` while its enrichment is not
+  current) and the transcript. With `content = "summary"` it is the one summary document (see
+  below).
 - `approve` approves the chat **as it is at that moment**, so `--show` right before is the check
   of what you share. It sends nothing itself: it puts the chat on the sink's retry list, and the
   next `sync` delivers it. A chat whose enrichment is not current yet gets `(waits for its

@@ -23,6 +23,7 @@ BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
 GROW = FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md"   # BASE, grown
 FORK = FIX / "Wie kann ich aus Perplexity meine Chats exportiere-3.md"   # BASE, forked
 LORA = FIX / "How Creating a LoRA for Image Generating AI Works.md"
+FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 ING = "2026-06-06T00:00:00+00:00"
 LATER = "2026-11-15T00:00:00+00:00"
 
@@ -339,3 +340,17 @@ def test_preview_gives_each_item_as_spine_approvals_show_prints_it(tmp_path):
     texts = approval_view.preview(cfg, "team", db, base)
     assert len(texts) == 2 and all(text.endswith("\n") for text in texts)
     assert [text.splitlines()[0] for text in texts][0] == f"=== {base} ==="
+
+
+def test_preview_says_none_for_a_chat_without_a_context(tmp_path):
+    """A Claude Code chat has no title, and the sink `team` no with_author: its document has no
+    context, which HindsightSink leaves out of the entry. The preview says `(none)`, never the
+    Python `None`."""
+    cfg, db, base, lora = _ssot(tmp_path)
+    log = EventLog(db)
+    ingest_path(FIX_CLAUDE_CODE / "linear.jsonl", source="claude-code", log=log, now=ING)
+    (doc,) = set(log.document_ids()) - {base, lora}
+    log.close()
+    (text,) = approval_view.preview(cfg, "team", db, doc)
+    assert "\ncontext: (none)\n" in text
+    assert "context: None" not in text

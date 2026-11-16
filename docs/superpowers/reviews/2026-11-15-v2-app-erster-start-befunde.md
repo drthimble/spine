@@ -159,9 +159,11 @@ Neue Befunde dabei:
     mit eingefügten Systemhinweisen. Nach diesem Titel kann niemand entscheiden, was er freigibt.
     **[offen]** (Kern: Titel ohne `<system-reminder>`-Blöcke bilden, oder in der Liste den Titel
     bzw. die Zusammenfassung aus der Anreicherung zeigen.)
-26. **`context: None` in der Hindsight-Vorschau.** Für einen Chat ohne Titel bekäme die Bank als
-    Kontext wörtlich „None“ (Darstellung von `None` statt eines leeren oder sinnvollen Kontexts).
-    **[offen]** (Kern, `spine/sink/render.py`.)
+26. **`context: None` in der Hindsight-Vorschau.** Für einen Chat ohne Titel zeigt die Vorschau
+    als Kontext wörtlich „None“ (Darstellung von `None` statt eines leeren oder sinnvollen
+    Kontexts). Richtigstellung: Anders als zuerst notiert bekommt die Bank in diesem Fall nicht
+    „None“, sondern keinen Kontext; `HindsightSink` lässt einen leeren Kontext aus dem Eintrag
+    weg. Nur die Vorschau zeigte „None“. **[offen]** (Kern, `spine/approval_view.py`.)
 27. Im Kopf der Chat-Seite der Freigaben überdeckt der Knopf „Freigeben“ das Merkmal „neu“
     (Layout). **[offen]**, klein.
 28. **Quellen: Das Auswahlfeld „Format“ bietet nur claude-chat an** (vom Nutzer gemeldet beim
