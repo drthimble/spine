@@ -157,15 +157,18 @@ Neue Befunde dabei:
     `<system-reminder> You are operating in a git worktree…` bzw. `<system-reminder> Linked
     sessions now…`: Der Titel kommt aus der ersten Nutzernachricht, und die beginnt bei Claude Code
     mit eingefügten Systemhinweisen. Nach diesem Titel kann niemand entscheiden, was er freigibt.
-    **[offen]** (Kern: Titel ohne `<system-reminder>`-Blöcke bilden, oder in der Liste den Titel
-    bzw. die Zusammenfassung aus der Anreicherung zeigen.)
+    **[behoben]** (Kern): Die Freigaben zeigen den Titel aus der Anreicherung, wo es eine gibt;
+    sonst lässt der Titel führende `<system-reminder>`-Blöcke aus.
 26. **`context: None` in der Hindsight-Vorschau.** Für einen Chat ohne Titel zeigt die Vorschau
     als Kontext wörtlich „None“ (Darstellung von `None` statt eines leeren oder sinnvollen
     Kontexts). Richtigstellung: Anders als zuerst notiert bekommt die Bank in diesem Fall nicht
     „None“, sondern keinen Kontext; `HindsightSink` lässt einen leeren Kontext aus dem Eintrag
-    weg. Nur die Vorschau zeigte „None“. **[offen]** (Kern, `spine/approval_view.py`.)
+    weg. Nur die Vorschau zeigt „None“. **[behoben]** (Kern, `spine/approval_view.py`): Die
+    Vorschau zeigt dann `context: (none)`, wie die Zeile `tags` ohne Bereich.
 27. Im Kopf der Chat-Seite der Freigaben überdeckt der Knopf „Freigeben“ das Merkmal „neu“
-    (Layout). **[offen]**, klein.
+    (Layout). **[behoben]**: Der Kopf bricht um wie die Zeile eines Ziels; die Knöpfe mit dem
+    Hinweis rücken als Gruppe rechtsbündig unter die Angaben zum Chat, statt diese auf null Breite
+    zu drücken.
 28. **Quellen: Das Auswahlfeld „Format“ bietet nur claude-chat an** (vom Nutzer gemeldet beim
     neuen ersten Start, 2026-11-16). Ursache, Regression aus 1586fcf (einklappbare Karten):
     `settings.html:116` setzt für die Zeile Stand der Karte die Template-Variable `formats` neu

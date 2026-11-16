@@ -96,10 +96,10 @@ code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgr
 .stack>*{min-width:0}
 .card-h form,.row form{margin:0}
 .row.top-aligned{align-items:flex-start}
-/* A wiki's or bank's row: its controls (acts) wrap below its facts, as one group, rather than
-   squeeze them. */
-.row.sink{flex-wrap:wrap}
-.row.sink .grow{flex-basis:300px}
+/* A wiki's or bank's row, and the head of a chat on the approvals: its controls (acts, the
+   decide-one form) wrap below its facts, as one group, rather than squeeze them. */
+.row.sink,.row.decide{flex-wrap:wrap}
+.row.sink .grow,.row.decide .grow{flex-basis:300px}
 .row.sink .acts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:flex-end;margin-left:auto}
 .row.form>fieldset{flex:1}
 fieldset{border:0;margin:0;padding:0;min-width:0;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
@@ -154,7 +154,7 @@ table.chats th:first-child,table.chats td:first-child{padding-left:16px;width:1%
 table.chats td.title{width:100%;overflow-wrap:anywhere}
 table.chats td:nth-child(3),table.chats td:nth-child(4),table.chats td:nth-child(5),table.chats td:nth-child(6){white-space:nowrap;color:var(--muted)}
 .decide{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 16px;border-top:1px solid var(--line2)}
-form.decide-one{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end}
+form.decide-one{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;margin-left:auto}
 .card .out.preview{display:block;max-height:none}
 .back{margin:20px 0 0;font-size:13px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
