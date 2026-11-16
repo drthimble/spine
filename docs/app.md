@@ -2,12 +2,13 @@
 
 `spine-app` is a small web app on your own machine: it serves an overview of one instance on
 `127.0.0.1` and opens it in your browser, its button **Jetzt aktualisieren** brings the
-instance up to date, and its settings page sets the instance up. The app never writes the
-data itself: what changes something runs the CLI (`spine …`) as a child process, and the page
-names the same command for the terminal. The app lives in the same repository and distribution
-as the core (`spine_app/` next to `spine/`); the core stays standard-library only, and the app
-brings its packages, Flask, waitress and tomlkit (which edits `spine.toml` keeping its
-comments), as the optional extra `app`.
+instance up to date, its page **Freigaben** decides which chats go to a sink that takes only
+approved ones, and its settings page sets the instance up. The app never writes the data
+itself: what changes something runs the CLI (`spine …`) as a child process, and the page names
+the same command for the terminal. The app lives in the same repository and distribution as the
+core (`spine_app/` next to `spine/`); the core stays standard-library only, and the app brings
+its packages, Flask, waitress and tomlkit (which edits `spine.toml` keeping its comments), as
+the optional extra `app`.
 
 ## Installing
 
@@ -138,8 +139,9 @@ of one app per instance; never delete it) and, while the app runs, `app.json` (i
 process id).
 
 - **Without `--config`** the app uses a folder of your user and creates it on the first start,
-  with a minimal `spine.toml` (`db = "spine.db"`) and no sources yet, so the app opens on its
-  settings page:
+  with a minimal `spine.toml` (a comment that the app's settings page edits the file and keeps
+  your comments, and `db = "spine.db"`) and no sources yet, so the app opens on its settings
+  page:
   - macOS: `~/Library/Application Support/spine/`
   - Windows: `%LOCALAPPDATA%\spine\` (not the roaming `%APPDATA%`: on a network share SQLite's
     WAL mode fails)
@@ -169,36 +171,55 @@ temporary file next to it, flushed to the disk and then put in place with one re
 reader sees the old file or the new one, never a part; a new `areas.txt` gets the mode your
 umask gives, a secret file always `0600`.
 
-The app prefers that port.
-If another program holds it (it accepts connections there, or the port cannot be bound), the
-app takes a free port and says so (`port 47117 is taken; using 53412`). Once it listens it
-prints `spine-app: http://127.0.0.1:<port>` and opens the browser. A server that cannot start
-after all (another program took the port in that moment, or `app.json` cannot be written) stops
-it with `cannot serve on 127.0.0.1:<port>: <why>` (rc 2).
+The app prefers the port of `[app]`. If another program holds it (it accepts connections there,
+or the port cannot be bound), the app takes a free port and says so (`port 47117 is taken; using
+53412`). Once it listens it prints `spine-app: http://127.0.0.1:<port>` and opens the browser. A
+server that cannot start after all (another program took the port in that moment, or `app.json`
+cannot be written) stops it with `cannot serve on 127.0.0.1:<port>: <why>` (rc 2).
 
 ## The overview
 
 One page for the instance: the number of chats (and how many had activity in the last seven
 days), the topics with a page in the home wiki, the last run of the CLI and how it ended, the
 sources (`[[knowledge]]`, marked when their path is missing) and the sinks (`[[sink]]`) of
-`spine.toml`. The header names the
-`spine.toml` the page reads. A broken `spine.toml` does not stop the start: one that cannot be
-read, is no UTF-8 text or no valid TOML, or whose `[app]` table the app cannot use, is reported
-on stderr and in `logs/app.log`, and the app starts with the default `[app]` settings, so you
-can repair the file while the app runs. The overview is only for an instance that is set up:
-while the core rejects `spine.toml` (or it cannot be read) or it has no `[[knowledge]]` source
-yet, `/` sends you to the settings page, which shows the core's message with the path. An
-`[app]` table the app cannot use shows its message on the overview.
+`spine.toml` (**Ziele**, with what each does, below). The header names the `spine.toml` the page
+reads. A broken `spine.toml` does not stop the start: one that cannot be read, is no UTF-8 text
+or no valid TOML, or whose `[app]` table the app cannot use, is reported on stderr and in
+`logs/app.log`, and the app starts with the default `[app]` settings, so you can repair the file
+while the app runs. The overview is only for an instance that is set up: while the core rejects
+`spine.toml` (or it cannot be read) or it has no `[[knowledge]]` source yet, `/` sends you to the
+settings page, which shows the core's message with the path. An `[app]` table the app cannot use
+shows its message on the overview.
 
-For the last run the overview takes what the run recorded in the run log. A run that enriched
-says how many chats it enriched and how many stale ones it left for a later run ("3 angereichert,
-7 offen"). Each sink of the run gets a line with its counts above 0: the chats it sent
-("übertragen", also those its correction pass sent again), the deferred ones ("wartet", in grey:
-they wait for a precondition such as their enrichment and go out with a later run, which is no
-error), those an `approval = "manual"` sink holds back ("ohne Freigabe") and the failed ones
-("Fehler", in red). A sink that could not be set up, or whose finish failed, shows the core's
-message in red; one with nothing to do says "nichts Neues". An older run that did not record
-these counts shows none of them; a recorded value of an unexpected type counts as absent.
+For the last run the overview takes what the run recorded in the run log. A run that has not
+finished says "läuft" while it is the app's own run (the app runs that command right now, and the
+run started after the app's job did), and "läuft oder abgebrochen" otherwise: it may run in a
+terminal, or it was cancelled or killed. A run that enriched says how many chats it enriched and how
+many stale ones it left for a later run ("3 angereichert, 7 offen"). Each sink of the run gets a
+line with its counts above 0: the chats it sent ("übertragen", also those its correction pass sent
+again), the deferred ones ("wartet", in grey: they wait for a precondition such as their enrichment
+and go out with a later run, which is no error) and the failed ones ("Fehler", in red). The chats an
+`approval = "manual"` sink held back are not the run's to count: they stay open until you decide,
+so the sink's chip under **Ziele** counts them as they are now. A wiki's line adds what its finish
+recorded: "nach <branch> gepusht", or "Pull-Request" as a link to the pull request it opened or
+updated (with "(Zweig geschützt)" when the push to a protected branch was refused and the pull
+request came instead; only an `http`/`https` address is linked, as it comes from the forge's
+answer), and "N Seiten gescheitert" in red, the failures with their reasons in the tooltip. A
+failed publish shows "Veröffentlichen gescheitert:" with the core's message in red (the next run
+tries again). A sink that could not be set up, or whose finish failed, shows the core's message in
+red; one with nothing to do says "nichts Neues". An older run that did not record these values
+shows none of them; a recorded value of an unexpected type counts as absent.
+
+**Ziele** lists each sink with its provider and target, and chips for what it does: a wiki with a
+forge "direkt nach <branch>" (`mode = "direct_write"`, the default; `branch` defaults to `main`)
+or "Pull-Request" (`mode = "pr_only"`), a wiki without a forge publishes nowhere and gets neither;
+a Hindsight bank "ganze Chats" or "Zusammenfassungen" (`content`); "nur freigegebene · N offen"
+for `approval = "manual"` (N its chats open for approval now, a link to **Freigaben**; when they
+cannot be counted, the chip has no number and its tooltip says why); "Bereiche: a, b" for a `tags`
+filter (with "+ ohne Bereich" for `include_untagged`; no chip without a filter: it takes every
+area); "alle Chats" for an `approval = "auto"` sink without a filter only (with one, its
+"Bereiche" chip says what goes in); and "mit Autor" (`with_author`). The counts are the same the
+sidebar's **Freigaben** shows, read once per page load.
 
 The overview only reads. It opens `spine.db` read-only, and only when the file exists; it never
 creates or changes it, and never waits for a CLI run that is writing it. While the instance has
@@ -211,31 +232,75 @@ stays usable, and its run says `wiki repo … does not exist (run spine wiki ini
 
 ## The settings
 
-**Einstellungen** in the sidebar shows the sections of `spine.toml`, each as a card. The page
-reads the file as it is (raw TOML), so it also shows a file the core rejects, next to the
-core's message. A file that is no TOML (or no UTF-8 text, or cannot be read) only shows its
-message and the path: the forms stay locked until it is repaired by hand. An `[app]` table the
-app cannot use shows its message as well: every form is refused while it stands, except
-**Chats je Portion** when that repairs it.
+**Einstellungen** in the sidebar shows the sections of `spine.toml`, each as a card, in the order
+of setting up: **Quellen**, **Bereiche**, **Sprachmodell** (it needs the areas), **Autor** (before
+the sinks that may name it), **Wiki**, **Hindsight**. The page reads the file as it is (raw TOML),
+so it also shows a file the core rejects, next to the core's message. A file that is no TOML (or
+no UTF-8 text, or cannot be read) only shows its message and the path: the forms stay locked
+until it is repaired by hand. An `[app]` table the app cannot use shows its message as well: every
+form is refused while it stands, except **Chats je Portion** when that repairs it.
 
 A form changes its section only, the way the app always writes `spine.toml` (above): what the
 core's `load_config` accepts is saved, anything else is refused with the core's message at the
 form, the file left byte for byte as it was and your input still in the form. A saving error
-(a full disk, no permission) shows at the form as well.
+(a full disk, no permission) shows at the form as well. A form that saved goes back to the page
+at its card and says so there: **Gespeichert.**, after an upload (**Datei hinzufügen**) **Datei
+hochgeladen.**, after **Entfernen** **Entfernt.** The address names it (`?saved=<section>`,
+`?uploaded=…` or `?removed=…`, the section one of `sources`, `areas`, `enrich`, `app`, `author`,
+`wiki`, `hindsight`; anything else shows nothing), so a reload of that address shows it again.
+
+All cards are on one page, and each folds (an HTML `<details>`, no JavaScript): closed, a card
+shows its title and one line of state, never an address or a secret: the formats of **Quellen**,
+the number of **Bereiche** (or `keine`, `Liste ungültig`), the model of **Sprachmodell** (or
+`nicht eingerichtet`), the name of **Autor** (or `kein Autor`), the home wiki with whether its
+working copy is there, how it publishes (`direkt nach <branch>` or `Pull-Request`) and how many
+further wikis, the number of Hindsight banks. A key or token that is "nicht gesetzt" is added to
+that line (`· Schlüssel nicht gesetzt`, for a wiki with a forge `· Token nicht gesetzt`, with the
+names when the card has several). Click the head (or focus it and press Enter or Space) to open or
+close a card. **Prüfen** of **Quellen** and **Sprachmodell** shows in the card's head while it is
+open; each wiki and bank has its own in its row. A card is open when:
+
+- the setup still needs something there: **Quellen** without a source, or with one whose path is
+  missing or holds no file of its format; **Bereiche** without a valid `areas.txt` while
+  `[enrich]` reads it, or with one the core's area loader refuses; **Sprachmodell** while `[app]`
+  is unusable (its **Chats je Portion** repairs that), or once valid areas are saved but
+  `[enrich]` is not; **Wiki** while a wiki has no working copy (**Autor** never: an author is
+  optional). A missing key or token alone opens no card: the core takes each as optional (an
+  endpoint without a key, Hindsight without authentication, a wiki pushing with your own git
+  credentials). While the core rejects `spine.toml`, every card is open: its message may be about
+  any of them;
+- its form was refused, or has just been saved (the addresses above);
+- the address names it as `?open=<card>` (`sources`, `areas`, `enrich`, `author`, `wiki`,
+  `hindsight`; several are fine). The browser never sends the `#anchor` of a link, so the app's
+  links to a card say both, as `/settings?open=wiki#wiki` (the overview's note on a missing
+  working copy, the approvals page's links to **Wiki** and **Hindsight**, the sink forms' links to
+  **Bereiche** and **Autor**).
+
+In **Wiki** and **Hindsight**, each wiki and bank is a row with its facts and the chips of the
+overview's **Ziele** (how a wiki publishes, what a bank gets, only approved chats with the number
+open, the areas, all chats when neither applies, the author), read from the file as written, so
+they show what a key set by hand does (while the core rejects `spine.toml` nothing is counted:
+"nur freigegebene" then has no number and no link), and its buttons; on a narrow window the
+buttons wrap below the facts. Its form folds under **Ändern**, and the form that adds one under
+**Wiki hinzufügen** or **Bank hinzufügen**. Such a form is open once it was refused, and after a
+save of its sink (the address names it, `?saved=hindsight&item=<name>`); the form that adds one is
+open while there is none yet.
 
 **Quellen** are the `[[knowledge]]` entries: format and path, whether the path is there and
 how many files its format finds there. The page counts them on every load, so it stops at
 10000 files ("mehr als 10000 Dateien"), and leaves out the count of a recursive format
-(`claude-code`) once its search has passed 10000 folders (a mistyped path such as `~`). **Quelle hinzufügen** offers every format the core knows.
-An empty path takes the format's suggestion:
+(`claude-code`) once its search has passed 10000 folders (a mistyped path such as `~`).
+**Quelle hinzufügen** offers every format the core knows. An empty path takes the format's
+suggestion:
 
 - `claude-chat` (claude.ai exports): the folder `knowledge/claude-chat` of the instance, created
   on saving.
 - `claude-code`: `~/.claude/projects` (on Windows `%USERPROFILE%\.claude\projects`), read where
   Claude Code keeps its transcripts, not copied. Claude Code deletes transcripts older than
-  `cleanupPeriodDays` (default 30 days, set in `~/.claude/settings.json`), and the app reads
-  only while it runs: opened less than monthly, it misses chats. The page says so; the app never
-  changes that file, raise the value there yourself.
+  `cleanupPeriodDays` (default 30 days, set in `~/.claude/settings.json`), and Spine reads them
+  only on **Jetzt aktualisieren** (there is no run in the background): updated less often than
+  every `cleanupPeriodDays` days, it misses chats. The page says so; the app never changes that
+  file, raise the value there yourself.
 
 Other formats need a path. A path starting with `~` is saved expanded; a relative one counts
 from the folder of `spine.toml`, where the CLI runs. **Entfernen** takes the entry out of
@@ -244,9 +309,9 @@ edited by hand) is refused: reload the page.
 
 **Datei hinzufügen** (for a source whose path is a folder) uploads a file into that folder,
 where the next run reads it, as one placed there by hand. The help of `claude-chat` says where
-the export comes from ([Claude chat import](claude-chat-import.md)). Its name must match the format's
-pattern (`claude-export*.json` for claude-chat), else the page names the pattern. The file
-lands directly in the source's folder and nowhere else (the name is reduced to a plain file
+the export comes from ([Claude chat import](claude-chat-import.md)). Its name must match the
+format's pattern (`claude-export*.json` for claude-chat), else the page names the pattern. The
+file lands directly in the source's folder and nowhere else (the name is reduced to a plain file
 name), and it never replaces a file: a name that is taken gets `-1`, `-2`, … before its
 extension; where such a name would no longer match the pattern (chatgpt reads exactly
 `conversations.json`), the upload is refused. An upload may be up to 512 MB; a larger one is
@@ -258,9 +323,6 @@ same moment would be replaced (a tiny race, accepted there).
 
 **Datei hinzufügen** is not offered for a `claude-code` source: Claude Code is read where it
 keeps its transcripts, and the app copies nothing into that folder.
-
-The cards come in the order of setting up: **Quellen**, **Bereiche**, **Sprachmodell** (it
-needs the areas), **Wiki**, **Hindsight**.
 
 **Bereiche** writes the instance's area file `areas.txt` (next to `spine.toml`) from a text
 field, in the format of `areas.txt.example`: one area per line as a lowercase slug (`a-z`,
@@ -278,8 +340,12 @@ which the language model takes once **Sprachmodell** is saved.
 core: http or https, a host, no user or password), `model`, `language` (empty means `German`),
 `areas = "areas.txt"` and the key. Save the areas first: without a valid `areas.txt` the form is
 refused with a message pointing at **Bereiche**. Other keys of `[enrich]` written by hand
-(`timeout`, `extra_body`, `max_input_tokens`, …) and comments stay. **Entfernen** takes
-`[enrich]` out of `spine.toml`; the key file and `areas.txt` stay.
+(`timeout`, `extra_body`, `max_input_tokens`, …) and comments stay. The help says what to set by
+hand when a model that thinks first spends its output on that and long chats fail:
+`max_output_tokens = 16384`, or the thinking turned off with
+`extra_body = { chat_template_kwargs = { enable_thinking = false } }` (vLLM/Qwen; check your own
+endpoint), as in [Enrichment](enrichment.md) under "Thinking models"; the run panel's hint points
+there. **Entfernen** takes `[enrich]` out of `spine.toml`; the key file and `areas.txt` stay.
 
 The key never goes into `spine.toml`, the page, a message or the log. A key typed into the
 password field goes into `secrets/llm-api-key` of the instance (mode 0600 on macOS and Linux),
@@ -292,48 +358,115 @@ and save with the field empty: the form then names that file.
 **Chats je Portion** (in the same card) sets `[app] enrich_batch`, the chats one portion of
 **Jetzt aktualisieren** enriches: an integer from 1 to 10000, else the form says so.
 
-**Wiki** writes your own wiki, the home wiki, as a `[[sink]]` with `provider = "wiki"`. The app
-sets up wikis with a forge only, Forgejo for now: first create an empty repository in Forgejo
-(no README), then enter its address `https://host/owner/repo` (no `.git`, no user or password)
-with a name (default `wiki`), the branch (default `main`), the language of its pages and the
-token (a Forgejo access token that may write to the repository), and save. The form writes
-`forge = "forgejo"`, `web_url`, `branch`, `repo = "wikis/<name>"` (the working copy in the
-instance's folder) and `token_file = "secrets/wiki-<name>-token"`. **Arbeitskopie anlegen** runs
-`spine wiki init --sink <name>` as a job (its output in the page, like **Prüfen**), which clones
-the repository into `repo`; the card says whether the working copy is there yet, and offers the
-button only while it is not. An empty language means `[enrich] language`. The shipped page
-template has German headings, so a wiki whose pages are in another language needs a
-`page_template` of its own: the card says so until its `[[sink]]` names one (by hand); the
-language `German` or `Deutsch`, in any case, needs none. Other
-keys of that `[[sink]]` written by hand (`tags`, `mode`, `push_attempts`, …) stay, and so does a
-`repo` it has already. Further wikis (a team wiki, say) are set up in `spine.toml` by hand; the
-card shows them, with **Prüfen**, but has no form for them.
+**Autor** sets the top-level `author` of `spine.toml`: the name every sink with **mit Autor**
+(`with_author = true`) sends, wiki and bank alike (a wiki writes an `author:` line into each chat
+file, a bank names the author in each chat's context), so whoever shares a sink with you sees whom
+a chat is from. **Speichern** writes the name (stripped; an empty field is refused and points at
+**Entfernen**); **Entfernen**, shown while an author is set, takes `author` out of `spine.toml`.
+The core refuses that while a sink has `with_author = true`, and its message, naming the sink,
+stands at the card: take **mit Autor** off that sink first. The card is open only after its form
+was refused or saved, or when the address names it (`?open=author`).
+
+**Wiki** lists the wiki sinks (`[[sink]]` with `provider = "wiki"`), your own wiki, the home
+wiki, first, each with **Prüfen**, **Arbeitskopie anlegen** (while its working copy is missing),
+**Entfernen** and **Ändern**, and a form to add one, **Wiki hinzufügen**. The app sets up wikis
+with a forge only, Forgejo for now: first create an empty repository in Forgejo (no README), then
+enter its address `https://host/owner/repo` (no `.git`, no user or password) with a name (for the
+first wiki `wiki` by default: the sink's name in Spine, free to choose, not the repository's name;
+the help says so), the branch (default `main`), the language of its pages and the token (a Forgejo
+access token that may write to the repository), how it publishes, **Seitenpflege**, the approval,
+the areas and **mit Autor** (below, for both sink forms), and save. The form writes `forge =
+"forgejo"`, `web_url`, `branch`, `repo = "wikis/<name>"` (the working copy in the instance's
+folder) and `token_file = "secrets/wiki-<name>-token"`. **Veröffentlichen**: **direkt in den
+Zweig** removes `mode` (the default, `direct_write`: changes are pushed to the branch, as a pull
+request when it is protected; a `mode = "direct_write"` written by hand goes as well), **als
+Pull-Request** writes `mode = "pr_only"` (every change is proposed as a pull request from
+`spine/<name>`, which you or your team merge in Forgejo; the core refuses it without a token).
+**Seitenpflege** ticked (the default) removes `maintain_pages` (a `maintain_pages = true` written
+by hand goes as well); unticked it writes `maintain_pages = false`: the wiki writes and publishes
+its chat files only, no topic pages and no LLM call, as when another instance maintains the pages
+of a team wiki (see [Approval and `maintain_pages`](wiki.md#approval-and-maintain_pages)).
+**Arbeitskopie anlegen** runs `spine wiki init --sink <name>` as a job (its output in the page,
+like **Prüfen**), which clones the repository into `repo`; each row says whether its working copy
+is there yet, and offers the button only while it is not: then as the main button, with a line
+that it is the next step, as only then does **Jetzt aktualisieren** write into that wiki.
+**Prüfen** asks the forge before that already: whether it shows the repository to the token,
+whether the token may push to it, and whether the repository is empty or has the branch.
+It still fails until the working copy is there; its line says `(run spine wiki init)` only while
+cloning is the next step, else it names the problem to fix first (`spine check`, see
+[sinks.md](sinks.md#checking-the-setup-spine-check)). An empty language means `[enrich] language`.
+The shipped page template has German headings, so a wiki whose pages are in another language needs
+a `page_template` of its own: the row says so until its `[[sink]]` names one (by hand); the
+language `German` or `Deutsch`, in any case, needs none. Other keys of that `[[sink]]` written by
+hand (`push_attempts`, `page_template`, …) stay, and so does a `repo` it has already.
+
+Several wikis (see [Several wikis](wiki.md#several-wikis)): every further wiki, a team wiki say,
+copies its chat files from the home wiki. **Wiki hinzufügen** adds one; with the second wiki the
+form writes `home = true` on the wiki that is there and nothing on the new one, and the home never
+moves through the app (change `home` in `spine.toml` by hand). With several wikis the row of the
+home wiki says **eigene Wiki**. The core checks the rules of several wikis on every save, and its
+message stands at the form, the file unchanged: each wiki needs a repo of its own and a forge
+branch of its own (the same `web_url` on another branch is fine); when the home wiki takes only
+some areas (`tags`), a further wiki needs a `tags` filter within them, and `include_untagged` only
+if the home wiki has it; `chat_template` belongs to the home wiki.
+
+**Entfernen** takes the wiki's `[[sink]]` out of `spine.toml`; its token file, its working copy
+and its approvals stay (a wiki added again under the same name finds that working copy and gets
+those approvals back, see [Approvals](#approvals)). The home wiki can be removed only as the last
+wiki: while further wikis copy from it, the form refuses (remove them first; which wiki is the
+home changes only by hand). The only wiki goes, unless a Hindsight bank with `content =
+"summary"` still needs it (the core says so at the form).
+
+A wiki without a forge (a local wiki, written by hand) is shown with **lokal**, **Prüfen** and
+**Entfernen**, without a token state (the core takes no token there) and without **Ändern**: the
+app sets up wikis with a forge only, so such a wiki is changed in `spine.toml` by hand (a form sent
+for it anyway is refused). It has nothing to clone either: its row says to create the working copy
+by hand (`git init`).
 
 **Hindsight** lists the Hindsight sinks, each with **Prüfen**, **Entfernen** (the `[[sink]]`
-goes, its key file stays) and **Ändern**, and a form to add one: name, `base_url`, `bank`, what
-the bank gets (`content`: **ganze Chats** = `chat`, **Zusammenfassungen** = `summary`), the
-approval (`approval`: **automatisch** = `auto`, **durch mich** = `manual`), **mit Autor**
-(`with_author = true`) and the key (`api_key_file = "secrets/hindsight-<name>-key"`). The help
-gives the recommendation of
+goes, its key file and its approvals stay) and **Ändern**, and a form to add one, **Bank
+hinzufügen**: name, `base_url`, `bank`, what the bank gets (`content`: **ganze Chats** = `chat`,
+**Zusammenfassungen** = `summary`), the key (`api_key_file = "secrets/hindsight-<name>-key"`), the
+approval, the areas and **mit Autor** (below). The help gives the recommendation of
 [What a Hindsight sink gets](sinks.md#what-a-hindsight-sink-gets-content): your own bank `chat`
 (Hindsight's advice is to keep the richest form), a team bank rather `summary` with `approval =
 "manual"`, so you approve exactly the text it gets. **Zusammenfassungen** can be chosen only
 once a wiki is set up (the summaries are the home wiki's chat files); the core checks it anyway,
 like the other rules of [Sharing chats with a team bank](sinks.md#sharing-chats-with-a-team-bank)
 (a summary or manual sink needs a bank of its own, `with_author` needs a top-level `author`).
-**Autor** sets that top-level `author` in the same save (it is for every sink with
-`with_author`: whoever shares the bank sees whom a chat is from); left empty, an `author` that is
-there stays as it is. Other keys of the `[[sink]]` written by hand (`tags`,
-`timeout`, `async_sources`, …) stay.
+Other keys of the `[[sink]]` written by hand (`timeout`, `async_sources`, …) stay.
 
-The names of sinks in these forms are lowercase letters, digits and `-` (at most 40, not
-starting with `-`): they are part of the secret file's name. A name another `[[sink]]` has
-already is refused at the form. A sink of these forms renamed keeps the secret file (and, for
-the wiki, the `repo`) it names; a secret typed in with the new name goes into the file of the
-new name. A sink with `approval = "manual"` cannot be renamed in the form: its approvals are
-kept under its name (in the SSOT), so a new name would show every chat as open again; add a new
-sink instead and approve its chats anew. A sink written by hand under a name of another form is
-changed by hand, or renamed in the form.
+Both sink forms, wiki and bank, set which chats the sink takes and how; the help says each in a
+sentence:
+
+- **Freigabe**: **automatisch (alle Chats)** writes `approval = "auto"`, **durch mich (nur
+  freigegebene)** `approval = "manual"`: only the chats you approve for this sink on the page
+  **Freigaben** go in.
+- **Bereiche** (`tags`): a box per area of `areas.txt` (the card **Bereiche**); only chats the
+  enrichment puts into a ticked area go in. No box ticked means every area, and the form writes no
+  `tags`. **auch Chats ohne Bereich** (`include_untagged = true`) adds the chats without an area,
+  with a filter only: without one the sink takes them anyway, and the form writes no
+  `include_untagged`. What a sink got already stays (a filter re-routes nothing). The core checks
+  the areas against the list only when it runs, so the form does: an area that is not in the list is
+  refused with its name. An area written by hand that is not in the list is shown ticked, marked
+  "nicht in der Liste", and stays only while it stays ticked. Without a valid `areas.txt` the boxes
+  are locked, show the filter as written with a pointer to **Bereiche**, and a save leaves `tags`
+  and `include_untagged` as they are; so does the save of a form whose page showed them locked
+  when a valid list was saved meanwhile (only a form with unlocked boxes sets the filter, so a
+  hand-written filter of a team sink is never dropped by a page loaded before).
+- **mit Autor** writes `with_author = true` (unticked, the key goes): the sink sends the name of
+  the card **Autor**. Without an author, the box says it needs one and points at that card, and
+  the core refuses the save with its message at the form.
+
+The names of sinks in these forms are their names in Spine (`name` of the `[[sink]]`), not the
+repository's or the bank's; the help of each card says so. They are lowercase letters, digits and
+`-` (at most 40, not starting with `-`): they are part of the secret file's name. A name another
+`[[sink]]` has already is refused at the form. A sink of these forms renamed keeps the secret file
+(and, for the wiki, the `repo`) it names; a secret typed in with the new name goes into the file of
+the new name. A sink with `approval = "manual"` cannot be renamed in the form: its approvals are
+kept under its name (in the SSOT, see [Approvals](#approvals)), so a new name would show every
+chat as open again; add a new sink instead and approve its chats anew. A sink written by hand
+under a name of another form is changed by hand, or renamed in the form.
 
 The token and the keys are handled like the language model's key: written into their file
 under `secrets/` (mode 0600) only after `spine.toml` took the change, never shown, an empty
@@ -353,8 +486,7 @@ Limits of the forms, each a change by hand:
   (`spine/<old name>`) in the forge: merge or delete it there.
 - A sink with `approval = "manual"` cannot be renamed in the form, but one can set it to
   `auto`, rename it and set it back: its approvals stay under the old name, every chat is open
-  again.
-- The **Autor** field never clears the top-level `author` (empty keeps it); remove it by hand.
+  again (back under the old name, the approvals count again).
 - A `spine.toml` that is a symlink is replaced by a regular file when a form saves it (the
   rename puts the new file where the link was); the file the link pointed to stays unchanged.
 
@@ -366,7 +498,7 @@ refused with a message at the form: repair it by hand.
 check --sources`, `--enrich` or `--sink <name>` as a job, like **Jetzt aktualisieren**: one at a
 time, its output live in the page, one line per check as it finishes, and the page shows its
 result once it ends. It is locked while the core rejects `spine.toml` (the message is on the
-page already) or a job runs.
+page already) or a job runs, and so is **Arbeitskopie anlegen**.
 
 ## Jetzt aktualisieren
 
@@ -387,17 +519,17 @@ of `spine.toml` (the CLI reads relative `[[knowledge]]` paths against the curren
 
 Under the button the page names the same command for the terminal (`spine run --enrich --limit
 25`, `spine run` or `spine ingest`, with `--config <name>` for a file not named `spine.toml`), to
-run in the folder of `spine.toml`: nothing is possible only through the page. The terminal runs
-one portion; run it again for the next.
+run in the folder of `spine.toml`, with **Kopieren** beside it: nothing is possible only through
+the page. The terminal runs one portion; run it again for the next.
 
 While it runs, the page shows its output live (the last 200 lines, fetched every second) and,
 for the portions, "x von y angereichert" (x the chats the portions enriched, y that plus the
 chats the last portion left plus the chats that failed). Chats whose enrichment failed are
 shown apart ("k gescheitert"): a later portion of the same update skips them (`run --skip`), so
 a chat that keeps failing is tried once per update, and the next update tries it again. Once
-the run ends the page it runs on (the overview, or the settings for **Prüfen**) loads anew and
-shows its result, the overview's last run among it. **Anhalten** and **Abbrechen** return to
-that page as well.
+the run ends the page it runs on (the overview; the settings for **Prüfen** and **Arbeitskopie
+anlegen**; the approvals for approving and rejecting) loads anew and shows its result,
+the overview's last run among it. **Anhalten** and **Abbrechen** return to that page as well.
 
 - **Anhalten** (only for the portions) lets the running portion end regularly and starts no
   further one.
@@ -405,15 +537,92 @@ that page as well.
   command alone; the processes it started end with the app at the latest): terminate, and kill
   after ten seconds. What it wrote until then stays; its run stays unfinished in the run log.
 
-One run at a time: while one runs the button is locked, and so it is while the `[app]` table
-cannot be used. A run that cannot start says why on the page (another one runs, `spine.toml`
-cannot be used, with the message of the core, it has no source, or its log file under `logs/`
-cannot be created; the first two show on the settings page). Runs started in a terminal at the
-same time are not prevented.
+The output box has a fixed height while the run goes on, so **Anhalten** and **Abbrechen** below it
+stay where they are; once the run ended it takes only the room its output needs. **Kopieren** at its
+top copies the lines it shows (the full output is in the log file, see below) and says "Kopiert" for
+a moment. While text in the output is selected, while the pointer is on its **Kopieren** and while
+"Kopiert" shows, the page fetches nothing, so you can select and copy by hand and no click is lost
+to the next fetch; it goes on a second after. Under the output the page explains the messages of the
+core it knows, each once, in German: a wiki whose working copy is missing (`(run spine wiki
+init)`: create it with **Arbeitskopie anlegen** in the settings), and answers of the language model
+cut off at `[enrich] max_output_tokens` (raise it, or turn off the model's thinking through
+`[enrich] extra_body`, by hand in `spine.toml`). The settings and the approvals show the output of
+their jobs the same way.
+
+One job at a time: while one runs (an update, a **Prüfen**, **Arbeitskopie anlegen**, approving or
+rejecting) the button is locked, and so it is while the `[app]` table cannot be used. A run that
+cannot start says why on the page: another one runs, `spine.toml` cannot be used (the message of
+the core, or of the `[app]` table), it has no source, or its log file under `logs/` cannot be
+created. A `spine.toml` the core rejects and one without a source send you to the settings page,
+which says it there. Runs started in a terminal at the same time are not prevented.
 
 A run belongs to the app, not to the tab: close the tab and it goes on, and the overview shows it
 with its output when you open it again. Its full output goes to `logs/run-<date>-<time>-<n>.log`
 of the instance (the newest 50 such files are kept).
+
+## Approvals
+
+**Freigaben** in the sidebar is there while the core accepts `spine.toml` and it has a sink with
+`approval = "manual"`: a wiki or a Hindsight bank with **Freigabe: durch mich (nur freigegebene)**
+in its form, or a radar sink with `approval = "manual"` written by hand. Its number is the chats
+these sinks wait to have decided, the sum of what `spine approvals` counts per sink; a sink whose
+chats cannot be counted adds nothing to it, and without open chats there is no number; an error
+the counts do not expect is logged (see [The log](#the-log)) and hides the item, no page fails
+over it. Every page load counts afresh, the overview's and the settings' chips included (measured
+on an instance with 835 chats: some 40 to 65 ms for a bank or the home wiki, some 150 ms for a
+sink that copies the home wiki's chat files, a further wiki or a summary bank).
+
+The page has a card per manual sink, in the order of `spine.toml`: its name, its kind (Wiki,
+Hindsight, Radar), "N offen" and a table of its open chats, newest activity first, as `spine
+approvals --sink <name>` lists them: a checkbox, the title, the source, the date of its newest
+turn, and "neu" (never decided) or "geändert" (decided on an older state of the chat). Only chats
+the sink would get once approved are listed: one that waits for its enrichment or for the home
+wiki, or that the sink's `tags` filter keeps away, is not (see
+[Sharing chats with a team bank](sinks.md#sharing-chats-with-a-team-bank) and
+[Approval and `maintain_pages`](wiki.md#approval-and-maintain_pages)). The filter above the
+cards keeps, in every card, the chats whose title or document id contains its text (`--match`);
+**auch entschiedene zeigen** adds the decided ones, "freigegeben" and "abgelehnt" (`--all`). "N
+offen" stays the count of all open chats. A card lists at most 200 chats, the newest; for more it
+says how many there are and points to the filter. A sink the core cannot build (a key file that
+cannot be read, a `tags` filter naming an unknown area, a wiki without its working copy, …)
+shows the core's message in red instead of its table, as `spine approvals` refuses it.
+
+**Ansehen** opens one chat: exactly what the sink would get for it, as `spine approvals --show`
+prints it, with **Kopieren**, and **Freigeben** / **Ablehnen** for this chat. A chat the sink does
+not list (it waits, or the `tags` filter keeps it away) is shown without the buttons.
+
+**Ausgewählte freigeben** and **Ausgewählte ablehnen** run `spine approve <ids…> --sink <name>`
+or `spine reject <ids…> --sink <name>` as a job, like **Prüfen**: one at a time, its output live
+in the page, which loads anew once it ended. The app never writes the SSOT itself. It sends only
+chats the sink lists (open or decided), at most 200 per job, checked before the job starts; the
+CLI checks them again (an unknown or deleted id writes nothing, rc 2). With nothing selected,
+more than 200 chats, a list that changed meanwhile (reload the page), a sink that cannot be read
+or another job running, the page says so and starts nothing; the buttons are locked while a job
+runs.
+
+Approving only decides: the next run (**Jetzt aktualisieren**) delivers the chat. Rejecting
+removes the chat from this sink only, the SSOT and the other sinks keep it: from a Hindsight bank
+its documents, from a wiki its chat file in a commit that `reject` publishes at once (a push, or
+a pull request with `mode = "pr_only"`); a radar sink cannot delete, a copy it got stays. The
+hint at the button says so ("Ablehnen: entfernt den Chat aus diesem Ziel; ändert er sich, wird er
+wieder gefragt"; for a radar sink "Ablehnen: Radar kann nicht löschen, eine schon übertragene
+Kopie bleibt; …"), on the list and on a chat. To withdraw an approval, reject the chat.
+
+The help on top says what an approval binds: the chat's content as it is when you decide, not a
+text. A chat that grows (a new turn, a fork) is asked again ("geändert"); a summary corrected in
+the home wiki reaches every sink that has the chat with the next run, without a new approval.
+
+The decisions are kept in the SSOT under the sink's name, not with its entry in `spine.toml`.
+Removing a sink (**Entfernen** of a wiki or a bank) leaves them there, and a sink added again
+under that name with `approval = "manual"` gets them back: the chats approved before count as
+approved and the rejected ones stay out (one that changed since is asked again), whatever
+repository or bank the new entry names. To start afresh, give it another name. For the same
+reason a sink with `approval = "manual"` cannot be renamed in its form.
+
+The page only reads, like the overview: it opens `spine.db` read-only, also while a CLI run
+writes it, and never creates it; without it the page says that nothing is read in yet, and a
+database the core cannot read shows its message. A `spine.toml` the core rejects sends you to
+the settings.
 
 ## Quitting, and starting again
 
@@ -527,7 +736,11 @@ logged.
 
 ## Everything else: the CLI
 
-The app has the overview, "Jetzt aktualisieren" and the settings. Everything else (single
-commands such as `sync --replay`, the wikis, approvals, deleting) stays with the CLI (see the
-[README](../README.md) and the other documents in `docs/`), pointed at the same instance with
-`--config`.
+The app has the overview, **Jetzt aktualisieren**, the approvals and the settings. Everything
+else stays with the CLI (see the [README](../README.md) and the other documents in `docs/`),
+pointed at the same instance with `--config`: single commands such as `sync --replay`, `enrich
+--all`, `export` and `import`, the topic pages of a wiki (`spine wiki regen`, `relabel`), and
+deleting a chat (`spine delete`). What the forms do not set is written into `spine.toml` by hand:
+a radar sink, a wiki without a forge, which wiki is the home wiki (`home`), `[enrich]
+max_output_tokens` and `extra_body`, a wiki's `page_template` or `push_attempts`, a bank's
+`timeout` or `async_sources`.

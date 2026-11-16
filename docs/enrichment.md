@@ -92,6 +92,25 @@ a run record like `ingest` and `sync`: the counts, the tokens, the failed chats 
 `import --enrich` enriches as well, but `import` is not a recorded command and writes no run
 record.
 
+**Thinking models.** A chat whose answer was cut off fails with `output cut off at
+max_output_tokens (8192): raise [enrich] max_output_tokens, or turn off the model's thinking
+through [enrich] extra_body (a thinking model spends its output on reasoning first)`; the number
+is the `max_tokens` the client sent (a provider's client that does not name it leaves it out),
+and a wiki page fails the same way (`PAGE FAILED <topic>: …`). A model with a thinking mode
+writes its reasoning before the answer, and the reasoning counts against `max_output_tokens`:
+long chats can fail at the default 8192 although the JSON alone would fit. Turn thinking off for
+the enrichment through `extra_body`, which is merged into every request body:
+
+```toml
+[enrich]
+extra_body = { chat_template_kwargs = { enable_thinking = false } }
+```
+
+That is the vLLM/Qwen style; other endpoints and models switch thinking off another way, so check
+your own endpoint. Raising `max_output_tokens` (say to 16384; leave room for it in
+`max_input_tokens`, see `spine.toml.example`) helps as well, but the reasoning still costs time
+and tokens.
+
 With `[enrich]` configured, a sink that uses or needs the enrichment waits until a chat's
 enrichment is current: a Hindsight sink always does (the chat's areas become its Hindsight tags),
 a wiki sink always does (it needs the summary and the topics; see [The wiki](wiki.md)), and so

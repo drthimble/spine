@@ -1,21 +1,28 @@
 {# The current job of the runner, or the last one. While it runs, htmx fetches this part anew every
-   second (GET /run) and replaces it; the output is text, autoescaped like everything else. `back`
-   names the page the part is on (routes.RUN_BACK): the poll and the buttons return there. #}
+   second (GET /run) and replaces it (app.js holds that back while text in it is selected); the
+   output is text, autoescaped like everything else. `back` names the page the part is on
+   (routes.RUN_BACK): the poll and the buttons return there. "Kopieren" copies the output as
+   shown (app.js); while the job runs the output box has a fixed height, so the buttons below it
+   stay where they are. The hints explain known messages of the core in the output
+   (routes.RUN_HINTS). #}
 {% if job %}
 <section class="card run" id="run"{% if running %} hx-get="{{ url_for('routes.run', back=back) }}" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
   <div class="card-h">
     <h3>{{ job.title }}</h3>
-    <div class="run-state">
-      {%- if running %}läuft{% if job.stop_requested %} · hält nach dieser Portion an{% endif %}
-      {%- elif job.state == "cancelled" %}abgebrochen
-      {%- elif job.rc %}fertig, mit Fehlern (rc {{ job.rc }})
-      {%- else %}fertig{% endif %} · {{ job.started_at|german_time -}}
+    <div class="run-head">
+      <div class="run-state">
+        {%- if running %}läuft{% if job.stop_requested %} · hält nach dieser Portion an{% endif %}
+        {%- elif job.state == "cancelled" %}abgebrochen
+        {%- elif job.rc %}fertig, mit Fehlern (rc {{ job.rc }})
+        {%- else %}fertig{% endif %} · {{ job.started_at|german_time -}}
+      </div>
+      <button class="btn plain small" type="button" data-copy="run-out">Kopieren</button>
     </div>
   </div>
   {% if progress %}
   <div class="run-progress">{{ progress.enriched }} von {{ progress.total }} angereichert{% if progress.failed %} · {{ progress.failed }} gescheitert{% endif %}</div>
   {% endif %}
-  <div class="out"><pre>{{ lines|join("\n") }}</pre></div>
+  <div class="out{% if running %} running{% endif %}"><pre id="run-out">{{ lines|join("\n") }}</pre></div>
   {% if running %}
   <div class="run-actions">
     {% if stoppable and not job.stop_requested %}
@@ -24,6 +31,9 @@
     <form method="post" action="{{ url_for('routes.cancel') }}"><input type="hidden" name="back" value="{{ back }}"><button class="btn plain" type="submit" title="Beendet den laufenden Befehl sofort">Abbrechen</button></form>
   </div>
   {% endif %}
+  {% for hint in hints %}
+  <div class="note run-hint">{{ hint }}</div>
+  {% endfor %}
 </section>
 {% else %}
 <section id="run"></section>

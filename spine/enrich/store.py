@@ -4,11 +4,12 @@ derived state, rebuilt by re-enriching, and not part of `spine export`."""
 from __future__ import annotations
 
 import json
+import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
 from spine.enrich.schema import ENRICH_VERSION
-from spine.log import connect
+from spine.log import connect, no_such_table
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS enrichments (
@@ -66,14 +67,29 @@ class EnrichStore:
     CursorStore pattern; the events table stays append-only). A new enrichment replaces the
     old one."""
 
-    def __init__(self, db_path: str | Path):
-        self._con = connect(db_path, _DDL)
+    def __init__(self, db_path: str | Path, *, readonly: bool = False):
+        """The enrichments in the SSOT file `db_path`, their table created when missing.
+        `readonly` is for readers (spine.approval_view): the file is opened read-only
+        (spine.log.connect: nothing is created or altered, every write fails, a missing file is
+        an sqlite3.OperationalError), and while it has no enrichments table (a file never
+        enriched) it reads as a store without enrichments."""
+        self._con = connect(db_path, _DDL, readonly=readonly)
+        self._readonly = readonly
+
+    def _rows(self, sql: str, params: tuple = ()) -> list:
+        """The rows of a read; none from a read-only store whose file has no enrichments
+        table."""
+        try:
+            return self._con.execute(sql, params).fetchall()
+        except sqlite3.OperationalError as exc:
+            if not (self._readonly and no_such_table(exc, "enrichments")):
+                raise
+            return []
 
     def get(self, document_id: str) -> Enrichment | None:
-        row = self._con.execute(
-            f"SELECT {', '.join(_COLUMNS)} FROM enrichments WHERE document_id = ?",
-            (document_id,)).fetchone()
-        return None if row is None else _row_to_enrichment(row)
+        rows = self._rows(f"SELECT {', '.join(_COLUMNS)} FROM enrichments WHERE document_id = ?",
+                          (document_id,))
+        return _row_to_enrichment(rows[0]) if rows else None
 
     def put(self, e: Enrichment) -> None:
         self._con.execute(
@@ -96,9 +112,8 @@ class EnrichStore:
         return cur.rowcount
 
     def all(self) -> list[Enrichment]:
-        cur = self._con.execute(
-            f"SELECT {', '.join(_COLUMNS)} FROM enrichments ORDER BY document_id")
-        return [_row_to_enrichment(row) for row in cur]
+        return [_row_to_enrichment(row) for row in
+                self._rows(f"SELECT {', '.join(_COLUMNS)} FROM enrichments ORDER BY document_id")]
 
     def close(self) -> None:
         self._con.close()

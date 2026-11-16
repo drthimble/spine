@@ -1,17 +1,82 @@
 {% extends "base.html" %}
+{% from "_sink_chips.html" import sink_chips, publish_mode with context %}
 {% set nav = "settings" %}
 {% block title %}Einstellungen{% endblock %}
 {# One card per section of spine.toml. A form's fieldset is disabled while the file is no TOML
    (it must be repaired by hand first); "Prüfen" is disabled while the core rejects the file or a
-   job runs. A secret shows only as "gesetzt" or "nicht gesetzt", never its value. #}
+   job runs. A secret shows only as "gesetzt" or "nicht gesetzt", never its value. A section says
+   why a form was refused, or (after the redirect of a saved form) that it was saved.
+   A card folds (card(): <details>, no JavaScript); closed, its summary shows the title and one line
+   of state, never an address or a secret; a key or token "nicht gesetzt" opens no card, so the line
+   says it (unset(): the names only when the card has several). `opened` names the open cards (settings_routes.open_cards:
+   where the setup needs something, a refused or saved form, ?open=). "Prüfen" of a card stands in
+   its body (card-tools, shown in the head's row): a control inside <summary> would be invalid.
+   Wikis and banks are rows; their forms fold under "Ändern" and "… hinzufügen" (form_fold()).
+   Each row says what its sink does (sink_chips(), as on the overview); the wiki's state line
+   names how the home wiki publishes. Both sink forms take the approval, the area filter and
+   "mit Autor" (approval_field(), area_fields(), author_field(), explained by routing_help());
+   the name "mit Autor" sends is set in the card "Autor", for every sink. #}
+{% macro card(id, title, state) -%}
+<section class="card" id="{{ id }}"><details class="fold"{% if id in opened %} open{% endif %}>
+  <summary class="card-h"><h3>{{ title }}</h3><span class="state">{{ state }}</span></summary>
+{{ caller() }}
+</details></section>
+{%- endmacro %}
+{% macro unset(what, items) -%}
+{% set names = items|rejectattr("key_set")|map(attribute="name")|list %}
+{%- if names %} · {{ what }} nicht gesetzt{% if items|length > 1 %}: {{ names|join(", ") }}{% endif %}{% endif %}
+{%- endmacro %}
+{% macro form_fold(label, is_open, adds=false) -%}
+<details class="edit{% if adds %} add{% endif %}"{% if is_open %} open{% endif %}><summary>{{ label }}</summary>
+{{ caller() }}
+</details>
+{%- endmacro %}
 {% macro check_button(part, locked) -%}
 <form method="post" action="{{ url_for('settings.check', part=part) }}"><button class="btn plain" type="submit"{% if locked %} disabled{% endif %} title="Prüft diesen Abschnitt mit spine check">Prüfen</button></form>
 {%- endmacro %}
 {% macro secret_state(form) -%}
 {% if form.key_env %}gesetzt (Umgebungsvariable {{ form.key_env }}){% elif form.key_set %}gesetzt{% else %}nicht gesetzt{% endif %}
 {%- endmacro %}
-{% macro section_error(section) -%}
-{% if errors[section] %}<div class="note warn inset"><p>{{ errors[section] }}</p></div>{% endif %}
+{% macro section_note(section) -%}
+{% if errors[section] %}<div class="note warn inset"><p>{{ errors[section] }}</p></div>
+{%- elif done[section] %}<div class="note ok inset" role="status"><p>{{ done[section] }}</p></div>{% endif %}
+{%- endmacro %}
+{% macro approval_field(approval) -%}
+    <label class="field">Freigabe
+      <select name="approval"><option value="auto"{% if approval != "manual" %} selected{% endif %}>automatisch (alle Chats)</option><option value="manual"{% if approval == "manual" %} selected{% endif %}>durch mich (nur freigegebene)</option></select>
+    </label>
+{%- endmacro %}
+{# The area filter of a sink's form (R4): a box per area of the list `names`, ticked as `given`
+   (a refused form's inputs) or the sink (`sink`, none for a new one) has it; a box for an area
+   written by hand that is not in the list (it stays while ticked); "auch Chats ohne Bereich".
+   Without a valid list (`names` none) the boxes are locked and show the sink's filter as
+   written: a locked box sends nothing, and the form leaves the filter as it is. Only unlocked
+   boxes send areas_editable=1, so a page rendered locked keeps the filter once the list is
+   valid (settings_routes._set_filter). #}
+{% macro area_fields(given, sink, names) -%}
+{% set locked = names is none %}
+{% set listed = names or () %}
+{% set chosen = given.tags if given and not locked else (sink.tags if sink else ()) %}
+{% set untagged = (given.include_untagged == "on") if given and not locked else (sink.include_untagged if sink else false) %}
+{% set lock = " disabled" if locked else "" %}
+    <div class="field wide areas" role="group" aria-label="Bereiche">Bereiche
+      {%- if not locked %}<input type="hidden" name="areas_editable" value="1">{% endif %}
+      <span class="checks">
+        {%- for area in listed %}<label><input type="checkbox" name="tags" value="{{ area }}"{% if area in chosen %} checked{% endif %}> {{ area }}</label>{% endfor %}
+        {%- for area in chosen if area not in listed %}<label><input type="checkbox" name="tags" value="{{ area }}" checked{{ lock }}> {{ area }}{% if not locked %} <span class="hint">(nicht in der Liste)</span>{% endif %}</label>{% endfor %}
+        <label><input type="checkbox" name="include_untagged"{% if untagged %} checked{% endif %}{{ lock }}> auch Chats ohne Bereich</label>
+      </span>
+      {%- if locked %}<span class="hint">Gesperrt, bis eine gültige Liste im Abschnitt <a href="{{ url_for('settings.page', open='areas', _anchor='areas') }}">Bereiche</a> steht; beim Speichern bleibt der Filter, wie er ist.</span>{% endif %}
+    </div>
+{%- endmacro %}
+{% macro author_field(checked, author) -%}
+    <label class="field check"><input type="checkbox" name="with_author"{% if checked %} checked{% endif %}> mit Autor</label>
+    {%- if not author %}<span class="hint check">braucht einen Autor (Abschnitt <a href="{{ url_for('settings.page', open='author', _anchor='author') }}">Autor</a>)</span>{% endif %}
+{%- endmacro %}
+{% macro routing_help() -%}
+    <p><b>Freigabe: durch mich</b> (<code>approval = "manual"</code>): Nur Chats, die du auf der Seite „Freigaben“ (in der Navigation, sobald es ein solches Ziel gibt) für dieses Ziel freigibst, kommen hinein; ein solches Ziel lässt sich nicht umbenennen, weil seine Freigaben an seinem Namen hängen.</p>
+    <p><b>Bereiche</b> (<code>tags</code>): Nur Chats, die das Sprachmodell einem angehakten Bereich zuordnet, kommen hinein, mit „auch Chats ohne Bereich“ auch die ohne; keiner angehakt heißt alle Chats, und was schon übertragen ist, bleibt.</p>
+    <p><b>Mit Autor</b> (<code>with_author</code>) nennt bei jedem Chat den Namen aus dem Abschnitt <a href="{{ url_for('settings.page', open='author', _anchor='author') }}">Autor</a>: Wer das Ziel mit dir teilt, sieht, von wem ein Chat stammt.</p>
 {%- endmacro %}
 {% block main %}
 <div class="top">
@@ -48,9 +113,10 @@
 {% set off = "" if view.editable else " disabled" %}
 <div class="stack">
 
-<section class="card" id="sources">
-  <div class="card-h"><h3>Quellen</h3>{{ check_button("sources", checks_locked or not view.sources) }}</div>
-  {{ section_error("sources") }}
+{% set formats = view.sources|map(attribute="format")|map("default", "?", true)|unique|list %}
+{% call card("sources", "Quellen", formats|join(", ") if formats else "keine") %}
+  <div class="card-tools">{{ check_button("sources", checks_locked or not view.sources) }}</div>
+  {{ section_note("sources") }}
   {% for source in view.sources %}
   <div class="row top-aligned">
     <div class="grow">
@@ -84,21 +150,21 @@
   </fieldset></form>
   <div class="help">
     <p><b>claude-chat</b> (claude.ai): Leer gelassen, wird es der Ordner <code>{{ suggested["claude-chat"] }}</code> der Instanz; Export-Dateien kommen dann über „Datei hinzufügen“ hinein, und der nächste Lauf liest sie ein. Eine Export-Datei <code>claude-export-&lt;Datum&gt;.json</code> lädt das Skript <code>tools/claude_chat_export.js</code> aus dem Repository herunter, eingefügt in die Browser-Konsole eines angemeldeten claude.ai-Tabs; Schritt für Schritt in <code>docs/claude-chat-import.md</code>.</p>
-    <p><b>claude-code</b>: Leer gelassen, wird es <code>{{ suggested["claude-code"] }}</code> (unter Windows <code>%USERPROFILE%\.claude\projects</code>), direkt gelesen, nicht kopiert. Claude Code löscht Verläufe nach <code>cleanupPeriodDays</code> Tagen (Vorgabe 30), einstellbar in <code>~/.claude/settings.json</code>. Die App liest nur, solange sie offen ist: Wer sie seltener als monatlich öffnet, verliert Chats. Die App ändert diese Datei nicht; den Wert setzt du dort bei Bedarf selbst höher.</p>
+    <p><b>claude-code</b>: Leer gelassen, wird es <code>{{ suggested["claude-code"] }}</code> (unter Windows <code>%USERPROFILE%\.claude\projects</code>), direkt gelesen, nicht kopiert. Claude Code löscht Verläufe nach <code>cleanupPeriodDays</code> Tagen (Vorgabe 30), einstellbar in <code>~/.claude/settings.json</code>. Spine liest die Verläufe nur bei „Jetzt aktualisieren“ (es gibt keinen Lauf im Hintergrund): Wer seltener als alle <code>cleanupPeriodDays</code> Tage aktualisiert, verliert Chats. Die App ändert diese Datei nicht; den Wert setzt du dort bei Bedarf selbst höher.</p>
     <p>Ein relativer Pfad gilt ab dem Ordner der spine.toml, <code>~</code> wird beim Speichern aufgelöst.</p>
   </div>
-</section>
+{% endcall %}
 
-<section class="card" id="areas">
-  <div class="card-h"><h3>Bereiche</h3></div>
-  {{ section_error("areas") }}
+{% if view.area_count is not none %}{% set areas_state = view.area_count %}{% elif view.areas_text.strip() %}{% set areas_state = "Liste ungültig" %}{% else %}{% set areas_state = "keine" %}{% endif %}
+{% call card("areas", "Bereiche", areas_state) %}
+  {{ section_note("areas") }}
   {% if view.areas_elsewhere %}
   <div class="note inset"><p>Das Sprachmodell liest die Bereiche zurzeit aus <code>{{ view.areas_elsewhere }}</code> (von Hand eingetragen). Dieses Feld schreibt <code>{{ areas_file }}</code>; das Sprachmodell nimmt sie erst, nachdem „Sprachmodell“ gespeichert ist.</p></div>
   {% endif %}
   {% set given = inputs.get("areas") %}
   <form class="row form" method="post" action="{{ url_for('settings.save_areas') }}"><fieldset{{ off }}>
     <label class="field wide">Ein Bereich je Zeile, in <code>{{ areas_file }}</code> der Instanz
-      <textarea name="areas" rows="10">{{ given.areas if given else view.areas_text }}</textarea>
+      <textarea name="areas" rows="10" aria-label="Bereiche: ein Bereich je Zeile, in {{ areas_file }} der Instanz">{{ given.areas if given else view.areas_text }}</textarea>
     </label>
     <button class="btn primary" type="submit">Speichern</button>
   </fieldset></form>
@@ -111,11 +177,12 @@ garden: plants, soil, vegetables, plant care
 medai: medicine, health, medical AI
 baking: bread, sourdough, cakes, recipes</pre>
   </div>
-</section>
+{% endcall %}
 
-<section class="card" id="enrich">
-  <div class="card-h"><h3>Sprachmodell</h3>{% if view.enrich %}{{ check_button("enrich", checks_locked) }}{% endif %}</div>
-  {{ section_error("enrich") }}
+{% set enrich_state %}{% if view.enrich %}{{ view.enrich.model or "ohne Modell" }}{% if not view.enrich.key_set %} · Schlüssel nicht gesetzt{% endif %}{% else %}nicht eingerichtet{% endif %}{% endset %}
+{% call card("enrich", "Sprachmodell", enrich_state) %}
+  {% if view.enrich %}<div class="card-tools">{{ check_button("enrich", checks_locked) }}</div>{% endif %}
+  {{ section_note("enrich") }}
   {% if view.enrich %}
   <div class="row">
     <div class="grow">
@@ -151,8 +218,10 @@ baking: bread, sourdough, cakes, recipes</pre>
     <p>Ein Endpunkt, der die OpenAI-Schnittstelle spricht (etwa LiteLLM oder Ollama), mit seiner Adresse <code>http(s)://host[:port][/pfad]</code> ohne Benutzer und Passwort. Die Sprache gilt für die Zusammenfassungen; leer heißt <code>{{ german }}</code>.</p>
     <p>Der Schlüssel landet in <code>secrets/{{ key_name }}</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt ein gesetzter Schlüssel, wie er ist. Wer ihn nicht in den Browser tippen will, legt die Datei <code>secrets/{{ key_name }}</code> selbst an und speichert mit leerem Feld. Ein neuer Schlüssel ersetzt den alten (auch eine Umgebungsvariable <code>api_key_env</code>).</p>
     <p>Gespeichert wird <code>areas = "{{ areas_file }}"</code>: Die Bereiche müssen also vorher gespeichert sein. Weitere Schlüssel in <code>[enrich]</code> (etwa <code>timeout</code> oder <code>extra_body</code>) setzt man von Hand; das Formular lässt sie stehen.</p>
+    {# The run panel's hint for answers cut off at max_output_tokens (routes.RUN_HINTS) points here. #}
+    <p><b>Abgeschnittene Antworten:</b> Ein Modell, das zuerst nachdenkt, verbraucht seine Ausgabe (<code>max_output_tokens</code>) dafür, und lange Chats scheitern dann. Abhilfe von Hand in der spine.toml unter <code>[enrich]</code>: mehr Ausgabe mit <code>max_output_tokens = 16384</code> (dafür in <code>max_input_tokens</code> Platz lassen, siehe <code>spine.toml.example</code>), oder den Denkmodus abschalten mit <code>extra_body = { chat_template_kwargs = { enable_thinking = false } }</code>. So geht es bei vLLM/Qwen; andere Endpunkte schalten ihn anders ab, beim eigenen nachsehen (<code>docs/enrichment.md</code>).</p>
   </div>
-  {{ section_error("app") }}
+  {{ section_note("app") }}
   {% set batch = inputs.get("app", {}).get("enrich_batch", view.batch) %}
   <form class="row form" method="post" action="{{ url_for('settings.save_app') }}"><fieldset{{ off }}>
     <label class="field">Chats je Portion
@@ -161,34 +230,42 @@ baking: bread, sourdough, cakes, recipes</pre>
     <button class="btn plain" type="submit">Speichern</button>
     <span class="hint">So viele Chats fasst „Jetzt aktualisieren“ je Portion zusammen (<code>[app] enrich_batch</code>).</span>
   </fieldset></form>
-</section>
+{% endcall %}
 
-<section class="card" id="wiki">
-  <div class="card-h"><h3>Wiki</h3>{% if view.wiki %}{{ check_button("sink-" ~ view.wiki.name, checks_locked) }}{% endif %}</div>
-  {{ section_error("wiki") }}
-  {% set wiki = view.wiki %}
-  {% if wiki %}
+{% call card("author", "Autor", view.author or "kein Autor") %}
+  {{ section_note("author") }}
+  {% if view.author %}
   <div class="row">
-    <div class="grow">
-      <div class="t">{{ wiki.name }}{% if wiki.repo_exists %}<span class="chip">Arbeitskopie vorhanden</span>{% elif wiki.repo %}<span class="chip">ohne Arbeitskopie</span>{% endif %}</div>
-      <div class="d">{{ wiki.web_url or "–" }}{% if wiki.branch %} · {{ wiki.branch }}{% endif %}{% if wiki.repo %} · <code>{{ wiki.repo }}</code>{% endif %}</div>
-    </div>
-    <span class="chip">Token {{ secret_state(wiki) }}</span>
-    {% if not wiki.repo_exists %}
-    <form method="post" action="{{ url_for('settings.init_wiki') }}"><button class="btn plain" type="submit"{% if checks_locked %} disabled{% endif %} title="Klont das Repository aus Forgejo in die Arbeitskopie (spine wiki init)">Arbeitskopie anlegen</button></form>
-    {% endif %}
+    <div class="grow"><div class="t">{{ view.author }}</div></div>
+    <form method="post" action="{{ url_for('settings.remove_author') }}"><fieldset{{ off }}>
+      <button class="btn plain" type="submit" title="Entfernt author aus der spine.toml">Entfernen</button>
+    </fieldset></form>
   </div>
-  {% if wiki.language_hint %}
-  <div class="note inset"><p>Die Seiten dieser Wiki sind nicht deutsch ({{ wiki.language or (view.enrich.language if view.enrich else german) }}), die mitgelieferte Seitenvorlage hat aber deutsche Überschriften: Für eine andere Sprache braucht die Wiki eine eigene Seitenvorlage, <code>page_template</code> in ihrem <code>[[sink]]</code> (von Hand).</p></div>
   {% endif %}
-  {% else %}
-  <div class="row"><div class="d">Keine eigene Wiki.</div></div>
-  {% endif %}
-  {% set given = inputs.get("wiki") %}
-  <form class="row form" method="post" action="{{ url_for('settings.save_wiki') }}"><fieldset{{ off }}>
+  {% set given = inputs.get("author") %}
+  <form class="row form" method="post" action="{{ url_for('settings.save_author') }}"><fieldset{{ off }}>
+    <label class="field grow">Name
+      <input type="text" name="author" value="{{ given.author if given else view.author }}" placeholder="Vorname Nachname">
+    </label>
+    <button class="btn primary" type="submit">Speichern</button>
+  </fieldset></form>
+  <div class="help">
+    <p>Der Name, den jedes Ziel mit „mit Autor“ nennt, Wiki wie Bank (<code>author</code> oben in der spine.toml): Wer ein Ziel mit dir teilt, sieht, von wem ein Chat stammt. „Entfernen“ geht erst, wenn kein Ziel mehr „mit Autor“ hat.</p>
+  </div>
+{% endcall %}
+
+{# The fields of a wiki's form: `wiki` is its WikiForm (none for a new one, named `new_name` at
+   first), `given` a refused form's inputs; `original_name` names the sink it edits. Every form's
+   name points at the one help paragraph "Name" (an id stands once, aria-describedby may name it
+   from several fields). #}
+{% macro wiki_fields(given, wiki, names, author, new_name="wiki") -%}
+{% set mode = given.mode if given else (wiki.mode if wiki else "direct_write") %}
+{% set maintain = (given.maintain_pages == "on") if given else (wiki.maintain_pages if wiki else true) %}
+{% set approval = given.approval if given else (wiki.approval if wiki else "auto") %}
+{% set with_author = (given.with_author == "on") if given else (wiki.with_author if wiki else false) %}
     <input type="hidden" name="original_name" value="{{ given.original_name if given else (wiki.name if wiki else '') }}">
     <label class="field">Name
-      <input type="text" name="name" value="{{ given.name if given else (wiki.name if wiki else 'wiki') }}" placeholder="wiki">
+      <input type="text" name="name" value="{{ given.name if given else (wiki.name if wiki else new_name) }}" placeholder="wiki" aria-describedby="wiki-name-help">
     </label>
     <label class="field grow">Adresse in Forgejo (web_url)
       <input type="text" name="web_url" value="{{ given.web_url if given else (wiki.web_url if wiki else '') }}" placeholder="https://forgejo.example/ich/wiki">
@@ -202,33 +279,87 @@ baking: bread, sourdough, cakes, recipes</pre>
     <label class="field">Token
       <input type="password" name="token" autocomplete="new-password">
     </label>
+    <label class="field">Veröffentlichen
+      <select name="mode"><option value="direct_write"{% if mode != "pr_only" %} selected{% endif %}>direkt in den Zweig</option><option value="pr_only"{% if mode == "pr_only" %} selected{% endif %}>als Pull-Request</option></select>
+    </label>
+    <label class="field check"><input type="checkbox" name="maintain_pages"{% if maintain %} checked{% endif %}> Seitenpflege</label>
+{{ approval_field(approval) }}
+{{ author_field(with_author, author) }}
+{{ area_fields(given, wiki, names) }}
+{%- endmacro %}
+
+{# Every wiki is a row, the home wiki first ("eigene Wiki" once there are several), with its
+   buttons; a wiki with a forge has its form under "Ändern", one without (local, by hand) none and
+   no token state: the app sets up wikis with a forge only. #}
+{% set wiki = view.wiki %}
+{% set wikis = ([wiki] if wiki else []) + view.other_wikis|list %}
+{% set wiki_state %}{% if wiki %}{{ wiki.name }} ({{ "Arbeitskopie vorhanden" if wiki.repo_exists else "ohne Arbeitskopie" }}){% if wiki.mode %} · {{ publish_mode(wiki) }}{% endif %}{% else %}keine{% endif %}{% if view.other_wikis %} · {{ view.other_wikis|length }} weitere{% endif %}{{ unset("Token", wikis|selectattr("forge")|list) }}{% endset %}
+{% call card("wiki", "Wiki", wiki_state) %}
+  {{ section_note("wiki") }}
+  {% set given = inputs.get("wiki") %}
+  {% for each in wikis %}
+  {% set mine = given if given and given.original_name == each.name else none %}
+  <div class="row sink">
+    <div class="grow">
+      <div class="t">{{ each.name }}{% if each is sameas wiki and wikis|length > 1 %}<span class="chip">eigene Wiki</span>{% endif %}{% if not each.forge %}<span class="chip">lokal</span>{% endif %}{% if each.repo_exists %}<span class="chip">Arbeitskopie vorhanden</span>{% elif each.repo %}<span class="chip">ohne Arbeitskopie</span>{% endif %}{{ sink_chips(each, "wiki") }}</div>
+      <div class="d">{{ each.web_url or "–" }}{% if each.branch %} · {{ each.branch }}{% endif %}{% if each.repo %} · <code>{{ each.repo }}</code>{% endif %}</div>
+    </div>
+    <div class="acts">
+      {% if each.forge %}<span class="chip">Token {{ secret_state(each) }}</span>{% endif %}
+      {% if each.forge and not each.repo_exists %}
+      <form method="post" action="{{ url_for('settings.init_wiki', name=each.name) }}"><button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="Klont das Repository aus Forgejo in die Arbeitskopie (spine wiki init)">Arbeitskopie anlegen</button></form>
+      {% endif %}
+      {{ check_button("sink-" ~ each.name, checks_locked) }}
+      <form method="post" action="{{ url_for('settings.remove_wiki', name=each.name) }}"><fieldset{{ off }}>
+        <button class="btn plain" type="submit" title="Entfernt den Eintrag aus der spine.toml; {{ "die Token-Datei und die Arbeitskopie bleiben" if each.forge else "die Arbeitskopie bleibt" }}">Entfernen</button>
+      </fieldset></form>
+    </div>
+  </div>
+  {% if not each.repo_exists %}
+  <div class="note inset"><p>{% if each.forge %}Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt „Jetzt aktualisieren“ in diese Wiki.{% else %}Als Nächstes: Ohne Forge legt man die Arbeitskopie von Hand an (<code>git init</code>); erst dann schreibt „Jetzt aktualisieren“ in diese Wiki.{% endif %}</p></div>
+  {% endif %}
+  {% if each.language_hint %}
+  <div class="note inset"><p>Die Seiten dieser Wiki sind nicht deutsch ({{ each.language or (view.enrich.language if view.enrich else german) }}), die mitgelieferte Seitenvorlage hat aber deutsche Überschriften: Für eine andere Sprache braucht die Wiki eine eigene Seitenvorlage, <code>page_template</code> in ihrem <code>[[sink]]</code> (von Hand).</p></div>
+  {% endif %}
+  {% if each.forge %}
+  {% call form_fold("Ändern", mine or (done.get("wiki") and item == each.name)) %}
+  <form class="row form" method="post" action="{{ url_for('settings.save_wiki') }}"><fieldset{{ off }}>
+{{ wiki_fields(mine, each, view.area_names, view.author) }}
     <button class="btn primary" type="submit">Speichern</button>
   </fieldset></form>
-  <div class="help">
-    <p>Die eigene Wiki liegt in Forgejo. Zuerst dort ein leeres Repository anlegen (ohne README), dann hier seine Adresse <code>https://host/besitzer/repo</code> eintragen (ohne <code>.git</code>, ohne Benutzer und Passwort) und speichern. „Arbeitskopie anlegen“ klont es nach <code>wikis/&lt;name&gt;</code> der Instanz (<code>spine wiki init</code>).</p>
-    <p>Das Token (ein Zugriffstoken aus Forgejo mit Schreibrecht auf das Repository) landet in <code>secrets/wiki-&lt;name&gt;-token</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt ein gesetztes Token, wie es ist; wer es nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld.</p>
-    <p>Die Sprache der Seiten leer gelassen heißt: wie beim Sprachmodell; die mitgelieferte Seitenvorlage ist für Deutsch gemacht. Weitere Schlüssel des <code>[[sink]]</code> (etwa <code>tags</code> oder <code>mode</code>) setzt man von Hand; das Formular lässt sie stehen. Ein neuer Name behält die Arbeitskopie und die Token-Datei, die schon eingetragen sind.</p>
-  </div>
-  {% for other in view.other_wikis %}
-  <div class="row">
-    <div class="grow">
-      <div class="t">{{ other.name }}<span class="chip">von Hand</span>{% if other.repo and not other.repo_exists %}<span class="chip">ohne Arbeitskopie</span>{% endif %}</div>
-      <div class="d">{{ other.web_url or other.repo or "–" }}{% if other.branch %} · {{ other.branch }}{% endif %}</div>
-    </div>
-    <span class="chip">Token {{ secret_state(other) }}</span>
-    {{ check_button("sink-" ~ other.name, checks_locked) }}
-  </div>
+  {% endcall %}
+  {% endif %}
+  {% else %}
+  <div class="row"><div class="d">Keine eigene Wiki.</div></div>
   {% endfor %}
-  {% if view.other_wikis %}<div class="help"><p>Weitere Wikis (etwa eine Team-Wiki) richtet man in der spine.toml von Hand ein; die Seite zeigt sie nur.</p></div>{% endif %}
-</section>
+  {% set new = given if given and not given.original_name else none %}
+  {% call form_fold("Wiki hinzufügen", new or not wikis, adds=true) %}
+  <form class="row form" method="post" action="{{ url_for('settings.save_wiki') }}"><fieldset{{ off }}>
+{{ wiki_fields(new, none, view.area_names, view.author, "" if wikis else "wiki") }}
+    <button class="btn primary" type="submit">Wiki hinzufügen</button>
+  </fieldset></form>
+  {% endcall %}
+  <div class="help">
+    <p>Eine Wiki liegt in Forgejo. Zuerst dort ein leeres Repository anlegen (ohne README), dann hier seine Adresse <code>https://host/besitzer/repo</code> eintragen (ohne <code>.git</code>, ohne Benutzer und Passwort) und speichern. „Arbeitskopie anlegen“ klont es nach <code>wikis/&lt;name&gt;</code> der Instanz (<code>spine wiki init</code>).</p>
+    <p id="wiki-name-help"><b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa wiki), nicht der Name des Repositorys.</p>
+    <p>Das Token (ein Zugriffstoken aus Forgejo mit Schreibrecht auf das Repository) landet in <code>secrets/wiki-&lt;name&gt;-token</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt ein gesetztes Token, wie es ist; wer es nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld.</p>
+    <p>Die Sprache der Seiten leer gelassen heißt: wie beim Sprachmodell; die mitgelieferte Seitenvorlage ist für Deutsch gemacht. Weitere Schlüssel des <code>[[sink]]</code> (etwa <code>push_attempts</code> oder <code>page_template</code>) setzt man von Hand; das Formular lässt sie stehen. Ein neuer Name behält die Arbeitskopie und die Token-Datei, die schon eingetragen sind.</p>
+    <p><b>Veröffentlichen:</b> „direkt in den Zweig“ schreibt jede Änderung gleich in den Zweig (ist er geschützt, kommt sie als Pull-Request); „als Pull-Request“ schlägt jede Änderung als Pull-Request aus dem Zweig <code>spine/&lt;name&gt;</code> vor, den du oder dein Team in Forgejo mergt, und braucht das Token.</p>
+    <p><b>Seitenpflege</b> (<code>maintain_pages</code>): Die Wiki schreibt aus ihren Chats Themenseiten und Übersichten, mit dem Sprachmodell. Ohne Haken schreibt und veröffentlicht sie nur die Chat-Dateien, etwa wenn eine andere Instanz die Seiten einer Team-Wiki pflegt.</p>
+{{ routing_help() }}
+    <p><b>Mehrere Wikis:</b> Die erste ist die eigene Wiki; jede weitere (etwa eine Team-Wiki) kopiert ihre Chat-Dateien aus ihr. Eine weitere braucht ein eigenes Repository oder einen eigenen Zweig, und nimmt die eigene nur bestimmte Bereiche, nimmt die weitere nur Bereiche daraus. Mit der zweiten schreibt die App <code>home = true</code> an die eigene; welche Wiki die eigene ist, ändert man nur von Hand.</p>
+    <p><b>Entfernen</b> nimmt den Eintrag aus der spine.toml; die Token-Datei und die Arbeitskopie bleiben liegen. Die eigene Wiki lässt sich erst entfernen, wenn keine weitere mehr da ist.</p>
+    {% if wikis|rejectattr("forge")|list %}<p>Eine Wiki ohne Forge (lokal) ist von Hand eingerichtet: Die Seite zeigt sie mit „Prüfen“ und „Entfernen“, ändern lässt sie sich nur in der spine.toml; die App richtet Wikis nur mit Forgejo ein.</p>{% endif %}
+  </div>
+{% endcall %}
 
-{% macro bank_fields(given, bank, has_wiki, author) -%}
+{% macro bank_fields(given, bank, has_wiki, names, author) -%}
 {% set content = given.content if given else (bank.content if bank else "chat") %}
 {% set approval = given.approval if given else (bank.approval if bank else "auto") %}
 {% set with_author = (given.with_author == "on") if given else (bank.with_author if bank else false) %}
     <input type="hidden" name="original_name" value="{{ given.original_name if given else (bank.name if bank else '') }}">
     <label class="field">Name
-      <input type="text" name="name" value="{{ given.name if given else (bank.name if bank else '') }}" placeholder="eigene">
+      <input type="text" name="name" value="{{ given.name if given else (bank.name if bank else '') }}" placeholder="eigene" aria-describedby="bank-name-help">
     </label>
     <label class="field grow">Adresse (base_url)
       <input type="text" name="base_url" value="{{ given.base_url if given else (bank.base_url if bank else '') }}" placeholder="http://127.0.0.1:8888">
@@ -239,57 +370,58 @@ baking: bread, sourdough, cakes, recipes</pre>
     <label class="field">Inhalt
       <select name="content"><option value="chat"{% if content != "summary" %} selected{% endif %}>ganze Chats</option>{% if has_wiki or content == "summary" %}<option value="summary"{% if content == "summary" %} selected{% endif %}>{% else %}<option value="summary" disabled>{% endif %}Zusammenfassungen</option></select>
     </label>
-    <label class="field">Freigabe
-      <select name="approval"><option value="auto"{% if approval != "manual" %} selected{% endif %}>automatisch</option><option value="manual"{% if approval == "manual" %} selected{% endif %}>durch mich</option></select>
-    </label>
-    <label class="field check"><input type="checkbox" name="with_author"{% if with_author %} checked{% endif %}> mit Autor</label>
-    <label class="field">Autor (für alle Ziele)
-      <input type="text" name="author" value="{{ given.author if given else author }}" placeholder="Vorname Nachname">
-    </label>
     <label class="field">Schlüssel
       <input type="password" name="api_key" autocomplete="new-password">
     </label>
+{{ approval_field(approval) }}
+{{ author_field(with_author, author) }}
+{{ area_fields(given, bank, names) }}
 {%- endmacro %}
 
-<section class="card" id="hindsight">
-  <div class="card-h"><h3>Hindsight</h3></div>
-  {{ section_error("hindsight") }}
+{% set banks = view.hindsight|length %}
+{% set hindsight_state %}{{ "keine" if not banks else banks ~ (" Bank" if banks == 1 else " Banken") }}{{ unset("Schlüssel", view.hindsight) }}{% endset %}
+{% call card("hindsight", "Hindsight", hindsight_state) %}
+  {{ section_note("hindsight") }}
   {% set given = inputs.get("hindsight") %}
   {% set has_wiki = view.wiki is not none %}
   {% for bank in view.hindsight %}
   {% set mine = given if given and given.original_name == bank.name else none %}
-  <div class="row">
+  <div class="row sink">
     <div class="grow">
-      <div class="t">{{ bank.name }}<span class="chip">{{ "Zusammenfassungen" if bank.content == "summary" else "ganze Chats" }}</span>{% if bank.approval == "manual" %}<span class="chip">Freigabe durch mich</span>{% endif %}{% if bank.with_author %}<span class="chip">mit Autor</span>{% endif %}</div>
+      <div class="t">{{ bank.name }}{{ sink_chips(bank, "hindsight") }}</div>
       <div class="d">{{ bank.base_url or "–" }} · {{ bank.bank or "–" }}</div>
     </div>
-    <span class="chip">Schlüssel {{ secret_state(bank) }}</span>
-    {{ check_button("sink-" ~ bank.name, checks_locked) }}
-    <form method="post" action="{{ url_for('settings.remove_hindsight', name=bank.name) }}"><fieldset{{ off }}>
-      <button class="btn plain" type="submit" title="Entfernt den Eintrag aus der spine.toml; die Schlüsseldatei bleibt">Entfernen</button>
-    </fieldset></form>
+    <div class="acts">
+      <span class="chip">Schlüssel {{ secret_state(bank) }}</span>
+      {{ check_button("sink-" ~ bank.name, checks_locked) }}
+      <form method="post" action="{{ url_for('settings.remove_hindsight', name=bank.name) }}"><fieldset{{ off }}>
+        <button class="btn plain" type="submit" title="Entfernt den Eintrag aus der spine.toml; die Schlüsseldatei bleibt">Entfernen</button>
+      </fieldset></form>
+    </div>
   </div>
-  <details class="edit"{% if mine %} open{% endif %}><summary>Ändern</summary>
+  {% call form_fold("Ändern", mine or (done.get("hindsight") and item == bank.name)) %}
   <form class="row form" method="post" action="{{ url_for('settings.save_hindsight') }}"><fieldset{{ off }}>
-{{ bank_fields(mine, bank, has_wiki, view.author) }}
+{{ bank_fields(mine, bank, has_wiki, view.area_names, view.author) }}
     <button class="btn primary" type="submit">Speichern</button>
   </fieldset></form>
-  </details>
+  {% endcall %}
   {% else %}
   <div class="row"><div class="d">Keine Bank.</div></div>
   {% endfor %}
   {% set new = given if given and not given.original_name else none %}
+  {% call form_fold("Bank hinzufügen", new or not view.hindsight, adds=true) %}
   <form class="row form" method="post" action="{{ url_for('settings.save_hindsight') }}"><fieldset{{ off }}>
-{{ bank_fields(new, none, has_wiki, view.author) }}
+{{ bank_fields(new, none, has_wiki, view.area_names, view.author) }}
     <button class="btn primary" type="submit">Bank hinzufügen</button>
   </fieldset></form>
+  {% endcall %}
   <div class="help">
-    <p><b>Inhalt:</b> Die eigene Bank bekommt am besten ganze Chats (<code>content = "chat"</code>): Hindsight rät, die reichste Form zu behalten. Eine Team-Bank bekommt eher die Zusammenfassungen aus der eigenen Wiki (<code>content = "summary"</code>): weniger Rauschen, und du gibst genau den Text frei, den sie bekommt. Zusammenfassungen sind erst wählbar, wenn eine Wiki eingerichtet ist.</p>
-    <p><b>Freigabe durch mich</b> (<code>approval = "manual"</code>): Nur Chats, die du für diese Bank freigibst, kommen hinein (<code>spine approvals</code>, <code>spine approve</code>); für eine Bank, die du mit anderen teilst. Eine solche Bank (und eine mit Zusammenfassungen) braucht eine Bank für sich allein.</p>
-    <p><b>Mit Autor</b> (<code>with_author</code>) nennt dich als Autor der Chats: Wer die Bank mit dir teilt, sieht, von wem ein Chat stammt. Der Name kommt aus dem Feld <b>Autor</b>, das oben in der spine.toml <code>author</code> setzt und für alle Ziele gilt; leer gelassen bleibt er, wie er ist.</p>
-    <p>Der Schlüssel landet in <code>secrets/hindsight-&lt;name&gt;-key</code> der Instanz, nie in der spine.toml, und wird nie angezeigt; leer gelassen bleibt ein gesetzter Schlüssel, wie er ist. Ein neuer Name behält die Schlüsseldatei, die schon eingetragen ist; ein Ziel mit Freigabe durch dich lässt sich nicht umbenennen, weil seine Freigaben an seinem Namen hängen. Weitere Schlüssel des <code>[[sink]]</code> (etwa <code>tags</code> oder <code>timeout</code>) setzt man von Hand; das Formular lässt sie stehen.</p>
+    <p id="bank-name-help"><b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa eigene), nicht der Name der Bank in Hindsight.</p>
+    <p><b>Inhalt:</b> Die eigene Bank bekommt am besten ganze Chats (<code>content = "chat"</code>): Hindsight rät, die reichste Form zu behalten. Eine Team-Bank bekommt eher die Zusammenfassungen aus der eigenen Wiki (<code>content = "summary"</code>): weniger Rauschen, und du gibst genau den Text frei, den sie bekommt. Zusammenfassungen sind erst wählbar, wenn eine Wiki eingerichtet ist. Eine Bank mit Zusammenfassungen oder mit „Freigabe: durch mich“ braucht eine Bank für sich allein.</p>
+{{ routing_help() }}
+    <p>Der Schlüssel landet in <code>secrets/hindsight-&lt;name&gt;-key</code> der Instanz, nie in der spine.toml, und wird nie angezeigt; leer gelassen bleibt ein gesetzter Schlüssel, wie er ist. Ein neuer Name behält die Schlüsseldatei, die schon eingetragen ist. Weitere Schlüssel des <code>[[sink]]</code> (etwa <code>timeout</code> oder <code>async_sources</code>) setzt man von Hand; das Formular lässt sie stehen.</p>
   </div>
-</section>
+{% endcall %}
 
 </div>
 {% endblock %}

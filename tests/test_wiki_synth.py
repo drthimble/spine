@@ -264,7 +264,7 @@ def test_template_headings_are_reserved_in_a_fold():
 def test_length_cut_is_a_page_error():
     cut = Completion('{"title": "Herm', "length", 500, 8192)
     message, client, tally = _fold_error([cut], [_chat("2026/a", "2026-01-01")])
-    assert message == LENGTH_ERROR
+    assert message == LENGTH_ERROR.format(limit="")
     assert (tally.calls, tally.repairs, tally.output_tokens) == (1, 0, 8192)
     assert len(client.calls) == 1
 

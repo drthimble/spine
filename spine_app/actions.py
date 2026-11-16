@@ -67,7 +67,10 @@ Plan = Callable[["Job"], Sequence[str] | None]   # the next step's argv, or None
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    """Now as ISO in UTC, to the microsecond like the core's run log: the overview compares a
+    job's start with a run's (web.routes.runs_now), and a run of the same second must not pass
+    for one of the job."""
+    return datetime.now(timezone.utc).isoformat()
 
 
 class Job:

@@ -514,10 +514,22 @@ def test_repairs_already_in_the_list_are_named_too():
 
 def test_a_cut_off_answer_fails_without_a_repair():
     err, client, tally = _ask([Completion('{"ok": ', "length", 100, 8192), OK])
-    assert isinstance(err, LLMCallError) and str(err) == LENGTH_ERROR
+    assert isinstance(err, LLMCallError) and str(err) == LENGTH_ERROR.format(limit="")
     assert (tally.calls, tally.repairs) == (1, 0)
     assert (tally.input_tokens, tally.output_tokens) == (100, 8192)
     assert len(client.calls) == 1
+
+
+def test_a_cut_off_answer_names_the_max_tokens_the_client_sent():
+    # FakeChatClient knows no limit (above); OpenAIChatClient names the one it sent.
+    seen = []
+    client = OpenAIChatClient("http://llm/v1", "m", max_output_tokens=512,
+                              transport=lambda p: seen.append(p) or _ok('{"ok": ', "length"))
+    with pytest.raises(LLMCallError) as err:
+        ask_json(client, MESSAGES, FORMAT, _needs_ok, LLMTally(), what="thing")
+    assert str(err.value) == LENGTH_ERROR.format(limit=" (512)")
+    assert "raise [enrich] max_output_tokens" in str(err.value)    # the app's hint matches it
+    assert [p["max_tokens"] for p in seen] == [512]
 
 
 def test_a_failed_request_is_not_repeated():

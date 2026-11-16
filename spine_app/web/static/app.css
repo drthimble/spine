@@ -3,7 +3,8 @@
    fills the tab. System fonts only, no images from outside. */
 :root{
   --win:#ffffff; --side:#f6f6f8; --line:#e5e5ea; --line2:#eeeef1;
-  --text:#1d1d1f; --muted:#6e6e73; --faint:#8e8e93; --red-soft:#fdf0ef; --chip:#f2f2f5;
+  --text:#1d1d1f; --muted:#6e6e73; --faint:#8e8e93; --red-soft:#fdf0ef; --green-soft:#ebf8ef;
+  --chip:#f2f2f5;
   --accent:#0071e3;
 }
 *{box-sizing:border-box}
@@ -22,6 +23,7 @@ body{margin:0;background:var(--win);color:var(--text);
 .nav a{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:8px;color:var(--text);text-decoration:none;font-size:13.5px}
 .nav a.on{background:rgba(0,0,0,.065);font-weight:500}
 .nav svg{width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.nav .badge{margin-left:auto;background:var(--accent);color:#fff;border-radius:980px;font-size:11px;font-weight:600;line-height:18px;padding:0 7px}
 .side-foot{margin:auto 0 0;padding:12px 10px 4px;border-top:1px solid var(--line)}
 
 .main{padding:26px 36px 36px;min-width:0}
@@ -38,6 +40,7 @@ h2{font-size:26px;letter-spacing:-.022em;margin:2px 0 0;font-weight:600}
 .btn.plain{background:var(--chip);color:var(--text)}
 a.btn{display:inline-block;text-decoration:none}
 .btn:disabled{opacity:.4}
+.btn.small{padding:2px 10px;font-size:12px}
 .actions{display:flex;gap:10px;align-items:center}
 .actions form{margin:0}
 
@@ -60,21 +63,29 @@ a.btn{display:inline-block;text-decoration:none}
 .row .d{color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chip{display:inline-block;background:var(--chip);color:var(--muted);border-radius:6px;font-size:11px;padding:1px 7px;margin-left:6px;font-weight:500;vertical-align:1px}
 .chip.red{background:var(--red-soft);color:#c4281c}
+a.chip{color:var(--accent);text-decoration:none}   /* a manual sink's open approvals */
 
-/* A job of the runner: its state, its progress, its last lines of output and its buttons. The
-   output box (also the area file of the settings) scrolls from its end (column-reverse), so the
-   newest line stays in view. */
+/* A job of the runner: its state with "Kopieren", its progress, its last lines of output, its
+   buttons and the hints on the output. The output box scrolls from its end (column-reverse), so
+   the newest line stays in view. While the job runs the box has a fixed height (running), so
+   the buttons below it do not move while the output grows; its text starts at the top. */
 .run{margin:0 0 24px}
+.run-head{display:flex;align-items:center;gap:10px}
 .run-state,.run-progress{font-size:12px;color:var(--muted)}
 .run-progress{padding:0 16px 8px}
 .card .out{display:flex;flex-direction:column-reverse;max-height:320px;overflow:auto;border-top:1px solid var(--line2);background:#fafafc}
+.card .out.running{height:320px}
 .out pre{margin:0;padding:10px 16px;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+.out.running pre{margin-bottom:auto}
 .run-actions{display:flex;gap:10px;padding:10px 16px;border-top:1px solid var(--line2)}
 .run-actions form{margin:0}
+.note.run-hint{margin:10px 16px}
 
-/* A box with a message: a hint, or (warn) what keeps the overview from showing. */
+/* A box with a message: a hint, (warn) what keeps the overview from showing or a form from
+   saving, or (ok) that a form was saved. */
 .note{background:var(--chip);border-radius:10px;padding:12px 14px;margin:0 0 20px;font-size:13px;color:#3a3a3c}
 .note.warn{background:var(--red-soft)}
+.note.ok{background:var(--green-soft)}
 .note .t{font-weight:600;color:var(--text)}
 .note p{margin:4px 0 0;overflow-wrap:anywhere}
 code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:#fff;border:1px solid var(--line2);border-radius:6px;padding:1px 6px}
@@ -85,6 +96,11 @@ code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;backgr
 .stack>*{min-width:0}
 .card-h form,.row form{margin:0}
 .row.top-aligned{align-items:flex-start}
+/* A wiki's or bank's row: its controls (acts) wrap below its facts, as one group, rather than
+   squeeze them. */
+.row.sink{flex-wrap:wrap}
+.row.sink .grow{flex-basis:300px}
+.row.sink .acts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:flex-end;margin-left:auto}
 .row.form>fieldset{flex:1}
 fieldset{border:0;margin:0;padding:0;min-width:0;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 form.inline fieldset{align-items:center;margin-top:8px}
@@ -92,7 +108,30 @@ form.inline fieldset{align-items:center;margin-top:8px}
 .field.grow{flex:1;min-width:180px}
 .field.wide{flex:1 1 100%}
 .field.check{flex-direction:row;align-items:center;gap:6px;padding-bottom:7px}
+/* A sink's area filter: a box per area, wrapping; a hint beside a box stands at its height. */
+.field.areas .checks{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--text)}
+.field.areas label{display:inline-flex;align-items:center;gap:6px}
+.hint.check{padding-bottom:7px}
 details.edit>summary{padding:0 16px 8px;font-size:12px;color:var(--muted);cursor:pointer}
+details.edit.add{border-top:1px solid var(--line2)}
+details.edit.add>summary{padding-top:10px}
+
+/* A card of the settings folds (details.fold, no JavaScript): its summary is the card's head, a
+   marker, the title and, while closed, one line of state. Open or closed the head keeps its
+   height, so it does not jump. "Prüfen" (card-tools) is in the card's body, placed in the head's
+   row: a control inside <summary> would be invalid; it shows while the card is open. */
+details.fold{position:relative}
+details.fold>summary{list-style:none;justify-content:flex-start;gap:10px;min-height:53px;padding:10px 16px;border-radius:11px;cursor:pointer}
+details.fold[open]>summary{border-radius:11px 11px 0 0}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::before{content:"";flex:none;width:6px;height:6px;margin:0 2px 0 1px;border:solid var(--faint);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
+details.fold[open]>summary::before{transform:rotate(45deg)}
+details.fold>summary h3{flex:none}
+details.fold>summary .state{min-width:0;color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+details.fold[open]>summary .state{display:none}
+.card-tools{position:absolute;top:10px;right:16px}
+.card-tools form{margin:0}
+summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 input[type=text],input[type=password],input[type=number],select,textarea{font:inherit;font-size:13px;color:var(--text);padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;min-width:0}
 textarea{font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical;width:100%;box-sizing:border-box}
 input[type=number]{width:90px}
@@ -103,6 +142,22 @@ input[type=file]{font-size:12px;max-width:100%}
 .help.plain{padding:0}
 .help pre{margin:6px 0 0;padding:8px 10px;background:#fafafc;border:1px solid var(--line2);border-radius:6px;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .note.inset{margin:0 16px 10px}
+
+/* The approvals: the filter above the cards, per sink a table of chats with the buttons below
+   it; one chat's text as the sink would get it, from its top. */
+form.filter{margin:14px 0 20px}
+.table-wrap{overflow-x:auto}
+table.chats{width:100%;border-collapse:collapse;font-size:13px}
+table.chats th{font-size:12px;font-weight:500;color:var(--muted);text-align:left;padding:6px 10px;border-top:1px solid var(--line2)}
+table.chats td{padding:8px 10px;border-top:1px solid var(--line2);vertical-align:top}
+table.chats th:first-child,table.chats td:first-child{padding-left:16px;width:1%}
+table.chats td.title{width:100%;overflow-wrap:anywhere}
+table.chats td:nth-child(3),table.chats td:nth-child(4),table.chats td:nth-child(5),table.chats td:nth-child(6){white-space:nowrap;color:var(--muted)}
+.decide{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 16px;border-top:1px solid var(--line2)}
+form.decide-one{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end}
+.card .out.preview{display:block;max-height:none}
+.back{margin:20px 0 0;font-size:13px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* A page without the sidebar: the locked page, the refused request. */
 .notice{max-width:560px;margin:14vh auto 0;padding:0 24px}
@@ -120,6 +175,7 @@ input[type=file]{font-size:12px;max-width:100%}
   .window{grid-template-columns:1fr;grid-template-rows:auto 1fr}
   .side{flex-direction:row;align-items:center;gap:12px;border-right:0;border-bottom:1px solid var(--line);padding:10px 12px}
   .brand{padding:0 8px 0 0}
+  .nav{display:flex;flex-wrap:wrap;gap:2px}
   .side-foot{margin:0 0 0 auto;padding:0;border-top:0}
   .main{padding:20px}
   .top{flex-direction:column;align-items:flex-start}

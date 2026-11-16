@@ -155,6 +155,19 @@ def test_approvals_on_an_auto_sink_is_an_error(tmp_path, monkeypatch, capsys):
             f"spine.toml)"]
 
 
+def test_approvals_refuses_a_sink_sync_could_not_build(tmp_path, capsys):
+    """The list builds the sink as sync does, like approve and reject: a key that cannot be read
+    stops it with sync's message, rc 2."""
+    db, cfg, base_doc, _ = _ssot(tmp_path, team_extra='api_key_file = "no-such-key"\n')
+    key = str(tmp_path / "no-such-key")
+    capsys.readouterr()
+    for cmd in (["approvals"], ["approve", base_doc], ["reject", base_doc]):
+        assert main(cmd + ["--sink", "team", "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [
+            f"sink 'team': the api_key file {key!r} cannot be read (No such file or directory)"]
+    assert _status(db, base_doc) == "new"
+
+
 def test_approvals_all_shows_decided_chats_with_their_status(tmp_path, monkeypatch, capsys):
     db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch)
     assert main(["approve", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
@@ -254,6 +267,25 @@ def test_approvals_show_prints_every_branch_and_other_items_as_json(tmp_path, mo
     assert capsys.readouterr().out == json.dumps(
         [{"id": first.id, "content": first.content, "tags": ["medical", "ai"]}],
         ensure_ascii=False, indent=2) + "\n"
+
+
+def test_approvals_show_prints_the_items_with_a_blank_line_between_them(tmp_path, capsys):
+    """Character for character: each item as the sink gets it, one blank line between two."""
+    from spine.branches import enumerate_branches
+    from spine.sink.hindsight import HindsightSink
+    db, cfg, base_doc, _ = _ssot(tmp_path)      # a real HindsightSink, never contacted
+    log = EventLog(db)
+    for name in (GROW, FIX / "Wie kann ich aus Perplexity meine Chats exportiere-3.md"):
+        ingest_path(name, source="perplexity", log=log, now=ING)   # grown, then forked
+    branches = enumerate_branches(log.events_for_document(base_doc))
+    log.close()
+    docs = [HindsightSink("http://x", "team", author="Ada Example").render(b) for b in branches]
+    assert len(docs) == 2 and not any(doc.content.endswith("\n") for doc in docs)
+    capsys.readouterr()
+    assert main(["approvals", "--sink", "team", "--show", base_doc, "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out == "\n".join(
+        f"=== {doc.document_id} ===\ncontext: {doc.context}\ntimestamp: {doc.timestamp}\n"
+        f"tags: (none)\n\n{doc.content}\n" for doc in docs)
 
 
 def test_approvals_show_says_when_the_enrichment_is_pending(tmp_path, monkeypatch, capsys):

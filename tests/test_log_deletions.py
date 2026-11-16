@@ -103,3 +103,19 @@ def test_ingest_skips_deleted_chat_even_when_grown(tmp_path):
     assert s.n_new == 0 and s.n_deleted > 0 and s.n_duplicate == 0
     assert log.events_for_document(doc) == []
     log.close()
+
+
+def test_a_readonly_log_without_the_delete_list_has_no_deleted_chat(tmp_path):
+    """A read-only EventLog runs no DDL (connect's readonly): on an SSOT without the
+    deleted_documents table no chat is deleted, as a read-only store without its table has
+    nothing (ApprovalStore, EnrichStore)."""
+    db = tmp_path / "db"
+    EventLog(db).close()
+    con = sqlite3.connect(db)
+    con.executescript("DROP TRIGGER events_delete_only_listed; DROP TABLE deleted_documents;")
+    con.close()
+    log = EventLog(db, readonly=True)
+    try:
+        assert log.is_deleted("perplexity:a") is False
+    finally:
+        log.close()

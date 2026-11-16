@@ -1206,6 +1206,40 @@ def test_wiki_init_names_a_missing_token_file(tmp_path, monkeypatch, capsys):
 
 
 @needs_git
+@pytest.mark.parametrize("source", ["token_env", "token_file"])
+def test_wiki_init_names_the_token_source_when_the_forge_refuses(tmp_path, monkeypatch, capsys,
+                                                                 source):
+    """A clone the forge refuses (403) names the token's source as the [[sink]] sets it, never
+    the token: `sink '<name>': the forge refused access to …`, rc 2, recorded as the run's
+    error; nothing is cloned."""
+    from spine.wiki import init
+    from tests.wiki_helpers import Server, answer_with
+    keys = _FORGE_KEYS
+    if source == "token_file":
+        (tmp_path / "token").write_text(_TOKEN + "\n", encoding="utf-8")
+        keys = f'forge = "forgejo"\nweb_url = "{_WEB_URL}"\ntoken_file = "token"\n'
+    db, cfg, _ = _init_setup(tmp_path, monkeypatch, keys)
+    named = {"token_env": "token_env SPINE_TEST_TOKEN",
+             "token_file": f"token_file {tmp_path / 'token'}"}[source]
+    server = Server(answer_with(403, "Forbidden"))
+    try:
+        monkeypatch.setattr(init, "clone_url",
+                            lambda web_url: f"http://127.0.0.1:{server.port}/o/wiki")
+        capsys.readouterr()
+        assert main(["wiki", "init", "--config", str(cfg)]) == 2
+    finally:
+        server.close()
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 1
+    assert lines[0].startswith(
+        f"sink 'wiki': the forge refused access to o/wiki: the token is invalid or lacks read and "
+        f"write access to this repository (check the token in {named}); git: fatal: ")
+    assert _TOKEN not in lines[0]
+    assert runs(db)[0].details == {"error": lines[0]}
+    assert not (tmp_path / "wiki").exists()
+
+
+@needs_git
 def test_wiki_init_refuses_a_foreign_folder(tmp_path, monkeypatch, capsys):
     """A repo folder that is no clone of web_url's repository: `sink '<name>': <reason>`, rc 2,
     and the folder stays as it was."""

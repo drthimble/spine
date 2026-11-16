@@ -1,18 +1,31 @@
 """The settings page (spec §5.7, §5.8): the sections of spine.toml with a form each, and "Prüfen"
 per section. A form changes its section through config_edit.edit_config, so whatever the core's
 load_config accepts is saved and anything else is refused with its message; a refusal renders
-the page with 422, the message at the section and the inputs kept (never a secret). Uploads land
-in the folder of their source only. A secret goes into a file of its own under secrets/ once
-spine.toml took the change that names it (Ruling B3-R3); its value is never shown, logged or put
-back into a form. "Prüfen" runs `spine check` as a job of the runner, shown in the run panel of
-the page.
+the page with 422, the message at the section and the inputs kept (never a secret); a save goes
+back to the page with `?saved=<section>` (`uploaded=`, `removed=`), which says so at the section.
+Uploads land in the folder of their source only. A secret goes into a file of its own under
+secrets/ once spine.toml took the change that names it (Ruling B3-R3); its value is never shown,
+logged or put back into a form. "Prüfen" runs `spine check` as a job of the runner, shown in the
+run panel of the page.
 
-Wiki and Hindsight are [[sink]] entries. The form "Wiki" writes the home wiki only, always with a
-forge (Forgejo) and its working copy below wikis/ (`spine wiki init` clones it, as a job); further
-wikis stay hand-made and are only shown. A form names the sink it edits by `original_name` and
-changes only the keys it has fields for. Renaming a sink keeps its repo and the secret file it
+Each section is a card that folds (<details>, no JavaScript): closed it shows its title and one line
+of state. A card is open where the setup still needs something (needs_attention), where a form was
+refused or just saved (`?saved=` and the like), and where the address names it as `?open=<card>`:
+a link to a card's #anchor names it so as well, since the browser never sends the anchor. Within the
+Wiki and Hindsight cards each sink's form folds under "Ändern", the form that adds one as well; it
+is open once refused, and after a save of the sink the address names (`&item=<name>`).
+
+Wiki and Hindsight are [[sink]] entries. The form "Wiki" writes any wiki, always with a forge
+(Forgejo) and its working copy below wikis/ (`spine wiki init --sink <name>` clones it, as a job);
+a wiki without a forge (by hand) is shown, checked and removed, but has no form. The second wiki
+makes the one there the home wiki (`home = true`); the home never moves through the app, so it
+goes only once no further wiki copies from it. A form names the sink it edits by `original_name`
+and changes only the keys it has fields for. Renaming a sink keeps its repo and the secret file it
 names (both are tied to what is there already); a secret typed in goes into the file of the new
-name."""
+name. Both forms set the approval, the area filter (`tags`, `include_untagged`: _set_filter checks
+the areas against the area list, which the core does only when it runs) and "mit Autor"; the
+name that "mit Autor" sends is the top-level `author` of the card "Autor", one for every sink
+(plan E4, R6)."""
 from __future__ import annotations
 
 import logging
@@ -20,6 +33,7 @@ import os
 import re
 import shutil
 import tempfile
+from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import IO
@@ -35,8 +49,9 @@ from spine_app.config_edit import (ConfigRejected, append_table, edit_config, ne
                                    tables, write_secret, write_text_file)
 from spine_app.instance import Instance
 from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, GERMAN, READ_IN_PLACE,
-                                        SettingsView, hindsight_key_name, named_file_is_set,
-                                        non_empty_file, read_settings, wiki_token_name)
+                                        SettingsView, area_names, hindsight_key_name,
+                                        named_file_is_set, non_empty_file, read_settings,
+                                        wiki_token_name)
 from spine_app.settings import MAX_ENRICH_BATCH
 from spine_app.web.routes import JOB_ERRORS, run_context
 
@@ -50,6 +65,15 @@ SUGGESTED_PATHS = {"claude-chat": INSTANCE_CHAT_FOLDER, "claude-code": "~/.claud
 # "Prüfen" of a section that is no sink: its title and the argv of `spine`.
 CHECKS = {"sources": ("Prüfen: Quellen", ("check", "--sources")),
           "enrich": ("Prüfen: Sprachmodell", ("check", "--enrich"))}
+
+# The confirmation of a saved form: the redirect names the message by its parameter and the
+# section by its value; the page shows it for a known section only (no text of the address goes
+# into the page). [app] has its form in the card of the language model.
+SECTIONS = ("sources", "areas", "enrich", "app", "author", "wiki", "hindsight")
+DONE = {"saved": "Gespeichert.", "uploaded": "Datei hochgeladen.", "removed": "Entfernt."}
+CARD = {"app": "enrich"}
+# The cards of the page, in its order; `?open=<card>` opens one of these.
+CARDS = ("sources", "areas", "enrich", "author", "wiki", "hindsight")
 
 NO_AREAS = ("Zuerst die Bereiche speichern (Abschnitt „Bereiche“): Ohne gültige Bereichsdatei "
             f"{AREAS_FILE} lehnt der Kern das Sprachmodell ab.")
@@ -65,11 +89,26 @@ SINK_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 BAD_NAME = ("Der Name darf nur aus Kleinbuchstaben, Ziffern und „-“ bestehen, beginnt nicht mit "
             "„-“ und hat höchstens 40 Zeichen; er steckt im Namen der Geheimnis-Datei.")
 DEFAULT_WIKI = "wiki"
+# A wiki's `mode` that the Publisher takes when there is none: the form writes no `mode` for it.
+DIRECT = "direct_write"
 WIKI_INIT_TITLE = "Arbeitskopie anlegen"
-NO_WIKI = "Zuerst die Wiki speichern: Die Arbeitskopie wird aus ihrer Adresse angelegt."
-NO_MANUAL_RENAME = ("Die Freigaben hängen am Namen: Ein Eintrag mit Freigabe durch dich lässt sich "
-                    "nicht umbenennen, unter einem neuen Namen wären alle Chats wieder offen. Für "
-                    "einen neuen Namen einen neuen Eintrag anlegen und seine Chats neu freigeben.")
+NO_HOME_REMOVAL = ("Die eigene Wiki lässt sich nicht entfernen, solange es weitere Wikis gibt: Die "
+                   "weiteren kopieren ihre Chat-Dateien aus ihr. Zuerst die weiteren Wikis "
+                   "entfernen; welche Wiki die eigene ist (home = true), ändert man nur von Hand "
+                   "in der spine.toml.")
+NO_LOCAL_EDIT = ("Diese Wiki hat keine Forge: Die App richtet Wikis nur mit Forgejo ein; eine Wiki "
+                 "ohne Forge ändert man von Hand in der spine.toml.")
+NO_LOCAL_INIT = ("Diese Wiki hat keine Forge, aus der „Arbeitskopie anlegen“ klonen könnte: Die App "
+                 "richtet Wikis nur mit Forgejo ein; die Arbeitskopie einer Wiki ohne Forge legt "
+                 "man von Hand an (git init).")
+NO_AUTHOR = ("Bitte einen Namen angeben. Ohne Autor: „Entfernen“ (geht, solange kein Ziel "
+             "„mit Autor“ hat).")
+NO_AREA_LIST = ("Ein Bereichsfilter braucht eine gültige Bereichsliste: zuerst die Bereiche "
+                "speichern (Abschnitt „Bereiche“).")
+NO_MANUAL_RENAME = ("Die Freigaben hängen am Namen: Ein Eintrag mit „Freigabe: durch mich“ lässt "
+                    "sich nicht umbenennen, unter einem neuen Namen wären alle Chats wieder offen. "
+                    "Für einen neuen Namen einen neuen Eintrag anlegen und seine Chats neu "
+                    "freigeben.")
 
 
 class _Stale(Exception):
@@ -87,20 +126,29 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
 
     def render(status: int = 200, section: str | None = None, message: str | None = None,
                **inputs: str) -> tuple[str, int]:
-        """The page; with `section`, `message` stands at it and `inputs` fill its form again."""
+        """The page; with `section`, `message` stands at it and `inputs` fill its form again,
+        else the confirmation of a saved form, if the address has one."""
         view = read_settings(instance)
         run_part = run_context(runner.current(), "settings")
+        args = flask.request.args
+        errors = {section: message} if section else {}
+        done = {} if section else _confirmations(args)
         return flask.render_template(
             "settings.html", view=view, config_path=config_path, formats=sorted(NORMALIZERS),
             suggested=SUGGESTED_PATHS, areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME,
-            german=GERMAN, max_batch=MAX_ENRICH_BATCH,
-            errors={section: message} if section else {},
-            inputs={section: inputs} if section else {},
+            german=GERMAN, max_batch=MAX_ENRICH_BATCH, errors=errors,
+            inputs={section: inputs} if section else {}, done=done,
+            opened=open_cards(view, errors, done, args.getlist("open")),
+            item="" if section else args.get("item", ""),
             checks_locked=view.config_error is not None or run_part["running"],
             error=JOB_ERRORS.get(flask.request.args.get("error", "")), **run_part), status
 
-    def saved(section: str) -> flask.Response:
-        return flask.redirect(flask.url_for("settings.page", _anchor=section), code=303)
+    def saved(section: str, done: str = "saved", item: str = "") -> flask.Response:
+        """Back to the page at the card of `section`, which says DONE[done] there; `item` names
+        the sink whose form was saved (its form "Ändern" stays open)."""
+        args = {done: section, "item": item} if item else {done: section}
+        return flask.redirect(flask.url_for("settings.page", **args,
+                                            _anchor=CARD.get(section, section)), code=303)
 
     @settings.get("/settings")
     def page():
@@ -159,7 +207,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             return render(422, "sources", str(exc))
         except OSError as exc:
             return render(422, "sources", _not_saved(exc))
-        return saved("sources")
+        return saved("sources", "removed")
 
     @settings.post("/settings/sources/<int:index>/upload")
     def upload_source(index: int):
@@ -190,7 +238,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         except OSError as exc:
             return render(422, "sources", f"Die Datei lässt sich nicht speichern: "
                                           f"{exc.strerror or exc}")
-        return saved("sources")
+        return saved("sources", "uploaded")
 
     @settings.post("/settings/areas")
     def save_areas():
@@ -269,7 +317,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             return render(422, "enrich", str(exc))
         except OSError as exc:
             return render(422, "enrich", _not_saved(exc))
-        return saved("enrich")
+        return saved("enrich", "removed")
 
     @settings.post("/settings/app")
     def save_app():
@@ -296,7 +344,25 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             return render(422, "app", str(exc), enrich_batch=given)
         except OSError as exc:
             return render(422, "app", _not_saved(exc), enrich_batch=given)
-        return saved("enrich")
+        return saved("app")
+
+    @settings.post("/settings/author")
+    def save_author():
+        given = flask.request.form.get("author", "")
+        author = given.strip()
+        if not author:
+            return render(422, "author", NO_AUTHOR, author=given)
+
+        def change(doc) -> None:
+            doc["author"] = author              # the core checks it
+
+        return _edit("author", change, {"author": given}) or saved("author")
+
+    @settings.post("/settings/author/remove")
+    def remove_author():
+        # The core refuses while a sink has with_author = true; its message names the sink.
+        return (_edit("author", lambda doc: doc.pop("author", None), {})
+                or saved("author", "removed"))
 
     @settings.app_errorhandler(413)
     def too_large(error):
@@ -312,22 +378,32 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         web_url = form.get("web_url", "").strip()
         branch = form.get("branch", "").strip() or DEFAULT_BRANCH
         language = form.get("language", "").strip()
+        mode = form.get("mode", "").strip() or DIRECT
+        maintain_pages = "maintain_pages" in form
         token = form.get("token", "").strip()           # never logged, never shown again
+        routing = _Routing.of(form)
         kept = dict(name=form.get("name", ""), original_name=original,
                     web_url="" if "@" in web_url else web_url, branch=form.get("branch", ""),
-                    language=form.get("language", ""))
+                    language=form.get("language", ""), mode=mode,
+                    maintain_pages="on" if maintain_pages else "", **routing.kept())
         if not SINK_NAME.fullmatch(name):
             return render(422, "wiki", BAD_NAME, **kept)
         token_name = wiki_token_name(name)
+        names = area_names(config_path.parent)
 
         def change(doc) -> None:
             sinks = tables(doc, "sink")
             table = _named_sink(sinks, original, "wiki") if original else None
+            if table is not None and "forge" not in table:
+                raise ConfigRejected(NO_LOCAL_EDIT)
             _refuse_taken(sinks, name, table)
             _refuse_manual_rename(table, name)
             values = {"provider": "wiki", "forge": "forgejo", "web_url": web_url,
                       "branch": branch}
             if table is None:
+                wikis = [s for s in sinks if s.get("provider") == "wiki"]
+                if len(wikis) == 1:
+                    wikis[0]["home"] = True     # the second wiki: the one there is the home
                 append_table(doc, "sink", {"name": name, "provider": "wiki",
                                            "repo": f"wikis/{name}"})
                 table = tables(doc, "sink")[-1]
@@ -339,6 +415,15 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
                 table["language"] = language
             else:
                 table.pop("language", None)     # like [enrich] language
+            if mode == DIRECT:
+                table.pop("mode", None)         # the default (R3)
+            else:
+                table["mode"] = mode            # the core checks it (pr_only needs a token)
+            if maintain_pages:
+                table.pop("maintain_pages", None)       # the default, like mode
+            else:
+                table["maintain_pages"] = False
+            routing.apply(table, names)
             _name_secret(instance, table, "token", token_name, bool(token))
 
         response = _edit("wiki", change, kept)
@@ -350,14 +435,30 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             except OSError as exc:
                 return render(422, "wiki", f"Das Token lässt sich nicht speichern: "
                                            f"{exc.strerror or exc}", **kept)
-        return saved("wiki")
+        return saved("wiki", item=name)
 
-    @settings.post("/settings/wiki/init")
-    def init_wiki():
-        wiki = read_settings(instance).wiki
+    @settings.post("/settings/wiki/<name>/init")
+    def init_wiki(name: str):
+        wiki = next((w for w in _wikis(read_settings(instance)) if w.name == name), None)
         if wiki is None:
-            return render(422, "wiki", NO_WIKI)
+            return render(422, "wiki", STALE_SINKS)
+        if not wiki.forge:
+            return render(422, "wiki", NO_LOCAL_INIT)
         return _start(WIKI_INIT_TITLE, ("wiki", "init", "--sink", wiki.name))
+
+    @settings.post("/settings/wiki/<name>/remove")
+    def remove_wiki(name: str):
+        # Its token file and working copy stay. The core refuses what breaks its rules (a summary
+        # bank needs a wiki); the home wiki goes only as the last one (the home never moves).
+        def change(doc) -> None:
+            sinks = tables(doc, "sink")
+            table = _named_sink(sinks, name, "wiki")
+            further = [s for s in sinks if s.get("provider") == "wiki" and s is not table]
+            if further and table.get("home") is True:
+                raise ConfigRejected(NO_HOME_REMOVAL)
+            _drop_sink(doc, sinks, table)
+
+        return _edit("wiki", change, {}) or saved("wiki", "removed")
 
     @settings.post("/settings/hindsight")
     def save_hindsight():
@@ -366,36 +467,28 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         original = form.get("original_name", "").strip()
         base_url, bank = form.get("base_url", "").strip(), form.get("bank", "").strip()
         content = form.get("content", "").strip() or "chat"
-        approval = form.get("approval", "").strip() or "auto"
-        with_author = "with_author" in form
-        author = form.get("author", "").strip()        # top level; empty: as it is
         api_key = form.get("api_key", "").strip()       # never logged, never shown again
+        routing = _Routing.of(form)
         kept = dict(name=form.get("name", ""), original_name=original,
                     base_url="" if "@" in base_url else base_url, bank=bank, content=content,
-                    approval=approval, with_author="on" if with_author else "",
-                    author=form.get("author", ""))
+                    **routing.kept())
         if not SINK_NAME.fullmatch(name):
             return render(422, "hindsight", BAD_NAME, **kept)
         key_name = hindsight_key_name(name)
+        names = area_names(config_path.parent)
 
         def change(doc) -> None:
             sinks = tables(doc, "sink")
             table = _named_sink(sinks, original, "hindsight") if original else None
             _refuse_taken(sinks, name, table)
             _refuse_manual_rename(table, name)
-            if author:
-                doc["author"] = author          # for with_author; the core checks it
             if table is None:
                 append_table(doc, "sink", {"name": name, "provider": "hindsight"})
                 table = tables(doc, "sink")[-1]
             table["name"] = name
-            # The core checks them all (content = "summary" needs a wiki, with_author an author).
-            table.update({"base_url": base_url, "bank": bank, "content": content,
-                          "approval": approval})
-            if with_author:
-                table["with_author"] = True
-            else:
-                table.pop("with_author", None)
+            # The core checks them (content = "summary" needs a wiki, with_author an author).
+            table.update({"base_url": base_url, "bank": bank, "content": content})
+            routing.apply(table, names)
             _name_secret(instance, table, "api_key", key_name, bool(api_key))
 
         response = _edit("hindsight", change, kept)
@@ -407,18 +500,15 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             except OSError as exc:
                 return render(422, "hindsight", f"Der Schlüssel lässt sich nicht speichern: "
                                                 f"{exc.strerror or exc}", **kept)
-        return saved("hindsight")
+        return saved("hindsight", item=name)
 
     @settings.post("/settings/hindsight/<name>/remove")
     def remove_hindsight(name: str):
         def change(doc) -> None:
             sinks = tables(doc, "sink")
-            table = _named_sink(sinks, name, "hindsight")
-            del sinks[next(i for i, s in enumerate(sinks) if s is table)]
-            if not sinks:
-                del doc["sink"]             # no `sink = []` left behind
+            _drop_sink(doc, sinks, _named_sink(sinks, name, "hindsight"))
 
-        return _edit("hindsight", change, {}) or saved("hindsight")
+        return _edit("hindsight", change, {}) or saved("hindsight", "removed")
 
     def _edit(section: str, change, kept: dict):
         """edit_config(change): None once saved, else the page with the reason at `section`."""
@@ -459,6 +549,46 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
     return settings
 
 
+def _confirmations(args) -> dict[str, str]:
+    """{section: message} of the confirmation in the query `args`: for known sections only."""
+    return {args[key]: text for key, text in DONE.items() if args.get(key) in SECTIONS}
+
+
+def needs_attention(view: SettingsView) -> frozenset[str]:
+    """The cards where the setup still needs something ("Noch etwas fehlt"): the page shows them
+    open. All of them while the core rejects spine.toml (its message may be about any section),
+    else
+    - sources: no source yet, or one whose path is missing or holds no file of its format;
+    - areas: no valid area file while [enrich] reads it, or one the core's load_areas refuses;
+    - enrich: [app] unusable (its form "Chats je Portion" repairs that), or valid areas but no
+      [enrich] yet (the areas are for the language model);
+    - wiki: a wiki without its working copy.
+    A key or token "nicht gesetzt" alone opens no card: the core takes each as optional (an
+    endpoint without a key, Hindsight without auth, pushes with your own git credentials); the
+    card's state line says it instead."""
+    if view.config_error is not None:
+        return frozenset(CARDS)
+    cards = set()
+    if not view.sources or any(not s.exists or s.files == 0 for s in view.sources):
+        cards.add("sources")
+    if view.area_count is None and ((view.enrich and not view.areas_elsewhere)
+                                    or view.areas_text.strip()):
+        cards.add("areas")
+    if view.app_error or (view.enrich is None and view.area_count):
+        cards.add("enrich")
+    if any(not w.repo_exists for w in _wikis(view)):
+        cards.add("wiki")
+    return frozenset(cards)
+
+
+def open_cards(view: SettingsView, errors: dict, done: dict, asked: list[str]) -> frozenset[str]:
+    """The cards the page shows open: those of needs_attention, the one whose form was refused or
+    just saved (`errors`, `done`: {section: message}; [app]'s form is in the card "enrich"), and
+    the cards of CARDS among `asked` (the address's `?open=`; anything else opens nothing)."""
+    named = {CARD.get(section, section) for section in (*errors, *done)}
+    return needs_attention(view) | named | (set(asked) & set(CARDS))
+
+
 def _not_saved(exc: OSError) -> str:
     return f"Die spine.toml lässt sich nicht speichern: {exc.strerror or exc}"
 
@@ -480,12 +610,14 @@ def _area_problem(folder: Path, text: str) -> str | None:
     return None
 
 
+def _wikis(view: SettingsView) -> tuple:
+    """The wikis of `view`: the home wiki first, then the others in the order of spine.toml."""
+    return (*([view.wiki] if view.wiki else ()), *view.other_wikis)
+
+
 def _sink_names(view: SettingsView) -> set[str]:
     """The sinks the page offers "Prüfen" for: the wikis and the Hindsight banks."""
-    names = {sink.name for sink in (*view.hindsight, *view.other_wikis)}
-    if view.wiki is not None:
-        names.add(view.wiki.name)
-    return names
+    return {sink.name for sink in (*view.hindsight, *_wikis(view))}
 
 
 def _named_sink(sinks: list, name: str, provider: str) -> dict:
@@ -494,6 +626,14 @@ def _named_sink(sinks: list, name: str, provider: str) -> dict:
     if table is None or table.get("provider") != provider:
         raise _Stale
     return table
+
+
+def _drop_sink(doc, sinks: list, table: dict) -> None:
+    """Take the [[sink]] `table` out of `sinks`, the array of tables of `doc`; without a sink left
+    the array goes as well (no `sink = []` left behind)."""
+    del sinks[next(i for i, s in enumerate(sinks) if s is table)]
+    if not sinks:
+        del doc["sink"]
 
 
 def _refuse_taken(sinks: list, name: str, table: dict | None) -> None:
@@ -509,6 +649,72 @@ def _refuse_manual_rename(table: dict | None, name: str) -> None:
     again."""
     if table is not None and table.get("name") != name and table.get("approval") == "manual":
         raise ConfigRejected(NO_MANUAL_RENAME)
+
+
+@dataclass(frozen=True)
+class _Routing:
+    """The fields both sink forms have (wiki and Hindsight): which chats the sink takes and how,
+    as sent."""
+    approval: str               # "auto" (also when absent) or as sent; the core checks it
+    tags: tuple[str, ...]       # the areas ticked, in the form's order, each once
+    include_untagged: bool
+    with_author: bool
+    areas_editable: bool        # the page showed the area boxes unlocked (areas_editable=1)
+
+    @classmethod
+    def of(cls, form) -> _Routing:
+        tags = (tag.strip() for tag in form.getlist("tags"))
+        return cls(approval=form.get("approval", "").strip() or "auto",
+                   tags=tuple(dict.fromkeys(tag for tag in tags if tag)),
+                   include_untagged="include_untagged" in form,
+                   with_author="with_author" in form,
+                   areas_editable=form.get("areas_editable") == "1")
+
+    def kept(self) -> dict:
+        """The inputs of a refused form, as the page fills them in again."""
+        return dict(approval=self.approval, tags=self.tags,
+                    include_untagged="on" if self.include_untagged else "",
+                    with_author="on" if self.with_author else "")
+
+    def apply(self, table, names: tuple[str, ...] | None) -> None:
+        """Set them in the [[sink]] `table`; `names` is the area list (area_names)."""
+        table["approval"] = self.approval     # written as it is ("auto" too), like the banks'
+        _set_filter(table, self.tags, self.include_untagged, names, self.areas_editable)
+        if self.with_author:
+            table["with_author"] = True       # the core checks the top-level author
+        else:
+            table.pop("with_author", None)
+
+
+def _set_filter(table, tags: tuple[str, ...], include_untagged: bool,
+                names: tuple[str, ...] | None, editable: bool) -> None:
+    """Set the area filter of the [[sink]] `table` (R4): `tags` as ticked, none ticked = every
+    area (no `tags`), `include_untagged` only with a filter (without one the sink takes the chats
+    without an area anyway). An area must be in the area list `names`, or (written by hand) in the
+    table's `tags` already: the core checks the areas only when it runs. Without a valid area list
+    (`names` None) the form's filter is locked: the table's keys stay as they are, and areas or
+    include_untagged sent anyway are refused. So it is for a form whose page showed the boxes
+    locked (not `editable`: it sends no areas_editable), even when the list is valid by now: its
+    save sends no areas, and dropping the filter written by hand would give the sink every chat."""
+    if names is None or not editable:
+        if tags or include_untagged:
+            raise ConfigRejected(NO_AREA_LIST)
+        return
+    written = table.get("tags")
+    known = set(names) | set(written if isinstance(written, list) else ())
+    unknown = [tag for tag in tags if tag not in known]
+    if unknown:
+        raise ConfigRejected(f"Diese Bereiche stehen nicht in der Bereichsliste: "
+                             f"{', '.join(unknown)}. Zuerst im Abschnitt „Bereiche“ eintragen.")
+    if not tags:
+        table.pop("tags", None)
+        table.pop("include_untagged", None)
+        return
+    table["tags"] = list(tags)
+    if include_untagged:
+        table["include_untagged"] = True
+    else:
+        table.pop("include_untagged", None)
 
 
 def _name_secret(instance: Instance, table, key: str, form_file: str, typed: bool) -> None:

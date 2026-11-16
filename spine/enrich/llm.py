@@ -20,7 +20,11 @@ from spine.probe import Notice, ProbeError, probe_get
 # Per call: the answer plus one repair round.
 MAX_ATTEMPTS = 2
 REPAIR = "Your reply was not valid: {error}. Reply with the corrected JSON object only."
-LENGTH_ERROR = "output cut off (finish_reason=length); raise [enrich] max_output_tokens"
+# `limit` is " (<n>)" when the client names the max_tokens it sent, else "". Keep
+# "raise [enrich] max_output_tokens" in it: the app recognizes the failure by it.
+LENGTH_ERROR = ("output cut off at max_output_tokens{limit}: raise [enrich] max_output_tokens, or "
+                "turn off the model's thinking through [enrich] extra_body (a thinking model "
+                "spends its output on reasoning first)")
 
 # At most one fence around the whole reply: ``` or ```json.
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
@@ -39,7 +43,9 @@ class Completion:
 
 class ChatClient(Protocol):
     """Sends one chat completion request. `response_format` is an OpenAI-style structured-output
-    spec (or None). Raises on any failure; never returns an empty Completion for an error."""
+    spec (or None). Raises on any failure; never returns an empty Completion for an error.
+    Optional, outside the Protocol: `max_output_tokens`, the max_tokens it sends, which the
+    message of a cut-off answer names (ask_json)."""
     model: str
 
     def complete(self, messages: list[dict], response_format: dict | None) -> Completion: ...
@@ -63,7 +69,7 @@ class OpenAIChatClient:
         self._url = f"{self._base_url}/chat/completions"
         self._api_key = api_key
         self._timeout = timeout
-        self._max_output_tokens = max_output_tokens
+        self.max_output_tokens = max_output_tokens
         self._extra_body = dict(extra_body or {})
         self._transport = transport or self._http
 
@@ -121,7 +127,7 @@ class OpenAIChatClient:
 
     def complete(self, messages: list[dict], response_format: dict | None) -> Completion:
         payload = {"model": self.model, "messages": messages, "temperature": 0,
-                   "max_tokens": self._max_output_tokens}
+                   "max_tokens": self.max_output_tokens}
         if response_format is not None:
             payload["response_format"] = response_format
         payload.update(self._extra_body)
@@ -240,8 +246,9 @@ def ask_json(client: ChatClient, messages: list[dict], response_format: dict,
     repairs of all of them; None is a new list, so the failure names this call's repairs only.
 
     Raises LLMCallError when the request fails (not repeated; the message is the error's text,
-    or its type's name without one), the output is cut off (LENGTH_ERROR), or the answer stays
-    invalid (`invalid <what> after <MAX_ATTEMPTS> attempts: <error> (repaired: <error> | …)`)."""
+    or its type's name without one), the output is cut off (LENGTH_ERROR, with the client's
+    `max_output_tokens` if it has one), or the answer stays invalid
+    (`invalid <what> after <MAX_ATTEMPTS> attempts: <error> (repaired: <error> | …)`)."""
     if repaired is None:
         repaired = []
     for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -252,7 +259,8 @@ def ask_json(client: ChatClient, messages: list[dict], response_format: dict,
             raise LLMCallError(str(exc) or type(exc).__name__) from exc
         tally.count(reply)
         if reply.finish_reason == "length":
-            raise LLMCallError(LENGTH_ERROR)
+            limit = getattr(client, "max_output_tokens", None)
+            raise LLMCallError(LENGTH_ERROR.format(limit="" if limit is None else f" ({limit})"))
         try:
             return validate(_parse_reply(reply.content))
         # ValueError covers JSONDecodeError, the validator's errors and an integer above the

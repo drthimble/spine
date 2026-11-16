@@ -11,7 +11,9 @@ from fnmatch import fnmatch
 from pathlib import Path
 
 from spine.config import ConfigError, load_config
+from spine.enrich.areas import AreaListError, load_areas
 from spine.normalizer import NORMALIZERS
+from spine.wiki.forge import DEFAULT_BRANCH, MODES
 from spine_app.instance import Instance
 from spine_app.settings import read_app_settings
 
@@ -71,13 +73,24 @@ class EnrichForm:
 class WikiForm:
     name: str
     web_url: str            # "" when absent, or when it holds a user or password
-    branch: str
+    branch: str             # as written ("" when absent)
     language: str           # "" means [enrich] language
     repo: str
     repo_exists: bool
     key_set: bool
     key_env: str | None     # a token_env written by hand
     language_hint: bool     # its pages are not German, and it has no page_template of its own
+    # With a forge: how it publishes, "direct_write" (when absent) or "pr_only", and the branch
+    # (DEFAULT_BRANCH when absent). Both None without a forge (it publishes nowhere) and for a
+    # mode the core does not know.
+    mode: str | None = None
+    publish_branch: str | None = None
+    approval: str = "auto"
+    tags: tuple[str, ...] = ()       # the areas it takes; () takes every chat
+    include_untagged: bool = False
+    with_author: bool = False
+    forge: bool = False              # it has a forge (the app's forms edit only such wikis)
+    maintain_pages: bool = True      # false only as written (`maintain_pages = false`)
 
 
 @dataclass(frozen=True)
@@ -90,6 +103,8 @@ class HindsightForm:
     with_author: bool
     key_set: bool
     key_env: str | None     # an api_key_env written by hand
+    tags: tuple[str, ...] = ()       # the areas it takes; () takes every chat
+    include_untagged: bool = False
 
 
 @dataclass(frozen=True)
@@ -101,9 +116,14 @@ class SettingsView:
     sources: tuple[SourceForm, ...]
     enrich: EnrichForm | None
     areas_text: str               # the text of the form's area file (AREAS_FILE), "" without one
+    area_count: int | None        # the areas load_areas finds in it; None without the file or when
+                                  # load_areas refuses it
+    area_names: tuple[str, ...] | None  # those areas, in the file's order (area_names); None as
+                                        # area_count: the sinks' area filter is locked then
     areas_elsewhere: str | None   # [enrich] areas as written, when it names another file (by hand)
     wiki: WikiForm | None         # the home wiki
-    other_wikis: tuple[WikiForm, ...]   # the other wiki sinks (by hand; the page only shows them)
+    other_wikis: tuple[WikiForm, ...]   # the other wiki sinks, in the order of spine.toml (all
+                                        # of them while the core finds no home wiki)
     hindsight: tuple[HindsightForm, ...]
     author: str                   # the top-level author, "" without one
     batch: int
@@ -119,8 +139,8 @@ def read_settings(instance: Instance) -> SettingsView:
     app = read_app_settings(config_path)
     batch = app.enrich_batch
     locked = dict(app_error=app.error, editable=False, sources=(), enrich=None, areas_text="",
-                  areas_elsewhere=None, wiki=None, other_wikis=(), hindsight=(), author="",
-                  batch=batch)
+                  area_count=None, area_names=None, areas_elsewhere=None, wiki=None,
+                  other_wikis=(), hindsight=(), author="", batch=batch)
     try:
         text = config_path.read_bytes().decode("utf-8")
     except FileNotFoundError:
@@ -152,10 +172,13 @@ def read_settings(instance: Instance) -> SettingsView:
     wikis = [s for s in sinks if s.get("provider") == "wiki"]
     home = _home_wiki(wikis)
     enrich_language = _str(enrich or {}, "language") or GERMAN
+    names = area_names(config_dir)
     return SettingsView(
         config_error=config_error, app_error=app.error, editable=True, sources=sources,
         enrich=None if enrich is None else _enrich(enrich, instance),
-        areas_text=_areas_text(config_dir), areas_elsewhere=_areas_elsewhere(enrich, config_dir),
+        areas_text=_areas_text(config_dir), area_count=None if names is None else len(names),
+        area_names=names,
+        areas_elsewhere=_areas_elsewhere(enrich, config_dir),
         wiki=None if home is None else _wiki(home, instance, enrich_language),
         other_wikis=tuple(_wiki(w, instance, enrich_language) for w in wikis if w is not home),
         hindsight=tuple(_hindsight(s, instance) for s in sinks if s.get("provider") == "hindsight"),
@@ -272,6 +295,16 @@ def _areas_text(config_dir: Path) -> str:
         return ""
 
 
+def area_names(config_dir: Path) -> tuple[str, ...] | None:
+    """The areas the core's load_areas finds in the form's area file, in its order: what a sink's
+    area filter (`tags`) may name in the forms. None without the file, or when load_areas refuses
+    it (no area, a name that is no slug, a duplicate, no UTF-8)."""
+    try:
+        return tuple(load_areas(config_dir / AREAS_FILE).names)
+    except (OSError, UnicodeDecodeError, AreaListError):
+        return None
+
+
 def _areas_elsewhere(enrich: dict | None, config_dir: Path) -> str | None:
     """[enrich] areas as written, when it names another file than the form's AREAS_FILE."""
     areas = _str(enrich or {}, "areas")
@@ -295,13 +328,23 @@ def _wiki(table: dict, instance: Instance, enrich_language: str) -> WikiForm:
     key_set, key_env = _secret(table, "token", wiki_token_name(name), instance)
     repo = _str(table, "repo")
     language = _str(table, "language")
-    return WikiForm(name=name, web_url=_url(table, "web_url"), branch=_str(table, "branch"),
+    branch = _str(table, "branch")
+    mode = publish_branch = None
+    forge = isinstance(table.get("forge"), str)
+    if forge:                                       # the Publisher's defaults
+        mode = table.get("mode", "direct_write")
+        mode = mode if mode in MODES else None
+        publish_branch = (branch or DEFAULT_BRANCH) if mode else None
+    return WikiForm(name=name, web_url=_url(table, "web_url"), branch=branch,
                     language=language, repo=repo,
                     repo_exists=bool(repo) and os.path.isdir(
                         anchored(repo, instance.config_path.parent)),
                     key_set=key_set, key_env=key_env,
                     language_hint=((language or enrich_language).casefold() not in _GERMAN_NAMES
-                                   and "page_template" not in table))
+                                   and "page_template" not in table),
+                    mode=mode, publish_branch=publish_branch,
+                    approval=_str(table, "approval", "auto"), forge=forge,
+                    maintain_pages=table.get("maintain_pages") is not False, **_routing(table))
 
 
 def _hindsight(table: dict, instance: Instance) -> HindsightForm:
@@ -309,6 +352,15 @@ def _hindsight(table: dict, instance: Instance) -> HindsightForm:
     key_set, key_env = _secret(table, "api_key", hindsight_key_name(name), instance)
     return HindsightForm(name=name, base_url=_url(table, "base_url"), bank=_str(table, "bank"),
                          content=_str(table, "content", "chat"),
-                         approval=_str(table, "approval", "auto"),
-                         with_author=table.get("with_author") is True,
-                         key_set=key_set, key_env=key_env)
+                         approval=_str(table, "approval", "auto"), key_set=key_set,
+                         key_env=key_env, **_routing(table))
+
+
+def _routing(table: dict) -> dict:
+    """The keys of a [[sink]] that say which chats it takes and how, as written: `tags` (its
+    str entries), `include_untagged` and `with_author` (true only as a bool)."""
+    tags = table.get("tags")
+    return dict(tags=tuple(tag for tag in tags if isinstance(tag, str))
+                if isinstance(tags, list) else (),
+                include_untagged=table.get("include_untagged") is True,
+                with_author=table.get("with_author") is True)

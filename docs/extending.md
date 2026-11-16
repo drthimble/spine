@@ -326,6 +326,10 @@ class ChatClient(Protocol):
   the connection dropped (a `ConnectionError` such as "Connection reset by peer", also inside a
   `URLError`); HTTP errors and timeouts are not retried.
 - `model` — the model name; it is stored with every enrichment.
+- Optional: `max_output_tokens: int` — the output limit the client sends (`OpenAIChatClient`
+  sends it as `max_tokens`). The failure of a cut-off answer names it (`output cut off at
+  max_output_tokens (8192): …`); a client without it gets the message without the number. Like
+  `probe`, it is not part of the Protocol.
 - Optional: `probe() -> str` for `spine check`, with the rules of a sink's probe (read-only,
   bounded by `PROBE_TIMEOUT`, a `Notice` for warn, `ProbeError` with a reason that never holds
   the key or the URL; see "Optional: probe the provider" above). It is not part of the Protocol,
@@ -377,6 +381,9 @@ which serves Gitea too); GitLab follows with project 2.
 class Forge(Protocol):
     def edit_url(self, branch: str, path: str) -> str: ...          # the web editor of a file
     def history_url(self, branch: str, path: str) -> str: ...       # the commits that changed it
+    def repository(self) -> tuple[bool, bool]: ...                  # (empty, user_can_push)
+    def has_branch(self, branch: str) -> bool: ...                  # asked for by name
+    def branches(self) -> list[str]: ...                            # the branches' names
     def branch_rights(self, branch: str) -> tuple[bool, bool]: ...  # (protected, user_can_push)
     def find_pull(self, head: str, base: str) -> str | None: ...    # an open pull request's URL
     def open_pull(self, head: str, base: str, title: str, body: str) -> str: ...  # its URL
@@ -386,8 +393,21 @@ class Forge(Protocol):
   and the token (`None` without one). Raise `ValueError` for a value it cannot use.
 - The links go into the pages and `review.md` as they are: quote the branch and the path
   (`urllib.parse.quote`).
-- `branch_rights` of a branch that does not exist is `(False, True)`: nothing protects it. The
-  `Publisher` falls back to a pull request only for `(True, False)`, after a refused push.
+- `repository` tells whether the repository has no commit yet and whether the token's user may
+  push to it (best effort: the user's permission, not the token's scopes). A repository the
+  forge does not show (it does not exist, or the token may not see it) raises
+  `RepositoryNotFound` (a `ForgeError`) with a message that says so. `has_branch` asks for one
+  branch by name (`spine check` asks `repository` first); `branches` lists the branch names to
+  name them in a message (one page of the forge's listing is enough). `spine check` asks them
+  while the wiki's repo is not cloned yet, and `repository` in `mode = "pr_only"`.
+- `branch_rights` of a branch that does not exist is not protected. With a token, ask
+  `repository` then: where the forge answers "not found" also for a branch of a repository the
+  token cannot see (Forgejo does), that is a `RepositoryNotFound`, not a branch anyone may push
+  to; else the token's user may push to the missing branch as far as to the repository
+  (`(False, user_can_push)`; an empty repository has no branch until its first push). Without
+  a token the answer is an anonymous user's, and git pushes with the user's own credentials:
+  `(False, True)`. The `Publisher` falls back to a pull request only for `(True, False)`,
+  after a refused push.
 - `find_pull` returns the open pull request from `head` into `base`, or `None`; the `Publisher`
   then calls `open_pull`, so a match it misses means a second pull request.
 - **Raise `ForgeError` on every failure** — a status outside 2xx, a network failure, an answer

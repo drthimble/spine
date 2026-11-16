@@ -57,9 +57,11 @@ class SyncSummary:
 class SinkRunner:
     """Generic engine: projects the append-only log into a Sink (provider-agnostic;
     the analog of ingest.py for normalizers). The provider names the cursor and the retry list
-    (with the sink's namespace), never the `[[sink]]` name."""
+    (with the sink's namespace), never the `[[sink]]` name. A runner that only reads
+    (spine.approval_view) has no `cursor`: sync, replay and enqueue need it, gate and documents
+    do not."""
 
-    def __init__(self, log: EventLog, cursor: CursorStore, sink: Sink,
+    def __init__(self, log: EventLog, cursor: CursorStore | None, sink: Sink,
                  *, provider: str, progress: ProgressFn | None = None,
                  async_sources: set[str] | None = None,
                  areas_of: Callable[[str], tuple[str, ...]] | None = None,

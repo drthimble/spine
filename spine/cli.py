@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sqlite3
 from collections.abc import Sequence
@@ -11,7 +10,8 @@ from dataclasses import asdict
 from datetime import date, datetime, timezone
 from pathlib import Path
 
-from spine import wiring
+from spine import approval_view, wiring
+from spine.approval_view import ApprovalError, SinkError
 from spine.approvals import ApprovalStore
 from spine.check import iter_checks
 from spine.config import Config, ConfigError, SinkConfig, home_wiki, load_config
@@ -23,10 +23,9 @@ from spine.log import EventLog, document_title
 from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
-from spine.sink import CursorStore, SinkDocument, SinkRunner
-from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
+from spine.sink import CursorStore, SinkRunner
+from spine.sink.preconditions import HomeWikiCurrent
 from spine.sink.wiki import PublishError
-from spine.wiki.chatfile import ChatFile
 from spine.wiki.forge import DEFAULT_BRANCH, read_token
 from spine.wiki.init import init_wiki
 from spine.wiki.repo import WikiRepoError
@@ -397,10 +396,10 @@ def _cmd_wiki_init(args) -> int:
     its repo, on its branch (spine.wiki.init.init_wiki); a repo that is a clone of it already is
     left as it is. Needs no [enrich] and no maintain_pages, and does not check the repo as sync
     does (that refuses a missing one). A wiki without a forge is rc 2; so are a token that
-    cannot be read, a clone that fails and a repo that is no clone of it, each
-    `sink '<name>': <reason>` (a failing file operation `sink '<name>': wiki repo <repo>:
-    <the OS's message>`). Recorded as the run's "wiki": the action, the sink and the
-    result ("cloned" or "present")."""
+    cannot be read, a clone that fails (one the forge refuses names the token's source,
+    wiring.token_source) and a repo that is no clone of it, each `sink '<name>': <reason>` (a
+    failing file operation `sink '<name>': wiki repo <repo>: <the OS's message>`). Recorded as
+    the run's "wiki": the action, the sink and the result ("cloned" or "present")."""
     sink_cfg, error = wiring.wiki_sink(args._config, args.sink)
     if error is not None:
         return _error(args, error)
@@ -414,7 +413,8 @@ def _cmd_wiki_init(args) -> int:
         return _error(args, f"sink {name!r}: {exc}")
     try:
         result = init_wiki(Path(sink_cfg.repo), sink_cfg.web_url,
-                           sink_cfg.branch or DEFAULT_BRANCH, token)
+                           sink_cfg.branch or DEFAULT_BRANCH, token,
+                           token_source=wiring.token_source(sink_cfg))
     except WikiRepoError as exc:
         return _error(args, f"sink {name!r}: {exc}")
     except OSError as exc:
@@ -509,18 +509,18 @@ def _preview_delete(document_id: str, log: EventLog, sinks: list[tuple[str, obje
 
 
 def _with_manual_sink(args, cmd: str, action) -> int:
-    """The frame of approvals/approve/reject: the one --sink NAME, which must have
-    approval = "manual", built into a SinkRunner over the stores of the SSOT file. Returns
-    action(args, runner, log, name)'s rc; the stores are closed on every path."""
+    """The frame of approve/reject: the one --sink NAME, which must have approval = "manual",
+    built into a SinkRunner over the stores of the SSOT file. Returns action(args, runner, log,
+    name)'s rc; the stores are closed on every path."""
     cfg = getattr(args, "_config", None)
     flags = wiring.sink_flags(args)
-    sinks, error = wiring.select_sinks(cfg, flags, args.sink, cmd)
+    _, error = wiring.select_sinks(cfg, flags, args.sink, cmd)
     if error is not None:
         return _error(args, error)
-    (sink_cfg,) = sinks                      # --sink is required: exactly one, or an error
-    if sink_cfg.approval != "manual":
-        return _error(args, f'{cmd}: sink {sink_cfg.name!r} has approval = "auto"; only sinks '
-                            f'with approval = "manual" take approvals')
+    try:
+        sink_cfg = approval_view.manual_sink(cfg, args.sink)   # --sink is required: it is there
+    except ApprovalError as exc:
+        return _error(args, f"{cmd}: {exc}")
     db = _resolve_db(args)
     with ExitStack() as stack:
         log = stack.enter_context(closing(EventLog(db)))
@@ -538,13 +538,9 @@ def _with_manual_sink(args, cmd: str, action) -> int:
 
 
 def _chat_error(cmd: str, document_id: str, log: EventLog) -> str | None:
-    """Why `cmd` cannot take this chat, or None. "Deleted" is checked first: a deleted chat
-    whose events are purged already is not unknown."""
-    if log.is_deleted(document_id):
-        return f"{cmd}: {document_id} is deleted"
-    if not log.event_ids_for_document(document_id):
-        return f"{cmd}: unknown document: {document_id}"
-    return None
+    """Why `cmd` cannot take this chat (approval_view.chat_error, after `<cmd>: `), or None."""
+    error = approval_view.chat_error(log, document_id)
+    return None if error is None else f"{cmd}: {error}"
 
 
 def _chat_title(log: EventLog, document_id: str) -> str:
@@ -553,86 +549,34 @@ def _chat_title(log: EventLog, document_id: str) -> str:
 
 
 def _cmd_approvals(args) -> int:
+    """The list of approval_view.list_chats, one line per chat and `<n> open for <name>`; with
+    --show the texts of approval_view.preview, a blank line between them. Both build the sink
+    as sync does, so a sink sync could not run is refused with its error, as by approve and
+    reject. The SSOT is opened as the approval commands open it (created when missing). An error
+    of the sink is printed as it is, any other after `approvals: `."""
     misused = [flag for flag, given in (("--all", args.all), ("--match", args.match is not None),
                                         ("--source", args.source is not None)) if given]
     if args.show is not None and misused:
         return _error(args, f"approvals: {' and '.join(misused)} cannot be combined with --show")
-    return _with_manual_sink(args, "approvals",
-                             _show_chat if args.show is not None else _list_approvals)
-
-
-def _list_approvals(args, runner: SinkRunner, log: EventLog, name: str) -> int:
-    """The chats waiting for a decision (`new`, `changed`), newest first; --all adds the decided
-    ones (`approved`, `rejected`). Deleted, deferred and excluded chats are never listed."""
-    n_open = 0
-    for info in log.document_overview(match=args.match, source=args.source):
-        kind = runner.gate(info.document_id).kind
-        if kind not in ("unapproved", "deliver"):
-            continue
-        status = runner.approvals.status(info.document_id)
-        is_open = kind == "unapproved" and status in ("new", "changed")
-        if not (is_open or args.all):
-            continue
-        n_open += is_open
-        print(f"{info.document_id}  {info.source}  {info.last_ts}  {info.n_events}  {status}  "
-              f"{info.title}")
-    print(f"{n_open} open for {name}")
-    return 0
-
-
-def _show_chat(args, runner: SinkRunner, log: EventLog, name: str) -> int:
-    """Exactly what the sink would get for the chat, item by item (one per branch; the wiki's
-    one chat file as its text, another wiki's its copy of the home wiki's file; a summary
-    sink's one document, its content being the body of the home wiki's file). A document's
-    content is printed as it is: one that ends in a newline gets no blank line after it. A chat
-    that waits ("deferred") is shown as what it waits for (the verdict's `waiting`). While it
-    waits for its enrichment, its tags are not known yet, and the tags line says so; a chat file
-    is made from the enrichment alone, so it is not shown then: `(waiting for the enrichment:
-    …)` instead, also when the sink cannot render the chat without an enrichment (RuntimeError,
-    WikiSink.render_chat), and for every sink with a `home` (another wiki, a summary sink),
-    whose item follows the enrichment through the home wiki; the enrichment's state is read
-    from the runner's EnrichmentCurrent, so it needs nothing of the sink. While such a sink's
-    chat waits for the home wiki: `(waiting for the home wiki: <reason>)`, the reason
-    render_chat gives (no file there yet, one that cannot be read, or one of an older state of
-    the chat)."""
-    error = _chat_error("approvals", args.show, log)
+    cfg = getattr(args, "_config", None)
+    _, error = wiring.select_sinks(cfg, None, args.sink, "approvals")
     if error is not None:
         return _error(args, error)
-    verdict = runner.gate(args.show)
-    if (EnrichmentCurrent.name in verdict.waiting
-            and getattr(runner.sink, "home", None) is not None):
-        # The item would fail on the home wiki's file, which waits for the enrichment as well:
-        # name the enrichment's state, as for the home wiki. The chat waits for it, so the
-        # runner has an EnrichmentCurrent, holding the store the enrichment is read from.
-        enrichment = next(p for p in runner.preconditions if isinstance(p, EnrichmentCurrent))
-        why = ("no enrichment to write" if enrichment.store.get(args.show) is None
-               else "the stored enrichment is not current")
-        print(f"(waiting for the enrichment: {args.show}: {why})")
-        return 0
     try:
-        items = runner.documents(args.show, verdict.tags)
-    except RuntimeError as exc:
-        what = "the home wiki" if HomeWikiCurrent.name in verdict.waiting else "the enrichment"
-        print(f"(waiting for {what}: {exc})")
-        return 0
-    for i, item in enumerate(items):
-        if i:
-            print()
-        if isinstance(item, SinkDocument):
-            shown = ("(waiting for the enrichment)" if verdict.kind == "deferred"
-                     else ", ".join(item.tags) or "(none)")
-            print(f"=== {item.document_id} ===\ncontext: {item.context}\n"
-                  f"timestamp: {item.timestamp}\ntags: {shown}\n\n{item.content}",
-                  end="" if item.content.endswith("\n") else "\n")
-        elif isinstance(item, ChatFile):
-            if verdict.kind == "deferred":
-                # Made from the stored enrichment, which is stale: never its old summary.
-                print(f"(waiting for the enrichment: {item.chat_id}: the stored enrichment is "
-                      f"not current)")
-            else:
-                print(item.text, end="" if item.text.endswith("\n") else "\n")
-        else:
-            print(json.dumps(item, ensure_ascii=False, indent=2))
+        if args.show is not None:
+            print("\n".join(approval_view.preview(cfg, args.sink, _resolve_db(args), args.show)),
+                  end="")
+            return 0
+        chats = approval_view.list_chats(cfg, args.sink, _resolve_db(args), match=args.match,
+                                         source=args.source, include_decided=args.all)
+    except SinkError as exc:
+        return _error(args, str(exc))
+    except ApprovalError as exc:
+        return _error(args, f"approvals: {exc}")
+    for chat in chats:
+        print(f"{chat.document_id}  {chat.source}  {chat.last_ts}  {chat.n_events}  "
+              f"{chat.status}  {chat.title}")
+    print(f"{sum(chat.is_open for chat in chats)} open for {args.sink}")
     return 0
 
 

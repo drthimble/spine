@@ -657,16 +657,29 @@ It needs no `[enrich]` and no `maintain_pages`, and is recorded in the run log a
 - Anything else at `repo` (an empty folder, a clone of another repository, a work tree without
   origin, a file) stays untouched:
   `sink 'wiki': wiki repo /home/you/wiki exists but is not a clone of you/wiki`, rc 2.
-- A repository with commits but without `branch`: `sink 'wiki': the forge has no branch 'main'`,
-  rc 2.
-- A token that cannot be read, or a clone that fails, is `sink 'wiki': <reason>` (git's message
-  for the clone), rc 2.
+- spine makes a new branch only in an empty repository. A repository with commits but without
+  `branch` names its branches (sorted, the first ten, then `…`) and the ways out, rc 2:
+  `sink 'wiki': the repository has commits but no branch 'main' (its branches: team, wiki); set branch to one of them, create 'main' in the forge, or use an empty repository`.
+- A clone the forge refuses (401, 403, `Authentication failed`, `could not read Username`) says
+  so and where the token comes from, with git's last line behind it, rc 2:
+  `sink 'wiki': the forge refused access to you/wiki: the token is invalid or lacks read and write access to this repository (check the token in token_env SPINE_WIKI_TOKEN); git: fatal: unable to access 'https://git.example/you/wiki/': The requested URL returned error: 403`
+  (or the token file, as above). Without a token it is
+  `sink 'wiki': the forge refused anonymous access to you/wiki (no token configured: set token_env or token_file); git: …`.
+- A repository the forge does not show (git's `repository '…' not found`, a forge's
+  `Repository not found`), likewise:
+  `sink 'wiki': the forge shows no repository you/wiki: it does not exist, or the token cannot see it (check the token in token_env SPINE_WIKI_TOKEN); git: fatal: repository 'https://git.example/you/wiki/' not found`.
+- A token that cannot be read, or a clone that fails otherwise, is `sink 'wiki': <reason>`
+  (`git clone failed: <git's message>` for the clone), rc 2.
 - A wiki without a forge has nothing to clone:
   `wiki init: [[sink]] 'wiki' has no forge; set up a wiki without a forge with git init`, rc 2.
 
 A command that writes into a wiki with a forge whose `repo` does not exist says what to do:
 `sink 'wiki': wiki repo /home/you/wiki does not exist (run spine wiki init)`; so does
-`spine check`, also on the line of a sink that copies from such a home wiki. A `repo` that is a
+`spine check`, also on the line of a sink that copies from such a home wiki. On the wiki's own
+line `spine check` asks the forge already whether the clone and the first push would work:
+whether it shows the repository to the token, whether the token may push to it, and whether
+the repository is empty or has `branch` (see
+[Checking the setup](sinks.md#checking-the-setup-spine-check)). A `repo` that is a
 link to nothing is not missing: `spine wiki init` refuses it, and the other commands say
 `(git init or clone it first)`.
 

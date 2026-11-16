@@ -7,11 +7,11 @@ from pathlib import Path
 import pytest
 
 from spine.wiki import init
-from spine.wiki.init import init_wiki
+from spine.wiki.init import init_wiki, missing_branch_message
 from spine.wiki.remote import check_origin
 from spine.wiki.repo import WikiRepoError
 from tests.helpers import needs_git
-from tests.wiki_helpers import Server, git, init_repo, unauthorized
+from tests.wiki_helpers import Server, answer_with, git, init_repo, unauthorized
 
 pytestmark = needs_git
 
@@ -106,14 +106,40 @@ def test_init_checks_out_the_branch_beside_the_default(tmp_path, forge):
     assert git(repo, "status", "--porcelain").stdout == ""
 
 
-def test_init_refuses_a_missing_branch(tmp_path, forge):
-    """Commits only on another branch: the forge has no branch main; nothing is left behind."""
-    _push(tmp_path, forge, "other")
+def test_init_refuses_a_missing_branch_naming_the_branches(tmp_path, forge):
+    """Commits on main, team and spine/wiki but no branch testinstall: the message names the
+    clone's branches (sorted, without origin/HEAD, which points at main) and the ways out;
+    nothing is left behind."""
+    for branch in ("main", "team", "spine/wiki"):
+        _push(tmp_path, forge, branch, f"{branch}\n")
     repo = tmp_path / "wiki"
     with pytest.raises(WikiRepoError) as exc:
-        init_wiki(repo, WEB_URL, "main", None)
-    assert str(exc.value) == "the forge has no branch 'main'"
+        init_wiki(repo, WEB_URL, "testinstall", None)
+    assert str(exc.value) == (
+        "the repository has commits but no branch 'testinstall' (its branches: main, "
+        "spine/wiki, team); set branch to one of them, create 'testinstall' in the forge, or "
+        "use an empty repository")
     assert not repo.exists() and _leftovers(repo) == []
+
+
+def test_missing_branch_message_shows_ten_branches_then_an_ellipsis():
+    """Sorted; ten names in full, an eleventh and more only as "…"."""
+    tail = "; set branch to one of them, create 'wiki' in the forge, or use an empty repository"
+    ten = [f"b{n:02}" for n in range(10, 0, -1)]
+    assert missing_branch_message("wiki", ten) == (
+        "the repository has commits but no branch 'wiki' (its branches: b01, b02, b03, b04, "
+        "b05, b06, b07, b08, b09, b10)" + tail)
+    assert missing_branch_message("wiki", ten + ["b11", "b00"]) == (
+        "the repository has commits but no branch 'wiki' (its branches: b00, b01, b02, b03, "
+        "b04, b05, b06, b07, b08, b09, …)" + tail)
+
+
+def test_missing_branch_message_without_branches():
+    """No branch at all (the commits only under tags): no empty list, and no advice to pick one
+    of them."""
+    assert missing_branch_message("wiki", []) == (
+        "the repository has commits but no branch 'wiki'; create 'wiki' in the forge, or use an "
+        "empty repository")
 
 
 def test_failed_clone_leaves_nothing_behind(tmp_path, forge, monkeypatch):
@@ -127,6 +153,49 @@ def test_failed_clone_leaves_nothing_behind(tmp_path, forge, monkeypatch):
     assert not repo.exists() and _leftovers(repo) == []
     monkeypatch.setattr(init, "clone_url", lambda web_url: str(forge))
     assert init_wiki(repo, WEB_URL, "main", None) == "cloned"
+
+
+_REFUSED = ("the forge refused access to owner/wiki: the token is invalid or lacks read and write "
+            "access to this repository")
+_ANONYMOUS = "the forge refused anonymous access to owner/wiki"
+_NO_REPOSITORY = ("the forge shows no repository owner/wiki: it does not exist, or the token "
+                  "cannot see it")
+_IN_ENV = "(check the token in token_env SPINE_TOKEN)"
+_NO_TOKEN = "(no token configured: set token_env or token_file)"
+
+
+@pytest.mark.parametrize("status, body, token, source, expected, git_line", [
+    # 401: git may not ask for a login, with a token or without.
+    (401, "", TOKEN, "token_env SPINE_TOKEN", f"{_REFUSED} {_IN_ENV}", "could not read Username"),
+    (401, "", None, "", f"{_ANONYMOUS} {_NO_TOKEN}", "could not read Username"),
+    # 403 as Forgejo sent it to a token that cannot see the repository.
+    (403, "Forbidden", TOKEN, "token_file /etc/spine/token",
+     f"{_REFUSED} (check the token in token_file /etc/spine/token)", "error: 403"),
+    (404, "Not found.", TOKEN, "token_env SPINE_TOKEN", f"{_NO_REPOSITORY} {_IN_ENV}",
+     "not found"),
+    (404, "", None, "", f"{_NO_REPOSITORY} {_NO_TOKEN}", "not found"),
+])
+def test_a_clone_the_forge_refuses_says_why(tmp_path, monkeypatch, status, body, token, source,
+                                            expected, git_line):
+    """The forge refusing the token (401, 403) or showing no repository (404): the message says
+    so for owner/wiki, names the token's source (or that none is configured), and ends with
+    git's last line alone (`; git: fatal: …`, no `remote:` line before it); nothing is left
+    behind."""
+    server = Server(answer_with(status, body))
+    try:
+        monkeypatch.setattr(init, "clone_url",
+                            lambda web_url: f"http://127.0.0.1:{server.port}/owner/wiki")
+        repo = tmp_path / "wiki"
+        with pytest.raises(WikiRepoError) as exc:
+            init_wiki(repo, WEB_URL, "main", token, token_source=source)
+    finally:
+        server.close()
+    message = str(exc.value)
+    prefix = f"{expected}; git: fatal: "
+    assert message.startswith(prefix)
+    assert git_line in message[len(prefix):]
+    assert "\n" not in message and "remote:" not in message
+    assert not repo.exists() and _leftovers(repo) == []
 
 
 def test_present_clone_is_left_alone(tmp_path, forge):
@@ -181,8 +250,8 @@ def test_foreign_folder_is_refused(tmp_path, forge, kind):
 def test_token_never_lands_in_config_or_messages(tmp_path, forge, monkeypatch):
     """The token reaches git only in its environment: after a clone with it (the local source
     ignores the header) neither .git/config nor `git remote -v` holds it, in any form. A clone
-    over http that the forge refuses sent it as a Basic header, and git's message, the
-    WikiRepoError, holds neither the token nor the header."""
+    over http that the forge refuses sent it as a Basic header, and the WikiRepoError (git's
+    last line in it too) holds neither the token nor the header."""
     repo = tmp_path / "wiki"
     assert init_wiki(repo, WEB_URL, "main", TOKEN) == "cloned"
     for text in ((repo / ".git" / "config").read_text(encoding="utf-8"),
@@ -195,11 +264,11 @@ def test_token_never_lands_in_config_or_messages(tmp_path, forge, monkeypatch):
                             lambda web_url: f"http://127.0.0.1:{server.port}/owner/wiki")
         other = tmp_path / "other"
         with pytest.raises(WikiRepoError) as exc:
-            init_wiki(other, WEB_URL, "main", TOKEN)
+            init_wiki(other, WEB_URL, "main", TOKEN, token_source="token_env SPINE_TOKEN")
     finally:
         server.close()
     assert any(auth == f"Basic {BASIC}" for _, _, auth in server.seen)
     message = str(exc.value)
-    assert message.startswith("git clone failed: ")
+    assert message.startswith(f"{_REFUSED} {_IN_ENV}; git: ")
     assert TOKEN not in message and BASIC not in message
     assert not other.exists() and _leftovers(other) == []

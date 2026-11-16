@@ -30,11 +30,16 @@ from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent, Precond
 from spine.sink.wiki import DEFAULT_MAINTAIN_PAGES
 from spine.template import TemplateFileError
 from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, load_chat_template
-from spine.wiki.forge import FORGES, read_token
+from spine.wiki.forge import FORGES, Forge, read_token
 from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE, load_page_template, page_template_findings
 from spine.wiki.repo import WikiRepoError, check_repo
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
                               SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
+
+# The end of the message for a missing repo of a wiki with a forge (check_wiki_repo; spine check
+# says it as well). The app's run panel recognizes the message by it (spine_app.web.routes
+# RUN_HINTS imports it): change it here only.
+RUN_WIKI_INIT = "(run spine wiki init)"
 
 
 @dataclass(frozen=True)
@@ -244,7 +249,7 @@ def check_wiki_repo(wiki: SinkConfig) -> None:
     init or clone it first" is for a wiki without a forge). A dangling link is not missing: it
     gets check_repo's message, as `spine wiki init` refuses it. Raises WikiRepoError."""
     if wiki.forge is not None and not os.path.lexists(wiki.repo):
-        raise WikiRepoError(f"wiki repo {wiki.repo} does not exist (run spine wiki init)")
+        raise WikiRepoError(f"wiki repo {wiki.repo} does not exist {RUN_WIKI_INIT}")
     check_repo(wiki.repo)
 
 
@@ -268,8 +273,8 @@ def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None
     git work tree (never a folder inside another repo, where its commit would land;
     check_wiki_repo: a missing repo of a wiki with a forge is `wiki repo <repo> does not exist
     (run spine wiki init)`);
-    with a forge, its token is read (token_env or token_file: a missing, empty or unreadable
-    source names itself, never the token) and the forge built (FORGES[forge](web_url, token)).
+    with a forge, its token is read and the forge built (wiki_forge: a missing, empty or
+    unreadable source names itself, never the token).
     Returns (the Publisher's keywords, None): {} without a forge, else the forge, the token and
     its source (`forge`, `token`, `token_source`); or (None, the error message, not yet
     printed).
@@ -283,16 +288,30 @@ def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None
     if c.forge is None:
         return {}, None
     try:
-        token = read_token(c.token_env, c.token_file)
-        forge = FORGES[c.forge](c.web_url, token)
+        forge, token = wiki_forge(c)
     except ValueError as exc:
         return None, f"sink {c.name!r}: {exc}"
-    source = ""
-    if c.token_env is not None:
-        source = f"token_env {c.token_env}"
-    elif c.token_file is not None:
-        source = f"token_file {c.token_file}"
-    return {"forge": forge, "token": token, "token_source": source}, None
+    return {"forge": forge, "token": token, "token_source": token_source(c)}, None
+
+
+def wiki_forge(sink: SinkConfig) -> tuple[Forge, str | None]:
+    """(the forge, its token) of the wiki [[sink]] `sink`, which has a forge: the token read
+    from token_env or token_file (None without either) and the forge built
+    (FORGES[forge](web_url, token)); nothing on the network. A source that is missing, empty or
+    unreadable, or a token or web_url the forge refuses, is a ValueError that names the source,
+    never the token."""
+    token = read_token(sink.token_env, sink.token_file)
+    return FORGES[sink.forge](sink.web_url, token), token
+
+
+def token_source(sink: SinkConfig) -> str:
+    """How messages name the forge token of the wiki `sink`: "token_env NAME" or
+    "token_file PATH"; "" when it sets neither. Never the token."""
+    if sink.token_env is not None:
+        return f"token_env {sink.token_env}"
+    if sink.token_file is not None:
+        return f"token_file {sink.token_file}"
+    return ""
 
 
 def maintains_pages(sink: SinkConfig) -> bool:
@@ -510,7 +529,7 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
 
 
 def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
-               log: EventLog, cursor: CursorStore, enrich_store: EnrichStore,
+               log: EventLog, cursor: CursorStore | None, enrich_store: EnrichStore,
                approval_store: ApprovalStore, areas: AreaList | None,
                area_error: str | None,
                progress=None) -> tuple[ResolvedSink | None, SinkRunner | None, str | None]:
@@ -524,7 +543,8 @@ def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
     takes the home wiki's chat files (a built sink with a `home`: another wiki than the home
     wiki, a summary sink) delivers a chat only once the home wiki has its file for the chat as
     it is now: its runner gets HomeWikiCurrent as a delivery precondition, checked past the tags
-    filter."""
+    filter. `cursor` is None for a runner that only gates and renders (spine.approval_view, which
+    writes nothing): its sync, replay and enqueue would fail."""
     resolved, built, error = sink_for(cfg, sink, flags, enrich_store=enrich_store)
     if error is not None:
         return None, None, error

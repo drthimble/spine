@@ -89,15 +89,19 @@ def page_reply(topic: str, *refs: str, overview: str = "") -> str:
 
 
 class FakeForge:
-    """The forge's API for the repository o/wiki: the same rights on every branch, and pull
-    requests kept in `open` ((head, base) -> web URL): find_pull gives the open one, open_pull
-    opens the next. `calls` notes each API call, `opened` each opened pull request with its
-    title and body. `fail` maps a method's name to the ForgeError it raises."""
+    """The forge's API for the repository o/wiki: the same rights on every branch, the
+    repository's (empty, can_push) in `repo` and its branches in `branch_names` (has_branch
+    looks there), and pull requests kept in `open` ((head, base) -> web URL): find_pull gives
+    the open one, open_pull opens the next. `calls` notes each API call, `opened` each opened
+    pull request with its title and body. `fail` maps a method's name to the ForgeError it
+    raises."""
 
     full_name = "o/wiki"
 
     def __init__(self, rights=(False, True)):
         self.rights = rights
+        self.repo = (False, True)
+        self.branch_names = ["main"]
         self.fail: dict[str, ForgeError] = {}
         self.open: dict[tuple[str, str], str] = {}
         self.opened: list[tuple[str, str, str, str]] = []
@@ -112,6 +116,18 @@ class FakeForge:
     def branch_rights(self, branch):
         self._call("branch_rights", branch)
         return self.rights
+
+    def repository(self):
+        self._call("repository")
+        return self.repo
+
+    def has_branch(self, branch):
+        self._call("has_branch", branch)
+        return branch in self.branch_names
+
+    def branches(self):
+        self._call("branches")
+        return list(self.branch_names)
 
     def find_pull(self, head, base):
         self._call("find_pull", head, base)
@@ -246,3 +262,19 @@ def unauthorized(handler):
     handler.send_header("WWW-Authenticate", 'Basic realm="wiki"')
     handler.send_header("Content-Length", "0")
     handler.end_headers()
+
+
+def answer_with(status: int, body: str = ""):
+    """A Server answer: HTTP `status` (401 asking for a Basic login), with `body` as plain text,
+    which git shows as `remote: <body>` lines before its own."""
+    def answer(handler):
+        data = body.encode("utf-8")
+        handler.send_response(status)
+        if status == 401:
+            handler.send_header("WWW-Authenticate", 'Basic realm="wiki"')
+        if data:
+            handler.send_header("Content-Type", "text/plain; charset=utf-8")
+        handler.send_header("Content-Length", str(len(data)))
+        handler.end_headers()
+        handler.wfile.write(data)
+    return answer

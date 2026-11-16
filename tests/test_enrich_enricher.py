@@ -164,7 +164,7 @@ def test_unknown_area_counts_as_invalid(tmp_path):
 def test_finish_reason_length_fails_without_retry(tmp_path):
     cut = Completion(VALID[:40], "length", 100, 8192)
     err, client = _enrich_raises(_base_events(tmp_path), [cut, VALID])
-    assert str(err) == LENGTH_ERROR
+    assert str(err) == LENGTH_ERROR.format(limit="")
     assert (len(client.calls), err.input_tokens, err.output_tokens) == (1, 100, 8192)
 
 
