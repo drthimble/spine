@@ -28,17 +28,25 @@ each conversation into the sink(s) it matches:
     base_url = "http://HOST:PORT"
     bank = "all"              # no filter -> full catch-all (incl. medai)
 
-A `tags` filter names areas of the `[enrich]` area list (the keys stay `tags` and
-`include_untagged`, because the areas arrive as Hindsight tags); `include_untagged = true` also
-takes the chats whose enrichment has no area. A sink with a filter **defers** a conversation until
-its enrichment is current, because the sync cursor advances unconditionally and an enrichment
-appends no events — routing by stale or missing areas would mis-route a conversation for good. A
-filter therefore needs `[enrich]`: without it, `sync` prints `sink '<name>': needs areas from the
-enrichment but no [enrich] is configured (non-LLM mode)`, skips that sink (rc 2) and still runs the
-others. The same holds for a filter that names an area the list does not have (`sink '<name>':
-tags filter names unknown area(s): Medical; areas: ai, homelab, …`) and for an area list that
-cannot be read or is invalid: only the sinks with a filter report it; the others still run, and a
-Hindsight sink among them still waits for the enrichment. Each sink keeps its own cursor, keyed by
+A `tags` filter names areas of the effective area list, `[enrich] areas` merged with the
+`_meta/areas.txt` of every wiki (see
+[The areas a wiki brings along](wiki.md#the-areas-a-wiki-brings-along-_metaareastxt); the keys
+stay `tags` and `include_untagged`, because the areas arrive as Hindsight tags);
+`include_untagged = true` also takes the chats whose enrichment has no area. A sink with a filter
+**defers** a conversation until its enrichment is current, because the sync cursor advances
+unconditionally and an enrichment appends no events — routing by stale or missing areas would
+mis-route a conversation for good. A filter therefore needs `[enrich]`: without it, `sync`
+prints `sink '<name>': needs areas from the enrichment but no [enrich] is configured (non-LLM
+mode)`, skips that sink (rc 2) and still runs the others. The same holds for an area list that
+cannot be read or is invalid (your own, or the home wiki's `_meta/areas.txt`): only the sinks
+with a filter report it; the others still run, and a Hindsight sink among them still waits for
+the enrichment. A filter that names an area in no list
+(a typo, or an area a team took out of its wiki's list) is only a warning: `sync` prints
+`WARNING: sink '<name>': tags filter names area(s) in no area list: medical`, records it in the
+run log (under `warnings` and as the sink's `stale_tags`) and ends with rc 2, but the sink runs and filters as written.
+When a sink it syncs has a filter, `sync` first warns about every wiki whose areas are left out
+of the list (its working copy missing, or another wiki's file unreadable or invalid; rc 2).
+Each sink keeps its own cursor, keyed by
 `(provider, namespace)`, the namespace being its bank (for a wiki, its repo's resolved path) — so
 give every sink a distinct bank (two sinks sharing a bank share a cursor, and `sync` warns; when
 one of them has `approval = "manual"` or `content = "summary"` it is a config error; two wikis on
@@ -153,9 +161,12 @@ python -m spine sync                                    # delivers them
   (or `delete`) again after it finished; later syncs never deliver a rejected chat.
 
 `approvals`, `approve` and `reject` take `--sink NAME` (required) and no sink flags; a sink with
-`approval = "auto"` is an error (rc 2). They write no run record. The approvals live in the SSOT
-file next to the sync cursors and are **not part of `spine export`**: after a rebuild from a dump
-(`import` into a fresh database) nothing reaches the team bank until you approve it again.
+`approval = "auto"` is an error (rc 2). For a sink with a `tags` filter they first print the
+area list's warnings as `sync` does (`WARNING: …`: a wiki whose areas are left out, areas of the
+filter in no list), do their work all the same and end with rc 2. They write no run record.
+The approvals live in the SSOT file next to the sync cursors and are **not part of
+`spine export`**: after a rebuild from a dump (`import` into a fresh database) nothing reaches the
+team bank until you approve it again.
 
 ## Your own wiki
 
@@ -255,7 +266,7 @@ push), and writes no run record.
 ```bash
 spine check                      # everything
 spine check --ssot --sources     # the database and the [[knowledge]] entries
-spine check --enrich             # [enrich]
+spine check --enrich             # the area list and [enrich]
 spine check --sink main --sink team
 ```
 
@@ -267,6 +278,7 @@ takes up to its timeout), then `all checks passed` or `<n> problem(s)`:
 ok    db: 1520 chats
 ok    source claude-code /Users/ada/.claude/projects: 312 files
 fail  source perplexity knowledge/perplexity: missing
+ok    areas: 7 areas (own 5, wiki 'wiki' 2)
 ok    [enrich]: reachable; model qwen3 listed; answers directly
 warn  sink 'team': bank team does not exist yet (the first delivery creates it)
 ok    sink 'wiki': main is protected: changes go as pull requests
@@ -279,6 +291,13 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
 - **`source <format> <path>`**: the path relative to the current folder, as `spine ingest` reads
   it: `1 file` (opened once), or the files its format's search pattern finds in the folder;
   `missing`, or why it cannot be read (`cannot be read (Permission denied)`).
+- **`areas`** (before `[enrich]`, only with `[enrich]`; part of `--enrich`): the effective area
+  list, as `<n> areas (own <n>, wiki '<name>' <n>, …)`: its count, then that of your own list
+  and of each wiki whose `_meta/areas.txt` brings areas, its list's count (see
+  [The areas a wiki brings along](wiki.md#the-areas-a-wiki-brings-along-_metaareastxt)). A wiki
+  left out of it and a `tags` filter naming areas in no list make it a `warn`, each after `; `
+  (the sink still runs); your own list, or the home wiki's file, that cannot be read or is
+  invalid is a `fail`.
 - **`[enrich]`**: the area list, the prompts, the list of ways to turn thinking off, the key's
   source and the LLM endpoint (`GET <base_url>/models`), the first failure ending it; `skip`
   without `[enrich]`. Then a test question tells whether the model thinks first and, if so,

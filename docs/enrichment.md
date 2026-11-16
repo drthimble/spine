@@ -10,7 +10,10 @@ the SSOT file, never in `events`.
    slug (`a-z`, `0-9`, `-`), optionally with a steering hint after a colon
    (`homelab: servers, network, self-hosting`); blank lines and `#` lines are skipped. The areas
    are the fixed top level, around 8–12 broad domains. A chat may get several areas or none, and
-   each topic is a path `area/topic[/subtopic]` below one of them.
+   each topic is a path `area/topic[/subtopic]` below one of them. A wiki may bring areas of its
+   own (`_meta/areas.txt`, a team wiki the team's): the enrichment uses this list merged with
+   theirs, the effective area list (see
+   [The areas a wiki brings along](wiki.md#the-areas-a-wiki-brings-along-_metaareastxt)).
 2. **`[enrich]` in `spine.toml`** (see `spine.toml.example`): `base_url`, `model` and `areas` are
    required; `provider` (default `openai`: any OpenAI-compatible `/chat/completions`, such as a
    LiteLLM proxy, vLLM or Ollama), `api_key_file` or `api_key_env`, `language` (default
@@ -82,13 +85,16 @@ leaves that chat out of this run's candidates: it is not sent and not counted (`
 and an id of no chat is no error. The app passes it for every chat that failed in an earlier
 portion of the same update, so a chat that keeps failing costs one LLM call per update, not one
 per portion. `spine enrich` checks `[enrich]`, the provider,
-the area list, both prompt files, the vocabulary of every wiki sink (its repo and `topics.toml`),
+the effective area list (with every wiki's `_meta/areas.txt`), both prompt files, the
+vocabulary of every wiki sink (its repo and `topics.toml`),
 `--since`, `--limit` and every id before the first LLM call; `--enrich` checks the first five
 before anything is read in. A problem is a message and rc 2,
 and nothing is enriched (or read in). The one exception is a wiki other than the home wiki whose
-vocabulary cannot be read: a `WARNING` names it, its vocabulary is left out, everything else goes
-on, and the command ends with rc 2 (see
-[The vocabulary for the enrichment](wiki.md#the-vocabulary-for-the-enrichment)). `enrich` writes
+vocabulary or area list cannot be read, or that has no working copy (a home wiki without one
+stops the command, for its vocabulary): a `WARNING` names it, its vocabulary or areas are left
+out, everything else goes on, and the command ends with rc 2 (see
+[The vocabulary for the enrichment](wiki.md#the-vocabulary-for-the-enrichment) and
+[The areas a wiki brings along](wiki.md#the-areas-a-wiki-brings-along-_metaareastxt)). `enrich` writes
 a run record like `ingest` and `sync`: the counts, the tokens, the failed chats and the warnings.
 `import --enrich` enriches as well, but `import` is not a recorded command and writes no run
 record.
@@ -206,8 +212,8 @@ answer (`… (at most three segments; deeper only for a known topic)`) and gets 
 inventing a new name for it. The vocabulary comes from the wikis: the vocabularies of every wiki
 sink, merged into one, every topic once with the aliases any wiki gives it (see
 [The vocabulary for the enrichment](wiki.md#the-vocabulary-for-the-enrichment)); what their last
-runs wrote is what the next `spine enrich` sees. Topics whose area is not in the area list are
-left out; without a vocabulary the model sees `(none yet)`.
+runs wrote is what the next `spine enrich` sees. Topics whose area is in no area list (the
+effective one) are left out; without a vocabulary the model sees `(none yet)`.
 Every topic of a result carries **`known`**: `true` if its raw label is an id or an alias of the
 vocabulary. The code sets it; a `known` from the model is ignored. It records the vocabulary of
 the moment the chat was enriched: a grown vocabulary does not make an enrichment stale.

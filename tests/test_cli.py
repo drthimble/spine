@@ -10,11 +10,11 @@ from spine.cli import main
 from spine.ingest import IngestSummary
 from spine.sink import hindsight
 from spine.sink.runner import SyncSummary
-from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, NoDeleteSink, delete_setup,
+from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, delete_setup,
                                enrich_block, enrich_now, hindsight_posts, log_state, runs, toml)
 from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, REMINDERS, capture_posts,
-                           dir_with_a_latin1_file, needs_an_unlistable_folder, unlistable_folder,
-                           unsearchable_folder)
+                           dir_with_a_latin1_file, needs_an_unlistable_folder, needs_git,
+                           unlistable_folder, unsearchable_folder)
 
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
@@ -688,16 +688,56 @@ def test_cli_without_enrich_a_stored_enrichment_adds_no_tags(tmp_path, monkeypat
     assert len(posted) == 1 and "tags" not in posted[0]    # delivered, with tags == ()
 
 
+@needs_git
+def test_sync_prints_side_wiki_area_warnings(tmp_path, monkeypatch, capsys):
+    """A side wiki whose _meta/areas.txt is invalid (a colleague's typo) leaves out only its
+    areas: with a tags filter among the sinks synced, the sync prints the warning once, before
+    the first sink, every sink still runs, and the sync ends with rc 2. The run log keeps the
+    warning. Only a filter makes the list matter to the sync: without one among the sinks
+    synced there is no warning."""
+    from tests.wiki_helpers import git, init_repo
+    init_repo(tmp_path / "wiki")
+    team = init_repo(tmp_path / "team")
+    (team / "_meta").mkdir()
+    area_file = team / "_meta" / "areas.txt"
+    area_file.write_text("Kunden\n", encoding="utf-8")
+    git(team, "add", "-A")
+    git(team, "commit", "-q", "-m", "areas")
+    db = tmp_path / "t.db"
+    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
+                         + ONE_SINK + 'tags = ["ai"]\n' + WIKI + 'home = true\n'
+                         + '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "team"\n'
+                         + enrich_block(tmp_path, "ai\n"))
+    assert main(["ingest", "--config", str(cfg)]) == 0
+    enrich_now(db, ("ai",))
+    posted = hindsight_posts(monkeypatch)
+    capsys.readouterr()
+    assert main(["sync", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    warning = (f"sink 'team': its area list _meta/areas.txt is invalid: {area_file}:1: area "
+               f"'Kunden' is not a lowercase slug (a-z, 0-9, '-'); its areas are left out")
+    assert out[0] == f"WARNING: {warning}"
+    assert out.count(f"WARNING: {warning}") == 1
+    assert [line for line in out if line.startswith("--- sink:")] == [
+        "--- sink: wiki ---", "--- sink: main ---", "--- sink: team ---"]
+    assert not [line for line in out if "error" in line.lower()]
+    assert len(posted) == 1                                  # the Hindsight sink delivered
+    (r,) = runs(db, 1)
+    assert (r.command, r.rc, r.details["warnings"]) == ("sync", 2, [warning])
+
+    assert main(["sync", "--sink", "wiki", "--config", str(cfg)]) == 0      # no filter there
+    assert "WARNING" not in capsys.readouterr().out
+
+
 def _pre(log, store, sink, tags=(), cfg=None):
     """wiring.preconditions_for for `sink` (named 's') as `sync` calls it."""
     from spine import wiring
     from spine.config import SinkConfig
     from spine.sink import ResolvedSink
     resolved = ResolvedSink(SinkConfig(name="s", provider="hindsight", tags=tuple(tags)))
-    enrich = cfg.enrich if cfg else None
-    area_list, area_error = wiring.area_list(enrich)
-    return wiring.preconditions_for(resolved, sink, log, store, enrich, areas=area_list,
-                                    area_error=area_error)
+    ea = wiring.area_list(cfg)
+    return wiring.preconditions_for(resolved, sink, log, store, cfg.enrich if cfg else None,
+                                    areas=ea.areas, area_error=ea.error)
 
 
 def _enrich_cfg(areas):
@@ -1658,13 +1698,16 @@ bank = "other"
     assert r.details["sinks"]["main"]["n_items"] == 1
 
 
-def test_cli_tags_filter_naming_an_unknown_area_is_a_sink_error(tmp_path, monkeypatch, capsys):
-    """Review Focus 4: an old `tags = ["Medical"]` after the switch to areas."""
+def test_sync_warns_on_a_stale_tag_and_still_runs(tmp_path, monkeypatch, capsys):
+    """A tags filter naming an area in no area list (an old `tags = ["Medical"]` after the
+    switch to areas, an area a team removed from its list) is a warning, not the sink's error:
+    the sink runs and filters as written, the sync ends with rc 2."""
     from spine import wiring
     from spine.sink.base import FakeSink
     from spine.sink.cursor import CursorStore
 
     db = _ingest_one(tmp_path)
+    enrich_now(db, ("ai",))
     cfg = toml(tmp_path, f'db = "{db}"\n' + """
 [[sink]]
 name = "med"
@@ -1683,15 +1726,22 @@ bank = "knowledge"
         sinks.setdefault(resolved.config.bank, FakeSink(namespace=resolved.config.bank))))
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
-    msg = "sink 'med': tags filter names unknown area(s): Medical; areas: ai, homelab"
-    assert capsys.readouterr().out.splitlines().count(msg) == 1
+    out = capsys.readouterr().out.splitlines()
+    warning = "  WARNING: sink 'med': tags filter names area(s) in no area list: Medical"
+    assert out.count(warning) == 1
+    assert out.index(warning) == out.index("--- sink: med ---") + 1
+    assert not [line for line in out if "error" in line.lower()]
     cur = CursorStore(db)
-    assert cur.get("hindsight", "med") == 0                # the filtered sink did not run at all
+    assert cur.get("hindsight", "med") > 0                 # the filtered sink ran
     cur.close()
-    assert sinks["knowledge"].calls == 1                   # main still synced
+    assert sinks["med"].docs == {}                         # ... and filtered as written
+    assert sinks["knowledge"].calls == 1                   # main synced
     r = runs(db)[0]
-    assert (r.command, r.rc) == ("sync", 2)
-    assert r.details["sinks"]["med"] == {"error": msg}
+    assert (r.command, r.rc, set(r.details)) == ("sync", 2, {"sinks", "warnings"})
+    assert r.details["warnings"] == [warning.strip().removeprefix("WARNING: ")]  # app counts it
+    med = r.details["sinks"]["med"]
+    assert (med["stale_tags"], med["n_items"], med["n_excluded"]) == (["Medical"], 0, 1)
+    assert "stale_tags" not in r.details["sinks"]["main"]
     assert r.details["sinks"]["main"]["n_items"] == 1
 
 
@@ -2200,7 +2250,8 @@ def test_check_prints_each_line_as_its_check_ends(tmp_path, monkeypatch, capsys)
     cfg = toml(tmp_path, enrich_block(tmp_path))
     assert main(["check", "--config", str(cfg), "--db", str(tmp_path / "d.db")]) == 0
     assert seen == ["ok    db: not created yet; the first run creates it\n"
-                    "skip  sources: no [[knowledge]] in spine.toml\n"]
+                    "skip  sources: no [[knowledge]] in spine.toml\n"
+                    "ok    areas: 4 areas (own 4)\n"]
     assert capsys.readouterr().out.splitlines() == [
         "ok    [enrich]: reachable; answers directly", "skip  sinks: no [[sink]] in spine.toml",
         "all checks passed"]
@@ -2237,8 +2288,9 @@ def test_check_prints_the_thinking_setting_after_its_line(tmp_path, monkeypatch,
     cfg = toml(tmp_path, enrich_block(tmp_path).replace('model = "m"\n', extra))
     assert main(["check", "--config", str(cfg), "--db", str(tmp_path / "d.db"), "--enrich"]) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[0].startswith("warn  [enrich]: reachable; thinks first")
-    assert out[1:] == [setting, "all checks passed"]
+    assert out[0] == "ok    areas: 4 areas (own 4)"
+    assert out[1].startswith("warn  [enrich]: reachable; thinks first")
+    assert out[2:] == [setting, "all checks passed"]
 
 
 def test_check_prints_no_thinking_setting_without_one(tmp_path, monkeypatch, capsys):
@@ -2257,6 +2309,7 @@ def test_check_prints_no_thinking_setting_without_one(tmp_path, monkeypatch, cap
     cfg = toml(tmp_path, enrich_block(tmp_path) + "max_output_tokens = 16384\n")
     assert main(["check", "--config", str(cfg), "--db", str(tmp_path / "d.db"), "--enrich"]) == 0
     assert capsys.readouterr().out.splitlines() == [
+        "ok    areas: 4 areas (own 4)",
         "warn  [enrich]: reachable; thinks first and no known way turns it off",
         "all checks passed"]
 

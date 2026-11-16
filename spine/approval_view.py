@@ -204,12 +204,13 @@ def _stores(db: str | Path,
 def _built_runner(cfg: Config, sink: SinkConfig, log: EventLog, enrich_store: EnrichStore,
                   approval_store: ApprovalStore) -> SinkRunner:
     """wiring.runner_for of `sink` (built as sync builds it, no sink flags, no cursor), with
-    [enrich]'s area list read; SinkError instead of its error message."""
-    areas, area_error = wiring.area_list(cfg.enrich)
+    the effective area list read (its warnings not shown here); SinkError instead of its error
+    message."""
+    areas = wiring.area_list(cfg)
     _, runner, error = wiring.runner_for(cfg, sink, None, log=log, cursor=None,
                                          enrich_store=enrich_store,
-                                         approval_store=approval_store, areas=areas,
-                                         area_error=area_error)
+                                         approval_store=approval_store, areas=areas.areas,
+                                         area_error=areas.error)
     if error is not None:
         raise SinkError(error)
     return runner

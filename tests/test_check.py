@@ -166,16 +166,88 @@ def test_no_source_is_a_skip(tmp_path):
 
 # -- enrich ------------------------------------------------------------------------------------
 
+def _enrich_checks(tmp_path, cfg) -> list[CheckResult]:
+    """The results of the enrich part of `cfg` but its areas line (the area list's own tests
+    check that)."""
+    results = run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))
+    return [result for result in results if result.subject != "areas"]
+
+
 def _enrich(tmp_path, monkeypatch, finding, extra=""):
     built = _llm(monkeypatch, finding)
     cfg = _config(tmp_path, enrich_block(tmp_path) + extra)
-    return run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"})), built
+    return _enrich_checks(tmp_path, cfg), built
 
 
 def test_no_enrich_is_a_skip(tmp_path):
+    # Without [enrich] there is no area list: no areas line either.
     result = _one(run_checks(_config(tmp_path, ""), db=str(tmp_path / "d.db"),
                              parts=frozenset({"enrich"})))
     assert result == CheckResult("skip", "[enrich]", "no [enrich] (non-LLM mode)")
+
+
+def _wiki(tmp_path, name, areas=None, *, home=False):
+    """A wiki [[sink]] `name` whose working copy (a plain folder: the area list needs no git)
+    holds `areas` as its _meta/areas.txt, or no such file."""
+    repo = tmp_path / name
+    repo.mkdir()
+    if areas is not None:
+        (repo / "_meta").mkdir()
+        (repo / "_meta" / "areas.txt").write_text(areas, encoding="utf-8")
+    return (f'[[sink]]\nname = "{name}"\nprovider = "wiki"\nrepo = "{repo}"\n'
+            + ("home = true\n" if home else ""))
+
+
+def _areas(tmp_path, monkeypatch, text, areas="ai\nhomelab\nmedical\ngarden\nfood\n"):
+    """The results of the enrich part of the config `text` after an [enrich] whose own list
+    holds `areas`; the LLM is a stand-in."""
+    _llm(monkeypatch, "reachable; model m listed")
+    cfg = _config(tmp_path, enrich_block(tmp_path, areas) + text)
+    return run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))
+
+
+def test_check_areas_counts_own_and_wikis(tmp_path, monkeypatch):
+    # The effective list (an area once, at its first place), then each list that contributes:
+    # the home wiki without _meta/areas.txt contributes nothing and is not named.
+    results = _areas(tmp_path, monkeypatch,
+                     _wiki(tmp_path, "wiki", home=True)
+                     + _wiki(tmp_path, "team", "ai\nkunden\nnetzwerk\n"))
+    assert results[0] == CheckResult("ok", "areas", "7 areas (own 5, wiki 'team' 3)")
+    assert [result.subject for result in results] == ["areas", "[enrich]"]
+    assert results[1].status == "ok"
+
+
+def test_check_areas_with_the_own_list_alone(tmp_path, monkeypatch):
+    results = _areas(tmp_path, monkeypatch, "", areas="ai\n")
+    assert results[0] == CheckResult("ok", "areas", "1 area (own 1)")
+
+
+def test_check_areas_warns_on_side_wiki_and_stale_tags(tmp_path, monkeypatch):
+    # A side wiki's invalid list is left out with a warning; a tags filter naming an area in no
+    # list is a warning too (the sink still runs), never an error.
+    results = _areas(tmp_path, monkeypatch,
+                     _HINDSIGHT + 'tags = ["ai", "nope"]\n'
+                     + _wiki(tmp_path, "wiki", "kunden\n", home=True)
+                     + _wiki(tmp_path, "team", "Kunden\n"))
+    area_file = tmp_path / "team" / "_meta" / "areas.txt"
+    assert results[0] == CheckResult(
+        "warn", "areas",
+        f"6 areas (own 5, wiki 'wiki' 1); sink 'team': its area list _meta/areas.txt is "
+        f"invalid: {area_file}:1: area 'Kunden' is not a lowercase slug (a-z, 0-9, '-'); its "
+        f"areas are left out; sink 'main': tags filter names area(s) in no area list: nope")
+    assert results[1].subject == "[enrich]" and results[1].status == "ok"
+
+
+def test_check_areas_fails_on_the_own_list(tmp_path, monkeypatch):
+    built = _llm(monkeypatch, "fine")
+    cfg = _config(tmp_path, '[enrich]\nbase_url = "http://x"\nmodel = "m"\n'
+                            'areas = "nope.txt"\n' + _HINDSIGHT + 'tags = ["ai"]\n')
+    results = run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))
+    error = (f"the [enrich] area list {str(tmp_path / 'nope.txt')!r} cannot be read (No such "
+             f"file or directory)")
+    assert results == [CheckResult("fail", "areas", error),
+                       CheckResult("fail", "[enrich]", error)]
+    assert built == []
 
 
 def test_enrich_is_ok_with_the_finding_of_the_probe(tmp_path, monkeypatch):
@@ -223,7 +295,7 @@ def _thinking(tmp_path, monkeypatch, answer, extra="") -> tuple[CheckResult, lis
 
     monkeypatch.setattr(wiring, "build_llm_client", build)
     cfg = _config(tmp_path, enrich_block(tmp_path) + extra)
-    return _one(run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))), sent
+    return _one(_enrich_checks(tmp_path, cfg)), sent
 
 
 def _thinks_unless_off(payload):
@@ -322,7 +394,7 @@ def test_a_foreign_error_of_the_test_question_fails_with_its_type(tmp_path, monk
 
     monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: Client())
     cfg = _config(tmp_path, enrich_block(tmp_path))
-    result = _one(run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"})))
+    result = _one(_enrich_checks(tmp_path, cfg))
     assert result == CheckResult("fail", "[enrich]", "a test request failed: SDKError")
 
 
@@ -355,21 +427,10 @@ def test_a_client_without_a_probe_gets_no_test_question(tmp_path, monkeypatch):
 
     monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: built.append(cfg) or Bare())
     cfg = _config(tmp_path, enrich_block(tmp_path))
-    result = _one(run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"})))
+    result = _one(_enrich_checks(tmp_path, cfg))
     assert result == CheckResult("ok", "[enrich]", "area list and prompts readable; no "
                                                    "reachability check for provider 'openai'")
     assert len(built) == 1
-
-
-def test_a_missing_area_list_fails_before_the_client_is_built(tmp_path, monkeypatch):
-    built = _llm(monkeypatch, "fine")
-    cfg = _config(tmp_path, '[enrich]\nbase_url = "http://x"\nmodel = "m"\n'
-                            'areas = "nope.txt"\n')
-    result = _one(run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"})))
-    assert result.status == "fail"
-    assert result.detail == (f"the [enrich] area list {str(tmp_path / 'nope.txt')!r} cannot be "
-                             f"read (No such file or directory)")
-    assert built == []
 
 
 def test_an_invalid_prompt_fails(tmp_path, monkeypatch):
@@ -875,7 +936,8 @@ def test_without_parts_every_part_is_checked_in_order(tmp_path, monkeypatch):
                                                     .replace('"knowledge"', '"other"')
                             + enrich_block(tmp_path))
     subjects = [r.subject for r in run_checks(cfg, db=str(tmp_path / "d.db"))]
-    assert subjects == ["db", f"source perplexity {FIX}", "[enrich]", "sink 'main'", "sink 'b'"]
+    assert subjects == ["db", f"source perplexity {FIX}", "areas", "[enrich]", "sink 'main'",
+                        "sink 'b'"]
 
 
 def test_iter_checks_yields_each_result_before_the_next_check_runs(tmp_path, monkeypatch):
@@ -885,7 +947,7 @@ def test_iter_checks_yields_each_result_before_the_next_check_runs(tmp_path, mon
     checks = iter_checks(cfg, db=str(tmp_path / "d.db"))
     assert next(checks).subject == "db"
     assert built == []                                     # [enrich] not checked yet
-    assert [r.subject for r in checks] == ["sources", "[enrich]", "sink 'main'"]
+    assert [r.subject for r in checks] == ["sources", "areas", "[enrich]", "sink 'main'"]
     assert len(built) == 2                                 # the GET's client, a test question
     with pytest.raises(ValueError, match="unknown check part"):
         iter_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"nope"}))
@@ -980,7 +1042,7 @@ def test_the_test_question_holds_no_secret(tmp_path, monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", endpoint)
     monkeypatch.setenv("SPINE_TEST_KEY", SECRET)
     cfg = _config(tmp_path, enrich_block(tmp_path) + 'api_key_env = "SPINE_TEST_KEY"\n')
-    result = _one(run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"})))
+    result = _one(_enrich_checks(tmp_path, cfg))
     assert result == CheckResult("fail", "[enrich]",
                                  "the endpoint answered a test request with HTTP 503")
     assert [(method, auth == f"Bearer {SECRET}", timeout) for method, auth, timeout in requests] \
