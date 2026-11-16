@@ -468,6 +468,8 @@ def test_next_progress_follows_sections_and_counters():
     assert p == StepProgress("sink: my_wiki", None, None)  # a section clears the counter
     p = next_progress(p, "[1/200] doc-a -> 3 items")
     assert p == StepProgress("sink: my_wiki", 1, 200)
+    p = next_progress(p, "---  enrich  ---")
+    assert p == StepProgress("enrich", None, None)       # the text without spaces around it
 
 
 def test_next_progress_ignores_lines_that_only_look_like_counters():
@@ -475,6 +477,7 @@ def test_next_progress_ignores_lines_that_only_look_like_counters():
     for line in ("  [claude-code] /x/y.jsonl: new=1 skipped=0",
                  'argv ["run", "--config", "/x/spine.toml"]',
                  "[0/0] doc-a -> 0 items",
+                 "[1/" + "9" * 5000 + "] doc-a -> 1 items",   # more digits than int() reads
                  "  --- not a section ---",
                  "--- ---",
                  "---   ---"):                  # a blank text is no section

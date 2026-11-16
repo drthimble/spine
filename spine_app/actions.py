@@ -69,15 +69,15 @@ Plan = Callable[["Job"], Sequence[str] | None]   # the next step's argv, or None
 @dataclass(frozen=True)
 class StepProgress:
     """How far the running step got, from its own output: the last section line (`section`, its
-    text between the dashes) and the last counter line after it (`done` of `total`). None before
-    the first such line; a section line clears the counter."""
+    text between the dashes without the spaces around it) and the last counter line after it
+    (`done` of `total`). None before the first such line; a section line clears the counter."""
     section: str | None = None
     done: int | None = None
     total: int | None = None
 
 
 _SECTION_LINE = re.compile(r"^--- (.+?) ---$")
-_COUNTER_LINE = re.compile(r"^\[(\d+)/(\d+)\] ")
+_COUNTER_LINE = re.compile(r"^\[(\d{1,9})/(\d{1,9})\] ")
 
 
 def next_progress(progress: StepProgress, line: str) -> StepProgress:
@@ -85,11 +85,13 @@ def next_progress(progress: StepProgress, line: str) -> StepProgress:
     (`--- enrich ---`, `--- sync ---`, and `--- sink: <name> ---` with more than one sink: _cmd_run
     and _cmd_sync of spine/cli.py) and a counter line per chat in a section (`[i/n] <document_id>
     -> …`: _enrich_progress, and _cmd_sync's _progress). A section line is the whole line, with a
-    text that is not blank; a counter with n = 0 counts as none. Any other line changes nothing:
-    should the core change a form, the page only shows no number, never an error."""
+    text that is not blank; a counter has numbers of at most nine digits (int() refuses a very
+    long one, and this runs for every line of the child), and one with n = 0 counts as none. Any
+    other line changes nothing: should the core change a form, the page only shows no number,
+    never an error."""
     section = _SECTION_LINE.match(line)
-    if section and section[1].strip():
-        return StepProgress(section[1])
+    if section and (text := section[1].strip()):
+        return StepProgress(text)
     counter = _COUNTER_LINE.match(line)
     if counter and int(counter[2]) > 0:
         return replace(progress, done=int(counter[1]), total=int(counter[2]))
