@@ -1,15 +1,16 @@
 {# What a sink does, as chips: the overview's targets and the settings' rows of wikis and banks
    (plan E3). `sink` is a SinkInfo (queries.overview) or a WikiForm or HindsightForm
    (queries.settings), `provider` its provider: a wiki's mode and publish_branch (no chip when
-   it publishes nowhere), a bank's content, then for every sink its approval, its tags (no chip
-   without a filter: it takes every area) and with_author. "alle Chats" is an auto sink without a
-   filter; with one, its "Bereiche" chip says what goes in. The chip of a manual sink counts the
-   chats open now (approvals_open, the counts of this page load) and links to the approvals
-   page; when they cannot be counted its title says why, and when the counts do not know the
-   sink (a spine.toml the core rejects) it has neither number nor link. Import it with
-   context: approvals_open comes from the context. #}
+   it publishes nowhere; a pull request by its forge's word, pr_term), a bank's content, then
+   for every sink its approval, its tags (no chip without a filter: it takes every area) and
+   with_author. "alle Chats" is an auto sink without a filter; with one, its "Bereiche" chip
+   says what goes in. The chip of a manual sink counts the chats open now (approvals_open, the
+   counts of this page load) and links to the approvals page; when they cannot be counted its
+   title says why, and when the counts do not know the sink (a spine.toml the core rejects) it
+   has neither number nor link. Import it with context: approvals_open comes from the
+   context. #}
 {% macro publish_mode(sink) -%}
-{% if sink.mode == "pr_only" %}Pull-Request{% else %}direkt nach {{ sink.publish_branch }}{% endif %}
+{% if sink.mode == "pr_only" %}{{ sink.forge|pr_term }}{% else %}direkt nach {{ sink.publish_branch }}{% endif %}
 {%- endmacro %}
 {% macro sink_chips(sink, provider) -%}
 {% if provider == "wiki" and sink.mode %}<span class="chip">{{ publish_mode(sink) }}</span>

@@ -91,7 +91,9 @@ class WikiForm:
     tags: tuple[str, ...] = ()       # the areas it takes; () takes every chat
     include_untagged: bool = False
     with_author: bool = False
-    forge: bool = False              # it has a forge (the app's forms edit only such wikis)
+    # Its forge, the key [[sink]] forge names ("forgejo", "gitlab"; one the core does not know
+    # as written), None without one: the app's forms edit only wikis with a forge.
+    forge: str | None = None
     maintain_pages: bool = True      # false only as written (`maintain_pages = false`)
 
 
@@ -356,8 +358,8 @@ def _wiki(table: dict, instance: Instance, enrich_language: str) -> WikiForm:
     language = _str(table, "language")
     branch = _str(table, "branch")
     mode = publish_branch = None
-    forge = isinstance(table.get("forge"), str)
-    if forge:                                       # the Publisher's defaults
+    forge = table.get("forge") if isinstance(table.get("forge"), str) else None
+    if forge is not None:                           # the Publisher's defaults
         mode = table.get("mode", "direct_write")
         mode = mode if mode in MODES else None
         publish_branch = (branch or DEFAULT_BRANCH) if mode else None

@@ -201,7 +201,8 @@ again), the deferred ones ("wartet", in grey: they wait for a precondition such 
 and go out with a later run, which is no error) and the failed ones ("Fehler", in red). The chats an
 `approval = "manual"` sink held back are not the run's to count: they stay open until you decide,
 so the sink's chip under **Ziele** counts them as they are now. A wiki's line adds what its finish
-recorded: "nach <branch> gepusht", or "Pull-Request" as a link to the pull request it opened or
+recorded: "nach <branch> gepusht", or "Pull-Request" ("Merge-Request" on GitLab, by the forge
+of the sink of that name in `spine.toml` now) as a link to the pull request it opened or
 updated (with "(Zweig geschützt)" when the push to a protected branch was refused and the pull
 request came instead; only an `http`/`https` address is linked, as it comes from the forge's
 answer), and "N Seiten gescheitert" in red, the failures with their reasons in the tooltip. A
@@ -212,7 +213,8 @@ shows none of them; a recorded value of an unexpected type counts as absent.
 
 **Ziele** lists each sink with its provider and target, and chips for what it does: a wiki with a
 forge "direkt nach <branch>" (`mode = "direct_write"`, the default; `branch` defaults to `main`)
-or "Pull-Request" (`mode = "pr_only"`), a wiki without a forge publishes nowhere and gets neither;
+or "Pull-Request" (`mode = "pr_only"`; "Merge-Request" on GitLab), a wiki without a forge
+publishes nowhere and gets neither;
 a Hindsight bank "ganze Chats" or "Zusammenfassungen" (`content`); "nur freigegebene · N offen"
 for `approval = "manual"` (N its chats open for approval now, a link to **Freigaben**; when they
 cannot be counted, the chip has no number and its tooltip says why); "Bereiche: a, b" for a `tags`
@@ -259,11 +261,12 @@ the number of **Bereiche** (or `keine`, `Liste ungültig`), the model of **Sprac
 thinking off (each of the way's keys with exactly its value; the ways of the list `thinking_off`
 names, if any, and nothing when that list cannot be read), the name of **Autor** (or `kein Autor`),
 the home wiki with whether its working copy is there, how it publishes (`direkt nach <branch>` or
-`Pull-Request`) and how many further wikis, the number of Hindsight banks. A key or token that is
-"nicht gesetzt" is added to that line (`· Schlüssel nicht gesetzt`, for a wiki with a forge `· Token
-nicht gesetzt`, with the names when the card has several). Click the head (or focus it and press
-Enter or Space) to open or close a card. **Prüfen** of **Quellen** and **Sprachmodell** shows in the
-card's head while it is open; each wiki and bank has its own in its row. A card is open when:
+`Pull-Request`, `Merge-Request` on GitLab) and how many further wikis, the number of Hindsight
+banks. A key or token that is "nicht gesetzt" is added to that line (`· Schlüssel nicht gesetzt`,
+for a wiki with a forge `· Token nicht gesetzt`, with the names when the card has several). Click
+the head (or focus it and press Enter or Space) to open or close a card. **Prüfen** of **Quellen**
+and **Sprachmodell** shows in the card's head while it is open; each wiki and bank has its own in
+its row. A card is open when:
 
 - the setup still needs something there: **Quellen** without a source, or with one whose path is
   missing or holds no file of its format; **Bereiche** without a valid `areas.txt` while
@@ -388,18 +391,32 @@ was refused or saved, or when the address names it (`?open=author`).
 **Wiki** lists the wiki sinks (`[[sink]]` with `provider = "wiki"`), your own wiki, the home
 wiki, first, each with **Prüfen**, **Arbeitskopie anlegen** (while its working copy is missing),
 **Entfernen** and **Ändern**, and a form to add one, **Wiki hinzufügen**. The app sets up wikis
-with a forge only, Forgejo for now: first create an empty repository in Forgejo (no README), then
-enter its address `https://host/owner/repo` (no `.git`, no user or password) with a name (for the
-first wiki `wiki` by default: the sink's name in Spine, free to choose, not the repository's name;
-the help says so), the branch (default `main`), the language of its pages and the token (a Forgejo
-access token that may write to the repository), how it publishes, **Seitenpflege**, the approval,
-the areas and **mit Autor** (below, for both sink forms), and save. The form writes `forge =
-"forgejo"`, `web_url`, `branch`, `repo = "wikis/<name>"` (the working copy in the instance's
-folder) and `token_file = "secrets/wiki-<name>-token"`. **Veröffentlichen**: **direkt in den
-Zweig** removes `mode` (the default, `direct_write`: changes are pushed to the branch, as a pull
-request when it is protected; a `mode = "direct_write"` written by hand goes as well), **als
-Pull-Request** writes `mode = "pr_only"` (every change is proposed as a pull request from
-`spine/<name>`, which you or your team merge in Forgejo; the core refuses it without a token).
+with a forge only, Forgejo or GitLab (see [A forge](wiki.md#a-forge-forgejo-gitlab)): first create
+an empty repository on the forge (on GitLab a project; no README), then choose the **Forge** and
+enter the repository's address (no `.git`, no user or password: `https://host/owner/repo` on
+Forgejo, `https://host/group/project` on GitLab, in subgroups too) with a name (for the first
+wiki `wiki` by default: the sink's name in Spine, free to choose, not the repository's name; the
+help says so), the branch (default `main`), the language of its pages and the token (on Forgejo an
+access token that may write to the repository; on GitLab a project or personal access token with
+the role Developer and the scopes `api` and `write_repository`, `read_api` is not enough), how it
+publishes, **Seitenpflege**, the approval, the areas and **mit Autor** (below, for both sink
+forms), and save. The form writes `forge` (the one chosen), `web_url`, `branch`, `repo =
+"wikis/<name>"` (the working copy in the instance's folder) and `token_file =
+"secrets/wiki-<name>-token"`. A new wiki's form starts on Forgejo; a wiki's form shows its own
+forge, and saving it keeps that forge unless another is chosen (a form sent without the field, as
+from an older page, keeps it too, and a new wiki then gets Forgejo). The core checks the address by
+the forge chosen, and its message names the forge's address form, never the address: switching a
+GitLab wiki with a subgroup address to Forgejo is refused, the file unchanged. A forge the core
+does not know is refused at the form ("Unbekannte Forge"). The help says what GitLab needs beyond
+that: the first push into an empty project needs a Maintainer (a token with the role Maintainer
+for the first run, or a Maintainer pushes the working copy's first commit with their own
+credentials; after that Developer is enough), which **Prüfen** cannot see beforehand, and
+gitlab.com protects `main` against Developers, so changes then come as a merge request.
+**Veröffentlichen**: **direkt in den Zweig** removes `mode` (the default, `direct_write`: changes
+are pushed to the branch, as a pull request when it is protected; a `mode = "direct_write"`
+written by hand goes as well), **als Pull-Request** (**als Merge-Request** on GitLab) writes `mode
+= "pr_only"` (every change is proposed as a pull request from `spine/<name>`, which you or your
+team merge on the forge; the core refuses it without a token).
 **Seitenpflege** ticked (the default) removes `maintain_pages` (a `maintain_pages = true` written
 by hand goes as well); unticked it writes `maintain_pages = false`: the wiki writes and publishes
 its chat files only, no topic pages and no LLM call, as when another instance maintains the pages
@@ -438,9 +455,9 @@ home changes only by hand). The only wiki goes, unless a Hindsight bank with `co
 
 A wiki without a forge (a local wiki, written by hand) is shown with **lokal**, **Prüfen** and
 **Entfernen**, without a token state (the core takes no token there) and without **Ändern**: the
-app sets up wikis with a forge only, so such a wiki is changed in `spine.toml` by hand (a form sent
-for it anyway is refused). It has nothing to clone either: its row says to create the working copy
-by hand (`git init`).
+app sets up wikis with a forge (Forgejo or GitLab) only, so such a wiki is changed in `spine.toml`
+by hand (a form sent for it anyway is refused). It has nothing to clone either: its row says to
+create the working copy by hand (`git init`).
 
 **Hindsight** lists the Hindsight sinks, each with **Prüfen**, **Entfernen** (the `[[sink]]`
 goes, its key file and its approvals stay) and **Ändern**, and a form to add one, **Bank

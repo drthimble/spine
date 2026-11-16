@@ -19,7 +19,8 @@ Wiki and Hindsight cards each sink's form folds under "Ändern", the form that a
 is open once refused, and after a save of the sink the address names (`&item=<name>`).
 
 Wiki and Hindsight are [[sink]] entries. The form "Wiki" writes any wiki, always with a forge
-(Forgejo) and its working copy below wikis/ (`spine wiki init --sink <name>` clones it, as a job);
+(the one chosen, Forgejo or GitLab: a form without the field keeps the wiki's, a new wiki gets
+Forgejo) and its working copy below wikis/ (`spine wiki init --sink <name>` clones it, as a job);
 a wiki without a forge (by hand) is shown, checked and removed, but has no form. The second wiki
 makes the one there the home wiki (`home = true`); the home never moves through the app, so it
 goes only once no further wiki copies from it. A form names the sink it edits by `original_name`
@@ -47,7 +48,7 @@ from werkzeug.utils import secure_filename
 from spine.enrich.areas import AreaListError, load_areas
 from spine.enrich.thinking import strip_ways
 from spine.normalizer import NORMALIZERS
-from spine.wiki.forge import DEFAULT_BRANCH
+from spine.wiki.forge import DEFAULT_BRANCH, FORGES
 from spine_app.actions import Busy, Plan, Runner, one_step
 from spine_app.config_edit import (ConfigRejected, append_table, edit_config, keep_only,
                                    new_hidden_file, tables, write_secret, write_text_file)
@@ -58,7 +59,7 @@ from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, GERMAN, REA
                                         thinking_ways, wiki_token_name)
 from spine_app.settings import MAX_ENRICH_BATCH
 from spine_app.thinking import check_enrich_plan
-from spine_app.web.routes import JOB_ERRORS, run_context
+from spine_app.web.routes import JOB_ERRORS, NEW_FORGE, forge_name, run_context
 
 log = logging.getLogger(__name__)
 
@@ -115,11 +116,15 @@ NO_HOME_REMOVAL = ("Die eigene Wiki lässt sich nicht entfernen, solange es weit
                    "weiteren kopieren ihre Chat-Dateien aus ihr. Zuerst die weiteren Wikis "
                    "entfernen; welche Wiki die eigene ist (home = true), ändert man nur von Hand "
                    "in der spine.toml.")
-NO_LOCAL_EDIT = ("Diese Wiki hat keine Forge: Die App richtet Wikis nur mit Forgejo ein; eine Wiki "
-                 "ohne Forge ändert man von Hand in der spine.toml.")
+NO_LOCAL_EDIT = ("Diese Wiki hat keine Forge: Die App richtet Wikis nur mit einer Forge (Forgejo "
+                 "oder GitLab) ein; eine Wiki ohne Forge ändert man von Hand in der spine.toml.")
 NO_LOCAL_INIT = ("Diese Wiki hat keine Forge, aus der „Arbeitskopie anlegen“ klonen könnte: Die App "
-                 "richtet Wikis nur mit Forgejo ein; die Arbeitskopie einer Wiki ohne Forge legt "
-                 "man von Hand an (git init).")
+                 "richtet Wikis nur mit einer Forge (Forgejo oder GitLab) ein; die Arbeitskopie "
+                 "einer Wiki ohne Forge legt man von Hand an (git init).")
+# The forges of the wiki form, (key, name) in the order of the field: those the core knows.
+FORGE_CHOICES = tuple((key, forge_name(key)) for key in sorted(FORGES))
+UNKNOWN_FORGE = ("Unbekannte Forge: Die App richtet Wikis mit "
+                 + " oder ".join(name for _, name in FORGE_CHOICES) + " ein.")
 NO_AUTHOR = ("Bitte einen Namen angeben. Ohne Autor: „Entfernen“ (geht, solange kein Ziel "
              "„mit Autor“ hat).")
 NO_AREA_LIST = ("Ein Bereichsfilter braucht eine gültige Bereichsliste: zuerst die Bereiche "
@@ -155,8 +160,8 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         return flask.render_template(
             "settings.html", view=view, config_path=config_path, formats=sorted(NORMALIZERS),
             suggested=SUGGESTED_PATHS, areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME,
-            german=GERMAN, max_batch=MAX_ENRICH_BATCH, errors=errors,
-            inputs={section: inputs} if section else {}, done=done,
+            german=GERMAN, max_batch=MAX_ENRICH_BATCH, forges=FORGE_CHOICES, new_forge=NEW_FORGE,
+            errors=errors, inputs={section: inputs} if section else {}, done=done,
             opened=open_cards(view, errors, done, args.getlist("open")),
             item="" if section else args.get("item", ""),
             checks_locked=view.config_error is not None or run_part["running"],
@@ -422,6 +427,8 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         form = flask.request.form
         name = form.get("name", "").strip() or DEFAULT_WIKI
         original = form.get("original_name", "").strip()
+        forge = form.get("forge")       # None from a page without the field: the wiki's forge
+        forge = forge.strip() if forge is not None else None
         web_url = form.get("web_url", "").strip()
         branch = form.get("branch", "").strip() or DEFAULT_BRANCH
         language = form.get("language", "").strip()
@@ -429,7 +436,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         maintain_pages = "maintain_pages" in form
         token = form.get("token", "").strip()           # never logged, never shown again
         routing = _Routing.of(form)
-        kept = dict(name=form.get("name", ""), original_name=original,
+        kept = dict(name=form.get("name", ""), original_name=original, forge=forge or "",
                     web_url="" if "@" in web_url else web_url, branch=form.get("branch", ""),
                     language=form.get("language", ""), mode=mode,
                     maintain_pages="on" if maintain_pages else "", **routing.kept())
@@ -439,6 +446,8 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
 
         if not SINK_NAME.fullmatch(name):
             return refused(bad_name(name))
+        if forge is not None and forge not in FORGES:
+            return refused(UNKNOWN_FORGE)
         token_name = wiki_token_name(name)
         names = area_names(config_path.parent)
 
@@ -449,8 +458,12 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
                 raise ConfigRejected(NO_LOCAL_EDIT)
             _refuse_taken(sinks, name, table)
             _refuse_manual_rename(table, name)
-            values = {"provider": "wiki", "forge": "forgejo", "web_url": web_url,
+            # The core checks web_url by the forge written; a page without the field keeps the
+            # wiki's forge, a new wiki gets NEW_FORGE.
+            values = {"provider": "wiki", "forge": forge or NEW_FORGE, "web_url": web_url,
                       "branch": branch}
+            if forge is None and table is not None:
+                del values["forge"]
             if table is None:
                 wikis = [s for s in sinks if s.get("provider") == "wiki"]
                 if len(wikis) == 1:

@@ -1870,13 +1870,13 @@ def test_the_settings_read_what_the_sinks_do_as_written(inst):
     wiki = view.wiki
     assert (wiki.mode, wiki.publish_branch, wiki.branch, wiki.approval, wiki.tags,
             wiki.include_untagged, wiki.with_author, wiki.forge, wiki.maintain_pages) == (
-        "pr_only", "dev", "dev", "manual", ("ai",), True, True, True, False)
+        "pr_only", "dev", "dev", "manual", ("ai",), True, True, "forgejo", False)
     odd, local = view.other_wikis
     assert (odd.mode, odd.publish_branch, odd.branch, odd.approval, odd.tags,
             odd.include_untagged, odd.with_author, odd.forge, odd.maintain_pages) == (
-        None, None, "", "auto", (), False, False, True, True)
+        None, None, "", "auto", (), False, False, "forgejo", True)
     assert (local.mode, local.publish_branch) == (None, None)      # no forge: publishes nowhere
-    assert (local.forge, local.maintain_pages) == (False, True)
+    assert (local.forge, local.maintain_pages) == (None, True)
     (own,) = view.hindsight
     assert (own.tags, own.include_untagged) == (("ai",), True)
     # A forge wiki without mode and branch: direct to the default branch.
@@ -2146,7 +2146,7 @@ def test_the_fields_are_explained(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     page = _page(client)
     wiki, banks, author = (_card(page, card) for card in ("wiki", "hindsight", "author"))
-    assert "den du oder dein Team in Forgejo mergt" in wiki
+    assert "den du oder dein Team in der Forge mergt" in wiki
     for card in (wiki, banks):
         assert "auf der Seite „Freigaben“ (in der Navigation" in card
         assert "was schon übertragen ist, bleibt" in card
@@ -2158,7 +2158,7 @@ def test_the_fields_are_explained(client, inst):
 
 TEAM_WEB = "https://forgejo.example/team/wiki"
 NO_HOME_REMOVAL = "Die eigene Wiki lässt sich nicht entfernen, solange es weitere Wikis gibt"
-FORGE_ONLY = "richtet Wikis nur mit Forgejo ein"
+FORGE_ONLY = "nur mit einer Forge (Forgejo oder GitLab)"
 
 
 def _remove_wiki(client, name):
@@ -2359,3 +2359,114 @@ def test_the_ids_of_the_settings_page_are_unique(client, inst):
     assert len(targets) == 5                    # 3 wiki forms, 2 bank forms
     for target in targets:
         assert all(part in ids for part in target.split()), target
+
+
+# --- wikis on GitLab --------------------------------------------------------------------------
+
+GITLAB_WEB = "https://gitlab.com/g/s/p"         # in a subgroup: no Forgejo address
+GITLAB_WIKI = ('[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wikis/wiki"\n'
+               f'forge = "gitlab"\nweb_url = "{GITLAB_WEB}"\n')
+FORGE_SELECT = re.compile(r'<select name="forge">(.*?)</select>', re.S)
+
+
+def _forge_options(form: str) -> list[tuple[str, bool]]:
+    """(value, selected) of the options of the form's forge field."""
+    (select,) = FORGE_SELECT.findall(form)
+    return [(value, bool(selected))
+            for value, selected in re.findall(r'<option value="([^"]*)"( selected)?>', select)]
+
+
+def _refusal(card: str) -> str:
+    """The message a refused form shows at its card."""
+    start = card.index('<div class="note warn inset"><p>')
+    return card[start:card.index("</p>", start)]
+
+
+def test_saving_a_gitlab_wiki_keeps_its_forge(client, inst):
+    # Spec §7.1: saving a GitLab wiki never turns it into a Forgejo one, also from a page that
+    # sends no forge (an older one), only the branch changed.
+    inst.config_path.write_text(SOURCE + GITLAB_WIKI, encoding="utf-8")
+    for forge, branch in ((None, "dev"), ("gitlab", "main")):
+        response = _wiki(client, original_name="wiki", name="wiki", web_url=GITLAB_WEB,
+                         branch=branch, forge=forge)
+        assert response.status_code == 303, forge
+        sink = load_config(inst.config_path).sinks["wiki"]
+        assert (sink.forge, sink.web_url, sink.branch) == ("gitlab", GITLAB_WEB, branch)
+        assert _lines(inst, "forge") == ['forge = "gitlab"']
+        assert _lines(inst, "web_url") == [f'web_url = "{GITLAB_WEB}"']
+
+
+def test_wiki_form_offers_the_forges(client, inst):
+    # R-F1: a new wiki starts on Forgejo, GitLab is offered; a wiki shows its own forge.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    card = _card(_page(client), "wiki")
+    assert _forge_options(card) == [("forgejo", True), ("gitlab", False)]
+    assert '<option value="forgejo" selected>Forgejo</option>' in card
+    assert '<option value="gitlab">GitLab</option>' in card
+    assert "Adresse des Repositorys (web_url)" in card
+    assert 'placeholder="https://gitlab.com/gruppe/projekt"' in card
+    inst.config_path.write_text(SOURCE + GITLAB_WIKI, encoding="utf-8")
+    edit, add = _card(_page(client), "wiki").split("Wiki hinzufügen")[:2]
+    assert _forge_options(edit) == [("forgejo", False), ("gitlab", True)]
+    assert _forge_options(add) == [("forgejo", True), ("gitlab", False)]
+    # A refused form keeps the forge it sent.
+    response = _wiki(client, original_name="wiki", name="Bad Name", web_url=GITLAB_WEB,
+                     forge="gitlab")
+    assert response.status_code == 422
+    edit = _card(response.get_data(as_text=True), "wiki").split("Wiki hinzufügen")[0]
+    assert _forge_options(edit) == [("forgejo", False), ("gitlab", True)]
+
+
+def test_a_new_gitlab_wiki(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    response = _wiki(client, forge="gitlab", web_url=GITLAB_WEB, token=TOKEN)
+    assert response.status_code == 303
+    sink = load_config(inst.config_path).sinks["wiki"]
+    assert (sink.provider, sink.forge, sink.web_url, sink.branch) == (
+        "wiki", "gitlab", GITLAB_WEB, "main")
+    assert _lines(inst, "forge") == ['forge = "gitlab"']
+    assert (inst.secrets_dir / "wiki-wiki-token").read_text(encoding="utf-8") == TOKEN + "\n"
+
+
+def test_switching_forge_checks_the_address_by_the_new_forge(client, inst):
+    # A subgroup address is no Forgejo address: the core's message for Forgejo, which names the
+    # address form and never the value; nothing written.
+    inst.config_path.write_text(SOURCE + GITLAB_WIKI, encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    response = _wiki(client, original_name="wiki", name="wiki", web_url=GITLAB_WEB,
+                     forge="forgejo")
+    assert response.status_code == 422
+    message = _refusal(_card(response.get_data(as_text=True), "wiki"))
+    assert "http(s)://host/owner/repo" in message and GITLAB_WEB not in message
+    assert inst.config_path.read_bytes() == before
+    # The other way round, a Forgejo address on GitLab passes (owner/repo is a project path).
+    assert _wiki(client, original_name="wiki", name="wiki", web_url=WEB,
+                 forge="forgejo").status_code == 303
+    assert load_config(inst.config_path).sinks["wiki"].forge == "forgejo"
+
+
+@pytest.mark.parametrize("original", ["", "wiki"])
+def test_an_unknown_forge_is_refused(client, inst, original):
+    inst.config_path.write_text(SOURCE + GITLAB_WIKI, encoding="utf-8")
+    if not original:
+        inst.config_path.write_text(SOURCE, encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    for forge in ("github", ""):
+        response = _wiki(client, original_name=original, name="wiki", web_url=GITLAB_WEB,
+                         forge=forge, token=TOKEN)
+        assert response.status_code == 422, forge
+        message = _refusal(_card(response.get_data(as_text=True), "wiki"))
+        assert "Unbekannte Forge" in message and "Token ist nicht gespeichert" in message
+        assert inst.config_path.read_bytes() == before
+        assert not (inst.secrets_dir / "wiki-wiki-token").exists()
+
+
+def test_wiki_help_names_both_forges(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    card = _card(_page(client), "wiki")
+    help = card[card.index('<div class="help">'):]
+    assert "Forgejo" in help and "GitLab" in help
+    assert "Developer" in help and "<code>api</code>" in help
+    assert "<code>write_repository</code>" in help and "<code>read_api</code>" in help
+    assert "Der erste Push in ein leeres Projekt braucht einen Maintainer" in help
+    assert "Merge-Request" in help
