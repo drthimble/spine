@@ -11,8 +11,10 @@ from spine.approvals import ApprovalGate, ApprovalStore
 from spine.branches import enumerate_branches
 from spine.cli import main
 from spine.config import load_config
+from spine.enrich.schema import ENRICH_VERSION
+from spine.enrich.store import EnrichStore, is_current
 from spine.ingest import ingest_path
-from spine.log import EventLog, document_title
+from spine.log import EventLog, content_fingerprint, document_title
 from spine.sink.radar import RadarSink
 from spine.sink.render import render_branch
 from tests.cli_helpers import enrich_now
@@ -176,6 +178,29 @@ def test_list_chats_shows_an_enrichment_title_on_one_line(tmp_path):
     cfg, db, base, lora = _enriched_base(tmp_path, title="Perplexity-Export\n  einrichten ")
     chats = {c.document_id: c.title for c in approval_view.list_chats(cfg, "team", db)}
     assert chats[base] == "Perplexity-Export einrichten"
+
+
+def test_list_chats_titles_a_chat_by_its_enrichment_also_when_it_is_stale(tmp_path):
+    """A stale enrichment still titles its chat (a readable title while a new one is due):
+    base's chat grew after its enrichment (another content fingerprint), lora's enrichment was
+    made with an older ENRICH_VERSION."""
+    cfg, db, base, lora = _enriched_base(tmp_path)
+    log = EventLog(db)
+    try:
+        put_enrichment(db, log, lora, title="LoRA-Anleitung", version=ENRICH_VERSION - 1)
+    finally:
+        log.close()
+    _ingest(db, GROW)
+    log, store = EventLog(db), EnrichStore(db)
+    try:
+        for doc in (base, lora):
+            fp = content_fingerprint(log.event_ids_for_document(doc))
+            assert not is_current(store.get(doc), fp)
+    finally:
+        store.close()
+        log.close()
+    chats = {c.document_id: c.title for c in approval_view.list_chats(cfg, "team", db)}
+    assert chats == {base: "Perplexity-Export einrichten", lora: "LoRA-Anleitung"}
 
 
 def test_list_chats_matches_the_title_it_shows_and_the_document_id(tmp_path):

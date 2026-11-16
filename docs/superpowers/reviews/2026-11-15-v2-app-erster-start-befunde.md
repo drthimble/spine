@@ -222,7 +222,9 @@ Neue Befunde dabei:
     Sitzung als `meta["title"]` ihres ersten Ereignisses. `meta` steckt nicht im Hash der
     Ereignisse, die Kennungen bleiben also. Schon eingelesene Chats bekommen den Titel erst nach
     neuem Einlesen. Zu entscheiden: welcher Titel gewinnt, der aus Claude Code oder der aus der
-    Anreicherung.
+    Anreicherung. Sein Plan muss überall denselben gezeigten Titel ergeben: in den Freigaben, in
+    der Ausgabe von `spine approve` (heute druckt `cli._chat_title` den eigenen Titel des Chats,
+    die Freigaben zeigen den der Anreicherung) und in der Doku.
 
 ## Noch nicht ausprobiert
 

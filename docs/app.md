@@ -463,13 +463,14 @@ sentence:
 The names of sinks in these forms are their names in Spine (`name` of the `[[sink]]`), not the
 repository's or the bank's; the help of each card says so. They are lowercase letters, digits and
 `-` (at most 40, not starting with `-`): they are part of the secret file's name. A refused name
-gets a suggestion, a valid name built from the input (`my_test_wiki`: `my-test-wiki`). A name
-another `[[sink]]` has already is refused at the form. A sink of these forms renamed keeps the
-secret file (and, for the wiki, the `repo`) it names; a secret typed in with the new name goes into
-the file of the new name. A sink with `approval = "manual"` cannot be renamed in the form: its
-approvals are kept under its name (in the SSOT, see [Approvals](#approvals)), so a new name would
-show every chat as open again; add a new sink instead and approve its chats anew. A sink written by
-hand under a name of another form is changed by hand, or renamed in the form.
+gets a suggestion where one can be built from the input, a valid name (`my_test_wiki`:
+`my-test-wiki`; none for `___`). A name another `[[sink]]` has already is refused at the form. A
+sink of these forms renamed keeps the secret file (and, for the wiki, the `repo`) it names; a secret
+typed in with the new name goes into the file of the new name. A sink with `approval = "manual"`
+cannot be renamed in the form: its approvals are kept under its name (in the SSOT, see
+[Approvals](#approvals)), so a new name would show every chat as open again; add a new sink instead
+and approve its chats anew. A sink written by hand under a name of another form is changed by hand,
+or renamed in the form.
 
 The token and the keys are handled like the language model's key: written into their file
 under `secrets/` (mode 0600) only after `spine.toml` took the change, never shown, an empty
@@ -587,9 +588,10 @@ or for the home wiki, or that the sink's `tags` filter keeps away, is not (see
 cards keeps, in every card, the chats whose shown title or document id contains its text
 (`--match`); **auch entschiedene zeigen** adds the decided ones, "freigegeben" and "abgelehnt"
 (`--all`). "N offen" stays the count of all open chats. A card lists at most 200 chats, the
-newest; for more it says how many there are and points to the filter. A sink the core cannot build (a key file that
-cannot be read, a `tags` filter naming an unknown area, a wiki without its working copy, …)
-shows the core's message in red instead of its table, as `spine approvals` refuses it.
+newest; for more it says how many there are and points to the filter. A sink the core cannot
+build (a key file that cannot be read, a `tags` filter naming an unknown area, a wiki without its
+working copy, …) shows the core's message in red instead of its table, as `spine approvals`
+refuses it.
 
 **Ansehen** opens one chat: exactly what the sink would get for it, as `spine approvals --show`
 prints it, with **Kopieren**, and **Freigeben** / **Ablehnen** for this chat. A chat the sink does
