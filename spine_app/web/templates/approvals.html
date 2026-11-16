@@ -55,7 +55,7 @@
 <div class="stack">
 {% for sink in view.sinks %}
 <section class="card" id="sink-{{ sink.name }}"><details class="fold"{% if sink.error or sink.open or match or include_decided %} open{% endif %}>
-  <summary class="card-h"><h3>{{ sink.name }}</h3><div><span class="chip">{{ kinds.get(sink.provider, sink.provider) }}</span>{% if sink.open is not none %}<span class="chip">{{ sink.open }} offen</span>{% endif %}</div></summary>
+  <summary class="card-h"><h3>{{ sink.name }}</h3><span><span class="chip">{{ kinds.get(sink.provider, sink.provider) }}</span>{% if sink.open is not none %}<span class="chip">{{ sink.open }} offen</span>{% endif %}</span></summary>
   {% if sink.error %}
   <div class="note warn inset"><p>{{ sink.error }}</p></div>
   {% elif sink.chats %}

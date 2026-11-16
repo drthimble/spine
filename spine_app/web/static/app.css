@@ -117,8 +117,9 @@ details.edit.add{border-top:1px solid var(--line2)}
 details.edit.add>summary{padding-top:10px}
 
 /* A card of the settings or the approvals folds (details.fold, no JavaScript): its summary is
-   the card's head, a marker, the title and, while closed, one line of state (the approvals: the
-   kind and "N offen"). Open or closed the head keeps its height, so it does not jump. "Prüfen" (card-tools) is in the card's body, placed in the head's
+   the card's head, a marker, the title and, while closed, one line of state (the approvals' head
+   shows its kind and "N offen" open or closed). Open or closed the head keeps its height, so it
+   does not jump. "Prüfen" (card-tools) is in the card's body, placed in the head's
    row: a control inside <summary> would be invalid; it shows while the card is open. */
 details.fold{position:relative}
 details.fold>summary{list-style:none;justify-content:flex-start;gap:10px;min-height:53px;padding:10px 16px;border-radius:11px;cursor:pointer}
