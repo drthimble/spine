@@ -1,6 +1,7 @@
 """The forge that hosts a wiki (spec §5.5.4): edit and history links, the rights on a branch and
-pull requests. FORGES lists the known types, as in the knowledge-proxy; `[[sink]] forge` names
-the entry. The API goes over urllib, the token only in a header, and never into a message."""
+pull requests (GitLab: merge requests). FORGES lists the known types, Forgejo and GitLab, as in
+the knowledge-proxy; `[[sink]] forge` names the entry. The API goes over urllib, the token only in
+a header, and never into a message."""
 from __future__ import annotations
 
 import http.client
@@ -30,6 +31,11 @@ Transport = Callable[[str, str, dict | None], tuple[int, object]]
 _HOST = r"(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::[0-9]+)?"
 _NAME = r"[A-Za-z0-9_.-]+"
 _WEB_URL = re.compile(rf"(https?)://({_HOST})/({_NAME})/({_NAME})")
+# GitLab: http(s)://host/group[/subgroup…]/project, the same host and characters, two parts or
+# more (the whole path is the project's).
+_GITLAB_URL = re.compile(rf"(https?)://({_HOST})/({_NAME}(?:/{_NAME})+)")
+# The GitLab role from which a member may push to an unprotected branch (Developer).
+_GITLAB_DEVELOPER = 30
 
 
 class ForgeError(Exception):
@@ -47,7 +53,8 @@ class Forge(Protocol):
     """A forge hosting the wiki repo. Links point at the forge's web pages; the API methods
     raise ForgeError on any failure."""
 
-    # The repository as owner/repo (web_url's), which the wiki repo's origin must be.
+    # The repository's path in web_url (owner/repo; GitLab: group[/subgroup…]/project), which the
+    # wiki repo's origin must be.
     full_name: str
 
     def edit_url(self, branch: str, path: str) -> str:
@@ -110,7 +117,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
-def _where(name: str, method: str, url: str) -> str:
+def _where_in(name: str, method: str, url: str) -> str:
     """'Forgejo API GET /api/v1/repos/o/r/...' for messages, with the forge's `name`: the URL's
     path and query, no host."""
     parts = urllib.parse.urlsplit(url)
@@ -163,7 +170,7 @@ class _RestForge:
 
     def _where(self, method: str, url: str) -> str:
         """'Forgejo API GET /api/v1/repos/o/r/...' (the forge's NAME) for messages."""
-        return _where(self.NAME, method, url)
+        return _where_in(self.NAME, method, url)
 
     def _check(self, method: str, url: str, status: int, data: object) -> None:
         """ForgeError for a status outside 2xx, with the start of the answer on one line."""
@@ -183,6 +190,18 @@ class _RestForge:
             text = text.replace(self._token, "<token>")
         text = " ".join(text.split())
         return text if len(text) <= EXCERPT_CHARS else text[:EXCERPT_CHARS - 1] + "…"
+
+    def _not_found(self) -> RepositoryNotFound:
+        """The HTTP 404 of the repository itself, which a forge answers for a repository that does
+        not exist and for one the token (or an anonymous user) may not see alike: says both and,
+        without a token, how to give one."""
+        if self._token:
+            return RepositoryNotFound(
+                f"the forge shows no repository {self.full_name} to this token (HTTP 404: it "
+                f"does not exist, or the token has no access)")
+        return RepositoryNotFound(
+            f"the forge shows no repository {self.full_name} without a token (HTTP 404: it does "
+            f"not exist, or it is not public; set token_env or token_file)")
 
     def _link(self, method: str, url: str, data: object, field: str) -> str:
         """The non-empty string `field` of the answer `data` (the web URL of a pull request, say);
@@ -261,13 +280,7 @@ class ForgejoForge(_RestForge):
         url = self._api
         status, data = self._transport("GET", url, None)
         if status == 404:
-            if self._token:
-                raise RepositoryNotFound(
-                    f"the forge shows no repository {self.full_name} to this token (HTTP 404: "
-                    f"it does not exist, or the token has no access)")
-            raise RepositoryNotFound(
-                f"the forge shows no repository {self.full_name} without a token (HTTP 404: it "
-                f"does not exist, or it is not public; set token_env or token_file)")
+            raise self._not_found()
         self._check("GET", url, status, data)
         fields = data if isinstance(data, dict) else {}
         permissions = fields.get("permissions")
@@ -351,6 +364,157 @@ class ForgejoForge(_RestForge):
         this path."""
         return f"{self._api}/branches/{urllib.parse.quote(branch)}"
 
+
+class GitLabForge(_RestForge):
+    """GitLab (gitlab.com and self-hosted). `web_url` is the project's address
+    https://host/group[/subgroup…]/project (`full_name` the whole path); the API lives at
+    https://host/api/v4/projects/<the path, "/" as %2F>. A pull request is a merge request. The
+    default transport sends `PRIVATE-TOKEN: …` when there is a token."""
+
+    NAME = "GitLab"
+
+    @staticmethod
+    def parse_web_url(web_url: str) -> tuple[str, str]:
+        """(the API base, the project's path) of a project address
+        http(s)://host/group[/subgroup…]/project. Anything else (one part only, a trailing "/",
+        ".git", credentials, another scheme, a bad host or port, ".", ".." or "-" as a part) is
+        a ValueError; the message does not repeat the value, which might hold credentials."""
+        match = _GITLAB_URL.fullmatch(web_url)
+        # "." and ".." are no names; GitLab reserves "-" for its own pages (/-/edit/…).
+        if (match is None or match.group(3).endswith(".git")
+                or set(match.group(3).split("/")) & {".", "..", "-"}):
+            raise ValueError("web_url must be the project's address "
+                             "http(s)://host/group[/subgroup…]/project "
+                             "(no credentials, no '.git', no '/' at the end)")
+        scheme, host, path = match.groups()
+        return (f"{scheme}://{host}/api/v4/projects/{urllib.parse.quote(path, safe='')}",
+                path)
+
+    @staticmethod
+    def _auth_header(token: str) -> tuple[str, str]:
+        return "PRIVATE-TOKEN", token
+
+    # -- links ---------------------------------------------------------------------------------
+
+    def edit_url(self, branch: str, path: str) -> str:
+        return f"{self._web}/-/edit/{urllib.parse.quote(branch)}/{urllib.parse.quote(path)}"
+
+    def history_url(self, branch: str, path: str) -> str:
+        return f"{self._web}/-/commits/{urllib.parse.quote(branch)}/{urllib.parse.quote(path)}"
+
+    # -- API -----------------------------------------------------------------------------------
+
+    def repository(self) -> tuple[bool, bool]:
+        """`empty_repo` of GET /projects/<path>; an answer without that boolean is a ForgeError.
+        A 404 is a RepositoryNotFound as with Forgejo. The right to push, with a token: the
+        user's role in the project is Developer or higher (_member_can_push); without one False,
+        which no caller reads."""
+        url = self._api
+        status, data = self._transport("GET", url, None)
+        if status == 404:
+            raise self._not_found()
+        self._check("GET", url, status, data)
+        empty = data.get("empty_repo") if isinstance(data, dict) else None
+        if not isinstance(empty, bool):
+            raise ForgeError(f"{self._where('GET', url)}: the answer has no boolean 'empty_repo'")
+        return empty, bool(self._token) and self._member_can_push()
+
+    def has_branch(self, branch: str) -> bool:
+        """GET /repository/branches/<branch>: True for 2xx, False for 404; any other status is a
+        ForgeError."""
+        url = self._branch_url(branch)
+        status, data = self._transport("GET", url, None)
+        if status == 404:
+            return False
+        self._check("GET", url, status, data)
+        return True
+
+    def branches(self) -> list[str]:
+        """Reads one page: at most 100 branches (GitLab's maximum per page), in the forge's
+        order. With more, the others go unseen: has_branch asks for one by name."""
+        url = f"{self._api}/repository/branches?{urllib.parse.urlencode({'per_page': 100})}"
+        status, data = self._transport("GET", url, None)
+        self._check("GET", url, status, data)
+        names = ([branch.get("name") if isinstance(branch, dict) else None for branch in data]
+                 if isinstance(data, list) else None)
+        if names is None or not all(isinstance(name, str) for name in names):
+            raise ForgeError(f"{self._where('GET', url)}: the answer is not a list of branches")
+        return names
+
+    def branch_rights(self, branch: str) -> tuple[bool, bool]:
+        url = self._branch_url(branch)
+        status, data = self._transport("GET", url, None)
+        if status == 404:
+            # As with Forgejo: a missing branch is not protected, and with a token the user may
+            # push to it as far as to the project (repository: RepositoryNotFound for a project
+            # the forge does not show). Anonymous, a 404 cannot tell.
+            if self._token:
+                return False, self.repository()[1]
+            return False, True
+        self._check("GET", url, status, data)
+        fields = data if isinstance(data, dict) else {}
+        rights = (fields.get("protected"), fields.get("can_push"))
+        if not all(isinstance(value, bool) for value in rights):
+            raise ForgeError(f"{self._where('GET', url)}: the answer has no booleans 'protected' "
+                             f"and 'can_push'")
+        return rights
+
+    def find_pull(self, head: str, base: str) -> str | None:
+        """The open merge requests from `head` into `base`, filtered by the forge; only one from
+        the project itself (source_project_id == target_project_id): a fork's branch of the same
+        name is not spine's. Reads one page of 100."""
+        query = urllib.parse.urlencode({"state": "opened", "source_branch": head,
+                                        "target_branch": base, "per_page": 100})
+        url = f"{self._api}/merge_requests?{query}"
+        status, data = self._transport("GET", url, None)
+        self._check("GET", url, status, data)
+        if not isinstance(data, list):
+            raise ForgeError(
+                f"{self._where('GET', url)}: the answer is not a list of merge requests")
+        for pull in data:
+            source = pull.get("source_project_id") if isinstance(pull, dict) else None
+            if source is not None and source == pull.get("target_project_id"):
+                return self._link("GET", url, pull, "web_url")
+        return None
+
+    def open_pull(self, head: str, base: str, title: str, body: str) -> str:
+        url = f"{self._api}/merge_requests"
+        status, data = self._transport(
+            "POST", url,
+            {"source_branch": head, "target_branch": base, "title": title, "description": body})
+        self._check("POST", url, status, data)
+        return self._link("POST", url, data, "web_url")
+
+    # -- helpers -------------------------------------------------------------------------------
+
+    def _branch_url(self, branch: str) -> str:
+        """The API URL of `branch`, its name one path part ("/" as %2F)."""
+        return f"{self._api}/repository/branches/{urllib.parse.quote(branch, safe='')}"
+
+    def _member_can_push(self) -> bool:
+        """Whether the token's user (GET /user: its `id`) has the Developer role or higher in
+        the project (GET /projects/<path>/members/all/<id>: `access_level`). members/all counts
+        a membership inherited from a parent group, which the project's `permissions` does not
+        show reliably. A 404 there: no member, False. An answer without the integer is a
+        ForgeError."""
+        user_url = f"{self._api.rsplit('/', 2)[0]}/user"    # .../api/v4/projects/<path>
+        status, data = self._transport("GET", user_url, None)
+        self._check("GET", user_url, status, data)
+        user_id = _integer(data, "id")
+        if user_id is None:
+            raise ForgeError(f"{self._where('GET', user_url)}: the answer has no integer 'id'")
+        url = f"{self._api}/members/all/{user_id}"
+        status, data = self._transport("GET", url, None)
+        if status == 404:
+            return False
+        self._check("GET", url, status, data)
+        level = _integer(data, "access_level")
+        if level is None:
+            raise ForgeError(
+                f"{self._where('GET', url)}: the answer has no integer 'access_level'")
+        return level >= _GITLAB_DEVELOPER
+
+
 def _send(req: urllib.request.Request, name: str) -> tuple[int, object]:
     """(status, parsed answer) of one request, also for an error status. A refused redirect is a
     ForgeError, its message naming the forge `name`. A failure below HTTP is raised as is, also one
@@ -363,7 +527,7 @@ def _send(req: urllib.request.Request, name: str) -> tuple[int, object]:
         try:
             if 300 <= exc.code < 400:
                 target = exc.headers.get("Location") if exc.headers else None
-                where = _where(name, req.get_method(), req.full_url)
+                where = _where_in(name, req.get_method(), req.full_url)
                 raise ForgeError(f"{where}: HTTP {exc.code}: a redirect to {target!r}, "
                                  f"not followed (check web_url)") from None
             return exc.code, _parse(exc.read())
@@ -386,12 +550,18 @@ def _same_repo(pull: object) -> bool:
                for key in ("id", "full_name"))
 
 
+def _integer(data: object, key: str) -> int | None:
+    """data[key] when it is an integer (not a bool), else None."""
+    value = data.get(key) if isinstance(data, dict) else None
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 def _field(pull: object, side: str, key: str) -> object:
     """pull[side][key], None when absent."""
     branch = pull.get(side) if isinstance(pull, dict) else None
     return branch.get(key) if isinstance(branch, dict) else None
 
 
-# `[[sink]] forge` names the entry; GitLab follows with project 2.
-# Each entry is a class with a static parse_web_url, which config uses to check web_url.
-FORGES: dict[str, type] = {"forgejo": ForgejoForge}
+# `[[sink]] forge` names the entry: Forgejo (and Gitea) or GitLab. Each entry is a class with a
+# static parse_web_url, which config uses to check web_url.
+FORGES: dict[str, type] = {"forgejo": ForgejoForge, "gitlab": GitLabForge}

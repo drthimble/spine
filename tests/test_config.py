@@ -816,9 +816,10 @@ def test_wiki_forge_key_errors(tmp_path):
     web = "web_url must be the repository's address http(s)://host/owner/repo"
     pr_only = 'mode = "pr_only" needs forge, web_url and a token (token_env or token_file)'
     for keys, message in [
-            ('forge = "gitlab"\nweb_url = "https://g.example/o/r"\n',
-             "unknown forge 'gitlab'; valid: forgejo"),
-            ('forge = 3\nweb_url = "https://g.example/o/r"\n', "unknown forge 3; valid: forgejo"),
+            ('forge = "github"\nweb_url = "https://g.example/o/r"\n',
+             "unknown forge 'github'; valid: forgejo, gitlab"),
+            ('forge = 3\nweb_url = "https://g.example/o/r"\n',
+             "unknown forge 3; valid: forgejo, gitlab"),
             ('forge = "forgejo"\n', "forge and web_url go together"),
             ('web_url = "https://g.example/o/r"\n', "forge and web_url go together"),
             ('forge = "forgejo"\nweb_url = "https://g.example/o/r/"\n', web),

@@ -1,37 +1,22 @@
 import http.client
-import io
 import json
 import re
 import urllib.error
 import urllib.request
-import urllib.response
 
 import pytest
 
-from spine.wiki.forge import FORGES, ForgeError, ForgejoForge, RepositoryNotFound, read_token
+from spine.wiki.forge import (FORGES, ForgeError, ForgejoForge, GitLabForge, RepositoryNotFound,
+                              read_token)
+from tests.wiki_helpers import RecordingTransport, stub_https
 
 WEB = "https://git.example/Karl/wiki"
 API = "https://git.example/api/v1/repos/Karl/wiki"
 TOKEN = "f0rge-t0ken-0123456789abcdef"
 
 
-class _Transport:
-    """A recording fake transport: each call is kept in `calls` and answered with the next of
-    `answers`, (status, parsed json) pairs."""
-
-    def __init__(self, *answers):
-        self.answers = list(answers)
-        self.calls = []
-
-    def __call__(self, method, url, body):
-        self.calls.append((method, url, body))
-        if not self.answers:
-            raise AssertionError("_Transport: no answer left")
-        return self.answers.pop(0)
-
-
 def _forge(*answers, token=TOKEN):
-    transport = _Transport(*answers)
+    transport = RecordingTransport(*answers)
     return ForgejoForge(WEB, token, transport=transport), transport
 
 
@@ -75,7 +60,7 @@ def test_api_base_from_web_url_and_bad_urls():
             ForgejoForge.parse_web_url(value)
         assert "pa55word" not in str(exc_info.value)
         with pytest.raises(ValueError):
-            ForgejoForge(value, None, transport=_Transport())
+            ForgejoForge(value, None, transport=RecordingTransport())
 
 
 def test_branch_rights_reads_protected_and_user_can_push():
@@ -289,10 +274,10 @@ def test_errors_name_status_and_path_but_never_the_token():
 def test_a_token_that_is_not_one_word_is_refused_without_showing_it():
     for token in (f"token {TOKEN}", f"{TOKEN}\nx", f"{TOKEN}\x00", f"{TOKEN}ä"):
         with pytest.raises(ValueError, match="printable ASCII") as exc_info:
-            ForgejoForge(WEB, token, transport=_Transport())
+            ForgejoForge(WEB, token, transport=RecordingTransport())
         assert TOKEN not in str(exc_info.value)
     with pytest.raises(ValueError, match="printable ASCII"):
-        ForgejoForge(WEB, "", transport=_Transport())
+        ForgejoForge(WEB, "", transport=RecordingTransport())
 
 
 def test_read_token_from_env_and_file(tmp_path, monkeypatch):
@@ -351,61 +336,16 @@ def test_error_prefix_names_the_forge():
 
 
 def test_forges_registry():
-    assert FORGES == {"forgejo": ForgejoForge}
+    assert FORGES == {"forgejo": ForgejoForge, "gitlab": GitLabForge}
 
 
 # The default transport: urllib's real opener runs (redirect handling, error processing); only
 # the socket level is stubbed, so no test makes a network call.
 
-class _BrokenBody(io.BytesIO):
-    """A response body whose reading fails, as a connection timing out mid-answer."""
-
-    def __init__(self, error):
-        super().__init__()
-        self._error = error
-
-    def read(self, *args):
-        raise self._error
-
-
-def _stub_https(monkeypatch, *answers):
-    """Each HTTPS request gets the next of `answers`: (status, body, headers), the body as bytes,
-    str or JSON-able value, or an exception that reading the body raises. Returns the list of
-    requests seen."""
-    seen = []
-
-    def https_open(handler, req):
-        seen.append(req)
-        if len(seen) > len(answers):
-            raise AssertionError("_stub_https: no answer left")
-        status, body, headers = answers[len(seen) - 1]
-        if isinstance(body, BaseException):
-            fp = _BrokenBody(body)
-        elif isinstance(body, str):
-            fp = io.BytesIO(body.encode("utf-8"))
-        elif isinstance(body, bytes):
-            fp = io.BytesIO(body)
-        else:
-            fp = io.BytesIO(json.dumps(body).encode("utf-8"))
-        message = http.client.HTTPMessage()
-        for name, value in headers.items():
-            message[name] = value
-        resp = urllib.response.addinfourl(fp, message, req.full_url, status)
-        resp.msg = http.client.responses.get(status, "")
-        return resp
-
-    def http_open(handler, req):
-        raise AssertionError("plain http in a test")
-
-    monkeypatch.setattr(urllib.request.HTTPSHandler, "https_open", https_open)
-    monkeypatch.setattr(urllib.request.HTTPHandler, "http_open", http_open)
-    return seen
-
-
 def test_default_transport_sends_token_json_and_timeout(monkeypatch):
-    seen = _stub_https(monkeypatch,
-                       (201, {"html_url": f"{WEB}/pulls/9"}, {}),
-                       (200, {"protected": False, "user_can_push": True}, {}))
+    seen = stub_https(monkeypatch,
+                      (201, {"html_url": f"{WEB}/pulls/9"}, {}),
+                      (200, {"protected": False, "user_can_push": True}, {}))
     forge = ForgejoForge(WEB, TOKEN)
     assert forge.open_pull("spine/wiki", "main", "t", "b") == f"{WEB}/pulls/9"
     req = seen[0]
@@ -422,9 +362,9 @@ def test_default_transport_sends_token_json_and_timeout(monkeypatch):
 
 
 def test_default_transport_refuses_redirects(monkeypatch):
-    seen = _stub_https(monkeypatch,
-                       (302, "", {"Location": "https://evil.example/api/v1/repos/Karl/wiki/pulls"}),
-                       (201, {"html_url": "https://evil.example/pulls/1"}, {}))
+    seen = stub_https(monkeypatch,
+                      (302, "", {"Location": "https://evil.example/api/v1/repos/Karl/wiki/pulls"}),
+                      (201, {"html_url": "https://evil.example/pulls/1"}, {}))
     forge = ForgejoForge(WEB, TOKEN)
     with pytest.raises(ForgeError) as exc_info:
         forge.open_pull("spine/wiki", "main", "t", "b")
@@ -436,11 +376,11 @@ def test_default_transport_refuses_redirects(monkeypatch):
 
 
 def test_default_transport_maps_http_errors_and_network_failures(monkeypatch):
-    _stub_https(monkeypatch,
-                (404, "", {}),                                  # empty body: a missing branch
-                (200, _REPO, {}),                               # ... in a repository it shows
-                (500, {"message": "internal"}, {}),             # JSON error body
-                (503, "Service Unavailable\n", {}))             # text error body
+    stub_https(monkeypatch,
+               (404, "", {}),                                  # empty body: a missing branch
+               (200, _REPO, {}),                               # ... in a repository it shows
+               (500, {"message": "internal"}, {}),             # JSON error body
+               (503, "Service Unavailable\n", {}))             # text error body
     forge = ForgejoForge(WEB, TOKEN)
     assert forge.branch_rights("dev") == (False, True)
     with pytest.raises(ForgeError, match=r'^Forgejo API GET /api/v1/repos/Karl/wiki/branches/'
@@ -472,7 +412,7 @@ def test_default_transport_maps_a_failure_while_reading_the_body(monkeypatch):
         for error, reason in ((TimeoutError("timed out"), "timed out"),
                               (http.client.IncompleteRead(b"par", 10), "IncompleteRead"),
                               (ConnectionResetError(54, "Connection reset by peer"), "reset")):
-            _stub_https(monkeypatch, (status, error, {}))
+            stub_https(monkeypatch, (status, error, {}))
             with pytest.raises(ForgeError) as exc_info:
                 ForgejoForge(WEB, TOKEN).branch_rights("main")
             message = str(exc_info.value)
