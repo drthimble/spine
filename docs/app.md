@@ -245,20 +245,25 @@ core's `load_config` accepts is saved, anything else is refused with the core's 
 form, the file left byte for byte as it was and your input still in the form. A saving error
 (a full disk, no permission) shows at the form as well. A form that saved goes back to the page
 at its card and says so there: **Gespeichert.**, after an upload (**Datei hinzufügen**) **Datei
-hochgeladen.**, after **Entfernen** **Entfernt.** The address names it (`?saved=<section>`,
-`?uploaded=…` or `?removed=…`, the section one of `sources`, `areas`, `enrich`, `app`, `author`,
-`wiki`, `hindsight`; anything else shows nothing), so a reload of that address shows it again.
+hochgeladen.**, after **Entfernen** **Entfernt.**, after a new language model (below) **Gespeichert.
+Das Sprachmodell wird jetzt geprüft.** or, while a job runs, **Gespeichert. Das Prüfen läuft nicht
+von selbst, weil gerade ein Lauf läuft; drück später auf Prüfen.** The address names it
+(`?saved=<section>`, `?uploaded=…`, `?removed=…`, `?checking=…` or `?unchecked=…`, the section one
+of `sources`, `areas`, `enrich`, `app`, `author`, `wiki`, `hindsight`; anything else shows
+nothing), so a reload of that address shows it again.
 
 All cards are on one page, and each folds (an HTML `<details>`, no JavaScript): closed, a card
 shows its title and one line of state, never an address or a secret: the formats of **Quellen**,
 the number of **Bereiche** (or `keine`, `Liste ungültig`), the model of **Sprachmodell** (or
-`nicht eingerichtet`), the name of **Autor** (or `kein Autor`), the home wiki with whether its
-working copy is there, how it publishes (`direkt nach <branch>` or `Pull-Request`) and how many
-further wikis, the number of Hindsight banks. A key or token that is "nicht gesetzt" is added to
-that line (`· Schlüssel nicht gesetzt`, for a wiki with a forge `· Token nicht gesetzt`, with the
-names when the card has several). Click the head (or focus it and press Enter or Space) to open or
-close a card. **Prüfen** of **Quellen** and **Sprachmodell** shows in the card's head while it is
-open; each wiki and bank has its own in its row. A card is open when:
+`nicht eingerichtet`) with `· Denkmodus aus` while its `extra_body` holds one of the ways to turn
+thinking off (each of the way's keys with exactly its value; the ways of the list `thinking_off`
+names, if any, and nothing when that list cannot be read), the name of **Autor** (or `kein Autor`),
+the home wiki with whether its working copy is there, how it publishes (`direkt nach <branch>` or
+`Pull-Request`) and how many further wikis, the number of Hindsight banks. A key or token that is
+"nicht gesetzt" is added to that line (`· Schlüssel nicht gesetzt`, for a wiki with a forge `· Token
+nicht gesetzt`, with the names when the card has several). Click the head (or focus it and press
+Enter or Space) to open or close a card. **Prüfen** of **Quellen** and **Sprachmodell** shows in the
+card's head while it is open; each wiki and bank has its own in its row. A card is open when:
 
 - the setup still needs something there: **Quellen** without a source, or with one whose path is
   missing or holds no file of its format; **Bereiche** without a valid `areas.txt` while
@@ -340,13 +345,22 @@ which the language model takes once **Sprachmodell** is saved.
 core: http or https, a host, no user or password), `model`, `language` (empty means `German`),
 `areas = "areas.txt"` and the key. Save the areas first: without a valid `areas.txt` the form is
 refused with a message pointing at **Bereiche**. Other keys of `[enrich]` written by hand
-(`timeout`, `extra_body`, `max_input_tokens`, …) and comments stay. The help says what to set by
-hand when a model that thinks first spends its output on that and long chats fail:
-`max_output_tokens = 16384`, or the thinking turned off with
-`extra_body = { chat_template_kwargs = { enable_thinking = false } }` (vLLM/Qwen; check your own
-endpoint), as in [Enrichment](enrichment.md) under "Thinking models"; the run panel's hint after a
-**Prüfen** that finds no way to turn the thinking off points there. **Entfernen** takes `[enrich]`
-out of `spine.toml`; the key file and `areas.txt` stay.
+(`timeout`, `extra_body`, `max_input_tokens`, …) and comments stay. A save that sets up a model
+(a new `[enrich]`) or changes it (another `base_url` or `model`) starts **Prüfen** of the language
+model by itself once `spine.toml` and the key are written (below), so the new model gets its own
+setting for thinking; another language or a new key alone starts nothing. Changing the model
+first takes the old model's setting out of `extra_body`: every key a way of the list sets, with
+exactly the way's value (the ways of the list `thinking_off` names, if any), for a way set for one
+model can trouble the next (a server in the OpenAI style answers an unknown `chat_template_kwargs`
+with HTTP 400). Every other key stays, and so does a key with another value; an `extra_body` this
+empties goes. A list of ways that cannot be read refuses the save with its path and the reason.
+The help explains this, and says what is left by hand when no way works or the model still cuts
+off: a higher `max_output_tokens` with a smaller `max_input_tokens`, or a way the list does not
+know, in `extra_body` or a list of your own (`thinking_off`), as in [Enrichment](enrichment.md)
+under "Thinking models"; the run panel's hint after a **Prüfen** that finds no way to turn the
+thinking off points there. To have the model think on purpose, do not press **Prüfen**, and set
+it again after changing the model here. **Entfernen** takes `[enrich]` out of `spine.toml`; the
+key file and `areas.txt` stay.
 
 The key never goes into `spine.toml`, the page, a message or the log. A key typed into the
 password field goes into `secrets/llm-api-key` of the instance (mode 0600 on macOS and Linux),
@@ -521,7 +535,8 @@ no known way turns it off (the help of **Sprachmodell** names what is left), `sp
 already (nothing changed), not written because the model changed (check again), or `spine.toml`
 could not be written (the reason is in the line above; check again after). A check that fails,
 is cancelled or finds nothing to set writes nothing. It has no **Anhalten**, only **Abbrechen**:
-it is no portion, and the job writes after its step.
+it is no portion, and the job writes after its step. The same job starts by itself when
+**Sprachmodell** saves a new or changed model (above).
 
 ## Jetzt aktualisieren
 

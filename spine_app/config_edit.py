@@ -118,6 +118,18 @@ def lay_over(table, piece: dict) -> None:
             table[key] = _inline(value)
 
 
+def keep_only(table, kept: dict) -> None:
+    """Take every key out of `table` (a table of a tomlkit document) that `kept` lacks, in place
+    and deep: where both hold a table, the same in turn. `kept` is `table` as plain data with
+    keys taken out (spine.enrich.thinking.strip_ways makes one). What stays keeps its layout and
+    comments. For a `change` of edit_config."""
+    for key in list(table):
+        if key not in kept:
+            del table[key]
+        elif isinstance(kept[key], dict) and isinstance(table[key], dict):
+            keep_only(table[key], kept[key])
+
+
 def _inline(value):
     """`value` for a tomlkit document: a dict as an inline table, all the way down."""
     if not isinstance(value, dict):

@@ -6,7 +6,10 @@ says a secret typed in is not saved); a save goes back to the page with `?saved=
 (`uploaded=`, `removed=`), which says so at the section. Uploads land in the folder of their
 source only. A secret goes into a file of its own under secrets/ once spine.toml took the change
 that names it (Ruling B3-R3); its value is never shown, logged or put back into a form.
-"Prüfen" runs `spine check` as a job of the runner, shown in the run panel of the page.
+"Prüfen" runs `spine check` as a job of the runner, shown in the run panel of the page. Saving a
+new language model (a new [enrich], another base_url or model) takes the old model's ways to turn
+thinking off out of extra_body and starts its "Prüfen" by itself (`?checking=enrich`;
+`?unchecked=enrich` while a job runs).
 
 Each section is a card that folds (<details>, no JavaScript): closed it shows its title and one line
 of state. A card is open where the setup still needs something (needs_attention), where a form was
@@ -42,16 +45,17 @@ import flask
 from werkzeug.utils import secure_filename
 
 from spine.enrich.areas import AreaListError, load_areas
+from spine.enrich.thinking import strip_ways
 from spine.normalizer import NORMALIZERS
 from spine.wiki.forge import DEFAULT_BRANCH
 from spine_app.actions import Busy, Plan, Runner, one_step
-from spine_app.config_edit import (ConfigRejected, append_table, edit_config, new_hidden_file,
-                                   tables, write_secret, write_text_file)
+from spine_app.config_edit import (ConfigRejected, append_table, edit_config, keep_only,
+                                   new_hidden_file, tables, write_secret, write_text_file)
 from spine_app.instance import Instance
 from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, GERMAN, READ_IN_PLACE,
                                         SettingsView, area_names, hindsight_key_name,
                                         named_file_is_set, non_empty_file, read_settings,
-                                        wiki_token_name)
+                                        thinking_ways, wiki_token_name)
 from spine_app.settings import MAX_ENRICH_BATCH
 from spine_app.thinking import check_enrich_plan
 from spine_app.web.routes import JOB_ERRORS, run_context
@@ -65,7 +69,7 @@ SUGGESTED_PATHS = {"claude-chat": INSTANCE_CHAT_FOLDER, "claude-code": "~/.claud
 
 # "Prüfen" of a section that is no sink: its title and the argv of `spine`. That of the language
 # model is a job of its own (check_enrich_plan), which writes what its check found into
-# spine.toml.
+# spine.toml; saving a new [enrich], base_url or model starts it as well (save_enrich).
 CHECKS = {"sources": ("Prüfen: Quellen", ("check", "--sources"))}
 ENRICH_CHECK_TITLE = "Prüfen: Sprachmodell"
 
@@ -73,7 +77,10 @@ ENRICH_CHECK_TITLE = "Prüfen: Sprachmodell"
 # section by its value; the page shows it for a known section only (no text of the address goes
 # into the page). [app] has its form in the card of the language model.
 SECTIONS = ("sources", "areas", "enrich", "app", "author", "wiki", "hindsight")
-DONE = {"saved": "Gespeichert.", "uploaded": "Datei hochgeladen.", "removed": "Entfernt."}
+DONE = {"saved": "Gespeichert.", "uploaded": "Datei hochgeladen.", "removed": "Entfernt.",
+        "checking": "Gespeichert. Das Sprachmodell wird jetzt geprüft.",
+        "unchecked": "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade ein Lauf "
+                     "läuft; drück später auf Prüfen."}
 CARD = {"app": "enrich"}
 # The cards of the page, in its order; `?open=<card>` opens one of these.
 CARDS = ("sources", "areas", "enrich", "author", "wiki", "hindsight")
@@ -155,10 +162,16 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             checks_locked=view.config_error is not None or run_part["running"],
             error=JOB_ERRORS.get(flask.request.args.get("error", "")), **run_part), status
 
-    def saved(section: str, done: str = "saved", item: str = "") -> flask.Response:
+    def saved(section: str, done: str = "saved", item: str = "",
+              error: str = "") -> flask.Response:
         """Back to the page at the card of `section`, which says DONE[done] there; `item` names
-        the sink whose form was saved (its form "Ändern" stays open)."""
-        args = {done: section, "item": item} if item else {done: section}
+        the sink whose form was saved (its form "Ändern" stays open), `error` a JOB_ERRORS code
+        of a job the save would have started."""
+        args = {done: section}
+        if item:
+            args["item"] = item
+        if error:
+            args["error"] = error
         return flask.redirect(flask.url_for("settings.page", **args,
                                             _anchor=CARD.get(section, section)), code=303)
 
@@ -291,17 +304,24 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         except (OSError, UnicodeDecodeError, AreaListError) as exc:
             return refused(f"{NO_AREAS} ({exc})")
         key_file = f"secrets/{ENRICH_KEY_NAME}"
+        new_model = False               # [enrich] is new, or names another base_url or model
 
         def change(doc) -> None:
+            nonlocal new_model
             values = {"base_url": base_url, "model": model, "language": language,
                       "areas": AREAS_FILE}
             enrich = doc.get("enrich")
             if enrich is None:
                 doc["enrich"] = values
                 enrich = doc["enrich"]
+                new_model = True
             elif not isinstance(enrich, dict):
                 raise ConfigRejected("[enrich] must be a table")
             else:
+                written = enrich.unwrap()
+                if (written.get("base_url"), written.get("model")) != (base_url, model):
+                    new_model = True
+                    _strip_ways(enrich, config_path.parent)
                 enrich.update(values)       # other keys (by hand) stay as they are
             if api_key:
                 enrich.pop("api_key_env", None)
@@ -323,7 +343,18 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             except OSError as exc:
                 return refused(f"Der Schlüssel lässt sich nicht speichern: "
                                f"{exc.strerror or exc}")
-        return saved("enrich")
+        if not new_model:
+            return saved("enrich")
+        # "Prüfen" by itself, once spine.toml and the key are written: it finds what turns the
+        # new model's thinking off and writes it.
+        try:
+            runner.start(ENRICH_CHECK_TITLE, check_enrich_plan(config_path))
+        except Busy:
+            return saved("enrich", "unchecked")
+        except OSError as exc:              # Runner.start's log file
+            log.error("cannot create the run's log file: %s", exc)
+            return saved("enrich", error="log")
+        return saved("enrich", "checking")
 
     @settings.post("/settings/enrich/remove")
     def remove_enrich():
@@ -576,6 +607,28 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         return flask.redirect(flask.url_for("settings.page", error=code), code=303)
 
     return settings
+
+
+def _strip_ways(enrich, config_dir: Path) -> None:
+    """Take the ways to turn thinking off out of extra_body of `enrich` (a table of edit_config's
+    document, of the spine.toml in `config_dir`), as strip_ways does: they were set for the old
+    model and can trouble the new one (a server in the OpenAI style refuses an unknown
+    chat_template_kwargs). The other keys stay, layout and comments too; an extra_body this
+    empties goes, one that is no table stays for the core to refuse. A list of ways that cannot
+    be read (thinking_off) is a ConfigRejected: the old model's way would stay."""
+    extra_body = enrich.get("extra_body")
+    if not isinstance(extra_body, dict):
+        return
+    try:
+        ways = thinking_ways(enrich.unwrap(), config_dir)
+    except ValueError as exc:
+        raise ConfigRejected(str(exc)) from None
+    written = extra_body.unwrap()
+    kept = strip_ways(written, ways)
+    if written and not kept:
+        del enrich["extra_body"]
+    else:
+        keep_only(extra_body, kept)
 
 
 def _confirmations(args) -> dict[str, str]:

@@ -180,7 +180,7 @@ baking: bread, sourdough, cakes, recipes</pre>
   </div>
 {% endcall %}
 
-{% set enrich_state %}{% if view.enrich %}{{ view.enrich.model or "ohne Modell" }}{% if not view.enrich.key_set %} · Schlüssel nicht gesetzt{% endif %}{% else %}nicht eingerichtet{% endif %}{% endset %}
+{% set enrich_state %}{% if view.enrich %}{{ view.enrich.model or "ohne Modell" }}{% if view.enrich.thinking_off %} · Denkmodus aus{% endif %}{% if not view.enrich.key_set %} · Schlüssel nicht gesetzt{% endif %}{% else %}nicht eingerichtet{% endif %}{% endset %}
 {% call card("enrich", "Sprachmodell", enrich_state) %}
   {% if view.enrich %}<div class="card-tools">{{ check_button("enrich", checks_locked) }}</div>{% endif %}
   {{ section_note("enrich") }}
@@ -219,8 +219,9 @@ baking: bread, sourdough, cakes, recipes</pre>
     <p>Ein Endpunkt, der die OpenAI-Schnittstelle spricht (etwa LiteLLM oder Ollama), mit seiner Adresse <code>http(s)://host[:port][/pfad]</code> ohne Benutzer und Passwort. Die Sprache gilt für die Zusammenfassungen; leer heißt <code>{{ german }}</code>.</p>
     <p>Der Schlüssel landet in <code>secrets/{{ key_name }}</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt ein gesetzter Schlüssel, wie er ist. Wer ihn nicht in den Browser tippen will, legt die Datei <code>secrets/{{ key_name }}</code> selbst an und speichert mit leerem Feld. Ein neuer Schlüssel ersetzt den alten (auch eine Umgebungsvariable <code>api_key_env</code>).</p>
     <p>Gespeichert wird <code>areas = "{{ areas_file }}"</code>: Die Bereiche müssen also vorher gespeichert sein. Weitere Schlüssel in <code>[enrich]</code> (etwa <code>timeout</code> oder <code>extra_body</code>) setzt man von Hand; das Formular lässt sie stehen.</p>
-    {# The run panel's hint of a check that finds no way to turn the thinking off (routes.RUN_HINTS) points here. #}
-    <p><b>Abgeschnittene Antworten:</b> Ein Modell, das zuerst nachdenkt, verbraucht seine Ausgabe (<code>max_output_tokens</code>) dafür, und lange Chats scheitern dann. Abhilfe von Hand in der spine.toml unter <code>[enrich]</code>: mehr Ausgabe mit <code>max_output_tokens = 16384</code> (dafür in <code>max_input_tokens</code> Platz lassen, siehe <code>spine.toml.example</code>), oder den Denkmodus abschalten mit <code>extra_body = { chat_template_kwargs = { enable_thinking = false } }</code>. So geht es bei vLLM/Qwen; andere Endpunkte schalten ihn anders ab, beim eigenen nachsehen (<code>docs/enrichment.md</code>).</p>
+    {# The run panel's hint of a check that finds no way to turn the thinking off (routes.RUN_HINTS) points here: the second paragraph says what is left. #}
+    <p><b>Denkmodus:</b> Ein Modell, das zuerst nachdenkt, verbraucht seine Ausgabe (<code>max_output_tokens</code>) dafür, und lange Chats scheitern dann. „Prüfen“ stellt dem Modell eine kleine Testfrage; denkt es zuerst, schaltet „Prüfen“ den Denkmodus ab (in <code>extra_body</code>) oder erhöht die Ausgabegrenze und trägt das in die spine.toml ein. Ist er abgeschaltet, steht oben „Denkmodus aus“. „Prüfen“ läuft von selbst, wenn man hier ein Modell einrichtet oder wechselt. Ein neues Modell bekommt seine eigene Einstellung: Beim Wechsel nimmt die App die des alten aus <code>extra_body</code>, die übrigen Schlüssel bleiben. Wer das Denken will, drückt nicht auf „Prüfen“ und stellt es nach einem Wechsel des Modells von Hand wieder ein.</p>
+    <p>Lässt sich der Denkmodus nicht abschalten, oder schneidet das Modell trotzdem ab, bleibt von Hand in der spine.toml unter <code>[enrich]</code>: ein höheres <code>max_output_tokens</code> und dafür ein kleineres <code>max_input_tokens</code>, damit beides in den Kontext passt (siehe <code>spine.toml.example</code>), oder ein Weg, den die App nicht kennt, in <code>extra_body</code> oder in einer eigenen Liste der Wege (<code>thinking_off</code>), siehe <code>docs/enrichment.md</code>.</p>
   </div>
   {{ section_note("app") }}
   {% set batch = inputs.get("app", {}).get("enrich_batch", view.batch) %}

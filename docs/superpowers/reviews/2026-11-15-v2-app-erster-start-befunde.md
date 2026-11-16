@@ -209,13 +209,16 @@ Neue Befunde dabei:
     [enrich] max_output_tokens erhöhen oder den Denkmodus über extra_body abschalten (von Hand,
     siehe Hilfe beim Sprachmodell).“ Eine frische Instanz hat beides nicht. Der Kern liest nur
     `content` (`reasoning_content` und die Reasoning-Tokens in `usage` nicht), und „Prüfen“ beim
-    Sprachmodell ist nur eine GET-Anfrage. **[offen]**, eigener Entwurf und Plan. Entscheidung des
-    Nutzers: „Prüfen“ schickt eine winzige Testfrage. Denkt das Modell, probiert die App die
-    bekannten Wege der Reihe nach; die Liste liegt in einer Datei, nicht im Code. Der erste, der
-    wirkt, landet in `[enrich] extra_body`. Wirkt keiner, wird `max_output_tokens` erhöht, und die
-    App sagt das. Danach entschieden: nur beim Prüfen, nicht nach einem Lauf. Das Prüfen läuft
-    einmal von selbst, wenn man ein Modell einrichtet; nach einem abgeschnittenen Lauf zeigt der
-    Hinweis auf „Prüfen“. Entwurf: `docs/superpowers/specs/2026-11-16-v2-denkmodus-abschalten-design.md`.
+    Sprachmodell ist nur eine GET-Anfrage. **[behoben]**: „Prüfen“ stellt eine Testfrage und trägt
+    den wirkenden Weg der Liste in `extra_body` ein (sonst ein höheres `max_output_tokens`); es
+    läuft von selbst beim Einrichten oder Wechseln des Modells, und die Karte zeigt „Denkmodus aus“.
+    Entscheidung des Nutzers: „Prüfen“ schickt eine winzige Testfrage. Denkt das Modell, probiert
+    die App die bekannten Wege der Reihe nach; die Liste liegt in einer Datei, nicht im Code. Der
+    erste, der wirkt, landet in `[enrich] extra_body`. Wirkt keiner, wird `max_output_tokens`
+    erhöht, und die App sagt das. Danach entschieden: nur beim Prüfen, nicht nach einem Lauf. Das
+    Prüfen läuft einmal von selbst, wenn man ein Modell einrichtet; nach einem abgeschnittenen Lauf
+    zeigt der Hinweis auf „Prüfen“.
+    Entwurf: `docs/superpowers/specs/2026-11-16-v2-denkmodus-abschalten-design.md`.
 33. **Claude-Code-Chats sollen ihre ursprünglichen Titel tragen** (vom Nutzer gemeldet; die ersten
     vier Einträge der Freigaben begannen mit `<system-reminder> …`, der Stand ohne Befund 25). Die
     Verläufe enthalten Einträge `type: "custom-title"` mit `customTitle`, bei ihm in 113 Dateien,

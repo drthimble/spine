@@ -174,13 +174,14 @@ before any request.
 answers an unknown `chat_template_kwargs` with HTTP 400, and the first test question fails. When
 you change `base_url` or `model` in `spine.toml` by hand, take the way's setting out of
 `extra_body` yourself (the keys of the table above, with exactly that value), then run `spine
-check --enrich` again.
+check --enrich` again. The local app does both when you change the model there.
 
 **Thinking on purpose.** To have the model think during the enrichment (say
 `extra_body = { chat_template_kwargs = { enable_thinking = true } }` and a high
 `max_output_tokens`), do not press **Prüfen** at the language model in the local app: it turns
-thinking off where it can, for that is what it is for. `spine check --enrich` in the terminal only
-says what it found and writes nothing.
+thinking off where it can, for that is what it is for. The app also checks by itself when you set
+up or change the model there; set yours again after that. `spine check --enrich` in the terminal
+only says what it found and writes nothing.
 
 With `[enrich]` configured, a sink that uses or needs the enrichment waits until a chat's
 enrichment is current: a Hindsight sink always does (the chat's areas become its Hindsight tags),

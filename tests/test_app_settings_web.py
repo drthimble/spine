@@ -148,6 +148,9 @@ def test_navigation_marks_the_current_page(client, inst):
     ("removed=sources", "sources", "Entfernt."),
     ("saved=areas", "areas", "Gespeichert."),
     ("saved=enrich", "enrich", "Gespeichert."),
+    ("checking=enrich", "enrich", "Gespeichert. Das Sprachmodell wird jetzt geprüft."),
+    ("unchecked=enrich", "enrich", "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade "
+                                   "ein Lauf läuft; drück später auf Prüfen."),
     ("removed=enrich", "enrich", "Entfernt."),
     ("saved=app", "enrich", "Gespeichert."),
     ("saved=author", "author", "Gespeichert."),
@@ -646,7 +649,7 @@ def test_enrich_saves_with_key_file_and_never_echoes_the_key(client, inst, caplo
     assert _areas(client, AREAS).status_code == 303
     response = _enrich(client, api_key=KEY)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?saved=enrich#enrich"
+    assert response.headers["Location"] == "/settings?checking=enrich#enrich"
     enrich = load_config(inst.config_path).enrich
     assert enrich.base_url == "http://llm:4000/v1" and enrich.model == "m"
     assert enrich.language == "German"                              # the default
@@ -784,17 +787,174 @@ def test_enrich_batch_saved(client, inst):
 def test_the_hints_point_at_the_check_and_at_help_that_names_both_keys(client, inst):
     # The run panel's hint for answers cut off at max_output_tokens sends to "Prüfen" of
     # "Sprachmodell"; the one of a check that finds no way to turn the thinking off sends to the
-    # help of "Sprachmodell": that help names both keys to set by hand, as docs/enrichment.md
-    # does.
+    # help of "Sprachmodell": that help says what "Prüfen" does and when it runs by itself, and
+    # names the keys to set by hand, as docs/enrichment.md does.
     hints = dict(RUN_HINTS)
     assert "Beim Sprachmodell auf „Prüfen“" in hints["raise [enrich] max_output_tokens"]
     assert "Hilfe beim Sprachmodell" in hints["thinks first and no known way turns it off"]
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     card = _card(_page(client), "enrich")
     help_ = card[card.index('<div class="help">'):]
-    assert "max_output_tokens = 16384" in help_
-    assert "extra_body = { chat_template_kwargs = { enable_thinking = false } }" in help_
     assert "Ein Modell, das zuerst nachdenkt" in help_
+    assert ("schaltet „Prüfen“ den Denkmodus ab (in <code>extra_body</code>) oder erhöht die "
+            "Ausgabegrenze") in help_
+    assert "„Prüfen“ läuft von selbst, wenn man hier ein Modell einrichtet oder wechselt." in help_
+    assert "Ein neues Modell bekommt seine eigene Einstellung" in help_
+    assert "Wer das Denken will, drückt nicht auf „Prüfen“" in help_
+    for key in ("max_output_tokens", "max_input_tokens", "extra_body", "thinking_off"):
+        assert f"<code>{key}</code>" in help_, key
+    assert "Abgeschnittene Antworten:" not in help_          # the paragraph it replaces
+
+
+# --- the language model's check by itself, and a change of the model --------------------------
+
+CHECKING = "Gespeichert. Das Sprachmodell wird jetzt geprüft."
+UNCHECKED = ("Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade ein Lauf läuft; drück "
+             "später auf Prüfen.")
+OFF = ('thinking-setting: {"model":"m","way":"chat_template_kwargs.enable_thinking",'
+       '"extra_body":{"chat_template_kwargs":{"enable_thinking":false}}}')
+
+
+def _enrich_toml(inst, model: str = "old", extra: str = "") -> None:
+    """spine.toml with a source and [enrich] (the form's base_url, `model`, `extra` lines)."""
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    inst.config_path.write_text(
+        SOURCE + f'[enrich]\nbase_url = "http://llm:4000/v1"\nmodel = "{model}"\n'
+                 f'areas = "areas.txt"\n{extra}', encoding="utf-8")
+
+
+def test_a_new_model_starts_the_check(client, inst, runner):
+    # The first save of [enrich] starts "Prüfen" of the language model, the job of the button:
+    # it writes the way the check found.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _areas(client, AREAS).status_code == 303
+    (inst.home / "fake.json").write_text(json.dumps([{"lines": [OFF]}]), encoding="utf-8")
+    response = _enrich(client, api_key=KEY)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?checking=enrich#enrich"
+    job = runner.current()
+    assert job is not None and job.title == "Prüfen: Sprachmodell" and job.wait(TIMEOUT)
+    argv = ["check", "--enrich", "--config", str(inst.config_path.resolve())]
+    assert "argv " + json.dumps(argv) in job.tail(100)
+    assert job.tail(1) == ["spine-app: wrote [enrich] extra_body to spine.toml"]
+    assert load_config(inst.config_path).enrich.extra_body == {
+        "chat_template_kwargs": {"enable_thinking": False}}
+    page = client.get(f"{BASE}/settings?checking=enrich").get_data(as_text=True)
+    assert _note(CHECKING) in _card(page, "enrich")
+
+
+def test_a_language_change_starts_no_check(client, inst, runner):
+    # Only a new [enrich], base_url or model starts it: not the language, nor a new key.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _areas(client, AREAS).status_code == 303
+    assert _enrich(client).headers["Location"] == "/settings?checking=enrich#enrich"
+    job = runner.current()
+    assert job.wait(TIMEOUT)
+    for fields in ({"language": "English"}, {"language": "English", "api_key": KEY}):
+        response = _enrich(client, **fields)
+        assert response.status_code == 303
+        assert response.headers["Location"] == "/settings?saved=enrich#enrich", fields
+        assert runner.current() is job
+    assert load_config(inst.config_path).enrich.language == "English"
+
+
+def test_a_busy_runner_says_unchecked(client, inst, runner):
+    # A job runs already: the form saves, starts no check and says to press "Prüfen" later.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _areas(client, AREAS).status_code == 303
+    (inst.home / "fake.json").write_text('[{"wait_for": "go"}]', encoding="utf-8")
+    assert client.post(f"{BASE}/settings/check/sources", headers=OWN).status_code == 303
+    job = runner.current()
+    _wait_until(lambda: "waiting" in job.tail(100))
+    response = _enrich(client)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?unchecked=enrich#enrich"
+    assert load_config(inst.config_path).enrich.model == "m"
+    assert runner.current() is job
+    page = client.get(f"{BASE}/settings?unchecked=enrich").get_data(as_text=True)
+    assert _note(UNCHECKED) in _card(page, "enrich")
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+
+
+def test_a_check_whose_log_cannot_be_created_says_so_after_saving(client, inst, runner,
+                                                                    monkeypatch):
+    # The form saved; the check did not start: both are said, no bare 500.
+    def no_log(title, plan):
+        raise OSError("no space left")
+
+    monkeypatch.setattr(runner, "start", no_log)
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _areas(client, AREAS).status_code == 303
+    response = _enrich(client)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?saved=enrich&error=log#enrich"
+    assert load_config(inst.config_path).enrich.model == "m"
+    page = client.get(f"{BASE}/settings?saved=enrich&error=log").get_data(as_text=True)
+    assert _note("Gespeichert.") in _card(page, "enrich")
+    assert "Der Lauf ist nicht gestartet: Die Logdatei unter logs/ lässt sich nicht anlegen." \
+        in page
+
+
+def test_model_change_strips_only_ways(client, inst, runner):
+    # A way set for the old model can trouble the new one: a change of model or base_url takes
+    # every leaf a way of the list sets, with exactly the way's value, out of extra_body. Other
+    # keys stay, so does a leaf with another value, and the comments; an extra_body left empty
+    # goes.
+    _enrich_toml(inst, extra='extra_body = { chat_template_kwargs = { enable_thinking = false, '
+                             'a = 1 }, top_k = 5 }  # by hand\n')
+    response = _enrich(client, model="new")
+    assert response.headers["Location"] == "/settings?checking=enrich#enrich"
+    assert load_config(inst.config_path).enrich.extra_body == {
+        "chat_template_kwargs": {"a": 1}, "top_k": 5}
+    assert "# by hand" in inst.config_path.read_text(encoding="utf-8")
+    assert runner.current().wait(TIMEOUT)
+    _enrich_toml(inst, extra='extra_body = { chat_template_kwargs = { enable_thinking = true }, '
+                             'reasoning_effort = "none" }\n')
+    assert _enrich(client, model="old", base_url="http://other:1/v1").status_code == 303
+    assert load_config(inst.config_path).enrich.extra_body == {
+        "chat_template_kwargs": {"enable_thinking": True}}
+    assert runner.current().wait(TIMEOUT)
+    _enrich_toml(inst, extra='timeout = 60\n\n[enrich.extra_body]\n# mine\n'
+                             'reasoning_effort = "minimal"\n')
+    assert _enrich(client, model="new").status_code == 303
+    text = inst.config_path.read_text(encoding="utf-8")
+    assert "extra_body" not in text and "timeout = 60" in text
+    assert load_config(inst.config_path).enrich.extra_body == {}
+    assert runner.current().wait(TIMEOUT)
+
+
+def test_model_change_strips_the_ways_of_the_own_list(client, inst, runner):
+    # thinking_off names a list of one's own, relative to the folder of spine.toml as the core
+    # anchors it: its ways come out, the shipped list's stay. A list that cannot be read refuses
+    # the change, which would keep the old model's way, and starts no check.
+    (inst.home / "ways.json").write_text('[{"name": "think", "extra_body": {"think": false}}]',
+                                         encoding="utf-8")
+    body = 'extra_body = { think = false, chat_template_kwargs = { enable_thinking = false } }\n'
+    _enrich_toml(inst, extra=f'thinking_off = "ways.json"\n{body}')
+    assert _enrich(client, model="new").status_code == 303
+    assert load_config(inst.config_path).enrich.extra_body == {
+        "chat_template_kwargs": {"enable_thinking": False}}
+    job = runner.current()
+    assert job.wait(TIMEOUT)
+    _enrich_toml(inst, extra=f'thinking_off = "missing.json"\n{body}')
+    before = inst.config_path.read_bytes()
+    response = _enrich(client, model="new")
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "missing.json: cannot read" in page
+    assert inst.config_path.read_bytes() == before and runner.current() is job
+
+
+def test_same_model_keeps_the_way(client, inst, runner):
+    _enrich_toml(inst, model="m",
+                 extra="extra_body = { chat_template_kwargs = { enable_thinking = false } }\n")
+    response = _enrich(client, language="English")
+    assert response.headers["Location"] == "/settings?saved=enrich#enrich"
+    enrich = load_config(inst.config_path).enrich
+    assert enrich.language == "English"
+    assert enrich.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert runner.current() is None
 
 
 @pytest.mark.parametrize("url, data, hand_written, message", [
@@ -1383,6 +1543,29 @@ def test_the_state_lines(client, complete):
     _edit(inst, 'model = "ExampleLLM"\n', "")
     assert _states(_page(client))["areas"] == "Liste ungültig"
     assert _states(_page(client))["enrich"] == "ohne Modell"
+
+
+def test_state_line_says_denkmodus_aus(client, complete):
+    # "Denkmodus aus" while extra_body holds a way of the list, each of its leaves with exactly
+    # the way's value; the list is the one thinking_off names, if any (relative to the folder of
+    # spine.toml), and one that cannot be read shows nothing.
+    inst = complete
+    _edit(inst, 'model = "ExampleLLM"\n', 'model = "ExampleLLM"\nextra_body = { chat_template_kwargs '
+                                        '= { enable_thinking = false }, top_k = 5 }\n')
+    assert _states(_page(client))["enrich"] == "ExampleLLM · Denkmodus aus"
+    (inst.secrets_dir / "llm-api-key").unlink()
+    assert _states(_page(client))["enrich"] == ("ExampleLLM · Denkmodus aus · Schlüssel nicht "
+                                                "gesetzt")
+    (inst.secrets_dir / "llm-api-key").write_text("made-up\n", encoding="utf-8")
+    _edit(inst, "enable_thinking = false", "enable_thinking = true")
+    assert _states(_page(client))["enrich"] == "ExampleLLM"
+    (inst.home / "ways.json").write_text('[{"name": "think", "extra_body": {"think": false}}]',
+                                         encoding="utf-8")
+    _edit(inst, "top_k = 5 }", 'think = false }\nthinking_off = "ways.json"')
+    assert _states(_page(client))["enrich"] == "ExampleLLM · Denkmodus aus"
+    _edit(inst, '"ways.json"', '"missing.json"')
+    assert read_settings(inst).config_error is None
+    assert _states(_page(client))["enrich"] == "ExampleLLM"
 
 
 def test_the_state_lines_never_show_an_address_or_a_secret(client, complete):

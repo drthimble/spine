@@ -215,6 +215,22 @@ def test_lay_over_lays_a_piece_over_a_table_deep(before, after):
     assert tomlkit.dumps(doc) == after
 
 
+def test_keep_only_takes_out_the_keys_kept_lacks_deep():
+    # In place: inline tables stay inline, a table of its own keeps its comments.
+    doc = tomlkit.parse('[enrich]\nextra_body = { top_k = 5, chat_template_kwargs = { a = 1, '
+                        'enable_thinking = false } }  # mine\n\n[enrich.other]\n# note\nx = 1\n'
+                        'y = 2\n')
+    config_edit.keep_only(doc["enrich"], {"extra_body": {"top_k": 5,
+                                                         "chat_template_kwargs": {"a": 1}},
+                                          "other": {"x": 1}})
+    assert doc.unwrap() == {"enrich": {"extra_body": {"top_k": 5,
+                                                      "chat_template_kwargs": {"a": 1}},
+                                       "other": {"x": 1}}}
+    text = tomlkit.dumps(doc)
+    assert "extra_body = { top_k = 5, chat_template_kwargs = { a = 1" in text
+    assert "  # mine\n" in text and "[enrich.other]\n# note\nx = 1\n" in text
+
+
 def test_write_secret_replaces_the_file_instead_of_truncating_it(inst):
     # A reader that has the old file open (or a hard link to it) keeps the old content whole:
     # the new value goes into a new file put in place by os.replace, never truncated in place.

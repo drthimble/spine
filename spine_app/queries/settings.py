@@ -12,6 +12,7 @@ from pathlib import Path
 
 from spine.config import ConfigError, load_config
 from spine.enrich.areas import AreaListError, load_areas
+from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.normalizer import NORMALIZERS
 from spine.wiki.forge import DEFAULT_BRANCH, MODES
 from spine_app.instance import Instance
@@ -67,6 +68,7 @@ class EnrichForm:
     areas: str              # the area file as written in [enrich]
     key_set: bool
     key_env: str | None     # an api_key_env written by hand
+    thinking_off: bool      # extra_body holds a way to turn thinking off (holds_way)
 
 
 @dataclass(frozen=True)
@@ -283,7 +285,31 @@ def _enrich(table: dict, instance: Instance) -> EnrichForm:
     key_set, key_env = _secret(table, "api_key", ENRICH_KEY_NAME, instance)
     return EnrichForm(base_url=_url(table, "base_url"), model=_str(table, "model"),
                       language=_str(table, "language", GERMAN), areas=_str(table, "areas"),
-                      key_set=key_set, key_env=key_env)
+                      key_set=key_set, key_env=key_env,
+                      thinking_off=_thinking_off(table, instance.config_path.parent))
+
+
+def thinking_ways(enrich: dict, config_dir: Path) -> list[ThinkingWay]:
+    """The ways to turn thinking off for the [enrich] table `enrich` (as written) of the
+    spine.toml in `config_dir`: those of the list its `thinking_off` names, anchored as the core
+    anchors it, else the shipped list. A `thinking_off` that is no path (the core refuses it)
+    counts as none. Raises load_ways's ValueError on a list that cannot be read."""
+    path = enrich.get("thinking_off")
+    if not isinstance(path, str) or not path.strip():
+        return load_ways(None)
+    return load_ways(anchored(path, config_dir))
+
+
+def _thinking_off(enrich: dict, config_dir: Path) -> bool:
+    """Whether extra_body of `enrich` holds one of the ways to turn thinking off (holds_way);
+    False without a table there, or when the list of ways cannot be read."""
+    extra_body = enrich.get("extra_body")
+    if not isinstance(extra_body, dict):
+        return False
+    try:
+        return holds_way(extra_body, thinking_ways(enrich, config_dir)) is not None
+    except ValueError:
+        return False
 
 
 def _areas_text(config_dir: Path) -> str:
