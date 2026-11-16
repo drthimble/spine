@@ -230,7 +230,9 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # temperature, max_tokens, response_format). Qwen: switch thinking off for reliable JSON;
 # `spine check --enrich` finds the setting that does it for your endpoint (docs/enrichment.md).
 # extra_body = { chat_template_kwargs = { enable_thinking = false } }
-# thinking_off = "ways.json"              # your own list of the ways spine check --enrich tries to turn thinking off (default: spine/enrich/thinking_off.json)
+# Your own list of the ways `spine check --enrich` tries to turn thinking off (relative to the
+# folder of this file; default: spine/enrich/thinking_off.json).
+# thinking_off = "ways.json"
 
 # Optional: the local app (spine-app). The app reads and checks this table itself; the pipeline
 # only makes sure it is a table. Leave it out for the defaults.

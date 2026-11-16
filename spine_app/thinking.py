@@ -3,13 +3,15 @@ prints the setting that keeps it from thinking first as a line of its own (THINK
 JSON: the model checked with the way's piece of extra_body, or the max_output_tokens to set). The
 core never writes spine.toml. The check's job (check_enrich_plan) does, once the check's step
 ended and before the job counts as done: apply_thinking writes the setting into [enrich] through
-config_edit.edit_config (comments kept), and the job notes what was done as a line of its output.
+config_edit.edit_config (comments kept), while [enrich] names the base_url and model checked, and
+the job notes what was done as a line of its output.
 The notes are English like the core's lines, and keys of web.routes.RUN_HINTS, which explains
 them in German. No Flask here."""
 from __future__ import annotations
 
 import json
 import logging
+import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -23,7 +25,7 @@ CHECK_ENRICH = ("check", "--enrich")
 NOTE_OFF = "spine-app: wrote [enrich] extra_body to spine.toml"
 NOTE_RAISED = f"spine-app: raised [enrich] max_output_tokens to {RAISE_TO} in spine.toml"
 NOTE_HELD = "spine-app: spine.toml holds it already"
-NOTE_MODEL_CHANGED = "spine-app: not written, the model changed since the check"
+NOTE_MODEL_CHANGED = "spine-app: not written, the model or its address changed since the check"
 NOTE_NOT_WRITTEN = "spine-app: spine.toml could not be written: "      # + the reason
 
 log = logging.getLogger(__name__)
@@ -39,16 +41,20 @@ class _Unwritten(Exception):
 
 def check_enrich_plan(config_path: Path) -> Plan:
     """The plan of "Prüfen" of the language model for the spine.toml at `config_path`: one step,
-    `spine check --enrich`; once it ended, the setting it found goes into spine.toml
-    (apply_thinking) and the note of what was done into the job's output (Job.note). A step that
-    was cancelled or did not start ends the job before that: the runner asks the plan no more.
-    (The run panel offers no "Anhalten" for it, which would end it so too.)"""
+    `spine check --enrich`, handed out with [enrich] base_url and model as spine.toml names them
+    then (_endpoint); once it ended, the setting it found goes into spine.toml (apply_thinking,
+    while they are still those) and the note of what was done into the job's output (Job.note).
+    A step that was cancelled or did not start ends the job before that: the runner asks the
+    plan no more. (The run panel offers no "Anhalten" for it, which would end it so too.)"""
     config_path = Path(config_path).resolve()
+    checked = None                  # [enrich] base_url and model as the step was handed out
 
     def plan(job: Job) -> Sequence[str] | None:
+        nonlocal checked
         if not job.steps:
+            checked = _endpoint(config_path)
             return CHECK_ENRICH
-        note = apply_thinking(config_path, job.tail(BUFFER_LINES))
+        note = apply_thinking(config_path, job.tail(BUFFER_LINES), checked)
         if note is not None:
             job.note(note)
         return None
@@ -56,11 +62,26 @@ def check_enrich_plan(config_path: Path) -> Plan:
     return plan
 
 
-def apply_thinking(config_path: Path, lines: Sequence[str]) -> str | None:
+def _endpoint(config_path: Path) -> tuple | None:
+    """(base_url, model) of [enrich] of the spine.toml at `config_path`, None for a key not set;
+    None when the file cannot be read or holds no [enrich] table (the check fails then)."""
+    try:
+        enrich = tomllib.loads(config_path.read_text(encoding="utf-8")).get("enrich")
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return None
+    if not isinstance(enrich, dict):
+        return None
+    return enrich.get("base_url"), enrich.get("model")
+
+
+def apply_thinking(config_path: Path, lines: Sequence[str], checked: tuple | None) -> str | None:
     """Write the setting of the last of `lines` that starts with THINKING_LINE into [enrich] of
-    the spine.toml at `config_path`, through edit_config, while its `model` is still the model
-    checked. `lines` are the check's output as the runner split it, taken as they are: the JSON
-    may hold a line separator. A piece of extra_body is laid over [enrich] extra_body as
+    the spine.toml at `config_path`, through edit_config, while its (base_url, model) is still
+    `checked` (_endpoint's, as the check was handed out; None: unknown, nothing is written) and
+    its model the one of the line. A check of one endpoint must not write into the config of
+    another: a way it refuses fails the next check before any way is tried. `lines` are the
+    check's output as the runner split it, taken as they are: the JSON may hold a line
+    separator. A piece of extra_body is laid over [enrich] extra_body as
     spine.enrich.thinking.merged lays it (its keys win, the others stay; a table written by hand
     stays where it is), a max_output_tokens only raises the one set. Returns the note of what
     was done: NOTE_OFF, NOTE_RAISED, or with nothing written NOTE_HELD (spine.toml holds it
@@ -80,7 +101,9 @@ def apply_thinking(config_path: Path, lines: Sequence[str]) -> str | None:
         enrich = doc.get("enrich")
         if enrich is not None and not isinstance(enrich, dict):
             raise ConfigRejected("[enrich] must be a table")
-        if enrich is None or enrich.unwrap().get("model") != setting["model"]:
+        written = {} if enrich is None else enrich.unwrap()
+        endpoint = (written.get("base_url"), written.get("model"))
+        if enrich is None or endpoint != checked or endpoint[1] != setting["model"]:
             raise _Unwritten(NOTE_MODEL_CHANGED)
         if "extra_body" in setting:
             done.append(_lay_way_over(enrich, setting["way"], setting["extra_body"]))

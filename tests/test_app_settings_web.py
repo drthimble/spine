@@ -942,7 +942,7 @@ def test_model_change_strips_the_ways_of_the_own_list(client, inst, runner):
     response = _enrich(client, model="new")
     assert response.status_code == 422
     page = response.get_data(as_text=True)
-    assert "missing.json: cannot read" in page
+    assert f"[enrich] thinking_off: {inst.home / 'missing.json'}: cannot read" in page
     assert inst.config_path.read_bytes() == before and runner.current() is job
 
 

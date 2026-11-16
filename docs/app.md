@@ -345,22 +345,23 @@ which the language model takes once **Sprachmodell** is saved.
 core: http or https, a host, no user or password), `model`, `language` (empty means `German`),
 `areas = "areas.txt"` and the key. Save the areas first: without a valid `areas.txt` the form is
 refused with a message pointing at **Bereiche**. Other keys of `[enrich]` written by hand
-(`timeout`, `extra_body`, `max_input_tokens`, …) and comments stay. A save that sets up a model
-(a new `[enrich]`) or changes it (another `base_url` or `model`) starts **Prüfen** of the language
-model by itself once `spine.toml` and the key are written (below), so the new model gets its own
-setting for thinking; another language or a new key alone starts nothing. Changing the model
-first takes the old model's setting out of `extra_body`: every key a way of the list sets, with
-exactly the way's value (the ways of the list `thinking_off` names, if any), for a way set for one
-model can trouble the next (a server in the OpenAI style answers an unknown `chat_template_kwargs`
-with HTTP 400). Every other key stays, and so does a key with another value; an `extra_body` this
-empties goes. A list of ways that cannot be read refuses the save with its path and the reason.
-The help explains this, and says what is left by hand when no way works or the model still cuts
-off: a higher `max_output_tokens` with a smaller `max_input_tokens`, or a way the list does not
-know, in `extra_body` or a list of your own (`thinking_off`), as in [Enrichment](enrichment.md)
-under "Thinking models"; the run panel's hint after a **Prüfen** that finds no way to turn the
-thinking off points there. To have the model think on purpose, do not press **Prüfen**, and set
-it again after changing the model here. **Entfernen** takes `[enrich]` out of `spine.toml`; the
-key file and `areas.txt` stay.
+(`timeout`, `extra_body`, `max_input_tokens`, …) and comments stay, except the setting that turns
+thinking off, which a change of model or address removes (and **Prüfen** sets anew). A save that
+sets up a model (a new `[enrich]`) or changes it (another `base_url` or `model`) starts **Prüfen**
+of the language model by itself once `spine.toml` and the key are written (below), so the new
+model gets its own setting for thinking; another language or a new key alone starts nothing.
+Changing the model first takes the old model's setting out of `extra_body`: every key a way of the
+list sets, with exactly the way's value (the ways of the list `thinking_off` names, if any), for a
+way set for one model can trouble the next (a server in the OpenAI style answers an unknown
+`chat_template_kwargs` with HTTP 400). Every other key stays, and so does a key with another value;
+an `extra_body` this empties goes. A list of ways that cannot be read refuses the save with its path
+and the reason. The help explains this, and says what is left by hand when no way works or the model
+still cuts off: a higher `max_output_tokens` with a smaller `max_input_tokens`, or a way the list
+does not know, in `extra_body` or a list of your own (`thinking_off`), as in
+[Enrichment](enrichment.md) under "Thinking models"; the run panel's hints after a **Prüfen** that
+finds the model answers directly or no way to turn its thinking off point there. To have the model
+think on purpose, do not press **Prüfen**, and set it again after changing the model here.
+**Entfernen** takes `[enrich]` out of `spine.toml`; the key file and `areas.txt` stay.
 
 The key never goes into `spine.toml`, the page, a message or the log. A key typed into the
 password field goes into `secrets/llm-api-key` of the instance (mode 0600 on macOS and Linux),
@@ -526,17 +527,19 @@ prints it as a line of its own (`thinking-setting: {…}`, never with the API ke
 ended, before the job counts as done, the app writes that into `[enrich]` of `spine.toml`, as the
 forms write (the core checks the result, comments stay): the way's piece laid over `extra_body`
 (its keys win, keys set by hand stay), `max_output_tokens` only raised, never lowered. It writes
-only while `[enrich] model` is still the model checked. A line of the app at the end of the
-output says what it did (`spine-app: wrote [enrich] extra_body to spine.toml`, `… raised [enrich]
-max_output_tokens to 16384 …`, that `spine.toml` holds it already, that the model changed since
-the check, or why `spine.toml` could not be written), and the hint under the output says it in
-German: thinking turned off, `max_output_tokens` raised, the model answers directly, it thinks and
-no known way turns it off (the help of **Sprachmodell** names what is left), `spine.toml` holds it
-already (nothing changed), not written because the model changed (check again), or `spine.toml`
-could not be written (the reason is in the line above; check again after). A check that fails,
-is cancelled or finds nothing to set writes nothing. It has no **Anhalten**, only **Abbrechen**:
-it is no portion, and the job writes after its step. The same job starts by itself when
-**Sprachmodell** saves a new or changed model (above).
+only while `[enrich] base_url` and `model` are still the ones checked: a way found for one
+endpoint can trouble another (HTTP 400). A line of the app at the end of the output says what it
+did (`spine-app: wrote [enrich] extra_body to spine.toml`, `… raised [enrich] max_output_tokens
+to 16384 …`, that `spine.toml` holds it already, that the model or its address changed since the
+check, or why `spine.toml` could not be written), and the hint under the output says it in
+German: thinking turned off, `max_output_tokens` raised, the model answers directly (a run that
+still cuts off answers: the help of **Sprachmodell** names what is left), it thinks and no known
+way turns it off (that help again), `spine.toml` holds it already (nothing changed), not written
+because the model or its address changed (check again), or `spine.toml` could not be written
+(the reason is in the line above; check again after). A check that fails, is cancelled or finds
+nothing to set writes nothing. It has no **Anhalten**, only **Abbrechen**: it is no portion, and the
+job writes after its step. The same job starts by itself when **Sprachmodell** saves a new or
+changed model (above).
 
 ## Jetzt aktualisieren
 

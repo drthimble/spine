@@ -615,14 +615,15 @@ def _strip_ways(enrich, config_dir: Path) -> None:
     model and can trouble the new one (a server in the OpenAI style refuses an unknown
     chat_template_kwargs). The other keys stay, layout and comments too; an extra_body this
     empties goes, one that is no table stays for the core to refuse. A list of ways that cannot
-    be read (thinking_off) is a ConfigRejected: the old model's way would stay."""
+    be read is a ConfigRejected "[enrich] thinking_off: <path>: <reason>": the old model's way
+    would stay."""
     extra_body = enrich.get("extra_body")
     if not isinstance(extra_body, dict):
         return
     try:
         ways = thinking_ways(enrich.unwrap(), config_dir)
     except ValueError as exc:
-        raise ConfigRejected(str(exc)) from None
+        raise ConfigRejected(f"[enrich] thinking_off: {exc}") from None
     written = extra_body.unwrap()
     kept = strip_ways(written, ways)
     if written and not kept:

@@ -11,6 +11,7 @@ from datetime import date, datetime
 
 import flask
 
+from spine.enrich.thinking import RAISE_TO
 from spine.wiring import RUN_WIKI_INIT
 from spine_app.actions import (ActionError, Busy, Job, NoSource, Runner, start_update,
                                update_command, update_progress)
@@ -54,14 +55,18 @@ RUN_HINTS = (
      "Der Denkmodus ist abgeschaltet; die Einstellung steht in der spine.toml unter [enrich] "
      "extra_body."),
     (NOTE_RAISED,
-     "Der Denkmodus lässt sich nicht abschalten; max_output_tokens steht jetzt auf 16384."),
+     "Der Denkmodus lässt sich nicht abschalten; max_output_tokens steht jetzt auf "
+     f"{RAISE_TO}."),
     (NOTE_MODEL_CHANGED,
-     "Nicht eingetragen: Das Modell wurde inzwischen geändert; noch einmal prüfen."),
+     "Nicht eingetragen: Das Modell oder seine Adresse wurde inzwischen geändert; noch einmal "
+     "prüfen."),
     (NOTE_HELD, "Die spine.toml enthält diese Einstellung schon; nichts geändert."),
     (NOTE_NOT_WRITTEN,
      "Die spine.toml ließ sich nicht schreiben; der Grund steht in der Zeile darüber. Danach noch "
      "einmal prüfen."),
-    ("; answers directly", "Das Modell antwortet direkt; nichts zu ändern."),
+    ("; answers directly",
+     "Das Modell antwortet direkt. Schneidet ein Lauf trotzdem ab, nennt die Hilfe beim "
+     "Sprachmodell, was bleibt."),
     ("thinks first and no known way turns it off",
      "Das Modell denkt und lässt sich nicht abschalten; die Hilfe beim Sprachmodell nennt, was "
      "bleibt."),
