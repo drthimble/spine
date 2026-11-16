@@ -28,7 +28,10 @@ from spine_app.instance import load_or_create_secret, open_instance  # noqa: E40
 from spine_app.queries import approvals as approvals_query      # noqa: E402
 from spine_app.queries.approvals import read_approvals          # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
+from spine_app.web import approvals_routes                      # noqa: E402
 from spine_app.web.routes import german_time                    # noqa: E402
+from spine_app.web.settings_routes import NO_MANUAL_RENAME      # noqa: E402
+from tests.helpers import make_event                            # noqa: E402
 
 FAKE = Path(__file__).parent / "app_fake_spine.py"
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
@@ -41,7 +44,10 @@ BASE_ID = "perplexity:bfaa551494dd34aa5b7b9c4364d8f952"   # "Wie kann ich aus Pe
 LORA_ID = "perplexity:f5d5ca46716c5213da2bded301e96a09"   # "How Creating a LoRA …"
 BASE_TITLE = "Wie kann ich aus Perplexity meine Chats exportieren?"
 LORA_TITLE = "How Creating a LoRA for Image Generating AI Works"
-REJECT_HINT = "entfernt den Chat aus diesem Ziel; ändert er sich, wird er wieder gefragt"
+REJECT_HINT = "Ablehnen: entfernt den Chat aus diesem Ziel; ändert er sich, wird er wieder gefragt"
+# A radar sink cannot delete (`spine reject`: "a delivered copy stays").
+RADAR_REJECT_HINT = ("Ablehnen: Radar kann nicht löschen, eine schon übertragene Kopie bleibt; "
+                     "ändert sich der Chat, wird er wieder gefragt")
 
 SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
 AUTO = '\n[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http://h:1"\nbank = "main"\n'
@@ -179,10 +185,34 @@ def test_without_a_manual_sink_or_a_valid_config_there_is_no_navigation_item(cli
     for path in ("/", "/settings"):
         assert "/approvals" not in _get(client, path)
     page = _get(client)                                 # the page itself says why it is empty
-    assert "Kein Ziel hat „Freigabe durch mich“" in page
-    assert 'href="/settings?open=hindsight#hindsight"' in page      # it opens the card
+    assert "Kein Ziel hat „Freigabe: durch mich“" in page
+    assert "Eine Wiki oder Bank mit „Freigabe: durch mich (nur freigegebene)“" in page
+    assert 'href="/settings?open=wiki#wiki"' in page                # each opens its card
+    assert 'href="/settings?open=hindsight#hindsight"' in page
     inst.config_path.write_text(SOURCE + TEAM + "aproval = 1\n", encoding="utf-8")   # rejected
     assert "/approvals" not in _get(client, "/settings")
+
+
+def test_the_setting_is_named_in_the_words_of_the_form(client, inst):
+    # One voice: where a text names the setting, it says it as the form does, „Freigabe: durch
+    # mich“; never "Freigabe durch mich" or "Freigabe durch dich".
+    pages = {"approvals": _get(client), "settings": _get(client, "/settings"),
+             "rename": NO_MANUAL_RENAME}
+    _config(inst, AUTO)
+    pages["empty"] = _get(client)
+    for name, text in pages.items():
+        assert "Freigabe durch" not in text and "Freigabe: durch mich" in text, name
+
+
+def test_counts_that_fail_hide_the_item_and_break_no_page(client, inst, monkeypatch, caplog):
+    # An error the counts do not expect (a bug, say) is logged; the item is hidden, and the
+    # overview and the settings, which show the counts in the navigation and the chips, load.
+    def broken(*args, **kwargs):
+        raise RuntimeError("counting broke")
+    monkeypatch.setattr(approvals_routes, "read_approvals", broken)
+    for path in ("/", "/settings"):
+        assert "/approvals" not in _nav(_get(client, path)), path
+    assert "counting broke" in caplog.text
 
 
 def test_the_navigation_reads_the_counts_once_per_page_load(client, inst, monkeypatch):
@@ -429,6 +459,23 @@ def test_a_chat_shows_exactly_what_the_sink_would_get(client, inst):
     assert 'href="/approvals"' in page                  # back to the list
 
 
+def test_titles_and_texts_of_chats_are_escaped(client, inst):
+    # A chat's title and text are the chat's: shown as text on the list and the chat's page.
+    title, text = "<script>alert(1)</script> Q&A", "<script>alert(2)</script> Tom & Jerry"
+    log = EventLog(inst.home / "spine.db")
+    try:
+        log.append([make_event("perplexity:evil", text, meta={"title": title})])
+    finally:
+        log.close()
+    card = _card(_get(client), "team")
+    chat = _get(client, "/approvals/chat", sink="team", id="perplexity:evil")
+    for page in (card, chat):
+        assert "&lt;script&gt;alert(1)&lt;/script&gt; Q&amp;A" in page
+        assert "<script>alert" not in page and "Q&A" not in page
+    assert "&lt;script&gt;alert(2)&lt;/script&gt; Tom &amp; Jerry" in chat
+    assert "Tom & Jerry" not in chat
+
+
 def test_a_chat_of_an_unknown_sink_or_an_unknown_chat_is_not_found(client, inst):
     for query in ({"sink": "main", "id": BASE_ID}, {"sink": "nope", "id": BASE_ID},
                   {"sink": "team", "id": "perplexity:nope"}, {"sink": "team"}, {}):
@@ -594,9 +641,18 @@ def test_an_unknown_error_code_shows_nothing(client, inst):
 
 
 def test_reject_says_what_it_does_at_the_button(client, inst):
-    team = _card(_get(client), "team")
+    _config(inst, TEAM, RADAR)
+    page = _get(client)
+    team, radar = _card(page, "team"), _card(page, "radar")
     button = team.index(">Ausgewählte ablehnen</button>")
-    assert team.index(REJECT_HINT) > button
+    assert team.index(REJECT_HINT) > button and RADAR_REJECT_HINT not in team
+    # A radar sink cannot delete: its hint says that a delivered copy stays, here and on a chat.
+    button = radar.index(">Ausgewählte ablehnen</button>")
+    assert radar.index(RADAR_REJECT_HINT) > button and REJECT_HINT not in radar
+    chat = _get(client, "/approvals/chat", sink="radar", id=BASE_ID)
+    assert RADAR_REJECT_HINT in chat and REJECT_HINT not in chat
+    chat = _get(client, "/approvals/chat", sink="team", id=BASE_ID)
+    assert REJECT_HINT in chat and RADAR_REJECT_HINT not in chat
 
 
 def test_the_pages_have_no_inline_script(client, inst):

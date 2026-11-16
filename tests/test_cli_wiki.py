@@ -1232,8 +1232,8 @@ def test_wiki_init_names_the_token_source_when_the_forge_refuses(tmp_path, monke
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 1
     assert lines[0].startswith(
-        f"sink 'wiki': the forge refused access to o/wiki: the token needs read and write access "
-        f"to this repository (check the token in {named}); git: fatal: ")
+        f"sink 'wiki': the forge refused access to o/wiki: the token is invalid or lacks read and "
+        f"write access to this repository (check the token in {named}); git: fatal: ")
     assert _TOKEN not in lines[0]
     assert runs(db)[0].details == {"error": lines[0]}
     assert not (tmp_path / "wiki").exists()

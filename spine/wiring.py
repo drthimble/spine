@@ -36,6 +36,11 @@ from spine.wiki.repo import WikiRepoError, check_repo
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
                               SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
 
+# The end of the message for a missing repo of a wiki with a forge (check_wiki_repo; spine check
+# says it as well). The app's run panel recognizes the message by it (spine_app.web.routes
+# RUN_HINTS imports it): change it here only.
+RUN_WIKI_INIT = "(run spine wiki init)"
+
 
 @dataclass(frozen=True)
 class SinkFlags:
@@ -244,7 +249,7 @@ def check_wiki_repo(wiki: SinkConfig) -> None:
     init or clone it first" is for a wiki without a forge). A dangling link is not missing: it
     gets check_repo's message, as `spine wiki init` refuses it. Raises WikiRepoError."""
     if wiki.forge is not None and not os.path.lexists(wiki.repo):
-        raise WikiRepoError(f"wiki repo {wiki.repo} does not exist (run spine wiki init)")
+        raise WikiRepoError(f"wiki repo {wiki.repo} does not exist {RUN_WIKI_INIT}")
     check_repo(wiki.repo)
 
 

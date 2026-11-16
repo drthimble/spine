@@ -48,10 +48,17 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
 
     def view_of_request() -> ApprovalsView:
         """The counts of this request (one approval_view.open_counts per page load): the page's
-        own view, else the counts alone."""
+        own view, else the counts alone. Every page's navigation asks for them: an error
+        read_approvals does not expect is logged and gives no counts (the item hidden, no chip
+        with a number), never a page that fails."""
         view = flask.g.get("approvals_view")
         if view is None:
-            view = flask.g.approvals_view = read_approvals(config_path, with_chats=False)
+            try:
+                view = read_approvals(config_path, with_chats=False)
+            except Exception:
+                log.exception("cannot count the open approvals")
+                view = ApprovalsView()
+            flask.g.approvals_view = view
         return view
 
     @approvals.app_context_processor

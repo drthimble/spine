@@ -50,7 +50,9 @@
    (a refused form's inputs) or the sink (`sink`, none for a new one) has it; a box for an area
    written by hand that is not in the list (it stays while ticked); "auch Chats ohne Bereich".
    Without a valid list (`names` none) the boxes are locked and show the sink's filter as
-   written: a locked box sends nothing, and the form leaves the filter as it is. #}
+   written: a locked box sends nothing, and the form leaves the filter as it is. Only unlocked
+   boxes send areas_editable=1, so a page rendered locked keeps the filter once the list is
+   valid (settings_routes._set_filter). #}
 {% macro area_fields(given, sink, names) -%}
 {% set locked = names is none %}
 {% set listed = names or () %}
@@ -58,6 +60,7 @@
 {% set untagged = (given.include_untagged == "on") if given and not locked else (sink.include_untagged if sink else false) %}
 {% set lock = " disabled" if locked else "" %}
     <div class="field wide areas" role="group" aria-label="Bereiche">Bereiche
+      {%- if not locked %}<input type="hidden" name="areas_editable" value="1">{% endif %}
       <span class="checks">
         {%- for area in listed %}<label><input type="checkbox" name="tags" value="{{ area }}"{% if area in chosen %} checked{% endif %}> {{ area }}</label>{% endfor %}
         {%- for area in chosen if area not in listed %}<label><input type="checkbox" name="tags" value="{{ area }}" checked{{ lock }}> {{ area }}{% if not locked %} <span class="hint">(nicht in der Liste)</span>{% endif %}</label>{% endfor %}
@@ -71,7 +74,7 @@
     {%- if not author %}<span class="hint check">braucht einen Autor (Abschnitt <a href="{{ url_for('settings.page', open='author', _anchor='author') }}">Autor</a>)</span>{% endif %}
 {%- endmacro %}
 {% macro routing_help() -%}
-    <p><b>Freigabe durch mich</b> (<code>approval = "manual"</code>): Nur Chats, die du auf der Seite „Freigaben“ (in der Navigation, sobald es ein solches Ziel gibt) für dieses Ziel freigibst, kommen hinein; ein solches Ziel lässt sich nicht umbenennen, weil seine Freigaben an seinem Namen hängen.</p>
+    <p><b>Freigabe: durch mich</b> (<code>approval = "manual"</code>): Nur Chats, die du auf der Seite „Freigaben“ (in der Navigation, sobald es ein solches Ziel gibt) für dieses Ziel freigibst, kommen hinein; ein solches Ziel lässt sich nicht umbenennen, weil seine Freigaben an seinem Namen hängen.</p>
     <p><b>Bereiche</b> (<code>tags</code>): Nur Chats, die das Sprachmodell einem angehakten Bereich zuordnet, kommen hinein, mit „auch Chats ohne Bereich“ auch die ohne; keiner angehakt heißt alle Chats, und was schon übertragen ist, bleibt.</p>
     <p><b>Mit Autor</b> (<code>with_author</code>) nennt bei jedem Chat den Namen aus dem Abschnitt <a href="{{ url_for('settings.page', open='author', _anchor='author') }}">Autor</a>: Wer das Ziel mit dir teilt, sieht, von wem ein Chat stammt.</p>
 {%- endmacro %}
@@ -215,6 +218,8 @@ baking: bread, sourdough, cakes, recipes</pre>
     <p>Ein Endpunkt, der die OpenAI-Schnittstelle spricht (etwa LiteLLM oder Ollama), mit seiner Adresse <code>http(s)://host[:port][/pfad]</code> ohne Benutzer und Passwort. Die Sprache gilt für die Zusammenfassungen; leer heißt <code>{{ german }}</code>.</p>
     <p>Der Schlüssel landet in <code>secrets/{{ key_name }}</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt ein gesetzter Schlüssel, wie er ist. Wer ihn nicht in den Browser tippen will, legt die Datei <code>secrets/{{ key_name }}</code> selbst an und speichert mit leerem Feld. Ein neuer Schlüssel ersetzt den alten (auch eine Umgebungsvariable <code>api_key_env</code>).</p>
     <p>Gespeichert wird <code>areas = "{{ areas_file }}"</code>: Die Bereiche müssen also vorher gespeichert sein. Weitere Schlüssel in <code>[enrich]</code> (etwa <code>timeout</code> oder <code>extra_body</code>) setzt man von Hand; das Formular lässt sie stehen.</p>
+    {# The run panel's hint for answers cut off at max_output_tokens (routes.RUN_HINTS) points here. #}
+    <p><b>Abgeschnittene Antworten:</b> Ein Modell, das zuerst nachdenkt, verbraucht seine Ausgabe (<code>max_output_tokens</code>) dafür, und lange Chats scheitern dann. Abhilfe von Hand in der spine.toml unter <code>[enrich]</code>: mehr Ausgabe mit <code>max_output_tokens = 16384</code> (dafür in <code>max_input_tokens</code> Platz lassen, siehe <code>spine.toml.example</code>), oder den Denkmodus abschalten mit <code>extra_body = { chat_template_kwargs = { enable_thinking = false } }</code>. So geht es bei vLLM/Qwen; andere Endpunkte schalten ihn anders ab, beim eigenen nachsehen (<code>docs/enrichment.md</code>).</p>
   </div>
   {{ section_note("app") }}
   {% set batch = inputs.get("app", {}).get("enrich_batch", view.batch) %}
@@ -412,7 +417,7 @@ baking: bread, sourdough, cakes, recipes</pre>
   {% endcall %}
   <div class="help">
     <p id="bank-name-help"><b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa eigene), nicht der Name der Bank in Hindsight.</p>
-    <p><b>Inhalt:</b> Die eigene Bank bekommt am besten ganze Chats (<code>content = "chat"</code>): Hindsight rät, die reichste Form zu behalten. Eine Team-Bank bekommt eher die Zusammenfassungen aus der eigenen Wiki (<code>content = "summary"</code>): weniger Rauschen, und du gibst genau den Text frei, den sie bekommt. Zusammenfassungen sind erst wählbar, wenn eine Wiki eingerichtet ist. Eine Bank mit Zusammenfassungen oder mit Freigabe durch dich braucht eine Bank für sich allein.</p>
+    <p><b>Inhalt:</b> Die eigene Bank bekommt am besten ganze Chats (<code>content = "chat"</code>): Hindsight rät, die reichste Form zu behalten. Eine Team-Bank bekommt eher die Zusammenfassungen aus der eigenen Wiki (<code>content = "summary"</code>): weniger Rauschen, und du gibst genau den Text frei, den sie bekommt. Zusammenfassungen sind erst wählbar, wenn eine Wiki eingerichtet ist. Eine Bank mit Zusammenfassungen oder mit „Freigabe: durch mich“ braucht eine Bank für sich allein.</p>
 {{ routing_help() }}
     <p>Der Schlüssel landet in <code>secrets/hindsight-&lt;name&gt;-key</code> der Instanz, nie in der spine.toml, und wird nie angezeigt; leer gelassen bleibt ein gesetzter Schlüssel, wie er ist. Ein neuer Name behält die Schlüsseldatei, die schon eingetragen ist. Weitere Schlüssel des <code>[[sink]]</code> (etwa <code>timeout</code> oder <code>async_sources</code>) setzt man von Hand; das Formular lässt sie stehen.</p>
   </div>

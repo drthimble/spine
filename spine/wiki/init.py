@@ -106,15 +106,18 @@ def missing_branch_message(branch: str, branches: list[str]) -> str:
 def _clone_failure(message: str, full_name: str, token_source: str) -> str:
     """The WikiRepoError's message for a clone that failed with git's `message`. The forge
     refusing the token (remote.auth_refused) is `the forge refused access to <owner/repo>: the
-    token needs read and write access to this repository`, the forge showing none (_NOT_FOUND)
-    `the forge shows no repository <owner/repo>: it does not exist, or the token cannot see
-    it`; either with a hint at the token as Publisher gives it (`(check the token in
+    token is invalid or lacks read and write access to this repository`, without a token (no
+    `token_source`) `the forge refused anonymous access to <owner/repo>`; the forge showing none
+    (_NOT_FOUND) `the forge shows no repository <owner/repo>: it does not exist, or the token
+    cannot see it`; each with a hint at the token as Publisher gives it (`(check the token in
     <token_source>)`, without one `(no token configured: set token_env or token_file)`) and
     git's last line behind (`; git: <line>`). Any other failure is `git clone failed:
     <message>`."""
-    if auth_refused(message):
-        reason = (f"the forge refused access to {full_name}: the token needs read and write "
-                  f"access to this repository")
+    if auth_refused(message) and token_source:
+        reason = (f"the forge refused access to {full_name}: the token is invalid or lacks read "
+                  f"and write access to this repository")
+    elif auth_refused(message):
+        reason = f"the forge refused anonymous access to {full_name}"
     elif _NOT_FOUND.search(message):
         reason = (f"the forge shows no repository {full_name}: it does not exist, or the token "
                   f"cannot see it")

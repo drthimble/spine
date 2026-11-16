@@ -111,7 +111,8 @@ class EventLog:
         """The event log in the SSOT file `db_path`, created with its folder when missing.
         `readonly` is for readers: it never creates anything (no folder, no file, no table) and
         never alters the file; a missing file is an sqlite3.OperationalError, and every write
-        fails (see connect)."""
+        fails (see connect). While such a file has no deleted_documents table (from before the
+        delete list), no chat is deleted (is_deleted)."""
         db_path = Path(db_path)
         if not readonly:
             try:
@@ -119,6 +120,7 @@ class EventLog:
             except OSError as exc:  # a file in the way, no permission: the database is unusable
                 raise sqlite3.OperationalError(str(exc)) from exc
         self._con = connect(db_path, _DDL, readonly=readonly)
+        self._readonly = readonly
 
     def close(self) -> None:
         self._con.close()
@@ -157,9 +159,15 @@ class EventLog:
         return None if row is None else _row_to_deleted(row)
 
     def is_deleted(self, document_id: str) -> bool:
-        return self._con.execute(
-            "SELECT 1 FROM deleted_documents WHERE document_id = ?",
-            (document_id,)).fetchone() is not None
+        try:
+            row = self._con.execute(
+                "SELECT 1 FROM deleted_documents WHERE document_id = ?",
+                (document_id,)).fetchone()
+        except sqlite3.OperationalError as exc:
+            if not (self._readonly and no_such_table(exc, "deleted_documents")):
+                raise
+            row = None
+        return row is not None
 
     def deleted_documents(self) -> list[DeletedDocument]:
         cur = self._con.execute(

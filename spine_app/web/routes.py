@@ -11,6 +11,7 @@ from datetime import date, datetime
 
 import flask
 
+from spine.wiring import RUN_WIKI_INIT
 from spine_app.actions import (ActionError, Busy, Job, NoSource, Runner, start_update,
                                update_command, update_progress)
 from spine_app.instance import HEALTH_NONCE, Instance, health_proof
@@ -33,10 +34,11 @@ JOB_ERRORS = {
 }
 
 # Messages of the core a run panel explains in German, under the output: a part of an output
-# line (the core keeps these words in its message) and the hint. Each hint once, however many
-# lines carry its part.
+# line (the core keeps these words in its message: RUN_WIKI_INIT is the core's own text, the
+# comment at spine.enrich.llm.LENGTH_ERROR keeps the other) and the hint. Each hint once, however
+# many lines carry its part.
 RUN_HINTS = (
-    ("(run spine wiki init)",
+    (RUN_WIKI_INIT,
      "Die Arbeitskopie der Wiki fehlt noch: in den Einstellungen bei der Wiki "
      "„Arbeitskopie anlegen“."),
     ("raise [enrich] max_output_tokens",

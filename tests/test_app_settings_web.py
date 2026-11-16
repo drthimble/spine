@@ -22,6 +22,7 @@ from spine_app.instance import load_or_create_secret, open_instance  # noqa: E40
 from spine_app.queries.settings import read_settings            # noqa: E402
 from spine_app.settings import read_app_settings                # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
+from spine_app.web.routes import RUN_HINTS                      # noqa: E402
 
 FAKE = Path(__file__).parent / "app_fake_spine.py"
 TIMEOUT = 20.0
@@ -726,6 +727,19 @@ def test_enrich_batch_saved(client, inst):
     assert read_app_settings(inst.config_path).enrich_batch == 10000
 
 
+def test_the_cut_off_hint_points_at_help_that_names_both_keys(client, inst):
+    # The run panel's hint for answers cut off at max_output_tokens sends to the help of
+    # "Sprachmodell": that help names both keys to set by hand, as docs/enrichment.md does.
+    hint = dict(RUN_HINTS)["raise [enrich] max_output_tokens"]
+    assert "Hilfe beim Sprachmodell" in hint
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    card = _card(_page(client), "enrich")
+    help_ = card[card.index('<div class="help">'):]
+    assert "max_output_tokens = 16384" in help_
+    assert "extra_body = { chat_template_kwargs = { enable_thinking = false } }" in help_
+    assert "Ein Modell, das zuerst nachdenkt" in help_
+
+
 @pytest.mark.parametrize("url, data, hand_written, message", [
     ("/settings/enrich", {"model": "m", "base_url": "http://llm:1"}, "enrich = 3\n",
      "[enrich] must be a table"),
@@ -756,17 +770,22 @@ NEXT_LOCAL = ("Als Nächstes: Ohne Forge legt man die Arbeitskopie von Hand an "
 
 
 def _wiki(client, **fields):
-    """Post the wiki form; a field given as None is not sent (an unticked box)."""
+    """Post the wiki form; a field given as None is not sent (an unticked box). As the page
+    sends it with the area boxes unlocked (areas_editable); areas_editable=None as it sends it
+    with them locked."""
     data = {"name": "", "original_name": "", "web_url": WEB, "branch": "", "language": "",
-            "token": "", "maintain_pages": "on"}
+            "token": "", "maintain_pages": "on", "areas_editable": "1"}
     data = {key: value for key, value in (data | fields).items() if value is not None}
     return client.post(f"{BASE}/settings/wiki", data=data, headers=OWN)
 
 
 def _bank(client, **fields):
+    """Post the bank form, like _wiki."""
     data = {"name": "own", "original_name": "", "base_url": "http://hindsight:8888",
-            "bank": "own", "content": "chat", "approval": "auto", "api_key": ""}
-    return client.post(f"{BASE}/settings/hindsight", data=data | fields, headers=OWN)
+            "bank": "own", "content": "chat", "approval": "auto", "api_key": "",
+            "areas_editable": "1"}
+    data = {key: value for key, value in (data | fields).items() if value is not None}
+    return client.post(f"{BASE}/settings/hindsight", data=data, headers=OWN)
 
 
 def test_wiki_saved_with_forge_and_token_file(client, inst):
@@ -1711,6 +1730,8 @@ def test_the_area_filter_of_a_sink(client, inst, card):
     for area in ("homelab", "ai"):
         assert f'<input type="checkbox" name="tags" value="{area}">' in form
     assert '<input type="checkbox" name="include_untagged">' in form
+    # The boxes are unlocked: the form says so (only then does a save set the filter).
+    assert '<input type="hidden" name="areas_editable" value="1">' in form
     assert post(client, tags=["ai"], include_untagged="on").status_code == 303
     sink = load_config(inst.config_path).sinks[name]
     assert (sink.tags, sink.include_untagged) == (("ai",), True)
@@ -1764,9 +1785,10 @@ def test_without_a_valid_area_list_the_filter_is_locked(client, inst, card, area
     assert '<input type="checkbox" name="tags" value="ai" checked disabled>' in form
     assert '<input type="checkbox" name="include_untagged" checked disabled>' in form
     assert 'href="/settings?open=areas#areas"' in form and "nicht in der Liste" not in form
+    assert 'name="areas_editable"' not in form
     # A save keeps the filter as written (a locked box sends nothing); areas sent past the
     # form are refused.
-    assert post(client, original_name=name).status_code == 303
+    assert post(client, original_name=name, areas_editable=None).status_code == 303
     sink = load_config(inst.config_path).sinks[name]
     assert (sink.tags, sink.include_untagged) == (("ai",), True)
     before = inst.config_path.read_bytes()
@@ -1780,6 +1802,35 @@ def test_without_a_valid_area_list_the_filter_is_locked(client, inst, card, area
     form = _card(response.get_data(as_text=True), card)
     assert '<input type="checkbox" name="tags" value="ai" checked disabled>' in form
     assert '<input type="checkbox" name="include_untagged" checked disabled>' in form
+
+
+@pytest.mark.parametrize("card", ["wiki", "hindsight"])
+def test_a_form_rendered_locked_keeps_the_filter_once_the_list_is_valid(client, inst, card):
+    # The page was rendered while the list was invalid (the boxes locked, no areas_editable);
+    # meanwhile a valid list is saved (another tab). Its save sends no areas, and must not drop
+    # the filter written by hand: a team sink would then take every chat.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    post, name = _sink_form(card)
+    assert post(client).status_code == 303
+    with inst.config_path.open("a", encoding="utf-8") as fh:
+        fh.write('tags = ["ai"]\ninclude_untagged = true\n')
+    assert 'name="areas_editable"' not in _card(_page(client), card)
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")         # homelab, ai
+    assert post(client, original_name=name, approval="manual",
+                areas_editable=None).status_code == 303
+    sink = load_config(inst.config_path).sinks[name]
+    assert (sink.approval, sink.tags, sink.include_untagged) == ("manual", ("ai",), True)
+    # Areas sent with no areas_editable never come from the page: refused, the file unchanged.
+    before = inst.config_path.read_bytes()
+    response = post(client, original_name=name, approval="manual", tags=["homelab"],
+                    areas_editable=None)
+    assert response.status_code == 422
+    assert "gültige Bereichsliste" in _card(response.get_data(as_text=True), card)
+    assert inst.config_path.read_bytes() == before
+    # The page now shows the boxes (areas_editable): a save with none ticked drops the filter.
+    assert 'name="areas_editable" value="1"' in _card(_page(client), card)
+    assert post(client, original_name=name, approval="manual").status_code == 303
+    assert _lines(inst, "tags") == [] and _lines(inst, "include_untagged") == []
 
 
 def test_the_fields_are_explained(client, inst):

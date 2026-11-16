@@ -21,6 +21,7 @@ from spine.cli import main                                      # noqa: E402
 from spine.enrich.llm import LENGTH_ERROR                       # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
+from spine.wiring import RUN_WIKI_INIT                          # noqa: E402
 from spine_app.actions import Runner                            # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
 from spine_app.queries.overview import RunInfo                  # noqa: E402
@@ -838,7 +839,7 @@ COPY_RUN = '<button class="btn plain small" type="button" data-copy="run-out">Ko
 COPY_COMMAND = ('<button class="btn plain small" type="button" data-copy="command">Kopieren'
                 '</button>')
 # The core's messages the panel knows (verbatim, as the core says them) and its German hints.
-WIKI_LINE = "wiki repo /w/home-wiki does not exist (run spine wiki init)"
+WIKI_LINE = f"wiki repo /w/home-wiki does not exist {RUN_WIKI_INIT}"
 TOKENS_LINE = "enrich A: " + LENGTH_ERROR.format(limit=" (8192)")
 WIKI_HINT = ("Die Arbeitskopie der Wiki fehlt noch: in den Einstellungen bei der Wiki "
              "„Arbeitskopie anlegen“.")

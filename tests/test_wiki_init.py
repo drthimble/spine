@@ -155,8 +155,9 @@ def test_failed_clone_leaves_nothing_behind(tmp_path, forge, monkeypatch):
     assert init_wiki(repo, WEB_URL, "main", None) == "cloned"
 
 
-_REFUSED = ("the forge refused access to owner/wiki: the token needs read and write access to "
-            "this repository")
+_REFUSED = ("the forge refused access to owner/wiki: the token is invalid or lacks read and write "
+            "access to this repository")
+_ANONYMOUS = "the forge refused anonymous access to owner/wiki"
 _NO_REPOSITORY = ("the forge shows no repository owner/wiki: it does not exist, or the token "
                   "cannot see it")
 _IN_ENV = "(check the token in token_env SPINE_TOKEN)"
@@ -166,7 +167,7 @@ _NO_TOKEN = "(no token configured: set token_env or token_file)"
 @pytest.mark.parametrize("status, body, token, source, expected, git_line", [
     # 401: git may not ask for a login, with a token or without.
     (401, "", TOKEN, "token_env SPINE_TOKEN", f"{_REFUSED} {_IN_ENV}", "could not read Username"),
-    (401, "", None, "", f"{_REFUSED} {_NO_TOKEN}", "could not read Username"),
+    (401, "", None, "", f"{_ANONYMOUS} {_NO_TOKEN}", "could not read Username"),
     # 403 as Forgejo sent it to a token that cannot see the repository.
     (403, "Forbidden", TOKEN, "token_file /etc/spine/token",
      f"{_REFUSED} (check the token in token_file /etc/spine/token)", "error: 403"),

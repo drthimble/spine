@@ -273,8 +273,8 @@ open; each wiki and bank has its own in its row. A card is open when:
 - the address names it as `?open=<card>` (`sources`, `areas`, `enrich`, `author`, `wiki`,
   `hindsight`; several are fine). The browser never sends the `#anchor` of a link, so the app's
   links to a card say both, as `/settings?open=wiki#wiki` (the overview's note on a missing
-  working copy, the approvals page's link to **Hindsight**, the sink forms' links to **Bereiche**
-  and **Autor**).
+  working copy, the approvals page's links to **Wiki** and **Hindsight**, the sink forms' links to
+  **Bereiche** and **Autor**).
 
 In **Wiki** and **Hindsight**, each wiki and bank is a row with its facts and the chips of the
 overview's **Ziele** (how a wiki publishes, what a bank gets, only approved chats with the number
@@ -340,8 +340,12 @@ which the language model takes once **Sprachmodell** is saved.
 core: http or https, a host, no user or password), `model`, `language` (empty means `German`),
 `areas = "areas.txt"` and the key. Save the areas first: without a valid `areas.txt` the form is
 refused with a message pointing at **Bereiche**. Other keys of `[enrich]` written by hand
-(`timeout`, `extra_body`, `max_input_tokens`, …) and comments stay. **Entfernen** takes
-`[enrich]` out of `spine.toml`; the key file and `areas.txt` stay.
+(`timeout`, `extra_body`, `max_input_tokens`, …) and comments stay. The help says what to set by
+hand when a model that thinks first spends its output on that and long chats fail:
+`max_output_tokens = 16384`, or the thinking turned off with
+`extra_body = { chat_template_kwargs = { enable_thinking = false } }` (vLLM/Qwen; check your own
+endpoint), as in [Enrichment](enrichment.md) under "Thinking models"; the run panel's hint points
+there. **Entfernen** takes `[enrich]` out of `spine.toml`; the key file and `areas.txt` stay.
 
 The key never goes into `spine.toml`, the page, a message or the log. A key typed into the
 password field goes into `secrets/llm-api-key` of the instance (mode 0600 on macOS and Linux),
@@ -447,7 +451,9 @@ sentence:
   refused with its name. An area written by hand that is not in the list is shown ticked, marked
   "nicht in der Liste", and stays only while it stays ticked. Without a valid `areas.txt` the boxes
   are locked, show the filter as written with a pointer to **Bereiche**, and a save leaves `tags`
-  and `include_untagged` as they are.
+  and `include_untagged` as they are; so does the save of a form whose page showed them locked
+  when a valid list was saved meanwhile (only a form with unlocked boxes sets the filter, so a
+  hand-written filter of a team sink is never dropped by a page loaded before).
 - **mit Autor** writes `with_author = true` (unticked, the key goes): the sink sends the name of
   the card **Autor**. Without an author, the box says it needs one and points at that card, and
   the core refuses the save with its message at the form.
@@ -560,10 +566,11 @@ of the instance (the newest 50 such files are kept).
 `approval = "manual"`: a wiki or a Hindsight bank with **Freigabe: durch mich (nur freigegebene)**
 in its form, or a radar sink with `approval = "manual"` written by hand. Its number is the chats
 these sinks wait to have decided, the sum of what `spine approvals` counts per sink; a sink whose
-chats cannot be counted adds nothing to it, and without open chats there is no number. Every page
-load counts afresh, the overview's and the settings' chips included (measured on an instance with
-835 chats: some 40 to 65 ms for a bank or the home wiki, some 150 ms for a sink that copies the
-home wiki's chat files, a further wiki or a summary bank).
+chats cannot be counted adds nothing to it, and without open chats there is no number; an error
+the counts do not expect is logged (see [The log](#the-log)) and hides the item, no page fails
+over it. Every page load counts afresh, the overview's and the settings' chips included (measured
+on an instance with 835 chats: some 40 to 65 ms for a bank or the home wiki, some 150 ms for a
+sink that copies the home wiki's chat files, a further wiki or a summary bank).
 
 The page has a card per manual sink, in the order of `spine.toml`: its name, its kind (Wiki,
 Hindsight, Radar), "N offen" and a table of its open chats, newest activity first, as `spine
@@ -597,8 +604,9 @@ Approving only decides: the next run (**Jetzt aktualisieren**) delivers the chat
 removes the chat from this sink only, the SSOT and the other sinks keep it: from a Hindsight bank
 its documents, from a wiki its chat file in a commit that `reject` publishes at once (a push, or
 a pull request with `mode = "pr_only"`); a radar sink cannot delete, a copy it got stays. The
-button says so ("entfernt den Chat aus diesem Ziel; ändert er sich, wird er wieder gefragt"). To
-withdraw an approval, reject the chat.
+hint at the button says so ("Ablehnen: entfernt den Chat aus diesem Ziel; ändert er sich, wird er
+wieder gefragt"; for a radar sink "Ablehnen: Radar kann nicht löschen, eine schon übertragene
+Kopie bleibt; …"), on the list and on a chat. To withdraw an approval, reject the chat.
 
 The help on top says what an approval binds: the chat's content as it is when you decide, not a
 text. A chat that grows (a new turn, a fork) is asked again ("geändert"); a summary corrected in

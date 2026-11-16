@@ -662,8 +662,9 @@ It needs no `[enrich]` and no `maintain_pages`, and is recorded in the run log a
   `sink 'wiki': the repository has commits but no branch 'main' (its branches: team, wiki); set branch to one of them, create 'main' in the forge, or use an empty repository`.
 - A clone the forge refuses (401, 403, `Authentication failed`, `could not read Username`) says
   so and where the token comes from, with git's last line behind it, rc 2:
-  `sink 'wiki': the forge refused access to you/wiki: the token needs read and write access to this repository (check the token in token_env SPINE_WIKI_TOKEN); git: fatal: unable to access 'https://git.example/you/wiki/': The requested URL returned error: 403`
-  (the token file, or `(no token configured: set token_env or token_file)`, as above).
+  `sink 'wiki': the forge refused access to you/wiki: the token is invalid or lacks read and write access to this repository (check the token in token_env SPINE_WIKI_TOKEN); git: fatal: unable to access 'https://git.example/you/wiki/': The requested URL returned error: 403`
+  (or the token file, as above). Without a token it is
+  `sink 'wiki': the forge refused anonymous access to you/wiki (no token configured: set token_env or token_file); git: …`.
 - A repository the forge does not show (git's `repository '…' not found`, a forge's
   `Repository not found`), likewise:
   `sink 'wiki': the forge shows no repository you/wiki: it does not exist, or the token cannot see it (check the token in token_env SPINE_WIKI_TOKEN); git: fatal: repository 'https://git.example/you/wiki/' not found`.

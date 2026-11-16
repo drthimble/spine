@@ -105,9 +105,10 @@ NO_AUTHOR = ("Bitte einen Namen angeben. Ohne Autor: „Entfernen“ (geht, sola
              "„mit Autor“ hat).")
 NO_AREA_LIST = ("Ein Bereichsfilter braucht eine gültige Bereichsliste: zuerst die Bereiche "
                 "speichern (Abschnitt „Bereiche“).")
-NO_MANUAL_RENAME = ("Die Freigaben hängen am Namen: Ein Eintrag mit Freigabe durch dich lässt sich "
-                    "nicht umbenennen, unter einem neuen Namen wären alle Chats wieder offen. Für "
-                    "einen neuen Namen einen neuen Eintrag anlegen und seine Chats neu freigeben.")
+NO_MANUAL_RENAME = ("Die Freigaben hängen am Namen: Ein Eintrag mit „Freigabe: durch mich“ lässt "
+                    "sich nicht umbenennen, unter einem neuen Namen wären alle Chats wieder offen. "
+                    "Für einen neuen Namen einen neuen Eintrag anlegen und seine Chats neu "
+                    "freigeben.")
 
 
 class _Stale(Exception):
@@ -658,6 +659,7 @@ class _Routing:
     tags: tuple[str, ...]       # the areas ticked, in the form's order, each once
     include_untagged: bool
     with_author: bool
+    areas_editable: bool        # the page showed the area boxes unlocked (areas_editable=1)
 
     @classmethod
     def of(cls, form) -> _Routing:
@@ -665,7 +667,8 @@ class _Routing:
         return cls(approval=form.get("approval", "").strip() or "auto",
                    tags=tuple(dict.fromkeys(tag for tag in tags if tag)),
                    include_untagged="include_untagged" in form,
-                   with_author="with_author" in form)
+                   with_author="with_author" in form,
+                   areas_editable=form.get("areas_editable") == "1")
 
     def kept(self) -> dict:
         """The inputs of a refused form, as the page fills them in again."""
@@ -676,7 +679,7 @@ class _Routing:
     def apply(self, table, names: tuple[str, ...] | None) -> None:
         """Set them in the [[sink]] `table`; `names` is the area list (area_names)."""
         table["approval"] = self.approval     # written as it is ("auto" too), like the banks'
-        _set_filter(table, self.tags, self.include_untagged, names)
+        _set_filter(table, self.tags, self.include_untagged, names, self.areas_editable)
         if self.with_author:
             table["with_author"] = True       # the core checks the top-level author
         else:
@@ -684,14 +687,16 @@ class _Routing:
 
 
 def _set_filter(table, tags: tuple[str, ...], include_untagged: bool,
-                names: tuple[str, ...] | None) -> None:
+                names: tuple[str, ...] | None, editable: bool) -> None:
     """Set the area filter of the [[sink]] `table` (R4): `tags` as ticked, none ticked = every
     area (no `tags`), `include_untagged` only with a filter (without one the sink takes the chats
     without an area anyway). An area must be in the area list `names`, or (written by hand) in the
     table's `tags` already: the core checks the areas only when it runs. Without a valid area list
     (`names` None) the form's filter is locked: the table's keys stay as they are, and areas or
-    include_untagged sent anyway are refused."""
-    if names is None:
+    include_untagged sent anyway are refused. So it is for a form whose page showed the boxes
+    locked (not `editable`: it sends no areas_editable), even when the list is valid by now: its
+    save sends no areas, and dropping the filter written by hand would give the sink every chat."""
+    if names is None or not editable:
         if tags or include_untagged:
             raise ConfigRejected(NO_AREA_LIST)
         return

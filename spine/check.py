@@ -222,7 +222,7 @@ def _check_forge_ahead(subject: str, sink: SinkConfig) -> CheckResult:
         return CheckResult("fail", subject, str(exc))
     source = wiring.token_source(sink)
     branch = sink.branch or DEFAULT_BRANCH
-    missing = f"wiki repo {sink.repo} does not exist (run spine wiki init)"
+    missing = f"wiki repo {sink.repo} does not exist {wiring.RUN_WIKI_INIT}"
     try:
         try:
             empty, can_push = forge.repository()

@@ -3,7 +3,8 @@
 {% block title %}Freigabe{% endblock %}
 {# One chat of a manual sink (queries.read_chat): exactly what the sink would get, as `spine
    approvals --show` prints it, with "Kopieren" (app.js copies the element its data-copy names),
-   and "Freigeben" / "Ablehnen" for a chat the sink lists, locked while a job runs. #}
+   and "Freigeben" / "Ablehnen" for a chat the sink lists, locked while a job runs; the reject
+   hint as on the list (approvals.html), by the sink's provider. #}
 {% block main %}
 {% set statuses = {"new": "neu", "changed": "geändert", "approved": "freigegeben", "rejected": "abgelehnt"} %}
 {% set chat = chat_view.chat %}
@@ -30,7 +31,7 @@
       <input type="hidden" name="id" value="{{ chat.document_id }}">
       <button class="btn primary" type="submit" formaction="{{ url_for('approvals.decide', command='approve') }}"{% if locked %} disabled{% endif %}>Freigeben</button>
       <button class="btn plain" type="submit" formaction="{{ url_for('approvals.decide', command='reject') }}"{% if locked %} disabled{% endif %}>Ablehnen</button>
-      <span class="hint">entfernt den Chat aus diesem Ziel; ändert er sich, wird er wieder gefragt</span>
+      <span class="hint">{% if chat_view.provider == "radar" %}Ablehnen: Radar kann nicht löschen, eine schon übertragene Kopie bleibt; ändert sich der Chat, wird er wieder gefragt{% else %}Ablehnen: entfernt den Chat aus diesem Ziel; ändert er sich, wird er wieder gefragt{% endif %}</span>
     </form>
   </div>
 </div>

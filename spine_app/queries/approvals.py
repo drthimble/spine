@@ -68,6 +68,7 @@ class ChatView:
     error: str | None = None                # the sink cannot be built, the SSOT cannot be read
     chat: ApprovalChat | None = None        # the chat as the sink's list has it; None: not listed
     texts: tuple[str, ...] = ()             # approval_view.preview's texts
+    provider: str | None = None             # the sink's ("wiki", "hindsight", "radar"), with texts
 
 
 def read_approvals(config_path: Path, *, match: str | None = None, include_decided: bool = False,
@@ -134,7 +135,7 @@ def read_chat(config_path: Path, name: str, document_id: str) -> ChatView:
     if cfg is None:
         return ChatView(config_error=error)
     try:
-        manual_sink(cfg, name)
+        provider = manual_sink(cfg, name).provider
     except ApprovalError as exc:
         return ChatView(missing=str(exc))
     db_path = ssot_path(cfg, config_path)
@@ -153,7 +154,7 @@ def read_chat(config_path: Path, name: str, document_id: str) -> ChatView:
     except ValueError as exc:
         return ChatView(error=f"malformed data in the database: {exc}")
     chat = next((chat for chat in listed if chat.document_id == document_id), None)
-    return ChatView(chat=chat, texts=tuple(texts))
+    return ChatView(provider=provider, chat=chat, texts=tuple(texts))
 
 
 def decidable(config_path: Path, name: str) -> frozenset[str]:
