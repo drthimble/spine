@@ -227,6 +227,27 @@ Neue Befunde dabei:
     Anreicherung. Sein Plan muss überall denselben gezeigten Titel ergeben: in den Freigaben, in
     der Ausgabe von `spine approve` (heute druckt `cli._chat_title` den eigenen Titel des Chats,
     die Freigaben zeigen den der Anreicherung) und in der Doku.
+34. **Prüfen einer Hindsight-Bank zeigt eine rohe Systemmeldung** (vom Nutzer gemeldet):
+    `fail  sink 'test-install': [Errno 8] nodename nor servname provided, or not known`. Ursache:
+    `base_url = "http://hindsight:8888"`. „hindsight“ ist der Rechnername im Docker-Netz des Mini
+    und von diesem Rechner aus nicht auflösbar. Die Meldung sagt das nicht. **[offen]**: Der Kern
+    sagt bei einem Namen, den das DNS nicht kennt, etwa „the host 'hindsight' cannot be found
+    (DNS); check the address and whether this computer can reach it“. Dazu kommt ein deutscher
+    Hinweis der App (unter Windows heißt der Fehler `getaddrinfo failed`).
+35. **Die Freigaben einer Zusammenfassungs-Bank zeigen Chats, die in der Heimat-Wiki nicht
+    freigegeben sind** (vom Nutzer gemeldet). Nur lesend nachgesehen:
+    - Die Heimat-Wiki `my-test-wiki` hat „Freigabe: durch mich“. Ihre Arbeitskopie stammt aus dem
+      Repo der Nacht und enthält schon 372 Chat-Dateien (Commit „spine: 372 new …“), geschrieben
+      von der vorigen Instanz.
+    - Ein abhängiges Ziel wartet nur darauf, dass die Heimat-Wiki die Datei des Chats im aktuellen
+      Stand hat, nicht auf ihre Freigabe. So gelten Dateien als freigegeben, die eine andere
+      Instanz geschrieben hat oder die vor dem Umschalten auf „nur freigegebene“ entstanden sind.
+      Heute listet `test-install` drei „neu“, die in der Wiki ebenfalls „neu“ sind.
+
+    **[Frage]**: Soll ein abhängiges Ziel bei einer Heimat-Wiki mit „Freigabe: durch mich“
+    zusätzlich deren Freigabe verlangen? Das passt zu Befund 31, der Freigabe in zwei Stufen.
+36. **Freigaben-Seite: Karten einklappbar wie in den Einstellungen** (Wunsch des Nutzers).
+    **[offen]**, klein.
 
 ## Noch nicht ausprobiert
 
