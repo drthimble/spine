@@ -35,7 +35,7 @@ from spine.wiki.anchors import slug
 from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, load_chat_template
 from spine.wiki.forge import FORGES, Forge, read_token
 from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE, load_page_template, page_template_findings
-from spine.wiki.repo import WikiRepoError, check_repo
+from spine.wiki.repo import WikiRepoError, check_repo, refuse_linked
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
                               SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
 
@@ -496,7 +496,7 @@ def read_effective_areas(own: Path, wikis: Sequence[tuple[str, Path, bool]]) -> 
     cannot be read or is invalid is the error; a side wiki's is a warning and the wiki is left
     out (§5.5.5: a colleague's typo must not stop every instance). A wiki's file that is a
     symbolic link (or sits in one) or lies outside its working copy counts as unreadable and is
-    never opened (_links_out). No message is printed yet."""
+    never opened (refuse_linked). No message is printed yet."""
     try:
         own_areas = load_areas(own)
     except (OSError, UnicodeDecodeError) as exc:
@@ -512,14 +512,10 @@ def read_effective_areas(own: Path, wikis: Sequence[tuple[str, Path, bool]]) -> 
             continue
         path = Path(repo) / WIKI_AREAS_FILE
         try:
-            if _links_out(Path(repo), path):     # refused unread: no content in any message
-                raise _LinkedAreaList()
+            refuse_linked(Path(repo), path)      # unread: no content in any message
             areas = load_areas(path, allow_empty=True)
         except FileNotFoundError:
             continue
-        except _LinkedAreaList:
-            problem = (f"sink {name!r}: its area list {WIKI_AREAS_FILE} cannot be read (it is a "
-                       "symbolic link or lies outside the working copy)")
         except (OSError, UnicodeDecodeError) as exc:
             problem = (f"sink {name!r}: its area list {WIKI_AREAS_FILE} cannot be read "
                        f"({reason(exc)})")
@@ -534,21 +530,6 @@ def read_effective_areas(own: Path, wikis: Sequence[tuple[str, Path, bool]]) -> 
         warnings.append(f"{problem}; its areas are left out")
     return EffectiveAreas(merge_area_lists(s.areas for s in sources), None, tuple(warnings),
                           tuple(sources))
-
-
-class _LinkedAreaList(Exception):
-    """A wiki's _meta/areas.txt refused by _links_out."""
-
-
-def _links_out(repo: Path, path: Path) -> bool:
-    """Whether the wiki area list `path` in the working copy `repo` must not be read: it, or a
-    directory between it and `repo` (_meta), is a symbolic link (dangling too), or it resolves
-    outside `repo`. A colleague could commit `_meta/areas.txt -> ../../secrets/token`; its
-    content would reach the LLM prompt and every message. Refused, the content is never read."""
-    if any((repo / part).is_symlink()
-           for part in (path.relative_to(repo), *path.relative_to(repo).parents[:-1])):
-        return True
-    return path.exists() and not path.resolve().is_relative_to(repo.resolve())
 
 
 def enrich_prompts(enrich: EnrichConfig) -> tuple[tuple[str, str] | None, str | None]:

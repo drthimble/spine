@@ -39,6 +39,59 @@ class WikiRepoError(Exception):
     git command that failed; the message says which."""
 
 
+# Why refuse_linked refused a file: the whole message, never with the file's content or target.
+LINKED_FILE = "it is a symbolic link or lies outside the working copy"
+
+
+class LinkedFileError(OSError):
+    """A file of a wiki working copy refused by refuse_linked, unread and unwritten. An OSError,
+    so every caller reports it as a file that cannot be read or written; its strerror is
+    LINKED_FILE alone, never content or a link target; str() puts the file's path relative to
+    the working copy in front when one is given (`name`)."""
+
+    def __init__(self, name: str | None = None) -> None:
+        super().__init__(None, LINKED_FILE, name)
+
+    def __str__(self) -> str:
+        return LINKED_FILE if self.filename is None else f"{self.filename}: {LINKED_FILE}"
+
+
+def refuse_linked(repo: Path, path: Path, *, name: bool = False) -> None:
+    """Raise LinkedFileError when the file `path` (below the working copy `repo`, as `repo /
+    relative`) must not be read: it, or a folder between it and `repo`, is a symbolic link
+    (dangling too), or it resolves outside `repo`. Wikis are shared: a colleague with push rights
+    could commit `_meta/topics.toml -> ../../secrets/wiki-token`; git checks the link out, and
+    its target's content would reach the LLM prompt, a message or a pushed file. Every read of a
+    file a person may edit in a working copy calls this first, so such a file is never opened;
+    so does every write and removal (write_file), so none lands in a link's target. A missing
+    file passes (a read then raises FileNotFoundError as before). With `name`, the error's str()
+    names the file (relative to `repo`): for a write, whose callers name no file."""
+    repo, path = Path(repo), Path(path)
+    if first_link(repo, path) is not None or (
+            path.exists() and not path.resolve().is_relative_to(repo.resolve())):
+        raise LinkedFileError(path.relative_to(repo).as_posix() if name else None)
+
+
+def first_link(repo: Path, path: Path) -> str | None:
+    """The first symbolic link on the way from the working copy `repo` to `path` (below it), the
+    folders from the top down and then `path` itself, relative to `repo` with `/`; None without
+    one. Names what refuse_linked refused without a name from the link's target: a linked folder
+    stands for every file found in it."""
+    repo, relative = Path(repo), Path(path).relative_to(repo)
+    for part in (*reversed(relative.parents[:-1]), relative):
+        if (repo / part).is_symlink():
+            return part.as_posix()
+    return None
+
+
+def read_wiki_file(repo: Path, path: Path) -> str:
+    """The text of the file `path` in the working copy `repo`, its bytes decoded as UTF-8 (so
+    CRLF stays), after refuse_linked: a symbolic link or a file outside `repo` raises
+    LinkedFileError, unread. Raises what reading and decoding raise."""
+    refuse_linked(repo, path)
+    return Path(path).read_bytes().decode("utf-8")
+
+
 def check_repo(path: str | Path) -> Path:
     """The resolved path of the wiki repo `path`, which must be the top of a git work tree (not
     a folder inside one: a commit there would land in the other repo). Raises WikiRepoError
@@ -62,13 +115,16 @@ def check_repo(path: str | Path) -> Path:
     return resolved
 
 
-def write_file(path: Path, text: str) -> bool:
-    """Write `text` (UTF-8) to `path`, making missing folders: into a temp file in the same
-    folder, then `os.replace`, so a reader or an aborted run never sees a half-written file.
+def write_file(path: Path, text: str, *, repo: Path) -> bool:
+    """Write `text` (UTF-8) to `path` in the working copy `repo`, making missing folders: into a
+    temp file in the same folder, then `os.replace`, so a reader or an aborted run never sees a
+    half-written file. A `path` that is a symbolic link, lies in a linked folder or outside `repo`
+    raises LinkedFileError naming it (refuse_linked), before anything is read or written.
     False, without writing, when the file already holds exactly this text. A file that is
     replaced keeps its mode; a new one gets the mode the umask gives. When writing fails, the old
     file stays as it was, no temp file is left, and the error propagates."""
     path = Path(path)
+    refuse_linked(repo, path, name=True)
     data = text.encode("utf-8")
     try:
         if path.read_bytes() == data:

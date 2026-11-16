@@ -352,13 +352,13 @@ def test_commit_all_reports_a_failing_git(tmp_path):
 
 def test_write_file_skips_identical_text(tmp_path):
     path = tmp_path / "chats" / "2026" / "x.md"
-    assert write_file(path, "one\n") is True                 # missing folders are made
+    assert write_file(path, "one\n", repo=tmp_path) is True    # missing folders are made
     assert path.read_text(encoding="utf-8") == "one\n"
     before = path.stat()
-    assert write_file(path, "one\n") is False
+    assert write_file(path, "one\n", repo=tmp_path) is False
     after = path.stat()
     assert (after.st_mtime_ns, after.st_ino) == (before.st_mtime_ns, before.st_ino)
-    assert write_file(path, "two\n") is True
+    assert write_file(path, "two\n", repo=tmp_path) is True
     assert path.read_text(encoding="utf-8") == "two\n"
     assert [file.name for file in path.parent.iterdir()] == ["x.md"]   # no temp file left
 
@@ -372,7 +372,7 @@ def test_write_file_keeps_the_old_file_when_replace_fails(tmp_path, monkeypatch)
 
     monkeypatch.setattr(os, "replace", replace)
     with pytest.raises(OSError, match="No space left"):
-        write_file(path, "new\n")
+        write_file(path, "new\n", repo=tmp_path)
     assert path.read_text(encoding="utf-8") == "old\n"
     assert [file.name for file in tmp_path.iterdir()] == ["x.md"]
 
@@ -383,10 +383,10 @@ def test_write_file_keeps_the_mode_of_the_file(tmp_path):
     path = tmp_path / "x.md"
     path.write_text("old\n", encoding="utf-8")
     path.chmod(0o640)
-    assert write_file(path, "new\n") is True
+    assert write_file(path, "new\n", repo=tmp_path) is True
     assert stat.S_IMODE(path.stat().st_mode) == 0o640
     plain = tmp_path / "plain.md"
     plain.write_text("x\n", encoding="utf-8")                 # the mode under this umask
-    assert write_file(tmp_path / "new.md", "x\n") is True
+    assert write_file(tmp_path / "new.md", "x\n", repo=tmp_path) is True
     assert stat.S_IMODE((tmp_path / "new.md").stat().st_mode) \
         == stat.S_IMODE(plain.stat().st_mode)

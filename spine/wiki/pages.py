@@ -27,7 +27,7 @@ from spine.wiki.pagefile import (Link, PageContent, PageContext, PageData, PageD
 from spine.wiki.plan import (Action, PageRules, keep_promotable, labels_into, orphans,
                              oversize_tokens, page_topics, plan_page, related, resolve_see_also,
                              split_due, wanted)
-from spine.wiki.repo import write_file
+from spine.wiki.repo import read_wiki_file, refuse_linked, write_file
 from spine.wiki.state import WikiState, read_state
 from spine.wiki.synth import PageError, PageWriter, SourceChat, Splitter
 from spine.wiki.topics import ChatRecord, Rules, canonical, normalize_label
@@ -100,9 +100,10 @@ def update_pages(root: Path, state: WikiState, rules: Rules, page_rules: PageRul
 
 def read_front(root: Path, path: str) -> dict | None:
     """The front matter of the file `path` (relative to the repo `root`); None without the file.
-    Raises what reading and parse_front_matter raise."""
+    Raises what reading (read_wiki_file: a symbolic link is refused unread) and
+    parse_front_matter raise."""
     try:
-        text = (Path(root) / path).read_bytes().decode("utf-8")
+        text = read_wiki_file(Path(root), Path(root) / path)
     except FileNotFoundError:
         return None
     return parse_front_matter(text)
@@ -212,7 +213,7 @@ class _Step:
             path = data_path(topic)
             data_topics.add(topic)
             try:
-                data = parse_page_data(file.read_bytes().decode("utf-8"), path)
+                data = parse_page_data(read_wiki_file(self.root, file), path)
                 if data.topic != topic:
                     raise PageDataError(
                         f"{path}: topic: {data.topic!r} is not the topic of this file")
@@ -289,7 +290,7 @@ class _Step:
         """The chat as it goes to the LLM: the body fresh from its file (`text`, else read),
         edits and all."""
         if text is None:
-            text = (self.root / chat.path).read_bytes().decode("utf-8")
+            text = read_wiki_file(self.root, self.root / chat.path)
         return SourceChat(ref_of(chat.path), chat, _body(text),
                           labels_into(chat, topic, view.state.model, frozenset(view.generated)))
 
@@ -334,7 +335,7 @@ class _Step:
         split in this run may have rewritten it. Every file is read and rewritten in memory
         before any is written. The topics split into; () when nothing moves."""
         model, topics = view.state.model, view.state.topics
-        texts = {ref: (self.root / chat.path).read_bytes().decode("utf-8")
+        texts = {ref: read_wiki_file(self.root, self.root / chat.path)
                  for ref, chat in want.items()}
         chats = [self._source(view, topic, chat, texts[ref]) for ref, chat in want.items()]
         existing = [(sub.id, self._description(view, sub.id))
@@ -367,7 +368,7 @@ class _Step:
                          texts[ref], split_labels(current[ref], moving[ref], f"{topic}/{slug}"))
                      for slug, refs in kept.items() for ref in refs}
         for path, text in rewritten.items():
-            write_file(self.root / path, text)
+            write_file(self.root / path, text, repo=self.root)
         return tuple(canonical(f"{topic}/{slug}", view.state.topics) for slug in kept)
 
     # --- step 5: page data without a page ---
@@ -387,6 +388,7 @@ class _Step:
                 self.report.problems.append(_unreadable_page(path, exc))
                 continue
             try:
+                refuse_linked(self.root, data)    # never a file in a link's target
                 if front is not None and front.get("synthesized") is True:
                     md.unlink()
                 data.unlink(missing_ok=True)
@@ -424,7 +426,7 @@ class _Step:
                 self._fail(topic, "invalid page: " + "; ".join(findings))
                 continue
             try:
-                write_file(self.root / page_path(topic), text)
+                write_file(self.root / page_path(topic), text, repo=self.root)
             except OSError as exc:
                 self._fail(topic, _reason(exc))
 
@@ -502,7 +504,7 @@ class _Step:
         return read_front(self.root, path)
 
     def _save(self, view: _View, data: PageData) -> None:
-        write_file(self.root / data_path(data.topic), dump_page_data(data))
+        write_file(self.root / data_path(data.topic), dump_page_data(data), repo=self.root)
         view.datas[data.topic] = data
         view.invalid.discard(data.topic)
         view.data_topics.add(data.topic)

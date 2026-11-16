@@ -498,7 +498,7 @@ def _cmd_wiki_edit(args) -> int:
     name, _ = chatfile.find_chat_file(repo, doc, min(event.ts for event in events))
     file = repo / name
     try:
-        written = write_file(file, new)
+        written = write_file(file, new, repo=repo)
     except OSError as exc:
         return _error(args, f"wiki edit: cannot write {file}: {wiring.reason(exc)}")
     result = "written" if written else "unchanged"

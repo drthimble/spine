@@ -169,6 +169,18 @@ prints `FINISH FAILED: <reason>` and ends with rc 2; a broken `topics.toml` or `
 stops it before it writes anything. What that run left uncommitted (its chat files) is committed
 by the next run.
 
+**Spine follows no symbolic link in the repo.** A wiki may be shared, and a link committed to it
+could point at a file of your machine, say a token, whose content would reach the model, a
+message or a pushed file. So a file spine reads or writes there (`_meta/topics.toml`,
+`mapping.toml`, `areas.txt`, chat files, pages, `_meta/pages/*.json` and every generated file)
+that is a symbolic link, lies in a linked folder or outside the repo is never opened, written or
+removed; it counts as a file that cannot be read, with the fixed reason `it is a symbolic link or
+lies outside the working copy` and nothing of its content: a linked `topics.toml` stops `finish`
+as a broken one does, a linked chat file is listed in `review.md` under its link's path (a linked
+folder once, by its own path) and its chat fails, a linked page is left alone, and a generated
+file that would land in a link fails the run (`FINISH FAILED: chats/2019/README.md: it is a
+symbolic link …`). Replace the link with a plain file (`git rm` it) and run again.
+
 ### Correcting a summary: `spine wiki edit`
 
 ```bash
