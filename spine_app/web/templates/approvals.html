@@ -7,7 +7,10 @@
    it, and the page loads anew once it ended. The filter (match, the decided ones) holds for
    every card; the count is always that of the open chats. A sink that cannot be built shows the
    core's message instead of its list. The reject hint says what "Ablehnen" does to the sink; a
-   radar sink cannot delete, so a copy it got stays (as `spine reject` says). #}
+   radar sink cannot delete, so a copy it got stays (as `spine reject` says). A card folds as in
+   the settings (details.fold): open while its sink has open chats or an error, and every card
+   while a filter is set, so the filter's answer shows in each; folded, its head keeps the kind
+   and "N offen". #}
 {% block main %}
 {% set kinds = {"wiki": "Wiki", "hindsight": "Hindsight", "radar": "Radar"} %}
 {% set statuses = {"new": "neu", "changed": "geändert", "approved": "freigegeben", "rejected": "abgelehnt"} %}
@@ -51,8 +54,8 @@
 </fieldset></form>
 <div class="stack">
 {% for sink in view.sinks %}
-<section class="card" id="sink-{{ sink.name }}">
-  <div class="card-h"><h3>{{ sink.name }}</h3><div><span class="chip">{{ kinds.get(sink.provider, sink.provider) }}</span>{% if sink.open is not none %}<span class="chip">{{ sink.open }} offen</span>{% endif %}</div></div>
+<section class="card" id="sink-{{ sink.name }}"><details class="fold"{% if sink.error or sink.open or match or include_decided %} open{% endif %}>
+  <summary class="card-h"><h3>{{ sink.name }}</h3><div><span class="chip">{{ kinds.get(sink.provider, sink.provider) }}</span>{% if sink.open is not none %}<span class="chip">{{ sink.open }} offen</span>{% endif %}</div></summary>
   {% if sink.error %}
   <div class="note warn inset"><p>{{ sink.error }}</p></div>
   {% elif sink.chats %}
@@ -80,7 +83,7 @@
   {% elif not view.db_error %}
   <div class="row"><div class="d">{{ "Keine Chats." if include_decided else "Keine offenen Chats." }}</div></div>
   {% endif %}
-</section>
+</details></section>
 {% endfor %}
 </div>
 {% endif %}

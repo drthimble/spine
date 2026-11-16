@@ -440,6 +440,54 @@ def test_read_approvals_gives_the_manual_sinks_with_their_chats(inst):
     assert [s.open for s in counted.sinks] == [2, None] and counted.sinks[0].chats == ()
 
 
+# --- folding ---------------------------------------------------------------------------------
+
+def _fold(card: str) -> str:
+    """The opening tag of the card's fold (<details class="fold" …>)."""
+    start = card.index('<details class="fold"')
+    return card[start:card.index(">", start) + 1]
+
+
+def _head(card: str) -> str:
+    """The card's head: its <summary>, the part a folded card still shows."""
+    return card[card.index("<summary"):card.index("</summary>")]
+
+
+def test_a_card_with_open_chats_is_open(client, inst):
+    team = _card(_get(client), "team")
+    assert _fold(team) == '<details class="fold" open>'
+    head = _head(team)
+    assert "<h3>team</h3>" in head and '<span class="chip">2 offen</span>' in head
+
+
+def test_a_card_without_open_chats_is_folded_and_its_head_says_so(client, inst):
+    _decide(inst, BASE_ID, "approved")
+    _decide(inst, LORA_ID, "rejected")
+    team = _card(_get(client), "team")
+    assert _fold(team) == '<details class="fold">'
+    head = _head(team)
+    assert "<h3>team</h3>" in head and '<span class="chip">Hindsight</span>' in head
+    assert '<span class="chip">0 offen</span>' in head
+
+
+def test_a_card_that_cannot_be_built_is_open(client, inst):
+    _config(inst, TEAM, KEYED)
+    keyed = _card(_get(client), "keyed")
+    assert _fold(keyed) == '<details class="fold" open>'
+    assert "the api_key file" in keyed
+
+
+def test_a_filter_opens_every_card(client, inst):
+    # With a filter (or "auch entschiedene zeigen") the answer stands in every card, also "Kein
+    # Chat passt zu diesem Filter." in a card whose chats are all decided.
+    _decide(inst, BASE_ID, "approved")
+    _decide(inst, LORA_ID, "rejected")
+    assert _fold(_card(_get(client, all="1"), "team")) == '<details class="fold" open>'
+    team = _card(_get(client, match="nichts davon"), "team")
+    assert _fold(team) == '<details class="fold" open>'
+    assert "Kein Chat passt zu diesem Filter." in team
+
+
 # --- one chat: what the sink would get -------------------------------------------------------
 
 def test_a_chat_shows_exactly_what_the_sink_would_get(client, inst):

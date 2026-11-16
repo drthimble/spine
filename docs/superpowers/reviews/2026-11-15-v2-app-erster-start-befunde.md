@@ -250,7 +250,9 @@ Neue Befunde dabei:
     **[Frage]**: Soll ein abhängiges Ziel bei einer Heimat-Wiki mit „Freigabe: durch mich“
     zusätzlich deren Freigabe verlangen? Das passt zu Befund 31, der Freigabe in zwei Stufen.
 36. **Freigaben-Seite: Karten einklappbar wie in den Einstellungen** (Wunsch des Nutzers).
-    **[offen]**, klein.
+    **[behoben]**: Jede Karte klappt ein wie in den Einstellungen. Offen ist sie, solange ihr Ziel
+    offene Chats hat oder sich nicht bauen lässt, und mit Filter ist jede offen. Eingeklappt zeigt
+    ihr Kopf Name, Art und „N offen“.
 37. **Die Warnungen eines Laufs sagen einem Nutzer nichts** (vom Nutzer gemeldet). Beispiel:
     `WARNING: 100 conversation(s) wait for a current enrichment and none were pushed — run spine
     enrich …` und `WARNING: 1 conversation(s) wait for the home wiki …`, dazu `rc=2`. Englisch im
