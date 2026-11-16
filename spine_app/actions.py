@@ -22,7 +22,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Sequence
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO
@@ -66,6 +66,36 @@ class Step:
 Plan = Callable[["Job"], Sequence[str] | None]   # the next step's argv, or None: done
 
 
+@dataclass(frozen=True)
+class StepProgress:
+    """How far the running step got, from its own output: the last section line (`section`, its
+    text between the dashes) and the last counter line after it (`done` of `total`). None before
+    the first such line; a section line clears the counter."""
+    section: str | None = None
+    done: int | None = None
+    total: int | None = None
+
+
+_SECTION_LINE = re.compile(r"^--- (.+?) ---$")
+_COUNTER_LINE = re.compile(r"^\[(\d+)/(\d+)\] ")
+
+
+def next_progress(progress: StepProgress, line: str) -> StepProgress:
+    """`progress` after one more line of the step's output. The core prints the section lines
+    (`--- enrich ---`, `--- sync ---`, and `--- sink: <name> ---` with more than one sink: _cmd_run
+    and _cmd_sync of spine/cli.py) and a counter line per chat in a section (`[i/n] <document_id>
+    -> …`: _enrich_progress, and _cmd_sync's _progress). A section line is the whole line, with a
+    text that is not blank; a counter with n = 0 counts as none. Any other line changes nothing:
+    should the core change a form, the page only shows no number, never an error."""
+    section = _SECTION_LINE.match(line)
+    if section and section[1].strip():
+        return StepProgress(section[1])
+    counter = _COUNTER_LINE.match(line)
+    if counter and int(counter[2]) > 0:
+        return replace(progress, done=int(counter[1]), total=int(counter[2]))
+    return progress
+
+
 def _utc_now() -> str:
     """Now as ISO in UTC, to the microsecond like the core's run log: the overview compares a
     job's start with a run's (web.routes.runs_now), and a run of the same second must not pass
@@ -74,8 +104,9 @@ def _utc_now() -> str:
 
 
 class Job:
-    """One job of a Runner: its state, its steps and the last BUFFER_LINES lines of its output.
-    The runner's worker changes it under the runner's lock; tail() reads the buffer under it."""
+    """One job of a Runner: its state, its steps, how far the running step got and the last
+    BUFFER_LINES lines of its output. The runner's worker changes it under the runner's lock;
+    tail() reads the buffer under it."""
 
     def __init__(self, job_id: int, title: str, log_path: Path, lock: threading.Lock,
                  log_file: TextIO) -> None:
@@ -87,6 +118,10 @@ class Job:
         self.log_path = log_path
         self.steps: list[Step] = []
         self.step_argv: tuple[str, ...] | None = None   # the running step's argv, None between
+        # How far the running step got (next_progress), afresh with each step. It follows every
+        # line as it comes, not the buffer: a section of many chats pushes its section line out
+        # of the buffer. Frozen and replaced whole, so it can be read without the lock.
+        self.step_progress = StepProgress()
         self.stop_requested = False
         # The max of the steps' rc once done (0 without a step; at least 2 when the plan or the
         # worker failed); None while running or cancelled.
@@ -228,6 +263,7 @@ class Runner:
             before = self._last_run_id()
             with self._lock:
                 job.step_argv = argv
+                job.step_progress = StepProgress()
             _emit(job, log, f"$ spine {shlex.join(argv)}")
             rc, started = self._run_child(job, argv, log)
             _emit(job, log, "cancelled" if rc is None else f"rc={rc}")
@@ -360,9 +396,11 @@ class Runner:
 
 
 def _emit(job: Job, log: TextIO | None, line: str) -> None:
-    """A line into the job's buffer and, given one, its log file."""
+    """A line into the job's buffer and its step's progress (next_progress; the app's own lines
+    never match there) and, given one, its log file."""
     with job._lock:
         job._buffer.append(line)
+        job.step_progress = next_progress(job.step_progress, line)
     if log is not None and not log.closed:
         log.write(line + "\n")
 

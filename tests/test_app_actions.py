@@ -15,8 +15,8 @@ import pytest
 from spine.runlog import RunLog
 from spine_app import actions, winjob
 from spine_app.actions import (BUFFER_LINES, LOG_KEEP, ActionError, Busy, NoSource, Progress,
-                               Runner, start_update, update_command, update_plan,
-                               update_progress)
+                               Runner, StepProgress, next_progress, one_step, start_update,
+                               update_command, update_plan, update_progress)
 from tests.app_fake_kernel32 import JOB, WINERROR, fake_windows, limit_flags
 
 FAKE = Path(__file__).parent / "app_fake_spine.py"
@@ -450,6 +450,69 @@ def test_tail(make_runner):
     job = _finished(make_runner([{"lines": ["a", "b", "c"]}]).start("t", _steps(["run"])))
     assert job.tail(2) == ["c", "rc=0"]
     assert job.tail(0) == []
+
+
+# --- the running step's progress: its last section line and the last counter after it ---
+
+def test_next_progress_follows_sections_and_counters():
+    p = StepProgress()
+    p = next_progress(p, "--- enrich ---")
+    assert p == StepProgress("enrich", None, None)
+    p = next_progress(p, "[12/100] doc-a -> enriched parts=1 repairs=0 in=1 out=1 s=0")
+    assert p == StepProgress("enrich", 12, 100)
+    p = next_progress(p, "[13/100] doc-b -> FAILED: HTTP 500")
+    assert p == StepProgress("enrich", 13, 100)
+    p = next_progress(p, "total=100 enriched=99 skipped=0 failed=1 left=0")
+    assert p == StepProgress("enrich", 13, 100)          # other lines change nothing
+    p = next_progress(p, "--- sink: my_wiki ---")
+    assert p == StepProgress("sink: my_wiki", None, None)  # a section clears the counter
+    p = next_progress(p, "[1/200] doc-a -> 3 items")
+    assert p == StepProgress("sink: my_wiki", 1, 200)
+
+
+def test_next_progress_ignores_lines_that_only_look_like_counters():
+    p = StepProgress("sync", 3, 7)
+    for line in ("  [claude-code] /x/y.jsonl: new=1 skipped=0",
+                 'argv ["run", "--config", "/x/spine.toml"]',
+                 "[0/0] doc-a -> 0 items",
+                 "  --- not a section ---",
+                 "--- ---",
+                 "---   ---"):                  # a blank text is no section
+        assert next_progress(p, line) == p
+
+
+def test_a_job_tracks_its_running_step(make_runner, instance):
+    runner = make_runner([{"lines": ["--- sync ---", "[2/5] a -> 1 items"], "wait_for": "go"}])
+    job = runner.start("t", one_step(("run",)))
+    _wait_until(lambda: "waiting" in job.tail(100))
+    assert job.step_progress == StepProgress("sync", 2, 5)
+    (instance.parent / "go").touch()
+    _finished(job)
+
+
+def test_a_new_step_starts_its_progress_afresh(make_runner, instance):
+    runner = make_runner([{"lines": ["--- enrich ---", "[25/25] a -> enriched x"]},
+                          {"wait_for": "go"}])
+    job = runner.start("t", lambda job: None if len(job.steps) >= 2 else ["run"])
+    _wait_until(lambda: "waiting" in job.tail(100))      # only the second step waits
+    assert len(job.steps) == 1
+    assert job.step_progress == StepProgress()
+    (instance.parent / "go").touch()
+    _finished(job)
+
+
+def test_progress_survives_lines_the_buffer_dropped(make_runner, instance):
+    # A section of many chats pushes its section line out of the buffer: the progress follows
+    # each line as it comes, not the buffer afterwards.
+    runner = make_runner([{"lines": ["--- sink: wiki ---", "[1/3] a -> 1 items"],
+                           "repeat": BUFFER_LINES + 100, "wait_for": "go"}])
+    job = runner.start("t", one_step(("run",)))
+    _wait_until(lambda: "waiting" in job.tail(100))
+    tail = job.tail(BUFFER_LINES)
+    assert "--- sink: wiki ---" not in tail and "[1/3] a -> 1 items" not in tail
+    assert job.step_progress == StepProgress("sink: wiki", 1, 3)
+    (instance.parent / "go").touch()
+    _finished(job)
 
 
 # --- "Jetzt aktualisieren": run --enrich --limit N in portions ---
