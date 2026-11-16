@@ -3,6 +3,7 @@ straight to the branch (direct_write) or as a pull request from spine/<name> (pr
 fallback to a pull request when the forge refuses the push on a protected branch. A local bare
 repo is the forge's git side (`origin`), a fake forge its API, and a second clone its web
 editor."""
+import json
 import subprocess
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from spine.delete import delete_document
 from spine.enrich.llm import FakeChatClient
 from spine.sink.wiki import WikiSink
 from spine.wiki.forge import ForgeError
+from spine.wiki.anchors import gitlab_slug
 from spine.wiki.pagefile import page_path, validate_page
 from spine.wiki.publish import Publisher
 from spine.wiki.remote import Pushed
@@ -1040,6 +1042,27 @@ def test_forge_wiki_pages_link_to_the_forge_editor(wiki):
     assert summary.finish["committed"] is False
     assert wiki.files() == before
     assert wiki.head() == head
+
+
+def test_pages_of_a_wiki_on_gitlab_carry_gitlab_anchors(wiki):
+    """The contents line links each heading by the forge's anchor rule: a forge whose slug is
+    GitLab's keeps every hyphen, and validate_page checks the page by the same rule."""
+    doc = wiki.ingest(BASE)
+    wiki.enrich(doc, "ai/x")
+    ref, page = wiki.ref(doc), page_path("ai/x")
+    reply = json.loads(page_reply("ai/x", ref))
+    reply["sections"] = [{"heading": "Fragen & Antworten", "text": f"Prosa [{ref}]."},
+                         {"heading": "Version 3.5", "text": "Prosa."}]
+    wiki.forge.slug = gitlab_slug
+    wiki.use(FakeChatClient([json.dumps(reply)]), rules=PROMOTE)
+    summary = wiki.run()
+    assert summary.finish_error is None
+    assert summary.finish["page_failures"] == []
+    text = wiki.text(page)
+    assert "[Fragen & Antworten](#fragen--antworten) · [Version 3.5](#version-35)" in text
+    assert "(#fragen-antworten)" not in text and "(#version-3-5)" not in text
+    exists = lambda p: (wiki.repo / p).is_file()      # noqa: E731
+    assert validate_page(text, HEADINGS, exists, page, slug=gitlab_slug) == []
 
 
 def _failing_fetch(message):

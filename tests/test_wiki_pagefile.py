@@ -6,6 +6,7 @@ import tomllib
 import pytest
 
 from spine.template import TemplateFileError
+from spine.wiki.anchors import gitlab_slug
 from spine.wiki.chatfile import parse_front_matter
 from spine.wiki.pagefile import (
     CITE,
@@ -233,6 +234,40 @@ def test_slug_like_forgejo():
     assert slug("Überblick: C++ & Co.", seen) == "überblick-c-co"
     assert slug("Aktueller  Stand!", seen) == "aktueller-stand-1"
     assert slug("aktueller stand", seen) == "aktueller-stand-2"
+
+
+def test_forgejo_slug_unchanged():
+    assert slug("Fragen & Antworten", {}) == "fragen-antworten"
+    assert slug("Version 3.5", {}) == "version-3-5"
+
+
+def test_gitlab_slug():
+    assert gitlab_slug("Fragen & Antworten", {}) == "fragen--antworten"
+    assert gitlab_slug("Version 3.5", {}) == "version-35"
+    assert gitlab_slug("Ein/Aus", {}) == "einaus"
+    assert gitlab_slug("Größe und Ü", {}) == "größe-und-ü"
+    assert gitlab_slug("a - b", {}) == "a---b"
+    seen: dict[str, int] = {}
+    assert gitlab_slug("A b", seen) == "a-b"
+    assert gitlab_slug("A b", seen) == "a-b-1"
+
+
+def test_gitlab_contents_and_validation_agree():
+    content = dataclasses.replace(
+        CONTENT, sections=(Section("Fragen & Antworten", "Prosa."),
+                           Section("Version 3.5", "Prosa.")))
+    text = render_page(_data(content=content), _ctx(slug=gitlab_slug), _template())
+    assert "[Fragen & Antworten](#fragen--antworten) · [Version 3.5](#version-35)" in text
+    headings = template_headings(_template())
+
+    def anchor_findings(rule):
+        findings = validate_page(text, headings, lambda path: True, PAGE, slug=rule)
+        return [finding for finding in findings if finding.startswith("anchor ")]
+
+    assert anchor_findings(gitlab_slug) == []
+    # The cross-check: the same page under Forgejo's rule has dead anchors.
+    assert anchor_findings(slug) == ["anchor #fragen--antworten not found",
+                                     "anchor #version-35 not found"]
 
 
 def test_contents_lists_headings_with_counts_and_forgejo_anchors():

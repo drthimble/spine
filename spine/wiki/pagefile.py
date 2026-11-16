@@ -5,7 +5,8 @@ LLM.
 
 Page data cites its sources with markers like `[2026/hermes-c80d2500]`: a ref, the path of the
 chat file without `chats/` and `.md`. Rendering turns every run of markers into links named by
-the chat's date. Heading anchors are built as Forgejo and the knowledge-proxy build them."""
+the chat's date. Heading anchors are built as the wiki's forge builds them: as GitLab on
+GitLab, else as Forgejo and the knowledge-proxy (spine/wiki/anchors.py)."""
 from __future__ import annotations
 
 import json
@@ -21,6 +22,7 @@ from urllib.parse import quote, unquote
 
 from spine.enrich.schema import TOPIC_PATH
 from spine.template import load_template
+from spine.wiki.anchors import Slug, slug
 from spine.wiki.chatfile import (NONE, FrontMatterError, front_matter_end, one_line,
                                  parse_front_matter, struck)
 from spine.wiki.topics import ChatRecord, ancestors
@@ -139,8 +141,9 @@ class Link:
 class PageContext:
     """What a page shows besides its data: the topic's status from the model (`topic` or
     `dormant`), the parent topic, the `see_also` entries, related topics, subtopics, the record
-    of every source by ref, and `edit_url`: the URL of the forge's editor of a file (its path
-    relative to the repo), None without a forge."""
+    of every source by ref, `edit_url`: the URL of the forge's editor of a file (its path
+    relative to the repo), None without a forge, and `slug`: the rule of the heading anchors,
+    the forge's (gitlab_slug on GitLab; slug on Forgejo and without a forge)."""
     status: str
     parent: Link | None
     see_also: tuple[Link, ...]
@@ -148,6 +151,7 @@ class PageContext:
     subtopics: tuple[Link, ...]
     chats: Mapping[str, ChatRecord]
     edit_url: Callable[[str], str] | None = None
+    slug: Slug = slug
 
 
 def ref_of(path: str) -> str:
@@ -235,16 +239,6 @@ def page_template_findings(template: str) -> list[str]:
     return validate_page(text, template_headings(template), lambda path: True, page_path(topic))
 
 
-def slug(heading: str, seen: dict[str, int]) -> str:
-    """The anchor of `heading` as Forgejo and the knowledge-proxy make it: its word characters
-    joined by `-`, lowercase. `seen` counts the anchors of the page's headings so far (H1
-    included, in order) and is updated; a repeat gets `-1`, `-2`, …"""
-    base = "-".join(re.findall(r"\w+", heading)).lower()
-    n = seen.get(base, 0)
-    seen[base] = n + 1
-    return f"{base}-{n}" if n else base
-
-
 def render_page(data: PageData, ctx: PageContext, template: str) -> str:
     """The page of `data`: the front matter, a blank line, then `template` (a checked page
     template text) filled in once, `$contents` last (a second pass over the LLM's text would
@@ -313,19 +307,20 @@ def render_page(data: PageData, ctx: PageContext, template: str) -> str:
     }
     mark = _mark(template, *values.values())
     body = Template(template).substitute(values, contents=mark)
-    body = body.replace(mark, _contents(body))
+    body = body.replace(mark, _contents(body, ctx.slug))
     text = re.sub(r"\n{3,}", "\n\n", f"---\n{head}---\n\n{body}")
     return text.rstrip("\n") + "\n"
 
 
 def validate_page(text: str, headings: Sequence[str], exists: Callable[[str], bool],
-                  page: str) -> list[str]:
+                  page: str, *, slug: Slug = slug) -> list[str]:
     """The findings on the rendered page `text` at `page` (its path relative to the repo); none
     means valid: no front matter, `type` other than `topic`, `synthesized` other than true; not
     exactly one H1, or an H1 that is not the first heading; a heading of `headings` that is not
     exactly once a `## ` line; a relative link that leaves the repo or whose target (relative to
-    the repo) `exists` does not know; an anchor `#…` that no heading of the page makes. Links
-    with a scheme (`https:` …) and anchors into other files are not checked."""
+    the repo) `exists` does not know; an anchor `#…` that no heading of the page makes by the
+    rule `slug` (the wiki's forge's, as in PageContext). Links with a scheme (`https:` …) and
+    anchors into other files are not checked."""
     findings = []
     try:
         front = parse_front_matter(text)
@@ -520,9 +515,10 @@ def _mark(*texts: str) -> str:
     return next(mark for n in count() if (mark := f"\x00contents-{n}\x00") not in joined)
 
 
-def _contents(body: str) -> str:
-    """The contents line of `body`: per `## ` heading, in order, a link to its anchor, with the
-    count of top-level `- ` lines if the section is a list or `—`; joined by ` · `."""
+def _contents(body: str, slug: Slug) -> str:
+    """The contents line of `body`: per `## ` heading, in order, a link to its anchor by the rule
+    `slug`, with the count of top-level `- ` lines if the section is a list or `—`; joined by
+    ` · `."""
     seen: dict[str, int] = {}
     entries = []
     for level, heading, lines in _outline(body):

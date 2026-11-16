@@ -2,7 +2,8 @@ import re
 
 import pytest
 
-from spine.wiki.forge import ForgeError, GitLabForge, RepositoryNotFound
+from spine.wiki.anchors import gitlab_slug, slug
+from spine.wiki.forge import ForgeError, ForgejoForge, GitLabForge, RepositoryNotFound
 from tests.wiki_helpers import RecordingTransport, stub_https
 
 WEB = "https://gitlab.example/g/s/p"
@@ -47,6 +48,13 @@ def test_gitlab_links():
     assert forge.history_url("spine/w", "x.md") == WEB + "/-/commits/spine/w/x.md"
     assert forge.edit_url("main", "topics/ä#?.md") == WEB + "/-/edit/main/topics/%C3%A4%23%3F.md"
     assert transport.calls == []    # links need no API call
+
+
+def test_each_forge_names_its_anchor_rule():
+    forge, _ = _forge()
+    assert forge.slug("Version 3.5", {}) == "version-35"
+    assert GitLabForge.slug is gitlab_slug
+    assert ForgejoForge.slug is slug
 
 
 def test_gitlab_sends_private_token_header(monkeypatch):

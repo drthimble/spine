@@ -20,6 +20,7 @@ from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent
 from spine.sink.runner import SinkRunner
 from spine.sink.wiki import WikiSink
+from spine.wiki.anchors import slug
 from spine.wiki.chatfile import read_front_matter
 from spine.wiki.forge import ForgeError, ForgejoForge
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, data_path, load_page_template,
@@ -101,6 +102,7 @@ class FakeForge:
     raises."""
 
     full_name = "o/wiki"
+    slug = staticmethod(slug)
 
     def __init__(self, rights=(False, True)):
         self.rights = rights

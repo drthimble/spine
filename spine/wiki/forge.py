@@ -13,6 +13,7 @@ import urllib.request
 from typing import Callable, Protocol
 
 from spine.secret import is_secret_word, read_secret
+from spine.wiki.anchors import Slug, gitlab_slug, slug
 
 TIMEOUT = 15.0
 EXCERPT_CHARS = 300
@@ -56,6 +57,9 @@ class Forge(Protocol):
     # The repository's path in web_url (owner/repo; GitLab: group[/subgroup…]/project), which the
     # wiki repo's origin must be.
     full_name: str
+    # The forge's rule of heading anchors (spine/wiki/anchors.py), by which the wiki's pages link
+    # and check their headings: a staticmethod of the class.
+    slug: Slug
 
     def edit_url(self, branch: str, path: str) -> str:
         """The web page that edits `path` (relative to the repo) on `branch`."""
@@ -307,6 +311,7 @@ class ForgejoForge(_RestForge):
 
     NAME = "Forgejo"
     _PUSH_FIELD = "user_can_push"
+    slug = staticmethod(slug)
 
     @staticmethod
     def parse_web_url(web_url: str) -> tuple[str, str]:
@@ -400,6 +405,7 @@ class GitLabForge(_RestForge):
 
     NAME = "GitLab"
     _PUSH_FIELD = "can_push"
+    slug = staticmethod(gitlab_slug)
 
     @staticmethod
     def parse_web_url(web_url: str) -> tuple[str, str]:
