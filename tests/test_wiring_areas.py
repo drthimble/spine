@@ -159,3 +159,88 @@ def test_stale_tags_names_the_filter_areas_in_no_list():
     assert stale_tags(("medical",), None) == ()
     assert stale_tags_warning("med", ("medical", "Kunden")) == (
         "sink 'med': tags filter names area(s) in no area list: medical, Kunden")
+
+
+SECRET = "c0ffee0123456789abcdef"                       # a hex token: a valid slug
+
+
+def _secret(tmp_path):
+    """A file outside every working copy holding a token and a non-slug line."""
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    token = secrets / "wiki-token-team"
+    token.write_text(f"{SECRET}\nSecret Passphrase\n", encoding="utf-8")
+    return token
+
+
+def _assert_no_secret(eff):
+    assert SECRET not in repr(eff)
+    assert "Passphrase" not in repr(eff)
+
+
+def test_side_wiki_symlinked_area_list_is_refused(tmp_path):
+    token = _secret(tmp_path)
+    team = _wiki(tmp_path, "team")
+    (team / "_meta" / "areas.txt").symlink_to(token)
+    eff = read_effective_areas(_own(tmp_path), [("team", team, False)])
+    assert eff.error is None
+    assert eff.areas.names == ("homelab", "ai")
+    assert [s.label for s in eff.sources] == ["own"]
+    assert eff.warnings == ("sink 'team': its area list _meta/areas.txt cannot be read (it is a "
+                            "symbolic link or lies outside the working copy); its areas are "
+                            "left out",)
+    _assert_no_secret(eff)
+
+
+def test_home_wiki_symlinked_area_list_is_the_error(tmp_path):
+    token = _secret(tmp_path)
+    home = _wiki(tmp_path, "home")
+    (home / "_meta" / "areas.txt").symlink_to(token)
+    eff = read_effective_areas(_own(tmp_path), [("home", home, True)])
+    assert (eff.areas, eff.sources) == (None, ())
+    assert eff.error == ("sink 'home': its area list _meta/areas.txt cannot be read (it is a "
+                         "symbolic link or lies outside the working copy)")
+    _assert_no_secret(eff)
+
+
+def test_symlink_inside_the_working_copy_is_refused_too(tmp_path):
+    team = _wiki(tmp_path, "team")
+    (team / "areas-real.txt").write_text("kunden\n", encoding="utf-8")
+    (team / "_meta" / "areas.txt").symlink_to(team / "areas-real.txt")
+    eff = read_effective_areas(_own(tmp_path), [("team", team, False)])
+    assert eff.areas.names == ("homelab", "ai")
+    assert len(eff.warnings) == 1 and "symbolic link" in eff.warnings[0]
+
+
+def test_symlinked_meta_dir_is_refused(tmp_path):
+    token = _secret(tmp_path)
+    (token.parent / "areas.txt").write_text(f"{SECRET}\n", encoding="utf-8")
+    team = tmp_path / "team"
+    team.mkdir()
+    (team / "_meta").symlink_to(token.parent, target_is_directory=True)
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "_meta").symlink_to(token.parent, target_is_directory=True)
+    eff = read_effective_areas(_own(tmp_path), [("team", team, False)])
+    assert eff.areas.names == ("homelab", "ai")
+    assert len(eff.warnings) == 1 and "symbolic link" in eff.warnings[0]
+    _assert_no_secret(eff)
+    eff = read_effective_areas(_own(tmp_path), [("home", home, True)])
+    assert eff.areas is None and "symbolic link" in eff.error
+    _assert_no_secret(eff)
+
+
+def test_dangling_symlink_is_refused_not_skipped(tmp_path):
+    team = _wiki(tmp_path, "team")
+    (team / "_meta" / "areas.txt").symlink_to(tmp_path / "nowhere")
+    eff = read_effective_areas(_own(tmp_path), [("team", team, False)])
+    assert len(eff.warnings) == 1 and "symbolic link" in eff.warnings[0]
+
+
+def test_working_copy_reached_through_a_symlink_still_reads(tmp_path):
+    real = _wiki(tmp_path, "real", "kunden\n")
+    link = tmp_path / "link"
+    link.symlink_to(real, target_is_directory=True)
+    eff = read_effective_areas(_own(tmp_path), [("team", link, False)])
+    assert (eff.error, eff.warnings) == (None, ())
+    assert eff.areas.names == ("homelab", "ai", "kunden")

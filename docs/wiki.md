@@ -1182,6 +1182,13 @@ What goes wrong, and what it does:
   is skipped (rc 2); the other sinks run.
 - **The home wiki's `_meta/areas.txt` cannot be read or is invalid**: the same error
   (`sink 'home': its area list _meta/areas.txt is invalid: …:3: duplicate area 'ai'`).
+- **A `_meta/areas.txt` (or its `_meta`) that is a symbolic link**, or one that lies outside the
+  working copy, is never read: a link committed to the shared wiki could point at a file of
+  your machine, say a token, whose lines would reach the model, the app and the delivered tags.
+  It counts as a file that cannot be read
+  (`sink 'team-ada': its area list _meta/areas.txt cannot be read (it is a symbolic link or lies
+  outside the working copy)`), with nothing of its content in the message: an error for the home
+  wiki, a warning for another, as below. Commit the list as a plain file.
 - **Another wiki's `_meta/areas.txt` cannot be read or is invalid** (a colleague's typo): only
   that wiki's areas are left out,
   `WARNING: … sink 'team-ada': its area list _meta/areas.txt is invalid: …; its areas are left out`,
@@ -1201,9 +1208,9 @@ run record keeps them under `warnings`.
 `_meta/areas.txt` while your `tags` still names it — is a warning, not an error:
 `WARNING: sink 'team-ada': tags filter names area(s) in no area list: kunden`, rc 2. The sink
 runs and filters as written (the old area still takes the chats whose enrichment carries it), so
-a team that changes its list stops no member's sink. `sync` and `run` record it as the sink's
-`stale_tags` in the run log; `approvals`, `approve` and `reject` warn the same way, and
-`spine check` on its `areas` line. Take the area out of the filter (in the app
+a team that changes its list stops no member's sink. `sync` and `run` record it under the run's
+`warnings` and as the sink's `stale_tags` in the run log; `approvals`, `approve` and `reject`
+warn the same way, and `spine check` on its `areas` line. Take the area out of the filter (in the app
 with **Entfernen**) to end the warning; see
 [Area routing](sinks.md#area-routing-into-separate-banks).
 

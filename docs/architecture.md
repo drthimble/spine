@@ -123,7 +123,10 @@ message and rc 2, and no request is sent. The area list is the **effective** one
 `merge_area_lists`): `[enrich] areas` merged with the `_meta/areas.txt` of every wiki sink, in
 the order of `spine.toml`, read anew each time and stored nowhere. A wiki whose working copy is
 missing, or another wiki whose file cannot be read or is invalid, is left out with a warning
-(rc 2); the own list or the home wiki's file failing is the error.
+(rc 2); the own list or the home wiki's file failing is the error. A wiki's file that is (or
+whose `_meta` is) a symbolic link, or that resolves outside the working copy, counts as
+unreadable and is never opened (`wiring._links_out`): a link committed to a shared wiki must not
+carry a local file such as a token into the prompt or any message.
 
 1. Candidates: the given ids in order (each once), else every chat of the log, newest activity
    first. Deleted chats drop out; `--since` drops the chats whose last turn is older.
@@ -373,8 +376,8 @@ the runner checks per conversation:
 - A `tags` filter needs the effective area list. `sync` reads it once (`wiring.area_list`); if
   it cannot be read or is invalid, every sink with a filter gets that as its error — printed,
   recorded, skipped, rc 2. A filter naming an area in no list (`wiring.stale_tags`) is only a
-  warning (`  WARNING: sink '<name>': tags filter names area(s) in no area list: …`, recorded as
-  the sink's `stale_tags`, rc 2): the sink runs and filters as written. The list matters only for
+  warning (`  WARNING: sink '<name>': tags filter names area(s) in no area list: …`, recorded in
+  the run's `warnings` and as the sink's `stale_tags`, rc 2): the sink runs and filters as written. The list matters only for
   a filter: a sink that just uses areas runs without it, and the list's own warnings (a wiki
   left out) are printed only when a sink synced has a filter. `run --enrich` prints them once,
   at its start, with the enrichment's checks (`_enrich_setup`); its sync phase does not repeat
