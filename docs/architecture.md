@@ -426,6 +426,10 @@ The CLI builds the sink's `SinkRunner` exactly as `sync` does and reads its `gat
 The list and the preview live in `spine/approval_view.py`, which the local app reads as well,
 with the same runner (no cursor, nothing on the network) and read-only: no table, cursor or retry
 list entry is written, so it reads while a run writes, and it refuses a sink where the CLI does.
+For another wiki or a summary sink it also gives the summary to correct before deciding
+(`editable`): the body and content fingerprint of the home wiki's chat file of the chat
+as it is now, read without building the sink; `spine wiki edit --fingerprint` writes the
+correction.
 `spine approve` refuses an *excluded* chat (it would never be delivered) and writes nothing unless
 every id is valid; it approves a *deferred* one too, marks it with what it waits for
 (the verdict's `waiting`: `(waits for its enrichment)` or `(waits for the home wiki)`) and
