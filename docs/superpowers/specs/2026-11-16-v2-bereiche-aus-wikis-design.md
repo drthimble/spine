@@ -1,7 +1,8 @@
 # Bereiche aus den Wikis (Entwurf)
 
 Status: vom Nutzer zu bestätigen. Ergänzt §5.3 und §5.5.5 der V2-Spec
-(`2026-11-10-v2-wiki-team-app-design.md`). Brainstorming vom 2026-11-16.
+(`2026-11-10-v2-wiki-team-app-design.md`). Brainstorming vom 2026-11-16; die drei Punkte nach dem
+Builder-Check hat der Nutzer am selben Tag wie vorgeschlagen entschieden („Ja, passt alles.“).
 
 ## Anlass und Ziel
 
@@ -101,8 +102,11 @@ Der Nutzer hat B gewählt, zusammen mit dem Hinweis am Filter: „B mit dem Hinw
   - Begründung (mit dem Nutzer, 2026-11-16): Gefiltert wird nach dem Namen; der Bereich ist also
     schon die Vereinigung beider Bedeutungen, und die Beschreibung sagt das dem LLM. Gewinnt nur
     eine Seite, ordnet das LLM gerade die Chats falsch zu, um die es geht.
-- Die eigene `areas.txt` bleibt Pflicht, solange `[enrich]` sie nennt (heute so). Siehe offene
-  Punkte.
+- Die eigene `areas.txt` bleibt Pflicht wie heute (`[enrich] areas`, in der App die Karte
+  Bereiche vor dem Sprachmodell; entschieden 2026-11-16). Ein Mitglied, dessen einzige Wiki die
+  Team-Wiki ist, trägt die Liste des Teams ein; gleiche Einträge fallen beim Vereinigen zusammen.
+  Sie optional zu machen, ginge durch Konfiguration, Prüfung und Einrichtung der App und ist
+  verschoben, bis es jemand braucht.
 
 ### Fehler beim Lesen
 
@@ -116,9 +120,9 @@ Wie beim Vokabular aller Wikis (§5.5.5):
   übrigen Listen, der Befehl endet mit rc 2. Begründung wie beim Vokabular: Ein Tippfehler eines
   Mitglieds darf nicht jede Instanz stoppen, und erst der Sync holt die Korrektur.
   - Bekannter Preis: Chats, die in dieser Zeit angereichert werden, bekommen die Bereiche dieser
-    Wiki nicht und werden nicht von selbst neu angereichert. Ein `tags`-Filter dieser Wiki, der
-    einen ihrer Bereiche nennt, meldet in dieser Zeit „unknown area“; dieser Sink läuft nicht, die
-    anderen schon. Das bleibt sichtbar (rc 2, Warnung, Fehler am Sink) und ist hingenommen.
+    Wiki nicht und werden nicht von selbst neu angereichert. Ein `tags`-Filter, der einen ihrer
+    Bereiche nennt, warnt in dieser Zeit wie unten („Ein Filter nennt einen Bereich, der in keiner
+    Liste steht“) und läuft weiter. Das bleibt sichtbar (rc 2, Warnungen) und ist hingenommen.
 
 ### Wo die wirksame Liste gilt
 
@@ -139,6 +143,21 @@ die die App mitbenutzt; die App rechnet nichts selbst.
   Warnung, die der eigenen Wiki ein Fehler.
 - Die Abdeckungsregel (§5.5.5: die Bereiche jeder anderen Wiki liegen in denen der eigenen) bleibt
   unverändert. Sie betrifft die Filter, nicht die Liste.
+
+### Ein Filter nennt einen Bereich, der in keiner Liste steht
+
+Entschieden 2026-11-16. Heute ist das ein harter Fehler (`wiring.preconditions_for`: „tags filter
+names unknown area(s)“), der Sink läuft nicht. Mit der Vereinigung entsteht der Fall auch, wenn ein
+Team einen Bereich aus seiner `_meta/areas.txt` entfernt oder umbenennt. Bliebe es ein Fehler,
+stünde die Team-Wiki bei jedem Mitglied still, bis jeder seinen Filter von Hand anpasst.
+
+- Künftig ist es eine **Warnung**: Der Sink läuft und filtert wie geschrieben (der alte Bereich
+  trifft weiter die Chats, deren Anreicherung ihn trägt). Die Warnung nennt Sink und Bereiche, der
+  Befehl endet mit rc 2. So bleibt ein Tippfehler im Filter sichtbar, legt aber nichts still.
+- Das gilt überall, wo heute der Fehler kommt: `sync`, `run`, die Freigabe-Befehle
+  (`approval_view`) und `spine check` (dort eine Warnung statt eines Fehlers).
+- Unverändert ein Fehler bleibt: Ein Sink mit Filter, während die **eigene** Liste unlesbar ist
+  (`area_error`); ohne sie gibt es keine wirksame Liste.
 
 ### App
 
@@ -165,6 +184,19 @@ die die App mitbenutzt; die App rechnet nichts selbst.
   - Wegklicken ohne Aufnehmen gibt es nicht. Der Hinweis bleibt, solange die Lücke besteht. Wer
     einen Bereich bewusst nicht teilen will, sieht ihn also dauerhaft; das ist hingenommen
     (wenige Team-Wikis, wenige Bereiche).
+- **Gegenstück Entfernen** (entschieden 2026-11-16): Nennt der `tags`-Filter eines Sinks Bereiche,
+  die in keiner Liste mehr stehen, steht an seiner Zeile „nicht mehr in der Liste: x“ mit einem
+  Knopf **Entfernen**, der sie aus `tags` nimmt. Bleibt danach kein Bereich übrig, fragt der
+  Hinweis nicht nach, sondern sagt vorher, dass der Sink dann alle Bereiche nimmt; der Knopf heißt
+  dann **Entfernen (Filter fällt weg)**. Das gilt für jeden Sink mit Filter, auch eine Team-Bank.
+- **Beitreten bei gefilterter eigener Wiki** (entschieden 2026-11-16: zweistufig hingenommen). Hat
+  die eigene Wiki einen `tags`-Filter, verlangt die Abdeckungsregel schon beim Hinzufügen der
+  Team-Wiki einen Filter. Ihre Bereiche kennt die App aber erst nach **Arbeitskopie anlegen**. Der
+  Ablauf ist deshalb: mit einem gemeinsamen Bereich hinzufügen, Arbeitskopie anlegen, dann zeigt
+  die Zeile die Bereiche des Teams mit **Aufnehmen**. Die Hilfe des Formulars sagt das in einem
+  Satz, wenn die eigene Wiki einen Filter hat. Verworfen: `_meta/areas.txt` schon im Formular über
+  die Forgejo-API zu lesen (deutlich mehr Bau für einen Fall, der nur mit gefilterter eigener Wiki
+  auftritt).
 - Wie alle Speicher-Wege der App prüft der Kern die geänderte `spine.toml` vor dem Schreiben.
 
 ### Doku
@@ -175,14 +207,6 @@ die die App mitbenutzt; die App rechnet nichts selbst.
 - `areas.txt.example`: ein Satz, dass Wikis Bereiche beitragen können.
 - V2-Spec: §5.3 und §5.5.5 bekommen je einen Verweis auf diese Entscheidungen, die Liste der
   Entscheidungen am Ende einen Eintrag.
-
-## Offene Punkte
-
-- **Eigene `areas.txt` optional?** Ein Mitglied, dessen einzige Wiki die Team-Wiki ist, müsste mit
-  Weg B keine eigene Liste mehr führen. Heute ist `[enrich] areas` Pflicht, und die App verlangt die
-  Bereiche vor dem Sprachmodell. Vorschlag: vorerst Pflicht lassen, das Mitglied trägt die Liste
-  des Teams ein (Duplikate fallen beim Vereinigen zusammen). Ob die eigene Liste optional wird,
-  entscheidet der Nutzer.
 
 ## Dem Umsetzer überlassen
 
