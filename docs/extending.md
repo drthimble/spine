@@ -320,7 +320,8 @@ class ChatClient(Protocol):
   anything else: they are summed up (`OpenAIChatClient` passes on `None` for a figure that is
   missing or not an integer); `thinking` is `True` when the answer shows that the model thought
   first, if your API tells (`OpenAIChatClient`: reasoning text in the message, reasoning tokens
-  in the usage, or a `content` that starts with `<think>`). The calls read only `content`.
+  in the usage, or a `content` that starts with a `<think>` block with text in it). The calls
+  read only `content`.
 - **Raise on any failure** (HTTP error, a response without an answer), with a message that says
   why: it becomes the chat's failure reason. `OpenAIChatClient` raises an `EndpointError` (a
   `RuntimeError` with the HTTP code in `status`) with the message `LLM endpoint: HTTP 400: <the

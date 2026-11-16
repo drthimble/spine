@@ -28,6 +28,8 @@ LENGTH_ERROR = ("output cut off at max_output_tokens{limit}: raise [enrich] max_
 
 # At most one fence around the whole reply: ``` or ```json.
 _FENCE = re.compile(r"```(?:json)?\s*(.*?)\s*```", re.DOTALL)
+# A <think> block at the start of a reply, closed or (cut off) not: its text is group 1.
+_THINK_BLOCK = re.compile(r"\s*<think>(.*?)(?:</think>|\Z)", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -169,8 +171,8 @@ def _thought(message: dict, usage: dict) -> bool:
     message (`reasoning_content`, as SGLang, LiteLLM and older vLLM send it, or `reasoning`, as
     vLLM and Ollama do now; blank text is none), reasoning tokens in the usage
     (`completion_tokens_details.reasoning_tokens` above 0, as OpenAI counts them), or a
-    `content` that starts with a <think> block (a server that does not take the reasoning
-    apart)."""
+    `content` that starts with a <think> block with text in it, closed or not (a server that does
+    not take the reasoning apart; an empty block is no thinking)."""
     if any(isinstance(text, str) and text.strip()
            for text in (message.get("reasoning_content"), message.get("reasoning"))):
         return True
@@ -178,7 +180,8 @@ def _thought(message: dict, usage: dict) -> bool:
     if isinstance(details, dict) and (_token_count(details.get("reasoning_tokens")) or 0) > 0:
         return True
     content = message.get("content")
-    return isinstance(content, str) and content.lstrip().startswith("<think>")
+    block = _THINK_BLOCK.match(content) if isinstance(content, str) else None
+    return bool(block and block.group(1).strip())
 
 
 def _token_count(value: object) -> int | None:

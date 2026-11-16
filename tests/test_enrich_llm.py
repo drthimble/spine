@@ -121,6 +121,11 @@ def test_usage_that_is_not_an_integer_gives_none_tokens(usage, tokens):
     ({"content": "OK"}, {"completion_tokens_details": {"reasoning_tokens": True}}, False),
     ({"content": "OK"}, {"completion_tokens_details": None}, False),
     ({"content": "OK <think>"}, {}, False),
+    # A <think> block counts only with text in it; unclosed, it is an answer cut off in thought.
+    ({"content": "<think>\n\n</think>\n\nOK"}, {}, False),
+    ({"content": "<think>I am asked for OK.</think>\n\nOK"}, {}, True),
+    ({"content": "<think>reasoning…"}, {}, True),
+    ({"content": "<think>\n"}, {}, False),
 ])
 def test_completion_tells_thinking(message, usage, expected):
     reply = {"choices": [{"message": message, "finish_reason": "stop"}], "usage": usage}
