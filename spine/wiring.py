@@ -11,15 +11,18 @@ spine.cli (which this module never imports) reaches build_llm_client only throug
 from __future__ import annotations
 
 import argparse
+from collections.abc import Sequence
 from dataclasses import dataclass, fields, replace
 from functools import partial
+from pathlib import Path
 
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import (COMMON_SINK_KEYS, SINK_PROVIDER_KEYS, Config, ConfigError, EnrichConfig,
                           SinkConfig, home_wiki, is_summary_sink, resolve_routing)
 from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
-                          MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, AreaList, AreaListError,
-                          ChatClient, EnrichStore, load_areas, load_prompt)
+                          MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, WIKI_AREAS_FILE, AreaList,
+                          AreaListError, AreaSource, ChatClient, EffectiveAreas, EnrichStore,
+                          load_areas, load_prompt, merge_area_lists)
 from spine.log import EventLog
 from spine.probe import url_problem
 from spine.secret import read_secret
@@ -483,6 +486,47 @@ def area_list(enrich: EnrichConfig | None) -> tuple[AreaList | None, str | None]
         return None, f"the [enrich] area list {enrich.areas!r} cannot be read ({reason(exc)})"
     except AreaListError as exc:
         return None, f"the [enrich] area list is invalid: {exc}"
+
+
+def read_effective_areas(own: Path, wikis: Sequence[tuple[str, Path, bool]]) -> EffectiveAreas:
+    """The effective area list: the own list (`own`, required) merged with the _meta/areas.txt
+    of every wiki in `wikis` ((sink name, working copy, is the home wiki), in spine.toml order),
+    each as its last run left it. Takes paths, not a Config, so the app can call it on a
+    spine.toml that load_config rejects. A working copy without the file contributes nothing; a
+    missing working copy is a warning (home wiki too). An own list, or a home wiki's file, that
+    cannot be read or is invalid is the error; a side wiki's is a warning and the wiki is left
+    out (§5.5.5: a colleague's typo must not stop every instance). No message is printed yet."""
+    try:
+        own_areas = load_areas(own)
+    except (OSError, UnicodeDecodeError) as exc:
+        return EffectiveAreas(None, f"the [enrich] area list {str(own)!r} cannot be read "
+                                    f"({reason(exc)})", (), ())
+    except AreaListError as exc:
+        return EffectiveAreas(None, f"the [enrich] area list is invalid: {exc}", (), ())
+    sources, warnings = [AreaSource("own", own_areas)], []
+    for name, repo, is_home in wikis:
+        if not Path(repo).is_dir():
+            warnings.append(f"sink {name!r}: no working copy (run spine wiki init); its areas "
+                            "are left out")
+            continue
+        try:
+            areas = load_areas(Path(repo) / WIKI_AREAS_FILE, allow_empty=True)
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeDecodeError) as exc:
+            problem = (f"sink {name!r}: its area list {WIKI_AREAS_FILE} cannot be read "
+                       f"({reason(exc)})")
+        except AreaListError as exc:
+            problem = f"sink {name!r}: its area list {WIKI_AREAS_FILE} is invalid: {exc}"
+        else:
+            if areas.names:
+                sources.append(AreaSource(name, areas))
+            continue
+        if is_home:
+            return EffectiveAreas(None, problem, (), ())
+        warnings.append(f"{problem}; its areas are left out")
+    return EffectiveAreas(merge_area_lists(s.areas for s in sources), None, tuple(warnings),
+                          tuple(sources))
 
 
 def enrich_prompts(enrich: EnrichConfig) -> tuple[tuple[str, str] | None, str | None]:

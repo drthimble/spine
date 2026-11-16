@@ -1,0 +1,102 @@
+from spine.enrich.areas import AreaList, AreaSource
+from spine.wiring import read_effective_areas
+
+
+def _own(tmp_path, text="homelab: servers\nai\n"):
+    p = tmp_path / "areas.txt"
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+def _wiki(tmp_path, name, text=None):
+    """A working copy `name`; with `text`, its _meta/areas.txt."""
+    repo = tmp_path / name
+    (repo / "_meta").mkdir(parents=True)
+    if text is not None:
+        (repo / "_meta" / "areas.txt").write_text(text, encoding="utf-8")
+    return repo
+
+
+def test_effective_areas_reads_own_and_wikis(tmp_path):
+    own = _own(tmp_path)
+    home = _wiki(tmp_path, "home", "ai: models\n")
+    plain = _wiki(tmp_path, "plain")                                 # no _meta/areas.txt
+    empty = _wiki(tmp_path, "empty", "# none yet\n")                 # a list without names
+    team = _wiki(tmp_path, "team", "kunden: customers\nhomelab: company servers\n")
+    eff = read_effective_areas(own, [("home", home, True), ("plain", plain, False),
+                                     ("empty", empty, False), ("team", team, False)])
+    assert (eff.error, eff.warnings) == (None, ())
+    assert eff.areas.names == ("homelab", "ai", "kunden")
+    assert eff.areas.prompt_block == ("- homelab: servers; company servers\n- ai: models\n"
+                                      "- kunden: customers")
+    assert [s.label for s in eff.sources] == ["own", "home", "team"]
+    assert eff.sources[0] == AreaSource("own", AreaList(("homelab", "ai"),
+                                                        "- homelab: servers\n- ai",
+                                                        (("servers",), ())))
+    assert eff.sources[2].areas.names == ("kunden", "homelab")
+
+
+def test_own_list_alone(tmp_path):
+    eff = read_effective_areas(_own(tmp_path), [])
+    assert eff.areas.names == ("homelab", "ai")
+    assert [s.label for s in eff.sources] == ["own"]
+
+
+def test_side_wiki_invalid_file_is_a_warning(tmp_path):
+    team = _wiki(tmp_path, "team", "Kunden\n")
+    unreadable = _wiki(tmp_path, "bytes")
+    (unreadable / "_meta" / "areas.txt").write_bytes(b"ai\n\xff\n")
+    other = _wiki(tmp_path, "other", "kunden\n")
+    eff = read_effective_areas(_own(tmp_path), [("team", team, False),
+                                                ("bytes", unreadable, False),
+                                                ("other", other, False)])
+    assert eff.error is None
+    assert eff.areas.names == ("homelab", "ai", "kunden")
+    assert [s.label for s in eff.sources] == ["own", "other"]
+    path = team / "_meta" / "areas.txt"
+    assert eff.warnings[0] == (f"sink 'team': its area list _meta/areas.txt is invalid: {path}:1: "
+                               "area 'Kunden' is not a lowercase slug (a-z, 0-9, '-'); "
+                               "its areas are left out")
+    assert eff.warnings[1].startswith("sink 'bytes': its area list _meta/areas.txt cannot be "
+                                      "read (")
+    assert eff.warnings[1].endswith("); its areas are left out")
+    assert len(eff.warnings) == 2
+
+
+def test_home_wiki_invalid_file_is_the_error(tmp_path):
+    team = _wiki(tmp_path, "team", "Kunden\n")
+    home = _wiki(tmp_path, "home", "ai\nai\n")
+    eff = read_effective_areas(_own(tmp_path), [("team", team, False), ("home", home, True)])
+    assert eff.areas is None
+    assert eff.error == (f"sink 'home': its area list _meta/areas.txt is invalid: "
+                         f"{home / '_meta' / 'areas.txt'}:2: duplicate area 'ai'")
+    (home / "_meta" / "areas.txt").unlink()
+    (home / "_meta" / "areas.txt").mkdir()                            # unreadable: a directory
+    eff = read_effective_areas(_own(tmp_path), [("home", home, True)])
+    assert eff.areas is None
+    assert eff.error.startswith("sink 'home': its area list _meta/areas.txt cannot be read (")
+    assert not eff.error.endswith("left out")
+
+
+def test_missing_working_copy_is_a_warning(tmp_path):
+    eff = read_effective_areas(_own(tmp_path), [("home", tmp_path / "gone-home", True),
+                                                ("team", tmp_path / "gone-team", False)])
+    assert eff.error is None
+    assert eff.areas.names == ("homelab", "ai")
+    assert [s.label for s in eff.sources] == ["own"]
+    assert eff.warnings == (
+        "sink 'home': no working copy (run spine wiki init); its areas are left out",
+        "sink 'team': no working copy (run spine wiki init); its areas are left out")
+
+
+def test_own_list_error_is_the_error(tmp_path):
+    missing = tmp_path / "missing.txt"
+    team = _wiki(tmp_path, "team", "kunden\n")
+    eff = read_effective_areas(missing, [("team", team, False)])
+    assert (eff.areas, eff.warnings, eff.sources) == (None, (), ())
+    assert eff.error == (f"the [enrich] area list {str(missing)!r} cannot be read "
+                         "(No such file or directory)")
+    own = _own(tmp_path, "# nothing\n")
+    eff = read_effective_areas(own, [("team", team, False)])
+    assert eff.areas is None
+    assert eff.error == f"the [enrich] area list is invalid: {own}: no areas"

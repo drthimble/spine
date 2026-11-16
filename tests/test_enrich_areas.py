@@ -1,7 +1,7 @@
 # tests/test_enrich_areas.py
 import pytest
 
-from spine.enrich.areas import AreaListError, load_areas
+from spine.enrich.areas import AreaList, AreaListError, load_areas, merge_area_lists
 
 
 def _write(tmp_path, text):
@@ -52,3 +52,38 @@ def test_unreadable_area_file_errors_pass_through_unwrapped(tmp_path):
     with pytest.raises(UnicodeDecodeError) as exc:     # a ValueError, but no AreaListError
         load_areas(p)
     assert not isinstance(exc.value, AreaListError)
+
+
+def test_load_areas_keeps_hints(tmp_path):
+    a = load_areas(_write(tmp_path, "ai: models\nhomelab\n"))
+    assert a.hints == (("models",), ())
+
+
+def test_empty_list_allowed_on_request(tmp_path):
+    a = load_areas(_write(tmp_path, "# nothing\n\n"), allow_empty=True)
+    assert (a.names, a.prompt_block, a.hints) == ((), "", ())
+
+
+def test_merge_joins_distinct_hints_in_order():
+    own = AreaList(("homelab", "ai"), "", (("servers, network",), ()))
+    team = AreaList(("kunden", "homelab"), "", (("customers",), ("company servers, VPN",)))
+    other = AreaList(("homelab",), "", (("servers, network",),))
+    m = merge_area_lists([own, team, other])
+    assert m.names == ("homelab", "ai", "kunden")
+    assert m.hints == (("servers, network", "company servers, VPN"), (), ("customers",))
+    assert m.prompt_block == ("- homelab: servers, network; company servers, VPN\n"
+                              "- ai\n- kunden: customers")
+
+
+def test_merge_of_loaded_lists_matches_load_areas(tmp_path):
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    a = load_areas(_write(tmp_path / "a", "homelab: servers\nai\n"))
+    b = load_areas(_write(tmp_path / "b", "ai: models\n"))
+    assert merge_area_lists([a]) == a
+    assert merge_area_lists([a, b]).prompt_block == "- homelab: servers\n- ai: models"
+
+
+def test_merge_of_a_list_without_hints_and_of_none():
+    assert merge_area_lists([AreaList(("ai",), "- ai")]) == AreaList(("ai",), "- ai", ((),))
+    assert merge_area_lists([]) == AreaList((), "", ())
