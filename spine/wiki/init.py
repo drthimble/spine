@@ -16,6 +16,8 @@ from spine.wiki.remote import (_local, _message, auth_env, auth_refused, check_o
                                token_hint)
 from spine.wiki.repo import WikiRepoError, _run, check_repo
 
+# The identity a new wiki without a forge gets when git finds none (init_local_wiki).
+LOCAL_NAME, LOCAL_EMAIL = "spine", "spine@localhost"
 # How many of the repository's branches missing_branch_message names before "…".
 _BRANCHES_SHOWN = 10
 # git's words when the forge shows no repository at the URL (HTTP 404): its own
@@ -80,11 +82,13 @@ def init_wiki(repo: Path, web_url: str, branch: str, token: str | None, *,
 
 def init_local_wiki(repo: Path) -> str:
     """Make `repo`, the repo of a wiki without a forge, a git repository: "created" (missing
-    parent folders are made; core.autocrlf false, as in a clone). `repo` already there (a
-    folder, a file, a link) is "present" when it is the top of a git work tree (check_repo),
-    and nothing changes; else a WikiRepoError `wiki repo <repo> exists but is not a git
-    repository`. A failing git command is a WikiRepoError with git's message (`repo` is then
-    removed again), a failing file operation an OSError."""
+    parent folders are made; core.autocrlf false, as in a clone; when git cannot resolve a
+    committer identity there, the repo's own user.name LOCAL_NAME and user.email LOCAL_EMAIL, so
+    the wiki's commits work). `repo` already there (a folder, a file, a link) is "present" when
+    it is the top of a git work tree (check_repo), and nothing changes; else a WikiRepoError
+    `wiki repo <repo> exists but is not a git repository`. A failing git command is a
+    WikiRepoError with git's message (`repo` is then removed again), a failing file operation an
+    OSError."""
     repo = Path(repo)
     if os.path.lexists(repo):
         try:
@@ -96,6 +100,12 @@ def init_local_wiki(repo: Path) -> str:
     try:
         _step(repo, "init", "--quiet")
         _step(repo, "config", "core.autocrlf", "false")
+        # Where git finds no identity (no user.email, a host without a domain), every commit
+        # of the wiki would fail: the repo gets one of its own (never the global config). Run
+        # in the user's environment, as the wiki's commits are.
+        if _run(repo, "var", "GIT_COMMITTER_IDENT").returncode != 0:
+            _step(repo, "config", "user.name", LOCAL_NAME)
+            _step(repo, "config", "user.email", LOCAL_EMAIL)
     except BaseException:
         # Not left half set up, which the next call would refuse (parent folders stay).
         shutil.rmtree(repo, ignore_errors=True)

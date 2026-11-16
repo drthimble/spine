@@ -10,8 +10,8 @@ that names it (Ruling B3-R3); its value is never shown, logged or put back into 
 new language model (a new [enrich], another base_url or model) takes the old model's ways to turn
 thinking off out of extra_body and starts its "Prüfen" by itself (`?checking=enrich`;
 `?unchecked=enrich` while a job runs). Every save of the language model sets up the home wiki as
-well (home_wiki.ensure_home_wiki), as the start does; a message of it goes into the log, the card
-says so (`&error=home`).
+well (home_wiki.ensure_home_wiki), as the start does; a message of it, or an error it raises,
+goes into the log, the card says so (`&error=home`).
 
 Each section is a card that folds (<details>, no JavaScript): closed it shows its title and one line
 of state. A card is open where the setup still needs something (needs_attention), where a form was
@@ -20,14 +20,15 @@ a link to a card's #anchor names it so as well, since the browser never sends th
 Wiki and Hindsight cards each sink's form folds under "Ändern", the form that adds one as well; it
 is open once refused, and after a save of the sink the address names (`&item=<name>`).
 
-Wiki and Hindsight are [[sink]] entries. The home wiki (`home = true`) is local, without a forge
-and without pages: the app sets it up itself (spine_app.home_wiki) and never removes it. The form
-"Wiki" writes a further wiki, always with a forge (the one chosen, Forgejo or GitLab: a form
-without the field keeps the wiki's, a new wiki gets Forgejo), never `home`, and its working copy
-below wikis/; `spine wiki init --sink <name>` makes that, as a job: a clone, or for a wiki without
-a forge a git repository. A wiki without a forge is shown, checked and given its working copy,
-but has no form. A form names the sink it edits by `original_name`
-and changes only the keys it has fields for. Renaming a sink keeps its repo and the secret file it
+Wiki and Hindsight are [[sink]] entries. The home wiki (`home = true`) is local, without a forge and
+without pages: the app sets it up itself (spine_app.home_wiki), and "Entfernen" takes it out only
+while there is no [enrich] (with one, the app would set it up again). The form "Wiki" writes a
+further wiki, always with a forge (the one chosen, Forgejo or GitLab: a form without the field keeps
+the wiki's, a new wiki gets Forgejo), never `home`, and its working copy below wikis/; `spine wiki
+init --sink <name>` makes that, as a job: a clone, or for a wiki without a forge a git repository. A
+wiki without a forge is shown, checked and given its working copy, but has no form. A form names the
+sink it edits by `original_name` and changes only the keys it has fields for. Renaming a sink keeps
+its repo and the secret file it
 names (both are tied to what is there already); a secret typed in goes into the file of the new
 name. Both forms set the approval, the area filter (`tags`, `include_untagged`: _set_filter checks
 the areas against the area list, which the core does only when it runs) and "mit Autor"; the
@@ -357,12 +358,18 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             except OSError as exc:
                 return refused(f"Der Schlüssel lässt sich nicht speichern: "
                                f"{exc.strerror or exc}")
-        # With [enrich] there are summaries: their home, as at the start. Its message goes into
-        # the log (the address carries only a code); the model is saved all the same.
-        home = ensure_home_wiki(config_path)
-        if home is not None:
-            log.warning("%s", home)
-        home_error = "home" if home is not None else ""
+        # With [enrich] there are summaries: their home, as at the start. Its message (or an
+        # unforeseen error) goes into the log (the address carries only a code); the model is
+        # saved all the same.
+        try:
+            home = ensure_home_wiki(config_path)
+        except Exception:
+            log.exception("cannot set up the home wiki")
+            home_error = "home"
+        else:
+            if home is not None:
+                log.warning("%s", home)
+            home_error = "home" if home is not None else ""
         if not new_model:
             return saved("enrich", error=home_error)
         # "Prüfen" by itself, once spine.toml and the key are written: it finds what turns the
@@ -522,11 +529,12 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
     @settings.post("/settings/wiki/<name>/remove")
     def remove_wiki(name: str):
         # Its token file and working copy stay. The core refuses what breaks its rules (a summary
-        # bank needs a wiki); the home wiki never goes (the app would set it up again).
+        # bank needs a wiki); the home wiki goes only without [enrich] (with it, the app would set
+        # it up again; without, every run would skip it).
         def change(doc) -> None:
             sinks = tables(doc, "sink")
             table = _named_sink(sinks, name, "wiki")
-            if table.get("home") is True:
+            if table.get("home") is True and "enrich" in doc:
                 raise ConfigRejected(NO_HOME_REMOVAL)
             _drop_sink(doc, sinks, table)
 

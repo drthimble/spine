@@ -25,7 +25,7 @@ from spine.enrich.thinking import (THINKING_LINE, ThinkingFinding,  # noqa: E402
                                    ThinkingWay)
 from spine.log import EventLog                                  # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
-from spine.wiring import RUN_WIKI_INIT                          # noqa: E402
+from spine.wiki.repo import RUN_WIKI_INIT                       # noqa: E402
 from spine_app.actions import Runner, StepProgress, one_step    # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
 from spine_app.queries.overview import RunInfo                  # noqa: E402

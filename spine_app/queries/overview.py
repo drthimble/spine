@@ -218,7 +218,7 @@ def _sink_info(sink: SinkConfig) -> SinkInfo:
 
 
 def _without_copy(wiki: SinkConfig) -> bool:
-    """Whether the working copy of `wiki` is missing, as the core's check_wiki_repo tells it (a
+    """Whether the working copy of `wiki` is missing, as the core's check_repo tells it (a
     dangling link is not missing)."""
     return not os.path.lexists(wiki.repo)
 

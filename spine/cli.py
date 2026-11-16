@@ -32,7 +32,7 @@ from spine.sink.wiki import PublishError
 from spine.wiki import chatfile
 from spine.wiki.forge import DEFAULT_BRANCH, read_token
 from spine.wiki.init import init_local_wiki, init_wiki
-from spine.wiki.repo import WikiRepoError, write_file
+from spine.wiki.repo import WikiRepoError, check_repo, write_file
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules, TopicsFileError
 
@@ -446,8 +446,9 @@ def _cmd_wiki_edit(args) -> int:
     written, on: no home wiki, a chat that is unknown or deleted (approval_view.chat_error), no
     readable file of the chat's current state (chatfile.home_chat_file's reason), a
     --fingerprint other than the file's `content_fingerprint` (a run wrote it anew for a grown
-    chat while the old text was being edited), a body file that cannot be read, an empty body,
-    a write that fails. Prints `wiki edit: <file> written` (or `unchanged`, the file then not
+    chat while the old text was being edited), a body file that cannot be read or is no UTF-8
+    (read as bytes, stdin too, whatever the locale; a BOM is dropped), an empty body, a write
+    that fails. Prints `wiki edit: <file> written` (or `unchanged`, the file then not
     written) and records the run's "wiki": the action, the sink, the chat and the result."""
     home = home_wiki(args._config) if args._config is not None else None
     if home is None:
@@ -466,9 +467,9 @@ def _cmd_wiki_edit(args) -> int:
             and args.fingerprint != chatfile.read_front_matter(text)["content_fingerprint"]):
         return _error(args, f"wiki edit: {doc}: the chat changed since; its summary was written "
                             f"anew, reload it")
-    try:
-        body = (sys.stdin.read() if args.file == "-"
-                else Path(args.file).read_text(encoding="utf-8"))
+    try:     # UTF-8 whatever the locale; a BOM (Windows Notepad writes one) is no part of it
+        body = (sys.stdin.buffer.read().decode("utf-8-sig") if args.file == "-"
+                else Path(args.file).read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError) as exc:
         return _error(args, f"wiki edit: cannot read {args.file}: {wiring.reason(exc)}")
     try:
@@ -812,10 +813,9 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
 def _wiki_vocabulary(wiki: SinkConfig) -> tuple[Vocabulary | None, str | None]:
     """The vocabulary of a wiki sink's working copy, or why it cannot be read: a repo that is
     missing or not the top of a work tree, a topics.toml or mapping.toml that is invalid or
-    cannot be read. A missing repo of a wiki with a forge says `run spine wiki init`
-    (wiring.check_wiki_repo)."""
+    cannot be read. A missing repo says `run spine wiki init` (check_repo)."""
     try:
-        wiring.check_wiki_repo(wiki)
+        check_repo(wiki.repo)
         return load_vocabulary(wiki.repo, Rules(**wiki.wiki_rules)), None
     except WikiRepoError as exc:
         return None, str(exc)

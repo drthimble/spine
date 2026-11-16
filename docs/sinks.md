@@ -213,7 +213,7 @@ is, so your own bank keeps `chat`. The trial behind this is in
 - **Errors of the run.** Without `[enrich]` (the non-LLM mode), `sync` skips it with
   `sink 'team': needs summary from the enrichment but no [enrich] is configured (non-LLM mode)`,
   rc 2, and still runs the other sinks; so it does when the home wiki's repo is missing
-  (`sink 'team': the home wiki 'home': wiki repo … does not exist (git init or clone it first)`).
+  (`sink 'team': the home wiki 'home': wiki repo … does not exist (run spine wiki init)`).
 - **Waiting for the home wiki.** A chat goes out only once the home wiki has its file for the
   chat as it is now. Until then it waits on the sink's retry list (`deferred`), with a warning
   when the run sent nothing, as in another wiki (see

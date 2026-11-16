@@ -12,7 +12,7 @@ from datetime import date, datetime
 import flask
 
 from spine.enrich.thinking import RAISE_TO
-from spine.wiring import RUN_WIKI_INIT
+from spine.wiki.repo import RUN_WIKI_INIT
 from spine_app.actions import (ActionError, Busy, Job, NoSource, Runner, start_update,
                                update_command, update_progress)
 from spine_app.instance import HEALTH_NONCE, Instance, health_proof

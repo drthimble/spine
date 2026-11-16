@@ -1384,6 +1384,20 @@ def test_an_app_table_the_app_cannot_use_is_said(client, inst):
     assert "lehnen die Formulare jede Änderung ab" not in _page(client)
 
 
+def test_wiki_language_hint_only_for_a_wiki_that_maintains_pages(inst):
+    # Pages in English without a page_template of their own: the hint, unless the wiki writes
+    # no pages (the home wiki, maintain_pages = false).
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    inst.config_path.write_text(
+        SOURCE + HOME_WIKI + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wikis/wiki"\n'
+        '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
+        'language = "English"\n', encoding="utf-8")
+    view = read_settings(inst)
+    assert view.config_error is None
+    assert view.wiki.name == "home" and view.wiki.language_hint is False
+    assert [(w.name, w.language_hint) for w in view.other_wikis] == [("wiki", True)]
+
+
 @pytest.mark.parametrize("language", ["german", "Deutsch", "GERMAN"])
 def test_wiki_language_hint_takes_german_in_any_case(client, inst, language):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
@@ -2160,6 +2174,8 @@ TEAM_WEB = "https://forgejo.example/team/wiki"
 # The home wiki as the app sets it up (spine_app.home_wiki.HOME_SINK).
 HOME_WIKI = ('[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
              'maintain_pages = false\n')
+# With a language model the home wiki stays (the app would set it up again); without, it can go.
+LLM = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
 HOME_LINE = "Heimat deiner Zusammenfassungen, bleibt auf diesem Rechner"
 NO_HOME_REMOVAL = ("Die eigene Wiki bleibt: Sie ist die Heimat deiner Zusammenfassungen, die "
                    "weiteren Wikis und die Banken kopieren aus ihr. Nimmt man sie von Hand aus "
@@ -2172,7 +2188,8 @@ def _remove_wiki(client, name):
 
 
 def test_several_wikis_add_change_remove(client, inst):
-    inst.config_path.write_text(SOURCE + HOME_WIKI, encoding="utf-8")
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    inst.config_path.write_text(SOURCE + LLM + HOME_WIKI, encoding="utf-8")
     assert _wiki(client).status_code == 303                       # a further wiki, "wiki"
     response = _wiki(client, name="team", web_url=TEAM_WEB, token=TOKEN)
     assert response.status_code == 303
@@ -2371,6 +2388,25 @@ def test_a_home_wiki_that_cannot_be_set_up_is_said_at_the_language_model(
     assert runner.current().wait(TIMEOUT)
 
 
+def test_a_home_wiki_set_up_that_raises_is_said_at_the_language_model(
+        client, inst, runner, monkeypatch, caplog):
+    # An error the set-up did not foresee: logged with its traceback, the card says so, no 500.
+    from spine_app.web import settings_routes
+
+    def ensure(config_path):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(settings_routes, "ensure_home_wiki", ensure)
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _areas(client, AREAS).status_code == 303
+    response = _enrich(client)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?checking=enrich&error=home#enrich"
+    assert load_config(inst.config_path).enrich.model == "m"           # saved all the same
+    assert [r.exc_info[1].args for r in caplog.records if r.exc_info] == [("boom",)]
+    assert runner.current().wait(TIMEOUT)
+
+
 def test_a_new_forge_wiki_is_a_further_wiki(client, inst):
     # The form writes no home, neither on the new wiki nor on another one.
     inst.config_path.write_text(SOURCE + HOME_WIKI, encoding="utf-8")
@@ -2391,7 +2427,8 @@ def test_a_new_forge_wiki_is_a_further_wiki(client, inst):
 
 
 def test_the_home_wiki_stays(client, inst):
-    inst.config_path.write_text(SOURCE + HOME_WIKI, encoding="utf-8")
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    inst.config_path.write_text(SOURCE + LLM + HOME_WIKI, encoding="utf-8")
     (inst.home / "wikis" / "home").mkdir(parents=True)
     card = _card(_page(client), "wiki")
     row = _row(card, "home")
@@ -2404,6 +2441,20 @@ def test_the_home_wiki_stays(client, inst):
     page = response.get_data(as_text=True)
     assert NO_HOME_REMOVAL in _card(page, "wiki") and "wiki" in _opened(page)
     assert inst.config_path.read_bytes() == before
+
+
+def test_the_home_wiki_goes_without_a_language_model(client, inst):
+    # Without [enrich] the app does not set it up again (and every run would skip it): it can
+    # be removed; its working copy stays.
+    inst.config_path.write_text(SOURCE + HOME_WIKI, encoding="utf-8")
+    (inst.home / "wikis" / "home").mkdir(parents=True)
+    row = _row(_card(_page(client), "wiki"), "home")
+    assert HOME_LINE in row and 'action="/settings/wiki/home/remove"' in row
+    response = _remove_wiki(client, "home")
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?removed=wiki#wiki"
+    assert load_config(inst.config_path).sinks == {}
+    assert (inst.home / "wikis" / "home").is_dir()
 
 
 def test_a_local_wiki_without_working_copy_gets_one_from_the_cli(client, inst, runner):

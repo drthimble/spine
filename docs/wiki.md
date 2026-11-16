@@ -28,7 +28,8 @@ maintain_pages = false          # chat files only: the pages are a further wiki'
 ```
 
 and `spine wiki init --sink home` makes `wikis/home` a git repo (its git `user.name` and
-`user.email` author the commits; see [`spine wiki init`](#spine-wiki-init)). Without the app, write
+`user.email` author the commits, or a local identity of its own where git finds none; see
+[`spine wiki init`](#spine-wiki-init)). Without the app, write
 the `[[sink]]` and run the same command, or `git init` the folder yourself. A wiki on a forge,
 with its topic pages, is a further wiki that copies its chat files from the home wiki (see
 [Several wikis](#several-wikis) and [A forge](#a-forge-forgejo-gitlab)); `spine wiki init`
@@ -174,18 +175,17 @@ spine wiki edit perplexity:bfaa5514… --file corrected.md
 spine wiki edit perplexity:bfaa5514… --file - < corrected.md
 ```
 
-replaces the body of the chat's file in the home wiki's working copy (the chat file is found
-under its three names as above) with the text of `--file` (UTF-8; `-` reads stdin): everything
-after the front matter, which stays byte for byte, `content_fingerprint`, `topics` and `author`
-included. The body is trimmed, written after one blank line and with the line ends the file has
-(CRLF stays CRLF), and the file is written atomically. It prints `wiki edit: <file> written`, or
-`unchanged` when the file has that body already (then it is not written). Only the home wiki:
-every other wiki and a summary bank copy its file at the end of their next run (its fingerprint
-did not change), with no new approval. The command needs no `[enrich]`, pulls nothing and commits
-nothing: the change goes into the next run's commit like any hand edit, and the next run of the
-wiki that maintains pages rebuilds the topic pages of the chat (see "Correcting a page"). Any
-editor on
-`<home repo>/chats/<year>/<file>.md` does the same.
+replaces the body of the chat's file in the home wiki's working copy (the chat file is found under
+its three names as above) with the text of `--file` (UTF-8 whatever the locale, a byte order mark
+dropped; `-` reads stdin): everything after the front matter, which stays byte for byte,
+`content_fingerprint`, `topics` and `author` included. The body is trimmed, written after one blank
+line and with the line ends the file has (CRLF stays CRLF), and the file is written atomically. It
+prints `wiki edit: <file> written`, or `unchanged` when the file has that body already (then it is
+not written). Only the home wiki: every other wiki and a summary bank copy its file at the end of
+their next run (its fingerprint did not change), with no new approval. The command needs no
+`[enrich]`, pulls nothing and commits nothing: the change goes into the next run's commit like any
+hand edit, and the next run of the wiki that maintains pages rebuilds the topic pages of the chat
+(see "Correcting a page"). Any editor on `<home repo>/chats/<year>/<file>.md` does the same.
 
 `--fingerprint FP` writes only when the file's `content_fingerprint` is `FP`: a form that stayed
 open while a run wrote the summary anew for a grown chat cannot put the old text under the new
@@ -195,7 +195,8 @@ It ends with rc 2 and writes nothing when there is no home wiki, the chat is unk
 the home wiki has no file of the chat yet (it waits for its enrichment or the next run) or only
 one of an older state of the chat (it grew; the next run writes it anew), that file cannot be
 read, `--fingerprint` differs (`the chat changed since; its summary was written anew, reload
-it`), `--file` cannot be read, or the body is empty (whitespace only).
+it`), `--file` cannot be read or is no UTF-8, the body is empty (whitespace only), or the write
+fails.
 
 ## Topics
 
@@ -729,8 +730,11 @@ python -m spine wiki init --sink team     # another wiki
 
 sets up the wiki's `repo`. A wiki without a forge gets a fresh git repository there
 (`git init`; missing parent folders are made, `core.autocrlf` is `false`):
-`wiki init: created a git repository in /home/you/wiki`, rc 0. A `repo` that is the top of a git
-work tree already is left as it is (`wiki init: /home/you/wiki is already set up`, rc 0);
+`wiki init: created a git repository in /home/you/wiki`, rc 0. Where git cannot find an identity
+for commits (no `user.email`, a host without a domain), the new repository gets its own,
+`user.name = spine` and `user.email = spine@localhost`, so the wiki's commits work. A `repo`
+that is the top of a git work tree already is left as it is (`wiki init: /home/you/wiki is
+already set up`, rc 0);
 anything else there (a plain folder, a file, a folder inside another work tree) stays untouched:
 `sink 'wiki': wiki repo /home/you/wiki exists but is not a git repository`, rc 2.
 
@@ -766,10 +770,10 @@ It needs no `[enrich]` and no `maintain_pages`, and is recorded in the run log a
 - A token that cannot be read, or a clone that fails otherwise, is `sink 'wiki': <reason>`
   (`git clone failed: <git's message>` for the clone), rc 2.
 
-A command that writes into a wiki with a forge whose `repo` does not exist says what to do:
+A command that writes into a wiki whose `repo` does not exist says what to do:
 `sink 'wiki': wiki repo /home/you/wiki does not exist (run spine wiki init)`; so does
-`spine check`, also on the line of a sink that copies from such a home wiki. On the wiki's own
-line `spine check` asks the forge already whether the clone and the first push would work:
+`spine check`, also on the line of a sink that copies from such a home wiki. For a wiki with a
+forge, on the wiki's own line `spine check` asks the forge already whether the clone and the first push would work:
 whether it shows the repository to the token, whether the token may push to it, and whether
 the repository is empty or has `branch` (see
 [Checking the setup](sinks.md#checking-the-setup-spine-check)). It cannot see GitLab's
@@ -996,8 +1000,8 @@ The rules, the same for every other wiki:
   chat's own name. So it has no chat template (`config error: [[sink]] 'team-ada': chat_template
   belongs to the home wiki 'home': this wiki copies its chat files`), and `--show` prints that
   copy. Before every run it checks the home wiki's repo; a missing one skips it
-  (`sink 'team-ada': the home wiki 'home': wiki repo … does not exist (git init or clone it
-  first)`, rc 2).
+  (`sink 'team-ada': the home wiki 'home': wiki repo … does not exist (run spine wiki init)`,
+  rc 2).
 - **`author`.** With `with_author = true` a wiki sets `author: "<author>"` (the top-level
   `author`) in the front matter of every chat file it writes, the home wiki as well as another.
   Without it, a copy keeps the `author` line of the home wiki's file as it is, or none. Turning

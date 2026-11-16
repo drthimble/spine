@@ -271,3 +271,20 @@ seine Korrektur also zufällig oder nie auf der Seite.
   schreibt.
 - Wo der neue CLI-Befehl im Code liegt (`spine/wiki/chatfile.py` hat das Finden und Schreiben).
 - Das Zählen der Themen in der Übersicht bei mehreren seitenpflegenden Wikis.
+
+## Umsetzung (Nachtrag)
+
+Wo die Umsetzung vom Entwurf abweicht oder ihn genauer fasst:
+
+- `Overview` statt `OverviewView`.
+- Meldungen `?error=` stehen an der eben gespeicherten Karte (`error=home` an „Sprachmodell“).
+- Die Kopfzeilen stehen im `<pre>`, der Rumpf im Textfeld; „Kopieren“ kopiert im Bearbeiten-Modus
+  den Text des Feldes.
+- `run_spine` macht aus CRLF LF.
+- „Name `home` belegt“ steht nur im Log; die Übersicht zeigt den allgemeinen Hinweis.
+- Eine Heim-Wiki mit Forge (von Hand) zählt nicht als fehlend.
+- `wiki edit` liest UTF-8 (BOM erlaubt), auch von stdin, unabhängig vom Gebietsschema.
+- Die Heim-Wiki bekommt eine lokale git-Identität (`spine` / `spine@localhost`), wenn git keine
+  findet.
+- Ohne `[enrich]` lässt sich die Heim-Wiki entfernen; mit `[enrich]` bleibt sie.
+- Eine fehlende Arbeitskopie heißt bei jeder Wiki `(run spine wiki init)`.

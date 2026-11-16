@@ -107,7 +107,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # `spine reject ID… --sink team` keeps them out and removes them from this bank. Approvals are not
 # part of `spine export`. `with_author = true` needs the top-level `author` above and works with
 # provider = "hindsight" and provider = "wiki" only (anywhere else it is a config error).
-# `content = "summary"` needs your own wiki below (the home wiki) and a bank of its own (see
+# `content = "summary"` needs the home wiki below and a bank of its own (see
 # "What a Hindsight sink gets" in docs/sinks.md).
 # [[sink]]
 # name        = "team"
@@ -118,33 +118,47 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # with_author = true       # puts the top-level `author` into each document's context
 # content     = "summary"  # one document per chat: the home wiki's summary (default "chat": the transcripts)
 
-# Your own wiki (see docs/wiki.md): one Markdown file per chat in a local git repo, the chats'
-# topic labels mapped onto topics, one page per topic that the LLM writes from the chats'
-# summaries, an index (README.md) and a review view (_meta/review.md), and one commit per run;
-# with a forge, pulled before and published after every run. It needs [enrich] (the chat files
-# are its summaries, and the pages are written through the [enrich] LLM, in the wiki's
-# `language` (default: `[enrich] language`); without it `sync` skips this sink as a config
-# error) and gives `spine enrich` its topic vocabulary. `repo` must be the top of a git work tree
-# (git init it, or clone the forge's repo, first). It takes no base_url, bank, api_key_env,
-# api_key_file, async_sources or timeout. repo, the templates, the prompts, language, the
-# thresholds, the forge keys, maintain_pages and home below apply to provider = "wiki" only. Any
-# number of other wiki sinks may stand beside it: this one is then the home wiki (home = true),
-# and every other copies its chat files from it (see the shared wiki below and "Several wikis" in
-# docs/wiki.md).
+# The home wiki (see docs/wiki.md): a local git repo without a forge and without pages, one
+# Markdown file per chat holding its summary. Every summary lands here first: correct it with
+# `spine wiki edit` (or an editor and a commit) before it is shared; every other wiki and every
+# summary bank copies from here. `spine wiki init --sink home` creates the repo (git init); the
+# app writes this block and creates the repo by itself. It needs [enrich] (the chat files are
+# its summaries; without it `sync` skips this sink as a config error). Every wiki takes no
+# base_url, bank, api_key_env, api_key_file, async_sources or timeout; repo, the templates, the
+# prompts, language, the thresholds, the forge keys, maintain_pages and home apply to
+# provider = "wiki" only.
+# [[sink]]
+# name           = "home"
+# provider       = "wiki"
+# repo           = "wikis/home"           # git init, no forge, no origin; a relative path is below the config file's directory
+# home           = true                   # the home wiki: exactly one wiki sink has it (a single one is the home wiki without it)
+# maintain_pages = false                  # chat files only: no pages, no LLM call
+# chat_template  = "chat-template.md"     # optional: your copy of spine/wiki/templates/chat.md
+
+# A further wiki, here your own on a forge, with topic pages: the chats' topic labels mapped onto
+# topics, one page per topic that the LLM writes from the chats' summaries, an index (README.md)
+# and a review view (_meta/review.md), and one commit per run, pulled before and published after
+# every run. It copies its chat files from the home wiki above (so it takes no chat_template),
+# waits for a chat until the home wiki has its file, and at the end of every run makes its copies
+# equal to the home wiki's files of the same chat state, so your corrections there reach it
+# without a new approval (see "Several wikis" in docs/wiki.md). With approval = "auto" every
+# summary reaches the forge unchecked; give it approval = "manual" to correct before it does.
+# The pages are written through the [enrich] LLM, in the wiki's `language` (default:
+# `[enrich] language`).
 # [[sink]]
 # name          = "wiki"
 # provider      = "wiki"
 # repo          = "~/wiki"                # the wiki's own git repo, not inside another one; a relative path is below the config file's directory
-# approval      = "auto"                  # or "manual": only chats approved with `spine approve` reach the wiki
+# approval      = "manual"                # only chats approved with `spine approve ID… --sink wiki` (default "auto": every chat)
 # maintain_pages = true                   # false: write and publish the chat files only; another instance writes the pages (no LLM)
 # language      = "English"               # this wiki's pages (default: [enrich] language); used by the instance that maintains them
 #                                         # (the shipped page template has German headings: set your own page_template)
-# home          = true                    # the home wiki, your own: required on exactly one of several wiki sinks (a single one is the home wiki without it)
 # The forge (see "A forge" in docs/wiki.md): every command that writes into the wiki pulls its
 # branch first (a merge; a conflict skips the wiki) and publishes after. `repo` is then a clone of
-# the forge's repo. The token is never printed; on Forgejo it needs "repository: read and write",
-# on GitLab the role Developer with the scopes api and write_repository (the first push into an
-# empty project needs a Maintainer, see docs/wiki.md).
+# the forge's repo (`spine wiki init --sink wiki` clones it). The token is never printed; on
+# Forgejo it needs "repository: read and write", on GitLab the role Developer with the scopes api
+# and write_repository (the first push into an empty project needs a Maintainer, see
+# docs/wiki.md).
 # forge         = "forgejo"               # Forgejo (and Gitea), or instead
 #   forge       = "gitlab"                # GitLab (gitlab.com or self-hosted; subgroups ok)
 # web_url       = "https://git.example/you/wiki"   # the repo's address: no ".git", no "/" at the end; use https
@@ -154,7 +168,6 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # branch        = "main"                  # the branch pulled, published and linked (default main)
 # mode          = "direct_write"          # push to branch (refused on a protected branch: a pull request instead), or "pr_only": always a pull request from the branch spine/<name>
 # push_attempts = 3                       # direct_write: pushes in all when another push came first (fetch, merge, push again; default 3)
-# chat_template = "chat-template.md"      # optional: your copy of spine/wiki/templates/chat.md
 # page_template = "page-template.md"      # optional: your copy of spine/wiki/templates/page.md
 # page_prompt   = "page-prompt.md"        # optional: your copy of spine/wiki/prompts/page.md
 # split_prompt  = "split-prompt.md"       # optional: your copy of spine/wiki/prompts/split.md
@@ -175,14 +188,12 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # split_excerpt_chars = 600               # characters of each chat the split call sees
 
 # Another wiki, here one you share with colleagues (see "Several wikis" in docs/wiki.md): the
-# same sink and keys, but it copies its chat files from the home wiki above (so it takes no
-# chat_template), waits for a chat until the home wiki has its file, and at the end of every run
-# makes its copies equal to the home wiki's files of the same chat state, so your corrections
-# there reach it without a new approval. Its `tags` lie within the home wiki's areas (any area,
-# while the home wiki has no filter). A colleague gives the same repo a [[sink]] of their own,
-# with their own token, their own top-level `author`, maintain_pages = false (one instance writes
-# the pages) and a name of their own: the name names the branch spine/<name> that pr_only and
-# the fallback push to.
+# same keys, and like the wiki above it copies its chat files from the home wiki, so your
+# corrections there reach it without a new approval. Its `tags` lie within the home wiki's areas
+# (any area, while the home wiki has no filter). A colleague gives the same repo a [[sink]] of
+# their own, with their own token, their own top-level `author`, maintain_pages = false (one
+# instance writes the pages) and a name of their own: the name names the branch spine/<name>
+# that pr_only and the fallback push to.
 # [[sink]]
 # name           = "team-wiki"            # with colleagues, put your own name in it (team-ada)
 # provider       = "wiki"

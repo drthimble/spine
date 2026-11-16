@@ -281,7 +281,7 @@ def test_a_sink_sync_could_not_run_is_refused_as_by_spine_approvals(tmp_path, ca
                                              f"{str(tmp_path / 'no-such-key')!r} cannot be read "
                                              f"(No such file or directory)"),
         (tmp_path / "wiki.toml", "wiki"): (f"sink 'wiki': wiki repo {tmp_path / 'wiki'} does not "
-                                           f"exist (git init or clone it first)")}
+                                           f"exist (run spine wiki init)")}
     configs = {tmp_path / "spine.toml": cfg, tmp_path / "wiki.toml": wiki}
     for (path, name), message in refused.items():
         for call in (lambda: approval_view.list_chats(configs[path], name, db),

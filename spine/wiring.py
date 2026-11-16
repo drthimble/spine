@@ -11,7 +11,6 @@ spine.cli (which this module never imports) reaches build_llm_client only throug
 from __future__ import annotations
 
 import argparse
-import os
 from dataclasses import dataclass, fields, replace
 from functools import partial
 
@@ -36,12 +35,6 @@ from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE, load_page_template, page_
 from spine.wiki.repo import WikiRepoError, check_repo
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
                               SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
-
-# The end of the message for a missing repo of a wiki with a forge (check_wiki_repo; spine check
-# says it as well). The app's run panel recognizes the message by it (spine_app.web.routes
-# RUN_HINTS imports it): change it here only.
-RUN_WIKI_INIT = "(run spine wiki init)"
-
 
 @dataclass(frozen=True)
 class SinkFlags:
@@ -260,26 +253,15 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
     return ResolvedSink(config, author=author, home=home), None
 
 
-def check_wiki_repo(wiki: SinkConfig) -> None:
-    """The repo of the wiki [[sink]] `wiki` as check_repo checks it, but a missing repo of a wiki
-    with a forge is `wiki repo <repo> does not exist (run spine wiki init)` (check_repo's "git
-    init or clone it first" is for a wiki without a forge). A dangling link is not missing: it
-    gets check_repo's message, as `spine wiki init` refuses it. Raises WikiRepoError."""
-    if wiki.forge is not None and not os.path.lexists(wiki.repo):
-        raise WikiRepoError(f"wiki repo {wiki.repo} does not exist {RUN_WIKI_INIT}")
-    check_repo(wiki.repo)
-
-
 def check_home(resolved: ResolvedSink) -> str | None:
     """The home wiki's repo of a sink that takes the home wiki's chat files (`resolved.home`:
-    another wiki, a summary sink): the error message (not yet printed) when check_wiki_repo
-    refuses it, `sink '<name>': the home wiki '<home>': <reason>`; else (also without a home)
-    None."""
+    another wiki, a summary sink): the error message (not yet printed) when check_repo refuses
+    it, `sink '<name>': the home wiki '<home>': <reason>`; else (also without a home) None."""
     home = resolved.home
     if home is None:
         return None
     try:
-        check_wiki_repo(home)
+        check_repo(home.repo)
     except WikiRepoError as exc:
         return f"sink {resolved.config.name!r}: the home wiki {home.name!r}: {exc}"
     return None
@@ -288,9 +270,8 @@ def check_home(resolved: ResolvedSink) -> str | None:
 def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None]:
     """The part of _prepare_wiki that `spine delete` runs as well: the repo must be the top of a
     git work tree (never a folder inside another repo, where its commit would land;
-    check_wiki_repo: a missing repo of a wiki with a forge is `wiki repo <repo> does not exist
-    (run spine wiki init)`);
-    with a forge, its token is read and the forge built (wiki_forge: a missing, empty or
+    check_repo: a missing repo is `wiki repo <repo> does not exist (run spine wiki init)`); with
+    a forge, its token is read and the forge built (wiki_forge: a missing, empty or
     unreadable source names itself, never the token).
     Returns (the Publisher's keywords, None): {} without a forge, else the forge, the token and
     its source (`forge`, `token`, `token_source`); or (None, the error message, not yet
@@ -299,7 +280,7 @@ def _prepare_wiki_forge(resolved: ResolvedSink) -> tuple[dict | None, str | None
     sink prepared whole). No template, prompt or LLM, nothing on the network."""
     c = resolved.config
     try:
-        check_wiki_repo(c)
+        check_repo(c.repo)
     except WikiRepoError as exc:
         return None, f"sink {c.name!r}: {exc}"
     if c.forge is None:

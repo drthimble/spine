@@ -1940,7 +1940,7 @@ def test_a_broken_or_missing_home_repo_names_the_home(tmp_path, monkeypatch, cap
     _LLM(monkeypatch)
     cfg = _wikis_toml(tmp_path, db, _OWN, _TEAM + 'approval = "manual"\n')
     capsys.readouterr()
-    for make, reason in ((False, f"wiki repo {own} does not exist (git init or clone it first)"),
+    for make, reason in ((False, f"wiki repo {own} does not exist (run spine wiki init)"),
                          (True, f"wiki repo {own} is not a git work tree (git init or clone it "
                                 f"first)")):
         if make:
@@ -2045,7 +2045,7 @@ def test_summary_sink_without_a_home_repo_is_skipped(tmp_path, monkeypatch, caps
     bank = fake_bank(monkeypatch)
     capsys.readouterr()
     assert main(["sync", "--config", str(cfg)]) == 2
-    reason = f"wiki repo {repo} does not exist (git init or clone it first)"
+    reason = f"wiki repo {repo} does not exist (run spine wiki init)"
     assert capsys.readouterr().out.splitlines() == [
         "--- sink: wiki ---", f"sink 'wiki': {reason}",
         "--- sink: team ---", f"sink 'team': the home wiki 'wiki': {reason}",
@@ -2274,17 +2274,52 @@ def test_wiki_edit_replaces_body(tmp_path, capsys):
                                  "result": "written"}
 
 
+def _stdin(data: bytes):
+    """A stdin whose bytes are `data` and whose locale encoding is not UTF-8 (as on Windows):
+    reading its text would garble the umlauts; `wiki edit -` reads its bytes as UTF-8."""
+    import io
+    return io.TextIOWrapper(io.BytesIO(data), encoding="cp1252")
+
+
 @needs_git
 def test_wiki_edit_from_stdin(tmp_path, monkeypatch, capsys):
-    import io
     import sys
     db, doc, repo, cfg = _edit_setup(tmp_path)
-    monkeypatch.setattr(sys, "stdin", io.StringIO(_BODY))
+    monkeypatch.setattr(sys, "stdin", _stdin(_BODY.encode("utf-8")))
     capsys.readouterr()
     assert _edit(cfg, doc, "--file", "-") == 0
     path = chat_files(repo)[doc]
     assert capsys.readouterr().out == f"wiki edit: {path} written\n"
     assert text(path).endswith("---\n\n" + _BODY)
+
+
+@needs_git
+def test_wiki_edit_drops_a_byte_order_mark(tmp_path, monkeypatch, capsys):
+    """A BOM (Windows Notepad writes one) is no part of the body, from a file or from stdin."""
+    import sys
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]
+    body = tmp_path / "body.md"
+    body.write_bytes(b"\xef\xbb\xbf" + _BODY.encode("utf-8"))
+    assert _edit(cfg, doc, "--file", str(body)) == 0
+    assert text(path).endswith("---\n\n" + _BODY)
+    other = _BODY.replace("Korrigiert", "Nochmal")
+    monkeypatch.setattr(sys, "stdin", _stdin(b"\xef\xbb\xbf" + other.encode("utf-8")))
+    assert _edit(cfg, doc, "--file", "-") == 0
+    assert text(path).endswith("---\n\n" + other)
+
+
+@needs_git
+def test_wiki_edit_stdin_that_is_no_utf8_is_rc2(tmp_path, monkeypatch, capsys):
+    import sys
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    path = chat_files(repo)[doc]
+    before = text(path)
+    monkeypatch.setattr(sys, "stdin", _stdin("Größe".encode("latin-1")))
+    capsys.readouterr()
+    assert _edit(cfg, doc, "--file", "-") == 2
+    assert capsys.readouterr().out.startswith("wiki edit: cannot read -: ")
+    assert text(path) == before
 
 
 @needs_git

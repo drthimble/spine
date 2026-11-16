@@ -2,6 +2,7 @@
 as the forge: the branch, an existing folder, a failure that leaves nothing behind, and the
 token, which reaches git only in its environment."""
 import base64
+import os
 from pathlib import Path
 
 import pytest
@@ -307,6 +308,61 @@ def test_init_local_wiki_present(tmp_path):
     assert init_local_wiki(repo) == "present"
     assert (repo / "note.md").read_text(encoding="utf-8") == "mine\n"
     assert git(repo, "config", "--local", "--get", "core.autocrlf", check=False).stdout == ""
+
+
+def _no_identity(monkeypatch, tmp_path, global_config: str | None = None) -> None:
+    """git without the user's configuration: none of the system, `global_config` (text) as the
+    global one (else none), no identity from the environment, and user.useConfigOnly, so git
+    refuses to guess one from the user and host names (as on a host without a domain)."""
+    for name in ("EMAIL", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME",
+                 "GIT_COMMITTER_EMAIL"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    if global_config is None:
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    else:
+        (tmp_path / "gitconfig").write_text(global_config, encoding="utf-8")
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "user.useConfigOnly")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "true")
+
+
+def _local_identity(repo) -> tuple[str, str]:
+    return tuple(git(repo, "config", "--local", "--get", key, check=False).stdout.strip()
+                 for key in ("user.name", "user.email"))
+
+
+def test_init_local_wiki_sets_an_identity_git_cannot_find(tmp_path, monkeypatch):
+    """Where git finds no identity, the new repo gets a local one, so its commits work; the
+    global configuration is not touched."""
+    from spine.wiki.init import init_local_wiki
+    _no_identity(monkeypatch, tmp_path)
+    assert git(tmp_path, "var", "GIT_COMMITTER_IDENT", check=False).returncode != 0
+    repo = tmp_path / "wikis" / "home"
+    assert init_local_wiki(repo) == "created"
+    assert _local_identity(repo) == ("spine", "spine@localhost")
+    (repo / "a.md").write_text("a\n", encoding="utf-8")
+    git(repo, "add", "a.md")
+    git(repo, "-c", "commit.gpgsign=false", "commit", "-q", "-m", "first")
+    assert git(repo, "log", "--format=%an <%ae>").stdout == "spine <spine@localhost>\n"
+
+
+def test_init_local_wiki_keeps_an_identity_git_finds(tmp_path, monkeypatch):
+    from spine.wiki.init import init_local_wiki
+    _no_identity(monkeypatch, tmp_path, "[user]\n\tname = Ada\n\temail = ada@example.invalid\n")
+    repo = tmp_path / "home"
+    assert init_local_wiki(repo) == "created"
+    assert _local_identity(repo) == ("", "")
+
+
+def test_init_local_wiki_present_gets_no_identity(tmp_path, monkeypatch):
+    from spine.wiki.init import init_local_wiki
+    repo = tmp_path / "home"
+    git(tmp_path, "init", "-q", str(repo))
+    _no_identity(monkeypatch, tmp_path)
+    assert init_local_wiki(repo) == "present"
+    assert _local_identity(repo) == ("", "")
 
 
 @pytest.mark.parametrize("kind", ["folder", "file", "inside"])

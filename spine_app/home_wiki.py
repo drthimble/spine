@@ -46,7 +46,7 @@ def ensure_home_wiki(config_path: Path, *, command: Sequence[str] = SPINE) -> st
         if cfg is None:                     # changed by hand meanwhile
             return f"Die eigene Wiki lässt sich nicht anlegen: {error}"
     home = home_wiki(cfg)
-    # As the core's check_wiki_repo tells it: a dangling link is not missing.
+    # As the core's check_repo tells it: a dangling link is not missing.
     if home is None or home.forge is not None or os.path.lexists(home.repo):
         return None
     rc, output = run_spine(config_path, ("wiki", "init", "--sink", home.name), command=command)

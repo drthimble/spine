@@ -301,7 +301,8 @@ baking: bread, sourdough, cakes, recipes</pre>
 {# Every wiki is a row, the home wiki first ("eigene Wiki" once there are several), with its
    buttons; a wiki with a forge has its form under "Ändern", one without (local) none and no token
    state: the form sets up wikis with a forge only. The home wiki (home = true), which the app sets
-   up itself, says what it is and has no "Entfernen". #}
+   up itself, says what it is and has "Entfernen" only without [enrich] (with it, the app would set
+   it up again). #}
 {% set wiki = view.wiki %}
 {% set wikis = ([wiki] if wiki else []) + view.other_wikis|list %}
 {% set wiki_state %}{% if wiki %}{{ wiki.name }} ({{ "Arbeitskopie vorhanden" if wiki.repo_exists else "ohne Arbeitskopie" }}){% if wiki.mode %} · {{ publish_mode(wiki) }}{% endif %}{% else %}keine{% endif %}{% if view.other_wikis %} · {{ view.other_wikis|length }} weitere{% endif %}{{ unset("Token", wikis|selectattr("forge")|list) }}{% endset %}
@@ -321,7 +322,7 @@ baking: bread, sourdough, cakes, recipes</pre>
       <form method="post" action="{{ url_for('settings.init_wiki', name=each.name) }}"><button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="{% if each.forge %}Klont das Repository aus {{ each.forge|forge_name }} in die Arbeitskopie{% else %}Legt die Arbeitskopie als git-Repository an{% endif %} (spine wiki init)">Arbeitskopie anlegen</button></form>
       {% endif %}
       {{ check_button("sink-" ~ each.name, checks_locked) }}
-      {% if not each.home %}
+      {% if not each.home or not view.enrich %}
       <form method="post" action="{{ url_for('settings.remove_wiki', name=each.name) }}"><fieldset{{ off }}>
         <button class="btn plain" type="submit" title="Entfernt den Eintrag aus der spine.toml; {{ "die Token-Datei und die Arbeitskopie bleiben" if each.forge else "die Arbeitskopie bleibt" }}">Entfernen</button>
       </fieldset></form>
@@ -363,7 +364,7 @@ baking: bread, sourdough, cakes, recipes</pre>
     <p><b>Seitenpflege</b> (<code>maintain_pages</code>): Die Wiki schreibt aus ihren Chats Themenseiten und Übersichten, mit dem Sprachmodell. Ohne Haken schreibt und veröffentlicht sie nur die Chat-Dateien, etwa wenn eine andere Instanz die Seiten einer Team-Wiki pflegt.</p>
 {{ routing_help() }}
     <p><b>Mehrere Wikis:</b> Jede weitere Wiki kopiert ihre Chat-Dateien aus der eigenen (<code>home = true</code>). Sie braucht ein eigenes Repository oder einen eigenen Zweig, und nimmt die eigene nur bestimmte Bereiche, nimmt die weitere nur Bereiche daraus.</p>
-    <p><b>Entfernen</b> nimmt den Eintrag aus der spine.toml; die Token-Datei und die Arbeitskopie bleiben liegen. Die eigene Wiki bleibt.</p>
+    <p><b>Entfernen</b> nimmt den Eintrag aus der spine.toml; die Token-Datei und die Arbeitskopie bleiben liegen. Die eigene Wiki bleibt, solange ein Sprachmodell eingerichtet ist; ohne Sprachmodell lässt sie sich entfernen.</p>
     {% if wikis|rejectattr("forge")|list %}<p>Eine Wiki ohne Forge (lokal) bleibt auf diesem Rechner: Die Seite zeigt sie mit „Prüfen“, „Arbeitskopie anlegen“ macht ihren Ordner zu einem git-Repository. Ändern lässt sie sich nur in der spine.toml; das Formular richtet Wikis mit einer Forge (Forgejo oder GitLab) ein.</p>{% endif %}
   </div>
 {% endcall %}
