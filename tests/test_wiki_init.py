@@ -56,9 +56,9 @@ def test_clone_url_is_the_web_url_with_dot_git():
     ("https://forge.test/owner/wiki", "owner/wiki"),
     ("https://gitlab.com/g/s/p", "g/s/p"),
 ])
-def test_a_clone_from_clone_url_passes_check_origin(tmp_path, web_url, full_name):
-    """A clone made from clone_url (<web_url>.git) is a clone of the repository web_url names,
-    on a forge's owner/repo and on a GitLab subgroup's group/subgroup/project."""
+def test_an_origin_set_to_clone_url_passes_check_origin(tmp_path, web_url, full_name):
+    """An origin set to clone_url (<web_url>.git) names the repository web_url names (nothing
+    is cloned here), on a forge's owner/repo and on a GitLab subgroup's group/subgroup/project."""
     repo = init_repo(tmp_path / "wiki")
     git(repo, "remote", "add", "origin", init.clone_url(web_url))
     check_origin(repo, full_name)

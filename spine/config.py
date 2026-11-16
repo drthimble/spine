@@ -279,8 +279,8 @@ def _parse_forge(name: str, s: dict, config_dir: Path) -> dict:
         fail(f"unknown forge {forge!r}; valid: {', '.join(sorted(FORGES))}")
     if "web_url" in s and "forge" in s:
         # The forge class checks its own addresses, and its message names its address form
-        # without repeating the value (credentials); a value that is no string is refused as ""
-        # is. Without a forge, "forge and web_url go together".
+        # without repeating the value (credentials); a value that is not a string is checked as
+        # "". Without a forge, "forge and web_url go together".
         try:
             FORGES[forge].parse_web_url(web_url if isinstance(web_url, str) else "")
         except ValueError as exc:

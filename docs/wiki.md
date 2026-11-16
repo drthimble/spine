@@ -576,6 +576,13 @@ On GitLab a pull request is a **merge request**; this page says pull request for
      needs Maintainer. gitlab.com protects `main` against Developers by default, so with
      `direct_write` and a Developer token the run's changes go as a merge request (the
      [fallback](#publishing-mode-and-the-fallback)).
+     The first push into an empty project needs a Maintainer: gitlab.com (by its default
+     protection of the initial branch, set per group or instance) refuses it to a Developer
+     ("You cannot push the initial commit because the default branch is protected …"), and
+     there is no branch yet for a merge request. Use a token with the role Maintainer for the
+     first run, or let a Maintainer push the wiki repo's first commit with their own credentials
+     (`git -C ~/wiki push origin main`) after a run committed it; after that a Developer token is
+     enough. `spine check` cannot see this protection: it says "can push" beforehand.
 2. Give the wiki `[[sink]]` the forge (below).
 3. Let spine clone the repo into the wiki's `repo` (see [`spine wiki init`](#spine-wiki-init)):
 
@@ -662,14 +669,13 @@ python -m spine wiki init --sink team     # another wiki
 ```
 
 clones the repository `web_url` names (from `<web_url>.git`: GitLab redirects the bare address
-there, and spine never follows a redirect) into the wiki's `repo` and puts it
-on `branch`: the forge's branch is checked out; an empty repository's clone is pointed at it
-before the first commit. Missing parent folders are made, and `core.autocrlf` is `false` in the
-clone from the start, so no checkout rewrites line endings. The token (`token_env` or
-`token_file`) goes to git as everywhere else, in the environment only: never into the remote
-URL, `.git/config` or a message. git clones into a temp folder `.<name>.init-<random>` beside
-`repo`, renamed once the clone is on its branch; a failure removes the temp folder (parent
-folders it made for `repo` stay).
+there, and spine never follows a redirect) into the wiki's `repo` and puts it on `branch`: the
+forge's branch is checked out; an empty repository's clone is pointed at it before the first
+commit. Missing parent folders are made, and `core.autocrlf` is `false` in the clone from the
+start, so no checkout rewrites line endings. The token (`token_env` or `token_file`) goes to git
+as everywhere else, in the environment only: never into the remote URL, `.git/config` or a
+message. git clones into a temp folder `.<name>.init-<random>` beside `repo`, renamed once the
+clone is on its branch; a failure removes the temp folder (parent folders it made for `repo` stay).
 It needs no `[enrich]` and no `maintain_pages`, and is recorded in the run log as `wiki`
 (`{"action": "init", "sink": …, "result": "cloned" | "present"}`).
 
@@ -701,9 +707,10 @@ A command that writes into a wiki with a forge whose `repo` does not exist says 
 line `spine check` asks the forge already whether the clone and the first push would work:
 whether it shows the repository to the token, whether the token may push to it, and whether
 the repository is empty or has `branch` (see
-[Checking the setup](sinks.md#checking-the-setup-spine-check)). A `repo` that is a
-link to nothing is not missing: `spine wiki init` refuses it, and the other commands say
-`(git init or clone it first)`.
+[Checking the setup](sinks.md#checking-the-setup-spine-check)). It cannot see GitLab's
+protection of the first push into an empty project (see the GitLab token under
+[A forge](#a-forge-forgejo-gitlab)). A `repo` that is a link to nothing is not missing:
+`spine wiki init` refuses it, and the other commands say `(git init or clone it first)`.
 
 ### Pulling before every run
 
@@ -784,7 +791,9 @@ the next push.
 A publish that fails — the forge out of reach, a refused push, a failed API call — prints
 `PUBLISH FAILED: <reason>` after the `finish:` line, and the run ends with rc 2. Its counts and
 its commit stay, the run record keeps the reason as `publish_error`, and the next run publishes
-what this one could not.
+what this one could not. A Developer token's first push into an empty GitLab project fails so
+too, though `spine check` said it could push: the check cannot see that protection (see the
+GitLab token under [A forge](#a-forge-forgejo-gitlab)).
 
 ### Edit links
 
@@ -815,6 +824,9 @@ once (their links), without an LLM call.
   or `http.<url>.followRedirects` in it overrides spine's settings for that remote.
 - **Proxies** in the environment (`HTTPS_PROXY`, …) are honoured, by git and by the API calls.
   Use an `https://` `web_url` and remote, so the token never goes to a proxy in clear.
+- **`CERTIFICATE_VERIFY_FAILED`** on every https call with the python.org Python on macOS: it
+  ships without CA certificates. Run its `Install Certificates.command`, or point
+  `SSL_CERT_FILE` at certifi's bundle.
 - **Several instances publishing at once**: with `direct_write` the later push merges and is
   tried again (see "When another push came first" under
   [Publishing](#publishing-mode-and-the-fallback)); two pushes at the very same moment end as
@@ -1051,7 +1063,7 @@ ignore = ["_meta/**", "SCHEMA.md"]   # spine's bookkeeping, not for search
 
 `kp validate <clone>` checks the wiki against its `wiki-schema.toml`. The example is a wiki on
 Forgejo: the proxy has its own list of forges and builds heading anchors by Forgejo's rule, so
-on a wiki on GitLab a link to a heading may resolve there otherwise than in GitLab.
+on a wiki on GitLab a link to a heading may resolve differently in the proxy than in GitLab.
 
 ## Not yet
 

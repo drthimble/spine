@@ -142,8 +142,9 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # home          = true                    # the home wiki, your own: required on exactly one of several wiki sinks (a single one is the home wiki without it)
 # The forge (see "A forge" in docs/wiki.md): every command that writes into the wiki pulls its
 # branch first (a merge; a conflict skips the wiki) and publishes after. `repo` is then a clone of
-# the forge's repo; the token needs "repository: read and write" (GitLab: role Developer or
-# more; see docs/wiki.md for its scopes) and is never printed.
+# the forge's repo. The token is never printed; on Forgejo it needs "repository: read and write",
+# on GitLab the role Developer with the scopes api and write_repository (the first push into an
+# empty project needs a Maintainer, see docs/wiki.md).
 # forge         = "forgejo"               # Forgejo (and Gitea), or instead
 #   forge       = "gitlab"                # GitLab (gitlab.com or self-hosted; subgroups ok)
 # web_url       = "https://git.example/you/wiki"   # the repo's address: no ".git", no "/" at the end; use https

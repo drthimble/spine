@@ -1,7 +1,8 @@
 # GitLab als zweite Forge
 
 **Datum:** 2026-11-16
-**Status:** Freigegeben am 2026-11-16 (Kurzentwurf im Chat, Nutzer: „Lege los mit der Planung“)
+**Status:** Freigegeben am 2026-11-16 (Kurzentwurf im Chat, Nutzer: „Lege los mit der Planung“);
+umgesetzt und gegen gitlab.com geprüft am 2026-11-16 (§4, letzter Punkt)
 **Bezug:** V2-Spec `2026-11-10-v2-wiki-team-app-design.md` §5.5.4 („GitLab folgt in Projekt 2“,
 „GitLab-Adapter für Merge Requests“); Architektur-Spec `2026-11-14-v2-lokale-app-architektur-design.md`
 Tabelle „GitLab“ (Voraussetzung der Ziellinie: Andere erreichen das private Forgejo des Nutzers nicht).
@@ -71,9 +72,25 @@ Frontend danach nachziehen muss, steht in §7.
   entfernt, **jedes** Leerzeichen → `-`, keine Zusammenfassung von `-`-Folgen; Dubletten `-1`,
   `-2`, … Beispiel: „Fragen & Antworten“ → `fragen--antworten`, „Version 3.5“ → `version-35`.
   Forgejo (und unser `slug`): `fragen-antworten`, `version-3-5`.
-- Ungeprüft, im echten Test zu klären (§6): 404 für ein Projekt ohne Zugriff; Status 201 beim
-  Anlegen eines MR; ob gitlab.com eine verschobene Projekt-URL per Redirect beantwortet (wir folgen
-  keinem — Meldung „check web_url“ genügt); welche Token-Scopes `git push` braucht.
+- Im echten Test gegen gitlab.com geklärt (§6; Projekt in einer Subgruppe, Projekt-Access-Token):
+  - MR anlegen (201) funktioniert: `direct_write` auf den geschützten `main` → MR !1, der
+    nächste Lauf und `pr_only` aktualisieren !1 (kein zweiter MR).
+  - 404 für ein Projekt, das es nicht gibt: bestätigt.
+  - Redirects: GitLab leitet die nackte git-Adresse auf `.git` um; deshalb klont `spine wiki
+    init` von `<web_url>.git` (Entscheidung 2026-11-16).
+  - Scopes: am wenigsten = Rolle Developer mit `api` + `write_repository`; `read_api` reicht
+    nicht.
+  - Der erste Push in ein leeres Projekt braucht auf gitlab.com einen Maintainer (Schutz des
+    initialen Branches, je Gruppe/Instanz eingestellt); die Projekt-API zeigt das nicht, `spine
+    check` meldet vorher „can push“, und ein MR-Fallback geht nicht (noch kein Ziel-Branch).
+    Danach reicht Developer.
+  - Anker: GitLabs Markdown-API ergab für 9 Überschriften (`&`, `.`, `/`, „ - “, Dubletten,
+    Umlaute) genau die Anker von `gitlab_slug`; `-`-Folgen werden nicht zusammengefasst.
+    Bearbeiten-/Verlaufs-Links (`/-/edit/…`, `/-/commits/…`, auch mit `/` im Branch) öffnen die
+    richtige Datei.
+  - Noch ungeprüft: 404 für ein privates Projekt ohne Zugriff (laut GitLab-Doku 404); vererbte
+    Mitgliedschaft über `members/all` (der Bot-Nutzer des Tokens war direktes Mitglied); eine
+    verschobene Projekt-URL (nicht getestet).
 
 ## 5. Entwurf
 
@@ -170,6 +187,15 @@ Bedingung: eine Wiki ohne Forge braucht keine Forge-Instanz dafür.
 5. Die Prüfung „Token kann pushen“ meldet für GitLab das effektive Projektrecht (inkl. Gruppen);
    ein Hinweis zur nötigen Rolle (Developer/Maintainer) gehört in die Hilfe.
 6. Tests in `tests/test_app_settings_web.py` & Co. um eine GitLab-Wiki erweitern.
+7. Hilfetext: Der erste Push in ein leeres GitLab-Projekt braucht einen Maintainer (Token mit
+   Rolle Maintainer für den ersten Lauf, oder ein Maintainer pusht den ersten Commit), danach
+   reicht Developer; `spine check` sieht diesen Schutz nicht und meldet vorher „can push“.
+8. Token-Hilfe nennt die geringsten Rechte: Rolle Developer, Scopes `api` + `write_repository`
+   (`read_api` reicht nicht).
+9. `web_url` bleibt im Formular ohne `.git`; spine hängt es zum Klonen selbst an.
+10. Die python.org-Python auf macOS bringt keine CA-Zertifikate mit (`CERTIFICATE_VERIFY_FAILED`
+    bis „Install Certificates.command“ oder `SSL_CERT_FILE`); das trifft die App, wenn sie nicht
+    mit certifi gebündelt ist — Paketierung der App prüfen.
 
 **knowledge-proxy (eigenes Repo):** hat eine eigene `FORGES`-Registry und bildet Anker wie Forgejo
 (`pagefile.py` verweist darauf). Für Wikis auf GitLab: Adapter dort ergänzen und die GitLab-Anker-

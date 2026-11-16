@@ -283,9 +283,10 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
   the repository `web_url` names; then, by the forge's answer for the token on `branch`:
   `can push to <branch>`; `<branch> is protected: changes go as pull requests`; a token that
   may not push to a branch that is not protected fails, `the token cannot push to <branch>`.
-  Both forges answer 404 for a branch that does not exist yet, Forgejo also for any branch of
-  a repository the token cannot see (on GitLab not yet confirmed), so on both the repository
-  is asked then: one the forge does not show fails,
+  Both forges answer 404 for a branch that does not exist yet, and for any branch of a
+  repository that does not exist or that the token cannot see (on GitLab a missing project's
+  404 is confirmed on gitlab.com, one the token cannot see answers 404 by GitLab's
+  documentation), so on both the repository is asked then: one the forge does not show fails,
   `the forge shows no repository you/wiki to this token (HTTP 404: it does not exist, or the token has no access) (check the token in token_env SPINE_WIKI_TOKEN)`.
   With `mode = "pr_only"` the branch's rights do not matter, but spine pushes its branch
   `spine/<name>` into the repository, so the token must be allowed to push there:
