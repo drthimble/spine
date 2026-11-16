@@ -196,6 +196,33 @@ Neue Befunde dabei:
     eingegebene Token ist nicht gespeichert; gib es beim nächsten Speichern noch einmal ein.“
     (beim Schlüssel: „Der eingegebene Schlüssel ist nicht gespeichert; gib ihn …“). Das Geheimnis
     selbst kommt weiterhin nie auf die Seite.
+31. **Die Heimat-Wiki lässt sich auf „nur freigegebene“ stellen** (vom Nutzer gemeldet). Seine
+    Sorge: Die anderen Wikis bauen auf ihren Zusammenfassungen auf. Der Kern erlaubt das mit
+    Absicht (`docs/wiki.md`, „Waiting for the home wiki“). Weitere Wikis und Zusammenfassungs-Banken
+    listen zur Freigabe nur Chats, die die Heimat-Wiki schon hat. Daraus wird eine Freigabe in zwei
+    Stufen; ein Chat ohne Freigabe zu Hause fehlt bei den anderen kommentarlos, ein zu Hause
+    abgelehnter wartet dort für immer. Ein Bereichsfilter zu Hause bleibt verständlich, denn der
+    Kern hält die Bereiche der anderen innerhalb. **[Entscheidung]** des Nutzers: „Dann einfach so
+    lassen.“ Keine Änderung.
+32. **Abgeschnittene Antworten: Mit der Meldung kann ein Nutzer wenig anfangen** (vom Nutzer
+    gemeldet). Sie lautet: „Das Sprachmodell hat Antworten abgeschnitten. In der spine.toml unter
+    [enrich] max_output_tokens erhöhen oder den Denkmodus über extra_body abschalten (von Hand,
+    siehe Hilfe beim Sprachmodell).“ Eine frische Instanz hat beides nicht. Der Kern liest nur
+    `content` (`reasoning_content` und die Reasoning-Tokens in `usage` nicht), und „Prüfen“ beim
+    Sprachmodell ist nur eine GET-Anfrage. **[offen]**, eigener Entwurf und Plan. Entscheidung des
+    Nutzers: „Prüfen“ schickt eine winzige Testfrage. Denkt das Modell, probiert die App die
+    bekannten Wege der Reihe nach; die Liste liegt in einer Datei, nicht im Code. Der erste, der
+    wirkt, landet in `[enrich] extra_body`. Wirkt keiner, wird `max_output_tokens` erhöht, und die
+    App sagt das. Dasselbe läuft automatisch nach einem Lauf mit abgeschnittenen Antworten.
+33. **Claude-Code-Chats sollen ihre ursprünglichen Titel tragen** (vom Nutzer gemeldet; die ersten
+    vier Einträge der Freigaben begannen mit `<system-reminder> …`, der Stand ohne Befund 25). Die
+    Verläufe enthalten Einträge `type: "custom-title"` mit `customTitle`, bei ihm in 113 Dateien,
+    praktisch stabil (z. B. „V2 M1: Umsetzungsplan Anreicherung schreiben“). Der Normalizer
+    ignoriert sie. **[offen]**. Vorschlag: Der Normalizer übernimmt den letzten `customTitle` der
+    Sitzung als `meta["title"]` ihres ersten Ereignisses. `meta` steckt nicht im Hash der
+    Ereignisse, die Kennungen bleiben also. Schon eingelesene Chats bekommen den Titel erst nach
+    neuem Einlesen. Zu entscheiden: welcher Titel gewinnt, der aus Claude Code oder der aus der
+    Anreicherung.
 
 ## Noch nicht ausprobiert
 
