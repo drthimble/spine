@@ -637,8 +637,12 @@ def _secret_not_kept(message: str, given: str, what: str) -> str:
     """`message` of a refused form, and when a secret was typed in (`given`, never shown) the
     sentence that it is not saved: the form does not fill it in again, and a save with the field
     left empty keeps the secret as it was (none, on a new sink). `what` is the secret's word on
-    the page: "Token" or "Schlüssel"."""
-    return f"{message} {_NOT_KEPT[what]}" if given else message
+    the page: "Token" or "Schlüssel". A `message` without a final period (the core's, an
+    OSError's) gets one first."""
+    if not given:
+        return message
+    end = "" if message.endswith((".", "!", "?")) else "."
+    return f"{message}{end} {_NOT_KEPT[what]}"
 
 
 def _area_problem(folder: Path, text: str) -> str | None:

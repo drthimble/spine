@@ -983,6 +983,8 @@ def test_a_refused_form_says_a_typed_secret_is_not_kept(client, inst, caplog):
     assert response.status_code == 422
     page = response.get_data(as_text=True)
     assert "base_url must not hold a user or password" in page and KEY_NOT_KEPT in page
+    # The core's message has no final period: the sentence does not run into it.
+    assert f"[/path]). {KEY_NOT_KEPT}" in page
     assert KEY not in page
     assert inst.config_path.read_bytes() == before
     assert sorted(inst.secrets_dir.iterdir()) == files              # no secret file written
