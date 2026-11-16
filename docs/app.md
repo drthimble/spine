@@ -401,23 +401,24 @@ access token that may write to the repository; on GitLab a project token with th
 or the personal token of a user who is at least Developer in the project, either with the scopes
 `api` and `write_repository`, `read_api` is not enough), how it publishes, **Seitenpflege**, the
 approval, the areas and **mit Autor** (below, for both sink forms), and save. The form writes
-`forge` (the one chosen), `web_url`, `branch`, `repo =
-"wikis/<name>"` (the working copy in the instance's folder) and `token_file =
-"secrets/wiki-<name>-token"`. A new wiki's form starts on Forgejo; a wiki's form shows its own
-forge, and saving it keeps that forge unless another is chosen (a form sent without the field, as
-from an older page, keeps it too, and a new wiki then gets Forgejo). The core checks the address by
-the forge chosen, and its message names the forge's address form, never the address: switching a
-GitLab wiki with a subgroup address to Forgejo is refused, the file unchanged. A forge the core
-does not know is refused at the form ("Unbekannte Forge"). The help says what GitLab needs beyond
-that: the first push into an empty project needs a Maintainer (a token with the role Maintainer
-for the first run, or a Maintainer pushes the working copy's first commit with their own
-credentials; after that Developer is enough), which **Prüfen** cannot see beforehand, and
+`forge` (the one chosen), `web_url`, `branch`, `repo = "wikis/<name>"` (the working copy in the
+instance's folder) and `token_file = "secrets/wiki-<name>-token"`. A new wiki's form starts on
+Forgejo; a wiki's form shows its own forge, and saving it keeps that forge unless another is
+chosen (a form sent without the field, as from an older page, keeps it too, and a new wiki then
+gets Forgejo). The core checks the address by the forge chosen, and its message names the forge's
+address form, never the address: switching a GitLab wiki with a subgroup address to Forgejo is
+refused, the file unchanged. A forge the core does not know is refused at the form ("Unbekannte
+Forge"); one written by hand (`forge = "GitLab"`) shows in the field as it is, "(unbekannt)", so
+saving the form unchanged is refused rather than switched to Forgejo. The help says what GitLab
+needs beyond that: the first push into an empty project needs a Maintainer (a token with the role
+Maintainer for the first run, or a Maintainer pushes the working copy's first commit with their
+own credentials; after that Developer is enough), which **Prüfen** cannot see beforehand, and
 gitlab.com protects `main` against Developers, so changes then come as a merge request.
 **Veröffentlichen**: **direkt in den Zweig** removes `mode` (the default, `direct_write`: changes
 are pushed to the branch, as a pull request when it is protected; a `mode = "direct_write"`
-written by hand goes as well), **als Pull-Request** (**als Merge-Request** on GitLab) writes `mode
-= "pr_only"` (every change is proposed as a pull request from `spine/<name>`, which you or your
-team merge on the forge; the core refuses it without a token).
+written by hand goes as well), **als Pull-Request** (**als Merge-Request** on GitLab) writes
+`mode = "pr_only"` (every change is proposed as a pull request from `spine/<name>`, which you or
+your team merge on the forge; the core refuses it without a token).
 **Seitenpflege** ticked (the default) removes `maintain_pages` (a `maintain_pages = true` written
 by hand goes as well); unticked it writes `maintain_pages = false`: the wiki writes and publishes
 its chat files only, no topic pages and no LLM call, as when another instance maintains the pages

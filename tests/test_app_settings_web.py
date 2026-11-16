@@ -2409,12 +2409,35 @@ def test_wiki_form_offers_the_forges(client, inst):
     edit, add = _card(_page(client), "wiki").split("Wiki hinzufügen")[:2]
     assert _forge_options(edit) == [("forgejo", False), ("gitlab", True)]
     assert _forge_options(add) == [("forgejo", True), ("gitlab", False)]
-    # A refused form keeps the forge it sent.
+    # A refused form keeps the forge it sent, not the wiki's (GitLab) nor a new one's (Forgejo).
     response = _wiki(client, original_name="wiki", name="Bad Name", web_url=GITLAB_WEB,
-                     forge="gitlab")
+                     forge="forgejo")
     assert response.status_code == 422
     edit = _card(response.get_data(as_text=True), "wiki").split("Wiki hinzufügen")[0]
-    assert _forge_options(edit) == [("forgejo", False), ("gitlab", True)]
+    assert _forge_options(edit) == [("forgejo", True), ("gitlab", False)]
+    response = _wiki(client, name="Bad Name", web_url=GITLAB_WEB, forge="gitlab")
+    assert response.status_code == 422
+    add = _card(response.get_data(as_text=True), "wiki").split("Wiki hinzufügen")[1]
+    assert _forge_options(add) == [("forgejo", False), ("gitlab", True)]
+
+
+def test_an_unknown_forge_stays_in_the_form(client, inst):
+    # A forge written by hand that the core does not know ("GitLab" for "gitlab") is shown as
+    # it is, selected: saving the form unchanged is refused, never switched to Forgejo.
+    inst.config_path.write_text(SOURCE + GITLAB_WIKI.replace('"gitlab"', '"GitLab"'),
+                                encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    edit, add = _card(_page(client), "wiki").split("Wiki hinzufügen")[:2]
+    assert _forge_options(edit) == [("forgejo", False), ("gitlab", False), ("GitLab", True)]
+    assert '<option value="GitLab" selected>GitLab (unbekannt)</option>' in edit
+    assert _forge_options(add) == [("forgejo", True), ("gitlab", False)]
+    response = _wiki(client, original_name="wiki", name="wiki", web_url=GITLAB_WEB,
+                     forge="GitLab")
+    assert response.status_code == 422
+    edit = _card(response.get_data(as_text=True), "wiki").split("Wiki hinzufügen")[0]
+    assert "Unbekannte Forge" in _refusal(edit)
+    assert _forge_options(edit) == [("forgejo", False), ("gitlab", False), ("GitLab", True)]
+    assert inst.config_path.read_bytes() == before
 
 
 def test_a_new_gitlab_wiki(client, inst):

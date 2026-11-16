@@ -94,7 +94,9 @@ def german_date(day: date) -> str:
 
 # A forge's name on the pages, by its key in spine.wiki.forge.FORGES.
 FORGE_NAMES = {"forgejo": "Forgejo", "gitlab": "GitLab"}
-NEW_FORGE = "forgejo"               # the forge a new wiki starts with, and one sent without any
+# The forge of a NEW wiki: its form starts on it, and a new wiki sent without the field gets
+# it. An existing wiki keeps its own forge (also when sent without the field).
+NEW_FORGE = "forgejo"
 
 
 def forge_name(forge: str) -> str:

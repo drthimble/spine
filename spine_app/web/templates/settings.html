@@ -258,9 +258,10 @@ baking: bread, sourdough, cakes, recipes</pre>
 
 {# The fields of a wiki's form: `wiki` is its WikiForm (none for a new one, named `new_name` at
    first), `given` a refused form's inputs; `original_name` names the sink it edits. The forge
-   is the one sent, else the wiki's, else new_forge; it names the mode's pull request. Every
-   form's name points at the one help paragraph "Name" (an id stands once, aria-describedby may
-   name it from several fields). #}
+   is the one sent, else the wiki's, else new_forge; it names the mode's pull request. A forge
+   outside the choices (by hand, "GitLab") gets an option of its own, selected: saved unchanged
+   it is refused, never switched to the first choice. Every form's name points at the one help
+   paragraph "Name" (an id stands once, aria-describedby may name it from several fields). #}
 {% macro wiki_fields(given, wiki, names, author, new_name="wiki") -%}
 {% set mode = given.mode if given else (wiki.mode if wiki else "direct_write") %}
 {% set forge = given.forge if given and given.forge else (wiki.forge if wiki else new_forge) %}
@@ -272,7 +273,7 @@ baking: bread, sourdough, cakes, recipes</pre>
       <input type="text" name="name" value="{{ given.name if given else (wiki.name if wiki else new_name) }}" placeholder="wiki" aria-describedby="wiki-name-help">
     </label>
     <label class="field">Forge
-      <select name="forge">{% for key, name in forges %}<option value="{{ key }}"{% if key == forge %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+      <select name="forge">{% for key, name in forges %}<option value="{{ key }}"{% if key == forge %} selected{% endif %}>{{ name }}</option>{% endfor %}{% if forge and forge not in forges|map("first") %}<option value="{{ forge }}" selected>{{ forge }} (unbekannt)</option>{% endif %}</select>
     </label>
     <label class="field grow">Adresse des Repositorys (web_url)
       <input type="text" name="web_url" value="{{ given.web_url if given else (wiki.web_url if wiki else '') }}" placeholder="https://gitlab.com/gruppe/projekt">
