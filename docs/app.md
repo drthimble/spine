@@ -594,14 +594,14 @@ The output box has a fixed height while the run goes on, so **Anhalten** and **A
 stay where they are; once the run ended it takes only the room its output needs. **Kopieren** at its
 top copies the lines it shows, folded or not (the full output is in the log file, see below), and
 says "Kopiert" for a moment. While text in the output is selected, while the pointer is on its
-**Kopieren** or on **Ausgabe** and while "Kopiert" shows, the page fetches nothing, so you can select
-and copy by hand and no click is lost to the next fetch; it goes on a second after. Under the output
-the page explains the messages it knows, each once, in German: a wiki whose working copy is missing
-(`(run spine wiki init)`: create it with **Arbeitskopie anlegen** in the settings), answers of the
-language model cut off at `[enrich] max_output_tokens` (the model probably thinks first: press
-**Prüfen** at the language model, which turns its thinking off or raises the limit), and what
-**Prüfen** of the language model found and wrote (above). The settings and the approvals show the
-output of their jobs the same way.
+**Kopieren**, while **Ausgabe** is pressed and while "Kopiert" shows, the page fetches nothing, so
+you can select and copy by hand and no click is lost to the next fetch; it goes on a second after.
+Under the output the page explains the messages it knows, each once, in German: a wiki whose working
+copy is missing (`(run spine wiki init)`: create it with **Arbeitskopie anlegen** in the settings),
+answers of the language model cut off at `[enrich] max_output_tokens` (the model probably thinks
+first: press **Prüfen** at the language model, which turns its thinking off or raises the limit),
+and what **Prüfen** of the language model found and wrote (above). The settings and the approvals
+show the output of their jobs the same way.
 
 One job at a time: while one runs (an update, a **Prüfen**, **Arbeitskopie anlegen**, approving or
 rejecting) the button is locked, and so it is while the `[app]` table cannot be used. A run that

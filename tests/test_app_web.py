@@ -1163,14 +1163,18 @@ def test_the_app_script_is_served_and_every_page_loads_it(client, secret):
     for part in ('document.addEventListener("click"', "navigator.clipboard.writeText",
                  'document.execCommand("copy")', "Kopiert",
                  'document.addEventListener("htmx:beforeRequest"', "event.preventDefault()",
-                 # only the panel's poll, and not while the pointer is on its "Kopieren" or
-                 # "Ausgabe"
+                 # only the panel's poll, and not while the pointer is on its "Kopieren" or a
+                 # press on its "Ausgabe" goes on
                  "event.detail.elt", '"#run [data-copy]:hover"',
-                 '"#run details.run-out > summary:hover"',
+                 'document.addEventListener("pointerdown"', 'document.addEventListener("pointerup"',
+                 'document.addEventListener("pointercancel"', '"#run details.run-out > summary"',
                  # the folded output stays as the user set it across the poll
-                 'document.addEventListener("toggle"', '"htmx:afterSettle"',
+                 'document.addEventListener("toggle"', '"htmx:afterSwap"',
                  '"#run details.run-out"', "details.open = runOutOpen"):
         assert part in script
+    # Not while the pointer only rests on "Ausgabe": the output opened to watch goes on. And not
+    # once the panel settled: until then (htmx's settle delay) it would stand closed.
+    assert "summary:hover" not in script and '"htmx:afterSettle"' not in script
     logged_in(client, secret)
     for path in ("/", "/settings"):
         page = client.get(f"{BASE}{path}").get_data(as_text=True)
