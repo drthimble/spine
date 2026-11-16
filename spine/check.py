@@ -1,8 +1,9 @@
 """`spine check`: the configuration and what it reaches, checked without changing anything. The
 database is opened read-only (a missing one is not created), the sources are only listed (a
-single file opened for reading), the [enrich] files read, the sinks built as `spine delete`
-builds them (no enrichment store: nothing opens the database for writing) and asked once
-through their optional `probe()` (spine/probe.py: one bounded GET); a wiki with a forge has its
+single file opened for reading), the [enrich] files read and its model asked a few test
+questions (spine.enrich.thinking.probe_thinking), the sinks built as `spine delete` builds
+them (no enrichment store: nothing opens the database for writing) and asked once through their
+optional `probe()` (spine/probe.py: one bounded GET); a wiki with a forge has its
 origin read from git's configuration and its branch's rights read from the forge's API (no
 fetch, no commit, no push), and before spine wiki init has cloned its repo, the forge asked
 about the repository, the token's right to push and the branch. No detail holds a key or a
@@ -19,6 +20,8 @@ from pathlib import Path
 
 from spine import wiring
 from spine.config import Config, EnrichConfig, KnowledgeEntry, SinkConfig
+from spine.enrich.thinking import (ThinkingFinding, ThinkingWay, load_ways, probe_thinking,
+                                   toml_inline)
 from spine.ingest import _iter_files
 from spine.log import EventLog
 from spine.normalizer import NORMALIZERS
@@ -42,10 +45,13 @@ class CheckResult:
     """One line of `spine check`: `status` is "ok", "warn" (fine, but worth a note), "fail" (the
     command that needs it would fail) or "skip" (nothing to check); `subject` names what was
     checked ("db", "source <format> <path>", "[enrich]", "sink '<name>'"), `detail` the finding
-    or the reason."""
+    or the reason. `data` is what a program needs of the finding, for a line that has some: the
+    [enrich] line of a model that thinks first, the setting that helps (_thinking_result). It
+    never holds a key."""
     status: str
     subject: str
     detail: str
+    data: dict | None = None
 
 
 def run_checks(cfg: Config, *, db: str,
@@ -141,8 +147,10 @@ def _check_source(entry: KnowledgeEntry) -> CheckResult:
 
 
 def _check_enrich(enrich: EnrichConfig | None) -> CheckResult:
-    """[enrich], step by step, the first failure ending it: the area list, the prompts, the LLM
-    client (its provider and key source), then the client's probe."""
+    """[enrich], step by step, the first failure ending it: the area list, the prompts, the list
+    of ways to turn thinking off, the LLM client (its provider and key source), then the
+    client's probe and, after a finding that is no Notice, the test question (probe_thinking),
+    whose finding follows the probe's on the line (_thinking_result)."""
     subject = "[enrich]"
     if enrich is None:
         return CheckResult("skip", subject, "no [enrich] (non-LLM mode)")
@@ -150,12 +158,52 @@ def _check_enrich(enrich: EnrichConfig | None) -> CheckResult:
     if error is None:
         _, error = wiring.enrich_prompts(enrich)
     if error is None:
-        client, error = wiring.llm_client(enrich)
+        try:
+            ways = load_ways(None if enrich.thinking_off is None else Path(enrich.thinking_off))
+        except ValueError as exc:
+            error = str(exc)
+    if error is None:
+        keyed, error = wiring.keyed_enrich(enrich)
     if error is not None:
         return CheckResult("fail", subject, error)
-    return _probe(subject, client, CheckResult(
-        "ok", subject, f"area list and prompts readable; no reachability check for provider "
-                       f"{enrich.provider!r}"))
+    client = wiring.build_llm_client(keyed)
+    probe = getattr(client, "probe", None)
+    if probe is None:
+        return CheckResult("ok", subject, f"area list and prompts readable; no reachability "
+                                          f"check for provider {enrich.provider!r}")
+    try:
+        found = probe()
+        if isinstance(found, Notice):         # e.g. the model not listed: its calls would fail
+            return CheckResult("warn", subject, str(found))
+        # A client per test question: wiring.build_llm_client, as tests patch it.
+        finding = probe_thinking(keyed, ways, wiring.build_llm_client)
+    except ProbeError as exc:
+        return CheckResult("fail", subject, str(exc))
+    return _thinking_result(subject, f"{found}; ", finding, keyed.model, ways)
+
+
+def _thinking_result(subject: str, found: str, finding: ThinkingFinding, model: str,
+                     ways: list[ThinkingWay]) -> CheckResult:
+    """The [enrich] line after the test question: `found` (the probe's finding and "; ") and what
+    the question found. A model that thinks first is a warn, with the setting that helps as the
+    line's data, holding `model` (the app writes it only while that model is configured): the
+    way's name and its piece of extra_body, or the max_output_tokens to set. None of the texts
+    has LENGTH_ERROR's "raise [enrich] max_output_tokens", which the app tells a run's
+    cut-off answers by."""
+    if finding.kind == "direct":
+        return CheckResult("ok", subject, found + "answers directly")
+    if finding.kind == "off":
+        piece = next(way.extra_body for way in ways if way.name == finding.way)
+        return CheckResult(
+            "warn", subject, (f"{found}thinks first; turn it off with [enrich] extra_body = "
+                              f"{toml_inline(finding.extra_body)}"),
+            data={"model": model, "way": finding.way, "extra_body": piece})
+    if finding.kind == "raise":
+        return CheckResult(
+            "warn", subject, (f"{found}thinks first, no known way turns it off; set [enrich] "
+                              f"max_output_tokens = {finding.max_output_tokens}"),
+            data={"model": model, "max_output_tokens": finding.max_output_tokens})
+    return CheckResult("warn", subject, found + "thinks first and no known way turns it off")
 
 
 def _probe(subject: str, adapter, without: CheckResult) -> CheckResult:

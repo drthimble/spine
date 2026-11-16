@@ -245,20 +245,25 @@ core's `load_config` accepts is saved, anything else is refused with the core's 
 form, the file left byte for byte as it was and your input still in the form. A saving error
 (a full disk, no permission) shows at the form as well. A form that saved goes back to the page
 at its card and says so there: **Gespeichert.**, after an upload (**Datei hinzufügen**) **Datei
-hochgeladen.**, after **Entfernen** **Entfernt.** The address names it (`?saved=<section>`,
-`?uploaded=…` or `?removed=…`, the section one of `sources`, `areas`, `enrich`, `app`, `author`,
-`wiki`, `hindsight`; anything else shows nothing), so a reload of that address shows it again.
+hochgeladen.**, after **Entfernen** **Entfernt.**, after a new language model (below) **Gespeichert.
+Das Sprachmodell wird jetzt geprüft.** or, while a job runs, **Gespeichert. Das Prüfen läuft nicht
+von selbst, weil gerade ein Lauf läuft; drück später auf Prüfen.** The address names it
+(`?saved=<section>`, `?uploaded=…`, `?removed=…`, `?checking=…` or `?unchecked=…`, the section one
+of `sources`, `areas`, `enrich`, `app`, `author`, `wiki`, `hindsight`; anything else shows
+nothing), so a reload of that address shows it again.
 
 All cards are on one page, and each folds (an HTML `<details>`, no JavaScript): closed, a card
 shows its title and one line of state, never an address or a secret: the formats of **Quellen**,
 the number of **Bereiche** (or `keine`, `Liste ungültig`), the model of **Sprachmodell** (or
-`nicht eingerichtet`), the name of **Autor** (or `kein Autor`), the home wiki with whether its
-working copy is there, how it publishes (`direkt nach <branch>` or `Pull-Request`) and how many
-further wikis, the number of Hindsight banks. A key or token that is "nicht gesetzt" is added to
-that line (`· Schlüssel nicht gesetzt`, for a wiki with a forge `· Token nicht gesetzt`, with the
-names when the card has several). Click the head (or focus it and press Enter or Space) to open or
-close a card. **Prüfen** of **Quellen** and **Sprachmodell** shows in the card's head while it is
-open; each wiki and bank has its own in its row. A card is open when:
+`nicht eingerichtet`) with `· Denkmodus aus` while its `extra_body` holds one of the ways to turn
+thinking off (each of the way's keys with exactly its value; the ways of the list `thinking_off`
+names, if any, and nothing when that list cannot be read), the name of **Autor** (or `kein Autor`),
+the home wiki with whether its working copy is there, how it publishes (`direkt nach <branch>` or
+`Pull-Request`) and how many further wikis, the number of Hindsight banks. A key or token that is
+"nicht gesetzt" is added to that line (`· Schlüssel nicht gesetzt`, for a wiki with a forge `· Token
+nicht gesetzt`, with the names when the card has several). Click the head (or focus it and press
+Enter or Space) to open or close a card. **Prüfen** of **Quellen** and **Sprachmodell** shows in the
+card's head while it is open; each wiki and bank has its own in its row. A card is open when:
 
 - the setup still needs something there: **Quellen** without a source, or with one whose path is
   missing or holds no file of its format; **Bereiche** without a valid `areas.txt` while
@@ -340,12 +345,23 @@ which the language model takes once **Sprachmodell** is saved.
 core: http or https, a host, no user or password), `model`, `language` (empty means `German`),
 `areas = "areas.txt"` and the key. Save the areas first: without a valid `areas.txt` the form is
 refused with a message pointing at **Bereiche**. Other keys of `[enrich]` written by hand
-(`timeout`, `extra_body`, `max_input_tokens`, …) and comments stay. The help says what to set by
-hand when a model that thinks first spends its output on that and long chats fail:
-`max_output_tokens = 16384`, or the thinking turned off with
-`extra_body = { chat_template_kwargs = { enable_thinking = false } }` (vLLM/Qwen; check your own
-endpoint), as in [Enrichment](enrichment.md) under "Thinking models"; the run panel's hint points
-there. **Entfernen** takes `[enrich]` out of `spine.toml`; the key file and `areas.txt` stay.
+(`timeout`, `extra_body`, `max_input_tokens`, …) and comments stay, except the setting that turns
+thinking off, which a change of model or address removes (and **Prüfen** sets anew). A save that
+sets up a model (a new `[enrich]`) or changes it (another `base_url` or `model`) starts **Prüfen**
+of the language model by itself once `spine.toml` and the key are written (below), so the new
+model gets its own setting for thinking; another language or a new key alone starts nothing.
+Changing the model first takes the old model's setting out of `extra_body`: every key a way of the
+list sets, with exactly the way's value (the ways of the list `thinking_off` names, if any), for a
+way set for one model can trouble the next (a server in the OpenAI style answers an unknown
+`chat_template_kwargs` with HTTP 400). Every other key stays, and so does a key with another value;
+an `extra_body` this empties goes. A list of ways that cannot be read refuses the save with its path
+and the reason. The help explains this, and says what is left by hand when no way works or the model
+still cuts off: a higher `max_output_tokens` with a smaller `max_input_tokens`, or a way the list
+does not know, in `extra_body` or a list of your own (`thinking_off`), as in
+[Enrichment](enrichment.md) under "Thinking models"; the run panel's hints after a **Prüfen** that
+finds the model answers directly or no way to turn its thinking off point there. To have the model
+think on purpose, do not press **Prüfen**, and set it again after changing the model here.
+**Entfernen** takes `[enrich]` out of `spine.toml`; the key file and `areas.txt` stay.
 
 The key never goes into `spine.toml`, the page, a message or the log. A key typed into the
 password field goes into `secrets/llm-api-key` of the instance (mode 0600 on macOS and Linux),
@@ -389,9 +405,10 @@ by hand goes as well); unticked it writes `maintain_pages = false`: the wiki wri
 its chat files only, no topic pages and no LLM call, as when another instance maintains the pages
 of a team wiki (see [Approval and `maintain_pages`](wiki.md#approval-and-maintain_pages)).
 **Arbeitskopie anlegen** runs `spine wiki init --sink <name>` as a job (its output in the page,
-like **Prüfen**), which clones the repository into `repo`; each row says whether its working copy
-is there yet, and offers the button only while it is not: then as the main button, with a line
-that it is the next step, as only then does **Jetzt aktualisieren** write into that wiki.
+folded once it ended without an error), which clones the repository into `repo`; each row says
+whether its working copy is there yet, and offers the button only while it is not: then as the
+main button, with a line that it is the next step, as only then does **Jetzt aktualisieren**
+write into that wiki.
 **Prüfen** asks the forge before that already: whether it shows the repository to the token,
 whether the token may push to it, and whether the repository is empty or has the branch.
 It still fails until the working copy is there; its line says `(run spine wiki init)` only while
@@ -500,9 +517,31 @@ refused with a message at the form: repair it by hand.
 
 **Prüfen** (for the sources, the language model, each wiki and each Hindsight sink) runs `spine
 check --sources`, `--enrich` or `--sink <name>` as a job, like **Jetzt aktualisieren**: one at a
-time, its output live in the page, one line per check as it finishes, and the page shows its
-result once it ends. It is locked while the core rejects `spine.toml` (the message is on the
-page already) or a job runs, and so is **Arbeitskopie anlegen**.
+time, its output live in the page but folded under **Ausgabe** while it runs, one line per check as
+it finishes, and once it ends the page shows its result with that output open. It is locked while
+the core rejects `spine.toml` (the message is on the page already) or a job runs, and so is
+**Arbeitskopie anlegen**.
+
+**Prüfen** of the language model also asks the model a test question (see
+[Enrichment](enrichment.md) under "Thinking models"). When the model thinks first, the check finds
+the way that turns the thinking off, or, with none, the higher `max_output_tokens` to set, and
+prints it as a line of its own (`thinking-setting: {…}`, never with the API key). Once the check
+ended, before the job counts as done, the app writes that into `[enrich]` of `spine.toml`, as the
+forms write (the core checks the result, comments stay): the way's piece laid over `extra_body`
+(its keys win, keys set by hand stay), `max_output_tokens` only raised, never lowered. It writes
+only while `[enrich] base_url` and `model` are still the ones checked: a way found for one
+endpoint can trouble another (HTTP 400). A line of the app at the end of the output says what it
+did (`spine-app: wrote [enrich] extra_body to spine.toml`, `… raised [enrich] max_output_tokens
+to 16384 …`, that `spine.toml` holds it already, that the model or its address changed since the
+check, or why `spine.toml` could not be written), and the hint under the output says it in
+German: thinking turned off, `max_output_tokens` raised, the model answers directly (a run that
+still cuts off answers: the help of **Sprachmodell** names what is left), it thinks and no known
+way turns it off (that help again), `spine.toml` holds it already (nothing changed), not written
+because the model or its address changed (check again), or `spine.toml` could not be written
+(the reason is in the line above; check again after). A check that fails, is cancelled or finds
+nothing to set writes nothing. It has no **Anhalten**, only **Abbrechen**: it is no portion, and the
+job writes after its step. The same job starts by itself when **Sprachmodell** saves a new or
+changed model (above).
 
 ## Jetzt aktualisieren
 
@@ -526,14 +565,15 @@ Under the button the page names the same command for the terminal (`spine run --
 run in the folder of `spine.toml`, with **Kopieren** beside it: nothing is possible only through
 the page. The terminal runs one portion; run it again for the next.
 
-While it runs, the page shows its output live (the last 200 lines, fetched every second) and,
-for the portions, "x von y angereichert" (x the chats the portions enriched, y that plus the
-chats the last portion left plus the chats that failed). Chats whose enrichment failed are
-shown apart ("k gescheitert"): a later portion of the same update skips them (`run --skip`), so
-a chat that keeps failing is tried once per update, and the next update tries it again. Once
-the run ends the page it runs on (the overview; the settings for **Prüfen** and **Arbeitskopie
-anlegen**; the approvals for approving and rejecting) loads anew and shows its result,
-the overview's last run among it. **Anhalten** and **Abbrechen** return to that page as well.
+While it runs, the page shows its output live, folded under **Ausgabe** (the last 200 lines, fetched
+every second; see below), and, for the portions, "x von y angereichert" (x the chats the portions
+enriched, y that plus the chats the last portion left plus the chats that failed). Chats whose
+enrichment failed are shown apart ("k gescheitert"): a later portion of the same update skips them
+(`run --skip`), so a chat that keeps failing is tried once per update, and the next update tries it
+again. Once the run ends the page it runs on (the overview; the settings for **Prüfen** and
+**Arbeitskopie anlegen**; the approvals for approving and rejecting) loads anew and shows its
+result, the overview's last run among it. **Anhalten** and **Abbrechen** return to that page as
+well.
 
 - **Anhalten** (only for the portions) lets the running portion end regularly and starts no
   further one.
@@ -541,17 +581,30 @@ the overview's last run among it. **Anhalten** and **Abbrechen** return to that 
   command alone; the processes it started end with the app at the latest): terminate, and kill
   after ten seconds. What it wrote until then stays; its run stays unfinished in the run log.
 
+Above the output a bar shows how far the running command got, read from the core's own lines: the
+section it is in (`--- enrich ---` is "Zusammenfassungen", `--- sync ---` "Übertragen", `--- sink:
+<name> ---`, printed with more than one sink, "Übertragen nach <name>", any other section its own
+name) and "i von n" from the section's line per chat (`[i/n] …`). It starts afresh with each section
+and each portion; before the first section of a `run` or an `ingest` it says "Quellen einlesen".
+Where the core counts nothing (reading the sources, **Prüfen**) the bar runs without a number; while
+a wiki builds its pages after its chats it stays full. It need not be exact: it shows that the run
+gets on. The output itself is folded under **Ausgabe**: closed while the run goes on and after a
+clean end, open after an error (rc not 0) or a cancel, so their messages are in view, and once a
+**Prüfen** ended, whose output is its result. Opened or closed by hand, it stays so while the page
+fetches the run anew, until the page loads again.
+
 The output box has a fixed height while the run goes on, so **Anhalten** and **Abbrechen** below it
 stay where they are; once the run ended it takes only the room its output needs. **Kopieren** at its
-top copies the lines it shows (the full output is in the log file, see below) and says "Kopiert" for
-a moment. While text in the output is selected, while the pointer is on its **Kopieren** and while
-"Kopiert" shows, the page fetches nothing, so you can select and copy by hand and no click is lost
-to the next fetch; it goes on a second after. Under the output the page explains the messages of the
-core it knows, each once, in German: a wiki whose working copy is missing (`(run spine wiki
-init)`: create it with **Arbeitskopie anlegen** in the settings), and answers of the language model
-cut off at `[enrich] max_output_tokens` (raise it, or turn off the model's thinking through
-`[enrich] extra_body`, by hand in `spine.toml`). The settings and the approvals show the output of
-their jobs the same way.
+top copies the lines it shows, folded or not (the full output is in the log file, see below), and
+says "Kopiert" for a moment. While text in the output is selected, while the pointer is on its
+**Kopieren**, while **Ausgabe** is pressed and while "Kopiert" shows, the page fetches nothing, so
+you can select and copy by hand and no click is lost to the next fetch; it goes on a second after.
+Under the output the page explains the messages it knows, each once, in German: a wiki whose working
+copy is missing (`(run spine wiki init)`: create it with **Arbeitskopie anlegen** in the settings),
+answers of the language model cut off at `[enrich] max_output_tokens` (the model probably thinks
+first: press **Prüfen** at the language model, which turns its thinking off or raises the limit),
+and what **Prüfen** of the language model found and wrote (above). The settings and the approvals
+show the output of their jobs the same way.
 
 One job at a time: while one runs (an update, a **Prüfen**, **Arbeitskopie anlegen**, approving or
 rejecting) the button is locked, and so it is while the `[app]` table cannot be used. A run that
@@ -591,20 +644,23 @@ cards keeps, in every card, the chats whose shown title or document id contains 
 newest; for more it says how many there are and points to the filter. A sink the core cannot
 build (a key file that cannot be read, a `tags` filter naming an unknown area, a wiki without its
 working copy, …) shows the core's message in red instead of its table, as `spine approvals`
-refuses it.
+refuses it. The cards fold like those of the settings: a card is open while its sink has open
+chats or cannot be built, and every card is open while the filter or **auch entschiedene zeigen**
+is set (so the answer shows in each); a folded card keeps its name, its kind and "N offen" in its
+head, and a click opens it.
 
 **Ansehen** opens one chat: exactly what the sink would get for it, as `spine approvals --show`
 prints it, with **Kopieren**, and **Freigeben** / **Ablehnen** for this chat. A chat the sink does
 not list (it waits, or the `tags` filter keeps it away) is shown without the buttons.
 
-**Ausgewählte freigeben** and **Ausgewählte ablehnen** run `spine approve <ids…> --sink <name>`
-or `spine reject <ids…> --sink <name>` as a job, like **Prüfen**: one at a time, its output live
-in the page, which loads anew once it ended. The app never writes the SSOT itself. It sends only
-chats the sink lists (open or decided), at most 200 per job, checked before the job starts; the
-CLI checks them again (an unknown or deleted id writes nothing, rc 2). With nothing selected,
-more than 200 chats, a list that changed meanwhile (reload the page), a sink that cannot be read
-or another job running, the page says so and starts nothing; the buttons are locked while a job
-runs.
+**Ausgewählte freigeben** and **Ausgewählte ablehnen** run `spine approve <ids…> --sink <name>` or
+`spine reject <ids…> --sink <name>` as a job, like **Prüfen**: one at a time, its output live in the
+page but folded under **Ausgabe** (open after an error or a cancel), and the page loads anew once it
+ended. The app never writes the SSOT itself. It sends only chats the sink lists (open or decided),
+at most 200 per job, checked before the job starts; the CLI checks them again (an unknown or deleted
+id writes nothing, rc 2). With nothing selected, more than 200 chats, a list that changed meanwhile
+(reload the page), a sink that cannot be read or another job running, the page says so and starts
+nothing; the buttons are locked while a job runs.
 
 Approving only decides: the next run (**Jetzt aktualisieren**) delivers the chat. Rejecting
 removes the chat from this sink only, the SSOT and the other sinks keep it: from a Hindsight bank

@@ -22,7 +22,7 @@ import time
 from collections import deque
 from collections.abc import Callable, Sequence
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TextIO
@@ -66,6 +66,38 @@ class Step:
 Plan = Callable[["Job"], Sequence[str] | None]   # the next step's argv, or None: done
 
 
+@dataclass(frozen=True)
+class StepProgress:
+    """How far the running step got, from its own output: the last section line (`section`, its
+    text between the dashes without the spaces around it) and the last counter line after it
+    (`done` of `total`). None before the first such line; a section line clears the counter."""
+    section: str | None = None
+    done: int | None = None
+    total: int | None = None
+
+
+_SECTION_LINE = re.compile(r"^--- (.+?) ---$")
+_COUNTER_LINE = re.compile(r"^\[(\d{1,9})/(\d{1,9})\] ")
+
+
+def next_progress(progress: StepProgress, line: str) -> StepProgress:
+    """`progress` after one more line of the step's output. The core prints the section lines
+    (`--- enrich ---`, `--- sync ---`, and `--- sink: <name> ---` with more than one sink: _cmd_run
+    and _cmd_sync of spine/cli.py) and a counter line per chat in a section (`[i/n] <document_id>
+    -> …`: _enrich_progress, and _cmd_sync's _progress). A section line is the whole line, with a
+    text that is not blank; a counter has numbers of at most nine digits (int() refuses a very
+    long one, and this runs for every line of the child), and one with n = 0 counts as none. Any
+    other line changes nothing: should the core change a form, the page only shows no number,
+    never an error."""
+    section = _SECTION_LINE.match(line)
+    if section and (text := section[1].strip()):
+        return StepProgress(text)
+    counter = _COUNTER_LINE.match(line)
+    if counter and int(counter[2]) > 0:
+        return replace(progress, done=int(counter[1]), total=int(counter[2]))
+    return progress
+
+
 def _utc_now() -> str:
     """Now as ISO in UTC, to the microsecond like the core's run log: the overview compares a
     job's start with a run's (web.routes.runs_now), and a run of the same second must not pass
@@ -74,10 +106,12 @@ def _utc_now() -> str:
 
 
 class Job:
-    """One job of a Runner: its state, its steps and the last BUFFER_LINES lines of its output.
-    The runner's worker changes it under the runner's lock; tail() reads the buffer under it."""
+    """One job of a Runner: its state, its steps, how far the running step got and the last
+    BUFFER_LINES lines of its output. The runner's worker changes it under the runner's lock;
+    tail() reads the buffer under it."""
 
-    def __init__(self, job_id: int, title: str, log_path: Path, lock: threading.Lock) -> None:
+    def __init__(self, job_id: int, title: str, log_path: Path, lock: threading.Lock,
+                 log_file: TextIO) -> None:
         self.id = job_id
         self.title = title
         self.state = "running"              # "running" | "done" | "cancelled"
@@ -86,11 +120,16 @@ class Job:
         self.log_path = log_path
         self.steps: list[Step] = []
         self.step_argv: tuple[str, ...] | None = None   # the running step's argv, None between
+        # How far the running step got (next_progress), afresh with each step. It follows every
+        # line as it comes, not the buffer: a section of many chats pushes its section line out
+        # of the buffer. Frozen and replaced whole, so it can be read without the lock.
+        self.step_progress = StepProgress()
         self.stop_requested = False
         # The max of the steps' rc once done (0 without a step; at least 2 when the plan or the
         # worker failed); None while running or cancelled.
         self.rc: int | None = None
         self._lock = lock
+        self._log_file = log_file           # the worker's open file at log_path
         self._buffer: deque[str] = deque(maxlen=BUFFER_LINES)
         self._ended = threading.Event()
         self._cancel_requested = False
@@ -108,6 +147,13 @@ class Job:
     def wait(self, timeout: float | None = None) -> bool:
         """Wait until the job ended (done or cancelled); False when `timeout` passed first."""
         return self._ended.wait(timeout)
+
+    def note(self, line: str) -> None:
+        """A line of the app itself, which the plan writes between two steps (what it did after
+        the last one, say): into the buffer and at the end of the log file, as a step's lines.
+        Through the worker's own file: a second one opened on log_path would write at its own
+        place, and the worker's next lines over this one."""
+        _emit(self, self._log_file, line)
 
 
 class Runner:
@@ -140,7 +186,7 @@ class Runner:
             log_path = self._logs_dir / f"run-{time.strftime('%Y%m%d-%H%M%S')}-{job_id}.log"
             log = open(log_path, "w", encoding="utf-8", buffering=1)
             self._next_id += 1
-            job = Job(job_id, title, log_path, self._lock)
+            job = Job(job_id, title, log_path, self._lock, log)
             self._job = job
             self._thread = threading.Thread(target=self._work, args=(job, plan, log),
                                             name=f"spine-job-{job_id}", daemon=True)
@@ -218,6 +264,10 @@ class Runner:
             argv = tuple(argv)
             before = self._last_run_id()
             with self._lock:
+                # The reset first: a reader without the lock that reads the argv first
+                # (web.routes.run_bar) and sees the new one sees the new step's progress too,
+                # never the last step's.
+                job.step_progress = StepProgress()
                 job.step_argv = argv
             _emit(job, log, f"$ spine {shlex.join(argv)}")
             rc, started = self._run_child(job, argv, log)
@@ -351,9 +401,11 @@ class Runner:
 
 
 def _emit(job: Job, log: TextIO | None, line: str) -> None:
-    """A line into the job's buffer and, given one, its log file."""
+    """A line into the job's buffer and its step's progress (next_progress; the app's own lines
+    never match there) and, given one, its log file."""
     with job._lock:
         job._buffer.append(line)
+        job.step_progress = next_progress(job.step_progress, line)
     if log is not None and not log.closed:
         log.write(line + "\n")
 
@@ -384,12 +436,17 @@ def _abort(proc: subprocess.Popen, exited: threading.Event | None) -> None:
     threading.Thread(target=kill_later, name="spine-job-kill", daemon=True).start()
 
 
+def one_step(argv: Sequence[str]) -> Plan:
+    """The plan of a job of one step, `spine <argv…>`."""
+    step = tuple(argv)
+    return lambda job: None if job.steps else step
+
+
 def start_command(runner: Runner, title: str, argv: Sequence[str]) -> Job:
     """Start a job of one step, `spine <argv…>`, titled `title` (the settings' "Prüfen": `check
     --sources`, say). Busy while a job runs; an OSError creating its log file goes on. The command
     itself checks spine.toml and reports in its output."""
-    step = tuple(argv)
-    return runner.start(title, lambda job: None if job.steps else step)
+    return runner.start(title, one_step(argv))
 
 
 # --- "Jetzt aktualisieren" ---

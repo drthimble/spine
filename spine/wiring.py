@@ -404,12 +404,11 @@ def build_llm_client(cfg: EnrichConfig) -> ChatClient:
     return LLM_PROVIDERS[cfg.provider](cfg)
 
 
-def llm_client(enrich: EnrichConfig) -> tuple[ChatClient | None, str | None]:
-    """The LLM client of [enrich] (build_llm_client, handed `enrich` with its api_key read from
-    api_key_env or api_key_file by read_secret; None without either), or the error message
-    without the caller's prefix (not yet printed) when `[enrich] provider` is unknown or the
-    key's source is missing, empty or unreadable (the message names the source, never the key):
-    _prepare_wiki puts `sink '<name>': ` before it, cli._enrich_setup `<cmd>: `."""
+def keyed_enrich(enrich: EnrichConfig) -> tuple[EnrichConfig | None, str | None]:
+    """`enrich` with its api_key read from api_key_env or api_key_file by read_secret (None
+    without either), as build_llm_client takes it; or the error message without the caller's
+    prefix (not yet printed) when `[enrich] provider` is unknown or the key's source is missing,
+    empty or unreadable (the message names the source, never the key)."""
     if enrich.provider not in LLM_PROVIDERS:
         return None, (f"unknown LLM provider {enrich.provider!r}; "
                       f"valid: {', '.join(sorted(LLM_PROVIDERS))}")
@@ -417,7 +416,17 @@ def llm_client(enrich: EnrichConfig) -> tuple[ChatClient | None, str | None]:
         key = read_secret("api_key", enrich.api_key_env, enrich.api_key_file)
     except ValueError as exc:
         return None, str(exc)
-    return build_llm_client(replace(enrich, api_key=key)), None
+    return replace(enrich, api_key=key), None
+
+
+def llm_client(enrich: EnrichConfig) -> tuple[ChatClient | None, str | None]:
+    """The LLM client of [enrich] (build_llm_client, handed keyed_enrich's `enrich`), or
+    keyed_enrich's error message: _prepare_wiki puts `sink '<name>': ` before it,
+    cli._enrich_setup `<cmd>: `."""
+    keyed, error = keyed_enrich(enrich)
+    if error is not None:
+        return None, error
+    return build_llm_client(keyed), None
 
 
 def sink_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,

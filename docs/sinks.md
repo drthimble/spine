@@ -245,8 +245,9 @@ out. It changes nothing: it opens the database read-only (a missing one is not c
 database file itself stays byte-identical, though SQLite's read-only open of a database in WAL
 mode may create its `-shm` and `-wal` side files), only lists the sources (a single file is
 opened for reading), builds the sinks without the enrichment store, sends each service at most
-one GET (each bounded by a timeout), reads a wiki's origin from git's configuration (no fetch,
-no commit, no push), and writes no run record.
+one GET (each bounded by a timeout), and the LLM endpoint after its GET a few tiny test
+questions (see below), reads a wiki's origin from git's configuration (no fetch, no commit, no
+push), and writes no run record.
 
 ```bash
 spine check                      # everything
@@ -263,7 +264,7 @@ takes up to its timeout), then `all checks passed` or `<n> problem(s)`:
 ok    db: 1520 chats
 ok    source claude-code /Users/ada/.claude/projects: 312 files
 fail  source perplexity knowledge/perplexity: missing
-ok    [enrich]: reachable; model qwen3 listed
+ok    [enrich]: reachable; model qwen3 listed; answers directly
 warn  sink 'team': bank team does not exist yet (the first delivery creates it)
 ok    sink 'wiki': main is protected: changes go as pull requests
 ok    sink 'notes': no token: pushes go with your own git credentials (not checked)
@@ -275,8 +276,12 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
 - **`source <format> <path>`**: the path relative to the current folder, as `spine ingest` reads
   it: `1 file` (opened once), or the files its format's search pattern finds in the folder;
   `missing`, or why it cannot be read (`cannot be read (Permission denied)`).
-- **`[enrich]`**: the area list, the prompts, the key's source and the LLM endpoint
-  (`GET <base_url>/models`), the first failure ending it; `skip` without `[enrich]`.
+- **`[enrich]`**: the area list, the prompts, the list of ways to turn thinking off, the key's
+  source and the LLM endpoint (`GET <base_url>/models`), the first failure ending it; `skip`
+  without `[enrich]`. Then a test question tells whether the model thinks first and, if so,
+  which setting turns it off (`answers directly`, `thinks first; turn it off with [enrich]
+  extra_body = {…}`, …; a line `thinking-setting: {…}` for the app follows a recommended
+  setting): see [Enrichment](enrichment.md), "Thinking models".
 - **`sink '<name>'`**: the sink built as a sync builds it (its key or token read, a wiki's repo
   there, for a sink that copies from the home wiki also the home wiki's repo), then a Hindsight
   bank's document listing (`warn` while the bank does not exist yet), a wiki's forge (origin is

@@ -65,14 +65,19 @@ a.btn{display:inline-block;text-decoration:none}
 .chip.red{background:var(--red-soft);color:#c4281c}
 a.chip{color:var(--accent);text-decoration:none}   /* a manual sink's open approvals */
 
-/* A job of the runner: its state with "Kopieren", its progress, its last lines of output, its
-   buttons and the hints on the output. The output box scrolls from its end (column-reverse), so
-   the newest line stays in view. While the job runs the box has a fixed height (running), so
-   the buttons below it do not move while the output grows; its text starts at the top. */
+/* A job of the runner: its state with "Kopieren", its progress, the bar of its running step
+   (native <progress>; without a value it shows that something runs), its last lines of output
+   folded under "Ausgabe" (details.run-out, its marker that of details.fold), its buttons and the
+   hints on the output. The output box scrolls from its end (column-reverse), so the newest line
+   stays in view. While the job runs the box has a fixed height (running), so the buttons below
+   it do not move while the output grows; its text starts at the top. */
 .run{margin:0 0 24px}
 .run-head{display:flex;align-items:center;gap:10px}
 .run-state,.run-progress{font-size:12px;color:var(--muted)}
 .run-progress{padding:0 16px 8px}
+.run-bar{display:flex;align-items:center;gap:10px;padding:0 16px 10px;font-size:12px;color:var(--muted)}
+.run-bar progress{flex:1;min-width:0}
+details.run-out>summary{display:flex;align-items:center;gap:10px;list-style:none;padding:8px 16px;border-top:1px solid var(--line2);font-size:12px;color:var(--muted);cursor:pointer}
 .card .out{display:flex;flex-direction:column-reverse;max-height:320px;overflow:auto;border-top:1px solid var(--line2);background:#fafafc}
 .card .out.running{height:320px}
 .out pre{margin:0;padding:10px 16px;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -116,16 +121,17 @@ details.edit>summary{padding:0 16px 8px;font-size:12px;color:var(--muted);cursor
 details.edit.add{border-top:1px solid var(--line2)}
 details.edit.add>summary{padding-top:10px}
 
-/* A card of the settings folds (details.fold, no JavaScript): its summary is the card's head, a
-   marker, the title and, while closed, one line of state. Open or closed the head keeps its
-   height, so it does not jump. "Prüfen" (card-tools) is in the card's body, placed in the head's
+/* A card of the settings or the approvals folds (details.fold, no JavaScript): its summary is
+   the card's head, a marker, the title and, while closed, one line of state (the approvals' head
+   shows its kind and "N offen" open or closed). Open or closed the head keeps its height, so it
+   does not jump. "Prüfen" (card-tools) is in the card's body, placed in the head's
    row: a control inside <summary> would be invalid; it shows while the card is open. */
 details.fold{position:relative}
 details.fold>summary{list-style:none;justify-content:flex-start;gap:10px;min-height:53px;padding:10px 16px;border-radius:11px;cursor:pointer}
 details.fold[open]>summary{border-radius:11px 11px 0 0}
-details.fold>summary::-webkit-details-marker{display:none}
-details.fold>summary::before{content:"";flex:none;width:6px;height:6px;margin:0 2px 0 1px;border:solid var(--faint);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
-details.fold[open]>summary::before{transform:rotate(45deg)}
+details.fold>summary::-webkit-details-marker,details.run-out>summary::-webkit-details-marker{display:none}
+details.fold>summary::before,details.run-out>summary::before{content:"";flex:none;width:6px;height:6px;margin:0 2px 0 1px;border:solid var(--faint);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);transition:transform .15s}
+details.fold[open]>summary::before,details.run-out[open]>summary::before{transform:rotate(45deg)}
 details.fold>summary h3{flex:none}
 details.fold>summary .state{min-width:0;color:var(--muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 details.fold[open]>summary .state{display:none}

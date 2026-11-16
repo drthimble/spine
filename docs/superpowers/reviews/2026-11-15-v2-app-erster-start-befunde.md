@@ -11,6 +11,33 @@ Markierung: **[behoben]** = auf diesem Zweig umgesetzt und reviewt (siehe Plan
 `docs/superpowers/plans/2026-11-15-v2-app-erster-start-nachbesserungen.md`), **[offen]** =
 Grundlage für den nächsten Plan, **[Frage]** = braucht eine Entscheidung des Nutzers.
 
+## Offen (Stand 2026-11-16 abends; Einzelheiten unten bei der Nummer)
+
+Zuletzt angefasst, als nächstes dran:
+- **37, zweiter Teil [offen]:** deutsche Hinweise zu den Warnungen eines Laufs, etwa „100 Chats
+  haben noch keine Zusammenfassung; jeder Lauf schafft eine Portion“, „1 Chat ist für die Bank
+  freigegeben, aber nicht in der Heimat-Wiki: dort zuerst freigeben“ (Balken und eingeklappte
+  Ausgabe sind erledigt).
+- **33 [offen]:** Claude-Code-Chats mit ihrem ursprünglichen Titel (`customTitle`), überall
+  derselbe angezeigte Titel.
+- **34 [offen]:** „Prüfen“ einer Hindsight-Bank zeigt eine rohe Systemmeldung (DNS-Fehler).
+- **35 [Frage]:** Soll ein abhängiges Ziel bei einer Heimat-Wiki mit „Freigabe: durch mich“
+  zusätzlich deren Freigabe verlangen?
+- **38 [offen], klein:** Bei schmalem Fenster ragt die Seitenleiste über den Rand.
+
+Ältere, offen oder mit Frage:
+- **1 [Frage]:** Wiki auf neuem Zweig in einem Repo mit anderem Inhalt erlauben?
+- **5 [offen]:** Umbenennen einer Wiki hinterlässt verwaiste Token-Dateien und den alten `repo`.
+- **8 [Frage]:** `max_output_tokens` und „Denkmodus aus“ ins Formular? Seit Befund 32 stellt
+  „Prüfen“ beides selbst ein; vermutlich erledigt, Bestätigung des Nutzers fehlt.
+- **9 [offen]:** Der Zähler des Kerns `[i/n]` zählt auch still übersprungene Chats mit.
+- **16 [offen]:** Hilfe zu claude-chat verweist auf Dateien, die das Zip nicht enthält.
+- **18 [offen]:** `[[knowledge]]`-Einträge ohne Leerzeile dazwischen (Kosmetik).
+- **19 [Frage]:** Ein Name für die Nutzer: „Knowledge“ oder „Spine“?
+- **20 [Frage]:** `README.txt` im Zip auf Deutsch, und dass `install.sh` die App selbst startet?
+
+Dazu die Liste „Noch nicht ausprobiert“ am Ende.
+
 ## Was gut lief
 
 - `install.sh` in etwa einer Sekunde (uv und ein uv-Python waren schon da), Ausgabe klar; die
@@ -209,11 +236,16 @@ Neue Befunde dabei:
     [enrich] max_output_tokens erhöhen oder den Denkmodus über extra_body abschalten (von Hand,
     siehe Hilfe beim Sprachmodell).“ Eine frische Instanz hat beides nicht. Der Kern liest nur
     `content` (`reasoning_content` und die Reasoning-Tokens in `usage` nicht), und „Prüfen“ beim
-    Sprachmodell ist nur eine GET-Anfrage. **[offen]**, eigener Entwurf und Plan. Entscheidung des
-    Nutzers: „Prüfen“ schickt eine winzige Testfrage. Denkt das Modell, probiert die App die
-    bekannten Wege der Reihe nach; die Liste liegt in einer Datei, nicht im Code. Der erste, der
-    wirkt, landet in `[enrich] extra_body`. Wirkt keiner, wird `max_output_tokens` erhöht, und die
-    App sagt das. Dasselbe läuft automatisch nach einem Lauf mit abgeschnittenen Antworten.
+    Sprachmodell ist nur eine GET-Anfrage. **[behoben]**: „Prüfen“ stellt eine Testfrage und trägt
+    den wirkenden Weg der Liste in `extra_body` ein (sonst ein höheres `max_output_tokens`); es
+    läuft von selbst beim Einrichten oder Wechseln des Modells, und die Karte zeigt „Denkmodus aus“.
+    Entscheidung des Nutzers: „Prüfen“ schickt eine winzige Testfrage. Denkt das Modell, probiert
+    die App die bekannten Wege der Reihe nach; die Liste liegt in einer Datei, nicht im Code. Der
+    erste, der wirkt, landet in `[enrich] extra_body`. Wirkt keiner, wird `max_output_tokens`
+    erhöht, und die App sagt das. Danach entschieden: nur beim Prüfen, nicht nach einem Lauf. Das
+    Prüfen läuft einmal von selbst, wenn man ein Modell einrichtet; nach einem abgeschnittenen Lauf
+    zeigt der Hinweis auf „Prüfen“.
+    Entwurf: `docs/superpowers/specs/2026-11-16-v2-denkmodus-abschalten-design.md`.
 33. **Claude-Code-Chats sollen ihre ursprünglichen Titel tragen** (vom Nutzer gemeldet; die ersten
     vier Einträge der Freigaben begannen mit `<system-reminder> …`, der Stand ohne Befund 25). Die
     Verläufe enthalten Einträge `type: "custom-title"` mit `customTitle`, bei ihm in 113 Dateien,
@@ -225,6 +257,45 @@ Neue Befunde dabei:
     Anreicherung. Sein Plan muss überall denselben gezeigten Titel ergeben: in den Freigaben, in
     der Ausgabe von `spine approve` (heute druckt `cli._chat_title` den eigenen Titel des Chats,
     die Freigaben zeigen den der Anreicherung) und in der Doku.
+34. **Prüfen einer Hindsight-Bank zeigt eine rohe Systemmeldung** (vom Nutzer gemeldet):
+    `fail  sink 'test-install': [Errno 8] nodename nor servname provided, or not known`. Ursache:
+    `base_url = "http://hindsight:8888"`. „hindsight“ ist der Rechnername im Docker-Netz des Mini
+    und von diesem Rechner aus nicht auflösbar. Die Meldung sagt das nicht. **[offen]**: Der Kern
+    sagt bei einem Namen, den das DNS nicht kennt, etwa „the host 'hindsight' cannot be found
+    (DNS); check the address and whether this computer can reach it“. Dazu kommt ein deutscher
+    Hinweis der App (unter Windows heißt der Fehler `getaddrinfo failed`).
+35. **Die Freigaben einer Zusammenfassungs-Bank zeigen Chats, die in der Heimat-Wiki nicht
+    freigegeben sind** (vom Nutzer gemeldet). Nur lesend nachgesehen:
+    - Die Heimat-Wiki `my-test-wiki` hat „Freigabe: durch mich“. Ihre Arbeitskopie stammt aus dem
+      Repo der Nacht und enthält schon 372 Chat-Dateien (Commit „spine: 372 new …“), geschrieben
+      von der vorigen Instanz.
+    - Ein abhängiges Ziel wartet nur darauf, dass die Heimat-Wiki die Datei des Chats im aktuellen
+      Stand hat, nicht auf ihre Freigabe. So gelten Dateien als freigegeben, die eine andere
+      Instanz geschrieben hat oder die vor dem Umschalten auf „nur freigegebene“ entstanden sind.
+      Heute listet `test-install` drei „neu“, die in der Wiki ebenfalls „neu“ sind.
+
+    **[Frage]**: Soll ein abhängiges Ziel bei einer Heimat-Wiki mit „Freigabe: durch mich“
+    zusätzlich deren Freigabe verlangen? Das passt zu Befund 31, der Freigabe in zwei Stufen.
+36. **Freigaben-Seite: Karten einklappbar wie in den Einstellungen** (Wunsch des Nutzers).
+    **[behoben]**: Jede Karte klappt ein wie in den Einstellungen. Offen ist sie, solange ihr Ziel
+    offene Chats hat oder sich nicht bauen lässt. Mit Filter oder „auch entschiedene zeigen“ ist
+    jede offen. Eingeklappt zeigt ihr Kopf Name, Art und „N offen“.
+37. **Die Warnungen eines Laufs sagen einem Nutzer nichts** (vom Nutzer gemeldet). Beispiel:
+    `WARNING: 100 conversation(s) wait for a current enrichment and none were pushed — run spine
+    enrich …` und `WARNING: 1 conversation(s) wait for the home wiki …`, dazu `rc=2`. Englisch im
+    Terminal ist in Ordnung, aber damit anfangen kann man nichts. Wunsch des Nutzers: Auf Dauer ist
+    die Ausgabe anfangs verborgen oder eingeklappt, stattdessen läuft eine Art Fortschrittsbalken.
+    Dazu kommen verständliche deutsche Hinweise zu solchen Warnungen, etwa „100 Chats haben noch
+    keine Zusammenfassung; jeder Lauf schafft eine Portion“ und „1 Chat ist für die Bank
+    freigegeben, aber nicht in der Heimat-Wiki: dort zuerst freigeben“. **[teilweise behoben]**
+    (Plan `docs/superpowers/plans/2026-11-16-v2-lauf-fortschritt.md`): Während eines Laufs zeigt
+    ein Balken, wie weit der laufende Schritt ist (Abschnitt und „i von n“ aus den Zeilen des
+    Kerns). Die Ausgabe ist unter „Ausgabe“ eingeklappt; offen nach Fehlern, Abbruch oder einem
+    beendeten „Prüfen“ (dessen Ausgabe ist das Ergebnis).
+    **[offen]**: die deutschen Hinweise zu den Warnungen.
+38. **Schmales Fenster: Die Seitenleiste ragt über den Rand** (beim Prüfen von Befund 37 im
+    Browser-Pane gesehen, etwa 360 px breit): Die Seite scrollt waagerecht, „Beenden“ ist
+    angeschnitten. Lag schon vorher so, nicht durch Befund 37. **[offen]**, klein.
 
 ## Noch nicht ausprobiert
 
@@ -232,3 +303,7 @@ Neue Befunde dabei:
 - Hindsight-Ziel gegen eine echte Bank (nur Wegwerf-Bank, mit OK des Nutzers).
 - Freigeben/Ablehnen als Job in der echten App (Ablehnen veröffentlicht bei einer Wiki sofort).
 - Safari und Firefox (geprüft nur im Chromium des Browser-Panes), Windows.
+- „Kopieren“ bei eingeklappter Ausgabe im eigenen Browser: Im Browser-Pane verweigert der
+  Browser den direkten Weg, der Ersatzweg meldete „Kopiert“ erst beim zweiten Klick.
+- „Prüfen“ beim Sprachmodell gegen ExampleLLM (Denkmodus abschalten, Befund 32): vom Nutzer noch
+  nicht bestätigt.
