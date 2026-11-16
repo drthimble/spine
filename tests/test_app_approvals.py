@@ -468,6 +468,7 @@ def test_a_card_without_open_chats_is_folded_and_its_head_says_so(client, inst):
     head = _head(team)
     assert "<h3>team</h3>" in head and '<span class="chip">Hindsight</span>' in head
     assert '<span class="chip">0 offen</span>' in head
+    assert "<div" not in head          # a summary holds a heading and phrasing content only
 
 
 def test_a_card_that_cannot_be_built_is_open(client, inst):
