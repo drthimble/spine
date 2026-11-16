@@ -293,7 +293,7 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
   `missing`, or why it cannot be read (`cannot be read (Permission denied)`).
 - **`areas`** (before `[enrich]`, only with `[enrich]`; part of `--enrich`): the effective area
   list, as `<n> areas (own <n>, wiki '<name>' <n>, …)`: its count, then that of your own list
-  and of each wiki whose `_meta/areas.txt` adds areas (see
+  and of each wiki whose `_meta/areas.txt` brings areas, its list's count (see
   [The areas a wiki brings along](wiki.md#the-areas-a-wiki-brings-along-_metaareastxt)). A wiki
   left out of it and a `tags` filter naming areas in no list make it a `warn`, each after `; `
   (the sink still runs); your own list, or the home wiki's file, that cannot be read or is

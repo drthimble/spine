@@ -90,9 +90,9 @@ vocabulary of every wiki sink (its repo and `topics.toml`),
 `--since`, `--limit` and every id before the first LLM call; `--enrich` checks the first five
 before anything is read in. A problem is a message and rc 2,
 and nothing is enriched (or read in). The one exception is a wiki other than the home wiki whose
-vocabulary or area list cannot be read (or any wiki without its working copy, for the area
-list): a `WARNING` names it, its vocabulary or areas are left out, everything else goes on, and
-the command ends with rc 2 (see
+vocabulary or area list cannot be read, or that has no working copy (a home wiki without one
+stops the command, for its vocabulary): a `WARNING` names it, its vocabulary or areas are left
+out, everything else goes on, and the command ends with rc 2 (see
 [The vocabulary for the enrichment](wiki.md#the-vocabulary-for-the-enrichment) and
 [The areas a wiki brings along](wiki.md#the-areas-a-wiki-brings-along-_metaareastxt)). `enrich` writes
 a run record like `ingest` and `sync`: the counts, the tokens, the failed chats and the warnings.

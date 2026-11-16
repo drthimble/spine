@@ -1095,7 +1095,8 @@ Diese Punkte hat Claude gesetzt, nicht der Nutzer:
   Anreicherung, eine unlesbare Nebenwiki nur ihr Vokabular (Warnung, rc 2; so vom Nutzer
   entschieden); `with_author` gibt es nun auch für Wikis; der Zweig `spine/<sink-name>` bleibt,
   mehrere Instanzen brauchen verschiedene Sink-Namen (Doku).
-- Bereiche aus den Wikis (2026-11-16, Spec `2026-11-16-v2-bereiche-aus-wikis-design.md`): jede
+- Bereiche aus den Wikis (2026-11-16, Spec `2026-11-16-v2-bereiche-aus-wikis-design.md`;
+  großteils mit dem Nutzer entschieden): jede
   Wiki darf `_meta/areas.txt` führen, von Hand gepflegt, nie von Spine oder der App geschrieben;
   die wirksame Bereichsliste ist die eigene `areas.txt` vereinigt mit diesen Dateien, bei jedem
   Lesen neu gebildet, Beschreibungen eines Bereichs alle, mit `; ` verbunden; eine unlesbare oder

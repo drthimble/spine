@@ -2,8 +2,9 @@
 # optional steering hint after a colon. Blank lines and lines starting with '#' are ignored.
 # Areas are the fixed top level: broad domains, around 8-12 of them. A chat may carry several
 # areas; facets (testing, design) and projects are topics under an area, not areas of their own.
-# A wiki may bring areas of its own in _meta/areas.txt (same format; a team wiki the team's): the
-# enrichment uses this list merged with those (docs/wiki.md, "The areas a wiki brings along").
+# A wiki may bring areas of its own in _meta/areas.txt (same format; a team wiki brings the
+# team's areas): the enrichment uses this list merged with those (docs/wiki.md, "The areas a
+# wiki brings along").
 homelab: servers, network, self-hosting, containers, reverse proxy
 ai: LLMs, machine learning, models, agents, prompting
 garden: plants, soil, vegetables, plant care

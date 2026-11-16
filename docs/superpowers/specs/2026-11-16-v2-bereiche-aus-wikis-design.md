@@ -1,6 +1,6 @@
-# Bereiche aus den Wikis (Entwurf)
+# Bereiche aus den Wikis
 
-Status: vom Nutzer zu bestätigen. Ergänzt §5.3 und §5.5.5 der V2-Spec
+Status: vom Nutzer am 2026-11-16 freigegeben. Ergänzt §5.3 und §5.5.5 der V2-Spec
 (`2026-11-10-v2-wiki-team-app-design.md`). Brainstorming vom 2026-11-16; die drei Punkte nach dem
 Builder-Check hat der Nutzer am selben Tag wie vorgeschlagen entschieden („Ja, passt alles.“).
 

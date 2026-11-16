@@ -377,9 +377,9 @@ the runner checks per conversation:
   the sink's `stale_tags`, rc 2): the sink runs and filters as written. The list matters only for
   a filter: a sink that just uses areas runs without it, and the list's own warnings (a wiki
   left out) are printed only when a sink synced has a filter. `run --enrich` prints them once,
-  in its enrich phase (`_enrich_setup`); its sync phase does not repeat them
-  (`_cmd_sync(area_warnings_shown=True)`). `approvals`, `approve` and `reject` print both kinds
-  as a `WARNING` first, for a sink with a filter only (`_area_warnings`), and end with rc 2.
+  at its start, with the enrichment's checks (`_enrich_setup`); its sync phase does not repeat
+  them (`_cmd_sync(area_warnings_shown=True)`). `approvals`, `approve` and `reject` print both
+  kinds as a `WARNING` first, for a sink with a filter only (`_area_warnings`), and end with rc 2.
 - Needed or used, and available → `EnrichmentCurrent(log, enrich_store)`: ready once the
   conversation's stored enrichment is *current* — made from its content as it is now (the
   `content_fingerprint` of its event ids) with the current `ENRICH_VERSION` (schema, message

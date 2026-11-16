@@ -1189,10 +1189,11 @@ What goes wrong, and what it does:
   meantime lack that wiki's areas and are not re-enriched by themselves, and a filter naming one
   of them warns as below.
 
-These warnings come from `spine enrich` and `--enrich` (after `enrich:`), once per command; from
-`sync` and from `approvals`, `approve` and `reject` only when a sink they run has a `tags`
-filter (the list matters to a sink only through its filter); `spine run --enrich` prints them in
-its enrich phase and its sync does not repeat them. `spine check` names the effective list on its
+These warnings come from `spine enrich` and `--enrich` (after the command's name, `enrich:`,
+`run:`, …), once per command; from `sync` and from `approvals`, `approve` and `reject` only when
+a sink they run has a `tags` filter (the list matters to a sink only through its filter);
+`spine run --enrich` prints them at its start, with the enrichment's checks, and its sync does
+not repeat them. `spine check` names the effective list on its
 `areas` line (see [sinks.md](sinks.md#checking-the-setup-spine-check)). A command that writes a
 run record keeps them under `warnings`.
 
