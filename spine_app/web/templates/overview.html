@@ -24,9 +24,14 @@
   <p>Datei: <code>{{ config_path }}</code></p>
 </div>
 {% endif %}
+{% if ov.home_missing %}
+<div class="note">
+  <p>Die eigene Wiki fehlt oder hat keine Arbeitskopie. Die App legt sie beim Start an; scheitert das, steht der Grund in logs/app.log.</p>
+</div>
+{% endif %}
 {% if ov.wiki_without_copy %}
 <div class="note">
-  <p>Die Wiki hat noch keine Arbeitskopie. In den <a href="{{ url_for('settings.page', open='wiki', _anchor='wiki') }}">Einstellungen</a> „Arbeitskopie anlegen“.</p>
+  <p>Die Wiki „{{ ov.wiki_without_copy }}“ hat noch keine Arbeitskopie. In den <a href="{{ url_for('settings.page', open='wiki', _anchor='wiki') }}">Einstellungen</a> „Arbeitskopie anlegen“.</p>
 </div>
 {% endif %}
 {% if ov.db_missing %}

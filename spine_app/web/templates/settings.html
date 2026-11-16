@@ -5,7 +5,8 @@
 {# One card per section of spine.toml. A form's fieldset is disabled while the file is no TOML
    (it must be repaired by hand first); "Prüfen" is disabled while the core rejects the file or a
    job runs. A secret shows only as "gesetzt" or "nicht gesetzt", never its value. A section says
-   why a form was refused, or (after the redirect of a saved form) that it was saved.
+   why a form was refused, or (after the redirect of a saved form) that it was saved, and below it
+   what the save could not do (`notes`: a job not started, the home wiki not set up).
    A card folds (card(): <details>, no JavaScript); closed, its summary shows the title and one line
    of state, never an address or a secret; a key or token "nicht gesetzt" opens no card, so the line
    says it (unset(): the names only when the card has several). `opened` names the open cards (settings_routes.open_cards:
@@ -39,7 +40,8 @@
 {%- endmacro %}
 {% macro section_note(section) -%}
 {% if errors[section] %}<div class="note warn inset"><p>{{ errors[section] }}</p></div>
-{%- elif done[section] %}<div class="note ok inset" role="status"><p>{{ done[section] }}</p></div>{% endif %}
+{%- elif done[section] %}<div class="note ok inset" role="status"><p>{{ done[section] }}</p></div>
+{%- if notes[section] %}<div class="note warn inset"><p>{{ notes[section] }}</p></div>{% endif %}{% endif %}
 {%- endmacro %}
 {% macro approval_field(approval) -%}
     <label class="field">Freigabe
@@ -297,8 +299,9 @@ baking: bread, sourdough, cakes, recipes</pre>
 {%- endmacro %}
 
 {# Every wiki is a row, the home wiki first ("eigene Wiki" once there are several), with its
-   buttons; a wiki with a forge has its form under "Ändern", one without (local, by hand) none and
-   no token state: the app sets up wikis with a forge only. #}
+   buttons; a wiki with a forge has its form under "Ändern", one without (local) none and no token
+   state: the form sets up wikis with a forge only. The home wiki (home = true), which the app sets
+   up itself, says what it is and has no "Entfernen". #}
 {% set wiki = view.wiki %}
 {% set wikis = ([wiki] if wiki else []) + view.other_wikis|list %}
 {% set wiki_state %}{% if wiki %}{{ wiki.name }} ({{ "Arbeitskopie vorhanden" if wiki.repo_exists else "ohne Arbeitskopie" }}){% if wiki.mode %} · {{ publish_mode(wiki) }}{% endif %}{% else %}keine{% endif %}{% if view.other_wikis %} · {{ view.other_wikis|length }} weitere{% endif %}{{ unset("Token", wikis|selectattr("forge")|list) }}{% endset %}
@@ -310,21 +313,23 @@ baking: bread, sourdough, cakes, recipes</pre>
   <div class="row sink">
     <div class="grow">
       <div class="t">{{ each.name }}{% if each is sameas wiki and wikis|length > 1 %}<span class="chip">eigene Wiki</span>{% endif %}{% if not each.forge %}<span class="chip">lokal</span>{% endif %}{% if each.repo_exists %}<span class="chip">Arbeitskopie vorhanden</span>{% elif each.repo %}<span class="chip">ohne Arbeitskopie</span>{% endif %}{{ sink_chips(each, "wiki") }}</div>
-      <div class="d">{{ each.web_url or "–" }}{% if each.branch %} · {{ each.branch }}{% endif %}{% if each.repo %} · <code>{{ each.repo }}</code>{% endif %}</div>
+      <div class="d">{% if each.home %}Heimat deiner Zusammenfassungen, bleibt auf diesem Rechner{% else %}{{ each.web_url or "–" }}{% endif %}{% if each.branch %} · {{ each.branch }}{% endif %}{% if each.repo %} · <code>{{ each.repo }}</code>{% endif %}</div>
     </div>
     <div class="acts">
       {% if each.forge %}<span class="chip">Token {{ secret_state(each) }}</span>{% endif %}
-      {% if each.forge and not each.repo_exists %}
-      <form method="post" action="{{ url_for('settings.init_wiki', name=each.name) }}"><button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="Klont das Repository aus {{ each.forge|forge_name }} in die Arbeitskopie (spine wiki init)">Arbeitskopie anlegen</button></form>
+      {% if not each.repo_exists %}
+      <form method="post" action="{{ url_for('settings.init_wiki', name=each.name) }}"><button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="{% if each.forge %}Klont das Repository aus {{ each.forge|forge_name }} in die Arbeitskopie{% else %}Legt die Arbeitskopie als git-Repository an{% endif %} (spine wiki init)">Arbeitskopie anlegen</button></form>
       {% endif %}
       {{ check_button("sink-" ~ each.name, checks_locked) }}
+      {% if not each.home %}
       <form method="post" action="{{ url_for('settings.remove_wiki', name=each.name) }}"><fieldset{{ off }}>
         <button class="btn plain" type="submit" title="Entfernt den Eintrag aus der spine.toml; {{ "die Token-Datei und die Arbeitskopie bleiben" if each.forge else "die Arbeitskopie bleibt" }}">Entfernen</button>
       </fieldset></form>
+      {% endif %}
     </div>
   </div>
   {% if not each.repo_exists %}
-  <div class="note inset"><p>{% if each.forge %}Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt „Jetzt aktualisieren“ in diese Wiki.{% else %}Als Nächstes: Ohne Forge legt man die Arbeitskopie von Hand an (<code>git init</code>); erst dann schreibt „Jetzt aktualisieren“ in diese Wiki.{% endif %}</p></div>
+  <div class="note inset"><p>{% if each.forge %}Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt „Jetzt aktualisieren“ in diese Wiki.{% else %}Als Nächstes: „Arbeitskopie anlegen“ legt sie als git-Repository an; erst dann schreibt „Jetzt aktualisieren“ in diese Wiki.{% endif %}</p></div>
   {% endif %}
   {% if each.language_hint %}
   <div class="note inset"><p>Die Seiten dieser Wiki sind nicht deutsch ({{ each.language or (view.enrich.language if view.enrich else german) }}), die mitgelieferte Seitenvorlage hat aber deutsche Überschriften: Für eine andere Sprache braucht die Wiki eine eigene Seitenvorlage, <code>page_template</code> in ihrem <code>[[sink]]</code> (von Hand).</p></div>
@@ -338,7 +343,7 @@ baking: bread, sourdough, cakes, recipes</pre>
   {% endcall %}
   {% endif %}
   {% else %}
-  <div class="row"><div class="d">Keine eigene Wiki.</div></div>
+  <div class="row"><div class="d">Keine eigene Wiki. Die App legt sie an, sobald das Sprachmodell eingerichtet ist.</div></div>
   {% endfor %}
   {% set new = given if given and not given.original_name else none %}
   {% call form_fold("Wiki hinzufügen", new or not wikis, adds=true) %}
@@ -348,7 +353,8 @@ baking: bread, sourdough, cakes, recipes</pre>
   </fieldset></form>
   {% endcall %}
   <div class="help">
-    <p>Eine Wiki liegt in einer Forge: Forgejo oder GitLab (gitlab.com oder selbst betrieben). Zuerst dort ein leeres Repository anlegen (bei GitLab ein Projekt), ohne README, dann hier die Forge wählen, seine Adresse eintragen (ohne <code>.git</code>, ohne Benutzer und Passwort) und speichern: bei Forgejo <code>https://host/besitzer/repo</code>, bei GitLab <code>https://host/gruppe/projekt</code>, auch mit Untergruppen (<code>https://gitlab.com/team/docs/wiki</code>). „Arbeitskopie anlegen“ klont es nach <code>wikis/&lt;name&gt;</code> der Instanz (<code>spine wiki init</code>).</p>
+    <p>Die eigene Wiki legt die App selbst an, sobald das Sprachmodell eingerichtet ist: <code>wikis/home</code> der Instanz, ein git-Repository ohne Forge und ohne Seiten, die Heimat deiner Zusammenfassungen; sie bleibt auf diesem Rechner. Hier kommen weitere Wikis dazu, etwa eine Team-Wiki.</p>
+    <p>Eine weitere Wiki liegt in einer Forge: Forgejo oder GitLab (gitlab.com oder selbst betrieben). Zuerst dort ein leeres Repository anlegen (bei GitLab ein Projekt), ohne README, dann hier die Forge wählen, seine Adresse eintragen (ohne <code>.git</code>, ohne Benutzer und Passwort) und speichern: bei Forgejo <code>https://host/besitzer/repo</code>, bei GitLab <code>https://host/gruppe/projekt</code>, auch mit Untergruppen (<code>https://gitlab.com/team/docs/wiki</code>). „Arbeitskopie anlegen“ klont es nach <code>wikis/&lt;name&gt;</code> der Instanz (<code>spine wiki init</code>).</p>
     <p id="wiki-name-help"><b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa wiki), nicht der Name des Repositorys.</p>
     <p>Das Token ist bei Forgejo ein Zugriffstoken mit Schreibrecht auf das Repository, bei GitLab ein Projekt-Token mit der Rolle Developer oder das persönliche Token eines Nutzers, der im Projekt mindestens Developer ist, jeweils mit den Scopes <code>api</code> und <code>write_repository</code> (<code>read_api</code> reicht nicht). Es landet in <code>secrets/wiki-&lt;name&gt;-token</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt ein gesetztes Token, wie es ist; wer es nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld.</p>
     <p><b>GitLab:</b> Der erste Push in ein leeres Projekt braucht einen Maintainer: Entweder bekommt die Wiki für den ersten Lauf ein Token mit der Rolle Maintainer, oder ein Maintainer pusht den ersten Commit der Arbeitskopie mit eigenen Zugangsdaten; danach reicht Developer. „Prüfen“ sieht das vorher nicht. gitlab.com schützt <code>main</code> gegen Developer: Änderungen kommen dann als Merge-Request.</p>
@@ -356,9 +362,9 @@ baking: bread, sourdough, cakes, recipes</pre>
     <p><b>Veröffentlichen:</b> „direkt in den Zweig“ schreibt jede Änderung gleich in den Zweig (ist er geschützt, kommt sie als Pull-Request, bei GitLab als Merge-Request); „als Pull-Request“ (bei GitLab „als Merge-Request“) schlägt jede Änderung als Pull- bzw. Merge-Request aus dem Zweig <code>spine/&lt;name&gt;</code> vor, den du oder dein Team in der Forge mergt, und braucht das Token.</p>
     <p><b>Seitenpflege</b> (<code>maintain_pages</code>): Die Wiki schreibt aus ihren Chats Themenseiten und Übersichten, mit dem Sprachmodell. Ohne Haken schreibt und veröffentlicht sie nur die Chat-Dateien, etwa wenn eine andere Instanz die Seiten einer Team-Wiki pflegt.</p>
 {{ routing_help() }}
-    <p><b>Mehrere Wikis:</b> Die erste ist die eigene Wiki; jede weitere (etwa eine Team-Wiki) kopiert ihre Chat-Dateien aus ihr. Eine weitere braucht ein eigenes Repository oder einen eigenen Zweig, und nimmt die eigene nur bestimmte Bereiche, nimmt die weitere nur Bereiche daraus. Mit der zweiten schreibt die App <code>home = true</code> an die eigene; welche Wiki die eigene ist, ändert man nur von Hand.</p>
-    <p><b>Entfernen</b> nimmt den Eintrag aus der spine.toml; die Token-Datei und die Arbeitskopie bleiben liegen. Die eigene Wiki lässt sich erst entfernen, wenn keine weitere mehr da ist.</p>
-    {% if wikis|rejectattr("forge")|list %}<p>Eine Wiki ohne Forge (lokal) ist von Hand eingerichtet: Die Seite zeigt sie mit „Prüfen“ und „Entfernen“, ändern lässt sie sich nur in der spine.toml; die App richtet Wikis nur mit einer Forge (Forgejo oder GitLab) ein.</p>{% endif %}
+    <p><b>Mehrere Wikis:</b> Jede weitere Wiki kopiert ihre Chat-Dateien aus der eigenen (<code>home = true</code>). Sie braucht ein eigenes Repository oder einen eigenen Zweig, und nimmt die eigene nur bestimmte Bereiche, nimmt die weitere nur Bereiche daraus.</p>
+    <p><b>Entfernen</b> nimmt den Eintrag aus der spine.toml; die Token-Datei und die Arbeitskopie bleiben liegen. Die eigene Wiki bleibt.</p>
+    {% if wikis|rejectattr("forge")|list %}<p>Eine Wiki ohne Forge (lokal) bleibt auf diesem Rechner: Die Seite zeigt sie mit „Prüfen“, „Arbeitskopie anlegen“ macht ihren Ordner zu einem git-Repository. Ändern lässt sie sich nur in der spine.toml; das Formular richtet Wikis mit einer Forge (Forgejo oder GitLab) ein.</p>{% endif %}
   </div>
 {% endcall %}
 
@@ -426,7 +432,7 @@ baking: bread, sourdough, cakes, recipes</pre>
   {% endcall %}
   <div class="help">
     <p id="bank-name-help"><b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa eigene), nicht der Name der Bank in Hindsight.</p>
-    <p><b>Inhalt:</b> Die eigene Bank bekommt am besten ganze Chats (<code>content = "chat"</code>): Hindsight rät, die reichste Form zu behalten. Eine Team-Bank bekommt eher die Zusammenfassungen aus der eigenen Wiki (<code>content = "summary"</code>): weniger Rauschen, und du gibst genau den Text frei, den sie bekommt. Zusammenfassungen sind erst wählbar, wenn eine Wiki eingerichtet ist. Eine Bank mit Zusammenfassungen oder mit „Freigabe: durch mich“ braucht eine Bank für sich allein.</p>
+    <p><b>Inhalt:</b> Die eigene Bank bekommt am besten ganze Chats (<code>content = "chat"</code>): Hindsight rät, die reichste Form zu behalten. Eine Team-Bank bekommt eher die Zusammenfassungen aus der eigenen Wiki (<code>content = "summary"</code>): weniger Rauschen, und du gibst genau den Text frei, den sie bekommt. Zusammenfassungen gibt es, sobald das Sprachmodell eingerichtet ist: Die App legt dann die eigene Wiki an. Eine Bank mit Zusammenfassungen oder mit „Freigabe: durch mich“ braucht eine Bank für sich allein.</p>
 {{ routing_help() }}
     <p>Der Schlüssel landet in <code>secrets/hindsight-&lt;name&gt;-key</code> der Instanz, nie in der spine.toml, und wird nie angezeigt; leer gelassen bleibt ein gesetzter Schlüssel, wie er ist. Ein neuer Name behält die Schlüsseldatei, die schon eingetragen ist. Weitere Schlüssel des <code>[[sink]]</code> (etwa <code>timeout</code> oder <code>async_sources</code>) setzt man von Hand; das Formular lässt sie stehen.</p>
   </div>

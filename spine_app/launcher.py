@@ -303,7 +303,8 @@ def start_url(port: int, secret: str) -> str:
 def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int], None]) -> None:
     """Serve the app of `instance` with waitress on 127.0.0.1:`port` (0: a port of the OS) until
     POST /quit, Ctrl-C, or (called on the main thread) SIGTERM or SIGHUP: spine-app --quit, kill,
-    a closed terminal or logging out stop it as a quit does (_stop_on_signals). Once it listens,
+    a closed terminal or logging out stop it as a quit does (_stop_on_signals). First it sets up
+    the home wiki (home_wiki.ensure_home_wiki; a message of it is logged). Once it listens,
     it writes app.json ({"port", "pid", "instance"}) and calls on_ready with the port it got. At
     the end it stops waitress's worker threads, closes the server, removes app.json if it still
     holds this process's pid (a later start may have written its own), shuts the app's Runner
@@ -313,8 +314,14 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
     process, through the Runner's Job Object.) A port it cannot bind, or an app.json it cannot
     write, is an OSError."""
     import waitress
+    from spine_app import home_wiki
     from spine_app.web import create_app
 
+    # Before the app answers: its pages read the home wiki that this sets up. A failure stops
+    # nothing; its message goes into the log, and the next start tries again.
+    message = home_wiki.ensure_home_wiki(instance.config_path)
+    if message is not None:
+        log.warning("%s", message)
     once = threading.Lock()
 
     def shutdown() -> None:

@@ -166,17 +166,20 @@ vocabulary; with a forge (Forgejo or GitLab) it pulls before every run and publi
 pushed or as a pull request (on GitLab a merge request). It needs `[enrich]` and takes `repo`
 instead of `base_url` and `bank`; `approval = "manual"` and `with_author = true` work for it as
 for a Hindsight sink. There may be several wiki sinks: one is your own, the home wiki
-(`home = true`), and every other one — a wiki you share with colleagues, say — copies its chat
-files from it (see [Several wikis](wiki.md#several-wikis)). See [The wiki](wiki.md).
+(`home = true`), local on your computer without a forge and without pages (the
+[app](app.md#starting) sets it up), and every other one — your wiki with pages on a forge, a
+wiki you share with colleagues — copies its chat files from it (see
+[Several wikis](wiki.md#several-wikis)). See [The wiki](wiki.md).
 
 ## What a Hindsight sink gets: `content`
 
 `content` at a Hindsight `[[sink]]` sets what the bank gets of a chat:
 
 - **`chat`** (the default): one transcript per branch, as above.
-- **`summary`**: one document per chat, with the id `<chat id>#summary`. Its content is the home
-  wiki's chat file without the front matter (see [Several wikis](wiki.md#several-wikis)): the
-  summary you read and correct there, with LF line ends and trimmed. Its `context` is
+- **`summary`**: one document per chat, with the id `<chat id>#summary`. Its content is the chat
+  file of the home wiki, the local one on your computer, without the front matter (see
+  [Several wikis](wiki.md#several-wikis)): the summary you read and correct there, with LF line
+  ends and trimmed. Its `context` is
   `Summary of a conversation between Ada Example ("User") and an AI assistant: <title>` (the
   top-level `author`, with `with_author = true`; without it, `between a user and an AI
   assistant`). Its `timestamp` is the chat's newest turn and its tags are the chat's areas, as
@@ -205,12 +208,12 @@ is, so your own bank keeps `chat`. The trial behind this is in
   'main'; a sink with content = "summary" needs a bank of its own`); `async_sources` on it (`…
   async_sources is not used with content = "summary" (a summary is sent synchronously)`); and
   areas outside the home wiki's: when the home wiki has a `tags` filter, the summary sink needs
-  one within it, as another wiki does (`… the home wiki 'wiki' takes only the areas ai, homelab;
+  one within it, as another wiki does (`… the home wiki 'home' takes only the areas ai, homelab;
   give this sink a tags filter within them`).
 - **Errors of the run.** Without `[enrich]` (the non-LLM mode), `sync` skips it with
   `sink 'team': needs summary from the enrichment but no [enrich] is configured (non-LLM mode)`,
   rc 2, and still runs the other sinks; so it does when the home wiki's repo is missing
-  (`sink 'team': the home wiki 'wiki': wiki repo … does not exist (git init or clone it first)`).
+  (`sink 'team': the home wiki 'home': wiki repo … does not exist (git init or clone it first)`).
 - **Waiting for the home wiki.** A chat goes out only once the home wiki has its file for the
   chat as it is now. Until then it waits on the sink's retry list (`deferred`), with a warning
   when the run sent nothing, as in another wiki (see

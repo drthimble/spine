@@ -95,6 +95,7 @@ class WikiForm:
     # as written), None without one: the app's forms edit only wikis with a forge.
     forge: str | None = None
     maintain_pages: bool = True      # false only as written (`maintain_pages = false`)
+    home: bool = False               # home = true as written: the home wiki the app set up
 
 
 @dataclass(frozen=True)
@@ -372,7 +373,8 @@ def _wiki(table: dict, instance: Instance, enrich_language: str) -> WikiForm:
                                    and "page_template" not in table),
                     mode=mode, publish_branch=publish_branch,
                     approval=_str(table, "approval", "auto"), forge=forge,
-                    maintain_pages=table.get("maintain_pages") is not False, **_routing(table))
+                    maintain_pages=table.get("maintain_pages") is not False,
+                    home=table.get("home") is True, **_routing(table))
 
 
 def _hindsight(table: dict, instance: Instance) -> HindsightForm:

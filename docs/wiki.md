@@ -13,31 +13,32 @@ wikis, a wiki you share with colleagues say; they copy their chat files from the
 
 ## Setting it up
 
-```bash
-git init ~/wiki                 # the wiki repo; its git user.name and user.email author the commits
-```
-
-(Or let `spine wiki init` do it once the `[[sink]]` below is in `spine.toml`; see
-[`spine wiki init`](#spine-wiki-init).)
-
-(For a wiki on a forge, clone the forge's repo instead; see [A forge](#a-forge-forgejo-gitlab).
-On GitLab clone from the `.git` address, as GitLab's Clone button gives it, or use
-`spine wiki init`: a clone from the bare address leaves an origin that spine's fetch and push
-cannot use, because GitLab redirects it and spine follows no redirect.)
+The home wiki is local: a git repo on your computer, without a forge and without pages, holding
+the chat files with their summaries, where you correct a summary before it is shared. The
+[local app](app.md#starting) sets it up by itself once `spine.toml` has `[enrich]`:
 
 ```toml
 [[sink]]
-name     = "wiki"
-provider = "wiki"
-repo     = "~/wiki"             # relative paths are anchored to the config file's directory
+name           = "home"
+provider       = "wiki"
+repo           = "wikis/home"    # relative paths are anchored to the config file's directory
+home           = true
+maintain_pages = false          # chat files only: the pages are a further wiki's
 # chat_template = "chat-template.md"   # optional, see "Your own chat template"
-# page_template = "page-template.md"   # optional, see "Your own page template and prompts"
-# promote_chats = 3             # the thresholds, see below
 ```
+
+and `spine wiki init --sink home` makes `wikis/home` a git repo (its git `user.name` and
+`user.email` author the commits; see [`spine wiki init`](#spine-wiki-init)). Without the app, write
+the `[[sink]]` and run the same command, or `git init` the folder yourself. A wiki on a forge,
+with its topic pages, is a further wiki that copies its chat files from the home wiki (see
+[Several wikis](#several-wikis) and [A forge](#a-forge-forgejo-gitlab)); `spine wiki init`
+clones it. (Cloning by hand on GitLab, clone from the `.git` address, as GitLab's Clone button
+gives it: a clone from the bare address leaves an origin that spine's fetch and push cannot use,
+because GitLab redirects it and spine follows no redirect.)
 
 ```bash
 python -m spine enrich          # the chat files are made from the enrichments
-python -m spine sync --sink wiki
+python -m spine sync --sink home
 ```
 
 - `repo` is required: without it, loading `spine.toml` fails (`[[sink]] 'wiki': provider 'wiki'
@@ -934,20 +935,31 @@ Spine writes as many wikis as you give it `[[sink]]` tables with `provider = "wi
 one of them is the **home wiki**, your own: the home of your chats' summaries, rendered there
 from the enrichment, and the place where you correct them. Every other wiki is the same sink with
 the same keys and switches (`approval`, `maintain_pages`, `mode`, `tags`, `with_author`, …); it
-differs only in that it copies its chat files from the home wiki. A Hindsight sink with
-`content = "summary"` copies from the home wiki as well: the body of each chat file goes into its
-bank (see [What a Hindsight sink gets](sinks.md#what-a-hindsight-sink-gets-content)). What
-another wiki is for is up to its configuration. The first case is a wiki you share with
+differs only in that it copies its chat files from the home wiki. The home wiki is local, without
+a forge and without pages (see [Setting it up](#setting-it-up)); a wiki on a forge is always a
+further wiki. A Hindsight sink with `content = "summary"` copies from the home wiki as well: the
+body of each chat file goes into its bank (see
+[What a Hindsight sink gets](sinks.md#what-a-hindsight-sink-gets-content)). What another wiki is
+for is up to its configuration: your own wiki with pages on a forge, and a wiki you share with
 colleagues:
 
 ```toml
 author = "Ada Example"                   # top level: your name, for with_author
 
 [[sink]]
-name     = "wiki"
-provider = "wiki"
-repo     = "~/wiki"
-home     = true                          # the home wiki: your own
+name           = "home"
+provider       = "wiki"
+repo           = "wikis/home"
+home           = true                    # the home wiki: your own, on this computer
+maintain_pages = false
+
+[[sink]]
+name       = "wiki"                      # your pages, on your forge
+provider   = "wiki"
+repo       = "wikis/wiki"
+forge      = "forgejo"
+web_url    = "https://git.example/ada/wiki"
+token_file = "secrets/wiki-wiki-token"
 
 [[sink]]
 name           = "team-ada"             # with your name in it: it names the branch spine/team-ada
@@ -966,25 +978,25 @@ maintain_pages = true                   # your instance writes the pages; a coll
 The rules, the same for every other wiki:
 
 - **The home wiki** has `home = true`. With two or more wiki sinks that is required, on exactly
-  one (`config error: wiki sinks 'wiki', 'team-ada': set home = true on exactly one (your own
+  one (`config error: wiki sinks 'home', 'team-ada': set home = true on exactly one (your own
   wiki, the home of the summaries)`). A single wiki sink is the home wiki without it, and
   `home = false` on it is an error. Every wiki needs a repo of its own, since the sync cursor
   and the retry list are keyed by the repo's path (`config error: [[sink]] 'team-ada': same repo
-  as 'wiki'; every wiki needs a repo of its own`), and a forge branch of its own: the same
+  as 'home'; every wiki needs a repo of its own`), and a forge branch of its own: the same
   `web_url` with the same `branch` (`main` when absent) twice is an error
-  (`config error: [[sink]] 'team-ada': same forge branch as 'wiki' (https://git.example/team/wiki
+  (`config error: [[sink]] 'team-ada': same forge branch as 'wiki' (https://git.example/ada/wiki
   main); every wiki needs a branch of its own`); the same forge repo on another branch is fine.
 - **Coverage.** What is not in the home wiki, no other wiki can get. So the areas of every other
   wiki lie within the home wiki's: when the home wiki has a `tags` filter, every other wiki needs
   one within it, and `include_untagged` only if the home wiki has it too. Else it is a config
-  error, such as `config error: [[sink]] 'team-ada': areas medai not in the home wiki 'wiki'
+  error, such as `config error: [[sink]] 'team-ada': areas medai not in the home wiki 'home'
   (tags ai, homelab)`. A home wiki without a filter takes every area.
 - **Copied chat files.** Another wiki renders no chat file from the enrichment: it copies the
   chat's file from the home wiki's working copy, your edits and its line ends included, under the
   chat's own name. So it has no chat template (`config error: [[sink]] 'team-ada': chat_template
-  belongs to the home wiki 'wiki': this wiki copies its chat files`), and `--show` prints that
+  belongs to the home wiki 'home': this wiki copies its chat files`), and `--show` prints that
   copy. Before every run it checks the home wiki's repo; a missing one skips it
-  (`sink 'team-ada': the home wiki 'wiki': wiki repo … does not exist (git init or clone it
+  (`sink 'team-ada': the home wiki 'home': wiki repo … does not exist (git init or clone it
   first)`, rc 2).
 - **`author`.** With `with_author = true` a wiki sets `author: "<author>"` (the top-level
   `author`) in the front matter of every chat file it writes, the home wiki as well as another.
