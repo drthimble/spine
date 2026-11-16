@@ -124,7 +124,7 @@ class WikiSink:
         self._maintain_pages = maintain_pages
         self.home = Path(home) if home is not None else None
         self._author = author
-        # (edit_url, history_url) of a path on the forge's branch, as pages and review.md link it.
+        # (edit_url, history_url) of a path on the forge's branch, as review.md links it.
         self._links = None if publisher is None else publisher.links
         # The rule of the pages' heading anchors: the forge's, Forgejo's without one.
         self._slug = slug if publisher is None else publisher.forge.slug
@@ -353,7 +353,7 @@ class WikiSink:
                 root, state, self.rules, self.page_rules, writer=self._writer,
                 splitter=self._splitter, template=self._page_template, today=today,
                 chars_per_token=self._chars_per_token, force=force, progress=self._progress,
-                edit_url=self._links[0] if self._links else None, slug=self._slug)
+                slug=self._slug)
             self._write_derived(root, state, report)
             model = state.model
             topics = sum(1 for topic in model.topics.values() if topic.promoted)

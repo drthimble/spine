@@ -606,10 +606,11 @@ from a `README.md`.
 ## A forge (Forgejo, GitLab)
 
 With a forge the wiki lives in a repo there too: before every run spine brings the forge's state
-in (a merge), after it publishes its commit, pushed to the branch or as a pull request. You can
-edit the wiki in the forge's web editor (every source on a page links to it); the next run takes
-the edit in. Two forges are known: Forgejo (and Gitea) and GitLab, on gitlab.com or self-hosted.
-On GitLab a pull request is a **merge request**; this page says pull request for both.
+in (a merge), after it publishes its commit, pushed to the branch or as a pull request. What
+changes on the forge (a merged pull request, your notes) comes in with the next run; a summary,
+though, is corrected in the home wiki (see "Correcting a page"). Two forges are known: Forgejo
+(and Gitea) and GitLab, on gitlab.com or self-hosted. On GitLab a pull request is a **merge
+request**; this page says pull request for both.
 
 ### Setting it up
 
@@ -860,16 +861,16 @@ GitLab token under [A forge](#a-forge-forgejo-gitlab)).
 
 ### Edit links
 
-With a forge, the pages and `review.md` link to it. Every source on a page gets
-`[✎](https://git.example/you/wiki/_edit/main/chats/2026/….md)` after its date, the chat file in
-the forge's editor: correct the summary there, then `spine wiki regen <topic>` (see
-"Correcting a page"). In another wiki than the home wiki, the ✎ opens the copy, and a correction
-there is overwritten by its author's next run: correct a copy in its author's home wiki. In
-`review.md`, every unreadable chat file links its editor and every page under "Pages written"
-its history (`[history](…/commits/branch/main/pages/….md)`). The links always point at
-`branch`, with `pr_only` too: a page that exists only in an open pull request gives 404 there
-until the merge. Turning a forge on, or changing `branch`, rewrites every page and `review.md`
-once (their links), without an LLM call.
+With a forge, `review.md` links to it: every unreadable chat file gets
+`[✎](https://git.example/you/wiki/_edit/main/chats/2026/….md)`, the file in the forge's editor,
+and every page under "Pages written" its history (`[history](…/commits/branch/main/pages/….md)`).
+The pages link their sources' chat files without ✎: a summary is corrected in the home wiki, with
+`spine wiki edit` or any editor (see [Correcting a summary](#correcting-a-summary-spine-wiki-edit)),
+and the next run of the wiki that maintains the pages rebuilds them (see "Correcting a page"). A
+correction in another wiki's copy is overwritten by its author's next run. The links always point
+at `branch`, with `pr_only` too: a page that exists only in an open pull request gives 404 there
+until the merge. Turning a forge on, or changing `branch`, rewrites `review.md` once (its links),
+without an LLM call.
 
 ### Good to know
 
@@ -1012,7 +1013,8 @@ The rules, the same for every other wiki:
   file's text, with its own `topics` line (and its `author` line, with `with_author`). So a
   summary you correct in the home wiki reaches the other wiki on the next run (`chats_synced`
   on the `finish:` line, `… synced chats` in the commit message), and a change a colleague
-  makes to such a copy is overwritten. The limits:
+  makes to such a copy is overwritten. A wiki that maintains pages then rebuilds the pages of
+  a corrected chat in the same run (see "Correcting a page"). The limits:
   - A chat that changed (another content fingerprint) keeps its old copy until the run delivers
     the chat; with `approval = "manual"`, after you approve it again.
   - It never creates or removes a file: that stays with delivering (filter, approval), with

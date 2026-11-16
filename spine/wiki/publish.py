@@ -26,9 +26,9 @@ class Publisher:
     refuses the push on a protected branch; with "pr_only" always as a pull request from the
     branch `spine/<name>`, which is spine's own. `token` goes to git and `token_source`
     ("token_env NAME" or "token_file PATH") names it in messages; neither is ever part of one.
-    `links` are (edit_url, history_url) of a path: the sources on the pages and the unreadable
-    chat files in review.md link the forge's editor, the pages written in review.md their
-    history, always on `branch` (also with "pr_only")."""
+    `links` are (edit_url, history_url) of a path: the unreadable chat files in review.md link
+    the forge's editor, the pages written in review.md their history, always on `branch` (also
+    with "pr_only")."""
 
     def __init__(self, repo: str | Path, forge: Forge, *, token: str | None = None,
                  token_source: str = "", branch: str = DEFAULT_BRANCH,

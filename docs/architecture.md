@@ -311,7 +311,8 @@ rights, pull requests, the repository's path `full_name`, the anchor rule `slug`
 `parse_web_url` (its address form, which config checks `web_url` by) and `read_token`; the
 rules of heading anchors per forge are `wiki/anchors.py`. A publish that fails is the detail
 `publish_error`, never an exception, so the run's counts stay; the next run publishes.
-The pages' sources and `review.md` link the forge's editor and history on the configured branch.
+`review.md` links the forge's editor and history on the configured branch; the pages link
+no editor.
 With `maintain_pages = false`, `finish` commits and publishes the chat files only (no state
 read, no page, no derived file, no LLM).
 

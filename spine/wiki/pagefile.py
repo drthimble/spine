@@ -141,16 +141,14 @@ class Link:
 class PageContext:
     """What a page shows besides its data: the topic's status from the model (`topic` or
     `dormant`), the parent topic, the `see_also` entries, related topics, subtopics, the record
-    of every source by ref, `edit_url`: the URL of the forge's editor of a file (its path
-    relative to the repo), None without a forge, and `slug`: the rule of the heading anchors,
-    the forge's (gitlab_slug on GitLab; slug on Forgejo and without a forge)."""
+    of every source by ref, and `slug`: the rule of the heading anchors, the forge's
+    (gitlab_slug on GitLab; slug on Forgejo and without a forge)."""
     status: str
     parent: Link | None
     see_also: tuple[Link, ...]
     related: tuple[Link, ...]
     subtopics: tuple[Link, ...]
     chats: Mapping[str, ChatRecord]
-    edit_url: Callable[[str], str] | None = None
     slug: Slug = slug
 
 
@@ -246,9 +244,8 @@ def render_page(data: PageData, ctx: PageContext, template: str) -> str:
     template text) filled in once, `$contents` last (a second pass over the LLM's text would
     replace `$title` in it). Markers become links relative to the page, named by the chat's date
     (or the ref, linked to path_of(ref), for a ref without a record in `ctx.chats`). Lists are one
-    line per entry, `—` when empty; the history is newest first; with `ctx.edit_url` every source
-    line ends with ` · [✎](…)`, the editor of its chat file; three or more line ends become two,
-    and the page ends with one."""
+    line per entry, `—` when empty; the history is newest first; three or more line ends become
+    two, and the page ends with one."""
     at = posixpath.dirname(page_path(data.topic))
     content = data.content
     records = sorted(((ref, ctx.chats[ref]) for ref in data.sources if ref in ctx.chats),
@@ -280,15 +277,12 @@ def render_page(data: PageData, ctx: PageContext, template: str) -> str:
         line = cite(one_line(text))
         return f"{line} {cites(sources)}" if sources else line
 
-    def edit(ref: str) -> str:
-        return f" · [✎]({ctx.edit_url(path_of(ref))})" if ctx.edit_url else ""
-
     related = ([f"↑ {_link(ctx.parent, at, ' ')}"] if ctx.parent else []) + [
         _link(link, at, " ") for link in ctx.see_also + ctx.related]
     newest = sorted(content.history, key=lambda d: d.date, reverse=True)
     sources = [f"- {record.chat_date[:10]} [{escape(record.title) or ref}]"
-               f"({_href(path_of(ref), at)}){edit(ref)}" for ref, record in reversed(records)]
-    sources += [f"- [{ref}]({_href(path_of(ref), at)}){edit(ref)}"
+               f"({_href(path_of(ref), at)})" for ref, record in reversed(records)]
+    sources += [f"- [{ref}]({_href(path_of(ref), at)})"
                 for ref in data.sources if ref not in ctx.chats]
     values = {
         "title": one_line(content.title),
