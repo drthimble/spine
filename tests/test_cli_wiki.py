@@ -1127,14 +1127,15 @@ def test_a_forge_wiki_without_its_repo_names_wiki_init(tmp_path, monkeypatch, ca
 
 # --- spine wiki init: clone a forge wiki's repository ------------------------------------------
 
-def _init_setup(tmp_path, monkeypatch, wiki_keys: str = _FORGE_KEYS, *sinks: str):
+def _init_setup(tmp_path, monkeypatch, wiki_keys: str = _FORGE_KEYS, *sinks: str,
+                project: str = "o/wiki"):
     """A spine.toml without [enrich] with the wiki [[sink]] (repo `wiki`, not yet there) plus
-    `wiki_keys`, then `sinks`; the token in SPINE_TEST_TOKEN; the forge's repository o/wiki an
-    empty bare repo, which clone_url gives. Returns (db, cfg, the bare repo)."""
+    `wiki_keys`, then `sinks`; the token in SPINE_TEST_TOKEN; the forge's repository `project`
+    an empty bare repo, which clone_url gives. Returns (db, cfg, the bare repo)."""
     from spine.wiki import init
     from tests.wiki_helpers import git
     db = tmp_path / "w.db"
-    bare = tmp_path / "o" / "wiki.git"
+    bare = tmp_path / f"{project}.git"
     git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(bare))
     monkeypatch.setattr(init, "clone_url", lambda web_url: str(bare))
     monkeypatch.setenv("SPINE_TEST_TOKEN", _TOKEN)
@@ -1160,6 +1161,28 @@ def test_wiki_init_cli_clones_the_home_wiki(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out.splitlines() == [f"wiki init: {repo} is already set up"]
     assert runs(db)[0].details == {"wiki": {"action": "init", "sink": "wiki",
                                             "result": "present"}}
+
+
+@needs_git
+def test_wiki_init_cli_clones_a_gitlab_wiki_in_a_subgroup(tmp_path, monkeypatch, capsys):
+    """A GitLab wiki whose project lies in a subgroup (g/s/p): the second call finds the clone
+    set up, as origin's whole path g/s/p is compared; a clone of g2/s/p, alike in its last two
+    parts, is no clone of it."""
+    from tests.wiki_helpers import git
+    web_url = "https://gitlab.example/g/s/p"
+    keys = f'forge = "gitlab"\nweb_url = "{web_url}"\ntoken_env = "SPINE_TEST_TOKEN"\n'
+    db, cfg, _ = _init_setup(tmp_path, monkeypatch, keys, project="g/s/p")
+    repo = tmp_path / "wiki"
+    capsys.readouterr()
+    assert main(["wiki", "init", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"wiki init: cloned {web_url} into {repo}"]
+    assert main(["wiki", "init", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"wiki init: {repo} is already set up"]
+    git(repo, "remote", "set-url", "origin", "https://gitlab.example/g2/s/p.git")
+    error = f"sink 'wiki': wiki repo {repo} exists but is not a clone of g/s/p"
+    assert main(["wiki", "init", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [error]
+    assert runs(db)[0].details == {"error": error}
 
 
 @needs_git
