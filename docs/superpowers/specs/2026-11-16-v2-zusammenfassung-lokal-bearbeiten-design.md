@@ -34,6 +34,8 @@ darin, sie bleiben allein in der SSOT.
   dasselbe ohne App mit jedem Editor oder einem CLI-Befehl.
 - Die ✎-Links in den Forge-Editor auf den Themenseiten entfallen; „Bearbeiten“ heißt überall
   lokal.
+- Eine Korrektur erreicht auch die Themenseiten, ohne dass jemand `spine wiki regen` kennt: beim
+  nächsten Lauf der Instanz, die die Seite pflegt (§5.5).
 
 **Nicht-Ziele**
 - Korrekturen in der Forge zurückholen. Eine Änderung in der Forge an einer Kopie überschreibt der
@@ -41,8 +43,9 @@ darin, sie bleiben allein in der SSOT.
 - Eine Korrektur über das Wachsen eines Chats retten (§5.4). Kein Startwert für das LLM, keine
   Anzeige alter neben neuer Fassung (Nutzer: „unnötig komplex“).
 - Topic-Labels, Bereiche oder den Titel im Front Matter in der App bearbeiten.
-- Eine Übergangshilfe für bestehende Instanzen im Code oder in der Doku (Vorabversion; der Nutzer
-  stellt `home` von Hand um).
+- Bestehende Wikis und Installationen. Keine Übergangshilfe im Code oder in der Doku, keine
+  Sonderfälle für eine Heim-Wiki mit Forge (Nutzer: „Ignoriere bestehende Wikis oder
+  Installationen“; Vorabversion).
 
 **Anti-Ziele**
 - Eine Frontend-Build-Kette, ein Markdown-Editor mit JavaScript oder eine neue Abhängigkeit.
@@ -130,7 +133,9 @@ also auch `content_fingerprint`, `topics` und `author`.
   `content_fingerprint` trägt, sonst rc 2 mit „der Chat hat sich geändert, seine Zusammenfassung
   wurde neu geschrieben; lade sie neu“. Die App gibt ihn immer mit (§5.3). So legt ein Formular,
   das offen blieb, während ein Lauf die Datei für einen gewachsenen Chat neu schrieb, keinen
-  alten Text unter das neue Front Matter. (Eigene Entscheidung, aus der Prüfung des Entwurfs.)
+  alten Text unter das neue Front Matter. Das ist ein seltener Randfall: Die Prüfung gehört nur
+  hinein, solange sie so einfach bleibt wie ein Vergleich mit dem schon gelesenen Front Matter und
+  ein verstecktes Feld; wird sie in der Umsetzung aufwendiger, entfällt sie (Nutzer).
 - Der Befehl committet nicht; die Änderung geht wie jede Handänderung in den nächsten Commit eines
   Laufs. Er braucht weder `[enrich]` noch einen Pull.
 - Ohne App und ohne Befehl geht dasselbe mit jedem Editor direkt in `wikis/home/chats/…`.
@@ -143,11 +148,8 @@ Freigabe bindet den Inhalt des Chats, nicht einen Text). Damit gilt:
 - **vor der Freigabe korrigieren:** korrigieren, freigeben, nächster Lauf liefert den korrigierten
   Text;
 - **nach der Freigabe korrigieren:** geht wie heute ohne neue Freigabe an alle Ziele, die den Chat
-  schon haben, als Chat-Datei bzw. Dokument der Bank. **Die Themenseiten** einer Wiki, die den
-  Chat schon eingearbeitet haben, behalten den alten Inhalt, bis `spine wiki regen <thema>` sie
-  neu erzeugt; das ist heute genauso („Correcting a page“) und bleibt so. Die Hilfe beim Speichern
-  sagt es in einem Halbsatz. (Eigene Entscheidung: Ziel des Vorhabens ist die Korrektur *vor* der
-  Freigabe; danach gilt das heutige Verhalten.)
+  schon haben, als Chat-Datei bzw. Dokument der Bank, und die Themenseiten, die den Chat schon
+  eingearbeitet haben, werden neu erzeugt (§5.5).
 
 ### 5.3 Bearbeiten in der App
 
@@ -193,64 +195,71 @@ weg. Ein Ziel mit Freigabe fragt den Chat ohnehin wieder („geändert“); das 
 neuen Text anzusehen und nötigenfalls wieder zu korrigieren. Die alte Fassung steht in der lokalen
 git-Geschichte. Nichts darüber hinaus (Nutzer).
 
-### 5.5 Die ✎-Links entfallen
+### 5.5 Die Themenseiten: Korrekturen fließen ein, ✎-Links entfallen
 
+**Eine korrigierte Quelle erzeugt die Seite neu.** Heute fließt eine korrigierte Chat-Datei nur ein,
+wenn die Seite aus anderem Grund aus allen Chats neu erzeugt wird (`spine wiki regen`, eine
+Aufteilung, eine entfernte, gewachsene oder verspätete Quelle). Ein neuer Chat wird nur
+aufgefaltet; die korrigierte alte Datei liest das LLM dabei nicht. Wer nur die App kennt, sähe
+seine Korrektur also zufällig oder nie auf der Seite.
+
+- Die Seitendaten (`_meta/pages/<thema>.json`, `sources`: ref → Fingerabdruck) merken sich je Quelle
+  künftig einen Fingerabdruck des **Rumpfs** der Chat-Datei statt des `content_fingerprint`
+  (`spine/wiki/plan.py`, die Prüfung „changed chat“). Ein gewachsener Chat ändert den Rumpf
+  ebenso, ein geänderter Rumpf ist also dasselbe wie heute „Quelle geändert“: Die Seite wird aus
+  allen ihren Chats neu erzeugt. Das Front Matter zählt nicht mit, so löst etwa `relabel` oder eine
+  `author`-Zeile nichts aus. (Ob der Grund im Protokoll weiter „changed chat“ heißt oder eigens
+  „edited chat“, entscheidet die Umsetzung.)
+- Neu erzeugt wird nur von der Instanz, die die Seiten der Wiki pflegt (`maintain_pages = true`),
+  bei ihrem nächsten Lauf; alle anderen schreiben nur Chat-Dateien. Damit kann man rechnen:
+  - **eigene my-wiki:** nach dem nächsten eigenen Lauf;
+  - **Team-Wiki, die ein anderer Nutzer pflegt:** nach dem eigenen nächsten Lauf (er gleicht die Kopie an
+    und pusht sie) und dem nächsten Lauf des Pflegers.
+- Kosten: ein LLM-Durchgang über alle Chats jeder betroffenen Seite, nur wenn jemand korrigiert.
+  **Einmalig** erzeugt der erste Lauf danach jede Seite neu, weil ihre Seitendaten noch den alten
+  Fingerabdruck tragen (Vorabversion, keine Übergangslösung; im Gespräch genannt).
+
+**Die ✎-Links entfallen.**
 - Die Quellen auf einer Themenseite bekommen keinen `[✎](…/_edit/…)` mehr (`PageContext.edit_url`,
   `spine/wiki/pagefile.py`, und wo `spine/sink/wiki.py` und `spine/wiki/pages.py` ihn
   durchreichen). Jede Wiki mit Forge ist künftig eine Kopie, deren Korrektur der nächste Lauf
-  überschreibt; der Link würde in die Irre führen. Der erste Lauf danach schreibt jede Seite
-  einmal neu, ohne LLM-Aufruf, wie heute beim Einschalten einer Forge.
+  überschreibt; der Link würde in die Irre führen. Die Seiten werden dafür ohnehin einmal neu
+  erzeugt (oben).
 - `review.md` behält seine Links: den Editor-Link für eine unlesbare Chat-Datei (das ist eine
   Reparatur, keine Korrektur: der Abgleich überspringt unlesbare Dateien) und die
   `history`-Links der Seiten. (Eigene Entscheidung.)
-- **Abstimmung mit dem GitLab-Zweig** (`claude/add-gitlab-forge-4c2290`, noch nicht in
-  `v2/develop`): Er ändert dieselben Stellen (`spine/wiki/init.py`, `forge.py` mit den
-  Edit-/History-URLs; laut seinem Plan `docs/superpowers/plans/2026-11-16-v2-gitlab-app.md` in
-  Task 1 auch `save_wiki`, `NO_LOCAL_EDIT`/`NO_LOCAL_INIT`, die Wiki-Karte in `settings.html` und
-  `docs/app.md`). Task 2 dort verlinkt die Chat-Seite mit „In GitLab/Forgejo bearbeiten“; das
-  widerspricht diesem Entwurf: Task 2 entfällt oder behält nur den Link **Verlauf** (lesen).
-  **Reihenfolge:** Der GitLab-Zweig landet zuerst; dieses Vorhaben wird danach auf `v2/develop`
-  geplant und gebaut. (Eigene Entscheidung.)
+- Der GitLab-Zweig (`claude/add-gitlab-forge-4c2290`) lässt den Link „In GitLab/Forgejo
+  bearbeiten“ auf der Chat-Seite der App weg (mit dessen Session abgesprochen, Nutzer).
 
-### 5.6 Die App richtet die Heim-Wiki ein
+### 5.6 Die App legt die Heim-Wiki immer an
 
-- **Sobald die erste Wiki oder die erste Hindsight-Bank mit `content = "summary"` eingerichtet
-  wird und die Instanz noch gar keine Wiki hat**, schreibt die App den `[[sink]]` aus §5.1 mit in
-  `spine.toml`. Kein eigenes Formular. Die neue Forge-Wiki ist dann eine weitere Wiki ohne `home`.
-  (Eigene Entscheidung: der Zeitpunkt, und `home` als Name; ist der Name belegt, lehnt die App mit
-  einer Meldung ab.)
-- **Die Arbeitskopie** legt der vorhandene Knopf **Arbeitskopie anlegen** an, der künftig auch
-  bei einer Wiki ohne Forge erscheint und dort `spine wiki init --sink home` startet, als Job wie
-  heute; die Zeile der Wiki nennt ihn als nächsten Schritt. Neu im Kern: `spine wiki init` an
-  einer Wiki ohne Forge macht `git init` in `repo` statt eines Klons (heute lehnt es ab); ein
-  Repo, das schon da ist, bleibt, wie es ist. Ohne `--sink` meint `init` weiter die Heim-Wiki.
-  Der Hinweis „Arbeitskopie fehlt“ der Übersicht gilt für jede Wiki ohne Arbeitskopie, mit oder
-  ohne Forge. (Eigene Entscheidung: kein automatisch gestarteter Job, der bestehende Knopf reicht.)
-- **Eine Instanz, die schon eine Wiki hat** (heute die Heim-Wiki, ausdrücklich oder als einzige),
-  behält ihre Heim-Wiki: Die App setzt beim Hinzufügen einer zweiten Wiki wie heute `home = true`
-  auf die vorhandene, und eine Summary-Bank kopiert von ihr. Die Heim-Wiki zieht nie über die App
-  um (§5.7). `spine wiki edit` und das Feld funktionieren auch an einer Heim-Wiki mit Forge; die
-  Korrektur geht dann mit dem nächsten Lauf in deren Forge. Keine Sperre, keine Warnung.
-  (Eigene Entscheidung.)
+- **Beim Start der App und direkt nach dem Speichern der Einstellungen zum Sprachmodell** prüft die
+  App: Ist `[enrich]` eingerichtet und hat keine Wiki `home = true`, schreibt sie den `[[sink]]`
+  aus §5.1 in `spine.toml` und legt die Arbeitskopie mit `spine wiki init --sink home` an
+  (synchron, ein `git init` dauert Millisekunden). Ohne `[enrich]` noch nicht: Der Kern überspringt
+  eine Wiki ohne Anreicherung mit rc 2, jeder Lauf einer Instanz ohne Sprachmodell scheiterte
+  sonst. (Nutzer: „immer anlegen, wenn es beim Start noch keine gibt“; die Bedingung `[enrich]`
+  und der Zeitpunkt nach dem Speichern sind eigene Entscheidung.) Ist der Name `home` belegt,
+  zeigt die Übersicht eine Meldung und legt nichts an.
+- Neu im Kern: `spine wiki init` an einer Wiki ohne Forge macht `git init` in `repo` statt eines
+  Klons (heute lehnt es ab); ein Repo, das schon da ist, bleibt, wie es ist. Ohne `--sink` meint
+  `init` weiter die Heim-Wiki.
+- Eine Wiki, die über das Formular dazukommt, ist nie die Heim-Wiki: `save_wiki` setzt kein
+  `home = true` mehr auf eine Forge-Wiki. Die Hindsight-Form bietet Zusammenfassungen an, sobald die
+  Heim-Wiki da ist.
 - In **Einstellungen › Wiki** steht die Heim-Wiki zuerst, als **lokal** mit einer Zeile „Heimat
-  deiner Zusammenfassungen, bleibt auf diesem Rechner“, mit **Prüfen**, ohne **Ändern**. Entfernen
-  geht wie heute erst als letzte Wiki.
-- Die Hindsight-Form sagt heute, Zusammenfassungen seien erst wählbar, wenn eine Wiki eingerichtet
-  ist; künftig legt die Wahl die Heim-Wiki mit an.
+  deiner Zusammenfassungen, bleibt auf diesem Rechner“, mit **Prüfen**, ohne **Ändern** und ohne
+  **Entfernen**; die App legt sie beim nächsten Start ohnehin wieder an. (Eigene Entscheidung.)
 - Die **Übersicht** zählt heute „Themen mit einer Seite in der Heim-Wiki“; die Heim-Wiki hat keine
   Seiten mehr. Neu: die Themenseiten der Wiki(s), die Seiten pflegen; bei genau einer wie bisher.
   (Wie bei mehreren genau zu zählen ist, bleibt der Umsetzung überlassen.)
 
-### 5.7 Bestehende Instanzen
-
-Keine Übergangshilfe im Code oder in der Doku. Der Nutzer legt die lokale Heim-Wiki von Hand an
-und setzt `home` um (Vorabversion).
-
 ## 6. Doku
 
 - `docs/wiki.md`: die Heim-Wiki als lokale Wiki ohne Forge und ohne Seiten (Setting it up,
-  Several wikis), „Edit links“ ohne ✎ auf Seiten, `spine wiki edit`, `regen`/`relabel` ohne
-  `--sink`.
+  Several wikis), „Edit links“ ohne ✎ auf Seiten, „When a page is written“ und „Correcting a
+  page“ (eine korrigierte Quelle erzeugt die Seite neu), `spine wiki edit`, `wiki init` an einer
+  Wiki ohne Forge, `regen`/`relabel` ohne `--sink`.
 - `docs/app.md`: Bearbeiten auf „Ansehen“, die automatisch angelegte Heim-Wiki, Übersicht, Hilfe der
   Freigaben-Seite.
 - `docs/sinks.md`, wo die Heim-Wiki als Quelle der Summary-Banks beschrieben ist.
