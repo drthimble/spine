@@ -629,7 +629,10 @@ cards keeps, in every card, the chats whose shown title or document id contains 
 newest; for more it says how many there are and points to the filter. A sink the core cannot
 build (a key file that cannot be read, a `tags` filter naming an unknown area, a wiki without its
 working copy, …) shows the core's message in red instead of its table, as `spine approvals`
-refuses it.
+refuses it. The cards fold like those of the settings: a card is open while its sink has open
+chats or cannot be built, and every card is open while the filter or **auch entschiedene zeigen**
+is set (so the answer shows in each); a folded card keeps its name, its kind and "N offen" in its
+head, and a click opens it.
 
 **Ansehen** opens one chat: exactly what the sink would get for it, as `spine approvals --show`
 prints it, with **Kopieren**, and **Freigeben** / **Ablehnen** for this chat. A chat the sink does
