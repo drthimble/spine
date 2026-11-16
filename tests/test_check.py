@@ -293,6 +293,38 @@ def test_a_refused_test_question_fails(tmp_path, monkeypatch):
                                  "the endpoint refused a test request (HTTP 400)")
 
 
+@pytest.mark.parametrize("answer, reason", [
+    ([1], "LLM response is not an object"),
+    ({"choices": [1]}, "LLM response has no message"),
+    ({"choices": "abc"}, "LLM response has no choices"),
+    ({"choices": {"a": 1}}, "LLM response has no choices"),
+])
+def test_a_malformed_answer_fails_the_test_question(tmp_path, monkeypatch, answer, reason):
+    # A 200 whose JSON has not the shape of an answer: a fail line, not a traceback.
+    result, sent = _thinking(tmp_path, monkeypatch, lambda payload: answer)
+    assert result == CheckResult("fail", "[enrich]", f"a test request failed: {reason}")
+    assert len(sent) == 1
+
+
+def test_a_foreign_error_of_the_test_question_fails_with_its_type(tmp_path, monkeypatch):
+    # A client of another provider raises its own exceptions: the check names the type only, for
+    # the message may repeat the endpoint's answer (and the key it echoes).
+    class SDKError(Exception):
+        pass
+
+    class Client:
+        def probe(self):
+            return "reachable; model m listed"
+
+        def complete(self, messages, response_format):
+            raise SDKError(f"Authorization: Bearer {SECRET}")
+
+    monkeypatch.setattr(wiring, "build_llm_client", lambda cfg: Client())
+    cfg = _config(tmp_path, enrich_block(tmp_path))
+    result = _one(run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"})))
+    assert result == CheckResult("fail", "[enrich]", "a test request failed: SDKError")
+
+
 def test_check_texts_avoid_the_length_marker(tmp_path, monkeypatch):
     # The app tells a run's cut-off answers by this part of LENGTH_ERROR: no check line has it.
     details = [_thinking(tmp_path, monkeypatch, answer, extra)[0].detail for answer, extra in (

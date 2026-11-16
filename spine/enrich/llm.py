@@ -151,10 +151,13 @@ class OpenAIChatClient:
             payload["response_format"] = response_format
         payload.update(self._extra_body)
         data = self._transport(payload)
+        # A 200 with JSON of another shape is a RuntimeError too, like every failed request.
+        if not isinstance(data, dict):
+            raise RuntimeError("LLM response is not an object")
         choices = data.get("choices")
-        if not choices:
+        if not isinstance(choices, list) or not choices:
             raise RuntimeError("LLM response has no choices")
-        message = choices[0].get("message")
+        message = choices[0].get("message") if isinstance(choices[0], dict) else None
         if not isinstance(message, dict):
             raise RuntimeError("LLM response has no message")
         content = message.get("content")

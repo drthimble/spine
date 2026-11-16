@@ -86,8 +86,9 @@ def probe_thinking(enrich: EnrichConfig, ways: list[ThinkingWay],
     refuses the configured extra_body ("the endpoint refused a test request (HTTP <code>)"),
     answers with any other HTTP error ("the endpoint answered a test request with HTTP <code>":
     a 429 or a 5xx says nothing about a way), or a request fails otherwise ("a test request
-    failed: <reason>", e.g. "timed out"). A message never repeats the endpoint's answer (a server
-    may echo the key) or the URL."""
+    failed: <reason>", e.g. "timed out"; any other exception, e.g. one of another provider's
+    client, by the name of its type only). A message never repeats the endpoint's answer (a
+    server may echo the key) or the URL."""
     if _answers_directly(enrich, enrich.extra_body, build, trying_way=False):
         return ThinkingFinding("direct")
     for way in ways:
@@ -120,6 +121,10 @@ def _answers_directly(enrich: EnrichConfig, extra_body: dict,
         cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
         raise ProbeError(f"a test request failed: {str(cause) or type(cause).__name__}") \
             from None
+    # Any other, e.g. an exception of another provider's client: its type only, for its message
+    # may repeat the endpoint's answer.
+    except Exception as exc:
+        raise ProbeError(f"a test request failed: {type(exc).__name__}") from None
     return reply.finish_reason == "stop" and bool(reply.content.strip()) and not reply.thinking
 
 

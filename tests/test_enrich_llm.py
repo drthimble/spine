@@ -152,15 +152,25 @@ def test_no_response_format_key_when_none():
     assert "response_format" not in seen[0]
 
 
+def test_response_that_is_no_object_raises():
+    for reply in ([1], "OK", None):
+        client = OpenAIChatClient("http://llm/v1", "m", transport=lambda p, r=reply: r)
+        with pytest.raises(RuntimeError, match="^LLM response is not an object$"):
+            client.complete(USER, None)
+
+
 def test_response_without_choices_raises():
-    for reply in ({"usage": {"prompt_tokens": 7}}, {"choices": []}):
+    # choices must be a list that is not empty: a string or an object is none.
+    for reply in ({"usage": {"prompt_tokens": 7}}, {"choices": []}, {"choices": "abc"},
+                  {"choices": {"a": 1}}):
         client = OpenAIChatClient("http://llm/v1", "m", transport=lambda p, r=reply: r)
         with pytest.raises(RuntimeError, match="^LLM response has no choices$"):
             client.complete(USER, None)
 
 
 def test_choice_without_a_message_raises():
-    for choice in ({"finish_reason": "stop"}, {"message": None}, {"message": "answer"}):
+    for choice in ({"finish_reason": "stop"}, {"message": None}, {"message": "answer"}, 1,
+                   "stop", None):
         client = OpenAIChatClient("http://llm/v1", "m",
                                   transport=lambda p, c=choice: {"choices": [c]})
         with pytest.raises(RuntimeError, match="^LLM response has no message$"):
