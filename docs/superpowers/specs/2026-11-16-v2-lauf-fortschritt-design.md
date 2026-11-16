@@ -53,6 +53,10 @@ Kern.
 
 ## Entscheidungen von mir
 
+- Nachtrag nach dem Abschluss-Review: Ein beendetes „Prüfen“ (`spine check …`) zeigt die
+  Ausgabe offen, auch ohne Fehler. Dort ist die Ausgabe das Ergebnis („ok“, „warn“, „all
+  checks passed“), und ein Nutzer, der auf „Prüfen“ drückt, will es sehen. Während der
+  Prüfung ist sie eingeklappt wie bei jedem Lauf.
 - Bei nur einem Ziel heißt der Abschnitt „Übertragen“ ohne Namen: Der Kern schreibt die Zeile
   `--- sink: <name> ---` nur bei mehreren Zielen, und der Kern bleibt unverändert.
 - Der Balken ist das native `<progress>`-Element, ohne eigenes JavaScript für die Anzeige.

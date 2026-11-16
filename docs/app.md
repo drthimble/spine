@@ -405,9 +405,10 @@ by hand goes as well); unticked it writes `maintain_pages = false`: the wiki wri
 its chat files only, no topic pages and no LLM call, as when another instance maintains the pages
 of a team wiki (see [Approval and `maintain_pages`](wiki.md#approval-and-maintain_pages)).
 **Arbeitskopie anlegen** runs `spine wiki init --sink <name>` as a job (its output in the page,
-like **Prüfen**), which clones the repository into `repo`; each row says whether its working copy
-is there yet, and offers the button only while it is not: then as the main button, with a line
-that it is the next step, as only then does **Jetzt aktualisieren** write into that wiki.
+folded once it ended without an error), which clones the repository into `repo`; each row says
+whether its working copy is there yet, and offers the button only while it is not: then as the
+main button, with a line that it is the next step, as only then does **Jetzt aktualisieren**
+write into that wiki.
 **Prüfen** asks the forge before that already: whether it shows the repository to the token,
 whether the token may push to it, and whether the repository is empty or has the branch.
 It still fails until the working copy is there; its line says `(run spine wiki init)` only while
