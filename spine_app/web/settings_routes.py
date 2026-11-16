@@ -91,6 +91,7 @@ ENRICH_CHECK_TITLE = "Prüfen: Sprachmodell"
 # into the page). [app] has its form in the card of the language model.
 SECTIONS = ("sources", "areas", "enrich", "app", "author", "wiki", "hindsight")
 DONE = {"saved": "Gespeichert.", "uploaded": "Datei hochgeladen.", "removed": "Entfernt.",
+        "areas_removed": "Bereiche entfernt.",      # at a sink's card: its areas, not the sink
         "checking": "Gespeichert. Das Sprachmodell wird jetzt geprüft.",
         "unchecked": "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade ein Lauf "
                      "läuft; drück später auf Prüfen."}
@@ -638,7 +639,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
                 del table["tags"]
                 table.pop("include_untagged", None)
 
-        return _edit(section, change, {}) or saved(section, "removed")
+        return _edit(section, change, {}) or saved(section, "areas_removed")
 
     def _edit(section: str, change, kept: dict, *, typed: str = "", what: str = ""):
         """edit_config(change): None once saved, else the page with the reason at `section`;

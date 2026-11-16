@@ -85,7 +85,7 @@ def test_settings_names_differing_hints(inst):
     view = read_settings(inst)
     # homelab: two hints (home's area without a hint counts for none); ai: one, written twice.
     assert view.hint_conflicts == (
-        ("homelab", (("own", "servers, network"), ("team", "company servers, VPN"))),)
+        ("homelab", ((None, "servers, network"), ("team", "company servers, VPN"))),)
 
 
 def test_settings_wiki_row_lists_missing_areas(inst):
@@ -262,12 +262,12 @@ def test_remove_drops_stale_areas(client, inst):
     _setup(inst, config, home=None, team="kunden\n")
     response = _post(client, "bank", "remove", ["alt"])
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?removed=hindsight#hindsight"
+    assert response.headers["Location"] == "/settings?areas_removed=hindsight#hindsight"
     sinks = load_config(inst.config_path).sinks
     assert sinks["bank"].tags == ("homelab",)
     response = _post(client, "team", "remove", ["alt", "old"])
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?removed=wiki#wiki"
+    assert response.headers["Location"] == "/settings?areas_removed=wiki#wiki"
     sinks = load_config(inst.config_path).sinks
     assert sinks["team"].tags == ("kunden",) and sinks["team"].include_untagged
 
@@ -328,8 +328,47 @@ def test_page_shows_wiki_areas_conflicts_and_buttons(client, inst):
     assert '<input type="checkbox" name="tags" value="garden"' in page
 
 
+def _areas_state(page: str) -> str:
+    """The state line of the card "Bereiche"."""
+    card = page[page.index('id="areas"'):]
+    return card[card.index('<span class="state">') + 20:card.index("</span>")]
+
+
 def test_page_shows_the_error_of_the_effective_list(client, inst):
+    # The own list is valid; the home wiki's makes the effective list invalid.
     _setup(inst, SOURCE + HOME, home="Not A Slug\n")
     page = _page(client)
-    assert "Liste ungültig" in page
+    assert _areas_state(page) == "Liste einer Wiki ungültig"
     assert "sink &#39;home&#39;: its area list _meta/areas.txt is invalid" in page
+    # The own list invalid: that is the list of the card itself.
+    (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")
+    assert _areas_state(_page(client)) == "Liste ungültig"
+
+
+def test_page_hides_the_content_of_a_symlinked_wiki_list(client, inst):
+    # A colleague commits _meta/areas.txt -> a token file outside the working copy.
+    token = inst.home / "wiki-token-team"
+    token.write_text("c0ffee0123456789abcdef\nSecret Passphrase\n", encoding="utf-8")
+    _setup(inst, SOURCE + HOME + TEAM + 'tags = ["ai"]\n', home="garden\n", team=None)
+    (inst.home / "wikis" / "team" / "_meta" / "areas.txt").symlink_to(token)
+    view = read_settings(inst)
+    assert view.area_names == ("homelab", "ai", "garden")
+    assert len(view.area_warnings) == 1 and "symbolic link" in view.area_warnings[0]
+    page = _page(client)
+    assert "c0ffee0123456789abcdef" not in page and "Passphrase" not in page
+
+
+def test_differing_hints_mark_the_own_list_by_position(client, inst):
+    # A wiki sink may be named "own": only the first source is the instance's own list.
+    own_wiki = '[[sink]]\nname = "own"\nprovider = "wiki"\nrepo = "wikis/own"\n'
+    inst.config_path.write_text(SOURCE + HOME + own_wiki, encoding="utf-8")
+    (inst.home / "areas.txt").write_text("homelab: servers, network\nai\n", encoding="utf-8")
+    for name, text in (("home", "garden\n"), ("own", "homelab: company servers\n")):
+        meta = inst.home / "wikis" / name / "_meta"
+        meta.mkdir(parents=True)
+        (meta / "areas.txt").write_text(text, encoding="utf-8")
+    view = read_settings(inst)
+    assert view.hint_conflicts == (
+        ("homelab", ((None, "servers, network"), ("own", "company servers"))),)
+    assert ("„homelab“ ist verschieden beschrieben: eigene Liste: servers, network · "
+            "Wiki own: company servers") in _page(client)

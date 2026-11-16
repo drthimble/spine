@@ -273,16 +273,19 @@ core's `load_config` accepts is saved, anything else is refused with the core's 
 form, the file left byte for byte as it was and your input still in the form. A saving error
 (a full disk, no permission) shows at the form as well. A form that saved goes back to the page
 at its card and says so there: **Gespeichert.**, after an upload (**Datei hinzufügen**) **Datei
-hochgeladen.**, after **Entfernen** **Entfernt.**, after a new language model (below) **Gespeichert.
+hochgeladen.**, after **Entfernen** **Entfernt.** (after a sink's **Entfernen** of areas, below,
+**Bereiche entfernt.**), after a new language model (below) **Gespeichert.
 Das Sprachmodell wird jetzt geprüft.** or, while a job runs, **Gespeichert. Das Prüfen läuft nicht
 von selbst, weil gerade ein Lauf läuft; drück später auf Prüfen.** The address names it
-(`?saved=<section>`, `?uploaded=…`, `?removed=…`, `?checking=…` or `?unchecked=…`, the section one
+(`?saved=<section>`, `?uploaded=…`, `?removed=…`, `?areas_removed=…`, `?checking=…` or
+`?unchecked=…`, the section one
 of `sources`, `areas`, `enrich`, `app`, `author`, `wiki`, `hindsight`; anything else shows
 nothing), so a reload of that address shows it again.
 
 All cards are on one page, and each folds (an HTML `<details>`, no JavaScript): closed, a card
 shows its title and one line of state, never an address or a secret: the formats of **Quellen**,
-the number of **Bereiche** (of the effective list; or `keine`, `Liste ungültig`), the model of
+the number of **Bereiche** (of the effective list; or `keine`, `Liste ungültig`,
+`Liste einer Wiki ungültig`), the model of
 **Sprachmodell** (or `nicht eingerichtet`) with `· Denkmodus aus` while its `extra_body` holds
 one of the ways to turn thinking off (each of the way's keys with exactly its value; the ways of
 the list `thinking_off` names, if any, and nothing when that list cannot be read), the name of
@@ -378,14 +381,17 @@ The language model and the sinks use the **effective area list**: `areas.txt` me
 builds it, from the working copies as they are, and the app shows what it found; the field edits
 `areas.txt` only, and the app never writes a wiki's `_meta/areas.txt`. The number in the card's
 head is that of the effective list ("Liste ungültig" while the core builds none from a text in
-the field). Below the field, read-only:
+the field; "Liste einer Wiki ungültig" when the field's list is valid and the home wiki's
+`_meta/areas.txt` is what the core refuses). Below the field, read-only:
 
 - per wiki whose `_meta/areas.txt` brings areas, a line `aus Wiki <name>: <areas>`;
 - per area that the lists describe differently, a note naming each description and where it
   stands (`„homelab“ ist verschieden beschrieben: eigene Liste: servers, network · Wiki team:
-  company servers, VPN`). A hint only: the model gets every description;
+  company servers, VPN`; "eigene Liste" is always `areas.txt`, also next to a wiki sink named
+  `own`). A hint only: the model gets every description;
 - the core's warnings, each as it is: a wiki whose working copy is missing, or another wiki whose
-  `_meta/areas.txt` cannot be read or is invalid, is left out of the list;
+  `_meta/areas.txt` cannot be read (a symbolic link counts as that, and its content is never
+  shown) or is invalid, is left out of the list;
 - why the core builds no list at all, once the field holds a text: `areas.txt` refused, or the
   home wiki's `_meta/areas.txt` that cannot be read or is invalid (fixed in that wiki by hand).
 
@@ -516,6 +522,7 @@ sink's `tags` and only through the core's check of `spine.toml`, like every save
   Liste: x**. **Entfernen** takes them out of its `tags`. When none would be left, the note says
   beforehand that the sink then takes every area (**Danach nimmt der Sink alle Bereiche.**), and
   the button reads **Entfernen (Filter fällt weg)**: it removes `tags` and `include_untagged`.
+  The card then says **Bereiche entfernt.** (the sink stays).
 
 The home wiki has neither note: its filter exists only by hand, and the app never edits it. So a
 team wiki joined while the home wiki has a hand-written filter goes in two steps: add it with an

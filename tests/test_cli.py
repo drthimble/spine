@@ -1737,7 +1737,8 @@ bank = "knowledge"
     assert sinks["med"].docs == {}                         # ... and filtered as written
     assert sinks["knowledge"].calls == 1                   # main synced
     r = runs(db)[0]
-    assert (r.command, r.rc, set(r.details)) == ("sync", 2, {"sinks"})
+    assert (r.command, r.rc, set(r.details)) == ("sync", 2, {"sinks", "warnings"})
+    assert r.details["warnings"] == [warning.strip().removeprefix("WARNING: ")]  # app counts it
     med = r.details["sinks"]["med"]
     assert (med["stale_tags"], med["n_items"], med["n_excluded"]) == (["Medical"], 0, 1)
     assert "stale_tags" not in r.details["sinks"]["main"]

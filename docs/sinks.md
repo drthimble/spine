@@ -42,8 +42,8 @@ cannot be read or is invalid (your own, or the home wiki's `_meta/areas.txt`): o
 with a filter report it; the others still run, and a Hindsight sink among them still waits for
 the enrichment. A filter that names an area in no list
 (a typo, or an area a team took out of its wiki's list) is only a warning: `sync` prints
-`WARNING: sink '<name>': tags filter names area(s) in no area list: medical`, records it as the
-sink's `stale_tags` in the run log and ends with rc 2, but the sink runs and filters as written.
+`WARNING: sink '<name>': tags filter names area(s) in no area list: medical`, records it in the
+run log (under `warnings` and as the sink's `stale_tags`) and ends with rc 2, but the sink runs and filters as written.
 When a sink it syncs has a filter, `sync` first warns about every wiki whose areas are left out
 of the list (its working copy missing, or another wiki's file unreadable or invalid; rc 2).
 Each sink keeps its own cursor, keyed by

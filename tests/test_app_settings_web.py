@@ -157,7 +157,9 @@ def test_navigation_marks_the_current_page(client, inst):
     ("removed=author", "author", "Entfernt."),
     ("saved=wiki", "wiki", "Gespeichert."),
     ("saved=hindsight", "hindsight", "Gespeichert."),
-    ("removed=hindsight", "hindsight", "Entfernt.")])
+    ("removed=hindsight", "hindsight", "Entfernt."),
+    ("areas_removed=wiki", "wiki", "Bereiche entfernt."),       # not the sink: its areas
+    ("areas_removed=hindsight", "hindsight", "Bereiche entfernt.")])
 def test_a_saved_form_says_so_at_its_section(client, query, card, text):
     page = client.get(f"{BASE}/settings?{query}").get_data(as_text=True)
     assert page.count('role="status"') == 1 and _note(text) in _card(page, card)

@@ -184,7 +184,7 @@
   </div>
 {% endcall %}
 
-{% if view.area_count is not none %}{% set areas_state = view.area_count %}{% elif view.areas_text.strip() %}{% set areas_state = "Liste ungültig" %}{% else %}{% set areas_state = "keine" %}{% endif %}
+{% if view.area_count is not none %}{% set areas_state = view.area_count %}{% elif view.own_areas_valid %}{% set areas_state = "Liste einer Wiki ungültig" %}{% elif view.areas_text.strip() %}{% set areas_state = "Liste ungültig" %}{% else %}{% set areas_state = "keine" %}{% endif %}
 {% call card("areas", "Bereiche", areas_state) %}
   {{ section_note("areas") }}
   {% if view.areas_elsewhere %}
@@ -206,7 +206,7 @@
   </div></div>
   {% endif %}
   {% for area, given in view.hint_conflicts %}
-  <div class="note inset"><p>„{{ area }}“ ist verschieden beschrieben: {% for label, hint in given %}{% if not loop.first %} · {% endif %}{{ "eigene Liste" if label == "own" else "Wiki " ~ label }}: {{ hint }}{% endfor %}</p></div>
+  <div class="note inset"><p>„{{ area }}“ ist verschieden beschrieben: {% for label, hint in given %}{% if not loop.first %} · {% endif %}{{ "eigene Liste" if label is none else "Wiki " ~ label }}: {{ hint }}{% endfor %}</p></div>
   {% endfor %}
   {% for warning in view.area_warnings %}
   <div class="note warn inset"><p>{{ warning }}</p></div>

@@ -285,7 +285,9 @@ def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
                 continue
             stale = wiring.stale_tags(resolved.config.tags, areas.areas)
             if stale:                    # it runs: the filter works as written
-                print(f"  WARNING: {wiring.stale_tags_warning(sink_cfg.name, stale)}")
+                warning = wiring.stale_tags_warning(sink_cfg.name, stale)
+                print(f"  WARNING: {warning}")   # under the sink's header, so not via _warn
+                args._run_details.setdefault("warnings", []).append(warning)
                 overall_rc = 2
             # The cursor is keyed by (provider, the sink's namespace: a bank, a wiki's repo), not by
             # the sink's name — so two sinks with the same provider and namespace share one

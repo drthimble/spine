@@ -145,9 +145,12 @@ class SettingsView:
     area_warnings: tuple[str, ...] = ()   # the core's warnings on the wikis' lists, as written
     area_error: str | None = None         # why the core has no effective list (EffectiveAreas
                                           # .error): the own list, or the home wiki's, as written
+    own_areas_valid: bool = False         # the form's area file alone is a valid list: an
+                                          # area_error is then the home wiki's
     # (area, ((label, hint), ...)) per area of the effective list that the lists describe in
-    # more than one way; label "own" (the area file) or the wiki's sink name, in merge order.
-    hint_conflicts: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = ()
+    # more than one way; label None for the own list (the area file), else the wiki's sink name
+    # (which may be "own" too), in merge order.
+    hint_conflicts: tuple[tuple[str, tuple[tuple[str | None, str], ...]], ...] = ()
 
 
 def read_settings(instance: Instance) -> SettingsView:
@@ -214,6 +217,7 @@ def read_settings(instance: Instance) -> SettingsView:
         wiki_areas=tuple((s.label, s.areas.names) for s in effective.sources[1:]),
         area_warnings=effective.warnings,
         area_error=effective.error,
+        own_areas_valid=read_effective_areas(config_dir / AREAS_FILE, []).error is None,
         hint_conflicts=_hint_conflicts(effective))
 
 
@@ -379,17 +383,18 @@ def _effective_areas(wikis: list[dict], config_dir: Path) -> EffectiveAreas:
 
 
 def _hint_conflicts(effective: EffectiveAreas
-                    ) -> tuple[tuple[str, tuple[tuple[str, str], ...]], ...]:
+                    ) -> tuple[tuple[str, tuple[tuple[str | None, str], ...]], ...]:
     """(area, ((label, hint), ...)) per area of the effective list for which the merge kept more
-    than one distinct hint: every (label, hint) the lists give it, in the order of the lists."""
+    than one distinct hint: every (label, hint) the lists give it, in the order of the lists.
+    The own list is sources[0] and labelled None (a wiki sink may be named "own")."""
     if effective.areas is None:
         return ()
     conflicts = []
     for area, hints in zip(effective.areas.names, effective.areas.hints, strict=True):
         if len(hints) > 1:
             conflicts.append((area, tuple(
-                (source.label, hint)
-                for source in effective.sources
+                (None if i == 0 else source.label, hint)
+                for i, source in enumerate(effective.sources)
                 for hint in dict(zip(source.areas.names, source.areas.hints)).get(area, ()))))
     return tuple(conflicts)
 
