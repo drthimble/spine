@@ -260,7 +260,12 @@ Neue Befunde dabei:
     die Ausgabe anfangs verborgen oder eingeklappt, stattdessen läuft eine Art Fortschrittsbalken.
     Dazu kommen verständliche deutsche Hinweise zu solchen Warnungen, etwa „100 Chats haben noch
     keine Zusammenfassung; jeder Lauf schafft eine Portion“ und „1 Chat ist für die Bank
-    freigegeben, aber nicht in der Heimat-Wiki: dort zuerst freigeben“. **[offen]**.
+    freigegeben, aber nicht in der Heimat-Wiki: dort zuerst freigeben“. **[teilweise behoben]**
+    (Plan `docs/superpowers/plans/2026-11-16-v2-lauf-fortschritt.md`): Während eines Laufs zeigt
+    ein Balken, wie weit der laufende Schritt ist (Abschnitt und „i von n“ aus den Zeilen des
+    Kerns). Die Ausgabe ist unter „Ausgabe“ eingeklappt; offen nach Fehlern, Abbruch oder einem
+    beendeten „Prüfen“ (dessen Ausgabe ist das Ergebnis).
+    **[offen]**: die deutschen Hinweise zu den Warnungen.
 
 ## Noch nicht ausprobiert
 

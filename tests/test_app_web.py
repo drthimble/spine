@@ -11,6 +11,7 @@ import json                                                     # noqa: E402
 import os                                                       # noqa: E402
 import re                                                       # noqa: E402
 import sys                                                      # noqa: E402
+import threading                                                # noqa: E402
 import time                                                     # noqa: E402
 from contextlib import closing                                  # noqa: E402
 from datetime import date                                       # noqa: E402
@@ -25,7 +26,7 @@ from spine.enrich.thinking import (THINKING_LINE, ThinkingFinding,  # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
 from spine.wiring import RUN_WIKI_INIT                          # noqa: E402
-from spine_app.actions import Runner, one_step                  # noqa: E402
+from spine_app.actions import Runner, StepProgress, one_step    # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
 from spine_app.queries.overview import RunInfo                  # noqa: E402
 from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED,  # noqa: E402
@@ -947,7 +948,8 @@ def test_the_run_panel_shows_a_hint_once_under_the_output(run_client, runner, in
     page = run_client.get(f"{BASE}/").get_data(as_text=True)
     assert page.count(hint) == 1 and other not in page
     assert f'<div class="note run-hint">{hint}</div>' in page
-    assert page.index('<pre id="run-out">') < page.index(hint)
+    out = page.index('<pre id="run-out">')
+    assert out < page.index("</details>", out) < page.index(hint)     # outside the fold
 
 
 def test_the_run_panel_shows_no_hint_for_other_output(run_client, runner, inst):
@@ -987,6 +989,128 @@ def test_the_output_has_a_fixed_height_only_while_running(run_client, runner, in
     page = run_client.get(f"{BASE}/").get_data(as_text=True)
     assert '<div class="out">' in page and "out running" not in page
     assert ".card .out.running{height:320px}" in APP_CSS.read_text(encoding="utf-8")
+
+
+# --- the run panel's bar (how far the running step got) and its folded output -------------------
+
+@pytest.mark.parametrize("argv, lines, bar", [
+    (("run", "--enrich", "--limit", "25"), ["--- enrich ---", "[12/100] a -> enriched x"],
+     {"done": 12, "total": 100, "text": "Zusammenfassungen: 12 von 100"}),
+    (("run",), ["--- sync ---", "[3/7] a -> 2 items"],
+     {"done": 3, "total": 7, "text": "Übertragen: 3 von 7"}),
+    (("run",), ["--- sync ---", "--- sink: my_wiki ---", "[1/200] a -> 1 items"],
+     {"done": 1, "total": 200, "text": "Übertragen nach my_wiki: 1 von 200"}),
+    (("run",), ["--- sink: wiki ---", "[5/5] a -> 1 items", "--- sink: bank ---"],
+     {"done": None, "total": None, "text": "Übertragen nach bank"}),
+    (("run",), ["  [claude-code] /x.jsonl: new=1"],
+     {"done": None, "total": None, "text": "Quellen einlesen"}),
+    (("ingest",), [], {"done": None, "total": None, "text": "Quellen einlesen"}),
+    (("check", "--enrich"), ["[enrich] ok"], {"done": None, "total": None, "text": None}),
+    (("run",), ["--- wiki pages ---"], {"done": None, "total": None, "text": "wiki pages"}),
+])
+def test_the_bar_names_the_running_section(runner, inst, argv, lines, bar):
+    _scenario(inst, {"lines": lines, "wait_for": "go"})
+    job = runner.start("t", one_step(argv))
+    _wait_until(lambda: "waiting" in job.tail(100))
+    assert run_context(job)["bar"] == bar
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+    assert run_context(job)["bar"] is None               # only while the job runs
+
+
+def test_the_bar_names_nothing_between_two_steps(runner, inst):
+    # While the plan decides the next step, the job still holds the last step's numbers; each
+    # step starts afresh, so the bar shows none of them.
+    _scenario(inst, {"lines": ["--- sync ---", "[3/7] a -> 2 items"]})
+    asked, go = threading.Event(), threading.Event()
+
+    def plan(job):
+        if not job.steps:
+            return ["run"]
+        asked.set()
+        go.wait(TIMEOUT)
+        return None
+
+    job = runner.start("t", plan)
+    try:
+        assert asked.wait(TIMEOUT)
+        assert job.state == "running" and job.step_argv is None
+        assert job.step_progress == StepProgress("sync", 3, 7)
+        assert run_context(job)["bar"] == {"done": None, "total": None, "text": None}
+    finally:
+        go.set()                    # a failed assertion must not leave the plan waiting
+    assert job.wait(TIMEOUT)
+
+
+def test_the_panel_shows_a_bar_with_its_count(run_client, runner, inst):
+    _scenario(inst, {"lines": ["--- sync ---", "[3/7] a -> 2 items"], "wait_for": "go"},
+              {"lines": ["--- sync ---"], "wait_for": "go2"})
+    job = runner.start("t", one_step(("run",)))
+    _wait_until(lambda: "waiting" in job.tail(100))
+    part = run_client.get(f"{BASE}/run").get_data(as_text=True)
+    assert '<progress aria-label="Fortschritt" max="7" value="3">' in part
+    assert "Übertragen: 3 von 7" in part
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+    # A step that counts nothing: a bar that runs, without a value.
+    job = runner.start("t", one_step(("run",)))
+    _wait_until(lambda: "waiting" in job.tail(100))
+    part = run_client.get(f"{BASE}/run").get_data(as_text=True)
+    bar = re.search(r'<div class="run-bar">.*?</div>', part, re.S)
+    assert bar is not None and "<progress" in bar[0] and "value=" not in bar[0]
+    assert "Übertragen" in bar[0]
+    (inst.home / "go2").touch()
+    assert job.wait(TIMEOUT)
+
+
+def test_the_output_is_folded_while_running(run_client, runner, inst):
+    _scenario(inst, {"lines": ["hallo"], "wait_for": "go"})
+    job = runner.start("t", one_step(("run",)))
+    _wait_until(lambda: "waiting" in job.tail(100))
+    part = run_client.get(f"{BASE}/run").get_data(as_text=True)
+    assert '<details class="run-out">' in part and '<details class="run-out" open>' not in part
+    assert (part.index('<details class="run-out">') < part.index("<summary>Ausgabe</summary>")
+            < part.index('<pre id="run-out">') < part.index("hallo") < part.index("</details>"))
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+
+
+@pytest.mark.parametrize("rc, is_open", [(0, False), (2, True)])
+def test_the_output_of_an_ended_job_is_open_only_after_a_failure(run_client, runner, inst, rc,
+                                                                  is_open):
+    # The panel as the page that loads once the job ended shows it: after an error its messages
+    # are in view.
+    _scenario(inst, {"lines": ["x"], "rc": rc})
+    job = runner.start("t", one_step(("run",)))
+    assert job.wait(TIMEOUT) and job.rc == rc
+    response = run_client.get(f"{BASE}/run")
+    assert response.headers["HX-Redirect"] == "/"
+    part = response.get_data(as_text=True)
+    assert ('<details class="run-out" open>' in part) is is_open
+    assert ('<details class="run-out">' in part) is not is_open
+
+
+def test_the_output_of_an_ended_check_is_open(run_client, runner, inst):
+    # A check's output is its result, a line per check: open once it ended, also without an
+    # error; folded only while it runs.
+    _scenario(inst, {"lines": ["ok    source claude-chat"], "wait_for": "go"})
+    job = runner.start("t", one_step(("check", "--sources")))
+    _wait_until(lambda: "waiting" in job.tail(100))
+    assert '<details class="run-out">' in run_client.get(f"{BASE}/run").get_data(as_text=True)
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT) and job.rc == 0
+    assert '<details class="run-out" open>' in run_client.get(f"{BASE}/run").get_data(
+        as_text=True)
+
+
+def test_the_output_of_a_cancelled_job_is_open(run_client, runner, inst):
+    _scenario(inst, {"lines": ["x"], "wait_for": "go"})
+    job = runner.start("t", one_step(("run",)))
+    _wait_until(lambda: "waiting" in job.tail(100))
+    runner.cancel()
+    assert job.wait(TIMEOUT) and job.state == "cancelled"
+    assert '<details class="run-out" open>' in run_client.get(f"{BASE}/run").get_data(
+        as_text=True)
 
 
 def test_the_last_run_says_it_runs_while_the_app_runs_a_job(run_client, runner, inst):
@@ -1055,9 +1179,19 @@ def test_the_app_script_is_served_and_every_page_loads_it(client, secret):
     for part in ('document.addEventListener("click"', "navigator.clipboard.writeText",
                  'document.execCommand("copy")', "Kopiert",
                  'document.addEventListener("htmx:beforeRequest"', "event.preventDefault()",
-                 # only the panel's poll, and not while the pointer is on its "Kopieren"
-                 "event.detail.elt", '"#run [data-copy]:hover"'):
+                 # only the panel's poll, and not while the pointer is on its "Kopieren" or a
+                 # press on its "Ausgabe" goes on
+                 "event.detail.elt", '"#run [data-copy]:hover"',
+                 'document.addEventListener("pointerdown"', 'document.addEventListener("pointerup"',
+                 'document.addEventListener("pointercancel"',
+                 'document.addEventListener("contextmenu"', '"#run details.run-out > summary"',
+                 # the folded output stays as the user set it across the poll
+                 'document.addEventListener("toggle"', '"htmx:afterSwap"',
+                 '"#run details.run-out"', "details.open = runOutOpen"):
         assert part in script
+    # Not while the pointer only rests on "Ausgabe": the output opened to watch goes on. And not
+    # once the panel settled: until then (htmx's settle delay) it would stand closed.
+    assert "summary:hover" not in script and '"htmx:afterSettle"' not in script
     logged_in(client, secret)
     for path in ("/", "/settings"):
         page = client.get(f"{BASE}{path}").get_data(as_text=True)
