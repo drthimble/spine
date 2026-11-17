@@ -13,7 +13,9 @@ python -m spine delete perplexity:3f2a… perplexity:9c1d… --yes  # delete; on
 The preview names each chat with its title, its events and branches (and `already deleted, will
 retry sink deletions` for one on the delete list), then once the sinks: `<name>`,
 `<name> (cannot delete)` or `<name> (cannot be reached: <reason>)` for a sink that cannot be
-built (a token missing, no working copy).
+built (a token missing, no working copy). With `--sink` it also names the sinks that could
+delete but are left out (`not touched: … — the chats stay on the delete list until deleted there
+too`). Its last line is always `re-run with --yes to delete`.
 
 `spine docs` lists every chat, newest activity first. Its title is the chat's own title, or else
 the first 60 characters of its first message without the leading `<system-reminder>` blocks

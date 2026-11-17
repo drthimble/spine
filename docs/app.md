@@ -214,7 +214,9 @@ while the app runs. The overview is only for an instance that is set up: while t
 settings page, which shows the core's message with the path. An `[app]` table the app cannot use
 shows its message on the overview.
 
-For the last run the overview takes what the run recorded in the run log. A run that has not
+For the last run the overview takes what the run recorded in the run log, leaving out `spine
+backup` and the previews of `spine delete` (the card **Sicherung** and the Chats page run them;
+they change nothing the overview is about). A run that has not
 finished says "läuft" while it is the app's own run (the app runs that command right now, and the
 run started after the app's job did), and "läuft oder abgebrochen" otherwise: it may run in a
 terminal, or it was cancelled or killed. A run that enriched says how many chats it enriched and how
@@ -935,16 +937,18 @@ nothing. The buttons are locked while a job runs.
 
 A chat leaves the SSOT (its events, enrichment and approvals) only once every sink of
 `spine.toml` that can delete has deleted it in one run. A sink that failed in the job (a forge or a
-bank that did not answer) or one that was left out keeps it: the chat is then on the delete list,
-so no run reads it in, enriches it or sends it anywhere and no approvals page lists it, but the
-Chats page keeps it, marked **Löschen unvollständig: noch in <sinks>** (from the run log: the
-newest deletion that names it), and its page has no field. Deleting it again goes through the
-same preview and deletes the rest (what is gone already counts as deleted: a missing file, a 404);
-then it leaves the SSOT and the list.
+bank that did not answer) or one that could delete and was left out keeps it (an unreachable radar
+does not count: it cannot delete, its copy stays either way, and the preview says so): the chat
+is then on the delete list, so no run reads it in, enriches it or sends it anywhere and no
+approvals page lists it, but the Chats page keeps it, marked **Löschen unvollständig: noch in
+<sinks>** (from the run log: the newest deletion that names it), and its page has no field.
+Deleting it again goes through the same preview and deletes the rest (what is gone already counts
+as deleted: a missing file, a 404); then it leaves the SSOT and the list.
 
-The page only reads, like the overview: it opens `spine.db` read-only and never creates it;
-without it the page says that nothing is read in yet, and a database the core cannot read shows
-its message. A `spine.toml` the core rejects sends you to the settings.
+Apart from deleting, which goes through `spine delete`, the page only reads: its list opens
+`spine.db` read-only and never creates it; without it the page says that nothing is read in yet,
+and a database the core cannot read shows its message. A `spine.toml` the core rejects sends you
+to the settings.
 
 ## Sicherung
 
@@ -963,15 +967,24 @@ card.
 `restore/upload.db` of the instance (an earlier upload is replaced) and shows the preview of
 `spine restore <file>` on a page of its own (waited for, at most 120 s): what the backup and the
 current database hold, the chats deleted since the backup (they are deleted again), and warnings
-for chats only the current database has (read in since the backup: they are missing afterwards
-and come back only while their source files are there, so delete a sensitive one first) and for
-sinks the backup knows but `spine.toml` does not (the backup of another instance?). Without a
+for deletions still incomplete (finish them first: afterwards a chat the backup lacks stays on the
+delete list without its events, which the Chats page no longer lists, and only `spine delete`
+finishes it), for chats only the current database has (read in since the backup: they are missing
+afterwards and come back only while their source files are there; one that does not may stay in
+the sinks and can then no longer be deleted, neither here nor with `spine delete`, so delete a
+sensitive one first) and for sinks the backup knows but `spine.toml` does not (the backup of
+another instance?). Without a
 current database (missing or unreadable) it restores all the same, and says that the chats
 deleted since are no longer known: delete them again by hand. **Endgültig wiederherstellen**
 starts `spine restore <file> --yes` as a job: the current database becomes
 `spine.db.vor-wiederherstellung` (an earlier one is replaced), the backup takes its place, and its
 delete list is caught up with the current one first, so a restore never brings back a chat deleted
-since. **Abbrechen** removes the upload and goes back to the card. A file above the app's upload
+since. On macOS and Linux **Abbrechen** of that job leaves the database as it was (the core
+removes its copy or moves the old database back); on Windows it ends the job at once, which may
+leave a temp file beside the database or, between the two moves, the database only as
+`spine.db.vor-wiederherstellung`. A run log that cannot be written after the restore (or after a
+backup) is a line of the output, not a failure. **Abbrechen** of the preview removes the upload
+and goes back to the card. A file above the app's upload
 limit (512 MB) is refused at the card, which names `spine restore <file>` in a terminal for a
 larger one; a refusal of the core stands at the card as well, the upload removed.
 
@@ -982,7 +995,8 @@ again. The sinks are ahead of the backup's state: the next run delivers the diff
 (replaced by `document_id`).
 
 **Herunterladen**, **Hochladen**, **Endgültig wiederherstellen** and **Abbrechen** are refused while
-a job runs (a confirmation so refused removes the upload: its preview may be stale by then). The
+a job runs (a confirmation so refused removes the upload: its preview may be stale by then;
+not when the job is that restore itself, a second click, which reads the upload). The
 download's copy and the upload are old copies of the whole SSOT, chats deleted since included: the
 job, a refusal and **Abbrechen** remove the upload, and each start of the app removes
 `backup-tmp/` and `restore/` with whatever is left in them (a download cut off by the app ending,
