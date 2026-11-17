@@ -54,7 +54,16 @@ The card "Sicherung" downloads the whole SSOT: `spine backup` writes it into a f
 below BACKUP_TMP of the instance, waited for in the request (actions.run_spine, BACKUP_TIMEOUT: one
 SQLite copy of a local file), and the page sends that file as spine-<date>.db and removes it once
 the response is closed; copies an app left (it ended mid-download) go when the app is made. The
-core's refusal stands at the card (422). Refused while a job runs."""
+core's refusal stands at the card (422). Refused while a job runs.
+Its "Wiederherstellen" takes a backup as an upload into RESTORE_DIR/RESTORE_FILE of the instance (an
+earlier one is replaced) and shows the preview of `spine restore` (run_spine, RESTORE_TIMEOUT) on a
+page of its own (restore.html), whose "Endgültig wiederherstellen" starts `spine restore <file>
+--yes` as a job (actions.restore_plan, which removes the file after it). A refusal of the core
+stands at the card, the file removed. The uploaded file is an old SSOT in full, chats deleted since
+included: besides the job and a refusal, the app's start removes RESTORE_DIR (a preview left
+unconfirmed, a cancelled job). Upload and confirmation are refused while a job runs; a
+confirmation so refused removes the file as well (its preview may be stale by then). An upload
+above MAX_CONTENT_LENGTH says so at this card (too_large)."""
 from __future__ import annotations
 
 import json
@@ -77,7 +86,7 @@ from spine.enrich.areas import AreaListError, load_areas
 from spine.enrich.thinking import strip_ways
 from spine.normalizer import NORMALIZERS
 from spine.wiki.forge import DEFAULT_BRANCH, FORGES
-from spine_app.actions import Busy, Plan, Runner, one_step, run_spine
+from spine_app.actions import Busy, Plan, Runner, one_step, restore_plan, run_spine
 from spine_app.config_edit import (ConfigRejected, append_table, edit_config, keep_only,
                                    new_hidden_file, tables, write_secret, write_text_file)
 from spine_app.home_wiki import ensure_home_wiki
@@ -141,6 +150,12 @@ def claude_code_files() -> dict[str, str]:
             "settings": os.path.join(config_dir, "settings.json")}
 
 
+def upload_limit() -> str:
+    """The app's MAX_CONTENT_LENGTH for the page: "512 MB", or in bytes below one MB."""
+    limit = flask.current_app.config["MAX_CONTENT_LENGTH"]
+    return f"{limit // 2**20} MB" if limit >= 2**20 else f"{limit} Bytes"
+
+
 def suggested_paths() -> dict[str, str]:
     """The path a new source of each format gets when no other folder is given."""
     return {**{fmt: instance_folder(fmt) for fmt in FORMAT_NAMES if fmt not in READ_IN_PLACE},
@@ -180,6 +195,15 @@ CARDS = ("sources", "archive", "areas", "enrich", "author", "wiki", "hindsight",
 # file of its own per request), and how long the page waits for it.
 BACKUP_TMP = "backup-tmp"
 BACKUP_TIMEOUT = 600
+# Its "Wiederherstellen": where the upload lands (one at a time), how long the page waits for the
+# preview, the job's title, and the last line of a preview (the core's `restore` without --yes).
+RESTORE_DIR = "restore"
+RESTORE_FILE = "upload.db"
+RESTORE_TIMEOUT = 120
+RESTORE_TITLE = "Wiederherstellen"
+RESTORE_ASK = "re-run with --yes to restore"
+NO_UPLOAD = ("Es liegt keine hochgeladene Sicherung vor: Bitte die Datei noch einmal hochladen "
+             "und die Vorschau prüfen.")
 
 NO_AREAS = ("Zuerst die Bereiche speichern (Abschnitt „Bereiche“): Ohne gültige Bereichsdatei "
             f"{AREAS_FILE} lehnt der Kern das Sprachmodell ab.")
@@ -238,7 +262,8 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
     """The blueprint `settings` of `instance`; "Prüfen" runs on `runner`."""
     settings = flask.Blueprint("settings", __name__)
     config_path = instance.config_path
-    _remove_backup_copies(instance.home / BACKUP_TMP)
+    _remove_copies(instance.home / BACKUP_TMP)
+    _remove_copies(instance.home / RESTORE_DIR)
 
     def render(status: int = 200, section: str | None = None, message: str | None = None, *,
                export: _ExportLinks | None = None, **inputs: str) -> tuple[str, int]:
@@ -269,6 +294,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             export_links=export.links if export else [],
             export_dropped=export.dropped if export else 0,
             console_format=CONSOLE_FORMAT, console_script=_console_script(),
+            upload_limit=upload_limit(),
             error=None if notes else error, notes=notes, **run_part), status
 
     def saved(section: str, done: str = "saved", item: str = "",
@@ -591,9 +617,11 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
 
     @settings.app_errorhandler(413)
     def too_large(error):
-        limit = flask.current_app.config["MAX_CONTENT_LENGTH"]
-        size = f"{limit // 2**20} MB" if limit >= 2**20 else f"{limit} Bytes"
-        return render(413, "sources", f"Die Datei ist zu groß: Die App nimmt höchstens {size} an.")
+        # A backup to restore is the card "Sicherung"'s upload; every other is a source's.
+        section = ("backup" if flask.request.path == flask.url_for("settings.restore")
+                   else "sources")
+        return render(413, section, f"Die Datei ist zu groß: Die App nimmt höchstens "
+                                    f"{upload_limit()} an.")
 
     @settings.post("/settings/wiki")
     def save_wiki():
@@ -826,6 +854,51 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         response.call_on_close(lambda: out.unlink(missing_ok=True))
         return response
 
+    @settings.post("/settings/restore")
+    def restore():
+        """Take the backup sent as `file` into RESTORE_DIR/RESTORE_FILE and show the preview of
+        `spine restore`; a refusal of the core stands at the card, the file removed."""
+        job = runner.current()
+        if job is not None and job.state == "running":
+            return render(422, "backup", JOB_ERRORS["busy"])
+        upload = flask.request.files.get("file")    # above MAX_CONTENT_LENGTH: too_large
+        if upload is None or not upload.filename:
+            return render(422, "backup", NO_FILE)
+        path = instance.home / RESTORE_DIR / RESTORE_FILE
+        try:
+            path.parent.mkdir(exist_ok=True)
+            with open(path, "wb") as out:       # an earlier upload is replaced
+                shutil.copyfileobj(upload.stream, out, 1024 * 1024)
+        except OSError as exc:
+            path.unlink(missing_ok=True)
+            return render(422, "backup", f"Die Datei lässt sich nicht speichern: "
+                                         f"{exc.strerror or exc}")
+        rc, output = run_spine(config_path, ("restore", str(path)), timeout=RESTORE_TIMEOUT)
+        lines = output.strip().splitlines()
+        if rc != 2 or not lines or lines[-1] != RESTORE_ASK:
+            path.unlink(missing_ok=True)
+            return render(422, "backup", output.strip() or f"spine restore ended with rc {rc}")
+        return flask.render_template("restore.html", preview=lines[:-1])
+
+    @settings.post("/settings/restore/confirm")
+    def confirm_restore():
+        """Start `spine restore <upload> --yes` as a job (restore_plan, which removes the upload
+        after it). Without an upload the card says so; refused to start, the upload goes too."""
+        path = instance.home / RESTORE_DIR / RESTORE_FILE
+        if not path.is_file():
+            return render(422, "backup", NO_UPLOAD)
+        try:
+            runner.start(RESTORE_TITLE, restore_plan(path))
+        except Busy:
+            code = "busy"
+        except OSError as exc:              # Runner.start's log file
+            log.error("cannot create the run's log file: %s", exc)
+            code = "log"
+        else:
+            return flask.redirect(flask.url_for("settings.page"), code=303)
+        path.unlink(missing_ok=True)
+        return render(422, "backup", JOB_ERRORS[code])
+
     @settings.post("/settings/check/<part>")
     def check(part: str):
         name = part.removeprefix("sink-")
@@ -855,17 +928,18 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
     return settings
 
 
-def _remove_backup_copies(folder: Path) -> None:
-    """Remove `folder` (BACKUP_TMP) with whatever a download left in it: an app that ended
-    mid-download keeps its copy of the SSOT there, which would hold chats deleted since. Called
-    once as the app is made, when no download can be in flight; a folder that cannot be removed
+def _remove_copies(folder: Path) -> None:
+    """Remove `folder` (BACKUP_TMP, RESTORE_DIR) with whatever is left in it: an app that ended
+    mid-download keeps its copy of the SSOT in BACKUP_TMP, an upload never confirmed (or its job
+    cancelled) stays in RESTORE_DIR, and either would hold chats deleted since. Called once as the
+    app is made, when no download, upload or job can be in flight; a folder that cannot be removed
     is logged, never a reason not to start."""
     try:
         shutil.rmtree(folder)
     except FileNotFoundError:
         pass
     except OSError as exc:
-        log.error("cannot remove the backup copies in %s: %s", folder, exc)
+        log.error("cannot remove the copies of the SSOT in %s: %s", folder, exc)
 
 
 def _strip_ways(enrich, config_dir: Path) -> None:

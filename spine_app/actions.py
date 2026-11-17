@@ -471,6 +471,23 @@ def one_step(argv: Sequence[str]) -> Plan:
     return lambda job: None if job.steps else step
 
 
+def restore_plan(path: Path) -> Plan:
+    """The plan of "Wiederherstellen": one step, `spine restore <path> --yes`, after which `path`
+    (the uploaded backup, a full copy of an old SSOT) is removed, whatever the step's rc. A file
+    that cannot be removed is a line of the job, not an error of it. A cancelled job never asks
+    its plan again: its file stays until the next upload replaces it or the app starts anew."""
+    def plan(job: Job) -> tuple[str, ...] | None:
+        if not job.steps:
+            return ("restore", str(path), "--yes")
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            job.note(f"cannot remove {path}: {exc.strerror or exc}")
+        return None
+
+    return plan
+
+
 def start_command(runner: Runner, title: str, argv: Sequence[str]) -> Job:
     """Start a job of one step, `spine <argv…>`, titled `title` (the settings' "Prüfen": `check
     --sources`, say). Busy while a job runs; an OSError creating its log file goes on. The command

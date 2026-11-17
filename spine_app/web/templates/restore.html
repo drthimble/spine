@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% set nav = "settings" %}
+{% block title %}Wiederherstellen?{% endblock %}
+{# The preview of `spine restore` for the uploaded backup (settings_routes.restore), as the core
+   printed it (`preview`: its lines without the last, which asks for --yes), and "Endgültig
+   wiederherstellen", which starts `spine restore <upload> --yes` as a job
+   (settings_routes.confirm_restore). "Abbrechen" goes back to the card; the upload stays until
+   the next upload replaces it or the app starts anew. #}
+{% block main %}
+<div class="top">
+  <div><div class="eyebrow"><a href="{{ url_for('settings.page', open='backup', _anchor='backup') }}">Einstellungen</a> · Sicherung</div><h2>Wiederherstellen?</h2></div>
+</div>
+<section class="card">
+  <div class="card-h"><h3>Vorschau</h3></div>
+  <div class="out preview"><pre>{{ preview|join("\n") }}</pre></div>
+</section>
+<div class="note warn">
+  <p>Die aktuelle Datenbank wird ersetzt und bleibt als spine.db.vor-wiederherstellung liegen (nur die letzte).</p>
+  <p>Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT; der nächste Lauf liest es wieder ein, soweit die Quelldateien noch da sind. Freigaben seit der Sicherung fehlen ebenso: Diese Chats werden wieder gefragt.</p>
+</div>
+<div class="actions">
+  <form method="post" action="{{ url_for('settings.confirm_restore') }}"><button class="btn primary" type="submit">Endgültig wiederherstellen</button></form>
+  <a class="btn plain" href="{{ url_for('settings.page', open='backup', _anchor='backup') }}">Abbrechen</a>
+</div>
+{% endblock %}

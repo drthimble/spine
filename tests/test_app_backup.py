@@ -1,7 +1,11 @@
 """spine_app: the card "Sicherung" of the settings page. "Herunterladen" runs `spine backup` (the
 real core, waited for in the request) into a temp file of the instance and sends that file as the
-download spine-<date>.db; the temp file is gone afterwards. Locked while a job runs (the jobs run
-tests/app_fake_spine.py in place of `python -m spine`)."""
+download spine-<date>.db; the temp file is gone afterwards. "Hochladen" takes a backup into
+restore/upload.db, shows the preview of `spine restore` (the real core) and "Endgültig
+wiederherstellen" runs `spine restore --yes` as a job of the real core (core_runner); the upload is
+gone after the job, after a refusal and when the app is made. Locked while a job runs (the jobs of
+`runner` run tests/app_fake_spine.py in place of `python -m spine`)."""
+import io
 import sqlite3
 import sys
 import time
@@ -179,3 +183,154 @@ def test_download_needs_the_own_origin(client, inst):
     for headers in ({}, {"Origin": "http://evil.example"}):
         assert client.post(f"{BASE}/settings/backup", headers=headers).status_code == 403
     assert not (inst.home / "backup-tmp").exists()
+
+
+# --- restoring ----------------------------------------------------------------------------------
+
+THIRD = Path(__file__).parent / "fixtures" / "chatgpt" / "linear.json"
+CONFIRM_TEXT = ("Die aktuelle Datenbank wird ersetzt und bleibt als spine.db.vor-wiederherstellung "
+                "liegen (nur die letzte).")
+
+
+@pytest.fixture
+def core_runner(inst):
+    """A runner of the real core (`python -m spine`): the restore job replaces spine.db."""
+    runner = Runner(inst.config_path, inst.logs_dir)
+    yield runner
+    runner.shutdown()
+
+
+@pytest.fixture
+def core_client(inst, secret, core_runner):
+    app = create_app(inst, secret=secret, port=PORT, shutdown=lambda: None, runner=core_runner)
+    client = app.test_client()
+    assert client.get(f"{BASE}/start", query_string={"key": secret}).status_code == 303
+    return client
+
+
+def _upload(client, content: bytes, name: str = "spine-2026-11-17.db"):
+    return client.post(f"{BASE}/settings/restore",
+                       data={"file": (io.BytesIO(content), name)},
+                       content_type="multipart/form-data", headers=OWN)
+
+
+def _download(client) -> bytes:
+    response = client.post(f"{BASE}/settings/backup", headers=OWN)
+    assert response.status_code == 200
+    data = response.get_data()
+    response.close()
+    return data
+
+
+def test_the_card_offers_the_restore(client):
+    card = _card(_page(client))
+    assert '<form class="inline" method="post" enctype="multipart/form-data" ' \
+           'action="/settings/restore"><fieldset>' in card
+    assert '<input type="file" name="file" required>' in card
+    assert "höchstens 512 MB" in card
+
+
+def test_restore_shows_the_preview_then_restores(core_client, inst, core_runner):
+    db = inst.home / "spine.db"
+    backup = _download(core_client)
+    before = _chats(db)
+    log = EventLog(db)
+    ingest_copy(THIRD, source="chatgpt", log=log, now=ING)
+    log.close()
+    (new,) = _chats(db) - before
+
+    response = _upload(core_client, backup)
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    assert "backup: chats=2 " in page
+    assert "current: chats=3 " in page
+    assert f"only in the current database: 1 chats ({new})" in page
+    assert "re-run with --yes" not in page
+    assert CONFIRM_TEXT in page
+    assert ('<form method="post" action="/settings/restore/confirm">'
+            '<button class="btn primary" type="submit">Endgültig wiederherstellen</button>'
+            '</form>') in page
+    upload = inst.home / "restore" / "upload.db"
+    assert upload.read_bytes() == backup
+    assert _chats(db) == before | {new}         # the preview changes nothing
+
+    response = core_client.post(f"{BASE}/settings/restore/confirm", headers=OWN)
+    assert response.status_code == 303
+    job = core_runner.current()
+    assert job.title == "Wiederherstellen"
+    assert job.wait(TIMEOUT)
+    assert job.rc == 0, job.tail(50)
+    assert [step.argv for step in job.steps] == [("restore", str(upload), "--yes")]
+    assert _chats(db) == before
+    assert new in _chats(inst.home / "spine.db.vor-wiederherstellung")
+    assert not upload.exists()
+
+
+def test_restore_refusal_is_shown_on_the_card(client, inst):
+    response = _upload(client, b'{"document_id": "x"}\n', name="dump.jsonl")
+    assert response.status_code == 422
+    card = _card(response.get_data(as_text=True))
+    assert '<details class="fold" open>' in card
+    assert "restore failed:" in card
+    assert not (inst.home / "restore" / "upload.db").exists()
+    assert len(_chats(inst.home / "spine.db")) == 2
+
+
+def test_restore_without_a_file_is_refused(client, inst):
+    response = client.post(f"{BASE}/settings/restore", data={},
+                           content_type="multipart/form-data", headers=OWN)
+    assert response.status_code == 422
+    assert "Bitte eine Datei wählen." in _card(response.get_data(as_text=True))
+
+
+def test_confirm_without_an_upload_is_refused(client, inst, runner):
+    response = client.post(f"{BASE}/settings/restore/confirm", headers=OWN)
+    assert response.status_code == 422
+    assert "noch einmal hochladen" in _card(response.get_data(as_text=True))
+    assert runner.current() is None
+
+
+def test_too_large_upload_shows_on_the_backup_card(app, client, inst):     # Review Focus 5
+    app.config["MAX_CONTENT_LENGTH"] = 10
+    response = _upload(client, b"SQLite format 3\x00" + b"x" * 100)
+    assert response.status_code == 413
+    page = response.get_data(as_text=True)
+    card = _card(page)
+    assert '<details class="fold" open>' in card
+    assert "Die Datei ist zu groß: Die App nimmt höchstens 10 Bytes an." in card
+    assert page.count("Die Datei ist zu groß") == 1           # not at the sources as well
+    assert not (inst.home / "restore").exists()
+
+
+def test_restore_locked_while_a_job_runs(client, inst, running_job):
+    card = _card(_page(client))
+    assert ('<form class="inline" method="post" enctype="multipart/form-data" '
+            'action="/settings/restore"><fieldset disabled>') in card
+    response = _upload(client, b"SQLite format 3\x00")
+    assert response.status_code == 422
+    assert "Es läuft schon ein Lauf." in _card(response.get_data(as_text=True))
+    assert not (inst.home / "restore").exists()
+    # A preview shown before the job started: its confirmation is refused, the upload goes.
+    upload = inst.home / "restore" / "upload.db"
+    upload.parent.mkdir()
+    upload.write_bytes(b"SQLite format 3\x00")
+    response = client.post(f"{BASE}/settings/restore/confirm", headers=OWN)
+    assert response.status_code == 422
+    assert "Es läuft schon ein Lauf." in _card(response.get_data(as_text=True))
+    assert not upload.exists()
+    assert running_job.title == "Prüfen: Quellen"
+
+
+def test_an_upload_left_by_an_earlier_app_is_removed_when_the_app_is_made(inst, secret, runner):
+    stale = inst.home / "restore" / "upload.db"
+    stale.parent.mkdir()
+    stale.write_bytes(b"SQLite format 3\x00")
+    create_app(inst, secret=secret, port=PORT, shutdown=lambda: None, runner=runner)
+    assert not stale.parent.exists()
+
+
+def test_restore_needs_the_own_origin(client, inst):
+    for headers in ({}, {"Origin": "http://evil.example"}):
+        assert client.post(f"{BASE}/settings/restore", headers=headers).status_code == 403
+        assert client.post(f"{BASE}/settings/restore/confirm", headers=headers).status_code == 403
+    assert not (inst.home / "restore").exists()
