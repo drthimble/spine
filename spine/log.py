@@ -288,9 +288,12 @@ class EventLog:
 
     def touched_since(self, from_offset: int) -> tuple[int, set[str]]:
         """The number of events after `from_offset` and the document_ids they belong to, without
-        reading the events themselves (a replay from 0 touches every chat)."""
+        reading the events themselves (a replay from 0 touches every chat). `NOT INDEXED` keeps
+        it a range scan on the primary key: left alone, SQLite reads all of `idx_document` for
+        the GROUP BY, which costs the whole log when only a few events are new."""
         counts = dict(self._con.execute(
-            "SELECT document_id, COUNT(*) FROM events WHERE offset > ? GROUP BY document_id",
+            "SELECT document_id, COUNT(*) FROM events NOT INDEXED WHERE offset > ?"
+            " GROUP BY document_id",
             (from_offset,)))
         return sum(counts.values()), set(counts)
 
