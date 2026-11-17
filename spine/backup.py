@@ -72,6 +72,7 @@ class RestorePreview:
     current: SsotCounts | None          # None: the current database is missing or unreadable
     current_error: str | None           # then why: "missing", or the error's text
     redelete: tuple[str, ...]           # on the current delete list, not on the backup's
+    incomplete: tuple[str, ...]         # on the current delete list, with events still there
     only_current: tuple[str, ...]       # chats with events only in the current database
     unknown_sinks: tuple[str, ...]      # sinks the backup knows and the config does not
 
@@ -127,10 +128,9 @@ def restore_preview(src: str | Path, db: str | Path, cfg: Config | None) -> Rest
     return _preview(src, _current(db), cfg)
 
 
-def restore_database(src: str | Path, db: str | Path, cfg: Config | None, *,
-                     now: str) -> RestorePreview:
+def restore_database(src: str | Path, db: str | Path, cfg: Config | None) -> RestorePreview:
     """Replace the SSOT file `db` with the backup `src` (checked by check_backup first; it is
-    only read) and return the preview it acted on:
+    only read) and return the preview it acted on (record_restore then records it):
 
     1. `src` is copied with SQLite's backup API (backup_database) to `<db>.restore-tmp`, with
        the mode of `db`.
@@ -143,10 +143,8 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None, *,
     3. The current `db` (if there is one) is checkpointed (PRAGMA wal_checkpoint(TRUNCATE), if
        it is readable) and moved to `<db>.vor-wiederherstellung` (an earlier one is replaced),
        its -wal, -shm and -journal with it; then the copy becomes `db`.
-    4. The restore is recorded in the run log of the new `db` (command "restore", started at
-       `now`).
 
-    A failure leaves `db` as it was (a failure in the middle of the swap moves it back) and
+    A failure, also a KeyboardInterrupt, leaves `db` as it was (a failure in the middle of the swap moves it back) and
     removes the temp file; only if moving `db` back fails too is the temp file kept, and the
     OSError names both files. Raises RestoreRefused (also for a current database that is in
     use or cannot be opened, see _current), OSError (`cannot write <db>.restore-tmp: …` from
@@ -184,12 +182,20 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None, *,
             _discard(tmp)                       # nothing to roll back, or the copy is in place
             raise
         _roll_back(db, tmp, old, exc)
+    return preview
+
+
+def record_restore(db: str | Path, src: str | Path, preview: RestorePreview, *,
+                   started_at: str) -> None:
+    """Record the restore of `src` (restore_database, which returned `preview`) in the run log
+    of the new SSOT file `db`: command "restore", started at `started_at`. Raises sqlite3.Error;
+    the restore is done all the same."""
     with closing(RunLog(db)) as runlog:
-        runlog.finish(runlog.start("restore", now), datetime.now(timezone.utc).isoformat(), 0,
+        runlog.finish(runlog.start("restore", started_at),
+                      datetime.now(timezone.utc).isoformat(), 0,
                       {"restore": {"from": str(src), "chats": preview.backup.chats,
                                    "events": preview.backup.events,
                                    "deleted_again": len(preview.redelete)}})
-    return preview
 
 
 def _current(db: str | Path) -> _Current:
@@ -230,6 +236,8 @@ def _preview(src: str | Path, current: _Current, cfg: Config | None) -> RestoreP
     return RestorePreview(
         backup=counts, current=current.counts, current_error=current.error,
         redelete=tuple(d.document_id for d in current.deleted if d.document_id not in listed),
+        incomplete=tuple(d.document_id for d in current.deleted
+                         if d.document_id in current.document_ids),
         only_current=tuple(sorted(current.document_ids - backup_ids - current_listed)),
         unknown_sinks=unknown)
 
