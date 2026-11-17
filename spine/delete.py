@@ -16,8 +16,9 @@ _V1_TRIGGER_MESSAGE = ("this SSOT still has the V1 append-only trigger; "
 class DeleteReport:
     document_id: str
     branch_ids: tuple[str, ...]
-    n_events_purged: int
+    n_events_purged: int         # 0 when not purged
     sinks: dict[str, str]        # sink name -> "deleted" | "unsupported" | "failed: <reason>"
+    purged: bool                 # events, enrichment and approvals removed from the SSOT
 
     @property
     def ok(self) -> bool:
@@ -46,12 +47,17 @@ def branch_ids_to_delete(document_id: str, log: EventLog) -> tuple[str, ...]:
 
 def delete_document(document_id: str, *, log: EventLog, sinks: list[tuple[str, object]],
                     deleted_at: str, enrichments: EnrichStore | None = None,
-                    approvals: ApprovalStore | None = None) -> DeleteReport:
-    """Delete one whole chat: list it, delete its branch documents in every sink that can,
-    purge its events, then drop its enrichment and its approvals. The order matters:
-    listing first records the branch ids while the events still exist and stops ingest and sync
-    from bringing the chat back, so a run that fails halfway (a sink down, the purge failing) can
-    simply be re-run. A V1 SSOT is refused before anything is touched."""
+                    approvals: ApprovalStore | None = None,
+                    every_sink: bool = True) -> DeleteReport:
+    """Delete one whole chat: list it, delete its branch documents in every sink of `sinks`
+    that can, then purge its events and drop its enrichment and its approvals. The purge comes
+    only when `every_sink` (`sinks` holds every configured sink that can delete, not a --sink
+    selection) and no sink failed; otherwise the chat stays on the delete list with its events,
+    which ingest, sync, the enrichment and the approvals skip, until a later run has deleted it
+    everywhere. The order matters: listing first records the branch ids while the events still
+    exist and stops ingest and sync from bringing the chat back, so a run that fails halfway (a
+    sink down, the purge failing) can simply be re-run. A V1 SSOT is refused before anything is
+    touched."""
     refuse_v1_database(log)
 
     # 1. Put it on the delete list. A re-run finds it there and reuses the stored branch ids;
@@ -68,20 +74,20 @@ def delete_document(document_id: str, *, log: EventLog, sinks: list[tuple[str, o
             continue
         try:
             delete(list(branch_ids))
-        except Exception as exc:      # one failing sink must not stop the others or the purge
+        except Exception as exc:      # one failing sink must not stop the others
             statuses[name] = f"failed: {str(exc) or type(exc).__name__}"
         else:
             statuses[name] = "deleted"
 
-    # 3. Remove the events.
-    n_purged = log.purge_document(document_id)
+    # 3. Only once every sink that can delete has deleted: the events, the enrichment and the
+    #    approvals (for every sink).
+    purged = every_sink and not any(s.startswith("failed") for s in statuses.values())
+    n_purged = 0
+    if purged:
+        n_purged = log.purge_document(document_id)
+        if enrichments is not None:
+            enrichments.forget(document_id)
+        if approvals is not None:
+            approvals.forget(document_id)
 
-    # 4. Its enrichment.
-    if enrichments is not None:
-        enrichments.forget(document_id)
-
-    # 5. Its approvals, for every sink.
-    if approvals is not None:
-        approvals.forget(document_id)
-
-    return DeleteReport(document_id, branch_ids, n_purged, statuses)
+    return DeleteReport(document_id, branch_ids, n_purged, statuses, purged)

@@ -1,4 +1,5 @@
 # tests/test_delete.py
+import json
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ GROW = "Wie kann ich aus Perplexity meine Chats exportiere-2.md"
 FORK = "Wie kann ich aus Perplexity meine Chats exportiere-3.md"   # forks GROW's 3rd round
 LORA = "How Creating a LoRA for Image Generating AI Works.md"
 ING = "2026-06-06T00:00:00+00:00"
+LATER = "2026-11-12T00:00:00+00:00"
 
 
 def _synced(tmp_path, *files):
@@ -100,17 +102,109 @@ def test_rerun_after_sink_failure_uses_stored_branch_ids(tmp_path):     # Review
     (doc,) = log.document_ids()
     first = delete_document(doc, log=log, sinks=[("hs", _FailingSink())], deleted_at=ING)
     assert not first.ok and first.sinks["hs"].startswith("failed: ")
-    assert first.n_events_purged > 0 and log.events_for_document(doc) == []
     assert sink.docs                       # the sink still holds the chat
 
     second = delete_document(doc, log=log, sinks=[("hs", sink)],
                              deleted_at="2026-11-12T00:00:00+00:00")
     assert second.ok and second.sinks == {"hs": "deleted"}
     assert second.branch_ids == first.branch_ids and len(second.branch_ids) == 2
-    assert second.n_events_purged == 0
     assert sorted(sink.deleted) == sorted(first.branch_ids) and sink.docs == {}
     assert log.get_deleted(doc).deleted_at == ING      # first entry wins
     log.close()
+
+
+def _partly_deleted(tmp_path):
+    """BASE and LORA synced, each with an enrichment and an approval for "team"; BASE deleted
+    with a sink that fails. Returns (log, enrichments, approvals, base, lora, report)."""
+    log, _ = _synced(tmp_path, BASE, LORA)
+    base, lora = log.document_ids()
+    db = tmp_path / "t.db"
+    for d in (base, lora):
+        put_enrichment(db, log, d)
+    enrichments, approvals = EnrichStore(db), ApprovalStore(db)
+    for d in (base, lora):
+        approvals.set(Approval("team", d, "approved", "cfp", ING))
+    report = delete_document(base, log=log, sinks=[("bad", _FailingSink())], deleted_at=ING,
+                             enrichments=enrichments, approvals=approvals)
+    return log, enrichments, approvals, base, lora, report
+
+
+def test_a_failing_sink_keeps_the_events_on_the_delete_list(tmp_path):
+    log, enrichments, approvals, base, _, report = _partly_deleted(tmp_path)
+    assert not report.ok and not report.purged and report.n_events_purged == 0
+    assert report.sinks == {"bad": "failed: HTTP 500"}
+    assert log.is_deleted(base) and len(log.events_for_document(base)) == 4
+    assert enrichments.get(base) is not None
+    assert approvals.get("team", base) is not None
+    for store in (enrichments, approvals, log):
+        store.close()
+
+
+def test_a_rerun_after_the_failure_purges(tmp_path):
+    log, enrichments, approvals, base, lora, _ = _partly_deleted(tmp_path)
+    sink = FakeSink()
+    report = delete_document(base, log=log, sinks=[("bad", sink)], deleted_at=LATER,
+                             enrichments=enrichments, approvals=approvals)
+    assert report.ok and report.purged and report.n_events_purged == 4
+    assert report.sinks == {"bad": "deleted"} and sink.deleted == list(report.branch_ids)
+    assert log.events_for_document(base) == [] and log.get_deleted(base).deleted_at == ING
+    assert enrichments.get(base) is None and approvals.get("team", base) is None
+    assert enrichments.get(lora) is not None and approvals.get("team", lora) is not None
+    for store in (enrichments, approvals, log):
+        store.close()
+
+
+def test_not_every_sink_keeps_the_events(tmp_path):
+    """A run that reached only some of the deleting sinks (--sink) removes nothing from the
+    SSOT, even though every sink it reached deleted."""
+    log, sink = _synced(tmp_path, BASE)
+    (doc,) = log.document_ids()
+    db = tmp_path / "t.db"
+    put_enrichment(db, log, doc)
+    enrichments, approvals = EnrichStore(db), ApprovalStore(db)
+    approvals.set(Approval("team", doc, "approved", "cfp", ING))
+    report = delete_document(doc, log=log, sinks=[("hs", sink)], deleted_at=ING,
+                             enrichments=enrichments, approvals=approvals, every_sink=False)
+    assert report.ok and report.sinks == {"hs": "deleted"} and sink.docs == {}
+    assert not report.purged and report.n_events_purged == 0
+    assert log.is_deleted(doc) and len(log.events_for_document(doc)) == 4
+    assert enrichments.get(doc) is not None and approvals.get("team", doc) is not None
+    for store in (enrichments, approvals, log):
+        store.close()
+
+
+def test_sync_and_enrich_skip_a_listed_chat_with_events(tmp_path):
+    from spine import approval_view
+    from spine.config import load_config
+    from spine.enrich.enricher import Enricher
+    from spine.enrich.llm import FakeChatClient
+    from spine.enrich.runner import EnrichRunner
+    from tests.enrich_helpers import AREAS, valid_result
+    log, enrichments, approvals, base, lora, _ = _partly_deleted(tmp_path)
+    db = tmp_path / "t.db"
+    for d in (base, lora):
+        enrichments.forget(d)                    # both would be enriched again
+        approvals.forget(d)                      # both would be open for "team"
+    # A fresh sink gets every chat sync delivers: LORA, not the listed BASE.
+    cursor = CursorStore(db)
+    fresh = FakeSink()
+    SinkRunner(log, cursor, fresh, provider="hindsight").replay()
+    assert set(fresh.docs) == {lora}
+    cursor.close()
+    # The enrichment selects LORA alone.
+    client = FakeChatClient([json.dumps(valid_result())])
+    summary = EnrichRunner(log, enrichments, Enricher(client, AREAS)).run(LATER)
+    assert summary.n_total == 1 and enrichments.get(lora) is not None
+    assert enrichments.get(base) is None
+    # The approvals list LORA alone.
+    toml = tmp_path / "spine.toml"
+    toml.write_text(f'db = "{db}"\n[[sink]]\nname = "team"\nprovider = "hindsight"\n'
+                    f'base_url = "http://x"\nbank = "team"\napproval = "manual"\n',
+                    encoding="utf-8")
+    chats = approval_view.list_chats(load_config(toml), "team", db)
+    assert [chat.document_id for chat in chats] == [lora]
+    for store in (enrichments, approvals, log):
+        store.close()
 
 
 def test_unknown_document_raises_lookup_error(tmp_path):

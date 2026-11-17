@@ -20,7 +20,7 @@ from spine.backup import (RestorePreview, RestoreRefused, SsotCounts, backup_dat
                           check_backup, restore_database, restore_preview)
 from spine.check import iter_checks
 from spine.config import Config, ConfigError, SinkConfig, home_wiki, load_config
-from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
+from spine.delete import DeleteReport, branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
 from spine.enrich.areas import EffectiveAreas
 from spine.enrich.thinking import THINKING_LINE
@@ -654,81 +654,122 @@ def _cmd_wiki_edit(args) -> int:
 
 
 def _cmd_delete(args) -> int:
-    """Delete one whole chat from the SSOT and from every targeted sink that can delete. Without
-    --yes only a preview is printed (rc 2). A run that failed halfway is resumed by re-running.
-    A wiki is checked as far as deleting needs (wiring._prepare_wiki_forge: the repo, the token,
-    the forge); with --yes, every sink with a `pull` hook (a wiki) is pulled before anything is
-    deleted; either failing stops the command before it touches the SSOT or any sink. A pull
-    request that published the deletion is named on the wiki's status line."""
+    """Delete whole chats from the SSOT and from every targeted sink that can delete. Without
+    --yes only a preview is printed (rc 2). Every chat id is checked before anything is touched
+    (an unknown one: rc 2). A wiki is checked as far as deleting needs
+    (wiring._prepare_wiki_forge: the repo, the token, the forge); with --yes, every sink with a
+    `pull` hook (a wiki) is pulled once before anything is deleted; either failing stops the
+    command before it touches the SSOT or any sink. Then each chat is deleted (delete_document);
+    one whose sink fails does not stop the others. A chat leaves the SSOT only once every
+    configured sink that can delete has deleted it in this run: after a failed sink or a --sink
+    run it stays on the delete list with its events, the run ends with rc 2 and the line
+    `re-run to finish: <ids>`, and a re-run finishes it. Without [[sink]], --ssot-only deletes
+    from the SSOT alone; it is refused with a [[sink]]. The run's "delete" details hold one entry
+    per chat: its id, `purged`, the status per sink and the `pending` deleting sinks (failed or
+    not touched). A pull request that published a deletion is named on the wiki's status line."""
     cfg = getattr(args, "_config", None)
-    if cfg is None or not cfg.sinks:
+    has_sinks = cfg is not None and bool(cfg.sinks)
+    if args.ssot_only and has_sinks:
+        return _error(args, "delete: --ssot-only is only for an instance without [[sink]]")
+    if not has_sinks and not args.ssot_only:
         return _error(args, "delete: no [[sink]] is defined; add every sink the chat was synced "
-                            "to in spine.toml (or pass --config) so it is deleted there too")
-    flags = wiring.sink_flags(args)
-    sink_cfgs, error = wiring.select_sinks(cfg, flags, args.sink, "delete")
-    if error is not None:
-        return _error(args, error)
-    sinks: list[tuple[str, object]] = []
-    for sink_cfg in sink_cfgs:
-        _, sink, error = wiring.sink_for(cfg, sink_cfg, flags)
+                            "to in spine.toml (or pass --config) so it is deleted there too; "
+                            "an instance without sinks deletes with --ssot-only")
+    sink_cfgs: list[SinkConfig] = []
+    if has_sinks or args.sink:
+        sink_cfgs, error = wiring.select_named_sinks(cfg, None, args.sink, "delete")
         if error is not None:
+            return _error(args, error)
+    sinks: list[tuple[str, object]] = []
+    unreachable: dict[str, str] = {}             # the preview names them, a deletion refuses
+    for sink_cfg in sink_cfgs:
+        _, sink, error = wiring.sink_for(cfg, sink_cfg, None)
+        if error is None:
+            sinks.append((sink_cfg.name, sink))
+        elif args.yes:
             return _error(args, error)       # nothing is touched until every sink resolves
-        sinks.append((sink_cfg.name, sink))
+        else:
+            unreachable[sink_cfg.name] = error.removeprefix(f"sink {sink_cfg.name!r}: ")
 
+    document_ids = tuple(dict.fromkeys(args.document_ids))      # once each
+    untouched = (wiring.untouched_deleting_sinks(cfg, {c.name for c in sink_cfgs})
+                 if has_sinks else [])
     db = _resolve_db(args)
     with ExitStack() as stack:
         log = stack.enter_context(closing(EventLog(db)))
         enrichments = stack.enter_context(closing(EnrichStore(db)))
         approvals = stack.enter_context(closing(ApprovalStore(db)))
         try:
-            if not args.yes:
-                rc = _preview_delete(args.document_id, log, sinks)
-                args._run_details["delete"] = {"document_id": args.document_id, "preview": True}
-                return rc
-            # delete_document's own first checks, before a pull reaches out to a forge.
+            # delete_document's own first checks, for every chat before the first is touched
+            # and before a pull reaches out to a forge.
             refuse_v1_database(log)
-            branch_ids_to_delete(args.document_id, log)
+            branch_ids = {d: branch_ids_to_delete(d, log) for d in document_ids}
+            if not args.yes:
+                args._run_details["delete"] = {"document_ids": list(document_ids),
+                                               "preview": True}
+                return _preview_delete(log, branch_ids, sink_cfgs, dict(sinks), unreachable)
             for name, sink in sinks:
                 error = wiring.pull(name, sink)
                 if error is not None:
                     return _error(args, error)
-            report = delete_document(args.document_id, log=log, sinks=sinks,
-                                     deleted_at=datetime.now(timezone.utc).isoformat(),
-                                     enrichments=enrichments, approvals=approvals)
+            deleted_at = datetime.now(timezone.utc).isoformat()
+            chats = []
+            for document_id in document_ids:
+                report = delete_document(document_id, log=log, sinks=sinks, deleted_at=deleted_at,
+                                         enrichments=enrichments, approvals=approvals,
+                                         every_sink=not untouched)
+                chats.append(_deleted_chat(report, sinks, untouched))
         except (LookupError, RuntimeError) as exc:
             return _error(args, f"delete: {exc}")
-    args._run_details["delete"] = {"document_id": report.document_id,
-                                   "n_events_purged": report.n_events_purged,
-                                   "sinks": dict(report.sinks)}
-    print(f"{report.document_id}: events_purged={report.n_events_purged} "
-          f"branches={len(report.branch_ids)}")
-    pull_requests = {name: getattr(sink, "last_publish", {}).get("pull_request")
-                     for name, sink in sinks}
-    for name, status in report.sinks.items():
-        url = pull_requests.get(name)
-        print(f"  {name}: {status}" + (f" (pull request: {url})" if url else ""))
-    if not report.ok:
-        print("re-run with --yes to retry the failed sinks (the chat stays on the delete list)")
-        return 2
-    untouched = wiring.untouched_deleting_sinks(cfg, {name for name, _ in sinks})
+    args._run_details["delete"] = {"chats": chats}
     if untouched:
         print(f"not touched: {', '.join(untouched)} — re-run without --sink to delete there too")
+    unfinished = [chat["document_id"] for chat in chats if not chat["purged"]]
+    if unfinished:
+        print(f"re-run to finish: {' '.join(unfinished)}")
+        return 2
     return 0
 
 
-def _preview_delete(document_id: str, log: EventLog, sinks: list[tuple[str, object]]) -> int:
-    refuse_v1_database(log)                                  # RuntimeError, like delete_document
-    branch_ids = branch_ids_to_delete(document_id, log)      # LookupError for an unknown chat
-    events = log.events_for_document(document_id)
-    print(f"document: {document_id}")
-    if events:
-        print(f"title: {document_title(events[0].meta, events[0].content)}")
-    if log.is_deleted(document_id):
-        print("already deleted, will retry sink deletions")
-    print(f"events: {len(events)}")
-    print(f"branches: {len(branch_ids)}")
-    print("sinks: " + ", ".join(name if hasattr(sink, "delete") else f"{name} (cannot delete)"
-                                for name, sink in sinks))
+def _deleted_chat(report: DeleteReport, sinks: list[tuple[str, object]],
+                  untouched: list[str]) -> dict:
+    """Print what delete_document did with one chat and return its entry of the run's details:
+    the sinks that failed and the deleting sinks this run did not touch are `pending`."""
+    kept = "" if report.purged else " (kept on the delete list until every sink has deleted)"
+    print(f"{report.document_id}: events_purged={report.n_events_purged} "
+          f"branches={len(report.branch_ids)}{kept}")
+    pull_requests = {name: getattr(sink, "last_publish", {}).get("pull_request")
+                     for name, sink in sinks}
+    for name, status in report.sinks.items():
+        url = pull_requests.get(name) if status == "deleted" else None
+        print(f"  {name}: {status}" + (f" (pull request: {url})" if url else ""))
+    failed = [name for name, status in report.sinks.items() if status.startswith("failed")]
+    return {"document_id": report.document_id, "purged": report.purged,
+            "sinks": dict(report.sinks), "pending": failed + list(untouched)}
+
+
+def _preview_delete(log: EventLog, branch_ids: dict[str, tuple[str, ...]],
+                    sink_cfgs: list[SinkConfig], sinks: dict[str, object],
+                    unreachable: dict[str, str]) -> int:
+    """The preview of `spine delete` without --yes: per chat its id, title, whether it is on the
+    delete list already, its events and branches; then once the sinks, each as it would delete
+    (`<name>`, `<name> (cannot delete)`, `<name> (cannot be reached: <reason>)`). rc 2."""
+    for document_id, ids in branch_ids.items():
+        events = log.events_for_document(document_id)
+        print(f"document: {document_id}")
+        if events:
+            print(f"title: {document_title(events[0].meta, events[0].content)}")
+        if log.is_deleted(document_id):
+            print("already deleted, will retry sink deletions")
+        print(f"events: {len(events)}")
+        print(f"branches: {len(ids)}")
+
+    def state(name: str) -> str:
+        if name in unreachable:
+            return f"{name} (cannot be reached: {unreachable[name]})"
+        return name if hasattr(sinks[name], "delete") else f"{name} (cannot delete)"
+
+    print("sinks: " + (", ".join(state(c.name) for c in sink_cfgs) or "none (--ssot-only)"))
     print("re-run with --yes to delete")
     return 2
 
@@ -1244,12 +1285,17 @@ def main(argv=None) -> int:
     add_common(pn)
     pn.set_defaults(func=_cmd_enrich)
 
-    pd = command("delete", help="delete one whole chat from the SSOT and every sink")
-    pd.add_argument("document_id", help="the chat's document_id (find it with `spine docs`)")
+    pd = command("delete", help="delete whole chats from the SSOT and every sink")
+    pd.add_argument("document_ids", nargs="+", metavar="DOCUMENT_ID",
+                    help="the chats' document_ids (find them with `spine docs`)")
     pd.add_argument("--yes", action="store_true",
                     help="really delete (without it: only a preview, rc 2)")
-    pd.add_argument("--sink", default=None, metavar="NAME",
-                    help="delete from just this [[sink]] (default: every defined sink)")
+    pd.add_argument("--sink", action="append", default=None, metavar="NAME",
+                    help="delete from just this [[sink]] (repeatable; default: every defined "
+                         "sink). The chats stay in the SSOT until every sink that can delete "
+                         "has deleted them")
+    pd.add_argument("--ssot-only", action="store_true",
+                    help="delete from the SSOT alone; only for an instance without [[sink]]")
     add_common(pd)
     pd.set_defaults(func=_cmd_delete)
 

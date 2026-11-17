@@ -640,12 +640,13 @@ def test_cli_delete_lists_the_wiki_as_deletable(tmp_path, capsys):
     assert main(["delete", doc, "--config", str(cfg)]) == 2
     assert "sinks: main, wiki" in capsys.readouterr().out.splitlines()
     assert chat.exists()
-    assert main(["delete", doc, "--yes", "--sink", "wiki", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines()[-2:] == [
-        "  wiki: deleted", "not touched: main — re-run without --sink to delete there too"]
+    assert main(["delete", doc, "--yes", "--sink", "wiki", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines()[-3:] == [
+        "  wiki: deleted", "not touched: main — re-run without --sink to delete there too",
+        f"re-run to finish: {doc}"]
     assert not chat.exists()
     assert commits(repo) == ["spine: delete 1 chat file(s)", "synced"]
-    assert log_state(db, doc) == (0, True)
+    assert log_state(db, doc) == (4, True)              # main may still hold it
 
 
 @needs_git
@@ -999,24 +1000,26 @@ def test_cli_delete_prints_the_pull_request(tmp_path, monkeypatch, capsys):
     assert main(["delete", w.doc, "--yes", "--config", str(w.cfg)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == f"  wiki: deleted (pull request: {_PR})"
     assert w.forge.opened[0][2:] == ("spine: delete chat files", "spine: delete 1 chat file(s)")
-    assert runs(w.db)[0].details["delete"]["sinks"] == {"wiki": "deleted"}
+    assert runs(w.db)[0].details["delete"]["chats"][0]["sinks"] == {"wiki": "deleted"}
 
 
 @needs_git
 def test_cli_delete_with_a_missing_token_touches_nothing(tmp_path, monkeypatch, capsys):
     """delete stops before anything is deleted, in the SSOT or any sink, when the wiki cannot
-    be prepared (the token is missing; the preview too) or pulled (the forge is down)."""
+    be prepared (the token is missing; the preview names it) or pulled (the forge is down)."""
     from tests.wiki_helpers import commits
     w = _ForgeWiki(tmp_path, monkeypatch, sinks=ONE_SINK)
     assert main(["sync", "--config", str(w.cfg)]) == 0
     head = w.head()
     monkeypatch.delenv("SPINE_TEST_TOKEN")
     error = "sink 'wiki': token_env SPINE_TEST_TOKEN is not set"
-    for argv in ([], ["--yes"]):
-        capsys.readouterr()
-        assert main(["delete", w.doc, *argv, "--config", str(w.cfg)]) == 2
-        assert capsys.readouterr().out.splitlines() == [error]
-        assert runs(w.db)[0].details == {"error": error}
+    capsys.readouterr()
+    assert main(["delete", w.doc, "--config", str(w.cfg)]) == 2
+    assert ("sinks: main, wiki (cannot be reached: token_env SPINE_TEST_TOKEN is not set)"
+            in capsys.readouterr().out.splitlines())
+    assert main(["delete", w.doc, "--yes", "--config", str(w.cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [error]
+    assert runs(w.db)[0].details == {"error": error}
     monkeypatch.setenv("SPINE_TEST_TOKEN", _TOKEN)
     back = w.unreachable()
     assert main(["delete", w.doc, "--yes", "--config", str(w.cfg)]) == 2
@@ -1881,10 +1884,11 @@ def test_delete_does_not_need_the_home_repo(tmp_path, monkeypatch, capsys):
     assert main(["sync", "--config", str(cfg)]) == 0
     shutil.rmtree(own)
     capsys.readouterr()
-    assert main(["delete", doc, "--yes", "--sink", "team", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines()[-2:] == [
-        "  team: deleted", "not touched: own — re-run without --sink to delete there too"]
-    assert chat_files(team) == {} and log_state(db, doc) == (0, True)
+    assert main(["delete", doc, "--yes", "--sink", "team", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines()[-3:] == [
+        "  team: deleted", "not touched: own — re-run without --sink to delete there too",
+        f"re-run to finish: {doc}"]
+    assert chat_files(team) == {} and log_state(db, doc) == (4, True)
 
 
 @needs_git
@@ -1896,9 +1900,9 @@ def test_delete_with_sink_builds_only_the_sinks_it_targets(tmp_path, monkeypatch
     assert main(["sync", "--config", str(cfg)]) == 0
     built = _capture_builds(monkeypatch)
     capsys.readouterr()
-    assert main(["delete", doc, "--yes", "--sink", "team", "--config", str(cfg)]) == 0
+    assert main(["delete", doc, "--yes", "--sink", "team", "--config", str(cfg)]) == 2
     assert list(built) == ["team"]
-    assert capsys.readouterr().out.splitlines()[-1] == (
+    assert capsys.readouterr().out.splitlines()[-2] == (
         "not touched: own — re-run without --sink to delete there too")
 
 

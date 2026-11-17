@@ -529,8 +529,10 @@ before the aborted one; `enrich`, the `EnrichSummary`; their `rejected`/`failed`
 `[path or document_id, reason]` pairs); under `sinks`, per `[[sink]]` name, a sink's entry is its
 `SyncSummary`, with `finish` what its finish hook returned (e.g. the wiki's counts, else null) —
 a sink that could not be resolved, or whose preconditions cannot be met, gets only
-`{"error": <message>}`. The other stages: `delete` (document_id, events purged, status per
-sink; a preview without `--yes` records `{"document_id", "preview": true}`), `wiki` (the action
+`{"error": <message>}`. The other stages: `delete` (`{"chats": [{"document_id", "purged",
+"sinks": {<name>: <status>}, "pending": [<names>]}]}`, one entry per chat; `pending` are the
+deleting sinks that failed or were not touched; a preview without `--yes` records
+`{"document_ids", "preview": true}`), `wiki` (the action
 `regen` or `relabel`, the sink, and the `finish` dict or the `finish_error`). A command that
 stops early (bad flags or sink config, strict abort, an `--error-log` that cannot be written,
 unknown chat, no `[enrich]`) records the message the CLI printed as a top-level `error`; one
@@ -588,11 +590,16 @@ copy holds no unfinished run), `restore` into the new database (`{"restore": {"f
   only for a chat that is on the delete list (`deleted_documents`, next to `events`) first.
   Deletion is per whole chat — `prev_id` chains never cross a chat, so no other chain breaks — and
   a listed chat is never appended again, even when a later export brings it back grown (ingest
-  counts those events as `n_deleted`). `spine delete` (`delete.py`) works in a fixed order —
-  list the chat with the ids of all its branch documents, delete those in every sink with a
-  `delete` hook, purge the events, drop the chat's enrichment and its approvals —
-  so a run that stops halfway (a sink down) is resumed by running it again: the stored branch ids
-  are reused after the events are gone.
+  counts those events as `n_deleted`). `spine delete <id…>` (`delete.py`) checks every chat id
+  first, pulls each wiki once, then deletes chat by chat in a fixed order — list the chat with
+  the ids of all its branch documents, delete those in every sink with a `delete` hook, and only
+  once every configured sink that can delete has deleted it in this run, purge the events and
+  drop the chat's enrichment and its approvals. After a failed sink, or a `--sink` run that left
+  a deleting sink out, the chat stays on the delete list **with its events** (ingest, sync, the
+  enrichment and the approvals skip it all the same) and the run ends with rc 2 and
+  `re-run to finish: <ids>`; running it again deletes from every sink once more (a document a
+  sink no longer has counts as done; the stored branch ids are reused) and then purges. An
+  instance without a `[[sink]]` deletes only with `--ssot-only`, which a `[[sink]]` refuses.
   A single turn is never edited or deleted (that would break the chains). To correct a chat that
   was ingested wrongly (say, before a normalizer fix): `spine export` the SSOT; drop every line of
   that chat from the dump (its `document_id`, e.g.

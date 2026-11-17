@@ -33,6 +33,19 @@ def test_last_returns_newest_first(tmp_path):
     rl.close()
 
 
+def test_last_filters_by_command(tmp_path):
+    rl = RunLog(tmp_path / "db")
+    first = rl.start("delete", "2026-11-11T06:00:00+00:00")
+    rl.start("sync", "2026-11-11T07:00:00+00:00")
+    third = rl.start("delete", "2026-11-11T08:00:00+00:00")
+    rl.start("run", "2026-11-11T09:00:00+00:00")
+    assert [r.run_id for r in rl.last(5, command="delete")] == [third, first]
+    assert [r.run_id for r in rl.last(command="delete")] == [third]
+    assert rl.last(5, command="backup") == []
+    assert len(rl.last(5)) == 4
+    rl.close()
+
+
 def test_last_on_an_empty_log_is_empty(tmp_path):
     rl = RunLog(tmp_path / "db")
     assert rl.last() == []

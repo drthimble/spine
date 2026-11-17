@@ -65,11 +65,13 @@ class RunLog:
         if cur.rowcount == 0:
             raise LookupError(f"unknown run: {run_id}")
 
-    def last(self, n: int = 1) -> list[RunRecord]:
-        """The n most recent runs, newest first."""
+    def last(self, n: int = 1, command: str | None = None) -> list[RunRecord]:
+        """The n most recent runs, newest first; with `command` only the runs of that
+        command."""
+        where, params = ("WHERE command = ? ", (command, n)) if command is not None else ("", (n,))
         rows = self._con.execute(
             "SELECT run_id, command, started_at, finished_at, rc, details FROM runs "
-            "ORDER BY run_id DESC LIMIT ?", (n,)).fetchall()
+            f"{where}ORDER BY run_id DESC LIMIT ?", params).fetchall()
         return [RunRecord(run_id, command, started_at, finished_at, rc, json.loads(details))
                 for run_id, command, started_at, finished_at, rc, details in rows]
 

@@ -590,10 +590,11 @@ pages wait for the next run, which rebuilds every page that had the chat as a so
 that file by hand, then re-run. If the commit fails after the file was removed, a re-run reports
 the wiki as `deleted` (there is no file left), and the next sync commits the removal.
 
-`spine delete` (the preview too) first checks each wiki's repo and, with a forge, reads the token
-and builds the forge; with a forge and `--yes` it then pulls the forge's branch. A repo that is
+`spine delete` first checks each wiki's repo and, with a forge, reads the token and builds the
+forge; with a forge and `--yes` it then pulls the forge's branch. With `--yes`, a repo that is
 no git work tree, a missing token or a pull that fails (`sink 'wiki': …`, rc 2) stops the
-command before it touches the SSOT or any sink. Deleting never reads the home wiki, so
+command before it touches the SSOT or any sink; the preview names such a wiki as
+`wiki (cannot be reached: <reason>)`. Deleting never reads the home wiki, so
 `spine delete --sink <another wiki>` works without it. The removal is then published like a run
 (titled `spine: delete chat files` as a pull request); a deletion that went out as a pull
 request shows it on the wiki's line, `wiki: deleted (pull request: <url>)`. A publish that fails reports the wiki as
