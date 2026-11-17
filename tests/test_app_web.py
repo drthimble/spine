@@ -464,7 +464,7 @@ def test_overview_lists_sources_and_sinks(client, inst, secret):
     assert row["knowledge/chatgpt"].one("[data-chip]")["title"] == "knowledge/chatgpt fehlt"
     assert [chip for source in row.values() for chip in source.chips] == ["fehlt", "fehlt"]
     own = page.one("[data-card=sinks]").one("[data-sink=own]")
-    assert own.text == "own hindsight ganze Chats alle Chats http://h:1 · b"
+    assert own.text == "own Hindsight ganze Chats alle Chats http://h:1 · b"
 
 
 def _target(page: Node, name: str) -> list[str]:
@@ -488,14 +488,14 @@ def test_the_targets_say_what_each_sink_does(client, inst, secret):
         encoding="utf-8")
     page = _page(log_in(client, secret))
     # No filter: every area, no "Bereiche" chip.
-    assert _target(page, "wiki") == ["wiki", "direkt nach main", "alle Chats", "mit Autor"]
+    assert _target(page, "wiki") == ["Wiki", "direkt nach main", "alle Chats", "mit Autor"]
     # An auto sink with a filter takes the chats of its areas: its "Bereiche" chip says so.
-    assert _target(page, "team-wiki") == ["wiki", "Pull-Request",
+    assert _target(page, "team-wiki") == ["Wiki", "Pull-Request",
                                           "Bereiche: ai, homelab + ohne Bereich"]
-    assert _target(page, "local") == ["wiki", "alle Chats"]     # no forge: it publishes nowhere
-    assert _target(page, "own") == ["hindsight", "ganze Chats", "alle Chats"]
-    assert _target(page, "team") == ["hindsight", "Zusammenfassungen", "Bereiche: ai"]
-    assert _target(page, "r") == ["radar", "alle Chats"]
+    assert _target(page, "local") == ["Wiki", "alle Chats"]     # no forge: it publishes nowhere
+    assert _target(page, "own") == ["Hindsight", "ganze Chats", "alle Chats"]
+    assert _target(page, "team") == ["Hindsight", "Zusammenfassungen", "Bereiche: ai"]
+    assert _target(page, "r") == ["Radar", "alle Chats"]
 
 
 def _wiki_finish(inst, finish, **counts) -> None:
@@ -544,8 +544,8 @@ def test_merge_request_wording_on_gitlab(client, inst, secret):
                                    "team-wiki": {"n_conversations": 1,
                                                  "finish": {"pull_request": pr}}}})
     page = _page(log_in(client, secret))
-    assert _target(page, "wiki") == ["wiki", "Merge-Request", "alle Chats"]
-    assert _target(page, "team-wiki") == ["wiki", "Pull-Request", "alle Chats"]
+    assert _target(page, "wiki") == ["Wiki", "Merge-Request", "alle Chats"]
+    assert _target(page, "team-wiki") == ["Wiki", "Pull-Request", "alle Chats"]
     assert _lines(page, "wiki") == ["wiki: 1 übertragen · Merge-Request"]
     assert _link(page, "wiki") == (mr, "Merge-Request")
     assert _lines(page, "team-wiki") == ["team-wiki: 1 übertragen · Pull-Request"]

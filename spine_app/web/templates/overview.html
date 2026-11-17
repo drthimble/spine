@@ -110,7 +110,7 @@
   <div class="card" data-card="sinks">
     <div class="card-h"><h3>Ziele</h3></div>
     {% for sink in ov.sinks %}
-    <div class="row" data-sink="{{ sink.name }}"><div class="grow"><div class="t">{{ sink.name }}<span class="chip" data-chip>{{ sink.provider }}</span>{{ sink_chips(sink, sink.provider) }}</div><div class="d" title="{{ sink.target }}">{{ sink.target }}</div></div></div>
+    <div class="row" data-sink="{{ sink.name }}"><div class="grow"><div class="t">{{ sink.name }}<span class="chip" data-chip>{{ sink.provider|provider_name }}</span>{{ sink_chips(sink, sink.provider) }}</div><div class="d" title="{{ sink.target }}">{{ sink.target }}</div></div></div>
     {% else %}
     <div class="row"><div class="d">Keine eingetragen</div></div>
     {% endfor %}

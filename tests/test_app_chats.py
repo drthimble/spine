@@ -149,7 +149,7 @@ def test_lists_every_chat_without_manual_sink(client, inst):
     assert _listed(page) == [BASE_ID, LORA_ID]
     for document_id, title in ((BASE_ID, BASE_TITLE), (LORA_ID, LORA_TITLE)):
         row = _row(page, document_id)
-        assert row.text.startswith(title + " perplexity ")
+        assert row.text.startswith(title + " Perplexity ")     # the source by its name
         assert "noch keine" in row.text
         assert row.one("a", text="Ansehen")["href"] == f"/chats/chat?id={document_id}"
     assert not page.all("[data-chat] [data-state]")         # no "Löschen unvollständig"

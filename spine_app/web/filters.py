@@ -1,8 +1,12 @@
 """The template filters of every page: German dates and times that do not depend on the locale,
-and a forge's name and what it calls a pull request. create_app registers them (FILTERS)."""
+the names of a source's format, a sink's provider and a forge, and what a forge calls a pull
+request. A page shows these names, never the keys of spine.toml. create_app registers them
+(FILTERS)."""
 from __future__ import annotations
 
 from datetime import date, datetime
+
+from spine_app.queries.settings import FORMAT_NAMES
 
 _WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 _MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
@@ -10,6 +14,8 @@ _MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August
 
 # A forge's name on the pages, by its key in spine.wiki.forge.FORGES.
 FORGE_NAMES = {"forgejo": "Forgejo", "gitlab": "GitLab"}
+# A sink's provider on the pages, by its key in [[sink]] provider.
+PROVIDER_NAMES = {"wiki": "Wiki", "hindsight": "Hindsight", "radar": "Radar"}
 
 
 def german_date(day: date) -> str:
@@ -33,10 +39,21 @@ def forge_name(forge: str) -> str:
     return FORGE_NAMES.get(forge, forge)
 
 
+def format_name(fmt: str) -> str:
+    """The name of the source format `fmt` (a [[knowledge]] format, a chat's source):
+    FORMAT_NAMES, else as it is."""
+    return FORMAT_NAMES.get(fmt, fmt)
+
+
+def provider_name(provider: str) -> str:
+    """The name of the sink provider `provider`: PROVIDER_NAMES, else as it is."""
+    return PROVIDER_NAMES.get(provider, provider)
+
+
 def pr_term(forge: str | None) -> str:
     """What the forge `forge` calls a pull request: "Merge-Request" on GitLab, else
     "Pull-Request"."""
     return "Merge-Request" if forge == "gitlab" else "Pull-Request"
 
 
-FILTERS = (german_date, german_time, forge_name, pr_term)
+FILTERS = (german_date, german_time, format_name, provider_name, forge_name, pr_term)

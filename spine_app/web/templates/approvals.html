@@ -15,7 +15,6 @@
    and "N offen". The help above shows what an approval does in one sentence; how it binds and
    what the list leaves out fold below it (details.more, as in the settings). #}
 {% block main %}
-{% set kinds = {"wiki": "Wiki", "hindsight": "Hindsight", "radar": "Radar"} %}
 {% set statuses = {"new": "neu", "changed": "geändert", "approved": "freigegeben", "rejected": "abgelehnt"} %}
 <div class="top">
   <div><div class="eyebrow">Ziele mit „Freigabe: durch mich“</div><h2>Freigaben</h2></div>
@@ -61,7 +60,7 @@
 <div class="stack">
 {% for sink in view.sinks %}
 <section class="card" id="sink-{{ sink.name }}" data-sink="{{ sink.name }}"><details class="fold"{% if sink.error or sink.open or match or include_decided %} open{% endif %}>
-  <summary class="card-h"><h3>{{ sink.name }}</h3><span><span class="chip" data-chip>{{ kinds.get(sink.provider, sink.provider) }}</span>{% if sink.open is not none %}<span class="chip" data-chip>{{ sink.open }} offen</span>{% endif %}</span></summary>
+  <summary class="card-h"><h3>{{ sink.name }}</h3><span><span class="chip" data-chip>{{ sink.provider|provider_name }}</span>{% if sink.open is not none %}<span class="chip" data-chip>{{ sink.open }} offen</span>{% endif %}</span></summary>
   {% if sink.error %}
   <div class="note warn inset" data-note="warn"><p>{{ sink.error }}</p></div>
   {% elif sink.chats %}
@@ -71,7 +70,7 @@
       <thead><tr><th><span class="sr">Auswahl</span></th><th>Titel</th><th>Quelle</th><th>Datum</th><th>Stand</th><th><span class="sr">Vorschau</span></th></tr></thead>
       <tbody>
       {% for chat in sink.chats %}
-      <tr data-chat="{{ chat.document_id }}"><td><input type="checkbox" name="id" value="{{ chat.document_id }}" aria-label="Auswählen: {{ chat.title }}"></td><td class="title" title="{{ chat.document_id }}">{{ chat.title }}{% if chat.summary_title and chat.summary_title != chat.title %}<span class="sub" data-sub>{{ chat.summary_title }}</span>{% endif %}</td><td>{{ chat.source }}</td><td>{{ chat.last_ts|german_time }}</td><td data-state>{{ statuses.get(chat.status, chat.status) }}</td><td><a href="{{ url_for('approvals.chat', sink=sink.name, id=chat.document_id) }}">Ansehen</a></td></tr>
+      <tr data-chat="{{ chat.document_id }}"><td><input type="checkbox" name="id" value="{{ chat.document_id }}" aria-label="Auswählen: {{ chat.title }}"></td><td class="title" title="{{ chat.document_id }}">{{ chat.title }}{% if chat.summary_title and chat.summary_title != chat.title %}<span class="sub" data-sub>{{ chat.summary_title }}</span>{% endif %}</td><td>{{ chat.source|format_name }}</td><td>{{ chat.last_ts|german_time }}</td><td data-state>{{ statuses.get(chat.status, chat.status) }}</td><td><a href="{{ url_for('approvals.chat', sink=sink.name, id=chat.document_id) }}">Ansehen</a></td></tr>
       {% endfor %}
       </tbody>
     </table></div>

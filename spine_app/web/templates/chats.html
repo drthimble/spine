@@ -45,7 +45,7 @@
     <thead><tr><th><span class="sr">Auswahl</span></th><th>Titel</th><th>Quelle</th><th>Datum</th><th>Zusammenfassung</th><th><span class="sr">Ansehen</span></th></tr></thead>
     <tbody>
     {% for row in view.rows %}
-    <tr data-chat="{{ row.document_id }}"><td><input type="checkbox" name="id" value="{{ row.document_id }}" aria-label="Auswählen: {{ row.title }}"></td><td class="title" title="{{ row.document_id }}">{{ row.title }}{% if row.enrich_title and row.enrich_title != row.title %}<span class="sub" data-sub>{{ row.enrich_title }}</span>{% endif %}{% if row.pending is not none %}<span class="sub red" data-state>Löschen unvollständig{% if row.pending %}: noch in {{ row.pending|join(", ") }}{% endif %}</span>{% endif %}</td><td>{{ row.source }}</td><td>{{ row.last_ts|german_time }}</td><td>{{ "ja" if row.has_summary else "noch keine" }}</td><td><a href="{{ url_for('chats.chat', id=row.document_id) }}">Ansehen</a></td></tr>
+    <tr data-chat="{{ row.document_id }}"><td><input type="checkbox" name="id" value="{{ row.document_id }}" aria-label="Auswählen: {{ row.title }}"></td><td class="title" title="{{ row.document_id }}">{{ row.title }}{% if row.enrich_title and row.enrich_title != row.title %}<span class="sub" data-sub>{{ row.enrich_title }}</span>{% endif %}{% if row.pending is not none %}<span class="sub red" data-state>Löschen unvollständig{% if row.pending %}: noch in {{ row.pending|join(", ") }}{% endif %}</span>{% endif %}</td><td>{{ row.source|format_name }}</td><td>{{ row.last_ts|german_time }}</td><td>{{ "ja" if row.has_summary else "noch keine" }}</td><td><a href="{{ url_for('chats.chat', id=row.document_id) }}">Ansehen</a></td></tr>
     {% endfor %}
     </tbody>
   </table></div>

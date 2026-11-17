@@ -32,7 +32,7 @@
 {% if chat %}
 <div class="card" data-chat="{{ chat.document_id }}">
   <div class="row chat-head">
-    <div class="grow"><div class="t" data-state>{{ statuses.get(chat.status, chat.status) }}</div><div class="d">{{ chat.source }} · {{ chat.last_ts|german_time }} · <span title="Kennung">{{ chat.document_id }}</span></div></div>
+    <div class="grow"><div class="t" data-state>{{ statuses.get(chat.status, chat.status) }}</div><div class="d">{{ chat.source|format_name }} · {{ chat.last_ts|german_time }} · <span title="Kennung">{{ chat.document_id }}</span></div></div>
     <form method="post" action="{{ url_for('approvals.decide', command='approve') }}" class="decide-one">
       <input type="hidden" name="sink" value="{{ sink }}">
       <input type="hidden" name="id" value="{{ chat.document_id }}">

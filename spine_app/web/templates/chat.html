@@ -29,7 +29,7 @@
 {% else %}
 <div class="card" data-chat="{{ row.document_id }}">
   <div class="row chat-head">
-    <div class="grow"><div class="t" data-state>{{ "Zusammenfassung in der eigenen Wiki" if row.has_summary else "Noch keine Zusammenfassung in der eigenen Wiki" }}</div><div class="d">{{ row.source }} · {{ row.last_ts|german_time }} · <span title="Kennung">{{ row.document_id }}</span></div></div>
+    <div class="grow"><div class="t" data-state>{{ "Zusammenfassung in der eigenen Wiki" if row.has_summary else "Noch keine Zusammenfassung in der eigenen Wiki" }}</div><div class="d">{{ row.source|format_name }} · {{ row.last_ts|german_time }} · <span title="Kennung">{{ row.document_id }}</span></div></div>
     <form method="post" action="{{ url_for('chats.delete') }}" class="decide-one">
       <input type="hidden" name="id" value="{{ row.document_id }}">
       <button class="btn plain" type="submit"{% if locked %} disabled{% endif %}>Löschen …</button>

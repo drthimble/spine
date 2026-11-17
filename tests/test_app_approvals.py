@@ -306,7 +306,7 @@ def test_the_page_lists_the_open_chats_of_each_manual_sink(client, inst):
     assert (box["name"], box["value"]) == ("id", BASE_ID)
     for document_id, title in ((BASE_ID, BASE_TITLE), (LORA_ID, LORA_TITLE)):
         row = _row(team, document_id)
-        assert title in row.text and "perplexity" in row.text and german_time(ING) in row.text
+        assert title in row.text and "Perplexity" in row.text and german_time(ING) in row.text
     assert _states(team) == ["neu", "neu"]
     link = _row(team, BASE_ID).one("a", text="Ansehen")
     assert link["href"] == f"/approvals/chat?sink=team&id={BASE_ID}"
