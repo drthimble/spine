@@ -947,9 +947,9 @@ OFF_HINT = ("Der Denkmodus ist abgeschaltet; die Einstellung steht in der spine.
 RAISED_HINT = ("Der Denkmodus lässt sich nicht abschalten; max_output_tokens steht jetzt auf "
                "16384.")
 DIRECT_HINT = ("Das Modell antwortet direkt. Schneidet ein Lauf trotzdem ab, nennt die Hilfe "
-               "beim Sprachmodell, was bleibt.")
+               "beim Sprachmodell (unter „Mehr dazu“), was bleibt.")
 STUCK_HINT = ("Das Modell denkt und lässt sich nicht abschalten; die Hilfe beim Sprachmodell "
-              "nennt, was bleibt.")
+              "(unter „Mehr dazu“) nennt, was bleibt.")
 CHANGED_HINT = ("Nicht eingetragen: Das Modell oder seine Adresse wurde inzwischen geändert; "
                 "noch einmal prüfen.")
 HELD_HINT = "Die spine.toml enthält diese Einstellung schon; nichts geändert."

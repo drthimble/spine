@@ -66,10 +66,10 @@ RUN_HINTS = (
      "einmal prüfen."),
     ("; answers directly",
      "Das Modell antwortet direkt. Schneidet ein Lauf trotzdem ab, nennt die Hilfe beim "
-     "Sprachmodell, was bleibt."),
+     "Sprachmodell (unter „Mehr dazu“), was bleibt."),
     ("thinks first and no known way turns it off",
-     "Das Modell denkt und lässt sich nicht abschalten; die Hilfe beim Sprachmodell nennt, was "
-     "bleibt."),
+     "Das Modell denkt und lässt sich nicht abschalten; die Hilfe beim Sprachmodell (unter "
+     "„Mehr dazu“) nennt, was bleibt."),
 )
 
 # The German labels of the core's sections (`--- enrich ---`, `--- sync ---`) in a run panel's

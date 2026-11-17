@@ -148,6 +148,10 @@ input[type=file]{font-size:12px;max-width:100%}
 .help{padding:0 16px 14px;font-size:12.5px;color:var(--muted)}
 .help p{margin:8px 0 0;overflow-wrap:anywhere}
 .help.plain{padding:0}
+/* A help block shows its first sentences; the rest folds under one summary (details.more, no
+   JavaScript), so a card shows its form, not a wall of text. */
+.help details.more{margin-top:8px}
+.help details.more>summary{width:max-content;font-size:12px;color:var(--accent);cursor:pointer}
 .help pre{margin:6px 0 0;padding:8px 10px;background:#fafafc;border:1px solid var(--line2);border-radius:6px;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .note.inset{margin:0 16px 10px}
 

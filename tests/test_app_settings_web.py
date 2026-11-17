@@ -253,9 +253,8 @@ def test_claude_code_without_a_path_takes_the_suggestion(client, inst, tmp_path,
     assert "~/.claude/projects" in page and "cleanupPeriodDays" in page
     assert "~/.claude/settings.json" in page
     # Read on "Jetzt aktualisieren" only, never in the background (not "while the app is open").
-    assert ("Spine liest die Verläufe nur bei „Jetzt aktualisieren“ (es gibt keinen Lauf im "
-            "Hintergrund): Wer seltener als alle <code>cleanupPeriodDays</code> Tage "
-            "aktualisiert, verliert Chats.") in page
+    assert ("Spine liest sie nur bei „Jetzt aktualisieren“, nie im Hintergrund: Wer seltener "
+            "als alle <code>cleanupPeriodDays</code> Tage aktualisiert, verliert Chats.") in page
     assert "solange sie offen ist" not in page
 
 
@@ -1118,10 +1117,10 @@ def test_the_name_of_a_sink_is_explained(client, inst):
     page = _page(client)
     wiki, banks = _card(page, "wiki"), _card(page, "hindsight")
     assert ('<p id="wiki-name-help"><b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa '
-            'wiki), nicht der Name des Repositorys.</p>') in wiki
+            'wiki), nicht der Name des Repositorys.') in wiki
     assert wiki.count('aria-describedby="wiki-name-help"') == 1       # "Wiki hinzufügen"
     assert ('<p id="bank-name-help"><b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa '
-            'eigene), nicht der Name der Bank in Hindsight.</p>') in banks
+            'eigene), nicht der Name der Bank in Hindsight.') in banks
     assert banks.count('aria-describedby="bank-name-help"') == 2      # "Ändern" and the new one
     assert page.count('aria-describedby="') == 3
 
@@ -1587,7 +1586,8 @@ def test_state_line_says_denkmodus_aus(client, complete):
 def test_the_state_lines_never_show_an_address_or_a_secret(client, complete):
     page = _page(client)
     summaries = re.findall(r"<summary.*?</summary>", page, re.S)
-    assert len(summaries) == len(CARDS) + 4     # "Ändern" and "… hinzufügen" (wiki, bank)
+    # "Ändern" and "… hinzufügen" (wiki, bank); "Mehr dazu" in every help but the author's.
+    assert len(summaries) == len(CARDS) + 4 + len(CARDS) - 1
     for summary in summaries:
         assert "http" not in summary and "made-up" not in summary and "secrets/" not in summary
 
@@ -2164,10 +2164,44 @@ def test_the_fields_are_explained(client, inst):
     wiki, banks, author = (_card(page, card) for card in ("wiki", "hindsight", "author"))
     assert "den du oder dein Team in der Forge mergt" in wiki
     for card in (wiki, banks):
-        assert "auf der Seite „Freigaben“ (in der Navigation" in card
-        assert "was schon übertragen ist, bleibt" in card
+        assert "die du unter „Freigaben“ freigibst" in card
+        assert "die Seite steht in der Navigation, sobald es ein solches Ziel gibt" in card
+        assert "Schon Übertragenes bleibt" in card
         assert "von wem ein Chat stammt" in card
     assert "Wiki wie Bank" in author
+
+
+def test_the_help_shows_one_paragraph_and_folds_the_rest(client, inst):
+    # A card's help opens with what the form needs; the details fold under "Mehr dazu", closed.
+    # The author's help is one paragraph and has no fold.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    page = _page(client)
+    for section in CARDS:
+        help_ = _card(page, section)
+        help_ = help_[help_.index('<div class="help">'):]
+        if section == "author":
+            assert '<details class="more">' not in help_
+            continue
+        fold = help_.index('<details class="more"><summary>Mehr dazu</summary>')
+        assert help_.index("<p") < fold, section
+    # What a fold holds: the language model's thinking, the wiki's token and GitLab's first push.
+    for section, text in (("enrich", "<b>Denkmodus:</b>"), ("wiki", "<b>Token:</b>"),
+                          ("wiki", "<b>GitLab:</b>"), ("hindsight", "<b>Ganze Chats</b>")):
+        help_ = _card(page, section)
+        assert help_.index('<details class="more">') < help_.index(text), (section, text)
+    # A name field's explanation is what filling in the form needs: above the fold.
+    for section, name_help in (("wiki", 'id="wiki-name-help"'), ("hindsight", 'id="bank-name-help"')):
+        help_ = _card(page, section)
+        assert help_.index(name_help) < help_.index('<details class="more">'), section
+    # One text says where a secret lives, for each card with its own file (escaped).
+    for section, path in (("enrich", "secrets/llm-api-key"),
+                          ("wiki", "secrets/wiki-&lt;name&gt;-token"),
+                          ("hindsight", "secrets/hindsight-&lt;name&gt;-key")):
+        assert (f"liegt in <code>{path}</code> der Instanz, nie in der spine.toml, und wird nie "
+                "angezeigt.") in _card(page, section), section
+    # "Chats je Portion" stands above the language model's help, not below it.
+    enrich = _card(page, "enrich")
+    assert enrich.index('name="enrich_batch"') < enrich.index('<div class="help">')
 
 
 # --- several wikis (plan E6) ------------------------------------------------------------------
@@ -2475,7 +2509,7 @@ def test_a_local_wiki_without_working_copy_gets_one_from_the_cli(client, inst, r
 def test_the_hindsight_help_names_no_condition_of_a_wiki(client, complete):
     banks = _card(_page(client), "hindsight")
     assert "wenn eine Wiki eingerichtet ist" not in banks
-    assert "Zusammenfassungen gibt es, sobald das Sprachmodell eingerichtet ist" in banks
+    assert "gibt es, sobald das Sprachmodell eingerichtet ist" in banks
 
 
 def test_seitenpflege_of_a_wiki(client, inst):

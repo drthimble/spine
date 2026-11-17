@@ -318,8 +318,8 @@ def test_page_shows_wiki_areas_conflicts_and_buttons(client, inst):
     assert "Nicht mehr in der Liste: alt" in page
     # The bank keeps no area: the button says that its filter goes.
     assert 'action="/settings/sinks/bank/areas/remove"' in page
-    assert page.count("Danach nimmt der Sink alle Bereiche.") == 1
-    assert (page.index('id="hindsight"') < page.index("Danach nimmt der Sink alle Bereiche.")
+    assert page.count("Danach nimmt das Ziel alle Bereiche.") == 1
+    assert (page.index('id="hindsight"') < page.index("Danach nimmt das Ziel alle Bereiche.")
             < page.index('action="/settings/sinks/bank/areas/remove"'))
     assert page.count(">Entfernen (Filter fällt weg)</button>") == 1
     assert page.count("Aufnehmen</button>") == 1          # none at the home wiki
