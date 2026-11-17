@@ -7,22 +7,16 @@ approve`, `spine reject`), which the page runs as a job; decidable() names the c
 there."""
 from __future__ import annotations
 
-import os
-import sqlite3
 from dataclasses import dataclass, replace
 from pathlib import Path
 
 from spine.approval_view import (ApprovalChat, ApprovalError, Editable, SinkError, editable,
                                  list_chats, manual_sink, open_counts, preview)
 from spine.config import Config
-from spine.log import no_such_table
-from spine_app.queries.overview import load_checked, ssot_path
+from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_message,
+                                    missing_table)
 
 MAX_ROWS = 200      # the chats a card lists at most (the newest); the filter narrows the rest
-
-
-class ConfigUnusable(Exception):
-    """The core rejects spine.toml, or it cannot be read; the message says why."""
 
 
 @dataclass(frozen=True)
@@ -93,35 +87,31 @@ def read_approvals(config_path: Path, *, match: str | None = None, include_decid
     """The manual sinks of the spine.toml at `config_path`, each with its open count
     (approval_view.open_counts, read once) and, `with_chats`, its list (list_chats with `match`
     and `include_decided`, cut to MAX_ROWS). A spine.toml the core rejects gives only
-    config_error (load_checked). The SSOT is the overview's (ssot_path): without a file there
+    config_error (checked_ssot). The SSOT is the overview's (ssot_path): without a file there
     it is db_missing and nothing is open; a file without an events table (a first run that
     failed before it read anything in) has no chats; any other file the core cannot read, or a
     stored JSON value that is broken, gives db_error, and nothing is counted. A sink that
     cannot be built has its error and no count."""
-    cfg, error = load_checked(config_path)
-    if cfg is None:
-        return ApprovalsView(config_error=error)
+    try:
+        ssot = checked_ssot(config_path)
+    except ConfigUnusable as exc:
+        return ApprovalsView(config_error=str(exc))
+    cfg, db_path = ssot.config, ssot.path
     sinks = tuple(SinkApprovals(sink.name, sink.provider) for sink in cfg.sinks.values()
                   if sink.approval == "manual")
     if not sinks:
         return ApprovalsView()
-    db_path = ssot_path(cfg, config_path)
     none_open = tuple(replace(sink, open=0) for sink in sinks)
-    if not os.path.exists(db_path):         # never raises, unlike Path.exists
+    if not ssot.exists:
         return ApprovalsView(db_path=db_path, db_missing=True, sinks=none_open)
     try:
         counts = open_counts(cfg, db_path)
         sinks = tuple(_listed(cfg, db_path, sink, counts[sink.name], match, include_decided,
                               with_chats) for sink in sinks)
-    except sqlite3.OperationalError as exc:
-        if no_such_table(exc, "events"):
+    except DB_ERRORS as exc:
+        if missing_table(exc, "events"):
             return ApprovalsView(db_path=db_path, sinks=none_open)
-        return ApprovalsView(db_path=db_path, db_error=str(exc), sinks=sinks)
-    except sqlite3.Error as exc:
-        return ApprovalsView(db_path=db_path, db_error=str(exc), sinks=sinks)
-    except ValueError as exc:               # a stored JSON value (meta) that is broken
-        return ApprovalsView(db_path=db_path, db_error=f"malformed data in the database: {exc}",
-                             sinks=sinks)
+        return ApprovalsView(db_path=db_path, db_error=db_message(exc), sinks=sinks)
     return ApprovalsView(db_path=db_path, sinks=sinks)
 
 
@@ -149,15 +139,16 @@ def read_chat(config_path: Path, name: str, document_id: str) -> ChatView:
     the core's message for a sink that takes no approvals or a chat that is unknown or deleted
     (db_missing: there is no SSOT file yet); `error` the message of a sink that cannot be built
     or of an SSOT the core cannot read."""
-    cfg, error = load_checked(config_path)
-    if cfg is None:
-        return ChatView(config_error=error)
+    try:
+        ssot = checked_ssot(config_path)
+    except ConfigUnusable as exc:
+        return ChatView(config_error=str(exc))
+    cfg, db_path = ssot.config, ssot.path
     try:
         provider = manual_sink(cfg, name).provider
     except ApprovalError as exc:
         return ChatView(missing=str(exc))
-    db_path = ssot_path(cfg, config_path)
-    if not os.path.exists(db_path):
+    if not ssot.exists:
         return ChatView(db_missing=True)
     try:
         texts = preview(cfg, name, db_path, document_id, readonly=True)
@@ -170,10 +161,8 @@ def read_chat(config_path: Path, name: str, document_id: str) -> ChatView:
         return ChatView(error=str(exc))
     except ApprovalError as exc:
         return ChatView(missing=str(exc))
-    except sqlite3.Error as exc:
-        return ChatView(error=str(exc))
-    except ValueError as exc:
-        return ChatView(error=f"malformed data in the database: {exc}")
+    except DB_ERRORS as exc:
+        return ChatView(error=db_message(exc))
     return ChatView(provider=provider, chat=chat, texts=tuple(texts), editable=summary)
 
 
@@ -181,14 +170,11 @@ def decidable(config_path: Path, name: str) -> frozenset[str]:
     """The chats the page may send to `spine approve|reject --sink <name>`: those the manual
     sink `name` lists, the decided ones included (none without an SSOT file). Raises
     ConfigUnusable, ApprovalError (no manual sink of that name), SinkError (it cannot be built),
-    sqlite3.Error or ValueError (the SSOT cannot be read)."""
-    cfg, error = load_checked(config_path)
-    if cfg is None:
-        raise ConfigUnusable(error)
-    manual_sink(cfg, name)
-    db_path = ssot_path(cfg, config_path)
-    if not os.path.exists(db_path):
+    or one of DB_ERRORS (the SSOT cannot be read)."""
+    ssot = checked_ssot(config_path)
+    manual_sink(ssot.config, name)
+    if not ssot.exists:
         return frozenset()
-    return frozenset(chat.document_id for chat in list_chats(cfg, name, db_path,
+    return frozenset(chat.document_id for chat in list_chats(ssot.config, name, ssot.path,
                                                              include_decided=True,
                                                              readonly=True))

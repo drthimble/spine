@@ -3,20 +3,19 @@ one spine.toml, read through the core's classes."""
 from __future__ import annotations
 
 import os
-import sqlite3
-from collections import Counter
-from contextlib import closing
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from spine.config import Config, ConfigError, KnowledgeEntry, SinkConfig, load_config
+from spine.config import KnowledgeEntry, SinkConfig
 from spine.log import EventLog
 from spine.runlog import RunLog, RunRecord
 from spine.wiki.forge import DEFAULT_BRANCH
 from spine.wiring import maintains_pages
 from spine_app.queries.settings import FORMAT_NAMES, in_instance_folder
+from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_message,
+                                    missing_table, read_only)
 
 
 @dataclass(frozen=True)
@@ -118,7 +117,6 @@ class Overview:
     db_error: str | None = None
     chats_total: int = 0
     chats_this_week: int = 0
-    chats_by_source: dict[str, int] = field(default_factory=dict)
     # Page data files of the first wiki of spine.toml that maintains pages; None without one.
     topics: int | None = None
     last_run: RunInfo | None = None
@@ -133,31 +131,9 @@ class Overview:
     home_missing: bool = False
 
 
-def ssot_path(cfg: Config, config_path: Path) -> Path:
-    """The SSOT file of the spine.toml at `config_path`, loaded as `cfg`: its `db` (anchored by
-    the core), else the core's default knowledge/spine.db below the config's folder, where the app
-    runs the CLI."""
-    if cfg.db is not None:
-        return Path(cfg.db)
-    return config_path.parent / "knowledge" / "spine.db"
-
-
-def load_checked(config_path: Path) -> tuple[Config | None, str | None]:
-    """(the Config, None) of the spine.toml at `config_path`, or (None, why not): the core's
-    message for a file it rejects, or that the file cannot be read or is no UTF-8 text."""
-    try:
-        return load_config(config_path), None
-    except ConfigError as exc:
-        return None, str(exc)
-    except OSError as exc:                  # no permission, an I/O error: load_config lets it by
-        return None, f"cannot read {config_path}: {exc.strerror or exc}"
-    except UnicodeDecodeError:
-        return None, f"{config_path} is not UTF-8 text"
-
-
 def read_overview(config_path: Path, *, today: date) -> Overview:
     """The overview of the spine.toml at `config_path`. A spine.toml the core rejects, or one
-    that cannot be read or is no UTF-8 text, gives only a message (config_error, load_checked).
+    that cannot be read or is no UTF-8 text, gives only a message (config_error, checked_ssot).
     The database is `db` (anchored by the core), else the core's default knowledge/spine.db
     below the config's folder, where the app runs the CLI. With nothing at that path it is
     db_missing and stays unopened. An existing one is opened read-only, so reading never writes
@@ -166,11 +142,12 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
     table) only lacks last_run, and one without an events table (a first run that failed before
     it read anything in) counts as one without chats. The sources, the sinks and the topics are
     filled either way. "This week" is `today` and the six days before it."""
-    cfg, error = load_checked(config_path)
-    if cfg is None:
-        return Overview(config_error=error)
+    try:
+        ssot = checked_ssot(config_path)
+    except ConfigUnusable as exc:
+        return Overview(config_error=str(exc))
+    cfg, db_path = ssot.config, ssot.path
     config_dir = config_path.parent
-    db_path = ssot_path(cfg, config_path)
     sources = tuple(_source_info(entry, config_dir) for entry in cfg.knowledge)
     wikis = [sink for sink in cfg.sinks.values() if sink.provider == "wiki"]
     home = next((wiki for wiki in wikis if wiki.home), None)     # home = true as written
@@ -182,20 +159,17 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
                                           if w.forge is not None and _without_copy(w)), None),
                   home_missing=cfg.enrich is not None and (
                       home is None or (home.forge is None and _without_copy(home))))
-    if not os.path.exists(db_path):         # never raises, unlike Path.exists
+    if not ssot.exists:
         return Overview(db_missing=True, **common)
     try:
         chats = _chats(db_path)
         last_run = _last_run(db_path, {name: sink.forge for name, sink in cfg.sinks.items()})
-    except sqlite3.Error as exc:
-        return Overview(db_error=str(exc), **common)
-    except ValueError as exc:               # a stored JSON value (meta, details) that is broken
-        return Overview(db_error=f"malformed data in the database: {exc}", **common)
+    except DB_ERRORS as exc:
+        return Overview(db_error=db_message(exc), **common)
     week_start = (today - timedelta(days=6)).isoformat()
     return Overview(
         chats_total=len(chats),
         chats_this_week=sum(1 for chat in chats if chat.last_ts[:10] >= week_start),
-        chats_by_source=dict(sorted(Counter(chat.source for chat in chats).items())),
         last_run=last_run,
         **common)
 
@@ -242,12 +216,12 @@ def _count_topics(wiki: SinkConfig | None) -> int | None:
 def _chats(db_path: Path) -> list:
     """The chats of `db_path` (EventLog.document_overview), opened read-only; [] when it has no
     events table yet: a first run that failed before it read anything in leaves only the run log,
-    and a read-only EventLog cannot create the table. Any other sqlite3.Error goes on."""
+    and a read-only EventLog cannot create the table. Any other error goes on."""
     try:
-        with closing(EventLog(db_path, readonly=True)) as log:
+        with read_only(EventLog, db_path) as log:
             return log.document_overview()
-    except sqlite3.OperationalError as exc:
-        if str(exc).startswith("no such table: events"):
+    except DB_ERRORS as exc:
+        if missing_table(exc, "events"):
             return []
         raise
 
@@ -255,10 +229,10 @@ def _chats(db_path: Path) -> list:
 def _last_run(db_path: Path, forges: dict[str, str | None]) -> RunInfo | None:
     """The last run in the run log of `db_path` that _shown keeps, opened read-only, its sinks
     with their forge in `forges` (by name); None when there is none, also in a database from
-    before the run log, whose runs table a read-only RunLog cannot create. Any other
-    sqlite3.Error goes on."""
+    before the run log, whose runs table a read-only RunLog cannot create. Any other error goes
+    on."""
     try:
-        with closing(RunLog(db_path, readonly=True)) as runs:
+        with read_only(RunLog, db_path) as runs:
             n = 20
             while True:                 # a few more each round: previews are seldom many
                 last = runs.last(n)
@@ -266,8 +240,8 @@ def _last_run(db_path: Path, forges: dict[str, str | None]) -> RunInfo | None:
                 if shown is not None or len(last) < n:
                     break
                 n *= 4
-    except sqlite3.OperationalError as exc:
-        if str(exc).startswith("no such table: runs"):
+    except DB_ERRORS as exc:
+        if missing_table(exc, "runs"):
             return None
         raise
     return _run_info(shown, forges) if shown is not None else None

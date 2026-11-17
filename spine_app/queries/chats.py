@@ -10,10 +10,7 @@ with the sinks that still have it, from the run log. Correcting and deleting sta
 may send to `spine delete`."""
 from __future__ import annotations
 
-import os
-import sqlite3
 import unicodedata
-from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -21,20 +18,17 @@ from spine.approval_view import Editable, chat_error
 from spine.branches import enumerate_branches
 from spine.config import home_wiki
 from spine.enrich.store import EnrichStore
-from spine.log import EventLog, document_title, no_such_table
+from spine.log import EventLog, document_title
 from spine.runlog import RunLog
 from spine.sink import DELETING_PROVIDERS
 from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, find_chat_file, home_chat_file,
                                  read_front_matter)
 from spine.wiring import sink_for
-from spine_app.queries.overview import load_checked, ssot_path
+from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, Ssot, checked_ssot, db_message,
+                                    missing_table, read_only)
 
 MAX_ROWS = 200      # the chats the list shows at most (the newest); the filter narrows the rest
 DELETE_RUNS = 1000  # the newest `delete` runs searched for the sinks that still have a chat
-
-
-class ConfigUnusable(Exception):
-    """The core rejects spine.toml, or it cannot be read; the message says why."""
 
 
 @dataclass(frozen=True)
@@ -86,19 +80,18 @@ def read_chats(config_path: Path, *, match: str | None = None) -> ChatsView:
     only config_error; without an SSOT file it is db_missing; a file without an events table has
     no chats; any other file the core cannot read, or a stored JSON value that is broken, gives
     db_error."""
-    cfg, error = load_checked(config_path)
-    if cfg is None:
-        return ChatsView(config_error=error)
-    db_path = ssot_path(cfg, config_path)
-    if not os.path.exists(db_path):         # never raises, unlike Path.exists
+    try:
+        ssot = checked_ssot(config_path)
+    except ConfigUnusable as exc:
+        return ChatsView(config_error=str(exc))
+    if not ssot.exists:
         return ChatsView(db_missing=True)
-    home = home_wiki(cfg)
-    home_repo = None if home is None else Path(home.repo)
+    home_repo = _home_repo(ssot)
     needle = None if match is None else _folded(match)
     try:
-        with closing(EventLog(db_path, readonly=True)) as log, \
-                closing(EnrichStore(db_path, readonly=True)) as enrich_store:
-            pending = _Pending(db_path)
+        with read_only(EventLog, ssot.path) as log, \
+                read_only(EnrichStore, ssot.path) as enrich_store:
+            pending = _Pending(ssot.path)
             rows: list[ChatRow] = []
             listed = 0
             for info in log.document_overview():
@@ -115,14 +108,10 @@ def read_chats(config_path: Path, *, match: str | None = None) -> ChatsView:
                     info.document_id, info.source, info.title, enrich_title, info.last_ts,
                     _home_text(home_repo, log, info.document_id) is not None,
                     pending.of(info.document_id) if log.is_deleted(info.document_id) else None))
-    except sqlite3.OperationalError as exc:
-        if no_such_table(exc, "events"):
+    except DB_ERRORS as exc:
+        if missing_table(exc, "events"):
             return ChatsView()
-        return ChatsView(db_error=str(exc))
-    except sqlite3.Error as exc:
-        return ChatsView(db_error=str(exc))
-    except ValueError as exc:               # a stored JSON value (meta, details) that is broken
-        return ChatsView(db_error=f"malformed data in the database: {exc}")
+        return ChatsView(db_error=db_message(exc))
     return ChatsView(rows=tuple(rows), listed=listed)
 
 
@@ -132,18 +121,17 @@ def read_chat_page(config_path: Path, document_id: str) -> ChatPage:
     enumerate_branches) and, for a chat not deleted, the summary of the home wiki's chat file
     of the chat as it is now, to correct (`spine wiki edit --fingerprint`). `missing` names an
     unknown chat (also without an SSOT file) or one deleted whose events are gone."""
-    cfg, error = load_checked(config_path)
-    if cfg is None:
-        return ChatPage(config_error=error)
-    db_path = ssot_path(cfg, config_path)
-    unknown = f"unknown document: {document_id}"
-    if not os.path.exists(db_path):
-        return ChatPage(missing=unknown)
-    home = home_wiki(cfg)
-    home_repo = None if home is None else Path(home.repo)
     try:
-        with closing(EventLog(db_path, readonly=True)) as log, \
-                closing(EnrichStore(db_path, readonly=True)) as enrich_store:
+        ssot = checked_ssot(config_path)
+    except ConfigUnusable as exc:
+        return ChatPage(config_error=str(exc))
+    unknown = f"unknown document: {document_id}"
+    if not ssot.exists:
+        return ChatPage(missing=unknown)
+    home_repo = _home_repo(ssot)
+    try:
+        with read_only(EventLog, ssot.path) as log, \
+                read_only(EnrichStore, ssot.path) as enrich_store:
             events = log.events_for_document(document_id)
             deleted = log.is_deleted(document_id)
             if not events:
@@ -154,15 +142,11 @@ def read_chat_page(config_path: Path, document_id: str) -> ChatPage:
             row = ChatRow(document_id, first.source, document_title(first.meta, first.content),
                           _enrich_title(enrich_store, document_id),
                           max(event.ts for event in events), text is not None,
-                          _Pending(db_path).of(document_id) if deleted else None)
-    except sqlite3.OperationalError as exc:
-        if no_such_table(exc, "events"):
+                          _Pending(ssot.path).of(document_id) if deleted else None)
+    except DB_ERRORS as exc:
+        if missing_table(exc, "events"):
             return ChatPage(missing=unknown)
-        return ChatPage(error=str(exc))
-    except sqlite3.Error as exc:
-        return ChatPage(error=str(exc))
-    except ValueError as exc:
-        return ChatPage(error=f"malformed data in the database: {exc}")
+        return ChatPage(error=db_message(exc))
     branches = enumerate_branches(events)
     main = next((b for b in branches if b.fork_doc_id == document_id), branches[0])
     editable = (None if deleted or text is None
@@ -174,18 +158,15 @@ def read_chat_page(config_path: Path, document_id: str) -> ChatPage:
 def editable_chat(config_path: Path, document_id: str) -> bool:
     """Whether the page may send `document_id` to `spine wiki edit`: a chat of the SSOT that is
     not deleted (the core checks the rest: the home wiki, the fingerprint, the text). Raises
-    ConfigUnusable, sqlite3.Error or ValueError (the SSOT cannot be read)."""
-    cfg, error = load_checked(config_path)
-    if cfg is None:
-        raise ConfigUnusable(error)
-    db_path = ssot_path(cfg, config_path)
-    if not os.path.exists(db_path):
+    ConfigUnusable, or one of DB_ERRORS (the SSOT cannot be read)."""
+    ssot = checked_ssot(config_path)
+    if not ssot.exists:
         return False
     try:
-        with closing(EventLog(db_path, readonly=True)) as log:
+        with read_only(EventLog, ssot.path) as log:
             return chat_error(log, document_id) is None
-    except sqlite3.OperationalError as exc:
-        if no_such_table(exc, "events"):
+    except DB_ERRORS as exc:
+        if missing_table(exc, "events"):
             return False
         raise
 
@@ -205,9 +186,7 @@ def delete_targets(config_path: Path) -> tuple[DeleteTarget, ...]:
     builds it (wiring.sink_for without an enrich store: nothing on the network). One that cannot
     be built has its error and can_delete by its provider (DELETING_PROVIDERS). () without
     [[sink]]. Raises ConfigUnusable."""
-    cfg, error = load_checked(config_path)
-    if cfg is None:
-        raise ConfigUnusable(error)
+    cfg = checked_ssot(config_path).config
     targets = []
     for sink_cfg in cfg.sinks.values():
         _, sink, error = sink_for(cfg, sink_cfg, None)
@@ -222,18 +201,15 @@ def delete_targets(config_path: Path) -> tuple[DeleteTarget, ...]:
 def deletable(config_path: Path) -> frozenset[str]:
     """The chats the page may send to `spine delete`: every chat with events in the SSOT, also
     one on the delete list whose deletion is incomplete (a new run deletes the rest). Raises
-    ConfigUnusable, or sqlite3.Error (the SSOT cannot be read)."""
-    cfg, error = load_checked(config_path)
-    if cfg is None:
-        raise ConfigUnusable(error)
-    db_path = ssot_path(cfg, config_path)
-    if not os.path.exists(db_path):
+    ConfigUnusable, or one of DB_ERRORS (the SSOT cannot be read)."""
+    ssot = checked_ssot(config_path)
+    if not ssot.exists:
         return frozenset()
     try:
-        with closing(EventLog(db_path, readonly=True)) as log:
+        with read_only(EventLog, ssot.path) as log:
             return frozenset(log.document_ids())
-    except sqlite3.OperationalError as exc:
-        if no_such_table(exc, "events"):
+    except DB_ERRORS as exc:
+        if missing_table(exc, "events"):
             return frozenset()
         raise
 
@@ -264,10 +240,10 @@ class _Pending:
 
     def _runs(self):
         try:
-            with closing(RunLog(self._db_path, readonly=True)) as runs:
+            with read_only(RunLog, self._db_path) as runs:
                 return runs.last(DELETE_RUNS, command="delete")
-        except sqlite3.OperationalError as exc:
-            if no_such_table(exc, "runs"):
+        except DB_ERRORS as exc:
+            if missing_table(exc, "runs"):
                 return []
             raise
 
@@ -279,6 +255,12 @@ def _deleted_chats(details: object) -> list[dict]:
     chats = delete.get("chats") if isinstance(delete, dict) else None
     return [chat for chat in (chats if isinstance(chats, list) else ())
             if isinstance(chat, dict) and isinstance(chat.get("document_id"), str)]
+
+
+def _home_repo(ssot: Ssot) -> Path | None:
+    """The working copy of the home wiki of `ssot`'s spine.toml (home_wiki); None without one."""
+    home = home_wiki(ssot.config)
+    return None if home is None else Path(home.repo)
 
 
 def _home_text(home_repo: Path | None, log: EventLog, document_id: str) -> str | None:

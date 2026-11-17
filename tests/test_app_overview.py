@@ -48,7 +48,6 @@ def test_overview_counts_chats_and_last_run(tmp_path):
     assert ov.config_error is None and ov.db_error is None and not ov.db_missing
     assert ov.db_path == tmp_path / "spine.db"
     assert ov.chats_total == n_chats > 0
-    assert ov.chats_by_source == {"claude-code": n_chats}
     assert ov.last_run.command == "ingest"
     assert ov.last_run.state == "ok"
     assert ov.last_run.error is None and ov.last_run.n_warnings == 0
@@ -336,7 +335,7 @@ def test_db_of_a_run_that_failed_before_ingest_counts_as_empty(tmp_path):
     assert "events" not in _tables(db)
     ov = read_overview(cfg, today=TODAY)
     assert ov.db_error is None and not ov.db_missing
-    assert ov.chats_total == 0 and ov.chats_this_week == 0 and ov.chats_by_source == {}
+    assert ov.chats_total == 0 and ov.chats_this_week == 0
     assert ov.last_run.command == "run" and ov.last_run.error == "run: boom"
     assert "events" not in _tables(db)
 
