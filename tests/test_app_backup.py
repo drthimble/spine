@@ -333,4 +333,41 @@ def test_restore_needs_the_own_origin(client, inst):
     for headers in ({}, {"Origin": "http://evil.example"}):
         assert client.post(f"{BASE}/settings/restore", headers=headers).status_code == 403
         assert client.post(f"{BASE}/settings/restore/confirm", headers=headers).status_code == 403
+        assert client.post(f"{BASE}/settings/restore/cancel", headers=headers).status_code == 403
     assert not (inst.home / "restore").exists()
+
+
+def test_cancel_removes_the_upload_and_shows_the_card(client, inst):
+    upload = inst.home / "restore" / "upload.db"
+    upload.parent.mkdir()
+    upload.write_bytes(b"SQLite format 3\x00")
+    response = client.post(f"{BASE}/settings/restore/cancel", headers=OWN)
+    assert response.status_code == 303
+    assert response.headers["Location"].endswith("/settings?open=backup#backup")
+    assert not upload.exists()
+    assert '<section class="card" id="backup"><details class="fold" open>' in _page(
+        client, open="backup")
+    # Nothing to remove (a second click, say): the same way back.
+    assert client.post(f"{BASE}/settings/restore/cancel", headers=OWN).status_code == 303
+
+
+def test_the_preview_cancels_by_a_post(core_client, inst):
+    response = _upload(core_client, _download(core_client))
+    assert response.status_code == 200
+    assert ('<form method="post" action="/settings/restore/cancel">'
+            '<button class="btn plain" type="submit">Abbrechen</button></form>'
+            ) in response.get_data(as_text=True)
+    assert (inst.home / "restore" / "upload.db").exists()
+    assert core_client.post(f"{BASE}/settings/restore/cancel", headers=OWN).status_code == 303
+    assert not (inst.home / "restore" / "upload.db").exists()
+
+
+def test_cancel_removes_nothing_while_a_job_runs(client, inst, running_job):
+    # The running job may be the restore that reads the upload.
+    upload = inst.home / "restore" / "upload.db"
+    upload.parent.mkdir()
+    upload.write_bytes(b"SQLite format 3\x00")
+    response = client.post(f"{BASE}/settings/restore/cancel", headers=OWN)
+    assert response.status_code == 422
+    assert "Es läuft schon ein Lauf." in _card(response.get_data(as_text=True))
+    assert upload.exists()

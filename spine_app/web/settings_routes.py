@@ -60,10 +60,11 @@ earlier one is replaced) and shows the preview of `spine restore` (run_spine, RE
 page of its own (restore.html), whose "Endgültig wiederherstellen" starts `spine restore <file>
 --yes` as a job (actions.restore_plan, which removes the file after it). A refusal of the core
 stands at the card, the file removed. The uploaded file is an old SSOT in full, chats deleted since
-included: besides the job and a refusal, the app's start removes RESTORE_DIR (a preview left
-unconfirmed, a cancelled job). Upload and confirmation are refused while a job runs; a
-confirmation so refused removes the file as well (its preview may be stale by then). An upload
-above MAX_CONTENT_LENGTH says so at this card (too_large)."""
+included: the job, a refusal and the preview's "Abbrechen" (cancel_restore, which also takes the
+file a cancelled job left) remove it, and the app's start removes RESTORE_DIR (a preview left
+without either button). Upload, confirmation and "Abbrechen" are refused while a job runs (it may
+be the restore reading the file); a confirmation so refused removes the file (its preview may be
+stale by then). An upload above MAX_CONTENT_LENGTH says so at this card (too_large)."""
 from __future__ import annotations
 
 import json
@@ -898,6 +899,22 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             return flask.redirect(flask.url_for("settings.page"), code=303)
         path.unlink(missing_ok=True)
         return render(422, "backup", JOB_ERRORS[code])
+
+    @settings.post("/settings/restore/cancel")
+    def cancel_restore():
+        """"Abbrechen" of the preview: remove the upload (also one a cancelled job left) and go
+        back to the card. Refused while a job runs, which may be the restore reading it."""
+        job = runner.current()
+        if job is not None and job.state == "running":
+            return render(422, "backup", JOB_ERRORS["busy"])
+        path = instance.home / RESTORE_DIR / RESTORE_FILE
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            return render(422, "backup", f"Die hochgeladene Sicherung lässt sich nicht entfernen: "
+                                         f"{exc.strerror or exc}")
+        return flask.redirect(flask.url_for("settings.page", open="backup", _anchor="backup"),
+                              code=303)
 
     @settings.post("/settings/check/<part>")
     def check(part: str):

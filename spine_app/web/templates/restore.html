@@ -4,8 +4,8 @@
 {# The preview of `spine restore` for the uploaded backup (settings_routes.restore), as the core
    printed it (`preview`: its lines without the last, which asks for --yes), and "Endgültig
    wiederherstellen", which starts `spine restore <upload> --yes` as a job
-   (settings_routes.confirm_restore). "Abbrechen" goes back to the card; the upload stays until
-   the next upload replaces it or the app starts anew. #}
+   (settings_routes.confirm_restore). "Abbrechen" removes the upload and goes back to the card
+   (settings_routes.cancel_restore). #}
 {% block main %}
 <div class="top">
   <div><div class="eyebrow"><a href="{{ url_for('settings.page', open='backup', _anchor='backup') }}">Einstellungen</a> · Sicherung</div><h2>Wiederherstellen?</h2></div>
@@ -20,6 +20,6 @@
 </div>
 <div class="actions">
   <form method="post" action="{{ url_for('settings.confirm_restore') }}"><button class="btn primary" type="submit">Endgültig wiederherstellen</button></form>
-  <a class="btn plain" href="{{ url_for('settings.page', open='backup', _anchor='backup') }}">Abbrechen</a>
+  <form method="post" action="{{ url_for('settings.cancel_restore') }}"><button class="btn plain" type="submit">Abbrechen</button></form>
 </div>
 {% endblock %}
