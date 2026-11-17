@@ -142,8 +142,24 @@ name = "main"
 provider = "hindsight"
 async_sources = ["claude_code"]
 """)
-    with pytest.raises(ConfigError, match="claude-code"):   # error lists the valid names
+    with pytest.raises(ConfigError) as exc:
         load_config(p)
+    assert str(exc.value) == ("[[sink]] 'main': async_sources unknown source 'claude_code'; "
+                              "valid: chatgpt, claude-chat, claude-code, hermes, perplexity")
+
+
+def test_sink_async_sources_take_source_names_not_format_names(tmp_path):
+    """The runner compares the source of a chat's events: a format whose events carry another
+    source (claude-chat-export files are source claude-chat) could never match."""
+    text = '[[sink]]\nname = "main"\nprovider = "hindsight"\nasync_sources = [{}]\n'
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, text.format('"claude-chat-export"')))
+    assert str(exc.value) == (
+        "[[sink]] 'main': async_sources unknown source 'claude-chat-export' (a format; its "
+        "chats have the source 'claude-chat'); valid: chatgpt, claude-chat, claude-code, "
+        "hermes, perplexity")
+    cfg = load_config(_write(tmp_path, text.format('"claude-chat", "hermes"')))
+    assert cfg.sinks["main"].async_sources == ("claude-chat", "hermes")
 
 
 def test_sink_timeout_must_be_a_positive_number(tmp_path):

@@ -378,11 +378,15 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     async_sources = s.get("async_sources", [])
     if not isinstance(async_sources, list) or not all(isinstance(x, str) for x in async_sources):
         raise ConfigError(f"[[sink]] {name!r}: async_sources must be a list of source names")
+    # The runner compares the source of a chat's events, which is not always the format name
+    # (claude-chat-export files give source claude-chat).
+    sources = sorted({normalizer.source for normalizer in NORMALIZERS.values()})
     for src in async_sources:
-        if src not in NORMALIZERS:
-            raise ConfigError(
-                f"[[sink]] {name!r}: async_sources unknown source {src!r}; "
-                f"valid: {', '.join(sorted(NORMALIZERS))}")
+        if src not in sources:
+            hint = (f" (a format; its chats have the source {NORMALIZERS[src].source!r})"
+                    if src in NORMALIZERS else "")
+            raise ConfigError(f"[[sink]] {name!r}: async_sources unknown source {src!r}{hint}; "
+                              f"valid: {', '.join(sources)}")
     timeout = s.get("timeout")
     if timeout is not None and (isinstance(timeout, bool)
                                 or not isinstance(timeout, (int, float)) or timeout <= 0):

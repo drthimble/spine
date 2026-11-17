@@ -63,7 +63,8 @@ bank     = "knowledge"
 api_key_file = "secrets/main.key"        # optional: the file that holds the key (or api_key_env = "VAR"); omit for an unauthenticated sink
 # Sources whose (large) documents are submitted with async=true — Hindsight returns at once
 # and extracts in the background (recommended for claude-code, whose sessions are big; the
-# sink would otherwise block past `timeout`). Valid names: perplexity, chatgpt, claude-code.
+# sink would otherwise block past `timeout`). The names are sources, not formats: chatgpt,
+# claude-chat (also for format claude-chat-export), claude-code, hermes, perplexity.
 async_sources = ["claude-code"]
 timeout = 120                            # per-upsert HTTP timeout in seconds (default 120)
 # Routing by area (optional, per sink). A `tags` include-filter pushes only conversations whose
