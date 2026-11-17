@@ -1,7 +1,11 @@
 # spine/branches.py
 """A chat's branches and its turns as text: the tree of one document_id as root->leaf branches,
 each with a growth-stable `fork_doc_id`, and one turn as the transcript shows it. Read by the
-sinks, by the enrichment (under `ENRICH_VERSION`) and by `spine delete`."""
+sinks, by the enrichment (under `ENRICH_VERSION`) and by `spine delete`.
+
+An attachment leaf (an event with meta `attachment` and no child) is not a branch of its own: it
+is folded into every branch through its parent, right after that parent, so the conversation
+reads prompt -> attachment -> answer and the `fork_doc_id`s are those of the tree without it."""
 from __future__ import annotations
 
 import hashlib
@@ -23,10 +27,44 @@ def enumerate_branches(events: list[Event]) -> list[Branch]:
     """events: all events of ONE document_id, in offset (ascending) order.
     Returns one Branch per leaf (root->leaf path). The first-seen child at each
     fork point keeps the base document_id (the 'trunk'); every other branch gets a
-    suffix derived from the lineage ids of the turns where it diverged."""
+    suffix derived from the lineage ids of the turns where it diverged.
+
+    Attachment leaves (meta `attachment`, no child, parent among `events` or none) are set aside
+    first: the branches and their fork_doc_ids come from the remaining tree, then each turn is
+    followed by the attachment leaves under it and every branch starts with the root ones, all
+    in offset order. Events that are all attachment leaves give one branch with the base
+    document_id. An attachment with a child, or whose parent is missing, stays an ordinary turn."""
     if not events:
         return []
     base_doc_id = events[0].document_id
+    ids = {e.id for e in events}
+    parents = {e.prev_id for e in events if e.prev_id is not None}
+
+    folded: dict[str | None, list[Event]] = {}     # parent id (None = root) -> its attachment leaves
+    tree: list[Event] = []
+    for e in events:
+        if (e.meta.get("attachment") and e.id not in parents
+                and (e.prev_id is None or e.prev_id in ids)):
+            folded.setdefault(e.prev_id, []).append(e)
+        else:
+            tree.append(e)
+
+    roots = folded.get(None, [])
+    if not tree:
+        return [Branch(fork_doc_id=base_doc_id, turns=list(roots))]
+    branches: list[Branch] = []
+    for branch in _tree_branches(tree, base_doc_id):
+        turns = list(roots)
+        for t in branch.turns:
+            turns.append(t)
+            turns.extend(folded.get(t.id, ()))
+        branches.append(Branch(fork_doc_id=branch.fork_doc_id, turns=turns))
+    return branches
+
+
+def _tree_branches(events: list[Event], base_doc_id: str) -> list[Branch]:
+    """The root->leaf branches of `events` (offset order) with their fork_doc_ids, as
+    `enumerate_branches` describes them, without any folding."""
     by_id = {e.id: e for e in events}
 
     children: dict[str | None, list[Event]] = defaultdict(list)

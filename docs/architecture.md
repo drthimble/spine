@@ -467,6 +467,15 @@ each with a **growth-stable** `fork_doc_id`:
   **unique per branch**, and it is **never stored** — recomputed on the fly from `prev_id`
   structure (derived state has no place in the immutable log).
 
+An **attachment leaf** — an event with meta `attachment` and no child — is folded instead of
+becoming a branch of its own. The branches and their `fork_doc_id`s come from the tree without
+the attachment leaves; then, in every branch, each turn is followed by the attachment leaves
+under it, and the attachment leaves without a parent (`prev_id` None) open every branch, all in
+offset order. So a chat reads prompt → attachment → answer, and adding or removing an attachment
+leaf changes no `fork_doc_id`. A chat that holds only attachment leaves is one branch with the
+base `document_id`. An attachment with a child, or whose parent is not among the chat's events,
+stays an ordinary turn.
+
 `render_branch` turns a branch into a provider-neutral `SinkDocument` (role-labeled transcript +
 `document_id` + optional title/timestamp). The provider's `upsert` writes it. A sink that needs
 another shape renders the branch itself: `RadarSink.render` returns the branch's user turns

@@ -15,7 +15,7 @@ from spine.enrich.vocabulary import Vocabulary
 # stale. The prompt files are configuration and not covered, the shipped defaults included: a
 # changed prompt file asks for `spine enrich --all` (then `spine sync --replay --sink NAME`), like
 # a change of model, language or area list.
-ENRICH_VERSION = 3
+ENRICH_VERSION = 4
 # Shape of the stored result; a change also bumps ENRICH_VERSION.
 SCHEMA_VERSION = 2
 # The names sinks may list in `requires`/`uses`; all of them come from the same call.
