@@ -289,6 +289,34 @@ def test_content_comes_from_text_blocks_only():
     assert all("TOOL OUTPUT" not in e.content for e in evs)
 
 
+def _main_events(evs):
+    """(key, content) of the events that are no attachment leaves."""
+    return [(e.key, e.content) for e in evs if not e.meta.get("attachment")]
+
+
+def test_cite_markup_of_the_official_export_is_stripped_so_both_ways_agree():
+    # the official export keeps the web-search citation markup in an answer's text, the console
+    # fetch does not; "(cite" and "< cite" are what the real export showed, "<cite" the plain tag
+    console = _blocks()
+    export = _blocks()
+    b2, b4 = export[0]["chat_messages"][1], export[0]["chat_messages"][3]
+    b2["content"][1]["text"] = '<cite index="1-2">Part one</cite>'
+    b2["content"][5]["text"] = '(cite index="3-1,3-2">Part</cite> two'
+    b4["content"][0]["text"] = 'Read < cite index="12-1">the log</cite>'
+    for m in export[0]["chat_messages"]:
+        m.pop("attachments"), m.pop("files")
+    from_export = _parse_data(export, ClaudeChatExportNormalizer())
+    assert _main_events(from_export) == _main_events(_parse_data(console))
+    assert all("cite" not in e.content for e in from_export)
+
+
+def test_cite_markup_in_a_human_message_is_kept():
+    data = _blocks()
+    data[0]["chat_messages"][0]["content"][0]["text"] = 'What does <cite index="1-2">x</cite> mean?'
+    prompt = next(e for e in _parse_data(data) if e.meta["message_uuid"] == "b1")
+    assert prompt.content == 'What does <cite index="1-2">x</cite> mean?'
+
+
 def test_injected_prompt_block_is_dropped():
     exp = ClaudeChatNormalizer()
     exp.require_attachments_field = False

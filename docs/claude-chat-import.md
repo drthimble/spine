@@ -23,8 +23,10 @@ idempotent.
 - **Text from text blocks.** claude.ai stores a message as a list of typed content blocks. Only
   the blocks of type `text` become the message's content (joined with a blank line). Dropped:
   Claude's **thinking**, **tool calls and tool results**, and the memory blocks claude.ai injects
-  into a prompt. A message with no text (say, a prompt that was only a file) gives no event of
-  its own.
+  into a prompt. In Claude's answers the citation tags of a web search (`cite index="…"`) are
+  dropped too: the official export keeps them in the text, the console fetch does not, and both
+  ways must give the same text. A message with no text (say, a prompt that was only a file)
+  gives no event of its own.
 - **Text attachments** (console only): every uploaded file Claude extracted text from (e.g.
   `.txt`/`.md`/`.py`/`.csv`). The gate is simply "has server-extracted text", not the file
   extension.
