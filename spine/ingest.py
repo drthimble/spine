@@ -21,20 +21,25 @@ class IngestSummary:
     n_rejected: int = 0
     n_skipped: int = 0  # discovered files a directory scan didn't recognize (not this source)
     n_deleted: int = 0  # events dropped because their chat is on the delete list
+    n_removed: int = 0  # files removed once in (a format that consumes its files)
     rejected: list[tuple[str, str]] = field(default_factory=list)
+    unremoved: list[tuple[str, str]] = field(default_factory=list)  # (file, why) still there
 
     COUNTS: ClassVar[tuple[str, ...]] = ("n_files", "n_new", "n_duplicate", "n_deleted",
-                                         "n_skipped", "n_rejected")   # in the order printed
+                                         "n_skipped", "n_rejected", "n_removed")  # as printed
 
     def add(self, other: IngestSummary) -> None:
-        """Add `other`'s counts to these and append its rejected files."""
+        """Add `other`'s counts to these and append its rejected and unremoved files."""
         for name in self.COUNTS:
             setattr(self, name, getattr(self, name) + getattr(other, name))
         self.rejected.extend(other.rejected)
+        self.unremoved.extend(other.unremoved)
 
     def counts_line(self) -> str:
-        """`n_files=… n_new=… … n_rejected=…`, the counts in the order of COUNTS."""
-        return " ".join(f"{name}={getattr(self, name)}" for name in self.COUNTS)
+        """`n_files=… n_new=… … n_rejected=…`, the counts in the order of COUNTS; `n_removed`
+        only when files were removed (no other format removes any)."""
+        return " ".join(f"{name}={getattr(self, name)}" for name in self.COUNTS
+                        if name != "n_removed" or self.n_removed)
 
 
 def _now_iso() -> str:
@@ -101,6 +106,17 @@ def build_events(raws: Iterable[RawEvent], ingested_at: str) -> list[Event]:
     return events
 
 
+def _read(normalizer: Normalizer, file: Path) -> str:
+    """The text of `file` for `detect` and `parse`: the normalizer's `read(file)` when it has
+    one (a zip), else the file as UTF-8. An OSError becomes NormalizationError `cannot read
+    <file>: <OSError>`."""
+    try:
+        read = getattr(normalizer, "read", None)
+        return read(file) if read is not None else file.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise NormalizationError(f"cannot read {file}: {exc}") from exc
+
+
 def _rejection_reason(exc: Exception) -> str:
     """Why a file was rejected: a NormalizationError's text, else `<type>: <message>`, or just
     `<type>` when the exception has no message."""
@@ -133,12 +149,17 @@ def ingest_path(path, *, source: str, log: EventLog,
     `_iter_files` finds (the directory or, for a recursive `files_glob`, a folder below it that
     cannot be listed; a file in a folder that cannot be searched). In a directory scan a file the
     source does not recognize is skipped, not rejected. Events of a chat on the delete list are
-    dropped (`n_deleted`). A database error while appending is not caught here: it propagates.
-    One the command cannot use (a plain DatabaseError or OperationalError: locked, read-only,
-    not a database, disk I/O) ends it with `cannot use the database <db>: <error>` (rc 2); a
-    broken constraint (IntegrityError) is a bug: rc 1 and a traceback."""
+    dropped (`n_deleted`). For a format that `consume`s its files, each file is removed once its
+    events are appended (`n_removed`), even when all were known or dropped; a rejected file
+    stays, and so does every file when the append raises. A file that cannot be removed is no
+    rejection: `(str(file), reason)` goes into `unremoved`. A database error while appending is
+    not caught here: it propagates. One the command cannot use (a plain DatabaseError or
+    OperationalError: locked, read-only, not a database, disk I/O) ends it with `cannot use the
+    database <db>: <error>` (rc 2); a broken constraint (IntegrityError) is a bug: rc 1 and a
+    traceback."""
     path = Path(path)
     normalizer = NORMALIZERS[source]
+    consume = getattr(normalizer, "consume", False)
     summary = IngestSummary()
     try:
         is_dir = stat.S_ISDIR(path.stat().st_mode)
@@ -152,10 +173,7 @@ def ingest_path(path, *, source: str, log: EventLog,
     for file in files:
         summary.n_files += 1
         try:
-            try:
-                text = file.read_text(encoding="utf-8")
-            except OSError as exc:
-                raise NormalizationError(f"cannot read {file}: {exc}") from exc
+            text = _read(normalizer, file)
             if not normalizer.detect(file, text):
                 # In a directory scan a foreign sibling is skipped, not rejected — keeps the
                 # report clean (e.g. claude-code subagent files). An explicitly-named single
@@ -178,4 +196,11 @@ def ingest_path(path, *, source: str, log: EventLog,
         new = log.append(events)
         summary.n_new += new
         summary.n_duplicate += len(events) - new
+        if consume:
+            try:
+                file.unlink()
+            except OSError as exc:               # it is in: no rejection, just a note
+                summary.unremoved.append((str(file), _rejection_reason(exc)))
+            else:
+                summary.n_removed += 1
     return summary

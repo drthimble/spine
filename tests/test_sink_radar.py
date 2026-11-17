@@ -11,7 +11,8 @@ from spine.log import EventLog
 from spine.sink import SINK_BUILDERS, ResolvedSink, radar
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
-from tests.helpers import FakeResponse, auth_follows_redirect, capture_posts, make_event
+from tests.helpers import (FakeResponse, auth_follows_redirect, capture_posts, copy_to,
+                           make_event)
 
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
 FIX_CLAUDE_CHAT = Path(__file__).parent / "fixtures" / "claude_chat"
@@ -55,7 +56,7 @@ def test_render_leaves_out_attachments():
 def test_sync_delivers_no_attachment_from_a_real_export(tmp_path, posted, close_after):
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(FIX_CLAUDE_CHAT / "attachments.json", source="claude-chat",
+    ingest_path(copy_to(tmp_path, FIX_CLAUDE_CHAT / "attachments.json"), source="claude-chat",
                 log=log, now=ING)
     attachments = {e.id for e in log.read(0) if e.meta.get("attachment")}
     assert attachments                                       # the fixture has some

@@ -13,8 +13,9 @@ from spine.sink.runner import SyncSummary
 from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, delete_setup,
                                enrich_block, enrich_now, hindsight_posts, log_state, runs, toml)
 from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, REMINDERS, capture_posts,
-                           dir_with_a_latin1_file, needs_an_unlistable_folder, needs_git,
-                           unlistable_folder, unsearchable_folder)
+                           copy_to, dir_with_a_latin1_file, export_zip,
+                           needs_an_unlistable_folder, needs_git, unlistable_folder,
+                           unsearchable_folder)
 
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
@@ -22,8 +23,8 @@ FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 @pytest.mark.parametrize("source", FOUR_EVENT_FILES)
 def test_cli_ingest_then_stats(tmp_path, capsys, source):
     db = tmp_path / "db"
-    assert main(["ingest", str(FOUR_EVENT_FILES[source]), "--source", source,
-                 "--db", str(db)]) == 0
+    path = copy_to(tmp_path, FOUR_EVENT_FILES[source])     # claude-chat removes it once in
+    assert main(["ingest", str(path), "--source", source, "--db", str(db)]) == 0
     assert "n_new=4" in capsys.readouterr().out
     assert main(["stats", "--db", str(db)]) == 0
     assert capsys.readouterr().out.splitlines()[0] == (
@@ -495,6 +496,40 @@ def test_ingest_with_a_rejected_file_ends_with_rc_2(tmp_path, capsys):
     r = runs(db)[0]
     assert r.rc == 2
     assert r.details["ingest"]["rejected"] == [[str(latin1), LATIN1_REASON]]
+
+
+def test_ingest_names_the_removed_export_zips(tmp_path, capsys):
+    folder = tmp_path / "in"
+    folder.mkdir()
+    zipped = export_zip(folder)
+    db = tmp_path / "db"
+    assert main(["ingest", str(folder), "--source", "claude-chat-export", "--db", str(db)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[-1] == ("TOTAL n_files=1 n_new=4 n_duplicate=0 n_deleted=0 n_skipped=0 "
+                       "n_rejected=0 n_removed=1")
+    assert not zipped.exists()
+    assert runs(db)[0].details["ingest"]["n_removed"] == 1
+
+
+def test_an_export_zip_that_cannot_be_removed_is_named_but_rc_stays_0(tmp_path, capsys,
+                                                                     monkeypatch):
+    zipped = export_zip(tmp_path)
+
+    def unlink(self, missing_ok=False):
+        raise PermissionError(13, "Permission denied", str(self))
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    db = tmp_path / "db"
+    assert main(["ingest", str(zipped), "--source", "claude-chat-export", "--db", str(db)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert (f"    NOT REMOVED {zipped}: PermissionError: [Errno 13] Permission denied: "
+            f"'{zipped}'") in out
+    assert out[-1] == ("TOTAL n_files=1 n_new=4 n_duplicate=0 n_deleted=0 n_skipped=0 "
+                       "n_rejected=0")
+    r = runs(db)[0]
+    assert r.rc == 0
+    assert r.details["ingest"]["unremoved"] == [
+        [str(zipped), f"PermissionError: [Errno 13] Permission denied: '{zipped}'"]]
 
 
 def test_strict_abort_in_a_folder_names_the_broken_file(tmp_path, capsys):

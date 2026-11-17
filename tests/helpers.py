@@ -10,6 +10,8 @@ import socket
 import threading
 import urllib.error
 import urllib.request
+import warnings
+import zipfile
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -154,6 +156,28 @@ def silent_endpoint() -> Iterator[str]:
 def text(path: Path) -> str:
     """The file at `path` decoded as UTF-8, its line ends as they are (CRLF stays CRLF)."""
     return path.read_bytes().decode("utf-8")
+
+
+def copy_to(tmp_path: Path, src: Path) -> Path:
+    """A copy of the file `src` in `tmp_path`, under its own name; returns the copy's path.
+    Ingest a claude-chat fixture only through a copy: its formats remove a file once it is in."""
+    return Path(shutil.copy(src, tmp_path / src.name))
+
+
+def export_zip(folder: Path, *entries: tuple[str, bytes],
+               name: str = "conversations-000.zip") -> Path:
+    """A zip `folder / name` as claude.ai's official export gives it, holding the `entries`
+    (name, data) in order, a name twice if given twice; without `entries`, the one entry
+    `conversations.json` with the fixture claude_chat/blocks_export.json. Returns its path."""
+    if not entries:
+        entries = (("conversations.json",
+                    (_FIXTURES / "claude_chat" / "blocks_export.json").read_bytes()),)
+    path = folder / name
+    with zipfile.ZipFile(path, "w") as zf, warnings.catch_warnings():
+        warnings.simplefilter("ignore")          # zipfile warns of a duplicate name
+        for entry, data in entries:
+            zf.writestr(entry, data)
+    return path
 
 
 def dir_with_a_latin1_file(tmp_path: Path, *good: Path) -> tuple[Path, Path]:

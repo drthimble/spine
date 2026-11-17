@@ -5,7 +5,7 @@ import pytest
 
 from spine.ingest import ingest_path
 from spine.log import EventLog
-from tests.helpers import FOUR_EVENT_FILES
+from tests.helpers import FOUR_EVENT_FILES, copy_to
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -21,8 +21,9 @@ def _ingest(log, name):
 @pytest.mark.parametrize("source", FOUR_EVENT_FILES)
 def test_reingest_is_a_no_op(tmp_path, close_after, source):
     log = close_after(EventLog(tmp_path / "t.db"))
-    s1 = ingest_path(FOUR_EVENT_FILES[source], source=source, log=log, now=ING)
-    s2 = ingest_path(FOUR_EVENT_FILES[source], source=source, log=log, now=ING)
+    # through a copy each time: the claude-chat formats remove a file once it is in
+    s1, s2 = (ingest_path(copy_to(tmp_path, FOUR_EVENT_FILES[source]), source=source,
+                          log=log, now=ING) for _ in range(2))
     assert (s1.n_new, s2.n_new, s2.n_duplicate) == (4, 0, 4)
 
 

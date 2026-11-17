@@ -7,6 +7,10 @@ from typing import Iterator, Protocol
 
 
 class Normalizer(Protocol):
+    """What ingest needs of a source's format. Two members are optional, so not part of the
+    protocol (ingest asks with getattr): `read(path) -> str`, the text `detect` and `parse` get,
+    for a file that is not the text itself (a zip; else ingest reads the file as UTF-8), and
+    `consume: bool`, true when ingest removes each file once its events are in the log."""
     source: str
     files_glob: str  # glob used to discover this source's files inside a directory
     def detect(self, path: Path | None, text: str) -> bool: ...

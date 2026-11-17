@@ -19,10 +19,14 @@ duplicates: the console adds only the leaves. `enumerate_branches` folds the lea
 their parent.
 
 Before the first event, `parse` checks the whole file and rejects it with a NormalizationError
-that says what does not fit, how often, and what to do (see `_check`)."""
+that says what does not fit, how often, and what to do (see `_check`).
+
+Both ways `consume` their files: ingest removes a file once its events are in the log, so the
+next run does not read it again (a rejected file stays)."""
 from __future__ import annotations
 
 import json
+import zipfile
 from pathlib import Path
 from typing import Iterator
 
@@ -129,6 +133,7 @@ class ClaudeChatNormalizer:
     files_glob = "claude-export*.json"  # combined baseline + dated weekly deltas (claude-export-YYYY-MM-DD.json)
     # the console fetch always carries `attachments`; the official export never does
     require_attachments_field = True
+    consume = True  # ingest removes a file once its events are in the log
 
     def detect(self, path: Path | None, text: str) -> bool:
         try:
@@ -229,3 +234,31 @@ class ClaudeChatNormalizer:
                                  "file_type": file_type, "attachment_id": att.get("id")})
             for child in reversed(children.get(muid, [])):
                 stack.append(child)
+
+
+class ClaudeChatExportNormalizer(ClaudeChatNormalizer):
+    """The official export: its zips (`conversations-000.zip`, more parts as
+    `conversations-001.zip` …) each hold one `conversations.json`, which `read` gives to
+    `detect` and `parse` as the text of the file. Its messages carry no `attachments`."""
+    files_glob = "conversations-*.zip"
+    require_attachments_field = False
+
+    def read(self, path: Path) -> str:
+        """The UTF-8 text of the zip's one entry named exactly `conversations.json` (at the top,
+        not in a folder). NormalizationError when `path` is not a zip, holds no such entry or
+        more than one, or the entry is not UTF-8; an OSError passes (ingest says it cannot read
+        the file)."""
+        try:
+            with zipfile.ZipFile(path) as zf:
+                entries = [i for i in zf.infolist() if i.filename == "conversations.json"]
+                if not entries:
+                    raise NormalizationError("the zip holds no conversations.json")
+                if len(entries) > 1:
+                    raise NormalizationError("the zip holds more than one conversations.json")
+                data = zf.read(entries[0])
+        except zipfile.BadZipFile as exc:
+            raise NormalizationError("not a zip file") from exc
+        try:
+            return data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise NormalizationError("conversations.json is not UTF-8") from exc

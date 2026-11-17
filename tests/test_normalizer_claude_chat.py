@@ -4,9 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from spine.normalizer.claude_chat import ClaudeChatNormalizer
+from spine.normalizer.claude_chat import ClaudeChatExportNormalizer, ClaudeChatNormalizer
 from spine.normalizer import NORMALIZERS
 from spine.schema import NormalizationError, compute_document_id
+from tests.helpers import export_zip
 
 FIX = Path(__file__).parent / "fixtures" / "claude_chat"
 # the parent Claude's export gives a chat's first message
@@ -354,9 +355,7 @@ def test_export_without_attachments_field_is_accepted():
     data = _blocks()
     for m in data[0]["chat_messages"]:
         del m["attachments"]
-    exp = ClaudeChatNormalizer()
-    exp.require_attachments_field = False
-    assert [e.content for e in _parse_data(data, exp)] == [
+    assert [e.content for e in _parse_data(data, ClaudeChatExportNormalizer())] == [
         "Compare these two files", "Part one\n\nPart two", "Read the log", "Regenerated answer"]
 
 
@@ -377,3 +376,31 @@ def test_checks_run_in_order_old_format_first():
     data[0]["chat_messages"][2]["parent_message_uuid"] = "gone"
     with pytest.raises(NormalizationError, match="old console format"):
         _parse_data(data)
+
+
+# --- the official export ------------------------------------------------------------------
+
+
+def test_export_registered_with_source_claude_chat():
+    exp = NORMALIZERS["claude-chat-export"]
+    assert isinstance(exp, ClaudeChatExportNormalizer)
+    assert (exp.source, exp.files_glob) == ("claude-chat", "conversations-*.zip")
+    assert exp.require_attachments_field is False
+
+
+def test_both_ways_remove_their_files_after_ingest():
+    assert NORMALIZERS["claude-chat"].consume is True
+    assert NORMALIZERS["claude-chat-export"].consume is True
+
+
+def test_export_read_returns_conversations_json(tmp_path):
+    other = ("projects.json", b"[]")
+    path = export_zip(tmp_path, other, ("conversations.json", "[\"\u00c4rger\"]".encode()))
+    assert ClaudeChatExportNormalizer().read(path) == '["\u00c4rger"]'
+
+
+def test_export_read_of_a_non_zip_says_so(tmp_path):
+    path = tmp_path / "conversations-000.zip"
+    path.write_text("[]", encoding="utf-8")
+    with pytest.raises(NormalizationError, match="^not a zip file$"):
+        ClaudeChatExportNormalizer().read(path)

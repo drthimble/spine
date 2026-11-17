@@ -114,11 +114,12 @@ def _parse_ingested_at(value: str) -> str:
 
 def _ingest_entries(args, log) -> tuple[int, int | None]:
     """Ingest an explicit (path, --source) one-off, or every [[knowledge]] entry from config.
-    Prints a line per entry, a `REJECTED <file>: <reason>` line per rejected file and the TOTAL
-    line, and records the counts as the run's "ingest". Returns (rejected, rc): `rejected` is 2
-    when a file was rejected (the other files and entries go on), else 0; `rc` is 2 when the
-    command stops (bad flags or config, --strict at the first rejection, an --error-log that
-    cannot be written) once the error is printed and recorded, else None."""
+    Prints a line per entry, a `REJECTED <file>: <reason>` line per rejected file, a `NOT REMOVED
+    <file>: <reason>` line per file that is in but could not be removed (no rejection: the rc
+    stays) and the TOTAL line, and records the counts as the run's "ingest". Returns (rejected,
+    rc): `rejected` is 2 when a file was rejected (the other files and entries go on), else 0;
+    `rc` is 2 when the command stops (bad flags or config, --strict at the first rejection, an
+    --error-log that cannot be written) once the error is printed and recorded, else None."""
     if args.path is not None:
         if args.source is None:
             return 0, _error(args, "ingest: --source is required when a path is given")
@@ -160,6 +161,8 @@ def _ingest_entries(args, log) -> tuple[int, int | None]:
         print(f"  [{source}] {path}: {s.counts_line()}")
         for fpath, reason in s.rejected:
             print(f"    REJECTED {fpath}: {reason}")
+        for fpath, reason in s.unremoved:
+            print(f"    NOT REMOVED {fpath}: {reason}")
         total.add(s)
         if args.error_log and s.rejected:
             try:

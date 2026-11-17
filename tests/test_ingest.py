@@ -267,3 +267,68 @@ def test_the_counts_are_the_int_fields_of_the_summary():
     hints = get_type_hints(IngestSummary)
     assert set(IngestSummary.COUNTS) == {f.name for f in fields(IngestSummary)
                                          if hints[f.name] is int}
+
+
+def test_removed_files_are_added_up_and_named_only_when_there_are_some():
+    a = IngestSummary(n_files=1, n_removed=1, unremoved=[("x", "r")])
+    assert "n_removed" not in IngestSummary(n_files=1).counts_line()
+    a.add(IngestSummary(n_files=2, n_removed=2, unremoved=[("y", "s")]))
+    assert a.counts_line() == ("n_files=3 n_new=0 n_duplicate=0 n_deleted=0 n_skipped=0 "
+                               "n_rejected=0 n_removed=3")
+    assert a.unremoved == [("x", "r"), ("y", "s")]
+
+
+class _FakeNormalizer:
+    """A normalizer of plain text files: one event per file, its text."""
+    source = "perplexity"
+    files_glob = "*.txt"
+
+    def __init__(self):
+        self.texts = []
+
+    def detect(self, path, text):
+        return True
+
+    def parse(self, path, text):
+        from spine.schema import RawEvent
+        self.texts.append(text)
+        yield RawEvent(source="perplexity", document_id="perplexity:fake", role="user",
+                       content=text, ts=None, ts_source="ingest", meta={}, key="k",
+                       parent_key=None)
+
+
+def test_ingest_uses_read_hook_only_when_present(tmp_path, monkeypatch):
+    from spine.normalizer import NORMALIZERS
+
+    plain = tmp_path / "a.txt"
+    plain.write_text("as it is", encoding="utf-8")
+    without = _FakeNormalizer()
+    monkeypatch.setitem(NORMALIZERS, "perplexity", without)
+    log = EventLog(tmp_path / "db")
+    s = ingest_path(plain, source="perplexity", log=log, now=NOW)
+    assert (s.n_new, without.texts) == (1, ["as it is"])
+    assert plain.exists()                        # no `consume`: the file stays
+
+    with_read = _FakeNormalizer()
+    with_read.read = lambda path: f"read from {path.name}"
+    monkeypatch.setitem(NORMALIZERS, "perplexity", with_read)
+    s = ingest_path(plain, source="perplexity", log=log, now=NOW)
+    log.close()
+    assert (s.n_new, with_read.texts) == (1, ["read from a.txt"])
+
+
+def test_a_read_hook_oserror_is_a_rejection(tmp_path, monkeypatch):
+    from spine.normalizer import NORMALIZERS
+
+    def read(path):
+        raise PermissionError(13, "Permission denied")
+
+    fake = _FakeNormalizer()
+    fake.read = read
+    monkeypatch.setitem(NORMALIZERS, "perplexity", fake)
+    plain = tmp_path / "a.txt"
+    plain.write_text("x", encoding="utf-8")
+    log = EventLog(tmp_path / "db")
+    s = ingest_path(plain, source="perplexity", log=log, now=NOW)
+    log.close()
+    assert s.rejected == [(str(plain), f"cannot read {plain}: [Errno 13] Permission denied")]
