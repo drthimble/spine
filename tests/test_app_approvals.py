@@ -35,7 +35,6 @@ from tests.app_helpers import (BASE, OWN, TIMEOUT, app, client,  # noqa: E402,F4
                                runner, secret, wait_until)
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
-APP_CSS = Path(__file__).parent.parent / "spine_app" / "web" / "static" / "app.css"
 ING = "2026-06-06T00:00:00+00:00"
 BASE_ID = "perplexity:bfaa551494dd34aa5b7b9c4364d8f952"   # "Wie kann ich aus Perplexity …"
 LORA_ID = "perplexity:f5d5ca46716c5213da2bded301e96a09"   # "How Creating a LoRA …"
@@ -579,31 +578,6 @@ def test_a_chat_that_is_not_listed_has_no_buttons(client, inst):
     assert '<pre id="preview">' in page and "(waiting for the enrichment)" in page
     assert "formaction" not in page
     assert "steht nicht zur Freigabe an" in page
-
-
-def _css_rules() -> list[tuple[set[str], str]]:
-    """The rules of app.css, comments left out: (the rule's selectors, its declarations)."""
-    css = re.sub(r"/\*.*?\*/", "", APP_CSS.read_text(encoding="utf-8"), flags=re.S)
-    return [({selector.strip() for selector in selectors.split(",")}, declarations)
-            for selectors, declarations in re.findall(r"([^{}]+)\{([^{}]*)\}", css)]
-
-
-def test_chat_page_head_wraps_its_buttons_below_the_facts(client, inst):
-    # Finding 27: the head did not wrap, so in a narrow window the buttons with the reject hint
-    # took the width and ran over the state ("neu"). Like a sink's row it wraps: the facts first,
-    # the buttons with the hint below them as one group, to the right.
-    page = _get(client, "/approvals/chat", sink="team", id=BASE_ID)
-    assert '<div class="row chat-head">' in page
-    start = page.index('<div class="row chat-head">')
-    head = page[start:page.index("</form>", start)]
-    assert head.index('<div class="t">neu</div>') < head.index('class="decide-one"')
-    rules = _css_rules()
-    assert any(".row.chat-head" in selectors and "flex-wrap:wrap" in declarations
-               for selectors, declarations in rules)
-    assert any(".row.chat-head .grow" in selectors and "flex-basis:300px" in declarations
-               for selectors, declarations in rules)
-    assert any("form.decide-one" in selectors and "margin-left:auto" in declarations
-               for selectors, declarations in rules)
 
 
 # --- deciding: a job of `spine approve|reject` ---------------------------------------------------

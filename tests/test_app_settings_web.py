@@ -354,16 +354,6 @@ def test_other_folder_field_has_no_value(client, inst, tmp_path, monkeypatch):
     assert '<details class="other-folder" open>' in page
 
 
-def test_the_other_folder_shows_for_claude_code_only():
-    # Pure CSS: hidden, shown while Claude Code is chosen, and while it holds text (else a text
-    # left from Claude Code would be sent, refused, and could not be seen to be cleared).
-    css = (Path(__file__).parent.parent / "spine_app" / "web" / "static" / "app.css").read_text(
-        encoding="utf-8")
-    assert ".other-folder{display:none}" in css
-    assert 'form:has(option[value="claude-code"]:checked) .other-folder' in css
-    assert "form:has(.other-folder input:not(:placeholder-shown)) .other-folder" in css
-
-
 def test_help_names_the_ways_in_order(client):
     help_ = _card(_page(client), "sources")
     help_ = help_[help_.index('<div class="help">'):]

@@ -39,7 +39,6 @@ from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, log_in,  # noqa: 
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 HTMX = Path(__file__).parent.parent / "spine_app" / "web" / "static" / "htmx.min.js"
-APP_CSS = Path(__file__).parent.parent / "spine_app" / "web" / "static" / "app.css"
 HTMX_SHA256 = "e209dda5c8235479f3166defc7750e1dbcd5a5c1808b7792fc2e6733768fb447"   # htmx 2.0.4
 TODAY = date(2026, 3, 2)            # a past Monday: a page that ignored `today` would differ
 
@@ -328,8 +327,6 @@ def test_deferred_shows_as_waiting_not_error(client, inst, secret):
     assert 'own: <span class="wait">3 wartet</span></div>' in page
     assert "übertragen" not in page and " Fehler</span>" not in page
     assert 'class="err"' not in page and 'class="s err"' not in page
-    css = (Path(__file__).parent.parent / "spine_app" / "web" / "static" / "app.css").read_text()
-    assert ".stat .wait{color:var(--faint)}" in css
 
 
 def test_sink_error_is_shown(client, inst, secret):
@@ -1029,7 +1026,6 @@ def test_the_output_has_a_fixed_height_only_while_running(run_client, runner, in
     assert job.wait(TIMEOUT)
     page = run_client.get(f"{BASE}/").get_data(as_text=True)
     assert '<div class="out">' in page and "out running" not in page
-    assert ".card .out.running{height:320px}" in APP_CSS.read_text(encoding="utf-8")
 
 
 # --- the run panel's bar (how far the running step got) and its folded output -------------------
@@ -1211,6 +1207,14 @@ def test_runs_now_compares_the_starts_as_times():
     assert not runs_now(run("gestern"), job)
     assert not runs_now(run("2026-11-15T21:00:06"), job)            # no zone: not comparable
     assert not runs_now(None, job) and not runs_now(run("2026-11-15T21:00:06+00:00"), None)
+
+
+def test_the_stylesheet_is_served(client):
+    # How the pages look is the browser's to judge; that the stylesheet comes is the app's.
+    response = client.get(f"{BASE}/static/app.css")         # a static file: no cookie needed
+    assert response.status_code == 200 and response.mimetype == "text/css"
+    assert response.get_data(as_text=True).strip()
+    response.close()
 
 
 def test_the_app_script_is_served_and_every_page_loads_it(client, secret):
