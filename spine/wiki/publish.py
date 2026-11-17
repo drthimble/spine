@@ -7,7 +7,8 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
-from spine.wiki.forge import DEFAULT_BRANCH, MODES, Forge, ForgeError
+from spine.wiki.forge import (DEFAULT_BRANCH, DEFAULT_MODE, DEFAULT_PUSH_ATTEMPTS, MODES, Forge,
+                              ForgeError)
 from spine.wiki.remote import (auth_refused, behind, check_branch, check_origin, commit_pending,
                                differs, fetch, has_origin, head_commit, merge_remote, push,
                                remote_commit, token_hint)
@@ -32,8 +33,8 @@ class Publisher:
 
     def __init__(self, repo: str | Path, forge: Forge, *, token: str | None = None,
                  token_source: str = "", branch: str = DEFAULT_BRANCH,
-                 mode: str = "direct_write", name: str = "wiki",
-                 push_attempts: int = 3) -> None:
+                 mode: str = DEFAULT_MODE, name: str = "wiki",
+                 push_attempts: int = DEFAULT_PUSH_ATTEMPTS) -> None:
         if mode not in MODES:
             choices = " or ".join(f'"{choice}"' for choice in MODES)
             raise ValueError(f"mode must be {choices}, not {mode!r}")

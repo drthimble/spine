@@ -37,7 +37,7 @@ from spine.sink import CursorStore, SinkRunner
 from spine.sink.preconditions import HomeWikiCurrent
 from spine.sink.wiki import PublishError
 from spine.wiki import chatfile
-from spine.wiki.forge import DEFAULT_BRANCH, read_token
+from spine.wiki.forge import read_token
 from spine.wiki.init import init_local_wiki, init_wiki
 from spine.wiki.repo import WikiRepoError, check_repo, write_file
 from spine.wiki.state import load_vocabulary
@@ -553,7 +553,7 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
     `page_failures` (the wiki's pages that failed), then the other values as
     `finish: key=value …`. Of what the wiki's publish added, `updated` is left out and
     `pull_request` when it is empty (nothing to publish); after a fallback (the push to the
-    protected `branch`, DEFAULT_BRANCH when the [[sink]] names none, refused) a NOTE line names
+    protected `branch`, the sink's effective one, refused) a NOTE line names
     the pull request, opened or updated, and a `publish_error` is a `PUBLISH FAILED: <error>`
     line instead. True if a page failed or publishing did."""
     rest = dict(details)
@@ -567,7 +567,7 @@ def _print_finish(details: dict, branch: str | None = None) -> bool:
         print(f"  PAGE FAILED {entry}")
     print("  finish: " + " ".join(f"{k}={v}" for k, v in rest.items()))
     if rest.get("fallback") and url:
-        print(f"  NOTE: push to {branch or DEFAULT_BRANCH} refused (protected branch); "
+        print(f"  NOTE: push to {branch} refused (protected branch); "
               f"{'updated' if updated else 'opened'} pull request {url}")
     if error is not None:
         print(f"  PUBLISH FAILED: {error}")
@@ -659,7 +659,7 @@ def _cmd_wiki_init(args) -> int:
             except ValueError as exc:
                 return _error(args, f"sink {name!r}: {exc}")
             result = init_wiki(Path(sink_cfg.repo), sink_cfg.web_url,
-                               sink_cfg.branch or DEFAULT_BRANCH, token,
+                               sink_cfg.branch, token,
                                token_source=wiring.token_source(sink_cfg))
     except WikiRepoError as exc:
         return _error(args, f"sink {name!r}: {exc}")

@@ -28,7 +28,7 @@ from spine.log import EventLog
 from spine.normalizer import NORMALIZERS
 from spine.probe import Notice, ProbeError
 from spine.template import TemplateFileError
-from spine.wiki.forge import DEFAULT_BRANCH, Forge, ForgeError, RepositoryNotFound
+from spine.wiki.forge import Forge, ForgeError, RepositoryNotFound
 from spine.wiki.init import missing_branch_message
 from spine.wiki.remote import auth_refused, check_origin, has_origin, token_hint
 from spine.wiki.repo import RUN_WIKI_INIT, WikiRepoError
@@ -292,7 +292,7 @@ def _check_forge_ahead(subject: str, sink: SinkConfig) -> CheckResult:
     except ValueError as exc:
         return CheckResult("fail", subject, str(exc))
     source = wiring.token_source(sink)
-    branch = sink.branch or DEFAULT_BRANCH
+    branch = sink.branch
     missing = f"wiki repo {sink.repo} does not exist {RUN_WIKI_INIT}"
     try:
         try:

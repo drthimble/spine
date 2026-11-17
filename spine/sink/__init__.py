@@ -63,8 +63,8 @@ def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
     author of a `with_author` wiki; the rest from `prepared`, what wiring._prepare_wiki returns
     (wiring._prepare_wiki_forge for `spine delete`). For a config with a `forge`, prepared's
     `forge`, `token` and `token_source` build the Publisher (a KeyError where they are
-    missing), with the sink's name and, where given, `branch`, `mode` and `push_attempts` from
-    the config; without a forge the wiki has none.
+    missing), with the sink's name, `branch` and `push_attempts` (load_config gives a wiki with
+    a forge both) and, where given, `mode` from the config; without a forge the wiki has none.
     Every other key is a WikiSink keyword: the enrichment lookup, the checked templates and
     prompts, the LLM client with its language and token estimate, the progress callback. A
     keyword it lacks keeps the default (no enrichment: _no_enrichment)."""
@@ -74,8 +74,8 @@ def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
     if c.forge is not None:
         publisher = Publisher(c.repo, keywords.pop("forge"), token=keywords.pop("token"),
                               token_source=keywords.pop("token_source"), name=c.name,
-                              **_given(branch=c.branch, mode=c.mode,
-                                       push_attempts=c.push_attempts))
+                              branch=c.branch, push_attempts=c.push_attempts,
+                              **_given(mode=c.mode))
     return WikiSink(c.repo, rules=Rules(**c.wiki_rules), page_rules=PageRules(**c.page_rules),
                     publisher=publisher,
                     home=resolved.home.repo if resolved.home is not None else None,

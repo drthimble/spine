@@ -22,6 +22,10 @@ DEFAULT_BRANCH = "main"
 # The ways a wiki with a forge publishes (`[[sink]] mode`): push to its branch, or a pull request
 # from spine/<name>.
 MODES = ("direct_write", "pr_only")
+# How it publishes, and how often it pushes while the forge's branch moves on, when its
+# [[sink]] says nothing.
+DEFAULT_MODE = "direct_write"
+DEFAULT_PUSH_ATTEMPTS = 3
 
 # (method, url, JSON body or None) -> (HTTP status, the parsed JSON answer)
 Transport = Callable[[str, str, dict | None], tuple[int, object]]

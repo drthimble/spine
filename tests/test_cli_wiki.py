@@ -1474,11 +1474,6 @@ def test_print_finish_shows_what_publish_returned(capsys):
     for details, failed, lines in cases:
         assert _print_finish(details, "trunk") is failed
         assert capsys.readouterr().out.splitlines() == lines
-    # A [[sink]] without a branch: the NOTE names the default branch.
-    assert _print_finish({"committed": True, "pull_request": "u", "fallback": True}, None) is False
-    assert capsys.readouterr().out.splitlines() == [
-        "  finish: committed=True pull_request=u fallback=True",
-        "  NOTE: push to main refused (protected branch); opened pull request u"]
 
 
 # --- several wikis (spec §5.5.5) ---------------------------------------------------------------

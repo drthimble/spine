@@ -238,10 +238,10 @@ def test_sink_async_sources_take_source_names_not_format_names(tmp_path):
 
 
 def test_sink_timeout_must_be_a_positive_number(tmp_path):
-    for bad in ('"soon"', "0", "-5", "true"):
+    for bad in ('"soon"', "0", "-5", "true", "inf", "nan"):
         p = _write(tmp_path, f'[[sink]]\nname = "main"\nprovider = "hindsight"\ntimeout = {bad}\n')
-        with pytest.raises(ConfigError, match="timeout"):
-            load_config(p)
+        assert _config_error(tmp_path, p.read_text(encoding="utf-8")) == (
+            "[[sink]] 'main': timeout must be a positive number (seconds)")
 
 
 def test_sink_async_sources_default_empty(tmp_path):
@@ -893,7 +893,12 @@ def test_wiki_forge_keys_parse(tmp_path):
                      f'maintain_pages = true\n'))).sinks["wiki"]
         assert (sink.token_file, sink.token_env, sink.mode, sink.maintain_pages) == (
             anchored, None, "direct_write", True)
-    # Absent: None, also on a wiki (the CLI sets the defaults main, direct_write and true).
+    # With a forge, an absent branch and push_attempts are their effective defaults; mode and
+    # maintain_pages stay None (the Publisher's direct_write, WikiSink's true).
+    sink = load_config(_write(tmp_path, _wiki(_FORGE))).sinks["wiki"]
+    assert (sink.branch, sink.push_attempts, sink.mode, sink.maintain_pages) == (
+        "main", 3, None, None)
+    # Without a forge: None, also on a wiki.
     for text in (_wiki(""), '[[sink]]\nname = "main"\nprovider = "hindsight"\n'):
         sink = next(iter(load_config(_write(tmp_path, text)).sinks.values()))
         assert [getattr(sink, key) for key in _FORGE_KEYS] == [None] * len(_FORGE_KEYS)
@@ -1398,7 +1403,7 @@ def test_enrich_rejects_bad_numbers(tmp_path):
                      ("max_output_tokens", '"8192"')):
         assert (_config_error(tmp_path, _enrich_block(**{key: bad}))
                 == f"[enrich] {key} must be a positive integer")
-    for bad in ("-1", "0", "true", '"soon"'):
+    for bad in ("-1", "0", "true", '"soon"', "inf", "nan"):
         assert (_config_error(tmp_path, _enrich_block(timeout=bad))
                 == "[enrich] timeout must be a positive number (seconds)")
     assert load_config(_write(tmp_path, _enrich_block(timeout="2.5"))).enrich.timeout == 2.5
