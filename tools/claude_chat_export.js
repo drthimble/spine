@@ -6,6 +6,12 @@
 // browser context, so it passes Cloudflare + auth + any corporate TLS proxy. No sessionKey, no
 // extension. It calls claude.ai's internal API; it does not scrape the page.
 //
+// Each conversation is fetched with rendering_mode=messages&render_all_tools=true: its messages
+// come with a `content` array of typed blocks (text, thinking, tool_use, tool_result), so the
+// pipeline takes the answer from the text blocks alone. The older rendering_mode=raw gave one
+// flat `text` per message with thinking and "not supported on your device" placeholders mixed
+// in; the claude-chat normalizer now rejects such files ("old console format").
+//
 // State lives in localStorage, NOT in this pasted code — paste the SAME snippet every week, no
 // date or other input to supply. Lost/cleared manifest -> automatic full baseline (idempotent
 // ingest dedups, so never data loss). Force a full re-baseline: set window.CLAUDE_EXPORT_FULL =
@@ -43,7 +49,10 @@
   const ORG = window.CLAUDE_EXPORT_ORG || orgs[0].uuid;
   console.log("orgs:", orgs.map((o) => `${o.name} (${o.uuid})`).join(", "), "-> using", ORG);
 
-  const MANIFEST_KEY = "claude_export_manifest_" + ORG;
+  // The _v2 key belongs to the content-block fetch: a browser that ran the old raw fetch has
+  // no entry under it, so the first run here fetches every conversation again. The old key is
+  // left as it is.
+  const MANIFEST_KEY = "claude_export_manifest_v2_" + ORG;
   const FULL = window.CLAUDE_EXPORT_FULL === true;
   let manifest = {};
   if (!FULL) {
@@ -74,7 +83,7 @@
       continue;
     }
     try {
-      const conv = await getJSON(`/api/organizations/${ORG}/chat_conversations/${c.uuid}?tree=True&rendering_mode=raw`);
+      const conv = await getJSON(`/api/organizations/${ORG}/chat_conversations/${c.uuid}?tree=True&rendering_mode=messages&render_all_tools=true`);
       if (c.project_uuid && conv && conv.project_uuid === undefined) conv.project_uuid = c.project_uuid;
       out.push(conv);
       newManifest[c.uuid] = c.updated_at;            // advance manifest only on success

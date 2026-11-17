@@ -17,7 +17,7 @@ db = "knowledge/spine.db"
 # Knowledge folders to import. Each entry: a path (folder or file) + its format.
 # A folder is scanned by the format's discovery glob (perplexity: *.md,
 # chatgpt: conversations.json, claude-code: **/*.jsonl, claude-chat: claude-export*.json,
-# hermes: session_export*.jsonl).
+# claude-chat-export: conversations-*.zip, hermes: session_export*.jsonl).
 # Convention: drop import sources into ./knowledge/<source>/ (contents are gitignored).
 [[knowledge]]
 path   = "knowledge/perplexity"          # Perplexity *.md exports
@@ -31,8 +31,14 @@ format = "chatgpt"
 path   = "knowledge/claude-code"          # Claude Code *.jsonl (or point at ~/.claude/projects)
 format = "claude-code"                     # main session <id>.jsonl; subagents skipped
 
+# claude.ai chats come two ways, both as source claude-chat (switching never doubles a chat):
+# format "claude-chat" reads the browser-console fetch (claude-export*.json, with text
+# attachments); format "claude-chat-export" reads the official export's conversations-*.zip
+# (no attachments) and may point at the same folder in an entry of its own. Both delete each
+# file once its events are in the SSOT, so their path must be a FOLDER: a single file is gone
+# after the first run, and every later run fails with `cannot read`.
 [[knowledge]]
-path   = "knowledge/claude-chat"          # folder of claude-export*.json deltas (browser-console export)
+path   = "knowledge/claude-chat"          # folder of claude-export*.json (browser-console fetch)
 format = "claude-chat"
 
 [[knowledge]]
