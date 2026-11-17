@@ -7,7 +7,8 @@ home wiki's file). The others build the sink and gate the chats as sync does (wi
 its key or token, templates and repos are read, nothing goes on the network), so the app shows
 what `spine approvals` prints and refuses a sink where it does. With `readonly` the SSOT file is
 only read (spine.log.connect): no table, cursor, retry list entry or decision is written, no
-write lock taken, so the app reads while a CLI run writes. Deciding stays with `spine approve` and `spine reject`."""
+write lock taken, so the app reads while a CLI run writes. Deciding stays with `spine approve`
+and `spine reject`."""
 from __future__ import annotations
 
 import json
