@@ -1133,13 +1133,14 @@ def _init_setup(tmp_path, monkeypatch, wiki_keys: str = _FORGE_KEYS, *sinks: str
                 project: str = "o/wiki"):
     """A spine.toml without [enrich] with the wiki [[sink]] (repo `wiki`, not yet there) plus
     `wiki_keys`, then `sinks`; the token in SPINE_TEST_TOKEN; the forge's repository `project`
-    an empty bare repo, which clone_url gives. Returns (db, cfg, the bare repo)."""
-    from spine.wiki import init
+    an empty bare repo, which every forge's clone_url gives. Returns (db, cfg, the bare repo)."""
+    from spine.wiki.forge import FORGES
     from tests.wiki_helpers import git
     db = tmp_path / "w.db"
     bare = tmp_path / f"{project}.git"
     git(tmp_path, "init", "-q", "--bare", "--initial-branch=main", str(bare))
-    monkeypatch.setattr(init, "clone_url", lambda web_url: str(bare))
+    for forge in FORGES.values():
+        monkeypatch.setattr(forge, "clone_url", lambda self: str(bare))
     monkeypatch.setenv("SPINE_TEST_TOKEN", _TOKEN)
     cfg = toml(tmp_path, f'db = "{db}"\n' + WIKI + wiki_keys + "".join(sinks))
     return db, cfg, bare
@@ -1262,7 +1263,7 @@ def test_wiki_init_names_the_token_source_when_the_forge_refuses(tmp_path, monke
     """A clone the forge refuses (403) names the token's source as the [[sink]] sets it, never
     the token: `sink '<name>': the forge refused access to …`, rc 2, recorded as the run's
     error; nothing is cloned."""
-    from spine.wiki import init
+    from spine.wiki.forge import ForgejoForge
     from tests.wiki_helpers import Server, answer_with
     keys = _FORGE_KEYS
     if source == "token_file":
@@ -1273,8 +1274,8 @@ def test_wiki_init_names_the_token_source_when_the_forge_refuses(tmp_path, monke
              "token_file": f"token_file {tmp_path / 'token'}"}[source]
     server = Server(answer_with(403, "Forbidden"))
     try:
-        monkeypatch.setattr(init, "clone_url",
-                            lambda web_url: f"http://127.0.0.1:{server.port}/o/wiki")
+        monkeypatch.setattr(ForgejoForge, "clone_url",
+                            lambda self: f"http://127.0.0.1:{server.port}/o/wiki")
         capsys.readouterr()
         assert main(["wiki", "init", "--config", str(cfg)]) == 2
     finally:

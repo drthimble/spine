@@ -3,13 +3,16 @@ writes."""
 import os
 import re
 import shutil
+import subprocess
 import stat
 
 import pytest
 
 from spine.sink.wiki import WikiSink
+from spine.wiki import git as spine_git
 from spine.wiki import repo as repo_module
-from spine.wiki.repo import WIKI_PATHS, WikiRepoError, check_repo, commit_all, write_file
+from spine.wiki.git import WikiRepoError
+from spine.wiki.repo import WIKI_PATHS, check_repo, commit_all, write_file
 from tests.helpers import needs_git
 from tests.wiki_helpers import commits, committed_files, git, init_repo
 
@@ -328,16 +331,37 @@ def test_commit_all_takes_a_tracked_name_that_is_not_utf8(tmp_path):
 def test_commit_all_lists_the_wiki_paths_once(tmp_path, monkeypatch):
     repo = init_repo(tmp_path / "wiki")
     seen = []
-    real = repo_module._run
+    real = spine_git.run
 
     def run(repo, *args, **kw):
         seen.append(args[0])                               # the git subcommand
         return real(repo, *args, **kw)
 
-    monkeypatch.setattr(repo_module, "_run", run)
+    monkeypatch.setattr(spine_git, "run", run)
     _write(repo, "chats/2026/x.md")
     assert commit_all(repo, "m") is True
     assert seen.count("ls-files") == 1
+
+
+def test_commit_all_runs_git_without_prompts_in_the_c_locale(tmp_path, monkeypatch):
+    """A wiki's commit runs in the environment of every other git command of spine
+    (spine/wiki/git.py): no prompt, git's English messages."""
+    repo = init_repo(tmp_path / "wiki")
+    _write(repo, "chats/2026/x.md")
+    envs = []
+    real_run = subprocess.run
+
+    def recording_run(args, **kwargs):
+        envs.append((args[3], kwargs["env"]))
+        return real_run(args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "run", recording_run)
+    assert commit_all(repo, "spine: one") is True
+    monkeypatch.undo()
+    assert "commit" in [command for command, _ in envs]
+    for command, env in envs:
+        assert (env["GIT_TERMINAL_PROMPT"], env["GIT_ASKPASS"], env["LC_ALL"]) == (
+            "0", "", "C"), command
 
 
 def test_commit_all_reports_a_failing_git(tmp_path):

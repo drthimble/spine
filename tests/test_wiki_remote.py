@@ -8,11 +8,12 @@ import threading
 
 import pytest
 
+from spine.wiki import git as spine_git
 from spine.wiki import remote
-from spine.wiki.remote import (Pushed, auth_env, auth_refused, behind, check_origin,
-                               commit_pending, differs, fetch, has_origin, head_commit,
-                               merge_remote, push, remote_commit)
-from spine.wiki.repo import WikiRepoError, _run
+from spine.wiki.git import WikiRepoError, auth_env
+from spine.wiki.remote import (Pushed, auth_refused, behind, check_origin, commit_pending,
+                               differs, fetch, has_origin, head_commit, merge_remote, push,
+                               remote_commit)
 from tests.helpers import needs_git
 from tests.wiki_helpers import Server, commits, committed_files, git, init_repo, unauthorized
 
@@ -136,18 +137,18 @@ def test_auth_env_carries_the_token_only_as_a_header(tmp_path):
     assert base64.b64decode(env["GIT_CONFIG_VALUE_0"][len(prefix):]) == f"spine:{TOKEN}".encode()
     # git reads the entries as configuration of the command it runs.
     repo = init_repo(tmp_path / "wiki")
-    done = _run(repo, "config", "--get", "http.extraHeader", extra_env=env)
+    done = spine_git.run(repo, "config", "--get", "http.extraHeader", token=TOKEN)
     assert done.stdout.strip() == f"Authorization: Basic {BASIC}"
     # Without a token there is no header.
     assert "http.extraHeader" not in auth_env(None).values()
-    assert _run(repo, "config", "--get", "http.extraHeader",
-                extra_env=auth_env(None)).returncode == 1
+    assert spine_git.run(repo, "config", "--get", "http.extraHeader").returncode == 1
 
 
 def test_auth_env_disables_credential_helpers_and_prompts(tmp_path, monkeypatch, askpass):
     monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
     repo = init_repo(tmp_path / "wiki")
-    for env in (auth_env(None), auth_env(TOKEN)):
+    for token in (None, TOKEN):
+        env = auth_env(token)
         assert env["GIT_TERMINAL_PROMPT"] == "0"
         assert env["GIT_ASKPASS"] == ""            # empty: no askpass, not even SSH_ASKPASS
         # ssh asks nothing and gives up on a forge that does not answer.
@@ -157,7 +158,8 @@ def test_auth_env_disables_credential_helpers_and_prompts(tmp_path, monkeypatch,
         assert (env["LC_ALL"], env["LANGUAGE"]) == ("C", "C")   # spine matches git's English
         for key, value in (("http.followRedirects", "false"), ("http.lowSpeedLimit", "1000"),
                            ("http.lowSpeedTime", "60")):
-            assert _run(repo, "config", "--get", key, extra_env=env).stdout.strip() == value
+            assert spine_git.run(repo, "config", "--get", key,
+                                 token=token).stdout.strip() == value
     env = auth_env(TOKEN)
     assert (env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"]) == ("credential.helper", "")
     # Without a token the user's helper stays: it may hold his login to the forge.
@@ -251,7 +253,7 @@ def test_git_follows_no_redirect(tmp_path, loopback, askpass):
         with pytest.raises(WikiRepoError) as exc:
             fetch(repo, TOKEN)
         pushed = push(repo, "main", TOKEN)
-        fetch_without_token = _run(repo, "fetch", "origin", extra_env=auth_env(None))
+        fetch_without_token = spine_git.run(repo, "fetch", "origin")
     finally:
         forge.close()
         other.close()
@@ -266,7 +268,7 @@ def test_a_stalled_forge_fails_the_fetch_instead_of_hanging(tmp_path, monkeypatc
     """A forge that accepts the connection and never answers: git gives up once less than
     http.lowSpeedLimit bytes a second came for LOW_SPEED_TIME seconds (lowered here), a
     WikiRepoError instead of a run that hangs."""
-    monkeypatch.setattr(remote, "LOW_SPEED_TIME", 2)
+    monkeypatch.setattr(spine_git, "LOW_SPEED_TIME", 2)
     forge = _Stalling()
     repo = init_repo(tmp_path / "wiki")
     git(repo, "remote", "add", "origin", f"http://127.0.0.1:{forge.port}/o/wiki.git")
@@ -651,7 +653,7 @@ def test_a_refused_resolution_aborts_the_merge(tmp_path):
         merge_remote(b, "main")
     assert str(exc.value) == (
         "merging origin/main failed (conflict in README.md); taking spine's side failed: "
-        f"no commits today; resolve it in {b} by hand")
+        f"git commit failed: no commits today; resolve it in {b} by hand")
     assert head_commit(b) == local and _status(b) == "" and not _merging(b)
     assert (b / "README.md").read_text(encoding="utf-8") == "local\n"
 

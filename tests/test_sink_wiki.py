@@ -10,7 +10,7 @@ from spine.enrich.schema import ENRICH_VERSION
 from spine.sink.wiki import WikiSink
 from spine.wiki.chatfile import body_fingerprint, read_front_matter, rewrite_topics
 from spine.wiki.pagefile import SCHEMA_MD, WIKI_SCHEMA, data_path, page_path, validate_page
-from spine.wiki.repo import WikiRepoError
+from spine.wiki.git import WikiRepoError
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules
 from tests.fakes import FakeChatClient

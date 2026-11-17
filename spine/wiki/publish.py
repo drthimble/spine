@@ -8,11 +8,12 @@ from functools import partial
 from pathlib import Path
 
 from spine.wiki.forge import (DEFAULT_BRANCH, DEFAULT_MODE, DEFAULT_PUSH_ATTEMPTS, MODES, Forge,
-                              ForgeError)
+                              ForgeError, token_hint)
+from spine.wiki.git import WikiRepoError
 from spine.wiki.remote import (auth_refused, behind, check_branch, check_origin, commit_pending,
-                               differs, fetch, has_origin, head_commit, merge_remote, push,
-                               remote_commit, token_hint)
-from spine.wiki.repo import WikiRepoError, check_repo
+                               differs, fetch, head_commit, merge_remote, push, remote_commit,
+                               require_origin)
+from spine.wiki.repo import check_repo
 
 # The message of the commit of what an aborted run left.
 _UNFINISHED = "spine: changes from an unfinished run"
@@ -82,8 +83,7 @@ class Publisher:
         takes spine's side). Raises WikiRepoError on any failure, any other conflict too (the
         merge is aborted, the tree left clean); a refused token's message names token_source."""
         root = check_repo(self.repo)
-        if not has_origin(root):
-            raise WikiRepoError(f"wiki repo {root} has no remote 'origin' (forge needs one)")
+        require_origin(root)
         check_branch(root, self._branch)
         commit_pending(root, _UNFINISHED)
         self._fetch(root)

@@ -28,10 +28,11 @@ from spine.log import EventLog
 from spine.normalizer import NORMALIZERS
 from spine.probe import Notice, ProbeError
 from spine.template import TemplateFileError
-from spine.wiki.forge import Forge, ForgeError, RepositoryNotFound
+from spine.wiki.forge import Forge, ForgeError, RepositoryNotFound, token_hint
+from spine.wiki.git import WikiRepoError
 from spine.wiki.init import missing_branch_message
-from spine.wiki.remote import auth_refused, check_origin, has_origin, token_hint
-from spine.wiki.repo import RUN_WIKI_INIT, WikiRepoError
+from spine.wiki.remote import auth_refused, check_origin, require_origin
+from spine.wiki.repo import RUN_WIKI_INIT
 
 # The parts a check may be narrowed to, besides one sink each (`sink:<name>`).
 PARTS = frozenset({"db", "sources", "enrich"})
@@ -328,7 +329,7 @@ def _cannot_push(forge: Forge, source: str) -> str:
 
 def _forge_failure(exc: ForgeError, has_token: bool, source: str) -> str:
     """The forge's error as a check's detail, with the hint at the token's source (`source`,
-    remote.token_hint) as a publish gives it when the forge refused the token
+    forge.token_hint) as a publish gives it when the forge refused the token
     (remote.auth_refused) or, with a token, shows no repository to it."""
     message = str(exc)
     if (isinstance(exc, RepositoryNotFound) and has_token) or auth_refused(message):
@@ -351,9 +352,7 @@ def _check_wiki(subject: str, wiki, source: str) -> CheckResult:
     if publisher is None:
         return CheckResult("ok", subject, "local repo")
     repo, forge, branch = publisher.repo, publisher.forge, publisher.branch
-    if not has_origin(repo):
-        return CheckResult("fail", subject,
-                           f"wiki repo {repo} has no remote 'origin' (forge needs one)")
+    require_origin(repo)
     check_origin(repo, forge.full_name)
     token = publisher.has_token
     try:

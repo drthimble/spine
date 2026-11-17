@@ -17,7 +17,7 @@ from spine.wiki.forge import ForgeError
 from spine.wiki.pagefile import page_path, validate_page
 from spine.wiki.publish import Publisher
 from spine.wiki.remote import Pushed
-from spine.wiki.repo import WikiRepoError
+from spine.wiki.git import WikiRepoError
 from tests.fakes import FakeChatClient
 from tests.helpers import needs_git
 from tests.wiki_helpers import (BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, FakeForge, Server,

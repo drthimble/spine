@@ -306,7 +306,7 @@ page template and checked (`wiki/pagefile.py`) before it is written. A page
 that fails stays as it was and is reported in `page_failures`. Last, `finish` writes
 `mapping.toml`, the index `README.md`, the year lists, `_meta/review.md` (`wiki/report.py`),
 `SCHEMA.md` and `wiki-schema.toml`, and commits the paths spine writes once (`wiki/repo.py`, git
-through `subprocess`); it returns the run's counts. `regenerate(topics)` (`spine wiki regen`)
+through `wiki/git.py`); it returns the run's counts. `regenerate(topics)` (`spine wiki regen`)
 and `relabel()` (`spine wiki relabel`) end with the same `finish`; `delete` removes a chat's
 file. Its cursor namespace is the repo's resolved path.
 
@@ -323,10 +323,11 @@ since the fetch (`remote.behind`: `! [rejected] … (fetch first)` or `(non-fast
 in all, without computing a page again (the detail `push_retries`); when the forge refuses the
 push on a branch its API reports protected, it falls back to a pull request. `mode = "pr_only"`
 pushes to spine's own branch `spine/<name>` and opens a pull request, or updates the open one.
-Nothing is published when the tree of `HEAD` is the branch's. `wiki/remote.py` runs git with
-`auth_env`: the token only as an `http.extraHeader` in the environment, no prompt, no redirect,
-a low-speed limit (a stalled forge fails the command; a stall in the TLS handshake only at
-curl's connect timeout of 300 seconds), English messages; a message that says the forge refused
+Nothing is published when the tree of `HEAD` is the branch's. Every git command of a wiki, the
+local ones and the commit too, runs through `wiki/git.py` with `auth_env` (one failure message,
+`git <command> failed: <git's message>`): the token only as an `http.extraHeader` in the
+environment, no prompt, no redirect, a low-speed limit (a stalled forge fails the command; a
+stall in the TLS handshake only at curl's connect timeout of 300 seconds), English messages; a message that says the forge refused
 the token (`remote.auth_refused`: 401, 403, git's words for a refused login) names the token's
 source. `wiki/forge.py` is the adapter: the `Forge` protocol (edit and history links, a branch's
 rights, pull requests, the repository's path `full_name`, the anchor rule `slug`), the registry

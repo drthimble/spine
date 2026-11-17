@@ -138,7 +138,7 @@ def test_gitlab_repository_not_found():
         forge.repository()
     assert str(exc_info.value) == (
         "the forge shows no repository g/s/p without a token (HTTP 404: it does not exist, or it "
-        "is not public; set token_env or token_file)")
+        "is not public; no token configured: set token_env or token_file)")
 
 
 def test_gitlab_repository_bad_shape():

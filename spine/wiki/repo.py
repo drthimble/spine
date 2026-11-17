@@ -1,18 +1,19 @@
 """The wiki's git repo (v2-wiki-team-app-design §5.5, §5.5.3): check that a path is the top of a git
 work tree, write files atomically, and commit the paths spine writes, once per run. Local only:
-fetch, merge and push are spine/wiki/remote.py. git runs as the command line through subprocess,
-without the variables that would point it at another repo or change how it reads pathspecs, so
-`-C <repo>` really means that repo and WIKI_PATHS mean what they say."""
+fetch, merge and push are spine/wiki/remote.py. git runs as spine/wiki/git.py runs it, without the
+variables that would point it at another repo or change how it reads pathspecs, so `-C <repo>`
+really means that repo and WIKI_PATHS mean what they say."""
 from __future__ import annotations
 
 import functools
 import itertools
 import os
 import re
-import subprocess
 from pathlib import Path
 
 from spine.fsio import replace_atomically
+from spine.wiki import git
+from spine.wiki.git import WikiRepoError
 
 # What spine writes and commits, as git pathspecs: the chat files and year lists (only `*.md`
 # below chats/, not a stray .DS_Store or swap file there), the pages and their page data (only
@@ -22,21 +23,10 @@ WIKI_PATHS = (":(glob)chats/**/*.md", "README.md", "_meta/mapping.toml", "_meta/
               ":(glob)pages/**/*.md", ":(glob)_meta/pages/**/*.json", "SCHEMA.md",
               "wiki-schema.toml")
 
-# Variables removed from git's environment: those that would point it at another repo, work tree
-# or index than `-C <repo>`, and those that change how it reads pathspecs (literal would take
-# `:(glob)chats/**/*.md` as a file name and never commit a chat file).
-_IGNORED_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_LITERAL_PATHSPECS",
-                "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
-
 # The end of the message for a missing wiki repo (check_repo; spine check says it as well): `spine
 # wiki init` clones a wiki's forge repo into it, or makes it a git repository. The app's run panel
 # recognizes the message by it (spine_app.web.routes RUN_HINTS imports it): change it here only.
 RUN_WIKI_INIT = "(run spine wiki init)"
-
-
-class WikiRepoError(Exception):
-    """Raised on a wiki repo path that is not the top of a git work tree, a missing git, or a
-    git command that failed; the message says which."""
 
 
 # Why refuse_linked refused a file: the whole message, never with the file's content or target.
@@ -102,7 +92,7 @@ def check_repo(path: str | Path) -> Path:
         raise WikiRepoError(f"wiki repo {path} does not exist {RUN_WIKI_INIT}")
     if not Path(path).exists():
         raise WikiRepoError(f"wiki repo {path} does not exist (git init or clone it first)")
-    done = _run(path, "rev-parse", "--show-toplevel")
+    done = git.run(path, "rev-parse", "--show-toplevel")
     if done.returncode != 0:
         raise WikiRepoError(f"wiki repo {path} is not a git work tree (git init or clone it first)")
     top = done.stdout.strip()
@@ -138,38 +128,38 @@ def write_file(path: Path, text: str, *, repo: Path) -> bool:
     return True
 
 
-def commit_all(repo: Path, message: str, *, extra_env: dict[str, str] | None = None) -> bool:
+def commit_all(repo: Path, message: str) -> bool:
     """Stage and commit the WIKI_PATHS present in `repo` (new, changed and deleted files) as one
     commit with `message`; False, without a commit, when nothing changed. Every git command names
     these pathspecs, so whatever else the user staged (topics.toml) stays staged and out of the
     commit. A pathspec is present when the index tracks a file it matches (so files deleted by
     hand are committed too) or the working tree has an untracked, not ignored one, as one
     `git ls-files` over all of them finds; one without (an empty folder, chats/ with only ignored
-    files) is left out, since `git commit -- <it>` would fail. `extra_env` goes to every git
-    command (see _run). Raises WikiRepoError when git fails or a wiki folder or file is in
-    another letter case (_check_case), before anything is staged."""
-    paths = _present(repo, extra_env)
+    files) is left out, since `git commit -- <it>` would fail. Raises WikiRepoError when git
+    fails or a wiki folder or file is in another letter case (_check_case), before anything is
+    staged."""
+    paths = _present(repo)
     if not paths:
         # `git add -A --` without a path would stage the whole work tree.
         return False
-    _git(repo, "add", "-A", "--", *paths, extra_env=extra_env)
-    done = _run(repo, "diff", "--cached", "--quiet", "--", *paths, extra_env=extra_env)
+    git.output(repo, "add", "-A", "--", *paths)
+    done = git.run(repo, "diff", "--cached", "--quiet", "--", *paths)
     if done.returncode == 0:
         return False
     if done.returncode != 1:
-        raise WikiRepoError(f"git diff failed: {done.stderr.strip()}")
-    _git(repo, "commit", "-q", "-m", message, "--", *paths, extra_env=extra_env)
+        raise git.error(done)
+    git.output(repo, "commit", "-q", "-m", message, "--", *paths)
     return True
 
 
-def _present(repo, extra_env: dict[str, str] | None = None) -> list[str]:
+def _present(repo) -> list[str]:
     """The WIKI_PATHS, in their order, that match a file the index of `repo` tracks or an
     untracked one that git does not ignore: one `git ls-files` over all of them (`-z`: names
     unquoted, umlauts included), each listed file matched to the paths by _matches. First
     _check_case: a wiki folder or file in another letter case raises WikiRepoError."""
     _check_case(repo)
-    listed = _git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
-                  *WIKI_PATHS, extra_env=extra_env).stdout.split("\0")
+    listed = git.output(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard",
+                        "--", *WIKI_PATHS).split("\0")
     files = [file for file in listed if file]
     return [spec for spec in WIKI_PATHS if any(_matches(spec, file) for file in files)]
 
@@ -238,27 +228,3 @@ def _pathspec_regex(pathspec: str) -> re.Pattern[str]:
         raise ValueError(f"wildcards in a pathspec without :(glob) are not supported: {pathspec}")
     return re.compile(re.escape(pathspec) + "(?:/.*)?", re.DOTALL)
 
-
-def _git(repo, *args: str,
-         extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
-    """git `args` in `repo` (with `extra_env`, see _run); raises WikiRepoError when it fails."""
-    done = _run(repo, *args, extra_env=extra_env)
-    if done.returncode != 0:
-        raise WikiRepoError(f"git {args[0]} failed: {done.stderr.strip()}")
-    return done
-
-
-def _run(repo, *args: str,
-         extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
-    """git `args` in `repo`, without the variables of _IGNORED_ENV and with those of
-    `extra_env` (remote.auth_env: the token's header, no prompts); raises WikiRepoError when
-    there is no git on PATH. Its output is decoded as UTF-8, a byte that is not UTF-8 (a file
-    name from Linux) replaced by U+FFFD: the names `ls-files` lists only feed _matches."""
-    env = {key: value for key, value in os.environ.items() if key not in _IGNORED_ENV}
-    env.update(extra_env or {})
-    try:
-        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True,
-                              encoding="utf-8", errors="replace", env=env)
-    except FileNotFoundError:
-        raise WikiRepoError(
-            "git not found on PATH (the wiki needs the git command line)") from None

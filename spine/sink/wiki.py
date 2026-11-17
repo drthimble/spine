@@ -24,6 +24,7 @@ from spine.enrich.store import Enrichment
 from spine.log import content_fingerprint
 from spine.schema import Event
 from spine.wiki.anchors import slug
+from spine.wiki.git import WikiRepoError
 from spine.wiki.chatfile import (DEFAULT_CHAT_TEMPLATE, READ_ERRORS, ChatFile, chat_labels,
                                  chat_paths, home_chat_file, keep_split_labels,
                                  load_chat_template, parse_front_matter, read_front_matter,
@@ -34,8 +35,7 @@ from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, SCHEMA_MD, WIKI_SCHEMA, 
 from spine.wiki.pages import ALL, PagesReport, is_own_page, update_pages
 from spine.wiki.plan import PageRules, page_topics
 from spine.wiki.publish import Publisher
-from spine.wiki.repo import (WikiRepoError, check_repo, commit_all, read_wiki_file,
-                             refuse_linked, write_file)
+from spine.wiki.repo import check_repo, commit_all, read_wiki_file, refuse_linked, write_file
 from spine.wiki.report import render_index, render_review, render_year_index
 from spine.wiki.state import WikiState, read_state, utc_today
 from spine.wiki.synth import PageWriter, Splitter

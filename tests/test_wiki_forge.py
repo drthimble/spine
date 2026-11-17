@@ -161,8 +161,8 @@ def test_a_repository_the_forge_does_not_show():
     with pytest.raises(RepositoryNotFound) as exc_info:
         forge.repository()
     assert str(exc_info.value) == ("the forge shows no repository Karl/wiki without a token "
-                                   "(HTTP 404: it does not exist, or it is not public; set "
-                                   "token_env or token_file)")
+                                   "(HTTP 404: it does not exist, or it is not public; no "
+                                   "token configured: set token_env or token_file)")
     # Any other error status is the forge's error, as for every call.
     forge, _ = _forge((401, {"message": "token is required"}))
     with pytest.raises(ForgeError) as exc_info:

@@ -39,9 +39,9 @@ from spine.sink.runner import SyncSummary
 from spine.sink.preconditions import HomeWikiCurrent
 from spine.sink.wiki import PublishError
 from spine.wiki import chatfile
-from spine.wiki.forge import read_token
+from spine.wiki.git import WikiRepoError
 from spine.wiki.init import init_local_wiki, init_wiki
-from spine.wiki.repo import WikiRepoError, check_repo, write_file
+from spine.wiki.repo import check_repo, write_file
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules, TopicsFileError
 
@@ -701,11 +701,10 @@ def _cmd_wiki_init(args) -> int:
             result = init_local_wiki(Path(sink_cfg.repo))
         else:
             try:
-                token = read_token(sink_cfg.token_env, sink_cfg.token_file)
+                forge, token = wiring.wiki_forge(sink_cfg)
             except ValueError as exc:
                 return _error(args, f"sink {name!r}: {exc}")
-            result = init_wiki(Path(sink_cfg.repo), sink_cfg.web_url,
-                               sink_cfg.branch, token,
+            result = init_wiki(Path(sink_cfg.repo), forge, sink_cfg.branch, token,
                                token_source=wiring.token_source(sink_cfg))
     except WikiRepoError as exc:
         return _error(args, f"sink {name!r}: {exc}")

@@ -36,8 +36,9 @@ from spine.template import TemplateFileError
 from spine.wiki.anchors import slug
 from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, load_chat_template
 from spine.wiki.forge import FORGES, Forge, read_token
+from spine.wiki.git import WikiRepoError
 from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE, load_page_template, page_template_findings
-from spine.wiki.repo import WikiRepoError, check_repo, refuse_linked
+from spine.wiki.repo import check_repo, refuse_linked
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
                               SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
 

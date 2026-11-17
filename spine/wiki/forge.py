@@ -65,6 +65,10 @@ class Forge(Protocol):
     # and check their headings: a staticmethod of the class.
     slug: Slug
 
+    def clone_url(self) -> str:
+        """The URL git clones the repository from (`spine wiki init`)."""
+        ...
+
     def edit_url(self, branch: str, path: str) -> str:
         """The web page that edits `path` (relative to the repo) on `branch`."""
         ...
@@ -104,6 +108,15 @@ class Forge(Protocol):
     def open_pull(self, head: str, base: str, title: str, body: str) -> str:
         """Opens a pull request from `head` into `base` and returns its web URL."""
         ...
+
+
+def token_hint(token_source: str) -> str:
+    """The hint at the forge token that every message about a refused or blind token ends with:
+    `check the token in <token_source>` ("token_env NAME" or "token_file PATH"), or, for ""
+    (no token), `no token configured: set token_env or token_file`. Never the token."""
+    if token_source:
+        return f"check the token in {token_source}"
+    return "no token configured: set token_env or token_file"
 
 
 def read_token(token_env: str | None, token_file: str | None) -> str | None:
@@ -192,6 +205,12 @@ class _RestForge:
         self._token = token
         self._transport = transport or self._http
 
+    def clone_url(self) -> str:
+        """`<web_url>.git`: GitLab answers git at the bare address with a redirect to it, which
+        spine never follows (git.auth_env); Forgejo serves git there as well. check_origin drops
+        the ".git", so a clone from either form passes."""
+        return self._web + ".git"
+
     # -- API shared by the forges --------------------------------------------------------------
 
     def has_branch(self, branch: str) -> bool:
@@ -274,7 +293,7 @@ class _RestForge:
                 f"does not exist, or the token has no access)")
         return RepositoryNotFound(
             f"the forge shows no repository {self.full_name} without a token (HTTP 404: it does "
-            f"not exist, or it is not public; set token_env or token_file)")
+            f"not exist, or it is not public; {token_hint('')})")
 
     def _link(self, method: str, url: str, data: object, field: str) -> str:
         """The non-empty string `field` of the answer `data` (the web URL of a pull request, say);
