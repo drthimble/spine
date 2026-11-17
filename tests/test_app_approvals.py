@@ -3,7 +3,6 @@ chats that wait for a decision (spine.approval_view, the SSOT read-only), shows 
 get for one chat, and decides only by running `spine approve|reject … --sink NAME` as a job
 (tests/app_fake_spine.py in place of `python -m spine`); the navigation counts the open chats."""
 import dataclasses
-import html
 import json
 import re
 import sqlite3
@@ -13,8 +12,6 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 flask = pytest.importorskip("flask")
-
-from markupsafe import escape                                   # noqa: E402
 
 from spine import approval_view                                 # noqa: E402
 from spine.approvals import ApprovalGate, ApprovalStore         # noqa: E402
@@ -33,6 +30,7 @@ from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
 from tests.wiki_helpers import init_repo                        # noqa: E402
 from tests.app_helpers import (BASE, OWN, TIMEOUT, app, client,  # noqa: E402,F401
                                runner, secret, wait_until)
+from tests.app_html import Node, disabled, fields, form, is_open, notes, parse  # noqa: E402
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 ING = "2026-06-06T00:00:00+00:00"
@@ -84,20 +82,48 @@ def _config(inst, *sinks: str) -> None:
 
 
 def _get(client, path="/approvals", **query) -> str:
+    """The page as served (for the tests of escaping and scripts, which are about the markup)."""
     response = client.get(f"{BASE}{path}", query_string=query)
     assert response.status_code == 200, response.status_code
     return response.get_data(as_text=True)
 
 
-def _card(page: str, name: str) -> str:
+def _page(client, path="/approvals", **query) -> Node:
+    return parse(_get(client, path, **query))
+
+
+def _card(page: Node, name: str) -> Node:
     """The card of the sink `name` on the approvals page."""
-    start = page.index(f'<section class="card" id="sink-{name}">')
-    return page[start:page.index("</section>", start)]
+    return page.one(f"[data-sink={name}]")
 
 
-def _nav(page: str) -> str:
-    start = page.index('<nav class="nav">')
-    return page[start:page.index("</nav>", start)]
+def _nav(page: Node) -> Node:
+    return page.one("nav")
+
+
+def _item(page: Node) -> Node:
+    """The navigation's item "Freigaben"."""
+    return _nav(page).one('a[href="/approvals"]')
+
+
+def _ids(card: Node) -> list[str]:
+    """The chats a card lists, in their order."""
+    return [row["data-chat"] for row in card.all("[data-chat]")]
+
+
+def _row(card: Node, document_id: str) -> Node:
+    return card.one(f'[data-chat="{document_id}"]')
+
+
+def _states(card: Node) -> list[str]:
+    """The status of each chat a card lists, in their order."""
+    return [row.one("[data-state]").text for row in card.all("[data-chat]")]
+
+
+def _note(node: Node, part: str) -> tuple[str, str]:
+    """The one message in `node` whose text holds `part`: (kind, text)."""
+    [found] = [(kind, text) for kind, text in notes(node) if part in text]
+    return found
 
 
 def _decide(inst, document_id, decision, sink="team"):
@@ -126,45 +152,46 @@ def _scenario(inst, *entries) -> None:
 
 def test_the_navigation_counts_the_open_chats_of_the_manual_sinks(client, inst):
     for path in ("/", "/settings", "/approvals"):
-        nav = _nav(_get(client, path))
-        assert '<a href="/approvals"' in nav or '<a class="on" href="/approvals"' in nav
-        assert "Freigaben" in nav
-        assert '<span class="badge" title="offene Freigaben">2</span>' in nav
-    assert '<a class="on" href="/approvals">' in _nav(_get(client))
+        item = _item(_page(client, path))
+        assert "Freigaben" in item.text and item.chips == ["2"]
+        assert item.one("[data-chip]")["title"] == "offene Freigaben"
+        # the approvals page marks its own item, the others do not
+        assert (item.get("aria-current") == "page") == (path == "/approvals"), path
     _decide(inst, BASE_ID, "approved")
-    assert '<span class="badge" title="offene Freigaben">1</span>' in _nav(_get(client, "/"))
+    assert _item(_page(client, "/")).chips == ["1"]
     _decide(inst, LORA_ID, "rejected")
-    nav = _nav(_get(client, "/"))
-    assert 'href="/approvals"' in nav and "badge" not in nav       # nothing open: no number
+    assert _item(_page(client, "/")).chips == []            # nothing open: no number
 
 
 def test_the_navigation_sums_the_counts_and_leaves_out_a_sink_that_cannot_be_counted(client,
                                                                                      inst):
     # radar has both chats open, keyed cannot be built (its key file is missing): its message
-    # stands on the page, in red, not in the navigation.
+    # stands on the page, not in the navigation.
     _config(inst, TEAM, RADAR, KEYED)
     _decide(inst, BASE_ID, "approved")                  # for team only
-    page = _get(client)
-    assert '<span class="badge" title="offene Freigaben">3</span>' in _nav(page)
+    page = _page(client)
+    assert _item(page).chips == ["3"]
     card = _card(page, "keyed")
     message = (f"sink 'keyed': the api_key file {str(inst.home / 'no-such-key')!r} cannot be read "
                f"(No such file or directory)")
-    assert f'<div class="note warn inset"><p>{escape(message)}</p></div>' in card
-    assert 'type="checkbox"' not in card and "Ausgewählte freigeben" not in card
-    assert "keyed" not in _nav(page)
+    assert notes(card) == [("warn", message)]
+    assert card.all("input[type=checkbox]") == [] and "Ausgewählte freigeben" not in card.text
+    assert "keyed" not in _nav(page).text
 
 
 def test_without_a_manual_sink_or_a_valid_config_there_is_no_navigation_item(client, inst):
     _config(inst, AUTO)
     for path in ("/", "/settings"):
-        assert "/approvals" not in _get(client, path)
-    page = _get(client)                                 # the page itself says why it is empty
-    assert "Kein Ziel hat „Freigabe: durch mich“" in page
-    assert "Eine Wiki oder Bank mit „Freigabe: durch mich (nur freigegebene)“" in page
-    assert 'href="/settings?open=wiki#wiki"' in page                # each opens its card
-    assert 'href="/settings?open=hindsight#hindsight"' in page
+        assert _page(client, path).all('a[href^="/approvals"]') == [], path
+    page = _page(client)                                # the page itself says why it is empty
+    kind, text = _note(page, "Kein Ziel hat „Freigabe: durch mich“")
+    assert kind == "info"
+    assert "Eine Wiki oder Bank mit „Freigabe: durch mich (nur freigegebene)“" in text
+    note = page.one("[data-note=info]")
+    assert [a["href"] for a in note.all("a")] == ["/settings?open=wiki#wiki",     # each opens
+                                                  "/settings?open=hindsight#hindsight"]  # its card
     inst.config_path.write_text(SOURCE + TEAM + "aproval = 1\n", encoding="utf-8")   # rejected
-    assert "/approvals" not in _get(client, "/settings")
+    assert _page(client, "/settings").all('a[href^="/approvals"]') == []
 
 
 def test_the_setting_is_named_in_the_words_of_the_form(client, inst):
@@ -185,7 +212,7 @@ def test_counts_that_fail_hide_the_item_and_break_no_page(client, inst, monkeypa
         raise RuntimeError("counting broke")
     monkeypatch.setattr(approvals_routes, "read_approvals", broken)
     for path in ("/", "/settings"):
-        assert "/approvals" not in _nav(_get(client, path)), path
+        assert _nav(_page(client, path)).all('a[href="/approvals"]') == [], path
     assert "counting broke" in caplog.text
 
 
@@ -203,25 +230,29 @@ def test_the_navigation_reads_the_counts_once_per_page_load(client, inst, monkey
     assert calls == []
 
 
-def _sink_row(page: str, name: str) -> str:
-    """The head of the row of the sink `name` (its name and chips) on the overview or the
-    settings page."""
-    start = page.index(f'<div class="t">{name}<')
-    return page[start:page.index("</div>", start)]
+def _sink_row(page: Node, name: str) -> Node:
+    """The row of the sink `name` (its name and chips) on the overview or the settings page."""
+    return page.one(f"[data-card=sinks] [data-sink={name}], [data-card=wiki] [data-sink={name}], "
+                    f"[data-card=hindsight] [data-sink={name}]")
+
+
+def _approvals_chip(row: Node) -> Node:
+    """The chip of a manual sink's row that links to the approvals page."""
+    return row.one('a[data-chip][href="/approvals"]')
 
 
 def test_the_sinks_show_their_open_approvals_where_they_are_listed(client, inst):
     # The overview's targets and the settings' banks: an auto sink takes every chat, a manual
     # one the approved ones, with the chats open now (not the last run's), a link to the page.
     for path in ("/", "/settings"):
-        page = _get(client, path)
-        assert '<span class="chip">alle Chats</span>' in _sink_row(page, "main")
+        page = _page(client, path)
+        assert "alle Chats" in _sink_row(page, "main").chips
         team = _sink_row(page, "team")
-        assert '<a class="chip" href="/approvals">nur freigegebene · 2 offen</a>' in team
-        assert "alle Chats" not in team
+        assert _approvals_chip(team).text == "nur freigegebene · 2 offen"
+        assert "alle Chats" not in team.chips
     _decide(inst, BASE_ID, "approved")
-    team = _sink_row(_get(client, "/"), "team")
-    assert '<a class="chip" href="/approvals">nur freigegebene · 1 offen</a>' in team
+    team = _sink_row(_page(client, "/"), "team")
+    assert _approvals_chip(team).text == "nur freigegebene · 1 offen"
 
 
 def test_a_sink_whose_approvals_cannot_be_counted_says_why_in_its_chip(client, inst):
@@ -229,22 +260,20 @@ def test_a_sink_whose_approvals_cannot_be_counted_says_why_in_its_chip(client, i
     message = (f"sink 'keyed': the api_key file {str(inst.home / 'no-such-key')!r} cannot be read "
                f"(No such file or directory)")
     for path in ("/", "/settings"):
-        keyed = _sink_row(_get(client, path), "keyed")
-        assert (f'<a class="chip" href="/approvals" title="{escape(message)}">nur freigegebene</a>'
-                in keyed)
+        chip = _approvals_chip(_sink_row(_page(client, path), "keyed"))
+        assert (chip.text, chip["title"]) == ("nur freigegebene", message), path
     # The database cannot be read: its message, for every manual sink.
     (inst.home / "spine.db").write_bytes(b"no database " * 100)
-    team = _sink_row(_get(client, "/"), "team")
-    assert ('<a class="chip" href="/approvals" title="file is not a database">nur freigegebene</a>'
-            in team)
+    chip = _approvals_chip(_sink_row(_page(client, "/"), "team"))
+    assert (chip.text, chip["title"]) == ("nur freigegebene", "file is not a database")
 
 
 def test_without_counts_the_chip_has_no_number_and_no_link(client, inst):
     # The settings show a spine.toml the core rejects: the approvals cannot be counted then, and
     # their page would send back to the settings.
     inst.config_path.write_text(SOURCE + TEAM + "aproval = 1\n", encoding="utf-8")
-    team = _sink_row(_get(client, "/settings"), "team")
-    assert '<span class="chip">nur freigegebene</span>' in team and "/approvals" not in team
+    team = _sink_row(_page(client, "/settings"), "team")
+    assert "nur freigegebene" in team.chips and team.all('[href^="/approvals"]') == []
 
 
 def test_open_of_gives_the_count_or_why_not(inst):
@@ -265,24 +294,25 @@ def test_open_of_gives_the_count_or_why_not(inst):
 def test_the_page_lists_the_open_chats_of_each_manual_sink(client, inst):
     _config(inst, AUTO, TEAM, RADAR)
     _decide(inst, LORA_ID, "approved", sink="radar")
-    page = _get(client)
-    assert "<h2>Freigaben</h2>" in page
-    assert 'id="sink-main"' not in page                 # an auto sink takes no approvals
+    page = _page(client)
+    assert page.one("h2").text == "Freigaben"
+    # an auto sink takes no approvals; the cards stand in spine.toml's order
+    assert [card["data-sink"] for card in page.all("[data-sink]")] == ["team", "radar"]
     team = _card(page, "team")
-    assert "<h3>team</h3>" in team and '<span class="chip">Hindsight</span>' in team
-    assert '<span class="chip">2 offen</span>' in team
+    assert _head(team).one("h3").text == "team" and _head(team).chips == ["Hindsight", "2 offen"]
     # newest activity first (equal times: by document_id), as `spine approvals` lists them
-    assert team.index(BASE_ID) < team.index(LORA_ID)
-    assert f'<input type="checkbox" name="id" value="{BASE_ID}"' in team
-    assert BASE_TITLE in team and LORA_TITLE in team
-    assert f"<td>{german_time(ING)}</td>" in team and "<td>perplexity</td>" in team
-    assert team.count("<td>neu</td>") == 2
-    assert f'href="/approvals/chat?sink=team&amp;id={BASE_ID}">Ansehen</a>' in team
+    assert _ids(team) == [BASE_ID, LORA_ID]
+    box = _row(team, BASE_ID).one("input[type=checkbox]")
+    assert (box["name"], box["value"]) == ("id", BASE_ID)
+    for document_id, title in ((BASE_ID, BASE_TITLE), (LORA_ID, LORA_TITLE)):
+        row = _row(team, document_id)
+        assert title in row.text and "perplexity" in row.text and german_time(ING) in row.text
+    assert _states(team) == ["neu", "neu"]
+    link = _row(team, BASE_ID).one("a", text="Ansehen")
+    assert link["href"] == f"/approvals/chat?sink=team&id={BASE_ID}"
     radar = _card(page, "radar")
-    assert '<span class="chip">Radar</span>' in radar
-    assert '<span class="chip">1 offen</span>' in radar
-    assert BASE_ID in radar and LORA_ID not in radar
-    assert page.index('id="sink-team"') < page.index('id="sink-radar"')     # spine.toml's order
+    assert _head(radar).chips == ["Radar", "1 offen"]
+    assert _ids(radar) == [BASE_ID]
 
 
 def _enrich_titles(inst, **titles) -> None:
@@ -297,39 +327,30 @@ def _enrich_titles(inst, **titles) -> None:
         log.close()
 
 
-def _title_cell(card: str, document_id: str) -> str:
-    """The title cell of the chat's row in a card."""
-    start = card.index(f'<td class="title" title="{document_id}">')
-    return card[start:card.index("</td>", start)]
-
-
-def _top(page: str) -> str:
-    """The head of a page: the eyebrow and the title below it."""
-    start = page.index('<div class="top">')
-    return page[start:page.index('</div>\n</div>', start)]
+def _top(page: Node) -> list[str]:
+    """The titles that head a chat's page, in their order: its own (the h2), its enrichment's."""
+    return [title.text for title in page.all("h2, [data-sub]")]
 
 
 def test_list_and_chat_show_the_own_title_and_the_enrichment_title(client, inst):
     # The own title (the one claude.ai or Claude Code show) first, the enrichment's below it;
     # an enrichment title equal to the own one is not shown twice.
     _enrich_titles(inst, **{BASE_ID: "Perplexity-Export einrichten", LORA_ID: LORA_TITLE})
-    team = _card(_get(client), "team")
-    base = _title_cell(team, BASE_ID)
-    assert base.index(BASE_TITLE) < base.index(
-        '<span class="sub">Perplexity-Export einrichten</span>')
-    lora = _title_cell(team, LORA_ID)
-    assert lora.count(LORA_TITLE) == 1 and 'class="sub"' not in lora
-    assert f'aria-label="Auswählen: {BASE_TITLE}"' in team
-    top = _top(_get(client, "/approvals/chat", sink="team", id=BASE_ID))
-    assert top.index(f"<h2>{BASE_TITLE}</h2>") < top.index(
-        '<div class="sub">Perplexity-Export einrichten</div>')
-    top = _top(_get(client, "/approvals/chat", sink="team", id=LORA_ID))
-    assert top.count(LORA_TITLE) == 1 and 'class="sub"' not in top
+    team = _card(_page(client), "team")
+    base = _row(team, BASE_ID)
+    assert base.one("[data-sub]").text == "Perplexity-Export einrichten"
+    assert base.text.index(BASE_TITLE) < base.text.index("Perplexity-Export einrichten")
+    lora = _row(team, LORA_ID)
+    assert lora.text.count(LORA_TITLE) == 1 and lora.all("[data-sub]") == []
+    assert base.one("input[type=checkbox]")["aria-label"] == f"Auswählen: {BASE_TITLE}"
+    chat = _page(client, "/approvals/chat", sink="team", id=BASE_ID)
+    assert _top(chat) == [BASE_TITLE, "Perplexity-Export einrichten"]
+    assert _top(_page(client, "/approvals/chat", sink="team", id=LORA_ID)) == [LORA_TITLE]
 
 
 def test_without_an_enrichment_a_chat_shows_its_own_title_alone(client, inst):
-    assert 'class="sub"' not in _card(_get(client), "team")
-    assert 'class="sub"' not in _top(_get(client, "/approvals/chat", sink="team", id=BASE_ID))
+    assert _card(_page(client), "team").all("[data-sub]") == []
+    assert _top(_page(client, "/approvals/chat", sink="team", id=BASE_ID)) == [BASE_TITLE]
 
 
 def test_a_changed_chat_is_named(client, inst):
@@ -338,42 +359,42 @@ def test_a_changed_chat_is_named(client, inst):
     ingest_copy(FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md",
                 source="perplexity", log=log, now=ING)                  # BASE_ID grew
     log.close()
-    team = _card(_get(client), "team")
-    assert "<td>geändert</td>" in team and "<td>neu</td>" in team
+    assert sorted(_states(_card(_page(client), "team"))) == ["geändert", "neu"]
 
 
 def test_the_filter_and_the_decided_chats(client, inst):
     _decide(inst, BASE_ID, "approved")
-    team = _card(_get(client), "team")
-    assert BASE_ID not in team and LORA_ID in team and '<span class="chip">1 offen</span>' in team
-    team = _card(_get(client, all="1"), "team")
-    assert BASE_ID in team and "<td>freigegeben</td>" in team
-    assert '<span class="chip">1 offen</span>' in team            # the count stays the open ones
-    team = _card(_get(client, match="lora", all="1"), "team")
-    assert LORA_ID in team and BASE_ID not in team
-    page = _get(client, match="nichts davon")
-    assert "Kein Chat passt zu diesem Filter." in _card(page, "team")
+    team = _card(_page(client), "team")
+    assert _ids(team) == [LORA_ID] and "1 offen" in _head(team).chips
+    team = _card(_page(client, all="1"), "team")
+    assert BASE_ID in _ids(team) and _row(team, BASE_ID).one("[data-state]").text == "freigegeben"
+    assert "1 offen" in _head(team).chips                 # the count stays the open ones
+    team = _card(_page(client, match="lora", all="1"), "team")
+    assert _ids(team) == [LORA_ID]
+    page = _page(client, match="nichts davon")
+    assert "Kein Chat passt zu diesem Filter." in _card(page, "team").text
     # the form keeps what was asked
-    page = _get(client, match="lo<ra", all="1")
-    assert 'name="match" value="lo&lt;ra"' in page
-    assert 'name="all" value="1" checked' in page
+    raw = _get(client, match="lo<ra", all="1")
+    assert fields(form(parse(raw), "/approvals")) == {"match": "lo<ra", "all": "1"}
+    assert 'value="lo&lt;ra"' in raw                                    # escaped
 
 
 def test_without_open_chats_the_card_says_so(client, inst):
     _decide(inst, BASE_ID, "approved")
     _decide(inst, LORA_ID, "rejected")
-    team = _card(_get(client), "team")
-    assert "Keine offenen Chats." in team and 'type="checkbox"' not in team
+    team = _card(_page(client), "team")
+    assert "Keine offenen Chats." in team.text and team.all("input[type=checkbox]") == []
 
 
 def test_a_card_lists_at_most_max_rows_and_points_to_the_filter(client, inst, monkeypatch):
     monkeypatch.setattr(approvals_query, "MAX_ROWS", 1)
-    team = _card(_get(client), "team")
-    assert team.count('type="checkbox"') == 1 and BASE_ID in team and LORA_ID not in team
-    assert "2 Chats: Die Tabelle zeigt die neuesten 1. Der Filter grenzt sie ein." in team
-    assert '<span class="chip">2 offen</span>' in team
-    team = _card(_get(client, match="lora"), "team")
-    assert "Die Tabelle zeigt" not in team
+    team = _card(_page(client), "team")
+    assert len(team.all("input[type=checkbox]")) == 1 and _ids(team) == [BASE_ID]
+    assert notes(team) == [
+        ("info", "2 Chats: Die Tabelle zeigt die neuesten 1. Der Filter grenzt sie ein.")]
+    assert "2 offen" in _head(team).chips
+    team = _card(_page(client, match="lora"), "team")
+    assert "Die Tabelle zeigt" not in team.text
 
 
 def test_max_rows_is_200():
@@ -381,25 +402,27 @@ def test_max_rows_is_200():
 
 
 def test_the_help_says_what_an_approval_binds(client, inst):
-    page = _get(client)
-    help_ = page[page.index('<div class="help plain">'):page.index('id="sink-team"')]
+    help_ = _page(client).one("[data-help]")
     for part in ("für seine Inhalte", "Wächst der Chat", "wird er wieder gefragt",
                  "korrigierte Zusammenfassung", "ohne neue Freigabe", "nächste Lauf",
                  "Korrigieren geht auf „Ansehen“, vor oder nach der Freigabe"):
-        assert part in help_
+        assert part in help_.text
     # One paragraph shows (what an approval does); how it binds folds below it, closed.
-    fold = help_.index('<details class="more"><summary>Wie Freigaben funktionieren</summary>')
-    assert help_.index("nur die Chats, die du hier freigibst") < fold
-    assert fold < help_.index("Wächst der Chat")
+    more = help_.one("details")
+    assert more.one("summary").text == "Wie Freigaben funktionieren" and not is_open(more)
+    assert "nur die Chats, die du hier freigibst" not in more.text
+    assert "Wächst der Chat" in more.text
+    assert (help_.text.index("nur die Chats, die du hier freigibst")
+            < help_.text.index("Wie Freigaben funktionieren"))
 
 
 def _read_everything(client) -> None:
     """Every page that reads approvals; each must show what it read, not an error of the SSOT."""
-    page = _get(client)
-    assert BASE_ID in _card(page, "team") and "lässt sich nicht lesen" not in page
-    assert LORA_ID in _card(_get(client, all="1", match="lora"), "team")
-    assert '<pre id="preview">' in _get(client, "/approvals/chat", sink="team", id=BASE_ID)
-    assert '<span class="badge" title="offene Freigaben">2</span>' in _get(client, "/")
+    page = _page(client)
+    assert BASE_ID in _ids(_card(page, "team")) and "lässt sich nicht lesen" not in page.text
+    assert LORA_ID in _ids(_card(_page(client, all="1", match="lora"), "team"))
+    _page(client, "/approvals/chat", sink="team", id=BASE_ID).one("pre#preview")
+    assert _item(_page(client, "/")).chips == ["2"]
 
 
 def test_the_page_reads_the_ssot_read_only(client, inst):
@@ -428,28 +451,28 @@ def test_a_config_the_core_rejects_sends_to_the_settings(client, inst):
 
 def test_without_a_database_the_page_says_so(client, inst):
     (inst.home / "spine.db").unlink()
-    page = _get(client)
-    assert "Noch keine Daten eingelesen" in page
-    assert '<span class="chip">0 offen</span>' in _card(page, "team")
-    assert "badge" not in _nav(page)
+    page = _page(client)
+    assert _note(page, "Noch keine Daten eingelesen")[0] == "info"
+    assert "0 offen" in _head(_card(page, "team")).chips
+    assert _item(page).chips == []
     assert not (inst.home / "spine.db").exists()        # reading never creates it
 
 
 def test_a_database_without_chats_counts_none(client, inst):
     (inst.home / "spine.db").unlink()
     RunLog(inst.home / "spine.db").close()              # a first run that failed early
-    page = _get(client)
-    assert '<span class="chip">0 offen</span>' in _card(page, "team")
-    assert "Keine offenen Chats." in page and "lässt sich nicht lesen" not in page
+    page = _page(client)
+    assert "0 offen" in _head(_card(page, "team")).chips
+    assert "Keine offenen Chats." in page.text and "lässt sich nicht lesen" not in page.text
 
 
 def test_a_database_that_cannot_be_read_is_shown(client, inst):
     (inst.home / "spine.db").write_bytes(b"no database " * 100)
-    page = _get(client)
-    assert "Die Datenbank lässt sich nicht lesen" in page
-    assert "file is not a database" in page
-    assert "badge" not in _nav(page) and 'href="/approvals"' in _nav(page)
-    assert "/approvals" in _get(client, "/settings")     # every other page still loads
+    page = _page(client)
+    kind, text = _note(page, "Die Datenbank lässt sich nicht lesen")
+    assert kind == "warn" and "file is not a database" in text
+    assert _item(page).chips == []                      # the item stays, without a number
+    _item(_page(client, "/settings"))                   # every other page still loads
 
 
 def test_read_approvals_gives_the_manual_sinks_with_their_chats(inst):
@@ -467,40 +490,39 @@ def test_read_approvals_gives_the_manual_sinks_with_their_chats(inst):
 
 # --- folding ---------------------------------------------------------------------------------
 
-def _fold(card: str) -> str:
-    """The opening tag of the card's fold (<details class="fold" …>)."""
-    start = card.index('<details class="fold"')
-    return card[start:card.index(">", start) + 1]
+def _fold(card: Node) -> Node:
+    """The card's fold (its <details>)."""
+    return card.one("details")
 
 
-def _head(card: str) -> str:
+def _head(card: Node) -> Node:
     """The card's head: its <summary>, the part a folded card still shows."""
-    return card[card.index("<summary"):card.index("</summary>")]
+    return card.one("summary")
 
 
 def test_a_card_with_open_chats_is_open(client, inst):
-    team = _card(_get(client), "team")
-    assert _fold(team) == '<details class="fold" open>'
+    team = _card(_page(client), "team")
+    assert is_open(_fold(team))
     head = _head(team)
-    assert "<h3>team</h3>" in head and '<span class="chip">2 offen</span>' in head
+    assert head.one("h3").text == "team" and "2 offen" in head.chips
 
 
 def test_a_card_without_open_chats_is_folded_and_its_head_says_so(client, inst):
     _decide(inst, BASE_ID, "approved")
     _decide(inst, LORA_ID, "rejected")
-    team = _card(_get(client), "team")
-    assert _fold(team) == '<details class="fold">'
+    team = _card(_page(client), "team")
+    assert not is_open(_fold(team))
     head = _head(team)
-    assert "<h3>team</h3>" in head and '<span class="chip">Hindsight</span>' in head
-    assert '<span class="chip">0 offen</span>' in head
-    assert "<div" not in head          # a summary holds a heading and phrasing content only
+    assert head.one("h3").text == "team" and head.chips == ["Hindsight", "0 offen"]
+    # a summary holds a heading and phrasing content only
+    assert head.all("div, p, section, table, form, ul") == []
 
 
 def test_a_card_that_cannot_be_built_is_open(client, inst):
     _config(inst, TEAM, KEYED)
-    keyed = _card(_get(client), "keyed")
-    assert _fold(keyed) == '<details class="fold" open>'
-    assert "the api_key file" in keyed
+    keyed = _card(_page(client), "keyed")
+    assert is_open(_fold(keyed))
+    assert _note(keyed, "the api_key file")[0] == "warn"
 
 
 def test_a_filter_opens_every_card(client, inst):
@@ -508,30 +530,36 @@ def test_a_filter_opens_every_card(client, inst):
     # Chat passt zu diesem Filter." in a card whose chats are all decided.
     _decide(inst, BASE_ID, "approved")
     _decide(inst, LORA_ID, "rejected")
-    assert _fold(_card(_get(client, all="1"), "team")) == '<details class="fold" open>'
-    team = _card(_get(client, match="nichts davon"), "team")
-    assert _fold(team) == '<details class="fold" open>'
-    assert "Kein Chat passt zu diesem Filter." in team
+    assert is_open(_fold(_card(_page(client, all="1"), "team")))
+    team = _card(_page(client, match="nichts davon"), "team")
+    assert is_open(_fold(team))
+    assert "Kein Chat passt zu diesem Filter." in team.text
 
 
 # --- one chat: what the sink would get -------------------------------------------------------
 
+def _decide_form(page: Node) -> Node:
+    """The form of a chat's page that decides it (its buttons post to approve or reject)."""
+    return form(page, "/approvals/approve")
+
+
 def test_a_chat_shows_exactly_what_the_sink_would_get(client, inst):
     texts = approval_view.preview(load_config(inst.config_path), "team", inst.home / "spine.db",
                                   BASE_ID)
-    page = _get(client, "/approvals/chat", sink="team", id=BASE_ID)
-    shown = page[page.index('<pre id="preview">') + len('<pre id="preview">'):
-                 page.index("</pre>", page.index('<pre id="preview">'))]
-    assert html.unescape(shown) == "\n".join(texts)
-    assert '<button class="btn plain small" type="button" data-copy="preview">Kopieren</button>' \
-        in page
-    assert BASE_TITLE in page and "team" in page and "neu" in page
-    assert f'<input type="hidden" name="id" value="{BASE_ID}">' in page
-    assert '<input type="hidden" name="sink" value="team">' in page
-    assert 'formaction="/approvals/approve"' in page and ">Freigeben</button>" in page
-    assert 'formaction="/approvals/reject"' in page and ">Ablehnen</button>" in page
-    assert REJECT_HINT in page
-    assert 'href="/approvals"' in page                  # back to the list
+    page = _page(client, "/approvals/chat", sink="team", id=BASE_ID)
+    assert page.one("pre#preview").raw_text == "\n".join(texts)
+    preview = page.one("[data-card=preview]")
+    assert preview.one("h3").text == "Das bekäme team"
+    copy = preview.one("button", text="Kopieren")
+    assert (copy["type"], copy["data-copy"]) == ("button", "preview")
+    assert _top(page) == [BASE_TITLE]
+    assert _row(page, BASE_ID).one("[data-state]").text == "neu"
+    decide = _decide_form(page)
+    assert fields(decide) == {"sink": "team", "id": BASE_ID}
+    assert decide.one("button", text="Freigeben")["formaction"] == "/approvals/approve"
+    assert decide.one("button", text="Ablehnen")["formaction"] == "/approvals/reject"
+    assert REJECT_HINT in page.text
+    page.one('a[href="/approvals"]', text="Zurück zu den Freigaben")    # back to the list
 
 
 def test_titles_and_texts_of_chats_are_escaped(client, inst):
@@ -544,14 +572,18 @@ def test_titles_and_texts_of_chats_are_escaped(client, inst):
     finally:
         log.close()
     _enrich_titles(inst, **{"perplexity:evil": "<script>alert(3)</script> R&D"})
-    card = _card(_get(client), "team")
+    listed = _get(client)
     chat = _get(client, "/approvals/chat", sink="team", id="perplexity:evil")
-    for page in (card, chat):
+    for page in (listed, chat):
         assert "&lt;script&gt;alert(1)&lt;/script&gt; Q&amp;A" in page
         assert "&lt;script&gt;alert(3)&lt;/script&gt; R&amp;D" in page
         assert "<script>alert" not in page and "Q&A" not in page and "R&D" not in page
     assert "&lt;script&gt;alert(2)&lt;/script&gt; Tom &amp; Jerry" in chat
     assert "Tom & Jerry" not in chat
+    # and the user reads them as they were written
+    row = _row(_card(parse(listed), "team"), "perplexity:evil")
+    assert title in row.text and "<script>alert(3)</script> R&D" in row.text
+    assert text in parse(chat).one("pre#preview").raw_text
 
 
 def test_a_chat_of_an_unknown_sink_or_an_unknown_chat_is_not_found(client, inst):
@@ -559,14 +591,16 @@ def test_a_chat_of_an_unknown_sink_or_an_unknown_chat_is_not_found(client, inst)
                   {"sink": "team", "id": "perplexity:nope"}, {"sink": "team"}, {}):
         response = client.get(f"{BASE}/approvals/chat", query_string=query)
         assert response.status_code == 404, query
-        assert "Diesen Chat gibt es für dieses Ziel nicht" in response.get_data(as_text=True)
+        page = parse(response.get_data(as_text=True))
+        assert _note(page, "Diesen Chat gibt es für dieses Ziel nicht")[0] == "warn", query
 
 
 def test_a_chat_of_a_sink_that_cannot_be_built_shows_why(client, inst):
     _config(inst, KEYED)
-    page = _get(client, "/approvals/chat", sink="keyed", id=BASE_ID)
-    assert "sink &#39;keyed&#39;: the api_key file" in page and '<pre id="preview">' not in page
-    assert "formaction" not in page
+    page = _page(client, "/approvals/chat", sink="keyed", id=BASE_ID)
+    kind, text = _note(page, "Was das Ziel bekäme, lässt sich nicht zeigen")
+    assert kind == "warn" and "sink 'keyed': the api_key file" in text
+    assert page.all("pre#preview") == [] and page.all("[formaction]") == []
 
 
 def test_a_chat_that_is_not_listed_has_no_buttons(client, inst):
@@ -574,10 +608,10 @@ def test_a_chat_that_is_not_listed_has_no_buttons(client, inst):
     (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
     inst.config_path.write_text(SOURCE + TEAM + '\n[enrich]\nbase_url = "http://x"\n'
                                 'model = "m"\nareas = "areas.txt"\n', encoding="utf-8")
-    page = _get(client, "/approvals/chat", sink="team", id=BASE_ID)
-    assert '<pre id="preview">' in page and "(waiting for the enrichment)" in page
-    assert "formaction" not in page
-    assert "steht nicht zur Freigabe an" in page
+    page = _page(client, "/approvals/chat", sink="team", id=BASE_ID)
+    assert "(waiting for the enrichment)" in page.one("pre#preview").raw_text
+    assert page.all("[formaction]") == []
+    assert _note(page, "steht nicht zur Freigabe an")[0] == "info"
 
 
 # --- deciding: a job of `spine approve|reject` ---------------------------------------------------
@@ -593,8 +627,8 @@ def test_approve_runs_spine_approve_as_a_job(client, inst, runner):
     assert [step.argv for step in job.steps] == [argv]
     # The real CLI takes that argv (the app adds --config): it approves both chats.
     assert main([*argv, "--config", str(inst.config_path)]) == 0
-    team = _card(_get(client, all="1"), "team")
-    assert team.count("<td>freigegeben</td>") == 2 and '<span class="chip">0 offen</span>' in team
+    team = _card(_page(client, all="1"), "team")
+    assert _states(team) == ["freigegeben", "freigegeben"] and "0 offen" in _head(team).chips
 
 
 def test_reject_runs_spine_reject_as_a_job(client, inst, runner, capsys):
@@ -608,8 +642,9 @@ def test_reject_runs_spine_reject_as_a_job(client, inst, runner, capsys):
     assert [step.argv for step in job.steps] == [argv]
     assert main([*argv, "--config", str(inst.config_path)]) == 0
     assert "radar cannot delete" in capsys.readouterr().out
-    radar = _card(_get(client, all="1"), "radar")
-    assert "<td>abgelehnt</td>" in radar and '<span class="chip">1 offen</span>' in radar
+    radar = _card(_page(client, all="1"), "radar")
+    assert _row(radar, BASE_ID).one("[data-state]").text == "abgelehnt"
+    assert "1 offen" in _head(radar).chips
 
 
 def test_the_page_shows_the_job_and_returns_to_itself(client, inst, runner):
@@ -617,16 +652,17 @@ def test_the_page_shows_the_job_and_returns_to_itself(client, inst, runner):
     client.post(f"{BASE}/approvals/approve", headers=OWN, data={"sink": "team", "id": BASE_ID})
     job = runner.current()
     wait_until(lambda: "waiting" in job.tail(100))
-    page = _get(client)
-    assert 'hx-get="/run?back=approvals"' in page and "approved x" in page
+    page = _page(client)
+    run = page.one("#run")
+    assert run["hx-get"] == "/run?back=approvals" and "approved x" in run.text
     team = _card(page, "team")
     # locked while a job runs, like "Prüfen"
-    assert re.search(r'<button class="btn primary" type="submit" formaction="/approvals/approve"'
-                     r' disabled>Ausgewählte freigeben</button>', team)
-    assert re.search(r'formaction="/approvals/reject" disabled>Ausgewählte ablehnen</button>',
-                     team)
-    chat = _get(client, "/approvals/chat", sink="team", id=BASE_ID)
-    assert 'formaction="/approvals/approve" disabled>' in chat
+    approve = team.one("button", text="Ausgewählte freigeben")
+    reject = team.one("button", text="Ausgewählte ablehnen")
+    assert approve["formaction"] == "/approvals/approve" and disabled(approve)
+    assert reject["formaction"] == "/approvals/reject" and disabled(reject)
+    chat = _page(client, "/approvals/chat", sink="team", id=BASE_ID)
+    assert disabled(_decide_form(chat).one("button", text="Freigeben"))
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
     response = client.get(f"{BASE}/run", query_string={"back": "approvals"})
@@ -634,8 +670,9 @@ def test_the_page_shows_the_job_and_returns_to_itself(client, inst, runner):
     for path in ("/run/stop", "/run/cancel"):
         response = client.post(f"{BASE}{path}", data={"back": "approvals"}, headers=OWN)
         assert response.headers["Location"] == "/approvals"
-    team = _card(_get(client), "team")
-    assert 'formaction="/approvals/approve">Ausgewählte freigeben</button>' in team
+    team = _card(_page(client), "team")
+    assert not disabled(team.one("button", text="Ausgewählte freigeben"))
+    assert not disabled(team.one("button", text="Ausgewählte ablehnen"))
 
 
 @pytest.mark.parametrize("data, code", [
@@ -670,7 +707,7 @@ def test_at_most_200_chats_per_job(client, inst, runner):
                            data={"sink": "team", "id": ids})
     assert response.headers["Location"] == "/approvals?error=toomany"
     assert runner.current() is None
-    assert "Höchstens 200 Chats auf einmal." in _get(client, error="toomany")
+    assert notes(_page(client, error="toomany")) == [("warn", "Höchstens 200 Chats auf einmal.")]
 
 
 def test_deciding_while_a_job_runs_shows_busy(client, inst, runner):
@@ -682,7 +719,7 @@ def test_deciding_while_a_job_runs_shows_busy(client, inst, runner):
                            data={"sink": "team", "id": LORA_ID})
     assert response.headers["Location"] == "/approvals?error=busy"
     assert runner.current() is job
-    assert "Es läuft schon ein Lauf." in _get(client, error="busy")
+    assert _note(_page(client, error="busy"), "Es läuft schon ein Lauf.")[0] == "warn"
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
 
@@ -710,26 +747,27 @@ def test_deciding_on_an_unreadable_sink_is_refused(client, inst, runner):
                            data={"sink": "keyed", "id": BASE_ID})
     assert response.headers["Location"] == "/approvals?error=unavailable"
     assert runner.current() is None
-    assert "es wurde nichts entschieden" in _get(client, error="unavailable")
+    assert _note(_page(client, error="unavailable"), "es wurde nichts entschieden")[0] == "warn"
 
 
 def test_an_unknown_error_code_shows_nothing(client, inst):
     page = _get(client, error="<b>frei</b>")
     assert "frei</b>" not in page and "&lt;b&gt;" not in page
+    assert notes(parse(page)) == []
 
 
 def test_reject_says_what_it_does_at_the_button(client, inst):
     _config(inst, TEAM, RADAR)
-    page = _get(client)
-    team, radar = _card(page, "team"), _card(page, "radar")
-    button = team.index(">Ausgewählte ablehnen</button>")
-    assert team.index(REJECT_HINT) > button and RADAR_REJECT_HINT not in team
+    page = _page(client)
+    team, radar = _card(page, "team").text, _card(page, "radar").text
+    assert team.index(REJECT_HINT) > team.index("Ausgewählte ablehnen")
+    assert RADAR_REJECT_HINT not in team
     # A radar sink cannot delete: its hint says that a delivered copy stays, here and on a chat.
-    button = radar.index(">Ausgewählte ablehnen</button>")
-    assert radar.index(RADAR_REJECT_HINT) > button and REJECT_HINT not in radar
-    chat = _get(client, "/approvals/chat", sink="radar", id=BASE_ID)
+    assert radar.index(RADAR_REJECT_HINT) > radar.index("Ausgewählte ablehnen")
+    assert REJECT_HINT not in radar
+    chat = _page(client, "/approvals/chat", sink="radar", id=BASE_ID).text
     assert RADAR_REJECT_HINT in chat and REJECT_HINT not in chat
-    chat = _get(client, "/approvals/chat", sink="team", id=BASE_ID)
+    chat = _page(client, "/approvals/chat", sink="team", id=BASE_ID).text
     assert REJECT_HINT in chat and RADAR_REJECT_HINT not in chat
 
 
@@ -782,17 +820,18 @@ def edits(monkeypatch):
     return calls
 
 
-def _pre(page: str) -> str:
-    """The text of the page's <pre id="preview">, unescaped."""
-    start = page.index('<pre id="preview">') + len('<pre id="preview">')
-    return html.unescape(page[start:page.index("</pre>", start)])
+def _pre(page: Node) -> str:
+    """The text of the page's preview, as it stands."""
+    return page.one("pre#preview").raw_text
 
 
-def _field(page: str) -> str:
-    """The text of the page's field `body`, unescaped (the parser drops the one newline after
-    the opening tag)."""
-    start = page.index(">", page.index('<textarea id="body" name="body"')) + 1
-    return html.unescape(page[start:page.index("</textarea>", start)]).removeprefix("\n")
+def _field(page: Node) -> str:
+    """The text of the page's field `body`, as it stands."""
+    return page.one("textarea[name=body]").raw_text
+
+
+def _edit_form(page: Node) -> Node:
+    return form(page, "/approvals/edit")
 
 
 def _edit(client, document_id=BASE_ID, sink="wiki", fingerprint="fp", body="Text.\n",
@@ -809,32 +848,35 @@ def test_a_sink_of_summaries_shows_the_body_in_a_field_under_its_head(client, in
     # stays in the <pre> above it.
     cfg, db = load_config(inst.config_path), inst.home / "spine.db"
     for name in ("wiki", "summary"):
-        page = _get(client, "/approvals/chat", sink=name, id=BASE_ID)
+        page = _page(client, "/approvals/chat", sink=name, id=BASE_ID)
         editable = approval_view.editable(cfg, name, db, BASE_ID)
         [text] = approval_view.preview(cfg, name, db, BASE_ID)
         assert editable is not None and "## Zusammenfassung" in editable.body
         assert _field(page) == editable.body
         assert _pre(page) + "\n" + editable.body == text.replace("\r\n", "\n")
         assert "## Zusammenfassung" not in _pre(page)
-        assert f'<input type="hidden" name="fingerprint" value="{editable.fingerprint}">' in page
-        assert f'<input type="hidden" name="id" value="{BASE_ID}">' in page
-        assert re.search(r'<button class="btn primary" type="submit">Speichern</button>', page)
-        assert EDIT_HINT in page and 'action="/approvals/edit"' in page
-        assert 'spellcheck="true"' in page and SAVED not in page
+        edit = _edit_form(page)
+        assert fields(edit) == {"sink": name, "id": BASE_ID,
+                                "fingerprint": editable.fingerprint, "body": editable.body}
+        save = edit.one("button", text="Speichern")
+        assert save["type"] == "submit" and not disabled(save)
+        assert EDIT_HINT in edit.text
+        assert edit.one("textarea[name=body]")["spellcheck"] == "true" and SAVED not in page.text
         # Kopieren copies the summary in the field.
-        assert 'data-copy="body">Kopieren</button>' in page
-    assert "content_fingerprint:" in _pre(_get(client, "/approvals/chat", sink="wiki",
-                                                id=BASE_ID))
+        assert page.one("[data-card=preview]").one("button", text="Kopieren")["data-copy"] == "body"
+    assert "content_fingerprint:" in _pre(_page(client, "/approvals/chat", sink="wiki",
+                                                 id=BASE_ID))
 
 
 @needs_git
 def test_whole_chats_and_a_chat_not_listed_have_no_field(client, inst, wiki):
     for name, document_id in (("team", BASE_ID), ("radar", BASE_ID), ("wiki", LORA_ID),
                               ("summary", LORA_ID)):
-        page = _get(client, "/approvals/chat", sink=name, id=document_id)
-        assert '<pre id="preview">' in page, name
-        assert "<textarea" not in page and "Speichern" not in page and EDIT_HINT not in page
-    page = _get(client, "/approvals/chat", sink="team", id=BASE_ID)
+        page = _page(client, "/approvals/chat", sink=name, id=document_id)
+        page.one("pre#preview")
+        assert page.all("textarea") == [], name
+        assert "Speichern" not in page.text and EDIT_HINT not in page.text
+    page = _page(client, "/approvals/chat", sink="team", id=BASE_ID)
     assert "## Zusammenfassung" not in _pre(page)          # the chat's turns, no summary
 
 
@@ -852,8 +894,8 @@ def test_chat_view_is_editable_only_for_a_listed_chat_of_a_sink_of_summaries(cli
     for name, document_id in (("team", BASE_ID), ("wiki", LORA_ID), ("medical", BASE_ID)):
         chat_view = approvals_query.read_chat(inst.config_path, name, document_id)
         assert chat_view.editable is None and chat_view.head is None
-    page = _get(client, "/approvals/chat", sink="medical", id=BASE_ID)
-    assert "steht nicht zur Freigabe an" in page and "<textarea" not in page
+    page = _page(client, "/approvals/chat", sink="medical", id=BASE_ID)
+    assert "steht nicht zur Freigabe an" in page.text and page.all("textarea") == []
 
 
 @needs_git
@@ -867,9 +909,9 @@ def test_saving_runs_spine_wiki_edit_and_shows_the_chat_again(client, inst, wiki
     # The text as the form sent it, CRLF included: run_spine makes it LF (test_app_actions).
     assert edits == [(inst.config_path,
                       ("wiki", "edit", BASE_ID, "--fingerprint", "abc", "--file", "-"), body)]
-    page = _get(client, location.path, **{k: v[0] for k, v in parse_qs(location.query).items()})
-    assert SAVED in page
-    assert SAVED not in _get(client, "/approvals/chat", sink="wiki", id=BASE_ID)
+    page = _page(client, location.path, **{k: v[0] for k, v in parse_qs(location.query).items()})
+    assert notes(page) == [("ok", SAVED)]
+    assert SAVED not in _page(client, "/approvals/chat", sink="wiki", id=BASE_ID).text
 
 
 @needs_git
@@ -880,14 +922,16 @@ def test_a_save_the_core_refuses_shows_its_message_and_keeps_the_text(client, in
     typed = "\nMein <b>Text</b> & mehr\n"
     response = _edit(client, fingerprint="posted", body=typed)
     assert response.status_code == 422
-    page = response.get_data(as_text=True)
-    assert str(escape(message.strip())) in page
-    assert page.index(str(escape(message.strip()))) < page.index("<textarea")
+    raw = response.get_data(as_text=True)
+    page = parse(raw)
+    [note] = page.all("[data-note=warn]")
+    assert note.text == f"Nicht gespeichert {message.strip()}"
+    assert note.pos < page.one("textarea[name=body]").pos      # the message above the text
     assert _field(page) == typed
     # The fingerprint the text was written against: saving again is refused until the page is
     # loaded anew, so the text never lands on a summary written since.
-    assert '<input type="hidden" name="fingerprint" value="posted">' in page
-    assert SAVED not in page and "<b>Text" not in page
+    assert fields(_edit_form(page))["fingerprint"] == "posted"
+    assert SAVED not in page.text and "<b>Text" not in raw
 
 
 @needs_git
@@ -901,11 +945,11 @@ def test_a_refusal_keeps_the_text_when_the_chat_is_no_longer_one_to_correct(clie
         read_chat(*args), chat=None, editable=None))
     response = _edit(client, fingerprint="posted", body="Mein Text.\n")
     assert response.status_code == 422
-    page = response.get_data(as_text=True)
-    assert "steht nicht zur Freigabe an" in page and "formaction" not in page
-    assert "wiki edit: the chat changed since" in page and _field(page) == "Mein Text.\n"
-    assert '<input type="hidden" name="fingerprint" value="posted">' in page
-    assert f'<input type="hidden" name="id" value="{BASE_ID}">' in page
+    page = parse(response.get_data(as_text=True))
+    assert "steht nicht zur Freigabe an" in page.text and page.all("[formaction]") == []
+    assert _note(page, "wiki edit: the chat changed since")[0] == "warn"
+    assert fields(_edit_form(page)) == {"sink": "wiki", "id": BASE_ID, "fingerprint": "posted",
+                                        "body": "Mein Text.\n"}
 
 
 @needs_git
@@ -914,13 +958,13 @@ def test_saving_while_a_job_runs_is_refused(client, inst, wiki, runner, edits):
     client.post(f"{BASE}/approvals/approve", headers=OWN, data={"sink": "team", "id": BASE_ID})
     job = runner.current()
     wait_until(lambda: "waiting" in job.tail(100))
-    page = _get(client, "/approvals/chat", sink="wiki", id=BASE_ID)
-    assert '<button class="btn primary" type="submit" disabled>Speichern</button>' in page
-    assert "Freigeben, Ablehnen und Speichern gehen erst danach" in page
+    page = _page(client, "/approvals/chat", sink="wiki", id=BASE_ID)
+    assert disabled(_edit_form(page).one("button", text="Speichern"))
+    assert _note(page, "Freigeben, Ablehnen und Speichern gehen erst danach")[0] == "info"
     response = _edit(client, body="Mein Text.\n")
     assert response.status_code == 422
-    page = response.get_data(as_text=True)
-    assert "Es läuft schon ein Lauf." in page and _field(page) == "Mein Text.\n"
+    page = parse(response.get_data(as_text=True))
+    assert _note(page, "Es läuft schon ein Lauf.")[0] == "warn" and _field(page) == "Mein Text.\n"
     assert edits == []
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
@@ -954,8 +998,8 @@ def test_saving_needs_the_own_origin(client, inst, wiki, edits):
 def test_saving_writes_the_home_wiki_through_the_core(client, inst, wiki):
     # The real CLI, `python -m spine wiki edit … --file -`: the home file gets the new body, the
     # front matter stays; every sink of summaries shows it. A stale fingerprint writes nothing.
-    page = _get(client, "/approvals/chat", sink="wiki", id=BASE_ID)
-    fingerprint = re.search(r'name="fingerprint" value="([0-9a-f]+)"', page)[1]
+    page = _page(client, "/approvals/chat", sink="wiki", id=BASE_ID)
+    fingerprint = fields(_edit_form(page))["fingerprint"]
     head = _pre(page)
     before = wiki.read_bytes()
     body = "# T\r\n\r\n## Zusammenfassung\r\n\r\nVon Hand korrigiert: Grüße.\r\n"
@@ -963,15 +1007,16 @@ def test_saving_writes_the_home_wiki_through_the_core(client, inst, wiki):
     assert response.status_code == 303, response.get_data(as_text=True)
     assert response.headers["Location"].endswith("&saved=1")
     for name in ("wiki", "summary"):
-        page = _get(client, "/approvals/chat", sink=name, id=BASE_ID, saved="1")
+        page = _page(client, "/approvals/chat", sink=name, id=BASE_ID, saved="1")
         assert _field(page) == "# T\n\n## Zusammenfassung\n\nVon Hand korrigiert: Grüße.\n"
-        assert SAVED in page
-    assert _pre(_get(client, "/approvals/chat", sink="wiki", id=BASE_ID)) == head
+        assert notes(page) == [("ok", SAVED)]
+    assert _pre(_page(client, "/approvals/chat", sink="wiki", id=BASE_ID)) == head
     after = wiki.read_bytes()
     assert after != before
     assert after[:after.index(b"\n---")] == before[:before.index(b"\n---")]
     response = _edit(client, fingerprint="0" * 64, body="Anders.\n")
     assert response.status_code == 422
-    assert ("the chat changed since; its summary was written anew, reload it"
-            in response.get_data(as_text=True))
+    page = parse(response.get_data(as_text=True))
+    assert _note(page, "the chat changed since; its summary was written anew, reload it")[0] \
+        == "warn"
     assert wiki.read_bytes() == after
