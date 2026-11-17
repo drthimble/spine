@@ -493,8 +493,7 @@ def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
                 print(f"--- sink: {sink_cfg.name} ---")
             resolved, runner, error = wiring.runner_for(
                 cfg, sink_cfg, flags, log=log, cursor=cursor, enrich_store=enrich_store,
-                approval_store=approval_store, areas=areas.areas, area_error=areas.error,
-                progress=_progress)
+                approval_store=approval_store, area_error=areas.error, progress=_progress)
             if error is None:
                 error = wiring.pull(sink_cfg.name, runner.sink)  # a wiki: the forge's branch first
             if error is not None:
@@ -818,9 +817,8 @@ def _deleted_chat(report: DeleteReport, sinks: list[tuple[str, object]],
     for name, status in report.sinks.items():
         url = pull_requests.get(name) if status == "deleted" else None
         print(f"  {name}: {status}" + (f" (pull request: {url})" if url else ""))
-    failed = [name for name, status in report.sinks.items() if status.startswith("failed")]
     return {"document_id": report.document_id, "purged": report.purged,
-            "sinks": dict(report.sinks), "pending": failed + list(untouched)}
+            "sinks": dict(report.sinks), "pending": report.failed + list(untouched)}
 
 
 def _preview_delete(log: EventLog, branch_ids: dict[str, tuple[str, ...]],
@@ -879,7 +877,7 @@ def _with_manual_sink(args, cmd: str, action) -> int:
         _, runner, error = wiring.runner_for(cfg, sink_cfg, flags, log=log, cursor=cursor,
                                              enrich_store=enrich_store,
                                              approval_store=approval_store,
-                                             areas=areas.areas, area_error=areas.error)
+                                             area_error=areas.error)
         if error is not None:
             return _error(args, error)
         return max(warned, action(args, runner, log, sink_cfg.name))

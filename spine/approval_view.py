@@ -211,11 +211,10 @@ def _built_runner(cfg: Config, sink: SinkConfig, log: EventLog, enrich_store: En
     """wiring.runner_for of `sink` (built as sync builds it, no sink flags, no cursor), with
     the effective area list read (its warnings not shown here); SinkError instead of its error
     message."""
-    areas = wiring.area_list(cfg)
     _, runner, error = wiring.runner_for(cfg, sink, None, log=log, cursor=None,
                                          enrich_store=enrich_store,
-                                         approval_store=approval_store, areas=areas.areas,
-                                         area_error=areas.error)
+                                         approval_store=approval_store,
+                                         area_error=wiring.area_list(cfg).error)
     if error is not None:
         raise SinkError(error)
     return runner

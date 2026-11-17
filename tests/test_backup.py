@@ -8,7 +8,7 @@ import pytest
 
 import spine.log
 from spine.approvals import Approval, ApprovalStore
-from spine.backup import SsotCounts, backup_database, ssot_counts
+from spine.backup import SsotCounts, _counts, backup_database
 from spine.cli import main
 from spine.delete import delete_document
 from spine.enrich.store import EnrichStore
@@ -84,22 +84,23 @@ def test_the_backup_is_a_file_on_its_own(tmp_path):
         assert con.execute("PRAGMA journal_mode").fetchone() == ("delete",)
 
 
-def test_ssot_counts_of_a_database_without_some_tables(tmp_path):
+def test_backup_counts_a_database_without_some_tables(tmp_path):
     """A missing table counts 0; the file is opened read-only and not altered."""
     db = tmp_path / "old.db"
     with closing(EventLog(db)) as log:
         ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     before = db.read_bytes()
-    counts = ssot_counts(db)
+    counts = backup_database(db, tmp_path / "copy.db")
     assert counts.chats == 1 and counts.events > 0 and counts.approvals == 0
     assert counts.newest_ts == _newest(db)
     assert db.read_bytes() == before
 
 
-def test_ssot_counts_of_an_empty_database(tmp_path):
+def test_backup_counts_an_empty_database(tmp_path):
     db = tmp_path / "empty.db"
     sqlite3.connect(db).close()
-    assert ssot_counts(db) == SsotCounts(chats=0, events=0, approvals=0, newest_ts=None)
+    assert backup_database(db, tmp_path / "copy.db") == SsotCounts(
+        chats=0, events=0, approvals=0, newest_ts=None)
 
 
 def test_backup_replaces_an_earlier_backup(tmp_path):
@@ -229,7 +230,8 @@ def _old(db: Path) -> Path:
 
 
 def _counts_line(prefix: str, db: Path) -> str:
-    c = ssot_counts(db)
+    with closing(spine.log.connect(db, "", readonly=True)) as con:
+        c = _counts(con)
     return (f"{prefix}: chats={c.chats} events={c.events} approvals={c.approvals} "
             f"newest={c.newest_ts}")
 

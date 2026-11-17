@@ -15,7 +15,7 @@ from contextlib import closing
 import pytest
 
 from spine import wiring
-from spine.check import CheckResult, iter_checks, run_checks
+from spine.check import CheckResult, iter_checks
 from spine.config import load_config
 from spine.enrich.llm import Completion, EndpointError, OpenAIChatClient
 from spine.log import EventLog
@@ -36,6 +36,10 @@ def _config(tmp_path, text):
 
 def _by_subject(results: list[CheckResult]) -> dict[str, CheckResult]:
     return {result.subject: result for result in results}
+
+
+def _checks(cfg, *, db: str, parts: frozenset[str] | None = None) -> list[CheckResult]:
+    return list(iter_checks(cfg, db=db, parts=parts))
 
 
 def _one(results: list[CheckResult]) -> CheckResult:
@@ -84,7 +88,7 @@ def _ssot(path, *files):
 
 def test_a_missing_db_is_ok_and_is_not_created(tmp_path):
     db = tmp_path / "knowledge" / "spine.db"
-    result = _one(run_checks(_config(tmp_path, ""), db=str(db), parts=frozenset({"db"})))
+    result = _one(_checks(_config(tmp_path, ""), db=str(db), parts=frozenset({"db"})))
     assert result == CheckResult("ok", "db", "not created yet; the first run creates it")
     assert not db.parent.exists()
 
@@ -92,21 +96,21 @@ def test_a_missing_db_is_ok_and_is_not_created(tmp_path):
 def test_the_db_counts_its_chats(tmp_path):
     db = tmp_path / "spine.db"
     _ssot(db, BASE, LORA)
-    result = _one(run_checks(_config(tmp_path, ""), db=str(db), parts=frozenset({"db"})))
+    result = _one(_checks(_config(tmp_path, ""), db=str(db), parts=frozenset({"db"})))
     assert result == CheckResult("ok", "db", "2 chats")
 
 
 def test_a_db_that_is_no_database_fails(tmp_path):
     db = tmp_path / "spine.db"
     db.write_bytes(b"not sqlite at all, just text" * 10)
-    result = _one(run_checks(_config(tmp_path, ""), db=str(db), parts=frozenset({"db"})))
+    result = _one(_checks(_config(tmp_path, ""), db=str(db), parts=frozenset({"db"})))
     assert result == CheckResult("fail", "db", "file is not a database")
 
 
 def test_a_db_that_is_a_folder_fails(tmp_path):
     db = tmp_path / "spine.db"
     db.mkdir()
-    result = _one(run_checks(_config(tmp_path, ""), db=str(db), parts=frozenset({"db"})))
+    result = _one(_checks(_config(tmp_path, ""), db=str(db), parts=frozenset({"db"})))
     assert result == CheckResult("fail", "db", "is a folder")
 
 
@@ -120,7 +124,7 @@ def test_a_source_folder_counts_the_files_of_its_format(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)                 # relative to the current folder, as ingest
     cfg = _config(tmp_path, '[[knowledge]]\npath = "inbox"\nformat = "perplexity"\n'
                             '[[knowledge]]\npath = "inbox"\nformat = "claude-code"\n')
-    results = run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"}))
+    results = _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"}))
     # perplexity: *.md, flat; claude-code: **/*.jsonl, recursive
     assert results == [CheckResult("ok", "source perplexity inbox", "2 files"),
                        CheckResult("ok", "source claude-code inbox", "0 files")]
@@ -128,7 +132,7 @@ def test_a_source_folder_counts_the_files_of_its_format(tmp_path, monkeypatch):
 
 def test_a_source_file_is_one_file(tmp_path):
     cfg = _config(tmp_path, f'[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n')
-    result = _one(run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"})))
+    result = _one(_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"})))
     assert result == CheckResult("ok", f"source perplexity {BASE}", "1 file")
 
 
@@ -140,7 +144,7 @@ def test_an_unreadable_source_file_fails(tmp_path):
     source.chmod(0)
     try:
         cfg = _config(tmp_path, f'[[knowledge]]\npath = "{source}"\nformat = "perplexity"\n')
-        result = _one(run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"})))
+        result = _one(_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"})))
     finally:
         source.chmod(0o600)
     assert result == CheckResult("fail", f"source perplexity {source}",
@@ -151,14 +155,14 @@ def test_a_missing_source_fails(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     cfg = _config(tmp_path, '[[knowledge]]\npath = "nope"\nformat = "perplexity"\n'
                             f'[[knowledge]]\npath = "{FIX}"\nformat = "perplexity"\n')
-    results = run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"}))
+    results = _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"sources"}))
     n = len(list(FIX.glob("*.md")))
     assert results == [CheckResult("fail", "source perplexity nope", "missing"),
                        CheckResult("ok", f"source perplexity {FIX}", f"{n} files")]
 
 
 def test_no_source_is_a_skip(tmp_path):
-    result = _one(run_checks(_config(tmp_path, ""), db=str(tmp_path / "d.db"),
+    result = _one(_checks(_config(tmp_path, ""), db=str(tmp_path / "d.db"),
                              parts=frozenset({"sources"})))
     assert result == CheckResult("skip", "sources", "no [[knowledge]] in spine.toml")
 
@@ -168,7 +172,7 @@ def test_no_source_is_a_skip(tmp_path):
 def _enrich_checks(tmp_path, cfg) -> list[CheckResult]:
     """The results of the enrich part of `cfg` but its areas line (the area list's own tests
     check that)."""
-    results = run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))
+    results = _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))
     return [result for result in results if result.subject != "areas"]
 
 
@@ -180,7 +184,7 @@ def _enrich(tmp_path, monkeypatch, finding, extra=""):
 
 def test_no_enrich_is_a_skip(tmp_path):
     # Without [enrich] there is no area list: no areas line either.
-    result = _one(run_checks(_config(tmp_path, ""), db=str(tmp_path / "d.db"),
+    result = _one(_checks(_config(tmp_path, ""), db=str(tmp_path / "d.db"),
                              parts=frozenset({"enrich"})))
     assert result == CheckResult("skip", "[enrich]", "no [enrich] (non-LLM mode)")
 
@@ -202,7 +206,7 @@ def _areas(tmp_path, monkeypatch, text, areas="ai\nhomelab\nmedical\ngarden\nfoo
     holds `areas`; the LLM is a stand-in."""
     _llm(monkeypatch, "reachable; model m listed")
     cfg = _config(tmp_path, enrich_block(tmp_path, areas) + text)
-    return run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))
+    return _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))
 
 
 def test_check_areas_counts_own_and_wikis(tmp_path, monkeypatch):
@@ -241,7 +245,7 @@ def test_check_areas_fails_on_the_own_list(tmp_path, monkeypatch):
     built = _llm(monkeypatch, "fine")
     cfg = _config(tmp_path, '[enrich]\nbase_url = "http://x"\nmodel = "m"\n'
                             'areas = "nope.txt"\n' + _HINDSIGHT + 'tags = ["ai"]\n')
-    results = run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))
+    results = _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"enrich"}))
     error = (f"the [enrich] area list {str(tmp_path / 'nope.txt')!r} cannot be read (No such "
              f"file or directory)")
     assert results == [CheckResult("fail", "areas", error),
@@ -460,7 +464,7 @@ _HINDSIGHT = '[[sink]]\nname = "main"\nprovider = "hindsight"\nbase_url = "http:
 
 def _sinks(tmp_path, text, *names):
     parts = frozenset(f"sink:{name}" for name in names)
-    return run_checks(_config(tmp_path, text), db=str(tmp_path / "d.db"), parts=parts)
+    return _checks(_config(tmp_path, text), db=str(tmp_path / "d.db"), parts=parts)
 
 
 def test_a_reachable_hindsight_bank_is_ok(tmp_path, monkeypatch):
@@ -506,7 +510,7 @@ def test_an_unknown_sink_fails(tmp_path):
 
 
 def test_no_sink_is_a_skip(tmp_path):
-    results = run_checks(_config(tmp_path, ""), db=str(tmp_path / "d.db"))
+    results = _checks(_config(tmp_path, ""), db=str(tmp_path / "d.db"))
     assert results[-1] == CheckResult("skip", "sinks", "no [[sink]] in spine.toml")
 
 
@@ -934,7 +938,7 @@ def test_without_parts_every_part_is_checked_in_order(tmp_path, monkeypatch):
                             + _HINDSIGHT + _HINDSIGHT.replace('"main"', '"b"')
                                                     .replace('"knowledge"', '"other"')
                             + enrich_block(tmp_path))
-    subjects = [r.subject for r in run_checks(cfg, db=str(tmp_path / "d.db"))]
+    subjects = [r.subject for r in _checks(cfg, db=str(tmp_path / "d.db"))]
     assert subjects == ["db", f"source perplexity {FIX}", "areas", "[enrich]", "sink 'main'",
                         "sink 'b'"]
 
@@ -956,7 +960,7 @@ def test_parts_select_the_checks(tmp_path, monkeypatch):
     fake_bank(monkeypatch)
     cfg = _config(tmp_path, _HINDSIGHT + _HINDSIGHT.replace('"main"', '"b"')
                                                    .replace('"knowledge"', '"other"'))
-    results = run_checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"db", "sink:b"}))
+    results = _checks(cfg, db=str(tmp_path / "d.db"), parts=frozenset({"db", "sink:b"}))
     assert [r.subject for r in results] == ["db", "sink 'b'"]
 
 
@@ -978,11 +982,11 @@ def test_check_never_writes_the_ssot(tmp_path, monkeypatch):
     with closing(sqlite3.connect(db)) as con:
         con.execute("PRAGMA journal_mode=DELETE")
     before = db.read_bytes()
-    assert _one(run_checks(cfg, db=str(db), parts=frozenset({"db"}))).detail == "1 chat"
-    run_checks(cfg, db=str(db))
+    assert _one(_checks(cfg, db=str(db), parts=frozenset({"db"}))).detail == "1 chat"
+    _checks(cfg, db=str(db))
     assert db.read_bytes() == before
     missing = tmp_path / "nowhere" / "spine.db"
-    run_checks(cfg, db=str(missing))
+    _checks(cfg, db=str(missing))
     assert not missing.parent.exists()
 
 
@@ -1013,7 +1017,7 @@ def test_check_messages_hold_no_secret(tmp_path, monkeypatch):
             + f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{repo}"\n'
               f'forge = "forgejo"\nweb_url = "{WEB_URL}"\ntoken_env = "SPINE_TEST_TOKEN"\n'
             + enrich_block(tmp_path) + 'api_key_env = "SPINE_TEST_KEY"\n')
-    results = run_checks(_config(tmp_path, text), db=str(tmp_path / "d.db"))
+    results = _checks(_config(tmp_path, text), db=str(tmp_path / "d.db"))
     by = _by_subject(results)
     assert [by[s].status for s in ("[enrich]", "sink 'main'", "sink 'wiki'")] == ["fail"] * 3
     for result in results:

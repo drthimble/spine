@@ -83,19 +83,17 @@ class Archive:
         self.root = Path(root)
         self.level = level
 
-    def keep(self, fmt: str, file: Path) -> bool:
-        """Pack `file` into `<root>/<fmt>/<sha12>-<file.name>.xz` and return True; return False
-        without writing when a file `<sha12>-*.xz` already lies in that folder (the same content
-        is archived already, under whatever name). The source is never removed: deleting the
+    def keep(self, fmt: str, file: Path) -> None:
+        """Pack `file` into `<root>/<fmt>/<sha12>-<file.name>.xz`; write nothing when a file
+        `<sha12>-*.xz` already lies in that folder (the same content is archived already, under
+        whatever name). The source is never removed: deleting the
         upload stays with the caller, and only after this returned. Raises OSError or
         lzma.LZMAError on failure, with no temporary file left behind."""
         sha12 = _sha256(file)[:12]
         folder = self.root / fmt
         folder.mkdir(parents=True, exist_ok=True)
-        if any(folder.glob(f"{sha12}-*.xz")):
-            return False
-        _write_xz(file, folder / f"{sha12}-{file.name}.xz", self.level, None)
-        return True
+        if not any(folder.glob(f"{sha12}-*.xz")):
+            _write_xz(file, folder / f"{sha12}-{file.name}.xz", self.level, None)
 
     def mirror(self, fmt: str, root: Path,
                progress: Callable[[int, int, str], None] | None = None) -> MirrorResult:

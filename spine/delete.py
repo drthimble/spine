@@ -21,8 +21,13 @@ class DeleteReport:
     purged: bool                 # events, enrichment and approvals removed from the SSOT
 
     @property
+    def failed(self) -> list[str]:
+        """The sinks whose deletion failed, in the order of `sinks`."""
+        return [name for name, status in self.sinks.items() if status.startswith("failed")]
+
+    @property
     def ok(self) -> bool:
-        return not any(status.startswith("failed") for status in self.sinks.values())
+        return not self.failed
 
 
 def refuse_v1_database(log: EventLog) -> None:
@@ -81,13 +86,12 @@ def delete_document(document_id: str, *, log: EventLog, sinks: list[tuple[str, o
 
     # 3. Only once every sink that can delete has deleted: the events, the enrichment and the
     #    approvals (for every sink).
-    purged = every_sink and not any(s.startswith("failed") for s in statuses.values())
-    n_purged = 0
-    if purged:
-        n_purged = log.purge_document(document_id)
+    report = DeleteReport(document_id, branch_ids, 0, statuses, purged=False)
+    if every_sink and report.ok:
+        report.n_events_purged = log.purge_document(document_id)
+        report.purged = True
         if enrichments is not None:
             enrichments.forget(document_id)
         if approvals is not None:
             approvals.forget(document_id)
-
-    return DeleteReport(document_id, branch_ids, n_purged, statuses, purged)
+    return report

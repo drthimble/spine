@@ -54,12 +54,6 @@ class CheckResult:
     data: dict | None = None
 
 
-def run_checks(cfg: Config, *, db: str,
-               parts: frozenset[str] | None = None) -> list[CheckResult]:
-    """Every result of iter_checks, as a list."""
-    return list(iter_checks(cfg, db=db, parts=parts))
-
-
 def iter_checks(cfg: Config, *, db: str,
                 parts: frozenset[str] | None = None) -> Iterator[CheckResult]:
     """Check `cfg` and what it reaches, in this order: the database file `db`, every

@@ -574,7 +574,7 @@ def stale_tags_warning(name: str, stale: Sequence[str]) -> str:
 
 
 def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store: EnrichStore,
-                      enrich: EnrichConfig | None, *, areas: AreaList | None,
+                      enrich: EnrichConfig | None, *,
                       area_error: str | None) -> tuple[list[Precondition], str | None]:
     """The preconditions SinkRunner checks for this (built) sink, or an error message (not yet
     printed). Needed = the sink type's `requires`, plus "areas" when a tags filter is set; used =
@@ -584,8 +584,7 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
     names areas in no list is only a warning (stale_tags), the caller's to print. A needed or
     used, available part makes the sink wait for a current enrichment (a sink that only uses it
     waits too, so a chat is not sent without and right after with it). Without [enrich], a sink
-    that only uses areas pushes at once. `areas`/`area_error` come from the function
-    area_list."""
+    that only uses areas pushes at once. `area_error` comes from the function area_list."""
     name, tags = resolved.config.name, resolved.config.tags
     needed = set(getattr(sink, "requires", frozenset()))
     if tags:
@@ -608,8 +607,7 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
 
 def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
                log: EventLog, cursor: CursorStore | None, enrich_store: EnrichStore,
-               approval_store: ApprovalStore, areas: AreaList | None,
-               area_error: str | None,
+               approval_store: ApprovalStore, area_error: str | None,
                progress=None) -> tuple[ResolvedSink | None, SinkRunner | None, str | None]:
     """Resolve, build (sink_for) and gate ONE sink: (resolved, runner, None), or (None, None,
     the error message) — not yet printed or recorded; the caller does that. The runner's values
@@ -617,7 +615,7 @@ def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
     sink's namespace); its approvals by the [[sink]] name, and only a sink with
     approval = "manual" gets an ApprovalGate. With [enrich], a delivery carries the chat's areas
     as its tags; without it (the non-LLM mode) none, even where an enrichment is stored.
-    `areas`/`area_error` come from the function area_list, read once per command. A sink that
+    `area_error` comes from the function area_list, read once per command. A sink that
     takes the home wiki's chat files (a built sink with a `home`: another wiki than the home
     wiki, a summary sink) delivers a chat only once the home wiki has its file for the chat as
     it is now: its runner gets HomeWikiCurrent as a delivery precondition, checked past the tags
@@ -628,7 +626,7 @@ def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
         return None, None, error
     enrich = cfg.enrich if cfg is not None else None
     preconditions, error = preconditions_for(resolved, built, log, enrich_store, enrich,
-                                             areas=areas, area_error=area_error)
+                                             area_error=area_error)
     if error is not None:
         return None, None, error
     c = resolved.config

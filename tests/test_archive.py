@@ -30,7 +30,7 @@ def _raise(exc):
 def test_keep_writes_packed_copy_named_by_hash(tmp_path):
     src = tmp_path / "in" / "claude-export-2026-11-17.json"; src.parent.mkdir()
     src.write_bytes(b'[{"uuid": "a"}]')
-    assert Archive(tmp_path / "arc").keep("claude-chat", src) is True
+    Archive(tmp_path / "arc").keep("claude-chat", src)
     [kept] = (tmp_path / "arc" / "claude-chat").iterdir()
     sha12 = hashlib.sha256(src.read_bytes()).hexdigest()[:12]
     assert kept.name == f"{sha12}-claude-export-2026-11-17.json.xz"
@@ -42,9 +42,10 @@ def test_keep_same_content_twice_writes_once(tmp_path):
     a = _file(tmp_path, "a/conversations-000.zip", b"same")
     b = _file(tmp_path, "b/other-name.zip", b"same")
     arc = Archive(tmp_path / "arc")
-    assert arc.keep("claude-chat-export", a) is True
-    assert arc.keep("claude-chat-export", b) is False
-    assert len(list((tmp_path / "arc" / "claude-chat-export").iterdir())) == 1
+    arc.keep("claude-chat-export", a)
+    arc.keep("claude-chat-export", b)
+    [kept] = (tmp_path / "arc" / "claude-chat-export").iterdir()
+    assert kept.name.endswith("-conversations-000.zip.xz")      # the first name stays
 
 
 def test_keep_same_name_other_content_keeps_both(tmp_path):          # Review Focus 5
@@ -78,7 +79,7 @@ def test_keep_skips_the_folder_fsync_where_a_folder_cannot_be_opened(tmp_path, m
             raise PermissionError(13, "Permission denied")  # what Windows does for a folder
         return real_open(path, flags, *args, **kwargs)
     monkeypatch.setattr(os, "open", open_refusing_folders)
-    assert Archive(tmp_path / "arc").keep("hermes", _file(tmp_path, "in/a.jsonl", b"x")) is True
+    Archive(tmp_path / "arc").keep("hermes", _file(tmp_path, "in/a.jsonl", b"x"))
     assert len(list((tmp_path / "arc" / "hermes").glob("*-a.jsonl.xz"))) == 1
 
 

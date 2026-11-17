@@ -775,9 +775,8 @@ def _pre(log, store, sink, tags=(), cfg=None):
     from spine.config import SinkConfig
     from spine.sink import ResolvedSink
     resolved = ResolvedSink(SinkConfig(name="s", provider="hindsight", tags=tuple(tags)))
-    ea = wiring.area_list(cfg)
     return wiring.preconditions_for(resolved, sink, log, store, cfg.enrich if cfg else None,
-                                    areas=ea.areas, area_error=ea.error)
+                                    area_error=wiring.area_list(cfg).error)
 
 
 def _enrich_cfg(areas):

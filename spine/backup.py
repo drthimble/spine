@@ -34,13 +34,6 @@ class SsotCounts:
     newest_ts: str | None        # the newest turn's ts; None without events
 
 
-def ssot_counts(db: str | Path) -> SsotCounts:
-    """What the SSOT file `db` holds, read-only (spine.log.connect: nothing is created or
-    altered, a missing file is an sqlite3.OperationalError). A missing table counts 0."""
-    with closing(connect(db, "", readonly=True)) as con:
-        return _counts(con)
-
-
 def backup_database(db: str | Path, out: str | Path) -> SsotCounts:
     """Copy the whole SSOT file `db` to `out` with SQLite's backup API, a consistent copy even
     while another process reads or writes `db`; returns what the copy holds.
