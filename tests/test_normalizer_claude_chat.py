@@ -32,18 +32,40 @@ def test_detect_true_for_single_conversation_dict():
     assert ClaudeChatNormalizer().detect(None, json.dumps(one))
 
 
-def test_detect_false_for_chatgpt_export():
-    # ChatGPT items have `mapping`, no `chat_messages`
+# `detect` only asks for JSON: whether its shape fits is `parse`'s rejection (with a reason), so a
+# drifted file is never skipped quietly in a folder scan
+
+
+def test_detect_true_for_any_json_so_parse_can_reject_a_foreign_shape():
     chatgpt = json.dumps([{"conversation_id": "x", "id": "x", "mapping": {}}])
-    assert not ClaudeChatNormalizer().detect(None, chatgpt)
+    for text in (chatgpt, json.dumps({"foo": "bar"}), "[]", "42"):
+        assert ClaudeChatNormalizer().detect(None, text)
+        assert ClaudeChatExportNormalizer().detect(None, text)
 
 
-def test_detect_false_for_perplexity_markdown():
-    assert not ClaudeChatNormalizer().detect(None, "# Heading\nbody text")
+def test_detect_false_for_non_json_text():
+    for text in ("# Heading\nbody text", ""):
+        assert not ClaudeChatNormalizer().detect(None, text)
+        assert not ClaudeChatExportNormalizer().detect(None, text)
 
 
-def test_detect_false_for_unrelated_json():
-    assert not ClaudeChatNormalizer().detect(None, json.dumps({"foo": "bar"}))
+def test_chatgpt_export_is_rejected():
+    # ChatGPT items have `mapping`, no `uuid` and no `chat_messages`
+    chatgpt = json.dumps([{"conversation_id": "x", "id": "x", "mapping": {}}])
+    with pytest.raises(NormalizationError, match="1 conversations have no uuid") as exc:
+        list(ClaudeChatNormalizer().parse(None, chatgpt))
+    assert "does not know this shape" in str(exc.value)
+
+
+def test_unrelated_json_dict_is_rejected():
+    with pytest.raises(NormalizationError, match="no uuid"):
+        list(ClaudeChatNormalizer().parse(None, json.dumps({"foo": "bar"})))
+
+
+def test_json_that_is_no_list_of_conversations_is_rejected():
+    with pytest.raises(NormalizationError, match="not a list of conversations") as exc:
+        list(ClaudeChatNormalizer().parse(None, "42"))
+    assert "does not know this shape" in str(exc.value)
 
 
 U = "11111111-1111-1111-1111-111111111111"
@@ -185,7 +207,7 @@ def test_conversation_without_uuid_is_rejected():
         {"uuid": "m1", "parent_message_uuid": "00000000-0000-4000-8000-000000000000",
          "sender": "human", "text": "hi", "content": [{"type": "text", "text": "hi"}],
          "attachments": [], "files": []}]}])
-    with pytest.raises(Exception):
+    with pytest.raises(NormalizationError, match="^1 conversations have no uuid"):
         list(ClaudeChatNormalizer().parse(None, text))
 
 
@@ -366,6 +388,55 @@ def test_check_covers_the_whole_file_before_the_first_event():
     gen = ClaudeChatNormalizer().parse(None, json.dumps(data))
     with pytest.raises(NormalizationError, match="voice_note"):
         next(gen)
+
+
+def test_rejects_conversation_without_chat_messages_list():
+    data = _blocks() + json.loads(_text("linear.json"))
+    for conv in data:
+        conv["messages"] = conv.pop("chat_messages")
+    with pytest.raises(NormalizationError, match="^2 conversations have no chat_messages list") \
+            as exc:
+        _parse_data(data, ClaudeChatExportNormalizer())
+    assert "does not know this shape (has the format changed?)" in str(exc.value)
+
+
+def test_rejects_conversation_that_is_no_object():
+    data = _blocks() + ["not a chat"]
+    with pytest.raises(NormalizationError, match="^1 conversations are not JSON objects"):
+        _parse_data(data)
+
+
+def test_rejects_conversation_with_empty_uuid_before_any_event():
+    # the chat without uuid is the SECOND one: nothing is yielded before the rejection
+    data = _blocks() + json.loads(_text("linear.json"))
+    data[1]["uuid"] = ""
+    gen = ClaudeChatNormalizer().parse(None, json.dumps(data))
+    with pytest.raises(NormalizationError, match="^1 conversations have no uuid"):
+        next(gen)
+
+
+def test_rejects_message_that_is_no_object():
+    data = _blocks()
+    data[0]["chat_messages"].append("hi")
+    with pytest.raises(NormalizationError, match="^1 messages are not JSON objects"):
+        _parse_data(data)
+
+
+def test_rejects_message_without_sender():
+    data = _blocks()
+    del data[0]["chat_messages"][0]["sender"]
+    del data[0]["chat_messages"][1]["sender"]
+    with pytest.raises(NormalizationError, match="^2 messages have no sender") as exc:
+        _parse_data(data)
+    assert "does not know this shape" in str(exc.value)
+
+
+def test_shape_is_checked_before_the_other_checks():
+    data = _blocks()
+    del data[0]["chat_messages"][1]["content"]          # would be "old console format"
+    del data[0]["chat_messages"][0]["sender"]
+    with pytest.raises(NormalizationError, match="no sender"):
+        _parse_data(data)
 
 
 def test_checks_run_in_order_old_format_first():

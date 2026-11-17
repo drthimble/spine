@@ -279,6 +279,37 @@ def test_rejected_export_zip_stays(tmp_path):
     assert path.exists()
 
 
+def _rename_chat_messages(data):
+    """The drift the claude-chat normalizer must not skip quietly: `chat_messages` renamed."""
+    for conv in data:
+        conv["messages"] = conv.pop("chat_messages")
+
+
+def test_drifted_export_zip_in_a_folder_is_rejected_not_skipped(tmp_path):
+    folder = tmp_path / "in"
+    folder.mkdir()
+    path = export_zip(folder, ("conversations.json", _blocks_export_with(_rename_chat_messages)))
+    summary, events = _ingest_export(tmp_path, folder)
+    assert (summary.n_skipped, summary.n_rejected, summary.n_removed, events) == (0, 1, 0, [])
+    assert "chat_messages" in summary.rejected[0][1]
+    assert path.exists()
+
+
+def test_drifted_console_file_in_a_folder_is_rejected_not_skipped(tmp_path):
+    folder = tmp_path / "in"
+    folder.mkdir()
+    data = json.loads((FIX / "blocks.json").read_text(encoding="utf-8"))
+    _rename_chat_messages(data)
+    path = folder / "claude-export-x.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    log = EventLog(tmp_path / "t.db")
+    summary = ingest_path(folder, source="claude-chat", log=log, now=ING)
+    log.close()
+    assert (summary.n_skipped, summary.n_rejected, summary.n_removed) == (0, 1, 0)
+    assert "chat_messages" in summary.rejected[0][1]
+    assert path.exists()
+
+
 def test_export_zip_stays_when_the_append_fails(tmp_path, monkeypatch):
     path = export_zip(tmp_path)
     log = EventLog(tmp_path / "t.db")

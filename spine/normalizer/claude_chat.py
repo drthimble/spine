@@ -18,8 +18,10 @@ attachment, so the main chain is the same both ways and a user can switch betwee
 duplicates: the console adds only the leaves. `enumerate_branches` folds the leaves in right after
 their parent.
 
-Before the first event, `parse` checks the whole file and rejects it with a NormalizationError
-that says what does not fit, how often, and what to do (see `_check`).
+`detect` only asks for JSON. Before the first event, `parse` checks the whole file, its shape
+first, and rejects it with a NormalizationError that says what does not fit, how often, and what
+to do (see `_check`). So a file whose format drifted is rejected loudly, also in a folder scan,
+never skipped quietly as a foreign file.
 
 Both ways `consume` their files: ingest removes a file once its events are in the log, so the
 next run does not read it again (a rejected file stays)."""
@@ -39,6 +41,10 @@ ROOT_SENTINEL = "00000000-0000-4000-8000-000000000000"
 # every block type the full official export and the console fetch carry
 KNOWN_BLOCK_TYPES = frozenset({"text", "thinking", "tool_use", "tool_result",
                                "injected_prompt_block"})
+# ends every rejection of a shape the normalizer does not read
+_UNKNOWN_SHAPE = (": the claude-chat normalizer does not know this shape (has the format"
+                  " changed?); check that the file is a claude.ai chat export, else the"
+                  " normalizer needs an update")
 
 
 def _attachment_text(att) -> tuple[str, str, str] | None:
@@ -55,7 +61,8 @@ def _attachment_text(att) -> tuple[str, str, str] | None:
 
 
 def _messages(conv: dict) -> list[dict]:
-    return [m for m in (conv.get("chat_messages") or []) if isinstance(m, dict)]
+    """The conversation's messages (`_check` has made sure they are a list of dicts)."""
+    return conv["chat_messages"]
 
 
 def _label(value) -> str:
@@ -70,9 +77,34 @@ def _content(m: dict) -> str:
                        if isinstance(b, dict) and b.get("type") == "text").strip()
 
 
-def _check(convs: list[dict], require_attachments_field: bool) -> None:
+def _check_shape(convs: list) -> None:
+    """Reject conversations and messages the normalizer cannot read at all, each with its count:
+    a conversation that is not a dict, one without a non-empty string `uuid`, one without a
+    `chat_messages` list, a message that is not a dict, a message without a `sender`. Such a file
+    is not a claude.ai chat export, or its format changed."""
+    no_dict = sum(1 for c in convs if not isinstance(c, dict))
+    if no_dict:
+        raise NormalizationError(f"{no_dict} conversations are not JSON objects{_UNKNOWN_SHAPE}")
+    no_uuid = sum(1 for c in convs if not (isinstance(c.get("uuid"), str) and c["uuid"]))
+    if no_uuid:
+        raise NormalizationError(f"{no_uuid} conversations have no uuid{_UNKNOWN_SHAPE}")
+    no_list = sum(1 for c in convs if not isinstance(c.get("chat_messages"), list))
+    if no_list:
+        raise NormalizationError(
+            f"{no_list} conversations have no chat_messages list{_UNKNOWN_SHAPE}")
+    msgs = [m for c in convs for m in c["chat_messages"]]
+    no_dict = sum(1 for m in msgs if not isinstance(m, dict))
+    if no_dict:
+        raise NormalizationError(f"{no_dict} messages are not JSON objects{_UNKNOWN_SHAPE}")
+    no_sender = sum(1 for m in msgs if "sender" not in m)
+    if no_sender:
+        raise NormalizationError(f"{no_sender} messages have no sender{_UNKNOWN_SHAPE}")
+
+
+def _check(convs: list, require_attachments_field: bool) -> None:
     """Reject a file that does not fit, over all its conversations, before any event exists.
     The checks run in this order, the first that fails names its count:
+    0. the shape (`_check_shape`): conversations and messages the normalizer cannot read;
     1. a message without a `content` list: an old console file (`rendering_mode=raw`) whose
        only text is the polluted `text` field;
     2. a block type outside KNOWN_BLOCK_TYPES: the format changed, the user wants to stop;
@@ -82,6 +114,7 @@ def _check(convs: list[dict], require_attachments_field: bool) -> None:
        a second, duplicate branch;
     5. with `require_attachments_field` (the console fetch), no message carrying `attachments`
        at all: the fetch changed and attachments would be lost silently."""
+    _check_shape(convs)
     msgs = [m for conv in convs for m in _messages(conv)]
 
     raw = sum(1 for m in msgs if not isinstance(m.get("content"), list))
@@ -136,30 +169,31 @@ class ClaudeChatNormalizer:
     consume = True  # ingest removes a file once its events are in the log
 
     def detect(self, path: Path | None, text: str) -> bool:
+        """True for any JSON text. Whether its shape fits is `parse`'s question, which rejects
+        with a reason: a file in this source's folder whose format drifted must fail loudly, not
+        be skipped as a foreign file."""
         try:
-            data = json.loads(text)
+            json.loads(text)
         except (ValueError, TypeError):
             return False
-        conv = data[0] if isinstance(data, list) and data else data
-        if not isinstance(conv, dict) or "uuid" not in conv:
-            return False
-        msgs = conv.get("chat_messages")
-        if not isinstance(msgs, list):
-            return False
-        return not msgs or (isinstance(msgs[0], dict) and "sender" in msgs[0])
+        return True
 
     def parse(self, path: Path | None, text: str) -> Iterator[RawEvent]:
+        """The events of a JSON list of conversations (a single conversation dict counts as a
+        list of one), after `_check` accepted the whole file."""
         data = json.loads(text)
-        convs = [c for c in (data if isinstance(data, list) else [data]) if isinstance(c, dict)]
+        convs = [data] if isinstance(data, dict) else data
+        if not isinstance(convs, list):
+            raise NormalizationError(
+                f"the file is not a list of conversations but a JSON {type(data).__name__}"
+                f"{_UNKNOWN_SHAPE}")
         _check(convs, self.require_attachments_field)
         source_file = path.name if path is not None else ""
         for conv in convs:
             yield from self._parse_conversation(conv, source_file)
 
     def _parse_conversation(self, conv: dict, source_file: str) -> Iterator[RawEvent]:
-        conv_uuid = conv.get("uuid")
-        if not conv_uuid:
-            raise NormalizationError("claude-chat conversation missing uuid")
+        conv_uuid = conv["uuid"]                 # `_check` made sure it is a non-empty string
         document_id = compute_document_id(SOURCE, conv_uuid)
         title = conv.get("name") or ""
         project_uuid = conv.get("project_uuid")
