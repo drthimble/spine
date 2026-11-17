@@ -8,10 +8,10 @@ from spine.approvals import Approval, ApprovalStore
 from spine.delete import DeleteReport, delete_document
 from spine.enrich.store import EnrichStore
 from spine.log import DocumentInfo, EventLog
-from spine.sink.base import FakeSink
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
 from tests.enrich_helpers import put_enrichment
+from tests.fakes import FakeSink
 from tests.helpers import ingest_copy, make_event
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
@@ -177,7 +177,7 @@ def test_sync_and_enrich_skip_a_listed_chat_with_events(tmp_path):
     from spine import approval_view
     from spine.config import load_config
     from spine.enrich.enricher import Enricher
-    from spine.enrich.llm import FakeChatClient
+    from tests.fakes import FakeChatClient
     from spine.enrich.runner import EnrichRunner
     from tests.enrich_helpers import AREAS, valid_result
     log, enrichments, approvals, base, lora, _ = _partly_deleted(tmp_path)

@@ -294,7 +294,7 @@ more than one sink is defined, they are an error at a sink whose provider does n
 - **`fork_doc_id` is derived, never stored.** Don't try to persist it; it's recomputed from
   `prev_id` structure each sync.
 
-**4. Test with `FakeSink`** (`spine/sink/base.py`) — the in-memory reference sink with
+**4. Test with `FakeSink`** (`tests/fakes.py`) — the in-memory reference sink with
 replace-on-`document_id` semantics; it also has both optional hooks (`deleted` records the ids
 passed to `delete`, `finish_calls` counts `finish`). Unit-test your provider's `upsert` (e.g.
 against a stubbed `urlopen`, as `tests/test_sink_radar.py` and `tests/test_sink_hindsight.py`
@@ -357,7 +357,7 @@ class ChatClient(Protocol):
   so a client without it still works. `OpenAIChatClient.probe` sends `GET <base_url>/models` and
   answers `"reachable; model <model> listed"`, the `Notice` `"… not listed"` (the calls would
   fail), or `"reachable (no /models)"` for a 404 (an endpoint without that route, or a
-  `base_url` with a wrong path prefix: the two cannot be told apart); `FakeChatClient.probe`
+  `base_url` with a wrong path prefix: the two cannot be told apart); the tests' `FakeChatClient.probe`
   answers without a request. After a finding that is no `Notice`, `spine check` asks the model
   a test question through `complete` (a client built with `max_output_tokens` 64 and `timeout`
   60): see [Enrichment](enrichment.md), "Thinking models". A client without `probe` gets none.
@@ -383,7 +383,7 @@ rather than drop it silently.
 **3. Test** without the network: give the client an injectable `transport` like
 `OpenAIChatClient`'s (the request body in, the parsed response out), or stub
 `urllib.request.urlopen`; `tests/test_enrich_llm.py` does both. Code that calls an LLM is tested
-against `FakeChatClient` (`spine/enrich/llm.py`): it replays a list of replies — a `str` becomes
+against `FakeChatClient` (`tests/fakes.py`): it replays a list of replies — a `str` becomes
 a `Completion` with `finish_reason` `"stop"`, a `Completion` is returned as is, an exception is
 raised — and `calls` records each request's messages (a copy) and `response_format`.
 

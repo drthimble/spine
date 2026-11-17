@@ -5,7 +5,8 @@ from string import Template
 
 import pytest
 
-from spine.enrich.llm import Completion, FakeChatClient, LLMTally
+from spine.enrich.llm import Completion, LLMTally
+
 from spine.template import TemplateFileError
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, Dated, PageContent, PageContext, PageData,
                                  Rejection, Section, Statement, load_page_template, page_path,
@@ -15,6 +16,7 @@ from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, PAGE_PROMPT_REQUIRED, PageErr
                               PageResultError, PageWriter, SourceChat, Splitter, load_wiki_prompt,
                               page_format, validate_page_content)
 from spine.wiki.topics import ChatRecord
+from tests.fakes import FakeChatClient
 from tests.helpers import LENGTH_ERROR, REPAIR
 
 TOPIC = "ai/hermes-agent"

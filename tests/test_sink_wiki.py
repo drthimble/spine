@@ -4,7 +4,8 @@ import os
 
 import pytest
 
-from spine.enrich.llm import Completion, FakeChatClient
+from spine.enrich.llm import Completion
+
 from spine.enrich.schema import ENRICH_VERSION
 from spine.sink.wiki import WikiSink
 from spine.wiki.chatfile import body_fingerprint, read_front_matter, rewrite_topics
@@ -12,6 +13,7 @@ from spine.wiki.pagefile import SCHEMA_MD, WIKI_SCHEMA, data_path, page_path, va
 from spine.wiki.repo import WikiRepoError
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules
+from tests.fakes import FakeChatClient
 from tests.helpers import needs_git
 from tests.wiki_helpers import (BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, Wiki, commits,
                                 committed_files, git, init_repo, page_reply, user_messages)

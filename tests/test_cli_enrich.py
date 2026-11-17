@@ -12,15 +12,14 @@ import pytest
 from spine import wiring
 from spine.cli import main
 from spine.enrich import runner as runner_module
-from spine.enrich.llm import FakeChatClient
 from spine.enrich.runner import EnrichSummary
 from spine.enrich.store import EnrichStore
 from spine.log import EventLog
 from spine.runlog import RunLog
 from spine.schema import RawEvent, finalize
-from spine.sink.base import FakeSink
 from tests.cli_helpers import WIKI, hindsight_posts
 from tests.enrich_helpers import stored_enrichments, valid_result
+from tests.fakes import FakeChatClient, FakeSink
 from tests.helpers import copy_to, dir_with_a_latin1_file, ingest_copy, needs_git
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"

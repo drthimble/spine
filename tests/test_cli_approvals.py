@@ -6,10 +6,10 @@ from spine.approvals import ApprovalGate, ApprovalStore
 from spine.cli import main
 from spine.log import EventLog, document_title
 from spine.runlog import RunLog
-from spine.sink.base import FakeSink
 from spine.sink.cursor import CursorStore
 from tests.cli_helpers import chat_files, enrich_now
 from tests.enrich_helpers import put_enrichment
+from tests.fakes import FakeSink
 from tests.helpers import ingest_copy, needs_git, text
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
@@ -624,7 +624,7 @@ def _wikis(tmp_path, monkeypatch):
     (approval "manual", with_author); a spine.toml with author _AUTHOR, both wikis and [enrich].
     Every LLM client is a FakeChatClient without replies, kept in the returned list:
     (db, cfg, own, team, base_doc, lora_doc, clients)."""
-    from spine.enrich.llm import FakeChatClient
+    from tests.fakes import FakeChatClient
     from tests.wiki_helpers import init_repo
     db = tmp_path / "a.db"
     log = EventLog(db)
@@ -832,7 +832,7 @@ def _summary(tmp_path, monkeypatch):
     with_author) and [enrich]; a FakeBank for every Hindsight request. Every LLM client is a
     FakeChatClient without replies, kept in the returned list:
     (db, cfg, own, bank, base_doc, lora_doc, clients)."""
-    from spine.enrich.llm import FakeChatClient
+    from tests.fakes import FakeChatClient
     from tests.cli_helpers import fake_bank
     from tests.wiki_helpers import init_repo
     db = tmp_path / "a.db"

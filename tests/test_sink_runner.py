@@ -10,13 +10,14 @@ from spine.approvals import ApprovalGate, ApprovalStore
 from spine.enrich.store import EnrichStore
 from spine.ingest import ingest_path
 from spine.log import EventLog
-from spine.sink.base import FakeSink, SinkDocument
+from spine.sink.base import SinkDocument
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
 from spine.sink.runner import SinkRunner, Verdict
 from spine.schema import compute_document_id
 from spine.schema import finalize, RawEvent
 from tests.enrich_helpers import put_enrichment
+from tests.fakes import FakeSink
 from tests.helpers import capture_posts, ingest_copy
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"

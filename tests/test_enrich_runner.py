@@ -5,13 +5,14 @@ import pytest
 
 from spine.enrich import runner as runner_module
 from spine.enrich.enricher import Enricher
-from spine.enrich.llm import Completion, FakeChatClient, OpenAIChatClient
+from spine.enrich.llm import Completion, OpenAIChatClient
 from spine.enrich.runner import EnrichRunner, EnrichSummary
 from spine.enrich.schema import ENRICH_VERSION, validate_result
 from spine.enrich.store import EnrichStore, Enrichment
 from spine.log import EventLog, content_fingerprint
 from spine.schema import RawEvent, finalize
 from tests.enrich_helpers import AREAS, put_enrichment, stored_enrichments, valid_result
+from tests.fakes import FakeChatClient
 from tests.helpers import ingest_copy
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"

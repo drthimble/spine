@@ -42,7 +42,7 @@ class _LLM:
         monkeypatch.setattr(wiring, "build_llm_client", self._build)
 
     def _build(self, cfg):
-        from spine.enrich.llm import FakeChatClient
+        from tests.fakes import FakeChatClient
         client = FakeChatClient(self.replies)
         self.replies = []
         self.configs.append(cfg)
@@ -539,7 +539,7 @@ def test_cli_bad_page_template_or_prompt_skips_the_wiki(tmp_path, monkeypatch, c
     new page is checked for a split at once."""
     import json
     from spine import wiring
-    from spine.sink.base import FakeSink
+    from tests.fakes import FakeSink
     from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE
     from spine.wiki.synth import DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT
     from tests.wiki_helpers import commits, init_repo, page_reply
@@ -656,7 +656,7 @@ def test_a_command_leaves_args_as_parsed(tmp_path, monkeypatch):
     values), plus _config and _run_details."""
     from spine import cli
     from spine import wiring
-    from spine.sink.base import FakeSink
+    from tests.fakes import FakeSink
     from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
     init_repo(tmp_path / "wiki")
@@ -714,7 +714,7 @@ class _ForgeWiki:
 
     def __init__(self, tmp_path, monkeypatch, wiki_keys="", sinks="", forge_keys=_FORGE_KEYS):
         from spine import wiring
-        from spine.sink.base import FakeSink
+        from tests.fakes import FakeSink
         from spine.wiki.forge import FORGES
         from tests.wiki_helpers import FakeForge, forgejo_stand_in, git, init_repo
         self.db, self.doc = _wiki_ssot(tmp_path)
@@ -1541,7 +1541,7 @@ def test_sync_runs_the_home_wiki_first(tmp_path, monkeypatch, capsys):
     others keep their order: one sync brings a chat into the home wiki and, copied from there,
     into the team wiki."""
     from spine import wiring
-    from spine.sink.base import FakeSink
+    from tests.fakes import FakeSink
     from tests.wiki_helpers import commits, init_repo
     db, doc = _wiki_ssot(tmp_path)
     own, team = init_repo(tmp_path / "own"), init_repo(tmp_path / "team")
@@ -1772,7 +1772,7 @@ def test_shared_cursor_warning_only_for_a_shared_target(tmp_path, monkeypatch, c
     """The cursor is keyed by (provider, namespace): two wikis on their own repos share nothing
     and get no warning; two hindsight sinks on one bank still do."""
     from spine import wiring
-    from spine.sink.base import FakeSink
+    from tests.fakes import FakeSink
     from tests.wiki_helpers import init_repo
     db, doc = _wiki_ssot(tmp_path)
     init_repo(tmp_path / "own")

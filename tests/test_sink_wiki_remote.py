@@ -11,7 +11,6 @@ import pytest
 
 import spine.wiki.publish as publish_module
 from spine.delete import delete_document
-from spine.enrich.llm import FakeChatClient
 from spine.sink.wiki import WikiSink
 from spine.wiki.anchors import gitlab_slug
 from spine.wiki.forge import ForgeError
@@ -19,6 +18,7 @@ from spine.wiki.pagefile import page_path, validate_page
 from spine.wiki.publish import Publisher
 from spine.wiki.remote import Pushed
 from spine.wiki.repo import WikiRepoError
+from tests.fakes import FakeChatClient
 from tests.helpers import needs_git
 from tests.wiki_helpers import (BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, FakeForge, Server,
                                 Wiki, commits, committed_files, git, init_repo, page_reply,

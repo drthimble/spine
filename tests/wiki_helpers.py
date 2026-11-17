@@ -12,7 +12,6 @@ import urllib.request
 import urllib.response
 from pathlib import Path
 
-from spine.enrich.llm import FakeChatClient
 from spine.enrich.store import EnrichStore
 from spine.log import EventLog
 from spine.sink.cursor import CursorStore
@@ -26,6 +25,7 @@ from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, data_path, load_page_tem
                                  parse_page_data, ref_of, template_headings)
 from spine.wiki.topics import ChatRecord, Rules
 from tests.enrich_helpers import put_enrichment
+from tests.fakes import FakeChatClient
 from tests.helpers import ingest_copy
 
 # The Perplexity fixtures the wiki sink tests ingest: the folder and file names in it.

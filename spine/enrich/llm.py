@@ -200,35 +200,6 @@ def _token_count(value: object) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
-class FakeChatClient:
-    """In-memory ChatClient for tests. Each call takes the next of `replies`: a str becomes
-    Completion(s, "stop", 100, 10), a Completion is returned as is, an Exception is raised.
-    `calls` records (a copy of messages, response_format) per call, since the caller may extend
-    the list afterwards (the repair round)."""
-
-    def __init__(self, replies: list, model: str = "fake-model"):
-        self.model = model
-        self._replies = list(replies)
-        self.calls: list[tuple[list[dict], dict | None]] = []
-
-    def probe(self) -> str:
-        """The probe hook (spine/probe.py) without an endpoint to check."""
-        return "fake client (no endpoint)"
-
-    def complete(self, messages: list[dict], response_format: dict | None) -> Completion:
-        self.calls.append((list(messages), response_format))
-        if not self._replies:
-            raise AssertionError("FakeChatClient: no reply left")
-        reply = self._replies.pop(0)
-        if isinstance(reply, Exception):
-            raise reply
-        if isinstance(reply, str):
-            return Completion(reply, "stop", 100, 10)
-        if isinstance(reply, Completion):
-            return reply
-        raise TypeError(f"FakeChatClient: unsupported reply {reply!r}")
-
-
 def _openai(cfg: EnrichConfig) -> ChatClient:
     return OpenAIChatClient(cfg.base_url, cfg.model, api_key=cfg.api_key, timeout=cfg.timeout,
                             max_output_tokens=cfg.max_output_tokens, extra_body=cfg.extra_body)

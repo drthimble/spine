@@ -11,10 +11,11 @@ import urllib.request
 import pytest
 
 from spine.config import EnrichConfig
-from spine.enrich.llm import (LLM_PROVIDERS, Completion, EndpointError, FakeChatClient,
-                              LLMCallError, LLMTally, OpenAIChatClient, ask_json, strict_object)
+from spine.enrich.llm import (LLM_PROVIDERS, Completion, EndpointError, LLMCallError, LLMTally,
+                              OpenAIChatClient, ask_json, strict_object)
 from spine import probe
 from spine.probe import INVALID_URL, Notice, ProbeError
+from tests.fakes import FakeChatClient
 from tests.helpers import (LENGTH_ERROR, REPAIR, answer_probes, auth_follows_redirect,
                            silent_endpoint)
 

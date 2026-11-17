@@ -10,12 +10,13 @@ from spine.enrich.areas import AreaList
 from spine.enrich.enricher import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, MERGE_PROMPT_REQUIRED,
                                    PROMPT_REQUIRED, EnrichError, Enricher, load_prompt,
                                    newest_branch, split_parts)
-from spine.enrich.llm import MAX_ATTEMPTS, Completion, FakeChatClient
+from spine.enrich.llm import MAX_ATTEMPTS, Completion
 from spine.enrich.schema import response_format, validate_result
 from spine.enrich.vocabulary import Vocabulary
 from spine.log import EventLog
 from spine.template import TemplateFileError
 from tests.enrich_helpers import AREAS, valid_result
+from tests.fakes import FakeChatClient
 from tests.helpers import LENGTH_ERROR, ingest_copy, make_event
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
