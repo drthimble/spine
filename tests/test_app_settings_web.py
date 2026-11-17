@@ -1909,11 +1909,12 @@ def test_claude_chat_help_says_where_the_export_comes_from(client):
 
 # --- collapsible cards ------------------------------------------------------------------------
 
-CARDS = ["sources", "archive", "areas", "enrich", "author", "wiki", "hindsight"]
+CARDS = ["sources", "archive", "areas", "enrich", "author", "wiki", "hindsight", "backup"]
 CARD_HEAD = re.compile(r'<section class="card" id="([a-z]+)"><details class="fold"( open)?>')
 SUMMARY = re.compile(r'<summary class="card-h"><h3>([^<]*)</h3><span class="state">([^<]*)</span>'
                      r'</summary>')
 CHAT = "claude.ai – Konsole (mit Anhängen)"           # claude-chat by its name
+BACKUP_STATE = "die ganze SSOT als eine Datei"         # the card "Sicherung" has no setup
 FORM_HEAD = re.compile(r'<details class="edit[^"]*"( open)?><summary>([^<]*)</summary>')
 HOME = "testpipelineinstall"
 COMPLETE = f"""db = "spine.db"
@@ -1983,9 +1984,11 @@ def test_a_fresh_instance_opens_the_sources_only(client):
     assert "Zuerst eine Quelle eintragen" in page
     assert _states(page) == {"sources": "keine", "archive": "aus", "areas": "keine",
                              "enrich": "nicht eingerichtet", "author": "kein Autor",
-                             "wiki": "keine", "hindsight": "keine"}
+                             "wiki": "keine", "hindsight": "keine",
+                             "backup": BACKUP_STATE}
     assert [title for title, _ in SUMMARY.findall(page)] == [
-        "Quellen", "Rohdaten", "Bereiche", "Sprachmodell", "Autor", "Wiki", "Hindsight"]
+        "Quellen", "Rohdaten", "Bereiche", "Sprachmodell", "Autor", "Wiki", "Hindsight",
+        "Sicherung"]
 
 
 def test_a_complete_instance_shows_every_card_closed_with_its_state(client, complete):
@@ -1994,7 +1997,7 @@ def test_a_complete_instance_shows_every_card_closed_with_its_state(client, comp
     assert _states(page) == {"sources": CHAT, "archive": "aus", "areas": "2",
                              "enrich": "ExampleLLM", "author": "kein Autor",
                              "wiki": f"{HOME} (Arbeitskopie vorhanden) · direkt nach main",
-                             "hindsight": "1 Bank"}
+                             "hindsight": "1 Bank", "backup": BACKUP_STATE}
 
 
 def test_the_state_lines(client, complete):
@@ -2052,9 +2055,9 @@ def test_the_state_lines_never_show_an_address_or_a_secret(client, complete):
     page = _page(client)
     summaries = re.findall(r"<summary.*?</summary>", page, re.S)
     # "Ändern" and "… hinzufügen" (wiki, bank); "Anderer Ordner…" and the console source's
-    # "Skript zum Kopieren" (sources); "Mehr dazu" in every help but the author's and the
-    # archive's.
-    assert len(summaries) == len(CARDS) + 4 + 2 + len(CARDS) - 2
+    # "Skript zum Kopieren" (sources); "Mehr dazu" in every help but the author's, the
+    # archive's and the backup's.
+    assert len(summaries) == len(CARDS) + 4 + 2 + len(CARDS) - 3
     for summary in summaries:
         assert "http" not in summary and "made-up" not in summary and "secrets/" not in summary
 
@@ -2113,7 +2116,7 @@ def test_a_missing_key_alone_opens_no_card_but_the_state_says_so(client, complet
         "enrich": "ExampleLLM · Schlüssel nicht gesetzt",
         "author": "kein Autor",
         "wiki": f"{HOME} (Arbeitskopie vorhanden) · direkt nach main · Token nicht gesetzt",
-        "hindsight": "1 Bank · Schlüssel nicht gesetzt"}
+        "hindsight": "1 Bank · Schlüssel nicht gesetzt", "backup": BACKUP_STATE}
     assert "Schlüssel nicht gesetzt" in _card(page, "enrich")       # the chip in the row
     # With several, the line names those without one.
     with inst.config_path.open("a", encoding="utf-8") as fh:
@@ -2641,13 +2644,13 @@ def test_the_fields_are_explained(client, inst):
 
 def test_the_help_shows_one_paragraph_and_folds_the_rest(client, inst):
     # A card's help opens with what the form needs; the details fold under "Mehr dazu", closed.
-    # The help of the author and of the archive has no fold.
+    # The help of the author, of the archive and of the backup has no fold.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     page = _page(client)
     for section in CARDS:
         help_ = _card(page, section)
         help_ = help_[help_.index('<div class="help">'):]
-        if section in ("author", "archive"):
+        if section in ("author", "archive", "backup"):
             assert '<details class="more">' not in help_
             continue
         fold = help_.index('<details class="more"><summary>Mehr dazu</summary>')

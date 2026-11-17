@@ -48,7 +48,12 @@ sending the areas the page showed: "Aufnehmen" adds those of a wiki's own list t
 lacks (WikiForm.missing_areas) to the end of its `tags`, "Entfernen" takes from a sink's `tags` the
 areas in no list (stale_areas), and the filter with include_untagged when none is left. Both
 compute the areas anew first: other ones than shown (another tab, a changed file) are STALE_SINKS.
-The home wiki has neither: its filter exists only by hand, the app never edits it."""
+The home wiki has neither: its filter exists only by hand, the app never edits it.
+
+The card "Sicherung" downloads the whole SSOT: `spine backup` writes it into a file of its own
+below BACKUP_TMP of the instance, waited for in the request (actions.run_spine, BACKUP_TIMEOUT: one
+SQLite copy of a local file), and the page sends that file as spine-<date>.db and removes it once
+the response is closed. The core's refusal stands at the card (422). Refused while a job runs."""
 from __future__ import annotations
 
 import json
@@ -57,7 +62,9 @@ import os
 import re
 import shutil
 import tempfile
+import uuid
 from dataclasses import dataclass
+from datetime import date
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import IO
@@ -69,7 +76,7 @@ from spine.enrich.areas import AreaListError, load_areas
 from spine.enrich.thinking import strip_ways
 from spine.normalizer import NORMALIZERS
 from spine.wiki.forge import DEFAULT_BRANCH, FORGES
-from spine_app.actions import Busy, Plan, Runner, one_step
+from spine_app.actions import Busy, Plan, Runner, one_step, run_spine
 from spine_app.config_edit import (ConfigRejected, append_table, edit_config, keep_only,
                                    new_hidden_file, tables, write_secret, write_text_file)
 from spine_app.home_wiki import ensure_home_wiki
@@ -166,7 +173,12 @@ ERRORS = {**JOB_ERRORS,
           "home": "Die eigene Wiki lässt sich nicht anlegen; der Grund steht in logs/app.log. "
                   "Die App versucht es beim nächsten Start wieder."}
 # The cards of the page, in its order; `?open=<card>` opens one of these.
-CARDS = ("sources", "archive", "areas", "enrich", "author", "wiki", "hindsight")
+CARDS = ("sources", "archive", "areas", "enrich", "author", "wiki", "hindsight", "backup")
+
+# The card "Sicherung": the folder of the instance where `spine backup` writes the download (a
+# file of its own per request), and how long the page waits for it.
+BACKUP_TMP = "backup-tmp"
+BACKUP_TIMEOUT = 600
 
 NO_AREAS = ("Zuerst die Bereiche speichern (Abschnitt „Bereiche“): Ohne gültige Bereichsdatei "
             f"{AREAS_FILE} lehnt der Kern das Sprachmodell ab.")
@@ -784,6 +796,33 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         else:
             return None
         return render(422, section, _secret_not_kept(message, typed, what), **kept)
+
+    @settings.post("/settings/backup")
+    def backup():
+        """The whole SSOT as the download spine-<date>.db: `spine backup` into a new file below
+        BACKUP_TMP, sent and removed once the response is closed."""
+        job = runner.current()
+        if job is not None and job.state == "running":
+            return render(422, "backup", JOB_ERRORS["busy"])
+        folder = instance.home / BACKUP_TMP
+        try:
+            folder.mkdir(exist_ok=True)
+        except OSError as exc:
+            return render(422, "backup", f"Die Sicherung lässt sich nicht anlegen: "
+                                         f"{exc.strerror or exc}")
+        out = folder / f"{uuid.uuid4().hex}.db"
+        rc, output = run_spine(config_path, ("backup", str(out)), timeout=BACKUP_TIMEOUT)
+        if rc != 0:
+            out.unlink(missing_ok=True)
+            return render(422, "backup", output.strip() or f"spine backup ended with rc {rc}")
+        response = flask.send_file(out, as_attachment=True,
+                                   download_name=f"spine-{date.today():%Y-%m-%d}.db")
+        # A passed-through response never calls its close functions (Werkzeug hands the server
+        # the file wrapper alone), so the copy would stay; streamed, closing the response closes
+        # the file first, then removes it (on Windows too).
+        response.direct_passthrough = False
+        response.call_on_close(lambda: out.unlink(missing_ok=True))
+        return response
 
     @settings.post("/settings/check/<part>")
     def check(part: str):

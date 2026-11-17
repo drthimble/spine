@@ -566,5 +566,20 @@ baking: bread, sourdough, cakes, recipes</pre>
   </div>
 {% endcall %}
 
+{# The whole SSOT as a file (settings_routes.backup): "Herunterladen" waits for `spine backup` and
+   sends the copy; locked while a job runs. The core's refusal stands at the card. #}
+{% call card("backup", "Sicherung", "die ganze SSOT als eine Datei") %}
+  {{ section_note("backup") }}
+  <div class="row">
+    <div class="grow"><div class="d">Sichert die ganze SSOT: Chats, Freigaben, Anreicherungen und den Stand der Ziele. Nicht dabei: spine.toml, Schlüssel und die Wikis.</div></div>
+    <div class="acts">
+      <form method="post" action="{{ url_for('settings.backup') }}"><button class="btn primary" type="submit"{% if running %} disabled{% endif %}>Herunterladen</button></form>
+    </div>
+  </div>
+  <div class="help">
+    <p>Die Datei heißt <code>spine-&lt;Datum&gt;.db</code>. Bewahre sie gut auf: Sie enthält jeden Chat im Wortlaut.</p>
+  </div>
+{% endcall %}
+
 </div>
 {% endblock %}
