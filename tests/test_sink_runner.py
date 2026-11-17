@@ -598,6 +598,21 @@ def test_include_untagged_routes_enriched_docs_without_areas(tmp_path, close_aft
     log1.close(); log2.close()
 
 
+def test_include_untagged_still_excludes_a_tagged_non_matching_doc(tmp_path, close_after):
+    """include_untagged adds the chats without areas; a chat with areas of which none matches
+    stays excluded."""
+    db = tmp_path / "t.db"
+    log = _two_docs(db)
+    put_enrichment(db, log, "s:med", areas=())
+    put_enrichment(db, log, "s:gar", areas=("garden",))
+    fake = FakeSink()
+    s = _runner(db, log, fake, close_after, enriched=True, tags_filter=("medical",),
+                include_untagged=True).sync()
+    assert set(fake.docs) == {"s:med"}
+    assert (s.n_excluded, s.n_items) == (1, 1)
+    log.close()
+
+
 def test_excluded_enriched_doc_is_dropped_from_revisit_set(tmp_path, close_after):
     db = tmp_path / "t.db"
     log = _one_doc(db)
