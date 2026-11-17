@@ -9,11 +9,16 @@ them, no index or database belongs to it.
 Layout, one folder per format under the archive root:
 
     <root>/<format>/<sha12>-<file name>.xz      an upload, kept by `Archive.keep`
+    <root>/<format>/<anchor path>.xz             a file of a folder read in place, `Archive.mirror`
+    <root>/<format>/<anchor path>.<YYYYMMDDTHHMMSS>.xz   an older, different version of it
 
 `<sha12>` is the first 12 hex characters of the SHA-256 of the file's content, so the same content
 lies there once whatever its name, and two uploads with the same name but different content both
-stay. Every archive file ends in `.xz`, also already packed inputs (zip, images): one uniform
-format matters more than the few percent saved.
+stay. A folder read in place (Claude Code: Spine reads it, Claude Code keeps writing it) is
+mirrored file by file under its anchor path (see `anchor`), so the same session has the same
+archive path under every configured entry; versions keep what a rewrite would otherwise lose (see
+`Archive.mirror`). Every archive file ends in `.xz`, also already packed inputs (zip, images): one
+uniform format matters more than the few percent saved.
 
 Spine never deletes a file in the archive. Writing is atomic (a temporary file in the target
 folder, fsync, rename), so a crash or a full disk leaves either the whole archive file or none.
@@ -24,10 +29,29 @@ from __future__ import annotations
 import hashlib
 import lzma
 import os
+import re
+import stat
 import tempfile
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
 
 _CHUNK = 1 << 20                     # 1 MiB: hash and pack in a stream, never the whole file
+
+# Errors one archive file can raise: OSError (unreadable, disk full), lzma.LZMAError (an archive
+# file that is no xz) and EOFError (an xz file cut short: lzma raises that, not LZMAError).
+_FILE_ERRORS = (OSError, lzma.LZMAError, EOFError)
+
+
+@dataclass
+class MirrorResult:
+    """What one `Archive.mirror` run did: `n_files` regular files found under the root,
+    `n_archived` of them written or replaced, and `failed` as `(str(path), reason)` for each file
+    (or folder) that could not be mirrored."""
+    n_files: int = 0
+    n_archived: int = 0
+    failed: list[tuple[str, str]] = field(default_factory=list)
 
 
 class Archive:
@@ -53,6 +77,193 @@ class Archive:
             return False
         _write_xz(file, folder / f"{sha12}-{file.name}.xz", self.level, None)
         return True
+
+    def mirror(self, fmt: str, root: Path,
+               progress: Callable[[int, int, str], None] | None = None) -> MirrorResult:
+        """Mirror every regular file under `root` into `<archive>/<fmt>/<anchor path>.xz`, where
+        the anchor path is the file's path relative to `anchor(root)`. Files are handled one by
+        one, sorted by anchor path; `progress(i, n, anchor path)` is called for each file that was
+        written or replaced (`i` its 1-based position among all `n` files), and `n_archived`
+        counts these files.
+
+        Each anchor path has a main file `<name>.xz` and maybe older, different versions
+        `<name>.<YYYYMMDDTHHMMSS>.xz`; an archive file carries its source's modification time.
+        The source's `os.lstat` is taken before it is read, and that time is written, so a session
+        that grows while it is packed is compared again next time. For each file, in this order:
+
+        1. the main file has the source's modification time: nothing to do (no unpacking);
+        2. there is no version: pack it as the main file;
+        3. the source equals a version or is its beginning (an older copy, e.g. from a second
+           entry): nothing to do;
+        4. a version is the beginning of the source (the session grew): that version is replaced
+           in place (the first such, main first, then dated versions in name order);
+        5. else (rewritten, or diverged): the main file is renamed to a dated version (its own
+           modification time, UTC; `-2`, `-3` ... before `.xz` when that name is taken), and the
+           source becomes the new main file.
+
+        Nothing in the archive is ever deleted; a file gone from the source stays. Symlinks are
+        skipped, never followed. When the archive lies under `root`, its folder (and with it its
+        temporary files) is skipped, so the archive never archives itself. An error with one file
+        (OSError, lzma.LZMAError, EOFError) goes into `failed` with a reason `<type>: <message>`,
+        and the other files go on; a folder that cannot be listed is one entry in `failed`, so a
+        `root` that cannot be read is the only entry."""
+        result = MirrorResult()
+        root = Path(root)
+        try:
+            base = anchor(root)
+        except OSError as exc:
+            result.failed.append((str(root), _reason(exc)))
+            return result
+        files = sorted(_walk(root, base, self.root, result.failed), key=lambda f: f[1])
+        result.n_files = len(files)
+        for i, (path, rel) in enumerate(files, 1):
+            try:
+                written = self._mirror_file(fmt, path, Path(rel))
+            except _FILE_ERRORS as exc:
+                result.failed.append((str(path), _reason(exc)))
+                continue
+            if written:
+                result.n_archived += 1
+                if progress is not None:
+                    progress(i, result.n_files, rel)
+        return result
+
+    def _mirror_file(self, fmt: str, src: Path, rel: Path) -> bool:
+        """Apply the rules of `mirror` to one source file; True when something was written."""
+        st = os.lstat(src)                       # before reading: the time the content had then
+        if not stat.S_ISREG(st.st_mode):         # replaced by a symlink or else since the walk
+            return False
+        main = self.root / fmt / rel.parent / f"{rel.name}.xz"
+        try:
+            if main.stat().st_mtime_ns == st.st_mtime_ns:
+                return False                                                   # rule 1
+        except FileNotFoundError:
+            pass
+        versions = _versions(main, rel.name)
+        if not versions:                                                       # rule 2
+            main.parent.mkdir(parents=True, exist_ok=True)
+            _write_xz(src, main, self.level, st.st_mtime_ns)
+            return True
+        relations = [(v, _relation(src, v)) for v in versions]
+        if any(r in ("same", "src_is_prefix") for _, r in relations):          # rule 3
+            return False
+        for version, r in relations:                                           # rule 4
+            if r == "packed_is_prefix":
+                _write_xz(src, version, self.level, st.st_mtime_ns)
+                return True
+        if main.exists():                                                      # rule 5
+            os.rename(main, _dated_name(main, rel.name))
+        _write_xz(src, main, self.level, st.st_mtime_ns)    # also fsyncs the rename's folder
+        return True
+
+
+def anchor(root: Path) -> Path:
+    """The folder anchor paths are relative to: `root.parent` when `root` holds a `*.jsonl`
+    directly (a single Claude Code project folder, so its name comes first in the anchor path),
+    else `root` (a folder of project folders, like `~/.claude/projects`). Raises OSError when
+    `root` cannot be listed."""
+    with os.scandir(root) as entries:
+        if any(e.name.endswith(".jsonl") and e.is_file(follow_symlinks=False) for e in entries):
+            return Path(root).parent
+    return Path(root)
+
+
+def _walk(root: Path, base: Path, archive_root: Path,
+          failed: list[tuple[str, str]]) -> list[tuple[Path, str]]:
+    """The regular files under `root` as `(path, path relative to base as posix string)`,
+    without following or listing symlinks. When `archive_root` lies under `root`, its folder is
+    left out, and so are files named like a temporary file of `_write_xz` (`.<name>.tmp`). A
+    folder that cannot be listed goes into `failed` as `(str(folder), reason)`."""
+    root_real, archive_real = root.resolve(), archive_root.resolve()
+    inside = archive_real == root_real or root_real in archive_real.parents
+    skip_dir = root / archive_real.relative_to(root_real) if inside else None
+    files = []
+
+    def report(exc: OSError) -> None:
+        failed.append((exc.filename if exc.filename is not None else str(root), _reason(exc)))
+
+    if skip_dir is not None and skip_dir == root:
+        return files
+    for dirpath, dirnames, filenames in os.walk(root, onerror=report, followlinks=False):
+        folder = Path(dirpath)
+        if skip_dir is not None:
+            dirnames[:] = [d for d in dirnames if folder / d != skip_dir]
+        for name in filenames:
+            if inside and name.startswith(".") and name.endswith(".tmp"):
+                continue
+            path = folder / name
+            try:
+                mode = os.lstat(path).st_mode
+            except OSError as exc:
+                failed.append((str(path), _reason(exc)))
+                continue
+            if stat.S_ISREG(mode):
+                files.append((path, path.relative_to(base).as_posix()))
+    return files
+
+
+def _versions(main: Path, name: str) -> list[Path]:
+    """The archive files of one anchor path: `main` (`<name>.xz`) first when it exists, then
+    the dated versions `<name>.<YYYYMMDDTHHMMSS>[-<n>].xz` in name order."""
+    pattern = re.compile(re.escape(name) + r"\.\d{8}T\d{6}(-\d+)?\.xz")
+    try:
+        with os.scandir(main.parent) as entries:
+            dated = sorted(e.name for e in entries if pattern.fullmatch(e.name))
+    except FileNotFoundError:
+        return []
+    return ([main] if main.exists() else []) + [main.parent / n for n in dated]
+
+
+def _dated_name(main: Path, name: str) -> Path:
+    """A free name for the main file as a dated version: `<name>.<YYYYMMDDTHHMMSS>.xz` from its
+    modification time (UTC), with `-2`, `-3` ... before `.xz` when that name is taken."""
+    mtime = datetime.fromtimestamp(main.stat().st_mtime_ns // 1_000_000_000, timezone.utc)
+    stem = f"{name}.{mtime.strftime('%Y%m%dT%H%M%S')}"
+    candidate, n = main.parent / f"{stem}.xz", 1
+    while candidate.exists():
+        n += 1
+        candidate = main.parent / f"{stem}-{n}.xz"
+    return candidate
+
+
+def _relation(src: Path, packed: Path) -> str:
+    """How `src` relates to the content of the xz file `packed`, read in lockstep in blocks
+    (never unpacking the whole file into memory): "same", "src_is_prefix" (`src` is the
+    beginning of the packed content), "packed_is_prefix" (the packed content is the beginning of
+    `src`) or "diverged". Raises OSError, lzma.LZMAError or EOFError for an unreadable or
+    broken file."""
+    with src.open("rb") as a, lzma.open(packed, "rb") as b:
+        while True:
+            block_a, block_b = _read_full(a), _read_full(b)
+            if block_a == block_b:
+                if not block_a:
+                    return "same"
+                continue
+            common = min(len(block_a), len(block_b))
+            if block_a[:common] != block_b[:common] or len(block_a) == len(block_b):
+                return "diverged"
+            # One side ended inside this block (a short read means its end); the rest is
+            # whether the other side has more.
+            return "src_is_prefix" if len(block_a) < len(block_b) else "packed_is_prefix"
+
+
+def _read_full(f) -> bytes:
+    """Read `_CHUNK` bytes from `f`, fewer only at its end."""
+    parts, size = [], 0
+    while size < _CHUNK:
+        part = f.read(_CHUNK - size)
+        if not part:
+            break
+        parts.append(part)
+        size += len(part)
+    return b"".join(parts)
+
+
+def _reason(exc: BaseException) -> str:
+    """`<type>: <message>`, or just `<type>` without a message — the reason format of
+    `spine.ingest._rejection_reason` for errors that are no NormalizationError (kept here so
+    the core archive needs no import of spine.ingest)."""
+    return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
 
 
 def _sha256(path: Path) -> str:
