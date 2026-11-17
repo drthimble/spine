@@ -26,9 +26,9 @@ from logging.handlers import RotatingFileHandler
 from urllib.parse import quote
 
 from spine_app.actions import STOP_GRACE, Runner
+from spine_app.app_table import read_app_settings
 from spine_app.instance import (Instance, InstanceError, InstanceLock, health_proof,
                                 load_or_create_secret, locate_instance, open_instance, try_lock)
-from spine_app.settings import read_app_settings
 
 HOST = "127.0.0.1"          # the only address the app listens on; there is no option for another
 LOG_MAX_BYTES = 1_000_000

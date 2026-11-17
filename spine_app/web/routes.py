@@ -16,9 +16,9 @@ from spine.enrich.thinking import RAISE_TO
 from spine.wiki.repo import RUN_WIKI_INIT
 from spine_app.actions import (ActionError, Busy, Job, NoSource, Runner, start_update,
                                update_command, update_progress)
+from spine_app.app_table import read_app_settings
 from spine_app.instance import HEALTH_NONCE, Instance, health_proof
 from spine_app.queries.overview import Overview, RunInfo, read_overview
-from spine_app.settings import read_app_settings
 from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED, NOTE_NOT_WRITTEN, NOTE_OFF,
                                 NOTE_RAISED)
 from spine_app.web.security import matches

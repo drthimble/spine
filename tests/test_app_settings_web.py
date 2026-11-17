@@ -19,10 +19,10 @@ pytest.importorskip("tomlkit")
 
 from spine.config import load_config                            # noqa: E402
 from spine.normalizer import NORMALIZERS                        # noqa: E402
+from spine_app.app_table import read_app_settings               # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS,  # noqa: E402
                                         OLDER_FORMATS, read_settings)
-from spine_app.settings import read_app_settings                # noqa: E402
 from spine_app.web.routes import RUN_HINTS                      # noqa: E402
 from spine_app.web.settings_routes import suggested_name        # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client,  # noqa: E402,F401

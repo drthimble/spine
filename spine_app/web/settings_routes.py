@@ -88,6 +88,7 @@ from spine.enrich.thinking import strip_ways
 from spine.normalizer import NORMALIZERS
 from spine.wiki.forge import DEFAULT_BRANCH, FORGES
 from spine_app.actions import Busy, Plan, Runner, one_step, restore_plan, run_spine
+from spine_app.app_table import MAX_ENRICH_BATCH
 from spine_app.config_edit import (ConfigRejected, append_table, edit_config, keep_only,
                                    new_hidden_file, tables, write_secret, write_text_file)
 from spine_app.home_wiki import ensure_home_wiki
@@ -97,7 +98,6 @@ from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, FORMAT_NAME
                                         SettingsView, area_names, hindsight_key_name,
                                         instance_folder, named_file_is_set, non_empty_file,
                                         read_settings, thinking_ways, wiki_token_name)
-from spine_app.settings import MAX_ENRICH_BATCH
 from spine_app.thinking import check_enrich_plan
 from spine_app.web.routes import JOB_ERRORS, NEW_FORGE, forge_name, run_context
 
