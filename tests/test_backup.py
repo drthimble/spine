@@ -1,4 +1,5 @@
 # tests/test_backup.py
+import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -494,3 +495,71 @@ def test_restore_keeps_the_mode_of_the_database(tmp_path, capsys, in_tmp):
     db.chmod(0o600)
     assert main(["restore", str(src), "--db", str(db), "--yes"]) == 0
     assert db.stat().st_mode & 0o777 == 0o600
+
+
+@pytest.mark.parametrize("yes", [[], ["--yes"]])
+def test_restore_refuses_a_database_in_use(tmp_path, capsys, in_tmp, yes):
+    """A current database that is locked is not an unreadable one: restoring over it would skip
+    catching up its delete list and bring a deleted chat back. Nothing is replaced."""
+    db = _ssot(tmp_path)
+    first, second = _chats(db)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    with closing(EventLog(db)) as log:
+        log.mark_deleted(second, ["b1"], LATER)
+        log.purge_document(second)
+    locker = sqlite3.connect(db, timeout=0)
+    try:
+        locker.execute("PRAGMA locking_mode=EXCLUSIVE")
+        locker.execute("BEGIN EXCLUSIVE")
+        rc, lines = _restore(str(src), "--db", str(db), *yes, capsys=capsys)
+    finally:
+        locker.close()
+    assert rc == 2
+    assert lines == [f"restore failed: the database {db} is in use or cannot be opened: "
+                     f"database is locked; try again"]
+    assert not _old(db).exists() and not Path(f"{db}.restore-tmp").exists()
+    with closing(EventLog(db, readonly=True)) as log:
+        assert log.events_for_document(second) == [] and log.is_deleted(second)
+
+
+def _failing_replace(monkeypatch, *suffixes: str) -> None:
+    """os.replace fails for a source path ending in one of `suffixes`."""
+    real = os.replace
+
+    def replace(a, b):
+        if str(a).endswith(suffixes):
+            raise OSError("disk hiccup")
+        return real(a, b)
+
+    monkeypatch.setattr(os, "replace", replace)
+
+
+def test_a_failing_swap_puts_the_old_database_back(tmp_path, capsys, in_tmp, monkeypatch):
+    db = _ssot(tmp_path)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    with closing(EventLog(db)) as log:
+        log.mark_deleted("later", ["later"], LATER)        # differs from the backup
+    before = _rows(db, "deleted_documents")
+    _failing_replace(monkeypatch, ".restore-tmp")
+    rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    assert rc == 2
+    assert lines == [f"restore failed: cannot replace {db}: disk hiccup; it was left as it was"]
+    assert _rows(db, "deleted_documents") == before
+    assert sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("spine.db")) == \
+        ["spine.db"]
+
+
+def test_a_swap_that_cannot_be_rolled_back_keeps_both_files(tmp_path, capsys, in_tmp,
+                                                           monkeypatch):
+    db = _ssot(tmp_path)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    old, tmp = _old(db), Path(f"{db}.restore-tmp")
+    _failing_replace(monkeypatch, ".restore-tmp", ".vor-wiederherstellung")
+    rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    assert rc == 2
+    assert lines == [f"restore failed: replacing {db} failed halfway (disk hiccup) and it could "
+                     f"not be moved back (disk hiccup): the old database is {old}, the restored "
+                     f"one {tmp}"]
+    assert not db.exists()
+    assert _rows(tmp, "events") == _rows(src, "events")
+    assert _rows(old, "events") == _rows(src, "events")      # the backup was made from it

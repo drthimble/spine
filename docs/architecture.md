@@ -622,11 +622,14 @@ copy holds no unfinished run), `restore` into the new database (`{"restore": {"f
   and approvals are removed from the copy, as `spine delete` does but without the sinks (they
   have deleted it already). A deletion still incomplete (events left, a sink not done) stays
   incomplete. So a restore never brings back a chat deleted since the backup — unless the current
-  database is missing or unreadable: then the delete list is not known, the preview says so, and
-  those chats must be deleted again by hand. The current database (checkpointed if readable) is
-  then moved to `<db>.vor-wiederherstellung` (an earlier one is replaced), its `-wal`, `-shm` and
-  `-journal` with it, so none of them is applied to the restored file, and the copy becomes
-  `<db>`. Afterwards what was ingested since the backup is missing until the next run ingests its
+  database is missing or unreadable (no SQLite database, malformed): then the delete list is not
+  known, the preview says so, and those chats must be deleted again by hand. A current database
+  that is in use or cannot be opened (locked, busy) is not unreadable: the restore is refused
+  (try again). The current database (checkpointed if readable) is then moved to
+  `<db>.vor-wiederherstellung` (an earlier one is replaced), its `-wal`, `-shm` and `-journal`
+  with it, so none of them is applied to the restored file, and the copy becomes `<db>`; a
+  failure in the middle moves the old database back (if even that fails, the error names both
+  files and the copy is kept). Afterwards what was ingested since the backup is missing until the next run ingests its
   source files again (where they still exist; the preview names these chats and the sinks the
   backup knows but the config does not, a sign of another instance's backup); approvals since
   then are asked again; the sinks are ahead of the restored cursors, so the next sync delivers

@@ -146,9 +146,11 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None, *,
     4. The restore is recorded in the run log of the new `db` (command "restore", started at
        `now`).
 
-    A failure before step 3 leaves `db` as it was; no failure leaves the temp file. Raises
-    RestoreRefused, OSError (`cannot write <db>.restore-tmp: …` from the copy) or
-    sqlite3.Error."""
+    A failure leaves `db` as it was (a failure in the middle of the swap moves it back) and
+    removes the temp file; only if moving `db` back fails too is the temp file kept, and the
+    OSError names both files. Raises RestoreRefused (also for a current database that is in
+    use or cannot be opened, see _current), OSError (`cannot write <db>.restore-tmp: …` from
+    the copy) or sqlite3.Error."""
     check_backup(src, db)
     current = _current(db)
     preview = _preview(src, current, cfg)
@@ -166,17 +168,22 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None, *,
             _checkpoint(db)
             _remove_side_files(old)
             os.replace(db, old)
+        else:
+            _remove_side_files(db)              # orphans without a database
+    except BaseException:
+        _discard(tmp)
+        raise
+    try:
+        if current.error != "missing":
             for side in _SIDE_FILES:
                 with suppress(FileNotFoundError):
                     os.replace(f"{db}{side}", f"{old}{side}")
-        else:
-            _remove_side_files(db)              # orphans without a database
         os.replace(tmp, db)
-    except BaseException:
-        with suppress(FileNotFoundError):
-            tmp.unlink()
-        _remove_side_files(tmp)
-        raise
+    except BaseException as exc:
+        if current.error == "missing" or os.path.exists(db):
+            _discard(tmp)                       # nothing to roll back, or the copy is in place
+            raise
+        _roll_back(db, tmp, old, exc)
     with closing(RunLog(db)) as runlog:
         runlog.finish(runlog.start("restore", now), datetime.now(timezone.utc).isoformat(), 0,
                       {"restore": {"from": str(src), "chats": preview.backup.chats,
@@ -186,6 +193,10 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None, *,
 
 
 def _current(db: str | Path) -> _Current:
+    """The current SSOT file `db`, read-only. A file that is no SQLite database or is malformed
+    (a plain sqlite3.DatabaseError) is unreadable: the restore goes on without it. One that is
+    in use or cannot be opened (an OperationalError: locked, busy) raises RestoreRefused, since
+    restoring over it would skip catching up its delete list."""
     if not os.path.isfile(db):
         return _Current(None, "missing", (), frozenset())
     try:
@@ -198,7 +209,12 @@ def _current(db: str | Path) -> _Current:
                                 "SELECT document_id, branch_ids, deleted_at "
                                 "FROM deleted_documents ORDER BY deleted_at, document_id"))
             document_ids = frozenset(_document_ids(con))
-    except sqlite3.DatabaseError as exc:        # not SQLite, locked, unreadable
+    except sqlite3.OperationalError as exc:
+        raise RestoreRefused(f"the database {db} is in use or cannot be opened: {exc}; "
+                             f"try again") from exc
+    except sqlite3.DatabaseError as exc:
+        if type(exc) is not sqlite3.DatabaseError:   # a subclass (IntegrityError, ...): a bug
+            raise
         return _Current(None, str(exc), (), frozenset())
     return _Current(counts, None, deleted, document_ids)
 
@@ -260,6 +276,30 @@ def _checkpoint(db: Path) -> None:
     unreadable file is left as it is."""
     with suppress(sqlite3.Error), closing(sqlite3.connect(db)) as con:
         con.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+
+
+def _roll_back(db: Path, tmp: Path, old: Path, exc: BaseException) -> None:
+    """The swap of restore_database failed after `db` was moved to `old`: move it back with its
+    side files and raise. If even that fails, the restored copy `tmp` is kept and the error
+    names both files."""
+    try:
+        for side in _SIDE_FILES:
+            with suppress(FileNotFoundError):
+                os.replace(f"{old}{side}", f"{db}{side}")
+        os.replace(old, db)
+    except OSError as again:
+        raise OSError(f"replacing {db} failed halfway ({exc}) and it could not be moved back "
+                      f"({again}): the old database is {old}, the restored one {tmp}") from exc
+    _discard(tmp)
+    if isinstance(exc, OSError):
+        raise OSError(f"cannot replace {db}: {exc}; it was left as it was") from exc
+    raise exc
+
+
+def _discard(tmp: Path) -> None:
+    with suppress(FileNotFoundError):
+        tmp.unlink()
+    _remove_side_files(tmp)
 
 
 def _remove_side_files(path: Path) -> None:
