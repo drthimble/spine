@@ -69,7 +69,9 @@ id, source, document_id, prev_id, role, content, ts, ts_source, ingested_at, met
 
 `ingest.py` (`ingest_path`) is the generic engine:
 
-1. For each file: `Normalizer.detect()` gates the format, then `Normalizer.parse()` yields
+1. For each file: its text is what the normalizer's optional `read(path) -> str` returns, when it
+   has one (the official claude.ai export: the `conversations.json` inside the zip), else the
+   file read as UTF-8. `Normalizer.detect()` gates the format, then `Normalizer.parse()` yields
    `RawEvent`s, parents before children: the content fields plus two file-local handles, `key`
    (unique within the file) and `parent_key` (the `key` of the turn before, `None` for the
    first turn of a chat) — no identity. A file may hold several chats, one `document_id` each.
@@ -81,6 +83,12 @@ id, source, document_id, prev_id, role, content, ts, ts_source, ingested_at, met
    `parent_key` are not stored.
 3. **Per-file atomicity:** all of a file's events are built + validated before any are appended.
 4. `EventLog.append` uses `INSERT OR IGNORE` on the unique `id`.
+5. **Consumed files:** a normalizer with the optional `consume = True` (only the two claude-chat
+   formats set it) has the engine delete each file once its events are appended, also when all
+   of them were known already or dropped as deleted chats, so the next run does not read it
+   again. A rejected file stays, and so does every file when the append raises. A file that
+   cannot be deleted is no rejection (its events are in): the CLI prints
+   `NOT REMOVED <file>: <reason>` as a warning.
 
 **A broken file is rejected, not fatal.** A file that cannot be read or parsed — any exception
 from reading it, `detect`, `parse` or `build_events` — is rejected: `REJECTED <file>: <reason>`

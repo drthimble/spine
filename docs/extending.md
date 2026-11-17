@@ -24,7 +24,10 @@ class Normalizer(Protocol):
   directory discovery in `ingest._iter_files`. Use an exact filename (`conversations.json`) to keep
   foreign siblings out, or a pattern (`*.md`) to take all matches. `detect` still guards each
   discovered file.
-- `detect` — cheap signature check ("is this my format?"); must reject other formats.
+- `detect` — cheap signature check ("is this my format?"); must reject other formats. In a
+  directory scan a file `detect` turns down is skipped quietly, so a format whose files are found
+  by its own `files_glob` only may accept any text it can parse and leave the shape to `parse`,
+  which rejects with a reason (claude-chat does: a drifted file is rejected, never skipped).
 - `parse` — yield `RawEvent`s, **parents before children**. Each carries the content fields
   `source, document_id, role, content, ts, ts_source, meta` and two file-local handles for the
   structure: `key`, unique within the file (the default `""` only serves a file with a single
@@ -34,6 +37,18 @@ class Normalizer(Protocol):
   engine turns `parent_key` into `prev_id` (`ingest.build_events`) and computes identity
   (`finalize`); `key`/`parent_key` are not stored. A duplicate `key`, a `parent_key` not seen
   before it or a child of another chat rejects the file. Do *not* set or hash identity yourself.
+
+Two members are optional (ingest asks with `getattr`, so they are not in the Protocol):
+
+- `read(path) -> str` — the text `detect` and `parse` get, for a file that is not the text
+  itself (the official claude.ai export reads the `conversations.json` inside its zip). Without
+  it ingest reads the file as UTF-8. Raise `NormalizationError` for a file it cannot read; an
+  `OSError` becomes `cannot read <file>: …`.
+- `consume: bool` — `True` makes the engine delete each file once its events are appended (also
+  when all were known already), so the next run does not read it again. A rejected file stays; a
+  file that cannot be deleted is reported as `NOT REMOVED <file>: <reason>`, a warning, not a
+  rejection. Only the claude-chat formats set it: their raw data stays at claude.ai. A source
+  whose files are the user's only copy must not.
 
 **2. Set `document_id` correctly — this is the part that matters most.** It's the conversation
 anchor: it must be **stable across re-exports of the same conversation** and **distinct across

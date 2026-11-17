@@ -59,10 +59,10 @@ edited), the attachment shows in each of their branches.
 In the app this is one guided flow: you upload the manifest, open the links one by one and
 upload the zips — see [the local app](app.md).
 
-**Time ranges.** An export covers "all", the last 30, 60 or 90 days, or a range of your own, so
-it is often a subset of your chats. Any range is fine, and exports that overlap import nothing
-twice. If an export cuts a chat apart (some of its messages are missing), the file is rejected
-with `messages miss their parent in the conversation`: request an export of **"all"** instead.
+**Time ranges.** An export covers "all", the last 30, 60 or 90 days, or a range of your own.
+**"All" is the verified choice; the other ranges are untested.** A range that cuts off a chat's
+earlier messages makes the file fail with `messages miss their parent in the conversation`: then
+request an export of **"all"**. Exports that overlap stay harmless: they import nothing twice.
 
 ## Way 2 — the browser console
 
@@ -116,35 +116,39 @@ window.CLAUDE_EXPORT_ORG = "<the-org-uuid-from-the-printed-list>";
 
 ## Into the pipeline
 
-The pipeline reads import sources from `knowledge/<source>/` (gitignored — your data never gets
-committed). Put the files there:
+The pipeline reads import sources from folders under `knowledge/` (gitignored — your data never
+gets committed). As the app sets them up, each way has its own folder: the export zips go to
+`knowledge/claude-chat-export`, the console files to `knowledge/claude-chat`:
 
 ```bash
-mkdir -p knowledge/claude-chat
-mv ~/Downloads/conversations-*.zip knowledge/claude-chat/      # official export
-mv ~/Downloads/claude-export-*.json knowledge/claude-chat/     # console
+mkdir -p knowledge/claude-chat-export knowledge/claude-chat
+mv ~/Downloads/conversations-*.zip knowledge/claude-chat-export/   # official export
+mv ~/Downloads/claude-export-*.json knowledge/claude-chat/         # console
 ```
 
 One-off:
 
 ```bash
-python -m spine ingest knowledge/claude-chat --source claude-chat-export   # the zips
-python -m spine ingest knowledge/claude-chat --source claude-chat          # the console files
+python -m spine ingest knowledge/claude-chat-export --source claude-chat-export   # the zips
+python -m spine ingest knowledge/claude-chat --source claude-chat                 # the console files
 python -m spine stats          # sanity-check: count + sources={'claude-chat': N}
 ```
 
-Or, with a `spine.toml` (see `spine.toml.example`), add the entry once — one per way you use. The
-two formats look for different file names, so both may point at the same folder:
+Or, with a `spine.toml` (see `spine.toml.example`), add the entry once — one `[[knowledge]]`
+entry per way you use:
 
 ```toml
 [[knowledge]]
-path   = "knowledge/claude-chat"     # a folder, not a file: the files are removed once read
-format = "claude-chat-export"        # conversations-*.zip
+path   = "knowledge/claude-chat-export"  # a folder, not a file: the files are removed once read
+format = "claude-chat-export"            # conversations-*.zip
 
 [[knowledge]]
 path   = "knowledge/claude-chat"
-format = "claude-chat"               # claude-export*.json
+format = "claude-chat"                   # claude-export*.json
 ```
+
+The two formats look for different file names (`conversations-*.zip`, `claude-export*.json`), so
+both entries could also share one folder; these docs follow the app's layout.
 
 …and then just `python -m spine ingest` (ingests every configured source), or `python -m spine
 run` (ingest, then sync to the `[[sink]]` tables).
@@ -162,6 +166,10 @@ export, or run the snippet with `window.CLAUDE_EXPORT_FULL = true`.
   not a rejection (its events are in the SSOT already): remove the file yourself.
 - Point a `[[knowledge]]` entry of these formats at a **folder**. An entry naming a single file
   works once; the file is then gone, and every later run fails with `cannot read`.
+- A one-off `spine ingest <file> --source claude-chat` (or `--source claude-chat-export`) on a
+  single file deletes that file too, also one in `~/Downloads`: copy it first if you want to keep
+  it. A lost console file can only be fetched again with `window.CLAUDE_EXPORT_FULL = true`
+  (the snippet otherwise skips the chats it has seen); a lost export, with a new export.
 
 No other format deletes anything; Claude Code's transcripts in particular are only read.
 
@@ -175,8 +183,9 @@ are imported and the run ends with rc 2. The reason says what does not fit and h
 | `old console format without content blocks (rendering_mode=raw)` | A file from the earlier fetch: remove it; the current snippet fetches everything again. |
 | `messages miss their parent in the conversation` | The file holds part of a chat (an export of a time range, or a chat split across files): export "all". |
 | `unknown content block type(s)` / `unknown sender(s)` | claude.ai changed its format; the normalizer needs an update. |
+| `… the claude-chat normalizer does not know this shape` (e.g. `conversations have no chat_messages list`, `messages have no sender`) | The file is not a claude.ai chat export, or claude.ai changed its format; the normalizer needs an update. |
 | `no message carries an attachments field` | The console fetch changed and the attachments would be lost; the snippet needs an update. |
-| `the zip holds no conversations.json` / `more than one conversations.json` / `not a zip file` | Use the `conversations-*.zip` part of the export, as downloaded. |
+| `the zip holds no conversations.json` / `more than one conversations.json` / `not a zip file` / `conversations.json is not UTF-8` | Use the `conversations-*.zip` part of the export, as downloaded. A download that broke off is `not a zip file` too: download it again, or request a new export (the links are valid 24 hours and often only once). |
 
 ## The weekly routine
 
@@ -184,8 +193,10 @@ Suggested cadence: **the end of the week, in the afternoon** — so you start th
 week up to date.
 
 1. Run the snippet (Way 2) — a normal week fetches only the handful of changed conversations —
-   or request an export (Way 1) whose time range covers the week (say, the last 30 days).
-2. Move the file(s) into `knowledge/claude-chat/`.
+   or request an export (Way 1) of **"all"** (the other time ranges are untested; overlaps are
+   harmless).
+2. Move the file(s) into their folder: the console file into `knowledge/claude-chat/`, the zips
+   into `knowledge/claude-chat-export/`.
 3. `python -m spine run` (ingest → sync). The files are removed once read.
 
 Re-sending a whole changed conversation is lossless: ingest dedups the turns it has stored,
@@ -196,11 +207,11 @@ loss).
 ## How it fits together
 
 ```
-claude.ai ──(official export: conversations-*.zip)──────────────┐
-claude.ai ──(tools/claude_chat_export.js: claude-export*.json)──┤
-                                                                 ▼
-   knowledge/claude-chat/ ──(spine ingest, source claude-chat)──▶ SSOT (events)
-        └▶ spine sync ──▶ memory brain (Hindsight, …)
+claude.ai ──(official export: conversations-*.zip)───────▶ knowledge/claude-chat-export/ ──┐
+claude.ai ──(tools/claude_chat_export.js: claude-export*.json)──▶ knowledge/claude-chat/ ──┤
+                                                                                            ▼
+                               spine ingest (source claude-chat) ──▶ SSOT (events)
+                                    └▶ spine sync ──▶ memory brain (Hindsight, …)
 ```
 
 The normalizers are in `spine/normalizer/claude_chat.py`; the design is in
