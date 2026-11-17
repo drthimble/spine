@@ -39,6 +39,10 @@ the areas against the area list, which the core does only when it runs) and "mit
 name that "mit Autor" sends is the top-level `author` of the card "Autor", one for every sink
 (plan E4, R6).
 
+The card "Rohdaten" switches the raw-file archive: its box writes [archive] with ARCHIVE_FOLDER
+(and makes the folder) or takes the table out; a table written by hand stays as it is, and the
+archive on disk is never touched (save_archive).
+
 The areas the wikis bring along (their _meta/areas.txt) have two buttons at the sinks' rows, each
 sending the areas the page showed: "Aufnehmen" adds those of a wiki's own list that its filter
 lacks (WikiForm.missing_areas) to the end of its `tags`, "Entfernen" takes from a sink's `tags` the
@@ -106,6 +110,10 @@ MANIFEST_TOO_LARGE = "Die Manifest-Datei ist zu groß."
 NOT_AN_EXPORT = "Ein Manifest gehört zu einer Quelle im Format claude-chat-export."
 NO_FILE = "Bitte eine Datei wählen."
 
+# The folder of the raw-file archive the card "Rohdaten" writes into a new [archive] (relative:
+# anchored to the folder of spine.toml, as the core does).
+ARCHIVE_FOLDER = "knowledge/archive"
+
 # The console script of claude-chat, a static file of the app (so in the wheel): the row of such
 # a source shows it to copy ("Skript zum Kopieren"). Read at each render, from the app's static
 # folder; a missing file fails the page, as the wheel would lack it.
@@ -145,7 +153,7 @@ ENRICH_CHECK_TITLE = "Prüfen: Sprachmodell"
 # The confirmation of a saved form: the redirect names the message by its parameter and the
 # section by its value; the page shows it for a known section only (no text of the address goes
 # into the page). [app] has its form in the card of the language model.
-SECTIONS = ("sources", "areas", "enrich", "app", "author", "wiki", "hindsight")
+SECTIONS = ("sources", "archive", "areas", "enrich", "app", "author", "wiki", "hindsight")
 DONE = {"saved": "Gespeichert.", "uploaded": "Datei hochgeladen.", "removed": "Entfernt.",
         "areas_removed": "Bereiche entfernt.",      # at a sink's card: its areas, not the sink
         "checking": "Gespeichert. Das Sprachmodell wird jetzt geprüft.",
@@ -158,7 +166,7 @@ ERRORS = {**JOB_ERRORS,
           "home": "Die eigene Wiki lässt sich nicht anlegen; der Grund steht in logs/app.log. "
                   "Die App versucht es beim nächsten Start wieder."}
 # The cards of the page, in its order; `?open=<card>` opens one of these.
-CARDS = ("sources", "areas", "enrich", "author", "wiki", "hindsight")
+CARDS = ("sources", "archive", "areas", "enrich", "author", "wiki", "hindsight")
 
 NO_AREAS = ("Zuerst die Bereiche speichern (Abschnitt „Bereiche“): Ohne gültige Bereichsdatei "
             f"{AREAS_FILE} lehnt der Kern das Sprachmodell ab.")
@@ -542,6 +550,30 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         # The core refuses while a sink has with_author = true; its message names the sink.
         return (_edit("author", lambda doc: doc.pop("author", None), {})
                 or saved("author", "removed"))
+
+    @settings.post("/settings/archive")
+    def save_archive():
+        # The box "Alle Rohdaten behalten" (`keep`, sent only while ticked). Ticked, a missing
+        # [archive] is written with ARCHIVE_FOLDER, which is made first (as a source's folder: a
+        # folder left by a refused save is empty and harmless); a table already there stays as
+        # written, its own path and level too (and anything else under `archive` is the core's to
+        # refuse). Not ticked, the table goes; the archive on disk stays, Spine never deletes it.
+        keep = "keep" in flask.request.form
+
+        def change(doc) -> None:
+            if not keep:
+                doc.pop("archive", None)
+                return
+            if "archive" in doc:
+                return
+            try:
+                (config_path.parent / ARCHIVE_FOLDER).mkdir(parents=True, exist_ok=True)
+            except OSError as exc:
+                raise ConfigRejected(f"Der Ordner {ARCHIVE_FOLDER} lässt sich nicht anlegen: "
+                                     f"{exc.strerror or exc}") from None
+            doc["archive"] = {"path": ARCHIVE_FOLDER}
+
+        return _edit("archive", change, {}) or saved("archive")
 
     @settings.app_errorhandler(413)
     def too_large(error):

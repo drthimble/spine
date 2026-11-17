@@ -178,6 +178,11 @@ class SettingsView:
     # more than one way; label None for the own list (the area file), else the wiki's sink name
     # (which may be "own" too), in merge order.
     hint_conflicts: tuple[tuple[str, tuple[tuple[str | None, str], ...]], ...] = ()
+    # The raw-file archive ([archive]): its `path` as written, None without the table ("" for a
+    # path of the wrong type: the core says what is wrong); the archive is on while there is one.
+    archive_path: str | None = None
+    archive_size: int | None = None       # bytes below the anchored path (_folder_size); None
+                                          # without the table or while the folder is not there
 
 
 def read_settings(instance: Instance) -> SettingsView:
@@ -225,6 +230,8 @@ def read_settings(instance: Instance) -> SettingsView:
     enrich_language = _str(enrich or {}, "language") or GERMAN
     effective = _effective_areas(wikis, config_dir)
     names = None if effective.areas is None else effective.areas.names
+    archive = data.get("archive")
+    archive_path = _str(archive, "path") if isinstance(archive, dict) else None
     return SettingsView(
         config_error=config_error, app_error=app.error, editable=True, sources=sources,
         enrich=None if enrich is None else _enrich(enrich, instance),
@@ -245,7 +252,10 @@ def read_settings(instance: Instance) -> SettingsView:
         area_warnings=effective.warnings,
         area_error=effective.error,
         own_areas_valid=read_effective_areas(config_dir / AREAS_FILE, []).error is None,
-        hint_conflicts=_hint_conflicts(effective))
+        hint_conflicts=_hint_conflicts(effective),
+        archive_path=archive_path,
+        archive_size=(_folder_size(anchored(archive_path, config_dir)) if archive_path
+                      else None))
 
 
 def _str(table: dict, key: str, default: str = "") -> str:
@@ -341,6 +351,30 @@ def _count_files(folder: Path, pattern: str) -> tuple[int | None, bool]:
         except OSError:
             continue
     return n, False
+
+
+def _folder_size(folder: Path) -> int | None:
+    """The bytes of the regular files below `folder`, every folder searched, no symlink followed
+    (Spine writes none into the archive); None when `folder` is no folder (not there yet: the
+    first run that archives makes it). Folders and entries that cannot be read are passed over:
+    the size on the card is a hint, never a reason to fail the page."""
+    if not os.path.isdir(folder):          # any OSError is "no folder" here
+        return None
+    size, pending = 0, [folder]
+    while pending:
+        try:
+            with os.scandir(pending.pop()) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            pending.append(entry.path)
+                        elif entry.is_file(follow_symlinks=False):
+                            size += entry.stat(follow_symlinks=False).st_size
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return size
 
 
 def _enrich(table: dict, instance: Instance) -> EnrichForm:

@@ -235,6 +235,26 @@
   </div>
 {% endcall %}
 
+{# The raw-file archive ([archive]): on while the table is there (archive_path is not none). Ticked,
+   the row names the folder as written and its size in whole MB (decimal, rounded down; below 1 MB,
+   or while the folder is not there yet, "unter 1 MB"). The box sends `keep` only while ticked. #}
+{% set archive_on = view.archive_path is not none %}
+{% call card("archive", "Rohdaten", "an" if archive_on else "aus") %}
+  {{ section_note("archive") }}
+  {% if archive_on %}
+  {% set size = view.archive_size or 0 %}
+  <div class="row"><div class="grow"><div class="d"><code>{{ view.archive_path }}</code> · {% if size < 1000000 %}unter 1 MB{% else %}{{ size // 1000000 }} MB{% endif %}</div></div></div>
+  {% endif %}
+  <form class="row form" method="post" action="{{ url_for('settings.save_archive') }}"><fieldset{{ off }}>
+    <label class="field check"><input type="checkbox" name="keep"{% if archive_on %} checked{% endif %}> Alle Rohdaten behalten</label>
+    <button class="btn primary" type="submit">Speichern</button>
+  </fieldset></form>
+  <div class="help">
+    <p>Spine legt jede eingelesene Datei gepackt im Archiv ab, bevor es sie löscht, und spiegelt die Claude-Code-Ordner ganz. Aus dem Archiv löscht Spine nie etwas, auch nicht beim Löschen eines Chats.</p>
+    {% if not archive_on %}<p>Solange der Haken aus ist, kommen eingelesene Uploads nicht ins Archiv; sie sind danach gelöscht.</p>{% endif %}
+  </div>
+{% endcall %}
+
 {% if view.area_count is not none %}{% set areas_state = view.area_count %}{% elif view.own_areas_valid %}{% set areas_state = "Liste einer Wiki ungültig" %}{% elif view.areas_text.strip() %}{% set areas_state = "Liste ungültig" %}{% else %}{% set areas_state = "keine" %}{% endif %}
 {% call card("areas", "Bereiche", areas_state) %}
   {{ section_note("areas") }}

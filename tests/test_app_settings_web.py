@@ -1909,7 +1909,7 @@ def test_claude_chat_help_says_where_the_export_comes_from(client):
 
 # --- collapsible cards ------------------------------------------------------------------------
 
-CARDS = ["sources", "areas", "enrich", "author", "wiki", "hindsight"]
+CARDS = ["sources", "archive", "areas", "enrich", "author", "wiki", "hindsight"]
 CARD_HEAD = re.compile(r'<section class="card" id="([a-z]+)"><details class="fold"( open)?>')
 SUMMARY = re.compile(r'<summary class="card-h"><h3>([^<]*)</h3><span class="state">([^<]*)</span>'
                      r'</summary>')
@@ -1981,18 +1981,18 @@ def test_a_fresh_instance_opens_the_sources_only(client):
     assert [card for card, _ in CARD_HEAD.findall(page)] == CARDS
     assert _opened(page) == {"sources"}
     assert "Zuerst eine Quelle eintragen" in page
-    assert _states(page) == {"sources": "keine", "areas": "keine",
+    assert _states(page) == {"sources": "keine", "archive": "aus", "areas": "keine",
                              "enrich": "nicht eingerichtet", "author": "kein Autor",
                              "wiki": "keine", "hindsight": "keine"}
     assert [title for title, _ in SUMMARY.findall(page)] == [
-        "Quellen", "Bereiche", "Sprachmodell", "Autor", "Wiki", "Hindsight"]
+        "Quellen", "Rohdaten", "Bereiche", "Sprachmodell", "Autor", "Wiki", "Hindsight"]
 
 
 def test_a_complete_instance_shows_every_card_closed_with_its_state(client, complete):
     page = _page(client)
     assert _opened(page) == set()
-    assert _states(page) == {"sources": CHAT, "areas": "2", "enrich": "ExampleLLM",
-                             "author": "kein Autor",
+    assert _states(page) == {"sources": CHAT, "archive": "aus", "areas": "2",
+                             "enrich": "ExampleLLM", "author": "kein Autor",
                              "wiki": f"{HOME} (Arbeitskopie vorhanden) · direkt nach main",
                              "hindsight": "1 Bank"}
 
@@ -2052,8 +2052,9 @@ def test_the_state_lines_never_show_an_address_or_a_secret(client, complete):
     page = _page(client)
     summaries = re.findall(r"<summary.*?</summary>", page, re.S)
     # "Ändern" and "… hinzufügen" (wiki, bank); "Anderer Ordner…" and the console source's
-    # "Skript zum Kopieren" (sources); "Mehr dazu" in every help but the author's.
-    assert len(summaries) == len(CARDS) + 4 + 2 + len(CARDS) - 1
+    # "Skript zum Kopieren" (sources); "Mehr dazu" in every help but the author's and the
+    # archive's.
+    assert len(summaries) == len(CARDS) + 4 + 2 + len(CARDS) - 2
     for summary in summaries:
         assert "http" not in summary and "made-up" not in summary and "secrets/" not in summary
 
@@ -2108,7 +2109,8 @@ def test_a_missing_key_alone_opens_no_card_but_the_state_says_so(client, complet
     page = _page(client)
     assert _opened(page) == set()
     assert _states(page) == {
-        "sources": CHAT, "areas": "2", "enrich": "ExampleLLM · Schlüssel nicht gesetzt",
+        "sources": CHAT, "archive": "aus", "areas": "2",
+        "enrich": "ExampleLLM · Schlüssel nicht gesetzt",
         "author": "kein Autor",
         "wiki": f"{HOME} (Arbeitskopie vorhanden) · direkt nach main · Token nicht gesetzt",
         "hindsight": "1 Bank · Schlüssel nicht gesetzt"}
@@ -2184,7 +2186,7 @@ def test_a_too_large_upload_opens_the_sources(client, complete, app):
     ("saved=areas", "areas"), ("saved=enrich", "enrich"), ("removed=enrich", "enrich"),
     ("saved=app", "enrich"), ("saved=author", "author"), ("removed=author", "author"),
     ("saved=wiki", "wiki"), ("removed=wiki", "wiki"), ("saved=hindsight", "hindsight"),
-    ("removed=hindsight", "hindsight")])
+    ("removed=hindsight", "hindsight"), ("saved=archive", "archive")])
 def test_a_saved_form_opens_its_card(client, complete, query, card):
     page = client.get(f"{BASE}/settings?{query}").get_data(as_text=True)
     assert _opened(page) == {card}
@@ -2639,13 +2641,13 @@ def test_the_fields_are_explained(client, inst):
 
 def test_the_help_shows_one_paragraph_and_folds_the_rest(client, inst):
     # A card's help opens with what the form needs; the details fold under "Mehr dazu", closed.
-    # The author's help is one paragraph and has no fold.
+    # The help of the author and of the archive has no fold.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     page = _page(client)
     for section in CARDS:
         help_ = _card(page, section)
         help_ = help_[help_.index('<div class="help">'):]
-        if section == "author":
+        if section in ("author", "archive"):
             assert '<details class="more">' not in help_
             continue
         fold = help_.index('<details class="more"><summary>Mehr dazu</summary>')
@@ -3150,3 +3152,90 @@ def test_wiki_help_names_both_forges(client, inst):
     assert "<code>write_repository</code>" in help and "<code>read_api</code>" in help
     assert "Der erste Push in ein leeres Projekt braucht einen Maintainer" in help
     assert "Merge-Request" in help
+
+
+# --- Rohdaten: the raw-file archive ([archive]) -----------------------------------------------
+
+ARCHIVE_HELP = ("Spine legt jede eingelesene Datei gepackt im Archiv ab, bevor es sie löscht, und "
+                "spiegelt die Claude-Code-Ordner ganz. Aus dem Archiv löscht Spine nie etwas, auch "
+                "nicht beim Löschen eines Chats.")
+ARCHIVE_OFF = ("Solange der Haken aus ist, kommen eingelesene Uploads nicht ins Archiv; sie sind "
+               "danach gelöscht.")
+
+
+def _archive(client, keep: bool):
+    return client.post(f"{BASE}/settings/archive", data={"keep": "on"} if keep else {},
+                       headers=OWN)
+
+
+def test_archive_card_switches_the_table(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    page = _page(client)
+    card = _card(page, "archive")
+    assert _states(page)["archive"] == "aus" and "archive" not in _opened(page)
+    assert '<input type="checkbox" name="keep">' in card and "Alle Rohdaten behalten" in card
+    assert ARCHIVE_HELP in card and ARCHIVE_OFF in card
+    response = _archive(client, keep=True)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?saved=archive#archive"
+    folder = inst.config_path.parent / "knowledge" / "archive"
+    assert load_config(inst.config_path).archive.path == str(folder)
+    assert _lines(inst, "path")[-1] == 'path = "knowledge/archive"'
+    assert folder.is_dir()
+    page = client.get(f"{BASE}{response.headers['Location']}").get_data(as_text=True)
+    card = _card(page, "archive")
+    assert _states(page)["archive"] == "an" and "archive" in _opened(page)
+    assert _note("Gespeichert.") in card
+    assert '<input type="checkbox" name="keep" checked>' in card
+    assert ARCHIVE_HELP in card and ARCHIVE_OFF not in card
+    assert "<code>knowledge/archive</code> · unter 1 MB" in card       # empty so far
+    # Without the box the table goes; the archive on disk stays.
+    (folder / "x.xz").write_bytes(b"kept")
+    response = _archive(client, keep=False)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings?saved=archive#archive"
+    assert load_config(inst.config_path).archive is None
+    assert "archive" not in inst.config_path.read_text(encoding="utf-8")
+    assert (folder / "x.xz").read_bytes() == b"kept"
+    assert _states(_page(client))["archive"] == "aus"
+
+
+def test_archive_card_keeps_a_hand_written_path_and_level(client, inst):
+    # A table written by hand stays as it is: its own folder, its own level, its comment.
+    text = SOURCE + '[archive]\npath = "/x/arc"  # elsewhere\nlevel = 9\n'
+    inst.config_path.write_text(text, encoding="utf-8")
+    page = _page(client)
+    assert _states(page)["archive"] == "an"
+    assert "<code>/x/arc</code> · unter 1 MB" in _card(page, "archive")      # no folder there
+    assert _archive(client, keep=True).status_code == 303
+    assert inst.config_path.read_text(encoding="utf-8") == text
+    assert not Path("/x/arc").exists()                       # only the app's own folder is made
+    assert _archive(client, keep=False).status_code == 303
+    assert _lines(inst, "level") == [] and load_config(inst.config_path).archive is None
+
+
+def test_archive_card_shows_folder_and_size(client, inst):
+    # Whole MB in decimal, rounded down; below 1 MB "unter 1 MB". Every file below the folder
+    # counts, a symlink does not (Spine never writes one there).
+    inst.config_path.write_text(SOURCE + '[archive]\npath = "knowledge/archive"\n',
+                                encoding="utf-8")
+    folder = inst.config_path.parent / "knowledge" / "archive"
+    (folder / "claude-code" / "p").mkdir(parents=True)
+    (folder / "claude-code" / "p" / "s.jsonl.xz").write_bytes(b"x" * 999_999)
+    assert "<code>knowledge/archive</code> · unter 1 MB" in _card(_page(client), "archive")
+    (folder / "claude-chat").mkdir()
+    (folder / "claude-chat" / "a.json.xz").write_bytes(b"x" * 1_000_001)
+    big = inst.home / "big"
+    big.write_bytes(b"x" * 5_000_000)
+    (folder / "link.xz").symlink_to(big)
+    assert read_settings(inst).archive_size == 2_000_000
+    assert "<code>knowledge/archive</code> · 2 MB" in _card(_page(client), "archive")
+
+
+def test_archive_view_without_the_table(inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    view = read_settings(inst)
+    assert view.archive_path is None and view.archive_size is None
+    inst.config_path.write_text("not toml [", encoding="utf-8")
+    view = read_settings(inst)                               # locked: the defaults
+    assert view.archive_path is None and view.archive_size is None

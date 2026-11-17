@@ -72,9 +72,11 @@ RUN_HINTS = (
      "„Mehr dazu“) nennt, was bleibt."),
 )
 
-# The German labels of the core's sections (`--- enrich ---`, `--- sync ---`) in a run panel's
-# bar (run_bar): the user reads what the step does, not the core's English name for it.
-SECTION_LABELS = {"enrich": "Zusammenfassungen", "sync": "Übertragen"}
+# The German labels of the core's sections (`--- enrich ---`, `--- sync ---`, `--- archive ---`)
+# in a run panel's bar (run_bar): the user reads what the step does, not the core's English name
+# for it.
+SECTION_LABELS = {"enrich": "Zusammenfassungen", "sync": "Übertragen",
+                  "archive": "Rohdaten sichern"}
 
 # The pages a run panel returns to once its job ended (GET /run?back=<page>, the panel's
 # buttons): a fixed list, so the address never sends the browser elsewhere; anything else is the
