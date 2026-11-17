@@ -261,21 +261,30 @@ def _walk(root: Path, base: Path, archive_st: os.stat_result | None,
 
 def _gone(path: str | os.PathLike[str]) -> bool:
     """Whether `path` (not followed when a symlink) no longer exists, asked after a
-    FileNotFoundError. On Windows the path is looked at in its extended-length form, as the
-    plain form also says "not found" for an existing path over 260 characters (without
+    FileNotFoundError: only when looking at it again says so (FileNotFoundError, or
+    NotADirectoryError for a folder replaced by a file); any other error (access denied) is not
+    gone, so the path is reported. On Windows the path is looked at in its extended-length form,
+    as the plain form also says "not found" for an existing path over 260 characters (without
     LongPathsEnabled); elsewhere a too long path is a different error."""
     path = os.fspath(path)
     if _WINDOWS:
         path = _extended_length(path)
-    return not os.path.lexists(path)
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return False
 
 
 def _extended_length(path: str) -> str:
     r"""The extended-length form of the Windows path `path`, which is not bound to 260
     characters: `\\?\` before the absolute path (`/` turned into `\`, `.` and `..` folded), or
     `\\?\UNC\` instead of the leading `\\` of a `\\server\share` path; a path in that form
-    already is returned as it is. Uses `ntpath`, so it is the same on every system."""
-    if path.startswith("\\\\?\\"):
+    already, or a device path `\\.\`, is returned as it is. Uses `ntpath`, so it is the same on
+    every system."""
+    if path.startswith(("\\\\?\\", "\\\\.\\")):
         return path
     path = ntpath.abspath(path)
     if path.startswith("\\\\"):
