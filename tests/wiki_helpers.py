@@ -63,14 +63,11 @@ def git(repo, *args: str, check: bool = True) -> subprocess.CompletedProcess:
 
 
 def init_repo(path) -> Path:
-    """A fresh git work tree at `path` (created if missing) with a local user name and email, so
-    a commit does not depend on the global git configuration; commit signing is off."""
+    """A fresh git work tree at `path` (created if missing). Its commits take the identity of
+    the session's global git configuration and are not signed (conftest.session_gitconfig)."""
     path = Path(path)
     path.mkdir(parents=True, exist_ok=True)
     git(path, "init", "-q")
-    git(path, "config", "user.name", "Spine Test")
-    git(path, "config", "user.email", "spine-test@example.invalid")
-    git(path, "config", "commit.gpgsign", "false")
     return path
 
 
