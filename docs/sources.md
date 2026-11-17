@@ -43,6 +43,16 @@ level = 6                    # xz preset 0-9 (default 6)
 - Two Claude Code entries that overlap (a copy of another machine's folder, say) share one tree,
   and a session is stored once. That is meant as a one-off import: while both stay configured,
   every run unpacks and compares one of them again, as only one can match the modification time.
+- Put the archive on a file system that keeps timestamps to the nanosecond (APFS, ext4, NTFS;
+  not exFAT, FAT, SMB shares or HFS+): elsewhere the modification time never matches, and every
+  run unpacks and compares every mirrored file.
+- A file Claude Code removes or renames while the run reads it is skipped; the archive keeps
+  what it has. A `NOT ARCHIVED` line that names a `.xz` inside the archive means that archive
+  file is broken (cut short, or no xz): move it out of its folder. Spine keeps archiving the
+  session meanwhile (the broken file is kept as a dated version and the session written anew),
+  but reports it on every run that compares that session.
+- On Windows, a deep project path can exceed 260 characters; without `LongPathsEnabled` such a
+  file fails loudly on every run (`NOT ARCHIVED`, rc 2).
 
 Spine never deletes anything in the archive, not with `spine delete` either
 ([Deleting a chat](deleting.md)), and removing `[archive]` leaves the folder as it is; uploads
@@ -52,7 +62,10 @@ back with `xz -dk <file>.xz` (any unpacker does). To read an upload in again, re
 reads only the names its format's pattern matches (`conversations.json`, `conversations-*.zip`,
 `claude-export*.json`, `session_export*.jsonl`, `*.md`), and passes over any other file without
 a word. Or give the file itself to a one-off `spine ingest <file> --source <format>`, which reads
-it whatever its name. A mirrored Claude Code file keeps its own name.
+it whatever its name. A mirrored Claude Code main file `<name>.xz` unpacks to its own name; a
+dated version `<name>.<YYYYMMDDTHHMMSS>.xz` unpacks to `<name>.<YYYYMMDDTHHMMSS>`: rename it back
+to `<name>` (the `.jsonl`) before it is read in again, or give it to a one-off
+`spine ingest <file> --source claude-code`.
 
 ## What a Claude Code session becomes
 

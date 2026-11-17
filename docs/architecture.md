@@ -88,7 +88,10 @@ id, source, document_id, prev_id, role, content, ts, ts_source, ingested_at, met
    of them were known already or dropped as deleted chats, so the next run does not read it
    again. A rejected file stays, and so does every file when the append raises. A file that
    cannot be deleted is no rejection (its events are in): the CLI prints
-   `NOT REMOVED <file>: <reason>` as a warning.
+   `NOT REMOVED <file>: <reason>` as a warning. With `[archive]` on, a consumed file is packed
+   into the archive first and deleted only after that; when archiving fails it stays
+   (`NOT ARCHIVED <file>: <reason>`, rc 2), see
+   [Keeping the raw files](sources.md#keeping-the-raw-files).
 
 **A broken file is rejected, not fatal.** A file that cannot be read or parsed — any exception
 from reading it, `detect`, `parse` or `build_events` — is rejected: `REJECTED <file>: <reason>`

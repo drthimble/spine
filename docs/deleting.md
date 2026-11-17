@@ -53,6 +53,6 @@ What deletion does **not** reach (accepted limits):
   already hold — the wiki's git history and its clones (a forge, the knowledge-proxy's mirror)
   too.
 - The raw source exports (`knowledge/<source>/…`, `~/.claude/projects`) still contain the chat;
-  only the delete list keeps it out of the SSOT. So does the raw-file archive, if `[archive]` is
-  on ([Keeping the raw files](sources.md#keeping-the-raw-files)): Spine never deletes anything
-  there.
+  only the delete list keeps it out of the SSOT. The raw-file archive keeps the chat too, if
+  `[archive]` is on ([Keeping the raw files](sources.md#keeping-the-raw-files)): Spine never
+  deletes anything there.
