@@ -1,6 +1,6 @@
 # App: Chats-Seite (Löschen, Zusammenfassungen) und eine Sicherung der SSOT
 
-Status: Entwurf (2026-11-17), noch nicht freigegeben. Grundlage: Brainstorming vom 2026-11-17.
+Status: vom Nutzer freigegeben (2026-11-17). Grundlage: Brainstorming vom 2026-11-17.
 
 ## Anlass und Ziel
 
