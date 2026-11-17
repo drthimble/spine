@@ -23,30 +23,42 @@ def umask() -> int:
     return mask
 
 
-def replace_atomically(path: str | Path, fill: Callable[[Path], None]) -> None:
+def replace_atomically(path: str | Path, fill: Callable[[Path], None], *,
+                       follow_symlinks: bool = True) -> None:
     """Write `path` through `fill`, which writes the whole content into the temp file it is given
     (an empty, closed file that already has the mode below; `fill` opens it itself).
 
     The output file is `path`, or for a symlink the file it points to, which the content replaces
-    (the link stays). The temp file lies next to the output file (`.<name>.<random>.tmp`, so no
-    glob of the output's suffix sees it) and replaces it only once `fill` returned. Its mode is an
-    earlier file's, else the one the umask gives a new file, set before `fill` writes a byte
-    (mkstemp's own 0600 would survive the rename); on a file system that keeps no modes, which
-    refuses chmod with EPERM, ENOTSUP or EOPNOTSUPP, the file is written without one, and any
-    other error of chmod fails. A folder as `path` fails before anything is written. Whatever
+    (the link stays): right for a file the user names. With `follow_symlinks=False` the output
+    file is `path` as it is, and a symlink there is replaced by the new file, never written
+    through: for a file inside a folder Spine owns, where a link may point outside it. The temp
+    file lies next to the output file (`.<name>.<random>.tmp`, so no glob of the output's suffix
+    sees it) and replaces it only once `fill` returned. Its mode is an earlier file's (not a
+    replaced symlink's), else the one the umask gives a new file, set before `fill` writes a
+    byte (mkstemp's own 0600 would survive the rename); on a file system that keeps no modes,
+    which refuses chmod with EPERM, ENOTSUP or EOPNOTSUPP, the file is written without one, and
+    any other error of chmod fails. A folder as `path` fails before anything is written. Whatever
     fails, `fill` included, leaves an earlier file as it was and no temp file, and the error goes
     on as it is."""
     temp = None
     try:
-        # Through a symlink: the file it points to. Not Path.resolve, which raises RuntimeError
-        # for a symlink loop before Python 3.13; realpath leaves the loop to fail below.
-        target = Path(os.path.realpath(path))
-        if target.is_dir():                     # `.`, `/`, `""`: before anything is written
-            raise OSError(errno.EISDIR, os.strerror(errno.EISDIR), str(path))
+        if follow_symlinks:
+            # Through a symlink: the file it points to. Not Path.resolve, which raises
+            # RuntimeError for a symlink loop before Python 3.13; realpath leaves the loop to
+            # fail below.
+            target = Path(os.path.realpath(path))
+        else:
+            target = Path(path)
         try:
-            mode = stat.S_IMODE(target.stat().st_mode)
+            st = target.stat() if follow_symlinks else os.lstat(target)
         except FileNotFoundError:
+            st = None
+        if st is not None and stat.S_ISDIR(st.st_mode):     # `.`, `/`, `""`: before a write
+            raise OSError(errno.EISDIR, os.strerror(errno.EISDIR), str(path))
+        if st is None or stat.S_ISLNK(st.st_mode):
             mode = 0o666 & ~umask()             # no earlier file: what the umask gives a file
+        else:
+            mode = stat.S_IMODE(st.st_mode)
         # mkstemp: O_EXCL and a name nobody can guess, so two writers never share a temp file.
         fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
         temp = Path(name)

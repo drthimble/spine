@@ -390,3 +390,20 @@ def test_write_file_keeps_the_mode_of_the_file(tmp_path):
     assert write_file(tmp_path / "new.md", "x\n", repo=tmp_path) is True
     assert stat.S_IMODE((tmp_path / "new.md").stat().st_mode) \
         == stat.S_IMODE(plain.stat().st_mode)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+def test_write_file_replaces_a_link_that_appears_after_the_check(tmp_path, monkeypatch):
+    # refuse_linked refuses a link up front; one planted between that check and the write (or a
+    # check that missed it) is replaced, never written through to a file outside the repo.
+    outside = tmp_path / "outside"; outside.mkdir()
+    victim = outside / "victim.md"
+    victim.write_text("theirs\n", encoding="utf-8")
+    repo = tmp_path / "wiki"; repo.mkdir()
+    path = repo / "x.md"
+    path.symlink_to(victim)
+    monkeypatch.setattr(repo_module, "refuse_linked", lambda *args, **kwargs: None)
+    assert write_file(path, "ours\n", repo=repo) is True
+    assert not path.is_symlink()
+    assert path.read_text(encoding="utf-8") == "ours\n"
+    assert victim.read_text(encoding="utf-8") == "theirs\n"

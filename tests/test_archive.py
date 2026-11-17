@@ -210,6 +210,40 @@ def test_grown_session_replaces_its_version(tmp_path):              # rule 4
     assert (out / "s1.jsonl.xz").stat().st_mtime_ns == s1.stat().st_mtime_ns
 
 
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+def test_a_dangling_link_at_a_main_file_is_replaced_not_written_through(tmp_path):   # rule 2
+    root = _projects(tmp_path); arc = Archive(tmp_path / "arc")
+    out = tmp_path / "arc/claude-code" / _PROJ
+    out.mkdir(parents=True)
+    outside = tmp_path / "outside"; outside.mkdir()
+    (out / "s1.jsonl.xz").symlink_to(outside / "victim.xz")
+    r = arc.mirror("claude-code", root)
+    assert r.failed == [] and r.n_archived == 4
+    assert not (out / "s1.jsonl.xz").is_symlink()
+    assert _unpacked(out / "s1.jsonl.xz") == (root / _PROJ / "s1.jsonl").read_bytes()
+    assert list(outside.iterdir()) == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlinks need privileges on Windows")
+def test_a_live_link_at_a_grown_version_is_replaced_not_written_through(tmp_path):  # rule 4
+    root = _projects(tmp_path); arc = Archive(tmp_path / "arc")
+    arc.mirror("claude-code", root)
+    out = tmp_path / "arc/claude-code" / _PROJ
+    outside = tmp_path / "outside"; outside.mkdir()
+    victim = outside / "victim.xz"
+    os.replace(out / "s1.jsonl.xz", victim)
+    (out / "s1.jsonl.xz").symlink_to(victim)
+    before = victim.read_bytes()
+    s1 = root / _PROJ / "s1.jsonl"; _append(s1, b'{"more": 1}\n')
+    r = arc.mirror("claude-code", root)
+    assert r.failed == [] and r.n_archived == 1
+    assert not (out / "s1.jsonl.xz").is_symlink()
+    assert _unpacked(out / "s1.jsonl.xz") == s1.read_bytes()
+    assert (out / "s1.jsonl.xz").stat().st_mtime_ns == s1.stat().st_mtime_ns
+    assert victim.read_bytes() == before
+    assert victim.lstat().st_mtime_ns != s1.stat().st_mtime_ns
+
+
 def test_rewritten_file_keeps_the_old_version_dated(tmp_path):      # rule 5
     root = _projects(tmp_path); arc = Archive(tmp_path / "arc")
     s1 = root / _PROJ / "s1.jsonl"

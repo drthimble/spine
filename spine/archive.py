@@ -392,7 +392,8 @@ def _write_xz(src: Path, dest: Path, level: int, mtime_ns: int | None) -> None:
     `dest` then gets that modification time (ns precision). On any failure the temp file is
     removed and the error raised again; `dest` is then untouched. After the rename the folder
     itself is fsynced too, so the new name survives a power loss before the caller deletes the
-    source. A new `dest` gets the mode the umask gives a new file, a replaced one keeps its."""
+    source. A new `dest` gets the mode the umask gives a new file, a replaced one keeps its. A
+    symlink at `dest` is replaced, never written through: the archive writes only inside itself."""
 
     def fill(temp: Path) -> None:
         with open(temp, "wb") as raw:
@@ -403,7 +404,7 @@ def _write_xz(src: Path, dest: Path, level: int, mtime_ns: int | None) -> None:
             raw.flush()
             os.fsync(raw.fileno())
 
-    replace_atomically(dest, fill)
+    replace_atomically(dest, fill, follow_symlinks=False)
     _fsync_dir(dest.parent)
     if mtime_ns is not None:
         os.utime(dest, ns=(mtime_ns, mtime_ns))

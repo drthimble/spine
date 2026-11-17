@@ -133,7 +133,8 @@ def write_file(path: Path, text: str, *, repo: Path) -> bool:
         pass
     path.parent.mkdir(parents=True, exist_ok=True)
     # Its temp file is not `*.md`: one left by a killed process is no chat file, never committed.
-    replace_atomically(path, lambda temp: temp.write_bytes(data))
+    # Not following: a link planted after refuse_linked is replaced, never written through.
+    replace_atomically(path, lambda temp: temp.write_bytes(data), follow_symlinks=False)
     return True
 
 
