@@ -2,10 +2,13 @@
 from collections import Counter
 from pathlib import Path
 
+import pytest
+
 from spine.normalizer.claude_chat import ClaudeChatNormalizer
 from spine.branches import enumerate_branches
 from spine.ingest import build_events, ingest_path
 from spine.log import EventLog
+from spine.normalizer import NORMALIZERS
 from spine.schema import compute_document_id
 
 FIX = Path(__file__).parent / "fixtures" / "claude_chat"
@@ -65,17 +68,17 @@ DOC_GROW = compute_document_id("claude-chat", "cccccccc-cccc-cccc-cccc-ccccccccc
 
 _GROW_WEEK1 = """\
 [{"uuid": "cccccccc-cccc-cccc-cccc-cccccccccccc", "name": "Growing chat", "created_at": "2026-06-01T10:00:00.000Z", "project_uuid": null, "chat_messages": [
-  {"uuid": "g1", "parent_message_uuid": "00000000-0000-4000-8000-000000000000", "sender": "human", "index": 0, "created_at": "2026-06-01T10:00:01.000Z", "text": "Week one question", "attachments": [], "files": []},
-  {"uuid": "g2", "parent_message_uuid": "g1", "sender": "assistant", "index": 1, "created_at": "2026-06-01T10:00:02.000Z", "text": "Week one answer", "attachments": [], "files": []}
+  {"uuid": "g1", "parent_message_uuid": "00000000-0000-4000-8000-000000000000", "sender": "human", "index": 0, "created_at": "2026-06-01T10:00:01.000Z", "text": "Week one question", "content": [{"type": "text", "text": "Week one question"}], "attachments": [], "files": []},
+  {"uuid": "g2", "parent_message_uuid": "g1", "sender": "assistant", "index": 1, "created_at": "2026-06-01T10:00:02.000Z", "text": "Week one answer", "content": [{"type": "text", "text": "Week one answer"}], "attachments": [], "files": []}
 ]}]
 """
 
 _GROW_WEEK2 = """\
 [{"uuid": "cccccccc-cccc-cccc-cccc-cccccccccccc", "name": "Growing chat", "created_at": "2026-06-01T10:00:00.000Z", "project_uuid": null, "chat_messages": [
-  {"uuid": "g1", "parent_message_uuid": "00000000-0000-4000-8000-000000000000", "sender": "human", "index": 0, "created_at": "2026-06-01T10:00:01.000Z", "text": "Week one question", "attachments": [], "files": []},
-  {"uuid": "g2", "parent_message_uuid": "g1", "sender": "assistant", "index": 1, "created_at": "2026-06-01T10:00:02.000Z", "text": "Week one answer", "attachments": [], "files": []},
-  {"uuid": "g3", "parent_message_uuid": "g2", "sender": "human", "index": 2, "created_at": "2026-06-08T10:00:03.000Z", "text": "Week two question", "attachments": [], "files": []},
-  {"uuid": "g4", "parent_message_uuid": "g3", "sender": "assistant", "index": 3, "created_at": "2026-06-08T10:00:04.000Z", "text": "Week two answer", "attachments": [], "files": []}
+  {"uuid": "g1", "parent_message_uuid": "00000000-0000-4000-8000-000000000000", "sender": "human", "index": 0, "created_at": "2026-06-01T10:00:01.000Z", "text": "Week one question", "content": [{"type": "text", "text": "Week one question"}], "attachments": [], "files": []},
+  {"uuid": "g2", "parent_message_uuid": "g1", "sender": "assistant", "index": 1, "created_at": "2026-06-01T10:00:02.000Z", "text": "Week one answer", "content": [{"type": "text", "text": "Week one answer"}], "attachments": [], "files": []},
+  {"uuid": "g3", "parent_message_uuid": "g2", "sender": "human", "index": 2, "created_at": "2026-06-08T10:00:03.000Z", "text": "Week two question", "content": [{"type": "text", "text": "Week two question"}], "attachments": [], "files": []},
+  {"uuid": "g4", "parent_message_uuid": "g3", "sender": "assistant", "index": 3, "created_at": "2026-06-08T10:00:04.000Z", "text": "Week two answer", "content": [{"type": "text", "text": "Week two answer"}], "attachments": [], "files": []}
 ]}]
 """
 
@@ -100,3 +103,69 @@ def test_folder_of_delta_files_ingests_growth_idempotently(tmp_path):
     assert [e.content for e in evs] == [
         "Week one question", "Week one answer", "Week two question", "Week two answer"]
     log.close()
+
+
+# --- switching between the official export and the console fetch ---------------
+
+DOC_E = compute_document_id("claude-chat", "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee")
+# the two branches as read: the attachments right after their prompt (b1) or, for the
+# text-less prompt b3, after the answer it hangs on (b2); b5 regenerates the answer to b1
+TRUNK_E = ["Compare these two files", "FILE A BODY", "FILE B BODY", "Part one\n\nPart two",
+           "LOG BODY", "Read the log"]
+FORK_E = ["Compare these two files", "FILE A BODY", "FILE B BODY", "Regenerated answer"]
+
+
+@pytest.fixture
+def ingest_as(monkeypatch):
+    """ingest(log, name, way): ingest a blocks fixture the console way or the export way. The
+    export side is, until its own normalizer exists, the console parser without the attachments
+    check (the official export has no `attachments` field)."""
+    export = ClaudeChatNormalizer()
+    export.require_attachments_field = False
+
+    def ingest(log, name, way):
+        with monkeypatch.context() as m:
+            if way == "export":
+                m.setitem(NORMALIZERS, "claude-chat", export)
+            return ingest_path(FIX / name, source="claude-chat", log=log, now=ING)
+    return ingest
+
+
+def _forks_and_branches(log):
+    """The fork_doc_ids of the blocks chat and its branches as contents, trunk first."""
+    branches = enumerate_branches(log.events_for_document(DOC_E))
+    assert branches[0].fork_doc_id == DOC_E                  # the oldest answer is the trunk
+    return {b.fork_doc_id for b in branches}, [[t.content for t in b.turns] for b in branches]
+
+
+def test_export_then_console_adds_only_attachments_and_keeps_fork_doc_ids(
+        tmp_path, ingest_as, close_after):
+    log = close_after(EventLog(tmp_path / "t.db"))
+    first = ingest_as(log, "blocks_export.json", "export")
+    assert (first.n_new, first.n_rejected) == (4, 0)        # b1, b2, b4, b5; b3 has no text
+    before = {e.id for e in log.events_for_document(DOC_E)}
+    forks_before, _ = _forks_and_branches(log)
+    assert len(forks_before) == 2
+
+    second = ingest_as(log, "blocks.json", "console")
+    assert (second.n_new, second.n_duplicate, second.n_rejected) == (3, 4, 0)
+    added = [e for e in log.events_for_document(DOC_E) if e.id not in before]
+    assert sorted(e.content for e in added) == ["FILE A BODY", "FILE B BODY", "LOG BODY"]
+    assert all(e.meta.get("attachment") is True for e in added)
+    forks_after, branches = _forks_and_branches(log)
+    assert forks_after == forks_before
+    assert branches == [TRUNK_E, FORK_E]                     # attachments right after their prompt
+
+
+def test_console_then_export_adds_nothing(tmp_path, ingest_as, close_after):
+    log = close_after(EventLog(tmp_path / "t.db"))
+    first = ingest_as(log, "blocks.json", "console")
+    assert (first.n_new, first.n_rejected) == (7, 0)
+    forks_before, _ = _forks_and_branches(log)
+    assert len(forks_before) == 2
+
+    second = ingest_as(log, "blocks_export.json", "export")
+    assert (second.n_new, second.n_duplicate, second.n_rejected) == (0, 4, 0)
+    forks_after, branches = _forks_and_branches(log)
+    assert forks_after == forks_before
+    assert branches == [TRUNK_E, FORK_E]

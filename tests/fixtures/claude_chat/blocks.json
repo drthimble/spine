@@ -1,0 +1,38 @@
+[
+  {
+    "uuid": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+    "name": "Blocks and attachments",
+    "summary": "",
+    "created_at": "2026-01-05T08:00:00.000Z",
+    "updated_at": "2026-01-05T08:00:07.000Z",
+    "project_uuid": null,
+    "chat_messages": [
+      {"uuid": "b1", "parent_message_uuid": "00000000-0000-4000-8000-000000000000", "sender": "human", "index": 0, "created_at": "2026-01-05T08:00:01.000Z", "updated_at": "2026-01-05T08:00:01.000Z", "text": "Compare these two files",
+       "content": [{"type": "text", "text": "Compare these two files", "citations": []}],
+       "attachments": [
+         {"id": "att-a", "file_name": "a.txt", "file_type": "text/plain", "file_size": 9, "extracted_content": "FILE A BODY", "created_at": "2026-01-05T08:00:00.000Z"},
+         {"id": "att-b", "file_name": "b.md", "file_type": "text/markdown", "file_size": 9, "extracted_content": "FILE B BODY", "created_at": "2026-01-05T08:00:00.000Z"}],
+       "files": []},
+      {"uuid": "b2", "parent_message_uuid": "b1", "sender": "assistant", "index": 1, "created_at": "2026-01-05T08:00:02.000Z", "updated_at": "2026-01-05T08:00:03.000Z", "text": "THINKING: weigh the files first.\n\nThis block is not supported on your current device yet.\n\nPart one\n\nThis block is not supported on your current device yet.\n\nThis block is not supported on your current device yet.\n\nTHINKING: now conclude.\n\nPart two",
+       "content": [
+         {"type": "thinking", "thinking": "THINKING: weigh the files first."},
+         {"type": "text", "text": "Part one", "citations": []},
+         {"type": "tool_use", "id": "toolu_1", "name": "web_search", "input": {"query": "file diff"}},
+         {"type": "tool_result", "name": "web_search", "is_error": false, "content": [{"type": "text", "text": "TOOL OUTPUT"}]},
+         {"type": "thinking", "thinking": "THINKING: now conclude."},
+         {"type": "text", "text": "Part two", "citations": []}],
+       "attachments": [], "files": []},
+      {"uuid": "b3", "parent_message_uuid": "b2", "sender": "human", "index": 2, "created_at": "2026-01-05T08:00:04.000Z", "updated_at": "2026-01-05T08:00:04.000Z", "text": "",
+       "content": [{"type": "text", "text": "", "citations": []}],
+       "attachments": [
+         {"id": "att-c", "file_name": "log.txt", "file_type": "text/plain", "file_size": 8, "extracted_content": "LOG BODY", "created_at": "2026-01-05T08:00:04.000Z"}],
+       "files": []},
+      {"uuid": "b4", "parent_message_uuid": "b3", "sender": "assistant", "index": 3, "created_at": "2026-01-05T08:00:05.000Z", "updated_at": "2026-01-05T08:00:06.000Z", "text": "This block is not supported on your current device yet.\n\nRead the log",
+       "content": [{"type": "text", "text": "Read the log", "citations": []}],
+       "attachments": [], "files": []},
+      {"uuid": "b5", "parent_message_uuid": "b1", "sender": "assistant", "index": 4, "created_at": "2026-01-05T08:00:07.000Z", "updated_at": "2026-01-05T08:00:07.000Z", "text": "This block is not supported on your current device yet.\n\nRegenerated answer",
+       "content": [{"type": "text", "text": "Regenerated answer", "citations": []}],
+       "attachments": [], "files": []}
+    ]
+  }
+]
