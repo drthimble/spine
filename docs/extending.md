@@ -37,6 +37,12 @@ class Normalizer(Protocol):
   engine turns `parent_key` into `prev_id` (`ingest.build_events`) and computes identity
   (`finalize`); `key`/`parent_key` are not stored. A duplicate `key`, a `parent_key` not seen
   before it or a child of another chat rejects the file. Do *not* set or hash identity yourself.
+- Shared helpers in `spine/normalizer/base.py`: `walk_tree` orders a chat with forks (parents
+  first, the oldest sibling first, and rejects a node no root reaches: a parent cycle or a missing
+  parent), `nearest_anchor` gives the `parent_key` of a turn whose parent was dropped (its nearest
+  kept ancestor), `ts_fields` the `ts`/`ts_source` pair, `source_file` the file name for the meta,
+  `json_lines` the JSON objects of a JSONL file (what to do with a bad line is the format's choice:
+  claude-code skips it, hermes rejects the file).
 
 Two members are optional (ingest asks with `getattr`, so they are not in the Protocol):
 

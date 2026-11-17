@@ -211,6 +211,16 @@ def test_conversation_without_uuid_is_rejected():
         list(ClaudeChatNormalizer().parse(None, text))
 
 
+def test_parent_cycle_rejects_the_file():
+    """Messages whose parents form a cycle (every parent is in the chat, so no orphan) are never
+    reached from a root: the file is rejected, not consumed with them lost."""
+    data = json.loads(_text("linear.json"))
+    msgs = data[0]["chat_messages"]
+    msgs[2]["parent_message_uuid"] = msgs[3]["uuid"]          # m3 <-> m4: a cycle of two
+    with pytest.raises(NormalizationError, match="^nodes that no root reaches: 2 "):
+        list(ClaudeChatNormalizer().parse(None, json.dumps(data)))
+
+
 def test_document_id_stable_across_rename(tmp_path):
     base = _parse("linear.json")
     data = json.loads(_text("linear.json"))

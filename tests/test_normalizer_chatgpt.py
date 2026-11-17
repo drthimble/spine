@@ -165,3 +165,19 @@ def test_orphan_nodes_reject_the_file():
         "nodes whose parent is not in their conversation's mapping: 3 (in conversations: 2; "
         "messages are missing): the export is incomplete, or the chatgpt normalizer needs an "
         "update")
+
+
+def test_parent_cycle_rejects_the_file():
+    """Nodes whose parents form a cycle (every parent is in the mapping, so no orphan) are never
+    reached from the root: the file is rejected, not consumed with them lost."""
+    convs = json.loads(_text("linear.json"))
+    convs[0]["mapping"]["u2"]["parent"] = "a2"               # u2 <-> a2: a cycle of two
+    with pytest.raises(NormalizationError, match="^nodes that no root reaches: 2 "):
+        list(ChatGPTNormalizer().parse(None, json.dumps(convs)))
+
+
+def test_self_parent_rejects_the_file():
+    convs = json.loads(_text("linear.json"))
+    convs[0]["mapping"]["a2"]["parent"] = "a2"
+    with pytest.raises(NormalizationError, match="^nodes that no root reaches: 1 "):
+        list(ChatGPTNormalizer().parse(None, json.dumps(convs)))

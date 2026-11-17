@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 from typing import Iterator
 
+from spine.normalizer.base import source_file
 from spine.schema import RawEvent, compute_document_id
 
 _LOGO_RE = re.compile(r"r2cdn\.perplexity\.ai")
@@ -84,7 +85,7 @@ class PerplexityNormalizer:
 
     def parse(self, path: Path | None, text: str) -> Iterator[RawEvent]:
         source_sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
-        source_file = path.name if path is not None else ""
+        file_name = source_file(path)
         rounds = _split_rounds(text)
         if not rounds:
             return
@@ -103,7 +104,7 @@ class PerplexityNormalizer:
             anchor = _CITE_MARK_RE.sub("", _clean_decoration(body)).strip()
         document_id = compute_document_id(self.source, anchor)
 
-        base_meta = {"title": title, "source_file": source_file, "source_sha": source_sha}
+        base_meta = {"title": title, "source_file": file_name, "source_sha": source_sha}
 
         # Perplexity = one linear conversation per file: each turn's parent is the previous.
         prev_key: str | None = None

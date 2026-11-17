@@ -36,6 +36,7 @@ import zipfile
 from pathlib import Path
 from typing import Iterator
 
+from spine.normalizer.base import nearest_anchor, source_file, ts_fields, walk_tree
 from spine.schema import NormalizationError, RawEvent, compute_document_id
 
 SOURCE = "claude-chat"
@@ -201,86 +202,67 @@ class ClaudeChatNormalizer:
                 f"the file is not a list of conversations but a JSON {type(data).__name__}"
                 f"{_UNKNOWN_SHAPE}")
         _check(convs, self.require_attachments_field)
-        source_file = path.name if path is not None else ""
-        for conv in convs:
-            yield from self._parse_conversation(conv, source_file)
+        walks = [(conv, _walk(conv)) for conv in convs]  # a parent cycle rejects before any event
+        file_name = source_file(path)
+        for conv, order in walks:
+            yield from self._parse_conversation(conv, order, file_name)
 
-    def _parse_conversation(self, conv: dict, source_file: str) -> Iterator[RawEvent]:
+    def _parse_conversation(self, conv: dict, order: list[dict],
+                            file_name: str) -> Iterator[RawEvent]:
         conv_uuid = conv["uuid"]                 # `_check` made sure it is a non-empty string
         document_id = compute_document_id(SOURCE, conv_uuid)
         title = conv.get("name") or ""
         project_uuid = conv.get("project_uuid")
-        msgs = _messages(conv)
+        by_uuid = {m["uuid"]: m for m in order}  # `_walk` made sure each has its own uuid
+        anchors: dict[str, str] = {}  # message_uuid -> key of its main event
 
-        by_uuid = {m.get("uuid"): m for m in msgs if isinstance(m.get("uuid"), str)}
-        order = {m.get("uuid"): i for i, m in enumerate(msgs)}
-
-        # invert parent -> children; the sentinel (`_check` allows no other unknown parent)
-        # means "root" (None).
-        children: dict[str | None, list[dict]] = {}
-        for m in msgs:
-            p = m.get("parent_message_uuid")
-            parent = p if p in by_uuid else None
-            children.setdefault(parent, []).append(m)
-
-        def sort_key(m: dict):
-            idx = m.get("index")
-            return (m.get("created_at") or "",
-                    idx if isinstance(idx, int) else order.get(m.get("uuid"), 0))
-
-        for sibs in children.values():
-            sibs.sort(key=sort_key)
-
-        child_anchor: dict[str, str] = {}  # message_uuid -> key of its main event
-
-        def nearest_kept(parent_uuid) -> str | None:
-            p = parent_uuid if parent_uuid in by_uuid else None
-            seen: set[str] = set()
-            while isinstance(p, str) and p not in seen:
-                seen.add(p)
-                if p in child_anchor:
-                    return child_anchor[p]
-                m = by_uuid.get(p)
-                pp = m.get("parent_message_uuid") if m else None
-                p = pp if pp in by_uuid else None
-            return None
-
-        # iterative pre-order DFS (explicit stack avoids recursion-depth limits); push
-        # children reversed so the oldest sibling pops first -> emitted first (the trunk).
-        stack = list(reversed(children.get(None, [])))
-        while stack:
-            m = stack.pop()
-            muid = m.get("uuid")
-            ts = m.get("created_at")
-            ts_source = "original" if isinstance(ts, str) and ts else "ingest"
+        for m in order:
+            muid = m["uuid"]
+            ts, ts_source = ts_fields(m.get("created_at"))
             base = {"conversation_uuid": conv_uuid, "message_uuid": muid,
                     "parent_message_uuid": m.get("parent_message_uuid"),
                     "sender": m.get("sender"), "title": title,
-                    "project_uuid": project_uuid, "source_file": source_file}
+                    "project_uuid": project_uuid, "source_file": file_name}
 
             def event(key, role, content, parent_key, extra=None):
                 return RawEvent(
                     source=SOURCE, document_id=document_id, role=role, content=content,
-                    ts=ts if ts_source == "original" else None, ts_source=ts_source,
+                    ts=ts, ts_source=ts_source,
                     meta={**base, **(extra or {})}, key=key, parent_key=parent_key)
 
             # the main event and the attachments hang here; children hang on the main event
             # only, never on an attachment, else on the nearest kept ancestor
-            anchor = nearest_kept(m.get("parent_message_uuid"))
+            anchor = nearest_anchor(m.get("parent_message_uuid"),
+                                    lambda p: by_uuid[p].get("parent_message_uuid")
+                                    if p in by_uuid else None, anchors)
             content = _content(m)
             if content:
                 key = f"{conv_uuid}:{muid}"
                 yield event(key, _SENDER_ROLE[m["sender"]], content, anchor)
-                anchor = child_anchor[muid] = key
+                anchor = anchors[muid] = key
             for n, att in enumerate(m.get("attachments") or []):
                 got = _attachment_text(att)
                 if got:
-                    file_name, file_type, atext = got
+                    att_name, file_type, atext = got
                     yield event(f"{conv_uuid}:{muid}:att:{n}", "user", atext, anchor,
-                                {"attachment": True, "file_name": file_name,
+                                {"attachment": True, "file_name": att_name,
                                  "file_type": file_type, "attachment_id": att.get("id")})
-            for child in reversed(children.get(muid, [])):
-                stack.append(child)
+
+
+def _walk(conv: dict) -> list[dict]:
+    """The conversation's messages in walk order (`walk_tree`); the sentinel parent (`_check`
+    allows no other unknown parent) means a root. Siblings by `created_at`, then by `index` (the
+    console fetch's) or else their place in the list."""
+    msgs = _messages(conv)
+    order = {id(m): i for i, m in enumerate(msgs)}
+
+    def sort_key(m: dict):
+        idx = m.get("index")
+        return (m.get("created_at") or "", idx if isinstance(idx, int) else order[id(m)])
+
+    return walk_tree(msgs, lambda m: m.get("uuid"),
+                     lambda m: None if m.get("parent_message_uuid") == ROOT_SENTINEL
+                     else m.get("parent_message_uuid"), sort_key)
 
 
 class ClaudeChatExportNormalizer(ClaudeChatNormalizer):
