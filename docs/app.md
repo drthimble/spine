@@ -236,12 +236,13 @@ tries again). A sink that could not be set up, or whose finish failed, shows the
 red; one with nothing to do says "nichts Neues". An older run that did not record these values
 shows none of them; a recorded value of an unexpected type counts as absent.
 
-**Ziele** lists each sink with its provider and target, and chips for what it does: a wiki with a
+**Ziele** lists each sink with its provider (Wiki, Hindsight, Radar) and target, and chips for what it does: a wiki with a
 forge "direkt nach <branch>" (`mode = "direct_write"`, the default; `branch` defaults to `main`)
 or "Pull-Request" (`mode = "pr_only"`; "Merge-Request" on GitLab), a wiki without a forge
 publishes nowhere and gets neither;
 a Hindsight bank "ganze Chats" or "Zusammenfassungen" (`content`); "nur freigegebene · N offen"
-for `approval = "manual"` (N its chats open for approval now, a link to **Freigaben**; when they
+for `approval = "manual"` (N its chats open for approval now, a link to its card on
+**Freigaben**; when they
 cannot be counted, the chip has no number and its tooltip says why); "Bereiche: a, b" for a `tags`
 filter (with "+ ohne Bereich" for `include_untagged`; no chip without a filter: it takes every
 area); "alle Chats" for an `approval = "auto"` sink without a filter only (with one, its
@@ -273,8 +274,10 @@ well: every form is refused while it stands, except **Chats je Portion** when th
 
 A form changes its section only, the way the app always writes `spine.toml` (above): what the
 core's `load_config` accepts is saved, anything else is refused with the core's message at the
-form, the file left byte for byte as it was and your input still in the form. A saving error
-(a full disk, no permission) shows at the form as well. A form that saved goes back to the page
+form, the file left byte for byte as it was and your input still in the form. The page of a
+refusal opens at that form (its card, or the row of the source or sink it belongs to), the
+message right above it and the field it is about marked. A saving error (a full disk, no
+permission) shows at the form as well. A form that saved goes back to the page
 at its card and says so there: **Gespeichert.**, after an upload (**Datei hinzufügen**) **Datei
 hochgeladen.**, after **Entfernen** **Entfernt.** (after a sink's **Entfernen** of areas, below,
 **Bereiche entfernt.**), after a new language model (below) **Gespeichert.
@@ -438,9 +441,10 @@ the field; "Liste einer Wiki ungültig" when the field's list is valid and the h
   stands (`„homelab“ ist verschieden beschrieben: eigene Liste: servers, network · Wiki team:
   company servers, VPN`; "eigene Liste" is always `areas.txt`, also next to a wiki sink named
   `own`). A hint only: the model gets every description;
-- the core's warnings, each as it is: a wiki whose working copy is missing, or another wiki whose
-  `_meta/areas.txt` cannot be read (a symbolic link counts as that, and its content is never
-  shown) or is invalid, is left out of the list;
+- the core's warnings, in German with the core's reason: another wiki whose `_meta/areas.txt`
+  cannot be read (a symbolic link counts as that, and its content is never shown) or is invalid
+  is left out of the list (a wiki whose working copy is missing is left out as well; its row in
+  **Wiki** says so);
 - why the core builds no list at all, once the field holds a text: `areas.txt` refused, or the
   home wiki's `_meta/areas.txt` that cannot be read or is invalid (fixed in that wiki by hand).
 
@@ -749,10 +753,11 @@ every second; see below), and, for the portions, "x von y angereichert" (x the c
 enriched, y that plus the chats the last portion left plus the chats that failed). Chats whose
 enrichment failed are shown apart ("k gescheitert"): a later portion of the same update skips them
 (`run --skip`), so a chat that keeps failing is tried once per update, and the next update tries it
-again. Once the run ends the page it runs on (the overview; the settings for **Prüfen** and
-**Arbeitskopie anlegen**; the approvals for approving and rejecting) loads anew and shows its
-result, the overview's last run among it. **Anhalten** and **Abbrechen** return to that page as
-well.
+again. Every page shows the run under its head, a chat's page too, so a run started on one page
+can be followed on any other. Once the run ends the page it is shown on (the overview, the
+settings, the approvals, the chats or a chat's page) loads anew and shows its result, the
+overview's last run among it. **Anhalten** and **Abbrechen** return to that page as well. While
+the run goes on, a screen reader is told its state when it changes.
 
 - **Anhalten** (only for the portions) lets the running portion end regularly and starts no
   further one.
