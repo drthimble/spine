@@ -573,6 +573,31 @@ def test_unreachable_sink_offers_partial_delete_with_sink_flags(client, inst, ru
     assert _started(runner) == ("delete", BASE_ID, "--yes", "--sink", "main")
 
 
+def test_an_unreachable_radar_does_not_make_the_deletion_incomplete(client, inst, runner,
+                                                                    fake_spine):
+    """A sink that cannot delete (a radar) keeps its copy whether it is reached or not, and the
+    core purges the chat all the same: no "Löschen unvollständig" for it, no "der Chat bleibt
+    dort"."""
+    radar = ('\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://x"\n'
+             'bank = "r"\napi_key_file = "no-such-key"\n')
+    _config(inst, AUTO, radar)
+    (_, target) = chats.delete_targets(inst.config_path)
+    assert target.name == "radar" and not target.can_delete and target.error
+    fake_spine({"rc": 2, "lines": [f"document: {BASE_ID}", "events: 2", "branches: 1",
+                                   "sinks: main, radar (cannot be reached: x)", ASK]})
+    page = html.unescape(_delete(client, [BASE_ID]).get_data(as_text=True))
+    assert f"nicht erreichbar: {target.error} · kann ohnehin nicht löschen; eine übertragene " \
+           f"Kopie bleibt" in page
+    assert "der Chat bleibt dort" not in page and "Löschen unvollständig" not in page
+    assert ">Aus den erreichbaren Zielen löschen</button>" in page
+    # An unreachable sink that could delete: the deletion stays incomplete, the note says so.
+    _config(inst, AUTO, radar, KEYED)
+    fake_spine({"rc": 2, "lines": [f"document: {BASE_ID}", "sinks: main, radar, keyed", ASK]})
+    page = html.unescape(_delete(client, [BASE_ID]).get_data(as_text=True))
+    assert page.count("der Chat bleibt dort") == 1
+    assert "keyed ist nicht erreichbar." in page and "Löschen unvollständig" in page
+
+
 def test_no_reachable_sink_offers_no_delete(client, inst, runner, fake_spine):
     _config(inst, KEYED)
     fake_spine({"rc": 2, "lines": [f"document: {BASE_ID}", "sinks: keyed (cannot be reached: x)",

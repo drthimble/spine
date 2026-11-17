@@ -321,6 +321,39 @@ def test_restore_locked_while_a_job_runs(client, inst, running_job):
     assert running_job.title == "Prüfen: Quellen"
 
 
+def test_a_second_confirm_keeps_the_upload_the_running_restore_reads(client, inst, runner):
+    """A double click: the second POST finds the restore of the first running and leaves its
+    upload alone (the job's plan removes it)."""
+    (inst.home / "fake.json").write_text('[{"wait_for": "go"}]', encoding="utf-8")
+    upload = inst.home / "restore" / "upload.db"
+    upload.parent.mkdir()
+    upload.write_bytes(b"SQLite format 3\x00")
+    assert client.post(f"{BASE}/settings/restore/confirm", headers=OWN).status_code == 303
+    job = runner.current()
+    assert job.title == "Wiederherstellen"
+    _wait_until(lambda: "waiting" in job.tail(100))
+    response = client.post(f"{BASE}/settings/restore/confirm", headers=OWN)
+    assert response.status_code == 422
+    assert "Es läuft schon ein Lauf." in _card(response.get_data(as_text=True))
+    assert upload.exists()
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+    assert not upload.exists()                  # the job's plan removed it
+
+
+def test_too_large_upload_under_a_script_name_shows_on_the_backup_card(app, client, inst):
+    """Behind a proxy that mounts the app under a prefix (SCRIPT_NAME), the restore's upload is
+    still told from a source's."""
+    app.config["MAX_CONTENT_LENGTH"] = 10
+    response = client.post("/settings/restore", base_url=f"{BASE}/spine",
+                           data={"file": (io.BytesIO(b"x" * 100), "spine.db")},
+                           content_type="multipart/form-data", headers=OWN)
+    assert response.status_code == 413
+    page = response.get_data(as_text=True)
+    assert "Die Datei ist zu groß" in _card(page)
+    assert page.count("Die Datei ist zu groß") == 1
+
+
 def test_an_upload_left_by_an_earlier_app_is_removed_when_the_app_is_made(inst, secret, runner):
     stale = inst.home / "restore" / "upload.db"
     stale.parent.mkdir()

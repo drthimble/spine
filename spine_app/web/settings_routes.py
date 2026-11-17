@@ -619,8 +619,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
     @settings.app_errorhandler(413)
     def too_large(error):
         # A backup to restore is the card "Sicherung"'s upload; every other is a source's.
-        section = ("backup" if flask.request.path == flask.url_for("settings.restore")
-                   else "sources")
+        section = "backup" if flask.request.endpoint == "settings.restore" else "sources"
         return render(413, section, f"Die Datei ist zu groß: Die App nimmt höchstens "
                                     f"{upload_limit()} an.")
 
@@ -884,13 +883,17 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
     @settings.post("/settings/restore/confirm")
     def confirm_restore():
         """Start `spine restore <upload> --yes` as a job (restore_plan, which removes the upload
-        after it). Without an upload the card says so; refused to start, the upload goes too."""
+        after it). Without an upload the card says so; refused to start, the upload goes too,
+        unless the running job is a restore (a second click of the button), which reads it."""
         path = instance.home / RESTORE_DIR / RESTORE_FILE
         if not path.is_file():
             return render(422, "backup", NO_UPLOAD)
         try:
             runner.start(RESTORE_TITLE, restore_plan(path))
         except Busy:
+            job = runner.current()
+            if job is not None and job.title == RESTORE_TITLE:
+                return render(422, "backup", JOB_ERRORS["busy"])
             code = "busy"
         except OSError as exc:              # Runner.start's log file
             log.error("cannot create the run's log file: %s", exc)

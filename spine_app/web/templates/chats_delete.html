@@ -8,6 +8,8 @@
    spec, Teil 4). The button posts the ids and the reachable sinks (`reach`) to
    chats_routes.confirm_delete: "Endgültig löschen" when every sink is reachable (or there is
    none), "Aus den erreichbaren Zielen löschen" when one is not; none when no sink is reachable.
+   Only an unreachable sink that could delete keeps the chat there and the deletion incomplete;
+   one that cannot delete (a radar) keeps its copy either way, and the core purges the chat.
    `failed` is the core's output when the preview did not come about: no button then. #}
 {% block main %}
 <div class="top">
@@ -20,6 +22,7 @@
 </div>
 {% else %}
 {% set unreachable = targets|selectattr("error")|list %}
+{% set unreachable_deleting = unreachable|selectattr("can_delete")|list %}
 <section class="card">
   <div class="card-h"><h3>Vorschau</h3></div>
   <div class="out preview"><pre>{{ preview|join("\n") }}</pre></div>
@@ -28,7 +31,8 @@
   <div class="card-h"><h3>Ziele</h3></div>
   {% for target in targets %}
   <div class="row"><div class="grow"><div class="t">{{ target.name }}</div><div class="d">
-    {%- if target.error %}nicht erreichbar: {{ target.error }} · wird ausgelassen, der Chat bleibt dort
+    {%- if target.error and target.can_delete %}nicht erreichbar: {{ target.error }} · wird ausgelassen, der Chat bleibt dort
+    {%- elif target.error %}nicht erreichbar: {{ target.error }} · kann ohnehin nicht löschen; eine übertragene Kopie bleibt
     {%- elif target.can_delete %}löscht den Chat
     {%- else %}kann nicht löschen; eine übertragene Kopie bleibt{% endif -%}
   </div></div></div>
@@ -50,9 +54,9 @@
   <div class="t">Kein Ziel ist erreichbar</div>
   <p>So lässt sich nichts löschen. Der Grund steht oben bei jedem Ziel; erst wenn eins erreichbar ist (in den Einstellungen bei der Wiki oder Bank), geht es.</p>
 </div>
-{% elif unreachable %}
+{% elif unreachable_deleting %}
 <div class="note">
-  <p>{{ unreachable|map(attribute="name")|join(", ") }} {{ "ist" if unreachable|length == 1 else "sind" }} nicht erreichbar. Gelöscht wird jetzt aus den übrigen Zielen. Der Chat steht dann auf der Löschliste, kein Lauf überträgt ihn mehr; in der Liste ist er als „Löschen unvollständig“ markiert, bis ein erneutes Löschen ihn auch dort entfernt.</p>
+  <p>{{ unreachable_deleting|map(attribute="name")|join(", ") }} {{ "ist" if unreachable_deleting|length == 1 else "sind" }} nicht erreichbar. Gelöscht wird jetzt aus den übrigen Zielen. Der Chat steht dann auf der Löschliste, kein Lauf überträgt ihn mehr; in der Liste ist er als „Löschen unvollständig“ markiert, bis ein erneutes Löschen ihn auch dort entfernt.</p>
 </div>
 {% endif %}
 {% endif %}
