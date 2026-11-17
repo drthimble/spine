@@ -2,6 +2,7 @@ import hashlib
 import lzma
 import os
 import re
+import shutil
 from pathlib import Path
 import stat
 
@@ -9,7 +10,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from spine.archive import Archive, _relation, anchor
+import spine.archive as archive_mod
+from spine.archive import Archive, _extended_length, _relation, anchor
 
 
 def _file(tmp_path, rel, data):
@@ -488,13 +490,91 @@ def test_source_gone_after_its_folder_was_listed_is_skipped(tmp_path, monkeypatc
 def test_subfolder_gone_after_it_was_listed_is_skipped(tmp_path, monkeypatch):
     root = _projects(tmp_path); sub = root / _PROJ / "s1" / "subagents"
     real_scandir = os.scandir
-    def scandir_without_sub(path=".", *args, **kwargs):
+    removed = []
+    def scandir_removing_sub(path=".", *args, **kwargs):
+        if not removed and not isinstance(path, int) and Path(path) == sub:
+            removed.append(sub)                   # once: rmtree may list `sub` through here
+            shutil.rmtree(sub)                    # listed in its parent, then removed
+        return real_scandir(path, *args, **kwargs)
+    monkeypatch.setattr(os, "scandir", scandir_removing_sub)
+    r = Archive(tmp_path / "arc").mirror("claude-code", root)
+    assert r.failed == [] and r.n_files == 3 and r.n_archived == 3
+
+
+def test_extended_length_form_of_a_windows_path():
+    assert _extended_length(r"C:\a\b") == r"\\?\C:\a\b"
+    assert _extended_length(r"\\server\share\x") == r"\\?\UNC\server\share\x"
+    assert _extended_length(r"\\?\C:\a") == r"\\?\C:\a"
+    assert _extended_length(r"\\.\C:\a") == r"\\.\C:\a"
+    assert _extended_length("C:/a/./b/../c") == r"\\?\C:\a\c"
+
+
+def _windows_long_path(monkeypatch, path, plain_fails=True, extended_error=None):
+    r"""Simulate Windows without LongPathsEnabled for `path`: `os.lstat` of it as spelled raises
+    FileNotFoundError (unless not `plain_fails`); its extended-length form (`\\?\` + the path
+    here) finds it, or raises `extended_error` when one is given."""
+    real_lstat = os.lstat
+    def lstat(p, *args, **kwargs):
+        if not isinstance(p, int):
+            s = os.fspath(p)
+            if s.startswith("\\\\?\\"):
+                if extended_error is not None and Path(s[4:]) == path:
+                    raise extended_error
+                return real_lstat(s[4:], *args, **kwargs)
+            if plain_fails and Path(s) == path:
+                raise FileNotFoundError(2, "No such file or directory", s)
+        return real_lstat(p, *args, **kwargs)
+    monkeypatch.setattr(archive_mod, "_WINDOWS", True)
+    monkeypatch.setattr(archive_mod, "_extended_length", lambda p: "\\\\?\\" + p)
+    monkeypatch.setattr(os, "lstat", lstat)
+
+
+def test_existing_file_whose_lstat_says_not_found_is_reported(tmp_path, monkeypatch):
+    root = _projects(tmp_path); s1 = root / _PROJ / "s1.jsonl"
+    _windows_long_path(monkeypatch, s1)
+    r = Archive(tmp_path / "arc").mirror("claude-code", root)
+    assert [path for path, _ in r.failed] == [str(s1)]
+    assert r.failed[0][1].startswith("FileNotFoundError: ")
+    assert r.n_files == 3 and r.n_archived == 3
+
+
+def test_file_not_found_that_cannot_be_checked_again_is_reported(tmp_path, monkeypatch):
+    root = _projects(tmp_path); s1 = root / _PROJ / "s1.jsonl"
+    _windows_long_path(monkeypatch, s1, extended_error=PermissionError(13, "Access is denied"))
+    r = Archive(tmp_path / "arc").mirror("claude-code", root)
+    assert [path for path, _ in r.failed] == [str(s1)]
+    assert r.failed[0][1].startswith("FileNotFoundError: ")
+    assert r.n_files == 3 and r.n_archived == 3
+
+
+def test_existing_file_not_found_while_it_is_packed_is_reported(tmp_path, monkeypatch):
+    root = _projects(tmp_path); s1 = root / _PROJ / "s1.jsonl"
+    _windows_long_path(monkeypatch, s1, plain_fails=False)
+    real_write = archive_mod._write_xz
+    def write_failing_s1(src, dest, level, mtime_ns):
+        if src == s1:
+            raise FileNotFoundError(2, "No such file or directory", str(src))
+        real_write(src, dest, level, mtime_ns)
+    monkeypatch.setattr(archive_mod, "_write_xz", write_failing_s1)
+    r = Archive(tmp_path / "arc").mirror("claude-code", root)
+    assert [path for path, _ in r.failed] == [str(s1)]
+    assert r.failed[0][1].startswith("FileNotFoundError: ")
+    assert r.n_files == 4 and r.n_archived == 3
+
+
+def test_existing_subfolder_not_found_when_listed_is_reported(tmp_path, monkeypatch):
+    root = _projects(tmp_path); sub = root / _PROJ / "s1" / "subagents"
+    _windows_long_path(monkeypatch, sub)
+    real_scandir = os.scandir
+    def scandir_failing_sub(path=".", *args, **kwargs):
         if Path(path) == sub:
             raise FileNotFoundError(2, "No such file or directory", str(path))
         return real_scandir(path, *args, **kwargs)
-    monkeypatch.setattr(os, "scandir", scandir_without_sub)
+    monkeypatch.setattr(os, "scandir", scandir_failing_sub)
     r = Archive(tmp_path / "arc").mirror("claude-code", root)
-    assert r.failed == [] and r.n_files == 3 and r.n_archived == 3
+    assert [path for path, _ in r.failed] == [str(sub)]
+    assert r.failed[0][1].startswith("FileNotFoundError: ")
+    assert r.n_files == 3 and r.n_archived == 3
 
 
 def test_unreadable_source_file_is_reported_and_others_go_on(tmp_path):

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import lzma
+import ntpath
 import os
 import re
 import stat
@@ -47,6 +48,10 @@ _FILE_ERRORS = (OSError, lzma.LZMAError, EOFError)
 # archive file the mode any other file Spine writes gets, not mkstemp's 0600.
 _UMASK = os.umask(0)
 os.umask(_UMASK)
+
+# On Windows without LongPathsEnabled a path over 260 characters raises FileNotFoundError, and
+# `os.path.lexists` says False for it; `_gone` looks again past that limit (`_extended_length`).
+_WINDOWS = os.name == "nt"
 
 
 class _BrokenVersion(Exception):
@@ -130,10 +135,12 @@ class Archive:
         `(str(root), reason)` (it would archive the archive). Folders are compared by identity
         (device and inode), not by name, so a different spelling (case on a case-insensitive
         volume, a symlink) is caught too. A source file or folder that is gone by the time it is
-        read (Claude Code removes and renames files while it runs) is skipped without a word.
-        Any other error with one file (OSError, lzma.LZMAError, EOFError) goes into `failed` with
-        a reason `<type>: <message>`, and the other files go on; a folder that cannot be listed
-        is one entry in `failed`, so a `root` that cannot be read is the only entry."""
+        read (Claude Code removes and renames files while it runs) is skipped without a word;
+        "gone" is a FileNotFoundError on a path that no longer exists (`_gone`), so a path that
+        is still there (on Windows, one over 260 characters) goes into `failed`. Any other error
+        with one file (OSError, lzma.LZMAError, EOFError) goes into `failed` with a reason
+        `<type>: <message>`, and the other files go on; a folder that cannot be listed is one
+        entry in `failed`, so a `root` that cannot be read is the only entry."""
         result = MirrorResult()
         # Absolute and with `.`/`..` folded lexically: `anchor` takes `root.parent`, which is
         # lexical too (`Path("..").parent` is `.`), and an anchor path must never climb out of
@@ -160,7 +167,7 @@ class Archive:
             try:
                 written = self._mirror_file(fmt, path, Path(rel), result.failed)
             except FileNotFoundError as exc:
-                if os.path.lexists(path):       # something in the archive is missing: report
+                if not _gone(path):     # missing in the archive, or past Windows' 260 limit
                     result.failed.append((str(path), _reason(exc)))
                 continue                        # the source is gone: the archive keeps its copy
             except _FILE_ERRORS as exc:
@@ -225,13 +232,15 @@ def _walk(root: Path, base: Path, archive_st: os.stat_result | None,
     """The regular files under `root` as `(path, path relative to base as posix string)`,
     without following or listing symlinks. A folder that is the archive folder (`archive_st`,
     its stat, compared by identity) is left out, with its temporary files. A file or folder that
-    is gone by the time it is looked at is left out too; any other folder that cannot be listed
-    or file that cannot be looked at goes into `failed` as `(str(path), reason)`."""
+    is gone by the time it is looked at (FileNotFoundError and `_gone`) is left out too; any
+    other folder that cannot be listed or file that cannot be looked at goes into `failed` as
+    `(str(path), reason)`."""
     files = []
 
     def report(exc: OSError) -> None:
-        if not isinstance(exc, FileNotFoundError):
-            failed.append((exc.filename if exc.filename is not None else str(root), _reason(exc)))
+        path = exc.filename if exc.filename is not None else str(root)
+        if not (isinstance(exc, FileNotFoundError) and _gone(path)):
+            failed.append((path, _reason(exc)))
 
     for dirpath, dirnames, filenames in os.walk(root, onerror=report, followlinks=False):
         folder = Path(dirpath)
@@ -241,14 +250,46 @@ def _walk(root: Path, base: Path, archive_st: os.stat_result | None,
             path = folder / name
             try:
                 mode = os.lstat(path).st_mode
-            except FileNotFoundError:
-                continue
             except OSError as exc:
-                failed.append((str(path), _reason(exc)))
+                if not (isinstance(exc, FileNotFoundError) and _gone(path)):
+                    failed.append((str(path), _reason(exc)))
                 continue
             if stat.S_ISREG(mode):
                 files.append((path, path.relative_to(base).as_posix()))
     return files
+
+
+def _gone(path: str | os.PathLike[str]) -> bool:
+    """Whether `path` (not followed when a symlink) no longer exists, asked after a
+    FileNotFoundError: only when looking at it again says so (FileNotFoundError, or
+    NotADirectoryError for a folder replaced by a file); any other error (access denied) is not
+    gone, so the path is reported. On Windows the path is looked at in its extended-length form,
+    as the plain form also says "not found" for an existing path over 260 characters (without
+    LongPathsEnabled); elsewhere a too long path is a different error."""
+    path = os.fspath(path)
+    if _WINDOWS:
+        path = _extended_length(path)
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def _extended_length(path: str) -> str:
+    r"""The extended-length form of the Windows path `path`, which is not bound to 260
+    characters: `\\?\` before the absolute path (`/` turned into `\`, `.` and `..` folded), or
+    `\\?\UNC\` instead of the leading `\\` of a `\\server\share` path; a path in that form
+    already, or a device path `\\.\`, is returned as it is. Uses `ntpath`, so it is the same on
+    every system."""
+    if path.startswith(("\\\\?\\", "\\\\.\\")):
+        return path
+    path = ntpath.abspath(path)
+    if path.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + path[2:]
+    return "\\\\?\\" + path
 
 
 def _same_folder(path: Path, other: os.stat_result) -> bool:
