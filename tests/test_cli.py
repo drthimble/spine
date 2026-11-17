@@ -1309,8 +1309,13 @@ def test_cli_delete_failed_sink_rc2_then_rerun_resumes(tmp_path, monkeypatch, ca
     db, doc, cfg = delete_setup(tmp_path, monkeypatch, _FailingDeleteSink())
     capsys.readouterr()
     assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
-    assert "  main: failed: HTTP 500" in capsys.readouterr().out.splitlines()
-    assert log_state(db, doc) == (0, True)
+    out = capsys.readouterr().out.splitlines()
+    assert "  main: failed: HTTP 500" in out and out[-1] == f"re-run to finish: {doc}"
+    assert log_state(db, doc) == (4, True)              # listed, its events kept
+    (r,) = runs(db, 1)
+    assert r.details["delete"] == {"chats": [{"document_id": doc, "purged": False,
+                                              "sinks": {"main": "failed: HTTP 500"},
+                                              "pending": ["main"]}]}
 
     fake = FakeSink()
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: fake)
@@ -1318,7 +1323,7 @@ def test_cli_delete_failed_sink_rc2_then_rerun_resumes(tmp_path, monkeypatch, ca
     assert "already deleted, will retry sink deletions" in capsys.readouterr().out
     assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 0
     assert "  main: deleted" in capsys.readouterr().out.splitlines()
-    assert fake.deleted == [doc]
+    assert fake.deleted == [doc] and log_state(db, doc) == (0, True)
 
 
 def test_cli_delete_unknown_document_errors(tmp_path, monkeypatch, capsys):
@@ -1355,7 +1360,7 @@ def test_cli_delete_without_sink_config_errors(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out
-    assert out.startswith("delete: ") and "[[sink]]" in out
+    assert out.startswith("delete: ") and "[[sink]]" in out and "--ssot-only" in out
     assert log_state(db, doc) == (4, False)
 
 
@@ -1391,17 +1396,22 @@ bank = "r"
         by_bank[resolved.config.bank]))
     hint = "not touched: team — re-run without --sink to delete there too"
     capsys.readouterr()
-    assert main(["delete", doc, "--yes", "--sink", "main", "--config", str(cfg)]) == 0
+    assert main(["delete", doc, "--yes", "--sink", "main", "--config", str(cfg)]) == 2
     out = capsys.readouterr().out.splitlines()
-    assert out[-1] == hint                       # the radar cannot delete, so it is not named
+    assert out[-2:] == [hint, f"re-run to finish: {doc}"]   # the radar cannot delete: not named
     assert by_bank["knowledge"].deleted == [doc] and by_bank["team"].deleted == []
+    assert log_state(db, doc) == (4, True)
+    (r,) = runs(db, 1)
+    assert r.details["delete"]["chats"][0]["pending"] == ["team"]
 
     assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 0      # every sink: no hint
-    assert hint not in capsys.readouterr().out
-    assert by_bank["team"].deleted == [doc]
-    assert main(["delete", doc, "--yes", "--sink", "team", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == (
-        "not touched: main — re-run without --sink to delete there too")
+    out = capsys.readouterr().out
+    assert hint not in out and "re-run to finish" not in out
+    assert by_bank["team"].deleted == [doc] and log_state(db, doc) == (0, True)
+    assert main(["delete", doc, "--yes", "--sink", "team", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        "not touched: main — re-run without --sink to delete there too",
+        f"re-run to finish: {doc}"]
 
 
 def test_delete_names_an_untouched_sink_whose_config_would_not_resolve(tmp_path, monkeypatch,
@@ -1418,10 +1428,11 @@ base_url = "http://x"
     fake = FakeSink()
     db, doc, cfg = delete_setup(tmp_path, monkeypatch, fake, sinks_toml=without_a_bank)
     capsys.readouterr()
-    assert main(["delete", doc, "--yes", "--sink", "main", "--config", str(cfg)]) == 0
-    assert capsys.readouterr().out.splitlines()[-1] == (
-        "not touched: team — re-run without --sink to delete there too")
-    assert fake.deleted == [doc] and log_state(db, doc) == (0, True)
+    assert main(["delete", doc, "--yes", "--sink", "main", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines()[-2:] == [
+        "not touched: team — re-run without --sink to delete there too",
+        f"re-run to finish: {doc}"]
+    assert fake.deleted == [doc] and log_state(db, doc) == (4, True)
 
 
 def test_cli_delete_removes_the_chat_from_every_sink_and_forgets_approvals(tmp_path, monkeypatch,
@@ -1455,6 +1466,198 @@ approval = "manual"
         assert store.get("team", doc) is None
     finally:
         store.close()
+
+
+_TEAM = """
+[[sink]]
+name = "team"
+provider = "hindsight"
+base_url = "http://x"
+bank = "team"
+"""
+
+
+def _with_lora(db):
+    """Ingest LORA next to BASE into the SSOT of delete_setup; returns its document_id."""
+    from spine.log import EventLog
+    log = EventLog(db)
+    try:
+        before = set(log.document_ids())
+        ingest_copy(LORA, source="perplexity", log=log, now="2026-06-07T00:00:00+00:00")
+        (lora,) = set(log.document_ids()) - before
+        return lora
+    finally:
+        log.close()
+
+
+class _PullingSink:
+    """A FakeSink with a pull hook that counts its calls (like a wiki)."""
+
+    def __init__(self, namespace):
+        from spine.sink.base import FakeSink
+        self.fake = FakeSink(namespace)
+        self.namespace = namespace
+        self.pulls = 0
+
+    def pull(self):
+        self.pulls += 1
+        return ""
+
+    def upsert(self, doc, *, async_=False):
+        self.fake.upsert(doc, async_=async_)
+
+    def delete(self, document_ids):
+        self.fake.delete(document_ids)
+
+
+def test_delete_several_chats_in_one_run(tmp_path, monkeypatch, capsys):
+    from spine import wiring
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, None, sinks_toml=ONE_SINK + _TEAM)
+    lora = _with_lora(db)
+    by_name = {"main": _PullingSink("knowledge"), "team": _PullingSink("team")}
+    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
+        by_name[resolved.config.name]))
+    capsys.readouterr()
+    assert main(["delete", doc, lora, doc, "--config", str(cfg)]) == 2        # the preview
+    out = capsys.readouterr().out.splitlines()
+    assert [line for line in out if line.startswith("document: ")] == [
+        f"document: {doc}", f"document: {lora}"]                            # once each
+    assert [line for line in out if line.startswith("sinks: ")] == ["sinks: main, team"]
+    assert out[-1] == "re-run with --yes to delete"
+    assert log_state(db, doc) == (4, False) and log_state(db, lora)[1] is False
+
+    assert main(["delete", doc, lora, "--yes", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert f"{doc}: events_purged=4 branches=1" in out and "re-run to finish" not in "".join(out)
+    assert [sink.pulls for sink in by_name.values()] == [1, 1]               # once per run
+    for sink in by_name.values():
+        assert sink.fake.deleted == [doc, lora]
+    assert log_state(db, doc) == (0, True) and log_state(db, lora) == (0, True)
+    (r,) = runs(db, 1)
+    assert r.command == "delete" and r.rc == 0
+    assert r.details["delete"] == {"chats": [
+        {"document_id": d, "purged": True, "sinks": {"main": "deleted", "team": "deleted"},
+         "pending": []} for d in (doc, lora)]}
+
+
+def test_delete_unknown_id_among_several_touches_nothing(tmp_path, monkeypatch, capsys):
+    from spine import wiring
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, None)
+    lora = _with_lora(db)
+    sink = _PullingSink("knowledge")
+    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: sink)
+    capsys.readouterr()
+    for flags in ([], ["--yes"]):
+        assert main(["delete", doc, "perplexity:nope", lora, *flags, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.strip() == "delete: unknown document: perplexity:nope"
+    assert sink.pulls == 0 and sink.fake.deleted == []
+    assert log_state(db, doc) == (4, False) and log_state(db, lora)[1] is False
+
+
+def test_delete_with_two_sinks_flags(tmp_path, monkeypatch, capsys):
+    from spine import wiring
+    from spine.sink.base import FakeSink
+    radar = '\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, None, sinks_toml=ONE_SINK + _TEAM + radar)
+    by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team"), "radar": NoDeleteSink()}
+    built = []
+
+    def build(resolved, prepared):
+        built.append(resolved.config.name)
+        return by_name[resolved.config.name]
+
+    monkeypatch.setattr(wiring, "build_sink", build)
+    capsys.readouterr()
+    assert main(["delete", doc, "--yes", "--sink", "team", "--sink", "main",
+                 "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert built == ["main", "team"]                     # in spine.toml's order; no radar
+    assert "  main: deleted" in out and "  team: deleted" in out and "not touched" not in out
+    assert by_name["main"].deleted == [doc] and by_name["team"].deleted == [doc]
+    assert log_state(db, doc) == (0, True)       # the radar cannot delete: the chat is purged
+
+
+def test_preview_with_sink_names_the_deleting_sinks_it_leaves_out(tmp_path, monkeypatch,
+                                                                  capsys):
+    """A --sink preview names the sinks that could delete but are left out (the radar cannot
+    delete: not named), before its last line, which still asks for --yes."""
+    from spine import wiring
+    from spine.sink.base import FakeSink
+    radar = '\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, None, sinks_toml=ONE_SINK + _TEAM + radar)
+    by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team"), "radar": NoDeleteSink()}
+    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
+        by_name[resolved.config.name]))
+    capsys.readouterr()
+    assert main(["delete", doc, "--sink", "main", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines()[-3:] == [
+        "sinks: main",
+        "not touched: team — the chats stay on the delete list until deleted there too",
+        "re-run with --yes to delete"]
+    assert main(["delete", doc, "--sink", "main", "--sink", "team", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert out[-2:] == ["sinks: main, team", "re-run with --yes to delete"]
+    assert by_name["main"].deleted == [] and log_state(db, doc) == (4, False)
+
+
+_KEYED = ('\n[[sink]]\nname = "keyed"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+          'bank = "keyed"\napi_key_file = "no-such-key"\n')
+
+
+def test_preview_names_an_unreachable_sink(tmp_path, monkeypatch, capsys):
+    from spine.sink.base import FakeSink
+    fake = FakeSink()
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, fake, sinks_toml=ONE_SINK + _KEYED)
+    reason = (f"the api_key file {str(tmp_path / 'no-such-key')!r} cannot be read "
+              f"(No such file or directory)")
+    capsys.readouterr()
+    assert main(["delete", doc, "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert f"sinks: main, keyed (cannot be reached: {reason})" in out
+    assert out[-1] == "re-run with --yes to delete"
+
+    assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2     # nothing is touched
+    assert capsys.readouterr().out.strip() == f"sink 'keyed': {reason}"
+    assert fake.deleted == [] and log_state(db, doc) == (4, False)
+
+    assert main(["delete", doc, "--yes", "--sink", "main", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert out[-2:] == ["not touched: keyed — re-run without --sink to delete there too",
+                        f"re-run to finish: {doc}"]
+    assert fake.deleted == [doc] and log_state(db, doc) == (4, True)
+    (r,) = runs(db, 1)
+    assert r.details["delete"] == {"chats": [{"document_id": doc, "purged": False,
+                                              "sinks": {"main": "deleted"},
+                                              "pending": ["keyed"]}]}
+
+
+def test_ssot_only_without_sinks(tmp_path, monkeypatch, capsys):
+    from spine.sink.base import FakeSink
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml="")
+    capsys.readouterr()
+    assert main(["delete", doc, "--ssot-only", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert "sinks: none (--ssot-only)" in out and log_state(db, doc) == (4, False)
+    assert main(["delete", doc, "--yes", "--ssot-only", "--sink", "main",
+                 "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.startswith("delete: --sink 'main' given but no [[sink]]")
+    assert main(["delete", doc, "--yes", "--ssot-only", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"{doc}: events_purged=4 branches=1"]
+    assert log_state(db, doc) == (0, True)
+    (r,) = runs(db, 1)
+    assert r.details["delete"] == {"chats": [{"document_id": doc, "purged": True, "sinks": {},
+                                              "pending": []}]}
+
+
+def test_ssot_only_refused_with_sinks(tmp_path, monkeypatch, capsys):
+    from spine.sink.base import FakeSink
+    fake = FakeSink()
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, fake)
+    capsys.readouterr()
+    assert main(["delete", doc, "--yes", "--ssot-only", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.strip() == (
+        "delete: --ssot-only is only for an instance without [[sink]]")
+    assert fake.deleted == [] and log_state(db, doc) == (4, False)
 
 
 def test_cli_sync_holds_back_unapproved_chats_for_a_manual_sink_only(tmp_path, monkeypatch,
@@ -1636,8 +1839,9 @@ def test_cli_failed_command_is_recorded_with_rc_2(tmp_path, monkeypatch):
     assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
     (r,) = runs(db)
     assert (r.command, r.rc) == ("delete", 2) and r.finished_at is not None
-    assert r.details == {"delete": {"document_id": doc, "n_events_purged": 4,
-                                    "sinks": {"main": "failed: HTTP 500"}}}
+    assert r.details == {"delete": {"chats": [{"document_id": doc, "purged": False,
+                                               "sinks": {"main": "failed: HTTP 500"},
+                                               "pending": ["main"]}]}}
 
     # A sink that cannot be resolved is recorded with the message the CLI prints.
     (tmp_path / "empty").mkdir()
@@ -1880,7 +2084,7 @@ def test_cli_delete_preview_and_unknown_chat_are_recorded(tmp_path, monkeypatch)
     assert main(["delete", doc, "--config", str(cfg)]) == 2
     r = runs(db)[0]
     assert (r.command, r.rc) == ("delete", 2)
-    assert r.details == {"delete": {"document_id": doc, "preview": True}}
+    assert r.details == {"delete": {"document_ids": [doc], "preview": True}}
 
     assert main(["delete", "perplexity:nope", "--yes", "--config", str(cfg)]) == 2
     r = runs(db)[0]
@@ -2020,7 +2224,7 @@ approval = "manual"
     assert main(["sync", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
         "sink 'main': missing bank (set in [[sink]] or pass --bank)"]
-    assert main(["delete", doc, "--config", str(cfg)]) == 2
+    assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == ["sink 'main': missing bank (set in [[sink]])"]
     assert main(["approvals", "--sink", "main", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == ["sink 'main': missing bank (set in [[sink]])"]
@@ -2039,7 +2243,7 @@ include_untagged = true
     assert main(["sync", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
         "sink 'main': include_untagged needs a tags filter (tags in [[sink]] or --tags)"]
-    assert main(["delete", doc, "--config", str(cfg)]) == 2
+    assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [
         "sink 'main': include_untagged needs a tags filter (tags in [[sink]])"]
     assert main(["approvals", "--sink", "main", "--config", str(cfg)]) == 2

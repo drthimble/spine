@@ -6,6 +6,7 @@ import json
 import os
 import stat
 import tempfile
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import asdict
 from pathlib import Path
@@ -25,23 +26,41 @@ from spine.wiki.repo import _umask
 # dump lines and a V1 dump imports as a dump with an empty delete list.
 _KIND_DELETED = "deleted"
 # What chmod raises on a file system that keeps no Unix modes (a vfat USB stick): there is no
-# mode to give the dump, so it is written without one.
+# mode to give the file, so it is written without one.
 _NO_MODES = frozenset({errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP})
 
 
 def export_jsonl(log: EventLog, out_path: str | Path) -> tuple[int, int]:
     """Write the delete list and all events to `out_path`; returns (n_events, n_deleted).
 
-    The output file is `out_path`, or for a symlink the file it points to, which the dump
-    replaces (the link stays). The dump goes into a temp file next to the output file, which
-    replaces it only once the whole dump is written; an earlier dump keeps its mode, a first
-    one gets the mode the umask gives a new file, and the temp file has that mode before
-    anything is written into it (on a file system that keeps no modes, which refuses chmod
-    with EPERM, ENOTSUP or EOPNOTSUPP, the dump is written without one; any other error of
-    chmod fails the export). So an export that fails leaves no partial dump, an earlier
-    dump as it was, and no temp file. A folder as `out_path` fails before anything is written.
-    Every failure raises OSError `cannot write <out_path>: <OSError>`. (That `out_path` is not
-    the database itself is the CLI's check.)
+    The dump is written by replace_atomically: an export that fails leaves no partial dump, an
+    earlier dump as it was, and no temp file; every failure raises OSError `cannot write
+    <out_path>: <OSError>`. (That `out_path` is not the database itself is the CLI's check.)
+    """
+    counts = None
+
+    def fill(temp: Path) -> None:
+        nonlocal counts
+        with open(temp, "w", encoding="utf-8") as fh:
+            counts = _write_dump(log, fh)
+
+    replace_atomically(out_path, fill)
+    return counts
+
+
+def replace_atomically(out_path: str | Path, fill: Callable[[Path], None]) -> None:
+    """Write `out_path` through `fill`, which writes the whole content into the temp file it is
+    given (an empty file that already has the mode below; `fill` may close and reopen it).
+
+    The output file is `out_path`, or for a symlink the file it points to, which the content
+    replaces (the link stays). The temp file lies next to the output file and replaces it only
+    once `fill` returned; an earlier file keeps its mode, a first one gets the mode the umask
+    gives a new file, and the temp file has that mode before `fill` writes into it (on a file
+    system that keeps no modes, which refuses chmod with EPERM, ENOTSUP or EOPNOTSUPP, the file
+    is written without one; any other error of chmod fails). So a write that fails leaves no
+    partial file, an earlier file as it was, and no temp file. A folder as `out_path` fails
+    before anything is written. Every OSError raises OSError `cannot write <out_path>:
+    <OSError>`; any other exception of `fill` goes on as it is (the temp file is removed too).
     """
     out_path = Path(out_path)
     temp = None
@@ -54,17 +73,19 @@ def export_jsonl(log: EventLog, out_path: str | Path) -> tuple[int, int]:
         try:
             mode = stat.S_IMODE(target.stat().st_mode)
         except FileNotFoundError:
-            mode = 0o666 & ~_umask()            # no earlier dump: what the umask gives a file
-        # mkstemp: O_EXCL and a name nobody can guess, so two exports never share a temp file.
+            mode = 0o666 & ~_umask()            # no earlier file: what the umask gives a file
+        # mkstemp: O_EXCL and a name nobody can guess, so two writers never share a temp file.
         fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
         temp = Path(name)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        try:
             try:
                 os.fchmod(fd, mode)             # before a byte of the private (0600) file
             except OSError as exc:
                 if exc.errno not in _NO_MODES:
                     raise
-            counts = _write_dump(log, fh)
+        finally:
+            os.close(fd)
+        fill(temp)
         os.replace(temp, target)
     except OSError as exc:
         raise OSError(f"cannot write {out_path}: {exc}") from exc
@@ -72,7 +93,6 @@ def export_jsonl(log: EventLog, out_path: str | Path) -> tuple[int, int]:
         if temp is not None:
             with suppress(OSError):
                 temp.unlink(missing_ok=True)    # gone after os.replace
-    return counts
 
 
 def _write_dump(log: EventLog, fh) -> tuple[int, int]:

@@ -529,8 +529,10 @@ before the aborted one; `enrich`, the `EnrichSummary`; their `rejected`/`failed`
 `[path or document_id, reason]` pairs); under `sinks`, per `[[sink]]` name, a sink's entry is its
 `SyncSummary`, with `finish` what its finish hook returned (e.g. the wiki's counts, else null) —
 a sink that could not be resolved, or whose preconditions cannot be met, gets only
-`{"error": <message>}`. The other stages: `delete` (document_id, events purged, status per
-sink; a preview without `--yes` records `{"document_id", "preview": true}`), `wiki` (the action
+`{"error": <message>}`. The other stages: `delete` (`{"chats": [{"document_id", "purged",
+"sinks": {<name>: <status>}, "pending": [<names>]}]}`, one entry per chat; `pending` are the
+deleting sinks that failed or were not touched; a preview without `--yes` records
+`{"document_ids", "preview": true}`), `wiki` (the action
 `regen` or `relabel`, the sink, and the `finish` dict or the `finish_error`). A command that
 stops early (bad flags or sink config, strict abort, an `--error-log` that cannot be written,
 unknown chat, no `[enrich]`) records the message the CLI printed as a top-level `error`; one
@@ -545,7 +547,10 @@ and rc 1. `cli.main` writes the row around the command, so `run` (which syncs in
 one entry; a row without an end is a run still going on or one that was killed. A config error
 is not recorded (the DB path may come from the config). `spine stats` prints the last run, a
 delete preview (rc 2 by design) marked `(preview)`; `export` does not dump the run log (it is
-operational state, like the cursors).
+operational state, like the cursors). `backup` and `restore` are not among those commands: each
+writes its own row once it is done, `backup` into the database after the copy is made (so the
+copy holds no unfinished run), `restore` into the new database (`{"restore": {"from", "chats",
+"events", "deleted_again"}}`).
 
 ## Invariants & gotchas (read before changing things)
 
@@ -585,11 +590,16 @@ operational state, like the cursors).
   only for a chat that is on the delete list (`deleted_documents`, next to `events`) first.
   Deletion is per whole chat — `prev_id` chains never cross a chat, so no other chain breaks — and
   a listed chat is never appended again, even when a later export brings it back grown (ingest
-  counts those events as `n_deleted`). `spine delete` (`delete.py`) works in a fixed order —
-  list the chat with the ids of all its branch documents, delete those in every sink with a
-  `delete` hook, purge the events, drop the chat's enrichment and its approvals —
-  so a run that stops halfway (a sink down) is resumed by running it again: the stored branch ids
-  are reused after the events are gone.
+  counts those events as `n_deleted`). `spine delete <id…>` (`delete.py`) checks every chat id
+  first, pulls each wiki once, then deletes chat by chat in a fixed order — list the chat with
+  the ids of all its branch documents, delete those in every sink with a `delete` hook, and only
+  once every configured sink that can delete has deleted it in this run, purge the events and
+  drop the chat's enrichment and its approvals. After a failed sink, or a `--sink` run that left
+  a deleting sink out, the chat stays on the delete list **with its events** (ingest, sync, the
+  enrichment and the approvals skip it all the same) and the run ends with rc 2 and
+  `re-run to finish: <ids>`; running it again deletes from every sink once more (a document a
+  sink no longer has counts as done; the stored branch ids are reused) and then purges. An
+  instance without a `[[sink]]` deletes only with `--ssot-only`, which a `[[sink]]` refuses.
   A single turn is never edited or deleted (that would break the chains). To correct a chat that
   was ingested wrongly (say, before a normalizer fix): `spine export` the SSOT; drop every line of
   that chat from the dump (its `document_id`, e.g.
@@ -605,6 +615,40 @@ operational state, like the cursors).
   approved again; documents a sink got from the wrong version stay there until replaced or
   deleted. Rebuilding from the source exports instead would lose the delete list and every Claude
   Code session whose log is gone.
+- **The backup is `spine backup`, not `spine export`.** `export`/`import` are for repair and
+  moving (above, and a V1 SSOT); a dump has no approvals, enrichments, sink cursors or run log.
+  `spine backup <file>` (`backup.py`) copies the whole SSOT file, every table, with SQLite's
+  backup API (a consistent copy while another process reads or writes), into a temp file that
+  replaces `<file>` once it is complete, in rollback-journal mode so it is one file without a
+  `-wal`. `spine restore <file>` shows a preview (rc 2); with `--yes` it replaces the SSOT. It
+  refuses (nothing touched) a file that is no SQLite database (a JSONL dump), fails
+  `PRAGMA integrity_check`, has no `events` table, is a V1 SSOT or is the database itself. The
+  backup is copied with the backup API into `<db>.restore-tmp`; there the **delete list is caught
+  up**: every chat on the current delete list is listed with its current `branch_ids` and
+  `deleted_at`, and if the current database has none of its events left, its events, enrichment
+  and approvals are removed from the copy, as `spine delete` does but without the sinks (they
+  have deleted it already). A deletion still incomplete (events left, a sink not done) stays
+  incomplete. So a restore never brings back a chat deleted since the backup — unless the current
+  database is missing or unreadable (no SQLite database, malformed): then the delete list is not
+  known, the preview says so, and those chats must be deleted again by hand. A current database
+  that is in use or cannot be opened (locked, busy) is not unreadable: the restore is refused
+  (try again). The current database (checkpointed if readable) is then moved to
+  `<db>.vor-wiederherstellung` (an earlier one is replaced), its `-wal`, `-shm` and `-journal`
+  with it, so none of them is applied to the restored file, and the copy becomes `<db>`; a
+  failure in the middle moves the old database back (if even that fails, the error names both
+  files and the copy is kept). With `--yes`, SIGTERM (the app's **Abbrechen** on POSIX; Windows
+  terminates at once) raises `KeyboardInterrupt` while the database is replaced, so that cleanup
+  and rollback run (`restore cancelled`, rc 130). The run is recorded in the new database
+  afterwards (`record_restore`); a record that cannot be written is a line after the success
+  line, rc 0, since a retry would move the restored database onto the only copy of the old one
+  (`spine backup` does the same: the copy is made). Afterwards what was ingested since the backup
+  is missing until the next run ingests its source files again (where they still exist; the
+  preview names these chats, which may stay in the sinks undeletable if they never come back, the
+  deletions still incomplete, best finished first, and the sinks the backup knows but the config
+  does not, a sign of another instance's backup); approvals since then are asked again; the
+  sinks are ahead of the restored cursors, so the next sync delivers the difference again
+  (replaced by `document_id`). A command running at the same time in another terminal is not
+  prevented (single user).
 - **`SyncSummary.n_conversations`** = conversations *processed* this run (new + retried
   failures); **`n_items`** = branch documents upserted (they differ when a conversation has
   forks, and a retried-only run has `n_new_events == 0` but `n_conversations > 0`).

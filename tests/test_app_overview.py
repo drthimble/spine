@@ -161,6 +161,35 @@ def test_last_run_carries_enrich_and_sink_counts(tmp_path):
         SinkRunInfo(name="gone", delivered=0, waiting=0, failed=0, error="no bank"))
 
 
+def test_last_run_skips_backups_and_delete_previews(tmp_path):
+    """A backup and the preview of a deletion (rc 2: it asks for --yes) change nothing the
+    overview is about; the run before them is the last run. A real deletion is shown."""
+    cfg = _last_run_with(tmp_path, {})
+    with closing(RunLog(tmp_path / "spine.db")) as runs:
+        for command, rc, details in [
+                ("delete", 0, {"delete": {"chats": []}}),
+                ("backup", 0, {"backup": {"out": "x.db", "chats": 0, "events": 0}}),
+                *[("delete", 2, {"delete": {"document_ids": ["a"], "preview": True}})] * 25]:
+            run_id = runs.start(command, "2026-11-14T09:00:00+00:00")
+            runs.finish(run_id, "2026-11-14T09:00:01+00:00", rc, details)
+    run = read_overview(cfg, today=TODAY).last_run
+    assert run.command == "delete" and run.state == "ok"
+    with closing(RunLog(tmp_path / "spine.db")) as runs:
+        runs._con.execute("DELETE FROM runs WHERE command = 'delete' AND rc = 0")
+        runs._con.commit()
+    assert read_overview(cfg, today=TODAY).last_run.command == "run"
+
+
+def test_only_skipped_runs_is_no_last_run(tmp_path):
+    cfg = _config(tmp_path, 'db = "spine.db"\n')
+    db = tmp_path / "spine.db"
+    EventLog(db).close()
+    with closing(RunLog(db)) as runs:
+        runs.finish(runs.start("backup", "2026-11-14T09:00:00+00:00"),
+                    "2026-11-14T09:00:01+00:00", 0, {})
+    assert read_overview(cfg, today=TODAY).last_run is None
+
+
 def test_older_run_without_enrich_and_sinks(tmp_path):
     run = read_overview(_last_run_with(tmp_path, {}), today=TODAY).last_run
     assert run.enriched is None and run.left is None and run.sinks == ()

@@ -32,8 +32,8 @@ class RunRecord:
 
 class RunLog:
     """One row per `ingest` / `sync` / `run` / `enrich` / `delete` / `wiki` invocation (the
-    CLI's _RECORDED_COMMANDS), in a MUTABLE table of the SSOT file (the CursorStore pattern;
-    never in the append-only events table). It lets a reader see the status of the last runs
+    CLI's _RECORDED_COMMANDS) and per finished `backup` and `restore`, in a MUTABLE table of
+    the SSOT file (the CursorStore pattern; never in the append-only events table). It lets a reader see the status of the last runs
     without parsing CLI output. `start` writes the row at the beginning, so an unfinished row
     is a run still going on or one that was killed."""
 
@@ -65,11 +65,13 @@ class RunLog:
         if cur.rowcount == 0:
             raise LookupError(f"unknown run: {run_id}")
 
-    def last(self, n: int = 1) -> list[RunRecord]:
-        """The n most recent runs, newest first."""
+    def last(self, n: int = 1, command: str | None = None) -> list[RunRecord]:
+        """The n most recent runs, newest first; with `command` only the runs of that
+        command."""
+        where, params = ("WHERE command = ? ", (command, n)) if command is not None else ("", (n,))
         rows = self._con.execute(
             "SELECT run_id, command, started_at, finished_at, rc, details FROM runs "
-            "ORDER BY run_id DESC LIMIT ?", (n,)).fetchall()
+            f"{where}ORDER BY run_id DESC LIMIT ?", params).fetchall()
         return [RunRecord(run_id, command, started_at, finished_at, rc, json.loads(details))
                 for run_id, command, started_at, finished_at, rc, details in rows]
 

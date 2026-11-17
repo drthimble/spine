@@ -1,0 +1,309 @@
+"""The page "Chats": every chat of the SSOT of one spine.toml, whatever its sinks, with the title
+of its enrichment and whether the home wiki has its summary (read_chats), and one chat with that
+summary to correct and its main branch as text (read_chat_page). The list comes from the SSOT, not
+from the wiki, so a chat without a summary (waiting for its enrichment, or an instance without
+[enrich]) is there too. The SSOT is opened read-only, as for the overview: reading never writes
+it, nor waits for a CLI run that writes it, and never creates it. A chat on the delete list whose
+events are still there (`spine delete` could not delete it from every sink) is listed, marked
+with the sinks that still have it, from the run log. Correcting and deleting stay with the CLI
+(`spine wiki edit`, `spine delete`), which the page runs; deletable and delete_targets say what it
+may send to `spine delete`."""
+from __future__ import annotations
+
+import os
+import sqlite3
+import unicodedata
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+
+from spine.approval_view import Editable, chat_error
+from spine.branches import enumerate_branches
+from spine.config import home_wiki
+from spine.enrich.store import EnrichStore
+from spine.log import EventLog, document_title, no_such_table
+from spine.runlog import RunLog
+from spine.sink import DELETING_PROVIDERS
+from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, find_chat_file, home_chat_file,
+                                 read_front_matter)
+from spine.wiring import sink_for
+from spine_app.queries.overview import load_checked, ssot_path
+
+MAX_ROWS = 200      # the chats the list shows at most (the newest); the filter narrows the rest
+DELETE_RUNS = 1000  # the newest `delete` runs searched for the sinks that still have a chat
+
+
+class ConfigUnusable(Exception):
+    """The core rejects spine.toml, or it cannot be read; the message says why."""
+
+
+@dataclass(frozen=True)
+class ChatRow:
+    """One chat of the SSOT as the list shows it. `title` is its own (DocumentInfo.title),
+    `enrich_title` that of its stored enrichment, current or not, on one line (None without
+    one), `last_ts` the time of its newest turn, `has_summary` whether the home wiki has its chat
+    file of the chat as it is now. `pending` is None for a chat that is not deleted; for one on
+    the delete list whose events are still there (an incomplete deletion), the sinks that still
+    have it, from the newest `delete` run that names it (() without such a run)."""
+    document_id: str
+    source: str
+    title: str
+    enrich_title: str | None
+    last_ts: str
+    has_summary: bool
+    pending: tuple[str, ...] | None
+
+
+@dataclass(frozen=True)
+class ChatsView:
+    config_error: str | None = None
+    db_missing: bool = False
+    db_error: str | None = None
+    rows: tuple[ChatRow, ...] = ()          # newest activity first, at most MAX_ROWS
+    listed: int = 0                         # the chats that match, before MAX_ROWS cut them
+
+
+@dataclass(frozen=True)
+class ChatPage:
+    """One chat: its row, the summary to correct (None without a home wiki, without a current
+    chat file there, and for a deleted chat) and the turns of its main branch in order, as
+    (role, content); role "" for a turn without one. `missing` is why there is no such chat;
+    `error` why the SSOT cannot be read."""
+    config_error: str | None = None
+    missing: str | None = None
+    row: ChatRow | None = None
+    editable: Editable | None = None
+    transcript: tuple[tuple[str, str], ...] = ()
+    error: str | None = None
+
+
+def read_chats(config_path: Path, *, match: str | None = None) -> ChatsView:
+    """The chats of the SSOT of the spine.toml at `config_path` (EventLog.document_overview,
+    newest activity first), cut to MAX_ROWS. `match` keeps the chats whose title, enrichment
+    title, document_id or summary (the body of the home wiki's chat file, chat_file_body, also
+    one of an older state of the chat: _summary_matches) contains it, in any case and Unicode
+    form (_folded). A spine.toml the core rejects gives
+    only config_error; without an SSOT file it is db_missing; a file without an events table has
+    no chats; any other file the core cannot read, or a stored JSON value that is broken, gives
+    db_error."""
+    cfg, error = load_checked(config_path)
+    if cfg is None:
+        return ChatsView(config_error=error)
+    db_path = ssot_path(cfg, config_path)
+    if not os.path.exists(db_path):         # never raises, unlike Path.exists
+        return ChatsView(db_missing=True)
+    home = home_wiki(cfg)
+    home_repo = None if home is None else Path(home.repo)
+    needle = None if match is None else _folded(match)
+    try:
+        with closing(EventLog(db_path, readonly=True)) as log, \
+                closing(EnrichStore(db_path, readonly=True)) as enrich_store:
+            pending = _Pending(db_path)
+            rows: list[ChatRow] = []
+            listed = 0
+            for info in log.document_overview():
+                enrich_title = _enrich_title(enrich_store, info.document_id)
+                if needle is not None and not any(
+                        needle in _folded(s) for s in (info.title, info.document_id,
+                                                       enrich_title or "")) \
+                        and not _summary_matches(home_repo, log, info.document_id, needle):
+                    continue
+                listed += 1
+                if len(rows) == MAX_ROWS:
+                    continue
+                rows.append(ChatRow(
+                    info.document_id, info.source, info.title, enrich_title, info.last_ts,
+                    _home_text(home_repo, log, info.document_id) is not None,
+                    pending.of(info.document_id) if log.is_deleted(info.document_id) else None))
+    except sqlite3.OperationalError as exc:
+        if no_such_table(exc, "events"):
+            return ChatsView()
+        return ChatsView(db_error=str(exc))
+    except sqlite3.Error as exc:
+        return ChatsView(db_error=str(exc))
+    except ValueError as exc:               # a stored JSON value (meta, details) that is broken
+        return ChatsView(db_error=f"malformed data in the database: {exc}")
+    return ChatsView(rows=tuple(rows), listed=listed)
+
+
+def read_chat_page(config_path: Path, document_id: str) -> ChatPage:
+    """The chat `document_id` of the SSOT of the spine.toml at `config_path`: its row (as
+    read_chats has it), its main branch (the branch that carries the chat's own id,
+    enumerate_branches) and, for a chat not deleted, the summary of the home wiki's chat file
+    of the chat as it is now, to correct (`spine wiki edit --fingerprint`). `missing` names an
+    unknown chat (also without an SSOT file) or one deleted whose events are gone."""
+    cfg, error = load_checked(config_path)
+    if cfg is None:
+        return ChatPage(config_error=error)
+    db_path = ssot_path(cfg, config_path)
+    unknown = f"unknown document: {document_id}"
+    if not os.path.exists(db_path):
+        return ChatPage(missing=unknown)
+    home = home_wiki(cfg)
+    home_repo = None if home is None else Path(home.repo)
+    try:
+        with closing(EventLog(db_path, readonly=True)) as log, \
+                closing(EnrichStore(db_path, readonly=True)) as enrich_store:
+            events = log.events_for_document(document_id)
+            deleted = log.is_deleted(document_id)
+            if not events:
+                return ChatPage(missing=f"{document_id} is deleted" if deleted else unknown)
+            text = (None if home_repo is None
+                    else home_chat_file(home_repo, document_id, events)[0])
+            first = events[0]               # the oldest by offset, as document_overview's
+            row = ChatRow(document_id, first.source, document_title(first.meta, first.content),
+                          _enrich_title(enrich_store, document_id),
+                          max(event.ts for event in events), text is not None,
+                          _Pending(db_path).of(document_id) if deleted else None)
+    except sqlite3.OperationalError as exc:
+        if no_such_table(exc, "events"):
+            return ChatPage(missing=unknown)
+        return ChatPage(error=str(exc))
+    except sqlite3.Error as exc:
+        return ChatPage(error=str(exc))
+    except ValueError as exc:
+        return ChatPage(error=f"malformed data in the database: {exc}")
+    branches = enumerate_branches(events)
+    main = next((b for b in branches if b.fork_doc_id == document_id), branches[0])
+    editable = (None if deleted or text is None
+                else Editable(chat_file_body(text), read_front_matter(text)["content_fingerprint"]))
+    return ChatPage(row=row, editable=editable,
+                    transcript=tuple((turn.role or "", turn.content) for turn in main.turns))
+
+
+def editable_chat(config_path: Path, document_id: str) -> bool:
+    """Whether the page may send `document_id` to `spine wiki edit`: a chat of the SSOT that is
+    not deleted (the core checks the rest: the home wiki, the fingerprint, the text). Raises
+    ConfigUnusable, sqlite3.Error or ValueError (the SSOT cannot be read)."""
+    cfg, error = load_checked(config_path)
+    if cfg is None:
+        raise ConfigUnusable(error)
+    db_path = ssot_path(cfg, config_path)
+    if not os.path.exists(db_path):
+        return False
+    try:
+        with closing(EventLog(db_path, readonly=True)) as log:
+            return chat_error(log, document_id) is None
+    except sqlite3.OperationalError as exc:
+        if no_such_table(exc, "events"):
+            return False
+        raise
+
+
+@dataclass(frozen=True)
+class DeleteTarget:
+    """One [[sink]] of spine.toml as `spine delete` meets it: `can_delete` whether it deletes a
+    chat (a radar sink cannot), `error` why it cannot be built (no token, no working copy, …;
+    None when it can), as the core's preview has it after "cannot be reached: "."""
+    name: str
+    can_delete: bool
+    error: str | None
+
+
+def delete_targets(config_path: Path) -> tuple[DeleteTarget, ...]:
+    """Each [[sink]] of the spine.toml at `config_path`, in its order, built as `spine delete`
+    builds it (wiring.sink_for without an enrich store: nothing on the network). One that cannot
+    be built has its error and can_delete by its provider (DELETING_PROVIDERS). () without
+    [[sink]]. Raises ConfigUnusable."""
+    cfg, error = load_checked(config_path)
+    if cfg is None:
+        raise ConfigUnusable(error)
+    targets = []
+    for sink_cfg in cfg.sinks.values():
+        _, sink, error = sink_for(cfg, sink_cfg, None)
+        if error is None:
+            targets.append(DeleteTarget(sink_cfg.name, hasattr(sink, "delete"), None))
+        else:
+            targets.append(DeleteTarget(sink_cfg.name, sink_cfg.provider in DELETING_PROVIDERS,
+                                        error.removeprefix(f"sink {sink_cfg.name!r}: ")))
+    return tuple(targets)
+
+
+def deletable(config_path: Path) -> frozenset[str]:
+    """The chats the page may send to `spine delete`: every chat with events in the SSOT, also
+    one on the delete list whose deletion is incomplete (a new run deletes the rest). Raises
+    ConfigUnusable, or sqlite3.Error (the SSOT cannot be read)."""
+    cfg, error = load_checked(config_path)
+    if cfg is None:
+        raise ConfigUnusable(error)
+    db_path = ssot_path(cfg, config_path)
+    if not os.path.exists(db_path):
+        return frozenset()
+    try:
+        with closing(EventLog(db_path, readonly=True)) as log:
+            return frozenset(log.document_ids())
+    except sqlite3.OperationalError as exc:
+        if no_such_table(exc, "events"):
+            return frozenset()
+        raise
+
+
+class _Pending:
+    """The sinks that still have a chat of an incomplete deletion: per chat, the `pending` of
+    the newest `delete` run whose details name it under "chats" (a preview names its chats under
+    "document_ids" and deletes nothing: it is skipped). The run log is read once, at the first
+    question, and only then: most lists have no deleted chat."""
+
+    def __init__(self, db_path: Path):
+        self._db_path = db_path
+        self._found: dict[str, tuple[str, ...]] | None = None
+
+    def of(self, document_id: str) -> tuple[str, ...]:
+        if self._found is None:
+            self._found = {}
+            for run in self._runs():                        # newest first
+                for chat in run.details.get("delete", {}).get("chats", ()):
+                    self._found.setdefault(chat.get("document_id"),
+                                           tuple(chat.get("pending", ())))
+        return self._found.get(document_id, ())
+
+    def _runs(self):
+        try:
+            with closing(RunLog(self._db_path, readonly=True)) as runs:
+                return runs.last(DELETE_RUNS, command="delete")
+        except sqlite3.OperationalError as exc:
+            if no_such_table(exc, "runs"):
+                return []
+            raise
+
+
+def _home_text(home_repo: Path | None, log: EventLog, document_id: str) -> str | None:
+    """The text of the home wiki's chat file of the chat as it is now (home_chat_file); None
+    without a home wiki, and while it has no readable file of the chat as it is now."""
+    if home_repo is None:
+        return None
+    events = log.events_for_document(document_id)
+    return home_chat_file(home_repo, document_id, events)[0] if events else None
+
+
+def _summary_matches(home_repo: Path | None, log: EventLog, document_id: str,
+                     needle: str) -> bool:
+    """Whether the body of the home wiki's chat file of the chat contains `needle` (already
+    _folded). Unlike _home_text this takes the file of an older state of the chat as well (the
+    chat grew since its summary was written): its text is in the wiki all the same, and the
+    filter is how a sensitive chat is found. A file that cannot be read (find_chat_file's
+    READ_ERRORS) is no match, so one bad file never breaks the list."""
+    if home_repo is None:
+        return False
+    events = log.events_for_document(document_id)
+    if not events:
+        return False
+    try:
+        found = find_chat_file(home_repo, document_id, min(event.ts for event in events))
+        return found is not None and needle in _folded(chat_file_body(found[1]))
+    except READ_ERRORS:
+        return False
+
+
+def _enrich_title(enrich_store: EnrichStore, document_id: str) -> str | None:
+    """The title of the chat's stored enrichment, current or not, on one line (as approval_view
+    has it for the approvals page); None without an enrichment."""
+    enrichment = enrich_store.get(document_id)
+    return None if enrichment is None else " ".join(enrichment.title.split())
+
+
+def _folded(text: str) -> str:
+    """`text` for a comparison that ignores case and Unicode form: NFC (an "Ä" written as "A"
+    and a combining diaeresis, as some file systems and editors store it, is the one "Ä"), then
+    casefold ("ÄRZTIN" is "ärztin", "STRASSE" is "straße"'s fold)."""
+    return unicodedata.normalize("NFC", text).casefold()

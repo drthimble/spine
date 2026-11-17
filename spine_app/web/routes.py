@@ -1,7 +1,8 @@
 """The routes: the start URL that sets the instance's cookie, the health check the launcher asks,
 the overview, the runs ("Jetzt aktualisieren" with its live output, Anhalten, Abbrechen) and
-quitting. They only call the queries and the actions and render templates. The settings page and
-the approvals page have blueprints of their own (settings_routes, approvals_routes)."""
+quitting. They only call the queries and the actions and render templates. The settings page,
+the approvals page and the chats page have blueprints of their own (settings_routes,
+approvals_routes, chats_routes)."""
 from __future__ import annotations
 
 import logging
@@ -82,7 +83,7 @@ SECTION_LABELS = {"enrich": "Zusammenfassungen", "sync": "Übertragen",
 # buttons): a fixed list, so the address never sends the browser elsewhere; anything else is the
 # overview.
 RUN_BACK = {"overview": "routes.overview", "settings": "settings.page",
-            "approvals": "approvals.page"}
+            "approvals": "approvals.page", "chats": "chats.page"}
 
 _WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 _MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
