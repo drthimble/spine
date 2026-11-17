@@ -204,19 +204,15 @@ class PageWriter:
 
     def fold(self, topic: str, current: PageContent | None, sources: Mapping[str, ChatRecord],
              chats: Sequence[SourceChat], tally: LLMTally,
-             checkpoint: Callable[[PageContent, tuple[str, ...]], None] | None = None
-             ) -> PageContent:
+             checkpoint: Callable[[PageContent, tuple[str, ...]], None]) -> None:
         """Fold `chats` (oldest first) onto the page `topic`, whose content is `current` (None for
-        a new page) and whose sources so far are `sources` (ref -> record); returns the new
-        content. The chats go in batches, in order: as many as fit the budget, at least one. The
-        result of a batch is the current page of the next one, and it may cite `sources` and
-        every chat of this fold up to its batch. After each batch `checkpoint` (if given) gets the
-        content and the refs of all chats folded so far. Without chats `current` comes back (an
-        empty page for None), without a call. `tally` counts every call. Raises PageError when a
-        call fails, the output is cut off, or a batch's answer stays invalid after the repair
-        round; batches done before are left to the checkpoint."""
-        if not chats:
-            return current if current is not None else PageContent.empty(topic)
+        a new page) and whose sources so far are `sources` (ref -> record). The chats go in
+        batches, in order: as many as fit the budget, at least one. The result of a batch is the
+        current page of the next one, and it may cite `sources` and every chat of this fold up to
+        its batch. After each batch `checkpoint` gets the content and the refs of all chats folded
+        so far; the last one gets the new page. Without chats nothing is called. `tally` counts
+        every call. Raises PageError when a call fails, the output is cut off, or a batch's answer
+        stays invalid after the repair round; batches done before are left to the checkpoint."""
         on_page = list(sources.items())
         folded: list[str] = []
         content = current
@@ -229,9 +225,7 @@ class PageWriter:
                            "page")
             on_page = on_page_now
             folded += [chat.ref for chat in batch]
-            if checkpoint is not None:
-                checkpoint(content, tuple(folded))
-        return content
+            checkpoint(content, tuple(folded))
 
     def _batches(self, chats: Sequence[SourceChat]) -> list[list[SourceChat]]:
         """`chats` in order, packed into batches whose bodies have at most the budget of
