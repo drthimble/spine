@@ -67,7 +67,9 @@ id, source, document_id, prev_id, role, content, ts, ts_source, ingested_at, met
 
 ## Ingest path
 
-`ingest.py` (`ingest_path`) is the generic engine:
+`ingest.py` is the generic engine: `ingest_path` takes one `[[knowledge]]` entry (a file or a
+folder), `IngestRun` the entries of one `spine ingest` or `spine run` in order, then mirrors the
+Claude Code folders into the archive; the CLI only checks the flags and prints. For each entry:
 
 1. For each file: its text is what the normalizer's optional `read(path) -> str` returns, when it
    has one (the official claude.ai export: the `conversations.json` inside the zip), else the

@@ -7,9 +7,9 @@ import stat
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import ClassVar, Iterable
+from typing import Callable, ClassVar, Iterable, Iterator, Sequence
 
-from spine.archive import Archive
+from spine.archive import Archive, MirrorResult
 from spine.errtext import typed_text
 from spine.log import EventLog
 from spine.normalizer import NORMALIZERS, Normalizer
@@ -20,9 +20,9 @@ from spine.schema import Event, NormalizationError, RawEvent, finalize, validate
 class IngestSummary:
     """What ingesting did, per entry or added up over a run (`add`). With an archive
     ([archive]), `n_archived` counts the files packed into it — the uploads `ingest_path` kept
-    before removing them and, added by the CLI, the files of folders mirrored in place — and
-    `unarchived` names each file that could not be archived, with why (an upload among them was
-    not removed)."""
+    before removing them and, added by IngestRun.mirror, the files of folders mirrored in
+    place — and `unarchived` names each file that could not be archived, with why (an upload
+    among them was not removed)."""
     n_files: int = 0
     n_new: int = 0
     n_duplicate: int = 0
@@ -229,3 +229,66 @@ def ingest_path(path, *, source: str, log: EventLog, strict: bool = False,
             else:
                 summary.n_removed += 1
     return summary
+
+
+class StrictAbort(Exception):
+    """`strict` stopped an IngestRun at the first rejection: the message names the entry
+    (`strict abort [<source> <path>]: <file>: <reason>`); `error` is ingest_path's
+    NormalizationError."""
+
+    def __init__(self, path: str, source: str, error: NormalizationError) -> None:
+        super().__init__(f"strict abort [{source} {path}]: {error}")
+        self.error = error
+
+
+class IngestRun:
+    """One ingest of several entries (`(path, source)` pairs, in order) into `log`, as `spine
+    ingest` and `spine run` do it: `ingest` takes the entries one by one (ingest_path, with
+    `strict`, `now` and `archive`), then `mirror` mirrors into the archive the entries it does
+    not take file by file. `total` adds up what both did. The caller prints: both yield each
+    entry's result as soon as it is done, and a caller that stops iterating stops the run
+    there."""
+
+    def __init__(self, entries: Sequence[tuple[str, str]], *, log: EventLog,
+                 strict: bool = False, now: str | None = None,
+                 archive: Archive | None = None) -> None:
+        self.entries = list(entries)
+        self.log = log
+        self.strict = strict
+        self.now = now
+        self.archive = archive
+        self.total = IngestSummary()
+
+    def ingest(self) -> Iterator[tuple[str, str, IngestSummary]]:
+        """Ingest each entry (ingest_path) and yield `(path, source, its summary)`, added to
+        `total` already. With `strict`, the first rejection raises StrictAbort from here;
+        `total` then holds the entries before it."""
+        for path, source in self.entries:
+            try:
+                summary = ingest_path(path, source=source, log=self.log, strict=self.strict,
+                                      now=self.now, archive=self.archive)
+            except NormalizationError as exc:
+                raise StrictAbort(path, source, exc) from exc
+            self.total.add(summary)
+            yield path, source, summary
+
+    def mirrored(self) -> list[tuple[str, str]]:
+        """The entries `mirror` mirrors: with an archive, those whose format does not consume
+        its files (a format that does keeps each upload in ingest_path) and whose path is a
+        folder (Claude Code; a single file given as a path is not mirrored), in order."""
+        if self.archive is None:
+            return []
+        return [(path, source) for path, source in self.entries
+                if not getattr(NORMALIZERS[source], "consume", False) and os.path.isdir(path)]
+
+    def mirror(self, progress: Callable[[int, int, str], None] | None = None
+               ) -> Iterator[tuple[str, str, MirrorResult]]:
+        """Mirror each entry of `mirrored` in place (Archive.mirror, which calls `progress(i, n,
+        anchor path)` per file written) and yield `(path, source, its result)`; its n_archived
+        and failed files are added to `total` (its n_files are not: they are no files
+        ingested)."""
+        for path, source in self.mirrored():
+            result = self.archive.mirror(source, Path(path), progress)
+            self.total.n_archived += result.n_archived
+            self.total.unarchived.extend(result.failed)
+            yield path, source, result

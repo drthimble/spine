@@ -29,12 +29,13 @@ from spine.enrich.areas import EffectiveAreas
 from spine.enrich.thinking import THINKING_LINE
 from spine.errtext import exc_text, os_reason
 from spine.export import export_jsonl, load_dump, read_dump
-from spine.ingest import IngestSummary, ingest_path
+from spine.ingest import IngestRun, IngestSummary, StrictAbort
 from spine.log import EventLog, document_title, no_such_table
 from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
 from spine.sink import CursorStore, SinkRunner
+from spine.sink.runner import SyncSummary
 from spine.sink.preconditions import HomeWikiCurrent
 from spine.sink.wiki import PublishError
 from spine.wiki import chatfile
@@ -158,114 +159,120 @@ def _parse_ingested_at(value: str) -> str:
     return dt.isoformat()
 
 
-def _ingest_entries(args, log) -> tuple[int, int | None]:
-    """Ingest an explicit (path, --source) one-off, or every [[knowledge]] entry from config.
-    Prints a line per entry, a `REJECTED <file>: <reason>` line per rejected file, a `NOT REMOVED
-    <file>: <reason>` line per file that is in but could not be removed (no rejection: the rc
-    stays), a `NOT ARCHIVED <file>: <reason>` line per upload that could not be archived (it is
-    in, but stays where it was) and the TOTAL line, and records the counts as the run's "ingest".
+def _ingest_targets(args) -> tuple[list[tuple[str, str]] | None, int | None]:
+    """The entries `spine ingest` takes, as `(path, source)`: the explicit path with its
+    --source, else every [[knowledge]] entry (_knowledge_entries); or (None, rc 2) once the
+    error of a misused flag is printed and recorded."""
+    if args.path is not None:
+        if args.source is None:
+            return None, _error(args, "ingest: --source is required when a path is given")
+        return [(args.path, args.source)], None
+    misused = []
+    if args.source is not None:
+        misused.append("--source")
+    if args.ingested_at is not None:
+        misused.append("--ingested-at")
+    if misused:
+        return None, _error(args, f"ingest: {' and '.join(misused)} only applies to a single "
+                                  f"explicit path — use: spine ingest <path> --source NAME "
+                                  f"[--ingested-at WHEN]. Omit it to ingest every [[knowledge]] "
+                                  f"entry from config.")
+    return _knowledge_entries(args)
+
+
+def _knowledge_entries(args) -> tuple[list[tuple[str, str]] | None, int | None]:
+    """Every [[knowledge]] entry of the config as `(path, source)`, what `spine run` always
+    ingests; or (None, rc 2) once the error is printed and recorded when there is none."""
+    cfg = getattr(args, "_config", None)
+    if cfg is None or not cfg.knowledge:
+        return None, _error(args, "ingest: no path given and no [[knowledge]] entries in config "
+                                  "(create spine.toml, pass --config, or give a path + "
+                                  "--source)")
+    return [(e.resolved, e.format) for e in cfg.knowledge], None
+
+
+def _ingest_entries(args, entries: list[tuple[str, str]]) -> tuple[int, int | None]:
+    """Ingest `entries` (spine.ingest.IngestRun) into the database. Prints a line per entry, a
+    `REJECTED <file>: <reason>` line per rejected file, a `NOT REMOVED <file>: <reason>` line per
+    file that is in but could not be removed (no rejection: the rc stays), a `NOT ARCHIVED
+    <file>: <reason>` line per upload that could not be archived (it is in, but stays where it
+    was) and the TOTAL line, and records the counts as the run's "ingest".
 
     With an [archive] in the config, every upload (a format that `consume`s its files) is packed
     into the archive before it is removed (ingest_path), and after all entries the `--- archive
-    ---` section mirrors in place every entry whose format does not consume its files and whose
-    path is a folder (Claude Code; a single file given as the one-off path is not mirrored):
-    a counter line `[i/n] <anchor path> -> archived` per file written (column 0, so the app reads
-    it as progress), a line per mirrored entry with its n_files and n_archived, and a `NOT
-    ARCHIVED <file>: <reason>` line per file that could not be mirrored. Its n_archived and those
-    files go into the TOTAL line and the run's "ingest" too (its n_files do not: they are no
-    files ingested). Without such an entry the section is left out.
+    ---` section mirrors in place every entry IngestRun.mirrored names: a counter line `[i/n]
+    <anchor path> -> archived` per file written (column 0, so the app reads it as progress), a
+    line per mirrored entry with its n_files and n_archived, and a `NOT ARCHIVED <file>:
+    <reason>` line per file that could not be mirrored. Its n_archived and those files go into
+    the TOTAL line and the run's "ingest" too. Without such an entry the section is left out.
 
     Returns (rejected, rc): `rejected` is 2 when a file was rejected or could not be archived
-    (the other files and entries go on), else 0; `rc` is 2 when the command stops (bad flags or
-    config, --strict at the first rejection, an --error-log that cannot be written) once the
-    error is printed and recorded, else None (then nothing is mirrored)."""
-    if args.path is not None:
-        if args.source is None:
-            return 0, _error(args, "ingest: --source is required when a path is given")
-        entries = [(args.path, args.source)]
-    else:
-        misused = []
-        if args.source is not None:
-            misused.append("--source")
-        if getattr(args, "ingested_at", None) is not None:
-            misused.append("--ingested-at")
-        if misused:
-            return 0, _error(args, f"ingest: {' and '.join(misused)} only applies to a single "
-                                   f"explicit path — use: spine ingest <path> --source NAME "
-                                   f"[--ingested-at WHEN]. Omit it to ingest every [[knowledge]] "
-                                   f"entry from config.")
-        cfg = getattr(args, "_config", None)
-        if cfg is None or not cfg.knowledge:
-            return 0, _error(args, "ingest: no path given and no [[knowledge]] entries in config "
-                                   "(create spine.toml, pass --config, or give a path + "
-                                   "--source)")
-        entries = [(e.resolved, e.format) for e in cfg.knowledge]
-
+    (the other files and entries go on), else 0; `rc` is 2 when the command stops (an invalid
+    --ingested-at, --strict at the first rejection, an --error-log that cannot be written) once
+    the error is printed and recorded, else None (then nothing is mirrored)."""
     now = None
-    raw_now = getattr(args, "ingested_at", None)
+    raw_now = getattr(args, "ingested_at", None)          # `spine run` has no --ingested-at
     if raw_now is not None:
         try:
             now = _parse_ingested_at(raw_now)
         except ValueError:
             return 0, _error(args, f"ingest: invalid --ingested-at {raw_now!r} "
                                    f"(use YYYY-MM-DD or ISO-8601)")
-
     cfg = getattr(args, "_config", None)
     archive = (Archive(Path(cfg.archive.path), cfg.archive.level)
                if cfg is not None and cfg.archive is not None else None)
-    total = IngestSummary()
-    for path, source in entries:
-        try:
-            s = ingest_path(path, source=source, log=log, strict=args.strict, now=now,
-                            archive=archive)
-        except NormalizationError as exc:
-            _record_ingest(args, total)          # the entries ingested before the abort
-            return 0, _error(args, f"strict abort [{source} {path}]: {exc}")
-        print(f"  [{source}] {path}: {s.counts_line()}")
-        for fpath, reason in s.rejected:
-            print(f"    REJECTED {fpath}: {reason}")
-        for fpath, reason in s.unremoved:
-            print(f"    NOT REMOVED {fpath}: {reason}")
-        for fpath, reason in s.unarchived:
-            print(f"    NOT ARCHIVED {fpath}: {reason}")
-        total.add(s)
-        if args.error_log and s.rejected:
-            try:
-                with open(args.error_log, "a", encoding="utf-8") as fh:
-                    for fpath, reason in s.rejected:
-                        fh.write(f"{fpath}\t{reason}\n")
-            except OSError as exc:
-                _record_ingest(args, total)      # the entries ingested so far, this one too
-                return 0, _error(args, f"ingest: cannot write the error log: {exc}")
-    if archive is not None:
-        _mirror_entries(archive, entries, total)
-    print(f"TOTAL {total.counts_line()}")
-    _record_ingest(args, total)
-    return (2 if total.n_rejected or total.unarchived else 0), None
+    with closing(EventLog(_resolve_db(args))) as log:
+        run = IngestRun(entries, log=log, strict=args.strict, now=now, archive=archive)
+        rc = _print_ingest(args, run)
+        if rc is not None:
+            return 0, rc
+        _print_mirror(run)
+    print(f"TOTAL {run.total.counts_line()}")
+    _record_ingest(args, run.total)
+    return (2 if run.total.n_rejected or run.total.unarchived else 0), None
 
 
-def _mirror_entries(archive: Archive, entries: list[tuple[str, str]],
-                    total: IngestSummary) -> None:
-    """The `--- archive ---` section of _ingest_entries: mirror each entry whose format does not
-    consume its files and whose path is a folder into `archive`, printing its counter lines, its
-    counts line and its NOT ARCHIVED lines, and add its n_archived and failed files to `total`.
-    Prints nothing when no entry is such a folder."""
-    folders = [(path, source) for path, source in entries
-               if not getattr(NORMALIZERS[source], "consume", False) and os.path.isdir(path)]
-    if not folders:
+def _print_ingest(args, run: IngestRun) -> int | None:
+    """The entry lines of _ingest_entries, each entry's rejections appended to --error-log;
+    rc 2 when --strict stops at a rejection or the error log cannot be written, once the error
+    is printed and the entries ingested so far are recorded; else None."""
+    try:
+        for path, source, s in run.ingest():
+            print(f"  [{source}] {path}: {s.counts_line()}")
+            for fpath, reason in s.rejected:
+                print(f"    REJECTED {fpath}: {reason}")
+            for fpath, reason in s.unremoved:
+                print(f"    NOT REMOVED {fpath}: {reason}")
+            for fpath, reason in s.unarchived:
+                print(f"    NOT ARCHIVED {fpath}: {reason}")
+            if args.error_log and s.rejected:
+                try:
+                    with open(args.error_log, "a", encoding="utf-8") as fh:
+                        for fpath, reason in s.rejected:
+                            fh.write(f"{fpath}\t{reason}\n")
+                except OSError as exc:
+                    _record_ingest(args, run.total)   # the entries so far, this one too
+                    return _error(args, f"ingest: cannot write the error log: {exc}")
+    except StrictAbort as exc:
+        _record_ingest(args, run.total)               # the entries ingested before the abort
+        return _error(args, str(exc))
+    return None
+
+
+def _print_mirror(run: IngestRun) -> None:
+    """The `--- archive ---` section of _ingest_entries: IngestRun.mirror's counter lines, then
+    per entry its counts line and its NOT ARCHIVED lines. Nothing when no entry is mirrored."""
+    if not run.mirrored():
         return
     print("--- archive ---")
 
     def progress(i: int, n: int, anchor_path: str) -> None:
         print(f"[{i}/{n}] {anchor_path} -> archived")
 
-    for path, source in folders:
-        r = archive.mirror(source, Path(path), progress)
+    for path, source, r in run.mirror(progress):
         print(f"  [{source}] {path}: n_files={r.n_files} n_archived={r.n_archived}")
         for fpath, reason in r.failed:
             print(f"    NOT ARCHIVED {fpath}: {reason}")
-        total.n_archived += r.n_archived
-        total.unarchived.extend(r.failed)
 
 
 def _record_ingest(args, total: IngestSummary) -> None:
@@ -276,8 +283,10 @@ def _cmd_ingest(args) -> int:
     enricher, warned, rc = _intake_enricher(args)
     if rc is not None:
         return rc
-    with closing(EventLog(_resolve_db(args))) as log:
-        rejected, rc = _ingest_entries(args, log)
+    entries, rc = _ingest_targets(args)
+    if rc is not None:
+        return rc
+    rejected, rc = _ingest_entries(args, entries)
     if rc is not None:
         return rc
     if enricher is not None:
@@ -482,10 +491,10 @@ def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
         sinks = sorted(sinks, key=lambda sink_cfg: sink_cfg.name != home.name)
     db = _resolve_db(args)
     with ExitStack() as stack:
-        log = stack.enter_context(closing(EventLog(db)))
-        cursor = stack.enter_context(closing(CursorStore(db)))
-        enrich_store = stack.enter_context(closing(EnrichStore(db)))
-        approval_store = stack.enter_context(closing(ApprovalStore(db)))
+        stores = (stack.enter_context(closing(EventLog(db))),
+                  stack.enter_context(closing(CursorStore(db))),
+                  stack.enter_context(closing(EnrichStore(db))),
+                  stack.enter_context(closing(ApprovalStore(db))))
         # Read once for every sink. A wiki whose areas are left out (the home wiki without its
         # working copy too) warns once, before the first sink, when a sink here has a filter.
         areas = wiring.area_list(cfg)
@@ -502,59 +511,87 @@ def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
         for sink_cfg in sinks:
             if multi:                            # attribute output to the sink when fanning out
                 print(f"--- sink: {sink_cfg.name} ---")
-            resolved, runner, error = wiring.runner_for(
-                cfg, sink_cfg, flags, log=log, cursor=cursor, enrich_store=enrich_store,
-                approval_store=approval_store, area_error=areas.error, progress=_progress)
-            if error is None:
-                error = wiring.pull(sink_cfg.name, runner.sink)  # a wiki: the forge's branch first
-            if error is not None:
-                print(error)
-                args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": error}
-                overall_rc = 2           # report + keep going so one bad sink can't block others
-                continue
-            stale = wiring.stale_tags(resolved.config.tags, areas.areas)
-            if stale:                    # it runs: the filter works as written
-                warning = wiring.stale_tags_warning(sink_cfg.name, stale)
-                print(f"  WARNING: {warning}")   # under the sink's header, so not via _warn
-                args._run_details.setdefault("warnings", []).append(warning)
-                overall_rc = 2
-            # The cursor is keyed by (provider, the sink's namespace: a bank, a wiki's repo), not by
-            # the sink's name — so two sinks with the same provider and namespace share one
-            # cursor/retry set, and the second would process nothing.
-            provider = resolved.config.provider
-            target = (provider, runner.sink.namespace)
-            if target in seen_targets:
-                print(f"  WARNING: sink {sink_cfg.name!r} targets the same {provider}/"
-                      f"{target[1]} as {seen_targets[target]!r}; they share one cursor, so this "
-                      f"run likely projects nothing for it (give it a distinct bank)")
-            else:
-                seen_targets[target] = sink_cfg.name
-            summary = runner.replay() if args.replay else runner.sync()
-            args._run_details.setdefault("sinks", {})[sink_cfg.name] = asdict(summary)
-            if stale:
-                args._run_details["sinks"][sink_cfg.name]["stale_tags"] = list(stale)
-            line = (f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
-                    f"items={summary.n_items} deferred={summary.n_deferred} "
-                    f"excluded={summary.n_excluded} failed={summary.n_failed} "
-                    f"unapproved={summary.n_unapproved}")
-            if summary.n_synced is not None:     # a summary sink: what its correction pass sent
-                line += f" synced={summary.n_synced}"
-            print(line)
-            if summary.finish and _print_finish(summary.finish, resolved.config.branch):
-                overall_rc = 2                   # a page or publishing failed; the next run retries
-            if summary.n_unapproved:
-                print(f"  {summary.n_unapproved} conversation(s) await approval: "
-                      f"spine approvals --sink {sink_cfg.name}")
-            for w in summary.warnings:
-                print(f"  WARNING: {w}")
-            for document_id, reason in summary.failed:
-                print(f"  FAILED {document_id}: {reason}")
-            if summary.n_failed:
-                overall_rc = 2
-            if summary.finish_error is not None:
-                print(f"  FINISH FAILED: {summary.finish_error}")
-                overall_rc = 2
+            rc = _sync_one(args, cfg, sink_cfg, flags, stores, areas, seen_targets, _progress)
+            overall_rc = max(overall_rc, rc)
         return overall_rc
+
+
+def _sync_one(args, cfg: Config | None, sink_cfg: SinkConfig, flags, stores: tuple,
+              areas: EffectiveAreas, seen_targets: dict[tuple, str], progress) -> int:
+    """One sink of _cmd_sync: build and gate it (wiring.runner_for over `stores`, the log, cursor,
+    enrichment and approval stores), pull it, sync (or replay) it and print its lines; record its
+    summary, or its error, under the run's "sinks". `seen_targets` maps (provider, namespace) to
+    the first sink of this run that claimed it. Returns 2 when the sink failed in any way or
+    warned, else 0."""
+    log, cursor, enrich_store, approval_store = stores
+    resolved, runner, error = wiring.runner_for(
+        cfg, sink_cfg, flags, log=log, cursor=cursor, enrich_store=enrich_store,
+        approval_store=approval_store, area_error=areas.error, progress=progress)
+    if error is None:
+        error = wiring.pull(sink_cfg.name, runner.sink)      # a wiki: the forge's branch first
+    if error is not None:
+        print(error)
+        args._run_details.setdefault("sinks", {})[sink_cfg.name] = {"error": error}
+        return 2                         # report + keep going so one bad sink can't block others
+    rc = 0
+    stale = wiring.stale_tags(resolved.config.tags, areas.areas)
+    if stale:                            # it runs: the filter works as written
+        warning = wiring.stale_tags_warning(sink_cfg.name, stale)
+        print(f"  WARNING: {warning}")   # under the sink's header, so not via _warn
+        args._run_details.setdefault("warnings", []).append(warning)
+        rc = 2
+    # The cursor is keyed by (provider, the sink's namespace: a bank, a wiki's repo), not by the
+    # sink's name — so two sinks with the same provider and namespace share one cursor/retry
+    # set, and the second would process nothing.
+    provider = resolved.config.provider
+    target = (provider, runner.sink.namespace)
+    if target in seen_targets:
+        print(f"  WARNING: sink {sink_cfg.name!r} targets the same {provider}/"
+              f"{target[1]} as {seen_targets[target]!r}; they share one cursor, so this "
+              f"run likely projects nothing for it (give it a distinct bank)")
+    else:
+        seen_targets[target] = sink_cfg.name
+    summary = runner.replay() if args.replay else runner.sync()
+    details = args._run_details.setdefault("sinks", {})[sink_cfg.name] = asdict(summary)
+    if stale:
+        details["stale_tags"] = list(stale)
+    return max(rc, _print_summary(summary, sink_cfg.name, resolved.config.branch))
+
+
+def _print_summary(summary: SyncSummary, name: str, branch: str | None) -> int:
+    """What one sink's sync did (`name`, its effective `branch` for a wiki's NOTE): the counts
+    line (_summary_line), the finish's lines (_print_finish), the approvals waiting, the
+    warnings, a `FAILED <id>: <reason>` line per failed chat and `FINISH FAILED: <error>`.
+    Returns 2 when a chat, a page, publishing or the finish failed, else 0."""
+    print(_summary_line(summary))
+    rc = 0
+    if summary.finish and _print_finish(summary.finish, branch):
+        rc = 2                           # a page or publishing failed; the next run retries
+    if summary.n_unapproved:
+        print(f"  {summary.n_unapproved} conversation(s) await approval: "
+              f"spine approvals --sink {name}")
+    for w in summary.warnings:
+        print(f"  WARNING: {w}")
+    for document_id, reason in summary.failed:
+        print(f"  FAILED {document_id}: {reason}")
+    if summary.n_failed:
+        rc = 2
+    if summary.finish_error is not None:
+        print(f"  FINISH FAILED: {summary.finish_error}")
+        rc = 2
+    return rc
+
+
+def _summary_line(summary: SyncSummary) -> str:
+    """The counts line of one sink's sync (the app reads it): `new_events=… … unapproved=…`,
+    with ` synced=…` for a summary sink (what its correction pass sent)."""
+    line = (f"new_events={summary.n_new_events} conversations={summary.n_conversations} "
+            f"items={summary.n_items} deferred={summary.n_deferred} "
+            f"excluded={summary.n_excluded} failed={summary.n_failed} "
+            f"unapproved={summary.n_unapproved}")
+    if summary.n_synced is not None:
+        line += f" synced={summary.n_synced}"
+    return line
 
 
 def _print_finish(details: dict, branch: str | None = None) -> bool:
@@ -1074,13 +1111,13 @@ def _cmd_run(args) -> int:
                                    args.sink, "run")
     if error is not None:
         return _error(args, error)
-    args.path = None          # run always ingests every [[knowledge]] entry
-    args.source = None
     enricher, warned, rc = _intake_enricher(args)
     if rc is not None:
         return rc
-    with closing(EventLog(_resolve_db(args))) as log:
-        rejected, rc = _ingest_entries(args, log)
+    entries, rc = _knowledge_entries(args)      # run always ingests every [[knowledge]] entry
+    if rc is not None:
+        return rc
+    rejected, rc = _ingest_entries(args, entries)
     if rc is not None:
         return rc
     # A rejected file stops neither the enrichment nor the sync; the run ends with rc 2.
@@ -1305,10 +1342,11 @@ def _run_recorded(args) -> int:
         return rc
 
 
-def main(argv=None) -> int:
-    # allow_abbrev=False on every parser: an unknown flag is an error, never read as an
-    # abbreviation (a removed or mistyped flag that is a prefix of `--tags` would otherwise
-    # silently become a routing filter).
+def _build_parser() -> argparse.ArgumentParser:
+    """The parser of every command; each subparser sets `func`, the command's _cmd_ function.
+    allow_abbrev=False on every parser: an unknown flag is an error, never read as an
+    abbreviation (a removed or mistyped flag that is a prefix of `--tags` would otherwise
+    silently become a routing filter)."""
     p = argparse.ArgumentParser(prog="spine", allow_abbrev=False)
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -1498,8 +1536,14 @@ def main(argv=None) -> int:
                          "(repeatable)")
     add_common(pk)
     pk.set_defaults(func=_cmd_check)
+    return p
 
-    args = p.parse_args(argv)
+
+def main(argv=None) -> int:
+    """Parse `argv`, load the config and run the command: a recorded one (_RECORDED_COMMANDS)
+    inside its run record. A config error and a database the command cannot use end it with
+    one line and rc 2."""
+    args = _build_parser().parse_args(argv)
     try:
         args._config = _resolve_config(args)
     except ConfigError as exc:
