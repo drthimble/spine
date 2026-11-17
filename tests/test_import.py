@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from spine.export import export_jsonl, import_jsonl
+from spine.export import export_jsonl, load_dump, read_dump
 from spine.log import EventLog
 from spine.schema import NormalizationError
 from tests.helpers import ingest_copy, make_event
@@ -41,7 +41,7 @@ def _import_error(tmp_path, dump):
     error's text."""
     dst = EventLog(tmp_path / "dst.db")
     with pytest.raises(NormalizationError) as info:
-        import_jsonl(dst, dump)
+        load_dump(dst, read_dump(dump))
     assert list(dst.read(0)) == []
     assert dst.deleted_documents() == []
     dst.close()
@@ -59,7 +59,7 @@ def test_export_import_roundtrip_preserves_lineage(tmp_path):
     src.close()
 
     dst = EventLog(tmp_path / "dst.db")
-    imported, _ = import_jsonl(dst, out)
+    imported, _ = load_dump(dst, read_dump(out))
     assert imported == n
     dst_ids = [(e.id, e.prev_id) for e in dst.read(0)]
     assert dst_ids == src_ids            # ids + prev_id chain identical after restore
@@ -73,7 +73,7 @@ def test_v2_roundtrip_carries_delete_list(tmp_path):
     src.purge_document("perplexity:b")
     assert export_jsonl(src, tmp_path / "d.jsonl") == (1, 1)
     dst = EventLog(tmp_path / "dst.db")
-    assert import_jsonl(dst, tmp_path / "d.jsonl") == (1, 1)
+    assert load_dump(dst, read_dump(tmp_path / "d.jsonl")) == (1, 1)
     assert dst.is_deleted("perplexity:b")
     assert dst.deleted_documents() == src.deleted_documents()
     assert [e.id for e in dst.read(0)] == [e.id for e in src.read(0)]
@@ -88,7 +88,7 @@ def test_import_rejects_unknown_kind(tmp_path):
                     encoding="utf-8")
     dst = EventLog(tmp_path / "dst.db")
     with pytest.raises(NormalizationError, match=r"line 2: unknown kind 'tag'"):
-        import_jsonl(dst, dump)
+        load_dump(dst, read_dump(dump))
     assert dst.deleted_documents() == []   # a bad line aborts before anything is written
     dst.close()
 
@@ -100,7 +100,7 @@ def test_import_skips_events_of_a_listed_chat(tmp_path):
                                _event_line(a, 1), _event_line(b, 2)]) + "\n",
                     encoding="utf-8")
     dst = EventLog(tmp_path / "dst.db")
-    assert import_jsonl(dst, dump) == (1, 1)
+    assert load_dump(dst, read_dump(dump)) == (1, 1)
     assert dst.is_deleted("perplexity:b")
     assert dst.events_for_document("perplexity:b") == []
     assert [e.id for e in dst.read(0)] == [a.id]
@@ -117,7 +117,7 @@ def test_import_rejects_malformed_delete_record(tmp_path, record):
     dump.write_text(json.dumps(record) + "\n", encoding="utf-8")
     dst = EventLog(tmp_path / "dst.db")
     with pytest.raises(NormalizationError, match=r"line 1: "):
-        import_jsonl(dst, dump)
+        load_dump(dst, read_dump(dump))
     assert dst.deleted_documents() == []
     dst.close()
 

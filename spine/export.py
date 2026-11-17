@@ -118,12 +118,6 @@ class Dump:
     events: list[Event]
 
 
-def import_jsonl(log: EventLog, in_path: str | Path) -> tuple[int, int]:
-    """Load a V2 or V1 dump into `log` (read_dump, then load_dump); returns (n_events_new,
-    n_deleted)."""
-    return load_dump(log, read_dump(in_path))
-
-
 def read_dump(in_path: str | Path) -> Dump:
     """Parse and check a whole V2 or V1 dump, before anything is written, so a bad line aborts
     the import with nothing written. Every broken input raises NormalizationError: `cannot read
