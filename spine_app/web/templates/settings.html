@@ -164,10 +164,26 @@
     <div class="grow">
       <div class="t">{{ source.format or "?" }}{% if not source.exists %}<span class="chip red">fehlt</span>{% elif source.files is not none %}<span class="chip">{% if source.files_more %}mehr als {{ source.files }} Dateien{% else %}{{ source.files }} {{ "Datei" if source.files == 1 else "Dateien" }}{% endif %}</span>{% endif %}</div>
       <div class="d" title="{{ source.resolved }}">{{ source.path }}</div>
+      {% if source.format == export_format %}
+      {# The official export: its manifest gives the links of the chat files (read, never stored;
+         only links to claude.ai/export/, escaped like any text), the zips go in below. #}
+      <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('settings.read_manifest', index=source.index) }}"><fieldset{{ off }}>
+        <input type="hidden" name="path" value="{{ source.path }}">
+        <input type="file" name="manifest" accept=".json,application/json" required>
+        <button class="btn plain" type="submit">Manifest hochladen</button>
+      </fieldset></form>
+      {% if export_index == source.index %}
+      <div class="export-links">
+        <p class="hint">Bei claude.ai angemeldet sein. Die Links gelten 24 Stunden und oft nur einmal: Download vollständig durchlaufen lassen; bricht er ab, einen neuen Export anfordern. Danach die Zips unten hochladen.</p>
+        {% if export_links %}<ul>{% for filename, url in export_links %}<li><a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ filename }}</a></li>{% endfor %}</ul>{% endif %}
+        {% if export_dropped %}<p class="hint">{{ export_dropped }} Einträge des Manifests wurden nicht angezeigt (kein Link von claude.ai).</p>{% endif %}
+      </div>
+      {% endif %}
+      {% endif %}
       {% if source.upload_dir and source.pattern %}
       <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('settings.upload_source', index=source.index) }}"><fieldset{{ off }}>
         <input type="hidden" name="path" value="{{ source.path }}">
-        <input type="file" name="file" required>
+        <input type="file" name="file" multiple required>
         <button class="btn plain" type="submit">Datei hinzufügen</button>
         <span class="hint">Name nach dem Muster <code>{{ source.pattern }}</code></span>
       </fieldset></form>
@@ -193,7 +209,8 @@
   <div class="help">
     <p>Leer gelassen gilt der Vorschlag des Formats. Ein relativer Pfad gilt ab dem Ordner der spine.toml, <code>~</code> wird beim Speichern aufgelöst.</p>
     {% call more() %}
-    <p><b>claude-chat</b> (claude.ai): Der Vorschlag ist der Ordner <code>{{ suggested["claude-chat"] }}</code> der Instanz. Export-Dateien kommen über „Datei hinzufügen“ hinein, der nächste Lauf liest sie ein. Eine Export-Datei <code>claude-export-&lt;Datum&gt;.json</code> lädt das Skript <code>tools/claude_chat_export.js</code> aus dem Repository herunter, eingefügt in die Browser-Konsole eines angemeldeten claude.ai-Tabs; Schritt für Schritt in <code>docs/claude-chat-import.md</code>.</p>
+    <p><b>claude-chat</b> (claude.ai): Der Vorschlag ist der Ordner <code>{{ suggested["claude-chat"] }}</code> der Instanz. Export-Dateien kommen über „Datei hinzufügen“ hinein, der nächste Lauf liest sie ein und löscht sie danach. Eine Export-Datei <code>claude-export-&lt;Datum&gt;.json</code> lädt das Skript <code>tools/claude_chat_export.js</code> aus dem Repository herunter, eingefügt in die Browser-Konsole eines angemeldeten claude.ai-Tabs; Schritt für Schritt in <code>docs/claude-chat-import.md</code>.</p>
+    <p><b>claude-chat-export</b> (offizieller Export von claude.ai): Der Vorschlag ist der Ordner <code>{{ suggested["claude-chat-export"] }}</code> der Instanz. Den Export forderst du bei claude.ai an; die Manifest-Datei aus der E-Mail lädst du hier mit „Manifest hochladen“ hoch, dann zeigt die App die Links zu den Chat-Dateien. Die heruntergeladenen Zips kommen über „Datei hinzufügen“ hinein. Nach dem Einlesen löscht Spine sie wieder. Anhänge enthält dieser Export nicht.</p>
     <p><b>claude-code</b>: Der Vorschlag ist <code>{{ suggested["claude-code"] }}</code> (unter Windows <code>%USERPROFILE%\.claude\projects</code>), direkt gelesen, nicht kopiert. Claude Code löscht Verläufe nach <code>cleanupPeriodDays</code> Tagen (Vorgabe 30, in <code>~/.claude/settings.json</code>), und Spine liest sie nur bei „Jetzt aktualisieren“, nie im Hintergrund: Wer seltener als alle <code>cleanupPeriodDays</code> Tage aktualisiert, verliert Chats. Die App ändert diese Datei nicht; den Wert setzt du dort bei Bedarf selbst höher.</p>
     {% endcall %}
   </div>

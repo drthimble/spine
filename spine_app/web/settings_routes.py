@@ -4,8 +4,12 @@ load_config accepts is saved and anything else is refused with its message; a re
 the page with 422, the message at the section and the inputs kept (never a secret: the message
 says a secret typed in is not saved); a save goes back to the page with `?saved=<section>`
 (`uploaded=`, `removed=`), which says so at the section. Uploads land in the folder of their
-source only. A secret goes into a file of its own under secrets/ once spine.toml took the change
-that names it (Ruling B3-R3); its value is never shown, logged or put back into a form.
+source only, one file or several at once (every name is checked first: one that misses the
+pattern saves none). A source of claude.ai's official export (claude-chat-export) also takes the
+export's manifest: the page then lists its links to the chat files at the source
+(manifest_links), the manifest is never stored. A secret goes into a file of its own under
+secrets/ once spine.toml took the change that names it (Ruling B3-R3); its value is never shown,
+logged or put back into a form.
 "Prüfen" runs `spine check` as a job of the runner, shown in the run panel of the page. Saving a
 new language model (a new [enrich], another base_url or model) takes the old model's ways to turn
 thinking off out of extra_body and starts its "Prüfen" by itself (`?checking=enrich`;
@@ -43,6 +47,7 @@ compute the areas anew first: other ones than shown (another tab, a changed file
 The home wiki has neither: its filter exists only by hand, the app never edits it."""
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -75,10 +80,29 @@ from spine_app.web.routes import JOB_ERRORS, NEW_FORGE, forge_name, run_context
 
 log = logging.getLogger(__name__)
 
-# What an empty path of the form means for a format: claude.ai exports go into a folder of the
-# instance (created on saving); Claude Code is read where it keeps its transcripts.
+# What an empty path of the form means for a format: claude.ai's files (the console's, the
+# official export's) go into a folder of the instance each (created on saving); Claude Code is
+# read where it keeps its transcripts.
 INSTANCE_CHAT_FOLDER = "knowledge/claude-chat"
-SUGGESTED_PATHS = {"claude-chat": INSTANCE_CHAT_FOLDER, "claude-code": "~/.claude/projects"}
+INSTANCE_EXPORT_FOLDER = "knowledge/claude-chat-export"
+SUGGESTED_PATHS = {"claude-chat": INSTANCE_CHAT_FOLDER,
+                   "claude-chat-export": INSTANCE_EXPORT_FOLDER,
+                   "claude-code": "~/.claude/projects"}
+INSTANCE_FOLDERS = (INSTANCE_CHAT_FOLDER, INSTANCE_EXPORT_FOLDER)
+
+# The official claude.ai export: its manifest (member-manifest-*.json, sent by e-mail) names a
+# download link per file. "Manifest hochladen" reads it (never stores it) and lists the links of
+# the chat files, the entries of EXPORT_CATEGORY; only links to EXPORT_LINK are shown, as the
+# file is the user's upload and its links open in the browser.
+EXPORT_FORMAT = "claude-chat-export"
+EXPORT_CATEGORY = "conversations"
+EXPORT_LINK = "https://claude.ai/export/"
+MANIFEST_LIMIT = 64 * 1024      # the real manifest has a few hundred bytes per file
+NO_MANIFEST = "Das ist keine Manifest-Datei des claude.ai-Exports."
+NO_CHAT_FILES = "Das Manifest nennt keine Chat-Dateien (conversations)."
+MANIFEST_TOO_LARGE = "Die Manifest-Datei ist zu groß."
+NOT_AN_EXPORT = "Ein Manifest gehört zu einer Quelle im Format claude-chat-export."
+NO_FILE = "Bitte eine Datei wählen."
 
 # "Prüfen" of a section that is no sink: its title and the argv of `spine`. That of the language
 # model is a job of its own (check_enrich_plan), which writes what its check found into
@@ -162,10 +186,11 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
     settings = flask.Blueprint("settings", __name__)
     config_path = instance.config_path
 
-    def render(status: int = 200, section: str | None = None, message: str | None = None,
-               **inputs: str) -> tuple[str, int]:
+    def render(status: int = 200, section: str | None = None, message: str | None = None, *,
+               export: _ExportLinks | None = None, **inputs: str) -> tuple[str, int]:
         """The page; with `section`, `message` stands at it and `inputs` fill its form again,
-        else the confirmation of a saved form, if the address has one."""
+        else the confirmation of a saved form, if the address has one. `export` is what a
+        manifest gave: its links stand at their source, in the card "Quellen", shown open."""
         view = read_settings(instance)
         run_part = run_context(runner.current(), "settings")
         args = flask.request.args
@@ -175,14 +200,18 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         # The message of the save stands at its card (the first one confirmed), else at the top.
         saved_card = next(iter(done), None)
         notes = {saved_card: error} if error and saved_card else {}
+        asked = [*args.getlist("open"), *(["sources"] if export else [])]
         return flask.render_template(
             "settings.html", view=view, config_path=config_path, formats=sorted(NORMALIZERS),
             suggested=SUGGESTED_PATHS, areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME,
             german=GERMAN, max_batch=MAX_ENRICH_BATCH, forges=FORGE_CHOICES, new_forge=NEW_FORGE,
             errors=errors, inputs={section: inputs} if section else {}, done=done,
-            opened=open_cards(view, errors, done, args.getlist("open")),
+            opened=open_cards(view, errors, done, asked),
             item="" if section else args.get("item", ""),
             checks_locked=view.config_error is not None or run_part["running"],
+            export_format=EXPORT_FORMAT, export_index=export.index if export else None,
+            export_links=export.links if export else [],
+            export_dropped=export.dropped if export else 0,
             error=None if notes else error, notes=notes, **run_part), status
 
     def saved(section: str, done: str = "saved", item: str = "",
@@ -214,7 +243,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             path = os.path.expanduser(path)
 
         def change(doc) -> None:
-            if path == INSTANCE_CHAT_FOLDER:
+            if path in INSTANCE_FOLDERS:
                 # Once the file could be read, before the core's check: a folder left by a
                 # refused save is empty and harmless.
                 try:
@@ -259,7 +288,9 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
 
     @settings.post("/settings/sources/<int:index>/upload")
     def upload_source(index: int):
-        upload = flask.request.files.get("file")      # above MAX_CONTENT_LENGTH: too_large
+        # One file or several (the parts of an export): every name is checked against the
+        # source's pattern before any is saved, so a name that misses saves none of them.
+        uploads = flask.request.files.getlist("file")   # above MAX_CONTENT_LENGTH: too_large
         view = read_settings(instance)
         source = next((s for s in view.sources if s.index == index), None)
         if source is None or source.path != flask.request.form.get("path"):
@@ -270,23 +301,47 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         if not source.upload_dir or not source.pattern:
             return render(422, "sources", "Diese Quelle hat keinen Ordner, in den eine Datei "
                                           "kommen könnte.")
-        if upload is None or not upload.filename:
-            return render(422, "sources", "Bitte eine Datei wählen.")
-        name = secure_filename(upload.filename)
+        if not uploads or any(not upload.filename for upload in uploads):
+            return render(422, "sources", NO_FILE)
+        names = [secure_filename(upload.filename) for upload in uploads]
         pattern = source.pattern.rsplit("/", 1)[-1]   # the files directly in the folder
-        if not fnmatchcase(name, pattern):
+        if not all(fnmatchcase(name, pattern) for name in names):
             return render(422, "sources", f"Die Datei passt nicht zu dieser Quelle: Ihr Name muss "
                                           f"dem Muster {source.pattern} folgen.")
-        try:
-            _save_upload(upload.stream, Path(source.resolved), name, pattern)
-        except _NameTaken:
-            return render(422, "sources", f"Eine Datei namens {name} liegt schon im Ordner, und "
-                                          f"diese Quelle liest nur Dateien nach dem Muster "
-                                          f"{source.pattern}.")
-        except OSError as exc:
-            return render(422, "sources", f"Die Datei lässt sich nicht speichern: "
-                                          f"{exc.strerror or exc}")
+        stored: list[str] = []          # the names the files saved so far got
+        for upload, name in zip(uploads, names):
+            try:
+                stored.append(_save_upload(upload.stream, Path(source.resolved), name,
+                                           pattern).name)
+            except _NameTaken:
+                return render(422, "sources", _stored_before(
+                    f"Eine Datei namens {name} liegt schon im Ordner, und diese Quelle liest nur "
+                    f"Dateien nach dem Muster {source.pattern}.", stored))
+            except OSError as exc:
+                return render(422, "sources", _stored_before(
+                    f"Die Datei lässt sich nicht speichern: {exc.strerror or exc}", stored))
         return saved("sources", "uploaded")
+
+    @settings.post("/settings/sources/<int:index>/manifest")
+    def read_manifest(index: int):
+        # Read, never stored: the page lists its links to the chat files at the source.
+        upload = flask.request.files.get("manifest")
+        view = read_settings(instance)
+        source = next((s for s in view.sources if s.index == index), None)
+        if source is None or source.path != flask.request.form.get("path"):
+            return render(422, "sources", STALE)
+        if source.format != EXPORT_FORMAT:
+            return render(422, "sources", NOT_AN_EXPORT)
+        if upload is None or not upload.filename:
+            return render(422, "sources", NO_FILE)
+        data = upload.stream.read(MANIFEST_LIMIT + 1)
+        if len(data) > MANIFEST_LIMIT:
+            return render(422, "sources", MANIFEST_TOO_LARGE)
+        try:
+            links, dropped = manifest_links(data)
+        except _NotAManifest as exc:
+            return render(422, "sources", str(exc))
+        return render(export=_ExportLinks(index, links, dropped))
 
     @settings.post("/settings/areas")
     def save_areas():
@@ -971,3 +1026,52 @@ def _put_in_place(part: Path, target: Path) -> bool:
             return False
         os.rename(part, target)
     return True
+
+
+def _stored_before(message: str, stored: list[str]) -> str:
+    """`message` of an upload of several files that failed at one, and which of the files before
+    it are in the folder already (`stored`, the names they got): those stay."""
+    if not stored:
+        return message
+    return f"{message} Schon gespeichert: {', '.join(stored)}."
+
+
+class _NotAManifest(Exception):
+    """The manifest cannot be used; the message says why (NO_MANIFEST, NO_CHAT_FILES)."""
+
+
+@dataclass(frozen=True)
+class _ExportLinks:
+    """What a manifest gave for the source `index`: the links of its chat files as (filename,
+    export_url), and how many of its chat entries were not shown (`dropped`)."""
+    index: int
+    links: list[tuple[str, str]]
+    dropped: int
+
+
+def manifest_links(data: bytes) -> tuple[list[tuple[str, str]], int]:
+    """(links, dropped) of the manifest of claude.ai's export in `data`: an object whose
+    `data_files` is a list of objects with `category`, `filename` and `export_url` (other keys,
+    `version` among them, are not looked at). Of the entries of EXPORT_CATEGORY, `links` are those
+    with a `filename` the export format's pattern takes and an `export_url` starting with
+    EXPORT_LINK, as (filename, export_url) in the manifest's order; `dropped` counts the others.
+    Entries of other categories (projects, memories, …) are passed over. _NotAManifest when
+    `data` is no JSON object with a `data_files` list (NO_MANIFEST) or the list has no entry of
+    EXPORT_CATEGORY (NO_CHAT_FILES)."""
+    try:
+        manifest = json.loads(data)
+    except (ValueError, RecursionError):        # not JSON, not UTF-8, nested too deep
+        raise _NotAManifest(NO_MANIFEST) from None
+    files = manifest.get("data_files") if isinstance(manifest, dict) else None
+    if not isinstance(files, list):
+        raise _NotAManifest(NO_MANIFEST)
+    chats = [entry for entry in files
+             if isinstance(entry, dict) and entry.get("category") == EXPORT_CATEGORY]
+    if not chats:
+        raise _NotAManifest(NO_CHAT_FILES)
+    pattern = NORMALIZERS[EXPORT_FORMAT].files_glob
+    links = [(entry["filename"], entry["export_url"]) for entry in chats
+             if isinstance(entry.get("filename"), str) and fnmatchcase(entry["filename"], pattern)
+             and isinstance(entry.get("export_url"), str)
+             and entry["export_url"].startswith(EXPORT_LINK)]
+    return links, len(chats) - len(links)

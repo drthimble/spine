@@ -373,6 +373,231 @@ def test_upload_into_a_folder_that_cannot_be_written_shows_why(client, chat_fold
     assert "Die Datei lässt sich nicht speichern" in response.get_data(as_text=True)
 
 
+def _upload_many(client, index, files, path):
+    """POST several (name, content) `files` as one upload of the source `index`."""
+    return client.post(f"{BASE}/settings/sources/{index}/upload",
+                       data={"path": path,
+                             "file": [(io.BytesIO(content), name) for name, content in files]},
+                       content_type="multipart/form-data", headers=OWN)
+
+
+def test_upload_takes_several_files(client, export_folder):
+    response = _upload_many(client, 0, [("conversations-000.zip", b"zip0"),
+                                        ("conversations-001.zip", b"zip1")],
+                            path="knowledge/claude-chat-export")
+    assert response.status_code == 303
+    assert (export_folder / "conversations-000.zip").read_bytes() == b"zip0"
+    assert (export_folder / "conversations-001.zip").read_bytes() == b"zip1"
+
+
+def test_upload_of_several_files_saves_none_if_one_name_misses(client, export_folder):
+    response = _upload_many(client, 0, [("conversations-000.zip", b"zip0"),
+                                        ("notes.txt", b"x")],
+                            path="knowledge/claude-chat-export")
+    assert response.status_code == 422
+    assert "conversations-*.zip" in response.get_data(as_text=True)
+    assert list(export_folder.iterdir()) == []
+
+
+# --- the official claude.ai export: its manifest ----------------------------------------------
+
+EXPORT = "knowledge/claude-chat-export"
+NO_MANIFEST = "Das ist keine Manifest-Datei des claude.ai-Exports."
+NO_CHAT_FILES = "Das Manifest nennt keine Chat-Dateien (conversations)."
+LINK_HINT = ("Bei claude.ai angemeldet sein. Die Links gelten 24 Stunden und oft nur einmal: "
+             "Download vollständig durchlaufen lassen; bricht er ab, einen neuen Export "
+             "anfordern. Danach die Zips unten hochladen.")
+
+
+@pytest.fixture
+def export_folder(client, inst):
+    assert _add(client, "claude-chat-export").status_code == 303
+    return inst.home / "knowledge" / "claude-chat-export"
+
+
+def _export_url(n: int) -> str:
+    """A made-up link of the shape claude.ai's manifest has."""
+    return f"https://claude.ai/export/{n:08d}-0000-4000-8000-000000000000/download/{n:032x}"
+
+
+def _manifest_file(*entries: dict) -> bytes:
+    """A manifest of the shape claude.ai sends (version 1.0) with `entries` as its data_files."""
+    return json.dumps({"instructions": "Download each file.", "created_at": "2026-11-17T08:00:00Z",
+                       "total_files": len(entries), "data_files": list(entries),
+                       "version": "1.0"}).encode()
+
+
+def _entry(category: str, filename: str, url: str, part: int = 0) -> dict:
+    return {"batch_index": 0, "export_url": url, "category": category, "part": part,
+            "filename": filename}
+
+
+def _send_manifest(client, index, content: bytes, path=EXPORT):
+    return client.post(f"{BASE}/settings/sources/{index}/manifest",
+                       data={"path": path,
+                             "manifest": (io.BytesIO(content), "member-manifest-1.json")},
+                       content_type="multipart/form-data", headers=OWN)
+
+
+def _hrefs(page: str) -> list[str]:
+    return re.findall(r'href="([^"]*)"', page)
+
+
+def test_export_source_suggests_its_own_folder(client, inst, export_folder):
+    assert [(e.format, e.path) for e in load_config(inst.config_path).knowledge] == [
+        ("claude-chat-export", EXPORT)]
+    assert export_folder.is_dir()                   # created on saving, as claude-chat's
+    card = _card(_page(client), "sources")
+    assert 'action="/settings/sources/0/manifest"' in card and "conversations-*.zip" in card
+    assert '<button class="btn plain" type="submit">Manifest hochladen</button>' in card
+    assert 'name="file" multiple' in card
+
+
+def test_only_an_export_source_offers_the_manifest(client, chat_folder):
+    card = _card(_page(client), "sources")
+    assert "/manifest" not in card
+    assert '<button class="btn plain" type="submit">Manifest hochladen</button>' not in card
+
+
+def test_the_help_names_the_export_format_and_that_both_chat_formats_delete(client):
+    page = _page(client)
+    assert "<b>claude-chat-export</b>" in page
+    assert f"Der Vorschlag ist der Ordner <code>{EXPORT}</code> der Instanz." in page
+    assert "der nächste Lauf liest sie ein und löscht sie danach" in page       # claude-chat
+    assert "Nach dem Einlesen löscht Spine sie wieder." in page                 # the export
+
+
+def test_manifest_lists_only_conversations_links(client, export_folder):
+    # A zip in the folder: the card would be closed (it needs nothing) but for the links.
+    (export_folder / "conversations-old.zip").write_bytes(b"zip")
+    chats = _export_url(5)
+    manifest = _manifest_file(
+        _entry("light_metadata", "light_metadata.zip", _export_url(1)),
+        _entry("projects", "projects-000.zip", _export_url(2)),
+        _entry("memories", "memories.zip", _export_url(3)),
+        _entry("frames", "frames-000.zip", _export_url(4)),
+        _entry("conversations", "conversations-000.zip", chats))
+    response = _send_manifest(client, 0, manifest)
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    card = _card(page, "sources")
+    assert [h for h in _hrefs(page) if h.startswith("https://claude.ai/export/")] == [chats]
+    assert (f'<a href="{chats}" target="_blank" rel="noopener noreferrer">'
+            f'conversations-000.zip</a>') in card
+    assert LINK_HINT in card
+    assert "nicht angezeigt" not in page
+    for other in ("light_metadata.zip", "projects-000.zip", "memories.zip", "frames-000.zip"):
+        assert other not in page
+    # The links stand above the upload of the zips, in the source's open card.
+    assert card.index(chats) < card.index('name="file"')
+    assert '<details class="fold" open>' in card
+
+
+def test_manifest_drops_foreign_links(client, export_folder):
+    manifest = _manifest_file(
+        _entry("conversations", "conversations-000.zip", "javascript:alert(1)"),
+        _entry("conversations", "conversations-001.zip", "https://evil.example/export/x", 1))
+    response = _send_manifest(client, 0, manifest)
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    assert "javascript:" not in page and "evil.example" not in page
+    assert not any(h.startswith(("javascript", "https://evil")) for h in _hrefs(page))
+    assert ("2 Einträge des Manifests wurden nicht angezeigt (kein Link von claude.ai)."
+            in _card(page, "sources"))
+
+
+@pytest.mark.parametrize("entry", [
+    {"category": "conversations", "filename": "notes.zip", "export_url": _export_url(1)},
+    {"category": "conversations", "filename": "../conversations-000.zip",
+     "export_url": _export_url(1)},
+    {"category": "conversations", "filename": 7, "export_url": _export_url(1)},
+    {"category": "conversations", "filename": "conversations-000.zip", "export_url": None},
+    {"category": "conversations", "filename": "conversations-000.zip",
+     "export_url": "http://claude.ai/export/x"},
+    {"category": "conversations"},
+])
+def test_manifest_drops_an_entry_without_a_zip_name_or_link(client, export_folder, entry):
+    good = _entry("conversations", "conversations-001.zip", _export_url(9), 1)
+    response = _send_manifest(client, 0, _manifest_file(entry, good, "not an entry"))
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    assert [h for h in _hrefs(page) if "export" in h] == [_export_url(9)]
+    assert "1 Einträge des Manifests wurden nicht angezeigt" in page
+
+
+def test_manifest_entries_are_escaped(client, export_folder):
+    url = 'https://claude.ai/export/x"><script>alert(1)</script>'
+    manifest = _manifest_file(_entry("conversations", "conversations-<b>0</b>.zip", url))
+    response = _send_manifest(client, 0, manifest)
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    assert "<script>alert(1)" not in page and "<b>0</b>" not in page
+    assert "conversations-&lt;b&gt;0&lt;/b&gt;.zip" in page
+
+
+@pytest.mark.parametrize("content", [
+    b"not json", b"\xff\xfe{}", b"[]", b'"data_files"', b"{}", b'{"data_files": {}}',
+    b'{"data_files": null}', b"[" * 60000,
+])
+def test_manifest_rejects_non_manifest(client, export_folder, content):
+    response = _send_manifest(client, 0, content)
+    assert response.status_code == 422
+    assert NO_MANIFEST in _card(response.get_data(as_text=True), "sources")
+
+
+@pytest.mark.parametrize("entries", [
+    [], [_entry("projects", "projects-000.zip", _export_url(1))], ["conversations"],
+])
+def test_manifest_without_conversations(client, export_folder, entries):
+    response = _send_manifest(client, 0, _manifest_file(*entries))
+    assert response.status_code == 422
+    assert NO_CHAT_FILES in _card(response.get_data(as_text=True), "sources")
+
+
+def test_manifest_too_large(client, export_folder):
+    entry = _entry("conversations", "conversations-000.zip", _export_url(1))
+    manifest = _manifest_file(entry)
+    big = manifest[:-1] + b", " + b" " * (64 * 1024 - len(manifest)) + b'"pad": 1}'
+    assert len(big) > 64 * 1024 and json.loads(big)       # valid, just too large
+    response = _send_manifest(client, 0, big)
+    assert response.status_code == 422
+    assert "Die Manifest-Datei ist zu groß." in _card(response.get_data(as_text=True), "sources")
+    exact = manifest + b" " * (64 * 1024 - len(manifest))           # at the limit: taken
+    assert _send_manifest(client, 0, exact).status_code == 200
+
+
+def test_manifest_for_other_format_is_refused(client, chat_folder):
+    entry = _entry("conversations", "conversations-000.zip", _export_url(1))
+    response = _send_manifest(client, 0, _manifest_file(entry), path="knowledge/claude-chat")
+    assert response.status_code == 422
+    assert ("Ein Manifest gehört zu einer Quelle im Format claude-chat-export."
+            in response.get_data(as_text=True))
+
+
+def test_manifest_of_a_changed_list_is_refused(client, export_folder):
+    entry = _entry("conversations", "conversations-000.zip", _export_url(1))
+    for index, path in ((0, "other"), (3, EXPORT)):
+        response = _send_manifest(client, index, _manifest_file(entry), path=path)
+        assert response.status_code == 422
+        assert "inzwischen geändert" in response.get_data(as_text=True)
+
+
+def test_manifest_without_a_file_is_refused(client, export_folder):
+    response = client.post(f"{BASE}/settings/sources/0/manifest", data={"path": EXPORT},
+                           content_type="multipart/form-data", headers=OWN)
+    assert response.status_code == 422
+    assert "Bitte eine Datei wählen." in response.get_data(as_text=True)
+
+
+def test_manifest_is_not_stored(client, inst, export_folder):
+    before = sorted(p.relative_to(inst.home) for p in inst.home.rglob("*"))
+    entry = _entry("conversations", "conversations-000.zip", _export_url(1))
+    assert _send_manifest(client, 0, _manifest_file(entry)).status_code == 200
+    assert list(export_folder.iterdir()) == []
+    after = sorted(p.relative_to(inst.home) for p in inst.home.rglob("*"))
+    assert [p for p in after if p not in before and p.parts[0] != "logs"] == []
+
+
 # --- the guard's refusals ---------------------------------------------------------------------
 
 def test_foreign_form_is_refused_in_german(client, inst):

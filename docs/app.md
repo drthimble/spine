@@ -332,8 +332,10 @@ how many files its format finds there. The page counts them on every load, so it
 **Quelle hinzufügen** offers every format the core knows. An empty path takes the format's
 suggestion:
 
-- `claude-chat` (claude.ai exports): the folder `knowledge/claude-chat` of the instance, created
-  on saving.
+- `claude-chat` (claude.ai, fetched in the browser console): the folder `knowledge/claude-chat`
+  of the instance, created on saving.
+- `claude-chat-export` (claude.ai's official export): the folder `knowledge/claude-chat-export`
+  of the instance, created on saving (see [Claude-Export holen](#claude-export-holen)).
 - `claude-code`: `~/.claude/projects` (on Windows `%USERPROFILE%\.claude\projects`), read where
   Claude Code keeps its transcripts, not copied. Claude Code deletes transcripts older than
   `cleanupPeriodDays` (default 30 days, set in `~/.claude/settings.json`), and Spine reads them
@@ -346,15 +348,19 @@ from the folder of `spine.toml`, where the CLI runs. **Entfernen** takes the ent
 `spine.toml`; its files stay. A form whose entry has moved in the meantime (the file was
 edited by hand) is refused: reload the page.
 
-**Datei hinzufügen** (for a source whose path is a folder) uploads a file into that folder,
-where the next run reads it, as one placed there by hand. The help of `claude-chat` says where
-the export comes from ([Claude chat import](claude-chat-import.md)). Its name must match the
-format's pattern (`claude-export*.json` for claude-chat), else the page names the pattern. The
-file lands directly in the source's folder and nowhere else (the name is reduced to a plain file
-name), and it never replaces a file: a name that is taken gets `-1`, `-2`, … before its
-extension; where such a name would no longer match the pattern (chatgpt reads exactly
-`conversations.json`), the upload is refused. An upload may be up to 512 MB; a larger one is
-refused with a message on the page. A run may read the folder meanwhile, so the upload is
+**Datei hinzufügen** (for a source whose path is a folder) uploads files into that folder, one or
+several at once, where the next run reads them, as ones placed there by hand. The help of
+`claude-chat` and `claude-chat-export` says where their files come from
+([Claude chat import](claude-chat-import.md)). Each name must match the format's pattern
+(`claude-export*.json` in `knowledge/claude-chat` for claude-chat, `conversations-*.zip` in
+`knowledge/claude-chat-export` for claude-chat-export), else the page names the pattern and
+saves none of the files. Both claude-chat formats delete their files once a run has read them,
+so the folder empties again. A file lands directly in the source's folder and nowhere else (the
+name is reduced to a plain file name), and it never replaces a file: a name that is taken gets
+`-1`, `-2`, … before its extension; where such a name would no longer match the pattern (chatgpt
+reads exactly `conversations.json`), that file is refused (the files of the same upload before it
+stay, and the message names them). An upload may be up to 512 MB, all its files together; a
+larger one is refused with a message on the page. A run may read the folder meanwhile, so the upload is
 written whole under a hidden name no pattern matches (`.<name>.<random>.part`) and only then
 given its name with a hard link, which never replaces a file. On a file system without hard
 links it is renamed after a check that the name is free; a file placed under that name in the
@@ -650,6 +656,28 @@ because the model or its address changed (check again), or `spine.toml` could no
 nothing to set writes nothing. It has no **Anhalten**, only **Abbrechen**: it is no portion, and the
 job writes after its step. The same job starts by itself when **Sprachmodell** saves a new or
 changed model (above).
+
+## Claude-Export holen
+
+claude.ai's official export comes as zips behind download links; a source of the format
+`claude-chat-export` walks you through it (the other way, the browser console with attachments,
+is in [Claude chat import](claude-chat-import.md)):
+
+1. **Request the export** in your settings at claude.ai. Its e-mail brings a manifest file
+   (`member-manifest-*.json`) with the download links.
+2. **Manifest hochladen** at the source (card **Quellen**) reads that file and lists a link per
+   chat file (`conversations-000.zip`, further parts as `conversations-001.zip` …). The other
+   files of the export (projects, memories, …) are not listed, nor is any link that does not
+   start with `https://claude.ai/export/`: the page says how many entries it left out. The
+   manifest is read, never stored; a file that is no manifest, names no chat files or is larger
+   than 64 KB is refused with a message.
+3. **Click the links** one by one: each opens in a new tab, so a popup blocker never gets in the
+   way. Be logged in at claude.ai. The links are valid for 24 hours and often only once: let a
+   download run to its end; if one breaks off, request a new export.
+4. **Datei hinzufügen** below the links takes the downloaded zips, several at once.
+5. **Jetzt aktualisieren** reads them in, as for any source; Spine deletes the zips once read.
+
+This export holds no attachments.
 
 ## Jetzt aktualisieren
 
