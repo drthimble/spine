@@ -27,7 +27,7 @@ def test_finalize_hashes_the_nfc_content_without_nul():
     """A decomposed ö, a NUL and quotes: the id is hashed from the NFC content with the NUL
     dropped, which is also what is stored."""
     raw = RawEvent(source="perplexity", document_id="perplexity:abc", role="user",
-                   content='Lösung\x00 "zitat"', ts=None, ts_source="ingest")
+                   content='Lo\u0308sung\x00 "zitat"', ts=None, ts_source="ingest")
     event = finalize(raw, ROOT, "2026-06-06T00:00:00+00:00")
     assert event.content == 'Lösung "zitat"'
     assert event.id == "2c7cbe87248f01e04c137d503d42b72102bf77cd821f7a577fe977bcaa8be045"
@@ -37,7 +37,7 @@ def test_compute_document_id():
     assert compute_document_id("perplexity", "Was ist X?") == (
         "perplexity:351a95fc0bd78c66cef505a6d0e64fbe")
     # The anchor is NFC-normalized before it is hashed.
-    assert compute_document_id("claude-chat", "Lösung") == (
+    assert compute_document_id("claude-chat", "Lo\u0308sung") == (
         "claude-chat:ebdaa9e34ca0e47244bc0a5bcfd34b8e")
 
 

@@ -33,8 +33,8 @@ def _real_git(folder: Path) -> Path | None:
         return None
     try:
         found = subprocess.run(["xcrun", "--find", "git"], capture_output=True, text=True,
-                               check=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
+                               check=True, timeout=10).stdout.strip()
+    except (OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return None
     real = Path(found)
     if not found or real.parent.name != "bin" or not real.is_file():
