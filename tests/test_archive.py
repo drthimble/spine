@@ -2,6 +2,7 @@ import hashlib
 import lzma
 import os
 import re
+from pathlib import Path
 import stat
 
 from datetime import datetime, timezone
@@ -159,6 +160,24 @@ def test_mirror_of_a_project_folder_anchors_at_its_parent(tmp_path):
     assert (tmp_path / "arc/claude-code" / _PROJ / "s1.jsonl.xz").exists()
 
 
+def test_mirror_of_dot_anchors_at_the_project_folder(tmp_path, monkeypatch):
+    root = _projects(tmp_path)
+    monkeypatch.chdir(root / _PROJ)
+    r = Archive(tmp_path / "arc").mirror("claude-code", Path("."))
+    assert r.n_archived == 4 and r.failed == []
+    assert (tmp_path / "arc/claude-code" / _PROJ / "s1.jsonl.xz").exists()
+    assert sorted(p.name for p in (tmp_path / "arc").iterdir()) == ["claude-code"]
+
+
+def test_mirror_of_a_path_with_dotdot_anchors_like_its_target(tmp_path):
+    root = _projects(tmp_path)
+    r = Archive(tmp_path / "arc").mirror("claude-code", root / _PROJ / "s1" / "..")
+    assert r.n_archived == 4 and r.failed == []
+    assert (tmp_path / "arc/claude-code" / _PROJ / "s1.jsonl.xz").exists()
+    assert (tmp_path / "arc/claude-code" / _PROJ / "s1/tool-results/t.json.xz").exists()
+    assert sorted(p.name for p in (tmp_path / "arc").iterdir()) == ["claude-code"]
+
+
 def test_mirrored_file_carries_the_source_mtime(tmp_path):
     root = _projects(tmp_path); arc = Archive(tmp_path / "arc")
     arc.mirror("claude-code", root)
@@ -277,10 +296,10 @@ def test_archive_reached_through_another_spelling_is_skipped(tmp_path):
 
 def test_root_that_is_the_archive_is_refused(tmp_path):
     root = _projects(tmp_path)
-    r = Archive(root).mirror("claude-code", root / ".." / root.name)
+    link = tmp_path / "link"; link.symlink_to(root, target_is_directory=True)
+    r = Archive(root).mirror("claude-code", link)          # same folder, other spelling
     assert (r.n_files, r.n_archived) == (0, 0)
-    assert r.failed == [(str(root / ".." / root.name),
-                         f"is the archive folder {root} or lies inside it")]
+    assert r.failed == [(str(link), f"is the archive folder {root} or lies inside it")]
     assert not (root / "claude-code").exists()
 
 

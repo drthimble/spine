@@ -110,7 +110,10 @@ class Archive:
         and the other files go on; a folder that cannot be listed is one entry in `failed`, so a
         `root` that cannot be read is the only entry."""
         result = MirrorResult()
-        root = Path(root)
+        # Absolute and with `.`/`..` folded lexically: `anchor` takes `root.parent`, which is
+        # lexical too (`Path("..").parent` is `.`), and an anchor path must never climb out of
+        # `<archive>/<fmt>/`. Symlinks are kept as spelled, which `_walk` relies on.
+        root = Path(os.path.abspath(root))
         archive_real, root_real = self.root.resolve(), root.resolve()
         if root_real == archive_real or archive_real in root_real.parents:
             result.failed.append(
