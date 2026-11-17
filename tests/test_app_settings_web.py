@@ -246,16 +246,46 @@ def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
 
 def test_claude_code_without_a_path_takes_the_suggestion(client, inst, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     assert _add(client, "claude-code").status_code == 303
     assert load_config(inst.config_path).knowledge[0].path == str(
         tmp_path / "home" / ".claude" / "projects")
     page = _page(client)
-    assert "~/.claude/projects" in page and "cleanupPeriodDays" in page
-    assert "~/.claude/settings.json" in page
+    assert "Der Vorschlag ist <code>~/.claude/projects</code>" in page
+    assert "cleanupPeriodDays" in page and "~/.claude/settings.json" in page
+    assert "ist <code>CLAUDE_CONFIG_DIR</code> gesetzt, dessen Ordner" in page
     # Read on "Jetzt aktualisieren" only, never in the background (not "while the app is open").
     assert ("Spine liest sie nur bei „Jetzt aktualisieren“, nie im Hintergrund: Wer seltener "
             "als alle <code>cleanupPeriodDays</code> Tage aktualisiert, verliert Chats.") in page
     assert "solange sie offen ist" not in page
+
+
+@pytest.mark.parametrize("value", ["", None])
+def test_an_empty_or_missing_claude_config_dir_keeps_the_default(client, inst, tmp_path,
+                                                                 monkeypatch, value):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    if value is None:
+        monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    else:
+        monkeypatch.setenv("CLAUDE_CONFIG_DIR", value)
+    assert "Der Vorschlag ist <code>~/.claude/projects</code>" in _page(client)
+    assert _add(client, "claude-code").status_code == 303
+    assert load_config(inst.config_path).knowledge[0].path == str(
+        tmp_path / "home" / ".claude" / "projects")
+
+
+def test_claude_config_dir_moves_the_suggestion(client, inst, tmp_path, monkeypatch):
+    # Set after the app was made: the suggestion is read on each render and save, not at import.
+    config_dir = tmp_path / "claude-config"
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
+    page = _page(client)
+    assert f"Der Vorschlag ist <code>{config_dir / 'projects'}</code>" in page
+    assert "der Ordner <code>projects</code> in <code>CLAUDE_CONFIG_DIR</code>" in page
+    assert f"<code>{config_dir / 'settings.json'}</code>" in page
+    assert "~/.claude" not in _card(page, "sources")
+    assert _add(client, "claude-code").status_code == 303
+    assert load_config(inst.config_path).knowledge[0].path == str(config_dir / "projects")
+    assert f'path = "{config_dir / "projects"}"' in inst.config_path.read_text(encoding="utf-8")
 
 
 def test_rejected_source_keeps_the_input_and_the_file(client, inst):

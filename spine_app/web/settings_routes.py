@@ -76,9 +76,27 @@ from spine_app.web.routes import JOB_ERRORS, NEW_FORGE, forge_name, run_context
 log = logging.getLogger(__name__)
 
 # What an empty path of the form means for a format: claude.ai exports go into a folder of the
-# instance (created on saving); Claude Code is read where it keeps its transcripts.
+# instance (created on saving); Claude Code is read where it keeps its transcripts, below its
+# config folder: CLAUDE_CONFIG_DIR where set and not empty, else ~/.claude.
 INSTANCE_CHAT_FOLDER = "knowledge/claude-chat"
-SUGGESTED_PATHS = {"claude-chat": INSTANCE_CHAT_FOLDER, "claude-code": "~/.claude/projects"}
+CLAUDE_CONFIG_ENV = "CLAUDE_CONFIG_DIR"
+
+
+def claude_code_files() -> dict[str, str]:
+    """Where Claude Code keeps its transcripts ("projects") and its settings ("settings"), and
+    the CLAUDE_CONFIG_DIR that says so ("config_dir", "" for ~/.claude); read from the
+    environment at each call (a render, a save), never at import."""
+    config_dir = os.environ.get(CLAUDE_CONFIG_ENV, "")
+    if not config_dir:
+        return {"config_dir": "", "projects": "~/.claude/projects",
+                "settings": "~/.claude/settings.json"}
+    return {"config_dir": config_dir, "projects": os.path.join(config_dir, "projects"),
+            "settings": os.path.join(config_dir, "settings.json")}
+
+
+def suggested_paths() -> dict[str, str]:
+    """The path an empty field of the form means, per format that has one."""
+    return {"claude-chat": INSTANCE_CHAT_FOLDER, "claude-code": claude_code_files()["projects"]}
 
 # "Prüfen" of a section that is no sink: its title and the argv of `spine`. That of the language
 # model is a job of its own (check_enrich_plan), which writes what its check found into
@@ -177,7 +195,8 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         notes = {saved_card: error} if error and saved_card else {}
         return flask.render_template(
             "settings.html", view=view, config_path=config_path, formats=sorted(NORMALIZERS),
-            suggested=SUGGESTED_PATHS, areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME,
+            suggested=suggested_paths(), claude_code=claude_code_files(),
+            areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME,
             german=GERMAN, max_batch=MAX_ENRICH_BATCH, forges=FORGE_CHOICES, new_forge=NEW_FORGE,
             errors=errors, inputs={section: inputs} if section else {}, done=done,
             opened=open_cards(view, errors, done, args.getlist("open")),
@@ -206,7 +225,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
     def add_source():
         fmt = flask.request.form.get("format", "").strip()
         given = flask.request.form.get("path", "")
-        path = given.strip() or SUGGESTED_PATHS.get(fmt, "")
+        path = given.strip() or suggested_paths().get(fmt, "")
         if not path:
             return render(422, "sources", "Bitte einen Pfad angeben: den Ordner (oder die Datei) "
                                           "der Quelle.", format=fmt, path=given)
