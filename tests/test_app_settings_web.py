@@ -20,7 +20,8 @@ from spine.config import load_config                            # noqa: E402
 from spine.normalizer import NORMALIZERS                        # noqa: E402
 from spine_app.actions import Runner                            # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
-from spine_app.queries.settings import read_settings            # noqa: E402
+from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS,  # noqa: E402
+                                        OLDER_FORMATS, read_settings)
 from spine_app.settings import read_app_settings                # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
 from spine_app.web.routes import RUN_HINTS                      # noqa: E402
@@ -201,19 +202,187 @@ def test_a_refused_form_never_says_saved(client, inst):
 
 # --- sources ----------------------------------------------------------------------------------
 
+def _select(page: str) -> str:
+    """The add-source form's "Quelle" select."""
+    return re.search(r'<select name="format">(.*?)</select>', page, re.S).group(1)
+
+
 def _offered_formats(page: str) -> list[str]:
-    """The options of the add-source form's "Format" select."""
-    select = re.search(r'<select name="format">(.*?)</select>', page, re.S).group(1)
-    return re.findall(r'<option value="([^"]*)"', select)
+    """The options of the add-source form's "Quelle" select, in their order."""
+    return re.findall(r'<option value="([^"]*)"', _select(page))
+
+
+def _source_rows(page: str) -> list[str]:
+    """The rows of the card "Quellen", one per source, without their hidden inputs (the path a
+    form sends back is no folder the row shows)."""
+    card = _card(page, "sources")
+    rows = card.split('<div class="row top-aligned">')[1:]
+    return [re.sub(r'<input type="hidden"[^>]*>', "", row.split('<form class="row form"')[0])
+            for row in rows]
+
+
+def _path_field(page: str) -> str:
+    """The add-source form's path field, the tag itself."""
+    return re.search(r'<input type="text" name="path"[^>]*>', _card(page, "sources")).group(0)
+
+
+def test_every_core_format_has_a_name():
+    # A new normalizer without a name fails here, rather than missing from the form.
+    assert set(FORMAT_NAMES) == set(NORMALIZERS)
+    assert set(MAIN_FORMATS) | set(OLDER_FORMATS) == set(NORMALIZERS)
+    assert not set(MAIN_FORMATS) & set(OLDER_FORMATS)
 
 
 def test_the_add_source_form_offers_every_format(client, inst):
     # Regression: the card's line of state once set the template's `formats` to the configured
     # sources' formats, so a fresh instance offered only "claude-chat" and one with a claude-chat
     # source nothing else either.
-    assert _offered_formats(_page(client)) == sorted(NORMALIZERS)
+    page = _page(client)
+    assert _offered_formats(page) == [*MAIN_FORMATS, *OLDER_FORMATS]
     assert _add(client, "claude-chat").status_code == 303
-    assert _offered_formats(_page(client)) == sorted(NORMALIZERS)
+    page = _page(client)
+    assert _offered_formats(page) == [*MAIN_FORMATS, *OLDER_FORMATS]
+    select = _select(page)
+    # The official export first and chosen; the older formats in a group of their own.
+    assert re.findall(r'<option value="([^"]*)" selected>', select) == ["claude-chat-export"]
+    older = select[select.index('<optgroup label="Ältere Formate">'):]
+    assert re.findall(r'<option value="([^"]*)"', older) == list(OLDER_FORMATS)
+    assert older.index("</optgroup>") > older.rindex("<option")
+    for fmt in (*MAIN_FORMATS, *OLDER_FORMATS):
+        assert re.search(rf'<option value="{fmt}"[^>]*>{re.escape(FORMAT_NAMES[fmt])}</option>',
+                         select), fmt
+    assert '<label class="field">Quelle\n' in _card(page, "sources")
+
+
+@pytest.mark.parametrize("fmt", ["claude-chat", "chatgpt", "perplexity", "hermes"])
+def test_upload_formats_get_their_instance_folder(client, inst, fmt):
+    assert _add(client, fmt).status_code == 303
+    assert [(e.format, e.path) for e in load_config(inst.config_path).knowledge] == [
+        (fmt, f"knowledge/{fmt}")]
+    assert (inst.home / "knowledge" / fmt).is_dir()
+
+
+def test_instance_source_row_shows_no_folder(client, inst):
+    # Its files are there only until the next run has read them: the folder says nothing.
+    assert _add(client, "chatgpt").status_code == 303
+    page = _page(client)
+    [row] = _source_rows(page)
+    assert "ChatGPT" in row and "knowledge/chatgpt" not in row
+    assert '<div class="d"' not in row
+    head = re.search(r"<summary.*?</summary>", _card(page, "sources"), re.S).group(0)
+    assert "ChatGPT" in head and "knowledge/chatgpt" not in head and "chatgpt" not in head
+
+
+def test_hand_written_path_is_shown(client, inst, tmp_path):
+    # A path written by hand is no folder of the instance: the row says where it reads.
+    folder = tmp_path / "v1"
+    folder.mkdir()
+    inst.config_path.write_text(f'db = "spine.db"\n[[knowledge]]\nformat = "chatgpt"\n'
+                                f'path = "{folder}"\n', encoding="utf-8")
+    [row] = _source_rows(_page(client))
+    assert "ChatGPT" in row and f">{folder}</div>" in row
+
+
+def test_claude_code_row_shows_its_path(client, inst, tmp_path):
+    projects = tmp_path / "projects"
+    projects.mkdir()
+    assert _add(client, "claude-code", str(projects)).status_code == 303
+    [row] = _source_rows(_page(client))
+    assert "Claude Code" in row and f">{projects}</div>" in row
+
+
+def test_path_for_an_upload_format_is_refused(client, inst):
+    before = inst.config_path.read_bytes()
+    response = _add(client, "chatgpt", path="/x")
+    assert response.status_code == 422
+    assert ("Einen anderen Ordner gibt es nur bei Claude Code; die übrigen Quellen bekommen ihre "
+            "Dateien per „Datei hinzufügen“.") in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+    assert not (inst.home / "knowledge").exists()
+
+
+def test_claude_code_takes_another_folder(client, inst, tmp_path):
+    assert _add(client, "claude-code", path=str(tmp_path)).status_code == 303
+    assert [(e.format, e.path) for e in load_config(inst.config_path).knowledge] == [
+        ("claude-code", str(tmp_path))]
+
+
+def test_same_source_twice_is_refused(client, inst, tmp_path):
+    assert _add(client, "chatgpt").status_code == 303
+    before = inst.config_path.read_bytes()
+    response = _add(client, "chatgpt")
+    assert response.status_code == 422
+    assert "ChatGPT ist schon eingetragen." in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+    # An entry written by hand counts as well.
+    inst.config_path.write_text('db = "spine.db"\n[[knowledge]]\npath = "knowledge/chatgpt"\n'
+                                'format = "chatgpt"\n', encoding="utf-8")
+    response = _add(client, "chatgpt")
+    assert response.status_code == 422
+    assert "ChatGPT ist schon eingetragen." in response.get_data(as_text=True)
+    # Claude Code may come twice, from two folders.
+    for name in ("a", "b"):
+        assert _add(client, "claude-code", path=str(tmp_path / name)).status_code == 303
+    assert len(load_config(inst.config_path).knowledge) == 3
+
+
+def test_unknown_format_is_refused(client, inst):
+    before = inst.config_path.read_bytes()
+    response = _add(client, "nope")
+    assert response.status_code == 422
+    assert "Bitte eine Quelle wählen." in response.get_data(as_text=True)
+    assert inst.config_path.read_bytes() == before
+
+
+def test_other_folder_field_has_no_value(client, inst, tmp_path, monkeypatch):
+    # A value would be sent with every format, while the field is hidden: only the placeholder
+    # shows Claude Code's default, and the field folds under "Anderer Ordner…".
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "cc"))
+    page = _page(client)
+    field = _path_field(page)
+    assert "value=" not in field
+    assert f'placeholder="{tmp_path / "cc" / "projects"}"' in field
+    card = _card(page, "sources")
+    fold = card.index('<details class="other-folder">')
+    assert card.index("<summary>Anderer Ordner…</summary>") > fold
+    assert fold < card.index('name="path" placeholder') < card.index("</details>", fold)
+    # After a refusal it shows what was sent, unfolded.
+    response = _add(client, "chatgpt", path="some/where")
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert 'value="some/where"' in _path_field(page)
+    assert '<details class="other-folder" open>' in page
+
+
+def test_the_other_folder_shows_for_claude_code_only():
+    # Pure CSS: hidden, shown while Claude Code is chosen, and while it holds text (else a text
+    # left from Claude Code would be sent, refused, and could not be seen to be cleared).
+    css = (Path(__file__).parent.parent / "spine_app" / "web" / "static" / "app.css").read_text(
+        encoding="utf-8")
+    assert ".other-folder{display:none}" in css
+    assert 'form:has(option[value="claude-code"]:checked) .other-folder' in css
+    assert "form:has(.other-folder input:not(:placeholder-shown)) .other-folder" in css
+
+
+def test_help_names_the_ways_in_order(client):
+    help_ = _card(_page(client), "sources")
+    help_ = help_[help_.index('<div class="help">'):]
+    first = help_[:help_.index('<details class="more">')]
+    assert ("Jede Quelle außer Claude Code bekommt ihre Dateien über „Datei hinzufügen“; der "
+            "nächste Lauf liest sie ein und löscht sie danach. Claude Code liest Spine dort, wo "
+            "Claude Code seine Verläufe ablegt.") in first
+    names = ["claude.ai – offizieller Export", "claude.ai – Konsole (mit Anhängen)", "Claude Code",
+             "Ältere Formate"]
+    places = [help_.index(f"<b>{name}</b>") for name in names]
+    assert places == sorted(places)
+    assert "Settings › Privacy › Your data: Export data" in help_
+    assert "Anhänge enthält dieser Export nicht." in help_
+    assert "Beide Wege lassen sich mischen, ohne dass Chats doppelt entstehen." in help_
+    assert "gib den Ordner unter „Anderer Ordner…“ an" in help_
+    for text in ("ChatGPT", "<code>conversations.json</code>", "Perplexity", "Hermes",
+                 "<code>session_export*.jsonl</code>", "ohne Zeitstempel gilt der Zeitpunkt "
+                 "des Einlesens"):
+        assert text in help_[places[-1]:], text
 
 
 def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
@@ -229,8 +398,8 @@ def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
     projects = str(tmp_path / "home" / ".claude" / "projects")       # ~ expanded when saved
     entries = [(e.format, e.path) for e in load_config(inst.config_path).knowledge]
     assert entries == [("claude-chat", "knowledge/claude-chat"), ("claude-code", projects)]
-    page = _page(client)
-    assert "knowledge/claude-chat" in page and projects in page
+    rows = _source_rows(_page(client))
+    assert "claude.ai – Konsole (mit Anhängen)" in rows[0] and projects in rows[1]
     response = client.post(f"{BASE}/settings/sources/0/remove",
                            data={"path": "knowledge/claude-chat"}, headers=OWN)
     assert response.status_code == 303
@@ -251,7 +420,7 @@ def test_claude_code_without_a_path_takes_the_suggestion(client, inst, tmp_path,
     assert load_config(inst.config_path).knowledge[0].path == str(
         tmp_path / "home" / ".claude" / "projects")
     page = _page(client)
-    assert "Der Vorschlag ist <code>~/.claude/projects</code>" in page
+    assert "Spine liest <code>~/.claude/projects</code>" in page
     assert "cleanupPeriodDays" in page and "~/.claude/settings.json" in page
     assert "ist <code>CLAUDE_CONFIG_DIR</code> gesetzt, dessen Ordner" in page
     # Read on "Jetzt aktualisieren" only, never in the background (not "while the app is open").
@@ -268,7 +437,7 @@ def test_an_empty_or_missing_claude_config_dir_keeps_the_default(client, inst, t
         monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     else:
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", value)
-    assert "Der Vorschlag ist <code>~/.claude/projects</code>" in _page(client)
+    assert "Spine liest <code>~/.claude/projects</code>" in _page(client)
     assert _add(client, "claude-code").status_code == 303
     assert load_config(inst.config_path).knowledge[0].path == str(
         tmp_path / "home" / ".claude" / "projects")
@@ -279,7 +448,7 @@ def test_claude_config_dir_moves_the_suggestion(client, inst, tmp_path, monkeypa
     config_dir = tmp_path / "claude-config"
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(config_dir))
     page = _page(client)
-    assert f"Der Vorschlag ist <code>{config_dir / 'projects'}</code>" in page
+    assert f"Spine liest <code>{config_dir / 'projects'}</code>" in page
     assert "der Ordner <code>projects</code> in <code>CLAUDE_CONFIG_DIR</code>" in page
     assert f"<code>{config_dir / 'settings.json'}</code>" in page
     assert "~/.claude" not in _card(page, "sources")
@@ -290,17 +459,16 @@ def test_claude_config_dir_moves_the_suggestion(client, inst, tmp_path, monkeypa
 
 def test_rejected_source_keeps_the_input_and_the_file(client, inst):
     before = inst.config_path.read_bytes()
-    response = _add(client, "no-such-format", "some/where")
+    response = _add(client, "hermes", "some/where")
     assert response.status_code == 422
     page = response.get_data(as_text=True)
-    assert "unknown format &#39;no-such-format&#39;" in page        # the core's message
+    assert "Einen anderen Ordner gibt es nur bei Claude Code" in page
     assert 'value="some/where"' in page                           # the input is kept
+    assert re.findall(r'<option value="([^"]*)" selected>', _select(page)) == ["hermes"]
     assert inst.config_path.read_bytes() == before
     assert not (inst.home / "spine.toml.new").exists()
-    response = _add(client, "hermes", "  ")                       # no folder, no suggestion
-    assert response.status_code == 422
-    assert "Bitte einen Pfad angeben" in response.get_data(as_text=True)
-    assert inst.config_path.read_bytes() == before
+    assert _add(client, "hermes", "  ").status_code == 303        # blank: its own folder
+    assert load_config(inst.config_path).knowledge[0].path == "knowledge/hermes"
 
 
 def test_remove_of_a_changed_list_is_refused(client, inst):
@@ -347,13 +515,12 @@ def test_upload_never_overwrites(client, chat_folder):
     assert (chat_folder / "claude-export-2.json").read_bytes() == b"[3]"
 
 
-def test_upload_whose_new_name_misses_the_pattern_is_refused(client, inst, tmp_path):
+def test_upload_whose_new_name_misses_the_pattern_is_refused(client, inst):
     # chatgpt reads exactly conversations.json: a second one cannot get another name.
-    folder = tmp_path / "gpt"
-    folder.mkdir()
+    assert _add(client, "chatgpt").status_code == 303
+    folder = inst.home / "knowledge" / "chatgpt"
     (folder / "conversations.json").write_bytes(b"old")
-    assert _add(client, "chatgpt", str(folder)).status_code == 303
-    response = _upload(client, 0, "conversations.json", b"new", path=str(folder))
+    response = _upload(client, 0, "conversations.json", b"new", path="knowledge/chatgpt")
     assert response.status_code == 422
     assert "liegt schon" in response.get_data(as_text=True)
     assert sorted(p.name for p in folder.iterdir()) == ["conversations.json"]
@@ -491,10 +658,9 @@ def test_only_an_export_source_offers_the_manifest(client, chat_folder):
 
 def test_the_help_names_the_export_format_and_that_both_chat_formats_delete(client):
     page = _page(client)
-    assert "<b>claude-chat-export</b>" in page
-    assert f"Der Vorschlag ist der Ordner <code>{EXPORT}</code> der Instanz." in page
-    assert "der nächste Lauf liest sie ein und löscht sie danach" in page       # claude-chat
-    assert "Nach dem Einlesen löscht Spine sie wieder." in page                 # the export
+    assert "<b>claude.ai – offizieller Export</b>" in page
+    # Said once for every source but Claude Code, both claude.ai ways among them.
+    assert "der nächste Lauf liest sie ein und löscht sie danach" in page
 
 
 def test_manifest_lists_only_conversations_links(client, export_folder):
@@ -830,10 +996,11 @@ def test_a_claude_code_source_offers_no_upload(client, inst, tmp_path):
 def test_a_source_list_of_another_type_is_refused(client, inst, hand_written):
     inst.config_path.write_text('db = "spine.db"\n' + hand_written, encoding="utf-8")
     before = inst.config_path.read_bytes()
-    response = _add(client, "claude-chat", "chats")
+    response = _add(client, "claude-chat")
     assert response.status_code == 422
     assert "knowledge must be an array of tables" in response.get_data(as_text=True)
     assert inst.config_path.read_bytes() == before
+    assert not (inst.home / "knowledge").exists()        # nothing made for a refused save
 
 
 # --- Sprachmodell, Bereiche, [app] ----------------------------------------------------------
@@ -1704,6 +1871,7 @@ CARDS = ["sources", "areas", "enrich", "author", "wiki", "hindsight"]
 CARD_HEAD = re.compile(r'<section class="card" id="([a-z]+)"><details class="fold"( open)?>')
 SUMMARY = re.compile(r'<summary class="card-h"><h3>([^<]*)</h3><span class="state">([^<]*)</span>'
                      r'</summary>')
+CHAT = "claude.ai – Konsole (mit Anhängen)"           # claude-chat by its name
 FORM_HEAD = re.compile(r'<details class="edit[^"]*"( open)?><summary>([^<]*)</summary>')
 HOME = "testpipelineinstall"
 COMPLETE = f"""db = "spine.db"
@@ -1781,7 +1949,7 @@ def test_a_fresh_instance_opens_the_sources_only(client):
 def test_a_complete_instance_shows_every_card_closed_with_its_state(client, complete):
     page = _page(client)
     assert _opened(page) == set()
-    assert _states(page) == {"sources": "claude-chat", "areas": "2", "enrich": "ExampleLLM",
+    assert _states(page) == {"sources": CHAT, "areas": "2", "enrich": "ExampleLLM",
                              "author": "kein Autor",
                              "wiki": f"{HOME} (Arbeitskopie vorhanden) · direkt nach main",
                              "hindsight": "1 Bank"}
@@ -1806,7 +1974,7 @@ def test_the_state_lines(client, complete):
     page = _page(client)
     assert read_settings(inst).config_error is None
     states = _states(page)
-    assert states["sources"] == "claude-chat, claude-code"        # each format once
+    assert states["sources"] == f"{CHAT}, Claude Code"        # each format once, by its name
     assert states["wiki"] == f"{HOME} (ohne Arbeitskopie) · direkt nach main · 1 weitere"
     assert states["hindsight"] == "2 Banken"
     (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")
@@ -1841,8 +2009,9 @@ def test_state_line_says_denkmodus_aus(client, complete):
 def test_the_state_lines_never_show_an_address_or_a_secret(client, complete):
     page = _page(client)
     summaries = re.findall(r"<summary.*?</summary>", page, re.S)
-    # "Ändern" and "… hinzufügen" (wiki, bank); "Mehr dazu" in every help but the author's.
-    assert len(summaries) == len(CARDS) + 4 + len(CARDS) - 1
+    # "Ändern" and "… hinzufügen" (wiki, bank); "Anderer Ordner…" (sources); "Mehr dazu" in
+    # every help but the author's.
+    assert len(summaries) == len(CARDS) + 4 + 1 + len(CARDS) - 1
     for summary in summaries:
         assert "http" not in summary and "made-up" not in summary and "secrets/" not in summary
 
@@ -1897,7 +2066,7 @@ def test_a_missing_key_alone_opens_no_card_but_the_state_says_so(client, complet
     page = _page(client)
     assert _opened(page) == set()
     assert _states(page) == {
-        "sources": "claude-chat", "areas": "2", "enrich": "ExampleLLM · Schlüssel nicht gesetzt",
+        "sources": CHAT, "areas": "2", "enrich": "ExampleLLM · Schlüssel nicht gesetzt",
         "author": "kein Autor",
         "wiki": f"{HOME} (Arbeitskopie vorhanden) · direkt nach main · Token nicht gesetzt",
         "hindsight": "1 Bank · Schlüssel nicht gesetzt"}

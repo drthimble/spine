@@ -23,6 +23,18 @@ from spine_app.settings import read_app_settings
 ENRICH_KEY_NAME = "llm-api-key"
 # The formats read where their tool keeps them, never copied into (spec §5.8): no upload.
 READ_IN_PLACE = frozenset({"claude-code"})
+# Each format of the core (NORMALIZERS) by the name the page shows; a test keeps both equal, so a
+# new normalizer without a name fails the tests rather than missing from the form. The form
+# offers MAIN_FORMATS in this order, the first one chosen, then OLDER_FORMATS in a group of their
+# own ("Ältere Formate", likely to go).
+FORMAT_NAMES = {"claude-chat-export": "claude.ai – offizieller Export",
+                "claude-chat": "claude.ai – Konsole (mit Anhängen)",
+                "claude-code": "Claude Code",
+                "chatgpt": "ChatGPT",
+                "perplexity": "Perplexity",
+                "hermes": "Hermes"}
+MAIN_FORMATS = ("claude-chat-export", "claude-chat", "claude-code")
+OLDER_FORMATS = ("chatgpt", "perplexity", "hermes")
 # The area file the form "Bereiche" writes, in the instance's folder (spec §5.8).
 AREAS_FILE = "areas.txt"
 # The language of [enrich] when none is given, and the one of the shipped page template's headings.
@@ -34,6 +46,12 @@ _GERMAN_NAMES = frozenset({"german", "deutsch"})
 # path such as the home folder).
 COUNT_LIMIT = 10000
 WALK_LIMIT = 10000
+
+
+def instance_folder(fmt: str) -> str:
+    """The folder of the instance a format other than READ_IN_PLACE reads (created on saving):
+    its files come by upload only and are gone once a run has read them."""
+    return f"knowledge/{fmt}"
 
 
 def wiki_token_name(name: str) -> str:
@@ -59,6 +77,9 @@ class SourceForm:
     upload_dir: bool        # whether `resolved` is a folder files can be added to (not one of
                             # a READ_IN_PLACE format)
     pattern: str            # the format's files_glob; "" for a format the core does not know
+    name: str               # the format's name on the page (FORMAT_NAMES), else as written
+    in_instance: bool       # it reads its folder of the instance (instance_folder), not one
+                            # of a READ_IN_PLACE format: the page shows no folder for it
 
 
 @dataclass(frozen=True)
@@ -278,7 +299,9 @@ def _source(index: int, entry: object, config_dir: Path) -> SourceForm:
                       exists=bool(path) and os.path.exists(resolved), files=files,
                       files_more=more,
                       upload_dir=is_dir and fmt not in READ_IN_PLACE,
-                      pattern=normalizer.files_glob if normalizer else "")
+                      pattern=normalizer.files_glob if normalizer else "",
+                      name=FORMAT_NAMES.get(fmt, fmt),
+                      in_instance=fmt not in READ_IN_PLACE and path == instance_folder(fmt))
 
 
 def _count_files(folder: Path, pattern: str) -> tuple[int | None, bool]:

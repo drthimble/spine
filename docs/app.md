@@ -283,8 +283,8 @@ of `sources`, `areas`, `enrich`, `app`, `author`, `wiki`, `hindsight`; anything 
 nothing), so a reload of that address shows it again.
 
 All cards are on one page, and each folds (an HTML `<details>`, no JavaScript): closed, a card
-shows its title and one line of state, never an address or a secret: the formats of **Quellen**,
-the number of **Bereiche** (of the effective list; or `keine`, `Liste ungültig`,
+shows its title and one line of state, never an address or a secret: the sources of **Quellen**
+by name, the number of **Bereiche** (of the effective list; or `keine`, `Liste ungültig`,
 `Liste einer Wiki ungültig`), the model of
 **Sprachmodell** (or `nicht eingerichtet`) with `· Denkmodus aus` while its `extra_body` holds
 one of the ways to turn thinking off (each of the way's keys with exactly its value; the ways of
@@ -325,31 +325,51 @@ buttons wrap below the facts. Its form folds under **Ändern**, and the form tha
 save of its sink (the address names it, `?saved=hindsight&item=<name>`); the form that adds one is
 open while there is none yet.
 
-**Quellen** are the `[[knowledge]]` entries: format and path, whether the path is there and
-how many files its format finds there. The page counts them on every load, so it stops at
-10000 files ("mehr als 10000 Dateien"), and leaves out the count of a recursive format
-(`claude-code`) once its search has passed 10000 folders (a mistyped path such as `~`).
-**Quelle hinzufügen** offers every format the core knows. An empty path takes the format's
-suggestion:
+**Quellen** are the `[[knowledge]]` entries: each row names its source by a readable name, says
+whether its folder is there and how many files its format finds there. The page counts them on
+every load, so it stops at 10000 files ("mehr als 10000 Dateien"), and leaves out the count of a
+recursive format (`claude-code`) once its search has passed 10000 folders (a mistyped path such
+as `~`). **Quelle hinzufügen** offers every format the core knows (a test keeps every format of
+the core named), by name, in this order, the first one chosen:
 
-- `claude-chat` (claude.ai, fetched in the browser console): the folder `knowledge/claude-chat`
-  of the instance, created on saving.
-- `claude-chat-export` (claude.ai's official export): the folder `knowledge/claude-chat-export`
-  of the instance, created on saving (see [Claude-Export holen](#claude-export-holen)).
+| Name | format |
+|---|---|
+| claude.ai – offizieller Export | `claude-chat-export` |
+| claude.ai – Konsole (mit Anhängen) | `claude-chat` |
+| Claude Code | `claude-code` |
+| **Ältere Formate:** ChatGPT, Perplexity, Hermes | `chatgpt`, `perplexity`, `hermes` |
+
+The older formats likely go away; the help says what each one takes (ChatGPT the
+`conversations.json` from the zip of its export e-mail, Perplexity one `.md` file per chat, where
+a chat without a timestamp gets the time it is read in, Hermes `session_export*.jsonl`).
+
+- Every format but Claude Code reads its folder of the instance, `knowledge/<format>` (such as
+  `knowledge/chatgpt`), created on saving, and gets its files by **Datei hinzufügen** only. The
+  form takes no path for it. A run reads them and deletes them afterwards, so the folder empties
+  again: the row of such a source shows no folder, only its name, the files waiting and its
+  buttons. For the official export see [Claude-Export holen](#claude-export-holen).
 - `claude-code`: `~/.claude/projects` (on Windows `%USERPROFILE%\.claude\projects`), read where
-  Claude Code keeps its transcripts, not copied. Where `CLAUDE_CONFIG_DIR` is set and not empty,
-  that folder is Claude Code's config folder in place of `~/.claude`, and the suggestion is
-  `<CLAUDE_CONFIG_DIR>/projects`; the app sees the variable of the environment it was started
-  in, so it must be set there as well. Claude Code deletes transcripts older than
+  Claude Code keeps its transcripts, not copied; the row shows that path. Where
+  `CLAUDE_CONFIG_DIR` is set and not empty, that folder is Claude Code's config folder in place
+  of `~/.claude`, and the default is `<CLAUDE_CONFIG_DIR>/projects`; the app sees the variable of
+  the environment it was started in, so it must be set there as well. Transcripts kept elsewhere:
+  choose Claude Code, open **Anderer Ordner…** and give the folder (a path starting with `~` is
+  saved expanded). The field shows only while Claude Code is chosen (or while it holds text),
+  and it is empty, its placeholder the default. Claude Code deletes transcripts older than
   `cleanupPeriodDays` (default 30 days, set in `settings.json` of that folder), and Spine reads them
   only on **Jetzt aktualisieren** (there is no run in the background): updated less often than
   every `cleanupPeriodDays` days, it misses chats. The page says so; the app never changes that
   file, raise the value there yourself.
 
-Other formats need a path. A path starting with `~` is saved expanded; a relative one counts
-from the folder of `spine.toml`, where the CLI runs. **Entfernen** takes the entry out of
-`spine.toml`; its files stay. A form whose entry has moved in the meantime (the file was
-edited by hand) is refused: reload the page.
+The form refuses a folder for any format but Claude Code ("Einen anderen Ordner gibt es nur bei
+Claude Code …"), and a source that is there already, the same format with the same path, one
+written by hand included ("ChatGPT ist schon eingetragen."): each format of the instance's folders
+once, Claude Code once per folder. An entry written by hand with a path of its own (for an older
+format, say) keeps reading from there, and its row shows that path, as it is no folder of the
+instance; as those formats delete what they have read, such a folder counts as an upload folder
+too. A relative path counts from the folder of `spine.toml`, where the CLI runs. **Entfernen**
+takes the entry out of `spine.toml`; its files stay. A form whose entry has moved in the meantime
+(the file was edited by hand) is refused: reload the page.
 
 **Datei hinzufügen** (for a source whose path is a folder) uploads files into that folder, one or
 several at once, where the next run reads them, as ones placed there by hand. The help of
@@ -357,8 +377,8 @@ several at once, where the next run reads them, as ones placed there by hand. Th
 ([Claude chat import](claude-chat-import.md)). Each name must match the format's pattern
 (`claude-export*.json` in `knowledge/claude-chat` for claude-chat, `conversations-*.zip` in
 `knowledge/claude-chat-export` for claude-chat-export), else the page names the pattern and
-saves none of the files. Both claude-chat formats delete their files once a run has read them,
-so the folder empties again. A file lands directly in the source's folder and nowhere else (the
+saves none of the files. Every format but `claude-code` deletes its files once a run has read
+them, so the folder empties again. A file lands directly in the source's folder and nowhere else (the
 name is reduced to a plain file name), and it never replaces a file: a name that is taken gets
 `-1`, `-2`, … before its extension; where such a name would no longer match the pattern (chatgpt
 reads exactly `conversations.json`), that file is refused (the files of the same upload before it

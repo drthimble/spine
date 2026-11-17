@@ -70,24 +70,27 @@ from spine_app.config_edit import (ConfigRejected, append_table, edit_config, ke
                                    new_hidden_file, tables, write_secret, write_text_file)
 from spine_app.home_wiki import ensure_home_wiki
 from spine_app.instance import Instance
-from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, GERMAN, READ_IN_PLACE,
+from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, FORMAT_NAMES, GERMAN,
+                                        MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
                                         SettingsView, area_names, hindsight_key_name,
-                                        named_file_is_set, non_empty_file, read_settings,
-                                        thinking_ways, wiki_token_name)
+                                        instance_folder, named_file_is_set, non_empty_file,
+                                        read_settings, thinking_ways, wiki_token_name)
 from spine_app.settings import MAX_ENRICH_BATCH
 from spine_app.thinking import check_enrich_plan
 from spine_app.web.routes import JOB_ERRORS, NEW_FORGE, forge_name, run_context
 
 log = logging.getLogger(__name__)
 
-# What an empty path of the form means for a format: claude.ai's files (the console's, the
-# official export's) go into a folder of the instance each (created on saving); Claude Code is
-# read where it keeps its transcripts, below its config folder: CLAUDE_CONFIG_DIR where set and
-# not empty, else ~/.claude.
-INSTANCE_CHAT_FOLDER = "knowledge/claude-chat"
-INSTANCE_EXPORT_FOLDER = "knowledge/claude-chat-export"
-INSTANCE_FOLDERS = (INSTANCE_CHAT_FOLDER, INSTANCE_EXPORT_FOLDER)
+# The path of a new source: every format but READ_IN_PLACE reads a folder of the instance
+# (instance_folder, created on saving) and gets its files by upload only, so the form takes no
+# path for it; Claude Code is read where it keeps its transcripts, below its config folder:
+# CLAUDE_CONFIG_DIR where set and not empty, else ~/.claude, or in the folder "Anderer Ordner…"
+# names.
+INSTANCE_FOLDERS = tuple(instance_folder(fmt) for fmt in FORMAT_NAMES if fmt not in READ_IN_PLACE)
 CLAUDE_CONFIG_ENV = "CLAUDE_CONFIG_DIR"
+NO_FORMAT = "Bitte eine Quelle wählen."
+NO_OTHER_FOLDER = ("Einen anderen Ordner gibt es nur bei Claude Code; die übrigen Quellen bekommen "
+                   "ihre Dateien per „Datei hinzufügen“.")
 
 # The official claude.ai export: its manifest (member-manifest-*.json, sent by e-mail) names a
 # download link per file. "Manifest hochladen" reads it (never stores it) and lists the links of
@@ -117,8 +120,8 @@ def claude_code_files() -> dict[str, str]:
 
 
 def suggested_paths() -> dict[str, str]:
-    """The path an empty field of the form means, per format that has one."""
-    return {"claude-chat": INSTANCE_CHAT_FOLDER, "claude-chat-export": INSTANCE_EXPORT_FOLDER,
+    """The path a new source of each format gets when no other folder is given."""
+    return {**{fmt: instance_folder(fmt) for fmt in FORMAT_NAMES if fmt not in READ_IN_PLACE},
             "claude-code": claude_code_files()["projects"]}
 
 
@@ -220,7 +223,8 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         notes = {saved_card: error} if error and saved_card else {}
         asked = [*args.getlist("open"), *(["sources"] if export else [])]
         return flask.render_template(
-            "settings.html", view=view, config_path=config_path, formats=sorted(NORMALIZERS),
+            "settings.html", view=view, config_path=config_path, format_names=FORMAT_NAMES,
+            main_formats=MAIN_FORMATS, older_formats=OLDER_FORMATS,
             suggested=suggested_paths(), claude_code=claude_code_files(),
             areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME,
             german=GERMAN, max_batch=MAX_ENRICH_BATCH, forges=FORGE_CHOICES, new_forge=NEW_FORGE,
@@ -252,16 +256,23 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
 
     @settings.post("/settings/sources/add")
     def add_source():
+        # A path is given only under "Anderer Ordner…", which is Claude Code's alone: any other
+        # format reads its folder of the instance. The same format with the same path twice
+        # (an entry written by hand as well) is refused: it would read the same files twice.
         fmt = flask.request.form.get("format", "").strip()
         given = flask.request.form.get("path", "")
-        path = given.strip() or suggested_paths().get(fmt, "")
-        if not path:
-            return render(422, "sources", "Bitte einen Pfad angeben: den Ordner (oder die Datei) "
-                                          "der Quelle.", format=fmt, path=given)
+        if fmt not in FORMAT_NAMES:
+            return render(422, "sources", NO_FORMAT, format=fmt, path=given)
+        if given.strip() and fmt not in READ_IN_PLACE:
+            return render(422, "sources", NO_OTHER_FOLDER, format=fmt, path=given)
+        path = given.strip() or suggested_paths()[fmt]
         if path.startswith("~"):
             path = os.path.expanduser(path)
 
         def change(doc) -> None:
+            if any(entry.get("format") == fmt and entry.get("path") == path
+                   for entry in tables(doc, "knowledge")):
+                raise ConfigRejected(f"{FORMAT_NAMES[fmt]} ist schon eingetragen.")
             if path in INSTANCE_FOLDERS:
                 # Once the file could be read, before the core's check: a folder left by a
                 # refused save is empty and harmless.
