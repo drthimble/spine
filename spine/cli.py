@@ -289,6 +289,13 @@ def _cmd_backup(args) -> int:
     except OSError as exc:
         print(f"backup failed: {exc}")
         return 2
+    except sqlite3.Error as exc:
+        if not _database_unusable(exc):
+            raise
+        # SQLite's backup cannot tell a failing SSOT from a failing copy (a full USB stick): the
+        # line names both files instead of blaming the SSOT.
+        print(f"backup failed: copying {db} to {args.out}: {exc}")
+        return 2
     size = os.path.getsize(args.out)
     with closing(RunLog(db)) as runlog:
         runlog.finish(runlog.start("backup", started_at), datetime.now(timezone.utc).isoformat(),

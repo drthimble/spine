@@ -158,6 +158,31 @@ def test_backup_into_a_missing_folder_is_one_line(tmp_path, capsys):
     assert not out.parent.exists()
 
 
+def test_a_failing_copy_is_a_backup_failure(tmp_path, monkeypatch, capsys):
+    """An SQLite error while the copy is written (a full USB stick) is one `backup failed:`
+    line naming both files, not a broken SSOT; an earlier backup stays, no temp file is left
+    and no run is recorded."""
+    from spine import backup
+
+    db = _ssot(tmp_path)
+    out = tmp_path / "stick" / "copy.db"
+    out.parent.mkdir()
+    out.write_text("old\n", encoding="utf-8")
+
+    def disk_full(con):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(backup, "_counts", disk_full)     # runs on the copy, after backup()
+    capsys.readouterr()
+    assert main(["backup", str(out), "--db", str(db)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        f"backup failed: copying {db} to {out}: database or disk is full"]
+    assert list(out.parent.iterdir()) == [out]
+    assert out.read_text(encoding="utf-8") == "old\n"
+    with closing(RunLog(db, readonly=True)) as runlog:
+        assert [r for r in runlog.last(10) if r.command == "backup"] == []
+
+
 def test_backup_records_a_finished_run(tmp_path):
     db = _ssot(tmp_path)
     out = tmp_path / "copy.db"

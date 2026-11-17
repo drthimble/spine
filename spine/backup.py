@@ -35,7 +35,8 @@ def backup_database(db: str | Path, out: str | Path) -> SsotCounts:
     The copy is made in the temp file of replace_atomically (so a failed backup leaves an
     earlier one as it was, and `out` gets that file's mode) and switched to the rollback journal,
     so it is one self-contained file without a -wal beside it. A failure to write raises OSError
-    `cannot write <out>: …`; one to read `db` raises its sqlite3.Error. (That `db` exists and
+    `cannot write <out>: …`; an SQLite error raises its sqlite3.Error, which may come from
+    `db` or from the copy (the backup API does not tell them apart). (That `db` exists and
     `out` is not `db` is the CLI's check.)"""
     counts = None
 
