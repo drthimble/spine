@@ -17,7 +17,8 @@ PAGE = """<!DOCTYPE html><html><head><title>Titel</title><script>var x = "<b>";<
   <input type="hidden" name="original_name" value="team">
   <input type="text" name="name" value="a &amp; b">
   <input type="password" name="token">
-  <select name="mode"><option value="direct">direkt</option><option value="pr" selected>als PR</option></select>
+  <select name="mode"><option value="direct">direkt</option>
+    <option value="pr" selected>als PR</option></select>
   <label><input type="checkbox" name="tags" value="ai" checked> ai</label>
   <label><input type="checkbox" name="tags" value="x" checked disabled> x</label>
   <label><input type="checkbox" name="tags" value="garden"> garden</label>
@@ -73,6 +74,9 @@ def test_selectors(page):
     with pytest.raises(AssertionError, match="2 elements match 'form'"):
         page.one("form")
     assert page.first("table") is None
+    for unreadable in ("input[value=]", "span[lang|=de]", "a[href=x y]"):
+        with pytest.raises(ValueError, match="cannot read"):
+            page.all(unreadable)
 
 
 def test_shortcuts(page):
@@ -87,3 +91,6 @@ def test_shortcuts(page):
     assert disabled(page.one("button", text="Entfernen"))
     assert not disabled(page.one("button", text="Speichern"))
     assert disabled(page.one("input[value=x]"))
+    ticked = parse('<input type="checkbox" name="a" value="" checked><input type="checkbox" '
+                   'name="b" checked><input type="checkbox" name="c">')
+    assert fields(ticked) == {"a": "", "b": "on"}                 # as a browser sends them

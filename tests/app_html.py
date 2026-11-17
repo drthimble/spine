@@ -24,6 +24,8 @@ Select by the pages' hooks and by what an element is, never by a CSS class or a 
     data-chip            a short label of the item it is in (a sink's chips, a badge, a count)
     data-sub             the second title below a chat's own one (its enrichment's)
     data-help            the help block of a card or page
+    data-mark="error|wait"  text the page marks (in red, in grey) as an error or as waiting: the
+                         overview's last run
 
 and by ids, roles, aria-labels, aria-current, form actions, field names and the elements that
 carry behaviour (form, button, input, select, option, textarea, a, details, summary, pre, nav,
@@ -194,7 +196,7 @@ def fields(node: Node) -> dict[str, str | list[str]]:
             chosen = field.all("option[selected]") or field.all("option")[:1]
             value = chosen[0].get("value", chosen[0].text) if chosen else None
         elif field.get("type") in ("checkbox", "radio"):
-            value = (field.get("value") or "on") if field.has("checked") else None
+            value = field.get("value", "on") if field.has("checked") else None
         elif field.get("type") in ("submit", "button", "file", "reset", "image"):
             value = None
         else:
@@ -226,7 +228,7 @@ def disabled(control: Node) -> bool:
 _COMPOUND = re.compile(r"(?P<tag>[a-zA-Z][a-zA-Z0-9-]*|\*)?"
                        r"(?P<rest>(?:#[\w-]+|\.[\w-]+|\[[^\]]+\])*)")
 _PART = re.compile(r"""\#(?P<id>[\w-]+)|\.(?P<cls>[\w-]+)|\[\s*(?P<attr>[\w:-]+)\s*
-    (?:(?P<op>[~^$*]?=)\s*(?:"(?P<dq>[^"]*)"|'(?P<sq>[^']*)'|(?P<bare>[^\]\s]+)))?\s*\]""", re.X)
+    (?:(?P<op>[~^$*]?=)\s*(?:"(?P<dq>[^"]*)"|'(?P<sq>[^']*)'|(?P<bare>[^\]\s"']+)))?\s*\]""", re.X)
 _TOKEN = re.compile(r"""\s*(>|(?:[^\s>\[]|\[(?:"[^"]*"|'[^']*'|[^\]])*\])+)""")
 
 
@@ -266,7 +268,10 @@ def _compile(selector: str) -> list[tuple[str, list]]:
         tests: list = []
         if match["tag"] and match["tag"] != "*":
             tests.append(("tag", match["tag"].lower()))
-        for part in _PART.finditer(match["rest"]):
+        parts = list(_PART.finditer(match["rest"]))
+        if "".join(part.group(0) for part in parts) != match["rest"]:
+            raise ValueError(f"cannot read {match['rest']!r} in selector {selector!r}")
+        for part in parts:
             if part["id"]:
                 tests.append(("=", "id", part["id"]))
             elif part["cls"]:
