@@ -3,9 +3,11 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+
 from spine.normalizer.chatgpt import ChatGPTNormalizer
 from spine.normalizer import NORMALIZERS
-from spine.schema import compute_document_id
+from spine.schema import NormalizationError, compute_document_id
 
 FIX = Path(__file__).parent / "fixtures" / "chatgpt"
 
@@ -145,3 +147,21 @@ def test_document_id_stable_across_retitle(tmp_path):
     retitled = list(ChatGPTNormalizer().parse(p, p.read_text(encoding="utf-8")))
     assert base[0].document_id == retitled[0].document_id   # anchor ignores title
     assert base[0].meta["title"] != retitled[0].meta["title"]
+
+
+def test_orphan_nodes_reject_the_file():
+    """A node whose parent is neither None nor a node of its mapping (messages are missing): its
+    subtree could never be reached, so the whole file is rejected, counted over all its
+    conversations, before any event."""
+    convs = json.loads(_text("linear.json"))
+    second = json.loads(json.dumps(convs[0]))
+    second["conversation_id"] = second["id"] = "22222222-2222-2222-2222-222222222222"
+    convs[0]["mapping"]["u2"]["parent"] = "gone"              # u2 -> a2 hang below it
+    second["mapping"]["u1"]["parent"] = "lost"
+    second["mapping"]["a2"]["parent"] = "lost"
+    with pytest.raises(NormalizationError) as exc:
+        list(ChatGPTNormalizer().parse(None, json.dumps([convs[0], second])))
+    assert str(exc.value) == (
+        "3 nodes in 2 conversations have a parent that is not in the conversation's mapping "
+        "(messages are missing): the export is incomplete, or the chatgpt normalizer needs an "
+        "update")

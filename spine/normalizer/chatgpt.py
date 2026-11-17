@@ -39,6 +39,25 @@ def _iso(create_time) -> str | None:
     return None
 
 
+def _check_orphans(data: list) -> None:
+    """Reject a file with a node whose parent is neither None nor a node of its conversation's
+    mapping, counted over all conversations before any event: messages are missing, and the
+    node's subtree, which the walk from the root never reaches, would be lost with the
+    consumed file."""
+    n_nodes = n_convs = 0
+    for conv in data:
+        mapping = conv.get("mapping") or {}
+        orphans = sum(1 for node in mapping.values()
+                      if node.get("parent") is not None and node.get("parent") not in mapping)
+        n_nodes += orphans
+        n_convs += bool(orphans)
+    if n_nodes:
+        raise NormalizationError(
+            f"{n_nodes} nodes in {n_convs} conversations have a parent that is not in the "
+            f"conversation's mapping (messages are missing): the export is incomplete, or the "
+            f"chatgpt normalizer needs an update")
+
+
 class ChatGPTNormalizer:
     """The `conversations.json` of a ChatGPT data export. Ingest removes each file once its events
     are in the log, so the next run does not read it again (a rejected file stays)."""
@@ -59,6 +78,7 @@ class ChatGPTNormalizer:
 
     def parse(self, path: Path | None, text: str) -> Iterator[RawEvent]:
         data = json.loads(text)
+        _check_orphans(data)
         source_file = path.name if path is not None else ""
         for conv in data:
             yield from self._parse_conversation(conv, source_file)
