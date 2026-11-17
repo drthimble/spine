@@ -243,6 +243,55 @@ def test_without_origin_the_referer_decides(client, secret, shutdown, referer, s
     assert shutdown.calls == (1 if status == 200 else 0)
 
 
+OPEN = {"routes.start", "routes.health", "static"}       # all a request without the cookie reaches
+
+
+def _requests(app):
+    """Every route of `app` with every method its view serves (OPTIONS aside), as (endpoint,
+    method, URL); a route's arguments filled with stand-ins."""
+    adapter = app.url_map.bind(f"127.0.0.1:{PORT}")
+    found = []
+    for rule in app.url_map.iter_rules():
+        values = {name: 0 if type(converter).__name__ == "IntegerConverter" else "x"
+                  for name, converter in rule._converters.items()}
+        url = adapter.build(rule.endpoint, values, force_external=True)
+        found += [(rule.endpoint, method, url) for method in sorted(rule.methods - {"OPTIONS"})]
+    return found
+
+
+def test_every_changing_route_takes_requests_of_the_own_pages_only(run_app, secret, runner):
+    # Every route that changes anything, now and later: without Origin and Referer, or from a
+    # foreign page, 403 before its view runs, with the cookie as well.
+    client = log_in(run_app.test_client(), secret)
+    changing = [(endpoint, method, url) for endpoint, method, url in _requests(run_app)
+                if method not in ("GET", "HEAD")]
+    assert {"routes.quit", "settings.save_wiki", "chats.confirm_delete"} <= {
+        endpoint for endpoint, _, _ in changing}
+    for endpoint, method, url in changing:
+        for headers in ({}, {"Origin": "http://evil.example"}, {"Referer": "http://evil.example/"}):
+            with client.open(url, method=method, headers=headers) as response:
+                assert response.status_code == 403, (endpoint, method, headers)
+                assert "Diese Anfrage nimmt die App nicht an" in response.get_data(as_text=True)
+    assert runner.current() is None
+
+
+def test_every_route_but_the_start_health_and_static_files_needs_the_cookie(run_app, runner):
+    # A request from the app's own page without the instance's cookie reaches no view but
+    # these three: the page that asks to open the app through its shortcut.
+    client = run_app.test_client()
+    requests = _requests(run_app)
+    assert OPEN <= {endpoint for endpoint, _, _ in requests}
+    for endpoint, method, url in requests:
+        if endpoint in OPEN:
+            continue
+        headers = {} if method in ("GET", "HEAD") else OWN
+        with client.open(url, method=method, headers=headers) as response:
+            assert response.status_code == 401, (endpoint, method)
+            if method != "HEAD":
+                assert "Bitte über die Verknüpfung öffnen" in response.get_data(as_text=True)
+    assert runner.current() is None
+
+
 def test_quit_with_own_origin_shuts_down_after_the_response(client, secret, shutdown):
     log_in(client, secret)
     response = client.post(f"{BASE}/quit", headers={"Origin": BASE})
