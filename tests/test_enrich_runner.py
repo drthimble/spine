@@ -9,10 +9,10 @@ from spine.enrich.llm import Completion, FakeChatClient, OpenAIChatClient
 from spine.enrich.runner import EnrichRunner, EnrichSummary
 from spine.enrich.schema import ENRICH_VERSION, validate_result
 from spine.enrich.store import EnrichStore, Enrichment
-from spine.ingest import ingest_path
 from spine.log import EventLog, content_fingerprint
 from spine.schema import RawEvent, finalize
 from tests.enrich_helpers import AREAS, put_enrichment, valid_result
+from tests.helpers import ingest_copy
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -62,9 +62,9 @@ def _ssot(tmp_path, close_after):
     returns (log, store, base, lora), both closed after the test."""
     db = tmp_path / "t.db"
     log = close_after(EventLog(db))
-    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     (base,) = log.document_ids()
-    ingest_path(FIX / LORA, source="perplexity", log=log, now=LATER)
+    ingest_copy(FIX / LORA, source="perplexity", log=log, now=LATER)
     (lora,) = set(log.document_ids()) - {base}
     return log, close_after(EnrichStore(db)), base, lora
 
@@ -121,7 +121,7 @@ def test_first_run_enriches_every_chat_and_a_rerun_skips_them(tmp_path, clock, c
 def test_grown_chat_is_reenriched(tmp_path, close_after):
     log, store, base, lora = _ssot(tmp_path, close_after)
     _run(log, store, [VALID, VALID])
-    ingest_path(FIX / GROW, source="perplexity", log=log, now=GREW)
+    ingest_copy(FIX / GROW, source="perplexity", log=log, now=GREW)
     summary, client, progress = _run(log, store, [VALID], now="2026-11-12T00:00:00+00:00")
     assert _counts(summary) == (2, 1, 1, 0, 0) and len(client.calls) == 1
     assert _statuses(progress) == [(1, 2, base, "enriched"), (2, 2, lora, "skipped")]

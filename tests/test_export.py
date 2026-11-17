@@ -8,10 +8,9 @@ from pathlib import Path
 import pytest
 
 from spine.export import export_jsonl
-from spine.ingest import ingest_path
 from spine.log import EventLog
 from tests.enrich_helpers import put_enrichment
-from tests.helpers import make_event
+from tests.helpers import ingest_copy, make_event
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -20,7 +19,7 @@ DEL_AT = "2026-11-11T00:00:00+00:00"
 
 def test_export_writes_all_events_ordered_by_offset(tmp_path):
     log = EventLog(tmp_path / "db")
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
+    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
     out = tmp_path / "out.jsonl"
     n, _ = export_jsonl(log, out)
     lines = out.read_text(encoding="utf-8").splitlines()
@@ -34,7 +33,7 @@ def test_export_writes_all_events_ordered_by_offset(tmp_path):
 
 def test_export_without_deletions_writes_v1_compatible_lines(tmp_path):
     log = EventLog(tmp_path / "db")
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
+    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
     out = tmp_path / "out.jsonl"
     assert export_jsonl(log, out) == (4, 0)
     rows = [json.loads(l) for l in out.read_text(encoding="utf-8").splitlines()]
@@ -59,7 +58,7 @@ def test_export_writes_delete_records_before_events(tmp_path):
 
 def test_export_leaves_the_enrichment_out(tmp_path):
     log = EventLog(tmp_path / "db")
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
+    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
     (doc,) = log.document_ids()
     before, after = tmp_path / "before.jsonl", tmp_path / "after.jsonl"
     assert export_jsonl(log, before) == (4, 0)
@@ -97,7 +96,7 @@ def test_export_keeps_the_mode_of_an_earlier_dump(tmp_path, monkeypatch, umask_0
     temp file has before anything is written into it (a private dump is never readable). 0o640
     is neither the temp file's own mode (0o600) nor the umask's (0o644)."""
     log = EventLog(tmp_path / "db")
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
+    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
     out = tmp_path / "out.jsonl"
     export_jsonl(log, out)
     out.chmod(0o640)
@@ -112,7 +111,7 @@ def test_a_first_dump_gets_the_mode_of_the_umask(tmp_path, monkeypatch, umask_02
     """Without an earlier dump the dump gets the mode the umask gives a new file (0o644), not
     the temp file's private 0o600; it has it before anything is written into it."""
     log = EventLog(tmp_path / "db")
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
+    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
     out = tmp_path / "out.jsonl"
     modes = _noting_the_mode(monkeypatch)
     export_jsonl(log, out)
@@ -130,7 +129,7 @@ def test_export_to_a_file_system_without_modes(tmp_path, monkeypatch, close_afte
     from spine import export
 
     log = close_after(EventLog(tmp_path / "db"))
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
+    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
     out = tmp_path / "out.jsonl"
     if earlier:
         out.write_text("old\n", encoding="utf-8")
@@ -147,7 +146,7 @@ def test_export_to_a_file_system_without_modes(tmp_path, monkeypatch, close_afte
 def test_export_writes_through_a_symlink(tmp_path):
     """Review Focus 4: the dump replaces the file the link points to; the link stays."""
     log = EventLog(tmp_path / "db")
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
+    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
     real = tmp_path / "keep" / "dump.jsonl"
     real.parent.mkdir()
     real.write_text("old\n", encoding="utf-8")

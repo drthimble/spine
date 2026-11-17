@@ -5,9 +5,9 @@ import pytest
 
 from spine.enrich.schema import ENRICH_VERSION
 from spine.enrich.store import EnrichStore, Enrichment, is_current
-from spine.ingest import ingest_path
 from spine.log import EventLog, content_fingerprint
 from tests.enrich_helpers import put_enrichment, valid_result
+from tests.helpers import ingest_copy
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -28,9 +28,9 @@ def _ssot(tmp_path):
     """A fresh SSOT holding BASE and LORA; returns (db, log, [base, lora])."""
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     (base,) = log.document_ids()
-    ingest_path(FIX / LORA, source="perplexity", log=log, now=ING)
+    ingest_copy(FIX / LORA, source="perplexity", log=log, now=ING)
     (lora,) = set(log.document_ids()) - {base}
     return db, log, [base, lora]
 

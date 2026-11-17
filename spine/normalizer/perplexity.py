@@ -72,8 +72,11 @@ def _split_rounds(text: str) -> list[str]:
 
 
 class PerplexityNormalizer:
+    """A Perplexity thread exported as Markdown, one file per thread. Ingest removes each file once
+    its events are in the log, so the next run does not read it again (a rejected file stays)."""
     source = "perplexity"
     files_glob = "*.md"
+    consume = True  # ingest removes a file once its events are in the log
 
     def detect(self, path: Path | None, text: str) -> bool:
         head = "\n".join(text.splitlines()[:5])

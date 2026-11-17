@@ -11,13 +11,12 @@ import urllib.parse
 from pathlib import Path
 
 from spine import wiring
-from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.runlog import RunLog
 from spine.sink import hindsight
 from spine.wiki.chatfile import scan_chats
 from tests.enrich_helpers import put_enrichment
-from tests.helpers import FakeResponse, capture_posts
+from tests.helpers import FakeResponse, capture_posts, ingest_copy
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -76,7 +75,7 @@ def delete_setup(tmp_path, monkeypatch, sink, sinks_toml=ONE_SINK):
     sink built as `sink`."""
     db = tmp_path / "d.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     (doc,) = log.document_ids()
     log.close()
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: sink)

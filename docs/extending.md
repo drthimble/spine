@@ -47,8 +47,8 @@ Two members are optional (ingest asks with `getattr`, so they are not in the Pro
 - `consume: bool` — `True` makes the engine delete each file once its events are appended (also
   when all were known already), so the next run does not read it again. A rejected file stays; a
   file that cannot be deleted is reported as `NOT REMOVED <file>: <reason>`, a warning, not a
-  rejection. Only the claude-chat formats set it: their raw data stays at claude.ai. A source
-  whose files are the user's only copy must not.
+  rejection. Every format but claude-code sets it. A source whose files are the user's only
+  copy (Claude Code's transcripts) must not.
 
 **2. Set `document_id` correctly — this is the part that matters most.** It's the conversation
 anchor: it must be **stable across re-exports of the same conversation** and **distinct across

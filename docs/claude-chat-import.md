@@ -174,7 +174,8 @@ export, or run the snippet with `window.CLAUDE_EXPORT_FULL = true`.
   it. A lost console file can only be fetched again with `window.CLAUDE_EXPORT_FULL = true`
   (the snippet otherwise skips the chats it has seen); a lost export, with a new export.
 
-No other format deletes anything; Claude Code's transcripts in particular are only read.
+Perplexity, ChatGPT and Hermes delete their files the same way; only Claude Code's transcripts
+are just read.
 
 ### When a file is rejected
 

@@ -2,9 +2,10 @@
 from pathlib import Path
 
 from spine.normalizer.hermes import HermesNormalizer
-from spine.ingest import build_events, ingest_path
+from spine.ingest import build_events
 from spine.log import EventLog
 from spine.schema import compute_document_id
+from tests.helpers import ingest_copy
 
 FIX = Path(__file__).parent / "fixtures" / "hermes"
 ING = "2026-06-24T00:00:00+00:00"
@@ -43,7 +44,7 @@ def test_empty_session_yields_nothing():
 
 def test_dir_scan_uses_narrow_glob(tmp_path):
     log = EventLog(tmp_path / "t.db")
-    summary = ingest_path(FIX, source="hermes", log=log, now=ING)
+    summary = ingest_copy(FIX, source="hermes", log=log, now=ING)
     # only session_export_multi.jsonl matches files_glob; linear/messy/attachment ignored.
     assert summary.n_files == 1
     assert summary.n_new == 4

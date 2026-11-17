@@ -3,11 +3,10 @@ from dataclasses import replace
 from pathlib import Path
 
 from spine.branches import Branch, enumerate_branches
-from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.sink.hindsight import HindsightSink
 from spine.sink.render import author_context, render_branch, summary_context
-from tests.helpers import make_event
+from tests.helpers import ingest_copy, make_event
 
 ING = "2026-06-06T00:00:00+00:00"
 
@@ -53,7 +52,7 @@ def _fork_branches(tmp_path):
     for name in ("Wie kann ich aus Perplexity meine Chats exportiere.md",
                  "Wie kann ich aus Perplexity meine Chats exportiere-2.md",
                  "Wie kann ich aus Perplexity meine Chats exportiere-3.md"):
-        ingest_path(FIX / name, source="perplexity", log=log, now=ING)
+        ingest_copy(FIX / name, source="perplexity", log=log, now=ING)
     branches = [b for doc in sorted(log.document_ids())
                 for b in enumerate_branches(log.events_for_document(doc))]
     log.close()

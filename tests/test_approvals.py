@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 
 from spine.approvals import Approval, ApprovalGate, ApprovalStore
-from spine.ingest import ingest_path
 from spine.log import EventLog, content_fingerprint
+from tests.helpers import ingest_copy
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -20,7 +20,7 @@ def _one_chat(tmp_path):
     """A fresh SSOT holding BASE: one chat, not yet decided anywhere."""
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
     return log, db, doc
 
@@ -32,7 +32,7 @@ def test_status_new_approved_then_changed_when_the_chat_grows(tmp_path):
     assert gate.status(doc) == "new" and not gate.approved(doc)
     assert gate.decide(doc, "approved", ING) is None
     assert gate.status(doc) == "approved" and gate.approved(doc)
-    ingest_path(FIX / GROW, source="perplexity", log=log, now=ING)
+    ingest_copy(FIX / GROW, source="perplexity", log=log, now=ING)
     assert gate.status(doc) == "changed" and not gate.approved(doc)
     store.close()
     log.close()
@@ -44,9 +44,9 @@ def test_rejected_stays_rejected_until_the_chat_changes(tmp_path):
     gate = ApprovalGate(log, store, "team")
     gate.decide(doc, "rejected", ING)
     assert gate.status(doc) == "rejected" and not gate.approved(doc)
-    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)      # same content again
+    ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)      # same content again
     assert gate.status(doc) == "rejected"
-    ingest_path(FIX / GROW, source="perplexity", log=log, now=ING)
+    ingest_copy(FIX / GROW, source="perplexity", log=log, now=ING)
     assert gate.status(doc) == "changed" and not gate.approved(doc)
     store.close()
     log.close()
@@ -94,7 +94,7 @@ def test_decisions_are_per_sink(tmp_path):
 
 def test_forget_drops_the_rows_of_every_sink(tmp_path):
     log, db, doc = _one_chat(tmp_path)
-    ingest_path(FIX / LORA, source="perplexity", log=log, now=ING)
+    ingest_copy(FIX / LORA, source="perplexity", log=log, now=ING)
     (other,) = set(log.document_ids()) - {doc}
     store = ApprovalStore(db)
     team, team2 = ApprovalGate(log, store, "team"), ApprovalGate(log, store, "team2")

@@ -11,7 +11,6 @@ from spine.approvals import ApprovalGate, ApprovalStore
 from spine.config import SinkConfig
 from spine.enrich.llm import FakeChatClient
 from spine.enrich.store import EnrichStore
-from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.sink import SINK_BUILDERS, ResolvedSink
 from spine.sink.cursor import CursorStore
@@ -22,7 +21,7 @@ from spine.wiki.chatfile import (body_fingerprint, chat_paths, read_front_matter
                                  set_author)
 from spine.wiki.pagefile import data_path, page_path, parse_page_data, ref_of
 from tests.enrich_helpers import put_enrichment
-from tests.helpers import needs_git, text
+from tests.helpers import ingest_copy, needs_git, text
 from tests.wiki_helpers import (LORA, PROMOTE, commits, committed_files, git, init_repo,
                                 page_reply, user_messages)
 
@@ -78,7 +77,7 @@ class _Wikis:
     def ingest(self, name: str) -> str | None:
         """Ingest a fixture file; the id of the chat it adds, None if it only grows one."""
         before = set(self.log.document_ids())
-        ingest_path(FIX / name, source="perplexity", log=self.log, now=ING)
+        ingest_copy(FIX / name, source="perplexity", log=self.log, now=ING)
         added = set(self.log.document_ids()) - before
         return added.pop() if added else None
 

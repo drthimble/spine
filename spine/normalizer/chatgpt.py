@@ -40,8 +40,11 @@ def _iso(create_time) -> str | None:
 
 
 class ChatGPTNormalizer:
+    """The `conversations.json` of a ChatGPT data export. Ingest removes each file once its events
+    are in the log, so the next run does not read it again (a rejected file stays)."""
     source = "chatgpt"
     files_glob = "conversations.json"
+    consume = True  # ingest removes a file once its events are in the log
 
     def detect(self, path: Path | None, text: str) -> bool:
         try:

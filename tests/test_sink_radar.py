@@ -11,7 +11,7 @@ from spine.log import EventLog
 from spine.sink import SINK_BUILDERS, ResolvedSink, radar
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
-from tests.helpers import (FakeResponse, auth_follows_redirect, capture_posts, copy_to,
+from tests.helpers import (FakeResponse, auth_follows_redirect, capture_posts, copy_to, ingest_copy,
                            make_event)
 
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
@@ -124,7 +124,7 @@ def test_registered_builder_uses_the_resolved_values(posted):
 def test_sync_delivers_every_user_turn_and_nothing_else(tmp_path, posted, close_after):
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(FIX_CHATGPT / "forks.json", source="chatgpt", log=log, now=ING)
+    ingest_copy(FIX_CHATGPT / "forks.json", source="chatgpt", log=log, now=ING)
     SinkRunner(log, close_after(CursorStore(db)),
                radar.RadarSink("http://mini:8765", "radar", api_key="k"), provider="radar").sync()
     sent = [t for call in posted for t in call["body"]["turns"]]
@@ -139,7 +139,7 @@ def test_sync_delivers_every_user_turn_and_nothing_else(tmp_path, posted, close_
 def test_refused_delivery_is_retried_next_sync(tmp_path, monkeypatch, close_after):
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(FIX_CHATGPT / "linear.json", source="chatgpt", log=log, now=ING)
+    ingest_copy(FIX_CHATGPT / "linear.json", source="chatgpt", log=log, now=ING)
     (doc_id,) = {e.document_id for e in log.read(0)}
     cur = close_after(CursorStore(db))
     sink = radar.RadarSink("http://mini:8765", "radar", api_key="k")

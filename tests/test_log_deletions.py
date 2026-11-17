@@ -4,9 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from spine.ingest import ingest_path
 from spine.log import DeletedDocument, EventLog
-from tests.helpers import make_event
+from tests.helpers import ingest_copy, make_event
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -95,11 +94,11 @@ def test_offsets_not_reused_after_purge(tmp_path):
 
 def test_ingest_skips_deleted_chat_even_when_grown(tmp_path):
     log = EventLog(tmp_path / "db")
-    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
     log.mark_deleted(doc, [doc], ING)
     log.purge_document(doc)
-    s = ingest_path(FIX / GROW, source="perplexity", log=log, now=ING)
+    s = ingest_copy(FIX / GROW, source="perplexity", log=log, now=ING)
     assert s.n_new == 0 and s.n_deleted > 0 and s.n_duplicate == 0
     assert log.events_for_document(doc) == []
     log.close()

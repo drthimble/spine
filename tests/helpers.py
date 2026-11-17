@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import socket
+import tempfile
 import threading
 import urllib.error
 import urllib.request
@@ -18,6 +19,7 @@ from typing import Iterator
 
 import pytest
 
+from spine.ingest import IngestSummary, ingest_path
 from spine.schema import Event, RawEvent, finalize
 
 _FIXTURES = Path(__file__).parent / "fixtures"
@@ -158,10 +160,22 @@ def text(path: Path) -> str:
     return path.read_bytes().decode("utf-8")
 
 
-def copy_to(tmp_path: Path, src: Path) -> Path:
-    """A copy of the file `src` in `tmp_path`, under its own name; returns the copy's path.
-    Ingest a claude-chat fixture only through a copy: its formats remove a file once it is in."""
-    return Path(shutil.copy(src, tmp_path / src.name))
+def copy_to(tmp_path: Path, src: Path, name: str | None = None) -> Path:
+    """A copy of the file or folder `src` in `tmp_path`, under `name` (default: its own name);
+    returns the copy's path. Ingest a fixture of a format that consumes its files (claude-chat,
+    chatgpt, perplexity, hermes) only through a copy: ingest removes a file once it is in."""
+    dest = tmp_path / (name or src.name)
+    if src.is_dir():
+        return Path(shutil.copytree(src, dest))
+    return Path(shutil.copy(src, dest))
+
+
+def ingest_copy(src: Path, **kwargs) -> IngestSummary:
+    """`ingest_path(…, **kwargs)` on a copy of the fixture file or folder `src`, made under its
+    own name in a temporary folder: a format that consumes its files removes the copy, never the
+    fixture."""
+    with tempfile.TemporaryDirectory() as tmp:
+        return ingest_path(copy_to(Path(tmp), src), **kwargs)
 
 
 def export_zip(folder: Path, *entries: tuple[str, bytes],

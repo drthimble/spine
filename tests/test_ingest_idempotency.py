@@ -5,7 +5,7 @@ import pytest
 
 from spine.ingest import ingest_path
 from spine.log import EventLog
-from tests.helpers import FOUR_EVENT_FILES, copy_to
+from tests.helpers import FOUR_EVENT_FILES, copy_to, ingest_copy
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -15,7 +15,7 @@ ING = "2026-06-06T00:00:00+00:00"
 
 
 def _ingest(log, name):
-    return ingest_path(FIX / name, source="perplexity", log=log, now=ING)
+    return ingest_copy(FIX / name, source="perplexity", log=log, now=ING)
 
 
 @pytest.mark.parametrize("source", FOUR_EVENT_FILES)

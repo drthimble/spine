@@ -7,7 +7,7 @@ import pytest
 from spine.cli import main
 from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, chat_files,
                                delete_setup, enrich_block, fake_bank, log_state, runs, toml)
-from tests.helpers import needs_git, text
+from tests.helpers import ingest_copy, needs_git, text
 
 
 # --- the wiki sink -----------------------------------------------------------------------------
@@ -15,13 +15,12 @@ from tests.helpers import needs_git, text
 def _wiki_ssot(tmp_path, *, enriched: bool = True):
     """BASE in a fresh SSOT, with a current enrichment whose one topic is ai/topic-layer (none
     with enriched=False); returns (db, doc)."""
-    from spine.ingest import ingest_path
     from spine.log import EventLog
     from tests.enrich_helpers import put_enrichment
     db = tmp_path / "w.db"
     log = EventLog(db)
     try:
-        ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+        ingest_copy(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
         (doc,) = log.document_ids()
         if enriched:
             put_enrichment(db, log, doc, topics=("ai/topic-layer",))
@@ -173,7 +172,6 @@ def test_cli_manual_wiki_waits_for_approval_and_shows_the_chat_file(tmp_path, mo
     and the sync after `spine approve` writes it. A chat that waits for its enrichment shows
     that instead of a chat file, without one at all and with a stale one (never its old
     summary); approvals and --show write nothing into the wiki and call no LLM."""
-    from spine.ingest import ingest_path
     from spine.log import EventLog
     from tests.wiki_helpers import commits
     db, doc, repo, cfg = _wiki_setup(tmp_path, wiki_keys='approval = "manual"\n')
@@ -207,9 +205,9 @@ def test_cli_manual_wiki_waits_for_approval_and_shows_the_chat_file(tmp_path, mo
     # Waiting for the enrichment: LORA has none, BASE grew past its enrichment.
     log = EventLog(db)
     try:
-        ingest_path(LORA, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+        ingest_copy(LORA, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
         (lora,) = set(log.document_ids()) - {doc}
-        ingest_path(FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md",
+        ingest_copy(FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md",
                     source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     finally:
         log.close()
@@ -1795,13 +1793,12 @@ def test_a_chat_outside_the_team_areas_is_excluded_not_deferred(tmp_path, monkey
     """The team wiki's tags filter comes before the wait for the home wiki: a chat outside its
     areas is excluded (never on its retry list), also while the home wiki lacks it; a chat in
     its areas waits for the home wiki and is copied once the home wiki has it."""
-    from spine.ingest import ingest_path
     from spine.log import EventLog
     from spine.sink.cursor import CursorStore
     from tests.enrich_helpers import put_enrichment
     db, doc, own, team, cfg = _two_wikis(tmp_path, team_keys='tags = ["medical"]\n')
     log = EventLog(db)
-    ingest_path(LORA, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    ingest_copy(LORA, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     (lora,) = set(log.document_ids()) - {doc}
     put_enrichment(db, log, lora, areas=("medical",), topics=("medical/lora",))
     log.close()
@@ -1823,7 +1820,6 @@ def test_a_home_pull_conflict_defers_the_team_and_gives_rc_2(tmp_path, monkeypat
     """Review Focus 5 in a full sync: the home wiki's pull hits a conflict and is skipped (rc
     2); the team wiki still runs, and a new chat, which the home wiki has no file of, waits for
     it (deferred, with the warning) instead of being rendered from the SSOT."""
-    from spine.ingest import ingest_path
     from spine.log import EventLog
     from tests.enrich_helpers import put_enrichment
     from tests.wiki_helpers import git, init_repo
@@ -1834,7 +1830,7 @@ def test_a_home_pull_conflict_defers_the_team_and_gives_rc_2(tmp_path, monkeypat
     assert main(["sync", "--config", str(w.cfg)]) == 0
     assert set(chat_files(team)) == {w.doc}
     log = EventLog(w.db)
-    ingest_path(LORA, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    ingest_copy(LORA, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     (lora,) = set(log.document_ids()) - {w.doc}
     put_enrichment(w.db, log, lora, topics=("ai/lora",))
     log.close()
@@ -2360,12 +2356,11 @@ def test_wiki_edit_fingerprint_mismatch(tmp_path, capsys):
 def test_wiki_edit_older_state(tmp_path, capsys):
     """The chat grew after the run: the home wiki's file is of an older state, rc 2, nothing
     written."""
-    from spine.ingest import ingest_path
     from spine.log import EventLog
     db, doc, repo, cfg = _edit_setup(tmp_path)
     log = EventLog(db)
     try:
-        ingest_path(_GROW, source="perplexity", log=log, now="2026-06-07T00:00:00+00:00")
+        ingest_copy(_GROW, source="perplexity", log=log, now="2026-06-07T00:00:00+00:00")
     finally:
         log.close()
     path = chat_files(repo)[doc]

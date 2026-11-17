@@ -14,7 +14,6 @@ from pathlib import Path
 
 from spine.enrich.llm import FakeChatClient
 from spine.enrich.store import EnrichStore
-from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent
@@ -27,6 +26,7 @@ from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, data_path, load_page_tem
                                  parse_page_data, ref_of, template_headings)
 from spine.wiki.topics import ChatRecord, Rules
 from tests.enrich_helpers import put_enrichment
+from tests.helpers import ingest_copy
 
 # The Perplexity fixtures the wiki sink tests ingest: the folder and file names in it.
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
@@ -268,7 +268,7 @@ class Wiki:
     def ingest(self, name: str) -> str | None:
         """Ingest a fixture file; the id of the chat it adds, None if it only grows one."""
         before = set(self.log.document_ids())
-        ingest_path(FIX / name, source="perplexity", log=self.log, now=ING)
+        ingest_copy(FIX / name, source="perplexity", log=self.log, now=ING)
         added = set(self.log.document_ids()) - before
         return added.pop() if added else None
 

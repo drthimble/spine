@@ -174,7 +174,7 @@ def _check(convs: list, require_attachments_field: bool) -> None:
 
 class ClaudeChatNormalizer:
     source = SOURCE
-    files_glob = "claude-export*.json"  # combined baseline + dated weekly deltas (claude-export-YYYY-MM-DD.json)
+    files_glob = "claude-export*.json"  # the console fetch's files, claude-export-<date>.json
     # the console fetch always carries `attachments`; the official export never does
     require_attachments_field = True
     consume = True  # ingest removes a file once its events are in the log

@@ -6,13 +6,12 @@ import pytest
 from spine.approvals import Approval, ApprovalStore
 from spine.delete import DeleteReport, delete_document
 from spine.enrich.store import EnrichStore
-from spine.ingest import ingest_path
 from spine.log import DocumentInfo, EventLog
 from spine.sink.base import FakeSink
 from spine.sink.cursor import CursorStore
 from spine.sink.runner import SinkRunner
 from tests.enrich_helpers import put_enrichment
-from tests.helpers import make_event
+from tests.helpers import ingest_copy, make_event
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -27,7 +26,7 @@ def _synced(tmp_path, *files):
     db = tmp_path / "t.db"
     log = EventLog(db)
     for name in files:
-        ingest_path(FIX / name, source="perplexity", log=log, now=ING)
+        ingest_copy(FIX / name, source="perplexity", log=log, now=ING)
     cursor = CursorStore(db)
     sink = FakeSink()
     SinkRunner(log, cursor, sink, provider="hindsight").sync()

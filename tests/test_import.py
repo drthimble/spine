@@ -6,10 +6,9 @@ from pathlib import Path
 import pytest
 
 from spine.export import export_jsonl, import_jsonl
-from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.schema import NormalizationError
-from tests.helpers import make_event
+from tests.helpers import ingest_copy, make_event
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -51,8 +50,8 @@ def _import_error(tmp_path, dump):
 
 def test_export_import_roundtrip_preserves_lineage(tmp_path):
     src = EventLog(tmp_path / "src.db")
-    ingest_path(FIX / BASE, source="perplexity", log=src, now=ING)
-    ingest_path(FIX / FORK, source="perplexity", log=src, now=ING)
+    ingest_copy(FIX / BASE, source="perplexity", log=src, now=ING)
+    ingest_copy(FIX / FORK, source="perplexity", log=src, now=ING)
     out = tmp_path / "dump.jsonl"
     n, _ = export_jsonl(src, out)
     assert n > 0                         # an empty database would pass the comparison below

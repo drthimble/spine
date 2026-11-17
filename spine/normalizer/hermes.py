@@ -53,8 +53,11 @@ def _meta(session: dict, message: dict, source_file: str) -> dict:
 
 
 class HermesNormalizer:
+    """A Hermes session export, one JSON line per session. Ingest removes each file once its events
+    are in the log, so the next run does not read it again (a rejected file stays)."""
     source = SOURCE
     files_glob = "session_export*.jsonl"  # flat: a file or a folder of dated exports
+    consume = True  # ingest removes a file once its events are in the log
 
     def detect(self, path: Path | None, text: str) -> bool:
         d = first_json_line(text)

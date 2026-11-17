@@ -15,14 +15,13 @@ from spine.enrich import runner as runner_module
 from spine.enrich.llm import FakeChatClient
 from spine.enrich.runner import EnrichSummary
 from spine.enrich.store import EnrichStore
-from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.runlog import RunLog
 from spine.schema import RawEvent, finalize
 from spine.sink.base import FakeSink
 from tests.cli_helpers import WIKI, hindsight_posts
 from tests.enrich_helpers import valid_result
-from tests.helpers import dir_with_a_latin1_file, needs_git
+from tests.helpers import copy_to, dir_with_a_latin1_file, ingest_copy, needs_git
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -71,9 +70,9 @@ def _ssot(tmp_path):
     spine.toml with [enrich] (areas ai, homelab) for it; returns (db, cfg, base, lora)."""
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now=ING)
+    ingest_copy(BASE, source="perplexity", log=log, now=ING)
     (base,) = log.document_ids()
-    ingest_path(LORA, source="perplexity", log=log, now=LATER)
+    ingest_copy(LORA, source="perplexity", log=log, now=LATER)
     (lora,) = set(log.document_ids()) - {base}
     log.close()
     return db, _config(tmp_path, f'db = "{db}"\n'), base, lora
@@ -288,7 +287,7 @@ def test_enrich_sends_the_configured_prompts_and_sizes_by_chars_per_token(tmp_pa
                                                                           capsys):
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now=ING)
+    ingest_copy(BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
     log.close()
     cfg = _config(tmp_path, f'db = "{db}"\n')
@@ -440,7 +439,7 @@ def test_ingest_and_import_with_enrich_enrich_every_stale_chat(tmp_path, monkeyp
     db = tmp_path / "t.db"
     cfg = _config(tmp_path, f'db = "{db}"\n')
     client = _client(monkeypatch, _PerChat({"LoRA": AI, "Perplexity": HOMELAB}))
-    assert main(["ingest", str(BASE), "--source", "perplexity", "--enrich",
+    assert main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity", "--enrich",
                  "--config", str(cfg)]) == 0
     out = capsys.readouterr().out.splitlines()
     (base,) = _stored(db)
@@ -452,7 +451,8 @@ def test_ingest_and_import_with_enrich_enrich_every_stale_chat(tmp_path, monkeyp
     assert r.details["ingest"]["n_new"] == 4 and r.details["enrich"]["n_enriched"] == 1
 
     # A dump of BASE and LORA imported into a fresh SSOT with --enrich: both are enriched.
-    assert main(["ingest", str(LORA), "--source", "perplexity", "--config", str(cfg)]) == 0
+    assert main(["ingest", str(copy_to(tmp_path, LORA)), "--source", "perplexity",
+                 "--config", str(cfg)]) == 0
     dump = tmp_path / "dump.jsonl"
     assert main(["export", str(dump), "--config", str(cfg)]) == 0
     db2 = tmp_path / "fresh.db"
@@ -667,7 +667,7 @@ def test_enrich_skip(tmp_path, monkeypatch, capsys):
 
 
 def test_ingest_with_enrich_but_no_block_errors_before_ingesting(tmp_path, monkeypatch, capsys):
-    base = BASE.resolve()
+    base = copy_to(tmp_path, BASE).resolve()          # stays: nothing reads it in
     (tmp_path / "empty").mkdir()
     monkeypatch.chdir(tmp_path / "empty")                  # no ./spine.toml -> no [enrich]
     db = tmp_path / "t.db"
@@ -679,7 +679,8 @@ def test_ingest_with_enrich_but_no_block_errors_before_ingesting(tmp_path, monke
 
     dump = tmp_path / "dump.jsonl"
     src = tmp_path / "src.db"
-    assert main(["ingest", str(base), "--source", "perplexity", "--db", str(src)]) == 0
+    other = copy_to(tmp_path, BASE, "other.md")
+    assert main(["ingest", str(other), "--source", "perplexity", "--db", str(src)]) == 0
     assert main(["export", str(dump), "--db", str(src)]) == 0
     capsys.readouterr()
     assert main(["import", str(dump), "--db", str(db), "--enrich"]) == 2
@@ -746,7 +747,7 @@ def test_enrich_sends_the_wikis_vocabulary(tmp_path, monkeypatch):
         encoding="utf-8")
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now=ING)
+    ingest_copy(BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
     log.close()
     cfg = _config(tmp_path, f'db = "{db}"\n' + WIKI)
@@ -787,7 +788,7 @@ def test_enrich_gets_the_vocabulary_of_every_wiki(tmp_path, monkeypatch):
         (repo / "_meta" / "topics.toml").write_text(topics, encoding="utf-8")
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now=ING)
+    ingest_copy(BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
     log.close()
     cfg = _config(tmp_path, f'db = "{db}"\n' + _TWO_WIKIS)
@@ -899,7 +900,7 @@ def _team_wiki_with_areas(tmp_path, areas: str):
     area_file.write_text(areas, encoding="utf-8")
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now=ING)
+    ingest_copy(BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
     log.close()
     return db, _config(tmp_path, f'db = "{db}"\n' + _TWO_WIKIS, areas="ai\n"), doc, area_file

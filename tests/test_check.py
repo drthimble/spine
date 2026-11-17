@@ -18,12 +18,11 @@ from spine import wiring
 from spine.check import CheckResult, iter_checks, run_checks
 from spine.config import load_config
 from spine.enrich.llm import Completion, EndpointError, OpenAIChatClient
-from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.probe import Notice, ProbeError
 from spine.wiki.forge import FORGES, ForgeError, ForgejoForge
 from tests.cli_helpers import BASE, FIX, LORA, enrich_block, fake_bank, toml
-from tests.helpers import FakeResponse, needs_git
+from tests.helpers import FakeResponse, ingest_copy, needs_git
 from tests.wiki_helpers import forgejo_stand_in
 
 SECRET = "s3cret-K3y-value"
@@ -76,7 +75,7 @@ def _ssot(path, *files):
     log = EventLog(path)
     try:
         for file in files:
-            ingest_path(file, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+            ingest_copy(file, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     finally:
         log.close()
 

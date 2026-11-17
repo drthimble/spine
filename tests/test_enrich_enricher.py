@@ -13,11 +13,10 @@ from spine.enrich.enricher import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, MERGE_P
 from spine.enrich.llm import MAX_ATTEMPTS, Completion, FakeChatClient
 from spine.enrich.schema import response_format, validate_result
 from spine.enrich.vocabulary import Vocabulary
-from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.template import TemplateFileError
 from tests.enrich_helpers import AREAS, valid_result
-from tests.helpers import LENGTH_ERROR, make_event
+from tests.helpers import LENGTH_ERROR, ingest_copy, make_event
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -31,7 +30,7 @@ def _events(tmp_path, *names):
     """The events of the one chat the Perplexity fixtures `names` ingest into, in offset order."""
     log = EventLog(tmp_path / "t.db")
     for name in names:
-        ingest_path(FIX / name, source="perplexity", log=log, now=ING)
+        ingest_copy(FIX / name, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
     events = log.events_for_document(doc)
     log.close()

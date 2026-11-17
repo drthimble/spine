@@ -19,6 +19,7 @@ from spine.sink.radar import RadarSink
 from spine.sink.render import render_branch
 from tests.cli_helpers import enrich_now
 from tests.enrich_helpers import put_enrichment
+from tests.helpers import ingest_copy
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -51,9 +52,9 @@ def _ssot(tmp_path, sinks=_SINKS, extra=""):
     lora)."""
     db = tmp_path / "a.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now=ING)
+    ingest_copy(BASE, source="perplexity", log=log, now=ING)
     (base,) = log.document_ids()
-    ingest_path(LORA, source="perplexity", log=log, now=ING)
+    ingest_copy(LORA, source="perplexity", log=log, now=ING)
     (lora,) = set(log.document_ids()) - {base}
     log.close()
     return _config(tmp_path, db, sinks, extra), db, base, lora
@@ -85,7 +86,7 @@ def _decide(db, doc, decision, sink="team"):
 def _ingest(db, path):
     log = EventLog(db)
     try:
-        ingest_path(path, source="perplexity", log=log, now=ING)
+        ingest_copy(path, source="perplexity", log=log, now=ING)
     finally:
         log.close()
 

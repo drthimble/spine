@@ -4,14 +4,13 @@ from pathlib import Path
 from spine import wiring
 from spine.approvals import ApprovalGate, ApprovalStore
 from spine.cli import main
-from spine.ingest import ingest_path
 from spine.log import EventLog, document_title
 from spine.runlog import RunLog
 from spine.sink.base import FakeSink
 from spine.sink.cursor import CursorStore
 from tests.cli_helpers import chat_files, enrich_now
 from tests.enrich_helpers import put_enrichment
-from tests.helpers import needs_git, text
+from tests.helpers import ingest_copy, needs_git, text
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -42,9 +41,9 @@ def _ssot(tmp_path, team_extra=""):
     right after the team table, so plain keys land in it and later tables follow it."""
     db = tmp_path / "a.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now=ING)
+    ingest_copy(BASE, source="perplexity", log=log, now=ING)
     (base_doc,) = log.document_ids()
-    ingest_path(LORA, source="perplexity", log=log, now=ING)
+    ingest_copy(LORA, source="perplexity", log=log, now=ING)
     (lora_doc,) = set(log.document_ids()) - {base_doc}
     log.close()
     cfg = tmp_path / "spine.toml"
@@ -294,7 +293,7 @@ def test_approvals_all_shows_decided_chats_with_their_status(tmp_path, monkeypat
 
     # The approved chat grows: it is asked again, as "changed".
     log = EventLog(db)
-    ingest_path(GROW, source="perplexity", log=log, now=ING)
+    ingest_copy(GROW, source="perplexity", log=log, now=ING)
     log.close()
     assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 0
     out = capsys.readouterr().out
@@ -343,7 +342,7 @@ def test_approvals_show_prints_every_branch_and_other_items_as_json(tmp_path, mo
     sinks["team"] = _UsesAreasSink("team")
     log = EventLog(db)
     for name in (GROW, FIX / "Wie kann ich aus Perplexity meine Chats exportiere-3.md"):
-        ingest_path(name, source="perplexity", log=log, now=ING)   # grown, then forked
+        ingest_copy(name, source="perplexity", log=log, now=ING)   # grown, then forked
     log.close()
     capsys.readouterr()
     assert main(["approvals", "--sink", "team", "--show", base_doc, "--config", str(cfg)]) == 0
@@ -380,7 +379,7 @@ def test_approvals_show_prints_the_items_with_a_blank_line_between_them(tmp_path
     db, cfg, base_doc, _ = _ssot(tmp_path)      # a real HindsightSink, never contacted
     log = EventLog(db)
     for name in (GROW, FIX / "Wie kann ich aus Perplexity meine Chats exportiere-3.md"):
-        ingest_path(name, source="perplexity", log=log, now=ING)   # grown, then forked
+        ingest_copy(name, source="perplexity", log=log, now=ING)   # grown, then forked
     branches = enumerate_branches(log.events_for_document(base_doc))
     log.close()
     docs = [HindsightSink("http://x", "team", author="Ada Example").render(b) for b in branches]
@@ -416,7 +415,7 @@ def test_approvals_show_says_when_the_enrichment_is_pending(tmp_path, monkeypatc
     enrich_now(db, ("ai",), base_doc)
     assert tags_lines() == ["tags: ai"]
     log = EventLog(db)
-    ingest_path(GROW, source="perplexity", log=log, now=ING)    # the stored areas are stale now
+    ingest_copy(GROW, source="perplexity", log=log, now=ING)    # the stored areas are stale now
     log.close()
     assert tags_lines() == ["tags: (waiting for the enrichment)"]
     enrich_now(db, (), base_doc)                                 # current, but without areas
@@ -453,7 +452,7 @@ def test_approve_says_which_chats_wait_for_their_enrichment(tmp_path, monkeypatc
     db, cfg, sinks, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch, team_extra=team_extra)
     enrich_now(db, ("medical",), base_doc, lora_doc)
     log = EventLog(db)
-    ingest_path(GROW, source="perplexity", log=log, now=ING)    # base_doc's enrichment is stale
+    ingest_copy(GROW, source="perplexity", log=log, now=ING)    # base_doc's enrichment is stale
     log.close()
     capsys.readouterr()
 
@@ -612,9 +611,9 @@ def _wikis(tmp_path, monkeypatch):
     from tests.wiki_helpers import init_repo
     db = tmp_path / "a.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now=ING)
+    ingest_copy(BASE, source="perplexity", log=log, now=ING)
     (base_doc,) = log.document_ids()
-    ingest_path(LORA, source="perplexity", log=log, now=ING)
+    ingest_copy(LORA, source="perplexity", log=log, now=ING)
     (lora_doc,) = set(log.document_ids()) - {base_doc}
     put_enrichment(db, log, base_doc, topics=("ai/topic-layer",))
     log.close()
@@ -678,7 +677,7 @@ def test_show_and_approve_say_what_a_chat_waits_for(tmp_path, monkeypatch, capsy
     # again) the home wiki's file is of the older state.
     assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
     log = EventLog(db)
-    ingest_path(GROW, source="perplexity", log=log, now=ING)
+    ingest_copy(GROW, source="perplexity", log=log, now=ING)
     log.close()
     assert _show(cfg, base_doc, capsys) == (
         f"(waiting for the enrichment: {base_doc}: the stored enrichment is not current)\n")
@@ -742,7 +741,7 @@ def test_a_grown_chat_waits_for_a_new_approval_in_the_team_wiki(tmp_path, monkey
     copy = chat_files(team)[base_doc]
     old = text(copy)
     log = EventLog(db)
-    ingest_path(GROW, source="perplexity", log=log, now=ING)
+    ingest_copy(GROW, source="perplexity", log=log, now=ING)
     put_enrichment(db, log, base_doc, topics=("ai/topic-layer",))
     log.close()
     team_commits = commits(team)
@@ -821,9 +820,9 @@ def _summary(tmp_path, monkeypatch):
     from tests.wiki_helpers import init_repo
     db = tmp_path / "a.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now=ING)
+    ingest_copy(BASE, source="perplexity", log=log, now=ING)
     (base_doc,) = log.document_ids()
-    ingest_path(LORA, source="perplexity", log=log, now=ING)
+    ingest_copy(LORA, source="perplexity", log=log, now=ING)
     (lora_doc,) = set(log.document_ids()) - {base_doc}
     put_enrichment(db, log, base_doc, areas=("garden",), topics=("garden/topic-layer",))
     log.close()
@@ -880,7 +879,7 @@ def test_show_of_a_summary_sink_names_the_enrichment_while_it_waits(tmp_path, mo
         f"(waiting for the enrichment: {lora_doc}: no enrichment to write)\n")
     assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
     log = EventLog(db)
-    ingest_path(GROW, source="perplexity", log=log, now=ING)      # the stored enrichment is stale
+    ingest_copy(GROW, source="perplexity", log=log, now=ING)      # the stored enrichment is stale
     log.close()
     assert _show(cfg, base_doc, capsys) == (
         f"(waiting for the enrichment: {base_doc}: the stored enrichment is not current)\n")
@@ -897,7 +896,7 @@ def test_show_of_a_summary_sink_names_the_home_wiki_while_it_waits(tmp_path, mon
         f"(waiting for the home wiki: {base_doc}: no chat file in the home wiki yet)\n")
     assert main(["sync", "--sink", "own", "--config", str(cfg)]) == 0
     log = EventLog(db)
-    ingest_path(GROW, source="perplexity", log=log, now=ING)
+    ingest_copy(GROW, source="perplexity", log=log, now=ING)
     log.close()
     enrich_now(db, ("garden",), base_doc)                          # current again; home is older
     assert _show(cfg, base_doc, capsys) == (

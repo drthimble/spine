@@ -336,17 +336,13 @@ def test_console_file_is_removed_after_ingest(tmp_path):
     assert not path.exists()
 
 
-def test_other_formats_never_remove_files(tmp_path):
-    fixtures = FIX.parent
+def test_claude_code_never_removes_its_files(tmp_path):
     log = EventLog(tmp_path / "t.db")
-    hermes = copy_to(tmp_path, fixtures / "hermes" / "session_export_multi.jsonl")
-    code = copy_to(tmp_path, fixtures / "claude_code" / "linear.jsonl")
-    s_hermes = ingest_path(hermes, source="hermes", log=log, now=ING)
+    code = copy_to(tmp_path, FIX.parent / "claude_code" / "linear.jsonl")
     s_code = ingest_path(code, source="claude-code", log=log, now=ING)
     log.close()
-    assert (s_hermes.n_new, s_code.n_new) == (4, 4)
-    assert (s_hermes.n_removed, s_code.n_removed) == (0, 0)
-    assert hermes.exists() and code.exists()
+    assert (s_code.n_new, s_code.n_removed) == (4, 0)
+    assert code.exists()
 
 
 def test_unremovable_export_zip_is_reported_not_rejected(tmp_path, monkeypatch):

@@ -12,8 +12,8 @@ from spine.sink import hindsight
 from spine.sink.runner import SyncSummary
 from tests.cli_helpers import (BASE, FIX, LORA, ONE_SINK, WIKI, NoDeleteSink, delete_setup,
                                enrich_block, enrich_now, hindsight_posts, log_state, runs, toml)
-from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, REMINDERS, capture_posts,
-                           copy_to, dir_with_a_latin1_file, export_zip,
+from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, REMINDERS, capture_posts, copy_to,
+                           dir_with_a_latin1_file, export_zip, ingest_copy,
                            needs_an_unlistable_folder, needs_git, unlistable_folder,
                            unsearchable_folder)
 
@@ -23,7 +23,7 @@ FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 @pytest.mark.parametrize("source", FOUR_EVENT_FILES)
 def test_cli_ingest_then_stats(tmp_path, capsys, source):
     db = tmp_path / "db"
-    path = copy_to(tmp_path, FOUR_EVENT_FILES[source])     # claude-chat removes it once in
+    path = copy_to(tmp_path, FOUR_EVENT_FILES[source])     # most formats remove it once in
     assert main(["ingest", str(path), "--source", source, "--db", str(db)]) == 0
     assert "n_new=4" in capsys.readouterr().out
     assert main(["stats", "--db", str(db)]) == 0
@@ -49,7 +49,7 @@ def test_cli_strict_returns_rc_2_on_rejection(tmp_path):
 
 def test_cli_export_import_report_events_and_deleted(tmp_path, capsys):
     db1 = tmp_path / "db1"
-    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db1)])
+    main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity", "--db", str(db1)])
     dump = tmp_path / "dump.jsonl"
     capsys.readouterr()
     assert main(["export", str(dump), "--db", str(db1)]) == 0
@@ -67,7 +67,7 @@ def test_cli_import_of_an_edited_dump_fails_with_rc_2(tmp_path, capsys):
     from spine.log import EventLog
 
     db1 = tmp_path / "db1"
-    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db1)])
+    main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity", "--db", str(db1)])
     dump = tmp_path / "dump.jsonl"
     main(["export", str(dump), "--db", str(db1)])
     lines = dump.read_text(encoding="utf-8").splitlines()
@@ -95,7 +95,7 @@ def test_cli_import_of_a_missing_file_fails_with_rc_2(tmp_path, capsys):
 
 def test_cli_export_into_a_missing_directory_fails_with_rc_2(tmp_path, capsys):
     db = tmp_path / "db"
-    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity", "--db", str(db)])
     capsys.readouterr()
     out = tmp_path / "no" / "dump.jsonl"
     assert main(["export", str(out), "--db", str(db)]) == 2
@@ -107,7 +107,7 @@ def test_a_failed_export_leaves_the_earlier_dump_as_it_was(tmp_path, monkeypatch
     from spine.log import EventLog
 
     db = tmp_path / "db"
-    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity", "--db", str(db)])
     out = tmp_path / "backup" / "dump.jsonl"
     out.parent.mkdir()
     assert main(["export", str(out), "--db", str(db)]) == 0
@@ -135,7 +135,7 @@ def test_cli_export_without_a_database_fails_with_rc_2(tmp_path, capsys):
 @needs_an_unlistable_folder
 def test_export_of_a_db_in_a_folder_that_cannot_be_searched_is_one_line(tmp_path, capsys):
     db = tmp_path / "db"
-    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity", "--db", str(db)])
     capsys.readouterr()
     with unsearchable_folder(tmp_path, db) as folder:
         assert main(["export", str(tmp_path / "out.jsonl"), "--db", str(folder / "db")]) == 2
@@ -144,7 +144,7 @@ def test_export_of_a_db_in_a_folder_that_cannot_be_searched_is_one_line(tmp_path
 
 def test_export_to_a_symlink_loop_is_one_line(tmp_path, capsys):
     db = tmp_path / "db"
-    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity", "--db", str(db)])
     loop = tmp_path / "loop.jsonl"
     loop.symlink_to(loop)
     capsys.readouterr()
@@ -160,7 +160,7 @@ def test_export_whose_mode_cannot_be_set_is_one_line(tmp_path, monkeypatch, caps
     from spine import export
 
     db = tmp_path / "db"
-    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity", "--db", str(db)])
     out = tmp_path / "out.jsonl"
 
     def fchmod(fd, mode):
@@ -178,7 +178,7 @@ def test_export_onto_the_database_itself_is_refused(tmp_path, capsys, through_a_
     """The dump would replace the SSOT it is a backup of: refused before anything is opened or
     written, also through a symlink to the database."""
     db = tmp_path / "k.db"
-    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity", "--db", str(db)])
     out = db
     if through_a_link:
         out = tmp_path / "latest.jsonl"
@@ -196,7 +196,7 @@ def test_export_into_a_folder_is_an_error(tmp_path, monkeypatch, capsys, out):
     monkeypatch.chdir(tmp_path)
     (tmp_path / "sub").mkdir()
     db = tmp_path / "db"
-    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity", "--db", str(db)])
     shown = str(Path(out))                           # "" shows as "."
     assert main(["export", out, "--db", str(db)]) == 2
     assert capsys.readouterr().out.splitlines()[-1] == (
@@ -206,13 +206,12 @@ def test_export_into_a_folder_is_an_error(tmp_path, monkeypatch, capsys, out):
 def test_cli_sync_against_fake(tmp_path, monkeypatch):
     from spine import cli
     from spine import wiring
-    from spine.ingest import ingest_path
     from spine.log import EventLog
     from spine.sink.base import FakeSink
 
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     log.close()
 
     fake = FakeSink()
@@ -237,7 +236,7 @@ def test_cli_explicit_missing_config_is_hard_error(tmp_path, capsys):
 def test_cli_stats_uses_db_from_config(tmp_path, capsys):
     # ingest into a known db, then point stats at it purely via config.
     db = tmp_path / "fromcfg.db"
-    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity", "--db", str(db)])
     cfg = toml(tmp_path, f'db = "{db}"\n')
     rc = main(["stats", "--config", str(cfg)])
     assert rc == 0
@@ -246,7 +245,7 @@ def test_cli_stats_uses_db_from_config(tmp_path, capsys):
 
 def test_cli_db_flag_overrides_config(tmp_path, capsys):
     db = tmp_path / "real.db"
-    main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+    main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity", "--db", str(db)])
     cfg = toml(tmp_path, 'db = "/nonexistent/should-not-be-used.db"\n')
     rc = main(["stats", "--config", str(cfg), "--db", str(db)])  # flag wins
     assert rc == 0
@@ -264,7 +263,7 @@ def test_cli_ingest_all_from_config(tmp_path, capsys):
 db = "{db}"
 
 [[knowledge]]
-path = "{FIX}"
+path = "{copy_to(tmp_path, FIX)}"
 format = "perplexity"
 
 [[knowledge]]
@@ -292,13 +291,12 @@ def test_cli_ingest_no_path_no_config_errors(tmp_path, capsys, monkeypatch):
 
 def test_cli_sync_args_from_config(tmp_path, monkeypatch):
     from spine import wiring
-    from spine.ingest import ingest_path
     from spine.log import EventLog
     from spine.sink.base import FakeSink
 
     db = tmp_path / "s.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     log.close()
 
     captured = {}
@@ -330,13 +328,12 @@ api_key_file = "hs.key"
 
 def test_cli_sync_flag_overrides_config(tmp_path, monkeypatch):
     from spine import wiring
-    from spine.ingest import ingest_path
     from spine.log import EventLog
     from spine.sink.base import FakeSink
 
     db = tmp_path / "s.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     log.close()
     captured = {}
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
@@ -473,7 +470,7 @@ path = "{tmp_path / 'missing-dir'}"
 format = "chatgpt"
 
 [[knowledge]]
-path = "{FIX}"
+path = "{copy_to(tmp_path, FIX)}"
 format = "perplexity"
 """)
     rc = main(["ingest", "--config", str(cfg)])
@@ -492,7 +489,7 @@ def test_ingest_with_a_rejected_file_ends_with_rc_2(tmp_path, capsys):
     out = capsys.readouterr().out.splitlines()
     assert f"    REJECTED {latin1}: {LATIN1_REASON}" in out
     assert out[-1] == ("TOTAL n_files=2 n_new=4 n_duplicate=0 n_deleted=0 n_skipped=0 "
-                       "n_rejected=1")
+                       "n_rejected=1 n_removed=1")
     r = runs(db)[0]
     assert r.rc == 2
     assert r.details["ingest"]["rejected"] == [[str(latin1), LATIN1_REASON]]
@@ -604,7 +601,7 @@ def test_cli_sync_tags_filter_routes(tmp_path, monkeypatch):
     cfg = toml(tmp_path, f"""
 db = "{db}"
 [[knowledge]]
-path = "{BASE}"
+path = "{copy_to(tmp_path, BASE)}"
 format = "perplexity"
 [[sink]]
 name = "main"
@@ -687,7 +684,8 @@ def test_cli_tags_flag_without_enrich_is_a_config_error(tmp_path, monkeypatch, c
 def test_cli_hindsight_waits_for_a_current_enrichment_when_enrich_configured(tmp_path,
                                                                             monkeypatch):
     db = tmp_path / "t.db"
-    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\n'
+                         f'path = "{copy_to(tmp_path, BASE)}"\nformat = "perplexity"\n'
                          + ONE_SINK + enrich_block(tmp_path))
     posted = hindsight_posts(monkeypatch)
     assert main(["ingest", "--config", str(cfg)]) == 0
@@ -702,7 +700,8 @@ def test_cli_hindsight_waits_for_a_current_enrichment_when_enrich_configured(tmp
 
 def test_cli_hindsight_pushes_immediately_without_enrich(tmp_path, monkeypatch):
     db = tmp_path / "t.db"
-    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\n'
+                         f'path = "{copy_to(tmp_path, BASE)}"\nformat = "perplexity"\n'
                          + ONE_SINK)
     posted = hindsight_posts(monkeypatch)
     assert main(["run", "--config", str(cfg)]) == 0
@@ -714,7 +713,8 @@ def test_cli_without_enrich_a_stored_enrichment_adds_no_tags(tmp_path, monkeypat
     """Non-LLM mode delivers without tags, even where an enrichment is stored (say, from before
     [enrich] was removed from the config)."""
     db = tmp_path / "t.db"
-    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\n'
+                         f'path = "{copy_to(tmp_path, BASE)}"\nformat = "perplexity"\n'
                          + ONE_SINK)
     assert main(["ingest", "--config", str(cfg)]) == 0
     enrich_now(db, ("ai",))
@@ -739,7 +739,8 @@ def test_sync_prints_side_wiki_area_warnings(tmp_path, monkeypatch, capsys):
     git(team, "add", "-A")
     git(team, "commit", "-q", "-m", "areas")
     db = tmp_path / "t.db"
-    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
+    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\n'
+                         f'path = "{copy_to(tmp_path, BASE)}"\nformat = "perplexity"\n'
                          + ONE_SINK + 'tags = ["ai"]\n' + WIKI + 'home = true\n'
                          + '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "team"\n'
                          + enrich_block(tmp_path, "ai\n"))
@@ -870,12 +871,11 @@ def test_cli_sync_warns_when_nothing_enriched_yet(tmp_path, monkeypatch, capsys)
     from spine import cli
     from spine import wiring
     from spine.sink.base import FakeSink
-    from spine.ingest import ingest_path
     from spine.log import EventLog
 
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     log.close()
     cfg = toml(tmp_path, f"""
 db = "{db}"
@@ -904,7 +904,7 @@ def test_cli_sync_tags_flag_overrides_config(tmp_path, monkeypatch):
     cfg = toml(tmp_path, f"""
 db = "{db}"
 [[knowledge]]
-path = "{BASE}"
+path = "{copy_to(tmp_path, BASE)}"
 format = "perplexity"
 [[sink]]
 name = "main"
@@ -940,11 +940,10 @@ bank = "bank-b"
 
 
 def _ingest_one(tmp_path):
-    from spine.ingest import ingest_path
     from spine.log import EventLog
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     log.close()
     return db
 
@@ -1035,7 +1034,7 @@ def test_cli_sync_fanout_applies_per_sink_routing(tmp_path, monkeypatch):
     cfg = toml(tmp_path, f"""
 db = "{db}"
 [[knowledge]]
-path = "{BASE}"
+path = "{copy_to(tmp_path, BASE)}"
 format = "perplexity"
 [[sink]]
 name = "med"
@@ -1216,7 +1215,6 @@ def test_ingest_ingested_at_without_path_is_rejected(tmp_path, capsys):
 def test_cli_sync_reports_finish_failure(tmp_path, monkeypatch, capsys):
     from spine import cli
     from spine import wiring
-    from spine.ingest import ingest_path
     from spine.log import EventLog
     from spine.sink.base import FakeSink
 
@@ -1226,7 +1224,7 @@ def test_cli_sync_reports_finish_failure(tmp_path, monkeypatch, capsys):
 
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     log.close()
     sink = _FailingFinishSink()
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: sink)
@@ -1237,18 +1235,18 @@ def test_cli_sync_reports_finish_failure(tmp_path, monkeypatch, capsys):
 
 
 def test_cli_ingest_report_prints_n_deleted(tmp_path, capsys):
-    from spine.ingest import ingest_path
     from spine.log import EventLog
 
     db = tmp_path / "db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     (doc,) = log.document_ids()
     log.mark_deleted(doc, [doc], "2026-06-06T00:00:00+00:00")
     log.purge_document(doc)
     log.close()
     capsys.readouterr()
-    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)]) == 0
+    assert main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity",
+                 "--db", str(db)]) == 0
     entry, total = capsys.readouterr().out.splitlines()
     assert "n_new=0 n_duplicate=0 n_deleted=4 " in entry
     assert total.startswith("TOTAL ") and "n_new=0 n_duplicate=0 n_deleted=4 " in total
@@ -1538,14 +1536,13 @@ with_author = true
 
 
 def test_cli_docs_lists_matching_chats(tmp_path, capsys):
-    from spine.ingest import ingest_path
     from spine.log import EventLog
 
     db = tmp_path / "docs.db"
     log = EventLog(db)
-    ingest_path(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
+    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
     (base_doc,) = log.document_ids()
-    ingest_path(LORA, source="perplexity", log=log, now="2026-06-07T00:00:00+00:00")
+    ingest_copy(LORA, source="perplexity", log=log, now="2026-06-07T00:00:00+00:00")
     (lora_doc,) = set(log.document_ids()) - {base_doc}
     n_lora = len(log.events_for_document(lora_doc))
     log.close()
@@ -1676,7 +1673,8 @@ def test_cli_stats_prints_last_run(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out.splitlines()[-1] == "last_run: none"
 
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: FakeSink())
-    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)]) == 0
+    assert main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity",
+                 "--db", str(db)]) == 0
     assert main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
                  "--base-url", "http://x"]) == 0
     sync, ingest = runs(db)
@@ -1902,7 +1900,7 @@ def test_cli_ingest_errors_are_recorded(tmp_path, monkeypatch):
     monkeypatch.setattr(wiring, "build_llm_client",
                         lambda cfg: FakeChatClient([RuntimeError("LLM down")]))
     cfg = toml(tmp_path, f'db = "{db}"\n' + enrich_block(tmp_path))
-    assert main(["ingest", str(BASE), "--source", "perplexity", "--enrich",
+    assert main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity", "--enrich",
                  "--config", str(cfg)]) == 2
     r = runs(db)[0]
     (doc,) = [d for d, _ in r.details["enrich"]["failed"]]
@@ -2141,7 +2139,8 @@ _RECORDED = [["ingest", str(BASE), "--source", "perplexity"], ["sync"], ["run"],
 def test_a_read_only_database_stops_every_recorded_command(tmp_path, monkeypatch, capsys, argv):
     monkeypatch.chdir(tmp_path)                    # no ./spine.toml
     db = tmp_path / "ro.db"
-    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)]) == 0
+    assert main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity",
+                 "--db", str(db)]) == 0
     db.chmod(0o444)
     capsys.readouterr()
     try:
@@ -2161,7 +2160,8 @@ def test_a_database_error_mid_command_is_one_line_and_recorded(tmp_path, monkeyp
 
     db = tmp_path / "db"
     monkeypatch.setattr(EventLog, "append", locked)
-    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)]) == 2
+    assert main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity",
+                 "--db", str(db)]) == 2
     line = f"cannot use the database {db}: database is locked"
     out = capsys.readouterr().out.splitlines()
     assert out[-1] == line and out.count(line) == 1
@@ -2186,7 +2186,7 @@ def test_a_database_bug_is_no_unusable_database(tmp_path, monkeypatch, error):
     db = tmp_path / "db"
     monkeypatch.setattr(EventLog, "append", bug)
     with pytest.raises(exc_type):
-        main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)])
+        main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity", "--db", str(db)])
     monkeypatch.setattr(EventLog, "stats", bug)
     with pytest.raises(exc_type):                       # a command without a run record too
         main(["stats", "--db", str(db)])
@@ -2198,7 +2198,7 @@ def test_a_database_bug_is_no_unusable_database(tmp_path, monkeypatch, error):
 def test_a_db_below_a_file_is_one_line(tmp_path, capsys):
     (tmp_path / "f").write_text("x", encoding="utf-8")
     db = tmp_path / "f" / "sub.db"
-    for argv in (["stats"], ["ingest", str(BASE), "--source", "perplexity"]):
+    for argv in (["stats"], ["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity"]):
         assert main([*argv, "--db", str(db)]) == 2
         assert capsys.readouterr().out.splitlines() == [
             f"cannot use the database {db}: [Errno 17] File exists: '{tmp_path / 'f'}'"]
@@ -2231,12 +2231,14 @@ def test_the_run_s_own_error_wins_over_one_while_recording_it(tmp_path, monkeypa
     db = tmp_path / "db"
     monkeypatch.setattr(RunLog, "finish", fails("disk I/O error"))
     # The run went through: the record's error ends it.
-    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)]) == 2
+    assert main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity",
+                 "--db", str(db)]) == 2
     assert capsys.readouterr().out.splitlines()[-1] == (
         f"cannot use the database {db}: disk I/O error")
     # The run failed on the database: its error, once.
     monkeypatch.setattr(EventLog, "append", fails("database is locked"))
-    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)]) == 2
+    assert main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity",
+                 "--db", str(db)]) == 2
     assert capsys.readouterr().out.splitlines()[-1] == (
         f"cannot use the database {db}: database is locked")
     # Any other exception goes on as it is.
@@ -2353,7 +2355,8 @@ def test_check_passes_with_warnings_and_skips(tmp_path, monkeypatch, capsys):
     from tests.cli_helpers import fake_bank
     fake_bank(monkeypatch)
     db = tmp_path / "spine.db"
-    assert main(["ingest", str(BASE), "--source", "perplexity", "--db", str(db)]) == 0
+    assert main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity",
+                 "--db", str(db)]) == 0
     capsys.readouterr()
     cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
                          + ONE_SINK)

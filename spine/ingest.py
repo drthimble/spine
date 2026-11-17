@@ -37,7 +37,7 @@ class IngestSummary:
 
     def counts_line(self) -> str:
         """`n_files=… n_new=… … n_rejected=…`, the counts in the order of COUNTS; `n_removed`
-        only when files were removed (no other format removes any)."""
+        only when files were removed."""
         return " ".join(f"{name}={getattr(self, name)}" for name in self.COUNTS
                         if name != "n_removed" or self.n_removed)
 

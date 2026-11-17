@@ -22,7 +22,6 @@ from spine import approval_view                                 # noqa: E402
 from spine.approvals import ApprovalGate, ApprovalStore         # noqa: E402
 from spine.cli import main                                      # noqa: E402
 from spine.config import load_config                            # noqa: E402
-from spine.ingest import ingest_path                            # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
 from spine_app.actions import Runner                            # noqa: E402
@@ -34,7 +33,7 @@ from spine_app.web import approvals_routes                      # noqa: E402
 from spine_app.web.routes import german_time                    # noqa: E402
 from spine_app.web.settings_routes import NO_MANUAL_RENAME      # noqa: E402
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
-from tests.helpers import make_event, needs_git                 # noqa: E402
+from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
 from tests.wiki_helpers import init_repo                        # noqa: E402
 
 FAKE = Path(__file__).parent / "app_fake_spine.py"
@@ -83,7 +82,7 @@ def inst(tmp_path):
     log = EventLog(inst.home / "spine.db")
     for name in ("Wie kann ich aus Perplexity meine Chats exportiere.md",
                  "How Creating a LoRA for Image Generating AI Works.md"):
-        ingest_path(FIX / name, source="perplexity", log=log, now=ING)
+        ingest_copy(FIX / name, source="perplexity", log=log, now=ING)
     log.close()
     return inst
 
@@ -329,7 +328,7 @@ def test_the_page_lists_the_open_chats_of_each_manual_sink(client, inst):
 def test_a_changed_chat_is_named(client, inst):
     _decide(inst, BASE_ID, "approved")
     log = EventLog(inst.home / "spine.db")
-    ingest_path(FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md",
+    ingest_copy(FIX / "Wie kann ich aus Perplexity meine Chats exportiere-2.md",
                 source="perplexity", log=log, now=ING)                  # BASE_ID grew
     log.close()
     team = _card(_get(client), "team")

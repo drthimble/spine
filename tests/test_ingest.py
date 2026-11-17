@@ -10,8 +10,10 @@ import pytest
 from spine.ingest import ingest_path, IngestSummary
 from spine.log import EventLog
 from spine.schema import NormalizationError
-from tests.helpers import (LATIN1_REASON, dir_with_a_latin1_file, needs_an_unlistable_folder,
-                           unlistable_folder, unsearchable_folder)
+from spine.normalizer import NORMALIZERS
+from tests.helpers import (FOUR_EVENT_FILES, LATIN1_REASON, copy_to, dir_with_a_latin1_file,
+                           ingest_copy, needs_an_unlistable_folder, unlistable_folder,
+                           unsearchable_folder)
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 FIX_CHATGPT = Path(__file__).parent / "fixtures" / "chatgpt"
@@ -25,7 +27,7 @@ BROKEN_SESSION = json.dumps({"type": "assistant", "sessionId": "s1", "uuid": "a1
 
 def test_ingest_single_file_reports_new_counts(tmp_path):
     log = EventLog(tmp_path / "db")
-    s = ingest_path(FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md",
+    s = ingest_copy(FIX / "Wie kann ich aus Perplexity meine Chats exportiere.md",
                     source="perplexity", log=log, now=NOW)
     assert s.n_files == 1
     assert s.n_new == 4 and s.n_duplicate == 0 and s.n_rejected == 0
@@ -43,7 +45,7 @@ def test_ingest_rejects_non_perplexity_without_writing(tmp_path):
 
 def test_ingest_directory_processes_all_md(tmp_path):
     log = EventLog(tmp_path / "db")
-    s = ingest_path(FIX, source="perplexity", log=log, now=NOW)
+    s = ingest_copy(FIX, source="perplexity", log=log, now=NOW)
     assert s.n_files == 4
     assert s.n_new > 0 and s.n_rejected == 0
     log.close()
@@ -247,7 +249,7 @@ def test_an_error_without_a_message_is_named_by_its_type(tmp_path, monkeypatch):
 
     monkeypatch.setattr(NORMALIZERS["perplexity"], "parse", parse)
     log = EventLog(tmp_path / "db")
-    s = ingest_path(BASE, source="perplexity", log=log, now=NOW)
+    s = ingest_path(BASE, source="perplexity", log=log, now=NOW)     # rejected: the file stays
     log.close()
     assert s.rejected == [(str(BASE), "RuntimeError")]
 
@@ -332,3 +334,26 @@ def test_a_read_hook_oserror_is_a_rejection(tmp_path, monkeypatch):
     s = ingest_path(plain, source="perplexity", log=log, now=NOW)
     log.close()
     assert s.rejected == [(str(plain), f"cannot read {plain}: [Errno 13] Permission denied")]
+
+
+# Per old format, a name its `files_glob` matches, for its four-event fixture.
+_GLOB_NAMES = {"chatgpt": "conversations.json", "perplexity": "chat.md",
+               "hermes": "session_export_multi.jsonl"}
+
+
+@pytest.mark.parametrize("fmt", ["chatgpt", "perplexity", "hermes"])
+def test_old_formats_remove_their_files_after_ingest(tmp_path, fmt):
+    folder = tmp_path / "in"
+    folder.mkdir()
+    copy_to(folder, FOUR_EVENT_FILES[fmt], _GLOB_NAMES[fmt])
+    log = EventLog(tmp_path / "db")
+    s = ingest_path(folder, source=fmt, log=log, now=NOW)
+    log.close()
+    assert (s.n_files, s.n_new, s.n_removed, s.unremoved) == (1, 4, 1, [])
+    assert list(folder.glob(NORMALIZERS[fmt].files_glob)) == []
+
+
+def test_which_formats_consume_their_files():
+    consuming = {name for name, n in NORMALIZERS.items() if getattr(n, "consume", False)}
+    assert consuming == {"chatgpt", "perplexity", "hermes", "claude-chat", "claude-chat-export"}
+    assert not getattr(NORMALIZERS["claude-code"], "consume", False)

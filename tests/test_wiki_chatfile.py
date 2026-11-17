@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 
-from spine.ingest import ingest_path
 from spine.log import EventLog
 from spine.template import TemplateFileError
 from spine.wiki.chatfile import (
@@ -28,6 +27,7 @@ from spine.wiki.chatfile import (
 )
 from spine.wiki.topics import ChatRecord
 from tests.enrich_helpers import put_enrichment
+from tests.helpers import ingest_copy
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 BASE = "Wie kann ich aus Perplexity meine Chats exportiere.md"
@@ -40,7 +40,7 @@ def _chat(tmp_path, **kwargs):
     `kwargs` say otherwise."""
     db = tmp_path / "t.db"
     log = EventLog(db)
-    ingest_path(FIX / BASE, source="perplexity", log=log, now=ING)
+    ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
     events = log.events_for_document(doc)
     enrichment = put_enrichment(db, log, doc, **{"topics": ("ai/x",), **kwargs})
