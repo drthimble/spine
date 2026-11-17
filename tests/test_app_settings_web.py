@@ -9,7 +9,6 @@ import os
 import re
 import shutil
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -19,53 +18,23 @@ pytest.importorskip("tomlkit")
 
 from spine.config import load_config                            # noqa: E402
 from spine.normalizer import NORMALIZERS                        # noqa: E402
-from spine_app.actions import Runner                            # noqa: E402
-from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
+from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS,  # noqa: E402
                                         OLDER_FORMATS, read_settings)
 from spine_app.settings import read_app_settings                # noqa: E402
-from spine_app.web import create_app                            # noqa: E402
 from spine_app.web.routes import RUN_HINTS                      # noqa: E402
 from spine_app.web.settings_routes import suggested_name        # noqa: E402
+from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client,  # noqa: E402,F401
+                               runner, secret, wait_until)
 
-FAKE = Path(__file__).parent / "app_fake_spine.py"
 REPO = Path(__file__).parent.parent
 STATIC = REPO / "spine_app" / "web" / "static"
-TIMEOUT = 20.0
-PORT = 47117
-BASE = f"http://127.0.0.1:{PORT}"
-OWN = {"Origin": BASE}
 SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
 
 
 @pytest.fixture
 def inst(tmp_path):
     return open_instance(None, home=tmp_path / "inst")       # fresh: no source yet
-
-
-@pytest.fixture
-def secret(inst):
-    return load_or_create_secret(inst)
-
-
-@pytest.fixture
-def runner(inst):
-    runner = Runner(inst.config_path, inst.logs_dir, command=(sys.executable, str(FAKE)))
-    yield runner
-    runner.shutdown()
-
-
-@pytest.fixture
-def app(inst, secret, runner):
-    return create_app(inst, secret=secret, port=PORT, shutdown=lambda: None, runner=runner)
-
-
-@pytest.fixture
-def client(app, secret):
-    client = app.test_client()
-    response = client.get(f"{BASE}/start", query_string={"key": secret})
-    assert response.status_code == 303
-    return client
 
 
 def _page(client) -> str:
@@ -83,14 +52,6 @@ def _upload(client, index, name, content=b"[]", path="knowledge/claude-chat"):
     return client.post(f"{BASE}/settings/sources/{index}/upload",
                        data={"path": path, "file": (io.BytesIO(content), name)},
                        content_type="multipart/form-data", headers=OWN)
-
-
-def _wait_until(condition, timeout: float = TIMEOUT) -> None:
-    deadline = time.monotonic() + timeout
-    while not condition():
-        if time.monotonic() > deadline:
-            raise AssertionError("condition not reached in time")
-        time.sleep(0.01)
 
 
 def _card(page: str, section: str) -> str:
@@ -930,7 +891,7 @@ def test_the_language_models_check_cannot_be_stopped_after_its_step(client, inst
     (inst.home / "fake.json").write_text('[{"wait_for": "go"}]', encoding="utf-8")
     assert client.post(f"{BASE}/settings/check/enrich", headers=OWN).status_code == 303
     job = runner.current()
-    _wait_until(lambda: "waiting" in job.tail(100))
+    wait_until(lambda: "waiting" in job.tail(100))
     page = _page(client)
     assert "Abbrechen" in page and "Anhalten" not in page
     (inst.home / "go").touch()
@@ -949,7 +910,7 @@ def test_check_while_running_shows_busy(client, inst, runner):
     (inst.home / "fake.json").write_text('[{"wait_for": "go"}]', encoding="utf-8")
     assert client.post(f"{BASE}/settings/check/sources", headers=OWN).status_code == 303
     job = runner.current()
-    _wait_until(lambda: "waiting" in job.tail(100))
+    wait_until(lambda: "waiting" in job.tail(100))
     page = _page(client)
     assert 'hx-get="/run?back=settings"' in page
     response = client.post(f"{BASE}/settings/check/sources", headers=OWN)
@@ -1327,7 +1288,7 @@ def test_a_busy_runner_says_unchecked(client, inst, runner):
     (inst.home / "fake.json").write_text('[{"wait_for": "go"}]', encoding="utf-8")
     assert client.post(f"{BASE}/settings/check/sources", headers=OWN).status_code == 303
     job = runner.current()
-    _wait_until(lambda: "waiting" in job.tail(100))
+    wait_until(lambda: "waiting" in job.tail(100))
     response = _enrich(client)
     assert response.status_code == 303
     assert response.headers["Location"] == "/settings?unchecked=enrich#enrich"

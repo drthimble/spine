@@ -2,8 +2,6 @@
 the core's read_effective_areas) on the settings page: what spine_app.queries.settings knows of
 them (the effective list, each wiki's areas, hints that differ, per sink the areas its filter lacks
 or names in no list), how the page shows that, and its buttons "Aufnehmen" and "Entfernen"."""
-import sys
-from pathlib import Path
 
 import pytest
 
@@ -11,16 +9,11 @@ flask = pytest.importorskip("flask")
 pytest.importorskip("tomlkit")
 
 from spine.config import load_config                            # noqa: E402
-from spine_app.actions import Runner                            # noqa: E402
-from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
+from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.settings import area_names, read_settings  # noqa: E402
-from spine_app.web import create_app                            # noqa: E402
 from spine_app.web import settings_routes                        # noqa: E402
+from tests.app_helpers import BASE, OWN, app, client, runner, secret  # noqa: E402,F401
 
-FAKE = Path(__file__).parent / "app_fake_spine.py"
-PORT = 47117
-BASE = f"http://127.0.0.1:{PORT}"
-OWN = {"Origin": BASE}
 SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
 HOME = ('[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
         'maintain_pages = false\n')
@@ -31,17 +24,6 @@ BANK = '[[sink]]\nname = "bank"\nprovider = "hindsight"\nbase_url = "http://h:1"
 @pytest.fixture
 def inst(tmp_path):
     return open_instance(None, home=tmp_path / "inst")
-
-
-@pytest.fixture
-def client(inst):
-    secret = load_or_create_secret(inst)
-    runner = Runner(inst.config_path, inst.logs_dir, command=(sys.executable, str(FAKE)))
-    app = create_app(inst, secret=secret, port=PORT, shutdown=lambda: None, runner=runner)
-    client = app.test_client()
-    assert client.get(f"{BASE}/start", query_string={"key": secret}).status_code == 303
-    yield client
-    runner.shutdown()
 
 
 def _setup(inst, config: str, own: str | None = "homelab: servers, network\nai\n",

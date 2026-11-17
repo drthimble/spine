@@ -25,21 +25,18 @@ from spine.log import EventLog                                  # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
 from spine.wiki.chatfile import replace_body                    # noqa: E402
 from spine_app import actions                                   # noqa: E402
-from spine_app.actions import Runner, start_command             # noqa: E402
-from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
+from spine_app.actions import start_command                    # noqa: E402
+from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries import chats                          # noqa: E402
 from spine_app.queries.chats import MAX_ROWS, ChatRow, read_chat_page, read_chats  # noqa: E402
-from spine_app.web import chats_routes, create_app              # noqa: E402
+from spine_app.web import chats_routes                          # noqa: E402
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
 from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
 from tests.wiki_helpers import init_repo                        # noqa: E402
+from tests.app_helpers import (BASE, FAKE, OWN, TIMEOUT, app, client,  # noqa: E402,F401
+                               runner, secret)
 
-FAKE = Path(__file__).parent / "app_fake_spine.py"
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
-TIMEOUT = 20.0
-PORT = 47118
-BASE = f"http://127.0.0.1:{PORT}"
-OWN = {"Origin": BASE}
 ING = "2026-06-06T00:00:00+00:00"
 BASE_ID = "perplexity:bfaa551494dd34aa5b7b9c4364d8f952"   # "Wie kann ich aus Perplexity …"
 LORA_ID = "perplexity:f5d5ca46716c5213da2bded301e96a09"   # "How Creating a LoRA …"
@@ -66,30 +63,6 @@ def inst(tmp_path):
         ingest_copy(FIX / name, source="perplexity", log=log, now=ING)
     log.close()
     return inst
-
-
-@pytest.fixture
-def secret(inst):
-    return load_or_create_secret(inst)
-
-
-@pytest.fixture
-def runner(inst):
-    runner = Runner(inst.config_path, inst.logs_dir, command=(sys.executable, str(FAKE)))
-    yield runner
-    runner.shutdown()
-
-
-@pytest.fixture
-def app(inst, secret, runner):
-    return create_app(inst, secret=secret, port=PORT, shutdown=lambda: None, runner=runner)
-
-
-@pytest.fixture
-def client(app, secret):
-    client = app.test_client()
-    assert client.get(f"{BASE}/start", query_string={"key": secret}).status_code == 303
-    return client
 
 
 @pytest.fixture

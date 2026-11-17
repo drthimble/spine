@@ -7,8 +7,6 @@ import html
 import json
 import re
 import sqlite3
-import sys
-import time
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -24,25 +22,20 @@ from spine.cli import main                                      # noqa: E402
 from spine.config import load_config                            # noqa: E402
 from spine.log import EventLog                                  # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
-from spine_app.actions import Runner                            # noqa: E402
-from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
+from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries import approvals as approvals_query      # noqa: E402
 from spine_app.queries.approvals import read_approvals          # noqa: E402
-from spine_app.web import create_app                            # noqa: E402
 from spine_app.web import approvals_routes                      # noqa: E402
 from spine_app.web.routes import german_time                    # noqa: E402
 from spine_app.web.settings_routes import NO_MANUAL_RENAME      # noqa: E402
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
 from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
 from tests.wiki_helpers import init_repo                        # noqa: E402
+from tests.app_helpers import (BASE, OWN, TIMEOUT, app, client,  # noqa: E402,F401
+                               runner, secret, wait_until)
 
-FAKE = Path(__file__).parent / "app_fake_spine.py"
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 APP_CSS = Path(__file__).parent.parent / "spine_app" / "web" / "static" / "app.css"
-TIMEOUT = 20.0
-PORT = 47117
-BASE = f"http://127.0.0.1:{PORT}"
-OWN = {"Origin": BASE}
 ING = "2026-06-06T00:00:00+00:00"
 BASE_ID = "perplexity:bfaa551494dd34aa5b7b9c4364d8f952"   # "Wie kann ich aus Perplexity …"
 LORA_ID = "perplexity:f5d5ca46716c5213da2bded301e96a09"   # "How Creating a LoRA …"
@@ -87,30 +80,6 @@ def inst(tmp_path):
     return inst
 
 
-@pytest.fixture
-def secret(inst):
-    return load_or_create_secret(inst)
-
-
-@pytest.fixture
-def runner(inst):
-    runner = Runner(inst.config_path, inst.logs_dir, command=(sys.executable, str(FAKE)))
-    yield runner
-    runner.shutdown()
-
-
-@pytest.fixture
-def app(inst, secret, runner):
-    return create_app(inst, secret=secret, port=PORT, shutdown=lambda: None, runner=runner)
-
-
-@pytest.fixture
-def client(app, secret):
-    client = app.test_client()
-    assert client.get(f"{BASE}/start", query_string={"key": secret}).status_code == 303
-    return client
-
-
 def _config(inst, *sinks: str) -> None:
     inst.config_path.write_text(SOURCE + "".join(sinks), encoding="utf-8")
 
@@ -148,14 +117,6 @@ def _dump(db) -> list[str]:
         return list(con.iterdump())
     finally:
         con.close()
-
-
-def _wait_until(condition, timeout: float = TIMEOUT) -> None:
-    deadline = time.monotonic() + timeout
-    while not condition():
-        if time.monotonic() > deadline:
-            raise AssertionError("condition not reached in time")
-        time.sleep(0.01)
 
 
 def _scenario(inst, *entries) -> None:
@@ -681,7 +642,7 @@ def test_the_page_shows_the_job_and_returns_to_itself(client, inst, runner):
     _scenario(inst, {"lines": ["approved x"], "wait_for": "go"})
     client.post(f"{BASE}/approvals/approve", headers=OWN, data={"sink": "team", "id": BASE_ID})
     job = runner.current()
-    _wait_until(lambda: "waiting" in job.tail(100))
+    wait_until(lambda: "waiting" in job.tail(100))
     page = _get(client)
     assert 'hx-get="/run?back=approvals"' in page and "approved x" in page
     team = _card(page, "team")
@@ -742,7 +703,7 @@ def test_deciding_while_a_job_runs_shows_busy(client, inst, runner):
     _scenario(inst, {"wait_for": "go"})
     client.post(f"{BASE}/approvals/approve", headers=OWN, data={"sink": "team", "id": BASE_ID})
     job = runner.current()
-    _wait_until(lambda: "waiting" in job.tail(100))
+    wait_until(lambda: "waiting" in job.tail(100))
     response = client.post(f"{BASE}/approvals/reject", headers=OWN,
                            data={"sink": "team", "id": LORA_ID})
     assert response.headers["Location"] == "/approvals?error=busy"
@@ -978,7 +939,7 @@ def test_saving_while_a_job_runs_is_refused(client, inst, wiki, runner, edits):
     _scenario(inst, {"wait_for": "go"})
     client.post(f"{BASE}/approvals/approve", headers=OWN, data={"sink": "team", "id": BASE_ID})
     job = runner.current()
-    _wait_until(lambda: "waiting" in job.tail(100))
+    wait_until(lambda: "waiting" in job.tail(100))
     page = _get(client, "/approvals/chat", sink="wiki", id=BASE_ID)
     assert '<button class="btn primary" type="submit" disabled>Speichern</button>' in page
     assert "Freigeben, Ablehnen und Speichern gehen erst danach" in page

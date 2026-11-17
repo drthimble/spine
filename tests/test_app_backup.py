@@ -7,8 +7,6 @@ gone after the job, after a refusal and when the app is made. Locked while a job
 `runner` run tests/app_fake_spine.py in place of `python -m spine`)."""
 import io
 import sqlite3
-import sys
-import time
 from datetime import date
 from pathlib import Path
 
@@ -19,16 +17,13 @@ pytest.importorskip("tomlkit")
 
 from spine.log import EventLog                                  # noqa: E402
 from spine_app.actions import Runner, start_command             # noqa: E402
-from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
+from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
 from tests.helpers import ingest_copy                           # noqa: E402
+from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client,  # noqa: E402,F401
+                               runner, secret, wait_until)
 
-FAKE = Path(__file__).parent / "app_fake_spine.py"
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
-TIMEOUT = 20.0
-PORT = 47117
-BASE = f"http://127.0.0.1:{PORT}"
-OWN = {"Origin": BASE}
 ING = "2026-06-06T00:00:00+00:00"
 SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
 SAVED_TEXT = ("Sichert die ganze SSOT: Chats, Freigaben, Anreicherungen und den Stand der Ziele. "
@@ -46,30 +41,6 @@ def inst(tmp_path):
         ingest_copy(FIX / name, source="perplexity", log=log, now=ING)
     log.close()
     return inst
-
-
-@pytest.fixture
-def secret(inst):
-    return load_or_create_secret(inst)
-
-
-@pytest.fixture
-def runner(inst):
-    runner = Runner(inst.config_path, inst.logs_dir, command=(sys.executable, str(FAKE)))
-    yield runner
-    runner.shutdown()
-
-
-@pytest.fixture
-def app(inst, secret, runner):
-    return create_app(inst, secret=secret, port=PORT, shutdown=lambda: None, runner=runner)
-
-
-@pytest.fixture
-def client(app, secret):
-    client = app.test_client()
-    assert client.get(f"{BASE}/start", query_string={"key": secret}).status_code == 303
-    return client
 
 
 def _page(client, **query) -> str:
@@ -99,20 +70,12 @@ def _chats(db: Path) -> set[str]:
         con.close()
 
 
-def _wait_until(condition, timeout: float = TIMEOUT) -> None:
-    deadline = time.monotonic() + timeout
-    while not condition():
-        if time.monotonic() > deadline:
-            raise AssertionError("condition not reached in time")
-        time.sleep(0.01)
-
-
 @pytest.fixture
 def running_job(inst, runner):
     """A job that runs until the test ends."""
     (inst.home / "fake.json").write_text('[{"wait_for": "go"}]', encoding="utf-8")
     job = start_command(runner, "Prüfen: Quellen", ("check", "--sources"))
-    _wait_until(lambda: "waiting" in job.tail(100))
+    wait_until(lambda: "waiting" in job.tail(100))
     yield job
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
@@ -331,7 +294,7 @@ def test_a_second_confirm_keeps_the_upload_the_running_restore_reads(client, ins
     assert client.post(f"{BASE}/settings/restore/confirm", headers=OWN).status_code == 303
     job = runner.current()
     assert job.title == "Wiederherstellen"
-    _wait_until(lambda: "waiting" in job.tail(100))
+    wait_until(lambda: "waiting" in job.tail(100))
     response = client.post(f"{BASE}/settings/restore/confirm", headers=OWN)
     assert response.status_code == 422
     assert "Es läuft schon ein Lauf." in _card(response.get_data(as_text=True))

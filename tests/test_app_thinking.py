@@ -5,7 +5,6 @@ its output."""
 import json
 import logging
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -16,9 +15,8 @@ from spine.config import load_config                    # noqa: E402
 from spine_app.actions import Runner                    # noqa: E402
 from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED, NOTE_NOT_WRITTEN,  # noqa: E402
                                 NOTE_OFF, NOTE_RAISED, apply_thinking, check_enrich_plan)
+from tests.app_helpers import FAKE, TIMEOUT, wait_until  # noqa: E402
 
-FAKE = Path(__file__).parent / "app_fake_spine.py"
-TIMEOUT = 20.0
 
 LINE = 'thinking-setting: {"model":"m","way":"chat_template_kwargs.enable_thinking",' \
        '"extra_body":{"chat_template_kwargs":{"enable_thinking":false}}}'
@@ -218,15 +216,6 @@ def test_the_plan_notes_nothing_without_a_line(tmp_path):
     assert cfg.read_bytes() == before
 
 
-def _wait_until(condition, timeout: float = TIMEOUT) -> None:
-    """Wait, bounded, until condition() is true."""
-    deadline = time.monotonic() + timeout
-    while not condition():
-        if time.monotonic() > deadline:
-            raise AssertionError("condition not reached in time")
-        time.sleep(0.01)
-
-
 def test_the_plan_writes_nothing_once_the_address_changed(tmp_path):
     # Saving another base_url with the same model while the check of the old one runs: the way
     # found for the old endpoint is not written into the new one's config (which may refuse it).
@@ -238,7 +227,7 @@ def test_the_plan_writes_nothing_once_the_address_changed(tmp_path):
     runner = Runner(cfg, home / "logs", command=(sys.executable, str(FAKE)))
     try:
         job = runner.start("Prüfen: Sprachmodell", check_enrich_plan(cfg))
-        _wait_until(lambda: "waiting" in job.tail(100))
+        wait_until(lambda: "waiting" in job.tail(100))
         cfg.write_text(ENRICH.replace("http://llm:4000", "http://other:4000"), encoding="utf-8")
         before = cfg.read_bytes()
         (home / "go").touch()
