@@ -89,12 +89,21 @@ class EnrichConfig:
 
 
 @dataclass(frozen=True)
+class ArchiveConfig:
+    """The raw-file archive ([archive]): every raw file Spine reads, packed with xz below `path`.
+    Its presence switches the archive on; without the table it is off."""
+    path: str                         # the archive's folder, anchored to the config's directory
+    level: int = 6                    # the xz preset, 0-9
+
+
+@dataclass(frozen=True)
 class Config:
     db: str | None = None
     author: str | None = None             # this instance's author; sent only by with_author sinks
     knowledge: list[KnowledgeEntry] = field(default_factory=list)
     sinks: dict[str, SinkConfig] = field(default_factory=dict)   # by name, in declaration order
     enrich: EnrichConfig | None = None
+    archive: ArchiveConfig | None = None  # None: no [archive], nothing is archived
 
 
 def resolve_routing(tags: tuple[str, ...], include_untagged: bool, *,
@@ -127,7 +136,7 @@ def is_summary_sink(sink: SinkConfig) -> bool:
 # a misspelled key (`aproval`, or `approval` that TOML put into a following [enrich]) can never
 # silently fall back to a default.
 _TOP_LEVEL_KEYS = frozenset({
-    "db", "author", "knowledge", "sink", "enrich",
+    "db", "author", "knowledge", "sink", "enrich", "archive",
     "app",          # the local app's table (spine_app): the core checks it is a table, not its keys
 })
 _KNOWLEDGE_KEYS = frozenset({"path", "format"})
@@ -176,6 +185,8 @@ _ENRICH_KEYS = frozenset({"base_url", "model", "areas", "provider", "api_key_env
                           "language", "max_input_tokens", "max_output_tokens", "timeout",
                           "extra_body", "prompt", "merge_prompt", "chars_per_token",
                           "thinking_off"})
+# The [archive] keys: ArchiveConfig's fields.
+_ARCHIVE_KEYS = frozenset({"path", "level"})
 
 
 def _reject_unknown_keys(table: dict, valid: frozenset, what: str) -> None:
@@ -466,6 +477,23 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     return cfg
 
 
+def _parse_archive(a, config_dir: Path) -> ArchiveConfig:
+    """Validate the [archive] table into an ArchiveConfig. Required: path, a non-empty string,
+    anchored to `config_dir` like `db` (~ expanded, absolute kept); level, the xz preset, is an
+    integer from 0 to 9 (default 6; a bool is no integer here). The folder is neither created nor
+    checked here."""
+    if not isinstance(a, dict):
+        raise ConfigError("[archive] must be a table")
+    _reject_unknown_keys(a, _ARCHIVE_KEYS, "[archive]: unknown key(s)")
+    path = a.get("path")
+    if not isinstance(path, str) or not path.strip():
+        raise ConfigError("[archive] path must be a non-empty string")
+    level = a.get("level", 6)
+    if isinstance(level, bool) or not isinstance(level, int) or not 0 <= level <= 9:
+        raise ConfigError("[archive] level must be an integer from 0 to 9")
+    return ArchiveConfig(path=_anchor(path, config_dir), level=level)
+
+
 def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
     """The checks across the wiki sinks (provider "wiki"), in this order. Each wiki has a repo of
     its own (compared resolved; a repo that does not resolve is the CLI's to name), and a forge
@@ -556,9 +584,10 @@ def load_config(path) -> Config:
     sharing its provider + bank, two wiki sinks on one repo or one forge branch, several wiki
     sinks without exactly one home = true, home = false on the only wiki sink, a chat_template
     on another wiki than the home wiki, another wiki or a summary sink whose tags filter does
-    not lie within the home wiki's, an incomplete or mistyped [enrich] table, or an [app] that is
-    no table (the area list, the wiki repo and its files are not read here, nor any secret, nor
-    the keys of [app], which belong to the local app). No CLI/IO side effects
+    not lie within the home wiki's, an incomplete or mistyped [enrich] table, an [archive] that
+    is no table, lacks its path or has a level outside 0-9, or an [app] that is no table (the
+    area list, the wiki repo and its files are not read here, nor the archive folder, nor any
+    secret, nor the keys of [app], which belong to the local app). No CLI/IO side effects
     beyond reading the file. Empty/absent sections are legal: db, [[sink]],
     and [[knowledge]] are all optional here (the CLI decides what a given command actually
     requires)."""
@@ -637,9 +666,11 @@ def load_config(path) -> Config:
                               f'author = "..." in spine.toml')
 
     enrich = _parse_enrich(data["enrich"], p.resolve().parent) if "enrich" in data else None
+    archive = _parse_archive(data["archive"], p.resolve().parent) if "archive" in data else None
 
     # [app] holds the local app's settings; spine_app reads and checks them, Config has no field.
     if not isinstance(data.get("app", {}), dict):
         raise ConfigError("[app] must be a table")
 
-    return Config(db=db, author=author, knowledge=knowledge, sinks=sinks, enrich=enrich)
+    return Config(db=db, author=author, knowledge=knowledge, sinks=sinks, enrich=enrich,
+                  archive=archive)

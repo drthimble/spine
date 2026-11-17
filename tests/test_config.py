@@ -1,12 +1,13 @@
 # tests/test_config.py
 import inspect
 import json
+import re
 from pathlib import Path
 
 import pytest
 
-from spine.config import (Config, ConfigError, EnrichConfig, KnowledgeEntry, SinkConfig,
-                          home_wiki, load_config)
+from spine.config import (ArchiveConfig, Config, ConfigError, EnrichConfig, KnowledgeEntry,
+                          SinkConfig, home_wiki, load_config)
 from spine.enrich import Enricher, OpenAIChatClient
 from spine.sink.wiki import WikiSink
 from spine.wiki.synth import PageWriter, Splitter
@@ -488,7 +489,7 @@ def test_unknown_top_level_key_is_an_error(tmp_path):
     with pytest.raises(ConfigError) as exc:
         load_config(p)
     assert str(exc.value) == ("unknown top-level key(s): approval; "
-                              "valid: app, author, db, enrich, knowledge, sink")
+                              "valid: app, archive, author, db, enrich, knowledge, sink")
 
 
 def test_unknown_knowledge_key_is_an_error(tmp_path):
@@ -1387,3 +1388,30 @@ def test_app_table_is_accepted_unchecked(tmp_path):
 def test_app_must_be_a_table(tmp_path):
     with pytest.raises(ConfigError, match=r"^\[app\] must be a table$"):
         load_config(_write(tmp_path, "app = 3\n"))
+
+
+def test_archive_absent_is_none(tmp_path):
+    assert load_config(_write(tmp_path, 'db = "x.db"\n')).archive is None
+
+
+def test_archive_path_is_anchored_and_level_defaults_to_6(tmp_path):
+    cfg = load_config(_write(tmp_path, '[archive]\npath = "knowledge/archive"\n'))
+    assert cfg.archive == ArchiveConfig(path=str(tmp_path / "knowledge/archive"), level=6)
+
+
+def test_archive_level_is_read(tmp_path):
+    cfg = load_config(_write(tmp_path, '[archive]\npath = "/a"\nlevel = 9\n'))
+    assert cfg.archive.level == 9 and cfg.archive.path == "/a"
+
+
+@pytest.mark.parametrize("body, message", [
+    ('archive = "x"\n', "[archive] must be a table"),
+    ('[archive]\nlevel = 6\n', "[archive] path must be a non-empty string"),
+    ('[archive]\npath = " "\n', "[archive] path must be a non-empty string"),
+    ('[archive]\npath = "a"\nlevel = 10\n', "[archive] level must be an integer from 0 to 9"),
+    ('[archive]\npath = "a"\nlevel = true\n', "[archive] level must be an integer from 0 to 9"),
+    ('[archive]\npath = "a"\nlevle = 6\n', "[archive]: unknown key(s)"),
+])
+def test_archive_errors(tmp_path, body, message):
+    with pytest.raises(ConfigError, match=re.escape(message)):
+        load_config(_write(tmp_path, body))
