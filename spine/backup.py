@@ -1,16 +1,29 @@
 # spine/backup.py
 """The backup of the whole SSOT file (every table: events, delete list, approvals,
 enrichments, sink cursors, run log), unlike `spine export`, which dumps only the events and the
-delete list."""
+delete list, and its restore."""
 from __future__ import annotations
 
+import json
+import os
+import shutil
 import sqlite3
-from contextlib import closing
+from contextlib import ExitStack, closing, suppress
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 
+from spine.approvals import ApprovalStore
+from spine.config import Config
+from spine.delete import refuse_v1_database
+from spine.enrich.store import EnrichStore
 from spine.export import replace_atomically
-from spine.log import connect, no_such_table
+from spine.log import DeletedDocument, EventLog, connect, no_such_table
+from spine.runlog import RunLog
+
+# Beside an SQLite file: its WAL, its shared memory and its rollback journal. None of the old
+# database's may end up beside the restored one, where SQLite would apply them to it.
+_SIDE_FILES = ("-wal", "-shm", "-journal")
 
 
 @dataclass(frozen=True)
@@ -52,6 +65,209 @@ def backup_database(db: str | Path, out: str | Path) -> SsotCounts:
     return counts
 
 
+@dataclass(frozen=True)
+class RestorePreview:
+    """What a restore of a backup over the SSOT file does (spine restore prints it)."""
+    backup: SsotCounts
+    current: SsotCounts | None          # None: the current database is missing or unreadable
+    current_error: str | None           # then why: "missing", or the error's text
+    redelete: tuple[str, ...]           # on the current delete list, not on the backup's
+    only_current: tuple[str, ...]       # chats with events only in the current database
+    unknown_sinks: tuple[str, ...]      # sinks the backup knows and the config does not
+
+
+class RestoreRefused(Exception):
+    """A backup that is not restored; the text says why."""
+
+
+def check_backup(src: str | Path, db: str | Path) -> None:
+    """Raise RestoreRefused unless `src` is a backup that may replace the SSOT file `db`: a file,
+    not `db` itself (also through a symlink), a readable SQLite database that passes PRAGMA
+    integrity_check, with an events table and without V1's trigger. `src` is only read."""
+    if not os.path.isfile(src):                 # never raises
+        raise RestoreRefused(f"no backup at {src}")
+    try:
+        same = os.path.samefile(src, db)
+    except OSError:                             # no database yet
+        same = False
+    if same:
+        raise RestoreRefused(f"{src} is the database {db}")
+    try:
+        with closing(connect(src, "", readonly=True)) as con:
+            (result,) = con.execute("PRAGMA integrity_check").fetchone()
+            has_events = con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' "
+                                     "AND name = 'events'").fetchone() is not None
+    except sqlite3.DatabaseError as exc:
+        if type(exc) is sqlite3.DatabaseError:  # "file is not a database"
+            raise RestoreRefused(f"{src} is not a SQLite database") from exc
+        raise RestoreRefused(f"cannot read {src}: {exc}") from exc
+    if result != "ok":
+        raise RestoreRefused(f"{src} failed the integrity check: {result}")
+    if not has_events:
+        raise RestoreRefused(f"{src} has no events table")
+    with closing(EventLog(src, readonly=True)) as log:
+        try:
+            refuse_v1_database(log)
+        except RuntimeError as exc:
+            raise RestoreRefused(f"{src}: {exc}") from exc
+
+
+@dataclass(frozen=True)
+class _Current:
+    """What the current SSOT file holds that a restore needs (all empty when it is missing or
+    unreadable)."""
+    counts: SsotCounts | None
+    error: str | None
+    deleted: tuple[DeletedDocument, ...]
+    document_ids: frozenset[str]
+
+
+def restore_preview(src: str | Path, db: str | Path, cfg: Config | None) -> RestorePreview:
+    """What restore_database would do, read-only. `src` must have passed check_backup."""
+    return _preview(src, _current(db), cfg)
+
+
+def restore_database(src: str | Path, db: str | Path, cfg: Config | None, *,
+                     now: str) -> RestorePreview:
+    """Replace the SSOT file `db` with the backup `src` (checked by check_backup first; it is
+    only read) and return the preview it acted on:
+
+    1. `src` is copied with SQLite's backup API (backup_database) to `<db>.restore-tmp`, with
+       the mode of `db`.
+    2. The delete list is caught up in the copy: every chat on the current delete list is
+       listed there too (mark_deleted keeps an entry the copy has already), with the current
+       branch_ids and deleted_at; if the current database has no events of it left, its
+       events, enrichment and approvals are removed from the copy as well. A chat whose
+       deletion is incomplete (its events still there, some sink has not deleted it) stays
+       incomplete, and a later `spine delete` finishes it.
+    3. The current `db` (if there is one) is checkpointed (PRAGMA wal_checkpoint(TRUNCATE), if
+       it is readable) and moved to `<db>.vor-wiederherstellung` (an earlier one is replaced),
+       its -wal, -shm and -journal with it; then the copy becomes `db`.
+    4. The restore is recorded in the run log of the new `db` (command "restore", started at
+       `now`).
+
+    A failure before step 3 leaves `db` as it was; no failure leaves the temp file. Raises
+    RestoreRefused, OSError (`cannot write <db>.restore-tmp: …` from the copy) or
+    sqlite3.Error."""
+    check_backup(src, db)
+    current = _current(db)
+    preview = _preview(src, current, cfg)
+    db = Path(db)
+    tmp = Path(f"{db}.restore-tmp")
+    old = Path(f"{db}.vor-wiederherstellung")
+    try:
+        _remove_side_files(tmp)                 # of a restore that crashed: not for this copy
+        backup_database(src, tmp)
+        if os.path.isfile(db):
+            with suppress(OSError):             # a file system without modes
+                shutil.copymode(db, tmp)
+        _catch_up_deletions(tmp, current)
+        if current.error != "missing":
+            _checkpoint(db)
+            _remove_side_files(old)
+            os.replace(db, old)
+            for side in _SIDE_FILES:
+                with suppress(FileNotFoundError):
+                    os.replace(f"{db}{side}", f"{old}{side}")
+        else:
+            _remove_side_files(db)              # orphans without a database
+        os.replace(tmp, db)
+    except BaseException:
+        with suppress(FileNotFoundError):
+            tmp.unlink()
+        _remove_side_files(tmp)
+        raise
+    with closing(RunLog(db)) as runlog:
+        runlog.finish(runlog.start("restore", now), datetime.now(timezone.utc).isoformat(), 0,
+                      {"restore": {"from": str(src), "chats": preview.backup.chats,
+                                   "events": preview.backup.events,
+                                   "deleted_again": len(preview.redelete)}})
+    return preview
+
+
+def _current(db: str | Path) -> _Current:
+    if not os.path.isfile(db):
+        return _Current(None, "missing", (), frozenset())
+    try:
+        with closing(connect(db, "", readonly=True)) as con:
+            counts = _counts(con)
+            deleted = tuple(DeletedDocument(document_id, tuple(json.loads(branch_ids)),
+                                            deleted_at)
+                            for document_id, branch_ids, deleted_at in _all(
+                                con, "deleted_documents",
+                                "SELECT document_id, branch_ids, deleted_at "
+                                "FROM deleted_documents ORDER BY deleted_at, document_id"))
+            document_ids = frozenset(_document_ids(con))
+    except sqlite3.DatabaseError as exc:        # not SQLite, locked, unreadable
+        return _Current(None, str(exc), (), frozenset())
+    return _Current(counts, None, deleted, document_ids)
+
+
+def _preview(src: str | Path, current: _Current, cfg: Config | None) -> RestorePreview:
+    with closing(connect(src, "", readonly=True)) as con:
+        counts = _counts(con)
+        listed = {r[0] for r in _all(con, "deleted_documents",
+                                     "SELECT document_id FROM deleted_documents")}
+        backup_ids = set(_document_ids(con))
+        unknown = _unknown_sinks(con, cfg)
+    current_listed = {d.document_id for d in current.deleted}
+    return RestorePreview(
+        backup=counts, current=current.counts, current_error=current.error,
+        redelete=tuple(d.document_id for d in current.deleted if d.document_id not in listed),
+        only_current=tuple(sorted(current.document_ids - backup_ids - current_listed)),
+        unknown_sinks=unknown)
+
+
+def _unknown_sinks(con: sqlite3.Connection, cfg: Config | None) -> tuple[str, ...]:
+    """The sinks the backup `con` knows and `cfg` does not: the [[sink]] names of its approvals
+    and the provider/namespace of its sink cursors (keyed as a SinkRunner keys them: the bank,
+    a wiki's resolved repo path; a sink whose bank the config leaves open matches every bank
+    of its provider). Empty without a config."""
+    if cfg is None:
+        return ()
+    names = set(cfg.sinks)
+    keys = {(s.provider, str(Path(s.repo).resolve()) if s.provider == "wiki" else s.bank)
+            for s in cfg.sinks.values()}
+    unknown = {sink for (sink,) in _all(con, "approvals", "SELECT DISTINCT sink FROM approvals")
+               if sink not in names}
+    for provider, namespace in _all(con, "sink_cursors",
+                                    "SELECT provider, namespace FROM sink_cursors"):
+        if (provider, namespace) not in keys and (provider, None) not in keys:
+            unknown.add(f"{provider}/{namespace}" if namespace else provider)
+    return tuple(sorted(unknown))
+
+
+def _catch_up_deletions(copy: Path, current: _Current) -> None:
+    """Step 2 of restore_database, in the copy; leaves it in rollback-journal mode, so no -wal
+    of it is left beside it."""
+    with ExitStack() as stack:
+        log = stack.enter_context(closing(EventLog(copy)))
+        enrichments = stack.enter_context(closing(EnrichStore(copy)))
+        approvals = stack.enter_context(closing(ApprovalStore(copy)))
+        for deleted in current.deleted:
+            log.mark_deleted(deleted.document_id, list(deleted.branch_ids), deleted.deleted_at)
+            if deleted.document_id not in current.document_ids:
+                log.purge_document(deleted.document_id)
+                enrichments.forget(deleted.document_id)
+                approvals.forget(deleted.document_id)
+    with closing(sqlite3.connect(copy)) as con:
+        con.execute("PRAGMA journal_mode=DELETE")
+
+
+def _checkpoint(db: Path) -> None:
+    """Move what the -wal of `db` holds into the file, as far as SQLite can (a connection of
+    another process may keep it from finishing; the -wal then moves along with the file). An
+    unreadable file is left as it is."""
+    with suppress(sqlite3.Error), closing(sqlite3.connect(db)) as con:
+        con.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+
+
+def _remove_side_files(path: Path) -> None:
+    for side in _SIDE_FILES:
+        with suppress(FileNotFoundError):
+            os.remove(f"{path}{side}")
+
+
 def _counts(con: sqlite3.Connection) -> SsotCounts:
     chats, events, newest_ts = _query(
         con, "events", "SELECT COUNT(DISTINCT document_id), COUNT(*), MAX(ts) FROM events",
@@ -60,11 +276,20 @@ def _counts(con: sqlite3.Connection) -> SsotCounts:
     return SsotCounts(chats=chats, events=events, approvals=approvals, newest_ts=newest_ts)
 
 
+def _document_ids(con: sqlite3.Connection) -> list[str]:
+    return [r[0] for r in _all(con, "events", "SELECT DISTINCT document_id FROM events")]
+
+
 def _query(con: sqlite3.Connection, table: str, sql: str, missing: tuple) -> tuple:
     """The one row of `sql` on `table`; `missing` when the database has no such table."""
+    return (_all(con, table, sql) or [missing])[0]
+
+
+def _all(con: sqlite3.Connection, table: str, sql: str) -> list[tuple]:
+    """The rows of `sql` on `table`; none when the database has no such table."""
     try:
-        return con.execute(sql).fetchone()
+        return con.execute(sql).fetchall()
     except sqlite3.OperationalError as exc:
         if not no_such_table(exc, table):
             raise
-        return missing
+        return []

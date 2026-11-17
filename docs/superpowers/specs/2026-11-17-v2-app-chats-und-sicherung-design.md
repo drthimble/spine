@@ -95,7 +95,8 @@ Sicherung schon, bevor die App einen Löschknopf bekommt.
 - Verweigert (rc 2, nichts geschrieben): keine Datenbank vorhanden; das Ziel ist die Datenbank
   selbst (auch über einen Symlink, `os.path.samefile` wie bei `export`).
 - Ausgabe: eine Zeile mit Pfad, Größe und den Zahlen (Chats, Events, Freigaben).
-- Wird im Laufprotokoll vermerkt (`_RECORDED_COMMANDS`).
+- Schreibt nach der Kopie einen eigenen Eintrag ins Laufprotokoll (nicht über
+  `_RECORDED_COMMANDS`), damit die Kopie keinen unfertigen Lauf enthält.
 
 ### `spine restore <datei> [--yes]`
 

@@ -16,7 +16,8 @@ from spine import approval_view, wiring
 from spine.approval_view import ApprovalError, SinkError
 from spine.approvals import ApprovalStore
 from spine.archive import Archive
-from spine.backup import backup_database
+from spine.backup import (RestorePreview, RestoreRefused, SsotCounts, backup_database,
+                          check_backup, restore_database, restore_preview)
 from spine.check import iter_checks
 from spine.config import Config, ConfigError, SinkConfig, home_wiki, load_config
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
@@ -304,6 +305,62 @@ def _cmd_backup(args) -> int:
     print(f"backup: {args.out} chats={counts.chats} events={counts.events} "
           f"approvals={counts.approvals} bytes={size}")
     return 0
+
+
+def _cmd_restore(args) -> int:
+    """Replace the SSOT file with the backup args.file (spine.backup). Without --yes only the
+    preview is printed (rc 2). Not one of _RECORDED_COMMANDS: restore_database records the run
+    in the new database."""
+    db = _resolve_db(args)
+    try:
+        if args.yes:
+            preview = restore_database(args.file, db, args._config,
+                                       now=datetime.now(timezone.utc).isoformat())
+        else:
+            check_backup(args.file, db)
+            preview = restore_preview(args.file, db, args._config)
+    except (RestoreRefused, OSError) as exc:
+        print(f"restore failed: {exc}")
+        return 2
+    except sqlite3.Error as exc:
+        if not _database_unusable(exc):
+            raise
+        print(f"restore failed: {exc}")
+        return 2
+    for line in _restore_lines(preview):
+        print(line)
+    if not args.yes:
+        print("re-run with --yes to restore")
+        return 2
+    replaced = ("" if preview.current_error == "missing"
+                else f"; the replaced database is {db}.vor-wiederherstellung")
+    print(f"restored {db} from {args.file}{replaced}")
+    return 0
+
+
+def _restore_lines(preview: RestorePreview) -> list[str]:
+    """The preview of `spine restore` (the app shows it as it is); a list that is empty leaves
+    its line out."""
+    def counts(c: SsotCounts) -> str:
+        return (f"chats={c.chats} events={c.events} approvals={c.approvals} "
+                f"newest={c.newest_ts or 'none'}")
+
+    lines = [f"backup: {counts(preview.backup)}"]
+    if preview.current is not None:
+        lines.append(f"current: {counts(preview.current)}")
+    else:
+        lines.append(f"current: none ({preview.current_error}) — chats deleted since the backup "
+                     f"are not known and come back; delete them again by hand")
+    if preview.redelete:
+        lines.append(f"deleted again: {len(preview.redelete)} ({', '.join(preview.redelete)})")
+    if preview.only_current:
+        lines.append(f"only in the current database: {len(preview.only_current)} chats "
+                     f"({', '.join(preview.only_current)}) — gone from the SSOT afterwards; "
+                     f"they come back only if their source files are still there")
+    if preview.unknown_sinks:
+        lines.append(f"unknown sinks: {', '.join(preview.unknown_sinks)} — is this a backup of "
+                     f"another instance?")
+    return lines
 
 
 def _cmd_import(args) -> int:
@@ -1136,7 +1193,15 @@ def main(argv=None) -> int:
     add_common(pb)
     pb.set_defaults(func=_cmd_backup)
 
-    pm = command("import", help="load events from a JSONL dump (round-trip restore)")
+    pr = command("restore", help="replace the SSOT file with a backup of `spine backup`; "
+                                 "without --yes only a preview")
+    pr.add_argument("file")
+    pr.add_argument("--yes", action="store_true", help="really replace the database")
+    add_common(pr)
+    pr.set_defaults(func=_cmd_restore)
+
+    pm = command("import", help="load events from a JSONL dump (repair and moving; "
+                                "not a backup)")
     pm.add_argument("path")
     add_enrich_optin(pm, "then")
     add_common(pm)
