@@ -337,8 +337,11 @@ suggestion:
 - `claude-chat-export` (claude.ai's official export): the folder `knowledge/claude-chat-export`
   of the instance, created on saving (see [Claude-Export holen](#claude-export-holen)).
 - `claude-code`: `~/.claude/projects` (on Windows `%USERPROFILE%\.claude\projects`), read where
-  Claude Code keeps its transcripts, not copied. Claude Code deletes transcripts older than
-  `cleanupPeriodDays` (default 30 days, set in `~/.claude/settings.json`), and Spine reads them
+  Claude Code keeps its transcripts, not copied. Where `CLAUDE_CONFIG_DIR` is set and not empty,
+  that folder is Claude Code's config folder in place of `~/.claude`, and the suggestion is
+  `<CLAUDE_CONFIG_DIR>/projects`; the app sees the variable of the environment it was started
+  in, so it must be set there as well. Claude Code deletes transcripts older than
+  `cleanupPeriodDays` (default 30 days, set in `settings.json` of that folder), and Spine reads them
   only on **Jetzt aktualisieren** (there is no run in the background): updated less often than
   every `cleanupPeriodDays` days, it misses chats. The page says so; the app never changes that
   file, raise the value there yourself.
