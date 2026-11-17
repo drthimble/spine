@@ -24,8 +24,8 @@ ENRICHMENT_PARTS = frozenset({"areas", "topics", "summary"})
 # is a topic path; how deep the enrichment may go is NEW_TOPIC_SEGMENTS.
 TOPIC_PATH = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*(?:/[a-z0-9]+(?:-[a-z0-9]+)*)+$")
 # The most segments of a topic the enrichment names on its own. The wiki's topics may be deeper
-# (topics.toml, split topic pages; spec §5.5.1); the enrichment may use such a path only as a
-# label of the vocabulary.
+# (topics.toml, split topic pages; v2-wiki-team-app-design §5.5.1); the enrichment may use such a
+# path only as a label of the vocabulary.
 NEW_TOPIC_SEGMENTS = 3
 
 # A hard fact's status: seen in output or a file, or stated by the user as the current state

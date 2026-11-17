@@ -1,15 +1,15 @@
 """Chat files of the wiki: `chats/<year>/<source>-<8 chars>.md`, one per chat (12 characters or
-the whole id when another chat holds the name; spec §5.5, §5.5.3). The code writes the front
-matter, one `key: <JSON>` line per key (valid YAML); the body comes from a template file. Reading
-the front matter back is tolerant of YAML-style hand edits; for a chat file it checks what the
-topic model relies on, so a broken file is reported, never half read. Splitting a page changes the
-labels of its chats: only the `topics` line is rewritten (rewrite_topics, split_labels), and a
-chat file written anew or relabeled from its enrichment (relabel_chats) keeps the labels a split
-gave it (keep_split_labels). Another wiki copies the chat file of the home wiki (home_chat_file),
-with its own author line (set_author) and the labels of the enrichment (chat_labels); a summary
-sink sends its body (chat_file_body), and a page keeps the fingerprint of the body of each source
-(body_fingerprint). `spine wiki edit` replaces the body of a home wiki's chat file
-(replace_body)."""
+the whole id when another chat holds the name; v2-wiki-team-app-design §5.5, §5.5.3). The code
+writes the front matter, one `key: <JSON>` line per key (valid YAML); the body comes from a template
+file. Reading the front matter back is tolerant of YAML-style hand edits; for a chat file it checks
+what the topic model relies on, so a broken file is reported, never half read. Splitting a page
+changes the labels of its chats: only the `topics` line is rewritten (rewrite_topics, split_labels),
+and a chat file written anew or relabeled from its enrichment (relabel_chats) keeps the labels a
+split gave it (keep_split_labels). Another wiki copies the chat file of the home wiki
+(home_chat_file), with its own author line (set_author) and the labels of the enrichment
+(chat_labels); a summary sink sends its body (chat_file_body), and a page keeps the fingerprint of
+the body of each source (body_fingerprint). `spine wiki edit` replaces the body of a home wiki's
+chat file (replace_body)."""
 from __future__ import annotations
 
 import hashlib

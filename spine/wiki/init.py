@@ -1,8 +1,8 @@
-"""`spine wiki init` (spec §6.4): clone the forge repository of a wiki into its repo, on its
-branch; a wiki without a forge gets a fresh git repository (init_local_wiki). The token reaches
-git only in its environment (remote.auth_env), never in the remote URL, `.git/config` or a
-message. An existing repo that is a clone of the repository (without a forge: any git
-repository) is left as it is; anything else in its place is refused, untouched."""
+"""`spine wiki init` (v2-lokale-app-architektur-design §6, item 4): clone the forge repository of a
+wiki into its repo, on its branch; a wiki without a forge gets a fresh git repository
+(init_local_wiki). The token reaches git only in its environment (remote.auth_env), never in the
+remote URL, `.git/config` or a message. An existing repo that is a clone of the repository (without
+a forge: any git repository) is left as it is; anything else in its place is refused, untouched."""
 from __future__ import annotations
 
 import os

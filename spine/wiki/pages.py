@@ -1,8 +1,8 @@
-"""The page step of a wiki run (spec §5.5.2): every promoted topic has a page. The chats that flow
-into a generated page are folded onto it, or it is rebuilt from all of them (plan.plan_page,
-synth.PageWriter); a page grown too large is split once per run (synth.Splitter), which rewrites
-the labels of the chats that move; the page data of a topic without a generated page is deleted;
-every generated page is rendered from its data and checked before it is written.
+"""The page step of a wiki run (v2-wiki-team-app-design §5.5.2): every promoted topic has a page.
+The chats that flow into a generated page are folded onto it, or it is rebuilt from all of them
+(plan.plan_page, synth.PageWriter); a page grown too large is split once per run (synth.Splitter),
+which rewrites the labels of the chats that move; the page data of a topic without a generated page
+is deleted; every generated page is rendered from its data and checked before it is written.
 
 A page of the user's own (`pages/<topic>.md` without `synthesized: true`) is never touched. A page
 that fails is reported and its page file stays as it was (none, for a new one); its page data

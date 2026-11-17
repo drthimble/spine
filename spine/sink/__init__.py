@@ -22,7 +22,8 @@ class ResolvedSink:
     value of the sink is read from there: None where neither gives one, so the constructor's
     default holds. `author` is the top-level author for a with_author sink, else None; `home` is
     the home wiki's [[sink]] for a sink that takes the home wiki's chat files (another wiki,
-    §5.5.5, and a summary sink: provider "hindsight" with content = "summary"), else None."""
+    v2-wiki-team-app-design §5.5.5, and a summary sink: provider "hindsight" with content =
+    "summary"), else None."""
     config: SinkConfig
     author: str | None = None
     home: SinkConfig | None = None

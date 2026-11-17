@@ -65,7 +65,7 @@ def normalize_anchor(text: str) -> str:
     # Decoration-stripping is a parser concern (done before this is called). Here we
     # only canonicalize Unicode representation (NFC). We deliberately do NOT casefold /
     # strip whitespace / strip punctuation: case, spacing and operators are
-    # meaning-bearing (esp. German). See spec §3.4.
+    # meaning-bearing (esp. German). See phase2-lineage-sink-design §3.4.
     return nfc(text)
 
 

@@ -95,7 +95,7 @@ class PerplexityNormalizer:
         # NOTE: for H2-only (topic-title) exports the anchor falls back to the first
         # answer text, which is regeneration-sensitive — a re-export with a reworded
         # first answer yields a different document_id. Best-effort for that shape; the
-        # common H1 (user-question) path is stable. See spec §6/§14.
+        # common H1 (user-question) path is stable. See phase1-spine-design §6/§14.
         if first_level == 1:
             anchor = first_heading
         else:

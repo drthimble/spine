@@ -464,8 +464,9 @@ def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
     sinks, error = wiring.select_sinks(cfg, flags, args.sink, "sync")
     if error is not None:
         return _error(args, error)
-    # The home wiki runs first (§5.5.5): every other wiki copies its chat files from the home
-    # wiki's working copy, so they find this run's. The rest keeps the order of spine.toml.
+    # The home wiki runs first (v2-wiki-team-app-design §5.5.5): every other wiki copies its chat
+    # files from the home wiki's working copy, so they find this run's. The rest keeps the order of
+    # spine.toml.
     home = home_wiki(cfg) if cfg is not None else None
     if home is not None:
         sinks = sorted(sinks, key=lambda sink_cfg: sink_cfg.name != home.name)
@@ -1093,9 +1094,9 @@ def _enrich_setup(args, cmd: str) -> tuple[Enricher | None, str | None, list[str
     (wiring.area_list); the vocabulary comes from the working copy of every wiki [[sink]] (in the
     order of spine.toml), each as its last run left it, merged; without a wiki there is none. A
     side wiki whose area list or vocabulary cannot be read is left out of it with a warning
-    naming its sink (§5.5.5): a colleague's typo in a shared wiki must not stop every instance,
-    and the sync pulls the fix. Sends nothing, so it runs before anything is read in or sent to
-    the LLM."""
+    naming its sink (v2-wiki-team-app-design §5.5.5): a colleague's typo in a shared wiki must not
+    stop every instance, and the sync pulls the fix. Sends nothing, so it runs before anything is
+    read in or sent to the LLM."""
     cfg = getattr(args, "_config", None)
     enrich = cfg.enrich if cfg is not None else None
     if enrich is None:

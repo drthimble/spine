@@ -1,9 +1,9 @@
-"""The LLM side of topic pages (spec §5.5.1, §5.5.2). PageWriter folds chat files onto a page. It
-sends the current page (JSON) and the next chats, oldest first and as many as fit a token budget,
-and gets the whole new page back as JSON, which is validated before it counts; an invalid answer
-gets one repair round. Building a page from scratch is the same fold from no page over all its
-sources. Splitter asks, in one call, how the chats of a page too large group into subtopics;
-its answer is checked the same way.
+"""The LLM side of topic pages (v2-wiki-team-app-design §5.5.1, §5.5.2). PageWriter folds chat files
+onto a page. It sends the current page (JSON) and the next chats, oldest first and as many as fit a
+token budget, and gets the whole new page back as JSON, which is validated before it counts; an
+invalid answer gets one repair round. Building a page from scratch is the same fold from no page
+over all its sources. Splitter asks, in one call, how the chats of a page too large group into
+subtopics; its answer is checked the same way.
 
 The prompts are configuration (files); the message layout and the response schemas are mechanics
 and stay here. The repair round is spine.enrich.llm.ask_json, shared with the enrichment."""

@@ -1,6 +1,6 @@
-"""The state of a wiki working copy, read from its files (spec §5.5): `_meta/topics.toml`,
-`_meta/mapping.toml` and the chat files, and the topic model on top. The wiki keeps no state of
-its own elsewhere; the enrichment takes its vocabulary from here too."""
+"""The state of a wiki working copy, read from its files (v2-wiki-team-app-design §5.5):
+`_meta/topics.toml`, `_meta/mapping.toml` and the chat files, and the topic model on top. The wiki
+keeps no state of its own elsewhere; the enrichment takes its vocabulary from here too."""
 from __future__ import annotations
 
 from dataclasses import dataclass

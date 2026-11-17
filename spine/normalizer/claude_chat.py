@@ -59,7 +59,7 @@ def _attachment_text(att) -> tuple[str, str, str] | None:
     """(file_name, file_type, text) for a text attachment, else None.
     Gate: non-empty `extracted_content` string with no NUL byte. Binary/image uploads
     live in `files[]` (no `extracted_content`) and never reach here — so claude-code's
-    three-layer binary guard is unnecessary (spec §4.6)."""
+    three-layer binary guard is unnecessary (claude-chat-normalizer-design §4.6)."""
     if not isinstance(att, dict):
         return None
     text = att.get("extracted_content")

@@ -1,15 +1,16 @@
-"""The wiki sink (spec §5.5): a thin adapter over spine/wiki. Per delivered chat it writes the
-chat file into a local git repo; at the end of every run it maps the topic labels to topics, runs
-the page step (pages.update_pages: every promoted topic's page folded, rebuilt or split through
-the LLM), writes the index, the year lists, `_meta/mapping.toml`, `_meta/review.md`, `SCHEMA.md`
-and `wiki-schema.toml`, and commits once. `regenerate` rebuilds pages on request, `relabel` gives
-the chat files the labels of their enrichment, and `delete` removes a chat's file. With a forge
-(§5.5.4), its Publisher (spine/wiki/publish.py) brings the forge's branch in before a run and
-publishes every commit, pushed or as a pull request. With `maintain_pages` false the sink writes
-and commits the chat files only: the pages and the derived files are another instance's. Another
-wiki than the home wiki (§5.5.5, `home`) copies its chat files from the home wiki's working copy
-instead of rendering them, waits for them there (HomeWikiCurrent), and at the end of every run
-makes its copies equal to the home wiki's files of the same chat state."""
+"""The wiki sink (v2-wiki-team-app-design §5.5): a thin adapter over spine/wiki. Per delivered chat
+it writes the chat file into a local git repo; at the end of every run it maps the topic labels to
+topics, runs the page step (pages.update_pages: every promoted topic's page folded, rebuilt or split
+through the LLM), writes the index, the year lists, `_meta/mapping.toml`, `_meta/review.md`,
+`SCHEMA.md` and `wiki-schema.toml`, and commits once. `regenerate` rebuilds pages on request,
+`relabel` gives the chat files the labels of their enrichment, and `delete` removes a chat's file.
+With a forge (v2-wiki-team-app-design §5.5.4), its Publisher (spine/wiki/publish.py) brings the
+forge's branch in before a run and publishes every commit, pushed or as a pull request. With
+`maintain_pages` false the sink writes and commits the chat files only: the pages and the derived
+files are another instance's. Another wiki than the home wiki (v2-wiki-team-app-design §5.5.5,
+`home`) copies its chat files from the home wiki's working copy instead of rendering them, waits for
+them there (HomeWikiCurrent), and at the end of every run makes its copies equal to the home wiki's
+files of the same chat state."""
 from __future__ import annotations
 
 import re
@@ -68,22 +69,22 @@ class WikiSink:
     checked texts (load_page_template, load_wiki_prompt); None means the shipped one. `progress`
     gets a line per page fold or rebuild and per split check.
 
-    With a `publisher` (spine/wiki/publish.py: the wiki's forge, spec §5.5.4) `pull()` brings
-    the forge's branch in before a run, every commit of `finish` and `delete` is published
-    (`publish`), the pages and review.md link the forge (Publisher.links), and the pages' heading
-    anchors follow the forge's rule (Forge.slug). Without one the wiki is local: no fetch, no
-    push, no forge links, anchors as Forgejo makes them (anchors.slug).
+    With a `publisher` (spine/wiki/publish.py: the wiki's forge, v2-wiki-team-app-design §5.5.4)
+    `pull()` brings the forge's branch in before a run, every commit of `finish` and `delete` is
+    published (`publish`), the pages and review.md link the forge (Publisher.links), and the pages'
+    heading anchors follow the forge's rule (Forge.slug). Without one the wiki is local: no fetch,
+    no push, no forge links, anchors as Forgejo makes them (anchors.slug).
 
     With `maintain_pages` false another instance maintains the pages: `finish` commits the chat
     files and publishes, and touches nothing else (no topics.toml read, no page, derived file or
     LLM call); `regenerate` and `relabel` are a ValueError. `upsert` still keeps the labels a
     split gave a chat file, from the state that instance commits.
 
-    `home` is the working copy of the home wiki (§5.5.5); None means this wiki is the home wiki.
-    With it, `render_chat` copies the chat file from there instead of rendering it (the chat
-    template is not used), and every finish first makes the copies equal to the home wiki's
-    files (_sync_from_home). `author` (`with_author`) is set in every chat file this wiki
-    writes; without it, a copy keeps the home file's `author` line as it is."""
+    `home` is the working copy of the home wiki (v2-wiki-team-app-design §5.5.5); None means this
+    wiki is the home wiki. With it, `render_chat` copies the chat file from there instead of
+    rendering it (the chat template is not used), and every finish first makes the copies equal to
+    the home wiki's files (_sync_from_home). `author` (`with_author`) is set in every chat file this
+    wiki writes; without it, a copy keeps the home file's `author` line as it is."""
     requires = frozenset({"summary", "topics"})
 
     def __init__(self, repo: str | Path, *,
@@ -407,9 +408,10 @@ class WikiSink:
         return f"{new} new, {rewritten} rewritten, {synced} synced chats", details
 
     def _sync_from_home(self, root: Path) -> int:
-        """Make this wiki's copies equal to the home wiki's chat files (§5.5.5: "always like the
-        home wiki"); returns the number of files written. For every readable chat file here
-        (scan_chats) whose chat the home wiki has a readable file of (scan_chats of `home`):
+        """Make this wiki's copies equal to the home wiki's chat files (v2-wiki-team-app-design
+        §5.5.5: "always like the home wiki"); returns the number of files written. For every
+        readable chat file here (scan_chats) whose chat the home wiki has a readable file of
+        (scan_chats of `home`):
         - another content fingerprint than the home file's: nothing (the chat changed, and
           delivering it takes the change over; with approval = "manual" after a new approval);
         - the target is the home file's text with this file's `topics` line (labels belong to

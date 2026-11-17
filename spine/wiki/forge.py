@@ -1,7 +1,7 @@
-"""The forge that hosts a wiki (spec §5.5.4): edit and history links, the rights on a branch and
-pull requests (GitLab: merge requests). FORGES lists the known types, Forgejo and GitLab, as in
-the knowledge-proxy; `[[sink]] forge` names the entry. The API goes over urllib, the token only in
-a header, and never into a message."""
+"""The forge that hosts a wiki (v2-wiki-team-app-design §5.5.4): edit and history links, the rights
+on a branch and pull requests (GitLab: merge requests). FORGES lists the known types, Forgejo and
+GitLab, as in the knowledge-proxy; `[[sink]] forge` names the entry. The API goes over urllib, the
+token only in a header, and never into a message."""
 from __future__ import annotations
 
 import http.client

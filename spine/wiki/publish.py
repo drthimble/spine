@@ -1,6 +1,6 @@
-"""A wiki's forge (spec §5.5.4): pull its branch before a run, publish after every commit (the
-push and its retry, the pull request and the fallback to it) and the forge links. git goes over
-spine/wiki/remote.py, the forge's API over spine/wiki/forge.py."""
+"""A wiki's forge (v2-wiki-team-app-design §5.5.4): pull its branch before a run, publish after
+every commit (the push and its retry, the pull request and the fallback to it) and the forge links.
+git goes over spine/wiki/remote.py, the forge's API over spine/wiki/forge.py."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -18,9 +18,9 @@ _UNFINISHED = "spine: changes from an unfinished run"
 
 
 class Publisher:
-    """The `forge` of the wiki repo `repo` (spec §5.5.4): the repo is a clone of the forge's repo
-    (`origin`). `pull()` brings the forge's `branch` in before a run, and every commit of the
-    wiki (WikiSink's `finish` and `delete`) is published (`publish`): with `mode`
+    """The `forge` of the wiki repo `repo` (v2-wiki-team-app-design §5.5.4): the repo is a clone of
+    the forge's repo (`origin`). `pull()` brings the forge's `branch` in before a run, and every
+    commit of the wiki (WikiSink's `finish` and `delete`) is published (`publish`): with `mode`
     "direct_write" pushed to `branch` (merged and pushed again while origin moved on before the
     push, up to `push_attempts` pushes in all), falling back to a pull request when the forge
     refuses the push on a protected branch; with "pr_only" always as a pull request from the

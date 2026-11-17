@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS enrichments (
   input_tokens   INTEGER,           -- summed over every call; NULL if the endpoint reports none
   output_tokens  INTEGER,
   seconds        REAL NOT NULL,     -- wall time of the calls for this chat
-  result         TEXT NOT NULL      -- the validated result (spec §5.2) as JSON
+  result         TEXT NOT NULL      -- the validated result (v2-wiki-team-app-design §5.2) as JSON
 );
 """
 

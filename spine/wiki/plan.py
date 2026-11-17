@@ -1,7 +1,7 @@
-"""What each topic page needs (spec §5.5.2): which topics get a generated page, which chats flow
-into which page, whether a page is folded, rebuilt or kept, its related topics and `see_also`
-entries, and when and into what it is split. Pure functions: nothing here reads or writes a file
-or calls the LLM; the repo is seen only through the `exists` callable of resolve_see_also.
+"""What each topic page needs (v2-wiki-team-app-design §5.5.2): which topics get a generated page,
+which chats flow into which page, whether a page is folded, rebuilt or kept, its related topics and
+`see_also` entries, and when and into what it is split. Pure functions: nothing here reads or writes
+a file or calls the LLM; the repo is seen only through the `exists` callable of resolve_see_also.
 
 Which `pages` a function takes: owner, wanted, labels_into, orphans and keep_promotable take the
 topics with a *generated* page. A page of the user's own (one without `synthesized: true`) is no

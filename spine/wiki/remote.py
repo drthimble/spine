@@ -1,8 +1,8 @@
-"""The wiki repo and its remote `origin` (spec §5.5, step 6; §5.5.4): fetch, merge and push over
-the git command line. The forge token reaches git only as entries of its environment (an
-`http.extraHeader`), never in a URL, a command line or `.git/config`. Every git command here, the
-local ones too, runs with auth_env: no prompt, no redirect, English messages. A failure is a
-WikiRepoError with git's own message, which never holds the header."""
+"""The wiki repo and its remote `origin` (v2-wiki-team-app-design §5.5, step 6; §5.5.4): fetch,
+merge and push over the git command line. The forge token reaches git only as entries of its
+environment (an `http.extraHeader`), never in a URL, a command line or `.git/config`. Every git
+command here, the local ones too, runs with auth_env: no prompt, no redirect, English messages. A
+failure is a WikiRepoError with git's own message, which never holds the header."""
 from __future__ import annotations
 
 import base64

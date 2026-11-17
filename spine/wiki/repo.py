@@ -1,6 +1,6 @@
-"""The wiki's git repo (spec §5.5, §5.5.3): check that a path is the top of a git work tree,
-write files atomically, and commit the paths spine writes, once per run. Local only: fetch,
-merge and push are spine/wiki/remote.py. git runs as the command line through subprocess,
+"""The wiki's git repo (v2-wiki-team-app-design §5.5, §5.5.3): check that a path is the top of a git
+work tree, write files atomically, and commit the paths spine writes, once per run. Local only:
+fetch, merge and push are spine/wiki/remote.py. git runs as the command line through subprocess,
 without the variables that would point it at another repo or change how it reads pathspecs, so
 `-C <repo>` really means that repo and WIKI_PATHS mean what they say."""
 from __future__ import annotations

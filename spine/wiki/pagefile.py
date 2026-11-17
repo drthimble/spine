@@ -1,4 +1,4 @@
-"""Topic pages of the wiki (spec §5.5.2): the page data the LLM writes
+"""Topic pages of the wiki (v2-wiki-team-app-design §5.5.2): the page data the LLM writes
 (`_meta/pages/<topic>.json`), the page template, the Markdown page `pages/<topic>.md` rendered
 from both on every run, and the check of a rendered page. Nothing here writes a file or calls the
 LLM.

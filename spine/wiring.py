@@ -201,9 +201,9 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
     keys for it); only the sink of the flags path takes it from --provider. The author is the
     top-level `author` for a `with_author` sink, else None; the home is the home wiki's [[sink]]
     (home_wiki; as configured, unchecked: sink_for checks it) for a sink that takes the home
-    wiki's chat files — another wiki than the home wiki (§5.5.5) and a summary sink (provider
-    "hindsight", content = "summary") — else (the home wiki itself, any other sink, the flags
-    path) None. `flags` is None for a command without
+    wiki's chat files — another wiki than the home wiki (v2-wiki-team-app-design §5.5.5) and a
+    summary sink (provider "hindsight", content = "summary") — else (the home wiki itself, any other
+    sink, the flags path) None. `flags` is None for a command without
     the sink flags: as if none were given. An error, `sink '<name>': …`: a value the provider
     needs is unresolved (any but a wiki: provider/base_url/bank; the message names their flags
     only where the command has them), an override flag is given that the provider does not take
@@ -502,9 +502,9 @@ def read_effective_areas(own: Path, wikis: Sequence[tuple[str, Path, bool]]) -> 
     spine.toml that load_config rejects. A working copy without the file contributes nothing; a
     missing working copy is a warning (home wiki too). An own list, or a home wiki's file, that
     cannot be read or is invalid is the error; a side wiki's is a warning and the wiki is left
-    out (§5.5.5: a colleague's typo must not stop every instance). A wiki's file that is a
-    symbolic link (or sits in one) or lies outside its working copy counts as unreadable and is
-    never opened (refuse_linked). No message is printed yet."""
+    out (v2-wiki-team-app-design §5.5.5: a colleague's typo must not stop every instance). A wiki's
+    file that is a symbolic link (or sits in one) or lies outside its working copy counts as
+    unreadable and is never opened (refuse_linked). No message is printed yet."""
     try:
         own_areas = load_areas(own)
     except (OSError, UnicodeDecodeError) as exc:

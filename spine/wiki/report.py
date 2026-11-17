@@ -1,8 +1,8 @@
 """The wiki's generated overviews: the index (`README.md`), one list of chats per year
 (`chats/<year>/README.md`) and the review view (`_meta/review.md`), rendered from the topic model
-and the status of the pages after the page step (spec §5.5.1, §5.5.2). All are plain text and
-carry no date of today, only dates of chats and pages, so an unchanged wiki renders the same bytes
-and a run without changes makes no commit. Nothing here writes a file."""
+and the status of the pages after the page step (v2-wiki-team-app-design §5.5.1, §5.5.2). All are
+plain text and carry no date of today, only dates of chats and pages, so an unchanged wiki renders
+the same bytes and a run without changes makes no commit. Nothing here writes a file."""
 from __future__ import annotations
 
 import posixpath

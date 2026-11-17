@@ -1,7 +1,7 @@
 """Topics of the wiki: `_meta/topics.toml` (by hand), `_meta/mapping.toml` (written by spine),
 the deterministic assignment of the chats' raw topic labels to topics, and the topic model on top
 of it: promotion, dormant topics, merge suggestions, topics with the same path in several areas
-and the vocabulary for the enrichment (spec §5.5.1).
+and the vocabulary for the enrichment (v2-wiki-team-app-design §5.5.1).
 
 Raw labels are never changed. topics.toml names topics and the labels (aliases) that mean them,
 and it always wins; mapping.toml pins where every other label went, so a label stays where it was
@@ -353,11 +353,11 @@ class TopicModel:
 
 def build_model(chats: Sequence[ChatRecord], topics: TopicsFile, mapping: Mapping[str, str],
                 rules: Rules, today: str) -> TopicModel:
-    """The topic model of `chats` (spec §5.5.1). The topics are every assignment target, every
-    id of topics.toml (with or without chats) and every ancestor of these. A chat counts once for
-    the topic of each of its labels and for every ancestor of it. A topic is promoted on the
-    date of the first of its chats, in order, at which it has `promote_chats` chats and lies
-    `promote_days` days after the first; a promoted topic whose last chat lies more than
+    """The topic model of `chats` (v2-wiki-team-app-design §5.5.1). The topics are every assignment
+    target, every id of topics.toml (with or without chats) and every ancestor of these. A chat
+    counts once for the topic of each of its labels and for every ancestor of it. A topic is
+    promoted on the date of the first of its chats, in order, at which it has `promote_chats` chats
+    and lies `promote_days` days after the first; a promoted topic whose last chat lies more than
     `dormant_days` days before `today` (YYYY-MM-DD) is dormant. A merge is suggested for two
     promoted or dormant topics, neither an ancestor of the other, with at least `merge_min_shared`
     common chats that make at least `merge_overlap` of the smaller one's. Topics with chats group
