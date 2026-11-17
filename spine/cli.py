@@ -677,8 +677,9 @@ def _cmd_approvals(args) -> int:
     except ApprovalError as exc:
         return _error(args, f"approvals: {exc}")
     for chat in chats:
+        summary = "" if chat.summary_title is None else f"  ({chat.summary_title})"
         print(f"{chat.document_id}  {chat.source}  {chat.last_ts}  {chat.n_events}  "
-              f"{chat.status}  {chat.title}")
+              f"{chat.status}  {chat.title}{summary}")
     print(f"{sum(chat.is_open for chat in chats)} open for {args.sink}")
     return warned
 

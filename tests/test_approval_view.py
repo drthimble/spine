@@ -134,7 +134,7 @@ def test_list_chats_gives_the_open_chats_newest_first_and_the_decided_ones_on_re
     chats = approval_view.list_chats(cfg, "team", db)
     assert _ids(chats) == newest_first and len(chats) == 2
     assert chats[newest_first.index(base)] == ApprovalChat(base, "perplexity", ING, 4, "new",
-                                                           _title(db, base))
+                                                           _title(db, base), None)
     assert all(chat.is_open for chat in chats)
 
     _decide(db, base, "approved")
@@ -166,23 +166,28 @@ def _enriched_base(tmp_path, title="Perplexity-Export einrichten"):
     return cfg, db, base, lora
 
 
-def test_list_chats_titles_a_chat_by_its_enrichment_when_it_has_one(tmp_path):
+def _titles(chats):
+    """{document_id: (title, summary_title)} of `chats`."""
+    return {c.document_id: (c.title, c.summary_title) for c in chats}
+
+
+def test_list_chats_gives_a_chat_its_own_title_and_its_enrichment_title(tmp_path):
     cfg, db, base, lora = _enriched_base(tmp_path)
-    chats = {c.document_id: c.title for c in approval_view.list_chats(cfg, "team", db)}
-    assert chats[base] == "Perplexity-Export einrichten"
-    assert chats[lora] == _title(db, lora)
+    chats = _titles(approval_view.list_chats(cfg, "team", db))
+    assert chats[base] == (_title(db, base), "Perplexity-Export einrichten")
+    assert chats[lora] == (_title(db, lora), None)
 
 
 def test_list_chats_shows_an_enrichment_title_on_one_line(tmp_path):
     """`spine approvals` prints one line per chat: an enrichment title's whitespace runs,
     newlines included, become one space, as in a chat's own title."""
     cfg, db, base, lora = _enriched_base(tmp_path, title="Perplexity-Export\n  einrichten ")
-    chats = {c.document_id: c.title for c in approval_view.list_chats(cfg, "team", db)}
-    assert chats[base] == "Perplexity-Export einrichten"
+    chats = _titles(approval_view.list_chats(cfg, "team", db))
+    assert chats[base] == (_title(db, base), "Perplexity-Export einrichten")
 
 
-def test_list_chats_titles_a_chat_by_its_enrichment_also_when_it_is_stale(tmp_path):
-    """A stale enrichment still titles its chat (a readable title while a new one is due):
+def test_list_chats_gives_the_enrichment_title_also_when_it_is_stale(tmp_path):
+    """A stale enrichment's title is still given (a readable title while a new one is due):
     base's chat grew after its enrichment (another content fingerprint), lora's enrichment was
     made with an older ENRICH_VERSION."""
     cfg, db, base, lora = _enriched_base(tmp_path)
@@ -200,23 +205,24 @@ def test_list_chats_titles_a_chat_by_its_enrichment_also_when_it_is_stale(tmp_pa
     finally:
         store.close()
         log.close()
-    chats = {c.document_id: c.title for c in approval_view.list_chats(cfg, "team", db)}
-    assert chats == {base: "Perplexity-Export einrichten", lora: "LoRA-Anleitung"}
+    chats = _titles(approval_view.list_chats(cfg, "team", db))
+    assert chats == {base: (_title(db, base), "Perplexity-Export einrichten"),
+                     lora: (_title(db, lora), "LoRA-Anleitung")}
 
 
-def test_list_chats_matches_the_title_it_shows_and_the_document_id(tmp_path):
+def test_list_chats_matches_both_titles_and_the_document_id(tmp_path):
     cfg, db, base, lora = _enriched_base(tmp_path)
-    old = _title(db, base)[:20]                       # only in the title the chat no longer shows
-    assert old.casefold() not in "Perplexity-Export einrichten".casefold()
+    own = _title(db, base)[:20]                       # only in the chat's own title
+    assert own.casefold() not in "Perplexity-Export einrichten".casefold()
     assert _ids(approval_view.list_chats(cfg, "team", db, match="EXPORT EINRICHTEN")) == [base]
     assert _ids(approval_view.list_chats(cfg, "team", db, match=base)) == [base]
-    assert _ids(approval_view.list_chats(cfg, "team", db, match=old)) == []
+    assert _ids(approval_view.list_chats(cfg, "team", db, match=own.upper())) == [base]
 
 
 def test_list_chats_titles_fall_back_without_an_enrichment_table(tmp_path):
     cfg, db, base, lora = _ssot(tmp_path)             # events tables only
     chats = approval_view.list_chats(cfg, "team", db, readonly=True)
-    assert {c.title for c in chats} == {_title(db, base), _title(db, lora)}
+    assert _titles(chats) == {base: (_title(db, base), None), lora: (_title(db, lora), None)}
 
 
 def test_list_chats_leaves_out_deleted_deferred_and_excluded_chats(tmp_path):

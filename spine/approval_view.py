@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, closing, contextmanager
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 
 from spine import wiring
@@ -45,14 +45,16 @@ class SinkError(ApprovalError):
 class ApprovalChat:
     """One chat of a manual sink's approvals, as `spine approvals` prints its line. `status` is
     "new" (never decided), "changed" (decided on an older state of the chat), "approved" or
-    "rejected". `title` is the title of the chat's stored enrichment (current or not), else the
-    chat's own (DocumentInfo.title)."""
+    "rejected". `title` is the chat's own title (DocumentInfo.title), the one it has where it was
+    made; `summary_title` the title of its stored enrichment (current or not), on one line as
+    `title`, else None."""
     document_id: str
     source: str
     last_ts: str
     n_events: int
     status: str
     title: str
+    summary_title: str | None
 
     @property
     def is_open(self) -> bool:
@@ -97,9 +99,9 @@ def list_chats(cfg: Config, name: str, db: str | Path, *, match: str | None = No
                readonly: bool = False) -> list[ApprovalChat]:
     """The chats the manual sink `name` waits to have decided (status "new" or "changed"),
     newest activity first (EventLog.document_overview, which also applies `source`);
-    `include_decided` adds the decided ones ("approved", "rejected"). Each is titled by its
-    stored enrichment, current or not, else by its own title (_shown_title); `match` keeps the
-    chats whose shown title or document_id contains it, in any case (DocumentInfo.matches).
+    `include_decided` adds the decided ones ("approved", "rejected"). Each has its own title and
+    the title of its stored enrichment, current or not (_summary_title); `match` keeps the chats
+    whose own title, enrichment title or document_id contains it, in any case.
     Only a chat sync would deliver once approved is listed: one deleted, waiting for a
     precondition or routed elsewhere by the tags filter is not. The SSOT is the file `db`,
     opened read-only with `readonly`; a file the stores cannot open is an sqlite3 error, as
@@ -108,13 +110,16 @@ def list_chats(cfg: Config, name: str, db: str | Path, *, match: str | None = No
     sink = manual_sink(cfg, name)
     with _stores(db, readonly) as (log, enrich_store, approval_store):
         runner = _built_runner(cfg, sink, log, enrich_store, approval_store)
-        infos = [replace(info, title=_shown_title(info, enrich_store))
-                 for info in log.document_overview(source=source)]
+        titled = [(info, _summary_title(info.document_id, enrich_store))
+                  for info in log.document_overview(source=source)]
         if match is not None:
-            infos = [info for info in infos if info.matches(match)]
+            needle = match.casefold()
+            titled = [(info, summary) for info, summary in titled
+                      if info.matches(match) or needle in (summary or "").casefold()]
+        summaries = {info.document_id: summary for info, summary in titled}
         return [ApprovalChat(info.document_id, info.source, info.last_ts, info.n_events, status,
-                             info.title)
-                for info, status in _listed(runner, infos)
+                             info.title, summaries[info.document_id])
+                for info, status in _listed(runner, (info for info, _ in titled))
                 if include_decided or status in OPEN_STATUSES]
 
 
@@ -216,18 +221,17 @@ def _built_runner(cfg: Config, sink: SinkConfig, log: EventLog, enrich_store: En
     return runner
 
 
-def _shown_title(info: DocumentInfo, enrich_store: EnrichStore) -> str:
-    """The title a manual sink's list shows for the chat: its stored enrichment's, current or
-    not (a readable title even while a new one is due), on one line as DocumentInfo.title; else
-    the chat's own title (DocumentInfo.title)."""
-    enrichment = enrich_store.get(info.document_id)
-    return info.title if enrichment is None else " ".join(enrichment.title.split())
+def _summary_title(document_id: str, enrich_store: EnrichStore) -> str | None:
+    """The title of the chat's stored enrichment, current or not (a readable title even while a
+    new one is due), on one line as DocumentInfo.title; None without an enrichment."""
+    enrichment = enrich_store.get(document_id)
+    return None if enrichment is None else " ".join(enrichment.title.split())
 
 
 def _listed(runner: SinkRunner,
             infos: Iterable[DocumentInfo]) -> Iterator[tuple[DocumentInfo, str]]:
     """The chats of `infos` a manual sink lists, with their status, in the order of `infos`
-    (the caller's EventLog.document_overview, titled and filtered by list_chats, as it is for
+    (the caller's EventLog.document_overview, filtered by list_chats, as it is for
     open_counts): those whose gate is "unapproved" or "deliver"; a chat to deliver is
     "approved", the approval is read only for one not approved. list_chats and open_counts
     both count from here."""

@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% set nav = "approvals" %}
 {% block title %}Freigabe{% endblock %}
-{# One chat of a manual sink (queries.read_chat): exactly what the sink would get, as `spine
+{# One chat of a manual sink (queries.read_chat), headed by its own title and, below it, its
+   enrichment's when it has one that differs: exactly what the sink would get, as `spine
    approvals --show` prints it, with "Kopieren" (app.js copies the element its data-copy names),
    and "Freigeben" / "Ablehnen" for a chat the sink lists, locked while a job runs; the reject
    hint as on the list (approvals.html), by the sink's provider. For a listed chat of a sink of
@@ -14,7 +15,7 @@
 {% set statuses = {"new": "neu", "changed": "geändert", "approved": "freigegeben", "rejected": "abgelehnt"} %}
 {% set chat = chat_view.chat %}
 <div class="top">
-  <div><div class="eyebrow"><a href="{{ url_for('approvals.page') }}">Freigaben</a> · {{ sink }}</div><h2>{{ chat.title if chat else document_id }}</h2></div>
+  <div><div class="eyebrow"><a href="{{ url_for('approvals.page') }}">Freigaben</a> · {{ sink }}</div><h2>{{ chat.title if chat else document_id }}</h2>{% if chat and chat.summary_title and chat.summary_title != chat.title %}<div class="sub">{{ chat.summary_title }}</div>{% endif %}</div>
 </div>
 {% if chat_view.missing or chat_view.db_missing %}
 <div class="note warn">
