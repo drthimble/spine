@@ -13,13 +13,13 @@
 {% if sink.mode == "pr_only" %}{{ sink.forge|pr_term }}{% else %}direkt nach {{ sink.publish_branch }}{% endif %}
 {%- endmacro %}
 {% macro sink_chips(sink, provider) -%}
-{% if provider == "wiki" and sink.mode %}<span class="chip">{{ publish_mode(sink) }}</span>
-{%- elif provider == "hindsight" %}<span class="chip">{{ "Zusammenfassungen" if sink.content == "summary" else "ganze Chats" }}</span>{% endif %}
+{% if provider == "wiki" and sink.mode %}<span class="chip" data-chip>{{ publish_mode(sink) }}</span>
+{%- elif provider == "hindsight" %}<span class="chip" data-chip>{{ "Zusammenfassungen" if sink.content == "summary" else "ganze Chats" }}</span>{% endif %}
 {%- if sink.approval == "manual" %}{% set count = approvals_open(sink.name) %}
-{%- if count is none %}<span class="chip">nur freigegebene</span>
-{%- elif count is string %}<a class="chip" href="{{ url_for('approvals.page') }}" title="{{ count }}">nur freigegebene</a>
-{%- else %}<a class="chip" href="{{ url_for('approvals.page') }}">nur freigegebene · {{ count }} offen</a>{% endif %}
-{%- elif not sink.tags %}<span class="chip">alle Chats</span>{% endif %}
-{%- if sink.tags %}<span class="chip">Bereiche: {{ sink.tags|join(", ") }}{% if sink.include_untagged %} + ohne Bereich{% endif %}</span>{% endif %}
-{%- if sink.with_author %}<span class="chip">mit Autor</span>{% endif %}
+{%- if count is none %}<span class="chip" data-chip>nur freigegebene</span>
+{%- elif count is string %}<a class="chip" data-chip href="{{ url_for('approvals.page') }}" title="{{ count }}">nur freigegebene</a>
+{%- else %}<a class="chip" data-chip href="{{ url_for('approvals.page') }}">nur freigegebene · {{ count }} offen</a>{% endif %}
+{%- elif not sink.tags %}<span class="chip" data-chip>alle Chats</span>{% endif %}
+{%- if sink.tags %}<span class="chip" data-chip>Bereiche: {{ sink.tags|join(", ") }}{% if sink.include_untagged %} + ohne Bereich{% endif %}</span>{% endif %}
+{%- if sink.with_author %}<span class="chip" data-chip>mit Autor</span>{% endif %}
 {%- endmacro %}

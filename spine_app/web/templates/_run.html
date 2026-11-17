@@ -10,11 +10,11 @@
    box has a fixed height, so the buttons below it stay where they are. The hints explain known
    messages of the core in the output (routes.RUN_HINTS); they stay outside the fold. #}
 {% if job %}
-<section class="card run" id="run"{% if running %} hx-get="{{ url_for('routes.run', back=back) }}" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+<section class="card run" id="run" data-card="run"{% if running %} hx-get="{{ url_for('routes.run', back=back) }}" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
   <div class="card-h">
     <h3>{{ job.title }}</h3>
     <div class="run-head">
-      <div class="run-state">
+      <div class="run-state" data-state>
         {%- if running %}läuft{% if job.stop_requested %} · hält nach dieser Portion an{% endif %}
         {%- elif job.state == "cancelled" %}abgebrochen
         {%- elif job.rc %}fertig, mit Fehlern (rc {{ job.rc }})
@@ -41,7 +41,7 @@
   </div>
   {% endif %}
   {% for hint in hints %}
-  <div class="note run-hint">{{ hint }}</div>
+  <div class="note run-hint" data-note="info">{{ hint }}</div>
   {% endfor %}
 </section>
 {% else %}

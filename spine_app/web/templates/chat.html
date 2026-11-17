@@ -14,22 +14,22 @@
 {% set row = chat_page.row %}
 {% set roles = {"user": "Nutzer", "assistant": "Assistent"} %}
 <div class="top">
-  <div><div class="eyebrow"><a href="{{ url_for('chats.page') }}">Chats</a></div><h2>{{ row.title if row else document_id }}</h2>{% if row and row.enrich_title and row.enrich_title != row.title %}<div class="sub">{{ row.enrich_title }}</div>{% endif %}</div>
+  <div><div class="eyebrow"><a href="{{ url_for('chats.page') }}">Chats</a></div><h2>{{ row.title if row else document_id }}</h2>{% if row and row.enrich_title and row.enrich_title != row.title %}<div class="sub" data-sub>{{ row.enrich_title }}</div>{% endif %}</div>
 </div>
 {% if chat_page.missing %}
-<div class="note warn">
+<div class="note warn" data-note="warn">
   <div class="t">Diesen Chat gibt es nicht</div>
   <p>{{ chat_page.missing }}</p>
 </div>
 {% elif chat_page.error %}
-<div class="note warn">
+<div class="note warn" data-note="warn">
   <div class="t">Die Datenbank lässt sich nicht lesen</div>
   <p>{{ chat_page.error }}</p>
 </div>
 {% else %}
-<div class="card">
+<div class="card" data-chat="{{ row.document_id }}">
   <div class="row chat-head">
-    <div class="grow"><div class="t">{{ "Zusammenfassung in der eigenen Wiki" if row.has_summary else "Noch keine Zusammenfassung in der eigenen Wiki" }}</div><div class="d">{{ row.source }} · {{ row.last_ts|german_time }} · <span title="Kennung">{{ row.document_id }}</span></div></div>
+    <div class="grow"><div class="t" data-state>{{ "Zusammenfassung in der eigenen Wiki" if row.has_summary else "Noch keine Zusammenfassung in der eigenen Wiki" }}</div><div class="d">{{ row.source }} · {{ row.last_ts|german_time }} · <span title="Kennung">{{ row.document_id }}</span></div></div>
     <form method="post" action="{{ url_for('chats.delete') }}" class="decide-one">
       <input type="hidden" name="id" value="{{ row.document_id }}">
       <button class="btn plain" type="submit"{% if locked %} disabled{% endif %}>Löschen …</button>
@@ -37,20 +37,20 @@
   </div>
 </div>
 {% if row.pending is not none %}
-<div class="note warn"><div class="t">Löschen unvollständig{% if row.pending %}: noch in {{ row.pending|join(", ") }}{% endif %}</div><p>Der Chat steht auf der Löschliste; kein Lauf liest ihn mehr ein oder überträgt ihn.</p></div>
+<div class="note warn" data-note="warn"><div class="t">Löschen unvollständig{% if row.pending %}: noch in {{ row.pending|join(", ") }}{% endif %}</div><p>Der Chat steht auf der Löschliste; kein Lauf liest ihn mehr ein oder überträgt ihn.</p></div>
 {% endif %}
 {% if typed is defined or chat_page.editable %}
 {% if locked %}
-<div class="note"><p>Es läuft gerade ein Lauf; Speichern geht erst danach.</p></div>
+<div class="note" data-note="info"><p>Es läuft gerade ein Lauf; Speichern geht erst danach.</p></div>
 {% endif %}
-<section class="card">
+<section class="card" data-card="summary">
   <div class="card-h"><h3>Zusammenfassung</h3><button class="btn plain small" type="button" data-copy="body">Kopieren</button></div>
   {% set edit_action, edit_fields, editable = url_for('chats.edit'), {"id": document_id}, chat_page.editable %}
   {% include "_summary_edit.html" %}
 </section>
 {% endif %}
-<section class="card"><details class="fold" id="transcript">
-  <summary class="card-h"><h3>Verlauf</h3><span><span class="chip">{{ chat_page.transcript|length }} Beiträge</span></span></summary>
+<section class="card" data-card="transcript"><details class="fold" id="transcript">
+  <summary class="card-h"><h3>Verlauf</h3><span><span class="chip" data-chip>{{ chat_page.transcript|length }} Beiträge</span></span></summary>
   <div class="out transcript">
   {% for role, content in chat_page.transcript %}
   <pre><b>{{ roles.get(role, "Notiz") }}:</b> {{ content }}</pre>

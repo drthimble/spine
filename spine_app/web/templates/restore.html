@@ -10,11 +10,11 @@
 <div class="top">
   <div><div class="eyebrow"><a href="{{ url_for('settings.page', open='backup', _anchor='backup') }}">Einstellungen</a> · Sicherung</div><h2>Wiederherstellen?</h2></div>
 </div>
-<section class="card">
+<section class="card" data-card="preview">
   <div class="card-h"><h3>Vorschau</h3></div>
   <div class="out preview"><pre>{{ preview|join("\n") }}</pre></div>
 </section>
-<div class="note warn">
+<div class="note warn" data-note="warn">
   <p>Die aktuelle Datenbank wird ersetzt und bleibt als spine.db.vor-wiederherstellung liegen (nur die letzte).</p>
   <p>Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT; der nächste Lauf liest es wieder ein, soweit die Quelldateien noch da sind. Freigaben seit der Sicherung fehlen ebenso: Diese Chats werden wieder gefragt.</p>
 </div>

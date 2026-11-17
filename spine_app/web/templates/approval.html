@@ -16,23 +16,23 @@
 {% set statuses = {"new": "neu", "changed": "geändert", "approved": "freigegeben", "rejected": "abgelehnt"} %}
 {% set chat = chat_view.chat %}
 <div class="top">
-  <div><div class="eyebrow"><a href="{{ url_for('approvals.page') }}">Freigaben</a> · {{ sink }}</div><h2>{{ chat.title if chat else document_id }}</h2>{% if chat and chat.summary_title and chat.summary_title != chat.title %}<div class="sub">{{ chat.summary_title }}</div>{% endif %}</div>
+  <div><div class="eyebrow"><a href="{{ url_for('approvals.page') }}">Freigaben</a> · {{ sink }}</div><h2>{{ chat.title if chat else document_id }}</h2>{% if chat and chat.summary_title and chat.summary_title != chat.title %}<div class="sub" data-sub>{{ chat.summary_title }}</div>{% endif %}</div>
 </div>
 {% if chat_view.missing or chat_view.db_missing %}
-<div class="note warn">
+<div class="note warn" data-note="warn">
   <div class="t">Diesen Chat gibt es für dieses Ziel nicht</div>
   <p>{{ "Noch keine Daten eingelesen." if chat_view.db_missing else chat_view.missing }}</p>
 </div>
 {% elif chat_view.error %}
-<div class="note warn">
+<div class="note warn" data-note="warn">
   <div class="t">Was das Ziel bekäme, lässt sich nicht zeigen</div>
   <p>{{ chat_view.error }}</p>
 </div>
 {% else %}
 {% if chat %}
-<div class="card">
+<div class="card" data-chat="{{ chat.document_id }}">
   <div class="row chat-head">
-    <div class="grow"><div class="t">{{ statuses.get(chat.status, chat.status) }}</div><div class="d">{{ chat.source }} · {{ chat.last_ts|german_time }} · <span title="Kennung">{{ chat.document_id }}</span></div></div>
+    <div class="grow"><div class="t" data-state>{{ statuses.get(chat.status, chat.status) }}</div><div class="d">{{ chat.source }} · {{ chat.last_ts|german_time }} · <span title="Kennung">{{ chat.document_id }}</span></div></div>
     <form method="post" action="{{ url_for('approvals.decide', command='approve') }}" class="decide-one">
       <input type="hidden" name="sink" value="{{ sink }}">
       <input type="hidden" name="id" value="{{ chat.document_id }}">
@@ -43,21 +43,21 @@
   </div>
 </div>
 {% if locked %}
-<div class="note"><p>Es läuft gerade ein Lauf; Freigeben, Ablehnen{% if chat_view.editable %} und Speichern{% endif %} gehen erst danach (die <a href="{{ url_for('approvals.page') }}">Freigaben</a> zeigen ihn).</p></div>
+<div class="note" data-note="info"><p>Es läuft gerade ein Lauf; Freigeben, Ablehnen{% if chat_view.editable %} und Speichern{% endif %} gehen erst danach (die <a href="{{ url_for('approvals.page') }}">Freigaben</a> zeigen ihn).</p></div>
 {% endif %}
 {% else %}
-<div class="note"><p>Dieser Chat steht nicht zur Freigabe an: Er wartet noch auf seine Zusammenfassung oder die eigene Wiki, oder der Bereichsfilter des Ziels schließt ihn aus.</p></div>
+<div class="note" data-note="info"><p>Dieser Chat steht nicht zur Freigabe an: Er wartet noch auf seine Zusammenfassung oder die eigene Wiki, oder der Bereichsfilter des Ziels schließt ihn aus.</p></div>
 {% endif %}
 {% if typed is defined or (chat and chat_view.editable) %}
 {% set head = chat_view.head %}
-<section class="card">
+<section class="card" data-card="preview">
   <div class="card-h"><h3>Das bekäme {{ sink }}</h3><button class="btn plain small" type="button" data-copy="body">Kopieren</button></div>
   <div class="out preview"><pre id="preview">{{ head if head is not none else chat_view.texts|join("\n") }}</pre></div>
   {% set edit_action, edit_fields, editable = url_for('approvals.edit'), {"sink": sink, "id": document_id}, chat_view.editable %}
   {% include "_summary_edit.html" %}
 </section>
 {% else %}
-<section class="card">
+<section class="card" data-card="preview">
   <div class="card-h"><h3>Das bekäme {{ sink }}</h3><button class="btn plain small" type="button" data-copy="preview">Kopieren</button></div>
   <div class="out preview"><pre id="preview">{{ chat_view.texts|join("\n") }}</pre></div>
 </section>

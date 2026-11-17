@@ -12,35 +12,35 @@
   </div>
 </div>
 {% if error %}
-<div class="note warn"><div class="t">{{ error }}</div></div>
+<div class="note warn" data-note="warn"><div class="t">{{ error }}</div></div>
 {% endif %}
 {% if job %}{% include "_run.html" %}{% endif %}
 {# A spine.toml the core rejects, or one without a source, never gets here: / sends it to the
    settings. #}
 {% if settings_error %}
-<div class="note warn">
+<div class="note warn" data-note="warn">
   <div class="t">Die spine.toml lässt sich nicht verwenden</div>
   <p>{{ settings_error }}</p>
   <p>Datei: <code>{{ config_path }}</code></p>
 </div>
 {% endif %}
 {% if ov.home_missing %}
-<div class="note">
+<div class="note" data-note="info">
   <p>Die eigene Wiki fehlt oder hat keine Arbeitskopie. Die App legt sie beim Start an; scheitert das, steht der Grund in logs/app.log.</p>
 </div>
 {% endif %}
 {% if ov.wiki_without_copy %}
-<div class="note">
+<div class="note" data-note="info">
   <p>Die Wiki „{{ ov.wiki_without_copy }}“ hat noch keine Arbeitskopie. In den <a href="{{ url_for('settings.page', open='wiki', _anchor='wiki') }}">Einstellungen</a> „Arbeitskopie anlegen“.</p>
 </div>
 {% endif %}
 {% if ov.db_missing %}
-<div class="note">
+<div class="note" data-note="info">
   <div class="t">Noch keine Daten eingelesen</div>
   <p>„Jetzt aktualisieren“ liest die Quellen ein und gibt sie an die Ziele weiter.</p>
 </div>
 {% elif ov.db_error %}
-<div class="note warn">
+<div class="note warn" data-note="warn">
   <div class="t">Die Datenbank lässt sich nicht lesen</div>
   <p>{{ ov.db_error }}</p>
   <p>Datei: <code>{{ ov.db_path }}</code></p>
@@ -49,7 +49,7 @@
 {% set states = {"unfinished": "läuft oder abgebrochen", "ok": "ohne Fehler", "issues": "mit Meldungen"} %}
 {% set run = ov.last_run %}
 <div class="stats">
-  <div class="stat">
+  <div class="stat" data-card="chats">
     <div class="k">Chats</div>
     {% if ov.db_error %}
     <div class="v">–</div>
@@ -58,11 +58,11 @@
     <div class="s">+{{ ov.chats_this_week }} diese Woche</div>
     {% endif %}
   </div>
-  <div class="stat">
+  <div class="stat" data-card="topics">
     <div class="k">Themen mit Seite</div>
     <div class="v">{{ "–" if ov.topics is none else ov.topics }}</div>
   </div>
-  <div class="stat">
+  <div class="stat" data-card="last-run">
     <div class="k">Letzter Lauf</div>
     {% if run %}
     <div class="v">{{ run.command }}</div>
@@ -78,16 +78,16 @@
        targets' (below), not the run's. #}
     {% for sink in run.sinks %}
     {% if sink.error %}
-    <div class="s err">{{ sink.name }}: {{ sink.error }}</div>
+    <div class="s err" data-sink="{{ sink.name }}">{{ sink.name }}: {{ sink.error }}</div>
     {% endif %}
     {% if sink.publish_error %}
-    <div class="s err">{{ sink.name }}: Veröffentlichen gescheitert: {{ sink.publish_error }}</div>
+    <div class="s err" data-sink="{{ sink.name }}">{{ sink.name }}: Veröffentlichen gescheitert: {{ sink.publish_error }}</div>
     {% endif %}
     {% if sink.delivered or sink.waiting or sink.failed or sink.pushed or sink.pull_request or sink.pages_failed %}
     {% set sep = joiner(" ·") %}
-    <div class="s">{{ sink.name }}:{% if sink.delivered %}{{ sep() }} {{ sink.delivered }} übertragen{% endif %}{% if sink.waiting %}{{ sep() }} <span class="wait">{{ sink.waiting }} wartet</span>{% endif %}{% if sink.failed %}{{ sep() }} <span class="err">{{ sink.failed }} Fehler</span>{% endif %}{% if sink.pushed %}{{ sep() }} nach {{ sink.pushed }} gepusht{% endif %}{% if sink.pull_request %}{{ sep() }} {% if sink.pull_request_link %}<a href="{{ sink.pull_request_link }}" target="_blank" rel="noreferrer">{{ sink.forge|pr_term }}</a>{% else %}{{ sink.forge|pr_term }}{% endif %}{% if sink.fallback %} (Zweig geschützt){% endif %}{% endif %}{% if sink.pages_failed %}{{ sep() }} <span class="err" title="{{ sink.page_failures|join('\n') }}">{{ sink.pages_failed }} {{ "Seite" if sink.pages_failed == 1 else "Seiten" }} gescheitert</span>{% endif %}</div>
+    <div class="s" data-sink="{{ sink.name }}">{{ sink.name }}:{% if sink.delivered %}{{ sep() }} {{ sink.delivered }} übertragen{% endif %}{% if sink.waiting %}{{ sep() }} <span class="wait">{{ sink.waiting }} wartet</span>{% endif %}{% if sink.failed %}{{ sep() }} <span class="err">{{ sink.failed }} Fehler</span>{% endif %}{% if sink.pushed %}{{ sep() }} nach {{ sink.pushed }} gepusht{% endif %}{% if sink.pull_request %}{{ sep() }} {% if sink.pull_request_link %}<a href="{{ sink.pull_request_link }}" target="_blank" rel="noreferrer">{{ sink.forge|pr_term }}</a>{% else %}{{ sink.forge|pr_term }}{% endif %}{% if sink.fallback %} (Zweig geschützt){% endif %}{% endif %}{% if sink.pages_failed %}{{ sep() }} <span class="err" title="{{ sink.page_failures|join('\n') }}">{{ sink.pages_failed }} {{ "Seite" if sink.pages_failed == 1 else "Seiten" }} gescheitert</span>{% endif %}</div>
     {% elif not sink.error and not sink.publish_error %}
-    <div class="s">{{ sink.name }}: nichts Neues</div>
+    <div class="s" data-sink="{{ sink.name }}">{{ sink.name }}: nichts Neues</div>
     {% endif %}
     {% endfor %}
     {% else %}
@@ -97,20 +97,20 @@
   </div>
 </div>
 <div class="cols">
-  <div class="card">
+  <div class="card" data-card="sources">
     <div class="card-h"><h3>Quellen</h3></div>
     {% for source in ov.sources %}
     {# By name (FORMAT_NAMES), and without the folder of a source in its folder of the instance
        (source.in_instance), as the settings show them; its missing folder names itself on the chip. #}
-    <div class="row"><div class="grow"><div class="t">{{ source.name }}{% if not source.exists %}<span class="chip red"{% if source.in_instance %} title="{{ source.path }} fehlt"{% endif %}>fehlt</span>{% endif %}</div>{% if not source.in_instance %}<div class="d" title="{{ source.resolved }}">{{ source.path }}</div>{% endif %}</div></div>
+    <div class="row" data-source="{{ source.path }}"><div class="grow"><div class="t">{{ source.name }}{% if not source.exists %}<span class="chip red" data-chip{% if source.in_instance %} title="{{ source.path }} fehlt"{% endif %}>fehlt</span>{% endif %}</div>{% if not source.in_instance %}<div class="d" title="{{ source.resolved }}">{{ source.path }}</div>{% endif %}</div></div>
     {% else %}
     <div class="row"><div class="d">Keine eingetragen</div></div>
     {% endfor %}
   </div>
-  <div class="card">
+  <div class="card" data-card="sinks">
     <div class="card-h"><h3>Ziele</h3></div>
     {% for sink in ov.sinks %}
-    <div class="row"><div class="grow"><div class="t">{{ sink.name }}<span class="chip">{{ sink.provider }}</span>{{ sink_chips(sink, sink.provider) }}</div><div class="d" title="{{ sink.target }}">{{ sink.target }}</div></div></div>
+    <div class="row" data-sink="{{ sink.name }}"><div class="grow"><div class="t">{{ sink.name }}<span class="chip" data-chip>{{ sink.provider }}</span>{{ sink_chips(sink, sink.provider) }}</div><div class="d" title="{{ sink.target }}">{{ sink.target }}</div></div></div>
     {% else %}
     <div class="row"><div class="d">Keine eingetragen</div></div>
     {% endfor %}

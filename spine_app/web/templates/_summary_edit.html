@@ -7,8 +7,8 @@
    and the fingerprint it was written against (`typed`, `typed_fingerprint`), also when there is
    no `editable` any more; `saved` says the last save went through. #}
 <form method="post" action="{{ edit_action }}" class="edit-summary">
-  {% if saved %}<div class="note ok"><p>Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf.</p></div>{% endif %}
-  {% if edit_error %}<div class="note warn"><div class="t">Nicht gespeichert</div><p>{{ edit_error }}</p></div>{% endif %}
+  {% if saved %}<div class="note ok" data-note="ok"><p>Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf.</p></div>{% endif %}
+  {% if edit_error %}<div class="note warn" data-note="warn"><div class="t">Nicht gespeichert</div><p>{{ edit_error }}</p></div>{% endif %}
   {% for name, value in edit_fields.items() %}
   <input type="hidden" name="{{ name }}" value="{{ value }}">
   {% endfor %}

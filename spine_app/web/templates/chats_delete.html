@@ -16,21 +16,21 @@
   <div><div class="eyebrow"><a href="{{ url_for('chats.page') }}">Chats</a></div><h2>{{ "Diesen Chat löschen?" if ids|length == 1 else ids|length ~ " Chats löschen?" }}</h2></div>
 </div>
 {% if failed %}
-<div class="note warn">
+<div class="note warn" data-note="warn">
   <div class="t">Die Vorschau ließ sich nicht erstellen; es wurde nichts gelöscht.</div>
   <div class="out preview"><pre>{{ failed }}</pre></div>
 </div>
 {% else %}
 {% set unreachable = targets|selectattr("error")|list %}
 {% set unreachable_deleting = unreachable|selectattr("can_delete")|list %}
-<section class="card">
+<section class="card" data-card="preview">
   <div class="card-h"><h3>Vorschau</h3></div>
   <div class="out preview"><pre>{{ preview|join("\n") }}</pre></div>
 </section>
-<section class="card">
+<section class="card" data-card="targets">
   <div class="card-h"><h3>Ziele</h3></div>
   {% for target in targets %}
-  <div class="row"><div class="grow"><div class="t">{{ target.name }}</div><div class="d">
+  <div class="row" data-sink="{{ target.name }}"><div class="grow"><div class="t">{{ target.name }}</div><div class="d">
     {%- if target.error and target.can_delete %}nicht erreichbar: {{ target.error }} · wird ausgelassen, der Chat bleibt dort
     {%- elif target.error %}nicht erreichbar: {{ target.error }} · kann ohnehin nicht löschen; eine übertragene Kopie bleibt
     {%- elif target.can_delete %}löscht den Chat
@@ -40,7 +40,7 @@
   <div class="row"><div class="d">Diese Instanz hat keine Ziele: Gelöscht wird nur in der SSOT.</div></div>
   {% endfor %}
 </section>
-<div class="note warn">
+<div class="note warn" data-note="warn">
   <div class="t">Was bleibt</div>
   <ul>
     <li>Im Git bleibt der Text in der Historie der eigenen Wiki und jeder Forge-Wiki.</li>
@@ -50,12 +50,12 @@
   </ul>
 </div>
 {% if targets and not reach %}
-<div class="note warn">
+<div class="note warn" data-note="warn">
   <div class="t">Kein Ziel ist erreichbar</div>
   <p>So lässt sich nichts löschen. Der Grund steht oben bei jedem Ziel; erst wenn eins erreichbar ist (in den Einstellungen bei der Wiki oder Bank), geht es.</p>
 </div>
 {% elif unreachable_deleting %}
-<div class="note">
+<div class="note" data-note="info">
   <p>{{ unreachable_deleting|map(attribute="name")|join(", ") }} {{ "ist" if unreachable_deleting|length == 1 else "sind" }} nicht erreichbar. Gelöscht wird jetzt aus den übrigen Zielen. Der Chat steht dann auf der Löschliste, kein Lauf überträgt ihn mehr; in der Liste ist er als „Löschen unvollständig“ markiert, bis ein erneutes Löschen ihn auch dort entfernt.</p>
 </div>
 {% endif %}
