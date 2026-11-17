@@ -68,6 +68,11 @@ class DocumentInfo:
         return needle in self.title.casefold() or needle in self.document_id.casefold()
 
 
+# How long a connection waits for a lock another connection holds before SQLite gives up with
+# "database is locked" (seconds; sqlite3's own default).
+BUSY_TIMEOUT = 5.0
+
+
 def connect(db_path: str | Path, ddl: str, *, readonly: bool = False) -> sqlite3.Connection:
     """A connection to the SSOT file `db_path` in WAL mode, with the tables of `ddl` created
     (every store keeps its tables in that one file). When that fails (a file that is no
@@ -80,8 +85,9 @@ def connect(db_path: str | Path, ddl: str, *, readonly: bool = False) -> sqlite3
     missing fails at its first query."""
     if readonly:
         # as_uri percent-encodes what a URI cannot hold as it is (a space, "?", "#", "%").
-        return sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True)
-    con = sqlite3.connect(str(db_path))
+        return sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True,
+                               timeout=BUSY_TIMEOUT)
+    con = sqlite3.connect(str(db_path), timeout=BUSY_TIMEOUT)
     try:
         con.execute("PRAGMA journal_mode=WAL")
         con.executescript(ddl)

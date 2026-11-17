@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+import spine.log
 from spine.approvals import Approval, ApprovalStore
 from spine.backup import SsotCounts, backup_database, ssot_counts
 from spine.cli import main
@@ -536,9 +537,10 @@ def test_restore_keeps_the_mode_of_the_database(tmp_path, capsys, in_tmp):
 
 
 @pytest.mark.parametrize("yes", [[], ["--yes"]])
-def test_restore_refuses_a_database_in_use(tmp_path, capsys, in_tmp, yes):
+def test_restore_refuses_a_database_in_use(tmp_path, capsys, in_tmp, yes, monkeypatch):
     """A current database that is locked is not an unreadable one: restoring over it would skip
     catching up its delete list and bring a deleted chat back. Nothing is replaced."""
+    monkeypatch.setattr(spine.log, "BUSY_TIMEOUT", 0.05)     # the lock is never released
     db = _ssot(tmp_path)
     first, second = _chats(db)
     src = _backup_of(db, tmp_path / "b" / "copy.db")
