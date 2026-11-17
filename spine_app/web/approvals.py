@@ -17,7 +17,7 @@ from spine.approval_view import ApprovalError, SinkError
 from spine_app.actions import one_step
 from spine_app.queries.approvals import ApprovalsView, decidable, read_approvals, read_chat
 from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable
-from spine_app.web.run_panel import JOB_ERRORS, page_run_context, start_job
+from spine_app.web.run_panel import JOB_ERRORS, page_run, start_job
 from spine_app.web.state import app_state
 from spine_app.web.summary_edit import SummaryEdit, save_summary
 
@@ -90,10 +90,9 @@ def page():
     if view.config_error is not None:
         return flask.redirect(flask.url_for("settings.page"), code=303)
     flask.g.approvals_view = view
-    run_part = page_run_context("approvals")
     return flask.render_template(
         "approvals.html", view=view, match=match, include_decided=include_decided,
-        locked=run_part["running"], error=ERRORS.get(args.get("error", "")), **run_part)
+        locked=page_run()["running"], error=ERRORS.get(args.get("error", "")))
 
 
 @bp.get("/approvals/chat")
@@ -153,7 +152,7 @@ def _render_chat(name: str, document_id: str, status: int | None = None, **extra
         status = 404 if chat_view.missing is not None or chat_view.db_missing else 200
     return flask.render_template(
         "approval.html", chat_view=chat_view, sink=name, document_id=document_id,
-        locked=app_state().runner.busy, **extra), status
+        locked=page_run()["running"], **extra), status
 
 
 def _decidable(name: str) -> tuple[frozenset[str], flask.Response | None]:

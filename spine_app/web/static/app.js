@@ -1,6 +1,7 @@
 // The app's own script, beside htmx: the "Kopieren" buttons, no poll of the run panel while
 // text in it is selected, its "Kopieren" is in use or its "Ausgabe" is being pressed, and the
-// run panel's folded output kept as the user set it across the poll. A file, no inline script,
+// run panel's folded output kept as the user set it across the poll, and its state said to a
+// screen reader when the poll changes it. A file, no inline script,
 // no inline handler. The listeners sit on the document, so they hold for the run panel htmx
 // puts in anew every second.
 (function () {
@@ -137,10 +138,19 @@
   // user chose, if they chose one on this page. On htmx:afterSwap, right after the swap and
   // before the browser paints: htmx:afterSettle comes only after its settle delay (20 ms), and
   // until then an opened output would stand closed, once a second.
+  // The live region beside the panel (#run-live, base.html, there while the job runs) says the
+  // panel's state to a screen reader: set only when it changed, so it is said once, not every
+  // second.
   document.addEventListener("htmx:afterSwap", function () {
     var details = document.querySelector("#run details.run-out");
     if (details !== null && runOutOpen !== null) {
       details.open = runOutOpen;
+    }
+    var live = document.getElementById("run-live");
+    var state = document.querySelector("#run [data-state]");
+    var said = state !== null ? state.textContent.trim() : "";
+    if (live !== null && said !== "" && live.textContent !== said) {
+      live.textContent = said;
     }
   });
 })();

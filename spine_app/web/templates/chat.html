@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "_ui.html" import page_head, note, card, fold, db_state_note %}
+{% from "_chat.html" import chat_head with context %}
 {% set nav = "chats" %}
 {% block title %}Chat{% endblock %}
 {# One chat of the SSOT (queries.chats.read_chat_page), headed by its own title and, below it,
@@ -10,53 +12,40 @@
    not show can be found. "Löschen …" shows the preview of deleting this chat
    (web.chats.delete), locked while a job runs; also for an incomplete deletion, whose new
    run deletes the rest. #}
-{% block main %}
 {% set row = chat_page.row %}
+{% block head %}{{ page_head(row.title if row else document_id, crumbs=[("Chats", url_for('chats.page'))], sub=row.enrich_title if row and row.enrich_title != row.title else none) }}{% endblock %}
+{% block main %}
 {% set roles = {"user": "Nutzer", "assistant": "Assistent"} %}
-<div class="top">
-  <div><div class="eyebrow"><a href="{{ url_for('chats.page') }}">Chats</a></div><h2>{{ row.title if row else document_id }}</h2>{% if row and row.enrich_title and row.enrich_title != row.title %}<div class="sub" data-sub>{{ row.enrich_title }}</div>{% endif %}</div>
-</div>
 {% if chat_page.missing %}
-<div class="note warn" data-note="warn">
-  <div class="t">Diesen Chat gibt es nicht</div>
-  <p>{{ chat_page.missing }}</p>
-</div>
+{{ note("warn", "Diesen Chat gibt es nicht", chat_page.missing) }}
 {% elif chat_page.error %}
-<div class="note warn" data-note="warn">
-  <div class="t">Die Datenbank lässt sich nicht lesen</div>
-  <p>{{ chat_page.error }}</p>
-</div>
+{{ db_state_note(false, chat_page.error, chat_page.db_path) }}
 {% else %}
-<div class="card" data-chat="{{ row.document_id }}">
-  <div class="row chat-head">
-    <div class="grow"><div class="t" data-state>{{ "Zusammenfassung in der eigenen Wiki" if row.has_summary else "Noch keine Zusammenfassung in der eigenen Wiki" }}</div><div class="d">{{ row.source|format_name }} · {{ row.last_ts|german_time }} · <span title="Kennung">{{ row.document_id }}</span></div></div>
+{% call chat_head(row.document_id, "Zusammenfassung in der eigenen Wiki" if row.has_summary else "Noch keine Zusammenfassung in der eigenen Wiki", row.source, row.last_ts) %}
     <form method="post" action="{{ url_for('chats.delete') }}" class="decide-one">
       <input type="hidden" name="id" value="{{ row.document_id }}">
       <button class="btn plain" type="submit"{% if locked %} disabled{% endif %}>Löschen …</button>
     </form>
-  </div>
-</div>
+{% endcall %}
 {% if row.pending is not none %}
-<div class="note warn" data-note="warn"><div class="t">Löschen unvollständig{% if row.pending %}: noch in {{ row.pending|join(", ") }}{% endif %}</div><p>Der Chat steht auf der Löschliste; kein Lauf liest ihn mehr ein oder überträgt ihn.</p></div>
+{{ note("warn", "Löschen unvollständig" ~ (": noch in " ~ row.pending|join(", ") if row.pending else ""), "Der Chat steht auf der Löschliste; kein Lauf liest ihn mehr ein oder überträgt ihn.") }}
 {% endif %}
 {% if typed is defined or chat_page.editable %}
 {% if locked %}
-<div class="note" data-note="info"><p>Es läuft gerade ein Lauf; Speichern geht erst danach.</p></div>
+{{ note("info", text="Es läuft gerade ein Lauf; Speichern geht erst danach.") }}
 {% endif %}
-<section class="card" data-card="summary">
-  <div class="card-h"><h3>Zusammenfassung</h3><button class="btn plain small" type="button" data-copy="body">Kopieren</button></div>
+{% call card("Zusammenfassung", card="summary", copy="body") %}
   {% set edit_action, edit_fields, editable = url_for('chats.edit'), {"id": document_id}, chat_page.editable %}
   {% include "_summary_edit.html" %}
-</section>
+{% endcall %}
 {% endif %}
-<section class="card" data-card="transcript"><details class="fold" id="transcript">
-  <summary class="card-h"><h3>Verlauf</h3><span><span class="chip" data-chip>{{ chat_page.transcript|length }} Beiträge</span></span></summary>
+{% call fold("Verlauf", card="transcript", details_id="transcript", chips=[chat_page.transcript|length ~ " Beiträge"]) %}
   <div class="out transcript">
   {% for role, content in chat_page.transcript %}
   <pre><b>{{ roles.get(role, "Notiz") }}:</b> {{ content }}</pre>
   {% endfor %}
   </div>
-</details></section>
+{% endcall %}
 {% endif %}
 <p class="back"><a href="{{ url_for('chats.page') }}">Zurück zu den Chats</a></p>
 {% endblock %}

@@ -1,7 +1,8 @@
-"""The run panel (_run.html) every page with a job shows: starting a job (start_job, and why one
-did not start: JOB_ERRORS), what the panel shows of the runner's job (run_context: its output,
-the hints the output gives, the bar of its running step) and its routes: GET /run, which htmx
-polls while the job runs, and "Anhalten" (POST /run/stop) and "Abbrechen" (POST /run/cancel)."""
+"""The run panel (_run.html), which base.html shows under the head of every page: starting a job
+(start_job, and why one did not start: JOB_ERRORS), what the panel shows of the runner's job
+(run_context: its output, the hints the output gives, the bar of its running step; page_run for
+the page of the request) and its routes: GET /run, which htmx polls while the job runs, and
+"Anhalten" (POST /run/stop) and "Abbrechen" (POST /run/cancel)."""
 from __future__ import annotations
 
 import logging
@@ -73,10 +74,18 @@ SECTION_LABELS = {"enrich": "Zusammenfassungen", "sync": "Übertragen",
                   "archive": "Rohdaten sichern"}
 
 # The pages a run panel returns to once its job ended (GET /run?back=<page>, the panel's
-# buttons): a fixed list, so the address never sends the browser elsewhere; anything else is the
-# overview.
-RUN_BACK = {"overview": "overview.page", "settings": "settings.page",
-            "approvals": "approvals.page", "chats": "chats.page"}
+# buttons): a fixed list of endpoints with the parameters each takes along (a chat's page its
+# chat), so the address never sends the browser elsewhere; anything else is the overview.
+RUN_BACK = {"overview": ("overview.page", ()), "settings": ("settings.page", ()),
+            "approvals": ("approvals.page", ()), "approval": ("approvals.chat", ("sink", "id")),
+            "chats": ("chats.page", ()), "chat": ("chats.chat", ("id",))}
+# The page of RUN_BACK a request shows, by its endpoint (a chat's page, also as a refused save of
+# its summary renders it), else by its blueprint; any other (a page of the session) is the
+# overview. A page a POST rendered (a preview, the settings after a refused form) returns to the
+# page it belongs to.
+PAGE_BACK = {"approvals.chat": "approval", "approvals.edit": "approval", "chats.chat": "chat",
+             "chats.edit": "chat", "settings": "settings", "approvals": "approvals",
+             "chats": "chats"}
 
 
 def start_job(title: str, plan: Plan) -> str | None:
@@ -126,34 +135,59 @@ def run_bar(job: Job) -> dict | None:
     return dict(done=progress.done, total=progress.total, text=text)
 
 
-def run_context(job: Job | None, back: str = "overview") -> dict:
+def run_context(job: Job | None, back: str = "overview",
+                back_args: dict[str, str] | None = None) -> dict:
     """What _run.html shows of `job` (the runner's current one, or None), read once: whether it
     runs, its last RUN_LINES lines with the hints they give (run_hints), whether they show
     unfolded (`out_open`), its Progress, the bar of its running step (run_bar) and whether it
     can be stopped after a step ("Anhalten" makes sense only for the portions of
     `run --enrich`; never for `check --enrich`, whose job writes what it found after its step).
-    `back` (a key of RUN_BACK) is the page the panel is on and returns to.
+    `back` (a key of RUN_BACK) with `back_args` (its parameters) is the page the panel is on and
+    returns to.
 
     The output is folded while the job runs. Once it ended it is open after an error or a
     cancel, so their messages are in view, and after a check (the settings' "Prüfen"), whose
     output is its result: a line per check, and the app's own lines after `check --enrich`."""
+    back_args = back_args or {}
     if job is None:
-        return dict(job=None, running=False, back=back, bar=None, out_open=False)
+        return dict(job=None, running=False, back=back, back_args=back_args, bar=None,
+                    out_open=False)
     running = job.state == "running"
     steps = list(job.steps)
     argvs = [step.argv for step in steps] + [job.step_argv or ()]
     lines = job.tail(RUN_LINES)
     checked = bool(steps) and steps[0].argv[:1] == ("check",)
-    return dict(job=job, running=running, back=back, lines=lines, hints=run_hints(lines),
+    return dict(job=job, running=running, back=back, back_args=back_args, lines=lines,
+                hints=run_hints(lines),
                 out_open=not running and (job.state == "cancelled" or bool(job.rc) or checked),
                 progress=update_progress(job), bar=run_bar(job),
                 stoppable=running and any(argv[:1] == ("run",) and "--enrich" in argv
                                           for argv in argvs))
 
 
-def page_run_context(back: str) -> dict:
-    """run_context of the runner's current job, on the page `back` (a key of RUN_BACK)."""
-    return run_context(app_state().runner.current(), back)
+def page_run() -> dict:
+    """run_context of the runner's current job on the page of this request (page_back), read
+    once per request: base.html shows it, and a page that locks its buttons while a job runs
+    reads `running` from the same read."""
+    run = flask.g.get("page_run")
+    if run is None:
+        run = flask.g.page_run = run_context(app_state().runner.current(), *page_back())
+    return run
+
+
+@bp.app_context_processor
+def run_slot():
+    return {"page_run": page_run}
+
+
+def page_back() -> tuple[str, dict[str, str]]:
+    """The page of this request as a key of RUN_BACK (PAGE_BACK) with its parameters, from the
+    request's values. A page without parameters reads none (a refused upload's body is never
+    read again)."""
+    request = flask.request
+    key = (PAGE_BACK.get(request.endpoint or "") or PAGE_BACK.get(request.blueprint or "")
+           or "overview")
+    return key, _back_args(key, request.values if RUN_BACK[key][1] else {})
 
 
 @bp.get("/run")
@@ -162,28 +196,40 @@ def panel():
     # has the browser load the page the panel is on (`back`, of RUN_BACK): it then shows the
     # job's result. To the page itself, not a reload: an ?error= of the address would show
     # again.
-    back = _back(flask.request.args)
-    context = page_run_context(back)
-    response = flask.make_response(flask.render_template("_run.html", **context))
-    if not context["running"]:
-        response.headers["HX-Redirect"] = flask.url_for(RUN_BACK[back])
+    back, args = _back(flask.request.args)
+    run = run_context(app_state().runner.current(), back, args)
+    panel_macro = flask.get_template_attribute("_run.html", "run_panel")
+    response = flask.make_response(panel_macro(run))
+    if not run["running"]:
+        response.headers["HX-Redirect"] = back_url(back, args)
     return response
 
 
 @bp.post("/run/stop")
 def stop():
     app_state().runner.stop()
-    return flask.redirect(flask.url_for(RUN_BACK[_back(flask.request.form)]), code=303)
+    return flask.redirect(back_url(*_back(flask.request.form)), code=303)
 
 
 @bp.post("/run/cancel")
 def cancel():
     app_state().runner.cancel()
-    return flask.redirect(flask.url_for(RUN_BACK[_back(flask.request.form)]), code=303)
+    return flask.redirect(back_url(*_back(flask.request.form)), code=303)
 
 
-def _back(values) -> str:
-    """The key of RUN_BACK that `values` (the query or the form) names as `back`; "overview" for
-    anything else."""
+def back_url(back: str, args: dict[str, str]) -> str:
+    """The address of the page `back` (a key of RUN_BACK) with its parameters `args`."""
+    return flask.url_for(RUN_BACK[back][0], **args)
+
+
+def _back(values) -> tuple[str, dict[str, str]]:
+    """The key of RUN_BACK that `values` (the query or the form) names as `back` ("overview" for
+    anything else), with its parameters from `values`."""
     back = values.get("back", "")
-    return back if back in RUN_BACK else "overview"
+    back = back if back in RUN_BACK else "overview"
+    return back, _back_args(back, values)
+
+
+def _back_args(back: str, values) -> dict[str, str]:
+    """The parameters the page `back` takes along (RUN_BACK), as `values` has them."""
+    return {name: values.get(name, "") for name in RUN_BACK[back][1]}

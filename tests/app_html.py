@@ -174,8 +174,14 @@ def notes(node: Node) -> list[tuple[str, str]]:
 
 
 def form(node: Node, action: str) -> Node:
-    """The one form in `node` that posts to `action`."""
-    return node.one(f'form[action="{action}"]')
+    """The one form in `node` that posts to `action`: its action is that path, or that path
+    with an anchor (`#card`), which only says where the browser scrolls to afterwards."""
+    return node.one(f'form[action="{action}"], form[action^="{action}#"]')
+
+
+def posts_to(control: Node) -> str:
+    """The path the form of `control` (a form, a button) posts to, without the anchor."""
+    return control.closest("form")["action"].split("#", 1)[0]
 
 
 def fields(node: Node) -> dict[str, str | list[str]]:

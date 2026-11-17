@@ -734,6 +734,10 @@ def test_delete_locked_while_a_job_runs(client, inst, runner, fake_spine):
     assert page.one("#run")["hx-get"] == "/run?back=chats"     # the panel polls, back here
     chat = _get(client, "/chats/chat", id=BASE_ID)
     assert disabled(form(chat, "/chats/delete").one("button", text="Löschen …"))
+    # The chat's page shows the job's panel too, which returns to that chat.
+    assert chat.one("#run")["hx-get"] == f"/run?back=chat&id={BASE_ID}"
+    assert fields(chat.one("#run").one('form[action="/run/cancel"]')) == {"back": "chat",
+                                                                          "id": BASE_ID}
     for path in ("/chats/delete", "/chats/delete/confirm"):
         response = _delete(client, [BASE_ID], path, reach="main")
         assert response.headers["Location"] == "/chats?error=busy", path
@@ -743,6 +747,11 @@ def test_delete_locked_while_a_job_runs(client, inst, runner, fake_spine):
     assert job.wait(TIMEOUT)
     page = _get(client)
     assert not disabled(form(page, "/chats/delete").one("button", text="Ausgewählte löschen …"))
+    response = client.get(f"{BASE}/run", query_string={"back": "chat", "id": BASE_ID})
+    assert response.headers["HX-Redirect"] == f"/chats/chat?id={BASE_ID}"
+    response = client.post(f"{BASE}/run/cancel", data={"back": "chat", "id": BASE_ID},
+                           headers=OWN)
+    assert response.headers["Location"] == f"/chats/chat?id={BASE_ID}"
     chat = _get(client, "/chats/chat", id=BASE_ID)
     delete = form(chat, "/chats/delete")
     assert fields(delete) == {"id": BASE_ID}

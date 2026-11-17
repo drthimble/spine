@@ -1,14 +1,12 @@
 {% extends "base.html" %}
+{% from "_ui.html" import page_head, note %}
 {% block title %}Beenden?{% endblock %}
+{% block head %}{{ page_head("Beenden?") }}{% endblock %}
 {% block main %}
-<div class="top">
-  <div><h2>Beenden?</h2></div>
-</div>
-<div class="note" data-note="info">
-  <div class="t">Es läuft noch ein Lauf: {{ job.title }}</div>
+{% call note("info", "Es läuft noch ein Lauf: " ~ job.title) %}
   <p>Beim Beenden bricht er ab. Was er bis dahin geschrieben hat, bleibt; der nächste Lauf macht dort weiter.</p>
   <p>Lässt du ihn weiterlaufen, kannst du den Tab schließen: Er läuft weiter, und die Übersicht zeigt ihn beim nächsten Öffnen.</p>
-</div>
+{% endcall %}
 <div class="actions">
   <form method="post" action="{{ url_for('session.quit') }}">
     <input type="hidden" name="cancel" value="1">

@@ -53,6 +53,7 @@ class ChatsView:
     config_error: str | None = None
     db_missing: bool = False
     db_error: str | None = None
+    db_path: Path | None = None             # the SSOT the page reads (for db_error)
     rows: tuple[ChatRow, ...] = ()          # newest activity first, at most MAX_ROWS
     listed: int = 0                         # the chats that match, before MAX_ROWS cut them
 
@@ -69,6 +70,7 @@ class ChatPage:
     editable: Editable | None = None
     transcript: tuple[tuple[str, str], ...] = ()
     error: str | None = None
+    db_path: Path | None = None             # the SSOT the page reads (for error)
 
 
 def read_chats(config_path: Path, *, match: str | None = None) -> ChatsView:
@@ -111,7 +113,7 @@ def read_chats(config_path: Path, *, match: str | None = None) -> ChatsView:
     except DB_ERRORS as exc:
         if missing_table(exc, "events"):
             return ChatsView()
-        return ChatsView(db_error=db_message(exc))
+        return ChatsView(db_error=db_message(exc), db_path=ssot.path)
     return ChatsView(rows=tuple(rows), listed=listed)
 
 
@@ -146,7 +148,7 @@ def read_chat_page(config_path: Path, document_id: str) -> ChatPage:
     except DB_ERRORS as exc:
         if missing_table(exc, "events"):
             return ChatPage(missing=unknown)
-        return ChatPage(error=db_message(exc))
+        return ChatPage(error=db_message(exc), db_path=ssot.path)
     branches = enumerate_branches(events)
     main = next((b for b in branches if b.fork_doc_id == document_id), branches[0])
     editable = (None if deleted or text is None

@@ -23,7 +23,7 @@ from spine_app.queries.chats import (deletable, delete_targets, editable_chat, r
 from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable
 from spine_app.web import approvals
 from spine_app.web.approvals import MAX_IDS
-from spine_app.web.run_panel import page_run_context, start_job
+from spine_app.web.run_panel import page_run, start_job
 from spine_app.web.state import app_state
 from spine_app.web.summary_edit import SummaryEdit, save_summary
 
@@ -52,10 +52,9 @@ def page():
     view = read_chats(app_state().config_path, match=match or None)
     if view.config_error is not None:
         return flask.redirect(flask.url_for("settings.page"), code=303)
-    run_part = page_run_context("chats")
     return flask.render_template("chats.html", view=view, match=match,
-                                 locked=run_part["running"],
-                                 error=ERRORS.get(args.get("error", "")), **run_part)
+                                 locked=page_run()["running"],
+                                 error=ERRORS.get(args.get("error", "")))
 
 
 @bp.get("/chats/chat")
@@ -153,7 +152,7 @@ def _render_chat(document_id: str, status: int | None = None, **extra):
     if status is None:
         status = 404 if chat_page.missing is not None else 200
     return flask.render_template("chat.html", chat_page=chat_page, document_id=document_id,
-                                 locked=app_state().runner.busy, **extra), status
+                                 locked=page_run()["running"], **extra), status
 
 
 def _checked_ids() -> tuple[list[str], flask.Response | None]:

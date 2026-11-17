@@ -5,7 +5,7 @@
    for every sink its approval, its tags (no chip without a filter: it takes every area) and
    with_author. "alle Chats" is an auto sink without a filter; with one, its "Bereiche" chip
    says what goes in. The chip of a manual sink counts the chats open now (approvals_open, the
-   counts of this page load) and links to the approvals page; when they cannot be counted its
+   counts of this page load) and links to its card on the approvals page; when they cannot be counted its
    title says why, and when the counts do not know the sink (a spine.toml the core rejects) it
    has neither number nor link. Import it with context: approvals_open comes from the
    context. #}
@@ -17,8 +17,8 @@
 {%- elif provider == "hindsight" %}<span class="chip" data-chip>{{ "Zusammenfassungen" if sink.content == "summary" else "ganze Chats" }}</span>{% endif %}
 {%- if sink.approval == "manual" %}{% set count = approvals_open(sink.name) %}
 {%- if count is none %}<span class="chip" data-chip>nur freigegebene</span>
-{%- elif count is string %}<a class="chip" data-chip href="{{ url_for('approvals.page') }}" title="{{ count }}">nur freigegebene</a>
-{%- else %}<a class="chip" data-chip href="{{ url_for('approvals.page') }}">nur freigegebene · {{ count }} offen</a>{% endif %}
+{%- elif count is string %}<a class="chip" data-chip href="{{ url_for('approvals.page', _anchor='sink-' ~ sink.name) }}" title="{{ count }}">nur freigegebene</a>
+{%- else %}<a class="chip" data-chip href="{{ url_for('approvals.page', _anchor='sink-' ~ sink.name) }}">nur freigegebene · {{ count }} offen</a>{% endif %}
 {%- elif not sink.tags %}<span class="chip" data-chip>alle Chats</span>{% endif %}
 {%- if sink.tags %}<span class="chip" data-chip>Bereiche: {{ sink.tags|join(", ") }}{% if sink.include_untagged %} + ohne Bereich{% endif %}</span>{% endif %}
 {%- if sink.with_author %}<span class="chip" data-chip>mit Autor</span>{% endif %}

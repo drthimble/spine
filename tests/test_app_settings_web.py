@@ -2302,7 +2302,7 @@ def test_open_cards_takes_known_cards_only(complete):
 def test_links_to_a_card_open_it(client, complete):
     shutil.rmtree(complete.home / "wikis" / HOME)
     overview = _parsed(client.get(f"{BASE}/"))
-    assert overview.all('a[href="/settings?open=wiki#wiki"]')
+    assert overview.all(f'a[href="/settings?open=wiki#sink-{HOME}"]')       # at its row
     approvals = _parsed(client.get(f"{BASE}/approvals"))
     assert approvals.all('a[href="/settings?open=hindsight#hindsight"]')
 
@@ -2417,7 +2417,8 @@ def test_the_rows_say_what_the_sinks_do(client, complete):
     assert "Pull-Request" not in _chips(card, "teamwiki")
     assert "direkt nach" not in _chips(card, "teamwiki")
     approvals = team.one("a[data-chip]")                    # the chip links to the approvals
-    assert approvals.text == "nur freigegebene · 0 offen" and approvals["href"] == "/approvals"
+    assert approvals.text == "nur freigegebene · 0 offen"
+    assert approvals["href"] == "/approvals#sink-teamwiki"           # at the sink's card
     assert "Bereiche: ai" in team.chips                     # manual and filtered
     assert "mit Autor" not in _chips(card, "teamwiki")
     own = _row(_card(page, "hindsight"), "own").chips

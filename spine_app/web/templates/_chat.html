@@ -1,0 +1,30 @@
+{# What the pages of chats share: the approvals (approvals.html, approval.html) and the chats
+   (chats.html, chat.html). Import with context (the filters). #}
+
+{# A chat's state for a manual sink, in words. #}
+{% macro chat_status(status) -%}
+{{ {"new": "neu", "changed": "geändert", "approved": "freigegeben", "rejected": "abgelehnt"}.get(status, status) }}
+{%- endmacro %}
+
+{# The title cell of a chat in a table: its own title (the id as tooltip) and, below it, its
+   enrichment's title when it has one that differs (data-sub); a caller adds a further line. #}
+{% macro chat_title_cell(document_id, title, sub) -%}
+<td class="title" title="{{ document_id }}">{{ title }}{% if sub and sub != title %}<span class="sub" data-sub>{{ sub }}</span>{% endif %}{% if caller %}{{ caller() }}{% endif %}</td>
+{%- endmacro %}
+
+{# The head of a chat's page: its state (data-state), its source, the time of its newest turn
+   and its id; the caller's buttons beside it. #}
+{% macro chat_head(document_id, state, source, last_ts) -%}
+<div class="card" data-chat="{{ document_id }}">
+  <div class="row chat-head">
+    <div class="grow"><div class="t" data-state>{{ state }}</div><div class="d">{{ source|format_name }} · {{ last_ts|german_time }} · <span title="Kennung">{{ document_id }}</span></div></div>
+    {{ caller() }}
+  </div>
+</div>
+{%- endmacro %}
+
+{# What "Ablehnen" does to a sink of `provider`: a radar cannot delete, so a copy it got stays
+   (as `spine reject` says). #}
+{% macro reject_hint(provider) -%}
+<span class="hint">{% if provider == "radar" %}Ablehnen: Radar kann nicht löschen, eine schon übertragene Kopie bleibt; ändert sich der Chat, wird er wieder gefragt{% else %}Ablehnen: entfernt den Chat aus diesem Ziel; ändert er sich, wird er wieder gefragt{% endif %}</span>
+{%- endmacro %}

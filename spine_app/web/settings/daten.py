@@ -109,8 +109,8 @@ def confirm_restore():
     if not path.is_file():
         return render(422, "backup", NO_UPLOAD)
     code = start_job(RESTORE_TITLE, restore_plan(path))
-    if code is None:
-        return flask.redirect(flask.url_for("settings.page"), code=303)
+    if code is None:        # to the run panel (the form's anchor is the card's)
+        return flask.redirect(flask.url_for("settings.page", _anchor="run"), code=303)
     job = app_state().runner.current()
     if code == "busy" and job is not None and job.title == RESTORE_TITLE:
         return render(422, "backup", JOB_ERRORS["busy"])

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_sink_chips.html" import sink_chips, publish_mode with context %}
+{% from "_ui.html" import page_head %}
 {% set nav = "settings" %}
 {% block title %}Einstellungen{% endblock %}
 {# One card per section of spine.toml. A form's fieldset is disabled while the file is no TOML
@@ -119,17 +120,12 @@
 {% macro secret_help(what, file) -%}
     <p>{{ what }} liegt in <code>{{ file }}</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt der gesetzte Wert; wer den Wert nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld.</p>
 {%- endmacro %}
-{% block main %}
-<div class="top">
-  <div><div class="eyebrow">Einrichtung</div><h2>Einstellungen</h2></div>
-  <div class="tools">
+{% block head %}
+{% call page_head("Einstellungen", crumbs=[("Einrichtung", none)]) %}
     <div class="config" title="Die Einstellungen stehen in dieser Datei">{{ config_path }}</div>
-  </div>
-</div>
-{% if error %}
-<div class="note warn" data-note="warn"><div class="t">{{ error }}</div></div>
-{% endif %}
-{% if job %}{% include "_run.html" %}{% endif %}
+{% endcall %}
+{% endblock %}
+{% block main %}
 {% if view.config_error %}
 <div class="note warn" data-note="warn">
   <div class="t">Die spine.toml lässt sich nicht verwenden</div>

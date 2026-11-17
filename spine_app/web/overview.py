@@ -12,7 +12,7 @@ from spine_app.actions import (UPDATE_TITLE, ActionError, Job, NoSource, update_
                                update_plan_for)
 from spine_app.app_table import read_app_settings
 from spine_app.queries.overview import Overview, RunInfo, read_overview
-from spine_app.web.run_panel import JOB_ERRORS, run_context, start_job
+from spine_app.web.run_panel import JOB_ERRORS, page_run, start_job
 from spine_app.web.state import app_state
 
 bp = flask.Blueprint("overview", __name__)
@@ -30,13 +30,12 @@ def page():
         args = {"error": error} if error in JOB_ERRORS else {}
         return flask.redirect(flask.url_for("settings.page", **args), code=303)
     settings_error, command = _settings_and_command(ov)
-    job = state.runner.current()
-    run_part = run_context(job)
-    locked = settings_error is not None or run_part["running"]
+    run = page_run()
+    locked = settings_error is not None or run["running"]
     return flask.render_template(
         "overview.html", day=day, config_path=state.config_path, ov=ov,
         settings_error=settings_error, command=command, locked=locked,
-        last_run_runs=runs_now(ov.last_run, job), error=JOB_ERRORS.get(error), **run_part)
+        last_run_runs=runs_now(ov.last_run, run["job"]), error=JOB_ERRORS.get(error))
 
 
 @bp.post("/update")

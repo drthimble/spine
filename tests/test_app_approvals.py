@@ -238,7 +238,7 @@ def _sink_row(page: Node, name: str) -> Node:
 
 def _approvals_chip(row: Node) -> Node:
     """The chip of a manual sink's row that links to the approvals page."""
-    return row.one('a[data-chip][href="/approvals"]')
+    return row.one('a[data-chip][href^="/approvals"]')
 
 
 def test_the_sinks_show_their_open_approvals_where_they_are_listed(client, inst):
@@ -249,6 +249,7 @@ def test_the_sinks_show_their_open_approvals_where_they_are_listed(client, inst)
         assert "alle Chats" in _sink_row(page, "main").chips
         team = _sink_row(page, "team")
         assert _approvals_chip(team).text == "nur freigegebene · 2 offen"
+        assert _approvals_chip(team)["href"] == "/approvals#sink-team"     # at its card
         assert "alle Chats" not in team.chips
     _decide(inst, BASE_ID, "approved")
     team = _sink_row(_page(client, "/"), "team")
@@ -663,10 +664,16 @@ def test_the_page_shows_the_job_and_returns_to_itself(client, inst, runner):
     assert reject["formaction"] == "/approvals/reject" and disabled(reject)
     chat = _page(client, "/approvals/chat", sink="team", id=BASE_ID)
     assert disabled(_decide_form(chat).one("button", text="Freigeben"))
+    # The chat's page shows the panel as well, and it returns to that chat.
+    back = f"/approvals/chat?sink=team&id={BASE_ID}"
+    assert chat.one("#run")["hx-get"] == f"/run?back=approval&sink=team&id={BASE_ID}"
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
     response = client.get(f"{BASE}/run", query_string={"back": "approvals"})
     assert response.headers["HX-Redirect"] == "/approvals"
+    response = client.get(f"{BASE}/run", query_string={"back": "approval", "sink": "team",
+                                                       "id": BASE_ID})
+    assert response.headers["HX-Redirect"] == back
     for path in ("/run/stop", "/run/cancel"):
         response = client.post(f"{BASE}{path}", data={"back": "approvals"}, headers=OWN)
         assert response.headers["Location"] == "/approvals"

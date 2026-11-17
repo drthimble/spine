@@ -30,7 +30,7 @@ from spine_app.actions import Plan, one_step
 from spine_app.config_edit import ConfigRejected, edit_config
 from spine_app.queries.settings import SettingsView, read_settings
 from spine_app.thinking import check_enrich_plan
-from spine_app.web.run_panel import JOB_ERRORS, run_context, start_job
+from spine_app.web.run_panel import JOB_ERRORS, page_run, start_job
 from spine_app.web.state import app_state
 
 bp = flask.Blueprint("settings", __name__)
@@ -84,7 +84,6 @@ def render(status: int = 200, section: str | None = None, message: str | None = 
     source, in the card "Quellen", shown open."""
     if view is None:
         view = read_settings(app_state().instance)
-    run_part = run_context(app_state().runner.current(), "settings")
     args = flask.request.args
     errors = {section: message} if section else {}
     done = {} if section else _confirmations(args)
@@ -99,8 +98,9 @@ def render(status: int = 200, section: str | None = None, message: str | None = 
         errors=errors, inputs={section: inputs} if section else {}, done=done,
         opened=open_cards(view, errors, done, asked),
         item="" if section else args.get("item", ""),
-        checks_locked=view.config_error is not None or run_part["running"],
-        error=None if notes else error, notes=notes, **run_part), status
+        running=page_run()["running"],
+        checks_locked=view.config_error is not None or page_run()["running"],
+        error=None if notes else error, notes=notes), status
 
 
 def saved(section: str, done: str = "saved", item: str = "", error: str = "") -> flask.Response:

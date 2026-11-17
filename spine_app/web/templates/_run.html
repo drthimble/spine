@@ -1,49 +1,60 @@
-{# The current job of the runner, or the last one. While it runs, htmx fetches this part anew every
-   second (GET /run) and replaces it (app.js holds that back while text in it is selected); the
-   output is text, autoescaped like everything else. `back` names the page the part is on
-   (run_panel.RUN_BACK): the poll and the buttons return there. While the job runs a bar shows how
-   far its running step got (run_panel.run_bar): with a value once the step counts, else a bar
-   without one that only says it runs. The output folds under "Ausgabe": closed while the job
-   runs (app.js keeps it as the user set it across the poll); once it ended, open after an
-   error, a cancel or a check, whose output is its result (run_panel.run_context's out_open).
-   "Kopieren" copies the output as shown, folded or not (app.js); while the job runs the output
-   box has a fixed height, so the buttons below it stay where they are. The hints explain known
-   messages of the core in the output (run_panel.RUN_HINTS); they stay outside the fold. #}
+{# The run panel: the current job of the runner, or the last one (`run`: run_panel.run_context).
+   base.html shows it under the head of every page with the sidebar; while the job runs, htmx
+   fetches it anew every second (GET /run, run_panel.panel renders this macro alone) and
+   replaces it (app.js holds that back while text in it is selected); the output is text,
+   autoescaped like everything else. `run.back` names the page the panel is on and
+   `run.back_args` its parameters (run_panel.RUN_BACK: a chat's page by its id): the poll and
+   the buttons return there. While the job runs a bar shows how far its running step got
+   (run_panel.run_bar): with a value once the step counts, else a bar without one that only says
+   it runs. The output folds under "Ausgabe": closed while the job runs (app.js keeps it as the
+   user set it across the poll); once it ended, open after an error, a cancel or a check, whose
+   output is its result (run_context's out_open). "Kopieren" copies the output as shown, folded
+   or not (app.js); while the job runs the output box has a fixed height, so the buttons below it
+   stay where they are. The hints explain known messages of the core in the output
+   (run_panel.RUN_HINTS); they stay outside the fold. #}
+{% from "_ui.html" import copy_button, note %}
+{% macro back_fields(run) -%}
+<input type="hidden" name="back" value="{{ run.back }}">
+{%- for name, value in run.back_args.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+{%- endmacro %}
+{% macro run_panel(run) -%}
+{% set job = run.job %}
 {% if job %}
-<section class="card run" id="run" data-card="run"{% if running %} hx-get="{{ url_for('run.panel', back=back) }}" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+<section class="card run" id="run" data-card="run"{% if run.running %} hx-get="{{ url_for('run.panel', back=run.back, **run.back_args) }}" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
   <div class="card-h">
     <h3>{{ job.title }}</h3>
     <div class="run-head">
       <div class="run-state" data-state>
-        {%- if running %}läuft{% if job.stop_requested %} · hält nach dieser Portion an{% endif %}
+        {%- if run.running %}läuft{% if job.stop_requested %} · hält nach dieser Portion an{% endif %}
         {%- elif job.state == "cancelled" %}abgebrochen
         {%- elif job.rc %}fertig, mit Fehlern (rc {{ job.rc }})
         {%- else %}fertig{% endif %} · {{ job.started_at|german_time -}}
       </div>
-      <button class="btn plain small" type="button" data-copy="run-out">Kopieren</button>
+      {{ copy_button("run-out") }}
     </div>
   </div>
-  {% if progress %}
-  <div class="run-progress">{{ progress.enriched }} von {{ progress.total }} angereichert{% if progress.failed %} · {{ progress.failed }} gescheitert{% endif %}</div>
+  {% if run.progress %}
+  <div class="run-progress">{{ run.progress.enriched }} von {{ run.progress.total }} angereichert{% if run.progress.failed %} · {{ run.progress.failed }} gescheitert{% endif %}</div>
   {% endif %}
-  {% if bar %}
-  <div class="run-bar"><progress aria-label="Fortschritt"{% if bar.total %} max="{{ bar.total }}" value="{{ bar.done }}"{% endif %}></progress>{% if bar.text %}<span>{{ bar.text }}</span>{% endif %}</div>
+  {% if run.bar %}
+  <div class="run-bar"><progress aria-label="Fortschritt"{% if run.bar.total %} max="{{ run.bar.total }}" value="{{ run.bar.done }}"{% endif %}></progress>{% if run.bar.text %}<span>{{ run.bar.text }}</span>{% endif %}</div>
   {% endif %}
-  <details class="run-out"{% if out_open %} open{% endif %}><summary>Ausgabe</summary>
-    <div class="out{% if running %} running{% endif %}"><pre id="run-out">{{ lines|join("\n") }}</pre></div>
+  <details class="run-out"{% if run.out_open %} open{% endif %}><summary>Ausgabe</summary>
+    <div class="out{% if run.running %} running{% endif %}"><pre id="run-out">{{ run.lines|join("\n") }}</pre></div>
   </details>
-  {% if running %}
+  {% if run.running %}
   <div class="run-actions">
-    {% if stoppable and not job.stop_requested %}
-    <form method="post" action="{{ url_for('run.stop') }}"><input type="hidden" name="back" value="{{ back }}"><button class="btn plain" type="submit" title="Die laufende Portion endet regulär, keine weitere startet">Anhalten</button></form>
+    {% if run.stoppable and not job.stop_requested %}
+    <form method="post" action="{{ url_for('run.stop') }}">{{ back_fields(run) }}<button class="btn plain" type="submit" title="Die laufende Portion endet regulär, keine weitere startet">Anhalten</button></form>
     {% endif %}
-    <form method="post" action="{{ url_for('run.cancel') }}"><input type="hidden" name="back" value="{{ back }}"><button class="btn plain" type="submit" title="Beendet den laufenden Befehl sofort">Abbrechen</button></form>
+    <form method="post" action="{{ url_for('run.cancel') }}">{{ back_fields(run) }}<button class="btn plain" type="submit" title="Beendet den laufenden Befehl sofort">Abbrechen</button></form>
   </div>
   {% endif %}
-  {% for hint in hints %}
-  <div class="note run-hint" data-note="info">{{ hint }}</div>
+  {% for hint in run.hints %}
+  {{ note("info", text=hint, cls="run-hint") }}
   {% endfor %}
 </section>
 {% else %}
 <section id="run"></section>
 {% endif %}
+{%- endmacro %}

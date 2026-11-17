@@ -173,6 +173,17 @@ def test_without_cookie_shows_the_locked_page(client):
     response = client.get(f"{BASE}/")
     assert response.status_code == 401
     assert "Bitte über die Verknüpfung öffnen" in response.get_data(as_text=True)
+    # A page of a refused request loads no script (nor does the refusal of a changing one).
+    assert parse(response.get_data(as_text=True)).all("script") == []
+    refused = client.post(f"{BASE}/quit", headers={"Origin": "http://evil.example"})
+    assert refused.status_code == 403 and parse(refused.get_data(as_text=True)).all("script") == []
+
+
+def test_a_warning_is_an_alert_and_a_confirmation_a_status(client, inst, secret):
+    # A screen reader says a warning (the job did not start) at once.
+    page = _page(log_in(client, secret), "/?error=busy")
+    [warning] = page.all("[data-note=warn]")
+    assert warning["role"] == "alert" and warning.text == "Es läuft schon ein Lauf."
 
 
 def test_start_sets_the_cookie_and_redirects_without_the_key(client, inst, secret):
@@ -647,7 +658,7 @@ def test_overview_points_a_forge_wiki_without_working_copy_to_the_settings(clien
             "anlegen“.")
     page = _page(log_in(client, secret))
     link = page.one("[data-note]", text=note).one("a")
-    assert link["href"] == "/settings?open=wiki#wiki"                       # opens the card
+    assert link["href"] == "/settings?open=wiki#sink-wiki"      # opens the card at the wiki
     # The button stays: the note only says where the working copy is made.
     assert not disabled(_button(page))
     (inst.home / "wiki").mkdir()
