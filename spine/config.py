@@ -7,6 +7,7 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from spine.errtext import os_reason
 from spine.normalizer import NORMALIZERS
 from spine.probe import url_problem
 from spine.wiki.forge import DEFAULT_BRANCH, FORGES, MODES
@@ -620,7 +621,7 @@ def load_config(path) -> Config:
     except UnicodeDecodeError:
         raise ConfigError(f"{p} is not UTF-8 text") from None
     except OSError as exc:
-        raise ConfigError(f"cannot read {p}: {exc.strerror or exc}") from exc
+        raise ConfigError(f"cannot read {p}: {os_reason(exc)}") from exc
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:

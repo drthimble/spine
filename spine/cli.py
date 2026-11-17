@@ -26,6 +26,7 @@ from spine.delete import DeleteReport, branch_ids_to_delete, delete_document, re
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
 from spine.enrich.areas import EffectiveAreas
 from spine.enrich.thinking import THINKING_LINE
+from spine.errtext import exc_text, os_reason
 from spine.export import export_jsonl, load_dump, read_dump
 from spine.ingest import IngestSummary, ingest_path
 from spine.log import EventLog, document_title, no_such_table
@@ -617,7 +618,7 @@ def _cmd_wiki(args) -> int:
                 details = sink.relabel()
         except (WikiRepoError, TopicsFileError, OSError, UnicodeDecodeError) as exc:
             # Before ValueError: TopicsFileError and UnicodeDecodeError are ValueErrors.
-            record["finish_error"] = wiring.reason(exc)
+            record["finish_error"] = os_reason(exc)
             args._run_details["wiki"] = record
             print(f"  FINISH FAILED: {record['finish_error']}")
             return 2
@@ -664,7 +665,7 @@ def _cmd_wiki_init(args) -> int:
         return _error(args, f"sink {name!r}: {exc}")
     except OSError as exc:
         # Making the folders or renaming the clone: the OS's message, with the repo.
-        return _error(args, f"sink {name!r}: wiki repo {sink_cfg.repo}: {wiring.reason(exc)}")
+        return _error(args, f"sink {name!r}: wiki repo {sink_cfg.repo}: {os_reason(exc)}")
     args._run_details["wiki"] = {"action": "init", "sink": name, "result": result}
     if result == "cloned":
         print(f"wiki init: cloned {sink_cfg.web_url} into {sink_cfg.repo}")
@@ -708,7 +709,7 @@ def _cmd_wiki_edit(args) -> int:
         body = (sys.stdin.buffer.read().decode("utf-8-sig") if args.file == "-"
                 else Path(args.file).read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError) as exc:
-        return _error(args, f"wiki edit: cannot read {args.file}: {wiring.reason(exc)}")
+        return _error(args, f"wiki edit: cannot read {args.file}: {os_reason(exc)}")
     try:
         new = chatfile.replace_body(text, body)
     except ValueError as exc:
@@ -719,7 +720,7 @@ def _cmd_wiki_edit(args) -> int:
     try:
         written = write_file(file, new, repo=repo)
     except OSError as exc:
-        return _error(args, f"wiki edit: cannot write {file}: {wiring.reason(exc)}")
+        return _error(args, f"wiki edit: cannot write {file}: {os_reason(exc)}")
     result = "written" if written else "unchanged"
     args._run_details["wiki"] = {"action": "edit", "sink": home.name, "document_id": doc,
                                  "result": result}
@@ -1023,7 +1024,7 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
             print(f"rejected {document_id}: removed, but {exc}")
         except Exception as exc:
             failed = True
-            print(f"rejected {document_id}: removal failed: {str(exc) or type(exc).__name__}")
+            print(f"rejected {document_id}: removal failed: {exc_text(exc)}")
         else:
             print(f"rejected {document_id}: removed from {name}")
     if failed:

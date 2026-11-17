@@ -19,6 +19,7 @@ from pathlib import Path
 
 from spine.config import EnrichConfig
 from spine.enrich.llm import ChatClient, EndpointError
+from spine.errtext import os_reason
 from spine.probe import ProbeError
 
 # The shipped list, in the order they are tried:
@@ -139,7 +140,7 @@ def load_ways(path: Path | None) -> list[ThinkingWay]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except OSError as exc:
-        raise ValueError(f"{path}: cannot read: {exc.strerror or exc}") from None
+        raise ValueError(f"{path}: cannot read: {os_reason(exc)}") from None
     except UnicodeDecodeError as exc:            # before ValueError, whose subclass it is
         raise ValueError(f"{path}: cannot read: {exc}") from None
     except (ValueError, RecursionError) as exc:  # JSONDecodeError, or nesting too deep

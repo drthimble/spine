@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Callable, Protocol, TypeVar
 
 from spine.config import EnrichConfig
+from spine.errtext import exc_text
 from spine.probe import Notice, ProbeError, probe_get
 
 # The mechanics of ask_json, so they stay in code. REPAIR is part of the enrichment's message
@@ -270,7 +271,7 @@ def ask_json(client: ChatClient, messages: list[dict], response_format: dict,
         try:
             reply = client.complete(messages, response_format)
         except Exception as exc:                 # a failed request is not repeated
-            raise LLMCallError(str(exc) or type(exc).__name__) from exc
+            raise LLMCallError(exc_text(exc)) from exc
         tally.count(reply)
         if reply.finish_reason == "length":
             limit = getattr(client, "max_output_tokens", None)

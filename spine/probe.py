@@ -10,6 +10,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from spine.errtext import exc_text
+
 # Seconds for one probe request. Read at call time, so a test can set it small.
 PROBE_TIMEOUT = 10.0
 
@@ -86,7 +88,7 @@ def probe_get(url: str, api_key: str | None = None) -> tuple[int, bytes]:
         raise ProbeError(INVALID_URL) from None
     except OSError as exc:                 # URLError and a timeout ("timed out") among them
         cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
-        raise ProbeError(str(cause) or type(cause).__name__) from None
+        raise ProbeError(exc_text(cause)) from None
     except http.client.InvalidURL:         # its text repeats the URL
         raise ProbeError(INVALID_URL) from None
     except http.client.HTTPException as exc:          # a broken answer: its text may be ''

@@ -19,6 +19,7 @@ from pathlib import Path
 
 from spine.enrich.schema import TOPIC_PATH
 from spine.enrich.vocabulary import Vocabulary
+from spine.errtext import os_reason
 from spine.wiki.repo import refuse_linked
 
 TOPICS_FILE = "_meta/topics.toml"
@@ -493,7 +494,7 @@ def _read(repo, path) -> str | None:
     except FileNotFoundError:
         return None
     except OSError as exc:
-        raise TopicsFileError(f"{path}: cannot be read ({exc.strerror or exc})") from exc
+        raise TopicsFileError(f"{path}: cannot be read ({os_reason(exc)})") from exc
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError as exc:

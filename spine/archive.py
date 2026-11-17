@@ -37,6 +37,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
 
+from spine.errtext import typed_text
 from spine.fsio import replace_atomically
 
 _CHUNK = 1 << 20                     # 1 MiB: hash and pack in a stream, never the whole file
@@ -153,7 +154,7 @@ class Archive:
         try:
             base = anchor(root)
         except OSError as exc:
-            result.failed.append((str(root), _reason(exc)))
+            result.failed.append((str(root), typed_text(exc)))
             return result
         files = sorted(_walk(root, base, archive_st, result.failed), key=lambda f: f[1])
         result.n_files = len(files)
@@ -162,10 +163,10 @@ class Archive:
                 written = self._mirror_file(fmt, path, Path(rel), result.failed)
             except FileNotFoundError as exc:
                 if not _gone(path):     # missing in the archive, or past Windows' 260 limit
-                    result.failed.append((str(path), _reason(exc)))
+                    result.failed.append((str(path), typed_text(exc)))
                 continue                        # the source is gone: the archive keeps its copy
             except _FILE_ERRORS as exc:
-                result.failed.append((str(path), _reason(exc)))
+                result.failed.append((str(path), typed_text(exc)))
                 continue
             if written:
                 result.n_archived += 1
@@ -196,7 +197,7 @@ class Archive:
             try:
                 relations.append((version, _relation(src, version)))
             except _BrokenVersion as exc:
-                failed.append((str(exc.path), _reason(exc.error)))
+                failed.append((str(exc.path), typed_text(exc.error)))
                 relations.append((version, "diverged"))
         if any(r in ("same", "src_is_prefix") for _, r in relations):          # rule 3
             return False
@@ -234,7 +235,7 @@ def _walk(root: Path, base: Path, archive_st: os.stat_result | None,
     def report(exc: OSError) -> None:
         path = exc.filename if exc.filename is not None else str(root)
         if not (isinstance(exc, FileNotFoundError) and _gone(path)):
-            failed.append((path, _reason(exc)))
+            failed.append((path, typed_text(exc)))
 
     for dirpath, dirnames, filenames in os.walk(root, onerror=report, followlinks=False):
         folder = Path(dirpath)
@@ -246,7 +247,7 @@ def _walk(root: Path, base: Path, archive_st: os.stat_result | None,
                 mode = os.lstat(path).st_mode
             except OSError as exc:
                 if not (isinstance(exc, FileNotFoundError) and _gone(path)):
-                    failed.append((str(path), _reason(exc)))
+                    failed.append((str(path), typed_text(exc)))
                 continue
             if stat.S_ISREG(mode):
                 files.append((path, path.relative_to(base).as_posix()))
@@ -359,13 +360,6 @@ def _read_full(f) -> bytes:
         parts.append(part)
         size += len(part)
     return b"".join(parts)
-
-
-def _reason(exc: BaseException) -> str:
-    """`<type>: <message>`, or just `<type>` without a message — the reason format of
-    `spine.ingest._rejection_reason` for errors that are no NormalizationError (kept here so
-    the core archive needs no import of spine.ingest)."""
-    return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
 
 
 def _sha256(path: Path) -> str:

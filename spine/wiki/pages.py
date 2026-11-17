@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from spine.enrich.llm import LLMTally
+from spine.errtext import os_reason
 from spine.wiki import anchors
 from spine.wiki.anchors import Slug
 from spine.wiki.chatfile import (READ_ERRORS, front_matter_end, parse_front_matter,
@@ -221,7 +222,7 @@ class _Step:
                 invalid.add(topic)
                 if topic in generated:
                     message = str(exc) if isinstance(exc, PageDataError) else (
-                        f"{path}: {_reason(exc)}")
+                        f"{path}: {os_reason(exc)}")
                     self.report.problems.append(f"{message}; the page is rebuilt")
                 continue
             datas[topic] = data
@@ -279,7 +280,7 @@ class _Step:
                                  {ref: want[ref] for ref in base}, chats, self.report.tally,
                                  checkpoint)
             except (PageError, OSError, UnicodeDecodeError) as exc:
-                self._fail(topic, _reason(exc))
+                self._fail(topic, os_reason(exc))
                 self.unfinished.add(topic)
                 return
         self.done[topic] = ("new" if action.reason == "new" else
@@ -315,7 +316,7 @@ class _Step:
             try:
                 into = self._split(view, topic, data, want)
             except (PageError, *READ_ERRORS) as exc:
-                self._fail(topic, _reason(exc))
+                self._fail(topic, os_reason(exc))
                 continue
             if into:
                 done[topic] = into
@@ -393,7 +394,7 @@ class _Step:
                     md.unlink()
                 data.unlink(missing_ok=True)
             except OSError as exc:
-                self._fail(topic, _reason(exc))
+                self._fail(topic, os_reason(exc))
                 continue
             _prune(data.parent, self.root / "_meta" / "pages")
             _prune(md.parent, self.root / "pages")
@@ -428,7 +429,7 @@ class _Step:
             try:
                 write_file(self.root / page_path(topic), text, repo=self.root)
             except OSError as exc:
-                self._fail(topic, _reason(exc))
+                self._fail(topic, os_reason(exc))
 
     def _context(self, view: _View, topic: str, exists: Callable[[str], bool],
                  records: Mapping[str, ChatRecord]) -> PageContext:
@@ -552,11 +553,4 @@ def _prune(folder: Path, base: Path) -> None:
 
 def _unreadable_page(path: str, exc: BaseException) -> str:
     """The problem of a page whose front matter cannot be read."""
-    return f"{path}: cannot read its front matter ({_reason(exc)}); spine leaves it alone"
-
-
-def _reason(exc: BaseException) -> str:
-    """The message of `exc`; for an OSError its reason alone, which names no machine path."""
-    if isinstance(exc, OSError) and exc.strerror:
-        return exc.strerror
-    return str(exc) or type(exc).__name__
+    return f"{path}: cannot read its front matter ({os_reason(exc)}); spine leaves it alone"

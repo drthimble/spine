@@ -23,6 +23,7 @@ from typing import Any
 
 from spine.enrich.schema import TOPIC_PATH
 from spine.enrich.store import Enrichment, is_current
+from spine.errtext import os_reason
 from spine.log import content_fingerprint
 from spine.schema import Event
 from spine.template import load_template
@@ -370,7 +371,7 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
         except OSError as exc:
             # strerror alone: the path is already in the tuple, and no machine path goes into
             # review.md.
-            unreadable.append((path, exc.strerror or str(exc)))
+            unreadable.append((path, os_reason(exc)))
             continue
         except (FrontMatterError, UnicodeDecodeError) as exc:
             unreadable.append((path, str(exc)))

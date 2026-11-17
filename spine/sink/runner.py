@@ -7,6 +7,7 @@ from typing import Callable, Sequence
 
 from spine.approvals import ApprovalGate
 from spine.branches import enumerate_branches
+from spine.errtext import exc_text
 from spine.log import EventLog
 from spine.sink.base import Sink
 from spine.sink.cursor import CursorStore
@@ -222,7 +223,7 @@ class SinkRunner:
             try:
                 details = finish()
             except Exception as exc:
-                summary.finish_error = str(exc) or type(exc).__name__
+                summary.finish_error = exc_text(exc)
             else:
                 if isinstance(details, dict):
                     summary.finish = details
@@ -255,7 +256,7 @@ class SinkRunner:
             stored = delivered()
         except Exception as exc:
             summary.finish_error = (f"cannot sync from the home wiki: "
-                                    f"{str(exc) or type(exc).__name__}")
+                                    f"{exc_text(exc)}")
             return
         for document_id in sorted(stored):
             if document_id in handled:

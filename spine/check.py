@@ -22,6 +22,7 @@ from spine import wiring
 from spine.config import Config, KnowledgeEntry, SinkConfig
 from spine.enrich.thinking import (ThinkingFinding, ThinkingWay, load_ways, probe_thinking,
                                    toml_inline)
+from spine.errtext import os_reason
 from spine.ingest import _iter_files
 from spine.log import EventLog
 from spine.normalizer import NORMALIZERS
@@ -125,22 +126,22 @@ def _check_source(entry: KnowledgeEntry) -> CheckResult:
     except FileNotFoundError:
         return CheckResult("fail", subject, "missing")
     except OSError as exc:
-        return CheckResult("fail", subject, f"cannot be read ({wiring.reason(exc)})")
+        return CheckResult("fail", subject, f"cannot be read ({os_reason(exc)})")
     if not stat.S_ISDIR(mode):
         try:
             if stat.S_ISREG(mode):              # ingest opens it (a FIFO's open would block)
                 open(path, "rb").close()
         except OSError as exc:
-            return CheckResult("fail", subject, f"cannot be read ({wiring.reason(exc)})")
+            return CheckResult("fail", subject, f"cannot be read ({os_reason(exc)})")
         return CheckResult("ok", subject, "1 file")
     files, unreadable = _iter_files(path, NORMALIZERS[entry.format])
     if not unreadable:
         return CheckResult("ok", subject, _count(len(files), "file"))
     place, exc = unreadable[0]
     if place == path:
-        return CheckResult("fail", subject, f"cannot be read ({wiring.reason(exc)})")
+        return CheckResult("fail", subject, f"cannot be read ({os_reason(exc)})")
     return CheckResult("fail", subject, (f"{_count(len(files), 'file')}; {len(unreadable)} "
-                                         f"cannot be read, e.g. {place} ({wiring.reason(exc)})"))
+                                         f"cannot be read, e.g. {place} ({os_reason(exc)})"))
 
 
 def _check_areas(cfg: Config) -> CheckResult:

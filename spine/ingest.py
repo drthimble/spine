@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import ClassVar, Iterable
 
 from spine.archive import Archive
+from spine.errtext import typed_text
 from spine.log import EventLog
 from spine.normalizer import NORMALIZERS, Normalizer
 from spine.schema import Event, NormalizationError, RawEvent, finalize, validate_event
@@ -133,9 +134,7 @@ def _read(normalizer: Normalizer, file: Path) -> str:
 def _rejection_reason(exc: Exception) -> str:
     """Why a file was rejected: a NormalizationError's text, else `<type>: <message>`, or just
     `<type>` when the exception has no message."""
-    if isinstance(exc, NormalizationError):
-        return str(exc)
-    return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+    return str(exc) if isinstance(exc, NormalizationError) else typed_text(exc)
 
 
 def _reject(summary: IngestSummary, file: Path, exc: Exception, strict: bool) -> None:

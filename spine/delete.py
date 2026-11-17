@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from spine.approvals import ApprovalStore
 from spine.branches import enumerate_branches
 from spine.enrich.store import EnrichStore
+from spine.errtext import exc_text
 from spine.log import EventLog
 
 _V1_TRIGGER_MESSAGE = ("this SSOT still has the V1 append-only trigger; "
@@ -80,7 +81,7 @@ def delete_document(document_id: str, *, log: EventLog, sinks: list[tuple[str, o
         try:
             delete(list(branch_ids))
         except Exception as exc:      # one failing sink must not stop the others
-            statuses[name] = f"failed: {str(exc) or type(exc).__name__}"
+            statuses[name] = f"failed: {exc_text(exc)}"
         else:
             statuses[name] = "deleted"
 

@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import os
 
+from spine.errtext import os_reason
+
 # What "does not hold …" calls each kind of secret.
 _NOUNS = {"token": "a token", "api_key": "an api_key"}
 
@@ -39,7 +41,7 @@ def read_secret(kind: str, env: str | None, file: str | None) -> str | None:
                 f"the {kind} file {file!r} cannot be read (not UTF-8 text)") from None
         except OSError as exc:
             raise ValueError(f"the {kind} file {file!r} cannot be read "
-                             f"({exc.strerror or type(exc).__name__})") from None
+                             f"({os_reason(exc)})") from None
         if not secret:
             raise ValueError(f"the {kind} file {file!r} is empty")
         source = f"the {kind} file {file!r}"

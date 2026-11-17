@@ -23,6 +23,7 @@ from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS
                           MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, WIKI_AREAS_FILE, AreaList,
                           AreaListError, AreaSource, ChatClient, EffectiveAreas, EnrichStore,
                           load_areas, load_prompt, merge_area_lists)
+from spine.errtext import os_reason
 from spine.log import EventLog
 from spine.probe import url_problem
 from spine.secret import read_secret
@@ -376,7 +377,7 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
         try:
             prepared[keyword] = load(path)
         except (OSError, UnicodeDecodeError) as exc:
-            return None, f"sink {name!r}: the {what} {path!r} cannot be read ({reason(exc)})"
+            return None, f"sink {name!r}: the {what} {path!r} cannot be read ({os_reason(exc)})"
         except TemplateFileError as exc:
             return None, f"sink {name!r}: the {what} is invalid: {exc}"
     prepared["enrichment_of"] = enrich_store.get
@@ -509,7 +510,7 @@ def read_effective_areas(own: Path, wikis: Sequence[tuple[str, Path, bool]]) -> 
         own_areas = load_areas(own)
     except (OSError, UnicodeDecodeError) as exc:
         return EffectiveAreas(None, f"the [enrich] area list {str(own)!r} cannot be read "
-                                    f"({reason(exc)})", (), ())
+                                    f"({os_reason(exc)})", (), ())
     except AreaListError as exc:
         return EffectiveAreas(None, f"the [enrich] area list is invalid: {exc}", (), ())
     sources, warnings = [AreaSource("own", own_areas)], []
@@ -526,7 +527,7 @@ def read_effective_areas(own: Path, wikis: Sequence[tuple[str, Path, bool]]) -> 
             continue
         except (OSError, UnicodeDecodeError) as exc:
             problem = (f"sink {name!r}: its area list {WIKI_AREAS_FILE} cannot be read "
-                       f"({reason(exc)})")
+                       f"({os_reason(exc)})")
         except AreaListError as exc:
             problem = f"sink {name!r}: its area list {WIKI_AREAS_FILE} is invalid: {exc}"
         else:
@@ -551,7 +552,7 @@ def enrich_prompts(enrich: EnrichConfig) -> tuple[tuple[str, str] | None, str | 
         try:
             prompts.append(load_prompt(path, required=required))
         except (OSError, UnicodeDecodeError) as exc:
-            return None, f"the [enrich] prompt {path!r} cannot be read ({reason(exc)})"
+            return None, f"the [enrich] prompt {path!r} cannot be read ({os_reason(exc)})"
         except TemplateFileError as exc:
             return None, f"the [enrich] prompt is invalid: {exc}"
     return (prompts[0], prompts[1]), None
@@ -638,9 +639,3 @@ def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
         async_sources=set(c.async_sources), areas_of=areas_of, preconditions=preconditions,
         tags_filter=c.tags, include_untagged=c.include_untagged, approvals=approvals,
         delivery_preconditions=[HomeWikiCurrent(log, home)] if home is not None else []), None
-
-
-def reason(exc: Exception) -> str:
-    """Why a file could not be read (or what failed): the OS's message without the path, else
-    the error text."""
-    return exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
