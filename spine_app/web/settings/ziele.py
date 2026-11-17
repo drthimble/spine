@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from types import SimpleNamespace
 
 import flask
 
@@ -35,8 +36,8 @@ from spine_app.instance import Instance
 from spine_app.queries.settings import (area_names, hindsight_key_name, named_file_is_set,
                                         non_empty_file, read_settings, wiki_token_name)
 from spine_app.web.filters import forge_name
-from spine_app.web.settings import (STALE_SINKS, _edit, _secret_not_kept, _Stale, _start, _wikis,
-                                    bp, render, saved)
+from spine_app.web.settings import (STALE_SINKS, Refusal, _edit, _secret_not_kept, _Stale,
+                                    _start, _wikis, bp, form_values, render, saved)
 from spine_app.web.state import app_state
 
 # The forge of a NEW wiki: its form starts on it, and a new wiki sent without the field gets
@@ -72,9 +73,78 @@ NO_MANUAL_RENAME = ("Die Freigaben hängen am Namen: Ein Eintrag mit „Freigabe
                     "freigeben.")
 
 
-def page_context() -> dict:
-    """What settings.html needs of this part."""
-    return dict(forges=FORGE_CHOICES, new_forge=NEW_FORGE)
+def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> dict:
+    """What settings.html needs of this part: the forges, and the values of its forms (the
+    author, each wiki's and bank's, the two that add one), a refused one's inputs in their place
+    (form_values). `saved_sinks` names the sink of a card ("wiki", "hindsight") whose form was
+    just saved: it stays open, as does a refused one and the form that adds a first one."""
+    names = view.area_names
+    wikis = _wikis(view)
+    return dict(
+        forges=FORGE_CHOICES, new_forge=NEW_FORGE,
+        author_form=form_values(refusal, "author", dict(author=view.author)),
+        wiki_forms={wiki.name: _wiki_form(refusal, wiki, names, saved_sinks.get("wiki"))
+                    for wiki in wikis},
+        new_wiki=_wiki_form(refusal, None, names, None, add_first=not wikis,
+                            new_name="" if wikis else DEFAULT_WIKI),
+        bank_forms={bank.name: _bank_form(refusal, bank, names, saved_sinks.get("hindsight"))
+                    for bank in view.hindsight},
+        new_bank=_bank_form(refusal, None, names, None, add_first=not view.hindsight))
+
+
+def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, *,
+               add_first: bool = False, new_name: str = DEFAULT_WIKI) -> SimpleNamespace:
+    """The values of the form of the wiki `wiki` (a WikiForm; None: the form that adds one, its
+    name first `new_name`). The forge is the one sent, else the wiki's, else NEW_FORGE."""
+    if wiki is None:
+        values = dict(original_name="", name=new_name, forge=NEW_FORGE, web_url="",
+                      branch=DEFAULT_BRANCH, language="", mode=DIRECT, maintain_pages=True,
+                      **_routing_values(None))
+    else:
+        values = dict(original_name=wiki.name, name=wiki.name, forge=wiki.forge,
+                      web_url=wiki.web_url, branch=wiki.branch, language=wiki.language,
+                      mode=wiki.mode or DIRECT, maintain_pages=wiki.maintain_pages,
+                      **_routing_values(wiki))
+    form = form_values(refusal, f"sink-{wiki.name}" if wiki else "wiki-new", values)
+    form.forge = form.forge or values["forge"]     # a page without the field keeps the wiki's
+    return _with_areas(form, wiki, names, add_first or (wiki is not None and saved == wiki.name))
+
+
+def _bank_form(refusal: Refusal | None, bank, names, saved: str | None, *,
+               add_first: bool = False) -> SimpleNamespace:
+    """The values of the form of the Hindsight bank `bank` (a HindsightForm; None: the form that
+    adds one)."""
+    if bank is None:
+        values = dict(original_name="", name="", base_url="", bank="", content="chat",
+                      **_routing_values(None))
+    else:
+        values = dict(original_name=bank.name, name=bank.name, base_url=bank.base_url,
+                      bank=bank.bank, content=bank.content or "chat", **_routing_values(bank))
+    form = form_values(refusal, f"sink-{bank.name}" if bank else "hindsight-new", values)
+    return _with_areas(form, bank, names, add_first or (bank is not None and saved == bank.name))
+
+
+def _routing_values(sink) -> dict:
+    """The routing fields of the sink `sink` (None: a new one's defaults)."""
+    if sink is None:
+        return dict(approval="auto", with_author=False, tags=(), include_untagged=False)
+    return dict(approval=sink.approval, with_author=sink.with_author, tags=sink.tags,
+                include_untagged=sink.include_untagged)
+
+
+def _with_areas(form: SimpleNamespace, sink, names, opened: bool) -> SimpleNamespace:
+    """`form` with whether its fold is open (a refused form, a saved one, the first to add) and
+    its area boxes (R4): one per area of the list `names`, ticked as the form has them. Without
+    a valid list (`names` None) the boxes are locked and show the sink's filter as written,
+    whatever a refused form sent: a locked box sends nothing, and the form leaves the filter as
+    it is."""
+    locked = names is None
+    form.open = opened or form.refusal is not None
+    form.areas = SimpleNamespace(
+        listed=names or (), locked=locked,
+        chosen=(sink.tags if sink else ()) if locked else form.tags,
+        untagged=(sink.include_untagged if sink else False) if locked else form.include_untagged)
+    return form
 
 
 # --- the author ----------------------------------------------------------------------------------
@@ -84,7 +154,7 @@ def save_author():
     given = flask.request.form.get("author", "")
     author = given.strip()
     if not author:
-        return render(422, "author", NO_AUTHOR, author=given)
+        return render(422, "author", NO_AUTHOR, field="author", author=given)
 
     def change(doc) -> None:
         doc["author"] = author              # the core checks it
@@ -106,14 +176,16 @@ def save_wiki():
     wiki = _WikiInput.of(flask.request.form)
     kept = wiki.kept()
     token = flask.request.form.get("token", "").strip()     # never logged, never shown again
+    at = f"sink-{wiki.original}" if wiki.original else "wiki-new"
 
-    def refused(message: str) -> tuple[str, int]:
-        return render(422, "wiki", _secret_not_kept(message, token, "Token"), **kept)
+    def refused(message: str, field: str = "") -> tuple[str, int]:
+        return render(422, "wiki", _secret_not_kept(message, token, "Token"), at=at, field=field,
+                      **kept)
 
     if not SINK_NAME.fullmatch(wiki.name):
-        return refused(bad_name(wiki.name))
+        return refused(bad_name(wiki.name), "name")
     if wiki.forge is not None and wiki.forge not in FORGES:
-        return refused(UNKNOWN_FORGE)
+        return refused(UNKNOWN_FORGE, "forge")
     instance = app_state().instance
     token_name = wiki_token_name(wiki.name)
     names = area_names(instance.config_path)
@@ -134,7 +206,7 @@ def save_wiki():
         wiki.routing.apply(table, names)
         _name_secret(instance, table, "token", token_name, bool(token))
 
-    response = _edit("wiki", change, kept, typed=token, what="Token")
+    response = _edit("wiki", change, kept, typed=token, what="Token", at=at)
     if response is not None:
         return response
     if token:
@@ -166,7 +238,7 @@ def remove_wiki(name: str):
             raise ConfigRejected(NO_HOME_REMOVAL)
         _drop_sink(doc, sinks, table)
 
-    return _edit("wiki", change, {}) or saved("wiki", "removed")
+    return _edit("wiki", change, {}, at=f"sink-{name}") or saved("wiki", "removed")
 
 
 # --- the Hindsight banks -------------------------------------------------------------------------
@@ -184,11 +256,14 @@ def save_hindsight():
                 base_url="" if "@" in base_url else base_url, bank=bank, content=content,
                 **routing.kept())
 
-    def refused(message: str) -> tuple[str, int]:
-        return render(422, "hindsight", _secret_not_kept(message, api_key, "Schlüssel"), **kept)
+    at = f"sink-{original}" if original else "hindsight-new"
+
+    def refused(message: str, field: str = "") -> tuple[str, int]:
+        return render(422, "hindsight", _secret_not_kept(message, api_key, "Schlüssel"), at=at,
+                      field=field, **kept)
 
     if not SINK_NAME.fullmatch(name):
-        return refused(bad_name(name))
+        return refused(bad_name(name), "name")
     instance = app_state().instance
     key_name = hindsight_key_name(name)
     names = area_names(instance.config_path)
@@ -207,7 +282,7 @@ def save_hindsight():
         routing.apply(table, names)
         _name_secret(instance, table, "api_key", key_name, bool(api_key))
 
-    response = _edit("hindsight", change, kept, typed=api_key, what="Schlüssel")
+    response = _edit("hindsight", change, kept, typed=api_key, what="Schlüssel", at=at)
     if response is not None:
         return response
     if api_key:
@@ -224,7 +299,7 @@ def remove_hindsight(name: str):
         sinks = tables(doc, "sink")
         _drop_sink(doc, sinks, _named_sink(sinks, name, "hindsight"))
 
-    return _edit("hindsight", change, {}) or saved("hindsight", "removed")
+    return _edit("hindsight", change, {}, at=f"sink-{name}") or saved("hindsight", "removed")
 
 
 # --- the areas of the sinks ----------------------------------------------------------------------
@@ -237,12 +312,12 @@ def take_in_areas(name: str):
     view = read_settings(app_state().instance)
     wiki = next((w for w in _wikis(view) if w.name == name), None)
     if wiki is None or not sent or sent != wiki.missing_areas:
-        return render(422, "wiki", STALE_SINKS, view=view)
+        return render(422, "wiki", STALE_SINKS, at=f"sink-{name}", view=view)
 
     def change(doc) -> None:
         _written_tags(_named_sink(tables(doc, "sink"), name, "wiki"), wiki.tags).extend(sent)
 
-    return _edit("wiki", change, {}) or saved("wiki")
+    return _edit("wiki", change, {}, at=f"sink-{name}") or saved("wiki")
 
 
 @bp.post("/settings/sinks/<name>/areas/remove")
@@ -255,7 +330,7 @@ def remove_areas(name: str):
                                                  ("hindsight", view.hindsight))
                           for sink in sinks if sink.name == name), ("wiki", None))
     if sink is None or not sent or sent != sink.stale_areas:
-        return render(422, section, STALE_SINKS, view=view)
+        return render(422, section, STALE_SINKS, at=f"sink-{name}", view=view)
 
     def change(doc) -> None:
         table = _named_sink(tables(doc, "sink"), name, section)    # the card's provider
@@ -267,7 +342,7 @@ def remove_areas(name: str):
             del table["tags"]
             table.pop("include_untagged", None)
 
-    return _edit(section, change, {}) or saved(section, "areas_removed")
+    return _edit(section, change, {}, at=f"sink-{name}") or saved(section, "areas_removed")
 
 
 # --- what the forms share ------------------------------------------------------------------------
@@ -365,7 +440,7 @@ class _WikiInput:
         return dict(name=self.raw_name, original_name=self.original, forge=self.forge or "",
                     web_url="" if "@" in self.web_url else self.web_url, branch=self.raw_branch,
                     language=self.raw_language, mode=self.mode,
-                    maintain_pages="on" if self.maintain_pages else "", **self.routing.kept())
+                    maintain_pages=self.maintain_pages, **self.routing.kept())
 
     def write(self, table, *, new: bool) -> None:
         """Set the form's keys in the wiki's [[sink]] `table` (`new`: just appended); its other
@@ -416,8 +491,7 @@ class _Routing:
     def kept(self) -> dict:
         """The inputs of a refused form, as the page fills them in again."""
         return dict(approval=self.approval, tags=self.tags,
-                    include_untagged="on" if self.include_untagged else "",
-                    with_author="on" if self.with_author else "")
+                    include_untagged=self.include_untagged, with_author=self.with_author)
 
     def apply(self, table, names: tuple[str, ...] | None) -> None:
         """Set them in the [[sink]] `table`; `names` is the area list (area_names)."""

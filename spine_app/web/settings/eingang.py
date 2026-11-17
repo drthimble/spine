@@ -26,7 +26,8 @@ from spine.normalizer import NORMALIZERS
 from spine_app.config_edit import ConfigRejected, append_table, new_hidden_file, tables
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
                                         SourceForm, instance_folder, read_settings)
-from spine_app.web.settings import NO_FILE, _edit, _Stale, bp, render, saved, upload_limit
+from spine_app.web.settings import (NO_FILE, Refusal, _edit, _Stale, bp, form_values, render,
+                                    saved, upload_limit)
 from spine_app.web.state import app_state
 
 # The path of a new source: every format but READ_IN_PLACE reads a folder of the instance
@@ -83,10 +84,14 @@ class ExportLinks:
     dropped: int
 
 
-def page_context(export: ExportLinks | None) -> dict:
-    """What settings.html needs of this part: the formats, the paths of a new source, the console
-    script, the upload limit, and `export` (None without a manifest just read)."""
-    return dict(format_names=FORMAT_NAMES, main_formats=MAIN_FORMATS, older_formats=OLDER_FORMATS,
+def page_context(view, refusal: Refusal | None, export: ExportLinks | None) -> dict:
+    """What settings.html needs of this part: the formats, the form that adds a source (its
+    values, a refused one's inputs: form_values), the paths of a new source, the console script,
+    the upload limit, and `export` (None without a manifest just read)."""
+    new_source = form_values(refusal, "source-new", dict(format="", path=""))
+    new_source.format = new_source.format or MAIN_FORMATS[0]
+    return dict(main_formats=MAIN_FORMATS, older_formats=OLDER_FORMATS,
+                new_source=new_source,
                 suggested=suggested_paths(), claude_code=claude_code_files(),
                 export_format=EXPORT_FORMAT, export_index=export.index if export else None,
                 export_links=export.links if export else [],
@@ -127,9 +132,9 @@ def add_source():
     given = flask.request.form.get("path", "")
     kept = dict(format=fmt, path=given)
     if fmt not in FORMAT_NAMES:
-        return render(422, "sources", NO_FORMAT, **kept)
+        return render(422, "sources", NO_FORMAT, at="source-new", field="format", **kept)
     if given.strip() and fmt not in READ_IN_PLACE:
-        return render(422, "sources", NO_OTHER_FOLDER, **kept)
+        return render(422, "sources", NO_OTHER_FOLDER, at="source-new", field="path", **kept)
     path = given.strip() or suggested_paths()[fmt]
     if path.startswith("~"):
         path = os.path.expanduser(path)
@@ -149,7 +154,7 @@ def add_source():
                                      f"{exc.strerror or exc}") from None
         append_table(doc, "knowledge", {"path": path, "format": fmt})
 
-    return _edit("sources", change, kept) or saved("sources")
+    return _edit("sources", change, kept, at="source-new") or saved("sources")
 
 
 @bp.post("/settings/sources/<int:index>/remove")
@@ -167,7 +172,8 @@ def remove_source(index: int):
         else:
             del entries[index]
 
-    return _edit("sources", change, {}, stale=STALE) or saved("sources", "removed")
+    return (_edit("sources", change, {}, stale=STALE, at=f"source-{index}")
+            or saved("sources", "removed"))
 
 
 @bp.post("/settings/sources/<int:index>/upload")
@@ -177,12 +183,13 @@ def upload_source(index: int):
     # a refusal shows the page of the read made here.
     uploads = flask.request.files.getlist("file")   # above MAX_CONTENT_LENGTH: too_large
     view = read_settings(app_state().instance)
+    at = f"source-{index}"
     source = _named_source(view.sources, index)
     if source is None:
-        return render(422, "sources", STALE, view=view)
+        return render(422, "sources", STALE, at=at, view=view)
     problem = _upload_problem(source, uploads)
     if problem is not None:
-        return render(422, "sources", problem, view=view)
+        return render(422, "sources", problem, at=at, view=view)
     names = [secure_filename(upload.filename) for upload in uploads]
     pattern = source.pattern.rsplit("/", 1)[-1]   # the files directly in the folder
     stored: list[str] = []          # the names the files saved so far got
@@ -192,10 +199,10 @@ def upload_source(index: int):
         except _NameTaken:
             return render(422, "sources", _stored_before(
                 f"Eine Datei namens {name} liegt schon im Ordner, und diese Quelle liest nur "
-                f"Dateien nach dem Muster {source.pattern}.", stored))
+                f"Dateien nach dem Muster {source.pattern}.", stored), at=at)
         except OSError as exc:
             return render(422, "sources", _stored_before(
-                f"Die Datei lässt sich nicht speichern: {exc.strerror or exc}", stored))
+                f"Die Datei lässt sich nicht speichern: {exc.strerror or exc}", stored), at=at)
     return saved("sources", "uploaded")
 
 
@@ -204,20 +211,21 @@ def read_manifest(index: int):
     # Read, never stored: the page lists its links to the chat files at the source.
     upload = flask.request.files.get("manifest")
     view = read_settings(app_state().instance)
+    at = f"source-{index}"
     source = _named_source(view.sources, index)
     if source is None:
-        return render(422, "sources", STALE, view=view)
+        return render(422, "sources", STALE, at=at, view=view)
     if source.format != EXPORT_FORMAT:
-        return render(422, "sources", NOT_AN_EXPORT, view=view)
+        return render(422, "sources", NOT_AN_EXPORT, at=at, view=view)
     if upload is None or not upload.filename:
-        return render(422, "sources", NO_FILE, view=view)
+        return render(422, "sources", NO_FILE, at=at, view=view)
     data = upload.stream.read(MANIFEST_LIMIT + 1)
     if len(data) > MANIFEST_LIMIT:
-        return render(422, "sources", MANIFEST_TOO_LARGE, view=view)
+        return render(422, "sources", MANIFEST_TOO_LARGE, at=at, view=view)
     try:
         links, dropped = manifest_links(data)
     except _NotAManifest as exc:
-        return render(422, "sources", str(exc), view=view)
+        return render(422, "sources", str(exc), at=at, view=view)
     return render(view=view, export=ExportLinks(index, links, dropped))
 
 

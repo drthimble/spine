@@ -26,8 +26,8 @@ from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, GERMAN, nam
                                         non_empty_file, thinking_ways)
 from spine_app.thinking import check_enrich_plan
 from spine_app.web.run_panel import start_job
-from spine_app.web.settings import (ENRICH_CHECK_TITLE, _edit, _secret_not_kept, bp, render,
-                                    saved)
+from spine_app.web.settings import (ENRICH_CHECK_TITLE, Refusal, _edit, _secret_not_kept, bp,
+                                    form_values, render, saved)
 from spine_app.web.state import app_state
 
 log = logging.getLogger(__name__)
@@ -37,10 +37,51 @@ NO_AREAS = ("Zuerst die Bereiche speichern (Abschnitt „Bereiche“): Ohne gül
 _DIGITS = re.compile(r"[0-9]+")
 
 
-def page_context() -> dict:
-    """What settings.html needs of this part."""
+def page_context(view, refusal: Refusal | None) -> dict:
+    """What settings.html needs of this part: the values of its forms (the area list, the
+    language model, the batch size), a refused one's inputs in their place (form_values)."""
+    enrich = view.enrich
     return dict(areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME, german=GERMAN,
-                max_batch=MAX_ENRICH_BATCH)
+                max_batch=MAX_ENRICH_BATCH,
+                areas_form=form_values(refusal, "areas", dict(areas=view.areas_text)),
+                enrich_form=form_values(refusal, "enrich", dict(
+                    base_url=enrich.base_url if enrich else "",
+                    model=enrich.model if enrich else "",
+                    language=enrich.language if enrich else GERMAN)),
+                batch_form=form_values(refusal, "app", dict(enrich_batch=view.batch)),
+                area_error=area_message(view.area_error),
+                area_warnings=[text for text in map(area_message, view.area_warnings) if text])
+
+
+# The core's messages on the wikis' area lists (spine.wiring.read_effective_areas), in German for
+# the card "Bereiche": a list that cannot be read or is invalid, with the core's reason as it is.
+# That a wiki has no working copy the wiki's own row says ("Als Nächstes: …"): no message here.
+_AREA_SINK = re.compile(r"sink '(?P<name>[^']*)': (?P<rest>.*)", re.S)
+_AREA_UNREADABLE = re.compile(r"its area list (?P<file>\S+) cannot be read \((?P<why>.*)\)"
+                              r"(?P<out>; its areas are left out)?", re.S)
+_AREA_INVALID = re.compile(r"its area list (?P<file>\S+) is invalid: (?P<why>.*?)"
+                           r"(?P<out>; its areas are left out)?", re.S)
+_AREA_NO_COPY = "no working copy (run spine wiki init); its areas are left out"
+
+
+def area_message(message: str | None) -> str | None:
+    """`message`, a warning or the error of the core on the area lists, as the card "Bereiche"
+    shows it: in German where the core's wording is known, None for one the wiki's row says
+    already (no working copy), any other as it is."""
+    sink = _AREA_SINK.fullmatch(message or "")
+    if sink is None:
+        return message
+    name, rest = sink["name"], sink["rest"]
+    if rest == _AREA_NO_COPY:
+        return None
+    for pattern, says in ((_AREA_UNREADABLE, "lässt sich nicht lesen ({why})"),
+                          (_AREA_INVALID, "ist ungültig: {why}")):
+        known = pattern.fullmatch(rest)
+        if known is not None:
+            end = "; ihre Bereiche fehlen in der Liste." if known["out"] else "."
+            return (f"Die Bereichsliste der Wiki „{name}“ ({known['file']}) "
+                    f"{says.format(why=known['why'])}{end}")
+    return message
 
 
 @bp.post("/settings/areas")
@@ -59,7 +100,7 @@ def save_areas():
                                     f"{exc.strerror or exc}", areas=given)
     if problem is not None:
         return render(422, "areas", f"Die Bereiche lassen sich so nicht speichern: {problem}",
-                      areas=given)
+                      field="areas", areas=given)
     return saved("areas")
 
 
@@ -115,7 +156,7 @@ def save_app():
     batch = int(digits) if _DIGITS.fullmatch(digits) and len(digits) <= 6 else 0
     if not 1 <= batch <= MAX_ENRICH_BATCH:
         return render(422, "app", f"Bitte eine ganze Zahl von 1 bis {MAX_ENRICH_BATCH} "
-                                  f"angeben.", enrich_batch=given)
+                                  f"angeben.", at="app", field="enrich_batch", enrich_batch=given)
 
     def change(doc) -> None:
         app = doc.get("app")
@@ -126,7 +167,7 @@ def save_app():
         else:
             raise ConfigRejected("[app] must be a table")
 
-    return _edit("app", change, {"enrich_batch": given}) or saved("app")
+    return _edit("app", change, {"enrich_batch": given}, at="app") or saved("app")
 
 
 class _EnrichChange:

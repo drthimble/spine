@@ -24,6 +24,10 @@ An upload above MAX_CONTENT_LENGTH says so at the card it was for (too_large, wh
 registers for the whole app)."""
 from __future__ import annotations
 
+import dataclasses
+from dataclasses import dataclass
+from types import SimpleNamespace
+
 import flask
 
 from spine_app.actions import Plan, one_step
@@ -75,16 +79,50 @@ class _Stale(Exception):
     """The [[knowledge]] entry or the [[sink]] a form names is no longer as the page showed it."""
 
 
+@dataclass(frozen=True)
+class Refusal:
+    """A refused form: its section, the message, and `at`, the anchor of the place it stands:
+    the form's own (its action names it, so the browser opens the page of the refusal there), or
+    the card's when the page has no such place (the sink is gone). `field` names the field the
+    message is about ("" for none: the page marks it), `inputs` are what the form sent, filled in
+    again (never a secret)."""
+    section: str
+    message: str
+    at: str
+    field: str = ""
+    inputs: dict = dataclasses.field(default_factory=dict)
+
+    def inputs_at(self, at: str) -> dict | None:
+        """The inputs, when this refused the form at `at` with any; else None."""
+        return self.inputs if self.at == at and self.inputs else None
+
+
+def form_values(refusal: Refusal | None, at: str, values: dict) -> SimpleNamespace:
+    """What the form at `at` shows: `values` (the entry as it is, or a new one's defaults), with
+    the inputs of a refusal of that form in their place; `at`, and the refusal itself while it is
+    that form's (`refusal`: the page marks its field)."""
+    inputs = refusal.inputs_at(at) if refusal is not None else None
+    return SimpleNamespace(**{**values, **(inputs or {})}, at=at,
+                           refusal=refusal if inputs is not None else None)
+
+
 def render(status: int = 200, section: str | None = None, message: str | None = None, *,
-           view: SettingsView | None = None, export=None, **inputs: str) -> tuple[str, int]:
-    """The page; with `section`, `message` stands at it and `inputs` fill its form again, else
-    the confirmation of a saved form, if the address has one. `view` is the page's read of the
+           at: str | None = None, field: str = "", view: SettingsView | None = None,
+           export=None, **inputs) -> tuple[str, int]:
+    """The page; with `section`, `message` stands at the form at `at` (by default the card of
+    `section`), marks its `field`, and `inputs` fill that form again (Refusal); else the
+    confirmation of a saved form, if the address has one. `view` is the page's read of the
     instance when the route has made it already and changed nothing since (read_settings
     otherwise). `export` (eingang.ExportLinks) is what a manifest gave: its links stand at their
     source, in the card "Quellen", shown open."""
     if view is None:
         view = read_settings(app_state().instance)
     args = flask.request.args
+    refusal = None
+    if section:
+        card = CARD.get(section, section)
+        place = at if at in anchors(view) else card
+        refusal = Refusal(section, message or "", place, field if place == at else "", inputs)
     errors = {section: message} if section else {}
     done = {} if section else _confirmations(args)
     error = None if section else ERRORS.get(args.get("error", ""))
@@ -92,15 +130,25 @@ def render(status: int = 200, section: str | None = None, message: str | None = 
     saved_card = next(iter(done), None)
     notes = {saved_card: error} if error and saved_card else {}
     asked = [*args.getlist("open"), *(["sources"] if export else [])]
+    # The sink whose form was just saved (`?item=`): its form "Ändern" stays open.
+    item = args.get("item", "")
+    saved_sinks = {section: item for section in ("wiki", "hindsight") if section in done and item}
+    running = page_run()["running"]
     return flask.render_template(
         "settings.html", view=view, config_path=app_state().config_path,
-        **eingang.page_context(export), **verarbeitung.page_context(), **ziele.page_context(),
-        errors=errors, inputs={section: inputs} if section else {}, done=done,
-        opened=open_cards(view, errors, done, asked),
-        item="" if section else args.get("item", ""),
-        running=page_run()["running"],
-        checks_locked=view.config_error is not None or page_run()["running"],
+        **eingang.page_context(view, refusal, export), **verarbeitung.page_context(view, refusal),
+        **ziele.page_context(view, refusal, saved_sinks),
+        refusal=refusal, done=done, opened=open_cards(view, errors, done, asked),
+        running=running, checks_locked=view.config_error is not None or running,
         error=None if notes else error, notes=notes), status
+
+
+def anchors(view: SettingsView) -> frozenset[str]:
+    """The places of the page a refusal can stand at (Refusal.at): the cards, the batch form
+    ("app"), each source's row and each sink's (with its form), and the forms that add one."""
+    return frozenset((*CARDS, "app", "source-new", "wiki-new", "hindsight-new",
+                      *(f"source-{source.index}" for source in view.sources),
+                      *(f"sink-{name}" for name in _sink_names(view))))
 
 
 def saved(section: str, done: str = "saved", item: str = "", error: str = "") -> flask.Response:
@@ -117,11 +165,11 @@ def saved(section: str, done: str = "saved", item: str = "", error: str = "") ->
 
 
 def _edit(section: str, change, kept: dict, *, typed: str = "", what: str = "",
-          stale: str = STALE_SINKS):
-    """edit_config(change): None once saved, else the page with the reason at `section`: `stale`
-    when `change` finds the entry the form names changed (_Stale), the core's refusal, or that
-    spine.toml cannot be written. `kept` are the inputs filled in again; `typed` is a secret
-    typed into the form, `what` its word (_secret_not_kept)."""
+          stale: str = STALE_SINKS, at: str | None = None):
+    """edit_config(change): None once saved, else the page with the reason at the form `at` of
+    `section` (render): `stale` when `change` finds the entry the form names changed (_Stale),
+    the core's refusal, or that spine.toml cannot be written. `kept` are the inputs filled in
+    again; `typed` is a secret typed into the form, `what` its word (_secret_not_kept)."""
     try:
         edit_config(app_state().config_path, change)
     except _Stale:
@@ -132,7 +180,7 @@ def _edit(section: str, change, kept: dict, *, typed: str = "", what: str = "",
         message = _not_saved(exc)
     else:
         return None
-    return render(422, section, _secret_not_kept(message, typed, what), **kept)
+    return render(422, section, _secret_not_kept(message, typed, what), at=at, **kept)
 
 
 @bp.get("/settings")
@@ -165,10 +213,12 @@ def _start(title: str, plan: Plan) -> flask.Response:
 def too_large(error):
     """The app's answer to an upload above MAX_CONTENT_LENGTH (413): the page with the message at
     the card of the upload. A backup to restore is the card "Sicherung"'s upload; every other is a
-    source's."""
-    section = "backup" if flask.request.endpoint == "settings.restore" else "sources"
-    return render(413, section, f"Die Datei ist zu groß: Die App nimmt höchstens "
-                                f"{upload_limit()} an.")
+    source's, at its row when the address names it."""
+    message = f"Die Datei ist zu groß: Die App nimmt höchstens {upload_limit()} an."
+    if flask.request.endpoint == "settings.restore":
+        return render(413, "backup", message)
+    index = (flask.request.view_args or {}).get("index")
+    return render(413, "sources", message, at=None if index is None else f"source-{index}")
 
 
 def upload_limit() -> str:

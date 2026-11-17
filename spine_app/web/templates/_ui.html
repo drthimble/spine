@@ -40,10 +40,11 @@
 {# A spine.toml (or its table [`section`]) that cannot be used: the message and the file. A
    caller adds what that means on the page. #}
 {% macro config_error_note(message, path, section=none) -%}
+{% set more = caller() if caller else "" %}
 {% call note("warn", ("Der Abschnitt [" ~ section ~ "] der spine.toml lässt sich nicht verwenden") if section else "Die spine.toml lässt sich nicht verwenden") %}
   <p>{{ message }}</p>
   <p>Datei: <code>{{ path }}</code></p>
-  {%- if caller %}{{ caller() }}{% endif %}
+  {{- more }}
 {% endcall %}
 {%- endmacro %}
 

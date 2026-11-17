@@ -1,0 +1,177 @@
+{# The settings' targets (web.settings.ziele): the cards "Autor", "Wiki" and "Hindsight".
+   Wikis and banks are rows (sink_row); each sink is a place of its own (sink-<name>: its row,
+   the notes on it, its form folded under "Ändern", and the messages of its forms), the form that
+   adds one folds under "… hinzufügen" (wiki-new, hindsight-new). Each row says what its sink does
+   (sink_chips, as on the overview); the wiki's state line names how the home wiki publishes. Both
+   sink forms take the approval, the area filter and "mit Autor" (approval_field, area_fields,
+   author_field, explained by routing_help); the name "mit Autor" sends is set in the card
+   "Autor", for every sink. A sink's row says which areas of its wiki its filter lacks and which
+   of its filter stand in no list, each with its button (area_notes). #}
+{% from "_ui.html" import note, more, remove_button %}
+{% from "_forms.html" import form_note, text_field, secret_field, approval_field, author_field, area_fields, sink_row with context %}
+{% from "_sink_chips.html" import publish_mode with context %}
+{% from "_settings_parts.html" import settings_card, section_note, unset, form_fold, area_notes, routing_help, secret_help with context %}
+
+{% call settings_card("author", "Autor", view.author or "kein Autor") %}
+  {{ section_note("author") }}
+  {% if view.author %}
+  <div class="row">
+    <div class="grow"><div class="t">{{ view.author }}</div></div>
+    {{ remove_button(url_for('settings.remove_author', _anchor='author'), "Entfernt author aus der spine.toml", off) }}
+  </div>
+  {% endif %}
+  <form class="row form" method="post" action="{{ url_for('settings.save_author', _anchor='author') }}"><fieldset{% if off %} disabled{% endif %}>
+    {{ text_field(author_form, "Name", "author", "Vorname Nachname", "grow") }}
+    <button class="btn primary" type="submit">Speichern</button>
+  </fieldset></form>
+  <div class="help" data-help>
+    <p>Der Name, den jedes Ziel mit „mit Autor“ nennt, Wiki wie Bank (<code>author</code> oben in der spine.toml): Wer ein Ziel mit dir teilt, sieht, von wem ein Chat stammt. „Entfernen“ geht erst, wenn kein Ziel mehr „mit Autor“ hat.</p>
+  </div>
+{% endcall %}
+
+{# The fields of a wiki's form (`form`: ziele._wiki_form); `original_name` names the sink it
+   edits. The forge names the mode's pull request. A forge outside the choices (by hand,
+   "GitLab") gets an option of its own, selected: saved unchanged it is refused, never switched to
+   the first choice. Every form's name points at the one help paragraph "Name" (an id stands
+   once, aria-describedby may name it from several fields). #}
+{% macro wiki_fields(form) -%}
+    <input type="hidden" name="original_name" value="{{ form.original_name }}">
+    {{ text_field(form, "Name", "name", "wiki", also="wiki-name-help") }}
+    <label class="field">Forge
+      <select name="forge"{% if form.refusal and form.refusal.field == "forge" %} aria-invalid="true" aria-describedby="{{ form.at }}-error"{% endif %}>{% for key, name in forges %}<option value="{{ key }}"{% if key == form.forge %} selected{% endif %}>{{ name }}</option>{% endfor %}{% if form.forge and form.forge not in forges|map("first") %}<option value="{{ form.forge }}" selected>{{ form.forge }} (unbekannt)</option>{% endif %}</select>
+    </label>
+    {{ text_field(form, "Adresse des Repositorys (web_url)", "web_url", "https://gitlab.com/gruppe/projekt", "grow") }}
+    {{ text_field(form, "Zweig", "branch", "main") }}
+    {{ text_field(form, "Sprache der Seiten", "language", "wie das Sprachmodell") }}
+    {{ secret_field("Token", "token") }}
+    <label class="field">Veröffentlichen
+      <select name="mode"><option value="direct_write"{% if form.mode != "pr_only" %} selected{% endif %}>direkt in den Zweig</option><option value="pr_only"{% if form.mode == "pr_only" %} selected{% endif %}>als {{ form.forge|pr_term }}</option></select>
+    </label>
+    <label class="field check"><input type="checkbox" name="maintain_pages"{% if form.maintain_pages %} checked{% endif %}> Seitenpflege</label>
+{{ approval_field(form) }}
+{{ author_field(form, view.author) }}
+{{ area_fields(form) }}
+{%- endmacro %}
+
+{# Every wiki is a row, the home wiki first ("eigene Wiki" once there are several), with its
+   buttons; a wiki with a forge has its form under "Ändern", one without (local) none and no token
+   state: the form sets up wikis with a forge only. The home wiki (home = true), which the app sets
+   up itself, says what it is and has "Entfernen" only without [enrich] (with it, the app would set
+   it up again). #}
+{% set wiki = view.wiki %}
+{% set wikis = ([wiki] if wiki else []) + view.other_wikis|list %}
+{% set wiki_state %}{% if wiki %}{{ wiki.name }} ({{ "Arbeitskopie vorhanden" if wiki.repo_exists else "ohne Arbeitskopie" }}){% if wiki.mode %} · {{ publish_mode(wiki) }}{% endif %}{% else %}keine{% endif %}{% if view.other_wikis %} · {{ view.other_wikis|length }} weitere{% endif %}{{ unset("Token", wikis|selectattr("forge")|list) }}{% endset %}
+{% call settings_card("wiki", "Wiki", wiki_state) %}
+  {{ section_note("wiki") }}
+  {% for each in wikis %}
+  {% set at = "sink-" ~ each.name %}
+  {% set badges = (["eigene Wiki"] if each is sameas wiki and wikis|length > 1 else []) + ([] if each.forge else ["lokal"]) + (["Arbeitskopie vorhanden"] if each.repo_exists else (["ohne Arbeitskopie"] if each.repo else [])) %}
+  {% set desc %}{% if each.home %}Heimat deiner Zusammenfassungen, bleibt auf diesem Rechner{% else %}{{ each.web_url or "–" }}{% endif %}{% if each.branch %} · {{ each.branch }}{% endif %}{% if each.repo %} · <code>{{ each.repo }}</code>{% endif %}{% endset %}
+  {% set init %}{% if not each.repo_exists %}{% if each.forge %}Klont das Repository aus {{ each.forge|forge_name }} in die Arbeitskopie{% else %}Legt die Arbeitskopie als git-Repository an{% endif %} (spine wiki init){% endif %}{% endset %}
+  {% set remove = (url_for('settings.remove_wiki', name=each.name, _anchor=at), "Entfernt den Eintrag aus der spine.toml; " ~ ("die Token-Datei und die Arbeitskopie bleiben" if each.forge else "die Arbeitskopie bleibt")) if not each.home or not view.enrich else none %}
+  <div class="sink-item" id="{{ at }}">
+  {{ sink_row(each, "wiki", desc, badges, "Token" if each.forge else none, init|trim or none, remove, off, checks_locked) }}
+  {{ form_note(refusal, at) }}
+  {% if not each.repo_exists %}
+  {{ note("info", text=("Als Nächstes: „Arbeitskopie anlegen“ klont das Repository; erst dann schreibt „Jetzt aktualisieren“ in diese Wiki." if each.forge else "Als Nächstes: „Arbeitskopie anlegen“ legt sie als git-Repository an; erst dann schreibt „Jetzt aktualisieren“ in diese Wiki."), inset=true) }}
+  {% endif %}
+{{ area_notes(each, off) }}
+  {% if each.language_hint %}
+  {% call note("info", inset=true) %}<p>Die Seiten dieser Wiki sind nicht deutsch ({{ each.language or (view.enrich.language if view.enrich else german) }}), die mitgelieferte Seitenvorlage hat aber deutsche Überschriften: Für eine andere Sprache braucht die Wiki eine eigene Seitenvorlage, <code>page_template</code> in ihrem <code>[[sink]]</code> (von Hand).</p>{% endcall %}
+  {% endif %}
+  {% if each.forge %}
+  {% set form = wiki_forms[each.name] %}
+  {% call form_fold("Ändern", form.open) %}
+  <form class="row form" method="post" action="{{ url_for('settings.save_wiki', _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
+{{ wiki_fields(form) }}
+    <button class="btn primary" type="submit">Speichern</button>
+  </fieldset></form>
+  {% endcall %}
+  {% endif %}
+  </div>
+  {% else %}
+  <div class="row"><div class="d">Keine eigene Wiki. Die App legt sie an, sobald das Sprachmodell eingerichtet ist.</div></div>
+  {% endfor %}
+  {% call form_fold("Wiki hinzufügen", new_wiki.open, adds=true, id="wiki-new") %}
+  {{ form_note(refusal, "wiki-new") }}
+  <form class="row form" method="post" action="{{ url_for('settings.save_wiki', _anchor='wiki-new') }}"><fieldset{% if off %} disabled{% endif %}>
+{{ wiki_fields(new_wiki) }}
+    <button class="btn primary" type="submit">Wiki hinzufügen</button>
+  </fieldset></form>
+  {% endcall %}
+  <div class="help" data-help>
+    <p>Die eigene Wiki legt die App selbst an, sobald das Sprachmodell eingerichtet ist: <code>wikis/home</code> der Instanz, ein git-Repository ohne Forge und ohne Seiten, die Heimat deiner Zusammenfassungen; sie bleibt auf diesem Rechner. Hier kommen weitere Wikis dazu, etwa eine Team-Wiki.</p>
+    <p id="wiki-name-help"><b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa wiki), nicht der Name des Repositorys. Ein neuer Name behält Arbeitskopie und Token-Datei.</p>
+    {% call more() %}
+    <p><b>Einrichten:</b> Eine weitere Wiki liegt in einer Forge, Forgejo oder GitLab (gitlab.com oder selbst betrieben). Dort ein leeres Repository anlegen (bei GitLab ein Projekt), ohne README; hier die Forge wählen, seine Adresse eintragen (ohne <code>.git</code>, ohne Benutzer und Passwort) und speichern: bei Forgejo <code>https://host/besitzer/repo</code>, bei GitLab <code>https://host/gruppe/projekt</code>, auch mit Untergruppen. Dann klont „Arbeitskopie anlegen“ es nach <code>wikis/&lt;name&gt;</code> der Instanz (<code>spine wiki init</code>).</p>
+    <p><b>Token:</b> bei Forgejo ein Zugriffstoken mit Schreibrecht auf das Repository; bei GitLab ein Projekt-Token mit der Rolle Developer oder das persönliche Token eines Nutzers, der im Projekt mindestens Developer ist, jeweils mit den Scopes <code>api</code> und <code>write_repository</code> (<code>read_api</code> reicht nicht).</p>
+{{ secret_help("Das Token", "secrets/wiki-<name>-token") }}
+    <p><b>GitLab:</b> Der erste Push in ein leeres Projekt braucht einen Maintainer: ein Token mit der Rolle Maintainer für den ersten Lauf, oder ein Maintainer pusht den ersten Commit der Arbeitskopie selbst; danach reicht Developer. „Prüfen“ sieht das vorher nicht. gitlab.com schützt <code>main</code> gegen Developer: Änderungen kommen dann als Merge-Request.</p>
+    <p><b>Veröffentlichen:</b> „direkt in den Zweig“ schreibt jede Änderung gleich hinein; ist der Zweig geschützt, kommt sie als Pull-Request. „als Pull-Request“ schlägt jede Änderung aus dem Zweig <code>spine/&lt;name&gt;</code> vor, den du oder dein Team in der Forge mergt; das braucht das Token. GitLab sagt Merge-Request.</p>
+    <p><b>Seitenpflege</b> (<code>maintain_pages</code>): Die Wiki schreibt aus ihren Chats mit dem Sprachmodell Themenseiten und Übersichten. Ohne Haken schreibt sie nur die Chat-Dateien, etwa wenn eine andere Instanz die Seiten einer Team-Wiki pflegt.</p>
+    <p><b>Sprache der Seiten:</b> leer heißt wie beim Sprachmodell; die mitgelieferte Seitenvorlage ist für Deutsch gemacht.</p>
+{{ routing_help() }}
+    <p><b>Mehrere Wikis:</b> Jede weitere Wiki kopiert ihre Chat-Dateien aus der eigenen (<code>home = true</code>) und braucht ein eigenes Repository oder einen eigenen Zweig. Nimmt die eigene nur bestimmte Bereiche, nimmt die weitere nur Bereiche daraus.</p>
+    <p><b>Entfernen</b> nimmt nur den Eintrag aus der spine.toml; Token-Datei und Arbeitskopie bleiben liegen. Die eigene Wiki bleibt, solange ein Sprachmodell eingerichtet ist; ohne Sprachmodell lässt sie sich entfernen.</p>
+    <p><b>Von Hand</b> in der spine.toml: weitere Schlüssel des <code>[[sink]]</code> (etwa <code>push_attempts</code> oder <code>page_template</code>); das Formular lässt sie stehen.</p>
+    {% if wikis|rejectattr("forge")|list %}<p><b>Lokal:</b> Eine Wiki ohne Forge bleibt auf diesem Rechner und lässt sich nur in der spine.toml ändern, denn das Formular richtet nur Wikis mit einer Forge (Forgejo oder GitLab) ein; „Arbeitskopie anlegen“ macht ihren Ordner zu einem git-Repository.</p>{% endif %}
+    {% endcall %}
+  </div>
+{% endcall %}
+
+{# The fields of a bank's form (`form`: ziele._bank_form). "Zusammenfassungen" needs a wiki. #}
+{% macro bank_fields(form, has_wiki) -%}
+    <input type="hidden" name="original_name" value="{{ form.original_name }}">
+    {{ text_field(form, "Name", "name", "eigene", also="bank-name-help") }}
+    {{ text_field(form, "Adresse (base_url)", "base_url", "http://127.0.0.1:8888", "grow") }}
+    {{ text_field(form, "Bank", "bank") }}
+    <label class="field">Inhalt
+      <select name="content"><option value="chat"{% if form.content != "summary" %} selected{% endif %}>ganze Chats</option>{% if has_wiki or form.content == "summary" %}<option value="summary"{% if form.content == "summary" %} selected{% endif %}>{% else %}<option value="summary" disabled>{% endif %}Zusammenfassungen</option></select>
+    </label>
+    {{ secret_field("Schlüssel", "api_key") }}
+{{ approval_field(form) }}
+{{ author_field(form, view.author) }}
+{{ area_fields(form) }}
+{%- endmacro %}
+
+{% set banks = view.hindsight|length %}
+{% set hindsight_state %}{{ "keine" if not banks else banks ~ (" Bank" if banks == 1 else " Banken") }}{{ unset("Schlüssel", view.hindsight) }}{% endset %}
+{% call settings_card("hindsight", "Hindsight", hindsight_state) %}
+  {{ section_note("hindsight") }}
+  {% set has_wiki = view.wiki is not none %}
+  {% for bank in view.hindsight %}
+  {% set at = "sink-" ~ bank.name %}
+  {% set desc %}{{ bank.base_url or "–" }} · {{ bank.bank or "–" }}{% endset %}
+  <div class="sink-item" id="{{ at }}">
+  {{ sink_row(bank, "hindsight", desc, (), "Schlüssel", none, (url_for('settings.remove_hindsight', name=bank.name, _anchor=at), "Entfernt den Eintrag aus der spine.toml; die Schlüsseldatei bleibt"), off, checks_locked) }}
+  {{ form_note(refusal, at) }}
+{{ area_notes(bank, off) }}
+  {% set form = bank_forms[bank.name] %}
+  {% call form_fold("Ändern", form.open) %}
+  <form class="row form" method="post" action="{{ url_for('settings.save_hindsight', _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
+{{ bank_fields(form, has_wiki) }}
+    <button class="btn primary" type="submit">Speichern</button>
+  </fieldset></form>
+  {% endcall %}
+  </div>
+  {% else %}
+  <div class="row"><div class="d">Keine Bank.</div></div>
+  {% endfor %}
+  {% call form_fold("Bank hinzufügen", new_bank.open, adds=true, id="hindsight-new") %}
+  {{ form_note(refusal, "hindsight-new") }}
+  <form class="row form" method="post" action="{{ url_for('settings.save_hindsight', _anchor='hindsight-new') }}"><fieldset{% if off %} disabled{% endif %}>
+{{ bank_fields(new_bank, has_wiki) }}
+    <button class="btn primary" type="submit">Bank hinzufügen</button>
+  </fieldset></form>
+  {% endcall %}
+  <div class="help" data-help>
+    <p><b>Inhalt:</b> Die eigene Bank bekommt am besten ganze Chats, eine Team-Bank eher die Zusammenfassungen aus der eigenen Wiki: weniger Rauschen, und du gibst genau den Text frei, den sie bekommt.</p>
+    <p id="bank-name-help"><b>Name:</b> der Name des Ziels in Spine (frei wählbar, etwa eigene), nicht der Name der Bank in Hindsight. Ein neuer Name behält die Schlüsseldatei.</p>
+    {% call more() %}
+    <p><b>Ganze Chats</b> (<code>content = "chat"</code>): Hindsight rät, die reichste Form zu behalten. <b>Zusammenfassungen</b> (<code>content = "summary"</code>) gibt es, sobald das Sprachmodell eingerichtet ist: Die App legt dann die eigene Wiki an. Eine Bank mit Zusammenfassungen oder mit „Freigabe: durch mich“ braucht eine Bank für sich allein.</p>
+{{ routing_help() }}
+{{ secret_help("Der Schlüssel", "secrets/hindsight-<name>-key") }}
+    <p><b>Von Hand</b> in der spine.toml: weitere Schlüssel des <code>[[sink]]</code> (etwa <code>timeout</code> oder <code>async_sources</code>); das Formular lässt sie stehen.</p>
+    {% endcall %}
+  </div>
+{% endcall %}

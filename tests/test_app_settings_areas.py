@@ -12,6 +12,7 @@ from spine.config import load_config                            # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.settings import area_names, read_settings  # noqa: E402
 from spine_app.web.settings import ziele                        # noqa: E402
+from spine_app.web.settings.verarbeitung import area_message    # noqa: E402
 from tests.app_helpers import BASE, OWN, app, client, runner, secret  # noqa: E402,F401
 from tests.app_html import Node, fields, form, notes, parse      # noqa: E402
 
@@ -299,9 +300,9 @@ def test_page_shows_wiki_areas_conflicts_and_buttons(client, inst):
     assert "aus Wiki team: homelab, kunden, ai" in areas.text
     assert ("info", "„homelab“ ist verschieden beschrieben: eigene Liste: servers, network · "
                     "Wiki team: company servers, VPN") in notes(areas)
-    # The core's warning, as it writes it (wikis/other has no working copy).
-    assert ("sink 'other': no working copy (run spine wiki init); its areas are left out"
-            in _warnings(areas))
+    # wikis/other has no working copy: its own row says what to do, not the card "Bereiche".
+    assert _warnings(areas) == []
+    assert "Als Nächstes: „Arbeitskopie anlegen“" in page.one("#sink-other").text
     # The team's row: the gap with "Aufnehmen", the stale area with "Entfernen".
     wiki = page.one("[data-card=wiki]")
     assert "Die Wiki führt Bereiche, die dein Filter nicht enthält: homelab, kunden" in wiki.text
@@ -338,11 +339,31 @@ def test_page_shows_the_error_of_the_effective_list(client, inst):
     _setup(inst, SOURCE + HOME, home="Not A Slug\n")
     page = _page(client)
     assert _areas_state(page) == "Liste einer Wiki ungültig"
-    assert any(warning.startswith("sink 'home': its area list _meta/areas.txt is invalid")
-               for warning in _warnings(page.one("[data-card=areas]")))
+    # The core's message in German, its reason as the core gives it.
+    [error] = _warnings(page.one("[data-card=areas]"))
+    assert error.startswith("Die Bereichsliste der Wiki „home“ (_meta/areas.txt) ist ungültig: ")
+    assert "'Not A Slug' is not a lowercase slug" in error
     # The own list invalid: that is the list of the card itself.
     (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")
     assert _areas_state(_page(client)) == "Liste ungültig"
+
+
+@pytest.mark.parametrize("core, shown", [
+    ("sink 'team': its area list _meta/areas.txt cannot be read (No such file); its areas are "
+     "left out", "Die Bereichsliste der Wiki „team“ (_meta/areas.txt) lässt sich nicht lesen (No "
+     "such file); ihre Bereiche fehlen in der Liste."),
+    ("sink 'team': its area list _meta/areas.txt is invalid: x:1: duplicate area 'a'; its areas "
+     "are left out", "Die Bereichsliste der Wiki „team“ (_meta/areas.txt) ist ungültig: x:1: "
+     "duplicate area 'a'; ihre Bereiche fehlen in der Liste."),
+    ("sink 'home': its area list _meta/areas.txt is invalid: x:2: duplicate area 'b'",
+     "Die Bereichsliste der Wiki „home“ (_meta/areas.txt) ist ungültig: x:2: duplicate area 'b'."),
+    ("sink 'team': no working copy (run spine wiki init); its areas are left out", None),
+    ("the [enrich] area list is invalid: x:1: no areas", "the [enrich] area list is invalid: x:1: "
+                                                        "no areas"),
+    (None, None)])
+def test_the_core_s_area_messages_in_german(core, shown):
+    # The card "Bereiche" says the core's known messages in German; an unknown one as it is.
+    assert area_message(core) == shown
 
 
 def test_page_hides_the_content_of_a_symlinked_wiki_list(client, inst):

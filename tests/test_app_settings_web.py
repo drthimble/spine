@@ -28,7 +28,7 @@ from spine_app.web.settings.ziele import suggested_name         # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client,  # noqa: E402,F401
                                runner, secret, wait_until)
 from tests.app_html import (Node, disabled, fields, form, is_open, notes,  # noqa: E402
-                            options, parse)
+                            options, parse, posts_to)
 
 REPO = Path(__file__).parent.parent
 STATIC = REPO / "spine_app" / "web" / "static"
@@ -717,7 +717,7 @@ def test_export_source_suggests_its_own_folder(client, inst, export_folder):
 
 def test_only_an_export_source_offers_the_manifest(client, chat_folder):
     card = _card(_page(client), "sources")
-    assert card.all('form[action$="/manifest"]') == []
+    assert card.all('form[action*="/manifest"]') == []
     assert card.all("button", text="Manifest hochladen") == []
 
 
@@ -995,8 +995,8 @@ def _all_locked(page: Node) -> bool:
     """Whether every button that changes the settings is locked (the download of a backup
     changes nothing)."""
     buttons = [button for button in page.all("form button[type=submit]")
-               if button.closest("form")["action"].startswith("/settings/")
-               and button.closest("form")["action"] != "/settings/backup"]
+               if posts_to(button).startswith("/settings/")
+               and posts_to(button) != "/settings/backup"]
     return bool(buttons) and all(disabled(button) for button in buttons)
 
 
@@ -1066,7 +1066,7 @@ def test_a_claude_code_source_offers_no_upload(client, inst, tmp_path):
     assert _add(client, "claude-code", str(projects)).status_code == 303
     page = _page(client)
     assert str(projects) in page.text
-    assert page.all('form[action="/settings/sources/0/upload"]') == []
+    assert page.all('form[action^="/settings/sources/0/upload"]') == []
     response = _upload(client, 0, "x.jsonl", path=str(projects))
     assert response.status_code == 422
     assert list(projects.iterdir()) == []
@@ -1603,7 +1603,7 @@ def test_wiki_init_button_runs_wiki_init(client, inst, runner):
     (inst.home / "wikis" / "team-wiki").mkdir(parents=True)
     page = _page(client)
     assert "Arbeitskopie vorhanden" in _row(_card(page, "wiki"), "team-wiki").chips
-    assert page.all('form[action$="/init"]') == []
+    assert page.all('form[action*="/init"]') == []
     assert NEXT_INIT not in page.text
     assert _run(page).one("h3").text == "Arbeitskopie anlegen"     # the job in the run panel
 
@@ -2363,6 +2363,44 @@ def test_the_banks_fold_their_forms(client, complete):
     assert _forms(banks) == [("Bank hinzufügen", True)] and "Keine Bank." in banks.text
 
 
+def test_a_refused_form_opens_at_its_message_beside_it(client, complete):
+    # A form's action names its place by an anchor, which the browser keeps: the page of a
+    # refusal opens there, and the message stands right at the form, said at once
+    # (role="alert"), the field it is about marked and pointing at it.
+    wiki = _card(_page(client), "wiki")
+    assert _form_of(wiki, HOME)["action"] == f"/settings/wiki#sink-{HOME}"
+    assert _form_of(wiki)["action"] == "/settings/wiki#wiki-new"
+    page = _parsed(_wiki(client, original_name=HOME, name="Bad Name"))
+    place = page.one(f"#sink-{HOME}")
+    [message] = place.all("[data-note=warn]")
+    assert message["role"] == "alert" and message.text.startswith("Der Name darf nur")
+    name = _form_of(place, HOME).one("input[name=name]")
+    assert name["aria-invalid"] == "true"
+    assert message["id"] in name["aria-describedby"].split()
+    assert message.pos < name.pos
+    assert _warns(_card(page, "wiki")) == [message.text]     # once: not at the card's top too
+    # The form that adds one has its own place.
+    page = _parsed(_wiki(client, name="Bad Name"))
+    [message] = page.one("#wiki-new").all("[data-note=warn]")
+    assert _form_of(page.one("#wiki-new")).one("input[name=name]")["aria-invalid"] == "true"
+    assert page.one(f"#sink-{HOME}").all("[data-note=warn]") == []
+    # A form of its own in a card with two: "Chats je Portion" under the language model.
+    page = _parsed(client.post(f"{BASE}/settings/app", data={"enrich_batch": "0"}, headers=OWN))
+    batch = form(page.one("#app"), "/settings/app")
+    assert batch["action"] == "/settings/app#app"
+    [message] = page.one("#app").all("[data-note=warn]")
+    assert message.text == "Bitte eine ganze Zahl von 1 bis 10000 angeben."
+    assert batch.one("input[name=enrich_batch]")["aria-invalid"] == "true"
+    # A source's row and the form that adds a source.
+    assert form(_page(client), "/settings/sources/0/upload")["action"] \
+        == "/settings/sources/0/upload#source-0"
+    page = _parsed(_add(client, "nope"))
+    [message] = page.one("#source-new").all("[data-note=warn]")
+    assert message.text == "Bitte eine Quelle wählen."
+    assert form(page, "/settings/sources/add").one("select[name=format]")["aria-invalid"] \
+        == "true"
+
+
 # --- what the sinks do ------------------------------------------------------------------------
 
 def _row(card: Node, name: str) -> Node:
@@ -2501,7 +2539,7 @@ def test_the_author_has_a_card_of_its_own(client, inst):
     card = _card(page, "author")
     assert "author" not in _opened(page)                    # an author is optional
     assert _states(page)["author"] == "kein Autor"
-    assert card.all('form[action="/settings/author/remove"]') == []   # nothing to remove
+    assert card.all('form[action^="/settings/author/remove"]') == []   # nothing to remove
     assert len(page.all("[name=author]")) == 1
     assert fields(form(card, "/settings/author")) == {"author": ""}
     response = _author(client, " Ada Example ")
@@ -2836,7 +2874,7 @@ def test_several_wikis_add_change_remove(client, inst):
         assert _form_of(card, name)                       # its form "Ändern"
     home = _row(card, "home")
     assert "eigene Wiki" in home.chips and HOME_LINE in home.text
-    assert home.all('form[action$="/remove"]') == []
+    assert home.all('form[action*="/remove"]') == []
     assert card.all('input[name=original_name][value=home]') == []      # no form of its own
     assert "eigene Wiki" not in _row(card, "team").chips
     assert _states(page)["wiki"] == ("home (ohne Arbeitskopie) · 2 weitere"
@@ -2920,7 +2958,7 @@ def test_each_wiki_clones_its_own_working_copy(client, inst, runner):
     assert _wiki(client, name="team", web_url=TEAM_WEB).status_code == 303
     (inst.home / "wikis" / "wiki").mkdir()
     card = _card(_page(client), "wiki")
-    assert _row(card, "wiki").all('form[action$="/init"]') == []
+    assert _row(card, "wiki").all('form[action*="/init"]') == []
     assert _infos(card) == [NEXT_INIT]                                     # team has none yet
     form(_row(card, "team"), "/settings/wiki/team/init")
     # Only a wiki of spine.toml: a bank, or a name it does not have, starts nothing.
@@ -2952,7 +2990,7 @@ def test_a_local_wiki_written_by_hand_keeps_working(client, complete, runner):
     assert "lokal" in row.chips and "Token" not in row.text
     form(row, "/settings/check/sink-local")
     form(row, "/settings/wiki/local/remove")
-    assert row.all('form[action$="/init"]') == []
+    assert row.all('form[action*="/init"]') == []
     assert card.all("input[name=original_name][value=local]") == []     # no form of its own
     assert _forms(card) == [("Ändern", False), ("Wiki hinzufügen", False)]
     assert FORGE_ONLY in _more(card).text                           # the help says why
@@ -3054,7 +3092,7 @@ def test_the_home_wiki_stays(client, inst):
     (inst.home / "wikis" / "home").mkdir(parents=True)
     row = _row(_card(_page(client), "wiki"), "home")
     assert HOME_LINE in row.text and "Entfernen" not in row.text
-    assert row.all('form[action$="/remove"]') == []
+    assert row.all('form[action*="/remove"]') == []
     assert f"{HOME_LINE} · wikis/home" in row.text                      # its working copy
     # The only wiki, forced past the page: refused at the card, the file unchanged.
     before = inst.config_path.read_bytes()
