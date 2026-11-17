@@ -1002,6 +1002,14 @@ job, a refusal and **Abbrechen** remove the upload, and each start of the app re
 `backup-tmp/` and `restore/` with whatever is left in them (a download cut off by the app ending,
 a preview left without either button).
 
+The download, the preview of a restore, the preview of **Löschen …** on the Chats page and
+**Speichern** of a corrected summary run beside the app's jobs, waited for in the request: each
+checks that no job runs as it starts, but a job started meanwhile (from another tab, say) is not
+refused while it waits. The app keeps it so, as only you start both: the download is SQLite's
+consistent copy all the same; a preview may be stale by the time you confirm it, and the
+confirmation runs the core's command anew, which checks again; and a run that writes a chat file
+at the moment of saving is the case the fingerprint does not catch (see [Approvals](#approvals)).
+
 ## Quitting, and starting again
 
 The app runs until you quit it with **Beenden** in the sidebar or with `spine-app --quit`. Where
