@@ -62,7 +62,7 @@ def test_delete_removes_every_branch_everywhere(tmp_path):
     assert r.ok and len(r.branch_ids) == 2 and any("#" in b for b in r.branch_ids)
     assert r.sinks == {"hs": "deleted"}
     assert sorted(sink.deleted) == sorted(r.branch_ids) and sink.docs == {}
-    assert r.n_events_purged > 0
+    assert r.n_events_purged == 8
     assert log.events_for_document(doc) == [] and log.is_deleted(doc)
     assert log.get_deleted(doc).branch_ids == r.branch_ids
     log.close()

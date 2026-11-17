@@ -460,7 +460,7 @@ bank = "knowledge"
 """)
     rc = main(["run", "--config", str(cfg)])
     assert rc == 0
-    assert fake.calls >= 1          # sync ran after ingest and projected the conversation(s)
+    assert fake.calls == 1          # sync ran after ingest and projected the conversation
 
 
 def test_cli_ingest_all_continues_past_bad_entry(tmp_path, capsys):
@@ -578,7 +578,7 @@ def test_run_goes_on_after_a_rejected_file_and_ends_with_rc_2(tmp_path, monkeypa
     cfg = toml(tmp_path, f'db = "{db}"\n\n[[knowledge]]\npath = "{folder}"\n'
                          f'format = "perplexity"\n' + ONE_SINK)
     assert main(["run", "--config", str(cfg)]) == 2
-    assert fake.calls >= 1                           # the sync ran
+    assert fake.calls == 1                           # the sync ran
     r = runs(db)[0]
     assert (r.command, r.rc) == ("run", 2) and r.details["ingest"]["n_rejected"] == 1
 
@@ -618,7 +618,7 @@ bank = "knowledge"
     med = FakeSink()
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: med)
     rc = cli.main(["sync", "--config", str(cfg), "--bank", "med", "--tags", "medical"])
-    assert rc == 0 and med.calls >= 1                            # matching filter -> pushed
+    assert rc == 0 and med.calls == 1                            # matching filter -> pushed
 
     gard = FakeSink()
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: gard)
@@ -923,7 +923,7 @@ tags = ["garden"]
     # config filter is garden (would exclude the medical doc); --tags medical must
     # OVERRIDE config -> the doc matches -> pushed.
     rc = cli.main(["sync", "--config", str(cfg), "--bank", "med", "--tags", "medical"])
-    assert rc == 0 and fake.calls >= 1          # flag wins over config tags
+    assert rc == 0 and fake.calls == 1          # flag wins over config tags
 
 
 # --- multi-sink fan-out -------------------------------------------------------------------
@@ -1064,7 +1064,7 @@ tags = ["garden"]
     monkeypatch.setattr(wiring, "build_sink", build)
     rc = cli.main(["sync", "--config", str(cfg)])
     assert rc == 0
-    assert by_bank["med-bank"].calls >= 1        # medical matched the med filter
+    assert by_bank["med-bank"].calls == 1        # medical matched the med filter
     assert by_bank["garden-bank"].calls == 0     # excluded from the garden sink
 
 
@@ -1088,7 +1088,7 @@ def test_cli_sync_one_sink_failure_does_not_block_others(tmp_path, monkeypatch):
         Boom("bank-a") if resolved.config.bank == "bank-a" else good))
     rc = cli.main(["sync", "--config", str(cfg)])
     assert rc == 2                               # the failing sink makes the overall rc nonzero
-    assert good.calls >= 1                        # ...but the healthy sink still ran (isolation)
+    assert good.calls == 1                        # ...but the healthy sink still ran (isolation)
 
 
 def test_each_sink_is_built_from_its_own_values_only(tmp_path, monkeypatch):
@@ -1143,7 +1143,7 @@ def test_cli_sync_fanout_advances_each_cursor_independently(tmp_path, monkeypatc
     cur = CursorStore(db)
     a, b = cur.get("hindsight", "bank-a"), cur.get("hindsight", "bank-b")
     cur.close()
-    assert a > 0 and b > 0 and a == b            # each bank got its own cursor, both at head
+    assert a == b == 4                          # each bank got its own cursor, both at head
 
 
 def test_cli_sync_replay_re_pushes_every_sink(tmp_path, monkeypatch):
@@ -1161,7 +1161,7 @@ def test_cli_sync_replay_re_pushes_every_sink(tmp_path, monkeypatch):
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
         counts.setdefault(resolved.config.bank, FakeSink(namespace=resolved.config.bank))))
     assert cli.main(["sync", "--config", str(cfg), "--replay"]) == 0
-    assert counts["bank-a"].calls >= 1 and counts["bank-b"].calls >= 1   # replay rebuilt both
+    assert counts["bank-a"].calls == counts["bank-b"].calls == 1   # replay rebuilt both
 
 
 def test_cli_sync_warns_on_two_sinks_sharing_a_bank(tmp_path, monkeypatch, capsys):
@@ -1830,7 +1830,7 @@ def test_cli_run_records_exactly_one_entry_with_ingest_and_sink_counts(tmp_path,
     counts = r.details["sinks"]["main"]
     assert set(counts) == _SINK_COUNTS
     assert (counts["n_new_events"], counts["n_conversations"]) == (n_events, 1)
-    assert counts["n_items"] == fake.calls >= 1
+    assert counts["n_items"] == fake.calls == 1
     assert (counts["n_failed"], counts["finish_error"]) == (0, None)
 
 
@@ -1972,7 +1972,7 @@ bank = "knowledge"
     assert out.index(warning) == out.index("--- sink: med ---") + 1
     assert not [line for line in out if "error" in line.lower()]
     cur = CursorStore(db)
-    assert cur.get("hindsight", "med") > 0                 # the filtered sink ran
+    assert cur.get("hindsight", "med") == 4                # the filtered sink ran
     cur.close()
     assert sinks["med"].docs == {}                         # ... and filtered as written
     assert sinks["knowledge"].calls == 1                   # main synced

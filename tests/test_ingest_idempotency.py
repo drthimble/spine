@@ -31,8 +31,8 @@ def test_growth_appends_only_new_turns(tmp_path):
     log = EventLog(tmp_path / "t.db")
     base = _ingest(log, BASE)
     grow = _ingest(log, GROW)                    # base + extra round
-    assert grow.n_new > 0
-    assert grow.n_duplicate >= base.n_new        # shared prefix deduped
+    assert (base.n_new, grow.n_new) == (4, 2)  # the extra round: question + answer
+    assert grow.n_duplicate == base.n_new        # shared prefix deduped
     docs = {e.document_id for e in log.read(0)}
     assert len(docs) == 1
     roots = [e for e in log.read(0) if e.prev_id is None]
@@ -48,7 +48,7 @@ def test_fork_creates_sibling_under_shared_parent(tmp_path):
     evs = list(log.read(0))
     from collections import Counter
     by_prev = Counter(e.prev_id for e in evs if e.prev_id is not None)
-    assert max(by_prev.values()) >= 2            # some parent has >= 2 children = fork
+    assert sorted(by_prev.values()) == [1, 1, 1, 1, 1, 2]   # one parent, two children: the fork
     log.close()
 
 

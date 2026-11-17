@@ -49,7 +49,7 @@ def test_ingest_directory_processes_all_md(tmp_path):
     log = EventLog(tmp_path / "db")
     s = ingest_copy(FIX, source="perplexity", log=log, now=NOW)
     assert s.n_files == 4
-    assert s.n_new > 0 and s.n_rejected == 0
+    assert s.n_new == 10 and s.n_rejected == 0
     log.close()
 
 
@@ -66,7 +66,7 @@ def test_ingest_dir_finds_conversations_json_only(tmp_path):
     log.close()
     assert summary.n_files == 1        # only conversations.json discovered
     assert summary.n_rejected == 0     # junk sibling not picked up
-    assert summary.n_new > 0
+    assert summary.n_new == 4
 
 
 def test_ingest_missing_path_is_rejected_not_crash(tmp_path):
@@ -120,7 +120,7 @@ def test_an_unexpected_error_in_one_session_rejects_only_that_file(tmp_path):
     log = EventLog(tmp_path / "db")
     s = ingest_path(folder, source="claude-code", log=log, now=NOW)
     log.close()
-    assert s.n_new > 0
+    assert s.n_new == 4
     assert s.rejected == [(str(broken), "AttributeError: 'str' object has no attribute 'get'")]
 
 
@@ -201,7 +201,7 @@ def test_a_subfolder_that_cannot_be_listed_is_rejected_under_a_recursive_glob(tm
         with pytest.raises(NormalizationError) as exc:
             ingest_path(cc, source="claude-code", log=log, strict=True, now=NOW)
     log.close()
-    assert s.n_files == 2 and s.n_new > 0 and s.n_rejected == 1
+    assert s.n_files == 2 and s.n_new == 4 and s.n_rejected == 1
     ((path, reason),) = s.rejected
     assert path == str(sub)
     assert reason.startswith(f"cannot read {sub}: [Errno 13] ")
@@ -459,7 +459,7 @@ def test_a_format_that_does_not_consume_is_not_archived_by_ingest(tmp_path):
     log = EventLog(tmp_path / "db")
     s = ingest_path(cc, source="claude-code", log=log, now=NOW, archive=Archive(tmp_path / "arc"))
     log.close()
-    assert cc.exists() and s.n_new > 0 and s.n_archived == 0
+    assert cc.exists() and s.n_new == 4 and s.n_archived == 0
     assert not (tmp_path / "arc").exists()
 
 
