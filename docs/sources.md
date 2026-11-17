@@ -49,8 +49,10 @@ level = 6                    # xz preset 0-9 (default 6)
 - A file Claude Code removes or renames while the run reads it is skipped; the archive keeps
   what it has. A `NOT ARCHIVED` line that names a `.xz` inside the archive means that archive
   file is broken (cut short, or no xz): move it out of its folder. Spine keeps archiving the
-  session meanwhile (the broken file is kept as a dated version and the session written anew),
-  but reports it on every run that compares that session.
+  session meanwhile: it treats the broken file as a version that differs, never overwrites or
+  deletes it, and archives the session's current content next to it as usual (a broken
+  `<name>.xz` usually ends up renamed to a dated version; a broken dated version keeps its
+  name). It reports the broken file on every run that compares that session.
 - On Windows, a deep project path can exceed 260 characters; without `LongPathsEnabled` such a
   file fails loudly on every run (`NOT ARCHIVED`, rc 2).
 
