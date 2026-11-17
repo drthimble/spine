@@ -103,12 +103,19 @@ class Archive:
 
         Nothing in the archive is ever deleted; a file gone from the source stays. Symlinks are
         skipped, never followed. When the archive lies under `root`, its folder (and with it its
-        temporary files) is skipped, so the archive never archives itself. An error with one file
+        temporary files) is skipped, so the archive never archives itself; when `root` is the
+        archive folder or lies inside it, nothing is archived and `failed` holds that one entry
+        `(str(root), reason)` (it would archive the archive). An error with one file
         (OSError, lzma.LZMAError, EOFError) goes into `failed` with a reason `<type>: <message>`,
         and the other files go on; a folder that cannot be listed is one entry in `failed`, so a
         `root` that cannot be read is the only entry."""
         result = MirrorResult()
         root = Path(root)
+        archive_real, root_real = self.root.resolve(), root.resolve()
+        if root_real == archive_real or archive_real in root_real.parents:
+            result.failed.append(
+                (str(root), f"is the archive folder {self.root} or lies inside it"))
+            return result
         try:
             base = anchor(root)
         except OSError as exc:
@@ -175,15 +182,13 @@ def _walk(root: Path, base: Path, archive_root: Path,
     left out, and so are files named like a temporary file of `_write_xz` (`.<name>.tmp`). A
     folder that cannot be listed goes into `failed` as `(str(folder), reason)`."""
     root_real, archive_real = root.resolve(), archive_root.resolve()
-    inside = archive_real == root_real or root_real in archive_real.parents
+    inside = root_real in archive_real.parents        # mirror refused root inside the archive
     skip_dir = root / archive_real.relative_to(root_real) if inside else None
     files = []
 
     def report(exc: OSError) -> None:
         failed.append((exc.filename if exc.filename is not None else str(root), _reason(exc)))
 
-    if skip_dir is not None and skip_dir == root:
-        return files
     for dirpath, dirnames, filenames in os.walk(root, onerror=report, followlinks=False):
         folder = Path(dirpath)
         if skip_dir is not None:

@@ -275,6 +275,24 @@ def test_archive_reached_through_another_spelling_is_skipped(tmp_path):
     assert not (root / "archive/claude-code/archive").exists()
 
 
+def test_root_that_is_the_archive_is_refused(tmp_path):
+    root = _projects(tmp_path)
+    r = Archive(root).mirror("claude-code", root / ".." / root.name)
+    assert (r.n_files, r.n_archived) == (0, 0)
+    assert r.failed == [(str(root / ".." / root.name),
+                         f"is the archive folder {root} or lies inside it")]
+    assert not (root / "claude-code").exists()
+
+
+def test_root_inside_the_archive_is_refused(tmp_path):
+    root = _projects(tmp_path / "arc" / "claude-code")    # e.g. the archive's own claude-code/
+    r = Archive(tmp_path / "arc").mirror("claude-code", root)
+    assert (r.n_files, r.n_archived) == (0, 0)
+    assert r.failed == [(str(root), f"is the archive folder {tmp_path / 'arc'} or lies inside it")]
+    assert not (tmp_path / "arc/claude-code/projects/claude-code").exists()
+    assert not list((tmp_path / "arc/claude-code").glob("**/*.xz"))
+
+
 def test_symlinks_are_not_followed(tmp_path):
     root = _projects(tmp_path)
     outside = _file(tmp_path, "outside/secret.jsonl", b"secret")
