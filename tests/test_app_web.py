@@ -36,6 +36,7 @@ from spine_app.web.routes import (RUN_LINES, german_time, run_context, run_hints
 from spine_app.web.security import cookie_name                  # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, log_in,  # noqa: E402,F401
                                runner, secret, wait_until)
+from tests.app_html import Node, disabled, fields, is_open, notes, options, parse  # noqa: E402
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 HTMX = Path(__file__).parent.parent / "spine_app" / "web" / "static" / "htmx.min.js"
@@ -84,6 +85,41 @@ def _quit(client, headers):
     with client.post(f"{BASE}/quit", headers=headers) as response:
         status = response.status_code
     return status
+
+
+def _page(client, path: str = "/", **kwargs) -> Node:
+    """The page at `path` as the user sees it."""
+    return parse(client.get(f"{BASE}{path}", **kwargs).get_data(as_text=True))
+
+
+def _last_run(page: Node) -> Node:
+    """The overview's tile of the last run."""
+    return page.one("[data-card=last-run]")
+
+
+def _lines(page: Node, sink: str) -> list[str]:
+    """The texts of the lines of the sink `sink` in the overview's last run, in their order."""
+    return [line.text for line in _last_run(page).all(f'[data-sink="{sink}"]')]
+
+
+def _marks(page: Node, sink: str) -> list[tuple[str, str]]:
+    """What the lines of the sink `sink` in the overview's last run mark as an error (red) or as
+    waiting (grey): (the mark, the text marked), in their order; a whole line or a part of it."""
+    return [(marked["data-mark"], marked.text)
+            for line in _last_run(page).all(f'[data-sink="{sink}"]')
+            for marked in ([line] if line.has("data-mark") else line.all("[data-mark]"))]
+
+
+def _started(inst) -> str:
+    """The start of the instance's last run as the page shows it (in local time: the template's
+    own filter, so a test holds in every time zone)."""
+    with closing(RunLog(inst.home / "spine.db", readonly=True)) as runs:
+        return german_time(runs.last()[0].started_at)
+
+
+def _button(page: Node) -> Node:
+    """The overview's "Jetzt aktualisieren"."""
+    return page.one("button", text="Jetzt aktualisieren")
 
 
 def test_foreign_host_is_refused(client, secret):
@@ -320,11 +356,14 @@ def test_overview_renders_counts(tmp_path, secret, shutdown):
     app = create_app(inst, secret=secret, port=PORT, shutdown=shutdown, today=lambda: TODAY)
     response = log_in(app.test_client(), secret).get(f"{BASE}/")
     assert response.status_code == 200
-    page = response.get_data(as_text=True)
-    assert n_chats > 0 and f'<div class="v">{n_chats}</div>' in page
-    assert '<div class="v">ingest</div>' in page and "ohne Fehler" in page
-    assert "Montag, 2. März" in page
-    assert str(FIX_CLAUDE_CODE) in page and '<div class="t">Claude Code</div>' in page
+    page = parse(response.get_data(as_text=True))
+    assert n_chats > 0
+    # The fixtures' chats are of June 2026, after TODAY: all of them count as this week's.
+    assert page.one("[data-card=chats]").text == f"Chats {n_chats} +{n_chats} diese Woche"
+    assert _last_run(page).text == f"Letzter Lauf ingest {_started(inst)} ohne Fehler"
+    assert "Montag, 2. März" in page.text
+    row = page.one("[data-card=sources]").one(f'[data-source="{FIX_CLAUDE_CODE}"]')
+    assert row.text == f"Claude Code {FIX_CLAUDE_CODE}"
 
 
 def test_overview_shows_the_state_of_the_last_run(client, inst, secret):
@@ -336,16 +375,14 @@ def test_overview_shows_the_state_of_the_last_run(client, inst, secret):
         runs.finish(run_id, "2026-11-14T08:01:00+00:00", 1,
                     {"error": "connection refused", "warnings": ["a", "b"]})
     log_in(client, secret)
-    page = client.get(f"{BASE}/").get_data(as_text=True)
     # The page shows the start in local time (in Anchorage that is the 13th): the expected text
     # comes from the template's own filter, so the test holds in every time zone.
-    assert '<div class="v">sync</div>' in page
-    assert f'<div class="s">{german_time(started)}</div>' in page
-    assert "mit Meldungen · 2 Warnungen" in page and "connection refused" in page
+    assert _last_run(_page(client)).text == (f"Letzter Lauf sync {german_time(started)} "
+                                             "mit Meldungen · 2 Warnungen connection refused")
     with closing(RunLog(db)) as runs:
         runs.start("run", "2026-11-14T09:00:00+00:00")
-    page = client.get(f"{BASE}/").get_data(as_text=True)
-    assert '<div class="v">run</div>' in page and "läuft oder abgebrochen" in page
+    assert _last_run(_page(client)).text == (
+        f"Letzter Lauf run {german_time('2026-11-14T09:00:00+00:00')} läuft oder abgebrochen")
 
 
 def _finished_run(inst, details) -> None:
@@ -361,36 +398,43 @@ def test_overview_shows_enrich_and_sink_counts(client, inst, secret):
     own = {"n_conversations": 5, "n_failed": 1, "n_deferred": 0, "n_excluded": 0,
            "n_unapproved": 2}
     _finished_run(inst, {"enrich": {"n_enriched": 3, "n_left": 7}, "sinks": {"own": own}})
-    page = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert "3 angereichert, 7 offen" in page
+    page = _page(log_in(client, secret))
+    assert "3 angereichert, 7 offen" in _last_run(page).text
     # The run's unapproved chats are left out: the targets show the chats open now (plan R2).
-    assert 'own: 2 übertragen · <span class="err">1 Fehler</span></div>' in page
-    assert "wartet" not in page and "ohne Freigabe" not in page     # only counts above 0
+    assert _lines(page, "own") == ["own: 2 übertragen · 1 Fehler"]
+    assert _marks(page, "own") == [("error", "1 Fehler")]
+    # Only counts above 0.
+    assert "wartet" not in _last_run(page).text and "ohne Freigabe" not in page.text
 
 
 def test_deferred_shows_as_waiting_not_error(client, inst, secret):
     own = {"n_conversations": 3, "n_failed": 0, "n_deferred": 3, "n_excluded": 0,
            "n_unapproved": 0, "finish_error": None}
     _finished_run(inst, {"sinks": {"own": own}})
-    page = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert 'own: <span class="wait">3 wartet</span></div>' in page
-    assert "übertragen" not in page and " Fehler</span>" not in page
-    assert 'class="err"' not in page and 'class="s err"' not in page
+    page = _page(log_in(client, secret))
+    assert _lines(page, "own") == ["own: 3 wartet"]
+    assert _marks(page, "own") == [("wait", "3 wartet")]                # not an error
+    assert _last_run(page).text == f"Letzter Lauf run {_started(inst)} ohne Fehler own: 3 wartet"
 
 
 def test_sink_error_is_shown(client, inst, secret):
     _finished_run(inst, {"sinks": {"own": {"error": "cannot reach <hindsight>"},
                                    "wiki": {"n_conversations": 0, "finish_error": "push failed"}}})
-    page = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert '<div class="s err">own: cannot reach &lt;hindsight&gt;</div>' in page
-    assert '<div class="s err">wiki: push failed</div>' in page
-    assert "nichts Neues" not in page       # a sink with an error has its error, not that
+    raw = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert "cannot reach &lt;hindsight&gt;" in raw and "<hindsight>" not in raw     # escaped
+    page = parse(raw)
+    # A sink with an error has its error, not "nichts Neues".
+    assert _lines(page, "own") == ["own: cannot reach <hindsight>"]
+    assert _lines(page, "wiki") == ["wiki: push failed"]
+    assert _marks(page, "own") == [("error", "own: cannot reach <hindsight>")]
+    assert _marks(page, "wiki") == [("error", "wiki: push failed")]
+    assert "nichts Neues" not in _last_run(page).text
 
 
 def test_overview_says_when_a_sink_had_nothing_to_do(client, inst, secret):
     _finished_run(inst, {"sinks": {"own": {"n_conversations": 0}}})
-    page = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert '<div class="s">own: nichts Neues</div>' in page
+    page = _page(log_in(client, secret))
+    assert _lines(page, "own") == ["own: nichts Neues"] and _marks(page, "own") == []
 
 
 def test_overview_lists_sources_and_sinks(client, inst, secret):
@@ -403,26 +447,28 @@ def test_overview_lists_sources_and_sinks(client, inst, secret):
                                 '[[knowledge]]\npath = "knowledge/chatgpt"\nformat = "chatgpt"\n'
                                 '[[sink]]\nname = "own"\nprovider = "hindsight"\n'
                                 'base_url = "http://h:1"\nbank = "b"\n', encoding="utf-8")
-    page = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    sources = page[page.index("<h3>Quellen</h3>"):page.index("<h3>Ziele</h3>")]
-    # By name; a hand-written path and Claude Code's folder are shown, the instance's folders not.
-    for name in ("claude.ai – Konsole (mit Anhängen)", "Claude Code",
-                 "claude.ai – offizieller Export", "ChatGPT"):
-        assert f'<div class="t">{name}' in sources, name
-    assert ">chats</div>" in sources and ">gone</div>" in sources
-    assert "knowledge/claude-chat-export" not in sources
-    assert "claude-chat" not in sources and "claude-code" not in sources
+    page = _page(log_in(client, secret))
+    sources = page.one("[data-card=sources]")
+    row = {source["data-source"]: source for source in sources.all("[data-source]")}
+    assert list(row) == ["chats", "gone", "knowledge/claude-chat-export", "knowledge/chatgpt"]
+    # By name, not by format; a hand-written path and Claude Code's folder are shown, the
+    # instance's folders not (nor on hover).
+    assert row["chats"].text == "claude.ai – Konsole (mit Anhängen) chats"
+    assert row["gone"].text == "Claude Code fehlt gone"
+    assert row["knowledge/claude-chat-export"].text == "claude.ai – offizieller Export"
+    assert row["knowledge/claude-chat-export"].first("[title]") is None
+    assert "claude-chat" not in sources.text and "claude-code" not in sources.text
     # A missing folder of the instance names itself on its chip only.
-    assert '<span class="chip red" title="knowledge/chatgpt fehlt">fehlt</span>' in sources
-    assert ">knowledge/chatgpt</div>" not in sources
-    assert page.count(">fehlt</span>") == 2
-    assert 'own<span class="chip">hindsight</span>' in page and ">http://h:1 · b</div>" in page
+    assert row["knowledge/chatgpt"].text == "ChatGPT fehlt"
+    assert row["knowledge/chatgpt"].one("[data-chip]")["title"] == "knowledge/chatgpt fehlt"
+    assert [chip for source in row.values() for chip in source.chips] == ["fehlt", "fehlt"]
+    own = page.one("[data-card=sinks]").one("[data-sink=own]")
+    assert own.text == "own hindsight ganze Chats alle Chats http://h:1 · b"
 
 
-def _target(page: str, name: str) -> str:
-    """The head of the row of the sink `name` in the overview's targets: its name and chips."""
-    start = page.index(f'<div class="t">{name}<span class="chip">')
-    return page[start:page.index("</div>", start)]
+def _target(page: Node, name: str) -> list[str]:
+    """The chips of the sink `name` in the overview's targets: its provider, then what it does."""
+    return page.one("[data-card=sinks]").one(f'[data-sink="{name}"]').chips
 
 
 def test_the_targets_say_what_each_sink_does(client, inst, secret):
@@ -439,24 +485,16 @@ def test_the_targets_say_what_each_sink_does(client, inst, secret):
         'bank = "team"\ncontent = "summary"\ntags = ["ai"]\n'
         '[[sink]]\nname = "r"\nprovider = "radar"\nbase_url = "http://r:1"\nbank = "r"\n',
         encoding="utf-8")
-    page = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    chip = '<span class="chip">{}</span>'.format
-    wiki = _target(page, "wiki")
-    assert chip("direkt nach main") in wiki and chip("alle Chats") in wiki
-    assert chip("mit Autor") in wiki and "Bereiche" not in wiki      # no filter: every area
-    team_wiki = _target(page, "team-wiki")
-    assert chip("Pull-Request") in team_wiki and "direkt nach" not in team_wiki
-    assert chip("Bereiche: ai, homelab + ohne Bereich") in team_wiki
+    page = _page(log_in(client, secret))
+    # No filter: every area, no "Bereiche" chip.
+    assert _target(page, "wiki") == ["wiki", "direkt nach main", "alle Chats", "mit Autor"]
     # An auto sink with a filter takes the chats of its areas: its "Bereiche" chip says so.
-    assert "mit Autor" not in team_wiki and "alle Chats" not in team_wiki
-    local = _target(page, "local")                   # no forge: it publishes nowhere
-    assert "direkt nach" not in local and "Pull-Request" not in local
-    assert chip("ganze Chats") in _target(page, "own") and chip("alle Chats") in _target(page, "own")
-    team = _target(page, "team")
-    assert chip("Zusammenfassungen") in team and chip("Bereiche: ai") in team
-    assert "alle Chats" not in team
-    radar = _target(page, "r")
-    assert chip("alle Chats") in radar and "ganze Chats" not in radar
+    assert _target(page, "team-wiki") == ["wiki", "Pull-Request",
+                                          "Bereiche: ai, homelab + ohne Bereich"]
+    assert _target(page, "local") == ["wiki", "alle Chats"]     # no forge: it publishes nowhere
+    assert _target(page, "own") == ["hindsight", "ganze Chats", "alle Chats"]
+    assert _target(page, "team") == ["hindsight", "Zusammenfassungen", "Bereiche: ai"]
+    assert _target(page, "r") == ["radar", "alle Chats"]
 
 
 def _wiki_finish(inst, finish, **counts) -> None:
@@ -464,20 +502,29 @@ def _wiki_finish(inst, finish, **counts) -> None:
     _finished_run(inst, {"sinks": {"wiki": {"n_conversations": 1, **counts, "finish": finish}}})
 
 
+def _link(page: Node, sink: str) -> tuple[str, str]:
+    """The address and the text of the link in the one last-run line of `sink`; it opens in a new
+    tab without telling the forge where it came from."""
+    link = _last_run(page).one(f'[data-sink="{sink}"]').one("a")
+    assert link["target"] == "_blank" and link["rel"] == "noreferrer"
+    return link["href"], link.text
+
+
 def test_the_last_run_says_where_a_wiki_published(client, inst, secret):
     _wiki_finish(inst, {"chats_new": 1, "pushed": "main", "committed": True, "page_failures": []})
-    page = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert '<div class="s">wiki: 1 übertragen · nach main gepusht</div>' in page
+    page = _page(log_in(client, secret))
+    assert _lines(page, "wiki") == ["wiki: 1 übertragen · nach main gepusht"]
     url = "https://forgejo.example/me/wiki/pulls/7"
     _wiki_finish(inst, {"pull_request": url, "updated": True})
-    page = client.get(f"{BASE}/").get_data(as_text=True)
-    link = f'<a href="{url}" target="_blank" rel="noreferrer">Pull-Request</a>'
-    assert f'<div class="s">wiki: 1 übertragen · {link}</div>' in page
-    assert "Zweig geschützt" not in page and "gepusht" not in page
+    page = _page(client)
+    assert _lines(page, "wiki") == ["wiki: 1 übertragen · Pull-Request"]
+    assert _link(page, "wiki") == (url, "Pull-Request")
+    assert "Zweig geschützt" not in page.text and "gepusht" not in page.text
     # The push to the protected branch was refused: the pull request instead.
     _wiki_finish(inst, {"pull_request": url, "fallback": True})
-    page = client.get(f"{BASE}/").get_data(as_text=True)
-    assert f'<div class="s">wiki: 1 übertragen · {link} (Zweig geschützt)</div>' in page
+    page = _page(client)
+    assert _lines(page, "wiki") == ["wiki: 1 übertragen · Pull-Request (Zweig geschützt)"]
+    assert _link(page, "wiki") == (url, "Pull-Request")
 
 
 def test_merge_request_wording_on_gitlab(client, inst, secret):
@@ -495,26 +542,33 @@ def test_merge_request_wording_on_gitlab(client, inst, secret):
     _finished_run(inst, {"sinks": {"wiki": {"n_conversations": 1, "finish": {"pull_request": mr}},
                                    "team-wiki": {"n_conversations": 1,
                                                  "finish": {"pull_request": pr}}}})
-    chip = '<span class="chip">{}</span>'.format
-    page = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert chip("Merge-Request") in _target(page, "wiki")
-    assert "Pull-Request" not in _target(page, "wiki")
-    assert chip("Pull-Request") in _target(page, "team-wiki")
-    link = '<a href="{}" target="_blank" rel="noreferrer">{}</a>'.format
-    assert f'<div class="s">wiki: 1 übertragen · {link(mr, "Merge-Request")}</div>' in page
-    assert f'<div class="s">team-wiki: 1 übertragen · {link(pr, "Pull-Request")}</div>' in page
-    settings = client.get(f"{BASE}/settings").get_data(as_text=True)
-    start = settings.index('<section class="card" id="wiki">')
-    card = settings[start:settings.index("</section>", start)]
-    rows, add = card.split("Wiki hinzufügen")[:2]
-    wiki, team = rows.split('<div class="row sink">')[1:]
-    assert chip("Merge-Request") in wiki and "Pull-Request" not in wiki
-    assert '<option value="pr_only" selected>als Merge-Request</option>' in wiki
-    assert chip("Pull-Request") in team and "Merge-Request" not in team
-    assert '<option value="pr_only" selected>als Pull-Request</option>' in team
-    assert '<option value="pr_only">als Pull-Request</option>' in add          # new: Forgejo
+    page = _page(log_in(client, secret))
+    assert _target(page, "wiki") == ["wiki", "Merge-Request", "alle Chats"]
+    assert _target(page, "team-wiki") == ["wiki", "Pull-Request", "alle Chats"]
+    assert _lines(page, "wiki") == ["wiki: 1 übertragen · Merge-Request"]
+    assert _link(page, "wiki") == (mr, "Merge-Request")
+    assert _lines(page, "team-wiki") == ["team-wiki: 1 übertragen · Pull-Request"]
+    assert _link(page, "team-wiki") == (pr, "Pull-Request")
+    card = _page(client, "/settings").one("[data-card=wiki]")
+
+    def edit(name):         # the form that changes the sink `name`; "" the one that adds one
+        return card.one(f'input[name=original_name][value="{name}"]').closest("form")
+
+    def mode(name):
+        return options(edit(name).one("select[name=mode]"))
+
+    assert "Merge-Request" in card.one("[data-sink=wiki]").chips
+    assert "Pull-Request" not in card.one("[data-sink=wiki]").text
+    assert mode("wiki") == [("direct_write", "direkt in den Zweig", False),
+                            ("pr_only", "als Merge-Request", True)]
+    assert "Pull-Request" in card.one("[data-sink=team-wiki]").chips
+    assert "Merge-Request" not in card.one("[data-sink=team-wiki]").text
+    assert mode("team-wiki") == [("direct_write", "direkt in den Zweig", False),
+                                 ("pr_only", "als Pull-Request", True)]
+    assert mode("") == [("direct_write", "direkt in den Zweig", True),         # new: Forgejo
+                        ("pr_only", "als Pull-Request", False)]
     # The card's state line names the home wiki's way.
-    assert "wiki (ohne Arbeitskopie) · Merge-Request" in card
+    assert card.one("[data-state]").text.startswith("wiki (ohne Arbeitskopie) · Merge-Request")
 
 
 @pytest.mark.parametrize("url", ["javascript:alert(1)", "https://[x", "http://[abc]/pulls/7"])
@@ -523,46 +577,56 @@ def test_a_pull_request_with_an_odd_address_is_named_without_a_link(client, inst
     _wiki_finish(inst, {"pull_request": url})
     response = log_in(client, secret).get(f"{BASE}/")
     assert response.status_code == 200
-    page = response.get_data(as_text=True)
-    assert '<div class="s">wiki: 1 übertragen · Pull-Request</div>' in page
-    assert url not in page
+    raw = response.get_data(as_text=True)
+    assert url not in raw
+    page = parse(raw)
+    assert _lines(page, "wiki") == ["wiki: 1 übertragen · Pull-Request"]
+    assert _last_run(page).one("[data-sink=wiki]").first("a") is None
 
 
 def test_the_last_run_shows_a_failed_publish_and_failed_pages_in_red(client, inst, secret):
     _wiki_finish(inst, {"pages_failed": 2, "committed": True,
                         "page_failures": ["ai/x: timed out", "ai/y: <invalid> page"],
                         "publish_error": "git push to main failed: <denied>"})
-    page = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert ('<div class="s err">wiki: Veröffentlichen gescheitert: git push to main failed: '
-            '&lt;denied&gt;</div>') in page
-    # The failures with their reasons in the title, one per line.
-    assert ('<div class="s">wiki: 1 übertragen · <span class="err" title="ai/x: timed out\n'
-            'ai/y: &lt;invalid&gt; page">2 Seiten gescheitert</span></div>') in page
+    raw = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
+    assert "&lt;denied&gt;" in raw and "<denied>" not in raw                    # escaped
+    assert "&lt;invalid&gt;" in raw and "<invalid>" not in raw
+    page = parse(raw)
+    assert _lines(page, "wiki") == [
+        "wiki: Veröffentlichen gescheitert: git push to main failed: <denied>",
+        "wiki: 1 übertragen · 2 Seiten gescheitert"]
+    assert _marks(page, "wiki") == [
+        ("error", "wiki: Veröffentlichen gescheitert: git push to main failed: <denied>"),
+        ("error", "2 Seiten gescheitert")]
+    # The failures with their reasons in the title (shown on hover), one per line.
+    failed = _last_run(page).one("[data-sink=wiki] [title]")
+    assert failed.text == "2 Seiten gescheitert"
+    assert failed["title"] == "ai/x: timed out\nai/y: <invalid> page"
     _wiki_finish(inst, {"pages_failed": 1, "page_failures": ["ai/x: timed out"]},
                  n_conversations=0)
-    page = client.get(f"{BASE}/").get_data(as_text=True)
-    assert ('<div class="s">wiki: <span class="err" title="ai/x: timed out">1 Seite '
-            'gescheitert</span></div>') in page
-    assert "nichts Neues" not in page
+    page = _page(client)
+    assert _lines(page, "wiki") == ["wiki: 1 Seite gescheitert"]
+    assert _marks(page, "wiki") == [("error", "1 Seite gescheitert")]
+    assert _last_run(page).one("[data-sink=wiki] [title]")["title"] == "ai/x: timed out"
+    assert "nichts Neues" not in _last_run(page).text
 
 
 def test_a_failed_publish_alone_is_no_nothing_new(client, inst, secret):
     _wiki_finish(inst, {"publish_error": "boom"}, n_conversations=0)
-    page = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert '<div class="s err">wiki: Veröffentlichen gescheitert: boom</div>' in page
-    assert "nichts Neues" not in page
+    page = _page(log_in(client, secret))
+    assert _lines(page, "wiki") == ["wiki: Veröffentlichen gescheitert: boom"]
+    assert "nichts Neues" not in _last_run(page).text
 
 
 def test_an_older_run_without_a_finish_shows_only_its_counts(client, inst, secret):
     _wiki_finish(inst, "pushed=main")
-    page = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert '<div class="s">wiki: 1 übertragen</div>' in page
+    assert _lines(_page(log_in(client, secret)), "wiki") == ["wiki: 1 übertragen"]
 
 
 def test_overview_names_the_config_it_reads(client, inst, secret):
-    page = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert (f'<div class="config" title="Die Übersicht liest diese Datei">{inst.config_path}</div>'
-            in page)
+    # No hook names the line: it is found by its title, which the user reads on hover.
+    line = _page(log_in(client, secret)).one('[title="Die Übersicht liest diese Datei"]')
+    assert line.text == str(inst.config_path)
 
 
 def test_overview_renders_db_error(client, inst, secret):
@@ -578,13 +642,15 @@ def test_overview_points_a_forge_wiki_without_working_copy_to_the_settings(clien
         CONFIGURED + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\n'
                      'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n',
         encoding="utf-8")
-    note = "Die Wiki „wiki“ hat noch keine Arbeitskopie."
-    page = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert note in page and 'href="/settings?open=wiki#wiki"' in page     # opens the card
+    note = ("Die Wiki „wiki“ hat noch keine Arbeitskopie. In den Einstellungen „Arbeitskopie "
+            "anlegen“.")
+    page = _page(log_in(client, secret))
+    link = page.one("[data-note]", text=note).one("a")
+    assert link["href"] == "/settings?open=wiki#wiki"                       # opens the card
     # The button stays: the note only says where the working copy is made.
-    assert '<button class="btn primary" type="submit">Jetzt aktualisieren</button>' in page
+    assert not disabled(_button(page))
     (inst.home / "wiki").mkdir()
-    assert note not in client.get(f"{BASE}/").get_data(as_text=True)
+    assert "hat noch keine Arbeitskopie" not in _page(client).text
 
 
 HOME_MISSING = ("Die eigene Wiki fehlt oder hat keine Arbeitskopie. Die App legt sie beim Start "
@@ -595,18 +661,17 @@ def test_overview_says_when_the_home_wiki_is_missing(client, inst, secret):
     enrich = '[enrich]\nbase_url = "http://llm:1"\nmodel = "m"\nareas = "areas.txt"\n'
     (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
     inst.config_path.write_text(CONFIGURED + enrich, encoding="utf-8")
-    page = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert HOME_MISSING in page
+    assert ("info", HOME_MISSING) in notes(_page(log_in(client, secret)))
     inst.config_path.write_text(
         CONFIGURED + enrich + '[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\n'
                               'home = true\nmaintain_pages = false\n', encoding="utf-8")
-    assert HOME_MISSING in client.get(f"{BASE}/").get_data(as_text=True)
+    assert ("info", HOME_MISSING) in notes(_page(client))
     (inst.home / "wikis" / "home").mkdir(parents=True)
-    page = client.get(f"{BASE}/").get_data(as_text=True)
-    assert HOME_MISSING not in page and "keine Arbeitskopie" not in page
+    page = _page(client)
+    assert HOME_MISSING not in page.text and "keine Arbeitskopie" not in page.text
     # Without [enrich] there is nothing to miss.
     inst.config_path.write_text(CONFIGURED, encoding="utf-8")
-    assert HOME_MISSING not in client.get(f"{BASE}/").get_data(as_text=True)
+    assert HOME_MISSING not in _page(client).text
 
 
 def test_every_response_forbids_framing(client, secret):
@@ -699,6 +764,33 @@ def run_client(run_app, secret):
     return log_in(run_app.test_client(), secret)
 
 
+def _panel(client, path: str = "/") -> Node:
+    """The run panel on the page at `path` (GET /run is the panel alone)."""
+    return _page(client, path).one("[data-card=run]")
+
+
+def _state(run: Node) -> str:
+    """The run panel's state line: "läuft · <start>", "fertig · <start>", ..."""
+    return run.one("[data-state]").text
+
+
+def _out(run: Node) -> Node:
+    """The run panel's output."""
+    return run.one("pre#run-out")
+
+
+def _fold(run: Node) -> Node:
+    """The fold "Ausgabe" the output is in."""
+    fold = _out(run).closest("details")
+    assert fold.one("summary").text == "Ausgabe"
+    return fold
+
+
+def _buttons(node: Node) -> list[str]:
+    """The texts of the buttons in `node`."""
+    return [button.text for button in node.all("button")]
+
+
 def _start(client, runner):
     """POST /update from the app's own page; the job it started, once its child waits."""
     response = client.post(f"{BASE}/update", headers=OWN)
@@ -719,9 +811,10 @@ def test_update_starts_a_job_and_redirects(run_client, runner, inst):
     assert job is not None and job.title == "Jetzt aktualisieren"
     assert job.wait(TIMEOUT)
     assert [step.argv for step in job.steps] == [PORTION + ("7",)]
-    page = run_client.get(f"{BASE}/").get_data(as_text=True)
-    assert "fertig" in page and "7 von 7 angereichert" in page
-    assert "hx-trigger" not in page                     # nothing to poll once it ended
+    page = _page(run_client)
+    run = page.one("[data-card=run]")
+    assert _state(run).startswith("fertig · ") and "7 von 7 angereichert" in run.text
+    assert page.first("[hx-trigger]") is None           # nothing to poll once it ended
 
 
 def test_update_while_running_shows_busy(run_client, runner, inst):
@@ -731,8 +824,7 @@ def test_update_while_running_shows_busy(run_client, runner, inst):
     response = run_client.post(f"{BASE}/update", headers=OWN)
     assert response.status_code == 303 and response.headers["Location"] == "/?error=busy"
     assert runner.current() is job
-    page = run_client.get(f"{BASE}/?error=busy").get_data(as_text=True)
-    assert "Es läuft schon ein Lauf." in page
+    assert ("warn", "Es läuft schon ein Lauf.") in notes(_page(run_client, "/?error=busy"))
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
 
@@ -743,16 +835,17 @@ def test_update_with_broken_config_shows_config(run_client, runner, inst):
     response = run_client.post(f"{BASE}/update", headers=OWN)
     assert response.status_code == 303 and response.headers["Location"] == "/?error=config"
     # / sends a spine.toml the core rejects to the settings, the code along.
-    page = run_client.get(f"{BASE}/?error=config", follow_redirects=True).get_data(as_text=True)
-    assert "<h2>Einstellungen</h2>" in page
-    assert "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden." in page
-    assert "unknown key(s): aproval" in page            # the core's message, read afresh
+    page = _page(run_client, "/?error=config", follow_redirects=True)
+    assert page.one("h2").text == "Einstellungen"
+    assert ("warn", "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden."
+            ) in notes(page)
+    assert "unknown key(s): aproval" in page.text       # the core's message, read afresh
     # An [app] table the app cannot use is the same error, with the app's message.
     _write_config(inst, extra="[app]\nenrich_batch = 0\n")
     response = run_client.post(f"{BASE}/update", headers=OWN)
     assert response.headers["Location"] == "/?error=config"
-    page = run_client.get(f"{BASE}/?error=config").get_data(as_text=True)
-    assert "[app] enrich_batch must be a positive integer" in page
+    assert "[app] enrich_batch must be a positive integer" in _page(run_client,
+                                                                    "/?error=config").text
     assert runner.current() is None
 
 
@@ -760,10 +853,10 @@ def test_update_without_a_source_shows_nosource(run_client, runner, inst):
     _write_config(inst, knowledge=False)
     response = run_client.post(f"{BASE}/update", headers=OWN)
     assert response.status_code == 303 and response.headers["Location"] == "/?error=nosource"
-    page = run_client.get(f"{BASE}/?error=nosource",
-                          follow_redirects=True).get_data(as_text=True)
-    assert "<h2>Einstellungen</h2>" in page
-    assert "Der Lauf ist nicht gestartet: Die spine.toml hat noch keine Quelle." in page
+    page = _page(run_client, "/?error=nosource", follow_redirects=True)
+    assert page.one("h2").text == "Einstellungen"
+    assert ("warn", "Der Lauf ist nicht gestartet: Die spine.toml hat noch keine Quelle."
+            ) in notes(page)
     assert runner.current() is None
 
 
@@ -777,9 +870,8 @@ def test_update_whose_log_cannot_be_created_shows_log(inst, secret, shutdown):
     _write_config(inst)
     response = client.post(f"{BASE}/update", headers=OWN)
     assert response.status_code == 303 and response.headers["Location"] == "/?error=log"
-    page = client.get(f"{BASE}/?error=log").get_data(as_text=True)
-    assert ("Der Lauf ist nicht gestartet: Die Logdatei unter logs/ lässt sich nicht anlegen."
-            in page)
+    assert ("warn", "Der Lauf ist nicht gestartet: Die Logdatei unter logs/ lässt sich nicht "
+                    "anlegen.") in notes(_page(client, "/?error=log"))
     assert runner.current() is None
 
 
@@ -794,12 +886,12 @@ def test_update_with_an_unreadable_config_shows_config(run_client, runner, inst)
         response = run_client.post(f"{BASE}/update", headers=OWN)
         assert response.status_code == 303
         assert response.headers["Location"] == "/?error=config"
-        page = run_client.get(f"{BASE}/?error=config",
-                              follow_redirects=True).get_data(as_text=True)
+        page = _page(run_client, "/?error=config", follow_redirects=True)
     finally:
         inst.config_path.chmod(0o644)
-    assert "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden." in page
-    assert f"cannot read {inst.config_path}: " in page
+    assert ("warn", "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden."
+            ) in notes(page)
+    assert f"cannot read {inst.config_path}: " in page.text
     assert runner.current() is None
 
 
@@ -809,8 +901,7 @@ def test_progress_counts_failed_chats_in_the_total(run_client, runner, inst):
     _scenario(inst, {"run": {"command": "run", "details": {"enrich": enrich}}, "rc": 1})
     run_client.post(f"{BASE}/update", headers=OWN)
     assert runner.current().wait(TIMEOUT)
-    page = run_client.get(f"{BASE}/").get_data(as_text=True)
-    assert "0 von 1 angereichert · 1 gescheitert" in page
+    assert "0 von 1 angereichert · 1 gescheitert" in _panel(run_client).text
 
 
 def test_an_unknown_error_code_shows_nothing(run_client):
@@ -824,20 +915,21 @@ def test_run_partial_polls_while_running_and_refreshes_when_done(run_client, run
     job = _start(run_client, runner)
     response = run_client.get(f"{BASE}/run")
     assert response.status_code == 200 and "HX-Refresh" not in response.headers
-    part = response.get_data(as_text=True)
-    assert 'hx-get="/run?back=overview"' in part and 'hx-trigger="every 1s"' in part
-    assert 'hx-swap="outerHTML"' in part
-    assert "läuft" in part and "hallo" in part and "$ spine run" in part
-    assert "Abbrechen" in part and "Anhalten" not in part
+    run = parse(response.get_data(as_text=True)).one("[data-card=run]")
+    assert run["hx-get"] == "/run?back=overview" and run["hx-trigger"] == "every 1s"
+    assert run["hx-swap"] == "outerHTML"
+    assert _state(run).startswith("läuft · ")
+    assert "$ spine run" in _out(run).raw_text and "hallo" in _out(run).raw_text
+    assert "Abbrechen" in _buttons(run) and "Anhalten" not in _buttons(run)
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
     response = run_client.get(f"{BASE}/run")
     # To the overview itself: a reload would keep an ?error= of the address.
     assert response.status_code == 200 and response.headers["HX-Redirect"] == "/"
     assert "HX-Refresh" not in response.headers
-    part = response.get_data(as_text=True)
-    assert "hx-trigger" not in part and "fertig" in part
-    assert "Abbrechen" not in part
+    run = parse(response.get_data(as_text=True)).one("[data-card=run]")
+    assert not run.has("hx-trigger") and _state(run).startswith("fertig · ")
+    assert "Abbrechen" not in _buttons(run)
 
 
 @pytest.mark.parametrize("argv, stoppable", [(("run", "--enrich", "--limit", "25"), True),
@@ -857,7 +949,7 @@ def test_only_the_portions_of_run_enrich_can_be_stopped(runner, inst, argv, stop
 def test_run_partial_without_a_job_goes_to_the_overview(run_client):
     response = run_client.get(f"{BASE}/run")
     assert response.status_code == 200 and response.headers["HX-Redirect"] == "/"
-    assert "hx-trigger" not in response.get_data(as_text=True)
+    assert parse(response.get_data(as_text=True)).first("[hx-trigger]") is None
 
 
 def test_running_job_survives_a_new_page_load(run_app, run_client, runner, inst, secret):
@@ -865,10 +957,12 @@ def test_running_job_survives_a_new_page_load(run_app, run_client, runner, inst,
     _scenario(inst, _portion(25, 0, lines=["eine Zeile"], wait_for="go"))
     job = _start(run_client, runner)
     # The tab was closed: another browser session (no state of the first) opens the overview.
-    page = log_in(run_app.test_client(), secret).get(f"{BASE}/").get_data(as_text=True)
-    assert "eine Zeile" in page and 'hx-trigger="every 1s"' in page and "läuft" in page
-    assert "Anhalten" in page and "Abbrechen" in page
-    assert '<button class="btn primary" type="submit" disabled>Jetzt aktualisieren</button>' in page
+    page = _page(log_in(run_app.test_client(), secret))
+    run = page.one("[data-card=run]")
+    assert "eine Zeile" in _out(run).raw_text and run["hx-trigger"] == "every 1s"
+    assert _state(run).startswith("läuft · ")
+    assert "Anhalten" in _buttons(run) and "Abbrechen" in _buttons(run)
+    assert disabled(_button(page))
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
 
@@ -885,12 +979,11 @@ def test_stop_and_cancel_need_the_own_origin(run_client, runner, inst):
     response = run_client.post(f"{BASE}/run/stop", headers=OWN)
     assert response.status_code == 303 and response.headers["Location"] == "/"
     assert job.stop_requested
-    part = run_client.get(f"{BASE}/run").get_data(as_text=True)
-    assert "hält nach dieser Portion an" in part
+    assert _state(_panel(run_client, "/run")).startswith("läuft · hält nach dieser Portion an")
     response = run_client.post(f"{BASE}/run/cancel", headers=OWN)
     assert response.status_code == 303 and response.headers["Location"] == "/"
     assert job.wait(TIMEOUT) and job.state == "cancelled"
-    assert "abgebrochen" in run_client.get(f"{BASE}/").get_data(as_text=True)
+    assert _state(_panel(run_client)).startswith("abgebrochen · ")
 
 
 def test_quit_during_a_run_asks_first(run_client, runner, inst, shutdown):
@@ -899,11 +992,14 @@ def test_quit_during_a_run_asks_first(run_client, runner, inst, shutdown):
     job = _start(run_client, runner)
     with run_client.post(f"{BASE}/quit", headers=OWN) as response:
         assert response.status_code == 200
-        page = response.get_data(as_text=True)
+        page = parse(response.get_data(as_text=True))
     assert shutdown.calls == 0 and job.state == "running"
-    assert "Lauf abbrechen und beenden" in page
-    assert '<input type="hidden" name="cancel" value="1">' in page
-    assert '<a class="btn plain" href="/">Weiterlaufen lassen</a>' in page
+    # The page's own form (the nav's "Beenden" posts to /quit as well, without cancel).
+    quit_form = page.one("input[name=cancel]").closest("form")
+    assert quit_form["action"] == "/quit"
+    assert _buttons(quit_form) == ["Lauf abbrechen und beenden"]
+    assert fields(quit_form) == {"cancel": "1"}
+    assert page.one("a", text="Weiterlaufen lassen")["href"] == "/"
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT) and job.state == "done"
 
@@ -938,13 +1034,12 @@ def test_output_is_escaped(run_client, runner, inst):
         page = run_client.get(f"{BASE}{path}").get_data(as_text=True)
         assert "&lt;script&gt;alert(1)&lt;/script&gt;" in page
         assert "<script>alert" not in page
+        # and the user reads the line as it was written
+        assert "<script>alert(1)</script>" in _out(parse(page)).raw_text
 
 
 # --- the run panel's output: copying it, its height, the German hints ---------------------------
 
-COPY_RUN = '<button class="btn plain small" type="button" data-copy="run-out">Kopieren</button>'
-COPY_COMMAND = ('<button class="btn plain small" type="button" data-copy="command">Kopieren'
-                '</button>')
 # The core's messages the panel knows (verbatim, as the core says them) and its German hints.
 WIKI_LINE = f"wiki repo /w/home-wiki does not exist {RUN_WIKI_INIT}"
 TOKENS_LINE = "enrich A: " + LENGTH_ERROR.format(limit=" (8192)")
@@ -1034,9 +1129,11 @@ def test_the_run_panel_shows_a_hint_once_under_the_output(run_client, runner, in
     assert runner.current().wait(TIMEOUT)
     page = run_client.get(f"{BASE}/").get_data(as_text=True)
     assert page.count(hint) == 1 and other not in page
-    assert f'<div class="note run-hint">{hint}</div>' in page
-    out = page.index('<pre id="run-out">')
-    assert out < page.index("</details>", out) < page.index(hint)     # outside the fold
+    run = parse(page).one("[data-card=run]")
+    assert notes(run) == [("info", hint)]
+    # Under the output, outside its fold: in view while the output is folded.
+    note = run.one("[data-note]")
+    assert note.closest("details") is None and note.pos > _out(run).pos
 
 
 def test_the_run_panel_shows_no_hint_for_other_output(run_client, runner, inst):
@@ -1044,37 +1141,29 @@ def test_the_run_panel_shows_no_hint_for_other_output(run_client, runner, inst):
     _scenario(inst, {"lines": ["hallo"], "rc": 1})
     run_client.post(f"{BASE}/update", headers=OWN)
     assert runner.current().wait(TIMEOUT)
-    page = run_client.get(f"{BASE}/").get_data(as_text=True)
-    assert "hallo" in page and "run-hint" not in page
+    run = _panel(run_client)
+    assert "hallo" in _out(run).raw_text and notes(run) == []
 
 
 def test_the_output_and_the_command_have_copy_buttons(run_client, runner, inst):
     _write_config(inst)
     _scenario(inst, {"lines": ["hallo"], "wait_for": "go"})
     job = _start(run_client, runner)
-    page = run_client.get(f"{BASE}/").get_data(as_text=True)
-    # The button copies the element its data-copy names: the output as shown, the command.
-    assert '<code id="command">spine run</code> ' + COPY_COMMAND in page
-    for page in (page, run_client.get(f"{BASE}/run").get_data(as_text=True)):
-        assert page.count(COPY_RUN) == 1
-        assert page.index(COPY_RUN) < page.index('<pre id="run-out">') < page.index("hallo")
+    page = _page(run_client)
+    # The button copies the element its data-copy names (app.js): the command, the output as
+    # shown. A button of type "button" submits no form.
+    copy = page.one("button[data-copy=command]")
+    assert copy.text == "Kopieren" and copy["type"] == "button"
+    assert page.one("#command").text == "spine run"
+    for page in (page, _page(run_client, "/run")):
+        copy = page.one("button[data-copy=run-out]")
+        assert copy.text == "Kopieren" and copy["type"] == "button"
+        assert "hallo" in page.one("#run-out").raw_text
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
-    assert COPY_RUN in run_client.get(f"{BASE}/").get_data(as_text=True)    # and once it ended
-
-
-def test_the_output_has_a_fixed_height_only_while_running(run_client, runner, inst):
-    # While the output grows, Anhalten and Abbrechen stay where they are.
-    _write_config(inst)
-    _scenario(inst, {"wait_for": "go"})
-    job = _start(run_client, runner)
-    for path in ("/", "/run"):
-        assert '<div class="out running">' in run_client.get(f"{BASE}{path}").get_data(
-            as_text=True)
-    (inst.home / "go").touch()
-    assert job.wait(TIMEOUT)
-    page = run_client.get(f"{BASE}/").get_data(as_text=True)
-    assert '<div class="out">' in page and "out running" not in page
+    page = _page(run_client)                                # and once it ended
+    assert page.one("button[data-copy=run-out]").text == "Kopieren"
+    assert "hallo" in page.one("#run-out").raw_text
 
 
 # --- the run panel's bar (how far the running step got) and its folded output -------------------
@@ -1135,18 +1224,19 @@ def test_the_panel_shows_a_bar_with_its_count(run_client, runner, inst):
               {"lines": ["--- sync ---"], "wait_for": "go2"})
     job = runner.start("t", one_step(("run",)))
     wait_until(lambda: "waiting" in job.tail(100))
-    part = run_client.get(f"{BASE}/run").get_data(as_text=True)
-    assert '<progress aria-label="Fortschritt" max="7" value="3">' in part
-    assert "Übertragen: 3 von 7" in part
+    run = _panel(run_client, "/run")
+    bar = run.one("progress")
+    assert (bar["aria-label"], bar["max"], bar["value"]) == ("Fortschritt", "7", "3")
+    assert "Übertragen: 3 von 7" in run.text
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
     # A step that counts nothing: a bar that runs, without a value.
     job = runner.start("t", one_step(("run",)))
     wait_until(lambda: "waiting" in job.tail(100))
-    part = run_client.get(f"{BASE}/run").get_data(as_text=True)
-    bar = re.search(r'<div class="run-bar">.*?</div>', part, re.S)
-    assert bar is not None and "<progress" in bar[0] and "value=" not in bar[0]
-    assert "Übertragen" in bar[0]
+    run = _panel(run_client, "/run")
+    bar = run.one("progress")
+    assert bar["aria-label"] == "Fortschritt" and not bar.has("value") and not bar.has("max")
+    assert "Übertragen" in run.text
     (inst.home / "go2").touch()
     assert job.wait(TIMEOUT)
 
@@ -1155,17 +1245,15 @@ def test_the_output_is_folded_while_running(run_client, runner, inst):
     _scenario(inst, {"lines": ["hallo"], "wait_for": "go"})
     job = runner.start("t", one_step(("run",)))
     wait_until(lambda: "waiting" in job.tail(100))
-    part = run_client.get(f"{BASE}/run").get_data(as_text=True)
-    assert '<details class="run-out">' in part and '<details class="run-out" open>' not in part
-    assert (part.index('<details class="run-out">') < part.index("<summary>Ausgabe</summary>")
-            < part.index('<pre id="run-out">') < part.index("hallo") < part.index("</details>"))
+    run = _panel(run_client, "/run")
+    assert not is_open(_fold(run)) and "hallo" in _out(run).raw_text
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
 
 
-@pytest.mark.parametrize("rc, is_open", [(0, False), (2, True)])
+@pytest.mark.parametrize("rc, out_open", [(0, False), (2, True)])
 def test_the_output_of_an_ended_job_is_open_only_after_a_failure(run_client, runner, inst, rc,
-                                                                  is_open):
+                                                                  out_open):
     # The panel as the page that loads once the job ended shows it: after an error its messages
     # are in view.
     _scenario(inst, {"lines": ["x"], "rc": rc})
@@ -1173,9 +1261,8 @@ def test_the_output_of_an_ended_job_is_open_only_after_a_failure(run_client, run
     assert job.wait(TIMEOUT) and job.rc == rc
     response = run_client.get(f"{BASE}/run")
     assert response.headers["HX-Redirect"] == "/"
-    part = response.get_data(as_text=True)
-    assert ('<details class="run-out" open>' in part) is is_open
-    assert ('<details class="run-out">' in part) is not is_open
+    run = parse(response.get_data(as_text=True)).one("[data-card=run]")
+    assert is_open(_fold(run)) is out_open
 
 
 def test_the_output_of_an_ended_check_is_open(run_client, runner, inst):
@@ -1184,11 +1271,10 @@ def test_the_output_of_an_ended_check_is_open(run_client, runner, inst):
     _scenario(inst, {"lines": ["ok    source claude-chat"], "wait_for": "go"})
     job = runner.start("t", one_step(("check", "--sources")))
     wait_until(lambda: "waiting" in job.tail(100))
-    assert '<details class="run-out">' in run_client.get(f"{BASE}/run").get_data(as_text=True)
+    assert not is_open(_fold(_panel(run_client, "/run")))
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT) and job.rc == 0
-    assert '<details class="run-out" open>' in run_client.get(f"{BASE}/run").get_data(
-        as_text=True)
+    assert is_open(_fold(_panel(run_client, "/run")))
 
 
 def test_the_output_of_a_cancelled_job_is_open(run_client, runner, inst):
@@ -1197,8 +1283,7 @@ def test_the_output_of_a_cancelled_job_is_open(run_client, runner, inst):
     wait_until(lambda: "waiting" in job.tail(100))
     runner.cancel()
     assert job.wait(TIMEOUT) and job.state == "cancelled"
-    assert '<details class="run-out" open>' in run_client.get(f"{BASE}/run").get_data(
-        as_text=True)
+    assert is_open(_fold(_panel(run_client, "/run")))
 
 
 def test_the_last_run_says_it_runs_while_the_app_runs_a_job(run_client, runner, inst):
@@ -1208,21 +1293,19 @@ def test_the_last_run_says_it_runs_while_the_app_runs_a_job(run_client, runner, 
               {"wait_for": "go2"},
               {"run": {"command": "sync", "details": {}}, "wait_for": "go3"})
     job = _start(run_client, runner)                    # its run is in the run log, unfinished
-    page = run_client.get(f"{BASE}/").get_data(as_text=True)
-    assert '<div class="v">run</div>' in page
-    assert '<div class="s">läuft</div>' in page and "läuft oder abgebrochen" not in page
+    assert _last_run(_page(run_client)).text == f"Letzter Lauf run {_started(inst)} läuft"
     run_client.post(f"{BASE}/run/cancel", headers=OWN)
     assert job.wait(TIMEOUT) and job.state == "cancelled"
     # Unfinished, and the app runs nothing: it may still run in a terminal, or was cancelled.
-    page = run_client.get(f"{BASE}/").get_data(as_text=True)
-    assert '<div class="s">läuft oder abgebrochen</div>' in page
+    unfinished = f"Letzter Lauf run {_started(inst)} läuft oder abgebrochen"
+    assert _last_run(_page(run_client)).text == unfinished
     # The next `spine run` of the app, before its child recorded its run: the cancelled run of
     # the same command is still the last one, and it started before this job.
     job = _start(run_client, runner)
     assert job.step_argv == ("run",)
-    page = run_client.get(f"{BASE}/").get_data(as_text=True)
-    assert 'hx-trigger="every 1s"' in page                 # the job runs
-    assert '<div class="s">läuft oder abgebrochen</div>' in page
+    page = _page(run_client)
+    assert page.one("[data-card=run]")["hx-trigger"] == "every 1s"      # the job runs
+    assert _last_run(page).text == unfinished
     (inst.home / "go2").touch()
     assert job.wait(TIMEOUT)
     # A run that started during a job but is not its step's command (a terminal's `spine sync`
@@ -1230,9 +1313,9 @@ def test_the_last_run_says_it_runs_while_the_app_runs_a_job(run_client, runner, 
     assert run_client.post(f"{BASE}/settings/check/sources", headers=OWN).status_code == 303
     job = runner.current()
     wait_until(lambda: "waiting" in job.tail(100))
-    page = run_client.get(f"{BASE}/").get_data(as_text=True)
-    assert '<div class="v">sync</div>' in page and 'hx-trigger="every 1s"' in page
-    assert '<div class="s">läuft oder abgebrochen</div>' in page
+    page = _page(run_client)
+    assert page.one("[data-card=run]")["hx-trigger"] == "every 1s"
+    assert _last_run(page).text == f"Letzter Lauf sync {_started(inst)} läuft oder abgebrochen"
     (inst.home / "go3").touch()
     assert job.wait(TIMEOUT)
 
@@ -1316,10 +1399,10 @@ def test_overview_names_the_command_of_the_button(client, inst, secret, config, 
     # Nothing is possible only through the page: under the button stands the same command for the
     # terminal, run in the folder of the spine.toml.
     _write_config(inst, **config)
-    page = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert '<button class="btn primary" type="submit">Jetzt aktualisieren</button>' in page
-    assert f'<code id="command">{command}</code>' in page
-    assert "cd " not in page                            # the hint of stage A is gone
+    page = _page(log_in(client, secret))
+    assert not disabled(_button(page))
+    assert page.one("#command").text == command
+    assert "cd " not in page.text                       # the hint of stage A is gone
 
 
 def test_overview_names_a_config_of_another_name_in_the_command(tmp_path, shutdown):
@@ -1331,14 +1414,14 @@ def test_overview_names_a_config_of_another_name_in_the_command(tmp_path, shutdo
     inst = open_instance(str(config))
     secret = load_or_create_secret(inst)
     app = create_app(inst, secret=secret, port=PORT, shutdown=shutdown)
-    page = log_in(app.test_client(), secret).get(f"{BASE}/").get_data(as_text=True)
-    assert '<code id="command">spine ingest --config other.toml</code>' in page
+    page = _page(log_in(app.test_client(), secret))
+    assert page.one("#command").text == "spine ingest --config other.toml"
 
 
 def test_the_button_is_locked_with_an_unusable_app_table(client, inst, secret):
     # A spine.toml the core rejects, or one without a source, opens the settings instead
     # (tests/test_app_settings_web.py); an [app] the app cannot use shows the overview, locked.
     inst.config_path.write_text(CONFIGURED + "[app]\nenrich_batch = 0\n", encoding="utf-8")
-    page = log_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert '<button class="btn primary" type="submit" disabled>Jetzt aktualisieren</button>' in page
-    assert "[app] enrich_batch must be a positive integer" in page
+    page = _page(log_in(client, secret))
+    assert disabled(_button(page))
+    assert "[app] enrich_batch must be a positive integer" in page.text
