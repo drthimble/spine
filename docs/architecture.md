@@ -593,12 +593,15 @@ operational state, like the cursors).
   `grep -v '"document_id": "<id>"' dump.jsonl > fixed.jsonl`) — import checks each line on its own,
   and no chain crosses a chat; `spine import` the result into a fresh database, which brings the
   delete list and every other chat along; then ingest that chat's source files again with the fixed
-  normalizer. What does not come along: the enrichments of all chats (run `spine enrich`, which
-  sends every chat to the LLM again), the approvals and the sync cursors, so every sink gets
-  everything anew — a sink that waits for the enrichment once each chat is enriched again, and an
-  `approval = "manual"` sink only what is approved again; documents a sink got from the wrong
-  version stay there until replaced or deleted. Rebuilding from the source exports instead would
-  lose the delete list and every Claude Code session whose log is gone.
+  normalizer — with `[archive]` on, they are in the raw-file archive even after the upload was
+  removed or Claude Code deleted the session (`xz -dk`, see
+  [Keeping the raw files](sources.md#keeping-the-raw-files)). What does not come along: the
+  enrichments of all chats (run `spine enrich`, which sends every chat to the LLM again), the
+  approvals and the sync cursors, so every sink gets everything anew — a sink that waits for the
+  enrichment once each chat is enriched again, and an `approval = "manual"` sink only what is
+  approved again; documents a sink got from the wrong version stay there until replaced or
+  deleted. Rebuilding from the source exports instead would lose the delete list and every Claude
+  Code session whose log is gone.
 - **`SyncSummary.n_conversations`** = conversations *processed* this run (new + retried
   failures); **`n_items`** = branch documents upserted (they differ when a conversation has
   forks, and a retried-only run has `n_new_events == 0` but `n_conversations > 0`).

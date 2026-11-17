@@ -261,12 +261,12 @@ and when that fails, the reason is in `logs/app.log`.
 ## The settings
 
 **Einstellungen** in the sidebar shows the sections of `spine.toml`, each as a card, in the order
-of setting up: **Quellen**, **Bereiche**, **Sprachmodell** (it needs the areas), **Autor** (before
-the sinks that may name it), **Wiki**, **Hindsight**. The page reads the file as it is (raw TOML),
-so it also shows a file the core rejects, next to the core's message. A file that is no TOML (or
-no UTF-8 text, or cannot be read) only shows its message and the path: the forms stay locked
-until it is repaired by hand. An `[app]` table the app cannot use shows its message as well: every
-form is refused while it stands, except **Chats je Portion** when that repairs it.
+of setting up: **Quellen**, **Rohdaten**, **Bereiche**, **Sprachmodell** (it needs the areas),
+**Autor** (before the sinks that may name it), **Wiki**, **Hindsight**. The page reads the file as
+it is (raw TOML), so it also shows a file the core rejects, next to the core's message. A file that
+is no TOML (or no UTF-8 text, or cannot be read) only shows its message and the path: the forms
+stay locked until it is repaired by hand. An `[app]` table the app cannot use shows its message as
+well: every form is refused while it stands, except **Chats je Portion** when that repairs it.
 
 A form changes its section only, the way the app always writes `spine.toml` (above): what the
 core's `load_config` accepts is saved, anything else is refused with the core's message at the
@@ -279,13 +279,13 @@ Das Sprachmodell wird jetzt geprüft.** or, while a job runs, **Gespeichert. Das
 von selbst, weil gerade ein Lauf läuft; drück später auf Prüfen.** The address names it
 (`?saved=<section>`, `?uploaded=…`, `?removed=…`, `?areas_removed=…`, `?checking=…` or
 `?unchecked=…`, the section one
-of `sources`, `areas`, `enrich`, `app`, `author`, `wiki`, `hindsight`; anything else shows
-nothing), so a reload of that address shows it again.
+of `sources`, `archive`, `areas`, `enrich`, `app`, `author`, `wiki`, `hindsight`; anything else
+shows nothing), so a reload of that address shows it again.
 
 All cards are on one page, and each folds (an HTML `<details>`, no JavaScript): closed, a card
 shows its title and one line of state, never an address or a secret: the sources of **Quellen**
-by name, the number of **Bereiche** (of the effective list; or `keine`, `Liste ungültig`,
-`Liste einer Wiki ungültig`), the model of
+by name, **Rohdaten** `an` or `aus`, the number of **Bereiche** (of the effective list; or
+`keine`, `Liste ungültig`, `Liste einer Wiki ungültig`), the model of
 **Sprachmodell** (or `nicht eingerichtet`) with `· Denkmodus aus` while its `extra_body` holds
 one of the ways to turn thinking off (each of the way's keys with exactly its value; the ways of
 the list `thinking_off` names, if any, and nothing when that list cannot be read), the name of
@@ -309,9 +309,9 @@ its row. A card is open when:
   credentials). While the core rejects `spine.toml`, every card is open: its message may be about
   any of them;
 - its form was refused, or has just been saved (the addresses above);
-- the address names it as `?open=<card>` (`sources`, `areas`, `enrich`, `author`, `wiki`,
-  `hindsight`; several are fine). The browser never sends the `#anchor` of a link, so the app's
-  links to a card say both, as `/settings?open=wiki#wiki` (the overview's note on a missing
+- the address names it as `?open=<card>` (`sources`, `archive`, `areas`, `enrich`, `author`,
+  `wiki`, `hindsight`; several are fine). The browser never sends the `#anchor` of a link, so the
+  app's links to a card say both, as `/settings?open=wiki#wiki` (the overview's note on a missing
   working copy, the approvals page's links to **Wiki** and **Hindsight**, the sink forms' links to
   **Bereiche** and **Autor**).
 
@@ -396,6 +396,18 @@ same moment would be replaced (a tiny race, accepted there).
 
 **Datei hinzufügen** is not offered for a `claude-code` source: Claude Code is read where it
 keeps its transcripts, and the app copies nothing into that folder.
+
+**Rohdaten** switches the raw-file archive
+([Keeping the raw files](sources.md#keeping-the-raw-files)) with the box **Alle Rohdaten
+behalten**: from then on a run packs every upload into it before deleting it, and mirrors the
+Claude Code folders whole. Ticked, it writes `[archive]` with `path = "knowledge/archive"` and
+creates that folder; an `[archive]` already there stays as written, its own `path` and `level`
+too. Unticked, the table goes; the archive on disk stays, as Spine never deletes anything there,
+not when a chat is deleted either (the help says so). While it is on, the card names the folder as
+written and its size (in whole MB, or "unter 1 MB", also while no run has made it yet); while it
+is off, the help says that uploads read now do not go into the archive (they are deleted
+afterwards). The first run with the box ticked packs a large Claude Code folder for a few minutes,
+in the run's section "Rohdaten sichern".
 
 **Bereiche** writes the instance's area file `areas.txt` (next to `spine.toml`) from a text
 field, in the format of `areas.txt.example`: one area per line as a lowercase slug (`a-z`,
@@ -746,10 +758,11 @@ well.
   after ten seconds. What it wrote until then stays; its run stays unfinished in the run log.
 
 Above the output a bar shows how far the running command got, read from the core's own lines: the
-section it is in (`--- enrich ---` is "Zusammenfassungen", `--- sync ---` "Übertragen", `--- sink:
-<name> ---`, printed with more than one sink, "Übertragen nach <name>", any other section its own
-name) and "i von n" from the section's line per chat (`[i/n] …`). It starts afresh with each section
-and each portion; before the first section of a `run` or an `ingest` it says "Quellen einlesen".
+section it is in (`--- enrich ---` is "Zusammenfassungen", `--- sync ---` "Übertragen",
+`--- archive ---` "Rohdaten sichern", `--- sink: <name> ---`, printed with more than one sink,
+"Übertragen nach <name>", any other section its own name) and "i von n" from the section's line per
+chat (`[i/n] …`; per file packed in `--- archive ---`). It starts afresh with each section and
+each portion; before the first section of a `run` or an `ingest` it says "Quellen einlesen".
 Where the core counts nothing (reading the sources, **Prüfen**) the bar runs without a number; while
 a wiki builds its pages after its chats it stays full. It need not be exact: it shows that the run
 gets on. The output itself is folded under **Ausgabe**: closed while the run goes on and after a

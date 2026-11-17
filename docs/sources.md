@@ -12,6 +12,44 @@ Each row is either a one-off `python -m spine ingest <path> --source <name>` or 
 
 A file that cannot be read or parsed (not UTF-8, say, or an export of an unexpected shape) is rejected with its reason (`REJECTED <file>: <reason>`): nothing of it is imported, the other files are, and `ingest`/`run` end with rc 2. A folder that cannot be listed is rejected the same way; so is every file whose folder cannot be searched and, for claude-code's recursive search, every folder below it that cannot be listed. `--strict` stops at the first rejection instead and names the file.
 
+## Keeping the raw files
+
+Spine deletes an upload once it is in the SSOT, and Claude Code deletes its own transcripts after
+~30 days: what a normalizer drops or misreads is gone then. With an `[archive]` table in
+`spine.toml` (in the app the card **Rohdaten**, see [The settings](app.md#the-settings)), Spine
+keeps every raw file it reads, each packed on its own with xz, on `spine ingest` and `spine run`:
+
+```toml
+[archive]
+path = "knowledge/archive"   # relative to the folder of spine.toml, like db
+level = 6                    # xz preset 0-9 (default 6)
+```
+
+- **Uploads** (every format but Claude Code): each file is packed to
+  `<archive>/<format>/<sha12>-<name>.xz` (`<sha12>`: the first 12 hex characters of its SHA-256)
+  right before it is removed, also when all its chats were in already; the same content is kept
+  once, whatever its name. A rejected file stays where it is and is not archived. When packing
+  fails, the upload is not removed either: `NOT ARCHIVED <file>: <reason>`, rc 2, and the next run
+  archives it again.
+- **Claude Code** (read in place): after the entries, the section `--- archive ---` mirrors the
+  **whole** folder of each entry — subagent files, tool results and images too, not only what the
+  normalizer reads — to `<archive>/claude-code/<project folder>/….xz`, with a line
+  `[i/n] <path> -> archived` per file written. Only a changed file (by its modification time) is
+  looked at again: a session that grew replaces its archived version, a file rewritten otherwise
+  keeps the old one as `<name>.<YYYYMMDDTHHMMSS>.xz` (its modification time, UTC), and a file
+  deleted at the source stays. A one-off `spine ingest <folder> --source claude-code` mirrors that
+  folder too; a single `.jsonl` given to it is not mirrored. The first run packs everything: a
+  large `~/.claude/projects` (1.6 GB, say) takes a few minutes, later runs only what changed.
+- Two Claude Code entries that overlap (a copy of another machine's folder, say) share one tree,
+  and a session is stored once. That is meant as a one-off import: while both stay configured,
+  every run unpacks and compares one of them again, as only one can match the modification time.
+
+Spine never deletes anything in the archive, not with `spine delete` either
+([Deleting a chat](deleting.md)), and removing `[archive]` leaves the folder as it is; uploads
+read while it is off are not archived. The archive is plain folders and `.xz` files: get a file
+back with `xz -dk <file>.xz` (any unpacker does), and to read it in again, put the unpacked file
+into its format's folder for the next run.
+
 ## What a Claude Code session becomes
 
 Only the visible conversation becomes events: the text the user and the assistant write.
