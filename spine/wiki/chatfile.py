@@ -26,7 +26,7 @@ from spine.enrich.store import Enrichment, is_current
 from spine.log import content_fingerprint
 from spine.schema import Event
 from spine.template import load_template
-from spine.wiki.repo import write_file
+from spine.wiki.repo import LinkedFileError, first_link, read_wiki_file, refuse_linked, write_file
 from spine.wiki.topics import ChatRecord, normalize_label
 
 DEFAULT_CHAT_TEMPLATE = Path(__file__).parent / "templates" / "chat.md"
@@ -161,13 +161,13 @@ def find_chat_file(repo: Path, document_id: str, first_ts: str) -> tuple[str, st
     `first_ts`, the chat's oldest event), in their order, the first file whose front matter has
     `chat_id` `document_id`, as (its path relative to the repo with `/`, its text); None without
     one. A file is read as bytes and decoded as UTF-8, so CRLF stays. A file under one of the
-    names that cannot be read raises one of READ_ERRORS before a later name is tried: it may be
-    the chat's own (as in WikiSink.upsert)."""
+    names that cannot be read (a symbolic link too, refused unread: read_wiki_file) raises one of
+    READ_ERRORS before a later name is tried: it may be the chat's own (as in WikiSink.upsert)."""
     for name in chat_paths(document_id, first_ts):
         file = Path(repo) / name
         if not file.exists():
             continue
-        text = file.read_bytes().decode("utf-8")
+        text = read_wiki_file(Path(repo), file)
         if read_front_matter(text)["chat_id"] == document_id:
             return name, text
     return None
@@ -302,7 +302,7 @@ def relabel_chats(root: Path, enrichment_of: Callable[[str], Enrichment | None],
             counts["unchanged"] += 1
             continue
         file = root / chat.path
-        write_file(file, rewrite_topics(file.read_bytes().decode("utf-8"), labels))
+        write_file(file, rewrite_topics(read_wiki_file(root, file), labels), repo=root)
         counts["relabeled"] += 1
     return counts
 
@@ -342,18 +342,31 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
     the first readable file in path order; every later file with it is unreadable as a
     duplicate. Paths are relative to `repo`, with `/`; a reason never names a machine path.
     Every label of a record normalises to a topic path (read_front_matter checks it); labels are
-    kept as written, a missing title is "". `body_fp` is the file's body_fingerprint."""
+    kept as written, a missing title is "". `body_fp` is the file's body_fingerprint. A file
+    that is a symbolic link, lies in a linked folder or outside `repo` is never opened
+    (refuse_linked); it is unreadable under the path of the first link (first_link), once per
+    link, so a linked `chats` never shows the names in its target. A linked folder below
+    `chats` is not entered at all (`**` follows no link)."""
     repo = Path(repo)
     records: list[ChatRecord] = []
     unreadable: list[tuple[str, str]] = []
     first: dict[str, str] = {}  # chat_id -> the path of its record
+    linked: set[str] = set()     # the links reported (refuse_linked)
     for file in sorted(repo.glob("chats/**/*.md")):
         if file.name == "README.md":
             continue
         path = file.relative_to(repo).as_posix()
         try:
+            refuse_linked(repo, file)
             text = file.read_text(encoding="utf-8")
             front = read_front_matter(text)
+        except LinkedFileError as exc:
+            # Named by the link, once: a linked folder must not list its target's file names.
+            link = first_link(repo, file) or path
+            if link not in linked:
+                linked.add(link)
+                unreadable.append((link, str(exc)))
+            continue
         except OSError as exc:
             # strerror alone: the path is already in the tuple, and no machine path goes into
             # review.md.

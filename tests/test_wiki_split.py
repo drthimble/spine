@@ -215,7 +215,8 @@ def test_rewrite_topics_keeps_everything_else_byte_for_byte(tmp_path):
     path.parent.mkdir(parents=True)
     path.write_bytes(original.encode("utf-8"))
     labels = ["ai/hermes-agent/skills", "homelab/mini", "Übersicht/Ä"]
-    assert write_file(path, rewrite_topics(path.read_bytes().decode("utf-8"), labels))
+    assert write_file(path, rewrite_topics(path.read_bytes().decode("utf-8"), labels),
+                      repo=tmp_path)
     expected = original.replace(
         "topics: [ai/hermes-agent, Homelab/Mini]\r\n",
         'topics: ["ai/hermes-agent/skills", "homelab/mini", "Übersicht/Ä"]\r\n')

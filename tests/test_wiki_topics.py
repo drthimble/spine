@@ -170,23 +170,25 @@ def test_topics_file_refuses_an_id_under_an_alias_ancestor():
 
 
 def test_load_topics_and_mapping(tmp_path):
-    topics_path, mapping_path = tmp_path / "topics.toml", tmp_path / "mapping.toml"
+    meta = tmp_path / "_meta"
+    topics_path, mapping_path = meta / "topics.toml", meta / "mapping.toml"
     # A missing file is an empty one.
-    assert load_topics(topics_path) == TopicsFile({})
-    assert load_mapping(mapping_path) == {}
+    assert load_topics(tmp_path) == TopicsFile({})
+    assert load_mapping(tmp_path) == {}
+    topics_path.parent.mkdir()
     topics_path.write_text('[topics."homelab/reverse-proxy"]\naliases = ["homelab/caddy"]\n',
                            encoding="utf-8")
     mapping_path.write_text('[labels]\n"ai/caddy" = "homelab/caddy"\n', encoding="utf-8")
-    assert load_topics(topics_path) == RENAMED
-    assert load_mapping(mapping_path) == {"ai/caddy": "homelab/caddy"}
-    # Messages name the file as given; bytes that are not UTF-8 are invalid TOML, not a crash.
+    assert load_topics(tmp_path) == RENAMED
+    assert load_mapping(tmp_path) == {"ai/caddy": "homelab/caddy"}
+    # Messages name the file in the working copy; bytes that are not UTF-8 are invalid TOML.
     topics_path.write_text('[topics."ai"]\n', encoding="utf-8")
     with pytest.raises(TopicsFileError,
                        match=rf"^{re.escape(str(topics_path))}: 'ai' is not a topic path"):
-        load_topics(topics_path)
+        load_topics(tmp_path)
     mapping_path.write_bytes(b'[labels]\n"ai/x" = "ai/\xff"\n')
     with pytest.raises(TopicsFileError, match=rf"^{re.escape(str(mapping_path))}: invalid TOML: "):
-        load_mapping(mapping_path)
+        load_mapping(tmp_path)
 
 
 def test_unreadable_topics_or_mapping_file_is_a_topics_file_error(tmp_path):
@@ -196,14 +198,16 @@ def test_unreadable_topics_or_mapping_file_is_a_topics_file_error(tmp_path):
     for name, load in (("topics.toml", load_topics), ("mapping.toml", load_mapping)):
         (meta / name).mkdir(parents=True)
         with pytest.raises(TopicsFileError) as exc:
-            load(meta / name)
+            load(tmp_path)
         assert str(exc.value) == f"{meta / name}: cannot be read (Is a directory)"
     # `_meta` a file: the path below it cannot be read either.
     blocked = tmp_path / "blocked"
-    blocked.write_text("", encoding="utf-8")
+    blocked.mkdir()
+    (blocked / "_meta").write_text("", encoding="utf-8")
     with pytest.raises(TopicsFileError) as exc:
-        load_topics(blocked / "topics.toml")
-    assert str(exc.value) == f"{blocked / 'topics.toml'}: cannot be read (Not a directory)"
+        load_topics(blocked)
+    assert str(exc.value) == (f"{blocked / '_meta' / 'topics.toml'}: cannot be read "
+                              "(Not a directory)")
 
 
 def test_mapping_roundtrip():

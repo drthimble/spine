@@ -34,8 +34,8 @@ def read_state(repo: Path, rules: Rules, today: str) -> WikiState:
     of the wiki at `repo`, and build the topic model for `today` (YYYY-MM-DD). TopicsFileError
     from either toml file propagates."""
     repo = Path(repo)
-    topics = load_topics(repo / "_meta" / "topics.toml")
-    mapping = load_mapping(repo / "_meta" / "mapping.toml")
+    topics = load_topics(repo)
+    mapping = load_mapping(repo)
     chats, unreadable = scan_chats(repo)
     return WikiState(topics, chats, unreadable,
                      build_model(chats, topics, mapping, rules, today))

@@ -125,8 +125,9 @@ the order of `spine.toml`, read anew each time and stored nowhere. A wiki whose 
 missing, or another wiki whose file cannot be read or is invalid, is left out with a warning
 (rc 2); the own list or the home wiki's file failing is the error. A wiki's file that is (or
 whose `_meta` is) a symbolic link, or that resolves outside the working copy, counts as
-unreadable and is never opened (`wiring._links_out`): a link committed to a shared wiki must not
-carry a local file such as a token into the prompt or any message.
+unreadable and is never opened (`wiki/repo.py` `refuse_linked`, see the invariant below): a link
+committed to a shared wiki must not carry a local file such as a token into the prompt or any
+message.
 
 1. Candidates: the given ids in order (each once), else every chat of the log, newest activity
    first. Deleted chats drop out; `--since` drops the chats whose last turn is older.
@@ -527,6 +528,16 @@ delete preview (rc 2 by design) marked `(preview)`; `export` does not dump the r
 operational state, like the cursors).
 
 ## Invariants & gotchas (read before changing things)
+
+- **No symbolic link in a wiki working copy is followed.** Team wikis are shared: a colleague
+  can commit `_meta/topics.toml -> ../../secrets/token`. Every read of a file a person may edit
+  in a working copy (`_meta/areas.txt`, `topics.toml`, `mapping.toml`, chat files, pages,
+  `_meta/pages/*.json`) goes through `wiki/repo.py` `refuse_linked` (or `read_wiki_file`), and so
+  does every write (`write_file` takes the working copy) and every removal of a file spine finds
+  there. A file that is a link, lies in a linked folder or resolves outside the working copy
+  raises `LinkedFileError`, an `OSError` whose message is fixed (`LINKED_FILE`), unread: its
+  content reaches no message, no LLM prompt, no pushed file, and nothing is written or removed in
+  a link's target. A new reader of a wiki file must use it too.
 
 - **`prev_id` is in the content hash** — see above. Load-bearing for fork preservation.
 - **Brains must replace on `document_id`.** Each re-sync re-emits a conversation under a stable

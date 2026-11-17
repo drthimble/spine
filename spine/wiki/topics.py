@@ -19,7 +19,10 @@ from pathlib import Path
 
 from spine.enrich.schema import TOPIC_PATH
 from spine.enrich.vocabulary import Vocabulary
+from spine.wiki.repo import refuse_linked
 
+TOPICS_FILE = "_meta/topics.toml"
+MAPPING_FILE = "_meta/mapping.toml"
 _TOPIC_KEYS = ("aliases", "see_also")
 _MAPPING_HEADER = (
     "# _meta/mapping.toml – written by spine on every wiki run. Corrections go into topics.toml,\n"
@@ -108,10 +111,12 @@ def parse_topics(text: str, where: str = "_meta/topics.toml") -> TopicsFile:
     return TopicsFile(entries)
 
 
-def load_topics(path) -> TopicsFile:
-    """parse_topics on the file at `path`, named as given in messages; a missing file is an
-    empty topics.toml, one that cannot be read a TopicsFileError."""
-    text = _read(path)
+def load_topics(repo) -> TopicsFile:
+    """parse_topics on `_meta/topics.toml` of the wiki working copy `repo`, named in messages as
+    `repo` joined with it; a missing file is an empty topics.toml, one that cannot be read (or is
+    refused unread: refuse_linked) a TopicsFileError."""
+    path = Path(repo) / TOPICS_FILE
+    text = _read(repo, path)
     return TopicsFile({}) if text is None else parse_topics(text, str(path))
 
 
@@ -131,10 +136,12 @@ def parse_mapping(text: str, where: str = "_meta/mapping.toml") -> dict[str, str
     return mapping
 
 
-def load_mapping(path) -> dict[str, str]:
-    """parse_mapping on the file at `path`, named as given in messages; a missing file is an
-    empty mapping, one that cannot be read a TopicsFileError."""
-    text = _read(path)
+def load_mapping(repo) -> dict[str, str]:
+    """parse_mapping on `_meta/mapping.toml` of the wiki working copy `repo`, named in messages
+    as `repo` joined with it; a missing file is an empty mapping, one that cannot be read (or is
+    refused unread: refuse_linked) a TopicsFileError."""
+    path = Path(repo) / MAPPING_FILE
+    text = _read(repo, path)
     return {} if text is None else parse_mapping(text, str(path))
 
 
@@ -475,11 +482,13 @@ def _strings(body: dict, key: str, name: str, where: str) -> list[str]:
     return value
 
 
-def _read(path) -> str | None:
-    """The text of the file at `path`, None if there is none. A file that cannot be read (a
-    missing permission, a directory of that name) is a TopicsFileError with the OS's reason, so
+def _read(repo, path) -> str | None:
+    """The text of the file at `path` in the working copy `repo`, None if there is none. A file
+    that cannot be read (a missing permission, a directory of that name, a symbolic link or one
+    outside `repo`: refuse_linked, never opened) is a TopicsFileError with the OS's reason, so
     the CLI reports it like an invalid file; bytes that are not UTF-8 are invalid TOML."""
     try:
+        refuse_linked(Path(repo), Path(path))
         data = Path(path).read_bytes()
     except FileNotFoundError:
         return None

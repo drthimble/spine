@@ -33,7 +33,8 @@ from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, SCHEMA_MD, WIKI_SCHEMA, 
 from spine.wiki.pages import ALL, PagesReport, is_own_page, update_pages
 from spine.wiki.plan import PageRules, page_topics
 from spine.wiki.publish import Publisher
-from spine.wiki.repo import WikiRepoError, check_repo, commit_all, write_file
+from spine.wiki.repo import (WikiRepoError, check_repo, commit_all, read_wiki_file,
+                             refuse_linked, write_file)
 from spine.wiki.report import render_index, render_review, render_year_index
 from spine.wiki.state import WikiState, read_state, utc_today
 from spine.wiki.synth import PageWriter, Splitter
@@ -210,7 +211,7 @@ class WikiSink:
                     free = name
                 continue
             try:
-                front = read_front_matter(file.read_bytes().decode("utf-8"))
+                front = read_front_matter(read_wiki_file(self.repo, file))
             except READ_ERRORS as exc:
                 raise RuntimeError(f"{name}: cannot read its front matter ({exc}); "
                                    f"fix or delete the file") from exc
@@ -219,13 +220,13 @@ class WikiSink:
             if front["content_fingerprint"] == item.content_fp:
                 self._counts["unchanged"] += 1
             else:
-                write_file(file, self._keep_splits(item.text, front["topics"]))
+                write_file(file, self._keep_splits(item.text, front["topics"]), repo=self.repo)
                 self._counts["rewritten"] += 1
             return
         if free is None:
             raise RuntimeError(
                 f"{item.path}: every name is taken by another chat ({', '.join(names)})")
-        write_file(self.repo / free, item.text)
+        write_file(self.repo / free, item.text, repo=self.repo)
         self._counts["new"] += 1
 
     def finish(self) -> dict:
@@ -309,7 +310,7 @@ class WikiSink:
             if file.name == "README.md":
                 continue
             try:
-                front = read_front_matter(file.read_bytes().decode("utf-8"))
+                front = read_front_matter(read_wiki_file(root, file))
             except READ_ERRORS:
                 if file.name in names and file.parent.parent == chats:
                     path = file.relative_to(root).as_posix()
@@ -427,14 +428,14 @@ class WikiSink:
             source = home.get(chat.chat_id)
             if source is None or source.content_fp != chat.content_fp:
                 continue
-            target = self._as_copy((self.home / source.path).read_bytes().decode("utf-8"),
+            target = self._as_copy(read_wiki_file(self.home, self.home / source.path),
                                    chat.labels)
             file = root / chat.path
-            text = file.read_bytes().decode("utf-8")
+            text = read_wiki_file(root, file)
             if parse_front_matter(text).get("author") != parse_front_matter(target).get("author"):
                 continue
             if text != target:
-                write_file(file, target)
+                write_file(file, target, repo=root)
                 synced += 1
         return synced
 
@@ -461,15 +462,18 @@ class WikiSink:
         with chat files (readable or not) and removed, with its folder if that is empty then,
         for one without. A README.md in any other folder below chats/ is the user's."""
         model = state.model
-        write_file(root / "_meta" / "mapping.toml", render_mapping(model.assignments))
-        write_file(root / "README.md", render_index(model, state.chats, report.statuses))
+        write_file(root / "_meta" / "mapping.toml", render_mapping(model.assignments), repo=root)
+        write_file(root / "README.md", render_index(model, state.chats, report.statuses),
+                   repo=root)
         paths = [chat.path for chat in state.chats] + [path for path, _ in state.unreadable]
         years = {parts[1] for parts in (path.split("/") for path in paths)
                  if len(parts) > 2 and _YEAR.fullmatch(parts[1])}
         for year in sorted(years):
-            write_file(root / "chats" / year / "README.md", render_year_index(year, state.chats))
+            write_file(root / "chats" / year / "README.md", render_year_index(year, state.chats),
+                       repo=root)
         for index in sorted((root / "chats").glob("*/README.md")):
             if _YEAR.fullmatch(index.parent.name) and index.parent.name not in years:
+                refuse_linked(root, index, name=True)    # never a file in a link's target
                 index.unlink()
                 try:
                     index.parent.rmdir()
@@ -477,9 +481,10 @@ class WikiSink:
                     pass                      # something else lies there
         write_file(root / "_meta" / "review.md",
                    render_review(model, state.chats, state.unreadable, self.rules,
-                                 report.statuses, report.problems, links=self._links))
+                                 report.statuses, report.problems, links=self._links),
+                   repo=root)
         for name, shipped in (("SCHEMA.md", SCHEMA_MD), ("wiki-schema.toml", WIKI_SCHEMA)):
-            write_file(root / name, shipped.read_bytes().decode("utf-8"))
+            write_file(root / name, shipped.read_bytes().decode("utf-8"), repo=root)
 
     def _keep_splits(self, text: str, old: list[str]) -> str:
         """The rendered chat file `text` with the labels a split gave the chat's old file (whose
