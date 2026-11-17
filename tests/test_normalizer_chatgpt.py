@@ -167,6 +167,20 @@ def test_orphan_nodes_reject_the_file():
         "update")
 
 
+def test_siblings_follow_create_time_not_mapping_order():
+    """The oldest sibling comes first (the trunk) whatever order the mapping lists them in; a
+    node without a create_time goes last."""
+    convs = json.loads(_text("forks.json"))
+    for conv in convs:
+        conv["mapping"] = dict(reversed(list(conv["mapping"].items())))
+    reordered = list(ChatGPTNormalizer().parse(None, json.dumps(convs)))
+    assert [e.key for e in reordered] == [e.key for e in _parse("forks.json")]
+    q3 = next(c for c in convs if "q3" in c["mapping"])["mapping"]["q3"]
+    q3["message"]["create_time"] = None                       # q3 is listed first now
+    keys = [e.key.split(":")[1] for e in ChatGPTNormalizer().parse(None, json.dumps(convs))]
+    assert keys[-3:] == ["q1", "q2", "q3"]
+
+
 def test_parent_cycle_rejects_the_file():
     """Nodes whose parents form a cycle (every parent is in the mapping, so no orphan) are never
     reached from the root: the file is rejected, not consumed with them lost."""

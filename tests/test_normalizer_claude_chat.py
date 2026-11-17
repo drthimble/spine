@@ -194,6 +194,26 @@ def test_edit_fork_three_children_share_parent():
     assert [e.content for e in edits] == ["Edit 1", "Edit 2", "Edit 3"]
 
 
+def test_siblings_follow_created_at_then_index_not_list_order():
+    """The oldest sibling comes first (the trunk) whatever order the list has; on equal
+    `created_at` the console's `index` decides, without one the place in the list."""
+    data = json.loads(_text("forks.json"))
+    for conv in data:
+        conv["chat_messages"].reverse()
+    reordered = list(ClaudeChatNormalizer().parse(None, json.dumps(data)))
+    assert [e.key for e in reordered] == [e.key for e in _parse("forks.json")]
+    a = next(c for c in data if c["uuid"] == A)["chat_messages"]   # m3, m2, m1 now
+    a[0]["created_at"] = a[1]["created_at"]                         # m2 and m3 tie
+    assert [e.content for e in ClaudeChatNormalizer().parse(None, json.dumps([data[0]]))
+            if e.meta["conversation_uuid"] == A][1:] == ["Original answer",
+                                                         "Regenerated answer"]  # by index
+    for m in a:
+        del m["index"]
+    assert [e.content for e in ClaudeChatNormalizer().parse(None, json.dumps([data[0]]))
+            if e.meta["conversation_uuid"] == A][1:] == ["Regenerated answer",
+                                                         "Original answer"]     # by place
+
+
 def test_multiroot_two_roots_same_conversation():
     evs = _parse("multiroot.json")
     roots = [e for e in evs if e.parent_key is None]
