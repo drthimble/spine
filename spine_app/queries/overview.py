@@ -16,6 +16,7 @@ from spine.log import EventLog
 from spine.runlog import RunLog, RunRecord
 from spine.wiki.forge import DEFAULT_BRANCH
 from spine.wiring import maintains_pages
+from spine_app.queries.settings import FORMAT_NAMES, in_instance_folder
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,8 @@ class SourceInfo:
     # A relative path against the config file's folder: the app runs the CLI there (spec §5.3).
     resolved: Path
     exists: bool
+    name: str            # the format's name on the page (FORMAT_NAMES), else as written
+    in_instance: bool    # in_instance_folder: the page shows no folder for it
 
 
 @dataclass(frozen=True)
@@ -200,7 +203,9 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
 def _source_info(entry: KnowledgeEntry, config_dir: Path) -> SourceInfo:
     resolved = config_dir / entry.path      # an absolute path stays as it is
     return SourceInfo(format=entry.format, path=entry.path, resolved=resolved,
-                      exists=os.path.exists(resolved))
+                      exists=os.path.exists(resolved),
+                      name=FORMAT_NAMES.get(entry.format, entry.format),
+                      in_instance=in_instance_folder(entry.format, entry.path))
 
 
 def _sink_info(sink: SinkConfig) -> SinkInfo:

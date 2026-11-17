@@ -14,17 +14,20 @@ db = "knowledge/spine.db"
 # `with_author = true` send it (see the team sink below); every other sink ignores it.
 # author = "Your Name"
 
-# Knowledge folders to import. Each entry: a path (folder or file) + its format.
+# Knowledge folders to import. Each entry: a folder + its format.
 # A folder is scanned by the format's discovery glob (perplexity: *.md,
 # chatgpt: conversations.json, claude-code: **/*.jsonl, claude-chat: claude-export*.json,
 # claude-chat-export: conversations-*.zip, hermes: session_export*.jsonl).
+# Every format but claude-code deletes each file once its events are in the SSOT, so its path
+# must be a FOLDER: a single file is gone after the first run, and every later run fails with
+# `cannot read`. claude-code only reads (it may point at ~/.claude/projects).
 # Convention: drop import sources into ./knowledge/<source>/ (contents are gitignored).
 [[knowledge]]
-path   = "knowledge/perplexity"          # Perplexity *.md exports
+path   = "knowledge/perplexity"          # folder of Perplexity *.md exports (removed once read)
 format = "perplexity"
 
 [[knowledge]]
-path   = "knowledge/chatgpt-export"      # folder containing conversations.json
+path   = "knowledge/chatgpt-export"      # folder containing conversations.json (removed once read)
 format = "chatgpt"
 
 [[knowledge]]
@@ -34,15 +37,14 @@ format = "claude-code"                     # main session <id>.jsonl; subagents 
 # claude.ai chats come two ways, both as source claude-chat (switching never doubles a chat):
 # format "claude-chat" reads the browser-console fetch (claude-export*.json, with text
 # attachments); format "claude-chat-export" reads the official export's conversations-*.zip
-# (no attachments) and may point at the same folder in an entry of its own. Both delete each
-# file once its events are in the SSOT, so their path must be a FOLDER: a single file is gone
-# after the first run, and every later run fails with `cannot read`.
+# (no attachments) and may point at the same folder in an entry of its own. Both delete their
+# files like every format but claude-code (above), so their path is a folder.
 [[knowledge]]
 path   = "knowledge/claude-chat"          # folder of claude-export*.json (browser-console fetch)
 format = "claude-chat"
 
 [[knowledge]]
-path   = "knowledge/hermes"               # Hermes session_export_*.jsonl (one session per line)
+path   = "knowledge/hermes"               # folder of Hermes session_export_*.jsonl (removed once read)
 format = "hermes"
 
 # Memory sink(s) — the brain(s) to project into. Declare one or more [[sink]] tables, each

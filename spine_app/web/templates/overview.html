@@ -100,7 +100,9 @@
   <div class="card">
     <div class="card-h"><h3>Quellen</h3></div>
     {% for source in ov.sources %}
-    <div class="row"><div class="grow"><div class="t">{{ source.format }}{% if not source.exists %}<span class="chip red">fehlt</span>{% endif %}</div><div class="d" title="{{ source.resolved }}">{{ source.path }}</div></div></div>
+    {# By name (FORMAT_NAMES), and without the folder of a source in its folder of the instance
+       (source.in_instance), as the settings show them; its missing folder names itself on the chip. #}
+    <div class="row"><div class="grow"><div class="t">{{ source.name }}{% if not source.exists %}<span class="chip red"{% if source.in_instance %} title="{{ source.path }} fehlt"{% endif %}>fehlt</span>{% endif %}</div>{% if not source.in_instance %}<div class="d" title="{{ source.resolved }}">{{ source.path }}</div>{% endif %}</div></div>
     {% else %}
     <div class="row"><div class="d">Keine eingetragen</div></div>
     {% endfor %}

@@ -54,6 +54,13 @@ def instance_folder(fmt: str) -> str:
     return f"knowledge/{fmt}"
 
 
+def in_instance_folder(fmt: str, path: str) -> bool:
+    """Whether a source of format `fmt` at `path` (as written in spine.toml) reads its folder of
+    the instance (instance_folder), not one of a READ_IN_PLACE format: the pages show no folder
+    for it, since its files are there only until the next run has read them."""
+    return fmt not in READ_IN_PLACE and path == instance_folder(fmt)
+
+
 def wiki_token_name(name: str) -> str:
     """The secret file of the wiki sink `name`'s forge token."""
     return f"wiki-{name}-token"
@@ -78,8 +85,7 @@ class SourceForm:
                             # a READ_IN_PLACE format)
     pattern: str            # the format's files_glob; "" for a format the core does not know
     name: str               # the format's name on the page (FORMAT_NAMES), else as written
-    in_instance: bool       # it reads its folder of the instance (instance_folder), not one
-                            # of a READ_IN_PLACE format: the page shows no folder for it
+    in_instance: bool       # in_instance_folder: the page shows no folder for it
 
 
 @dataclass(frozen=True)
@@ -301,7 +307,7 @@ def _source(index: int, entry: object, config_dir: Path) -> SourceForm:
                       upload_dir=is_dir and fmt not in READ_IN_PLACE,
                       pattern=normalizer.files_glob if normalizer else "",
                       name=FORMAT_NAMES.get(fmt, fmt),
-                      in_instance=fmt not in READ_IN_PLACE and path == instance_folder(fmt))
+                      in_instance=in_instance_folder(fmt, path))
 
 
 def _count_files(folder: Path, pattern: str) -> tuple[int | None, bool]:

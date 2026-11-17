@@ -256,6 +256,9 @@ def test_sources_and_sinks_are_listed(tmp_path):
     assert (chat.format, chat.path) == ("claude-chat", "knowledge/claude-chat")
     assert chat.resolved == tmp_path / "knowledge" / "claude-chat" and chat.exists is True
     assert (code.path, code.resolved, code.exists) == (str(missing), missing, False)
+    # By name; the folder of the instance is no place to show, a folder of Claude Code is.
+    assert (chat.name, chat.in_instance) == ("claude.ai – Konsole (mit Anhängen)", True)
+    assert (code.name, code.in_instance) == ("Claude Code", False)
     assert ov.sinks == (
         SinkInfo(name="h", provider="hindsight", target="http://h:1 · b", approval="auto",
                  content=None),
@@ -265,6 +268,14 @@ def test_sources_and_sinks_are_listed(tmp_path):
         SinkInfo(name="wiki", provider="wiki", target=str(tmp_path / "wiki"), approval="auto",
                  content=None, mode=None, publish_branch=None),
     )
+
+
+def test_a_hand_written_path_of_an_upload_format_is_no_instance_folder(tmp_path):
+    cfg = _config(tmp_path, '[[knowledge]]\npath = "chats"\nformat = "chatgpt"\n'
+                            '[[knowledge]]\npath = "knowledge/perplexity"\nformat = "hermes"\n')
+    hand, other = read_overview(cfg, today=TODAY).sources
+    assert (hand.name, hand.in_instance) == ("ChatGPT", False)
+    assert other.in_instance is False       # the folder of another format
 
 
 def test_a_sink_url_with_credentials_is_the_cores_message_without_them(tmp_path):

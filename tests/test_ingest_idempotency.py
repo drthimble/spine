@@ -21,7 +21,7 @@ def _ingest(log, name):
 @pytest.mark.parametrize("source", FOUR_EVENT_FILES)
 def test_reingest_is_a_no_op(tmp_path, close_after, source):
     log = close_after(EventLog(tmp_path / "t.db"))
-    # through a copy each time: the claude-chat formats remove a file once it is in
+    # through a copy each time: every format but claude-code removes a file once it is in
     s1, s2 = (ingest_path(copy_to(tmp_path, FOUR_EVENT_FILES[source]), source=source,
                           log=log, now=ING) for _ in range(2))
     assert (s1.n_new, s2.n_new, s2.n_duplicate) == (4, 0, 4)

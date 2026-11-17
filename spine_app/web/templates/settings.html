@@ -148,14 +148,15 @@
 {% if not view.config_error and not view.sources %}
 <div class="note">
   <div class="t">Zuerst eine Quelle eintragen</div>
-  <p>Eine Quelle ist ein Ordner mit Chats und ihr Format. Sobald eine eingetragen ist, zeigt die Übersicht die Instanz, und „Jetzt aktualisieren“ liest die Chats ein.</p>
+  <p>Eine Quelle ist ein Weg, auf dem deine Chats hereinkommen (claude.ai, Claude Code, …). Sobald eine eingetragen ist, zeigt die Übersicht die Instanz, und „Jetzt aktualisieren“ liest die Chats ein.</p>
 </div>
 {% endif %}
 {% set off = "" if view.editable else " disabled" %}
 <div class="stack">
 
 {# The sources by their names (FORMAT_NAMES), each once. A source in its folder of the instance
-   (source.in_instance) shows no folder: its files are there only until the next run has read them.
+   (source.in_instance) shows no folder: its files are there only until the next run has read them;
+   when that folder is missing, its "fehlt" chip names it.
    The add-source form takes a path only under "Anderer Ordner…", which shows (CSS, no JavaScript)
    while Claude Code is chosen; its field has no value (a value would be sent with any format),
    except the one a refused save sent. #}
@@ -166,7 +167,7 @@
   {% for source in view.sources %}
   <div class="row top-aligned">
     <div class="grow">
-      <div class="t">{{ source.name or "?" }}{% if not source.exists %}<span class="chip red">fehlt</span>{% elif source.files is not none %}<span class="chip">{% if source.files_more %}mehr als {{ source.files }} Dateien{% else %}{{ source.files }} {{ "Datei" if source.files == 1 else "Dateien" }}{% endif %}</span>{% endif %}</div>
+      <div class="t">{{ source.name or "?" }}{% if not source.exists %}<span class="chip red"{% if source.in_instance %} title="{{ source.path }} fehlt"{% endif %}>fehlt</span>{% elif source.files is not none %}<span class="chip">{% if source.files_more %}mehr als {{ source.files }} Dateien{% else %}{{ source.files }} {{ "Datei" if source.files == 1 else "Dateien" }}{% endif %}</span>{% endif %}</div>
       {% if not source.in_instance %}<div class="d" title="{{ source.resolved }}">{{ source.path }}</div>{% endif %}
       {% if source.format == export_format %}
       {# The official export: its manifest gives the links of the chat files (read, never stored;
@@ -224,10 +225,10 @@
     <button class="btn primary" type="submit">Quelle hinzufügen</button>
   </fieldset></form>
   <div class="help">
-    <p>Jede Quelle außer Claude Code bekommt ihre Dateien über „Datei hinzufügen“; der nächste Lauf liest sie ein und löscht sie danach. Claude Code liest Spine dort, wo Claude Code seine Verläufe ablegt.</p>
+    <p>Jede Quelle außer Claude Code bekommt ihre Dateien über „Datei hinzufügen“; der nächste Lauf liest sie ein und löscht sie danach. Die Verläufe von Claude Code liest Spine dort, wo Claude Code sie ablegt.</p>
     {% call more() %}
     <p><b>{{ format_names["claude-chat-export"] }}</b>: Den Export forderst du bei claude.ai an, unter Settings › Privacy › Your data: Export data. Die Manifest-Datei aus der E-Mail lädst du hier mit „Manifest hochladen“ hoch, dann zeigt die App die Links zu den Chat-Dateien; die heruntergeladenen Zips kommen über „Datei hinzufügen“ hinein. Anhänge enthält dieser Export nicht.</p>
-    <p><b>{{ format_names["claude-chat"] }}</b>, der zweite Weg: Holt dieselben Chats samt ihren Text-Anhängen. Ein Skript, eingefügt in die Browser-Konsole eines angemeldeten claude.ai-Tabs, lädt <code>claude-export-&lt;Datum&gt;.json</code> herunter; die Datei kommt über „Datei hinzufügen“ hinein. Beide Wege lassen sich mischen, ohne dass Chats doppelt entstehen. Das Skript steht in der Zeile der Quelle unter „Skript zum Kopieren“.</p>
+    <p><b>{{ format_names["claude-chat"] }}</b>, der zweite Weg: Holt dieselben Chats samt ihren Text-Anhängen. Ein Skript, eingefügt in die Browser-Konsole eines angemeldeten claude.ai-Tabs, lädt <code>claude-export-&lt;Datum&gt;.json</code> herunter; die Datei kommt über „Datei hinzufügen“ hinein. Beide Wege lassen sich mischen, ohne dass Chats doppelt entstehen. Das Skript steht in der Zeile der Quelle unter „Skript zum Kopieren“, sobald die Quelle eingetragen ist.</p>
     <p><b>{{ format_names["claude-code"] }}</b>: Spine liest <code>{{ suggested["claude-code"] }}</code> {% if claude_code.config_dir %}(der Ordner <code>projects</code> in <code>CLAUDE_CONFIG_DIR</code>){% else %}(unter Windows <code>%USERPROFILE%\.claude\projects</code>; ist <code>CLAUDE_CONFIG_DIR</code> gesetzt, dessen Ordner <code>projects</code>){% endif %} direkt, ohne etwas zu kopieren. Claude Code löscht Verläufe nach <code>cleanupPeriodDays</code> Tagen (Vorgabe 30, in <code>{{ claude_code.settings }}</code>), und Spine liest sie nur bei „Jetzt aktualisieren“, nie im Hintergrund: Wer seltener als alle <code>cleanupPeriodDays</code> Tage aktualisiert, verliert Chats. Die App ändert diese Datei nicht; den Wert setzt du dort bei Bedarf selbst höher. Liegen die Verläufe woanders, gib den Ordner unter „Anderer Ordner…“ an.</p>
     <p><b>Ältere Formate</b> (fallen wahrscheinlich weg): {{ format_names["chatgpt"] }}: die <code>conversations.json</code> aus dem Zip der E-Mail (Settings › Data controls › Export data). {{ format_names["perplexity"] }}: je Chat eine <code>.md</code>-Datei; ohne Zeitstempel gilt der Zeitpunkt des Einlesens. {{ format_names["hermes"] }}: <code>session_export*.jsonl</code>.</p>
     {% endcall %}

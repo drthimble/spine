@@ -113,6 +113,8 @@ def test_unconfigured_instance_opens_settings(client, inst):
     page = _page(client)
     assert "<h2>Einstellungen</h2>" in page and "Quellen" in page
     assert "Zuerst eine Quelle eintragen" in page
+    assert ("<p>Eine Quelle ist ein Weg, auf dem deine Chats hereinkommen (claude.ai, Claude "
+            "Code, …). Sobald eine eingetragen ist,") in page
     inst.config_path.write_text(SOURCE + "[enrich]\nmodel = 1\n", encoding="utf-8")
     response = client.get(f"{BASE}/")
     assert response.status_code == 303 and response.headers["Location"] == "/settings"
@@ -276,6 +278,15 @@ def test_instance_source_row_shows_no_folder(client, inst):
     assert "ChatGPT" in head and "knowledge/chatgpt" not in head and "chatgpt" not in head
 
 
+def test_missing_instance_folder_names_itself_on_its_chip(client, inst):
+    # The row shows no folder, so the chip says which one is missing.
+    assert _add(client, "chatgpt").status_code == 303
+    (inst.home / "knowledge" / "chatgpt").rmdir()
+    [row] = _source_rows(_page(client))
+    assert '<span class="chip red" title="knowledge/chatgpt fehlt">fehlt</span>' in row
+    assert '<div class="d"' not in row
+
+
 def test_hand_written_path_is_shown(client, inst, tmp_path):
     # A path written by hand is no folder of the instance: the row says where it reads.
     folder = tmp_path / "v1"
@@ -397,8 +408,8 @@ def test_help_names_the_ways_in_order(client):
     help_ = help_[help_.index('<div class="help">'):]
     first = help_[:help_.index('<details class="more">')]
     assert ("Jede Quelle außer Claude Code bekommt ihre Dateien über „Datei hinzufügen“; der "
-            "nächste Lauf liest sie ein und löscht sie danach. Claude Code liest Spine dort, wo "
-            "Claude Code seine Verläufe ablegt.") in first
+            "nächste Lauf liest sie ein und löscht sie danach. Die Verläufe von Claude Code liest "
+            "Spine dort, wo Claude Code sie ablegt.") in first
     names = ["claude.ai – offizieller Export", "claude.ai – Konsole (mit Anhängen)", "Claude Code",
              "Ältere Formate"]
     places = [help_.index(f"<b>{name}</b>") for name in names]
@@ -1891,7 +1902,8 @@ def test_a_recursive_source_in_a_huge_tree_is_not_counted(client, inst, tmp_path
 def test_claude_chat_help_says_where_the_export_comes_from(client):
     # The script is in the app, not only in a repository a colleague has not got.
     help_text = _card(_page(client), "sources").split('<div class="help">')[1]
-    assert "Das Skript steht in der Zeile der Quelle unter „Skript zum Kopieren“." in help_text
+    assert ("Das Skript steht in der Zeile der Quelle unter „Skript zum Kopieren“, sobald die "
+            "Quelle eingetragen ist.") in help_text
     assert "Repository" not in help_text and "tools/" not in help_text
 
 

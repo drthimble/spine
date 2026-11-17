@@ -291,7 +291,7 @@ def test_overview_renders_counts(tmp_path, secret, shutdown):
     assert n_chats > 0 and f'<div class="v">{n_chats}</div>' in page
     assert '<div class="v">ingest</div>' in page and "ohne Fehler" in page
     assert "Montag, 2. März" in page
-    assert str(FIX_CLAUDE_CODE) in page and "claude-code" in page
+    assert str(FIX_CLAUDE_CODE) in page and '<div class="t">Claude Code</div>' in page
 
 
 def test_overview_shows_the_state_of_the_last_run(client, inst, secret):
@@ -364,13 +364,27 @@ def test_overview_says_when_a_sink_had_nothing_to_do(client, inst, secret):
 
 def test_overview_lists_sources_and_sinks(client, inst, secret):
     (inst.home / "chats").mkdir()
+    (inst.home / "knowledge" / "claude-chat-export").mkdir(parents=True)
     inst.config_path.write_text('[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
                                 '[[knowledge]]\npath = "gone"\nformat = "claude-code"\n'
+                                '[[knowledge]]\npath = "knowledge/claude-chat-export"\n'
+                                'format = "claude-chat-export"\n'
+                                '[[knowledge]]\npath = "knowledge/chatgpt"\nformat = "chatgpt"\n'
                                 '[[sink]]\nname = "own"\nprovider = "hindsight"\n'
                                 'base_url = "http://h:1"\nbank = "b"\n', encoding="utf-8")
     page = logged_in(client, secret).get(f"{BASE}/").get_data(as_text=True)
-    assert "claude-chat" in page and "claude-code" in page and ">gone</div>" in page
-    assert page.count("fehlt") == 1
+    sources = page[page.index("<h3>Quellen</h3>"):page.index("<h3>Ziele</h3>")]
+    # By name; a hand-written path and Claude Code's folder are shown, the instance's folders not.
+    for name in ("claude.ai – Konsole (mit Anhängen)", "Claude Code",
+                 "claude.ai – offizieller Export", "ChatGPT"):
+        assert f'<div class="t">{name}' in sources, name
+    assert ">chats</div>" in sources and ">gone</div>" in sources
+    assert "knowledge/claude-chat-export" not in sources
+    assert "claude-chat" not in sources and "claude-code" not in sources
+    # A missing folder of the instance names itself on its chip only.
+    assert '<span class="chip red" title="knowledge/chatgpt fehlt">fehlt</span>' in sources
+    assert ">knowledge/chatgpt</div>" not in sources
+    assert page.count(">fehlt</span>") == 2
     assert 'own<span class="chip">hindsight</span>' in page and ">http://h:1 · b</div>" in page
 
 
