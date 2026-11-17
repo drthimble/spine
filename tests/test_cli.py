@@ -161,7 +161,7 @@ def test_export_whose_mode_cannot_be_set_is_one_line(tmp_path, monkeypatch, caps
     """Only a file system without modes may refuse the dump its mode; any other error of
     chmod (here an I/O error) fails the export like any write error: rc 2, one line, no dump
     and no temp file."""
-    from spine import export
+    from spine import fsio
 
     db = tmp_path / "db"
     main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity", "--db", str(db)])
@@ -170,7 +170,7 @@ def test_export_whose_mode_cannot_be_set_is_one_line(tmp_path, monkeypatch, caps
     def fchmod(fd, mode):
         raise OSError(errno.EIO, "Input/output error")
 
-    monkeypatch.setattr(export.os, "fchmod", fchmod)
+    monkeypatch.setattr(fsio.os, "fchmod", fchmod)
     capsys.readouterr()
     assert main(["export", str(out), "--db", str(db)]) == 2
     assert capsys.readouterr().out.splitlines() == [

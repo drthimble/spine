@@ -17,7 +17,7 @@ from spine.approvals import ApprovalStore
 from spine.config import Config
 from spine.delete import refuse_v1_database
 from spine.enrich.store import EnrichStore
-from spine.export import replace_atomically
+from spine.export import write_output
 from spine.log import DeletedDocument, EventLog, connect, no_such_table
 from spine.runlog import RunLog
 
@@ -38,7 +38,7 @@ def backup_database(db: str | Path, out: str | Path) -> SsotCounts:
     """Copy the whole SSOT file `db` to `out` with SQLite's backup API, a consistent copy even
     while another process reads or writes `db`; returns what the copy holds.
 
-    The copy is made in the temp file of replace_atomically (so a failed backup leaves an
+    The copy is made in the temp file of write_output (so a failed backup leaves an
     earlier one as it was, and `out` gets that file's mode) and switched to the rollback journal,
     so it is one self-contained file without a -wal beside it. A failure to write raises OSError
     `cannot write <out>: …`; an SQLite error raises its sqlite3.Error, which may come from
@@ -54,7 +54,7 @@ def backup_database(db: str | Path, out: str | Path) -> SsotCounts:
             dst.execute("PRAGMA journal_mode=DELETE")
             counts = _counts(dst)
 
-    replace_atomically(out, fill)
+    write_output(out, fill)
     return counts
 
 

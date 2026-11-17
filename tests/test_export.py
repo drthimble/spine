@@ -126,7 +126,7 @@ def test_export_to_a_file_system_without_modes(tmp_path, monkeypatch, close_afte
                                                refused):
     """A file system that keeps no Unix modes (a vfat USB stick) refuses chmod: there is no
     mode to keep, so the dump is written anyway, a first one as an earlier one."""
-    from spine import export
+    from spine import fsio
 
     log = close_after(EventLog(tmp_path / "db"))
     ingest_copy(BASE, source="perplexity", log=log, now="2026-06-05T10:00:00+00:00")
@@ -137,7 +137,7 @@ def test_export_to_a_file_system_without_modes(tmp_path, monkeypatch, close_afte
     def fchmod(fd, mode):
         raise PermissionError(refused, os.strerror(refused))
 
-    monkeypatch.setattr(export.os, "fchmod", fchmod)
+    monkeypatch.setattr(fsio.os, "fchmod", fchmod)
     assert export_jsonl(log, out) == (4, 0)
     assert len(out.read_text(encoding="utf-8").splitlines()) == 4
     assert [path.name for path in tmp_path.glob("*.tmp")] == []

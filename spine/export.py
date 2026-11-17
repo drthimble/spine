@@ -1,16 +1,12 @@
 # spine/export.py
 from __future__ import annotations
 
-import errno
 import json
-import os
-import stat
-import tempfile
 from collections.abc import Callable
-from contextlib import suppress
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from spine.fsio import replace_atomically
 from spine.log import EventLog
 from spine.schema import (
     Event,
@@ -19,23 +15,19 @@ from spine.schema import (
     finalize,
     validate_event,
 )
-from spine.wiki.repo import _umask
 
 # Dump format (JSONL): first one `{"kind": "deleted", ...}` record per chat on the delete list,
 # then the events ordered by offset. Event lines carry no `kind` key, so they are identical to V1
 # dump lines and a V1 dump imports as a dump with an empty delete list.
 _KIND_DELETED = "deleted"
-# What chmod raises on a file system that keeps no Unix modes (a vfat USB stick): there is no
-# mode to give the file, so it is written without one.
-_NO_MODES = frozenset({errno.EPERM, errno.ENOTSUP, errno.EOPNOTSUPP})
 
 
 def export_jsonl(log: EventLog, out_path: str | Path) -> tuple[int, int]:
     """Write the delete list and all events to `out_path`; returns (n_events, n_deleted).
 
-    The dump is written by replace_atomically: an export that fails leaves no partial dump, an
-    earlier dump as it was, and no temp file; every failure raises OSError `cannot write
-    <out_path>: <OSError>`. (That `out_path` is not the database itself is the CLI's check.)
+    The dump is written by write_output: an export that fails leaves no partial dump, an earlier
+    dump as it was, and no temp file; every failure raises OSError `cannot write <out_path>:
+    <OSError>`. (That `out_path` is not the database itself is the CLI's check.)
     """
     counts = None
 
@@ -44,55 +36,20 @@ def export_jsonl(log: EventLog, out_path: str | Path) -> tuple[int, int]:
         with open(temp, "w", encoding="utf-8") as fh:
             counts = _write_dump(log, fh)
 
-    replace_atomically(out_path, fill)
+    write_output(out_path, fill)
     return counts
 
 
-def replace_atomically(out_path: str | Path, fill: Callable[[Path], None]) -> None:
-    """Write `out_path` through `fill`, which writes the whole content into the temp file it is
-    given (an empty file that already has the mode below; `fill` may close and reopen it).
-
-    The output file is `out_path`, or for a symlink the file it points to, which the content
-    replaces (the link stays). The temp file lies next to the output file and replaces it only
-    once `fill` returned; an earlier file keeps its mode, a first one gets the mode the umask
-    gives a new file, and the temp file has that mode before `fill` writes into it (on a file
-    system that keeps no modes, which refuses chmod with EPERM, ENOTSUP or EOPNOTSUPP, the file
-    is written without one; any other error of chmod fails). So a write that fails leaves no
-    partial file, an earlier file as it was, and no temp file. A folder as `out_path` fails
-    before anything is written. Every OSError raises OSError `cannot write <out_path>:
-    <OSError>`; any other exception of `fill` goes on as it is (the temp file is removed too).
-    """
-    out_path = Path(out_path)
-    temp = None
+def write_output(out_path: str | Path, fill: Callable[[Path], None]) -> None:
+    """Write the output file `out_path` (a dump, a backup) through `fill` with
+    fsio.replace_atomically: a write that fails leaves no partial file, an earlier file as it
+    was, and no temp file. Every OSError raises OSError `cannot write <out_path>: <OSError>`;
+    any other exception of `fill` goes on as it is."""
+    out_path = Path(out_path)                   # `""` is named `.`, as Path spells it
     try:
-        # Through a symlink: the file it points to. Not Path.resolve, which raises RuntimeError
-        # for a symlink loop before Python 3.13; realpath leaves the loop to fail below.
-        target = Path(os.path.realpath(out_path))
-        if target.is_dir():                     # `.`, `/`, `""`: before anything is written
-            raise OSError(errno.EISDIR, os.strerror(errno.EISDIR), str(out_path))
-        try:
-            mode = stat.S_IMODE(target.stat().st_mode)
-        except FileNotFoundError:
-            mode = 0o666 & ~_umask()            # no earlier file: what the umask gives a file
-        # mkstemp: O_EXCL and a name nobody can guess, so two writers never share a temp file.
-        fd, name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
-        temp = Path(name)
-        try:
-            try:
-                os.fchmod(fd, mode)             # before a byte of the private (0600) file
-            except OSError as exc:
-                if exc.errno not in _NO_MODES:
-                    raise
-        finally:
-            os.close(fd)
-        fill(temp)
-        os.replace(temp, target)
+        replace_atomically(out_path, fill)
     except OSError as exc:
         raise OSError(f"cannot write {out_path}: {exc}") from exc
-    finally:
-        if temp is not None:
-            with suppress(OSError):
-                temp.unlink(missing_ok=True)    # gone after os.replace
 
 
 def _write_dump(log: EventLog, fh) -> tuple[int, int]:

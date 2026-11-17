@@ -332,11 +332,14 @@ def test_root_inside_the_archive_spelled_in_other_case_is_refused(tmp_path):
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
 @pytest.mark.parametrize("umask, mode", [(0o022, 0o644), (0o027, 0o640)])
-def test_archive_files_follow_the_umask(tmp_path, monkeypatch, umask, mode):
-    monkeypatch.setattr("spine.archive._UMASK", umask)
-    arc = Archive(tmp_path / "arc")
-    arc.keep("hermes", _file(tmp_path, "in/a.jsonl", b"x"))
-    arc.mirror("claude-code", _projects(tmp_path))
+def test_archive_files_follow_the_umask(tmp_path, umask, mode):
+    old = os.umask(umask)
+    try:
+        arc = Archive(tmp_path / "arc")
+        arc.keep("hermes", _file(tmp_path, "in/a.jsonl", b"x"))
+        arc.mirror("claude-code", _projects(tmp_path))
+    finally:
+        os.umask(old)
     files = [*(tmp_path / "arc").rglob("*.xz")]
     assert len(files) == 5
     assert {stat.S_IMODE(f.stat().st_mode) for f in files} == {mode}

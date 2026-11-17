@@ -9,10 +9,10 @@ import functools
 import itertools
 import os
 import re
-import stat
 import subprocess
-import tempfile
 from pathlib import Path
+
+from spine.fsio import replace_atomically
 
 # What spine writes and commits, as git pathspecs: the chat files and year lists (only `*.md`
 # below chats/, not a stray .DS_Store or swap file there), the pages and their page data (only
@@ -129,23 +129,11 @@ def write_file(path: Path, text: str, *, repo: Path) -> bool:
     try:
         if path.read_bytes() == data:
             return False
-        mode = stat.S_IMODE(path.stat().st_mode)
     except FileNotFoundError:
-        mode = 0o666 & ~_umask()
+        pass
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Not `*.md`: a temp file left by a killed process is no chat file and never committed.
-    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as out:
-            out.write(data)
-        os.chmod(temp, mode)               # mkstemp makes the file private (0600)
-        os.replace(temp, path)
-    except BaseException:
-        try:
-            os.unlink(temp)
-        except OSError:
-            pass
-        raise
+    # Its temp file is not `*.md`: one left by a killed process is no chat file, never committed.
+    replace_atomically(path, lambda temp: temp.write_bytes(data))
     return True
 
 
@@ -248,13 +236,6 @@ def _pathspec_regex(pathspec: str) -> re.Pattern[str]:
     if any(char in pathspec for char in "*?[\\"):
         raise ValueError(f"wildcards in a pathspec without :(glob) are not supported: {pathspec}")
     return re.compile(re.escape(pathspec) + "(?:/.*)?", re.DOTALL)
-
-
-def _umask() -> int:
-    """The process's umask (reading it means setting it; spine runs no threads)."""
-    mask = os.umask(0o022)
-    os.umask(mask)
-    return mask
 
 
 def _git(repo, *args: str,

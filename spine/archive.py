@@ -32,22 +32,18 @@ import ntpath
 import os
 import re
 import stat
-import tempfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
+
+from spine.fsio import replace_atomically
 
 _CHUNK = 1 << 20                     # 1 MiB: hash and pack in a stream, never the whole file
 
 # Errors one archive file can raise: OSError (unreadable, disk full), lzma.LZMAError (an archive
 # file that is no xz) and EOFError (an xz file cut short: lzma raises that, not LZMAError).
 _FILE_ERRORS = (OSError, lzma.LZMAError, EOFError)
-
-# The process umask, read once (setting it is the only way to read it): `_write_xz` gives an
-# archive file the mode any other file Spine writes gets, not mkstemp's 0600.
-_UMASK = os.umask(0)
-os.umask(_UMASK)
 
 # On Windows without LongPathsEnabled a path over 260 characters raises FileNotFoundError, and
 # `os.path.lexists` says False for it; `_gone` looks again past that limit (`_extended_length`).
@@ -396,31 +392,24 @@ def _fsync_dir(folder: Path) -> None:
 
 
 def _write_xz(src: Path, dest: Path, level: int, mtime_ns: int | None) -> None:
-    """Pack `src` into `dest` atomically: stream it in 1 MiB blocks through xz (preset `level`)
-    into a temporary file next to `dest` (`.<dest name>.<random>.tmp`, so no `*.xz` glob sees
-    it), flush and fsync, then `os.replace` onto `dest`. With `mtime_ns`, `dest` then gets that
-    modification time (ns precision). On any failure the temporary file is removed and the error
-    raised again; `dest` is then untouched. After the rename the folder itself is fsynced too, so
-    the new name survives a power loss before the caller deletes the source. `dest` gets the mode
-    the umask gives a new file (mkstemp's own 0600 would survive the rename)."""
-    fd, tmp_name = tempfile.mkstemp(dir=dest.parent, prefix=f".{dest.name}.", suffix=".tmp")
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "wb") as raw:
-            if hasattr(os, "fchmod"):
-                os.fchmod(raw.fileno(), 0o666 & ~_UMASK)
-            else:
-                os.chmod(tmp, 0o666 & ~_UMASK)
+    """Pack `src` into `dest` atomically (fsio.replace_atomically): stream it in 1 MiB blocks
+    through xz (preset `level`) into the temp file next to `dest` (`.<dest name>.<random>.tmp`,
+    so no `*.xz` glob sees it), flush and fsync, then replace `dest` with it. With `mtime_ns`,
+    `dest` then gets that modification time (ns precision). On any failure the temp file is
+    removed and the error raised again; `dest` is then untouched. After the rename the folder
+    itself is fsynced too, so the new name survives a power loss before the caller deletes the
+    source. A new `dest` gets the mode the umask gives a new file, a replaced one keeps its."""
+
+    def fill(temp: Path) -> None:
+        with open(temp, "wb") as raw:
             with lzma.open(raw, "wb", format=lzma.FORMAT_XZ, preset=level) as packed, \
                     src.open("rb") as source:
                 while block := source.read(_CHUNK):
                     packed.write(block)
             raw.flush()
             os.fsync(raw.fileno())
-        os.replace(tmp, dest)
-    except BaseException:
-        tmp.unlink(missing_ok=True)
-        raise
+
+    replace_atomically(dest, fill)
     _fsync_dir(dest.parent)
     if mtime_ns is not None:
         os.utime(dest, ns=(mtime_ns, mtime_ns))

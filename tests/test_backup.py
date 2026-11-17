@@ -708,13 +708,13 @@ def wait():
         time.sleep(0.05)
 
 if where == "copy":
-    real = backup.replace_atomically
-    def replace_atomically(out, fill):
+    real = backup.write_output
+    def write_output(out, fill):
         def slow(temp):
             fill(temp)
             wait()
         real(out, slow)
-    backup.replace_atomically = replace_atomically
+    backup.write_output = write_output
 else:
     real_replace = os.replace
     def replace(a, b):
