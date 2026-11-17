@@ -15,6 +15,7 @@ from pathlib import Path
 from spine import approval_view, wiring
 from spine.approval_view import ApprovalError, SinkError
 from spine.approvals import ApprovalStore
+from spine.archive import Archive
 from spine.check import iter_checks
 from spine.config import Config, ConfigError, SinkConfig, home_wiki, load_config
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
@@ -116,10 +117,23 @@ def _ingest_entries(args, log) -> tuple[int, int | None]:
     """Ingest an explicit (path, --source) one-off, or every [[knowledge]] entry from config.
     Prints a line per entry, a `REJECTED <file>: <reason>` line per rejected file, a `NOT REMOVED
     <file>: <reason>` line per file that is in but could not be removed (no rejection: the rc
-    stays) and the TOTAL line, and records the counts as the run's "ingest". Returns (rejected,
-    rc): `rejected` is 2 when a file was rejected (the other files and entries go on), else 0;
-    `rc` is 2 when the command stops (bad flags or config, --strict at the first rejection, an
-    --error-log that cannot be written) once the error is printed and recorded, else None."""
+    stays), a `NOT ARCHIVED <file>: <reason>` line per upload that could not be archived (it is
+    in, but stays where it was) and the TOTAL line, and records the counts as the run's "ingest".
+
+    With an [archive] in the config, every upload (a format that `consume`s its files) is packed
+    into the archive before it is removed (ingest_path), and after all entries the `--- archive
+    ---` section mirrors in place every entry whose format does not consume its files and whose
+    path is a folder (Claude Code; a single file given as the one-off path is not mirrored):
+    a counter line `[i/n] <anchor path> -> archived` per file written (column 0, so the app reads
+    it as progress), a line per mirrored entry with its n_files and n_archived, and a `NOT
+    ARCHIVED <file>: <reason>` line per file that could not be mirrored. Its n_archived and those
+    files go into the TOTAL line and the run's "ingest" too (its n_files do not: they are no
+    files ingested). Without such an entry the section is left out.
+
+    Returns (rejected, rc): `rejected` is 2 when a file was rejected or could not be archived
+    (the other files and entries go on), else 0; `rc` is 2 when the command stops (bad flags or
+    config, --strict at the first rejection, an --error-log that cannot be written) once the
+    error is printed and recorded, else None (then nothing is mirrored)."""
     if args.path is not None:
         if args.source is None:
             return 0, _error(args, "ingest: --source is required when a path is given")
@@ -151,10 +165,14 @@ def _ingest_entries(args, log) -> tuple[int, int | None]:
             return 0, _error(args, f"ingest: invalid --ingested-at {raw_now!r} "
                                    f"(use YYYY-MM-DD or ISO-8601)")
 
+    cfg = getattr(args, "_config", None)
+    archive = (Archive(Path(cfg.archive.path), cfg.archive.level)
+               if cfg is not None and cfg.archive is not None else None)
     total = IngestSummary()
     for path, source in entries:
         try:
-            s = ingest_path(path, source=source, log=log, strict=args.strict, now=now)
+            s = ingest_path(path, source=source, log=log, strict=args.strict, now=now,
+                            archive=archive)
         except NormalizationError as exc:
             _record_ingest(args, total)          # the entries ingested before the abort
             return 0, _error(args, f"strict abort [{source} {path}]: {exc}")
@@ -163,6 +181,8 @@ def _ingest_entries(args, log) -> tuple[int, int | None]:
             print(f"    REJECTED {fpath}: {reason}")
         for fpath, reason in s.unremoved:
             print(f"    NOT REMOVED {fpath}: {reason}")
+        for fpath, reason in s.unarchived:
+            print(f"    NOT ARCHIVED {fpath}: {reason}")
         total.add(s)
         if args.error_log and s.rejected:
             try:
@@ -172,9 +192,35 @@ def _ingest_entries(args, log) -> tuple[int, int | None]:
             except OSError as exc:
                 _record_ingest(args, total)      # the entries ingested so far, this one too
                 return 0, _error(args, f"ingest: cannot write the error log: {exc}")
+    if archive is not None:
+        _mirror_entries(archive, entries, total)
     print(f"TOTAL {total.counts_line()}")
     _record_ingest(args, total)
-    return (2 if total.n_rejected else 0), None
+    return (2 if total.n_rejected or total.unarchived else 0), None
+
+
+def _mirror_entries(archive: Archive, entries: list[tuple[str, str]],
+                    total: IngestSummary) -> None:
+    """The `--- archive ---` section of _ingest_entries: mirror each entry whose format does not
+    consume its files and whose path is a folder into `archive`, printing its counter lines, its
+    counts line and its NOT ARCHIVED lines, and add its n_archived and failed files to `total`.
+    Prints nothing when no entry is such a folder."""
+    folders = [(path, source) for path, source in entries
+               if not getattr(NORMALIZERS[source], "consume", False) and os.path.isdir(path)]
+    if not folders:
+        return
+    print("--- archive ---")
+
+    def progress(i: int, n: int, anchor_path: str) -> None:
+        print(f"[{i}/{n}] {anchor_path} -> archived")
+
+    for path, source in folders:
+        r = archive.mirror(source, Path(path), progress)
+        print(f"  [{source}] {path}: n_files={r.n_files} n_archived={r.n_archived}")
+        for fpath, reason in r.failed:
+            print(f"    NOT ARCHIVED {fpath}: {reason}")
+        total.n_archived += r.n_archived
+        total.unarchived.extend(r.failed)
 
 
 def _record_ingest(args, total: IngestSummary) -> None:

@@ -1,6 +1,7 @@
 # spine/ingest.py
 from __future__ import annotations
 
+import lzma
 import os
 import stat
 from dataclasses import dataclass, field
@@ -8,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import ClassVar, Iterable
 
+from spine.archive import Archive
 from spine.log import EventLog
 from spine.normalizer import NORMALIZERS, Normalizer
 from spine.schema import Event, NormalizationError, RawEvent, finalize, validate_event
@@ -15,6 +17,11 @@ from spine.schema import Event, NormalizationError, RawEvent, finalize, validate
 
 @dataclass
 class IngestSummary:
+    """What ingesting did, per entry or added up over a run (`add`). With an archive
+    ([archive]), `n_archived` counts the files packed into it — the uploads `ingest_path` kept
+    before removing them and, added by the CLI, the files of folders mirrored in place — and
+    `unarchived` names each file that could not be archived, with why (an upload among them was
+    not removed)."""
     n_files: int = 0
     n_new: int = 0
     n_duplicate: int = 0
@@ -22,24 +29,30 @@ class IngestSummary:
     n_skipped: int = 0  # discovered files a directory scan didn't recognize (not this source)
     n_deleted: int = 0  # events dropped because their chat is on the delete list
     n_removed: int = 0  # files removed once in (a format that consumes its files)
+    n_archived: int = 0  # files packed into the archive (or found there already)
     rejected: list[tuple[str, str]] = field(default_factory=list)
     unremoved: list[tuple[str, str]] = field(default_factory=list)  # (file, why) still there
+    unarchived: list[tuple[str, str]] = field(default_factory=list)  # (file, why) not archived
 
     COUNTS: ClassVar[tuple[str, ...]] = ("n_files", "n_new", "n_duplicate", "n_deleted",
-                                         "n_skipped", "n_rejected", "n_removed")  # as printed
+                                         "n_skipped", "n_rejected", "n_removed",
+                                         "n_archived")  # as printed
+    _ONLY_WHEN_SOME: ClassVar[tuple[str, ...]] = ("n_removed", "n_archived")
 
     def add(self, other: IngestSummary) -> None:
-        """Add `other`'s counts to these and append its rejected and unremoved files."""
+        """Add `other`'s counts to these and append its rejected, unremoved and unarchived
+        files."""
         for name in self.COUNTS:
             setattr(self, name, getattr(self, name) + getattr(other, name))
         self.rejected.extend(other.rejected)
         self.unremoved.extend(other.unremoved)
+        self.unarchived.extend(other.unarchived)
 
     def counts_line(self) -> str:
         """`n_files=… n_new=… … n_rejected=…`, the counts in the order of COUNTS; `n_removed`
-        only when files were removed."""
+        and `n_archived` only when files were removed or archived."""
         return " ".join(f"{name}={getattr(self, name)}" for name in self.COUNTS
-                        if name != "n_removed" or self.n_removed)
+                        if name not in self._ONLY_WHEN_SOME or getattr(self, name))
 
 
 def _now_iso() -> str:
@@ -135,8 +148,8 @@ def _reject(summary: IngestSummary, file: Path, exc: Exception, strict: bool) ->
         raise NormalizationError(f"{file}: {reason}") from exc
 
 
-def ingest_path(path, *, source: str, log: EventLog,
-                strict: bool = False, now: str | None = None) -> IngestSummary:
+def ingest_path(path, *, source: str, log: EventLog, strict: bool = False,
+                now: str | None = None, archive: Archive | None = None) -> IngestSummary:
     """Ingest `path` — one file, or every file of a directory that matches the source's
     `files_glob` — into `log` as `source`. A file that cannot be read or parsed (any exception
     from reading it, `detect`, `parse` or `build_events`) is rejected: `(str(file), reason)` goes
@@ -152,7 +165,13 @@ def ingest_path(path, *, source: str, log: EventLog,
     dropped (`n_deleted`). For a format that `consume`s its files, each file is removed once its
     events are appended (`n_removed`), even when all were known or dropped; a rejected file
     stays, and so does every file when the append raises. A file that cannot be removed is no
-    rejection: `(str(file), reason)` goes into `unremoved`. A database error while appending is
+    rejection: `(str(file), reason)` goes into `unremoved`. With an `archive`, such a file is
+    first kept in it (`Archive.keep`, under `source`) and counts in `n_archived`, also when the
+    same content lay there already; when that fails (OSError, lzma.LZMAError) the file is not
+    removed — its events are in, so it is no rejection either: `(str(file), reason)` goes into
+    `unarchived`, and the other files go on (the next run finds it again, a duplicate, and
+    archives it then). A format that does not consume its files is not archived here: the caller
+    mirrors its folder (`Archive.mirror`). A database error while appending is
     not caught here: it propagates. One the command cannot use (a plain DatabaseError or
     OperationalError: locked, read-only, not a database, disk I/O) ends it with `cannot use the
     database <db>: <error>` (rc 2); a broken constraint (IntegrityError) is a bug: rc 1 and a
@@ -197,6 +216,13 @@ def ingest_path(path, *, source: str, log: EventLog,
         summary.n_new += new
         summary.n_duplicate += len(events) - new
         if consume:
+            if archive is not None:
+                try:
+                    archive.keep(source, file)
+                except (OSError, lzma.LZMAError) as exc:    # never remove what is not kept
+                    summary.unarchived.append((str(file), _rejection_reason(exc)))
+                    continue
+                summary.n_archived += 1
             try:
                 file.unlink()
             except OSError as exc:               # it is in: no rejection, just a note

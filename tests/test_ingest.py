@@ -1,5 +1,6 @@
 # tests/test_ingest.py
 import json
+import lzma
 import shutil
 from dataclasses import fields
 from pathlib import Path
@@ -7,6 +8,7 @@ from typing import get_type_hints
 
 import pytest
 
+from spine.archive import Archive
 from spine.ingest import ingest_path, IngestSummary
 from spine.log import EventLog
 from spine.schema import NormalizationError
@@ -357,3 +359,114 @@ def test_which_formats_consume_their_files():
     consuming = {name for name, n in NORMALIZERS.items() if getattr(n, "consume", False)}
     assert consuming == {"chatgpt", "perplexity", "hermes", "claude-chat", "claude-chat-export"}
     assert not getattr(NORMALIZERS["claude-code"], "consume", False)
+
+
+def _raise(exc):
+    def fail(*args, **kwargs):
+        raise exc
+    return fail
+
+
+def _upload(tmp_path) -> Path:
+    """A copy of BASE (perplexity, a format that consumes its files) in `tmp_path/in`."""
+    folder = tmp_path / "in"
+    folder.mkdir()
+    return copy_to(folder, BASE)
+
+
+def test_consumed_file_is_archived_before_it_is_removed(tmp_path):
+    src = _upload(tmp_path)
+    log = EventLog(tmp_path / "db")
+    s = ingest_path(src, source="perplexity", log=log, now=NOW, archive=Archive(tmp_path / "arc"))
+    log.close()
+    assert (s.n_archived, s.n_removed, s.unarchived) == (1, 1, [])
+    assert not src.exists()
+    [kept] = (tmp_path / "arc" / "perplexity").iterdir()
+    assert lzma.decompress(kept.read_bytes()) == BASE.read_bytes()
+    assert s.counts_line().endswith(" n_removed=1 n_archived=1")
+
+
+def test_a_file_whose_content_is_archived_already_counts_as_archived(tmp_path):
+    log = EventLog(tmp_path / "db")
+    archive = Archive(tmp_path / "arc")
+    ingest_path(_upload(tmp_path), source="perplexity", log=log, now=NOW, archive=archive)
+    again = copy_to(tmp_path / "in", BASE, "again.md")             # same content, other name
+    s = ingest_path(again, source="perplexity", log=log, now=NOW, archive=archive)
+    log.close()
+    assert (s.n_duplicate, s.n_archived, s.n_removed) == (4, 1, 1)
+    assert not again.exists()
+    assert len(list((tmp_path / "arc" / "perplexity").iterdir())) == 1
+
+
+@pytest.mark.parametrize("exc, reason", [
+    (OSError(28, "No space left on device"), "OSError: [Errno 28] No space left on device"),
+    (lzma.LZMAError("Input format not supported by decoder"),
+     "LZMAError: Input format not supported by decoder"),
+])
+def test_file_that_cannot_be_archived_stays(tmp_path, monkeypatch, exc, reason):
+    src = _upload(tmp_path)
+    monkeypatch.setattr(Archive, "keep", _raise(exc))
+    log = EventLog(tmp_path / "db")
+    s = ingest_path(src, source="perplexity", log=log, now=NOW, archive=Archive(tmp_path / "arc"))
+    log.close()
+    assert src.exists() and s.n_removed == 0 and s.n_archived == 0 and s.n_new == 4
+    assert s.unarchived == [(str(src), reason)]
+    assert s.unremoved == [] and s.rejected == []
+
+
+def test_an_unarchived_file_does_not_stop_the_next_one(tmp_path, monkeypatch):
+    folder = tmp_path / "in"
+    folder.mkdir()
+    first, second = copy_to(folder, BASE, "a.md"), copy_to(folder, LORA, "b.md")
+    keep = Archive.keep
+
+    def keep_all_but_a(self, fmt, file):
+        if file.name == "a.md":
+            raise OSError(5, "Input/output error")
+        return keep(self, fmt, file)
+
+    monkeypatch.setattr(Archive, "keep", keep_all_but_a)
+    log = EventLog(tmp_path / "db")
+    s = ingest_path(folder, source="perplexity", log=log, now=NOW,
+                    archive=Archive(tmp_path / "arc"))
+    log.close()
+    assert first.exists() and not second.exists()
+    assert (s.n_archived, s.n_removed) == (1, 1)
+    assert s.unarchived == [(str(first), "OSError: [Errno 5] Input/output error")]
+
+
+def test_without_archive_nothing_changes(tmp_path):
+    src = _upload(tmp_path)
+    log = EventLog(tmp_path / "db")
+    s = ingest_path(src, source="perplexity", log=log, now=NOW)
+    log.close()
+    assert not src.exists() and (s.n_removed, s.n_archived, s.unarchived) == (1, 0, [])
+    assert "n_archived" not in s.counts_line()
+
+
+def test_a_rejected_upload_is_not_archived(tmp_path):
+    bad = tmp_path / "bad.md"
+    bad.write_text("# Not perplexity\njust text", encoding="utf-8")
+    log = EventLog(tmp_path / "db")
+    s = ingest_path(bad, source="perplexity", log=log, now=NOW, archive=Archive(tmp_path / "arc"))
+    log.close()
+    assert bad.exists() and (s.n_rejected, s.n_archived) == (1, 0)
+    assert not (tmp_path / "arc").exists()
+
+
+def test_a_format_that_does_not_consume_is_not_archived_by_ingest(tmp_path):
+    cc = copy_to(tmp_path, FIX_CLAUDE_CODE / "linear.jsonl")
+    log = EventLog(tmp_path / "db")
+    s = ingest_path(cc, source="claude-code", log=log, now=NOW, archive=Archive(tmp_path / "arc"))
+    log.close()
+    assert cc.exists() and s.n_new > 0 and s.n_archived == 0
+    assert not (tmp_path / "arc").exists()
+
+
+def test_archived_and_unarchived_files_are_added_up_and_named_only_when_there_are_some():
+    a = IngestSummary(n_files=1, n_archived=1, unarchived=[("x", "r")])
+    assert "n_archived" not in IngestSummary(n_files=1).counts_line()
+    a.add(IngestSummary(n_files=2, n_archived=2, unarchived=[("y", "s")]))
+    assert a.counts_line() == ("n_files=3 n_new=0 n_duplicate=0 n_deleted=0 n_skipped=0 "
+                               "n_rejected=0 n_archived=3")
+    assert a.unarchived == [("x", "r"), ("y", "s")]

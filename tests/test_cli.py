@@ -1,11 +1,14 @@
 # tests/test_cli.py
 import errno
+import lzma
+import re
 import shutil
 from dataclasses import fields
 from pathlib import Path
 
 import pytest
 
+from spine.archive import Archive
 from spine.cli import main
 from spine.ingest import IngestSummary
 from spine.sink import hindsight
@@ -2386,3 +2389,152 @@ def test_check_flags_select_the_parts(tmp_path, monkeypatch, capsys):
     assert main(["check", "--config", str(cfg), "--db", db, "--sink", "nope"]) == 2
     assert capsys.readouterr().out.splitlines() == [
         "fail  sink 'nope': no such [[sink]] in spine.toml; defined: main, b, c", "1 problem(s)"]
+
+
+def _raise(exc):
+    def fail(*args, **kwargs):
+        raise exc
+    return fail
+
+
+def _archive_setup(tmp_path, archive=True):
+    """A spine.toml in tmp_path with a perplexity folder (BASE), a Claude Code project folder
+    (a copy of the fixtures) and, with `archive`, `[archive] path = "arc"`; returns (config,
+    perplexity folder, claude code folder)."""
+    upload = tmp_path / "pplx"
+    upload.mkdir()
+    copy_to(upload, BASE)
+    cc = copy_to(tmp_path, FIX_CLAUDE_CODE, "proj")
+    cfg = toml(tmp_path, f"""
+db = "{tmp_path / 'db'}"
+{'[archive]' if archive else ''}
+{'path = "arc"' if archive else ''}
+
+[[knowledge]]
+path = "{upload}"
+format = "perplexity"
+
+[[knowledge]]
+path = "{cc}"
+format = "claude-code"
+""")
+    return cfg, upload, cc
+
+
+def test_ingest_with_archive_mirrors_claude_code_and_prints_section(tmp_path, capsys):
+    cfg, upload, cc = _archive_setup(tmp_path)
+    assert main(["ingest", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    n = sum(1 for f in cc.rglob("*") if f.is_file())
+    assert out[0].startswith(f"  [perplexity] {upload}: ")
+    assert out[0].endswith(" n_removed=1 n_archived=1")
+    section = out.index("--- archive ---")
+    assert out[section + 1:section + 1 + n] == [
+        f"[{i}/{n}] proj/{rel} -> archived" for i, rel in enumerate(
+            sorted(f.relative_to(cc).as_posix() for f in cc.rglob("*") if f.is_file()), 1)]
+    assert out[section + 1 + n] == f"  [claude-code] {cc}: n_files={n} n_archived={n}"
+    assert out[-1].startswith("TOTAL ") and out[-1].endswith(f" n_archived={n + 1}")
+    assert len(list((tmp_path / "arc" / "perplexity").iterdir())) == 1
+    packed = tmp_path / "arc" / "claude-code" / "proj" / "linear.jsonl.xz"
+    assert lzma.decompress(packed.read_bytes()) == (cc / "linear.jsonl").read_bytes()
+    r = runs(tmp_path / "db")[0]
+    assert (r.details["ingest"]["n_archived"], r.details["ingest"]["unarchived"]) == (n + 1, [])
+
+    # A second run: nothing changed, so the section has no counter line.
+    assert main(["ingest", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    section = out.index("--- archive ---")
+    assert out[section + 1] == f"  [claude-code] {cc}: n_files={n} n_archived=0"
+    assert not any(re.match(r"^\[\d+/\d+\] ", line) for line in out)
+
+
+def test_ingest_without_archive_prints_no_archive_section(tmp_path, capsys):
+    cfg, upload, cc = _archive_setup(tmp_path, archive=False)
+    assert main(["ingest", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out
+    assert "--- archive ---" not in out and "n_archived" not in out
+    assert not (tmp_path / "arc").exists() and not any(upload.iterdir())
+
+
+def test_ingest_with_archive_but_no_folder_entry_prints_no_archive_section(tmp_path, capsys):
+    upload = tmp_path / "pplx"
+    upload.mkdir()
+    copy_to(upload, BASE)
+    cfg = toml(tmp_path, f"""
+db = "{tmp_path / 'db'}"
+[archive]
+path = "arc"
+
+[[knowledge]]
+path = "{upload}"
+format = "perplexity"
+""")
+    assert main(["ingest", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out
+    assert "--- archive ---" not in out and "n_archived=1" in out
+
+
+def test_unarchived_file_ends_with_rc_2(tmp_path, capsys, monkeypatch):
+    cfg, upload, cc = _archive_setup(tmp_path)
+    [src] = upload.iterdir()
+    monkeypatch.setattr(Archive, "keep", _raise(OSError(28, "No space left on device")))
+    assert main(["ingest", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    reason = "OSError: [Errno 28] No space left on device"
+    assert out[1] == f"    NOT ARCHIVED {src}: {reason}"
+    assert src.exists()
+    assert "n_archived=" not in out[0]
+    r = runs(tmp_path / "db")[0]
+    assert r.rc == 2 and r.details["ingest"]["unarchived"] == [[str(src), reason]]
+
+
+def test_a_file_that_cannot_be_mirrored_ends_with_rc_2(tmp_path, capsys, monkeypatch):
+    cfg, upload, cc = _archive_setup(tmp_path)
+    mirror_file = Archive._mirror_file
+
+    def fail_on_linear(self, fmt, src, rel):
+        if src.name == "linear.jsonl":
+            raise OSError(5, "Input/output error")
+        return mirror_file(self, fmt, src, rel)
+
+    monkeypatch.setattr(Archive, "_mirror_file", fail_on_linear)
+    assert main(["ingest", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    n = sum(1 for f in cc.rglob("*") if f.is_file())
+    reason = "OSError: [Errno 5] Input/output error"
+    line = out.index(f"  [claude-code] {cc}: n_files={n} n_archived={n - 1}")
+    assert out[line + 1] == f"    NOT ARCHIVED {cc / 'linear.jsonl'}: {reason}"
+    assert out[-1].endswith(f" n_archived={n}")          # n - 1 mirrored + the upload
+    r = runs(tmp_path / "db")[0]
+    assert r.rc == 2
+    assert r.details["ingest"]["unarchived"] == [[str(cc / "linear.jsonl"), reason]]
+
+
+def test_one_off_single_claude_code_file_is_not_mirrored(tmp_path, capsys):
+    cfg = toml(tmp_path, '[archive]\npath = "arc"\n')
+    cc = copy_to(tmp_path, FIX_CLAUDE_CODE / "linear.jsonl")
+    assert main(["ingest", str(cc), "--source", "claude-code", "--config", str(cfg),
+                 "--db", str(tmp_path / "db")]) == 0
+    assert "--- archive ---" not in capsys.readouterr().out
+    assert cc.exists() and not (tmp_path / "arc").exists()
+
+
+def test_one_off_claude_code_folder_is_mirrored(tmp_path, capsys):
+    cfg = toml(tmp_path, '[archive]\npath = "arc"\n')
+    cc = copy_to(tmp_path, FIX_CLAUDE_CODE, "proj")
+    assert main(["ingest", str(cc), "--source", "claude-code", "--config", str(cfg),
+                 "--db", str(tmp_path / "db")]) == 0
+    assert "--- archive ---" in capsys.readouterr().out
+    assert (tmp_path / "arc" / "claude-code" / "proj" / "linear.jsonl.xz").is_file()
+
+
+def test_one_off_upload_is_archived_when_config_has_archive(tmp_path, capsys):
+    cfg = toml(tmp_path, '[archive]\npath = "arc"\nlevel = 1\n')
+    src = copy_to(tmp_path, BASE)
+    assert main(["ingest", str(src), "--source", "perplexity", "--config", str(cfg),
+                 "--db", str(tmp_path / "db")]) == 0
+    assert not src.exists()
+    [kept] = (tmp_path / "arc" / "perplexity").iterdir()
+    assert kept.name.endswith(f"-{BASE.name}.xz")
+    assert lzma.decompress(kept.read_bytes()) == BASE.read_bytes()
+    assert "--- archive ---" not in capsys.readouterr().out
