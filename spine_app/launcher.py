@@ -73,40 +73,17 @@ def main(argv: list[str] | None = None) -> int:
                            help="stop the app of the instance, if it runs, and wait until it "
                                 "has stopped")
     args = parser.parse_args(argv)
-    logging_ready = False
-
-    def fail(line: str) -> int:
-        # The line on stderr and, once configure_logging has run, in the log (no secret in it).
-        print(line, file=sys.stderr)
-        if logging_ready:
-            log.error(line.removeprefix("spine-app: "))
-        return 2
-
     if args.quit:
-        timeout = QUIT_TIMEOUT              # read now, so that a test can lower it
-        try:
-            instance = locate_instance(args.config)
-            outcome = "not running"
-            # A running app has created both: without either no app of the instance runs, and
-            # load_or_create_secret or try_lock would create one.
-            if instance.app_lock.exists() and (instance.secrets_dir / "app.secret").exists():
-                outcome = stop_running(instance, load_or_create_secret(instance),
-                                       timeout=timeout)
-        except (InstanceError, OSError) as exc:
-            return fail(f"spine-app: {exc}")
-        if outcome == "timeout":
-            return fail(f"spine-app: the app of {instance.home} did not stop within "
-                        f"{timeout:g} s")
-        print("spine-app stopped" if outcome == "stopped" else "spine-app is not running")
-        return 0
-
+        return _quit(args.config)
     try:
         instance = open_instance(args.config)
         configure_logging(instance)
-        logging_ready = True
+    except (InstanceError, OSError) as exc:
+        return _fail(f"spine-app: {exc}")
+    try:
         secret = load_or_create_secret(instance)
     except (InstanceError, OSError) as exc:
-        return fail(f"spine-app: {exc}")
+        return _fail(f"spine-app: {exc}", logged=True)
     settings = read_app_settings(instance.config_path)
     if settings.error is not None:
         print(f"spine-app: {settings.error}", file=sys.stderr)
@@ -116,45 +93,79 @@ def main(argv: list[str] | None = None) -> int:
     try:
         lock, running = wait_for_turn(instance, secret, timeout=timeout)
     except OSError as exc:                  # an app.lock that cannot be opened
-        return fail(f"spine-app: {exc}")
+        return _fail(f"spine-app: {exc}", logged=True)
     if running is not None:
         if not args.no_browser:
             webbrowser.open(start_url(running, secret))
         print(f"spine-app is already running: http://{HOST}:{running}")
         return 0
     if lock is None:
-        return fail(f"spine-app: another start of this instance holds {instance.app_lock} "
-                    f"and does not answer within {timeout:g} s")
-
+        return _fail(f"spine-app: another start of this instance holds {instance.app_lock} "
+                     f"and does not answer within {timeout:g} s", logged=True)
     with lock:
-        try:
-            import flask        # noqa: F401  (only to check that the extra is installed)
-            import waitress     # noqa: F401
-        except ImportError:
-            return fail("spine-app needs the app extra: pip install 'spine[app]'")
+        return _serve_locked(instance, secret, settings.port, browser=not args.no_browser)
 
-        # Only the holder of the lock chooses a port: two starts would both find the same one
-        # free, and the second would fail to bind it.
-        port = choose_port(settings.port)
-        if port != settings.port:
-            message = f"port {settings.port} is taken; using {port}"
-            print(f"spine-app: {message}")
-            log.info(message)
 
-        def on_ready(port: int) -> None:
-            url = f"http://{HOST}:{port}"
-            print(f"spine-app: {url}", flush=True)  # without the key: the start URL holds it
-            log.info("serving on %s", url)
-            if not args.no_browser:
-                webbrowser.open(start_url(port, secret))
+def _serve_locked(instance: Instance, secret: str, preferred: int, *, browser: bool) -> int:
+    """Serve the app of `instance` while this start holds its lock (main says the exit codes):
+    on `preferred`, the port of [app], when it is free (choose_port), opening the browser on the
+    start URL once it serves when `browser`."""
+    try:
+        import flask        # noqa: F401  (only to check that the extra is installed)
+        import waitress     # noqa: F401
+    except ImportError:
+        return _fail("spine-app needs the app extra: pip install 'spine[app]'", logged=True)
 
-        try:
-            serve(instance, port=port, secret=secret, on_ready=on_ready)
-        except OSError as exc:          # a bind that lost a race, an app.json it cannot write
-            reason = exc.strerror or str(exc)
-            if exc.filename is not None:
-                reason = f"{reason}: {exc.filename}"
-            return fail(f"spine-app: cannot serve on {HOST}:{port}: {reason}")
+    # Only the holder of the lock chooses a port: two starts would both find the same one free,
+    # and the second would fail to bind it.
+    port = choose_port(preferred)
+    if port != preferred:
+        message = f"port {preferred} is taken; using {port}"
+        print(f"spine-app: {message}")
+        log.info(message)
+
+    def on_ready(port: int) -> None:
+        url = f"http://{HOST}:{port}"
+        print(f"spine-app: {url}", flush=True)  # without the key: the start URL holds it
+        log.info("serving on %s", url)
+        if browser:
+            webbrowser.open(start_url(port, secret))
+
+    try:
+        serve(instance, port=port, secret=secret, on_ready=on_ready)
+    except OSError as exc:              # a bind that lost a race, an app.json it cannot write
+        reason = exc.strerror or str(exc)
+        if exc.filename is not None:
+            reason = f"{reason}: {exc.filename}"
+        return _fail(f"spine-app: cannot serve on {HOST}:{port}: {reason}", logged=True)
+    return 0
+
+
+def _fail(line: str, *, logged: bool = False) -> int:
+    """Exit code 2 with `line` on stderr and, `logged` (once configure_logging has run), in the
+    log as well (no secret in it)."""
+    print(line, file=sys.stderr)
+    if logged:
+        log.error(line.removeprefix("spine-app: "))
+    return 2
+
+
+def _quit(config: str | None) -> int:
+    """spine-app --quit: stop the app of the instance of `config` (stop_running), creating
+    nothing (main says the exit codes)."""
+    timeout = QUIT_TIMEOUT                  # read now, so that a test can lower it
+    try:
+        instance = locate_instance(config)
+        outcome = "not running"
+        # A running app has created both: without either no app of the instance runs, and
+        # load_or_create_secret or try_lock would create one.
+        if instance.app_lock.exists() and (instance.secrets_dir / "app.secret").exists():
+            outcome = stop_running(instance, load_or_create_secret(instance), timeout=timeout)
+    except (InstanceError, OSError) as exc:
+        return _fail(f"spine-app: {exc}")
+    if outcome == "timeout":
+        return _fail(f"spine-app: the app of {instance.home} did not stop within {timeout:g} s")
+    print("spine-app stopped" if outcome == "stopped" else "spine-app is not running")
     return 0
 
 
@@ -222,11 +233,8 @@ def stop_running(instance: Instance, secret: str, *, timeout: float = QUIT_TIMEO
 def _pid_of(instance: Instance, port: int) -> int | None:
     """The pid in the app.json of `instance` when it names `port` and the pid is a positive int
     (os.kill of 0 or a negative pid signals a whole process group), else None."""
-    try:
-        data = json.loads(instance.app_json.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict) or data.get("port") != port:
+    data = _read_app_json(instance)
+    if data.get("port") != port:
         return None
     pid = data.get("pid")
     return pid if type(pid) is int and pid > 0 else None   # not a bool: True would be pid 1
@@ -268,11 +276,7 @@ def find_running(instance: Instance, secret: str, *, timeout: float = 1.0) -> in
     None otherwise, also for a missing or broken app.json (one left behind by a crash, or
     pointing at another program, which may even answer with the instance id: that is no
     secret). Only then may the caller open the start URL there, which carries the secret."""
-    try:
-        data = json.loads(instance.app_json.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    port = data.get("port") if isinstance(data, dict) else None
+    port = _read_app_json(instance).get("port")
     if not isinstance(port, int):           # a port out of range fails below as an OSError
         return None
     nonce = secrets.token_hex(16)
@@ -407,12 +411,18 @@ def _stop(server) -> None:
 
 
 def _remove_own_app_json(instance: Instance) -> None:
+    if _read_app_json(instance).get("pid") == os.getpid():
+        instance.app_json.unlink(missing_ok=True)
+
+
+def _read_app_json(instance: Instance) -> dict:
+    """The app.json of `instance` as written ({"port", "pid", "instance"}); {} when it is missing,
+    cannot be read, or holds no JSON object (a crash may leave a broken one behind)."""
     try:
         data = json.loads(instance.app_json.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return
-    if isinstance(data, dict) and data.get("pid") == os.getpid():
-        instance.app_json.unlink(missing_ok=True)
+        return {}
+    return data if isinstance(data, dict) else {}
 
 
 def configure_logging(instance: Instance) -> None:
