@@ -221,6 +221,16 @@ def test_parent_cycle_rejects_the_file():
         list(ClaudeChatNormalizer().parse(None, json.dumps(data)))
 
 
+def test_message_without_uuid_is_rejected():
+    """Before the shared walk a text-less message without a uuid made the walk start over at
+    the roots, forever."""
+    text = json.dumps([{"uuid": C, "chat_messages": [
+        {"parent_message_uuid": ROOT_SENTINEL, "sender": "human", "content": [],
+         "attachments": []}]}])
+    with pytest.raises(NormalizationError, match="^nodes without an id: 1$"):
+        list(ClaudeChatNormalizer().parse(None, text))
+
+
 def test_document_id_stable_across_rename(tmp_path):
     base = _parse("linear.json")
     data = json.loads(_text("linear.json"))
