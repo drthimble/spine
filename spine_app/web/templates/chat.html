@@ -4,11 +4,11 @@
 {# One chat of the SSOT (queries.chats.read_chat_page), headed by its own title and, below it,
    its enrichment's when it differs: its source, the time of its newest turn and its id, the mark
    of an incomplete deletion, the summary of the home wiki in a field with "Speichern"
-   (_summary_edit.html, as on the approvals page; chats_routes.edit runs `spine wiki edit`),
+   (_summary_edit.html, as on the approvals page; web.chats.edit runs `spine wiki edit`),
    locked while a job runs; no field without a chat file of the chat as it is now, and none for
    a deleted chat. Below, folded, the chat's main branch as text, so passages the summary does
    not show can be found. "Löschen …" shows the preview of deleting this chat
-   (chats_routes.delete), locked while a job runs; also for an incomplete deletion, whose new
+   (web.chats.delete), locked while a job runs; also for an incomplete deletion, whose new
    run deletes the rest. #}
 {% block main %}
 {% set row = chat_page.row %}

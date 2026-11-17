@@ -3,7 +3,7 @@ real core, waited for in the request) into a temp file of the instance and sends
 download spine-<date>.db; the temp file is gone afterwards. "Hochladen" takes a backup into
 restore/upload.db, shows the preview of `spine restore` (the real core) and "Endgültig
 wiederherstellen" runs `spine restore --yes` as a job of the real core (core_runner); the upload is
-gone after the job, after a refusal and when the app is made. Locked while a job runs (the jobs of
+gone after the job, after a refusal and when the app starts. Locked while a job runs (the jobs of
 `runner` run tests/app_fake_spine.py in place of `python -m spine`)."""
 import io
 import sqlite3
@@ -16,8 +16,8 @@ flask = pytest.importorskip("flask")
 pytest.importorskip("tomlkit")
 
 from spine.log import EventLog                                  # noqa: E402
-from spine_app.actions import Runner, start_command             # noqa: E402
-from spine_app.instance import open_instance                    # noqa: E402
+from spine_app.actions import Runner, one_step                  # noqa: E402
+from spine_app.instance import open_instance, remove_ssot_copies  # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
 from tests.helpers import ingest_copy                           # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client,  # noqa: E402,F401
@@ -84,7 +84,7 @@ def _chats(db: Path) -> set[str]:
 def running_job(inst, runner):
     """A job that runs until the test ends."""
     (inst.home / "fake.json").write_text('[{"wait_for": "go"}]', encoding="utf-8")
-    job = start_command(runner, "Prüfen: Quellen", ("check", "--sources"))
+    job = runner.start("Prüfen: Quellen", one_step(("check", "--sources")))
     wait_until(lambda: "waiting" in job.tail(100))
     yield job
     (inst.home / "go").touch()
@@ -145,12 +145,13 @@ def test_download_locked_while_a_job_runs(client, inst, running_job):
     assert not (inst.home / "backup-tmp").exists()
 
 
-def test_a_copy_left_by_an_earlier_app_is_removed_when_the_app_is_made(inst, secret, runner):
-    # An app that ended mid-download leaves its copy of the SSOT, chats deleted since included.
+def test_a_copy_left_by_an_earlier_app_is_removed_when_the_app_starts(inst):
+    # An app that ended mid-download leaves its copy of the SSOT, chats deleted since included;
+    # launcher.serve removes it before it serves (tests/test_app_launcher.py).
     stale = inst.home / "backup-tmp" / "0123abcd.db"
     stale.parent.mkdir()
     stale.write_bytes(b"SQLite format 3\x00")
-    create_app(inst, secret=secret, port=PORT, shutdown=lambda: None, runner=runner)
+    remove_ssot_copies(inst)
     assert not stale.exists()
 
 
@@ -337,11 +338,11 @@ def test_too_large_upload_under_a_script_name_shows_on_the_backup_card(app, clie
     assert parse(page).text.count("Die Datei ist zu groß") == 1
 
 
-def test_an_upload_left_by_an_earlier_app_is_removed_when_the_app_is_made(inst, secret, runner):
+def test_an_upload_left_by_an_earlier_app_is_removed_when_the_app_starts(inst):
     stale = inst.home / "restore" / "upload.db"
     stale.parent.mkdir()
     stale.write_bytes(b"SQLite format 3\x00")
-    create_app(inst, secret=secret, port=PORT, shutdown=lambda: None, runner=runner)
+    remove_ssot_copies(inst)
     assert not stale.parent.exists()
 
 

@@ -6,7 +6,7 @@
 <div class="top">
   <div><div class="eyebrow">{{ day|german_date }}</div><h2>Übersicht</h2></div>
   <div class="tools">
-    <form method="post" action="{{ url_for('routes.update') }}"><button class="btn primary" type="submit"{% if locked %} disabled{% endif %}>Jetzt aktualisieren</button></form>
+    <form method="post" action="{{ url_for('overview.update') }}"><button class="btn primary" type="submit"{% if locked %} disabled{% endif %}>Jetzt aktualisieren</button></form>
     {% if command %}<div class="cmd" title="Dasselbe im Terminal, im Ordner der spine.toml">im Terminal: <code id="command">{{ command }}</code> <button class="btn plain small" type="button" data-copy="command">Kopieren</button></div>{% endif %}
     <div class="config" title="Die Übersicht liest diese Datei">{{ config_path }}</div>
   </div>

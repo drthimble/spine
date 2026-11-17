@@ -11,7 +11,7 @@ pytest.importorskip("tomlkit")
 from spine.config import load_config                            # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.settings import area_names, read_settings  # noqa: E402
-from spine_app.web import settings_routes                        # noqa: E402
+from spine_app.web.settings import ziele                        # noqa: E402
 from tests.app_helpers import BASE, OWN, app, client, runner, secret  # noqa: E402,F401
 from tests.app_html import Node, fields, form, notes, parse      # noqa: E402
 
@@ -241,7 +241,7 @@ def test_buttons_refuse_a_filter_changed_meantime(client, inst, monkeypatch, act
         inst.config_path.write_text(changed, encoding="utf-8")
         return view
 
-    monkeypatch.setattr(settings_routes, "read_settings", read_then_change)
+    monkeypatch.setattr(ziele, "read_settings", read_then_change)
     response = _post(client, "team", action, areas)
     assert response.status_code == 422
     assert STALE_SINKS in response.get_data(as_text=True)

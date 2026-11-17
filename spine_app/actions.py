@@ -489,13 +489,6 @@ def restore_plan(path: Path) -> Plan:
     return plan
 
 
-def start_command(runner: Runner, title: str, argv: Sequence[str]) -> Job:
-    """Start a job of one step, `spine <argv…>`, titled `title` (the settings' "Prüfen": `check
-    --sources`, say). Busy while a job runs; an OSError creating its log file goes on. The command
-    itself checks spine.toml and reports in its output."""
-    return runner.start(title, one_step(argv))
-
-
 # --- "Jetzt aktualisieren" ---
 
 UPDATE_TITLE = "Jetzt aktualisieren"
@@ -577,11 +570,6 @@ def update_plan_for(config_path: Path, batch: int) -> Plan:
     if not config.knowledge:
         raise NoSource("spine.toml has no [[knowledge]] source yet")
     return update_plan(enrich=config.enrich is not None, sinks=bool(config.sinks), batch=batch)
-
-
-def start_update(runner: Runner, config_path: Path, batch: int) -> Job:
-    """Start "Jetzt aktualisieren" (update_plan_for) on `runner`; Busy while a job runs."""
-    return runner.start(UPDATE_TITLE, update_plan_for(config_path, batch))
 
 
 # The run records come from the SSOT: a value the core never writes (a count that is no int, a

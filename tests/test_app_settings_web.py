@@ -23,8 +23,8 @@ from spine_app.app_table import read_app_settings               # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS,  # noqa: E402
                                         OLDER_FORMATS, read_settings)
-from spine_app.web.routes import RUN_HINTS                      # noqa: E402
-from spine_app.web.settings_routes import suggested_name        # noqa: E402
+from spine_app.web.run_panel import RUN_HINTS                   # noqa: E402
+from spine_app.web.settings.ziele import suggested_name         # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client,  # noqa: E402,F401
                                runner, secret, wait_until)
 from tests.app_html import (Node, disabled, fields, form, is_open, notes,  # noqa: E402
@@ -214,7 +214,7 @@ def test_an_unknown_confirmation_shows_nothing(client, query):
 
 def test_only_known_sections_are_confirmed():
     # The page looks up its own section names only; the route keeps no other text either.
-    from spine_app.web.settings_routes import _confirmations
+    from spine_app.web.settings import _confirmations
     args = {"saved": "<b>zzmark</b>", "removed": "wiki", "uploaded": "", "done": "areas"}
     assert _confirmations(args) == {"wiki": "Entfernt."}
 
@@ -1866,15 +1866,15 @@ def test_upload_is_never_visible_half_written(client, chat_folder, monkeypatch):
     # A run in progress reads every claude-export*.json of the folder: while the upload is being
     # written, no file of the source's pattern may be there, and a failed write leaves nothing.
     from fnmatch import fnmatchcase
-    from spine_app.web import settings_routes
+    from spine_app.web.settings import eingang
     seen = []
-    real_copy = settings_routes.shutil.copyfileobj
+    real_copy = eingang.shutil.copyfileobj
 
     def copy(source, target, length=0):
         seen.append(sorted(p.name for p in chat_folder.iterdir()))
         real_copy(source, target, length)
 
-    monkeypatch.setattr(settings_routes.shutil, "copyfileobj", copy)
+    monkeypatch.setattr(eingang.shutil, "copyfileobj", copy)
     for content in (b"[1]", b"[2]"):
         assert _upload(client, 0, "claude-export.json", content).status_code == 303
     # While written, the upload has a hidden name no pattern matches; only the first file is there.
@@ -1890,7 +1890,7 @@ def test_upload_is_never_visible_half_written(client, chat_folder, monkeypatch):
         target.write(b"[half")
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(settings_routes.shutil, "copyfileobj", broken)
+    monkeypatch.setattr(eingang.shutil, "copyfileobj", broken)
     response = _upload(client, 0, "claude-export.json", b"[3]")
     assert response.status_code == 422
     assert "No space left on device" in _text(response)
@@ -1899,12 +1899,12 @@ def test_upload_is_never_visible_half_written(client, chat_folder, monkeypatch):
 
 
 def test_upload_without_hard_links_falls_back_to_rename(client, chat_folder, monkeypatch):
-    from spine_app.web import settings_routes
+    from spine_app.web.settings import eingang
 
     def no_link(source, target):
         raise OSError(1, "Operation not permitted")
 
-    monkeypatch.setattr(settings_routes.os, "link", no_link)
+    monkeypatch.setattr(eingang.os, "link", no_link)
     for content in (b"[1]", b"[2]"):
         assert _upload(client, 0, "claude-export.json", content).status_code == 303
     assert (chat_folder / "claude-export.json").read_bytes() == b"[1]"
@@ -2291,7 +2291,7 @@ def test_the_address_opens_the_card_it_names(client, complete, query, cards):
 
 def test_open_cards_takes_known_cards_only(complete):
     # The page looks up its own card names only; nothing of the address goes into the page.
-    from spine_app.web.settings_routes import open_cards
+    from spine_app.web.settings import open_cards
     view = read_settings(complete)
     asked = ["app", "wiki", "<b>zzmark</b>", "", "Areas"]
     assert open_cards(view, {}, {}, asked) == {"wiki"}
@@ -2992,10 +2992,10 @@ def test_saving_the_language_model_sets_up_the_home_wiki(client, inst, runner):
 
 def test_a_home_wiki_that_cannot_be_set_up_is_said_at_the_language_model(
         client, inst, runner, monkeypatch, caplog):
-    from spine_app.web import settings_routes
+    from spine_app.web.settings import verarbeitung
 
     message = "Die eigene Wiki lässt sich nicht anlegen: ein Ziel heißt schon „home“."
-    monkeypatch.setattr(settings_routes, "ensure_home_wiki", lambda config_path: message)
+    monkeypatch.setattr(verarbeitung, "ensure_home_wiki", lambda config_path: message)
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _areas(client, AREAS).status_code == 303
     response = _enrich(client)
@@ -3012,12 +3012,12 @@ def test_a_home_wiki_that_cannot_be_set_up_is_said_at_the_language_model(
 def test_a_home_wiki_set_up_that_raises_is_said_at_the_language_model(
         client, inst, runner, monkeypatch, caplog):
     # An error the set-up did not foresee: logged with its traceback, the card says so, no 500.
-    from spine_app.web import settings_routes
+    from spine_app.web.settings import verarbeitung
 
     def ensure(config_path):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(settings_routes, "ensure_home_wiki", ensure)
+    monkeypatch.setattr(verarbeitung, "ensure_home_wiki", ensure)
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _areas(client, AREAS).status_code == 303
     response = _enrich(client)

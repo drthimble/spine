@@ -28,7 +28,8 @@ from urllib.parse import quote
 from spine_app.actions import STOP_GRACE, Runner
 from spine_app.app_table import read_app_settings
 from spine_app.instance import (Instance, InstanceError, InstanceLock, health_proof,
-                                load_or_create_secret, locate_instance, open_instance, try_lock)
+                                load_or_create_secret, locate_instance, open_instance,
+                                remove_ssot_copies, try_lock)
 
 HOST = "127.0.0.1"          # the only address the app listens on; there is no option for another
 LOG_MAX_BYTES = 1_000_000
@@ -303,8 +304,9 @@ def start_url(port: int, secret: str) -> str:
 def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int], None]) -> None:
     """Serve the app of `instance` with waitress on 127.0.0.1:`port` (0: a port of the OS) until
     POST /quit, Ctrl-C, or (called on the main thread) SIGTERM or SIGHUP: spine-app --quit, kill, a
-    closed terminal or logging out stop it as a quit does (_stop_on_signals). First it sets up the
-    home wiki (home_wiki.ensure_home_wiki; a message of it, or an error it raises, is logged). Once
+    closed terminal or logging out stop it as a quit does (_stop_on_signals). First it removes the
+    copies of the SSOT an earlier app left (remove_ssot_copies) and sets up the home wiki
+    (home_wiki.ensure_home_wiki; a message of it, or an error it raises, is logged). Once
     it listens, it writes app.json ({"port", "pid", "instance"}) and calls on_ready with the port it
     got. At the end it stops waitress's worker threads, closes the server, removes app.json if it
     still holds this process's pid (a later start may have written its own), shuts the app's Runner
@@ -316,6 +318,7 @@ def serve(instance: Instance, *, port: int, secret: str, on_ready: Callable[[int
     from spine_app import home_wiki
     from spine_app.web import create_app
 
+    remove_ssot_copies(instance)
     # Before the app answers: its pages read the home wiki that this sets up. A failure stops
     # nothing, not even an unforeseen error: its message goes into the log, and the next start
     # tries again.

@@ -10,10 +10,10 @@
   <p>Lässt du ihn weiterlaufen, kannst du den Tab schließen: Er läuft weiter, und die Übersicht zeigt ihn beim nächsten Öffnen.</p>
 </div>
 <div class="actions">
-  <form method="post" action="{{ url_for('routes.quit') }}">
+  <form method="post" action="{{ url_for('session.quit') }}">
     <input type="hidden" name="cancel" value="1">
     <button class="btn primary" type="submit">Lauf abbrechen und beenden</button>
   </form>
-  <a class="btn plain" href="{{ url_for('routes.overview') }}">Weiterlaufen lassen</a>
+  <a class="btn plain" href="{{ url_for('overview.page') }}">Weiterlaufen lassen</a>
 </div>
 {% endblock %}

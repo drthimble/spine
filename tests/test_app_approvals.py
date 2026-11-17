@@ -22,9 +22,9 @@ from spine.runlog import RunLog                                 # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries import approvals as approvals_query      # noqa: E402
 from spine_app.queries.approvals import read_approvals          # noqa: E402
-from spine_app.web import approvals_routes                      # noqa: E402
-from spine_app.web.routes import german_time                    # noqa: E402
-from spine_app.web.settings_routes import NO_MANUAL_RENAME      # noqa: E402
+from spine_app.web import approvals as approvals_web, summary_edit  # noqa: E402
+from spine_app.web.filters import german_time                   # noqa: E402
+from spine_app.web.settings.ziele import NO_MANUAL_RENAME       # noqa: E402
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
 from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
 from tests.wiki_helpers import init_repo                        # noqa: E402
@@ -210,7 +210,7 @@ def test_counts_that_fail_hide_the_item_and_break_no_page(client, inst, monkeypa
     # overview and the settings, which show the counts in the navigation and the chips, load.
     def broken(*args, **kwargs):
         raise RuntimeError("counting broke")
-    monkeypatch.setattr(approvals_routes, "read_approvals", broken)
+    monkeypatch.setattr(approvals_web, "read_approvals", broken)
     for path in ("/", "/settings"):
         assert _nav(_page(client, path)).all('a[href="/approvals"]') == [], path
     assert "counting broke" in caplog.text
@@ -816,7 +816,7 @@ def edits(monkeypatch):
         calls.append((config_path, tuple(argv), stdin))
         return calls.answer
 
-    monkeypatch.setattr(approvals_routes, "run_spine", run_spine)
+    monkeypatch.setattr(summary_edit, "run_spine", run_spine)
     return calls
 
 
@@ -941,7 +941,7 @@ def test_a_refusal_keeps_the_text_when_the_chat_is_no_longer_one_to_correct(clie
     # afresh lists it no more (it waits for its enrichment). The message and the text stay.
     edits.answer = (2, "wiki edit: the chat changed since\n")
     read_chat = approvals_query.read_chat
-    monkeypatch.setattr(approvals_routes, "read_chat", lambda *args: dataclasses.replace(
+    monkeypatch.setattr(approvals_web, "read_chat", lambda *args: dataclasses.replace(
         read_chat(*args), chat=None, editable=None))
     response = _edit(client, fingerprint="posted", body="Mein Text.\n")
     assert response.status_code == 422

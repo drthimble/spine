@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% set nav = "chats" %}
 {% block title %}Löschen?{% endblock %}
-{# The preview of deleting the chats `ids` (chats_routes.delete): `spine delete <ids…>` without
+{# The preview of deleting the chats `ids` (web.chats.delete): `spine delete <ids…>` without
    --yes as the core printed it (`preview`: its lines without the last, which asks for --yes),
    each sink of spine.toml with what it does (queries.chats.delete_targets: it deletes, it cannot
    delete, it cannot be reached and why), and what stays wherever the chat went (the limits of the
    spec, Teil 4). The button posts the ids and the reachable sinks (`reach`) to
-   chats_routes.confirm_delete: "Endgültig löschen" when every sink is reachable (or there is
+   web.chats.confirm_delete: "Endgültig löschen" when every sink is reachable (or there is
    none), "Aus den erreichbaren Zielen löschen" when one is not; none when no sink is reachable.
    Only an unreachable sink that could delete keeps the chat there and the deletion incomplete;
    one that cannot delete (a radar) keeps its copy either way, and the core purges the chat.

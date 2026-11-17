@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 {% set nav = "chats" %}
 {% block title %}Chats{% endblock %}
-{# Every chat of the SSOT (queries.chats.read_chats), newest activity first, at most max_rows,
+{# Every chat of the SSOT (queries.chats.read_chats), newest activity first, at most MAX_ROWS,
    each with a checkbox, its own title and, below it, the title of its enrichment when it has
    one that differs (as on the approvals page), its source, the time of its newest turn, whether
    the home wiki has its summary, and "Ansehen". A chat whose deletion is incomplete stays in the
    list, marked with the sinks that still have it. The filter matches the title, the
    enrichment's title, the id and the text of the summary. "Ausgewählte löschen …" shows the
-   preview of deleting the chats checked (chats_routes.delete), locked while a job runs; the run
+   preview of deleting the chats checked (web.chats.delete), locked while a job runs; the run
    panel shows the deletion's job, and the page loads anew once it ended. #}
 {% block main %}
 <div class="top">

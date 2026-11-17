@@ -838,6 +838,23 @@ def test_serve_sets_up_the_home_wiki_before_it_is_ready(tmp_path, monkeypatch, c
     assert warnings == ([] if message is None else [message])
 
 
+def test_serve_removes_the_copies_of_the_ssot_an_earlier_app_left(tmp_path):
+    # A download cut off, an upload never confirmed: both hold chats deleted since.
+    _needs_the_extra()
+    inst = open_instance(None, home=tmp_path / "inst")
+    secret = load_or_create_secret(inst)
+    for stale in (inst.backup_dir / "0123abcd.db", inst.restore_dir / "upload.db"):
+        stale.parent.mkdir()
+        stale.write_bytes(b"SQLite format 3\x00")
+    ready = queue.Queue()
+    thread, outcome = _in_thread(launcher.serve, inst, port=0, secret=secret,
+                                 on_ready=ready.put)
+    port = ready.get(timeout=5)
+    assert not inst.backup_dir.exists() and not inst.restore_dir.exists()
+    with _quitting(port, secret):
+        thread.join(timeout=5)
+        assert not thread.is_alive() and outcome == [None]
+
 def test_serve_starts_when_setting_up_the_home_wiki_raises(tmp_path, monkeypatch, caplog):
     # An error the set-up did not foresee goes into the log with its traceback; the app starts.
     _needs_the_extra()

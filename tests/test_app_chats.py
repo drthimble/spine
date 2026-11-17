@@ -21,11 +21,11 @@ from spine.log import EventLog                                  # noqa: E402
 from spine.runlog import RunLog                                 # noqa: E402
 from spine.wiki.chatfile import replace_body                    # noqa: E402
 from spine_app import actions                                   # noqa: E402
-from spine_app.actions import start_command                    # noqa: E402
+from spine_app.actions import one_step                         # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries import chats                          # noqa: E402
 from spine_app.queries.chats import MAX_ROWS, ChatRow, read_chat_page, read_chats  # noqa: E402
-from spine_app.web import chats_routes                          # noqa: E402
+from spine_app.web import chats as chats_web, summary_edit      # noqa: E402
 from tests.app_html import Node, disabled, fields, form, is_open, notes, parse  # noqa: E402
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
 from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
@@ -298,6 +298,7 @@ def test_incomplete_deletion_is_marked_with_pending_sinks(client, inst):
     assert read_chat_page(inst.config_path, BASE_ID).row.pending == ("main", "team")
 
 
+
 def test_delete_runs_of_an_unexpected_shape_do_not_break_the_list(client, inst):
     # The run log is the SSOT's and may hold rows written by hand or by an older core: a value
     # of an unexpected type counts as absent, never as a page that fails.
@@ -395,8 +396,9 @@ def test_chat_page_shows_the_summary_in_a_field(client, inst, wiki):
 def fake_spine(inst, monkeypatch):
     """run_spine of the routes runs the fake CLI (tests/app_fake_spine.py) in place of `python
     -m spine`; the scenario file is fake.json next to the spine.toml."""
-    monkeypatch.setattr(chats_routes, "run_spine",
-                        functools.partial(actions.run_spine, command=(sys.executable, str(FAKE))))
+    fake = functools.partial(actions.run_spine, command=(sys.executable, str(FAKE)))
+    monkeypatch.setattr(chats_web, "run_spine", fake)       # the preview of deleting
+    monkeypatch.setattr(summary_edit, "run_spine", fake)    # saving a corrected summary
 
     def scenario(*entries):
         (inst.home / "fake.json").write_text(json.dumps(list(entries)), encoding="utf-8")
@@ -453,7 +455,7 @@ def test_editing_a_deleted_chat_is_refused(client, inst, fake_spine):
 
 def test_editing_while_a_job_runs_is_refused(client, inst, runner, fake_spine):
     fake_spine({"wait_for": "go"}, {})
-    start_command(runner, "Lauf", ("sync",))
+    runner.start("Lauf", one_step(("sync",)))
     job = runner.current()
     end = time.monotonic() + TIMEOUT
     while "waiting" not in job.tail(100):
@@ -721,7 +723,7 @@ def test_none_toomany_stale_start_nothing(client, inst, runner, fake_spine):
 
 def test_delete_locked_while_a_job_runs(client, inst, runner, fake_spine):
     fake_spine({"wait_for": "go"}, {})
-    start_command(runner, "Lauf", ("sync",))
+    runner.start("Lauf", one_step(("sync",)))
     job = runner.current()
     end = time.monotonic() + TIMEOUT
     while "waiting" not in job.tail(100):

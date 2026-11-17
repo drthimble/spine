@@ -2,8 +2,8 @@
 {% set nav = "approvals" %}
 {% block title %}Freigaben{% endblock %}
 {# One card per sink with approval = "manual" (queries.approvals): its open count and the chats
-   of its list, at most max_rows, each with a checkbox. The buttons run `spine approve|reject
-   <ids> --sink <name>` as a job (approvals_routes), locked while a job runs; the run panel shows
+   of its list, at most MAX_ROWS, each with a checkbox. The buttons run `spine approve|reject
+   <ids> --sink <name>` as a job (web.approvals), locked while a job runs; the run panel shows
    it, and the page loads anew once it ended. The filter (match, the decided ones) holds for
    every card; the count is always that of the open chats. A chat's title cell has its own title
    and, below it, the title of its enrichment when it has one that differs; the filter matches

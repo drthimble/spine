@@ -1,5 +1,11 @@
 """The web layer: Flask routes and templates on top of the queries, behind the guards of a web
-app on 127.0.0.1. The only part of spine_app that imports Flask at module level."""
+app on 127.0.0.1. The only part of spine_app that imports Flask at module level.
+
+Each page has a module with its blueprint: `session` (the start URL, the health check, quitting),
+`overview`, `run_panel` (the run panel of every page with a job), `approvals`, `chats` and the
+package `settings`. Their routes are plain functions that read what the app shares from its
+AppState (`state`); `filters` are the templates' filters, `summary_edit` the save of a corrected
+summary behind the approvals' and the chats' chat page, `security` the guards."""
 from __future__ import annotations
 
 import secrets
@@ -10,8 +16,10 @@ import flask
 
 from spine_app.actions import Runner
 from spine_app.instance import Instance
-from spine_app.web import approvals_routes, chats_routes, routes, settings_routes
+from spine_app.web import approvals, chats, overview, run_panel, session, settings
+from spine_app.web.filters import FILTERS
 from spine_app.web.security import cookie_name, install_guard
+from spine_app.web.state import EXTENSION, AppState
 
 MAX_CONTENT_LENGTH = 512 * 1024 * 1024      # an upload of the settings (an export file) at most
 
@@ -50,15 +58,21 @@ def create_app(instance: Instance, *, secret: str, port: int, shutdown: Callable
     install_guard(app, token=token, cookie=cookie)
     if runner is None:
         runner = Runner(instance.config_path, instance.logs_dir)
-    app.register_blueprint(routes.blueprint(instance, secret=secret, token=token, cookie=cookie,
-                                            shutdown=shutdown, today=today, runner=runner))
-    app.register_blueprint(settings_routes.blueprint(instance, runner=runner))
-    app.register_blueprint(approvals_routes.blueprint(instance, runner=runner))
-    app.register_blueprint(chats_routes.blueprint(instance, runner=runner))
-
-    @app.errorhandler(403)
-    def forbidden(error):
-        reason = FORBIDDEN_REASONS.get(str(error.description))
-        return flask.render_template("forbidden.html", reason=reason), 403
-
+    app.extensions[EXTENSION] = AppState(instance=instance, runner=runner, secret=secret,
+                                         token=token, cookie=cookie, shutdown=shutdown,
+                                         today=today)
+    for blueprint in (session.bp, overview.bp, run_panel.bp, settings.bp, approvals.bp,
+                      chats.bp):
+        app.register_blueprint(blueprint)
+    for template_filter in FILTERS:
+        app.add_template_filter(template_filter)
+    app.register_error_handler(403, forbidden)
+    app.register_error_handler(413, settings.too_large)
     return app
+
+
+def forbidden(error):
+    """The page of a 403: why the guard or the start URL refused the request (FORBIDDEN_REASONS,
+    by the description it carries)."""
+    reason = FORBIDDEN_REASONS.get(str(error.description))
+    return flask.render_template("forbidden.html", reason=reason), 403

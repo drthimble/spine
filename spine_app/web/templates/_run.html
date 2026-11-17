@@ -1,16 +1,16 @@
 {# The current job of the runner, or the last one. While it runs, htmx fetches this part anew every
    second (GET /run) and replaces it (app.js holds that back while text in it is selected); the
    output is text, autoescaped like everything else. `back` names the page the part is on
-   (routes.RUN_BACK): the poll and the buttons return there. While the job runs a bar shows how
-   far its running step got (routes.run_bar): with a value once the step counts, else a bar
+   (run_panel.RUN_BACK): the poll and the buttons return there. While the job runs a bar shows how
+   far its running step got (run_panel.run_bar): with a value once the step counts, else a bar
    without one that only says it runs. The output folds under "Ausgabe": closed while the job
    runs (app.js keeps it as the user set it across the poll); once it ended, open after an
-   error, a cancel or a check, whose output is its result (routes.run_context's out_open).
+   error, a cancel or a check, whose output is its result (run_panel.run_context's out_open).
    "Kopieren" copies the output as shown, folded or not (app.js); while the job runs the output
    box has a fixed height, so the buttons below it stay where they are. The hints explain known
-   messages of the core in the output (routes.RUN_HINTS); they stay outside the fold. #}
+   messages of the core in the output (run_panel.RUN_HINTS); they stay outside the fold. #}
 {% if job %}
-<section class="card run" id="run" data-card="run"{% if running %} hx-get="{{ url_for('routes.run', back=back) }}" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+<section class="card run" id="run" data-card="run"{% if running %} hx-get="{{ url_for('run.panel', back=back) }}" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
   <div class="card-h">
     <h3>{{ job.title }}</h3>
     <div class="run-head">
@@ -35,9 +35,9 @@
   {% if running %}
   <div class="run-actions">
     {% if stoppable and not job.stop_requested %}
-    <form method="post" action="{{ url_for('routes.stop') }}"><input type="hidden" name="back" value="{{ back }}"><button class="btn plain" type="submit" title="Die laufende Portion endet regulär, keine weitere startet">Anhalten</button></form>
+    <form method="post" action="{{ url_for('run.stop') }}"><input type="hidden" name="back" value="{{ back }}"><button class="btn plain" type="submit" title="Die laufende Portion endet regulär, keine weitere startet">Anhalten</button></form>
     {% endif %}
-    <form method="post" action="{{ url_for('routes.cancel') }}"><input type="hidden" name="back" value="{{ back }}"><button class="btn plain" type="submit" title="Beendet den laufenden Befehl sofort">Abbrechen</button></form>
+    <form method="post" action="{{ url_for('run.cancel') }}"><input type="hidden" name="back" value="{{ back }}"><button class="btn plain" type="submit" title="Beendet den laufenden Befehl sofort">Abbrechen</button></form>
   </div>
   {% endif %}
   {% for hint in hints %}

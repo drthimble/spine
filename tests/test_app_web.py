@@ -31,8 +31,9 @@ from spine_app.queries.overview import RunInfo                  # noqa: E402
 from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED,  # noqa: E402
                                 NOTE_NOT_WRITTEN, NOTE_OFF, NOTE_RAISED)
 from spine_app.web import create_app                            # noqa: E402
-from spine_app.web.routes import (RUN_LINES, german_time, run_context, run_hints,  # noqa: E402
-                                  runs_now)
+from spine_app.web.filters import german_time                   # noqa: E402
+from spine_app.web.overview import runs_now                     # noqa: E402
+from spine_app.web.run_panel import RUN_LINES, run_context, run_hints  # noqa: E402
 from spine_app.web.security import cookie_name                  # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, log_in,  # noqa: E402,F401
                                runner, secret, wait_until)
@@ -279,7 +280,7 @@ def test_without_origin_the_referer_decides(client, secret, shutdown, referer, s
     assert shutdown.calls == (1 if status == 200 else 0)
 
 
-OPEN = {"routes.start", "routes.health", "static"}       # all a request without the cookie reaches
+OPEN = {"session.start", "session.health", "static"}     # all a request without the cookie reaches
 
 
 def _requests(app):
@@ -301,7 +302,7 @@ def test_every_changing_route_takes_requests_of_the_own_pages_only(run_app, secr
     client = log_in(run_app.test_client(), secret)
     changing = [(endpoint, method, url) for endpoint, method, url in _requests(run_app)
                 if method not in ("GET", "HEAD")]
-    assert {"routes.quit", "settings.save_wiki", "chats.confirm_delete"} <= {
+    assert {"session.quit", "settings.save_wiki", "chats.confirm_delete"} <= {
         endpoint for endpoint, _, _ in changing}
     for endpoint, method, url in changing:
         for headers in ({}, {"Origin": "http://evil.example"}, {"Referer": "http://evil.example/"}):
