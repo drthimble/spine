@@ -123,7 +123,7 @@ python -m spine sync                                    # delivers them
 
 - `approvals` lists the chats waiting for a decision (status `new`, or `changed`), newest first,
   and ends with `<n> open for team`. A chat's line ends in its own title, as in `spine docs` (the
-  one it has in claude.ai or Claude Code), and, when it has an enrichment (current or not), that
+  one it has where it was made, e.g. in claude.ai or Claude Code), and, when it has an enrichment (current or not), that
   enrichment's title in parentheses. `--match TEXT` searches both titles and the `document_id`
   (any case), `--source NAME` keeps one source; `--all` adds the decided chats (`approved`,
   `rejected`). A chat a `tags` filter routes elsewhere, or one still waiting for its enrichment,

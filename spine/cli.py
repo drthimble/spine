@@ -1107,7 +1107,8 @@ def main(argv=None) -> int:
     pa = command("approvals", help='list the chats a sink with approval = "manual" '
                                    'waits to have decided')
     pa.add_argument("--match", default=None, metavar="TEXT",
-                    help="only chats whose title or document_id contains TEXT (any case)")
+                    help="only chats whose own title, enrichment title or document_id "
+                         "contains TEXT (any case)")
     pa.add_argument("--source", default=None, choices=sorted(NORMALIZERS))
     pa.add_argument("--all", action="store_true",
                     help="also list the decided chats (approved, rejected)")
