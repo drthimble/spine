@@ -1,8 +1,12 @@
 # tests/test_normalizer_hermes.py
+import json
 from pathlib import Path
+
+import pytest
 
 from spine.normalizer.hermes import HermesNormalizer
 from spine.normalizer import NORMALIZERS
+from spine.schema import NormalizationError
 
 FIX = Path(__file__).parent / "fixtures" / "hermes"
 
@@ -133,3 +137,64 @@ def test_attachment_kept_inline_as_single_user_event():
     assert "[The user sent a text document: 'notes.md'" in att.content
     assert "# Project Notes" in att.content
     assert "The deadline is Friday." in att.content
+
+
+# --- files the normalizer cannot read: rejected with a count, never skipped -------------------
+
+def _session(sid="s1", messages=None, **extra):
+    session = {"id": sid, "source": "cli"} if sid is not None else {"source": "cli"}
+    if messages is None:
+        messages = [{"id": 1, "role": "user", "content": "Hi"},
+                    {"id": 2, "role": "assistant", "content": "Hello"}]
+    return json.dumps({"session": session, "messages": messages, **extra})
+
+
+def _reject(*lines: str) -> str:
+    with pytest.raises(NormalizationError) as exc:
+        list(HermesNormalizer().parse(None, "\n".join(lines)))
+    return str(exc.value)
+
+
+UNKNOWN = ("the hermes normalizer does not know this shape (a truncated export, or has the "
+           "format changed?); check that the file is a complete Hermes session export, else "
+           "the normalizer needs an update")
+
+
+def test_lines_that_are_not_json_objects_reject_the_file():
+    """A truncated line, invalid JSON, a JSON value that is no object: counted over the file,
+    the first one named by its line number (blank lines count as lines but are no error)."""
+    assert _reject(_session("a"), "", '{"session": {"id": "b"', "[1, 2]", _session("c")) == (
+        f"2 lines are not JSON objects (first: line 3): {UNKNOWN}")
+
+
+@pytest.mark.parametrize("session", [None, "", 7])
+def test_sessions_without_an_id_reject_the_file(session):
+    line = json.dumps({"session": {"id": session} if session is not None else {},
+                       "messages": []})
+    assert _reject(_session("a"), line) == f"1 sessions have no id: {UNKNOWN}"
+    no_session = json.dumps({"messages": []})
+    assert _reject(no_session, line) == f"2 sessions have no id: {UNKNOWN}"
+
+
+def test_sessions_without_a_messages_list_reject_the_file():
+    assert _reject(_session("a"), json.dumps({"session": {"id": "b"}, "messages": {}}),
+                   json.dumps({"session": {"id": "c"}})) == (
+        f"2 sessions have no messages list: {UNKNOWN}")
+
+
+def test_messages_that_are_not_json_objects_reject_the_file():
+    assert _reject(_session("a", [{"id": 1, "role": "user", "content": "Hi"}, "x", 3])) == (
+        f"2 messages are not JSON objects: {UNKNOWN}")
+
+
+def test_kept_messages_without_an_id_reject_the_file():
+    """A user or assistant message that would become an event needs an id (its key in the
+    chain); one that is dropped anyway (a tool message) does not."""
+    messages = [{"role": "user", "content": "Hi"},
+                {"id": None, "role": "assistant", "content": "Hello"},
+                {"id": True, "role": "user", "content": "Again"},
+                {"role": "tool", "content": "x"}]
+    assert _reject(_session("a", messages)) == f"3 messages have no id: {UNKNOWN}"
+    tool_without_id = [{"id": 1, "role": "user", "content": "Hi"}, {"role": "tool", "content": "x"}]
+    assert [e.key for e in HermesNormalizer().parse(None, _session("a", tool_without_id))] == [
+        "a:1"]

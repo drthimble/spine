@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Iterator
 
 from spine.normalizer.base import first_json_line
-from spine.schema import RawEvent, compute_document_id
+from spine.schema import NormalizationError, RawEvent, compute_document_id
 
 SOURCE = "hermes"
 
@@ -24,6 +24,10 @@ _INJECTED_USER_PREFIXES = (
 )
 
 _KEEP_ROLES = {"user", "assistant"}
+
+_UNKNOWN_SHAPE = (": the hermes normalizer does not know this shape (a truncated export, or has"
+                  " the format changed?); check that the file is a complete Hermes session"
+                  " export, else the normalizer needs an update")
 
 
 def _kept_text(role, content) -> str | None:
@@ -68,38 +72,24 @@ class HermesNormalizer:
                 and isinstance(d.get("messages"), list))
 
     def parse(self, path: Path | None, text: str) -> Iterator[RawEvent]:
+        """The events of every session of the file, after `_sessions` accepted the whole
+        file."""
         source_file = path.name if path is not None else ""
-        for line in text.splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                d = json.loads(line)
-            except (ValueError, TypeError):
-                continue  # skip a malformed line (partial last line / drift)
-            if isinstance(d, dict):
-                yield from self._parse_session(d, source_file)
+        for d in _sessions(text):
+            yield from self._parse_session(d, source_file)
 
     def _parse_session(self, d: dict, source_file: str) -> Iterator[RawEvent]:
-        session = d.get("session")
-        if not isinstance(session, dict):
-            return
-        session_id = session.get("id")
-        if not isinstance(session_id, str) or not session_id:
-            return  # no stable anchor -> skip this session
-        messages = d.get("messages")
-        if not isinstance(messages, list):
-            return
+        session = d["session"]                  # `_sessions` checked the shape
+        session_id = session["id"]
+        messages = d["messages"]
         document_id = compute_document_id(SOURCE, session_id)
 
         prev_key: str | None = None
         for m in messages:
-            if not isinstance(m, dict):
-                continue
             text = _kept_text(m.get("role"), m.get("content"))
             if text is None:
                 continue
-            key = f"{session_id}:{m.get('id')}"
+            key = f"{session_id}:{m['id']}"
             ts = m.get("timestamp")
             ts_source = "original" if isinstance(ts, str) and ts else "ingest"
             yield RawEvent(
@@ -114,3 +104,53 @@ class HermesNormalizer:
                 parent_key=prev_key,
             )
             prev_key = key
+
+
+def _has_id(value) -> bool:
+    """A message id as Hermes writes it: an int (not a bool) or a non-empty string."""
+    return (isinstance(value, int) and not isinstance(value, bool)) or (
+        isinstance(value, str) and bool(value))
+
+
+def _sessions(text: str) -> list[dict]:
+    """The sessions of a session export, one JSON object per non-blank line. A file that does
+    not fit is rejected as a whole before any event exists (ingest would else remove it with
+    the skipped part); the checks run in this order, the first that fails names its count:
+    a line that is not a JSON object (a truncated export: the first such line is named), a
+    session without a non-empty string `session.id`, one without a `messages` list, a message
+    that is not a JSON object, a message that would be kept (`_kept_text`) without an id (its
+    key in the chain)."""
+    sessions, bad = [], []
+    for number, line in enumerate(text.splitlines(), start=1):
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            d = json.loads(line)
+        except ValueError:
+            d = None
+        if isinstance(d, dict):
+            sessions.append(d)
+        else:
+            bad.append(number)
+    if bad:
+        raise NormalizationError(
+            f"{len(bad)} lines are not JSON objects (first: line {bad[0]}){_UNKNOWN_SHAPE}")
+    no_id = sum(1 for d in sessions
+                if not (isinstance(d.get("session"), dict)
+                        and isinstance(d["session"].get("id"), str) and d["session"]["id"]))
+    if no_id:
+        raise NormalizationError(f"{no_id} sessions have no id{_UNKNOWN_SHAPE}")
+    no_list = sum(1 for d in sessions if not isinstance(d.get("messages"), list))
+    if no_list:
+        raise NormalizationError(f"{no_list} sessions have no messages list{_UNKNOWN_SHAPE}")
+    messages = [m for d in sessions for m in d["messages"]]
+    no_dict = sum(1 for m in messages if not isinstance(m, dict))
+    if no_dict:
+        raise NormalizationError(f"{no_dict} messages are not JSON objects{_UNKNOWN_SHAPE}")
+    no_msg_id = sum(1 for m in messages
+                    if _kept_text(m.get("role"), m.get("content")) is not None
+                    and not _has_id(m.get("id")))
+    if no_msg_id:
+        raise NormalizationError(f"{no_msg_id} messages have no id{_UNKNOWN_SHAPE}")
+    return sessions
