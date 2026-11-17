@@ -10,11 +10,11 @@ from spine.enrich.schema import (ENRICHMENT_PARTS, FACT_ORIGIN, FACT_STATUS,
 from spine.enrich.vocabulary import Vocabulary
 from tests.enrich_helpers import AREAS, valid_result
 
-SLUG_PATH = "is not a lowercase slug path area/topic[/subtopic] (at most three segments)"
+SLUG_PATH = "is not a lowercase slug path area/topic[/subtopic] (at most 3 segments)"
 SLUG_PATH_DEEP = ("is not a lowercase slug path area/topic[/subtopic] "
-                  "(at most three segments; deeper only for a known topic)")
+                  "(at most 3 segments; deeper only for a known topic)")
 TOO_DEEP = ("is not a topic path area/topic[/subtopic] "
-            "(at most three segments; deeper only for a known topic)")
+            "(at most 3 segments; deeper only for a known topic)")
 
 
 def _raises(data, message, vocabulary: Vocabulary | None = None):
@@ -89,8 +89,20 @@ def test_topic_must_be_a_slug_path():
 def test_four_segments_say_at_most_three():
     assert NEW_TOPIC_SEGMENTS == 3
     with pytest.raises(ResultError, match=re.escape(
-            "(at most three segments; deeper only for a known topic)") + "$"):
+            "(at most 3 segments; deeper only for a known topic)") + "$"):
         validate_result(valid_result(topics=[{"raw": "ai/a/b/c", "role": "primary"}]), AREAS)
+
+
+def test_the_depth_in_the_messages_is_new_topic_segments(monkeypatch):
+    from spine.enrich import schema
+    monkeypatch.setattr(schema, "NEW_TOPIC_SEGMENTS", 4)
+    topics = [{"raw": "ai/a/b/c", "role": "primary"}]
+    assert validate_result(valid_result(topics=topics), AREAS)["topics"] == _known(topics)
+    with pytest.raises(ResultError, match=re.escape(
+            "(at most 4 segments; deeper only for a known topic)") + "$"):
+        validate_result(valid_result(topics=[{"raw": "ai/a/b/c/d", "role": "primary"}]), AREAS)
+    with pytest.raises(ResultError, match=re.escape("(at most 4 segments)") + "$"):
+        validate_result(valid_result(topics=[{"raw": "ai/A", "role": "primary"}]), AREAS)
 
 
 def test_known_deep_topic_is_valid():

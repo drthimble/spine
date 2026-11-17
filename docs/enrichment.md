@@ -206,7 +206,7 @@ Each topic is a path `area/topic[/subtopic]` whose first segment is an area from
 the model makes up has at most three segments. The wiki's topics may be deeper (see
 [The wiki](wiki.md)); the model may use a deeper path only as it stands in the vocabulary, as an
 id or an alias, and never invents one. Any other path of more than three segments is an invalid
-answer (`… (at most three segments; deeper only for a known topic)`) and gets the repair round.
+answer (`… (at most 3 segments; deeper only for a known topic)`) and gets the repair round.
 **`$topics`** shows the model the topic vocabulary, one line per topic with its aliases
 (`- homelab/reverse-proxy (also: homelab/caddy)`), so it reuses a fitting topic instead of
 inventing a new name for it. The vocabulary comes from the wikis: the vocabularies of every wiki
