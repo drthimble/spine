@@ -121,11 +121,11 @@ def _check_db(db: str) -> CheckResult:
 
 
 def _check_source(entry: KnowledgeEntry) -> CheckResult:
-    """A [[knowledge]] entry, its path relative to the current folder as `ingest` reads it: a
-    file (opened once, so one ingest cannot read fails), or a folder with the files its format's
-    `files_glob` finds (as ingest finds them)."""
+    """A [[knowledge]] entry, named by its path as written, at its resolved path as `ingest`
+    reads it: a file (opened once, so one ingest cannot read fails), or a folder with the files
+    its format's `files_glob` finds (as ingest finds them)."""
     subject = f"source {entry.format} {entry.path}"
-    path = Path(entry.path)
+    path = Path(entry.resolved)
     try:
         mode = path.stat().st_mode
     except FileNotFoundError:

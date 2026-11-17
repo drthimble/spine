@@ -16,6 +16,11 @@ class ConfigError(Exception):
     """Raised on a missing or malformed spine.toml."""
 
 
+# The SSOT file when spine.toml sets no `db`: below the config's folder (load_config), without a
+# spine.toml below the current folder (the CLI).
+DEFAULT_DB = "knowledge/spine.db"
+
+
 # What a Hindsight sink sends its bank (SinkConfig.content): the chat itself ("chat") or its
 # summary, the chat file of the home wiki ("summary").
 CONTENTS = ("chat", "summary")
@@ -23,8 +28,16 @@ CONTENTS = ("chat", "summary")
 
 @dataclass(frozen=True)
 class KnowledgeEntry:
-    path: str
+    path: str                             # as written in spine.toml
     format: str
+    # What ingest and check read: `path` anchored like every path of the config (~ expanded, a
+    # relative one below the config's folder; load_config sets it). An entry made in code
+    # without it reads `path` as it is.
+    resolved: str = field(default="", compare=False)
+
+    def __post_init__(self) -> None:
+        if not self.resolved:
+            object.__setattr__(self, "resolved", self.path)
 
 
 @dataclass(frozen=True)
@@ -397,6 +410,9 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     include_untagged = s.get("include_untagged", False)
     if not isinstance(include_untagged, bool):
         raise ConfigError(f"[[sink]] {name!r}: include_untagged must be a boolean")
+    if include_untagged and not tags:
+        raise ConfigError(f"[[sink]] {name!r}: include_untagged needs a tags filter "
+                          f"(tags in [[sink]])")
     approval = s.get("approval", "auto")
     if approval not in ("auto", "manual"):
         raise ConfigError(f'[[sink]] {name!r}: approval must be "auto" or "manual"')
@@ -577,13 +593,17 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
 
 
 def load_config(path) -> Config:
-    """Parse + validate a spine.toml. Raises ConfigError on a missing file, malformed TOML,
-    an unknown key in any table, an incomplete [[knowledge]] entry, an unknown format, a
-    [[sink]] without a provider or with an unknown one, a [[sink]] key its provider does not
-    take, a wiki without repo, a base_url, bank, api_key_env or api_key_file that is no
-    non-empty string, a base_url that is no http(s) address with a valid host and port or that
-    holds a user or password, api_key_env and api_key_file together, a mistyped [[sink]] key, a content
-    other than "chat" or "summary", async_sources on a summary sink (content = "summary"), a
+    """Parse + validate a spine.toml. Raises ConfigError on a missing file, one that cannot be
+    read (`cannot read <path>: <why>`) or is no UTF-8 text (`<path> is not UTF-8 text`),
+    malformed TOML, an unknown key in any table, a `db` that is no non-empty string, an
+    incomplete [[knowledge]] entry, one whose path is no non-empty string or whose format is no
+    string, an unknown format, a [[sink]] without a provider or with an unknown one, a
+    [[sink]] key its provider does not take, include_untagged without tags, a wiki without
+    repo, a base_url, bank, api_key_env or api_key_file that is no non-empty string, a base_url
+    that is no http(s) address with a valid host and port or that holds a user or password,
+    api_key_env and api_key_file together, a mistyped [[sink]] key, an async_sources name that
+    is no source, a content other than "chat" or "summary", async_sources on a summary sink
+    (content = "summary"), a
     summary sink without a wiki sink, a sink with content = "summary" or approval = "manual"
     sharing its provider + bank, two wiki sinks on one repo or one forge branch, several wiki
     sinks without exactly one home = true, home = false on the only wiki sink, a chat_template
@@ -594,24 +614,31 @@ def load_config(path) -> Config:
     secret, nor the keys of [app], which belong to the local app). No CLI/IO side effects
     beyond reading the file. Empty/absent sections are legal: db, [[sink]],
     and [[knowledge]] are all optional here (the CLI decides what a given command actually
-    requires)."""
+    requires). Every path is anchored to the config's folder (~ expanded, an absolute one
+    kept): `db` (DEFAULT_DB when absent), a [[knowledge]] entry's `resolved`, and the paths
+    of [[sink]], [enrich] and [archive]."""
     p = Path(path)
     if not p.is_file():
         raise ConfigError(f"config file not found: {p}")
     try:
-        data = tomllib.loads(p.read_text(encoding="utf-8"))
+        text = p.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise ConfigError(f"{p} is not UTF-8 text") from None
+    except OSError as exc:
+        raise ConfigError(f"cannot read {p}: {exc.strerror or exc}") from exc
+    try:
+        data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"invalid TOML in {p}: {exc}") from exc
     _reject_unknown_keys(data, _TOP_LEVEL_KEYS, "unknown top-level key(s)")
+    config_dir = p.resolve().parent
 
-    db = data.get("db")
-    if db is not None:
-        if not isinstance(db, str):
-            raise ConfigError("`db` must be a string")
-        # The SSOT is state that belongs next to its config: resolve a relative `db`
-        # against the config file's directory (~ expanded, absolute kept) so spine.toml
-        # is cwd-independent. ([[knowledge]] paths stay as-given — see spine.toml.example.)
-        db = _anchor(db, p.resolve().parent)
+    # Every path of spine.toml is anchored to its folder (~ expanded, an absolute one kept),
+    # so the file means the same from any current folder.
+    db = data.get("db", DEFAULT_DB)
+    if not isinstance(db, str) or not db.strip():
+        raise ConfigError("`db` must be a non-empty string")
+    db = _anchor(db, config_dir)
 
     author = data.get("author")
     if author is not None:
@@ -626,12 +653,17 @@ def load_config(path) -> Config:
         if not isinstance(entry, dict) or "path" not in entry or "format" not in entry:
             raise ConfigError(f"[[knowledge]] #{i} needs both `path` and `format`")
         _reject_unknown_keys(entry, _KNOWLEDGE_KEYS, f"[[knowledge]] #{i}: unknown key(s)")
-        fmt = entry["format"]
+        path, fmt = entry["path"], entry["format"]
+        if not isinstance(path, str) or not path.strip():
+            raise ConfigError(f"[[knowledge]] #{i}: `path` must be a non-empty string")
+        if not isinstance(fmt, str):
+            raise ConfigError(f"[[knowledge]] #{i}: `format` must be a string")
         if fmt not in NORMALIZERS:
             raise ConfigError(
                 f"[[knowledge]] #{i} unknown format {fmt!r}; "
                 f"valid: {', '.join(sorted(NORMALIZERS))}")
-        knowledge.append(KnowledgeEntry(path=entry["path"], format=fmt))
+        knowledge.append(KnowledgeEntry(path=path, format=fmt,
+                                        resolved=_anchor(path, config_dir)))
 
     # Sinks are an array of named tables: [[sink]] (... name = "...").
     sinks: dict[str, SinkConfig] = {}
@@ -640,7 +672,7 @@ def load_config(path) -> Config:
         if not isinstance(raw, list) or not all(isinstance(x, dict) for x in raw):
             raise ConfigError("[[sink]] must be a table (use `[[sink]]` with a `name`)")
         for i, s in enumerate(raw, start=1):
-            sink = _parse_sink(i, s, p.resolve().parent)
+            sink = _parse_sink(i, s, config_dir)
             if sink.name in sinks:
                 raise ConfigError(f"[[sink]] duplicate name {sink.name!r}")
             sinks[sink.name] = sink
@@ -669,8 +701,8 @@ def load_config(path) -> Config:
             raise ConfigError(f'[[sink]] {sink.name!r}: with_author = true needs a top-level '
                               f'author = "..." in spine.toml')
 
-    enrich = _parse_enrich(data["enrich"], p.resolve().parent) if "enrich" in data else None
-    archive = _parse_archive(data["archive"], p.resolve().parent) if "archive" in data else None
+    enrich = _parse_enrich(data["enrich"], config_dir) if "enrich" in data else None
+    archive = _parse_archive(data["archive"], config_dir) if "archive" in data else None
 
     # [app] holds the local app's settings; spine_app reads and checks them, Config has no field.
     if not isinstance(data.get("app", {}), dict):

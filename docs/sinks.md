@@ -289,8 +289,8 @@ ok    sink 'notes': no token: pushes go with your own git credentials (not check
 
 - **`db`**: the number of chats, `not created yet; the first run creates it`, or why the file
   cannot be used.
-- **`source <format> <path>`**: the path relative to the current folder, as `spine ingest` reads
-  it: `1 file` (opened once), or the files its format's search pattern finds in the folder;
+- **`source <format> <path>`**: the path as written, read below the config file's directory (as
+  `spine ingest` reads it): `1 file` (opened once), or the files its format's search pattern finds in the folder;
   `missing`, or why it cannot be read (`cannot be read (Permission denied)`).
 - **`areas`** (before `[enrich]`, only with `[enrich]`; part of `--enrich`): the effective area
   list, as `<n> areas (own <n>, wiki '<name>' <n>, …)`: its count, then that of your own list

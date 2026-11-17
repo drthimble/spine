@@ -2230,31 +2230,28 @@ approval = "manual"
     assert capsys.readouterr().out.splitlines() == ["sink 'main': missing bank (set in [[sink]])"]
 
 
-def test_the_routing_rule_names_tags_only_where_the_command_has_them(tmp_path, monkeypatch,
-                                                                    capsys):
-    """Like a missing value: the routing rule's hint at --tags stands only where the command has
-    the sink flags (sync, run), not at delete or approvals."""
+def test_include_untagged_without_tags_in_spine_toml_stops_every_command(tmp_path, monkeypatch,
+                                                                        capsys):
+    """A [[sink]] with include_untagged = true and no tags is an error of spine.toml: every
+    command stops with it, also one that never reaches the sink."""
     from spine.sink.base import FakeSink
     _, doc, cfg = delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml=ONE_SINK + """
 approval = "manual"
 include_untagged = true
 """)
+    line = ("config error: [[sink]] 'main': include_untagged needs a tags filter "
+            "(tags in [[sink]])")
     capsys.readouterr()
-    assert main(["sync", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sink 'main': include_untagged needs a tags filter (tags in [[sink]] or --tags)"]
-    assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sink 'main': include_untagged needs a tags filter (tags in [[sink]])"]
-    assert main(["approvals", "--sink", "main", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sink 'main': include_untagged needs a tags filter (tags in [[sink]])"]
+    for argv in (["sync"], ["delete", doc, "--yes"], ["approvals", "--sink", "main"],
+                 ["stats"]):
+        assert main([*argv, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [line]
 
 
 def test_the_routing_rule_names_both_places_of_the_tags(tmp_path, monkeypatch, capsys):
     """include_untagged needs a tags filter, from either place: the rule fires for
-    --include-untagged without --tags as for a [[sink]] with include_untagged = true and no
-    tags, and its message names both."""
+    --include-untagged without --tags, alone and on a [[sink]] without tags, and its message
+    names both. (include_untagged = true without tags in a [[sink]] is a config error.)"""
     db = tmp_path / "k.db"
     (tmp_path / "empty").mkdir()
     monkeypatch.chdir(tmp_path / "empty")                  # no ./spine.toml: the flags alone
@@ -2262,8 +2259,8 @@ def test_the_routing_rule_names_both_places_of_the_tags(tmp_path, monkeypatch, c
                  "--base-url", "http://x", "--include-untagged"]) == 2
     assert capsys.readouterr().out.splitlines() == [
         "sink '(flags)': include_untagged needs a tags filter (tags in [[sink]] or --tags)"]
-    cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK + "include_untagged = true\n")
-    assert main(["sync", "--config", str(cfg)]) == 2
+    cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK)
+    assert main(["sync", "--config", str(cfg), "--include-untagged"]) == 2
     assert capsys.readouterr().out.splitlines() == [
         "sink 'main': include_untagged needs a tags filter (tags in [[sink]] or --tags)"]
 
@@ -2742,3 +2739,46 @@ def test_one_off_upload_is_archived_when_config_has_archive(tmp_path, capsys):
     assert kept.name.endswith(f"-{BASE.name}.xz")
     assert lzma.decompress(kept.read_bytes()) == BASE.read_bytes()
     assert "--- archive ---" not in capsys.readouterr().out
+
+
+# --- paths of spine.toml are anchored to its folder ---------------------------------------------
+
+def test_a_relative_knowledge_path_and_the_default_db_lie_below_the_config(tmp_path, monkeypatch,
+                                                                          capsys):
+    """Run from another folder: the [[knowledge]] path and the default db (no `db` key) are
+    taken below spine.toml's folder, not the current one; check reads the same source."""
+    inst = tmp_path / "instance"
+    (inst / "in").mkdir(parents=True)
+    shutil.copy(BASE, inst / "in")
+    cfg = toml(inst, '[[knowledge]]\npath = "in"\nformat = "perplexity"\n')
+    (tmp_path / "elsewhere").mkdir()
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    capsys.readouterr()
+    assert main(["check", "--sources", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[0].startswith("ok    source perplexity in: ")
+    assert main(["ingest", "--config", str(cfg)]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith(f"  [perplexity] {inst / 'in'}: n_files=1 n_new=4 ")
+    assert (inst / "knowledge" / "spine.db").is_file()
+    assert not (tmp_path / "elsewhere" / "knowledge").exists()
+
+
+def test_a_relative_db_flag_stays_relative_to_the_current_folder(tmp_path, monkeypatch):
+    inst = tmp_path / "instance"
+    (inst / "in").mkdir(parents=True)
+    shutil.copy(BASE, inst / "in")
+    cfg = toml(inst, '[[knowledge]]\npath = "in"\nformat = "perplexity"\n')
+    (tmp_path / "elsewhere").mkdir()
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    assert main(["ingest", "--config", str(cfg), "--db", "my.db"]) == 0
+    assert (tmp_path / "elsewhere" / "my.db").is_file()
+    assert not (inst / "knowledge").exists()
+
+
+@pytest.mark.parametrize("argv", [["stats"], ["sync"]])
+def test_a_spine_toml_that_is_no_utf8_text_is_a_config_error(tmp_path, capsys, argv):
+    cfg = tmp_path / "spine.toml"
+    cfg.write_bytes('author = "Jürgen"\n'.encode("latin-1"))
+    capsys.readouterr()
+    assert main([*argv, "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"config error: {cfg} is not UTF-8 text"]

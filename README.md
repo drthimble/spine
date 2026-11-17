@@ -99,7 +99,8 @@ Three extension seams: **normalizers** (a per-source `Normalizer`), **sinks** (a
 ```bash
 # (run from the repo root — the `spine/` package sits there, so `python -m spine` just works)
 # (after `pip install`, `spine …` is equivalent to `python -m spine …`; `python -m spine` still works)
-# The SSOT defaults to knowledge/spine.db (gitignored); pass --db to override.
+# The SSOT defaults to knowledge/spine.db (gitignored; below spine.toml's folder when there is
+# one); pass --db to override.
 python -m spine ingest knowledge/perplexity --source perplexity   # file or dir
 python -m spine stats                                  # event counts + the last run
 python -m spine backup spine-copy.db                   # the backup: the whole SSOT file, every table
@@ -124,6 +125,8 @@ python -m spine wiki regen TOPIC   # rebuild a wiki topic page through the LLM (
 ```
 
 `spine.toml` is auto-read from the cwd (override with `--config PATH`); explicit flags win over it.
+Every relative path in it (`db`, `[[knowledge]]` paths, the files of `[[sink]]`, `[enrich]` and
+`[archive]`) is taken below its own folder, with `~` expanded, so it reads the same from anywhere.
 Every `[[sink]]` names its `provider`; the override flags (`--bank`, `--base-url`, `--api-key`,
 `--timeout`, `--tags`, `--include-untagged`) win over its keys, and `--provider` is only for the
 sync from flags alone above (no `[[sink]]` in `spine.toml`; Hindsight or the radar).

@@ -21,7 +21,7 @@ from spine.archive import Archive
 from spine.backup import (RestorePreview, RestoreRefused, SsotCounts, backup_database,
                           check_backup, record_restore, restore_database, restore_preview)
 from spine.check import iter_checks
-from spine.config import Config, ConfigError, SinkConfig, home_wiki, load_config
+from spine.config import DEFAULT_DB, Config, ConfigError, SinkConfig, home_wiki, load_config
 from spine.delete import DeleteReport, branch_ids_to_delete, delete_document, refuse_v1_database
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
 from spine.enrich.areas import EffectiveAreas
@@ -42,7 +42,6 @@ from spine.wiki.repo import WikiRepoError, check_repo, write_file
 from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules, TopicsFileError
 
-DEFAULT_DB = "knowledge/spine.db"
 DEFAULT_CONFIG = "spine.toml"
 
 # Commands that write one run record each. `main` records it, so `run` (which calls sync
@@ -81,6 +80,9 @@ def _resolve_config(args) -> Config | None:
 
 
 def _resolve_db(args) -> str:
+    """--db as given (relative to the current folder), else the config's `db` (anchored to its
+    folder by load_config, DEFAULT_DB below it when absent), else DEFAULT_DB below the current
+    folder (no spine.toml)."""
     if args.db is not None:
         return args.db
     cfg = getattr(args, "_config", None)
@@ -158,7 +160,7 @@ def _ingest_entries(args, log) -> tuple[int, int | None]:
             return 0, _error(args, "ingest: no path given and no [[knowledge]] entries in config "
                                    "(create spine.toml, pass --config, or give a path + "
                                    "--source)")
-        entries = [(e.path, e.format) for e in cfg.knowledge]
+        entries = [(e.resolved, e.format) for e in cfg.knowledge]
 
     now = None
     raw_now = getattr(args, "ingested_at", None)

@@ -726,7 +726,7 @@ This export holds no attachments.
 
 The button in the overview's header fills and updates the instance. It runs the CLI as a child
 process, `python -m spine <command> --config <spine.toml>`, with the app's Python, in the folder
-of `spine.toml` (the CLI reads relative `[[knowledge]]` paths against the current folder):
+of `spine.toml`:
 
 - with `[enrich]` and a `[[sink]]`: `spine run --enrich --limit N` in **portions** until nothing
   is left, `N` being `[app] enrich_batch` (default 25). After each portion the app reads its

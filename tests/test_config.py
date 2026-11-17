@@ -1,6 +1,7 @@
 # tests/test_config.py
 import inspect
 import json
+import os
 import re
 from pathlib import Path
 
@@ -61,18 +62,98 @@ def test_absolute_and_tilde_db_not_reanchored(tmp_path):
     assert expanded == str(Path("~/x.db").expanduser())   # ~ expanded, not anchored
 
 
-def test_a_relative_knowledge_path_is_kept_as_given(tmp_path):
+def test_a_knowledge_path_is_anchored_like_every_path_of_the_config(tmp_path):
+    """`path` stays as written; `resolved` is what ingest and check read: a relative path below
+    the config's folder, ~ expanded, an absolute one as it is."""
     p = _write(tmp_path, """
 [[knowledge]]
 path = "rel/dir"
 format = "perplexity"
+
+[[knowledge]]
+path = "~/.claude/projects"
+format = "claude-code"
+
+[[knowledge]]
+path = "/data/gpt"
+format = "chatgpt"
 """)
-    assert load_config(p).knowledge == [KnowledgeEntry(path="rel/dir", format="perplexity")]
+    entries = load_config(p).knowledge
+    assert entries == [KnowledgeEntry(path="rel/dir", format="perplexity"),
+                       KnowledgeEntry(path="~/.claude/projects", format="claude-code"),
+                       KnowledgeEntry(path="/data/gpt", format="chatgpt")]
+    assert [e.resolved for e in entries] == [
+        str(p.resolve().parent / "rel" / "dir"),
+        str(Path("~/.claude/projects").expanduser()),
+        "/data/gpt"]
+
+
+def test_a_knowledge_entry_made_in_code_reads_its_path_as_it_is():
+    assert KnowledgeEntry(path="rel/dir", format="perplexity").resolved == "rel/dir"
+
+
+def test_without_db_the_default_lies_below_the_config_folder(tmp_path):
+    p = _write(tmp_path, "")
+    assert load_config(p).db == str(p.resolve().parent / "knowledge" / "spine.db")
 
 
 def test_missing_file_raises(tmp_path):
     with pytest.raises(ConfigError, match="not found"):
         load_config(tmp_path / "nope.toml")
+
+
+@pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                    reason="needs a file its owner cannot read (POSIX, not root)")
+def test_an_unreadable_file_is_a_config_error(tmp_path):
+    p = _write(tmp_path, "")
+    p.chmod(0)
+    try:
+        with pytest.raises(ConfigError) as exc:
+            load_config(p)
+    finally:
+        p.chmod(0o600)
+    assert str(exc.value) == f"cannot read {p}: Permission denied"
+
+
+def test_a_file_that_is_no_utf8_text_is_a_config_error(tmp_path):
+    p = tmp_path / "spine.toml"
+    p.write_bytes('author = "Jürgen"\n'.encode("latin-1"))
+    with pytest.raises(ConfigError) as exc:
+        load_config(p)
+    assert str(exc.value) == f"{p} is not UTF-8 text"
+
+
+@pytest.mark.parametrize("value", ['""', '"  "', "5", "[]"])
+def test_db_must_be_a_non_empty_string(tmp_path, value):
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, f"db = {value}\n"))
+    assert str(exc.value) == "`db` must be a non-empty string"
+
+
+@pytest.mark.parametrize("key, value, message", [
+    ("path", "5", "[[knowledge]] #2: `path` must be a non-empty string"),
+    ("path", '""', "[[knowledge]] #2: `path` must be a non-empty string"),
+    ("path", '" "', "[[knowledge]] #2: `path` must be a non-empty string"),
+    ("format", '["chatgpt"]', "[[knowledge]] #2: `format` must be a string"),
+    ("format", "1", "[[knowledge]] #2: `format` must be a string"),
+])
+def test_knowledge_path_and_format_types(tmp_path, key, value, message):
+    entry = {"path": '"/data/x"', "format": '"chatgpt"', key: value}
+    text = ('[[knowledge]]\npath = "/data/ok"\nformat = "chatgpt"\n\n'
+            f'[[knowledge]]\npath = {entry["path"]}\nformat = {entry["format"]}\n')
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, text))
+    assert str(exc.value) == message
+
+
+def test_include_untagged_without_tags_is_a_config_error(tmp_path):
+    text = '[[sink]]\nname = "main"\nprovider = "hindsight"\ninclude_untagged = true\n'
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, text))
+    assert str(exc.value) == ("[[sink]] 'main': include_untagged needs a tags filter "
+                              "(tags in [[sink]])")
+    cfg = load_config(_write(tmp_path, text + 'tags = ["ai"]\n'))
+    assert cfg.sinks["main"].include_untagged
 
 
 def test_db_optional_and_sink_optional(tmp_path):
@@ -82,7 +163,7 @@ path = "/data/gpt"
 format = "chatgpt"
 """)
     cfg = load_config(p)
-    assert cfg.db is None
+    assert cfg.db == str(p.resolve().parent / "knowledge" / "spine.db")     # the default
     assert cfg.sinks == {}
     assert len(cfg.knowledge) == 1
 
