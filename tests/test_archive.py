@@ -1,6 +1,7 @@
 import hashlib
 import lzma
 import os
+import stat
 
 import pytest
 
@@ -52,3 +53,24 @@ def test_keep_leaves_no_temp_file_when_writing_fails(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         Archive(tmp_path / "arc").keep("hermes", _file(tmp_path, "in/session_export_1.jsonl", b"x"))
     assert list((tmp_path / "arc" / "hermes").iterdir()) == []
+
+
+def test_keep_fsyncs_the_folder_after_the_rename(tmp_path, monkeypatch):
+    real_fsync, synced = os.fsync, []
+    def recording_fsync(fd):
+        synced.append(stat.S_ISDIR(os.fstat(fd).st_mode))
+        real_fsync(fd)
+    monkeypatch.setattr(os, "fsync", recording_fsync)
+    Archive(tmp_path / "arc").keep("hermes", _file(tmp_path, "in/session_export_1.jsonl", b"x"))
+    assert synced == [False, True]                        # the packed file, then its folder
+
+
+def test_keep_skips_the_folder_fsync_where_a_folder_cannot_be_opened(tmp_path, monkeypatch):
+    real_open = os.open
+    def open_refusing_folders(path, flags, *args, **kwargs):
+        if os.path.isdir(path):
+            raise PermissionError(13, "Permission denied")  # what Windows does for a folder
+        return real_open(path, flags, *args, **kwargs)
+    monkeypatch.setattr(os, "open", open_refusing_folders)
+    assert Archive(tmp_path / "arc").keep("hermes", _file(tmp_path, "in/a.jsonl", b"x")) is True
+    assert len(list((tmp_path / "arc" / "hermes").glob("*-a.jsonl.xz"))) == 1

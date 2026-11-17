@@ -64,12 +64,27 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _fsync_dir(folder: Path) -> None:
+    """Make a rename in `folder` durable by fsyncing the folder. Where a folder cannot be opened
+    (Windows refuses `os.open` on a directory), skip it: there the rename is as durable as the OS
+    makes it. A failing fsync of an opened folder is raised like any other write error."""
+    try:
+        fd = os.open(folder, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _write_xz(src: Path, dest: Path, level: int, mtime_ns: int | None) -> None:
     """Pack `src` into `dest` atomically: stream it in 1 MiB blocks through xz (preset `level`)
     into a temporary file next to `dest` (`.<dest name>.<random>.tmp`, so no `*.xz` glob sees
     it), flush and fsync, then `os.replace` onto `dest`. With `mtime_ns`, `dest` then gets that
     modification time (ns precision). On any failure the temporary file is removed and the error
-    raised again; `dest` is then untouched."""
+    raised again; `dest` is then untouched. After the rename the folder itself is fsynced too, so
+    the new name survives a power loss before the caller deletes the source."""
     fd, tmp_name = tempfile.mkstemp(dir=dest.parent, prefix=f".{dest.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
     try:
@@ -84,5 +99,6 @@ def _write_xz(src: Path, dest: Path, level: int, mtime_ns: int | None) -> None:
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
+    _fsync_dir(dest.parent)
     if mtime_ns is not None:
         os.utime(dest, ns=(mtime_ns, mtime_ns))
