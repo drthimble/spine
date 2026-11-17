@@ -125,6 +125,10 @@ form.inline fieldset{align-items:center;margin-top:8px}
 .other-folder{display:none}
 form:has(option[value="claude-code"]:checked) .other-folder,form:has(.other-folder input:not(:placeholder-shown)) .other-folder{display:block;flex:1;min-width:180px}
 .other-folder>summary{padding-bottom:7px;font-size:12px;color:var(--muted);cursor:pointer}
+/* The console source's "Skript zum Kopieren": the script in a field, "Kopieren" below it. */
+.script{margin-top:6px}
+.script>summary{padding-bottom:7px;font-size:12px;color:var(--muted);cursor:pointer}
+.script>button{margin-top:6px}
 details.edit>summary{padding:0 16px 8px;font-size:12px;color:var(--muted);cursor:pointer}
 details.edit.add{border-top:1px solid var(--line2)}
 details.edit.add>summary{padding-top:10px}

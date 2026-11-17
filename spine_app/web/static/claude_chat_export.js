@@ -1,4 +1,4 @@
-// tools/claude_chat_export.js
+// spine_app/web/static/claude_chat_export.js
 // Paste into the DevTools Console on a logged-in claude.ai tab. INCREMENTAL: keeps a small
 // {conversation_uuid: updated_at} manifest in localStorage (per org) and only full-fetches
 // conversations that are NEW or whose updated_at changed since the last run. Downloads a dated

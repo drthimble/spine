@@ -2,6 +2,7 @@
 is not configured; its forms change spine.toml through the core's check (config_edit), uploads
 land in the source's folder only, "Prüfen" runs `spine check` as a job (tests/app_fake_spine.py
 in place of `python -m spine`), and a refused request gets a German page."""
+import html
 import io
 import json
 import os
@@ -28,6 +29,8 @@ from spine_app.web.routes import RUN_HINTS                      # noqa: E402
 from spine_app.web.settings_routes import suggested_name        # noqa: E402
 
 FAKE = Path(__file__).parent / "app_fake_spine.py"
+REPO = Path(__file__).parent.parent
+STATIC = REPO / "spine_app" / "web" / "static"
 TIMEOUT = 20.0
 PORT = 47117
 BASE = f"http://127.0.0.1:{PORT}"
@@ -289,6 +292,31 @@ def test_claude_code_row_shows_its_path(client, inst, tmp_path):
     assert _add(client, "claude-code", str(projects)).status_code == 303
     [row] = _source_rows(_page(client))
     assert "Claude Code" in row and f">{projects}</div>" in row
+
+
+def test_console_source_offers_the_script(client, inst):
+    # The console script ships with the app: its row shows it to copy, as it is in the package.
+    assert _add(client, "claude-chat").status_code == 303
+    [row] = _source_rows(_page(client))
+    assert '<details class="script"><summary>Skript zum Kopieren</summary>' in row
+    field = re.search(r'<textarea readonly[^>]*id="([^"]+)"[^>]*>(.*?)</textarea>', row, re.S)
+    assert field is not None
+    assert html.unescape(field.group(2)) == (STATIC / "claude_chat_export.js").read_text(
+        encoding="utf-8")
+    assert f'<button type="button" class="btn plain" data-copy="{field.group(1)}">' in row
+
+
+@pytest.mark.parametrize("fmt", ["claude-chat-export", "claude-code"])
+def test_only_the_console_source_offers_the_script(client, inst, tmp_path, fmt):
+    assert _add(client, fmt, str(tmp_path) if fmt == "claude-code" else "").status_code == 303
+    [row] = _source_rows(_page(client))
+    assert 'class="script"' not in row
+
+
+def test_script_ships_in_the_package():
+    # The package's static files are in the wheel; the old place in the repository is gone.
+    assert (STATIC / "claude_chat_export.js").is_file()
+    assert not (REPO / "tools" / "claude_chat_export.js").exists()
 
 
 def test_path_for_an_upload_format_is_refused(client, inst):
@@ -1861,8 +1889,10 @@ def test_a_recursive_source_in_a_huge_tree_is_not_counted(client, inst, tmp_path
 
 
 def test_claude_chat_help_says_where_the_export_comes_from(client):
-    page = _page(client)
-    assert "tools/claude_chat_export.js" in page and "docs/claude-chat-import.md" in page
+    # The script is in the app, not only in a repository a colleague has not got.
+    help_text = _card(_page(client), "sources").split('<div class="help">')[1]
+    assert "Das Skript steht in der Zeile der Quelle unter „Skript zum Kopieren“." in help_text
+    assert "Repository" not in help_text and "tools/" not in help_text
 
 
 # --- collapsible cards ------------------------------------------------------------------------
@@ -2009,9 +2039,9 @@ def test_state_line_says_denkmodus_aus(client, complete):
 def test_the_state_lines_never_show_an_address_or_a_secret(client, complete):
     page = _page(client)
     summaries = re.findall(r"<summary.*?</summary>", page, re.S)
-    # "Ändern" and "… hinzufügen" (wiki, bank); "Anderer Ordner…" (sources); "Mehr dazu" in
-    # every help but the author's.
-    assert len(summaries) == len(CARDS) + 4 + 1 + len(CARDS) - 1
+    # "Ändern" and "… hinzufügen" (wiki, bank); "Anderer Ordner…" and the console source's
+    # "Skript zum Kopieren" (sources); "Mehr dazu" in every help but the author's.
+    assert len(summaries) == len(CARDS) + 4 + 2 + len(CARDS) - 1
     for summary in summaries:
         assert "http" not in summary and "made-up" not in summary and "secrets/" not in summary
 

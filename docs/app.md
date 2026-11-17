@@ -348,6 +348,11 @@ a chat without a timestamp gets the time it is read in, Hermes `session_export*.
   form takes no path for it. A run reads them and deletes them afterwards, so the folder empties
   again: the row of such a source shows no folder, only its name, the files waiting and its
   buttons. For the official export see [Claude-Export holen](#claude-export-holen).
+- `claude-chat` (the console): its row has **Skript zum Kopieren**, which opens the console
+  script in a read-only field, with **Kopieren** to copy it (where the browser does not let the
+  page copy, the text stays selected, to copy by hand). The script ships with the app, as
+  `spine_app/web/static/claude_chat_export.js` in the package, its only copy; the steps in the
+  browser are in [Claude chat import](claude-chat-import.md).
 - `claude-code`: `~/.claude/projects` (on Windows `%USERPROFILE%\.claude\projects`), read where
   Claude Code keeps its transcripts, not copied; the row shows that path. Where
   `CLAUDE_CONFIG_DIR` is set and not empty, that folder is Claude Code's config folder in place

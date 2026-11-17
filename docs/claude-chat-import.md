@@ -82,8 +82,11 @@ export has, plus the attachments.
 
 1. Open a tab on **https://claude.ai** and make sure you're **logged in**.
 2. Open DevTools → **Console**: `F12` (or `⌥⌘I` on macOS), then click the **Console** tab.
-3. Open [`tools/claude_chat_export.js`](../tools/claude_chat_export.js), copy its **entire**
-   contents, paste into the console, and press **Enter**.
+3. Copy the script: in the app, at the source (card **Quellen**), open **Skript zum Kopieren**
+   and press **Kopieren** (where the browser does not let it copy, the text stays selected:
+   copy it by hand). Without the app it is
+   [`spine_app/web/static/claude_chat_export.js`](../spine_app/web/static/claude_chat_export.js);
+   copy its **entire** contents. Paste into the console and press **Enter**.
 4. Watch the log. It prints your org(s), the conversation count, and a paced line per fetched
    conversation. **It paces on purpose** (the API is rate-limited and monitored) — a sweep of
    ~100 chats takes a few minutes. **Let it finish.** On a `429`/`5xx` it backs off and retries
@@ -212,7 +215,7 @@ loss).
 
 ```
 claude.ai ──(official export: conversations-*.zip)───────▶ knowledge/claude-chat-export/ ──┐
-claude.ai ──(tools/claude_chat_export.js: claude-export*.json)──▶ knowledge/claude-chat/ ──┤
+claude.ai ──(console script: claude-export*.json)────────▶ knowledge/claude-chat/ ─────────┤
                                                                                             ▼
                                spine ingest (source claude-chat) ──▶ SSOT (events)
                                     └▶ spine sync ──▶ memory brain (Hindsight, …)

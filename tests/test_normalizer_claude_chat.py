@@ -355,7 +355,8 @@ def test_rejects_raw_console_file():
     del data[0]["chat_messages"][1]["content"]
     with pytest.raises(NormalizationError, match="old console format") as exc:
         _parse_data(data)
-    assert "tools/claude_chat_export.js" in str(exc.value)
+    assert "Quellen › Skript zum Kopieren" in str(exc.value)
+    assert "spine_app/web/static/claude_chat_export.js" in str(exc.value)
     assert "in 1 messages" in str(exc.value)
 
 

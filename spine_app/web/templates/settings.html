@@ -184,6 +184,14 @@
       </div>
       {% endif %}
       {% endif %}
+      {% if source.format == console_format %}
+      {# The console script, as the app ships it: "Kopieren" copies the field (app.js); where it
+         cannot, app.js leaves the text selected to copy by hand, as one does without JavaScript. #}
+      <details class="script"><summary>Skript zum Kopieren</summary>
+        <textarea readonly id="console-script-{{ source.index }}" rows="8" aria-label="Skript für die Browser-Konsole eines angemeldeten claude.ai-Tabs">{{ console_script }}</textarea>
+        <button type="button" class="btn plain" data-copy="console-script-{{ source.index }}">Kopieren</button>
+      </details>
+      {% endif %}
       {% if source.upload_dir and source.pattern %}
       <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('settings.upload_source', index=source.index) }}"><fieldset{{ off }}>
         <input type="hidden" name="path" value="{{ source.path }}">
@@ -219,7 +227,7 @@
     <p>Jede Quelle außer Claude Code bekommt ihre Dateien über „Datei hinzufügen“; der nächste Lauf liest sie ein und löscht sie danach. Claude Code liest Spine dort, wo Claude Code seine Verläufe ablegt.</p>
     {% call more() %}
     <p><b>{{ format_names["claude-chat-export"] }}</b>: Den Export forderst du bei claude.ai an, unter Settings › Privacy › Your data: Export data. Die Manifest-Datei aus der E-Mail lädst du hier mit „Manifest hochladen“ hoch, dann zeigt die App die Links zu den Chat-Dateien; die heruntergeladenen Zips kommen über „Datei hinzufügen“ hinein. Anhänge enthält dieser Export nicht.</p>
-    <p><b>{{ format_names["claude-chat"] }}</b>, der zweite Weg: Holt dieselben Chats samt ihren Text-Anhängen. Ein Skript, eingefügt in die Browser-Konsole eines angemeldeten claude.ai-Tabs, lädt <code>claude-export-&lt;Datum&gt;.json</code> herunter; die Datei kommt über „Datei hinzufügen“ hinein. Beide Wege lassen sich mischen, ohne dass Chats doppelt entstehen. Das Skript ist <code>tools/claude_chat_export.js</code> im Repository; Schritt für Schritt in <code>docs/claude-chat-import.md</code>.</p>
+    <p><b>{{ format_names["claude-chat"] }}</b>, der zweite Weg: Holt dieselben Chats samt ihren Text-Anhängen. Ein Skript, eingefügt in die Browser-Konsole eines angemeldeten claude.ai-Tabs, lädt <code>claude-export-&lt;Datum&gt;.json</code> herunter; die Datei kommt über „Datei hinzufügen“ hinein. Beide Wege lassen sich mischen, ohne dass Chats doppelt entstehen. Das Skript steht in der Zeile der Quelle unter „Skript zum Kopieren“.</p>
     <p><b>{{ format_names["claude-code"] }}</b>: Spine liest <code>{{ suggested["claude-code"] }}</code> {% if claude_code.config_dir %}(der Ordner <code>projects</code> in <code>CLAUDE_CONFIG_DIR</code>){% else %}(unter Windows <code>%USERPROFILE%\.claude\projects</code>; ist <code>CLAUDE_CONFIG_DIR</code> gesetzt, dessen Ordner <code>projects</code>){% endif %} direkt, ohne etwas zu kopieren. Claude Code löscht Verläufe nach <code>cleanupPeriodDays</code> Tagen (Vorgabe 30, in <code>{{ claude_code.settings }}</code>), und Spine liest sie nur bei „Jetzt aktualisieren“, nie im Hintergrund: Wer seltener als alle <code>cleanupPeriodDays</code> Tage aktualisiert, verliert Chats. Die App ändert diese Datei nicht; den Wert setzt du dort bei Bedarf selbst höher. Liegen die Verläufe woanders, gib den Ordner unter „Anderer Ordner…“ an.</p>
     <p><b>Ältere Formate</b> (fallen wahrscheinlich weg): {{ format_names["chatgpt"] }}: die <code>conversations.json</code> aus dem Zip der E-Mail (Settings › Data controls › Export data). {{ format_names["perplexity"] }}: je Chat eine <code>.md</code>-Datei; ohne Zeitstempel gilt der Zeitpunkt des Einlesens. {{ format_names["hermes"] }}: <code>session_export*.jsonl</code>.</p>
     {% endcall %}

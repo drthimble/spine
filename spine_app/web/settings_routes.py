@@ -106,6 +106,12 @@ MANIFEST_TOO_LARGE = "Die Manifest-Datei ist zu groß."
 NOT_AN_EXPORT = "Ein Manifest gehört zu einer Quelle im Format claude-chat-export."
 NO_FILE = "Bitte eine Datei wählen."
 
+# The console script of claude-chat, a static file of the app (so in the wheel): the row of such
+# a source shows it to copy ("Skript zum Kopieren"). Read at each render, from the app's static
+# folder; a missing file fails the page, as the wheel would lack it.
+CONSOLE_FORMAT = "claude-chat"
+CONSOLE_SCRIPT = "claude_chat_export.js"
+
 
 def claude_code_files() -> dict[str, str]:
     """Where Claude Code keeps its transcripts ("projects") and its settings ("settings"), and
@@ -123,6 +129,11 @@ def suggested_paths() -> dict[str, str]:
     """The path a new source of each format gets when no other folder is given."""
     return {**{fmt: instance_folder(fmt) for fmt in FORMAT_NAMES if fmt not in READ_IN_PLACE},
             "claude-code": claude_code_files()["projects"]}
+
+
+def _console_script() -> str:
+    """The console script as the app ships it (CONSOLE_SCRIPT in its static folder)."""
+    return Path(flask.current_app.static_folder, CONSOLE_SCRIPT).read_text(encoding="utf-8")
 
 
 # "Prüfen" of a section that is no sink: its title and the argv of `spine`. That of the language
@@ -235,6 +246,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             export_format=EXPORT_FORMAT, export_index=export.index if export else None,
             export_links=export.links if export else [],
             export_dropped=export.dropped if export else 0,
+            console_format=CONSOLE_FORMAT, console_script=_console_script(),
             error=None if notes else error, notes=notes, **run_part), status
 
     def saved(section: str, done: str = "saved", item: str = "",
