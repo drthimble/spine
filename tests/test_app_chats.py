@@ -298,6 +298,37 @@ def test_incomplete_deletion_is_marked_with_pending_sinks(client, inst):
     assert read_chat_page(inst.config_path, BASE_ID).row.pending == ("main", "team")
 
 
+def test_delete_runs_of_an_unexpected_shape_do_not_break_the_list(client, inst):
+    # The run log is the SSOT's and may hold rows written by hand or by an older core: a value
+    # of an unexpected type counts as absent, never as a page that fails.
+    db = inst.home / "spine.db"
+    runs = RunLog(db)
+    try:
+        for details in (
+                {"delete": {"chats": [{"document_id": BASE_ID, "pending": ["old"]}]}},
+                [1, 2],
+                {"delete": "x"},
+                {"delete": {"chats": "x"}},
+                {"delete": {"chats": [1, None, {"document_id": 7, "pending": ["x"]},
+                                      {"document_id": LORA_ID, "pending": ["a", 2, None]},
+                                      {"document_id": "perplexity:other", "pending": "main"}]}}):
+            run_id = runs.start("delete", "2026-11-17T00:00:00+00:00")
+            runs.finish(run_id, "2026-11-17T00:00:01+00:00", 2, details)
+    finally:
+        runs.close()
+    log = EventLog(db)
+    try:
+        log.mark_deleted(BASE_ID, [BASE_ID], "2026-11-17T00:00:00+00:00")
+        log.mark_deleted(LORA_ID, [LORA_ID], "2026-11-17T00:00:00+00:00")
+    finally:
+        log.close()
+    rows = {row.document_id: row for row in read_chats(inst.config_path).rows}
+    assert rows[BASE_ID].pending == ("old",)
+    assert rows[LORA_ID].pending == ("a",)
+    page = _get(client)
+    assert _row(page, BASE_ID).one("[data-state]").text == "Löschen unvollständig: noch in old"
+    assert read_chat_page(inst.config_path, LORA_ID).row.pending == ("a",)
+
 # --- one chat ---------------------------------------------------------------------------------
 
 def test_chat_page_shows_transcript_folded(client, inst):

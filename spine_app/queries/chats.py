@@ -242,7 +242,10 @@ class _Pending:
     """The sinks that still have a chat of an incomplete deletion: per chat, the `pending` of
     the newest `delete` run whose details name it under "chats" (a preview names its chats under
     "document_ids" and deletes nothing: it is skipped). The run log is read once, at the first
-    question, and only then: most lists have no deleted chat."""
+    question, and only then: most lists have no deleted chat. The details are what a run
+    recorded: a value of an unexpected type (a row written by hand) counts as absent, a chat
+    entry without a str document_id names no chat, and of `pending` only the str entries of a
+    list count."""
 
     def __init__(self, db_path: Path):
         self._db_path = db_path
@@ -252,9 +255,11 @@ class _Pending:
         if self._found is None:
             self._found = {}
             for run in self._runs():                        # newest first
-                for chat in run.details.get("delete", {}).get("chats", ()):
-                    self._found.setdefault(chat.get("document_id"),
-                                           tuple(chat.get("pending", ())))
+                for chat in _deleted_chats(run.details):
+                    pending = chat.get("pending")
+                    self._found.setdefault(chat["document_id"], tuple(
+                        sink for sink in (pending if isinstance(pending, list) else ())
+                        if isinstance(sink, str)))
         return self._found.get(document_id, ())
 
     def _runs(self):
@@ -265,6 +270,15 @@ class _Pending:
             if no_such_table(exc, "runs"):
                 return []
             raise
+
+
+def _deleted_chats(details: object) -> list[dict]:
+    """The chat entries of a `delete` run's details (details["delete"]["chats"]) that name a chat
+    by a str document_id; [] for details of another shape."""
+    delete = details.get("delete") if isinstance(details, dict) else None
+    chats = delete.get("chats") if isinstance(delete, dict) else None
+    return [chat for chat in (chats if isinstance(chats, list) else ())
+            if isinstance(chat, dict) and isinstance(chat.get("document_id"), str)]
 
 
 def _home_text(home_repo: Path | None, log: EventLog, document_id: str) -> str | None:
