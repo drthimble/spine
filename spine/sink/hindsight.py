@@ -190,7 +190,7 @@ class HindsightSummarySink(HindsightSink):
     "summary"): one document per chat, the body of the home wiki's chat file (chat_file_body of
     home_chat_file; `home` is the home wiki's working copy), under `<chat id>#summary`
     (SUMMARY_SUFFIX). Like another wiki it waits for the home wiki's file of the chat as it is
-    now (wiring.runner_for gives it HomeWikiCurrent for its `home`). delete => HindsightSink's:
+    now (wiring.gate_for gives it HomeWikiCurrent for its `home`). delete => HindsightSink's:
     the chat's summary document and its branch documents (transcripts left from content =
     "chat"). `delivered` and `outdated` tell which summary documents the bank holds and
     whether one differs from the home wiki's file."""

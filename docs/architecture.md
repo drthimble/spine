@@ -185,10 +185,11 @@ enrichment of an unchanged chat reaches a sink only by replay (see below).
 `Sink.outdated(doc, content_hash)`, `Sink.finish()` and `Sink.delete(document_ids)` — the last
 one only for deleting a chat, never during sync):
 
-1. `from_offset = cursor.get(provider, namespace)`; capture `head = log.stats()["max_offset"]`
+1. `from_offset = cursor.get(provider, namespace)`; capture `head = log.max_offset()`
    **first**. The cursor is kept per `(provider, namespace)`, not per `[[sink]]` name: the CLI
    passes the provider as `SinkRunner(provider=…)`.
-2. `read(from_offset)` → the new events → their **touched** `document_id`s, **unioned** with the
+2. `touched_since(from_offset)` → the number of new events and their **touched**
+   `document_id`s (one query; the events themselves are not read here), **unioned** with the
    per-`(provider, namespace)` *pending list*, the **retry list** (`cursor.pending_*`, the table
    `sink_failures`): failed, deferred and approved-again chats, so they are looked at again. A
    chat on the delete list is dropped here (and from the retry list) — it is never delivered,

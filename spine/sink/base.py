@@ -53,7 +53,7 @@ class Sink(Protocol):
       sink's error: sync skips the sink, the other commands stop before they change anything.
     Optional attribute `home` (read with getattr, default None): the home wiki's working copy of
     a sink that takes the home wiki's chat files (WikiSink of another wiki, HindsightSummarySink);
-    wiring.runner_for then gives its runner HomeWikiCurrent as a delivery precondition.
+    wiring.gate_for then gives its gate HomeWikiCurrent as a delivery precondition.
     Optional class attributes (read with getattr, default: empty) naming the parts of the
     enrichment the sink type depends on, from ENRICHMENT_PARTS ("areas", "topics", "summary"):
     - `requires: frozenset[str]`: the sink cannot work without them; with no [enrich]
