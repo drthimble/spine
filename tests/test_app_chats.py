@@ -2,7 +2,9 @@
 its enrichment and whether the home wiki has its summary, filters by title, id or the summary's
 text, marks a chat whose deletion is incomplete with the sinks that still have it, shows one chat
 with its main branch folded, and saves a corrected summary by running `spine wiki edit` (waited
-for, as on the approvals page)."""
+for, as on the approvals page). Deleting shows the preview of `spine delete` (waited for) with the
+sinks and the limits, and its button starts `spine delete … --yes` as a job: from the reachable
+sinks only (`--sink`) when one cannot be built, with --ssot-only without [[sink]]."""
 import functools
 import html
 import json
@@ -25,6 +27,7 @@ from spine.wiki.chatfile import replace_body                    # noqa: E402
 from spine_app import actions                                   # noqa: E402
 from spine_app.actions import Runner, start_command             # noqa: E402
 from spine_app.instance import load_or_create_secret, open_instance  # noqa: E402
+from spine_app.queries import chats                          # noqa: E402
 from spine_app.queries.chats import MAX_ROWS, ChatRow, read_chat_page, read_chats  # noqa: E402
 from spine_app.web import chats_routes, create_app              # noqa: E402
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
@@ -471,3 +474,194 @@ def test_a_config_the_core_rejects_leads_to_the_settings(client, inst):
     for path in ("/chats", "/chats/chat"):
         response = client.get(f"{BASE}{path}", query_string={"id": BASE_ID})
         assert response.status_code == 303 and response.headers["Location"] == "/settings"
+
+
+# --- deleting ---------------------------------------------------------------------------------
+
+KEYED = ('\n[[sink]]\nname = "keyed"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+         'bank = "keyed"\napi_key_file = "no-such-key"\n')
+ASK = "re-run with --yes to delete"
+LIMITS = ("Im Git bleibt der Text in der Historie der eigenen Wiki und jeder Forge-Wiki.",
+          "Ein Radar-Ziel kann nicht löschen; eine übertragene Kopie bleibt.",
+          "Ältere Sicherungen, Exporte und spine.db.vor-wiederherstellung enthalten den Chat "
+          "weiter.",
+          "Die Quelldateien und das Rohdaten-Archiv ([archive]) bleiben, wo sie sind (der Chat "
+          "wird aber nie wieder eingelesen).")
+
+
+def _delete(client, ids, path="/chats/delete", **form):
+    return client.post(f"{BASE}{path}", headers=OWN, data={"id": ids, **form})
+
+
+def _confirm(client, ids, reach=()):
+    return _delete(client, ids, "/chats/delete/confirm", reach=list(reach))
+
+
+def _started(runner) -> tuple[str, ...]:
+    """The argv of the runner's job, once it ended."""
+    job = runner.current()
+    assert job is not None and job.title == "Löschen"
+    assert job.wait(TIMEOUT)
+    [step] = job.steps
+    return step.argv
+
+
+def test_delete_shows_preview_and_limits(client, inst, runner, fake_spine):
+    fake_spine({"rc": 2, "lines": [f"document: {LORA_ID}", f"title: {LORA_TITLE}", "events: 4",
+                                   "branches: 1", f"document: {BASE_ID}", "events: 2",
+                                   "branches: 1", "sinks: main", ASK]},
+               {"rc": 0, "lines": ["delete: something odd"]})
+    response = _delete(client, [LORA_ID, BASE_ID, LORA_ID])
+    assert response.status_code == 200
+    page = response.get_data(as_text=True)
+    text = html.unescape(page)
+    argv = ["delete", LORA_ID, BASE_ID, "--config", str(inst.config_path.resolve())]
+    assert "argv " + json.dumps(argv) in text                  # each id once, in the order given
+    for line in (f"document: {LORA_ID}", f"title: {LORA_TITLE}", "events: 4", "sinks: main"):
+        assert line in text
+    assert ASK not in text
+    for limit in LIMITS:
+        assert limit in text
+    # The target, and the button that deletes everywhere, with the ids and the reachable sinks.
+    assert '<div class="t">main</div>' in page
+    assert ">Endgültig löschen</button>" in page and "erreichbaren Zielen" not in page
+    assert 'action="/chats/delete/confirm"' in page
+    assert (f'<input type="hidden" name="id" value="{LORA_ID}">'
+            f'<input type="hidden" name="id" value="{BASE_ID}">') in page
+    assert '<input type="hidden" name="reach" value="main">' in page
+    assert runner.current() is None                            # the preview starts no job
+    # A preview the core did not end with its question: its output, no button.
+    response = _delete(client, [BASE_ID])
+    assert response.status_code == 422
+    page = response.get_data(as_text=True)
+    assert "delete: something odd" in page and "Endgültig löschen" not in page
+    assert runner.current() is None
+
+
+def test_confirm_starts_delete_yes_with_every_id(client, inst, runner):
+    response = _confirm(client, [LORA_ID, BASE_ID, LORA_ID], reach=["main"])
+    assert response.status_code == 303 and response.headers["Location"] == "/chats"
+    assert _started(runner) == ("delete", LORA_ID, BASE_ID, "--yes")
+    # The chats page shows the job's panel and returns to itself.
+    page = _get(client)
+    assert 'id="run"' in page and "<h3>Löschen</h3>" in page
+    response = client.get(f"{BASE}/run", query_string={"back": "chats"})
+    assert response.headers["HX-Redirect"] == "/chats"
+
+
+def test_unreachable_sink_offers_partial_delete_with_sink_flags(client, inst, runner,
+                                                                 fake_spine):
+    _config(inst, AUTO, KEYED)
+    targets = {t.name: t for t in chats.delete_targets(inst.config_path)}
+    assert targets["main"] == chats.DeleteTarget("main", True, None)
+    keyed = targets["keyed"]
+    assert keyed.can_delete and "no-such-key" in keyed.error
+    assert not keyed.error.startswith("sink ")
+    fake_spine({"rc": 2, "lines": [f"document: {BASE_ID}", "events: 2", "branches: 1",
+                                   "sinks: main, keyed (cannot be reached: x)", ASK]})
+    page = _delete(client, [BASE_ID]).get_data(as_text=True)
+    assert ">Aus den erreichbaren Zielen löschen</button>" in page
+    assert "Endgültig löschen" not in page
+    assert str(escape(keyed.error)) in page
+    assert '<input type="hidden" name="reach" value="main">' in page
+    assert 'name="reach" value="keyed"' not in page
+    # A confirmation from a page on which every sink was reachable starts nothing.
+    response = _confirm(client, [BASE_ID], reach=["main", "keyed"])
+    assert response.headers["Location"] == "/chats?error=stale" and runner.current() is None
+    response = _confirm(client, [BASE_ID], reach=["main"])
+    assert response.status_code == 303 and response.headers["Location"] == "/chats"
+    assert _started(runner) == ("delete", BASE_ID, "--yes", "--sink", "main")
+
+
+def test_no_reachable_sink_offers_no_delete(client, inst, runner, fake_spine):
+    _config(inst, KEYED)
+    fake_spine({"rc": 2, "lines": [f"document: {BASE_ID}", "sinks: keyed (cannot be reached: x)",
+                                   ASK]})
+    page = _delete(client, [BASE_ID]).get_data(as_text=True)
+    assert "Kein Ziel ist erreichbar" in page and "/chats/delete/confirm" not in page
+    response = _confirm(client, [BASE_ID])
+    assert response.headers["Location"] == "/chats?error=noreach" and runner.current() is None
+    assert "Kein Ziel ist erreichbar" in _get(client, error="noreach")
+
+
+def test_instance_without_sinks_uses_ssot_only(client, inst, runner):
+    _config(inst)
+    assert chats.delete_targets(inst.config_path) == ()
+    response = _confirm(client, [BASE_ID])
+    assert response.status_code == 303
+    argv = _started(runner)
+    assert argv == ("delete", BASE_ID, "--yes", "--ssot-only")
+    # The real CLI takes that argv (the app adds --config): the chat is gone.
+    assert main([*argv, "--config", str(inst.config_path)]) == 0
+    assert [row.document_id for row in read_chats(inst.config_path).rows] == [LORA_ID]
+
+
+def test_none_toomany_stale_start_nothing(client, inst, runner, fake_spine):
+    fake_spine({"rc": 2, "lines": ["sinks: main", ASK]})
+    log = EventLog(inst.home / "spine.db")
+    try:    # an incomplete deletion: on the delete list, its events still there
+        log.mark_deleted(LORA_ID, [LORA_ID], "2026-11-17T00:00:00+00:00")
+    finally:
+        log.close()
+    assert chats.deletable(inst.config_path) == {BASE_ID, LORA_ID}
+    many = [f"perplexity:x{i}" for i in range(201)]
+    for path in ("/chats/delete", "/chats/delete/confirm"):
+        for ids, code in (([], "none"), (many, "toomany"), ([BASE_ID, "perplexity:nope"], "stale"),
+                          (["--all"], "stale")):
+            response = _delete(client, ids, path, reach="main")
+            assert response.status_code == 303, (path, code)
+            assert response.headers["Location"] == f"/chats?error={code}", (path, code)
+    assert not (inst.home / "fake.count").exists() and runner.current() is None
+    assert "Es ist kein Chat ausgewählt." in _get(client, error="none")
+    assert "Höchstens 200 Chats auf einmal." in _get(client, error="toomany")
+    # The incomplete deletion is sent: a new run deletes the rest.
+    assert _delete(client, [LORA_ID]).status_code == 200
+    assert _confirm(client, [LORA_ID], reach=["main"]).status_code == 303
+    assert _started(runner) == ("delete", LORA_ID, "--yes")
+
+
+def test_delete_locked_while_a_job_runs(client, inst, runner, fake_spine):
+    fake_spine({"wait_for": "go"}, {})
+    start_command(runner, "Lauf", ("sync",))
+    job = runner.current()
+    end = time.monotonic() + TIMEOUT
+    while "waiting" not in job.tail(100):
+        assert time.monotonic() < end
+        time.sleep(0.01)
+    page = _get(client)
+    assert 'action="/chats/delete"' in page
+    assert re.search(r'<button class="btn plain" type="submit" disabled>Ausgewählte löschen …'
+                     r'</button>', page)
+    assert 'hx-get="/run?back=chats"' in page
+    chat = _get(client, "/chats/chat", id=BASE_ID)
+    assert re.search(r'<button class="btn plain" type="submit" disabled>Löschen …</button>', chat)
+    for path in ("/chats/delete", "/chats/delete/confirm"):
+        response = _delete(client, [BASE_ID], path, reach="main")
+        assert response.headers["Location"] == "/chats?error=busy", path
+    assert (inst.home / "fake.count").read_text() == "1"        # only the job's call
+    assert "Es läuft schon ein Lauf." in _get(client, error="busy")
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+    page = _get(client)
+    assert re.search(r'<button class="btn plain" type="submit">Ausgewählte löschen …</button>',
+                     page)
+    chat = _get(client, "/chats/chat", id=BASE_ID)
+    assert f'<input type="hidden" name="id" value="{BASE_ID}">' in chat
+    assert re.search(r'<button class="btn plain" type="submit">Löschen …</button>', chat)
+
+
+@needs_git
+def test_deleted_chat_leaves_the_list(client, inst, runner, wiki):
+    # The real CLI for the preview and the deletion: the chat leaves the list and the home wiki.
+    _config(inst, HOME, ENRICH)
+    page = html.unescape(_delete(client, [BASE_ID]).get_data(as_text=True))
+    assert f"document: {BASE_ID}" in page and "sinks: home" in page
+    assert '<input type="hidden" name="reach" value="home">' in page
+    assert _confirm(client, [BASE_ID], reach=["home"]).status_code == 303
+    argv = _started(runner)
+    assert argv == ("delete", BASE_ID, "--yes")
+    assert main([*argv, "--config", str(inst.config_path)]) == 0
+    assert not wiki.exists()
+    page = _get(client)
+    assert f'<tr data-id="{BASE_ID}">' not in page and f'<tr data-id="{LORA_ID}">' in page
+    assert BASE_ID not in chats.deletable(inst.config_path)

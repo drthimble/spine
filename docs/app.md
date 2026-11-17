@@ -262,7 +262,8 @@ and when that fails, the reason is in `logs/app.log`.
 
 **Einstellungen** in the sidebar shows the sections of `spine.toml`, each as a card, in the order
 of setting up: **Quellen**, **Rohdaten**, **Bereiche**, **Sprachmodell** (it needs the areas),
-**Autor** (before the sinks that may name it), **Wiki**, **Hindsight**. The page reads the file as
+**Autor** (before the sinks that may name it), **Wiki**, **Hindsight**, and last **Sicherung**
+(see [Sicherung](#sicherung)). The page reads the file as
 it is (raw TOML), so it also shows a file the core rejects, next to the core's message. A file that
 is no TOML (or no UTF-8 text, or cannot be read) only shows its message and the path: the forms
 stay locked until it is repaired by hand. An `[app]` table the app cannot use shows its message as
@@ -310,7 +311,7 @@ its row. A card is open when:
   any of them;
 - its form was refused, or has just been saved (the addresses above);
 - the address names it as `?open=<card>` (`sources`, `archive`, `areas`, `enrich`, `author`,
-  `wiki`, `hindsight`; several are fine). The browser never sends the `#anchor` of a link, so the
+  `wiki`, `hindsight`, `backup`; several are fine). The browser never sends the `#anchor` of a link, so the
   app's links to a card say both, as `/settings?open=wiki#wiki` (the overview's note on a missing
   working copy, the approvals page's links to **Wiki** and **Hindsight**, the sink forms' links to
   **Bereiche** and **Autor**).
@@ -881,6 +882,112 @@ writes it, and never creates it; without it the page says that nothing is read i
 database the core cannot read shows its message. A `spine.toml` the core rejects sends you to
 the settings.
 
+## Chats
+
+**Chats** in the sidebar, between **Freigaben** and **Einstellungen**, lists every chat of the
+SSOT, whatever the sinks: also one that waits for its enrichment, and on an instance without
+`[enrich]` or without any sink. The list comes from the SSOT, not from a wiki, so a chat can be
+found and deleted before it went anywhere. Newest activity first, each row has a checkbox, the
+title (the chat's own and below it, smaller, the title of its enrichment when that differs, as on
+the approvals page), the source, the date of its newest turn, whether the home wiki has its
+summary ("ja", or "noch keine": also for a chat that grew since its summary was written, until the
+next run writes it anew) and **Ansehen**. It shows at most 200 chats, the newest; for more it says
+how many there are and points to the filter.
+
+The filter keeps the chats whose title, enrichment title, document id or summary contains its
+text, in any case and Unicode form ("ÄRZTIN" finds "Ärztin", "STRASSE" finds "Straße"). The
+summary is the body of the chat's file in the home wiki, also a file of an older state of the
+chat: its text is in the wiki all the same, and the filter is how a sensitive chat is found. A
+chat file that cannot be read is no match.
+
+**Ansehen** opens one chat: its titles, source, date and id, and the summary of the home wiki in
+a field with **Speichern**, the same as on the approvals page (`spine wiki edit <id> --fingerprint
+<fp> --file -`, waited for, see [Approvals](#approvals)). There is no field without a home wiki,
+without a chat file of the chat as it is now, and for a deleted chat. Below, folded, **Verlauf**
+shows the chat's main branch as text, so passages that the summary does not show can be found.
+
+**Ausgewählte löschen …** on the list and **Löschen …** on a chat's page first show a preview:
+the app runs `spine delete <ids…>` without `--yes`, waited for (at most 60 s), and shows its
+output (per chat its id, title, events and branches, then the sinks). Below it is every
+`[[sink]]` of `spine.toml` with what it does: "löscht den Chat", "kann nicht löschen; eine
+übertragene Kopie bleibt" (a radar sink) or "nicht erreichbar: <reason>" (a sink the core cannot
+build: a token or key that cannot be read, a wiki without its working copy; nothing on the network
+is asked here, so a forge or bank that does not answer shows only in the job). Then what stays
+wherever the chat went:
+
+- In git the text stays in the history of the home wiki and of every forge wiki.
+- A radar sink cannot delete; a copy it got stays.
+- Older backups, exports and `spine.db.vor-wiederherstellung` still hold the chat.
+- The source files and the raw-file archive (`[archive]`) stay where they are (the chat is never
+  read in again, though).
+
+**Endgültig löschen** starts `spine delete <ids…> --yes` as a job, like **Prüfen** or
+**Freigeben**: its output live in the list's page, which loads anew once it ended. The core would
+refuse the whole deletion while one sink cannot be built; so when one is not reachable the button
+is **Aus den erreichbaren Zielen löschen** and runs `spine delete <ids…> --yes --sink <name>` for
+each reachable sink. With no reachable sink there is no button. An instance without `[[sink]]`
+deletes with `--ssot-only`, from the SSOT alone (the core asks for that switch, so a forgotten
+`--config` is never overlooked in a terminal). **Abbrechen** goes back to the list. The app sends
+at most 200 chats per job, only chats with events in the SSOT; with nothing selected, more than
+200, a chat that is no longer there (reload the page), another job running, or sinks that became
+reachable or unreachable between the preview and the button, the page says so and starts
+nothing. The buttons are locked while a job runs.
+
+A chat leaves the SSOT (its events, enrichment and approvals) only once every sink of
+`spine.toml` that can delete has deleted it in one run. A sink that failed in the job (a forge or a
+bank that did not answer) or one that was left out keeps it: the chat is then on the delete list,
+so no run reads it in, enriches it or sends it anywhere and no approvals page lists it, but the
+Chats page keeps it, marked **Löschen unvollständig: noch in <sinks>** (from the run log: the
+newest deletion that names it), and its page has no field. Deleting it again goes through the
+same preview and deletes the rest (what is gone already counts as deleted: a missing file, a 404);
+then it leaves the SSOT and the list.
+
+The page only reads, like the overview: it opens `spine.db` read-only and never creates it;
+without it the page says that nothing is read in yet, and a database the core cannot read shows
+its message. A `spine.toml` the core rejects sends you to the settings.
+
+## Sicherung
+
+The card **Sicherung**, the last of the settings, backs up and restores the whole SSOT
+(`spine.db`): the chats with their approvals, enrichments, the state of the sinks and the run log.
+It does not hold `spine.toml`, the keys under `secrets/` or the wikis (they are git repositories).
+It is the app's only backup; `spine export` and `spine import` stay in the CLI, for repair and
+moving (see [Everything else: the CLI](#everything-else-the-cli)).
+
+**Herunterladen** runs `spine backup` into a file of its own below `backup-tmp/` of the instance,
+waited for (at most 600 s), sends it as the download `spine-<YYYY-MM-DD>.db` and removes it once
+sent. Keep that file safe: it holds every chat word for word. The core's refusal stands at the
+card.
+
+**Wiederherstellen** takes a backup: choose its file and **Hochladen**. The app keeps it as
+`restore/upload.db` of the instance (an earlier upload is replaced) and shows the preview of
+`spine restore <file>` on a page of its own (waited for, at most 120 s): what the backup and the
+current database hold, the chats deleted since the backup (they are deleted again), and warnings
+for chats only the current database has (read in since the backup: they are missing afterwards
+and come back only while their source files are there, so delete a sensitive one first) and for
+sinks the backup knows but `spine.toml` does not (the backup of another instance?). Without a
+current database (missing or unreadable) it restores all the same, and says that the chats
+deleted since are no longer known: delete them again by hand. **Endgültig wiederherstellen**
+starts `spine restore <file> --yes` as a job: the current database becomes
+`spine.db.vor-wiederherstellung` (an earlier one is replaced), the backup takes its place, and its
+delete list is caught up with the current one first, so a restore never brings back a chat deleted
+since. **Abbrechen** removes the upload and goes back to the card. A file above the app's upload
+limit (512 MB) is refused at the card, which names `spine restore <file>` in a terminal for a
+larger one; a refusal of the core stands at the card as well, the upload removed.
+
+Afterwards, what was read in since the backup is missing from the SSOT; the next run reads it in
+again as far as its source files are there (an upload folder is empty once read, unless
+`[archive]` keeps a copy). Approvals since the backup are missing as well, so those chats are asked
+again. The sinks are ahead of the backup's state: the next run delivers the difference once more
+(replaced by `document_id`).
+
+**Herunterladen**, **Hochladen**, **Endgültig wiederherstellen** and **Abbrechen** are refused while
+a job runs (a confirmation so refused removes the upload: its preview may be stale by then). The
+download's copy and the upload are old copies of the whole SSOT, chats deleted since included: the
+job, a refusal and **Abbrechen** remove the upload, and each start of the app removes
+`backup-tmp/` and `restore/` with whatever is left in them (a download cut off by the app ending,
+a preview left without either button).
+
 ## Quitting, and starting again
 
 The app runs until you quit it with **Beenden** in the sidebar or with `spine-app --quit`. Where
@@ -993,11 +1100,13 @@ logged.
 
 ## Everything else: the CLI
 
-The app has the overview, **Jetzt aktualisieren**, the approvals and the settings. Everything
-else stays with the CLI (see the [README](../README.md) and the other documents in `docs/`),
-pointed at the same instance with `--config`: single commands such as `sync --replay`, `enrich
---all`, `export` and `import`, the topic pages of a wiki (`spine wiki regen`, `relabel`), and
-deleting a chat (`spine delete`). What the forms do not set is written into `spine.toml` by hand:
+The app has the overview, **Jetzt aktualisieren**, the approvals, the chats (correcting and
+deleting), the backup and the settings. Everything else stays with the CLI (see the
+[README](../README.md) and the other documents in `docs/`), pointed at the same instance with
+`--config`: single commands such as `sync --replay` and `enrich --all`, `export` and `import` (for
+repair and moving: a chat read in wrongly, a V1 SSOT; not a backup, which
+[Sicherung](#sicherung) is), and the topic pages of a wiki (`spine wiki regen`, `relabel`). What
+the forms do not set is written into `spine.toml` by hand:
 a radar sink, a wiki without a forge, which wiki is the home wiki (`home`), `[enrich]
 max_output_tokens` and `extra_body`, a wiki's `page_template` or `push_attempts`, a bank's
 `timeout` or `async_sources`.

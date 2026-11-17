@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% set nav = "chats" %}
+{% block title %}Löschen?{% endblock %}
+{# The preview of deleting the chats `ids` (chats_routes.delete): `spine delete <ids…>` without
+   --yes as the core printed it (`preview`: its lines without the last, which asks for --yes),
+   each sink of spine.toml with what it does (queries.chats.delete_targets: it deletes, it cannot
+   delete, it cannot be reached and why), and what stays wherever the chat went (the limits of the
+   spec, Teil 4). The button posts the ids and the reachable sinks (`reach`) to
+   chats_routes.confirm_delete: "Endgültig löschen" when every sink is reachable (or there is
+   none), "Aus den erreichbaren Zielen löschen" when one is not; none when no sink is reachable.
+   `failed` is the core's output when the preview did not come about: no button then. #}
+{% block main %}
+<div class="top">
+  <div><div class="eyebrow"><a href="{{ url_for('chats.page') }}">Chats</a></div><h2>{{ "Diesen Chat löschen?" if ids|length == 1 else ids|length ~ " Chats löschen?" }}</h2></div>
+</div>
+{% if failed %}
+<div class="note warn">
+  <div class="t">Die Vorschau ließ sich nicht erstellen; es wurde nichts gelöscht.</div>
+  <div class="out preview"><pre>{{ failed }}</pre></div>
+</div>
+{% else %}
+{% set unreachable = targets|selectattr("error")|list %}
+<section class="card">
+  <div class="card-h"><h3>Vorschau</h3></div>
+  <div class="out preview"><pre>{{ preview|join("\n") }}</pre></div>
+</section>
+<section class="card">
+  <div class="card-h"><h3>Ziele</h3></div>
+  {% for target in targets %}
+  <div class="row"><div class="grow"><div class="t">{{ target.name }}</div><div class="d">
+    {%- if target.error %}nicht erreichbar: {{ target.error }} · wird ausgelassen, der Chat bleibt dort
+    {%- elif target.can_delete %}löscht den Chat
+    {%- else %}kann nicht löschen; eine übertragene Kopie bleibt{% endif -%}
+  </div></div></div>
+  {% else %}
+  <div class="row"><div class="d">Diese Instanz hat keine Ziele: Gelöscht wird nur in der SSOT.</div></div>
+  {% endfor %}
+</section>
+<div class="note warn">
+  <div class="t">Was bleibt</div>
+  <ul>
+    <li>Im Git bleibt der Text in der Historie der eigenen Wiki und jeder Forge-Wiki.</li>
+    <li>Ein Radar-Ziel kann nicht löschen; eine übertragene Kopie bleibt.</li>
+    <li>Ältere Sicherungen, Exporte und spine.db.vor-wiederherstellung enthalten den Chat weiter.</li>
+    <li>Die Quelldateien und das Rohdaten-Archiv ([archive]) bleiben, wo sie sind (der Chat wird aber nie wieder eingelesen).</li>
+  </ul>
+</div>
+{% if targets and not reach %}
+<div class="note warn">
+  <div class="t">Kein Ziel ist erreichbar</div>
+  <p>So lässt sich nichts löschen. Der Grund steht oben bei jedem Ziel; erst wenn eins erreichbar ist (in den Einstellungen bei der Wiki oder Bank), geht es.</p>
+</div>
+{% elif unreachable %}
+<div class="note">
+  <p>{{ unreachable|map(attribute="name")|join(", ") }} {{ "ist" if unreachable|length == 1 else "sind" }} nicht erreichbar. Gelöscht wird jetzt aus den übrigen Zielen. Der Chat steht dann auf der Löschliste, kein Lauf überträgt ihn mehr; in der Liste ist er als „Löschen unvollständig“ markiert, bis ein erneutes Löschen ihn auch dort entfernt.</p>
+</div>
+{% endif %}
+{% endif %}
+<div class="actions">
+  {% if not failed and (reach or not targets) %}
+  <form method="post" action="{{ url_for('chats.confirm_delete') }}">
+    {%- for id in ids %}<input type="hidden" name="id" value="{{ id }}">{% endfor %}
+    {%- for name in reach %}<input type="hidden" name="reach" value="{{ name }}">{% endfor %}
+    <button class="btn primary" type="submit">{{ "Aus den erreichbaren Zielen löschen" if unreachable else "Endgültig löschen" }}</button>
+  </form>
+  {% endif %}
+  <a class="btn plain" href="{{ url_for('chats.page') }}">Abbrechen</a>
+</div>
+{% endblock %}
