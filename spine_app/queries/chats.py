@@ -5,8 +5,9 @@ from the wiki, so a chat without a summary (waiting for its enrichment, or an in
 [enrich]) is there too. The SSOT is opened read-only, as for the overview: reading never writes
 it, nor waits for a CLI run that writes it, and never creates it. A chat on the delete list whose
 events are still there (`spine delete` could not delete it from every sink) is listed, marked
-with the sinks that still have it, from the run log. Correcting stays with the CLI (`spine wiki
-edit`), which the page runs."""
+with the sinks that still have it, from the run log. Correcting and deleting stay with the CLI
+(`spine wiki edit`, `spine delete`), which the page runs; deletable and delete_targets say what it
+may send to `spine delete`."""
 from __future__ import annotations
 
 import os
@@ -22,8 +23,10 @@ from spine.config import home_wiki
 from spine.enrich.store import EnrichStore
 from spine.log import EventLog, document_title, no_such_table
 from spine.runlog import RunLog
+from spine.sink import DELETING_PROVIDERS
 from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, find_chat_file, home_chat_file,
                                  read_front_matter)
+from spine.wiring import sink_for
 from spine_app.queries.overview import load_checked, ssot_path
 
 MAX_ROWS = 200      # the chats the list shows at most (the newest); the filter narrows the rest
@@ -184,6 +187,54 @@ def editable_chat(config_path: Path, document_id: str) -> bool:
     except sqlite3.OperationalError as exc:
         if no_such_table(exc, "events"):
             return False
+        raise
+
+
+@dataclass(frozen=True)
+class DeleteTarget:
+    """One [[sink]] of spine.toml as `spine delete` meets it: `can_delete` whether it deletes a
+    chat (a radar sink cannot), `error` why it cannot be built (no token, no working copy, …;
+    None when it can), as the core's preview has it after "cannot be reached: "."""
+    name: str
+    can_delete: bool
+    error: str | None
+
+
+def delete_targets(config_path: Path) -> tuple[DeleteTarget, ...]:
+    """Each [[sink]] of the spine.toml at `config_path`, in its order, built as `spine delete`
+    builds it (wiring.sink_for without an enrich store: nothing on the network). One that cannot
+    be built has its error and can_delete by its provider (DELETING_PROVIDERS). () without
+    [[sink]]. Raises ConfigUnusable."""
+    cfg, error = load_checked(config_path)
+    if cfg is None:
+        raise ConfigUnusable(error)
+    targets = []
+    for sink_cfg in cfg.sinks.values():
+        _, sink, error = sink_for(cfg, sink_cfg, None)
+        if error is None:
+            targets.append(DeleteTarget(sink_cfg.name, hasattr(sink, "delete"), None))
+        else:
+            targets.append(DeleteTarget(sink_cfg.name, sink_cfg.provider in DELETING_PROVIDERS,
+                                        error.removeprefix(f"sink {sink_cfg.name!r}: ")))
+    return tuple(targets)
+
+
+def deletable(config_path: Path) -> frozenset[str]:
+    """The chats the page may send to `spine delete`: every chat with events in the SSOT, also
+    one on the delete list whose deletion is incomplete (a new run deletes the rest). Raises
+    ConfigUnusable, or sqlite3.Error (the SSOT cannot be read)."""
+    cfg, error = load_checked(config_path)
+    if cfg is None:
+        raise ConfigUnusable(error)
+    db_path = ssot_path(cfg, config_path)
+    if not os.path.exists(db_path):
+        return frozenset()
+    try:
+        with closing(EventLog(db_path, readonly=True)) as log:
+            return frozenset(log.document_ids())
+    except sqlite3.OperationalError as exc:
+        if no_such_table(exc, "events"):
+            return frozenset()
         raise
 
 

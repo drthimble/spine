@@ -4,10 +4,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import signal
 import sqlite3
 import sys
-from collections.abc import Sequence
-from contextlib import ExitStack, closing, suppress
+import threading
+from collections.abc import Iterator, Sequence
+from contextlib import ExitStack, closing, contextmanager, suppress
 from dataclasses import asdict
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -17,7 +19,7 @@ from spine.approval_view import ApprovalError, SinkError
 from spine.approvals import ApprovalStore
 from spine.archive import Archive
 from spine.backup import (RestorePreview, RestoreRefused, SsotCounts, backup_database,
-                          check_backup, restore_database, restore_preview)
+                          check_backup, record_restore, restore_database, restore_preview)
 from spine.check import iter_checks
 from spine.config import Config, ConfigError, SinkConfig, home_wiki, load_config
 from spine.delete import DeleteReport, branch_ids_to_delete, delete_document, refuse_v1_database
@@ -271,7 +273,9 @@ def _cmd_export(args) -> int:
 
 def _cmd_backup(args) -> int:
     """Copy the whole SSOT file to args.out (spine.backup). Not one of _RECORDED_COMMANDS: its
-    run record is written only once the copy is made, so the copy holds no unfinished run."""
+    run record is written only once the copy is made, so the copy holds no unfinished run. A run
+    record that cannot be written is a line after the success line, not a failure: the copy is
+    made (rc 0)."""
     db = _resolve_db(args)
     if not os.path.isfile(db):              # never raises, unlike Path.is_file
         print(f"backup failed: no database at {db}")
@@ -298,27 +302,43 @@ def _cmd_backup(args) -> int:
         print(f"backup failed: copying {db} to {args.out}: {exc}")
         return 2
     size = os.path.getsize(args.out)
-    with closing(RunLog(db)) as runlog:
-        runlog.finish(runlog.start("backup", started_at), datetime.now(timezone.utc).isoformat(),
-                      0, {"backup": {"out": args.out, "chats": counts.chats,
-                                     "events": counts.events}})
+    try:
+        with closing(RunLog(db)) as runlog:
+            runlog.finish(runlog.start("backup", started_at),
+                          datetime.now(timezone.utc).isoformat(), 0,
+                          {"backup": {"out": args.out, "chats": counts.chats,
+                                      "events": counts.events}})
+    except sqlite3.Error as exc:
+        unrecorded = exc
+    else:
+        unrecorded = None
     print(f"backup: {args.out} chats={counts.chats} events={counts.events} "
           f"approvals={counts.approvals} bytes={size}")
+    if unrecorded is not None:
+        print(f"the run could not be recorded: {unrecorded}")
     return 0
 
 
 def _cmd_restore(args) -> int:
     """Replace the SSOT file with the backup args.file (spine.backup). Without --yes only the
-    preview is printed (rc 2). Not one of _RECORDED_COMMANDS: restore_database records the run
-    in the new database."""
+    preview is printed (rc 2). With --yes, SIGTERM (the app's "Abbrechen") ends the restore like
+    Ctrl-C, so restore_database removes its temp file or moves the database back: `restore
+    cancelled`, rc 130. Not one of _RECORDED_COMMANDS: the run is recorded in the new database
+    (record_restore); a record that cannot be written is a line after the success line, not a
+    failure, since the database is replaced already (a retry would replace the only copy of the
+    old one, spine.db.vor-wiederherstellung)."""
     db = _resolve_db(args)
+    started_at = datetime.now(timezone.utc).isoformat()
     try:
         if args.yes:
-            preview = restore_database(args.file, db, args._config,
-                                       now=datetime.now(timezone.utc).isoformat())
+            with _sigterm_interrupts():
+                preview = restore_database(args.file, db, args._config)
         else:
             check_backup(args.file, db)
             preview = restore_preview(args.file, db, args._config)
+    except KeyboardInterrupt:
+        print("restore cancelled")
+        return 130
     except (RestoreRefused, OSError) as exc:
         print(f"restore failed: {exc}")
         return 2
@@ -332,10 +352,38 @@ def _cmd_restore(args) -> int:
     if not args.yes:
         print("re-run with --yes to restore")
         return 2
+    try:
+        record_restore(db, args.file, preview, started_at=started_at)
+    except sqlite3.Error as exc:
+        unrecorded = exc
+    else:
+        unrecorded = None
     replaced = ("" if preview.current_error == "missing"
                 else f"; the replaced database is {db}.vor-wiederherstellung")
     print(f"restored {db} from {args.file}{replaced}")
+    if unrecorded is not None:
+        print(f"the run could not be recorded: {unrecorded}")
     return 0
+
+
+@contextmanager
+def _sigterm_interrupts() -> Iterator[None]:
+    """While the block runs, SIGTERM raises KeyboardInterrupt as Ctrl-C does, so the block's
+    cleanup runs instead of the process ending on the spot; the earlier handler comes back
+    afterwards. Outside the main thread, where no handler can be set, the block runs as it
+    is."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def interrupt(signum, frame):
+        raise KeyboardInterrupt
+
+    previous = signal.signal(signal.SIGTERM, interrupt)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, signal.SIG_DFL if previous is None else previous)
 
 
 def _restore_lines(preview: RestorePreview) -> list[str]:
@@ -353,10 +401,19 @@ def _restore_lines(preview: RestorePreview) -> list[str]:
                      f"are not known and come back; delete them again by hand")
     if preview.redelete:
         lines.append(f"deleted again: {len(preview.redelete)} ({', '.join(preview.redelete)})")
+    if preview.incomplete:
+        lines.append(f"deletion incomplete: {len(preview.incomplete)} chats "
+                     f"({', '.join(preview.incomplete)}) — finish it with spine delete before "
+                     f"restoring; afterwards it stays on the delete list until spine delete "
+                     f"finishes it, without its events if the backup lacks the chat (the app "
+                     f"then no longer lists it)")
     if preview.only_current:
         lines.append(f"only in the current database: {len(preview.only_current)} chats "
                      f"({', '.join(preview.only_current)}) — gone from the SSOT afterwards; "
-                     f"they come back only if their source files are still there")
+                     f"they come back only if their source files are still there; one that does "
+                     f"not may still be in the sinks and can then no longer be deleted (neither "
+                     f"from the app nor with spine delete): delete a sensitive one before "
+                     f"restoring")
     if preview.unknown_sinks:
         lines.append(f"unknown sinks: {', '.join(preview.unknown_sinks)} — is this a backup of "
                      f"another instance?")
@@ -707,7 +764,8 @@ def _cmd_delete(args) -> int:
             if not args.yes:
                 args._run_details["delete"] = {"document_ids": list(document_ids),
                                                "preview": True}
-                return _preview_delete(log, branch_ids, sink_cfgs, dict(sinks), unreachable)
+                return _preview_delete(log, branch_ids, sink_cfgs, dict(sinks), unreachable,
+                                       untouched)
             for name, sink in sinks:
                 error = wiring.pull(name, sink)
                 if error is not None:
@@ -750,10 +808,11 @@ def _deleted_chat(report: DeleteReport, sinks: list[tuple[str, object]],
 
 def _preview_delete(log: EventLog, branch_ids: dict[str, tuple[str, ...]],
                     sink_cfgs: list[SinkConfig], sinks: dict[str, object],
-                    unreachable: dict[str, str]) -> int:
+                    unreachable: dict[str, str], untouched: list[str]) -> int:
     """The preview of `spine delete` without --yes: per chat its id, title, whether it is on the
     delete list already, its events and branches; then once the sinks, each as it would delete
-    (`<name>`, `<name> (cannot delete)`, `<name> (cannot be reached: <reason>)`). rc 2."""
+    (`<name>`, `<name> (cannot delete)`, `<name> (cannot be reached: <reason>)`), and the
+    deleting sinks a --sink run leaves out (`untouched`). The last line asks for --yes. rc 2."""
     for document_id, ids in branch_ids.items():
         events = log.events_for_document(document_id)
         print(f"document: {document_id}")
@@ -770,6 +829,9 @@ def _preview_delete(log: EventLog, branch_ids: dict[str, tuple[str, ...]],
         return name if hasattr(sinks[name], "delete") else f"{name} (cannot delete)"
 
     print("sinks: " + (", ".join(state(c.name) for c in sink_cfgs) or "none (--ssot-only)"))
+    if untouched:
+        print(f"not touched: {', '.join(untouched)} — the chats stay on the delete list until "
+              f"deleted there too")
     print("re-run with --yes to delete")
     return 2
 

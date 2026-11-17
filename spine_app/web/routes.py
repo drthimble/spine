@@ -83,7 +83,7 @@ SECTION_LABELS = {"enrich": "Zusammenfassungen", "sync": "Übertragen",
 # buttons): a fixed list, so the address never sends the browser elsewhere; anything else is the
 # overview.
 RUN_BACK = {"overview": "routes.overview", "settings": "settings.page",
-            "approvals": "approvals.page"}
+            "approvals": "approvals.page", "chats": "chats.page"}
 
 _WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
 _MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",

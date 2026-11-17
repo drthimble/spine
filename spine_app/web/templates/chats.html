@@ -6,7 +6,9 @@
    one that differs (as on the approvals page), its source, the time of its newest turn, whether
    the home wiki has its summary, and "Ansehen". A chat whose deletion is incomplete stays in the
    list, marked with the sinks that still have it. The filter matches the title, the
-   enrichment's title, the id and the text of the summary. #}
+   enrichment's title, the id and the text of the summary. "Ausgewählte löschen …" shows the
+   preview of deleting the chats checked (chats_routes.delete), locked while a job runs; the run
+   panel shows the deletion's job, and the page loads anew once it ended. #}
 {% block main %}
 <div class="top">
   <div><div class="eyebrow">Alles, was eingelesen ist</div><h2>Chats</h2></div>
@@ -14,8 +16,9 @@
 {% if error %}
 <div class="note warn"><div class="t">{{ error }}</div></div>
 {% endif %}
+{% if job %}{% include "_run.html" %}{% endif %}
 <div class="help plain">
-  <p>Jeder eingelesene Chat, auch einer ohne Zusammenfassung. „Ansehen“ zeigt die Zusammenfassung aus der eigenen Wiki zum Korrigieren und den Verlauf des Chats.</p>
+  <p>Jeder eingelesene Chat, auch einer ohne Zusammenfassung. „Ansehen“ zeigt die Zusammenfassung aus der eigenen Wiki zum Korrigieren und den Verlauf des Chats. „Ausgewählte löschen …“ zeigt erst eine Vorschau; gelöscht wird ein Chat ganz, aus der SSOT und aus jedem Ziel.</p>
 </div>
 {% if view.db_missing %}
 <div class="note">
@@ -37,6 +40,7 @@
 </fieldset></form>
 <section class="card" id="chats">
   {% if view.rows %}
+  <form method="post" action="{{ url_for('chats.delete') }}">
   <div class="table-wrap"><table class="chats">
     <thead><tr><th><span class="sr">Auswahl</span></th><th>Titel</th><th>Quelle</th><th>Datum</th><th>Zusammenfassung</th><th><span class="sr">Ansehen</span></th></tr></thead>
     <tbody>
@@ -48,6 +52,11 @@
   {% if view.listed > view.rows|length %}
   <div class="note inset"><p>{{ view.listed }} Chats: Die Tabelle zeigt die neuesten {{ view.rows|length }}. Der Filter grenzt sie ein.</p></div>
   {% endif %}
+  <div class="decide">
+    <button class="btn plain" type="submit"{% if locked %} disabled{% endif %}>Ausgewählte löschen …</button>
+    <span class="hint">Zeigt erst, was gelöscht wird und was bleibt</span>
+  </div>
+  </form>
   {% elif match %}
   <div class="row"><div class="d">Kein Chat passt zu diesem Filter.</div></div>
   {% else %}

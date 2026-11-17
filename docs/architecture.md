@@ -636,12 +636,19 @@ copy holds no unfinished run), `restore` into the new database (`{"restore": {"f
   `<db>.vor-wiederherstellung` (an earlier one is replaced), its `-wal`, `-shm` and `-journal`
   with it, so none of them is applied to the restored file, and the copy becomes `<db>`; a
   failure in the middle moves the old database back (if even that fails, the error names both
-  files and the copy is kept). Afterwards what was ingested since the backup is missing until the next run ingests its
-  source files again (where they still exist; the preview names these chats and the sinks the
-  backup knows but the config does not, a sign of another instance's backup); approvals since
-  then are asked again; the sinks are ahead of the restored cursors, so the next sync delivers
-  the difference again (replaced by `document_id`). A command running at the same time in
-  another terminal is not prevented (single user).
+  files and the copy is kept). With `--yes`, SIGTERM (the app's **Abbrechen** on POSIX; Windows
+  terminates at once) raises `KeyboardInterrupt` while the database is replaced, so that cleanup
+  and rollback run (`restore cancelled`, rc 130). The run is recorded in the new database
+  afterwards (`record_restore`); a record that cannot be written is a line after the success
+  line, rc 0, since a retry would move the restored database onto the only copy of the old one
+  (`spine backup` does the same: the copy is made). Afterwards what was ingested since the backup
+  is missing until the next run ingests its source files again (where they still exist; the
+  preview names these chats, which may stay in the sinks undeletable if they never come back, the
+  deletions still incomplete, best finished first, and the sinks the backup knows but the config
+  does not, a sign of another instance's backup); approvals since then are asked again; the
+  sinks are ahead of the restored cursors, so the next sync delivers the difference again
+  (replaced by `document_id`). A command running at the same time in another terminal is not
+  prevented (single user).
 - **`SyncSummary.n_conversations`** = conversations *processed* this run (new + retried
   failures); **`n_items`** = branch documents upserted (they differ when a conversation has
   forks, and a retried-only run has `n_new_events == 0` but `n_conversations > 0`).

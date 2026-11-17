@@ -253,17 +253,34 @@ def _chats(db_path: Path) -> list:
 
 
 def _last_run(db_path: Path, forges: dict[str, str | None]) -> RunInfo | None:
-    """The last run in the run log of `db_path`, opened read-only, its sinks with their forge in
-    `forges` (by name); None when there is none, also in a database from before the run log,
-    whose runs table a read-only RunLog cannot create. Any other sqlite3.Error goes on."""
+    """The last run in the run log of `db_path` that _shown keeps, opened read-only, its sinks
+    with their forge in `forges` (by name); None when there is none, also in a database from
+    before the run log, whose runs table a read-only RunLog cannot create. Any other
+    sqlite3.Error goes on."""
     try:
         with closing(RunLog(db_path, readonly=True)) as runs:
-            last = runs.last(1)
+            n = 20
+            while True:                 # a few more each round: previews are seldom many
+                last = runs.last(n)
+                shown = next((run for run in last if _shown(run)), None)
+                if shown is not None or len(last) < n:
+                    break
+                n *= 4
     except sqlite3.OperationalError as exc:
         if str(exc).startswith("no such table: runs"):
             return None
         raise
-    return _run_info(last[0], forges) if last else None
+    return _run_info(shown, forges) if shown is not None else None
+
+
+def _shown(run: RunRecord) -> bool:
+    """Whether the overview shows `run` as the last run: not a `backup` and not the preview of a
+    `spine delete` (rc 2 as it asks for --yes), which change nothing the overview is about."""
+    if run.command == "backup":
+        return False
+    details = run.details if isinstance(run.details, dict) else {}
+    delete = details.get("delete")
+    return not (run.command == "delete" and isinstance(delete, dict) and delete.get("preview"))
 
 
 def _run_info(run: RunRecord, forges: dict[str, str | None]) -> RunInfo:

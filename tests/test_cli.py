@@ -1577,6 +1577,29 @@ def test_delete_with_two_sinks_flags(tmp_path, monkeypatch, capsys):
     assert log_state(db, doc) == (0, True)       # the radar cannot delete: the chat is purged
 
 
+def test_preview_with_sink_names_the_deleting_sinks_it_leaves_out(tmp_path, monkeypatch,
+                                                                  capsys):
+    """A --sink preview names the sinks that could delete but are left out (the radar cannot
+    delete: not named), before its last line, which still asks for --yes."""
+    from spine import wiring
+    from spine.sink.base import FakeSink
+    radar = '\n[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://x"\nbank = "r"\n'
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, None, sinks_toml=ONE_SINK + _TEAM + radar)
+    by_name = {"main": FakeSink("knowledge"), "team": FakeSink("team"), "radar": NoDeleteSink()}
+    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
+        by_name[resolved.config.name]))
+    capsys.readouterr()
+    assert main(["delete", doc, "--sink", "main", "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines()[-3:] == [
+        "sinks: main",
+        "not touched: team — the chats stay on the delete list until deleted there too",
+        "re-run with --yes to delete"]
+    assert main(["delete", doc, "--sink", "main", "--sink", "team", "--config", str(cfg)]) == 2
+    out = capsys.readouterr().out.splitlines()
+    assert out[-2:] == ["sinks: main, team", "re-run with --yes to delete"]
+    assert by_name["main"].deleted == [] and log_state(db, doc) == (4, False)
+
+
 _KEYED = ('\n[[sink]]\nname = "keyed"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
           'bank = "keyed"\napi_key_file = "no-such-key"\n')
 

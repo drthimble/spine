@@ -470,7 +470,9 @@ def test_restore_names_unknown_sinks_and_only_current_chats(tmp_path, capsys, in
     assert lines[2:] == [
         "deleted again: 1 (gone)",                  # listed in the current database only
         f"only in the current database: 1 chats ({lora}) — gone from the SSOT afterwards; they "
-        f"come back only if their source files are still there",
+        f"come back only if their source files are still there; one that does not may still be "
+        f"in the sinks and can then no longer be deleted (neither from the app nor with spine "
+        f"delete): delete a sensitive one before restoring",
         "unknown sinks: hindsight/otherbank, old-wiki, radar — is this a backup of another "
         "instance?",
         "re-run with --yes to restore"]
@@ -563,3 +565,169 @@ def test_a_swap_that_cannot_be_rolled_back_keeps_both_files(tmp_path, capsys, in
     assert not db.exists()
     assert _rows(tmp, "events") == _rows(src, "events")
     assert _rows(old, "events") == _rows(src, "events")      # the backup was made from it
+
+
+def test_restore_preview_names_incomplete_deletions(tmp_path, capsys, in_tmp):
+    """A chat on the current delete list whose events are still there (a sink has not deleted
+    it) has its own line, after the chats deleted again. Restored from a backup that lacks the
+    chat, it stays on the delete list without its events, where spine delete still finishes
+    it."""
+    db = _ssot(tmp_path)
+    first, second = _chats(db)
+    one = tmp_path / "one" / "spine.db"
+    one.parent.mkdir()
+    with closing(EventLog(one)) as log:
+        ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
+        (base,) = log.document_ids()
+    lora = second if first == base else first
+    src = _backup_of(one, tmp_path / "b" / "one.db")
+    with closing(EventLog(db)) as log:
+        log.mark_deleted(lora, ["b1"], LATER)
+    rc, lines = _restore(str(src), "--db", str(db), capsys=capsys)
+    assert rc == 2
+    assert lines[2:] == [
+        f"deleted again: 2 (gone, {lora})",
+        f"deletion incomplete: 1 chats ({lora}) — finish it with spine delete before restoring; "
+        f"afterwards it stays on the delete list until spine delete finishes it, without its "
+        f"events if the backup lacks the chat (the app then no longer lists it)",
+        "re-run with --yes to restore"]
+    assert main(["restore", str(src), "--db", str(db), "--yes"]) == 0
+    with closing(EventLog(db, readonly=True)) as log:
+        assert log.events_for_document(lora) == []
+        assert log.get_deleted(lora).branch_ids == ("b1",)
+
+
+def test_restore_preview_without_incomplete_deletions_has_no_such_line(tmp_path, capsys, in_tmp):
+    """A chat deleted completely (no events left) is deleted again, not incomplete."""
+    db = _ssot(tmp_path)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    rc, lines = _restore(str(src), "--db", str(db), capsys=capsys)
+    assert rc == 2
+    assert not any(line.startswith("deletion incomplete") for line in lines)
+
+
+class _NoRunLog:
+    def __init__(self, *args, **kwargs):
+        raise sqlite3.OperationalError("disk I/O error")
+
+
+def test_a_run_log_that_cannot_be_written_after_the_restore_is_no_failure(tmp_path, capsys,
+                                                                          in_tmp, monkeypatch):
+    """The database is replaced already: a run record that cannot be written is a line after
+    the success line, rc 0 (a retry would move the restored database onto the only copy of the
+    original)."""
+    from spine import backup
+
+    db = _ssot(tmp_path)
+    one = tmp_path / "one" / "spine.db"
+    one.parent.mkdir()
+    with closing(EventLog(one)) as log:
+        ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
+    src = _backup_of(one, tmp_path / "b" / "one.db")
+    original = _rows(db, "events")
+    monkeypatch.setattr(backup, "RunLog", _NoRunLog)
+    rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    assert rc == 0
+    assert lines[-2:] == [f"restored {db} from {src}; the replaced database is {_old(db)}",
+                          "the run could not be recorded: disk I/O error"]
+    assert _rows(db, "events") == _rows(src, "events")
+    assert _rows(_old(db), "events") == original
+
+
+def test_a_run_log_that_cannot_be_written_after_the_backup_is_no_failure(tmp_path, capsys,
+                                                                         monkeypatch):
+    """The copy is made: a run record that cannot be written is a line after the success line,
+    rc 0 (the app would otherwise throw the good copy away)."""
+    from spine import cli
+
+    db = _ssot(tmp_path)
+    out = tmp_path / "copy.db"
+    monkeypatch.setattr(cli, "RunLog", _NoRunLog)
+    capsys.readouterr()
+    assert main(["backup", str(out), "--db", str(db)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"backup: {out} chats=2 events={_count(db, 'events')} approvals=1 "
+        f"bytes={out.stat().st_size}",
+        "the run could not be recorded: disk I/O error"]
+    assert _rows(out, "events") == _rows(db, "events")
+
+
+# The child of the SIGTERM test: `spine restore` whose copy (or swap) stops at one point, writes
+# the file argv[1] there and waits for the signal.
+_CHILD = """
+import os, sys, time
+from pathlib import Path
+import spine.backup as backup
+from spine.cli import main
+
+ready, where, argv = Path(sys.argv[1]), sys.argv[2], sys.argv[3:]
+
+def wait():
+    ready.write_text("waiting")
+    while True:
+        time.sleep(0.05)
+
+if where == "copy":
+    real = backup.replace_atomically
+    def replace_atomically(out, fill):
+        def slow(temp):
+            fill(temp)
+            wait()
+        real(out, slow)
+    backup.replace_atomically = replace_atomically
+else:
+    real_replace = os.replace
+    def replace(a, b):
+        if str(a).endswith("spine.db-wal"):        # after the database was moved aside
+            wait()
+        return real_replace(a, b)
+    os.replace = replace
+sys.exit(main(argv))
+"""
+
+
+@pytest.mark.skipif(os.name != "posix", reason="SIGTERM ends a Windows process at once")
+@pytest.mark.parametrize("where", ["copy", "swap"])
+def test_sigterm_during_the_restore_leaves_the_database_as_it_was(tmp_path, where):
+    """The app's "Abbrechen" terminates the job's child: the restore's cleanup runs (no temp
+    file of the copy is left beside the database) or its swap is rolled back, rc 130."""
+    import signal
+    import subprocess
+    import sys
+    import time
+
+    db = _ssot(tmp_path)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    with closing(EventLog(db)) as log:
+        log.mark_deleted("later", ["later"], LATER)        # differs from the backup
+    before = db.read_bytes()
+    names = sorted(p.name for p in tmp_path.iterdir())
+    script = tmp_path / "child.py"
+    script.write_text(_CHILD, encoding="utf-8")
+    ready = tmp_path / "b" / "ready"
+    root = Path(__file__).resolve().parent.parent
+    env = {**os.environ, "PYTHONPATH": str(root)}
+    child = subprocess.Popen([sys.executable, str(script), str(ready), where, "restore",
+                              str(src), "--db", str(db), "--yes"], cwd=tmp_path / "b",
+                             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        deadline = time.monotonic() + 30
+        while not ready.exists():
+            assert child.poll() is None, child.stdout.read()
+            assert time.monotonic() < deadline, "the child never reached its point"
+            time.sleep(0.01)
+        child.send_signal(signal.SIGTERM)
+        out, _ = child.communicate(timeout=30)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+    assert child.returncode == 130, out
+    assert out.splitlines()[-1] == "restore cancelled"
+    # No temp file of the copy, no spine.db.restore-tmp, no .vor-wiederherstellung; the -wal and
+    # -shm a read-only look at the database leaves beside it hold nothing.
+    left = {p.name for p in tmp_path.iterdir()} - {"spine.db-wal", "spine.db-shm"}
+    assert left == {*names, "child.py"}
+    wal = Path(f"{db}-wal")
+    assert not wal.exists() or wal.stat().st_size == 0
+    assert db.read_bytes() == before
