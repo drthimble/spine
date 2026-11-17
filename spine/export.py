@@ -8,7 +8,7 @@ import stat
 import tempfile
 from collections.abc import Callable
 from contextlib import suppress
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from spine.log import EventLog
@@ -110,15 +110,25 @@ def _write_dump(log: EventLog, fh) -> tuple[int, int]:
     return n_events, n_deleted
 
 
-def import_jsonl(log: EventLog, in_path: str | Path) -> tuple[int, int]:
-    """Load a V2 or V1 dump; returns (n_events_new, n_deleted).
+@dataclass(frozen=True)
+class Dump:
+    """A dump as read_dump parsed and checked it: its delete records (document_id, branch_ids,
+    deleted_at) and its events, in the order of the file."""
+    deleted: list[tuple[str, list[str], str]]
+    events: list[Event]
 
-    The whole file is parsed and checked before anything is written, so a bad line aborts the
-    import with nothing written. Every broken input raises NormalizationError: `cannot read
+
+def import_jsonl(log: EventLog, in_path: str | Path) -> tuple[int, int]:
+    """Load a V2 or V1 dump into `log` (read_dump, then load_dump); returns (n_events_new,
+    n_deleted)."""
+    return load_dump(log, read_dump(in_path))
+
+
+def read_dump(in_path: str | Path) -> Dump:
+    """Parse and check a whole V2 or V1 dump, before anything is written, so a bad line aborts
+    the import with nothing written. Every broken input raises NormalizationError: `cannot read
     <path>: <OSError>`, or for a bad line `line N: <reason>`. The file is read as bytes and
-    decoded line by line, so an encoding error names its line too. The delete list is applied
-    before the events, so events of a listed chat are skipped by `EventLog.append` wherever they
-    appear in the dump. n_deleted counts the delete records in the dump."""
+    decoded line by line, so an encoding error names its line too."""
     deleted: list[tuple[str, list[str], str]] = []
     events = []
     try:
@@ -144,9 +154,16 @@ def import_jsonl(log: EventLog, in_path: str | Path) -> tuple[int, int]:
                     raise NormalizationError(f"line {n}: {type(exc).__name__}: {exc}") from exc
     except OSError as exc:
         raise NormalizationError(f"cannot read {in_path}: {exc}") from exc
-    for document_id, branch_ids, deleted_at in deleted:
+    return Dump(deleted=deleted, events=events)
+
+
+def load_dump(log: EventLog, dump: Dump) -> tuple[int, int]:
+    """Write `dump` into `log`; returns (n_events_new, n_deleted). The delete list is applied
+    before the events, so events of a listed chat are skipped by `EventLog.append` wherever they
+    appear in the dump. n_deleted counts the delete records in the dump."""
+    for document_id, branch_ids, deleted_at in dump.deleted:
         log.mark_deleted(document_id, branch_ids, deleted_at)
-    return log.append(events), len(deleted)
+    return log.append(dump.events), len(dump.deleted)
 
 
 def _parse_event(row: dict) -> Event:

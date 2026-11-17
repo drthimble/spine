@@ -195,9 +195,15 @@ class EventLog:
         return row is not None
 
     def deleted_documents(self) -> list[DeletedDocument]:
-        cur = self._con.execute(
-            "SELECT document_id, branch_ids, deleted_at FROM deleted_documents "
-            "ORDER BY deleted_at, document_id")
+        """The delete list, oldest first (empty for a read-only file from before it)."""
+        try:
+            cur = self._con.execute(
+                "SELECT document_id, branch_ids, deleted_at FROM deleted_documents "
+                "ORDER BY deleted_at, document_id")
+        except sqlite3.OperationalError as exc:
+            if not (self._readonly and no_such_table(exc, "deleted_documents")):
+                raise
+            return []
         return [_row_to_deleted(row) for row in cur]
 
     def has_v1_delete_trigger(self) -> bool:

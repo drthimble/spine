@@ -26,9 +26,9 @@ from spine.delete import DeleteReport, branch_ids_to_delete, delete_document, re
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
 from spine.enrich.areas import EffectiveAreas
 from spine.enrich.thinking import THINKING_LINE
-from spine.export import export_jsonl, import_jsonl
+from spine.export import export_jsonl, load_dump, read_dump
 from spine.ingest import IngestSummary, ingest_path
-from spine.log import EventLog, document_title
+from spine.log import EventLog, document_title, no_such_table
 from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
@@ -89,6 +89,19 @@ def _resolve_db(args) -> str:
     if cfg is not None and cfg.db is not None:
         return cfg.db
     return DEFAULT_DB
+
+
+def _no_database(db: str) -> bool:
+    """Whether nothing is at `db`: a command that only reads refuses it instead of creating an
+    empty database (a mistyped --db). A place that cannot be looked at counts as there: opening
+    it tells why it cannot be used."""
+    try:
+        os.lstat(db)
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
 
 
 def _database_unusable(exc: BaseException) -> bool:
@@ -261,7 +274,7 @@ def _cmd_export(args) -> int:
         # The dump would replace the SSOT it is a backup of.
         print(f"export failed: {args.out} is the database {db}")
         return 2
-    log = EventLog(db)
+    log = EventLog(db, readonly=True)
     try:
         n_events, n_deleted = export_jsonl(log, args.out)
     except OSError as exc:
@@ -426,12 +439,14 @@ def _cmd_import(args) -> int:
     enricher, warned, rc = _intake_enricher(args)
     if rc is not None:
         return rc
+    # The whole dump is read and checked before the database is opened (and so created).
+    try:
+        dump = read_dump(args.path)
+    except NormalizationError as exc:
+        print(f"import failed: {exc}")
+        return 2
     with closing(EventLog(_resolve_db(args))) as log:
-        try:
-            n_events, n_deleted = import_jsonl(log, args.path)
-        except NormalizationError as exc:
-            print(f"import failed: {exc}")
-            return 2
+        n_events, n_deleted = load_dump(log, dump)
     print(f"imported events={n_events} deleted={n_deleted} -> {_resolve_db(args)}")
     if enricher is not None:
         return max(warned, _run_enrichment(args, enricher))
@@ -1019,8 +1034,19 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
 
 
 def _cmd_docs(args) -> int:
-    with closing(EventLog(_resolve_db(args))) as log:
-        infos = log.document_overview(match=args.match, source=args.source)
+    """One line per chat, read-only: a missing database is refused, one from before the events
+    table has no chats."""
+    db = _resolve_db(args)
+    if _no_database(db):
+        print(f"docs failed: no database at {db}")
+        return 2
+    with closing(EventLog(db, readonly=True)) as log:
+        try:
+            infos = log.document_overview(match=args.match, source=args.source)
+        except sqlite3.OperationalError as exc:
+            if not no_such_table(exc, "events"):
+                raise
+            infos = []
     for i in infos:
         print(f"{i.document_id}  {i.source}  {i.last_ts}  {i.n_events}  {i.title}")
     return 0
@@ -1188,11 +1214,26 @@ def _cmd_enrich(args) -> int:
 
 
 def _cmd_stats(args) -> int:
+    """The counts of the SSOT and its last run, read-only: a missing database is refused, one
+    from before the events table or the run log counts as without events or runs."""
     db = _resolve_db(args)
-    with closing(EventLog(db)) as log:
-        st = log.stats()
-    with closing(RunLog(db)) as runlog:
-        last = runlog.last()
+    if _no_database(db):
+        print(f"stats failed: no database at {db}")
+        return 2
+    with closing(EventLog(db, readonly=True)) as log:
+        try:
+            st = log.stats()
+        except sqlite3.OperationalError as exc:
+            if not no_such_table(exc, "events"):
+                raise
+            st = {"count": 0, "max_offset": 0, "sources": {}}
+    with closing(RunLog(db, readonly=True)) as runlog:
+        try:
+            last = runlog.last()
+        except sqlite3.OperationalError as exc:
+            if not no_such_table(exc, "runs"):
+                raise
+            last = []
     print(f"count={st['count']} max_offset={st['max_offset']} sources={st['sources']}")
     if last:
         run = last[0]

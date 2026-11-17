@@ -135,7 +135,10 @@ A key the parser does not know is a config error (rc 2) that names the valid key
 table's header, never silently falls back to a default.
 
 A database the command cannot use — a folder, a file SQLite cannot read, a read-only or a locked
-one — ends it with one line, `cannot use the database <path>: <why>` (rc 2).
+one — ends it with one line, `cannot use the database <path>: <why>` (rc 2). The commands that
+only read (`stats`, `docs`, `export`, `backup`) open it read-only and never create one: a
+missing database is `<command> failed: no database at <path>` (rc 2). `import` reads and checks
+the whole dump before it opens (or creates) the database.
 
 Run the tests: `python -m pytest -q` (the core), or with the app's tests
 `uv run --extra app --with pytest python -m pytest -q`.

@@ -3,6 +3,7 @@ import errno
 import lzma
 import re
 import shutil
+from contextlib import closing
 from dataclasses import fields
 from pathlib import Path
 
@@ -1873,9 +1874,11 @@ def test_cli_command_that_raises_is_recorded_with_rc_1(tmp_path, monkeypatch):
 
 def test_cli_stats_prints_last_run(tmp_path, monkeypatch, capsys):
     from spine import wiring
+    from spine.log import EventLog
     from spine.sink.base import FakeSink
 
     db = tmp_path / "s.db"
+    EventLog(db).close()                                    # a database without the run log
     assert main(["stats", "--db", str(db)]) == 0
     assert capsys.readouterr().out.splitlines()[-1] == "last_run: none"
 
@@ -2312,6 +2315,7 @@ def test_a_db_that_is_no_database_stops_every_command(tmp_path, monkeypatch, cap
     journal, run record)."""
     monkeypatch.chdir(tmp_path)
     toml(tmp_path, _MANUAL_SINK)
+    (tmp_path / "dump.jsonl").write_text("", encoding="utf-8")     # import reads it first
     db = tmp_path / "x.db"
     if kind == "file":
         db.write_text("not a database\n", encoding="utf-8")
@@ -2402,10 +2406,13 @@ def test_a_database_bug_is_no_unusable_database(tmp_path, monkeypatch, error):
 def test_a_db_below_a_file_is_one_line(tmp_path, capsys):
     (tmp_path / "f").write_text("x", encoding="utf-8")
     db = tmp_path / "f" / "sub.db"
-    for argv in (["stats"], ["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity"]):
+    # ingest makes the folder of its database; stats opens it read-only.
+    for argv, why in (
+            (["stats"], "unable to open database file"),
+            (["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity"],
+             f"[Errno 17] File exists: '{tmp_path / 'f'}'")):
         assert main([*argv, "--db", str(db)]) == 2
-        assert capsys.readouterr().out.splitlines() == [
-            f"cannot use the database {db}: [Errno 17] File exists: '{tmp_path / 'f'}'"]
+        assert capsys.readouterr().out.splitlines() == [f"cannot use the database {db}: {why}"]
 
 
 @needs_an_unlistable_folder
@@ -2782,3 +2789,47 @@ def test_a_spine_toml_that_is_no_utf8_text_is_a_config_error(tmp_path, capsys, a
     capsys.readouterr()
     assert main([*argv, "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == [f"config error: {cfg} is not UTF-8 text"]
+
+
+# --- reading commands never create a database ---------------------------------------------------
+
+@pytest.mark.parametrize("argv", [["stats"], ["docs"], ["export", "out.jsonl"]],
+                         ids=lambda a: a[0])
+def test_a_reading_command_refuses_a_missing_database(tmp_path, monkeypatch, capsys, argv):
+    """A mistyped --db is one line and rc 2, and nothing is created there."""
+    monkeypatch.chdir(tmp_path)
+    db = tmp_path / "typo" / "spine.db"
+    capsys.readouterr()
+    assert main([*argv, "--db", str(db)]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"{argv[0]} failed: no database at {db}"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == []
+
+
+def test_import_creates_no_database_for_a_dump_it_cannot_read(tmp_path, capsys):
+    db = tmp_path / "fresh" / "spine.db"
+    assert main(["import", str(tmp_path / "missing.jsonl"), "--db", str(db)]) == 2
+    assert capsys.readouterr().out.splitlines()[0].startswith(
+        f"import failed: cannot read {tmp_path / 'missing.jsonl'}: ")
+    assert not (tmp_path / "fresh").exists()
+
+
+@pytest.mark.parametrize("argv", [["stats"], ["docs"], ["export", "out.jsonl"]],
+                         ids=lambda a: a[0])
+def test_a_reading_command_leaves_the_database_as_it_was(tmp_path, monkeypatch, argv):
+    """Opened read-only: a database from before a table (here: only events) gets none."""
+    import sqlite3
+    monkeypatch.chdir(tmp_path)
+    db = tmp_path / "x.db"
+    assert main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity",
+                 "--db", str(db)]) == 0
+    with closing(sqlite3.connect(db)) as con:
+        for table in ("runs", "deleted_documents", "sink_cursors", "enrichments", "approvals"):
+            con.execute(f"DROP TABLE IF EXISTS {table}")
+        con.execute("PRAGMA journal_mode=DELETE")
+    before = db.read_bytes()
+    assert main([*argv, "--db", str(db)]) == 0
+    assert db.read_bytes() == before
+    with closing(sqlite3.connect(db)) as con:
+        tables = {name for (name,) in con.execute("SELECT name FROM sqlite_master "
+                                                  "WHERE type = 'table'")}
+    assert "runs" not in tables and "deleted_documents" not in tables
