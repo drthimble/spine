@@ -408,6 +408,42 @@ def test_restore_refuses_v1_and_missing_events_table(tmp_path, capsys, in_tmp, k
     _assert_refused(db, before, rc, lines, expected)
 
 
+@pytest.mark.parametrize("yes", [[], ["--yes"]])
+def test_restore_refuses_a_backup_that_fails_the_integrity_check(tmp_path, capsys, in_tmp, yes):
+    """A backup SQLite can read but whose index no longer matches its table."""
+    db = _ssot(tmp_path)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    with closing(sqlite3.connect(src)) as con:
+        con.execute("CREATE TABLE t (a)")
+        con.execute("CREATE INDEX t_a ON t (a)")
+        con.executemany("INSERT INTO t VALUES (?)", [(1,), (2,), (3,)])
+        con.execute("PRAGMA writable_schema=ON")
+        con.execute("UPDATE sqlite_master SET sql = 'CREATE INDEX t_a ON t (a DESC)' "
+                    "WHERE name = 't_a'")
+        con.commit()
+    before = db.read_bytes()
+    rc, lines = _restore(str(src), "--db", str(db), *yes, capsys=capsys)
+    _assert_refused(db, before, rc, lines,
+                    f"restore failed: {src} failed the integrity check: "
+                    f"row 1 missing from index t_a")
+
+
+@pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+                    reason="needs a file its owner cannot read (POSIX, not root)")
+@pytest.mark.parametrize("yes", [[], ["--yes"]])
+def test_restore_refuses_a_backup_it_cannot_read(tmp_path, capsys, in_tmp, yes):
+    db = _ssot(tmp_path)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    src.chmod(0)
+    before = db.read_bytes()
+    try:
+        rc, lines = _restore(str(src), "--db", str(db), *yes, capsys=capsys)
+    finally:
+        src.chmod(0o600)
+    _assert_refused(db, before, rc, lines,
+                    f"restore failed: cannot read {src}: unable to open database file")
+
+
 @pytest.mark.parametrize("through_a_link", [False, True])
 def test_restore_refuses_the_database_itself(tmp_path, capsys, in_tmp, through_a_link):
     db = _ssot(tmp_path)
