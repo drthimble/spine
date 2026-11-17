@@ -24,6 +24,8 @@ from spine.runlog import RunLog
 # Beside an SQLite file: its WAL, its shared memory and its rollback journal. None of the old
 # database's may end up beside the restored one, where SQLite would apply them to it.
 _SIDE_FILES = ("-wal", "-shm", "-journal")
+# What a restore appends to the SSOT file's name to keep the database it replaced (the last one).
+REPLACED_SUFFIX = ".vor-wiederherstellung"
 
 
 @dataclass(frozen=True)
@@ -63,7 +65,8 @@ class RestorePreview:
     """What a restore of a backup over the SSOT file does (spine restore prints it)."""
     backup: SsotCounts
     current: SsotCounts | None          # None: the current database is missing or unreadable
-    current_error: str | None           # then why: "missing", or the error's text
+    current_missing: bool               # there is no current database
+    current_error: str | None           # an unreadable one: the error's text
     redelete: tuple[str, ...]           # on the current delete list, not on the backup's
     incomplete: tuple[str, ...]         # on the current delete list, with events still there
     only_current: tuple[str, ...]       # chats with events only in the current database
@@ -111,7 +114,8 @@ class _Current:
     """What the current SSOT file holds that a restore needs (all empty when it is missing or
     unreadable)."""
     counts: SsotCounts | None
-    error: str | None
+    missing: bool
+    error: str | None                   # why an existing file is unreadable
     deleted: tuple[DeletedDocument, ...]
     document_ids: frozenset[str]
 
@@ -134,7 +138,7 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None) -> Res
        deletion is incomplete (its events still there, some sink has not deleted it) stays
        incomplete, and a later `spine delete` finishes it.
     3. The current `db` (if there is one) is checkpointed (PRAGMA wal_checkpoint(TRUNCATE), if
-       it is readable) and moved to `<db>.vor-wiederherstellung` (an earlier one is replaced),
+       it is readable) and moved to `<db>` + REPLACED_SUFFIX (an earlier one is replaced),
        its -wal, -shm and -journal with it; then the copy becomes `db`.
 
     A failure, also a KeyboardInterrupt, leaves `db` as it was (a failure in the middle of the swap moves it back) and
@@ -147,7 +151,7 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None) -> Res
     preview = _preview(src, current, cfg)
     db = Path(db)
     tmp = Path(f"{db}.restore-tmp")
-    old = Path(f"{db}.vor-wiederherstellung")
+    old = Path(f"{db}{REPLACED_SUFFIX}")
     try:
         _remove_side_files(tmp)                 # of a restore that crashed: not for this copy
         backup_database(src, tmp)
@@ -155,7 +159,7 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None) -> Res
             with suppress(OSError):             # a file system without modes
                 shutil.copymode(db, tmp)
         _catch_up_deletions(tmp, current)
-        if current.error != "missing":
+        if not current.missing:
             _checkpoint(db)
             _remove_side_files(old)
             os.replace(db, old)
@@ -165,13 +169,13 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None) -> Res
         _discard(tmp)
         raise
     try:
-        if current.error != "missing":
+        if not current.missing:
             for side in _SIDE_FILES:
                 with suppress(FileNotFoundError):
                     os.replace(f"{db}{side}", f"{old}{side}")
         os.replace(tmp, db)
     except BaseException as exc:
-        if current.error == "missing" or os.path.exists(db):
+        if current.missing or os.path.exists(db):
             _discard(tmp)                       # nothing to roll back, or the copy is in place
             raise
         _roll_back(db, tmp, old, exc)
@@ -197,7 +201,7 @@ def _current(db: str | Path) -> _Current:
     in use or cannot be opened (an OperationalError: locked, busy) raises RestoreRefused, since
     restoring over it would skip catching up its delete list."""
     if not os.path.isfile(db):
-        return _Current(None, "missing", (), frozenset())
+        return _Current(None, True, None, (), frozenset())
     try:
         with closing(connect(db, "", readonly=True)) as con:
             counts = _counts(con)
@@ -214,8 +218,8 @@ def _current(db: str | Path) -> _Current:
     except sqlite3.DatabaseError as exc:
         if type(exc) is not sqlite3.DatabaseError:   # a subclass (IntegrityError, ...): a bug
             raise
-        return _Current(None, str(exc), (), frozenset())
-    return _Current(counts, None, deleted, document_ids)
+        return _Current(None, False, str(exc), (), frozenset())
+    return _Current(counts, False, None, deleted, document_ids)
 
 
 def _preview(src: str | Path, current: _Current, cfg: Config | None) -> RestorePreview:
@@ -227,7 +231,8 @@ def _preview(src: str | Path, current: _Current, cfg: Config | None) -> RestoreP
         unknown = _unknown_sinks(con, cfg)
     current_listed = {d.document_id for d in current.deleted}
     return RestorePreview(
-        backup=counts, current=current.counts, current_error=current.error,
+        backup=counts, current=current.counts, current_missing=current.missing,
+        current_error=current.error,
         redelete=tuple(d.document_id for d in current.deleted if d.document_id not in listed),
         incomplete=tuple(d.document_id for d in current.deleted
                          if d.document_id in current.document_ids),

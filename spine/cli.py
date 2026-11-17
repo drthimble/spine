@@ -18,8 +18,9 @@ from spine import approval_view, wiring
 from spine.approval_view import ApprovalError, SinkError
 from spine.approvals import ApprovalStore
 from spine.archive import Archive
-from spine.backup import (RestorePreview, RestoreRefused, SsotCounts, backup_database,
-                          check_backup, record_restore, restore_database, restore_preview)
+from spine.backup import (REPLACED_SUFFIX, RestorePreview, RestoreRefused, SsotCounts,
+                          backup_database, check_backup, record_restore, restore_database,
+                          restore_preview)
 from spine.check import iter_checks
 from spine.config import DEFAULT_DB, Config, ConfigError, SinkConfig, home_wiki, load_config
 from spine.delete import DeleteReport, branch_ids_to_delete, delete_document, refuse_v1_database
@@ -381,8 +382,8 @@ def _cmd_restore(args) -> int:
         unrecorded = exc
     else:
         unrecorded = None
-    replaced = ("" if preview.current_error == "missing"
-                else f"; the replaced database is {db}.vor-wiederherstellung")
+    replaced = ("" if preview.current_missing
+                else f"; the replaced database is {db}{REPLACED_SUFFIX}")
     print(f"restored {db} from {args.file}{replaced}")
     if unrecorded is not None:
         print(f"the run could not be recorded: {unrecorded}")
@@ -420,7 +421,8 @@ def _restore_lines(preview: RestorePreview) -> list[str]:
     if preview.current is not None:
         lines.append(f"current: {counts(preview.current)}")
     else:
-        lines.append(f"current: none ({preview.current_error}) — chats deleted since the backup "
+        why = "missing" if preview.current_missing else preview.current_error
+        lines.append(f"current: none ({why}) — chats deleted since the backup "
                      f"are not known and come back; delete them again by hand")
     if preview.redelete:
         lines.append(f"deleted again: {len(preview.redelete)} ({', '.join(preview.redelete)})")
