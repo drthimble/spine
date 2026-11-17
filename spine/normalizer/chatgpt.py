@@ -53,8 +53,8 @@ def _check_orphans(data: list) -> None:
         n_convs += bool(orphans)
     if n_nodes:
         raise NormalizationError(
-            f"{n_nodes} nodes in {n_convs} conversations have a parent that is not in the "
-            f"conversation's mapping (messages are missing): the export is incomplete, or the "
+            f"nodes whose parent is not in their conversation's mapping: {n_nodes} (in "
+            f"conversations: {n_convs}; messages are missing): the export is incomplete, or the "
             f"chatgpt normalizer needs an update")
 
 

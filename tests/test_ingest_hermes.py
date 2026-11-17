@@ -62,6 +62,6 @@ def test_a_file_with_a_truncated_line_is_rejected_and_stays(tmp_path):
     assert (summary.n_new, summary.n_removed) == (0, 0)
     ((path, reason),) = summary.rejected
     assert path == str(export)
-    assert reason.startswith("1 lines are not JSON objects (first: line 3): ")
+    assert reason.startswith("lines that are not JSON objects: 1 (first: line 3): ")
     assert export.exists() and log.stats()["count"] == 0
     log.close()

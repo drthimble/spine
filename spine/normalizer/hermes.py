@@ -135,22 +135,22 @@ def _sessions(text: str) -> list[dict]:
             bad.append(number)
     if bad:
         raise NormalizationError(
-            f"{len(bad)} lines are not JSON objects (first: line {bad[0]}){_UNKNOWN_SHAPE}")
+            f"lines that are not JSON objects: {len(bad)} (first: line {bad[0]}){_UNKNOWN_SHAPE}")
     no_id = sum(1 for d in sessions
                 if not (isinstance(d.get("session"), dict)
                         and isinstance(d["session"].get("id"), str) and d["session"]["id"]))
     if no_id:
-        raise NormalizationError(f"{no_id} sessions have no id{_UNKNOWN_SHAPE}")
+        raise NormalizationError(f"sessions without an id: {no_id}{_UNKNOWN_SHAPE}")
     no_list = sum(1 for d in sessions if not isinstance(d.get("messages"), list))
     if no_list:
-        raise NormalizationError(f"{no_list} sessions have no messages list{_UNKNOWN_SHAPE}")
+        raise NormalizationError(f"sessions without a messages list: {no_list}{_UNKNOWN_SHAPE}")
     messages = [m for d in sessions for m in d["messages"]]
     no_dict = sum(1 for m in messages if not isinstance(m, dict))
     if no_dict:
-        raise NormalizationError(f"{no_dict} messages are not JSON objects{_UNKNOWN_SHAPE}")
+        raise NormalizationError(f"messages that are not JSON objects: {no_dict}{_UNKNOWN_SHAPE}")
     no_msg_id = sum(1 for m in messages
                     if _kept_text(m.get("role"), m.get("content")) is not None
                     and not _has_id(m.get("id")))
     if no_msg_id:
-        raise NormalizationError(f"{no_msg_id} messages have no id{_UNKNOWN_SHAPE}")
+        raise NormalizationError(f"messages without an id: {no_msg_id}{_UNKNOWN_SHAPE}")
     return sessions

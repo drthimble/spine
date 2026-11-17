@@ -162,6 +162,6 @@ def test_orphan_nodes_reject_the_file():
     with pytest.raises(NormalizationError) as exc:
         list(ChatGPTNormalizer().parse(None, json.dumps([convs[0], second])))
     assert str(exc.value) == (
-        "3 nodes in 2 conversations have a parent that is not in the conversation's mapping "
-        "(messages are missing): the export is incomplete, or the chatgpt normalizer needs an "
+        "nodes whose parent is not in their conversation's mapping: 3 (in conversations: 2; "
+        "messages are missing): the export is incomplete, or the chatgpt normalizer needs an "
         "update")

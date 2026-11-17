@@ -164,27 +164,27 @@ def test_lines_that_are_not_json_objects_reject_the_file():
     """A truncated line, invalid JSON, a JSON value that is no object: counted over the file,
     the first one named by its line number (blank lines count as lines but are no error)."""
     assert _reject(_session("a"), "", '{"session": {"id": "b"', "[1, 2]", _session("c")) == (
-        f"2 lines are not JSON objects (first: line 3): {UNKNOWN}")
+        f"lines that are not JSON objects: 2 (first: line 3): {UNKNOWN}")
 
 
 @pytest.mark.parametrize("session", [None, "", 7])
 def test_sessions_without_an_id_reject_the_file(session):
     line = json.dumps({"session": {"id": session} if session is not None else {},
                        "messages": []})
-    assert _reject(_session("a"), line) == f"1 sessions have no id: {UNKNOWN}"
+    assert _reject(_session("a"), line) == f"sessions without an id: 1: {UNKNOWN}"
     no_session = json.dumps({"messages": []})
-    assert _reject(no_session, line) == f"2 sessions have no id: {UNKNOWN}"
+    assert _reject(no_session, line) == f"sessions without an id: 2: {UNKNOWN}"
 
 
 def test_sessions_without_a_messages_list_reject_the_file():
     assert _reject(_session("a"), json.dumps({"session": {"id": "b"}, "messages": {}}),
                    json.dumps({"session": {"id": "c"}})) == (
-        f"2 sessions have no messages list: {UNKNOWN}")
+        f"sessions without a messages list: 2: {UNKNOWN}")
 
 
 def test_messages_that_are_not_json_objects_reject_the_file():
     assert _reject(_session("a", [{"id": 1, "role": "user", "content": "Hi"}, "x", 3])) == (
-        f"2 messages are not JSON objects: {UNKNOWN}")
+        f"messages that are not JSON objects: 2: {UNKNOWN}")
 
 
 def test_kept_messages_without_an_id_reject_the_file():
@@ -194,7 +194,7 @@ def test_kept_messages_without_an_id_reject_the_file():
                 {"id": None, "role": "assistant", "content": "Hello"},
                 {"id": True, "role": "user", "content": "Again"},
                 {"role": "tool", "content": "x"}]
-    assert _reject(_session("a", messages)) == f"3 messages have no id: {UNKNOWN}"
+    assert _reject(_session("a", messages)) == f"messages without an id: 3: {UNKNOWN}"
     tool_without_id = [{"id": 1, "role": "user", "content": "Hi"}, {"role": "tool", "content": "x"}]
     assert [e.key for e in HermesNormalizer().parse(None, _session("a", tool_without_id))] == [
         "a:1"]
