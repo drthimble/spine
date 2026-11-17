@@ -166,6 +166,15 @@ def test_download_locked_while_a_job_runs(client, inst, running_job):
     assert not (inst.home / "backup-tmp").exists()
 
 
+def test_a_copy_left_by_an_earlier_app_is_removed_when_the_app_is_made(inst, secret, runner):
+    # An app that ended mid-download leaves its copy of the SSOT, chats deleted since included.
+    stale = inst.home / "backup-tmp" / "0123abcd.db"
+    stale.parent.mkdir()
+    stale.write_bytes(b"SQLite format 3\x00")
+    create_app(inst, secret=secret, port=PORT, shutdown=lambda: None, runner=runner)
+    assert not stale.exists()
+
+
 def test_download_needs_the_own_origin(client, inst):
     for headers in ({}, {"Origin": "http://evil.example"}):
         assert client.post(f"{BASE}/settings/backup", headers=headers).status_code == 403

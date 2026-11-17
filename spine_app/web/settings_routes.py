@@ -53,7 +53,8 @@ The home wiki has neither: its filter exists only by hand, the app never edits i
 The card "Sicherung" downloads the whole SSOT: `spine backup` writes it into a file of its own
 below BACKUP_TMP of the instance, waited for in the request (actions.run_spine, BACKUP_TIMEOUT: one
 SQLite copy of a local file), and the page sends that file as spine-<date>.db and removes it once
-the response is closed. The core's refusal stands at the card (422). Refused while a job runs."""
+the response is closed; copies an app left (it ended mid-download) go when the app is made. The
+core's refusal stands at the card (422). Refused while a job runs."""
 from __future__ import annotations
 
 import json
@@ -237,6 +238,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
     """The blueprint `settings` of `instance`; "Prüfen" runs on `runner`."""
     settings = flask.Blueprint("settings", __name__)
     config_path = instance.config_path
+    _remove_backup_copies(instance.home / BACKUP_TMP)
 
     def render(status: int = 200, section: str | None = None, message: str | None = None, *,
                export: _ExportLinks | None = None, **inputs: str) -> tuple[str, int]:
@@ -851,6 +853,19 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
         return flask.redirect(flask.url_for("settings.page", error=code), code=303)
 
     return settings
+
+
+def _remove_backup_copies(folder: Path) -> None:
+    """Remove `folder` (BACKUP_TMP) with whatever a download left in it: an app that ended
+    mid-download keeps its copy of the SSOT there, which would hold chats deleted since. Called
+    once as the app is made, when no download can be in flight; a folder that cannot be removed
+    is logged, never a reason not to start."""
+    try:
+        shutil.rmtree(folder)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        log.error("cannot remove the backup copies in %s: %s", folder, exc)
 
 
 def _strip_ways(enrich, config_dir: Path) -> None:
