@@ -1,7 +1,8 @@
 """The routes: the start URL that sets the instance's cookie, the health check the launcher asks,
 the overview, the runs ("Jetzt aktualisieren" with its live output, Anhalten, Abbrechen) and
-quitting. They only call the queries and the actions and render templates. The settings page and
-the approvals page have blueprints of their own (settings_routes, approvals_routes)."""
+quitting. They only call the queries and the actions and render templates. The settings page,
+the approvals page and the chats page have blueprints of their own (settings_routes,
+approvals_routes, chats_routes)."""
 from __future__ import annotations
 
 import logging

@@ -175,6 +175,8 @@ table.chats td{padding:8px 10px;border-top:1px solid var(--line2);vertical-align
 table.chats th:first-child,table.chats td:first-child{padding-left:16px;width:1%}
 table.chats td.title{width:100%;overflow-wrap:anywhere}
 table.chats td.title .sub,.top .sub{display:block;margin-top:2px;font-size:12px;color:var(--muted)}
+table.chats td.title .sub.red{color:#c4281c}   /* a chat whose deletion is incomplete */
+.out.transcript pre+pre{border-top:1px solid var(--line2)}
 table.chats td:nth-child(3),table.chats td:nth-child(4),table.chats td:nth-child(5),table.chats td:nth-child(6){white-space:nowrap;color:var(--muted)}
 .decide{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px 16px;border-top:1px solid var(--line2)}
 form.decide-one{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;margin-left:auto}

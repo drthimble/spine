@@ -10,7 +10,8 @@
    (chat_view.head) and "Speichern" sends it to `spine wiki edit` (approvals_routes.edit), locked
    while a job runs as well; after a refusal (edit_error) the field keeps the text typed and the
    fingerprint it was written against, also when the chat is no longer one to correct (it grew
-   and waits, say). "Kopieren" then copies the field's text. #}
+   and waits, say); the form is _summary_edit.html, shared with the chats page. "Kopieren" then
+   copies the field's text. #}
 {% block main %}
 {% set statuses = {"new": "neu", "changed": "geändert", "approved": "freigegeben", "rejected": "abgelehnt"} %}
 {% set chat = chat_view.chat %}
@@ -52,16 +53,8 @@
 <section class="card">
   <div class="card-h"><h3>Das bekäme {{ sink }}</h3><button class="btn plain small" type="button" data-copy="body">Kopieren</button></div>
   <div class="out preview"><pre id="preview">{{ head if head is not none else chat_view.texts|join("\n") }}</pre></div>
-  <form method="post" action="{{ url_for('approvals.edit') }}" class="edit-summary">
-    {% if saved %}<div class="note ok"><p>Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf.</p></div>{% endif %}
-    {% if edit_error %}<div class="note warn"><div class="t">Nicht gespeichert</div><p>{{ edit_error }}</p></div>{% endif %}
-    <input type="hidden" name="sink" value="{{ sink }}">
-    <input type="hidden" name="id" value="{{ document_id }}">
-    <input type="hidden" name="fingerprint" value="{{ typed_fingerprint if typed is defined else chat_view.editable.fingerprint }}">
-    <textarea id="body" name="body" rows="24" spellcheck="true" aria-label="Zusammenfassung">
-{{ typed if typed is defined else chat_view.editable.body }}</textarea>
-    <div class="row"><button class="btn primary" type="submit"{% if locked %} disabled{% endif %}>Speichern</button><span class="hint">Gilt für jedes Ziel, das diesen Chat bekommt; wer ihn schon hat, bekommt die Korrektur mit dem nächsten Lauf.</span></div>
-  </form>
+  {% set edit_action, edit_fields, editable = url_for('approvals.edit'), {"sink": sink, "id": document_id}, chat_view.editable %}
+  {% include "_summary_edit.html" %}
 </section>
 {% else %}
 <section class="card">
