@@ -43,6 +43,20 @@ _CHUNK = 1 << 20                     # 1 MiB: hash and pack in a stream, never t
 # file that is no xz) and EOFError (an xz file cut short: lzma raises that, not LZMAError).
 _FILE_ERRORS = (OSError, lzma.LZMAError, EOFError)
 
+# The process umask, read once (setting it is the only way to read it): `_write_xz` gives an
+# archive file the mode any other file Spine writes gets, not mkstemp's 0600.
+_UMASK = os.umask(0)
+os.umask(_UMASK)
+
+
+class _BrokenVersion(Exception):
+    """An archive file `path` that cannot be unpacked (`error`), raised by `_relation` so that a
+    broken version is told apart from an unreadable source."""
+
+    def __init__(self, path: Path, error: BaseException) -> None:
+        super().__init__(path, error)
+        self.path, self.error = path, error
+
 
 @dataclass
 class MirrorResult:
@@ -96,26 +110,42 @@ class Archive:
         3. the source equals a version or is its beginning (an older copy, e.g. from a second
            entry): nothing to do;
         4. a version is the beginning of the source (the session grew): that version is replaced
-           in place (the first such, main first, then dated versions in name order);
+           in place (the first such, main first, then dated versions in name order). A rewrite
+           of the source between the comparison and the write could put content that does not
+           extend the version in its place; Claude Code only appends to a session, so that
+           window is accepted;
         5. else (rewritten, or diverged): the main file is renamed to a dated version (its own
            modification time, UTC; `-2`, `-3` ... before `.xz` when that name is taken), and the
            source becomes the new main file.
+
+        An archive version that cannot be unpacked (OSError, lzma.LZMAError, EOFError) is an
+        entry in `failed` naming that archive file, and counts as diverged: the rules go on, so a
+        broken main file is renamed to a dated version like any other and the source becomes the
+        new main file; the broken file itself is kept.
 
         Nothing in the archive is ever deleted; a file gone from the source stays. Symlinks are
         skipped, never followed. When the archive lies under `root`, its folder (and with it its
         temporary files) is skipped, so the archive never archives itself; when `root` is the
         archive folder or lies inside it, nothing is archived and `failed` holds that one entry
-        `(str(root), reason)` (it would archive the archive). An error with one file
-        (OSError, lzma.LZMAError, EOFError) goes into `failed` with a reason `<type>: <message>`,
-        and the other files go on; a folder that cannot be listed is one entry in `failed`, so a
-        `root` that cannot be read is the only entry."""
+        `(str(root), reason)` (it would archive the archive). Folders are compared by identity
+        (device and inode), not by name, so a different spelling (case on a case-insensitive
+        volume, a symlink) is caught too. A source file or folder that is gone by the time it is
+        read (Claude Code removes and renames files while it runs) is skipped without a word.
+        Any other error with one file (OSError, lzma.LZMAError, EOFError) goes into `failed` with
+        a reason `<type>: <message>`, and the other files go on; a folder that cannot be listed
+        is one entry in `failed`, so a `root` that cannot be read is the only entry."""
         result = MirrorResult()
         # Absolute and with `.`/`..` folded lexically: `anchor` takes `root.parent`, which is
         # lexical too (`Path("..").parent` is `.`), and an anchor path must never climb out of
         # `<archive>/<fmt>/`. Symlinks are kept as spelled, which `_walk` relies on.
         root = Path(os.path.abspath(root))
-        archive_real, root_real = self.root.resolve(), root.resolve()
-        if root_real == archive_real or archive_real in root_real.parents:
+        try:
+            archive_st = os.stat(self.root)
+        except OSError:
+            archive_st = None           # no archive folder yet: it cannot be `root` or above it
+        root_real = root.resolve()
+        if archive_st is not None and any(
+                _same_folder(folder, archive_st) for folder in (root_real, *root_real.parents)):
             result.failed.append(
                 (str(root), f"is the archive folder {self.root} or lies inside it"))
             return result
@@ -124,11 +154,15 @@ class Archive:
         except OSError as exc:
             result.failed.append((str(root), _reason(exc)))
             return result
-        files = sorted(_walk(root, base, self.root, result.failed), key=lambda f: f[1])
+        files = sorted(_walk(root, base, archive_st, result.failed), key=lambda f: f[1])
         result.n_files = len(files)
         for i, (path, rel) in enumerate(files, 1):
             try:
-                written = self._mirror_file(fmt, path, Path(rel))
+                written = self._mirror_file(fmt, path, Path(rel), result.failed)
+            except FileNotFoundError as exc:
+                if os.path.lexists(path):       # something in the archive is missing: report
+                    result.failed.append((str(path), _reason(exc)))
+                continue                        # the source is gone: the archive keeps its copy
             except _FILE_ERRORS as exc:
                 result.failed.append((str(path), _reason(exc)))
                 continue
@@ -138,8 +172,10 @@ class Archive:
                     progress(i, result.n_files, rel)
         return result
 
-    def _mirror_file(self, fmt: str, src: Path, rel: Path) -> bool:
-        """Apply the rules of `mirror` to one source file; True when something was written."""
+    def _mirror_file(self, fmt: str, src: Path, rel: Path,
+                     failed: list[tuple[str, str]]) -> bool:
+        """Apply the rules of `mirror` to one source file; True when something was written. A
+        version that cannot be unpacked goes into `failed` and counts as diverged."""
         st = os.lstat(src)                       # before reading: the time the content had then
         if not stat.S_ISREG(st.st_mode):         # replaced by a symlink or else since the walk
             return False
@@ -154,7 +190,13 @@ class Archive:
             main.parent.mkdir(parents=True, exist_ok=True)
             _write_xz(src, main, self.level, st.st_mtime_ns)
             return True
-        relations = [(v, _relation(src, v)) for v in versions]
+        relations = []
+        for version in versions:
+            try:
+                relations.append((version, _relation(src, version)))
+            except _BrokenVersion as exc:
+                failed.append((str(exc.path), _reason(exc.error)))
+                relations.append((version, "diverged"))
         if any(r in ("same", "src_is_prefix") for _, r in relations):          # rule 3
             return False
         for version, r in relations:                                           # rule 4
@@ -178,36 +220,44 @@ def anchor(root: Path) -> Path:
     return Path(root)
 
 
-def _walk(root: Path, base: Path, archive_root: Path,
+def _walk(root: Path, base: Path, archive_st: os.stat_result | None,
           failed: list[tuple[str, str]]) -> list[tuple[Path, str]]:
     """The regular files under `root` as `(path, path relative to base as posix string)`,
-    without following or listing symlinks. When `archive_root` lies under `root`, its folder is
-    left out, and so are files named like a temporary file of `_write_xz` (`.<name>.tmp`). A
-    folder that cannot be listed goes into `failed` as `(str(folder), reason)`."""
-    root_real, archive_real = root.resolve(), archive_root.resolve()
-    inside = root_real in archive_real.parents        # mirror refused root inside the archive
-    skip_dir = root / archive_real.relative_to(root_real) if inside else None
+    without following or listing symlinks. A folder that is the archive folder (`archive_st`,
+    its stat, compared by identity) is left out, with its temporary files. A file or folder that
+    is gone by the time it is looked at is left out too; any other folder that cannot be listed
+    or file that cannot be looked at goes into `failed` as `(str(path), reason)`."""
     files = []
 
     def report(exc: OSError) -> None:
-        failed.append((exc.filename if exc.filename is not None else str(root), _reason(exc)))
+        if not isinstance(exc, FileNotFoundError):
+            failed.append((exc.filename if exc.filename is not None else str(root), _reason(exc)))
 
     for dirpath, dirnames, filenames in os.walk(root, onerror=report, followlinks=False):
         folder = Path(dirpath)
-        if skip_dir is not None:
-            dirnames[:] = [d for d in dirnames if folder / d != skip_dir]
+        if archive_st is not None:
+            dirnames[:] = [d for d in dirnames if not _same_folder(folder / d, archive_st)]
         for name in filenames:
-            if inside and name.startswith(".") and name.endswith(".tmp"):
-                continue
             path = folder / name
             try:
                 mode = os.lstat(path).st_mode
+            except FileNotFoundError:
+                continue
             except OSError as exc:
                 failed.append((str(path), _reason(exc)))
                 continue
             if stat.S_ISREG(mode):
                 files.append((path, path.relative_to(base).as_posix()))
     return files
+
+
+def _same_folder(path: Path, other: os.stat_result) -> bool:
+    """Whether `path` (not followed when a symlink) is the folder `other` was taken of; False
+    when `path` cannot be looked at."""
+    try:
+        return os.path.samestat(os.lstat(path), other)
+    except OSError:
+        return False
 
 
 def _versions(main: Path, name: str) -> list[Path]:
@@ -238,21 +288,30 @@ def _relation(src: Path, packed: Path) -> str:
     """How `src` relates to the content of the xz file `packed`, read in lockstep in blocks
     (never unpacking the whole file into memory): "same", "src_is_prefix" (`src` is the
     beginning of the packed content), "packed_is_prefix" (the packed content is the beginning of
-    `src`) or "diverged". Raises OSError, lzma.LZMAError or EOFError for an unreadable or
-    broken file."""
-    with src.open("rb") as a, lzma.open(packed, "rb") as b:
-        while True:
-            block_a, block_b = _read_full(a), _read_full(b)
-            if block_a == block_b:
-                if not block_a:
-                    return "same"
-                continue
-            common = min(len(block_a), len(block_b))
-            if block_a[:common] != block_b[:common] or len(block_a) == len(block_b):
-                return "diverged"
-            # One side ended inside this block (a short read means its end); the rest is
-            # whether the other side has more.
-            return "src_is_prefix" if len(block_a) < len(block_b) else "packed_is_prefix"
+    `src`) or "diverged". Raises OSError for an unreadable `src`, and `_BrokenVersion` when
+    `packed` cannot be opened or unpacked (OSError, lzma.LZMAError, EOFError)."""
+    with src.open("rb") as a:
+        try:
+            b = lzma.open(packed, "rb")
+        except _FILE_ERRORS as exc:
+            raise _BrokenVersion(packed, exc) from exc
+        with b:
+            while True:
+                block_a = _read_full(a)
+                try:
+                    block_b = _read_full(b)
+                except _FILE_ERRORS as exc:
+                    raise _BrokenVersion(packed, exc) from exc
+                if block_a == block_b:
+                    if not block_a:
+                        return "same"
+                    continue
+                common = min(len(block_a), len(block_b))
+                if block_a[:common] != block_b[:common] or len(block_a) == len(block_b):
+                    return "diverged"
+                # One side ended inside this block (a short read means its end); the rest is
+                # whether the other side has more.
+                return "src_is_prefix" if len(block_a) < len(block_b) else "packed_is_prefix"
 
 
 def _read_full(f) -> bytes:
@@ -303,11 +362,16 @@ def _write_xz(src: Path, dest: Path, level: int, mtime_ns: int | None) -> None:
     it), flush and fsync, then `os.replace` onto `dest`. With `mtime_ns`, `dest` then gets that
     modification time (ns precision). On any failure the temporary file is removed and the error
     raised again; `dest` is then untouched. After the rename the folder itself is fsynced too, so
-    the new name survives a power loss before the caller deletes the source."""
+    the new name survives a power loss before the caller deletes the source. `dest` gets the mode
+    the umask gives a new file (mkstemp's own 0600 would survive the rename)."""
     fd, tmp_name = tempfile.mkstemp(dir=dest.parent, prefix=f".{dest.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
     try:
         with os.fdopen(fd, "wb") as raw:
+            if hasattr(os, "fchmod"):
+                os.fchmod(raw.fileno(), 0o666 & ~_UMASK)
+            else:
+                os.chmod(tmp, 0o666 & ~_UMASK)
             with lzma.open(raw, "wb", format=lzma.FORMAT_XZ, preset=level) as packed, \
                     src.open("rb") as source:
                 while block := source.read(_CHUNK):

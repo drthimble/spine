@@ -2492,10 +2492,10 @@ def test_a_file_that_cannot_be_mirrored_ends_with_rc_2(tmp_path, capsys, monkeyp
     cfg, upload, cc = _archive_setup(tmp_path)
     mirror_file = Archive._mirror_file
 
-    def fail_on_linear(self, fmt, src, rel):
+    def fail_on_linear(self, fmt, src, rel, failed):
         if src.name == "linear.jsonl":
             raise OSError(5, "Input/output error")
-        return mirror_file(self, fmt, src, rel)
+        return mirror_file(self, fmt, src, rel, failed)
 
     monkeypatch.setattr(Archive, "_mirror_file", fail_on_linear)
     assert main(["ingest", "--config", str(cfg)]) == 2

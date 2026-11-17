@@ -294,6 +294,51 @@ def test_archive_reached_through_another_spelling_is_skipped(tmp_path):
     assert not (root / "archive/claude-code/archive").exists()
 
 
+def test_user_file_named_like_a_temporary_file_is_archived(tmp_path):
+    root = _projects(tmp_path); arc = Archive(root / "archive")
+    _file(root, f"{_PROJ}/.notes.tmp", b"mine")
+    r = arc.mirror("claude-code", root)
+    assert (r.n_files, r.n_archived) == (5, 5)
+    assert _unpacked(root / "archive/claude-code" / _PROJ / ".notes.tmp.xz") == b"mine"
+
+
+def _case_insensitive(tmp_path):
+    probe = tmp_path / "case-probe"; probe.mkdir()
+    return (tmp_path / "CASE-PROBE").exists()
+
+
+def test_archive_spelled_in_other_case_is_skipped(tmp_path):
+    if not _case_insensitive(tmp_path):
+        pytest.skip("needs a case-insensitive file system")
+    root = _projects(tmp_path); (root / "archive").mkdir()
+    arc = Archive(root / "ARCHIVE")                       # the folder on disk is `archive`
+    arc.mirror("claude-code", root)
+    second = arc.mirror("claude-code", root)
+    assert (second.n_files, second.n_archived) == (4, 0)
+    assert not (root / "archive/claude-code/archive").exists()
+
+
+def test_root_inside_the_archive_spelled_in_other_case_is_refused(tmp_path):
+    if not _case_insensitive(tmp_path):
+        pytest.skip("needs a case-insensitive file system")
+    root = _projects(tmp_path / "arc" / "claude-code")
+    r = Archive(tmp_path / "ARC").mirror("claude-code", root)
+    assert r.failed == [(str(root), f"is the archive folder {tmp_path / 'ARC'} or lies inside it")]
+    assert not list((tmp_path / "arc/claude-code").glob("**/*.xz"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+@pytest.mark.parametrize("umask, mode", [(0o022, 0o644), (0o027, 0o640)])
+def test_archive_files_follow_the_umask(tmp_path, monkeypatch, umask, mode):
+    monkeypatch.setattr("spine.archive._UMASK", umask)
+    arc = Archive(tmp_path / "arc")
+    arc.keep("hermes", _file(tmp_path, "in/a.jsonl", b"x"))
+    arc.mirror("claude-code", _projects(tmp_path))
+    files = [*(tmp_path / "arc").rglob("*.xz")]
+    assert len(files) == 5
+    assert {stat.S_IMODE(f.stat().st_mode) for f in files} == {mode}
+
+
 def test_root_that_is_the_archive_is_refused(tmp_path):
     root = _projects(tmp_path)
     link = tmp_path / "link"; link.symlink_to(root, target_is_directory=True)
@@ -353,29 +398,103 @@ def test_mtime_is_taken_before_the_source_is_read(tmp_path, monkeypatch):   # Re
     assert r.n_archived == 0 and r.failed == []
 
 
-def test_broken_xz_is_reported_and_others_go_on(tmp_path):          # Review Focus 4
+def test_broken_main_is_reported_kept_dated_and_replaced(tmp_path):  # Review Focus 4
     root = _projects(tmp_path); arc = Archive(tmp_path / "arc")
     arc.mirror("claude-code", root)
     out = tmp_path / "arc/claude-code" / _PROJ
     (out / "s1.jsonl.xz").write_bytes(b"junk")
-    s1 = root / _PROJ / "s1.jsonl"; _bump_mtime(s1)
+    s1 = root / _PROJ / "s1.jsonl"; s1.write_bytes(b'{"uuid": "changed"}\n'); _bump_mtime(s1)
     _append(root / _PROJ / "img.jpg", b"more")
     r = arc.mirror("claude-code", root)
-    assert [path for path, _ in r.failed] == [str(s1)]
+    assert [path for path, _ in r.failed] == [str(out / "s1.jsonl.xz")]   # names the archive file
     assert r.failed[0][1].startswith("LZMAError: ")
-    assert r.n_files == 4 and r.n_archived == 1           # img.jpg still archived
-    assert (out / "s1.jsonl.xz").read_bytes() == b"junk"  # the broken file is left as it is
+    assert r.n_files == 4 and r.n_archived == 2           # s1 (rule 5) and img.jpg
+    assert _unpacked(out / "s1.jsonl.xz") == s1.read_bytes()
+    [dated] = [n for n in _versions(out) if n != "s1.jsonl.xz"]
+    assert _DATED.fullmatch(dated)
+    assert (out / dated).read_bytes() == b"junk"          # the broken file is kept, renamed
+    assert arc.mirror("claude-code", root).failed == []   # the session is archived again
 
 
-def test_truncated_xz_is_reported_too(tmp_path):
+def test_truncated_main_is_reported_too(tmp_path):
     root = _projects(tmp_path); arc = Archive(tmp_path / "arc")
     arc.mirror("claude-code", root)
     out = tmp_path / "arc/claude-code" / _PROJ / "s1.jsonl.xz"
-    out.write_bytes(out.read_bytes()[:-20])
+    cut = out.read_bytes()[:-20]
+    out.write_bytes(cut)
     s1 = root / _PROJ / "s1.jsonl"; _bump_mtime(s1)
     r = arc.mirror("claude-code", root)
-    assert [path for path, _ in r.failed] == [str(s1)]
+    assert [path for path, _ in r.failed] == [str(out)]
     assert r.failed[0][1].startswith("EOFError: ")
+    assert _unpacked(out) == s1.read_bytes()
+    assert [(out.parent / n).read_bytes() for n in _versions(out.parent)
+            if n != "s1.jsonl.xz"] == [cut]
+
+
+def test_broken_dated_version_is_reported_and_main_still_grows(tmp_path):
+    root = _projects(tmp_path); arc = Archive(tmp_path / "arc")
+    arc.mirror("claude-code", root)
+    out = tmp_path / "arc/claude-code" / _PROJ
+    s1 = root / _PROJ / "s1.jsonl"; s1.write_bytes(b'{"uuid": "rewritten"}\n'); _bump_mtime(s1)
+    arc.mirror("claude-code", root)                       # rule 5: the old main becomes dated
+    [dated] = [n for n in _versions(out) if n != "s1.jsonl.xz"]
+    (out / dated).write_bytes(b"junk")
+    _append(s1, b'{"more": 1}\n')
+    r = arc.mirror("claude-code", root)
+    assert [path for path, _ in r.failed] == [str(out / dated)]
+    assert r.failed[0][1].startswith("LZMAError: ")
+    assert r.n_archived == 1
+    assert _versions(out) == sorted([dated, "s1.jsonl.xz"])   # rule 4: main replaced in place
+    assert _unpacked(out / "s1.jsonl.xz") == s1.read_bytes()
+    assert (out / dated).read_bytes() == b"junk"
+
+
+def test_source_removed_during_the_run_is_skipped(tmp_path):
+    root = _projects(tmp_path); s1 = root / _PROJ / "s1.jsonl"
+    def remove_s1(i, n, rel):
+        if rel == f"{_PROJ}/img.jpg":                    # the file right before s1.jsonl
+            s1.unlink()
+    r = Archive(tmp_path / "arc").mirror("claude-code", root, remove_s1)
+    assert r.failed == [] and r.n_files == 4 and r.n_archived == 3
+    assert not (tmp_path / "arc/claude-code" / _PROJ / "s1.jsonl.xz").exists()
+
+
+def test_source_removed_while_it_is_packed_is_skipped(tmp_path, monkeypatch):
+    root = _projects(tmp_path); s1 = root / _PROJ / "s1.jsonl"
+    import spine.archive as archive_mod
+    real_write = archive_mod._write_xz
+    def remove_then_write(src, dest, level, mtime_ns):
+        if src == s1:
+            s1.unlink()
+        real_write(src, dest, level, mtime_ns)
+    monkeypatch.setattr(archive_mod, "_write_xz", remove_then_write)
+    r = Archive(tmp_path / "arc").mirror("claude-code", root)
+    assert r.failed == [] and r.n_archived == 3
+    assert list((tmp_path / "arc/claude-code" / _PROJ).glob(".*.tmp")) == []
+
+
+def test_source_gone_after_its_folder_was_listed_is_skipped(tmp_path, monkeypatch):
+    root = _projects(tmp_path); s1 = root / _PROJ / "s1.jsonl"
+    real_lstat = os.lstat
+    def lstat_without_s1(path, *args, **kwargs):
+        if Path(path) == s1:
+            raise FileNotFoundError(2, "No such file or directory", str(path))
+        return real_lstat(path, *args, **kwargs)
+    monkeypatch.setattr(os, "lstat", lstat_without_s1)
+    r = Archive(tmp_path / "arc").mirror("claude-code", root)
+    assert r.failed == [] and r.n_files == 3 and r.n_archived == 3
+
+
+def test_subfolder_gone_after_it_was_listed_is_skipped(tmp_path, monkeypatch):
+    root = _projects(tmp_path); sub = root / _PROJ / "s1" / "subagents"
+    real_scandir = os.scandir
+    def scandir_without_sub(path=".", *args, **kwargs):
+        if Path(path) == sub:
+            raise FileNotFoundError(2, "No such file or directory", str(path))
+        return real_scandir(path, *args, **kwargs)
+    monkeypatch.setattr(os, "scandir", scandir_without_sub)
+    r = Archive(tmp_path / "arc").mirror("claude-code", root)
+    assert r.failed == [] and r.n_files == 3 and r.n_archived == 3
 
 
 def test_unreadable_source_file_is_reported_and_others_go_on(tmp_path):
