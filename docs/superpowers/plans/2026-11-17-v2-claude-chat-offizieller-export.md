@@ -47,8 +47,10 @@ Jinja. Tests: pytest. App-Tests laufen mit `uv run --extra app pytest`.
    zeigt** (oder `javascript:`). Erwartet: Der Link wird nicht angezeigt, die Seite sagt, dass
    Einträge verworfen wurden. Der Test steht in Task 5.
 5. **Echte Daten werden durch das Löschen nach dem Einlesen vernichtet**, etwa wenn ein Test oder
-   die Prüfung in Task 6 auf `knowledge/` statt auf eine Kopie zeigt, oder wenn `consume` bei einem
-   anderen Format greift. Erwartet: Nur `claude-chat-export` löscht, und nur nach erfolgreichem
+   die Prüfung in Task 6 auf `knowledge/` statt auf eine Kopie zeigt, oder wenn ein bestehender Test
+   eine Claude-Chat-Fixture direkt aus `tests/fixtures/` einliest und sie dabei löscht, oder wenn
+   `consume` bei einem anderen Format greift. Erwartet: Nur die beiden Claude-Chat-Formate löschen,
+   nur Kopien in `tmp_path`, und nur nach erfolgreichem
    Anhängen. Die Tests stehen in Task 3, die Kopier-Regel in Task 6.
 6. **Ein Zip enthält `conversations.json` in einem Unterordner oder mehrfach.** Erwartet: Nur genau
    ein Eintrag mit dem Namen `conversations.json` auf oberster Ebene zählt. Sonst wird die Datei mit
@@ -231,7 +233,8 @@ bestehenden Fixtures (Texte, Baum, Zeitstempel) bleiben, wie sie sind. Nur die F
 - Consumes: `ClaudeChatNormalizer` (Task 2).
 - Produces:
   - `class ClaudeChatExportNormalizer(ClaudeChatNormalizer)` mit `files_glob = "conversations-*.zip"`,
-    `require_attachments_field = False`, `consume = True` und
+    `require_attachments_field = False` (`consume = True` erbt sie von `ClaudeChatNormalizer`, das es
+    in diesem Task bekommt) und
     `read(self, path: Path) -> str`. `read` gibt den UTF-8-Text des einzigen Zip-Eintrags mit dem
     Namen genau `conversations.json` (oberste Ebene) zurück. Es wirft `NormalizationError` mit:
     - `not a zip file` (`zipfile.BadZipFile`)
@@ -275,8 +278,23 @@ bestehenden Fixtures (Texte, Baum, Zeitstempel) bleiben, wie sie sind. Nur die F
     entstehen 0 neue Events, und es wird trotzdem gelöscht.
   - `test_rejected_export_zip_stays`: Ein Zip mit unbekanntem Blocktyp bleibt liegen,
     `n_removed == 0`.
-  - `test_console_file_is_never_removed`: Eine gültige `claude-export-x.json` mit
-    `source="claude-chat"` bleibt nach dem Einlesen liegen.
+  - `test_console_file_is_removed_after_ingest`: Eine gültige `claude-export-x.json` (Kopie von
+    `blocks.json` in `tmp_path`) mit `source="claude-chat"` ist nach dem Einlesen weg.
+  - `test_other_formats_never_remove_files`: Eine Hermes-Fixture (Kopie in `tmp_path`) und eine
+    Claude-Code-Fixture bleiben nach dem Einlesen liegen.
+  - **Schutz der Fixtures:** `consume = True` steht auf `ClaudeChatNormalizer`, und
+    `ClaudeChatExportNormalizer` erbt es. Damit würde jeder Test, der eine Claude-Chat-Fixture direkt
+    aus `tests/fixtures/claude_chat/` per `ingest_path` einliest, die Fixture im Repo löschen. Neu
+    ist ein Helper `tests/helpers.py: copy_to(tmp_path: Path, src: Path) -> Path` (kopiert die
+    Datei und gibt den neuen Pfad zurück). Ihn nutzen alle `ingest_path`-Aufrufe auf Claude-Chat-
+    Fixtures:
+    - `tests/test_ingest_claude_chat.py`
+    - `tests/test_ingest_idempotency.py` und `tests/test_cli.py` über
+      `FOUR_EVENT_FILES["claude-chat"]`, dort für alle Quellen kopieren, das ist einfacher
+    - alle weiteren, die `grep -rn "fixtures.*claude_chat\|FOUR_EVENT_FILES" tests` findet
+
+    Ein Test `test_suite_leaves_fixtures_untouched` ist nicht nötig. Nach der vollen Suite prüft
+    Step 4 per `git status --short tests/fixtures`, dass nichts fehlt.
   - `test_unremovable_export_zip_is_reported_not_rejected`: `Path.unlink` per `monkeypatch` auf
     `PermissionError` setzen. Dann ist `summary.unremoved` gefüllt, `summary.rejected` leer, und
     die Events stehen im Log.
@@ -287,9 +305,10 @@ bestehenden Fixtures (Texte, Baum, Zeitstempel) bleiben, wie sie sind. Nur die F
 - [ ] **Step 2: Tests laufen lassen und Fehlschlag sehen.** Run:
   `uv run pytest tests/test_normalizer_claude_chat.py tests/test_ingest_claude_chat.py tests/test_ingest.py -q`
 - [ ] **Step 3: Umsetzen** wie unter Interfaces beschrieben.
-- [ ] **Step 4: Volle Suite.** Run: `uv run --extra app pytest -q`. Expected: PASS. Tests, die alle
-  Formate aufzählen (Formatliste der App, `spine check`), werden an das neue Format angepasst,
-  falls sie scheitern.
+- [ ] **Step 4: Volle Suite.** Run: `uv run --extra app pytest -q && git status --short tests/fixtures`.
+  Expected: PASS, und `git status` zeigt unter `tests/fixtures` nichts Gelöschtes (` D`). Tests,
+  die alle Formate aufzählen (Formatliste der App, `spine check`), werden an das neue Format
+  angepasst, falls sie scheitern.
 - [ ] **Step 5: Commit.** Message: `feat(normalizer): add claude-chat-export for the official claude.ai export zips`
 
 ### Task 4: Konsolen-Skript und Doku zu den beiden Wegen
@@ -313,7 +332,8 @@ bestehenden Fixtures (Texte, Baum, Zeitstempel) bleiben, wie sie sind. Nur die F
     Anhänge, Format `claude-chat-export`, Ordner mit `conversations-*.zip`. Jeder Zeitraum ist
     erlaubt, Überschneidungen sind harmlos, und die Zips werden nach dem Einlesen gelöscht.
     Fehlen einem Chat Nachrichten, heißt der Rat „alles“ exportieren. Konsole: mit Anhängen, die
-    Dateien bleiben liegen. Wechseln ist erlaubt.
+    Dateien werden nach dem Einlesen ebenfalls gelöscht. Neu aufbauen geht mit
+    `window.CLAUDE_EXPORT_FULL = true`. Wechseln ist erlaubt.
   - `docs/claude-chat-import.md`:
     - der neue Abruf
     - Alte `claude-export*.json` aus dem `raw`-Abruf werden abgelehnt („old console format“) und
@@ -387,7 +407,9 @@ zu `export_dropped`. Einträge anderer Kategorien werden still übergangen.
   Builder. In der Formular-Hilfe (`settings.html`, bei den Absätzen zu `claude-chat` und
   `claude-code`) kommt dieser Absatz dazu:
   `<p><b>claude-chat-export</b> (offizieller Export von claude.ai): Der Vorschlag ist der Ordner <code>{{ suggested["claude-chat-export"] }}</code> der Instanz. Den Export forderst du bei claude.ai an; die Manifest-Datei aus der E-Mail lädst du hier mit „Manifest hochladen“ hoch, dann zeigt die App die Links zu den Chat-Dateien. Die heruntergeladenen Zips kommen über „Datei hinzufügen“ hinein. Nach dem Einlesen löscht Spine sie wieder. Anhänge enthält dieser Export nicht.</p>`
-  Ein Test prüft, dass die Hilfe `claude-chat-export` und den vorgeschlagenen Ordner nennt.
+  Im bestehenden Absatz zu `claude-chat` wird „der nächste Lauf liest sie ein“ zu „der nächste Lauf
+  liest sie ein und löscht sie danach“. Ein Test prüft, dass die Hilfe `claude-chat-export`, den
+  vorgeschlagenen Ordner und bei beiden Claude-Chat-Formaten das Löschen nennt.
 - [ ] **Step 4: `docs/app.md`** bekommt einen Abschnitt „Claude-Export holen“: Export bei claude.ai
   anfordern, Manifest hochladen, Links anklicken, Zips hochladen, „Jetzt aktualisieren“.
 - [ ] **Step 5: Volle Suite.** Run: `uv run --extra app pytest -q`. Expected: PASS.
@@ -408,14 +430,16 @@ gelesen, Scratch-DBs liegen im Scratchpad.
   `knowledge/claude-chat/` noch da ist. Expected: 0 abgelehnt, 274
   Dokumente. Es gibt kein Event mit dem Text `This block is not supported on your current device yet`.
 - [ ] **Step 2: Vergleichsdatei dazu.** `claude-compare-2026-11-17.json` mit `source="claude-chat"`
-  in dieselbe DB. Sie liegt im Ordner, deshalb muss das Muster greifen: Eine Kopie mit dem Namen
-  `claude-export-compare.json` kommt in einen Scratch-Ordner. Expected: nur Anhang-Events neu (3
+  in dieselbe DB. ⚠️ Auch `claude-chat` löscht eingelesene Dateien, deshalb wird nur eine Kopie
+  eingelesen. Damit das Muster greift, heißt sie `claude-export-compare.json` und liegt in einem
+  Scratch-Ordner. Danach prüfen, dass das Original noch da ist. Expected: nur Anhang-Events neu (3
   Anhänge laut Versuch). Die `fork_doc_id`s der 8 Chats sind unverändert.
 - [ ] **Step 3: Nutzer-Schritt, blockierend.** Der Nutzer führt das neue
   `tools/claude_chat_export.js` einmal voll aus und legt `claude-export-<Datum>.json` nach
   `knowledge/claude-chat/`. Der Implementierer fragt danach und wartet.
-- [ ] **Step 4: Voller Vergleich.** Die volle Konsolen-Datei mit `source="claude-chat"` in eine DB,
-  die schon den Export enthält. Expected:
+- [ ] **Step 4: Voller Vergleich.** Eine **Kopie** der vollen Konsolen-Datei in einem Scratch-Ordner
+  mit `source="claude-chat"` in eine DB, die schon den Export enthält. Das Original bleibt in
+  `knowledge/claude-chat/`. Expected:
   - 0 Ablehnungen, also keine unbekannten Blocktypen
   - nur Anhang-Events neu
   - keine geänderten `fork_doc_id`s

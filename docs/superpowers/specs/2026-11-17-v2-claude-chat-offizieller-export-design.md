@@ -57,8 +57,9 @@ Beide Wege liefern sauberen Text. Der Chat-Name kommt in beiden Wegen mit, wie b
   Dubletten. Die Dokument-IDs seiner Zweige (`fork_doc_id`) bleiben gleich, nur die Anhänge kommen
   dazu.
 - Die App führt durch den Export: Manifest hochladen, Links einzeln anklicken, Zips hochladen.
-- Das Format `claude-chat-export` löscht eine Datei, sobald ihre Events sicher in der SSOT stehen.
-  Eine abgelehnte Datei bleibt liegen. Die Rohdaten liegen ja weiter bei claude.ai.
+- Beide Claude-Chat-Formate löschen eine Datei, sobald ihre Events sicher in der SSOT stehen.
+  Eine abgelehnte Datei bleibt liegen. Die Rohdaten liegen ja weiter bei claude.ai. Beide Dateiarten
+  kommen über die App hinein („Datei hinzufügen“) oder von Hand in den Ordner.
 - Ein Format, das der Normalizer nicht mehr versteht, bricht das Einlesen der Datei laut ab, mit
   einer Meldung, die sagt, was nicht passt.
 
@@ -177,10 +178,14 @@ Beide nutzen denselben Parser. Der Export unterscheidet sich nur darin, dass `at
 ### 2a. Löschen nach dem Einlesen
 
 Ein Normalizer kann sagen, dass seine Dateien nach dem Einlesen gelöscht werden, über ein
-Attribut, das `ingest` liest. Nur `claude-chat-export` setzt es. Für alle anderen Formate ändert
-sich nichts:
-- **Claude-Code** liest direkt im Ordner von Claude.
-- **Konsolen-Dateien** sind die Dateien des Nutzers. Er hebt sie vielleicht für einen Neuaufbau auf.
+Attribut, das `ingest` liest. Beide Claude-Chat-Formate setzen es, `claude-chat-export` und
+`claude-chat`. Die Rohdaten liegen bei claude.ai:
+- **Export:** Ein neuer Export lässt sich jederzeit anfordern.
+- **Konsole:** Ein voller Neuabruf (`window.CLAUDE_EXPORT_FULL = true`) holt alles wieder, samt
+  Anhängen.
+
+Für alle anderen Formate ändert sich nichts. Vor allem **Claude-Code** liest direkt im Ordner von
+Claude und löscht nie. Entscheidung des Nutzers.
 
 Die Regeln:
 - **Wann:** Gelöscht wird erst, nachdem `ingest` die Events der Datei in die SSOT geschrieben hat.
@@ -347,7 +352,8 @@ eine solche Quelle zusätzlich **„Manifest hochladen“**:
 
 Texte in der App sind deutsch, wie die übrige Oberfläche. Die Hilfe zu den Formaten im Formular
 „Quelle hinzufügen“ bekommt einen Absatz zu `claude-chat-export`: den vorgeschlagenen Ordner,
-den Ablauf mit dem Manifest und den Hinweis, dass die Zips nach dem Einlesen gelöscht werden.
+den Ablauf mit dem Manifest und den Hinweis, dass die Zips nach dem Einlesen gelöscht werden. Der
+bestehende Absatz zu `claude-chat` sagt dasselbe für die Konsolen-Dateien.
 
 ### 9. Doku
 
