@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import json
 import urllib.request
 
 from spine.branches import Branch
+from spine.request import bearer_request
 
 
 class RadarSink:
@@ -29,11 +29,8 @@ class RadarSink:
     def upsert(self, turns: list[dict], *, async_: bool = False) -> None:
         if not turns:
             return
-        body = json.dumps({"turns": turns}).encode("utf-8")
-        req = urllib.request.Request(self._url, data=body, method="POST")
-        req.add_header("Content-Type", "application/json")
-        if self._api_key:
-            req.add_unredirected_header("Authorization", f"Bearer {self._api_key}")
+        req = bearer_request(self._url, "POST", api_key=self._api_key,
+                             payload={"turns": turns})
         # urllib raises HTTPError for any status outside 2xx that it does not follow.
         with urllib.request.urlopen(req, timeout=self._timeout):
             pass

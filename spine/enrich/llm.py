@@ -14,6 +14,7 @@ from typing import Callable, Protocol, TypeVar
 from spine.config import EnrichConfig
 from spine.errtext import exc_text
 from spine.probe import Notice, ProbeError, probe_get
+from spine.request import bearer_request
 
 # The mechanics of ask_json, so they stay in code. REPAIR is part of the enrichment's message
 # layout and so under ENRICH_VERSION (spine/enrich/schema.py). The wiki's page and split calls
@@ -94,11 +95,7 @@ class OpenAIChatClient:
         self._transport = transport or self._http
 
     def _http(self, payload: dict) -> dict:
-        body = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(self._url, data=body, method="POST")
-        req.add_header("Content-Type", "application/json")
-        if self._api_key:
-            req.add_unredirected_header("Authorization", f"Bearer {self._api_key}")
+        req = bearer_request(self._url, "POST", api_key=self._api_key, payload=payload)
         try:
             return self._post(req)
         except (ConnectionError, urllib.error.URLError) as exc:

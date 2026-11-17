@@ -11,6 +11,7 @@ import urllib.parse
 import urllib.request
 
 from spine.errtext import exc_text
+from spine.request import bearer_request
 
 # Seconds for one probe request. Read at call time, so a test can set it small.
 PROBE_TIMEOUT = 10.0
@@ -69,12 +70,9 @@ def probe_get(url: str, api_key: str | None = None) -> tuple[int, bytes]:
     try:
         if url_problem(url) is not None:
             raise ValueError
-        req = urllib.request.Request(url, method="GET")
+        req = bearer_request(url, api_key=api_key)
     except ValueError:
         raise ProbeError(INVALID_URL) from None
-    if api_key:
-        # Unredirected: urllib's redirect handler copies the other headers to another host.
-        req.add_unredirected_header("Authorization", f"Bearer {api_key}")
     try:
         try:
             with urllib.request.urlopen(req, timeout=PROBE_TIMEOUT) as resp:

@@ -63,8 +63,10 @@ def test_the_wiring_never_loads_the_cli(loaded):
     ("spine.errtext", ["spine.errtext"]),
     ("spine.fsio", ["spine.fsio"]),
     ("spine.secret", ["spine.errtext", "spine.secret"]),
-    ("spine.probe", ["spine.errtext", "spine.probe"]),
-], ids=["schema", "log", "branches", "template", "errtext", "fsio", "secret", "probe"])
+    ("spine.request", ["spine.request"]),
+    ("spine.probe", ["spine.errtext", "spine.probe", "spine.request"]),
+], ids=["schema", "log", "branches", "template", "errtext", "fsio", "secret", "request",
+        "probe"])
 def test_a_core_module_loads_only_core_modules(loaded, name, modules):
     assert loaded[name] == modules
 

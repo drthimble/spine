@@ -9,9 +9,11 @@ import urllib.parse
 import urllib.request
 from dataclasses import replace
 from pathlib import Path
+from typing import Callable
 
 from spine.branches import Branch
 from spine.probe import Notice, ProbeError, probe_get
+from spine.request import bearer_request
 from spine.schema import Event
 from spine.sink.base import SinkDocument
 from spine.sink.render import author_context, render_branch, summary_context
@@ -67,9 +69,8 @@ class HindsightSink:
             entry["tags"] = list(doc.tags)
         # async_=True => Hindsight returns immediately and extracts in the background
         # (the docs' recommendation for large content; avoids blocking the POST).
-        body = json.dumps({"async": async_, "items": [entry]}).encode("utf-8")
-        req = self._request(self._url, "POST", body)
-        req.add_header("Content-Type", "application/json")
+        req = bearer_request(self._url, "POST", api_key=self._api_key,
+                             payload={"async": async_, "items": [entry]})
         # urllib raises HTTPError for any status outside 2xx that it does not follow.
         with urllib.request.urlopen(req, timeout=self._timeout):
             pass
@@ -94,7 +95,7 @@ class HindsightSink:
             raise RuntimeError(f"Hindsight still has open operations for {ids} ({ops}); "
                                f"re-run the delete once they have finished")
         for document_id in targets:
-            req = self._request(self._document_url(document_id), "DELETE")
+            req = bearer_request(self._document_url(document_id), "DELETE", api_key=self._api_key)
             try:
                 with urllib.request.urlopen(req, timeout=self._timeout) as resp:
                     status = resp.status
@@ -116,7 +117,8 @@ class HindsightSink:
             while True:
                 query = urllib.parse.urlencode({"status": status, "limit": _OPERATIONS_PAGE,
                                                 "offset": offset})
-                operations, total = self._operations_page(f"{self._operations_url}?{query}")
+                operations, total = self._page(f"{self._operations_url}?{query}", "operations",
+                                               "open operations")
                 for op in operations:
                     if op.get("status") in _OPEN_STATUSES and op.get("document_id") in document_ids:
                         found[op.get("id")] = op
@@ -125,23 +127,33 @@ class HindsightSink:
                     break
         return list(found.values())
 
-    def _operations_page(self, url: str) -> tuple[list[dict], int]:
-        """One page of GET .../operations as (operations, total). Anything else than the documented
-        shape raises: read as "nothing open", it would let the delete run blind."""
+    def _page(self, url: str, key: str, what: str, *, missing_ok: bool = False,
+              item_ok: Callable[[dict], bool] = lambda item: True
+              ) -> tuple[list[dict], int] | None:
+        """One page of a listing (GET .../operations, .../documents) as (the list under `key`,
+        `total`). Anything else than the documented shape — a JSON object whose `key` is a list
+        of objects that `item_ok` accepts, and an int `total` — raises RuntimeError "cannot list
+        <what>: unexpected response": read as an empty listing, it would let the delete run
+        blind. An HTTP error raises "cannot list <what>: HTTP <code>", except a 404 with
+        `missing_ok`: None (a bank Hindsight has not created yet)."""
         try:
-            with urllib.request.urlopen(self._request(url), timeout=self._timeout) as resp:
+            req = bearer_request(url, api_key=self._api_key)
+            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
                 page = json.load(resp)
         except urllib.error.HTTPError as exc:
             exc.close()                    # the error carries the open response body
-            raise RuntimeError(f"cannot list open operations: HTTP {exc.code}") from None
+            if exc.code == 404 and missing_ok:
+                return None
+            raise RuntimeError(f"cannot list {what}: HTTP {exc.code}") from None
         except ValueError:                 # not JSON, e.g. a proxy's error page
             page = None
-        operations = page.get("operations") if isinstance(page, dict) else None
+        items = page.get(key) if isinstance(page, dict) else None
         total = page.get("total") if isinstance(page, dict) else None
-        if (not isinstance(operations, list) or not all(isinstance(op, dict) for op in operations)
+        if (not isinstance(items, list)
+                or not all(isinstance(item, dict) and item_ok(item) for item in items)
                 or not isinstance(total, int) or isinstance(total, bool)):
-            raise RuntimeError("cannot list open operations: unexpected response")
-        return operations, total
+            raise RuntimeError(f"cannot list {what}: unexpected response")
+        return items, total
 
     def probe(self) -> str:
         """The optional probe hook (spine/probe.py): GET .../documents?limit=1&offset=0 with the
@@ -166,15 +178,6 @@ class HindsightSink:
         if not isinstance(total, int) or isinstance(total, bool):
             raise ProbeError("Hindsight's answer is no document listing")
         return f"bank reachable ({total} documents)"
-
-    def _request(self, url: str, method: str = "GET",
-                 body: bytes | None = None) -> urllib.request.Request:
-        """A request to the bank, with the api key (if any) as its bearer token (which does not
-        follow a redirect)."""
-        req = urllib.request.Request(url, data=body, method=method)
-        if self._api_key:
-            req.add_unredirected_header("Authorization", f"Bearer {self._api_key}")
-        return req
 
     def _document_url(self, document_id: str) -> str:
         """The URL of one document of the bank. Branch and summary ids carry ':' and '#': the id
@@ -219,16 +222,18 @@ class HindsightSummarySink(HindsightSink):
     def delivered(self) -> dict[str, str]:
         """The bank's summary documents as {chat id: content_hash} (SUMMARY_SUFFIX cut off; a
         missing hash is ""); every other document (a transcript, a branch) is left out. Pages
-        GET .../documents like _open_operations_for pages the operations. A bank Hindsight has
-        not created yet (404: it creates one on its first retain) holds nothing, and so does one
-        deleted while it is listed (a 404 on a later page). Raises
-        RuntimeError "cannot list the bank's documents: HTTP <code>" on any other HTTP error and
-        "…: unexpected response" on anything but the documented shape."""
+        GET .../documents like _open_operations_for pages the operations (_page). A bank
+        Hindsight has not created yet (404: it creates one on its first retain) holds nothing,
+        and so does one deleted while it is listed (a 404 on a later page). Raises RuntimeError
+        "cannot list the bank's documents: HTTP <code>" on any other HTTP error and "…:
+        unexpected response" on anything but the documented shape (items with a string `id`)."""
         found: dict[str, str] = {}
         offset = 0
         while True:
             query = urllib.parse.urlencode({"limit": _DOCUMENTS_PAGE, "offset": offset})
-            page = self._documents_page(f"{self._documents_url}?{query}")
+            page = self._page(f"{self._documents_url}?{query}", "items",
+                              "the bank's documents", missing_ok=True,
+                              item_ok=lambda item: isinstance(item.get("id"), str))
             if page is None:
                 return {}
             items, total = page
@@ -241,29 +246,6 @@ class HindsightSummarySink(HindsightSink):
             if not items or offset >= total:    # an empty page ends a stale `total`
                 break
         return found
-
-    def _documents_page(self, url: str) -> tuple[list[dict], int] | None:
-        """One page of GET .../documents as (items, total); None for a bank not created yet
-        (404). As strict as _operations_page: `items` a list of objects each with a string `id`,
-        `total` an int."""
-        try:
-            with urllib.request.urlopen(self._request(url), timeout=self._timeout) as resp:
-                page = json.load(resp)
-        except urllib.error.HTTPError as exc:
-            exc.close()                    # the error carries the open response body
-            if exc.code == 404:
-                return None
-            raise RuntimeError(f"cannot list the bank's documents: HTTP {exc.code}") from None
-        except ValueError:                 # not JSON, e.g. a proxy's error page
-            page = None
-        items = page.get("items") if isinstance(page, dict) else None
-        total = page.get("total") if isinstance(page, dict) else None
-        if (not isinstance(items, list)
-                or not all(isinstance(item, dict) and isinstance(item.get("id"), str)
-                           for item in items)
-                or not isinstance(total, int) or isinstance(total, bool)):
-            raise RuntimeError("cannot list the bank's documents: unexpected response")
-        return items, total
 
     def outdated(self, doc: SinkDocument, content_hash: str) -> bool:
         """Whether the bank's copy of `doc` (its `content_hash`, from delivered) differs from
@@ -279,7 +261,7 @@ class HindsightSummarySink(HindsightSink):
         run."""
         if hashlib.sha256(doc.content.encode("utf-8")).hexdigest() == content_hash:
             return False
-        req = self._request(self._document_url(doc.document_id))
+        req = bearer_request(self._document_url(doc.document_id), api_key=self._api_key)
         try:
             with urllib.request.urlopen(req, timeout=self._timeout) as resp:
                 document = json.load(resp)
