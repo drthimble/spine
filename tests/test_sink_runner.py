@@ -73,10 +73,14 @@ def test_growth_replaces_same_document(tmp_path, close_after):
     runner = _runner(db, log, sink, close_after)
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     runner.sync()
-    keys_before = set(sink.docs)
+    (doc_id, before), = sink.docs.items()
+    question = "Wieviele Chats darf man in welchem Zeitraum runter laden?"
+    assert question not in before
     ingest_copy(FIX / GROW, source="perplexity", log=log, now=ING)
     runner.sync()
-    assert set(sink.docs) == keys_before
+    (same_id, after), = sink.docs.items()
+    assert same_id == doc_id and sink.calls == 2
+    assert question in after and after != before          # the grown chat replaced the first
     log.close()
 
 
