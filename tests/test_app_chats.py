@@ -213,6 +213,35 @@ def test_filter_ignores_case_and_umlauts(client, inst, wiki):
     assert f'<tr data-id="{BASE_ID}">' in _get(client, match="ÄRZTIN")
 
 
+@needs_git
+def test_filter_finds_the_summary_of_an_older_state_of_the_chat(client, inst, wiki):
+    # The chat grew since its summary was written: the file is of an older state, so there is no
+    # current summary ("noch keine", nothing to correct), but its text is in the wiki and the
+    # filter finds it.
+    _set_body(wiki, "# T\n\n## Zusammenfassung\n\nDer Blutdruck war zu hoch.\n")
+    log = EventLog(inst.home / "spine.db")
+    try:
+        last = log.events_for_document(BASE_ID)[-1]
+        log.append([make_event(BASE_ID, "Noch eine Frage", last.id,
+                               ts="2026-11-01T00:00:00+00:00")])
+    finally:
+        log.close()
+    view = read_chats(inst.config_path, match="BLUTDRUCK")
+    assert [row.document_id for row in view.rows] == [BASE_ID]
+    assert view.rows[0].has_summary is False
+    assert "noch keine" in _row(_get(client, match="Blutdruck"), BASE_ID)
+    assert read_chat_page(inst.config_path, BASE_ID).editable is None
+
+
+@needs_git
+def test_an_unreadable_chat_file_is_no_match(client, inst, wiki):
+    wiki.write_text("no front matter, Blutdruck\n", encoding="utf-8")
+    view = read_chats(inst.config_path, match="Blutdruck")
+    assert view.rows == () and view.db_error is None
+    assert "Kein Chat passt zu diesem Filter." in _get(client, match="Blutdruck")
+    assert {row.document_id for row in read_chats(inst.config_path).rows} == {BASE_ID, LORA_ID}
+
+
 def test_at_most_200_rows(client, inst):
     log = EventLog(inst.home / "spine.db")
     try:

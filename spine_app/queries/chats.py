@@ -22,7 +22,8 @@ from spine.config import home_wiki
 from spine.enrich.store import EnrichStore
 from spine.log import EventLog, document_title, no_such_table
 from spine.runlog import RunLog
-from spine.wiki.chatfile import chat_file_body, home_chat_file, read_front_matter
+from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, find_chat_file, home_chat_file,
+                                 read_front_matter)
 from spine_app.queries.overview import load_checked, ssot_path
 
 MAX_ROWS = 200      # the chats the list shows at most (the newest); the filter narrows the rest
@@ -31,13 +32,6 @@ DELETE_RUNS = 1000  # the newest `delete` runs searched for the sinks that still
 
 class ConfigUnusable(Exception):
     """The core rejects spine.toml, or it cannot be read; the message says why."""
-
-
-class _Unread:
-    """The summary of a chat not read yet (None: read, and there is none)."""
-
-
-_UNREAD = _Unread()
 
 
 @dataclass(frozen=True)
@@ -83,8 +77,9 @@ class ChatPage:
 def read_chats(config_path: Path, *, match: str | None = None) -> ChatsView:
     """The chats of the SSOT of the spine.toml at `config_path` (EventLog.document_overview,
     newest activity first), cut to MAX_ROWS. `match` keeps the chats whose title, enrichment
-    title, document_id or summary (the body of the home wiki's chat file, chat_file_body)
-    contains it, in any case and Unicode form (_folded). A spine.toml the core rejects gives
+    title, document_id or summary (the body of the home wiki's chat file, chat_file_body, also
+    one of an older state of the chat: _summary_matches) contains it, in any case and Unicode
+    form (_folded). A spine.toml the core rejects gives
     only config_error; without an SSOT file it is db_missing; a file without an events table has
     no chats; any other file the core cannot read, or a stored JSON value that is broken, gives
     db_error."""
@@ -105,21 +100,17 @@ def read_chats(config_path: Path, *, match: str | None = None) -> ChatsView:
             listed = 0
             for info in log.document_overview():
                 enrich_title = _enrich_title(enrich_store, info.document_id)
-                text: str | _Unread | None = _UNREAD
                 if needle is not None and not any(
                         needle in _folded(s) for s in (info.title, info.document_id,
-                                                       enrich_title or "")):
-                    text = _home_text(home_repo, log, info.document_id)
-                    if text is None or needle not in _folded(chat_file_body(text)):
-                        continue
+                                                       enrich_title or "")) \
+                        and not _summary_matches(home_repo, log, info.document_id, needle):
+                    continue
                 listed += 1
                 if len(rows) == MAX_ROWS:
                     continue
-                if text is _UNREAD:
-                    text = _home_text(home_repo, log, info.document_id)
                 rows.append(ChatRow(
                     info.document_id, info.source, info.title, enrich_title, info.last_ts,
-                    text is not None,
+                    _home_text(home_repo, log, info.document_id) is not None,
                     pending.of(info.document_id) if log.is_deleted(info.document_id) else None))
     except sqlite3.OperationalError as exc:
         if no_such_table(exc, "events"):
@@ -232,6 +223,25 @@ def _home_text(home_repo: Path | None, log: EventLog, document_id: str) -> str |
         return None
     events = log.events_for_document(document_id)
     return home_chat_file(home_repo, document_id, events)[0] if events else None
+
+
+def _summary_matches(home_repo: Path | None, log: EventLog, document_id: str,
+                     needle: str) -> bool:
+    """Whether the body of the home wiki's chat file of the chat contains `needle` (already
+    _folded). Unlike _home_text this takes the file of an older state of the chat as well (the
+    chat grew since its summary was written): its text is in the wiki all the same, and the
+    filter is how a sensitive chat is found. A file that cannot be read (find_chat_file's
+    READ_ERRORS) is no match, so one bad file never breaks the list."""
+    if home_repo is None:
+        return False
+    events = log.events_for_document(document_id)
+    if not events:
+        return False
+    try:
+        found = find_chat_file(home_repo, document_id, min(event.ts for event in events))
+        return found is not None and needle in _folded(chat_file_body(found[1]))
+    except READ_ERRORS:
+        return False
 
 
 def _enrich_title(enrich_store: EnrichStore, document_id: str) -> str | None:
