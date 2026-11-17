@@ -32,7 +32,7 @@ class RunRecord:
 
 class RunLog:
     """One row per `ingest` / `sync` / `run` / `enrich` / `delete` / `wiki` invocation (the
-    CLI's _RECORDED_COMMANDS), in a MUTABLE table of the SSOT file (the CursorStore pattern;
+    CLI's _RECORDED_COMMANDS) and per finished `backup`, in a MUTABLE table of the SSOT file (the CursorStore pattern;
     never in the append-only events table). It lets a reader see the status of the last runs
     without parsing CLI output. `start` writes the row at the beginning, so an unfinished row
     is a run still going on or one that was killed."""

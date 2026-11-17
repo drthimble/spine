@@ -16,6 +16,7 @@ from spine import approval_view, wiring
 from spine.approval_view import ApprovalError, SinkError
 from spine.approvals import ApprovalStore
 from spine.archive import Archive
+from spine.backup import backup_database
 from spine.check import iter_checks
 from spine.config import Config, ConfigError, SinkConfig, home_wiki, load_config
 from spine.delete import branch_ids_to_delete, delete_document, refuse_v1_database
@@ -264,6 +265,37 @@ def _cmd_export(args) -> int:
     finally:
         log.close()
     print(f"exported events={n_events} deleted={n_deleted} -> {args.out}")
+    return 0
+
+
+def _cmd_backup(args) -> int:
+    """Copy the whole SSOT file to args.out (spine.backup). Not one of _RECORDED_COMMANDS: its
+    run record is written only once the copy is made, so the copy holds no unfinished run."""
+    db = _resolve_db(args)
+    if not os.path.isfile(db):              # never raises, unlike Path.is_file
+        print(f"backup failed: no database at {db}")
+        return 2
+    try:
+        same = os.path.samefile(args.out, db)    # through a symlink too
+    except OSError:           # no such file yet, or one backup_database cannot write either
+        same = False
+    if same:
+        # The backup would replace the SSOT it is a backup of.
+        print(f"backup failed: {args.out} is the database {db}")
+        return 2
+    started_at = datetime.now(timezone.utc).isoformat()
+    try:
+        counts = backup_database(db, args.out)
+    except OSError as exc:
+        print(f"backup failed: {exc}")
+        return 2
+    size = os.path.getsize(args.out)
+    with closing(RunLog(db)) as runlog:
+        runlog.finish(runlog.start("backup", started_at), datetime.now(timezone.utc).isoformat(),
+                      0, {"backup": {"out": args.out, "chats": counts.chats,
+                                     "events": counts.events}})
+    print(f"backup: {args.out} chats={counts.chats} events={counts.events} "
+          f"approvals={counts.approvals} bytes={size}")
     return 0
 
 
@@ -1091,6 +1123,11 @@ def main(argv=None) -> int:
     pe.add_argument("out")
     add_common(pe)
     pe.set_defaults(func=_cmd_export)
+
+    pb = command("backup", help="copy the whole SSOT file (every table) to a file")
+    pb.add_argument("out")
+    add_common(pb)
+    pb.set_defaults(func=_cmd_backup)
 
     pm = command("import", help="load events from a JSONL dump (round-trip restore)")
     pm.add_argument("path")
