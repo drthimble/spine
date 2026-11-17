@@ -105,6 +105,30 @@ def _no_database(db: str) -> bool:
     return False
 
 
+def _refuse_database(cmd: str, db: str, out: str | None = None) -> int | None:
+    """The pre-check of a command that never creates its database (stats, docs, export, backup),
+    before anything is opened: rc 2 after one line when nothing is at `db` (_no_database: `<cmd>
+    failed: no database at <db>`), when `db` is a folder (`cannot use the database <db>: is a
+    folder`, as every command says it) or when its output file `out` is the database itself,
+    also through a symlink (`<cmd> failed: <out> is the database <db>`: the output would
+    replace it); else None."""
+    if _no_database(db):
+        print(f"{cmd} failed: no database at {db}")
+        return 2
+    if os.path.isdir(db):                       # never raises
+        print(_database_message(db, None))
+        return 2
+    if out is not None:
+        try:
+            same = os.path.samefile(out, db)    # through a symlink too
+        except OSError:       # no such file yet, or one the command cannot write either
+            same = False
+        if same:
+            print(f"{cmd} failed: {out} is the database {db}")
+            return 2
+    return None
+
+
 def _database_unusable(exc: BaseException) -> bool:
     """Whether `exc` says the command cannot use its database: exactly a DatabaseError (not
     SQLite) or an OperationalError (a folder, read-only, locked, cannot be opened, disk I/O; also
@@ -113,7 +137,7 @@ def _database_unusable(exc: BaseException) -> bool:
     return type(exc) in (sqlite3.DatabaseError, sqlite3.OperationalError)
 
 
-def _database_message(db: str, exc: BaseException) -> str:
+def _database_message(db: str, exc: BaseException | None) -> str:
     """The one line for a database the command cannot use: `cannot use the database <db>:
     <why>`, <why> being "is a folder" when `db` is a folder, else the error's text (`file is not
     a database`, `attempt to write a readonly database`, `database is locked`, …)."""
@@ -263,18 +287,9 @@ def _cmd_ingest(args) -> int:
 
 def _cmd_export(args) -> int:
     db = _resolve_db(args)
-    if not os.path.isfile(db):              # never raises, unlike Path.is_file
-        # EventLog would create an empty database, and the backup would be silently empty.
-        print(f"export failed: no database at {db}")
-        return 2
-    try:
-        same = os.path.samefile(args.out, db)    # through a symlink too
-    except OSError:           # no such file yet, or one export_jsonl cannot write either
-        same = False
-    if same:
-        # The dump would replace the SSOT it is a backup of.
-        print(f"export failed: {args.out} is the database {db}")
-        return 2
+    refused = _refuse_database("export", db, args.out)
+    if refused is not None:
+        return refused
     log = EventLog(db, readonly=True)
     try:
         n_events, n_deleted = export_jsonl(log, args.out)
@@ -293,17 +308,9 @@ def _cmd_backup(args) -> int:
     record that cannot be written is a line after the success line, not a failure: the copy is
     made (rc 0)."""
     db = _resolve_db(args)
-    if not os.path.isfile(db):              # never raises, unlike Path.is_file
-        print(f"backup failed: no database at {db}")
-        return 2
-    try:
-        same = os.path.samefile(args.out, db)    # through a symlink too
-    except OSError:           # no such file yet, or one backup_database cannot write either
-        same = False
-    if same:
-        # The backup would replace the SSOT it is a backup of.
-        print(f"backup failed: {args.out} is the database {db}")
-        return 2
+    refused = _refuse_database("backup", db, args.out)
+    if refused is not None:
+        return refused
     started_at = datetime.now(timezone.utc).isoformat()
     try:
         counts = backup_database(db, args.out)
@@ -1037,9 +1044,9 @@ def _cmd_docs(args) -> int:
     """One line per chat, read-only: a missing database is refused, one from before the events
     table has no chats."""
     db = _resolve_db(args)
-    if _no_database(db):
-        print(f"docs failed: no database at {db}")
-        return 2
+    refused = _refuse_database("docs", db)
+    if refused is not None:
+        return refused
     with closing(EventLog(db, readonly=True)) as log:
         try:
             infos = log.document_overview(match=args.match, source=args.source)
@@ -1217,9 +1224,9 @@ def _cmd_stats(args) -> int:
     """The counts of the SSOT and its last run, read-only: a missing database is refused, one
     from before the events table or the run log counts as without events or runs."""
     db = _resolve_db(args)
-    if _no_database(db):
-        print(f"stats failed: no database at {db}")
-        return 2
+    refused = _refuse_database("stats", db)
+    if refused is not None:
+        return refused
     with closing(EventLog(db, readonly=True)) as log:
         try:
             st = log.stats()

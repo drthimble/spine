@@ -143,8 +143,9 @@ def test_export_of_a_db_in_a_folder_that_cannot_be_searched_is_one_line(tmp_path
     capsys.readouterr()
     with unsearchable_folder(tmp_path, db) as folder:
         assert main(["export", str(tmp_path / "out.jsonl"), "--db", str(folder / "db")]) == 2
+    # It is there, it cannot be reached: opening it says why, as for every command.
     assert capsys.readouterr().out.splitlines() == [
-        f"export failed: no database at {folder / 'db'}"]
+        f"cannot use the database {folder / 'db'}: unable to open database file"]
 
 def test_export_to_a_symlink_loop_is_one_line(tmp_path, capsys):
     db = tmp_path / "db"
@@ -2325,8 +2326,6 @@ def test_a_db_that_is_no_database_stops_every_command(tmp_path, monkeypatch, cap
     assert main([*argv, "--db", str(db)]) == 2
     if kind == "file":
         expected = f"cannot use the database {db}: file is not a database"
-    elif argv[0] == "export":
-        expected = f"export failed: no database at {db}"
     else:
         expected = f"cannot use the database {db}: is a folder"
     assert capsys.readouterr().out.splitlines() == [expected]
@@ -2792,8 +2791,8 @@ def test_a_spine_toml_that_is_no_utf8_text_is_a_config_error(tmp_path, capsys, a
 
 # --- reading commands never create a database ---------------------------------------------------
 
-@pytest.mark.parametrize("argv", [["stats"], ["docs"], ["export", "out.jsonl"]],
-                         ids=lambda a: a[0])
+@pytest.mark.parametrize("argv", [["stats"], ["docs"], ["export", "out.jsonl"],
+                                  ["backup", "copy.db"]], ids=lambda a: a[0])
 def test_a_reading_command_refuses_a_missing_database(tmp_path, monkeypatch, capsys, argv):
     """A mistyped --db is one line and rc 2, and nothing is created there."""
     monkeypatch.chdir(tmp_path)
@@ -2810,6 +2809,21 @@ def test_import_creates_no_database_for_a_dump_it_cannot_read(tmp_path, capsys):
     assert capsys.readouterr().out.splitlines()[0].startswith(
         f"import failed: cannot read {tmp_path / 'missing.jsonl'}: ")
     assert not (tmp_path / "fresh").exists()
+
+
+@pytest.mark.parametrize("argv", [["stats"], ["docs"], ["export", "out.jsonl"],
+                                  ["backup", "copy.db"]], ids=lambda a: a[0])
+def test_a_reading_command_refuses_a_folder_as_database(tmp_path, monkeypatch, capsys, argv):
+    """A folder given as --db is the same line for every command that never creates its
+    database, and nothing is written into it."""
+    monkeypatch.chdir(tmp_path)
+    db = tmp_path / "folder"
+    db.mkdir()
+    capsys.readouterr()
+    assert main([*argv, "--db", str(db)]) == 2
+    assert capsys.readouterr().out.splitlines() == [f"cannot use the database {db}: is a folder"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["folder"]
+    assert list(db.iterdir()) == []
 
 
 @pytest.mark.parametrize("argv", [["stats"], ["docs"], ["export", "out.jsonl"]],
