@@ -73,11 +73,11 @@ def _kept_user_text(d: dict, text: str) -> str | None:
     return text
 
 
-DEFAULT_ARTIFACT_EXTS = (".md",)  # Write targets captured as artifact events (overridable)
+_ARTIFACT_EXTS = (".md",)  # Write targets captured as artifact events
 
 
-def _write_artifacts(content, exts: tuple[str, ...]) -> list[tuple[str, str]]:
-    """(file_path, text) for each Write tool_use whose target ends in one of `exts`."""
+def _write_artifacts(content) -> list[tuple[str, str]]:
+    """(file_path, text) for each Write tool_use whose target ends in one of _ARTIFACT_EXTS."""
     out = []
     if not isinstance(content, list):
         return out
@@ -87,7 +87,7 @@ def _write_artifacts(content, exts: tuple[str, ...]) -> list[tuple[str, str]]:
         inp = b.get("input") or {}
         fp = inp.get("file_path")
         md = inp.get("content")
-        if (isinstance(fp, str) and fp.lower().endswith(exts)
+        if (isinstance(fp, str) and fp.lower().endswith(_ARTIFACT_EXTS)
                 and isinstance(md, str) and md.strip()):
             out.append((fp, md))
     return out
@@ -180,11 +180,6 @@ def _base_meta(d: dict, source_file: str, title: str | None) -> dict:
 class ClaudeCodeNormalizer:
     source = SOURCE
     files_glob = "**/*.jsonl"  # recursive: finds <id>.jsonl under a project dir or the root
-
-    def __init__(self, artifact_exts: tuple[str, ...] = DEFAULT_ARTIFACT_EXTS):
-        # which Write targets become artifact events; the registry uses the default (.md),
-        # construct with e.g. (".md", ".txt", ".rst") to capture more generated docs.
-        self.artifact_exts = tuple(e.lower() for e in artifact_exts)
 
     def detect(self, path: Path | None, text: str) -> bool:
         # Subagent transcripts live in <id>/subagents/agent-*.jsonl — reject by path.
@@ -285,7 +280,7 @@ class ClaudeCodeNormalizer:
             if text:
                 out.append(("", t, text, {}))
         if t == "assistant":
-            for n, (fp, md) in enumerate(_write_artifacts(msg.get("content"), self.artifact_exts)):
+            for n, (fp, md) in enumerate(_write_artifacts(msg.get("content"))):
                 out.append((f":art:{n}", "assistant", md,
                             {"artifact": True, "tool": "Write", "file_path": fp}))
         if t == "attachment":

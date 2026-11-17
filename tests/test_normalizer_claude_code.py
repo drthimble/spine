@@ -302,8 +302,7 @@ def test_duplicate_uuid_drift_keeps_first_no_crash():
     build_events(raws, "2026-06-10T00:00:00+00:00")  # must not raise duplicate-key
 
 
-def test_artifact_exts_are_configurable():
-    # the registry uses the .md default; a custom-exts instance captures more.
+def test_only_markdown_writes_become_artifacts():
     import json as _json
     sid = "dddddddd-dddd-dddd-dddd-dddddddddddd"
     rec = {"type": "assistant", "sessionId": sid, "uuid": "a", "parentUuid": None,
@@ -313,9 +312,9 @@ def test_artifact_exts_are_configurable():
                 "input": {"file_path": "/x/notes.txt", "content": "plain notes"}}]}}
     text = _json.dumps(rec)
     assert not any(e.meta.get("artifact") for e in ClaudeCodeNormalizer().parse(None, text))
-    nz = ClaudeCodeNormalizer(artifact_exts=(".md", ".txt"))
-    arts = [e for e in nz.parse(None, text) if e.meta.get("artifact")]
-    assert [a.meta["file_path"] for a in arts] == ["/x/notes.txt"]
+    arts = [e for e in ClaudeCodeNormalizer().parse(None, text.replace("notes.txt", "Notes.MD"))
+            if e.meta.get("artifact")]
+    assert [a.meta["file_path"] for a in arts] == ["/x/Notes.MD"]
     assert arts[0].content == "plain notes"
 
 
