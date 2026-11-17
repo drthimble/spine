@@ -111,10 +111,6 @@ class EnrichStore:
         self._con.commit()
         return cur.rowcount
 
-    def all(self) -> list[Enrichment]:
-        return [_row_to_enrichment(row) for row in
-                self._rows(f"SELECT {', '.join(_COLUMNS)} FROM enrichments ORDER BY document_id")]
-
     def close(self) -> None:
         self._con.close()
 

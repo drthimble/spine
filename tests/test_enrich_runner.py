@@ -11,7 +11,7 @@ from spine.enrich.schema import ENRICH_VERSION, validate_result
 from spine.enrich.store import EnrichStore, Enrichment
 from spine.log import EventLog, content_fingerprint
 from spine.schema import RawEvent, finalize
-from tests.enrich_helpers import AREAS, put_enrichment, valid_result
+from tests.enrich_helpers import AREAS, put_enrichment, stored_enrichments, valid_result
 from tests.helpers import ingest_copy
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
@@ -139,7 +139,7 @@ def test_an_older_enrich_version_is_stale(tmp_path, close_after):
     summary, client, _ = _run(log, store, [VALID, VALID])
     assert _counts(summary) == (2, 2, 0, 0, 0) and len(client.calls) == 2
     # Stored with the current version, so the next run skips both.
-    assert [e.enrich_version for e in store.all()] == [ENRICH_VERSION] * 2
+    assert [e.enrich_version for e in stored_enrichments(tmp_path / "t.db")] == [ENRICH_VERSION] * 2
     summary, client, _ = _run(log, store, [])
     assert _counts(summary) == (2, 0, 2, 0, 0) and client.calls == []
 
@@ -149,7 +149,7 @@ def test_force_reenriches_current_chats(tmp_path, close_after):
     _run(log, store, [VALID, VALID])
     summary, client, progress = _run(log, store, [VALID, VALID], now="2026-11-12", force=True)
     assert _counts(summary) == (2, 2, 0, 0, 0) and len(client.calls) == 2
-    assert [e.enriched_at for e in store.all()] == ["2026-11-12"] * 2
+    assert [e.enriched_at for e in stored_enrichments(tmp_path / "t.db")] == ["2026-11-12"] * 2
     # Only among the candidates: with IDs or since, just those chats.
     summary, _, _ = _run(log, store, [VALID], now="2026-11-13", force=True, document_ids=[base])
     assert _counts(summary) == (1, 1, 0, 0, 0)

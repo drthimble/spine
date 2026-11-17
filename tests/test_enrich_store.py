@@ -6,7 +6,7 @@ import pytest
 from spine.enrich.schema import ENRICH_VERSION
 from spine.enrich.store import EnrichStore, Enrichment, is_current
 from spine.log import EventLog, content_fingerprint
-from tests.enrich_helpers import put_enrichment, valid_result
+from tests.enrich_helpers import put_enrichment, stored_enrichments, valid_result
 from tests.helpers import ingest_copy
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
@@ -54,7 +54,7 @@ def test_put_get_roundtrip_and_replace(tmp_path):
     store.put(_enrichment("perplexity:0"))
     assert store.get("perplexity:a") == second
     assert store.get("perplexity:a").title == "Ü"
-    assert [e.document_id for e in store.all()] == ["perplexity:0", "perplexity:a"]
+    assert [e.document_id for e in stored_enrichments(tmp_path / "t.db")] == ["perplexity:0", "perplexity:a"]
     store.close()
 
 
@@ -110,13 +110,14 @@ def test_readonly_store_reads_without_making_the_table_and_refuses_writes(tmp_pa
     enrichment; once a writer has stored one, the same store reads it. Every write fails."""
     db, log, (base, lora) = _ssot(tmp_path)            # an EventLog alone: no enrichments table
     ro = EnrichStore(db, readonly=True)
-    assert ro.get(base) is None and ro.areas(base) == () and ro.all() == []
+    assert ro.get(base) is None and ro.areas(base) == () and stored_enrichments(db) == []
     with pytest.raises(sqlite3.OperationalError):
         ro.put(_enrichment(base))
     assert "enrichments" not in _tables(db)
 
     stored = put_enrichment(db, log, base, areas=("ai",))
-    assert ro.get(base) == stored and ro.areas(base) == ("ai",) and ro.all() == [stored]
+    assert ro.get(base) == stored and ro.areas(base) == ("ai",)
+    assert stored_enrichments(db) == [stored]
     with pytest.raises(sqlite3.OperationalError, match="readonly"):
         ro.forget(base)
     assert ro.get(base) == stored

@@ -20,7 +20,7 @@ from spine.runlog import RunLog
 from spine.schema import RawEvent, finalize
 from spine.sink.base import FakeSink
 from tests.cli_helpers import WIKI, hindsight_posts
-from tests.enrich_helpers import valid_result
+from tests.enrich_helpers import stored_enrichments, valid_result
 from tests.helpers import copy_to, dir_with_a_latin1_file, ingest_copy, needs_git
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
@@ -101,11 +101,7 @@ class _PerChat(FakeChatClient):
 
 def _stored(db) -> dict[str, tuple[str, ...]]:
     """document_id -> areas of every stored enrichment."""
-    store = EnrichStore(db)
-    try:
-        return {e.document_id: e.areas for e in store.all()}
-    finally:
-        store.close()
+    return {e.document_id: e.areas for e in stored_enrichments(db)}
 
 
 def _last_run(db):

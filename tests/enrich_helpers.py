@@ -2,6 +2,8 @@
 """Shared fixtures for the enrichment tests."""
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from spine.enrich.areas import AreaList
@@ -10,6 +12,17 @@ from spine.enrich.store import EnrichStore, Enrichment
 from spine.log import EventLog, content_fingerprint
 
 AREAS = AreaList(("ai", "homelab"), "- ai\n- homelab")
+
+
+def stored_enrichments(db: str | Path) -> list[Enrichment]:
+    """Every enrichment stored in the SSOT file `db`, ordered by document id ([] without the
+    enrichments table)."""
+    with closing(sqlite3.connect(db)) as con:
+        if con.execute("SELECT 1 FROM sqlite_master WHERE name = 'enrichments'").fetchone() is None:
+            return []
+        ids = [r[0] for r in con.execute("SELECT document_id FROM enrichments ORDER BY document_id")]
+    with closing(EnrichStore(db, readonly=True)) as store:
+        return [store.get(document_id) for document_id in ids]
 
 
 def valid_result(**overrides) -> dict:
