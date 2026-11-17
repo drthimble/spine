@@ -33,8 +33,8 @@ Altformate stehen im Dropdown, aber nirgends in der Hilfe. Zielgruppe sind Nutze
   „claude.ai – offizieller Export“ (`claude-chat-export`), „claude.ai – Konsole (mit Anhängen)“
   (`claude-chat`), „Claude Code“ (`claude-code`), dann eine Gruppe „Ältere Formate“ mit
   „ChatGPT“, „Perplexity“, „Hermes“. Die Zeilen der Karte und ihr Kopf nennen dieselben Namen.
-  Ein Format, das der Kern kennt, aber die App nicht benennt, erscheint mit seiner ID unter den
-  älteren Formaten (kein stilles Verschwinden).
+  Ein Test sorgt dafür, dass jedes Format des Kerns (`NORMALIZERS`) einen Namen in der App hat;
+  ein neuer Normalizer ohne Namen lässt die Tests scheitern, statt im Dropdown zu fehlen.
 - **Ein Upload-Format nur einmal.** Ohne Pfad wären zwei Einträge desselben Upload-Formats gleich;
   das Formular lehnt den zweiten ab („… ist schon eingetragen.“). Claude Code darf mehrfach
   (verschiedene Ordner).
