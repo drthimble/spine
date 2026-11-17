@@ -3,12 +3,11 @@
 "manual" waits to have decided (list_chats, with the decided ones on request), the number of
 open ones of every manual sink (open_counts), what the sink would get for one chat (preview) and
 the summary of the chat it would get, to correct before deciding (editable, which only reads the
-home wiki's file). The others build the sink and gate the chats as sync does
-(wiring.runner_for, without a cursor: its key or token, templates and repos are read, nothing
-goes on the network), so the app shows what `spine approvals` prints and refuses a sink where it
-does. With `readonly` the SSOT file is only read (spine.log.connect): no table, cursor, retry
-list entry or decision is written, no write lock taken, so the app reads while a CLI run writes.
-Deciding stays with `spine approve` and `spine reject`."""
+home wiki's file). The others build the sink and gate the chats as sync does (wiring.gate_for:
+its key or token, templates and repos are read, nothing goes on the network), so the app shows
+what `spine approvals` prints and refuses a sink where it does. With `readonly` the SSOT file is
+only read (spine.log.connect): no table, cursor, retry list entry or decision is written, no
+write lock taken, so the app reads while a CLI run writes. Deciding stays with `spine approve` and `spine reject`."""
 from __future__ import annotations
 
 import json
@@ -22,7 +21,8 @@ from spine.approvals import ApprovalStore
 from spine.config import Config, SinkConfig, home_wiki, is_summary_sink
 from spine.enrich import EnrichStore
 from spine.log import DocumentInfo, EventLog
-from spine.sink import SinkDocument, SinkRunner
+from spine.sink import Gate, SinkDocument
+from spine.sink.runner import render_items
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
 from spine.wiki.chatfile import ChatFile, chat_file_body, home_chat_file, read_front_matter
 
@@ -109,7 +109,7 @@ def list_chats(cfg: Config, name: str, db: str | Path, *, match: str | None = No
     gated)."""
     sink = manual_sink(cfg, name)
     with _stores(db, readonly) as (log, enrich_store, approval_store):
-        runner = _built_runner(cfg, sink, log, enrich_store, approval_store)
+        _, gate = _built(cfg, sink, log, enrich_store, approval_store)
         titled = [(info, _summary_title(info.document_id, enrich_store))
                   for info in log.document_overview(source=source)]
         if match is not None:
@@ -119,7 +119,7 @@ def list_chats(cfg: Config, name: str, db: str | Path, *, match: str | None = No
         summaries = {info.document_id: summary for info, summary in titled}
         return [ApprovalChat(info.document_id, info.source, info.last_ts, info.n_events, status,
                              info.title, summaries[info.document_id])
-                for info, status in _listed(runner, (info for info, _ in titled))
+                for info, status in _listed(gate, (info for info, _ in titled))
                 if include_decided or status in OPEN_STATUSES]
 
 
@@ -135,12 +135,12 @@ def open_counts(cfg: Config, db: str | Path) -> dict[str, int | str]:
     with _stores(db, True) as (log, enrich_store, approval_store):
         for sink in manual:
             try:
-                runner = _built_runner(cfg, sink, log, enrich_store, approval_store)
+                _, gate = _built(cfg, sink, log, enrich_store, approval_store)
             except SinkError as exc:
                 counts[sink.name] = str(exc)
                 continue
             counts[sink.name] = sum(status in OPEN_STATUSES
-                                    for _, status in _listed(runner, log.document_overview()))
+                                    for _, status in _listed(gate, log.document_overview()))
     return counts
 
 
@@ -158,19 +158,19 @@ def preview(cfg: Config, name: str, db: str | Path, document_id: str, *,
     `(waiting for the enrichment: …)` instead, also when the sink cannot render the chat
     without an enrichment (RuntimeError, WikiSink.render_chat), and for every sink with a
     `home` (another wiki, a summary sink), whose item follows the enrichment through the home
-    wiki; the enrichment's state is read from the runner's EnrichmentCurrent, so it needs
+    wiki; the enrichment's state is read from the gate's EnrichmentCurrent, so it needs
     nothing of the sink. While such a sink's chat waits for the home wiki: `(waiting for the
     home wiki: <reason>)`, the reason render_chat gives (no file there yet, one that cannot be
-    read, or one of an older state of the chat). The sink is built (wiring.runner_for) before
+    read, or one of an older state of the chat). The sink is built (wiring.gate_for) before
     the chat is looked at. Raises ApprovalError (manual_sink, chat_error), SinkError (the sink
     cannot be built or gated), as list_chats."""
     sink = manual_sink(cfg, name)
     with _stores(db, readonly) as (log, enrich_store, approval_store):
-        runner = _built_runner(cfg, sink, log, enrich_store, approval_store)
+        built, gate = _built(cfg, sink, log, enrich_store, approval_store)
         error = chat_error(log, document_id)
         if error is not None:
             raise ApprovalError(error)
-        return _texts(runner, document_id)
+        return _texts(built, gate, log, document_id)
 
 
 def editable(cfg: Config, name: str, db: str | Path, document_id: str, *,
@@ -206,18 +206,17 @@ def _stores(db: str | Path,
                stack.enter_context(closing(ApprovalStore(db, readonly=readonly))))
 
 
-def _built_runner(cfg: Config, sink: SinkConfig, log: EventLog, enrich_store: EnrichStore,
-                  approval_store: ApprovalStore) -> SinkRunner:
-    """wiring.runner_for of `sink` (built as sync builds it, no sink flags, no cursor), with
+def _built(cfg: Config, sink: SinkConfig, log: EventLog, enrich_store: EnrichStore,
+           approval_store: ApprovalStore) -> tuple[object, Gate]:
+    """The built sink and its Gate, as wiring.gate_for makes them for sync (no sink flags), with
     the effective area list read (its warnings not shown here); SinkError instead of its error
     message."""
-    _, runner, error = wiring.runner_for(cfg, sink, None, log=log, cursor=None,
-                                         enrich_store=enrich_store,
-                                         approval_store=approval_store,
-                                         area_error=wiring.area_list(cfg).error)
+    _, built, gate, error = wiring.gate_for(cfg, sink, None, log=log, enrich_store=enrich_store,
+                                            approval_store=approval_store,
+                                            area_error=wiring.area_list(cfg).error)
     if error is not None:
         raise SinkError(error)
-    return runner
+    return built, gate
 
 
 def _summary_title(document_id: str, enrich_store: EnrichStore) -> str | None:
@@ -227,35 +226,35 @@ def _summary_title(document_id: str, enrich_store: EnrichStore) -> str | None:
     return None if enrichment is None else " ".join(enrichment.title.split())
 
 
-def _listed(runner: SinkRunner,
-            infos: Iterable[DocumentInfo]) -> Iterator[tuple[DocumentInfo, str]]:
+def _listed(gate: Gate, infos: Iterable[DocumentInfo]) -> Iterator[tuple[DocumentInfo, str]]:
     """The chats of `infos` a manual sink lists, with their status, in the order of `infos`
     (the caller's EventLog.document_overview, filtered by list_chats, as it is for
-    open_counts): those whose gate is "unapproved" or "deliver"; a chat to deliver is
+    open_counts): those whose verdict is "unapproved" or "deliver"; a chat to deliver is
     "approved", the approval is read only for one not approved. list_chats and open_counts
     both count from here."""
     for info in infos:
-        kind = runner.gate(info.document_id).kind
+        kind = gate.verdict(info.document_id).kind
         if kind == "deliver":
             yield info, "approved"
         elif kind == "unapproved":
-            yield info, runner.approvals.status(info.document_id)
+            yield info, gate.approvals.status(info.document_id)
 
 
-def _texts(runner: SinkRunner, document_id: str) -> list[str]:
-    """preview's texts of the chat, with the runner of the built sink."""
-    verdict = runner.gate(document_id)
+def _texts(sink, gate: Gate, log: EventLog, document_id: str) -> list[str]:
+    """preview's texts of the chat, for the built `sink` and its `gate`."""
+    verdict = gate.verdict(document_id)
     if (EnrichmentCurrent.name in verdict.waiting
-            and getattr(runner.sink, "home", None) is not None):
+            and getattr(sink, "home", None) is not None):
         # The item would fail on the home wiki's file, which waits for the enrichment as well:
         # name the enrichment's state, as for the home wiki. The chat waits for it, so the
-        # runner has an EnrichmentCurrent, holding the store the enrichment is read from.
-        enrichment = next(p for p in runner.preconditions if isinstance(p, EnrichmentCurrent))
+        # gate has an EnrichmentCurrent, holding the store the enrichment is read from.
+        enrichment = next(p for p in gate.preconditions if isinstance(p, EnrichmentCurrent))
         why = ("no enrichment to write" if enrichment.store.get(document_id) is None
                else "the stored enrichment is not current")
         return [f"(waiting for the enrichment: {document_id}: {why})\n"]
     try:
-        items = runner.documents(document_id, verdict.tags)
+        items = render_items(sink, document_id, log.events_for_document(document_id),
+                             verdict.tags)
     except RuntimeError as exc:
         what = "the home wiki" if HomeWikiCurrent.name in verdict.waiting else "the enrichment"
         return [f"(waiting for {what}: {exc})\n"]

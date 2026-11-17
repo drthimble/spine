@@ -282,6 +282,18 @@ class EventLog:
         for row in cur:
             yield row[0], self._row_to_event(row)
 
+    def max_offset(self) -> int:
+        """The offset of the last event, 0 without any."""
+        return self._con.execute("SELECT COALESCE(MAX(offset), 0) FROM events").fetchone()[0]
+
+    def touched_since(self, from_offset: int) -> tuple[int, set[str]]:
+        """The number of events after `from_offset` and the document_ids they belong to, without
+        reading the events themselves (a replay from 0 touches every chat)."""
+        counts = dict(self._con.execute(
+            "SELECT document_id, COUNT(*) FROM events WHERE offset > ? GROUP BY document_id",
+            (from_offset,)))
+        return sum(counts.values()), set(counts)
+
     def stats(self) -> dict:
         count, max_off = self._con.execute(
             "SELECT COUNT(*), COALESCE(MAX(offset), 0) FROM events").fetchone()

@@ -13,7 +13,7 @@ from spine.log import EventLog
 from spine.sink.base import SinkDocument
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
-from spine.sink.runner import SinkRunner, Verdict
+from spine.sink.runner import Gate, SinkRunner, Verdict, render_items
 from spine.schema import compute_document_id
 from spine.schema import finalize, RawEvent
 from tests.enrich_helpers import put_enrichment
@@ -31,18 +31,20 @@ ING = "2026-06-06T00:00:00+00:00"
 
 
 def _runner(db, log, sink, close_after, *, enriched: bool = False, manual: str | None = None,
-            **kw) -> SinkRunner:
-    """A SinkRunner (provider "hindsight") over `log` and a CursorStore of `db`; `enriched`: it
-    waits for a current enrichment and reads the areas from an EnrichStore of `db`; `manual`:
-    approval = "manual" for the sink of that name (an ApprovalGate over an ApprovalStore of
-    `db`). Every store it opens is closed after the test. A keyword in `kw` that `enriched` or
-    `manual` sets as well raises TypeError instead of being overwritten."""
+            progress=None, async_sources=None, **kw) -> SinkRunner:
+    """A SinkRunner (provider "hindsight") over `log` and a CursorStore of `db`, its Gate made
+    with the keywords `kw`; `enriched`: the gate waits for a current enrichment and reads the
+    areas from an EnrichStore of `db`; `manual`: approval = "manual" for the sink of that name
+    (an ApprovalGate over an ApprovalStore of `db`). Every store it opens is closed after the
+    test. A keyword in `kw` that `enriched` or `manual` sets as well raises TypeError instead of
+    being overwritten."""
     if enriched:
         store = close_after(EnrichStore(db))
         kw = dict(areas_of=store.areas, preconditions=[EnrichmentCurrent(log, store)], **kw)
     if manual is not None:
         kw = dict(approvals=ApprovalGate(log, close_after(ApprovalStore(db)), manual), **kw)
-    return SinkRunner(log, close_after(CursorStore(db)), sink, provider="hindsight", **kw)
+    return SinkRunner(log, close_after(CursorStore(db)), sink, provider="hindsight",
+                      gate=Gate(log, **kw), progress=progress, async_sources=async_sources)
 
 
 def test_sync_upserts_one_document_for_linear_chat(tmp_path, close_after):
@@ -320,7 +322,7 @@ def test_grown_chat_waits_for_reenrichment_then_is_redelivered(tmp_path, close_a
     put_enrichment(db, log, doc, areas=("homelab",))                  # `spine enrich`
     s = runner.sync()
     assert (s.n_new_events, s.n_deferred, s.n_items) == (0, 0, 1)     # via the retry list alone
-    (grown,) = runner.documents(doc, ("homelab",))
+    (grown,) = render_items(sink, doc, log.events_for_document(doc), ("homelab",))
     assert grown.content != delivered[doc]
     assert sink.docs == {doc: grown.content}                          # the grown chat ...
     assert sink.tags_by_doc == {doc: ("homelab",)}                    # ... with its new areas
@@ -370,12 +372,14 @@ def test_unready_precondition_defers_and_cursor_advances(tmp_path, close_after):
     cur = close_after(CursorStore(db))
     fake = FakeSink()
     gate = _Gate()                                         # s:x not ready
-    s = SinkRunner(log, cur, fake, provider="hindsight", preconditions=[gate]).sync()
+    s = SinkRunner(log, cur, fake, provider="hindsight",
+                   gate=Gate(log, preconditions=[gate])).sync()
     assert fake.calls == 0                                 # not pushed
     assert s.n_deferred == 1 and s.n_items == 0
     assert cur.pending_get("hindsight", "") == {"s:x"}   # parked on the revisit set
     # cursor advanced: a second run reads no new events but STILL revisits the deferred doc
-    s2 = SinkRunner(log, cur, FakeSink(), provider="hindsight", preconditions=[gate]).sync()
+    s2 = SinkRunner(log, cur, FakeSink(), provider="hindsight",
+                    gate=Gate(log, preconditions=[gate])).sync()
     assert s2.n_new_events == 0 and s2.n_deferred == 1     # not wedged; still deferred
     log.close()
 
@@ -385,10 +389,12 @@ def test_deferred_chat_is_pushed_once_ready(tmp_path, close_after):
     log = _one_doc(db)
     cur = close_after(CursorStore(db))
     gate = _Gate()
-    SinkRunner(log, cur, FakeSink(), provider="hindsight", preconditions=[gate]).sync()
+    SinkRunner(log, cur, FakeSink(), provider="hindsight",
+                    gate=Gate(log, preconditions=[gate])).sync()
     gate.ready_ids.add("s:x")                              # e.g. `spine enrich` enriched it
     fake = FakeSink()
-    s = SinkRunner(log, cur, fake, provider="hindsight", preconditions=[gate]).sync()
+    s = SinkRunner(log, cur, fake, provider="hindsight",
+                   gate=Gate(log, preconditions=[gate])).sync()
     assert s.n_new_events == 0                             # reached via the revisit set alone
     assert set(fake.docs) == {"s:x"} and s.n_deferred == 0
     assert cur.pending_get("hindsight", "") == set()     # ready -> not pending any more
@@ -400,9 +406,9 @@ def test_no_preconditions_pushes_immediately(tmp_path, close_after):
     log = _one_doc(db)
     cur = close_after(CursorStore(db))
     fake = FakeSink()
-    s = SinkRunner(log, cur, fake, provider="hindsight",
-                   areas_of=close_after(EnrichStore(db)).areas,
-                   preconditions=()).sync()                # never enriched, but nothing waits
+    s = SinkRunner(log, cur, fake, provider="hindsight",       # never enriched, but nothing waits
+                   gate=Gate(log, areas_of=close_after(EnrichStore(db)).areas,
+                             preconditions=())).sync()
     assert set(fake.docs) == {"s:x"} and s.n_deferred == 0
     assert cur.pending_get("hindsight", "") == set()
     log.close()
@@ -430,23 +436,24 @@ def test_delivery_preconditions_come_after_the_filter(tmp_path, close_after):
     fake = FakeSink()
     runner = _runner(db, log, fake, close_after, enriched=True, manual="team",
                      tags_filter=("medical",), delivery_preconditions=[home])
-    approvals = runner.approvals
-    assert runner.gate("s:gar") == Verdict("excluded", ("garden",))   # not waiting for the home
-    assert runner.gate("s:med") == Verdict("deferred", ("medical",), ("home wiki",))
+    approvals = runner.gate.approvals
+    # not waiting for the home wiki:
+    assert runner.gate.verdict("s:gar") == Verdict("excluded", ("garden",))
+    assert runner.gate.verdict("s:med") == Verdict("deferred", ("medical",), ("home wiki",))
     s = runner.sync()
     assert (s.n_excluded, s.n_deferred, s.n_unapproved, fake.calls) == (1, 1, 0, 0)
     assert runner.cursor.pending_get("hindsight", "") == {"s:med"}   # waits on the retry list
 
     home.ready_ids.add("s:med")
-    assert runner.gate("s:med") == Verdict("unapproved", ("medical",))
+    assert runner.gate.verdict("s:med") == Verdict("unapproved", ("medical",))
     approvals.decide("s:med", "approved", ING)
-    assert runner.gate("s:med") == Verdict("deliver", ("medical",))
+    assert runner.gate.verdict("s:med") == Verdict("deliver", ("medical",))
     s = runner.sync()
     assert (s.n_items, set(fake.docs)) == (1, {"s:med"})
     # The plain preconditions still come first: without a current enrichment the chat waits
     # with no tags read.
     put_enrichment(db, log, "s:med", areas=("medical",), content_fp="an-older-content")
-    assert runner.gate("s:med") == Verdict("deferred", (), ("enrichment",))
+    assert runner.gate.verdict("s:med") == Verdict("deferred", (), ("enrichment",))
     log.close()
 
 
@@ -459,13 +466,13 @@ def test_a_deferred_verdict_names_every_precondition_not_ready(tmp_path, close_a
     b2 = _Gate((), "b2")
     runner = _runner(db, log, FakeSink(), close_after, preconditions=[a, b, b2],
                      delivery_preconditions=[c])
-    assert runner.gate("s:x").waiting == ("b", "b2")             # c is not reached yet
+    assert runner.gate.verdict("s:x").waiting == ("b", "b2")             # c is not reached yet
     b.ready_ids.add("s:x")
     b2.ready_ids.add("s:x")
-    assert runner.gate("s:x").waiting == ("c",)
+    assert runner.gate.verdict("s:x").waiting == ("c",)
     c.ready_ids.add("s:x")
-    assert runner.gate("s:x").kind == "deliver"
-    assert _runner(db, log, FakeSink(), close_after).gate("s:x") == Verdict("deliver")
+    assert runner.gate.verdict("s:x").kind == "deliver"
+    assert _runner(db, log, FakeSink(), close_after).gate.verdict("s:x") == Verdict("deliver")
     log.close()
 
 
@@ -480,18 +487,18 @@ def test_the_verdict_waits_only_for_what_stops_the_gate(tmp_path, close_after):
     runner = _runner(db, log, FakeSink(), close_after, enriched=True, tags_filter=("medical",),
                      delivery_preconditions=[home])
     for doc in ("s:med", "s:gar"):                               # neither enriched
-        assert runner.gate(doc) == Verdict("deferred", (), ("enrichment",))
+        assert runner.gate.verdict(doc) == Verdict("deferred", (), ("enrichment",))
     put_enrichment(db, log, "s:med", areas=("medical",))
     put_enrichment(db, log, "s:gar", areas=("garden",))
-    assert runner.gate("s:gar") == Verdict("excluded", ("garden",))
-    assert runner.gate("s:gar").waiting == ()
-    assert runner.gate("s:med") == Verdict("deferred", ("medical",), ("home wiki",))
+    assert runner.gate.verdict("s:gar") == Verdict("excluded", ("garden",))
+    assert runner.gate.verdict("s:gar").waiting == ()
+    assert runner.gate.verdict("s:med") == Verdict("deferred", ("medical",), ("home wiki",))
     home.ready_ids.add("s:med")
-    assert runner.gate("s:med").waiting == ()
+    assert runner.gate.verdict("s:med").waiting == ()
     home.ready_ids.clear()
     log.mark_deleted("s:med", ["s:med"], ING)
-    assert runner.gate("s:med") == Verdict("deleted")
-    assert runner.gate("s:med").waiting == ()
+    assert runner.gate.verdict("s:med") == Verdict("deleted")
+    assert runner.gate.verdict("s:med").waiting == ()
     log.close()
 
 
@@ -518,7 +525,7 @@ def test_the_warning_names_what_deferred_chats_wait_for(tmp_path, close_after):
     # Two plain preconditions that are not ready: the chat counts for both.
     gates = [_Gate(name="a"), _Gate(name="b")]
     s = SinkRunner(log, close_after(CursorStore(db)), FakeSink(), provider="other",
-                   preconditions=gates).sync()
+                   gate=Gate(log, preconditions=gates)).sync()
     assert s.warnings == ["2 wait for a", "2 wait for b"]
     # Only the home wiki: no word of the enrichment.
     put_enrichment(db, log, "s:gar", areas=("garden",))
@@ -715,7 +722,7 @@ def test_sink_render_gets_the_documents_tags(tmp_path, close_after):
     put_enrichment(db, log, "s:x", areas=("ai",))
     sink = _SelfRenderingSink()
     SinkRunner(log, close_after(CursorStore(db)), sink, provider="radar",
-               areas_of=close_after(EnrichStore(db)).areas).sync()
+               gate=Gate(log, areas_of=close_after(EnrichStore(db)).areas)).sync()
     assert sink.rendered_tags == [("ai",)]
     log.close()
 
@@ -745,13 +752,13 @@ def test_render_chat_hook_gives_one_item_per_chat(tmp_path, close_after):
     put_enrichment(db, log, doc, areas=("ai",))
     sink = _ChatRenderingSink()
     runner = SinkRunner(log, close_after(CursorStore(db)), sink, provider="wiki",
-                        areas_of=close_after(EnrichStore(db)).areas)
+                        gate=Gate(log, areas_of=close_after(EnrichStore(db)).areas))
     summary = runner.sync()
     assert sink.received == [f"chat {doc}"]          # one upsert for the chat
     assert summary.n_items == 1 and summary.n_failed == 0
     assert sink.chats == [(doc, [e.id for e in events], ("ai",))]   # all events, its tags
     assert sink.rendered_tags == []                  # render is not used
-    assert runner.documents(doc, ("ai",)) == [f"chat {doc}"]
+    assert render_items(sink, doc, events, ("ai",)) == [f"chat {doc}"]
     log.close()
 
 
@@ -922,7 +929,7 @@ def test_approved_and_enqueued_chat_is_delivered_on_the_next_sync(tmp_path, clos
     db = tmp_path / "t.db"
     log, sink = EventLog(db), FakeSink("team")
     runner = _runner(db, log, sink, close_after, manual="team")
-    gate, cursor = runner.approvals, runner.cursor
+    gate, cursor = runner.gate.approvals, runner.cursor
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
     runner.sync()
@@ -940,7 +947,7 @@ def test_grown_chat_after_approval_waits_for_a_new_approval(tmp_path, close_afte
     db = tmp_path / "t.db"
     log, sink = EventLog(db), FakeSink("team")
     runner = _runner(db, log, sink, close_after, manual="team")
-    gate = runner.approvals
+    gate = runner.gate.approvals
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
     gate.decide(doc, "approved", ING)
@@ -959,13 +966,14 @@ def test_turns_ingested_right_after_the_gate_check_are_not_delivered(tmp_path, c
     db = tmp_path / "t.db"
     log, sink = EventLog(db), FakeSink("team")
     runner = _runner(db, log, sink, close_after, manual="team")
-    gate = runner.approvals
+    gate = runner.gate.approvals
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
     gate.decide(doc, "approved", ING)
     runner.enqueue(doc)
-    approved = {d.document_id: d.content for d in runner.documents(doc, ())}
-    checked = runner.gate
+    approved = {d.document_id: d.content
+                for d in render_items(sink, doc, log.events_for_document(doc), ())}
+    checked = runner.gate.verdict
 
     def gate_then_ingest(document_id):          # another process ingests during the sync
         verdict = checked(document_id)
@@ -976,11 +984,11 @@ def test_turns_ingested_right_after_the_gate_check_are_not_delivered(tmp_path, c
             other.close()
         return verdict
 
-    runner.gate = gate_then_ingest
+    runner.gate.verdict = gate_then_ingest
     assert runner.sync().n_items == 1
     assert sink.docs == approved                 # only the approved turns, not the new ones
     assert gate.status(doc) == "changed"
-    runner.gate = checked
+    runner.gate.verdict = checked
     assert runner.sync().n_unapproved == 1       # the new turns wait for a new approval
     assert sink.docs == approved
     log.close()
@@ -990,18 +998,19 @@ def test_rejected_chat_on_the_retry_list_is_never_delivered(tmp_path, close_afte
     db = tmp_path / "t.db"
     log = EventLog(db)
     runner = _runner(db, log, FakeSink("team"), close_after, manual="team")
-    gate, cursor = runner.approvals, runner.cursor
+    gate, cursor = runner.gate.approvals, runner.cursor
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
     gate.decide(doc, "approved", ING)
     runner.enqueue(doc)
     flaky = SinkRunner(log, cursor, _FlakySink(doc, namespace="team"), provider="hindsight",
-                       approvals=gate)
+                       gate=Gate(log, approvals=gate))
     assert flaky.sync().n_failed == 1
     assert cursor.pending_get("hindsight", "team") == {doc}       # waiting for its retry
     gate.decide(doc, "rejected", ING)
     healthy = FakeSink("team")
-    s = SinkRunner(log, cursor, healthy, provider="hindsight", approvals=gate).sync()
+    s = SinkRunner(log, cursor, healthy, provider="hindsight",
+                   gate=Gate(log, approvals=gate)).sync()
     assert healthy.calls == 0 and s.n_unapproved == 1
     assert cursor.pending_get("hindsight", "team") == set()
     log.close()
@@ -1011,14 +1020,15 @@ def test_replay_delivers_only_approved_chats(tmp_path, close_after):
     db = tmp_path / "t.db"
     log = EventLog(db)
     runner = _runner(db, log, FakeSink("team"), close_after, manual="team")
-    gate, cursor = runner.approvals, runner.cursor
+    gate, cursor = runner.gate.approvals, runner.cursor
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     (base_doc,) = log.document_ids()
     ingest_copy(FIX / LORA, source="perplexity", log=log, now=ING)
     runner.sync()
     gate.decide(base_doc, "approved", ING)
     fresh = FakeSink("team")                          # e.g. a new, empty team bank
-    s = SinkRunner(log, cursor, fresh, provider="hindsight", approvals=gate).replay()
+    s = SinkRunner(log, cursor, fresh, provider="hindsight",
+                   gate=Gate(log, approvals=gate)).replay()
     assert set(fresh.docs) == {base_doc}
     assert (s.n_items, s.n_unapproved) == (1, 1)
     log.close()
@@ -1030,7 +1040,7 @@ def test_gate_reports_excluded_before_unapproved(tmp_path, close_after):
     put_enrichment(db, log, "s:x", areas=("garden",))
     runner = _runner(db, log, FakeSink("team"), close_after, enriched=True, manual="team",
                      tags_filter=("medical",))
-    assert runner.gate("s:x") == Verdict("excluded", ("garden",))
+    assert runner.gate.verdict("s:x") == Verdict("excluded", ("garden",))
     s = runner.sync()
     assert (s.n_excluded, s.n_unapproved) == (1, 0)
     log.close()
@@ -1042,14 +1052,14 @@ def test_gate_reports_deleted_and_deferred_before_unapproved(tmp_path, close_aft
     ready = _Gate()                                        # s:x not ready
     runner = _runner(db, log, FakeSink("team"), close_after, manual="team",
                      preconditions=[ready])
-    gate = runner.approvals
-    assert runner.gate("s:x") == Verdict("deferred", (), ("gate",))
+    gate = runner.gate.approvals
+    assert runner.gate.verdict("s:x") == Verdict("deferred", (), ("gate",))
     ready.ready_ids.add("s:x")
-    assert runner.gate("s:x") == Verdict("unapproved")
+    assert runner.gate.verdict("s:x") == Verdict("unapproved")
     gate.decide("s:x", "approved", ING)
-    assert runner.gate("s:x") == Verdict("deliver")
+    assert runner.gate.verdict("s:x") == Verdict("deliver")
     log.mark_deleted("s:x", ["s:x"], ING)
-    assert runner.gate("s:x") == Verdict("deleted")
+    assert runner.gate.verdict("s:x") == Verdict("deleted")
     log.close()
 
 
@@ -1078,13 +1088,13 @@ def test_chat_deleted_during_the_sync_is_not_delivered_and_leaves_the_retry_list
     progress = []
     runner = SinkRunner(log, cur, sink, provider="hindsight",
                         progress=lambda i, n, d, items: progress.append((i, n, d, items)))
-    checked = runner.gate
+    checked = runner.gate.verdict
 
     def delete_then_gate(document_id):
         log.mark_deleted(document_id, [document_id], ING)
         return checked(document_id)
 
-    runner.gate = delete_then_gate
+    runner.gate.verdict = delete_then_gate
     s = runner.sync()
     assert sink.calls == 0 and (s.n_items, s.n_failed) == (0, 0)
     assert cur.pending_get("hindsight", "") == set()
@@ -1097,7 +1107,7 @@ def test_an_unknown_gate_verdict_is_an_error(tmp_path, close_after):
     log, sink = EventLog(db), FakeSink()
     runner = _runner(db, log, sink, close_after)
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
-    runner.gate = lambda document_id: Verdict("bogus")
+    runner.gate.verdict = lambda document_id: Verdict("bogus")
     with pytest.raises(ValueError, match="unknown gate verdict 'bogus'"):
         runner.sync()
     assert sink.calls == 0
@@ -1198,7 +1208,7 @@ def test_sync_delivered_never_sends_an_unapproved_state(tmp_path, close_after):
     runner = _runner(db, log, sink, close_after, manual="team")
     ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
     (doc,) = log.document_ids()
-    runner.approvals.decide(doc, "approved", ING)
+    runner.gate.approvals.decide(doc, "approved", ING)
     runner.enqueue(doc)
     assert runner.sync().n_items == 1
     ingest_copy(FIX / GROW, source="perplexity", log=log, now=ING)    # not approved as it is now

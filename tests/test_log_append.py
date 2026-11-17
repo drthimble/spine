@@ -103,3 +103,19 @@ def test_read_with_offsets_gives_each_event_its_offset(tmp_path):
     assert list(log.read_with_offsets()) == [(1, e1), (2, e2), (3, e3)]
     assert list(log.read_with_offsets(1)) == [(2, e2), (3, e3)]
     log.close()
+
+
+def test_touched_since_counts_new_events_and_names_their_chats(tmp_path):
+    """What sync needs of the new events, without reading them: their number and their chats."""
+    log = EventLog(tmp_path / "t.db")
+    assert (log.max_offset(), log.touched_since(0)) == (0, (0, set()))
+    log.append(_chain("Q1", "A1"))
+    other = [finalize(RawEvent(source="perplexity", document_id="perplexity:other", role="user",
+                               content="Q", ts=None, ts_source="ingest", meta={}),
+                      prev_id=None, ingested_at=ING)]
+    log.append(other)
+    assert log.max_offset() == 3
+    assert log.touched_since(0) == (3, {"perplexity:abc", "perplexity:other"})
+    assert log.touched_since(2) == (1, {"perplexity:other"})
+    assert log.touched_since(3) == (0, set())
+    log.close()

@@ -20,10 +20,10 @@ ProgressFn = Callable[[int, int, str, int], None]
 
 @dataclass(frozen=True)
 class Verdict:
-    """What sync does with one chat (SinkRunner.gate). `kind` is "deleted", "deferred",
+    """What sync does with one chat (Gate.verdict). `kind` is "deleted", "deferred",
     "excluded", "unapproved" or "deliver"; `tags` are the areas a delivery carries (empty while
-    the chat is deleted or waits for one of the runner's `preconditions`: its areas are not read
-    then); `waiting` names the preconditions a deferred chat waits for, in the runner's order
+    the chat is deleted or waits for one of the gate's `preconditions`: its areas are not read
+    then); `waiting` names the preconditions a deferred chat waits for, in the gate's order
     (empty unless `kind` is "deferred")."""
     kind: str
     tags: tuple[str, ...] = ()
@@ -55,39 +55,30 @@ class SyncSummary:
     finish: dict | None = None   # what the sink's finish() returned, if it is a dict
 
 
-class SinkRunner:
-    """Generic engine: projects the append-only log into a Sink (provider-agnostic;
-    the analog of ingest.py for normalizers). The provider names the cursor and the retry list
-    (with the sink's namespace), never the `[[sink]]` name. A runner that only reads
-    (spine.approval_view) has no `cursor`: sync, replay and enqueue need it, gate and documents
-    do not."""
+class Gate:
+    """What decides whether sync delivers a chat (`verdict`): the delete list of `log`, the
+    `preconditions` (a document reaches the sink only once every one is ready; wiring gives
+    them from the sink type's requires/uses and its tags filter), the [[sink]] tags
+    include-filter (`tags_filter`, () for none, with `include_untagged`) on the areas
+    `areas_of` reads (document_id -> its areas, the tags a delivery carries; None: no areas),
+    the `delivery_preconditions` (checked past the filter: what a delivery needs besides, for
+    another wiki the home wiki's file) and the `approvals` of an approval = "manual" sink (None:
+    "auto"). It reads, never writes: spine.approval_view gates with it alone."""
 
-    def __init__(self, log: EventLog, cursor: CursorStore | None, sink: Sink,
-                 *, provider: str, progress: ProgressFn | None = None,
-                 async_sources: set[str] | None = None,
+    def __init__(self, log: EventLog, *, preconditions: Sequence[Precondition] = (),
                  areas_of: Callable[[str], tuple[str, ...]] | None = None,
-                 preconditions: Sequence[Precondition] = (),
                  tags_filter: tuple[str, ...] = (), include_untagged: bool = False,
-                 approvals: ApprovalGate | None = None,
-                 delivery_preconditions: Sequence[Precondition] = ()):
+                 delivery_preconditions: Sequence[Precondition] = (),
+                 approvals: ApprovalGate | None = None):
         self.log = log
-        self.cursor = cursor
-        self.sink = sink
-        self.provider = provider
-        self.progress = progress
-        self.async_sources = async_sources or set()   # sources to submit with async_=True
-        self.areas_of = areas_of                        # document_id -> its areas (the tags)
-        # Gate: a document reaches the sink only once every precondition is ready (the CLI
-        # wires them from the sink type's requires/uses and its tags filter).
         self.preconditions = tuple(preconditions)
-        # Checked past the tags filter (a chat the filter routes elsewhere never waits for them),
-        # before the approval: what a delivery needs besides (another wiki: the home wiki's file).
+        self.areas_of = areas_of
+        self.tags_filter = tags_filter
+        self.include_untagged = include_untagged
         self.delivery_preconditions = tuple(delivery_preconditions)
-        self.tags_filter = tags_filter                 # [[sink]] tags include-filter ((): no filter)
-        self.include_untagged = include_untagged        # with a filter: also push untagged docs
-        self.approvals = approvals                      # approval = "manual" (None: "auto")
+        self.approvals = approvals
 
-    def gate(self, document_id: str) -> Verdict:
+    def verdict(self, document_id: str) -> Verdict:
         """What sync does with this chat. The first check that applies wins: "deleted" (on the
         delete list), "deferred" (one of `preconditions` is not ready), "excluded" (the tags
         filter routes it elsewhere), "deferred" (one of `delivery_preconditions` is not ready),
@@ -116,19 +107,56 @@ class SinkRunner:
             return Verdict("unapproved", tags)
         return Verdict("deliver", tags)
 
-    def documents(self, document_id: str, tags: tuple[str, ...]) -> list:
-        """What `upsert` receives for this chat, one item per branch. A sink that needs another
-        shape than one transcript per branch renders the branch itself (e.g. RadarSink: the user
-        turns); otherwise it is render_branch's SinkDocument. A sink with `render_chat` renders
-        the whole chat instead (WikiSink: one chat file per chat)."""
-        return self._render(document_id, self.log.events_for_document(document_id), tags)
+    def _matches(self, tags: tuple[str, ...]) -> bool:
+        """Routing match: any overlap with the include-filter, or (include_untagged) no areas."""
+        if set(tags) & set(self.tags_filter):
+            return True
+        return self.include_untagged and not tags
 
-    def _render(self, document_id: str, events: list, tags: tuple[str, ...]) -> list:
-        render_chat = getattr(self.sink, "render_chat", None)
-        if render_chat is not None:
-            return render_chat(document_id, events, tags)
-        render = getattr(self.sink, "render", render_branch)
-        return [render(branch, tags=tags) for branch in enumerate_branches(events)]
+    def waiting_warnings(self, waiting: Counter[str]) -> list[str]:
+        """Sync's warnings for the deferred chats (`waiting`: precondition name -> the chats
+        waiting for it), one per precondition in this gate's order, its `waiting` text. A chat
+        that waits for two counts for both; a name shared by two preconditions is warned about
+        once, with the first one's text."""
+        waiting = Counter(waiting)
+        warnings = []
+        for p in (*self.preconditions, *self.delivery_preconditions):
+            n = waiting.pop(p.name, 0)
+            if n:
+                warnings.append(p.waiting.format(n=n))
+        return warnings
+
+
+def render_items(sink: Sink, document_id: str, events: list, tags: tuple[str, ...]) -> list:
+    """What `sink.upsert` receives for this chat (`events`, all of it), one item per branch. A
+    sink that needs another shape than one transcript per branch renders the branch itself
+    (`render`, e.g. RadarSink: the user turns); otherwise it is render_branch's SinkDocument. A
+    sink with `render_chat` renders the whole chat instead (WikiSink: one chat file per
+    chat)."""
+    render_chat = getattr(sink, "render_chat", None)
+    if render_chat is not None:
+        return render_chat(document_id, events, tags)
+    render = getattr(sink, "render", render_branch)
+    return [render(branch, tags=tags) for branch in enumerate_branches(events)]
+
+
+class SinkRunner:
+    """Generic engine: projects the append-only log into a Sink (provider-agnostic;
+    the analog of ingest.py for normalizers), delivering what `gate` lets through (Gate(log),
+    which checks only the delete list, when none is given). The provider names the cursor and
+    the retry list (with the sink's namespace), never the `[[sink]]` name. Chats of
+    `async_sources` are submitted with async_=True, after all others."""
+
+    def __init__(self, log: EventLog, cursor: CursorStore, sink: Sink, *, provider: str,
+                 gate: Gate | None = None, progress: ProgressFn | None = None,
+                 async_sources: set[str] | None = None):
+        self.log = log
+        self.cursor = cursor
+        self.sink = sink
+        self.provider = provider
+        self.gate = gate if gate is not None else Gate(log)
+        self.progress = progress
+        self.async_sources = async_sources or set()
 
     def enqueue(self, document_id: str) -> None:
         """Put the chat on this sink's retry list, so the next sync looks at it although no new
@@ -136,19 +164,19 @@ class SinkRunner:
         self.cursor.pending_add(self.provider, self.sink.namespace, document_id)
 
     def sync(self) -> SyncSummary:
-        """One run: deliver every chat touched by new events or on the retry list (as `gate`
+        """One run: deliver every chat touched by new events or on the retry list (as the gate
         decides), advance the cursor, run the correction pass (_sync_delivered, for a sink with
-        `delivered`), call the sink's optional finish(), and warn about deferred chats when
-        nothing was delivered or sent again."""
+        `delivered`), call the sink's optional finish() (_run_finish), and warn about deferred
+        chats when nothing was delivered or sent again."""
         ns = self.sink.namespace
         from_offset = self.cursor.get(self.provider, ns)
-        head = self.log.stats()["max_offset"]
-        new_events = list(self.log.read(from_offset))
+        head = self.log.max_offset()
+        n_new, touched = self.log.touched_since(from_offset)
         # Process documents touched by new events PLUS those on the pending list (failed,
         # deferred, approved again; looked at in full until delivered or dropped). Async sources
         # go last so a synchronous upsert never has to contend with another source's background
         # extraction (and risk a timeout).
-        touched = {e.document_id for e in new_events} | self.cursor.pending_get(self.provider, ns)
+        touched |= self.cursor.pending_get(self.provider, ns)
         # A chat on the delete list is never delivered, not even while its events still exist
         # (a deletion that stopped before the purge). Drop it from the retry list as well. (One
         # deleted concurrently, after this check, gets the gate's "deleted" below.)
@@ -156,7 +184,7 @@ class SinkRunner:
             self.cursor.pending_remove(self.provider, ns, document_id)
             touched.discard(document_id)
         ordered = sorted(touched, key=lambda d: (d.split(":", 1)[0] in self.async_sources, d))
-        summary = SyncSummary(n_new_events=len(new_events), n_conversations=len(ordered))
+        summary = SyncSummary(n_new_events=n_new, n_conversations=len(ordered))
         waiting: Counter[str] = Counter()   # precondition name -> the deferred chats waiting for it
         for i, document_id in enumerate(ordered, start=1):
             # Read the events BEFORE the gate checks them and deliver exactly these: the log is
@@ -164,7 +192,7 @@ class SinkRunner:
             # (another process) were not checked, and reach the sink only once a later sync has
             # checked them.
             events = self.log.events_for_document(document_id)
-            verdict = self.gate(document_id)
+            verdict = self.gate.verdict(document_id)
             conv_items = 0
             if verdict.kind == "deleted":
                 # Deleted by a concurrent `spine delete` since the check above: never delivered,
@@ -191,20 +219,10 @@ class SinkRunner:
                 summary.n_unapproved += 1
             elif verdict.kind == "deliver":
                 source = events[0].source if events else document_id.split(":", 1)[0]
-                async_ = source in self.async_sources
-                try:
-                    for item in self._render(document_id, events, verdict.tags):
-                        self.sink.upsert(item, async_=async_)
-                        conv_items += 1
-                except Exception as exc:
-                    # Record the failure and keep going. The cursor still advances below; this
-                    # document is tracked by id and retried next run, so one bad document neither
-                    # wedges the read window nor forces the healthy documents to be re-sent.
-                    summary.n_failed += 1
-                    summary.failed.append((document_id, str(exc)))
-                    self.cursor.pending_add(self.provider, ns, document_id)
-                else:
-                    # Fully upserted (or no branches) -> clear any prior failure for this document.
+                conv_items, failed = self._deliver(summary, document_id, events, verdict.tags,
+                                                   async_=source in self.async_sources)
+                if not failed:
+                    # Fully upserted (or no branches) -> clear any prior failure for this chat.
                     self.cursor.pending_remove(self.provider, ns, document_id)
             else:
                 raise ValueError(f"unknown gate verdict {verdict.kind!r}")
@@ -215,26 +233,31 @@ class SinkRunner:
         # always moves forward and healthy documents are projected exactly once.
         self.cursor.set(self.provider, ns, head)
         self._sync_delivered(summary, set(ordered))
-        # Optional end-of-run hook, after the cursor: a failing finish() must not re-deliver the
-        # documents above. It is reported, and the sink catches up on its next run. What it
-        # returns, if a dict (WikiSink: its counts), goes into the summary.
-        finish = getattr(self.sink, "finish", None)
-        if finish is not None:
-            try:
-                details = finish()
-            except Exception as exc:
-                summary.finish_error = exc_text(exc)
-            else:
-                if isinstance(details, dict):
-                    summary.finish = details
+        self._run_finish(summary)
         if summary.n_deferred and summary.n_items == 0 and not summary.n_synced:
-            # A chat that waits for two counts for both; a name shared by two preconditions is
-            # warned about once, with the first one's text.
-            for p in (*self.preconditions, *self.delivery_preconditions):
-                n = waiting.pop(p.name, 0)
-                if n:
-                    summary.warnings.append(p.waiting.format(n=n))
+            summary.warnings.extend(self.gate.waiting_warnings(waiting))
         return summary
+
+    def _deliver(self, summary: SyncSummary, document_id: str, events: list,
+                 tags: tuple[str, ...], *, async_: bool,
+                 keep: Callable[[object], bool] | None = None) -> tuple[int, bool]:
+        """Render the chat (`events`, with `tags`) and upsert its items, those `keep` holds (all
+        without it): (the number upserted, whether it failed). A render or upsert that raises
+        stops the chat there: it counts in `n_failed`/`failed` and goes on the retry list. The
+        cursor still advances past it; the chat is tracked by id and retried next run, so one
+        bad document neither wedges the read window nor forces healthy ones to be re-sent."""
+        sent = 0
+        try:
+            for item in render_items(self.sink, document_id, events, tags):
+                if keep is None or keep(item):
+                    self.sink.upsert(item, async_=async_)
+                    sent += 1
+        except Exception as exc:
+            summary.n_failed += 1
+            summary.failed.append((document_id, str(exc)))
+            self.cursor.pending_add(self.provider, self.sink.namespace, document_id)
+            return sent, True
+        return sent, False
 
     def _sync_delivered(self, summary: SyncSummary, handled: set[str]) -> None:
         """The correction pass of a sink with `delivered` (a summary sink), after the cursor: what
@@ -242,12 +265,13 @@ class SinkRunner:
         differs (a correction in the home wiki's chat file reaches the bank although the chat
         appended no event). It looks at every chat `delivered()` lists, in sorted order, that
         this run did not handle (`handled`), that has events in this SSOT (another instance's
-        documents in a shared bank do not) and that `gate` would deliver: a chat grown since
+        documents in a shared bank do not) and that the gate would deliver: a chat grown since
         its approval and not approved again is never sent from here. Each item of it goes out
         again (synchronously) where `outdated(item, <its listed hash>)` holds; `n_synced`
         counts the chats with one. A chat that fails counts in `n_failed`/`failed` and goes on
-        the retry list, as in the delivery loop. A listing that fails, with any exception, ends
-        the pass in `finish_error`: the cursor is already past this run's deliveries."""
+        the retry list, as in the delivery loop (_deliver). A listing that fails, with any
+        exception, ends the pass in `finish_error`: the cursor is already past this run's
+        deliveries."""
         delivered = getattr(self.sink, "delivered", None)
         if delivered is None:
             return
@@ -266,27 +290,30 @@ class SinkRunner:
             events = self.log.events_for_document(document_id)
             if not events:
                 continue
-            verdict = self.gate(document_id)
+            verdict = self.gate.verdict(document_id)
             if verdict.kind != "deliver":
                 continue
-            sent = 0
-            try:
-                for item in self._render(document_id, events, verdict.tags):
-                    if self.sink.outdated(item, stored[document_id]):
-                        self.sink.upsert(item, async_=False)
-                        sent += 1
-            except Exception as exc:
-                summary.n_failed += 1
-                summary.failed.append((document_id, str(exc)))
-                self.cursor.pending_add(self.provider, self.sink.namespace, document_id)
+            listed = stored[document_id]
+            sent, _ = self._deliver(summary, document_id, events, verdict.tags, async_=False,
+                                    keep=lambda item: self.sink.outdated(item, listed))
             if sent:
                 summary.n_synced += 1
 
-    def _matches(self, tags: tuple[str, ...]) -> bool:
-        """Routing match: any overlap with the include-filter, or (include_untagged) no areas."""
-        if set(tags) & set(self.tags_filter):
-            return True
-        return self.include_untagged and not tags
+    def _run_finish(self, summary: SyncSummary) -> None:
+        """The sink's optional end-of-run hook, after the cursor: a failing finish() must not
+        re-deliver the documents of this run. Its error goes into `finish_error` (the sink
+        catches up on its next run); what it returns, if a dict (WikiSink: its counts), into
+        `finish`."""
+        finish = getattr(self.sink, "finish", None)
+        if finish is None:
+            return
+        try:
+            details = finish()
+        except Exception as exc:
+            summary.finish_error = exc_text(exc)
+        else:
+            if isinstance(details, dict):
+                summary.finish = details
 
     def replay(self) -> SyncSummary:
         """Rebuild from offset 0 (e.g. into a fresh/empty bank)."""

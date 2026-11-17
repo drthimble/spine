@@ -196,7 +196,8 @@ one only for deleting a chat, never during sync):
    **last** (a synchronous upsert must not contend with another source's background
    extraction).
 3. For each conversation, read its events (`events_for_document`) **first**, then
-   `SinkRunner.gate(document_id)` decides. It returns a `Verdict`: its `kind` (below), the `tags`
+   the runner's `Gate` decides (`gate.verdict(document_id)`; `spine/sink/runner.py`, built by
+   `wiring.gate_for`). It returns a `Verdict`: its `kind` (below), the `tags`
    a delivery carries and, for a deferred chat, `waiting` — the names of the preconditions not
    ready at the stage it stops at, each asked once. The first check that applies wins, in this
    order:
@@ -206,7 +207,7 @@ one only for deleting a chat, never during sync):
      retry list, count it in `n_deferred`, push nothing;
    - *excluded* — its areas miss the `[[sink]]` `tags` filter: `n_excluded`, dropped from the
      retry list;
-   - *deferred* — one of the runner's **delivery preconditions** is not ready: as above, but
+   - *deferred* — one of the gate's **delivery preconditions** is not ready: as above, but
      checked past the filter, so a chat the filter routes elsewhere never waits for them on the
      retry list (`HomeWikiCurrent` of another wiki or a summary sink: the home wiki has the
      chat's file for its current state);
@@ -215,15 +216,15 @@ one only for deleting a chat, never during sync):
    - else *deliver*: the events read first → `enumerate_branches` → for each branch
      `render_branch` (a `SinkDocument`) — or, if the sink has its own `render`,
      `sink.render(branch, tags)` — and each item goes to `Sink.upsert(item, async_=…)`
-     (`SinkRunner.documents(document_id, tags)` renders the same from a fresh read). A sink with
+     (`render_items(sink, document_id, events, tags)`, which the preview uses too). A sink with
      `render_chat` takes the whole chat instead: `sink.render_chat(document_id, events, tags)`
      (winning over `render`) returns the items for `upsert` — the wiki: one chat file per chat;
      a summary sink: one summary document per chat.
      On failure (of a render or an upsert), add the id to the retry list; on success (incl.
      zero-branch), remove it.
 
-   The `tags` a delivery carries are the chat's **areas**: past the preconditions, `gate` reads
-   them with the runner's `areas_of`. The CLI passes `EnrichStore.areas` (the areas of the
+   The `tags` a delivery carries are the chat's **areas**: past the preconditions, the gate reads
+   them with its `areas_of`. The CLI passes `EnrichStore.areas` (the areas of the
    chat's stored enrichment) when `[enrich]` is configured, and no `areas_of` without it, so the
    non-LLM mode delivers without tags even where an enrichment is still stored.
 
@@ -443,13 +444,14 @@ therefore also puts it on the sink's retry list (`SinkRunner.enqueue`, the `(pro
 key the sync loop reads), and the next sync delivers it — the same list deferred conversations
 wait on.
 
-The CLI builds the sink's `SinkRunner` exactly as `sync` does and reads its `gate`:
+The CLI builds the sink and its `Gate` exactly as `sync` does (`wiring.gate_for`) and reads the
+gate's verdicts:
 `spine approvals --sink <name>` lists the *unapproved* chats whose status is `new` or `changed`
-(`--all` adds the *deliver* and the rejected ones), and `--show` prints `runner.documents` — what
+(`--all` adds the *deliver* and the rejected ones), and `--show` prints `render_items` — what
 `upsert` would get; for a *deferred* chat its tags line reads `(waiting for the enrichment)`
 (the chat of a sink with a `home`, another wiki or a summary sink, that waits for the home wiki:
 `(waiting for the home wiki: <reason>)`; one that waits for its enrichment:
-`(waiting for the enrichment: <id>: <its state>)`, read from the runner's `EnrichmentCurrent`).
+`(waiting for the enrichment: <id>: <its state>)`, read from the gate's `EnrichmentCurrent`).
 The list and the preview live in `spine/approval_view.py`, which the local app reads as well,
 with the same runner (no cursor, nothing on the network) and read-only: no table, cursor or retry
 list entry is written, so it reads while a run writes, and it refuses a sink where the CLI does.
@@ -509,7 +511,7 @@ chat's newest turn and `tags` its areas. Its `context` is `summary_context(autho
 `Summary of a conversation between <author> ("User") and an AI assistant: <title>` (with
 `with_author`; else `between a user and an AI assistant`; without a title, nothing after
 `assistant`), so the bank's extraction knows that it reads a summary and who "User" is. Like
-another wiki, it waits for the home wiki's file of the chat as it is now: `wiring.runner_for`
+another wiki, it waits for the home wiki's file of the chat as it is now: `wiring.gate_for`
 gives every built sink with a `home` `HomeWikiCurrent` (`sink/preconditions.py`) as a delivery
 precondition. Its `delete` is `HindsightSink.delete`, the same in both modes: the given branch
 ids, then the summary document of each of their chats (each id once), so a bank switched between

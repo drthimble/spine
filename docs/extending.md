@@ -130,8 +130,8 @@ summary document per chat, `<chat id>#summary`, the body of the home wiki's chat
 **Optional: take the home wiki's chat files.** A sink that sends what the home wiki wrote,
 instead of rendering from the SSOT, has the home wiki's working copy as its attribute `home` (a
 `Path`, from `ResolvedSink.home`, which `wiring._resolve` sets for another wiki and for a summary
-sink; `wiring.prepared_sink_for` checks that repo before a run). `wiring.runner_for` reads it with
-`getattr` and gives the runner `HomeWikiCurrent` (`spine/sink/preconditions.py`) as a delivery
+sink; `wiring.prepared_sink_for` checks that repo before a run). `wiring.gate_for` reads it with
+`getattr` and gives the sink's gate `HomeWikiCurrent` (`spine/sink/preconditions.py`) as a delivery
 precondition: a chat waits until the home wiki has its file for the chat as it is now, which
 `home_chat_file` (`spine/wiki/chatfile.py`) reads. `HindsightSummarySink` is the example.
 

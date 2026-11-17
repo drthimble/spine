@@ -14,7 +14,7 @@ from spine.log import EventLog
 from spine.sink import SINK_BUILDERS, ResolvedSink
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
-from spine.sink.runner import SinkRunner
+from spine.sink.runner import Gate, SinkRunner
 from spine.sink.wiki import WikiSink
 from spine.wiki.chatfile import (body_fingerprint, chat_paths, read_front_matter, rewrite_topics,
                                  set_author)
@@ -70,9 +70,9 @@ class _Wikis:
     def _runner(self, sink: WikiSink, approvals: ApprovalGate | None = None) -> SinkRunner:
         delivery = [HomeWikiCurrent(self.log, sink.home)] if sink.home is not None else []
         return SinkRunner(self.log, self.cursor, sink, provider="wiki",
-                          areas_of=self.store.areas,
-                          preconditions=[EnrichmentCurrent(self.log, self.store)],
-                          delivery_preconditions=delivery, approvals=approvals)
+                          gate=Gate(self.log, areas_of=self.store.areas,
+                                    preconditions=[EnrichmentCurrent(self.log, self.store)],
+                                    delivery_preconditions=delivery, approvals=approvals))
 
     def ingest(self, name: str) -> str | None:
         """Ingest a fixture file; the id of the chat it adds, None if it only grows one."""

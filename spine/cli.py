@@ -1011,7 +1011,7 @@ def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     for document_id in ids:
         error = _chat_error("approve", document_id, log)
         if error is None:
-            verdicts[document_id] = runner.gate(document_id)
+            verdicts[document_id] = runner.gate.verdict(document_id)
             if verdicts[document_id].kind == "excluded":
                 error = (f"approve: {document_id} is excluded by the tags filter of sink "
                          f"{name!r} and would never be delivered")
@@ -1023,7 +1023,7 @@ def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     now = datetime.now(timezone.utc).isoformat()
     n_next = 0
     for document_id in ids:
-        runner.approvals.decide(document_id, "approved", now)
+        runner.gate.approvals.decide(document_id, "approved", now)
         runner.enqueue(document_id)
         verdict = verdicts[document_id]
         waits = verdict.kind == "deferred"
@@ -1060,7 +1060,7 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     failed = False
     for document_id in ids:
         # The decision comes first, so a removal that fails can never be followed by a delivery.
-        runner.approvals.decide(document_id, "rejected", now)
+        runner.gate.approvals.decide(document_id, "rejected", now)
         if delete is None:
             print(f"rejected {document_id}: {name} cannot delete; a delivered copy stays")
             continue

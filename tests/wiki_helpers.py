@@ -16,7 +16,7 @@ from spine.enrich.store import EnrichStore
 from spine.log import EventLog
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent
-from spine.sink.runner import SinkRunner
+from spine.sink.runner import Gate, SinkRunner
 from spine.sink.wiki import WikiSink
 from spine.wiki.anchors import slug
 from spine.wiki.chatfile import read_front_matter
@@ -255,8 +255,9 @@ class Wiki:
         self.sink = WikiSink(self.repo, enrichment_of=self.store.get, today=self._today,
                              client=client, **kw)
         self.runner = SinkRunner(self.log, self.cursor, self.sink, provider="wiki",
-                                 areas_of=self.store.areas,
-                                 preconditions=[EnrichmentCurrent(self.log, self.store)])
+                                 gate=Gate(self.log, areas_of=self.store.areas,
+                                           preconditions=[EnrichmentCurrent(self.log,
+                                                                            self.store)]))
 
     def _today(self) -> str:
         self.today_calls += 1

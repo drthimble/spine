@@ -8,7 +8,7 @@ from spine.sink.base import SinkDocument
 from spine.sink.cursor import CursorStore
 from spine.sink.hindsight import HindsightSink, HindsightSummarySink
 from spine.sink.radar import RadarSink
-from spine.sink.runner import SinkRunner
+from spine.sink.runner import Gate, SinkRunner
 from spine.sink.wiki import WikiSink
 from spine.wiki.plan import PageRules
 from spine.wiki.publish import Publisher
@@ -97,5 +97,5 @@ SINK_BUILDERS = {
 # not touch without building them.
 DELETING_PROVIDERS = frozenset({"hindsight", "wiki"})
 
-__all__ = ["DELETING_PROVIDERS", "SINK_BUILDERS", "CursorStore", "ResolvedSink", "SinkDocument",
-           "SinkRunner"]
+__all__ = ["DELETING_PROVIDERS", "SINK_BUILDERS", "CursorStore", "Gate", "ResolvedSink",
+           "SinkDocument", "SinkRunner"]
