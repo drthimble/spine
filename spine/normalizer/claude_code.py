@@ -145,7 +145,21 @@ def _attachment_text(att) -> tuple[str, str] | None:
         return None
 
 
-def _base_meta(d: dict, source_file: str) -> dict:
+def _chat_title(records: list[dict]) -> str | None:
+    """The chat's name as set in Claude Code: the `customTitle` of the file's last
+    `custom-title` record. Claude Code repeats that record through the session and appends
+    a new one on a rename, so the last one is current. Empty or non-string values are
+    skipped (they name nothing). Kept as written -- `document_title` in spine/log.py
+    collapses whitespace for display."""
+    title = None
+    for r in records:
+        t = r.get("customTitle")
+        if r.get("type") == "custom-title" and isinstance(t, str) and t.strip():
+            title = t
+    return title
+
+
+def _base_meta(d: dict, source_file: str, title: str | None) -> dict:
     return {
         "sessionId": d.get("sessionId"),
         "uuid": d.get("uuid"),
@@ -157,6 +171,9 @@ def _base_meta(d: dict, source_file: str) -> dict:
         "entrypoint": d.get("entrypoint"),
         "source_file": source_file,
         "record_type": d.get("type"),
+        # on every event, like the other sources' titles: the first event is what
+        # `document_title` reads, and sinks/enrichment see it whichever event they get.
+        "title": title,
     }
 
 
@@ -207,6 +224,7 @@ class ClaudeCodeNormalizer:
         if not session_id:
             raise NormalizationError("claude-code session missing sessionId")
         document_id = compute_document_id(SOURCE, session_id)
+        title = _chat_title(records)
 
         child_anchor: dict[str, str] = {}  # uuid -> key that descendants attach to
 
@@ -230,7 +248,7 @@ class ClaudeCodeNormalizer:
                 continue
             ts = d.get("timestamp")
             ts_source = "original" if isinstance(ts, str) and ts else "ingest"
-            base = _base_meta(d, source_file)
+            base = _base_meta(d, source_file, title)
             prev_key = nearest_kept(d.get("parentUuid"))
             first_key = None
             for sub_key, role, content, extra in emitted:
