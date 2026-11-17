@@ -22,6 +22,7 @@ from spine_app.web import create_app                            # noqa: E402
 from tests.helpers import ingest_copy                           # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client,  # noqa: E402,F401
                                runner, secret, wait_until)
+from tests.app_html import Node, disabled, fields, form, is_open, notes, parse  # noqa: E402
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 ING = "2026-06-06T00:00:00+00:00"
@@ -49,9 +50,18 @@ def _page(client, **query) -> str:
     return response.get_data(as_text=True)
 
 
-def _card(page: str) -> str:
-    start = page.index('<section class="card" id="backup">')
-    return page[start:page.index("</section>", start)]
+def _card(page: str) -> Node:
+    """The card "Sicherung" of the settings page `page`."""
+    return parse(page).one("[data-card=backup]")
+
+
+def _opened(card: Node) -> bool:
+    """Whether the card shows its content (its fold is open)."""
+    return is_open(card.one("details"))
+
+
+def _warnings(node: Node) -> list[str]:
+    return [text for kind, text in notes(node) if kind == "warn"]
 
 
 def _events(db: Path) -> list[tuple]:
@@ -85,16 +95,17 @@ def running_job(inst, runner):
 
 def test_card_says_what_is_saved(client):
     card = _card(_page(client))
-    assert "<h3>Sicherung</h3>" in card
-    assert SAVED_TEXT in card
-    assert '<form method="post" action="/settings/backup">' in card
-    assert '<button class="btn primary" type="submit">Herunterladen</button>' in card
+    assert card.one("h3").text == "Sicherung"
+    assert SAVED_TEXT in card.text
+    download = form(card, "/settings/backup")
+    assert download["method"] == "post" and fields(download) == {}
+    button = download.one("button")
+    assert button.text == "Herunterladen" and not disabled(button)
 
 
 def test_the_card_opens_when_the_address_names_it(client):
-    assert '<section class="card" id="backup"><details class="fold" open>' in _page(
-        client, open="backup")
-    assert '<section class="card" id="backup"><details class="fold">' in _page(client)
+    assert _opened(_card(_page(client, open="backup")))
+    assert not _opened(_card(_page(client)))
 
 
 # --- downloading --------------------------------------------------------------------------------
@@ -118,18 +129,19 @@ def test_a_failed_backup_shows_the_core_message_on_the_card(client, inst):
     response = client.post(f"{BASE}/settings/backup", headers=OWN)
     assert response.status_code == 422
     card = _card(response.get_data(as_text=True))
-    assert '<details class="fold" open>' in card
-    assert "backup failed:" in card
+    assert _opened(card)
+    [refusal] = _warnings(card)
+    assert refusal.startswith("backup failed:")
     assert list((inst.home / "backup-tmp").iterdir()) == []
 
 
 def test_download_locked_while_a_job_runs(client, inst, running_job):
     card = _card(_page(client))
-    assert '<button class="btn primary" type="submit" disabled>Herunterladen</button>' in card
+    assert disabled(form(card, "/settings/backup").one("button", text="Herunterladen"))
     response = client.post(f"{BASE}/settings/backup", headers=OWN)
     assert response.status_code == 422
     card = _card(response.get_data(as_text=True))
-    assert "Es läuft schon ein Lauf." in card
+    assert _warnings(card) == ["Es läuft schon ein Lauf."]
     assert not (inst.home / "backup-tmp").exists()
 
 
@@ -187,10 +199,12 @@ def _download(client) -> bytes:
 
 def test_the_card_offers_the_restore(client):
     card = _card(_page(client))
-    assert '<form class="inline" method="post" enctype="multipart/form-data" ' \
-           'action="/settings/restore"><fieldset>' in card
-    assert '<input type="file" name="file" required>' in card
-    assert "höchstens 512 MB" in card
+    upload = form(card, "/settings/restore")
+    assert upload["method"] == "post" and upload["enctype"] == "multipart/form-data"
+    file = upload.one("input[type=file][name=file]")
+    assert file.has("required") and not disabled(file)
+    assert not disabled(upload.one("button", text="Hochladen"))
+    assert "höchstens 512 MB" in card.text
 
 
 def test_restore_shows_the_preview_then_restores(core_client, inst, core_runner):
@@ -204,15 +218,17 @@ def test_restore_shows_the_preview_then_restores(core_client, inst, core_runner)
 
     response = _upload(core_client, backup)
     assert response.status_code == 200
-    page = response.get_data(as_text=True)
-    assert "backup: chats=2 " in page
-    assert "current: chats=3 " in page
-    assert f"only in the current database: 1 chats ({new})" in page
-    assert "re-run with --yes" not in page
-    assert CONFIRM_TEXT in page
-    assert ('<form method="post" action="/settings/restore/confirm">'
-            '<button class="btn primary" type="submit">Endgültig wiederherstellen</button>'
-            '</form>') in page
+    page = parse(response.get_data(as_text=True))
+    preview = page.one("[data-card=preview] pre").raw_text
+    assert "backup: chats=2 " in preview
+    assert "current: chats=3 " in preview
+    assert f"only in the current database: 1 chats ({new})" in preview
+    assert "re-run with --yes" not in page.text
+    assert any(text.startswith(CONFIRM_TEXT) for text in _warnings(page))
+    # The button sends nothing but itself: the upload is the one in restore/.
+    confirm = form(page, "/settings/restore/confirm")
+    assert confirm["method"] == "post" and fields(confirm) == {}
+    assert confirm.one("button").text == "Endgültig wiederherstellen"
     upload = inst.home / "restore" / "upload.db"
     assert upload.read_bytes() == backup
     assert _chats(db) == before | {new}         # the preview changes nothing
@@ -233,8 +249,9 @@ def test_restore_refusal_is_shown_on_the_card(client, inst):
     response = _upload(client, b'{"document_id": "x"}\n', name="dump.jsonl")
     assert response.status_code == 422
     card = _card(response.get_data(as_text=True))
-    assert '<details class="fold" open>' in card
-    assert "restore failed:" in card
+    assert _opened(card)
+    [refusal] = _warnings(card)
+    assert refusal.startswith("restore failed:")
     assert not (inst.home / "restore" / "upload.db").exists()
     assert len(_chats(inst.home / "spine.db")) == 2
 
@@ -243,13 +260,14 @@ def test_restore_without_a_file_is_refused(client, inst):
     response = client.post(f"{BASE}/settings/restore", data={},
                            content_type="multipart/form-data", headers=OWN)
     assert response.status_code == 422
-    assert "Bitte eine Datei wählen." in _card(response.get_data(as_text=True))
+    assert _warnings(_card(response.get_data(as_text=True))) == ["Bitte eine Datei wählen."]
 
 
 def test_confirm_without_an_upload_is_refused(client, inst, runner):
     response = client.post(f"{BASE}/settings/restore/confirm", headers=OWN)
     assert response.status_code == 422
-    assert "noch einmal hochladen" in _card(response.get_data(as_text=True))
+    [refusal] = _warnings(_card(response.get_data(as_text=True)))
+    assert "noch einmal hochladen" in refusal
     assert runner.current() is None
 
 
@@ -259,19 +277,20 @@ def test_too_large_upload_shows_on_the_backup_card(app, client, inst):     # Rev
     assert response.status_code == 413
     page = response.get_data(as_text=True)
     card = _card(page)
-    assert '<details class="fold" open>' in card
-    assert "Die Datei ist zu groß: Die App nimmt höchstens 10 Bytes an." in card
-    assert page.count("Die Datei ist zu groß") == 1           # not at the sources as well
+    assert _opened(card)
+    [refusal] = _warnings(card)
+    assert refusal.startswith("Die Datei ist zu groß: Die App nimmt höchstens 10 Bytes an.")
+    assert parse(page).text.count("Die Datei ist zu groß") == 1   # not at the sources as well
     assert not (inst.home / "restore").exists()
 
 
 def test_restore_locked_while_a_job_runs(client, inst, running_job):
-    card = _card(_page(client))
-    assert ('<form class="inline" method="post" enctype="multipart/form-data" '
-            'action="/settings/restore"><fieldset disabled>') in card
+    upload_form = form(_card(_page(client)), "/settings/restore")
+    assert disabled(upload_form.one("input[type=file][name=file]"))
+    assert disabled(upload_form.one("button", text="Hochladen"))
     response = _upload(client, b"SQLite format 3\x00")
     assert response.status_code == 422
-    assert "Es läuft schon ein Lauf." in _card(response.get_data(as_text=True))
+    assert _warnings(_card(response.get_data(as_text=True))) == ["Es läuft schon ein Lauf."]
     assert not (inst.home / "restore").exists()
     # A preview shown before the job started: its confirmation is refused, the upload goes.
     upload = inst.home / "restore" / "upload.db"
@@ -279,7 +298,7 @@ def test_restore_locked_while_a_job_runs(client, inst, running_job):
     upload.write_bytes(b"SQLite format 3\x00")
     response = client.post(f"{BASE}/settings/restore/confirm", headers=OWN)
     assert response.status_code == 422
-    assert "Es läuft schon ein Lauf." in _card(response.get_data(as_text=True))
+    assert _warnings(_card(response.get_data(as_text=True))) == ["Es läuft schon ein Lauf."]
     assert not upload.exists()
     assert running_job.title == "Prüfen: Quellen"
 
@@ -297,7 +316,7 @@ def test_a_second_confirm_keeps_the_upload_the_running_restore_reads(client, ins
     wait_until(lambda: "waiting" in job.tail(100))
     response = client.post(f"{BASE}/settings/restore/confirm", headers=OWN)
     assert response.status_code == 422
-    assert "Es läuft schon ein Lauf." in _card(response.get_data(as_text=True))
+    assert _warnings(_card(response.get_data(as_text=True))) == ["Es läuft schon ein Lauf."]
     assert upload.exists()
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
@@ -313,8 +332,9 @@ def test_too_large_upload_under_a_script_name_shows_on_the_backup_card(app, clie
                            content_type="multipart/form-data", headers=OWN)
     assert response.status_code == 413
     page = response.get_data(as_text=True)
-    assert "Die Datei ist zu groß" in _card(page)
-    assert page.count("Die Datei ist zu groß") == 1
+    [refusal] = _warnings(_card(page))
+    assert refusal.startswith("Die Datei ist zu groß")
+    assert parse(page).text.count("Die Datei ist zu groß") == 1
 
 
 def test_an_upload_left_by_an_earlier_app_is_removed_when_the_app_is_made(inst, secret, runner):
@@ -341,8 +361,7 @@ def test_cancel_removes_the_upload_and_shows_the_card(client, inst):
     assert response.status_code == 303
     assert response.headers["Location"].endswith("/settings?open=backup#backup")
     assert not upload.exists()
-    assert '<section class="card" id="backup"><details class="fold" open>' in _page(
-        client, open="backup")
+    assert _opened(_card(_page(client, open="backup")))
     # Nothing to remove (a second click, say): the same way back.
     assert client.post(f"{BASE}/settings/restore/cancel", headers=OWN).status_code == 303
 
@@ -350,9 +369,9 @@ def test_cancel_removes_the_upload_and_shows_the_card(client, inst):
 def test_the_preview_cancels_by_a_post(core_client, inst):
     response = _upload(core_client, _download(core_client))
     assert response.status_code == 200
-    assert ('<form method="post" action="/settings/restore/cancel">'
-            '<button class="btn plain" type="submit">Abbrechen</button></form>'
-            ) in response.get_data(as_text=True)
+    cancel = form(parse(response.get_data(as_text=True)), "/settings/restore/cancel")
+    assert cancel["method"] == "post" and fields(cancel) == {}
+    assert cancel.one("button").text == "Abbrechen"
     assert (inst.home / "restore" / "upload.db").exists()
     assert core_client.post(f"{BASE}/settings/restore/cancel", headers=OWN).status_code == 303
     assert not (inst.home / "restore" / "upload.db").exists()
@@ -365,5 +384,5 @@ def test_cancel_removes_nothing_while_a_job_runs(client, inst, running_job):
     upload.write_bytes(b"SQLite format 3\x00")
     response = client.post(f"{BASE}/settings/restore/cancel", headers=OWN)
     assert response.status_code == 422
-    assert "Es läuft schon ein Lauf." in _card(response.get_data(as_text=True))
+    assert _warnings(_card(response.get_data(as_text=True))) == ["Es läuft schon ein Lauf."]
     assert upload.exists()

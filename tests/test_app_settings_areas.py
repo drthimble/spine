@@ -13,6 +13,7 @@ from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.settings import area_names, read_settings  # noqa: E402
 from spine_app.web import settings_routes                        # noqa: E402
 from tests.app_helpers import BASE, OWN, app, client, runner, secret  # noqa: E402,F401
+from tests.app_html import Node, fields, form, notes, parse      # noqa: E402
 
 SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
 HOME = ('[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome = true\n'
@@ -166,10 +167,18 @@ def _post(client, name: str, action: str, areas: list[str]):
                        data={"areas": areas})
 
 
-def _page(client) -> str:
-    response = client.get(f"{BASE}/settings")
+def _raw(client, path: str = "/settings") -> str:
+    response = client.get(f"{BASE}{path}")
     assert response.status_code == 200
     return response.get_data(as_text=True)
+
+
+def _page(client, path: str = "/settings") -> Node:
+    return parse(_raw(client, path))
+
+
+def _warnings(node: Node) -> list[str]:
+    return [text for kind, text in notes(node) if kind == "warn"]
 
 
 STALE_SINKS = ("Die Wikis und Banken in der spine.toml haben sich inzwischen geändert. "
@@ -186,8 +195,9 @@ def test_take_in_adds_the_areas_to_the_filter(client, inst):
     # Only there: the home wiki's table is as it was; the comment stays.
     text = inst.config_path.read_text(encoding="utf-8")
     assert text == (SOURCE + HOME + TEAM + 'tags = ["ai", "kunden", "netz"]  # mine\n')
-    page = client.get(f"{BASE}/settings?saved=wiki").get_data(as_text=True)
-    assert "Gespeichert." in page and "Die Wiki führt Bereiche" not in page
+    page = _page(client, "/settings?saved=wiki")
+    assert ("ok", "Gespeichert.") in notes(page.one("[data-card=wiki]"))
+    assert "Die Wiki führt Bereiche" not in page.text
 
 
 def test_take_in_shows_the_coverage_refusal(client, inst):
@@ -196,8 +206,8 @@ def test_take_in_shows_the_coverage_refusal(client, inst):
     _setup(inst, config, home=None, team="ai\nkunden\n")
     response = _post(client, "team", "take-in", ["kunden"])
     assert response.status_code == 422
-    page = response.get_data(as_text=True)
-    assert "[[sink]] &#39;team&#39;: areas kunden not in the" in page
+    [refusal] = _warnings(parse(response.get_data(as_text=True)).one("[data-card=wiki]"))
+    assert refusal.startswith("[[sink]] 'team': areas kunden not in the")
     assert inst.config_path.read_text(encoding="utf-8") == config
 
 
@@ -284,36 +294,43 @@ def test_page_shows_wiki_areas_conflicts_and_buttons(client, inst):
     config = (SOURCE + HOME + TEAM + 'tags = ["ai", "alt"]\n' + other + BANK + 'tags = ["alt"]\n')
     _setup(inst, config, home="garden\n", team="homelab: company servers, VPN\nkunden\nai\n")
     page = _page(client)
-    assert "aus Wiki home: garden" in page
-    assert "aus Wiki team: homelab, kunden, ai" in page
-    assert ("„homelab“ ist verschieden beschrieben: eigene Liste: servers, network · "
-            "Wiki team: company servers, VPN") in page
+    areas = page.one("[data-card=areas]")
+    assert "aus Wiki home: garden" in areas.text
+    assert "aus Wiki team: homelab, kunden, ai" in areas.text
+    assert ("info", "„homelab“ ist verschieden beschrieben: eigene Liste: servers, network · "
+                    "Wiki team: company servers, VPN") in notes(areas)
     # The core's warning, as it writes it (wikis/other has no working copy).
-    assert ("sink &#39;other&#39;: no working copy (run spine wiki init); its areas are left out"
-            in page)
+    assert ("sink 'other': no working copy (run spine wiki init); its areas are left out"
+            in _warnings(areas))
     # The team's row: the gap with "Aufnehmen", the stale area with "Entfernen".
-    assert "Die Wiki führt Bereiche, die dein Filter nicht enthält: homelab, kunden" in page
-    assert 'action="/settings/sinks/team/areas/take-in"' in page
-    assert '<input type="hidden" name="areas" value="homelab">' in page
-    assert '<input type="hidden" name="areas" value="kunden">' in page
-    assert 'action="/settings/sinks/team/areas/remove"' in page
-    assert "Nicht mehr in der Liste: alt" in page
-    # The bank keeps no area: the button says that its filter goes.
-    assert 'action="/settings/sinks/bank/areas/remove"' in page
-    assert page.count("Danach nimmt das Ziel alle Bereiche.") == 1
-    assert (page.index('id="hindsight"') < page.index("Danach nimmt das Ziel alle Bereiche.")
-            < page.index('action="/settings/sinks/bank/areas/remove"'))
-    assert page.count(">Entfernen (Filter fällt weg)</button>") == 1
-    assert page.count("Aufnehmen</button>") == 1          # none at the home wiki
+    wiki = page.one("[data-card=wiki]")
+    assert "Die Wiki führt Bereiche, die dein Filter nicht enthält: homelab, kunden" in wiki.text
+    take_in = form(wiki, "/settings/sinks/team/areas/take-in")
+    assert fields(take_in) == {"areas": ["homelab", "kunden"]}
+    assert take_in.one("button").text == "Aufnehmen"
+    remove = form(wiki, "/settings/sinks/team/areas/remove")
+    assert fields(remove) == {"areas": "alt"} and remove.one("button").text == "Entfernen"
+    assert "Nicht mehr in der Liste: alt" in wiki.text
+    # The bank keeps no area: the button says that its filter goes, and the note says so before
+    # it.
+    bank = form(page.one("[data-card=hindsight]"), "/settings/sinks/bank/areas/remove")
+    assert fields(bank) == {"areas": "alt"}
+    assert bank.one("button").text == "Entfernen (Filter fällt weg)"
+    [goes] = [note for note in page.all("[data-note]")
+              if "Danach nimmt das Ziel alle Bereiche." in note.text]
+    assert bank.closest("[data-note]") is goes
+    assert goes.text.index("Danach nimmt das Ziel alle Bereiche.") < goes.text.index("Entfernen")
+    assert len(page.all("button", text="Entfernen (Filter fällt weg)")) == 1
+    assert len(page.all("button", text="Aufnehmen")) == 1          # none at the home wiki
     # The filter boxes offer every area of the effective list.
-    assert '<input type="checkbox" name="tags" value="kunden"' in page
-    assert '<input type="checkbox" name="tags" value="garden"' in page
+    edit = page.one('[data-card=hindsight] input[name=original_name][value="bank"]').closest("form")
+    boxes = [box["value"] for box in edit.all("input[type=checkbox][name=tags]")]
+    assert {"homelab", "ai", "garden", "kunden"} <= set(boxes)
 
 
-def _areas_state(page: str) -> str:
+def _areas_state(page: Node) -> str:
     """The state line of the card "Bereiche"."""
-    card = page[page.index('id="areas"'):]
-    return card[card.index('<span class="state">') + 20:card.index("</span>")]
+    return page.one("[data-card=areas] [data-state]").text
 
 
 def test_page_shows_the_error_of_the_effective_list(client, inst):
@@ -321,7 +338,8 @@ def test_page_shows_the_error_of_the_effective_list(client, inst):
     _setup(inst, SOURCE + HOME, home="Not A Slug\n")
     page = _page(client)
     assert _areas_state(page) == "Liste einer Wiki ungültig"
-    assert "sink &#39;home&#39;: its area list _meta/areas.txt is invalid" in page
+    assert any(warning.startswith("sink 'home': its area list _meta/areas.txt is invalid")
+               for warning in _warnings(page.one("[data-card=areas]")))
     # The own list invalid: that is the list of the card itself.
     (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")
     assert _areas_state(_page(client)) == "Liste ungültig"
@@ -336,7 +354,7 @@ def test_page_hides_the_content_of_a_symlinked_wiki_list(client, inst):
     view = read_settings(inst)
     assert view.area_names == ("homelab", "ai", "garden")
     assert len(view.area_warnings) == 1 and "symbolic link" in view.area_warnings[0]
-    page = _page(client)
+    page = _raw(client)                         # nowhere in the markup, not just not shown
     assert "c0ffee0123456789abcdef" not in page and "Passphrase" not in page
 
 
@@ -352,5 +370,5 @@ def test_differing_hints_mark_the_own_list_by_position(client, inst):
     view = read_settings(inst)
     assert view.hint_conflicts == (
         ("homelab", ((None, "servers, network"), ("own", "company servers"))),)
-    assert ("„homelab“ ist verschieden beschrieben: eigene Liste: servers, network · "
-            "Wiki own: company servers") in _page(client)
+    assert ("info", "„homelab“ ist verschieden beschrieben: eigene Liste: servers, network · "
+                    "Wiki own: company servers") in notes(_page(client).one("[data-card=areas]"))
