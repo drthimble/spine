@@ -381,6 +381,10 @@ def test_the_help_says_what_an_approval_binds(client, inst):
                  "korrigierte Zusammenfassung", "ohne neue Freigabe", "nächste Lauf",
                  "Korrigieren geht auf „Ansehen“, vor oder nach der Freigabe"):
         assert part in help_
+    # One paragraph shows (what an approval does); how it binds folds below it, closed.
+    fold = help_.index('<details class="more"><summary>Wie Freigaben funktionieren</summary>')
+    assert help_.index("nur die Chats, die du hier freigibst") < fold
+    assert fold < help_.index("Wächst der Chat")
 
 
 def _read_everything(client) -> None:
