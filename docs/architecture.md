@@ -594,7 +594,7 @@ operational state, like the cursors).
   and no chain crosses a chat; `spine import` the result into a fresh database, which brings the
   delete list and every other chat along; then ingest that chat's source files again with the fixed
   normalizer — with `[archive]` on, they are in the raw-file archive even after the upload was
-  removed or Claude Code deleted the session (`xz -dk`, see
+  removed or Claude Code deleted the session (how to unpack one and read it in again:
   [Keeping the raw files](sources.md#keeping-the-raw-files)). What does not come along: the
   enrichments of all chats (run `spine enrich`, which sends every chat to the LLM again), the
   approvals and the sync cursors, so every sink gets everything anew — a sink that waits for the

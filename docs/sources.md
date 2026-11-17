@@ -47,8 +47,12 @@ level = 6                    # xz preset 0-9 (default 6)
 Spine never deletes anything in the archive, not with `spine delete` either
 ([Deleting a chat](deleting.md)), and removing `[archive]` leaves the folder as it is; uploads
 read while it is off are not archived. The archive is plain folders and `.xz` files: get a file
-back with `xz -dk <file>.xz` (any unpacker does), and to read it in again, put the unpacked file
-into its format's folder for the next run.
+back with `xz -dk <file>.xz` (any unpacker does). To read an upload in again, rename the unpacked
+`<sha12>-<name>` back to `<name>` and put it into its format's folder for the next run: a run
+reads only the names its format's pattern matches (`conversations.json`, `conversations-*.zip`,
+`claude-export*.json`, `session_export*.jsonl`, `*.md`), and passes over any other file without
+a word. Or give the file itself to a one-off `spine ingest <file> --source <format>`, which reads
+it whatever its name. A mirrored Claude Code file keeps its own name.
 
 ## What a Claude Code session becomes
 
