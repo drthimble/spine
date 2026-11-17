@@ -31,13 +31,8 @@ class KnowledgeEntry:
     path: str                             # as written in spine.toml
     format: str
     # What ingest and check read: `path` anchored like every path of the config (~ expanded, a
-    # relative one below the config's folder; load_config sets it). An entry made in code
-    # without it reads `path` as it is.
-    resolved: str = field(default="", compare=False)
-
-    def __post_init__(self) -> None:
-        if not self.resolved:
-            object.__setattr__(self, "resolved", self.path)
+    # relative one below the config's folder).
+    resolved: str
 
 
 @dataclass(frozen=True)

@@ -42,8 +42,8 @@ api_key_env = "HS_KEY"
     cfg = load_config(p)
     assert cfg.db == str(p.resolve().parent / "my.db")   # relative db anchored to config dir
     assert cfg.knowledge == [
-        KnowledgeEntry(path="/data/ppx", format="perplexity"),   # absolute paths kept as-is
-        KnowledgeEntry(path="/data/gpt", format="chatgpt"),
+        KnowledgeEntry(path="/data/ppx", format="perplexity", resolved="/data/ppx"),  # kept as-is
+        KnowledgeEntry(path="/data/gpt", format="chatgpt", resolved="/data/gpt"),
     ]
     assert cfg.sinks == {"main": SinkConfig(name="main", provider="hindsight",
                                             base_url="http://host:8989", bank="knowledge",
@@ -78,18 +78,12 @@ format = "claude-code"
 path = "/data/gpt"
 format = "chatgpt"
 """)
-    entries = load_config(p).knowledge
-    assert entries == [KnowledgeEntry(path="rel/dir", format="perplexity"),
-                       KnowledgeEntry(path="~/.claude/projects", format="claude-code"),
-                       KnowledgeEntry(path="/data/gpt", format="chatgpt")]
-    assert [e.resolved for e in entries] == [
-        str(p.resolve().parent / "rel" / "dir"),
-        str(Path("~/.claude/projects").expanduser()),
-        "/data/gpt"]
-
-
-def test_a_knowledge_entry_made_in_code_reads_its_path_as_it_is():
-    assert KnowledgeEntry(path="rel/dir", format="perplexity").resolved == "rel/dir"
+    assert load_config(p).knowledge == [
+        KnowledgeEntry(path="rel/dir", format="perplexity",
+                       resolved=str(p.resolve().parent / "rel" / "dir")),
+        KnowledgeEntry(path="~/.claude/projects", format="claude-code",
+                       resolved=str(Path("~/.claude/projects").expanduser())),
+        KnowledgeEntry(path="/data/gpt", format="chatgpt", resolved="/data/gpt")]
 
 
 def test_without_db_the_default_lies_below_the_config_folder(tmp_path):
