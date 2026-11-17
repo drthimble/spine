@@ -1384,7 +1384,7 @@ def test_prepare_wiki_checks_the_page_template_by_the_forges_anchor_rule(tmp_pat
 
 @needs_git
 def test_the_wikis_language_reaches_the_page_prompt(tmp_path, monkeypatch, close_after):
-    """The wiki built by wiring.sink_for writes its pages in the wiki's language, not in
+    """The wiki built by wiring.prepared_sink_for writes its pages in the wiki's language, not in
     [enrich] language: the system prompt of the page call names the one, not the other."""
     from spine import wiring
     from spine.config import load_config
@@ -1397,7 +1397,8 @@ def test_the_wikis_language_reaches_the_page_prompt(tmp_path, monkeypatch, close
     log, store = close_after(EventLog(db)), close_after(EnrichStore(db))
     llm = _LLM(monkeypatch)
     llm.replies = [page_reply(_TOPIC, _ref(doc))]
-    _, sink, error = wiring.sink_for(config, config.sinks["wiki"], None, enrich_store=store)
+    _, sink, error = wiring.prepared_sink_for(config, config.sinks["wiki"], None,
+                                              enrich_store=store)
     assert error is None
     (item,) = sink.render_chat(doc, log.events_for_document(doc))
     sink.upsert(item)

@@ -2,10 +2,11 @@
 """How the commands get their sinks from spine.toml and the flags: select the [[sink]]s a command
 targets (select_sinks, wiki_sink, page_wiki), resolve one with the override flags
 (ResolvedSink), prepare a wiki (its repo, forge, templates, prompts and LLM client), build it
-(sink_for: the entry point) and gate it (runner_for: the preconditions and the SinkRunner); pull
-before writing, the area list, the LLM client of [enrich] (llm_client, for _prepare_wiki and
-spine.cli), and the flags `sync` and `run` share (add_sink_flags, SinkFlags). build_sink and build_llm_client are the test
-seams: tests patch them on this module, so they are called by their global name here, and
+(prepared_sink_for to deliver; sink_for with only the repo and forge, to delete or check) and
+gate it (runner_for: the preconditions and the SinkRunner); pull before writing, the
+area list, the LLM client of [enrich] (llm_client, for _prepare_wiki and spine.cli), and the
+flags `sync` and `run` share (add_sink_flags, SinkFlags). build_sink and build_llm_client are
+the test seams: tests patch them on this module, so they are called by their global name here, and
 spine.cli (which this module never imports) reaches build_llm_client only through
 `wiring.llm_client`."""
 from __future__ import annotations
@@ -201,11 +202,11 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
     constructor holds its default. The provider is the sink's own (spine.toml has checked its
     keys for it); only the sink of the flags path takes it from --provider. The author is the
     top-level `author` for a `with_author` sink, else None; the home is the home wiki's [[sink]]
-    (home_wiki; as configured, unchecked: sink_for checks it) for a sink that takes the home
-    wiki's chat files — another wiki than the home wiki (v2-wiki-team-app-design §5.5.5) and a
-    summary sink (provider "hindsight", content = "summary") — else (the home wiki itself, any other
-    sink, the flags path) None. `flags` is None for a command without
-    the sink flags: as if none were given. An error, `sink '<name>': …`: a value the provider
+    (home_wiki; as configured, unchecked: prepared_sink_for checks it) for a sink that takes the
+    home wiki's chat files — another wiki than the home wiki (v2-wiki-team-app-design §5.5.5)
+    and a summary sink (provider "hindsight", content = "summary") — else (the home wiki
+    itself, any other sink, the flags path) None. `flags` is None for a command without the
+    sink flags: as if none were given. An error, `sink '<name>': …`: a value the provider
     needs is unresolved (any but a wiki: provider/base_url/bank; the message names their flags
     only where the command has them), an override flag is given that the provider does not take
     (--base-url, --bank, --api-key or --timeout at a wiki; --api-key goes with api_key_file), a
@@ -438,32 +439,45 @@ def llm_client(enrich: EnrichConfig) -> tuple[ChatClient | None, str | None]:
     return build_llm_client(keyed), None
 
 
-def sink_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
-             enrich_store: EnrichStore | None = None
+def sink_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None
              ) -> tuple[ResolvedSink | None, object | None, str | None]:
-    """Resolve ONE sink (_resolve), prepare a wiki and build it: (resolved, the built sink,
-    None), or (None, None, the error message) — not yet printed or recorded; the caller does
-    that. With `enrich_store` a wiki is prepared whole (_prepare_wiki: sync, the approval
-    commands, `spine wiki`) and a summary sink gets the home wiki's repo checked (check_home:
-    it sends the chat files from there); without it a wiki gets only its repo and forge checked
-    (_prepare_wiki_forge: `spine delete`, which writes no chat file and reads no home
-    wiki, and `spine check`, which checks the home wiki's repo itself)."""
+    """Resolve ONE sink (_resolve) and build it with only what deleting and checking need:
+    (resolved, the built sink, None), or (None, None, the error message) — not yet printed or
+    recorded; the caller does that. A wiki gets only its repo and forge checked
+    (_prepare_wiki_forge): `spine delete` writes no chat file and reads no home wiki, `spine
+    check` checks the home wiki's repo itself. Such a sink can delete, never deliver: a sink
+    that delivers comes from prepared_sink_for."""
     resolved, error = _resolve(cfg, sink, flags)
     if error is not None:
         return None, None, error
     prepared = {}
     if resolved.config.provider == "wiki":
-        if enrich_store is not None:
-            prepared, error = _prepare_wiki(resolved, cfg.enrich if cfg is not None else None,
-                                            enrich_store)
-        else:
-            prepared, error = _prepare_wiki_forge(resolved)
+        prepared, error = _prepare_wiki_forge(resolved)
         if error is not None:
             return None, None, error
-    elif resolved.home is not None and enrich_store is not None:
+    return resolved, build_sink(resolved, prepared), None
+
+
+def prepared_sink_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
+                      enrich_store: EnrichStore
+                      ) -> tuple[ResolvedSink | None, object | None, str | None]:
+    """Resolve ONE sink (_resolve), prepare it whole and build it, as everything that writes
+    chats into it needs it (sync, the approval commands, `spine wiki`): (resolved, the built
+    sink, None), or (None, None, the error message) — not yet printed or recorded; the caller
+    does that. A wiki is prepared by _prepare_wiki (its chat files come from `enrich_store`), a
+    summary sink gets the home wiki's repo checked (check_home: it sends the chat files from
+    there)."""
+    resolved, error = _resolve(cfg, sink, flags)
+    if error is not None:
+        return None, None, error
+    prepared = {}
+    if resolved.config.provider == "wiki":
+        prepared, error = _prepare_wiki(resolved, cfg.enrich if cfg is not None else None,
+                                        enrich_store)
+    elif resolved.home is not None:
         error = check_home(resolved)                  # a summary sink
-        if error is not None:
-            return None, None, error
+    if error is not None:
+        return None, None, error
     return resolved, build_sink(resolved, prepared), None
 
 
@@ -610,7 +624,7 @@ def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
                log: EventLog, cursor: CursorStore | None, enrich_store: EnrichStore,
                approval_store: ApprovalStore, area_error: str | None,
                progress=None) -> tuple[ResolvedSink | None, SinkRunner | None, str | None]:
-    """Resolve, build (sink_for) and gate ONE sink: (resolved, runner, None), or (None, None,
+    """Resolve, build (prepared_sink_for) and gate ONE sink: (resolved, runner, None), or (None, None,
     the error message) — not yet printed or recorded; the caller does that. The runner's values
     come from resolved.config: its cursor and retry list are keyed by the provider (and the
     sink's namespace); its approvals by the [[sink]] name, and only a sink with
@@ -622,7 +636,7 @@ def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
     it is now: its runner gets HomeWikiCurrent as a delivery precondition, checked past the tags
     filter. `cursor` is None for a runner that only gates and renders (spine.approval_view, which
     writes nothing): its sync, replay and enqueue would fail."""
-    resolved, built, error = sink_for(cfg, sink, flags, enrich_store=enrich_store)
+    resolved, built, error = prepared_sink_for(cfg, sink, flags, enrich_store=enrich_store)
     if error is not None:
         return None, None, error
     enrich = cfg.enrich if cfg is not None else None

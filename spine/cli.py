@@ -650,8 +650,8 @@ def _cmd_wiki(args) -> int:
         return _error(args, f"wiki {action}: this wiki does not maintain pages "
                             f"(maintain_pages = false)")
     with closing(EnrichStore(_resolve_db(args))) as enrich_store:
-        resolved, sink, error = wiring.sink_for(cfg, sink_cfg, wiring.sink_flags(args),
-                                                enrich_store=enrich_store)
+        resolved, sink, error = wiring.prepared_sink_for(cfg, sink_cfg, None,
+                                                         enrich_store=enrich_store)
         if error is None:
             error = wiring.pull(sink_cfg.name, sink)
         if error is not None:
@@ -906,12 +906,12 @@ def _with_manual_sink(args, cmd: str, action) -> int:
     make the rc at least 2. Returns action(args, runner, log, name)'s rc; the stores are closed
     on every path."""
     cfg = getattr(args, "_config", None)
-    flags = wiring.sink_flags(args)
-    _, error = wiring.select_sinks(cfg, flags, args.sink, cmd)
+    sinks, error = wiring.select_sinks(cfg, None, args.sink, cmd)   # no sink flags here
     if error is not None:
         return _error(args, error)
+    [sink_cfg] = sinks                          # --sink is required: exactly the one named
     try:
-        sink_cfg = approval_view.manual_sink(cfg, args.sink)   # --sink is required: it is there
+        approval_view.manual_sink(cfg, sink_cfg.name)
     except ApprovalError as exc:
         return _error(args, f"{cmd}: {exc}")
     db = _resolve_db(args)
@@ -922,7 +922,7 @@ def _with_manual_sink(args, cmd: str, action) -> int:
         approval_store = stack.enter_context(closing(ApprovalStore(db)))
         areas = wiring.area_list(cfg)
         warned = _warn(args, _area_warnings(sink_cfg, areas))
-        _, runner, error = wiring.runner_for(cfg, sink_cfg, flags, log=log, cursor=cursor,
+        _, runner, error = wiring.runner_for(cfg, sink_cfg, None, log=log, cursor=cursor,
                                              enrich_store=enrich_store,
                                              approval_store=approval_store,
                                              area_error=areas.error)
@@ -969,10 +969,11 @@ def _cmd_approvals(args) -> int:
     if args.show is not None and misused:
         return _error(args, f"approvals: {' and '.join(misused)} cannot be combined with --show")
     cfg = getattr(args, "_config", None)
-    _, error = wiring.select_sinks(cfg, None, args.sink, "approvals")
+    sinks, error = wiring.select_sinks(cfg, None, args.sink, "approvals")
     if error is not None:
         return _error(args, error)
-    warned = _warn(args, _area_warnings(cfg.sinks[args.sink], wiring.area_list(cfg)))
+    [sink_cfg] = sinks                          # --sink is required: exactly the one named
+    warned = _warn(args, _area_warnings(sink_cfg, wiring.area_list(cfg)))
     try:
         if args.show is not None:
             print("\n".join(approval_view.preview(cfg, args.sink, _resolve_db(args), args.show)),
