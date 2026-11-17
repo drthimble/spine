@@ -57,6 +57,8 @@ Beide Wege liefern sauberen Text. Der Chat-Name kommt in beiden Wegen mit, wie b
   Dubletten. Die Dokument-IDs seiner Zweige (`fork_doc_id`) bleiben gleich, nur die Anhänge kommen
   dazu.
 - Die App führt durch den Export: Manifest hochladen, Links einzeln anklicken, Zips hochladen.
+- Das Format `claude-chat-export` löscht eine Datei, sobald ihre Events sicher in der SSOT stehen.
+  Eine abgelehnte Datei bleibt liegen. Die Rohdaten liegen ja weiter bei claude.ai.
 - Ein Format, das der Normalizer nicht mehr versteht, bricht das Einlesen der Datei laut ab, mit
   einer Meldung, die sagt, was nicht passt.
 
@@ -160,10 +162,39 @@ und zum Kernmerkmal, mehrere Normalizer nebeneinander zu haben. *Meine Entscheid
 | `claude-chat-export` | `conversations-*.zip` | Zip des offiziellen Exports mit genau einer `conversations.json` (JSON-Array von Konversationen) | `claude-chat` |
 
 Beide nutzen denselben Parser. Der Export unterscheidet sich nur darin, dass `attachments`,
-`files` und `index` fehlen und dass es `injected_prompt_block` gibt. Ein späterer Export mit
-weiteren Teilen (`conversations-001.zip` …) ist einfach eine weitere Datei. Lädt man einen Export
-ein zweites Mal hoch, benennt die App die Datei schon heute als `conversations-000-1.zip`. Das
-passt zum Muster, und das Einlesen ist idempotent.
+`files` und `index` fehlen und dass es `injected_prompt_block` gibt.
+
+**Mehrere Exporte und Zeiträume:**
+- **Zeiträume:** Den offiziellen Export gibt es für „alles“, die letzten 30, 60 oder 90 Tage oder
+  einen eigenen Zeitraum. Ein Export ist also oft eine Teilmenge. Überschneiden sich zwei Exporte,
+  ist das harmlos, weil das Einlesen idempotent ist.
+- **Weitere Teile:** Ein Export mit weiteren Teilen (`conversations-001.zip` …) ist einfach eine
+  weitere Datei. Ob die Nummer über mehrere Exporte hinweg hochzählt, ist unbekannt und egal: Das
+  Muster nimmt jede Nummer.
+- **Gleicher Name:** Kommt derselbe Name zweimal, benennt die App schon heute den zweiten als
+  `conversations-000-1.zip`. Das passt zum Muster.
+
+### 2a. Löschen nach dem Einlesen
+
+Ein Normalizer kann sagen, dass seine Dateien nach dem Einlesen gelöscht werden, über ein
+Attribut, das `ingest` liest. Nur `claude-chat-export` setzt es. Für alle anderen Formate ändert
+sich nichts:
+- **Claude-Code** liest direkt im Ordner von Claude.
+- **Konsolen-Dateien** sind die Dateien des Nutzers. Er hebt sie vielleicht für einen Neuaufbau auf.
+
+Die Regeln:
+- **Wann:** Gelöscht wird erst, nachdem `ingest` die Events der Datei in die SSOT geschrieben hat.
+  Das gilt auch, wenn alle Events schon bekannt waren, etwa bei einem überlappenden Export.
+- **Was nicht:** Eine abgelehnte Datei bleibt liegen, damit man das Problem sieht und es nach einem
+  Update erneut versuchen kann. Kann eine Datei nicht gelöscht werden, ist das eine Warnung im
+  Bericht, keine Ablehnung, denn ihre Events stehen ja schon in der SSOT.
+- **Wo:** Das passiert im Kern, also gleich, ob die Zips über die App kommen oder von Hand in den
+  Ordner gelegt werden.
+- **Aufräumen:** Bei überlappenden Exporten liegt so auch nichts doppelt herum. Die Ordner-Logik
+  der App muss nicht aufräumen.
+- **Wenn die SSOT verloren geht:** Ein Chat, der in claude.ai gelöscht wurde, steckt danach nur
+  noch in der SSOT. Fällt die SSOT ohne Backup aus, ist er weg. Das ist dasselbe Backup-Thema wie
+  bei OpenWebUI und wird dort behandelt.
 
 ### 2. Zips einlesen
 
@@ -185,7 +216,9 @@ Pro Konversation:
 
 - **`document_id`** = `compute_document_id("claude-chat", uuid)`, wie heute.
 - **Baum:** `parent_message_uuid`, mit dem Sentinel `00000000-0000-4000-8000-000000000000`
-  oder einer unbekannten Eltern-ID als Wurzel. Mehrere Wurzeln sind erlaubt. Die Durchquerung
+  als Wurzel. Mehrere Wurzeln sind erlaubt. Eine Eltern-ID, die weder der Sentinel noch eine
+  Nachricht des Chats ist, lehnt die Datei ab (siehe „Format-Prüfung“). Bisher wurde sie still zur
+  Wurzel. Die Durchquerung
   ist eine iterative Pre-Order-DFS, die Geschwister sind nach `(created_at, index)` sortiert,
   ohne `index` in der Reihenfolge der Datei. Das ist der bestehende Code.
 - **Inhalt einer Nachricht:** die `text`-Felder aller `content`-Blöcke vom Typ `text`, in ihrer
@@ -261,6 +294,12 @@ passt, wie oft es vorkommt und was zu tun ist:
   abbrechen, wenn sich das Format ändert. Der volle Konsolen-Abruf vor dem Merge (siehe „Prüfen“)
   zeigt, ob die Liste reicht.
 - **Ein `sender` ist weder `human` noch `assistant`.**
+- **Einer Nachricht fehlt ihr Vorgänger im Chat** (die Eltern-ID ist weder der Sentinel noch eine
+  Nachricht des Chats). Im vollen Export hängen alle 278 Wurzeln am Sentinel, in der
+  Konsolen-Stichprobe 9 von 9. Ein fehlender Vorgänger heißt also: Dem Chat fehlen Nachrichten.
+  Das kann bei einem Export mit Zeitraum passieren, wenn er Nachrichten statt ganzer Chats
+  abschneidet, oder bei einem Chat, der über zwei Zips verteilt ist. Still eingelesen gäbe das
+  einen zweiten, doppelten Zweig. Die Meldung sagt das und schlägt einen Export über „alles“ vor.
 - **Format `claude-chat`:** Eine Datei, in der keine Nachricht ein Feld `attachments` trägt. Dann
   hat sich der Abruf geändert, und die Anhänge würden still fehlen.
 - **Nicht-Zip im Export-Format:** In `claude-chat-export` lehnt der Lese-Schritt jede Datei ab, die
@@ -306,7 +345,9 @@ eine solche Quelle zusätzlich **„Manifest hochladen“**:
    (`_save_upload`, Musterprüfung, Grenze 512 MB).
 4. **Einlesen:** „Jetzt aktualisieren“ liest die Daten ein, wie bei jeder Quelle.
 
-Texte in der App sind deutsch, wie die übrige Oberfläche.
+Texte in der App sind deutsch, wie die übrige Oberfläche. Die Hilfe zu den Formaten im Formular
+„Quelle hinzufügen“ bekommt einen Absatz zu `claude-chat-export`: den vorgeschlagenen Ordner,
+den Ablauf mit dem Manifest und den Hinweis, dass die Zips nach dem Einlesen gelöscht werden.
 
 ### 9. Doku
 
@@ -364,9 +405,10 @@ Texte in der App sind deutsch, wie die übrige Oberfläche.
 
 ## Offene Risiken
 
-- **Exporte mit mehreren Teilen sind ungeprüft.** Ob ein Chat über zwei Zips verteilt sein kann,
-  ist unbekannt. Eine unbekannte Eltern-ID wird heute zur Wurzel. Im schlimmsten Fall zerfällt ein
-  Chat dann in zwei Wurzeln, statt laut zu scheitern.
+- **Exporte mit Zeitraum oder mehreren Teilen sind ungeprüft.** Schneiden sie Nachrichten statt
+  ganzer Chats ab, scheitert die Datei laut am fehlenden Vorgänger, statt doppelte Zweige zu
+  erzeugen. Dann kommt ein Export über „alles“ durch, ein Export mit Zeitraum aber nicht, und es
+  braucht ein neues Vorhaben.
 - **Die Gleichheit beider Wege ist an 8 Chats geprüft, nicht an allen.** Die eigentliche Probe ist
   der volle Konsolen-Abruf vor dem Merge (siehe „Prüfen“).
 - **`render_all_tools=true` ist ein interner Parameter von claude.ai** und kann sich ändern. Die
