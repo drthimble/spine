@@ -585,8 +585,15 @@ def test_no_reachable_sink_offers_no_delete(client, inst, runner, fake_spine):
 
 
 def test_instance_without_sinks_uses_ssot_only(client, inst, runner):
+    # The real CLI for the preview: without [[sink]] it previews only with --ssot-only.
     _config(inst)
     assert chats.delete_targets(inst.config_path) == ()
+    response = _delete(client, [BASE_ID])
+    assert response.status_code == 200, response.get_data(as_text=True)
+    page = html.unescape(response.get_data(as_text=True))
+    assert f"document: {BASE_ID}" in page and "sinks: none (--ssot-only)" in page
+    assert "Diese Instanz hat keine Ziele" in page
+    assert ">Endgültig löschen</button>" in page and 'name="reach"' not in page
     response = _confirm(client, [BASE_ID])
     assert response.status_code == 303
     argv = _started(runner)

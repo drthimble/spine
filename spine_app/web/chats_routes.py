@@ -136,8 +136,8 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
 
     @chats.post("/chats/delete")
     def delete():
-        """The preview of deleting the chats of the form: `spine delete <ids…>` without --yes,
-        waited for, as the core printed it (without its last line, which asks for --yes), the
+        """The preview of deleting the chats of the form: `spine delete <ids…>` without --yes
+        (with --ssot-only on an instance without [[sink]]), waited for, as the core printed it (without its last line, which asks for --yes), the
         sinks with what each does, the limits, and the button that deletes (confirm_delete).
         Refused while a job runs. A preview the core does not end with its question (an error)
         shows its output and no button."""
@@ -150,7 +150,10 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
             targets = delete_targets(config_path)
         except ConfigUnusable:
             return flask.redirect(flask.url_for("settings.page", error="config"), code=303)
-        rc, output = run_spine(config_path, ("delete", *ids), timeout=DELETE_PREVIEW_TIMEOUT)
+        # Without [[sink]] the core previews (and deletes) only with --ssot-only.
+        ssot_only = () if targets else ("--ssot-only",)
+        rc, output = run_spine(config_path, ("delete", *ids, *ssot_only),
+                               timeout=DELETE_PREVIEW_TIMEOUT)
         lines = output.strip().splitlines()
         if rc != 2 or not lines or lines[-1] != DELETE_ASK:
             return flask.render_template(
