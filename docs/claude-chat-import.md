@@ -49,9 +49,10 @@ edited), the attachment shows in each of their branches.
 
 ## Way 1 — the official export
 
-1. **Request the export** in your claude.ai settings. claude.ai prepares it and gives you a
-   manifest file (`member-manifest-*.json`) with the download links. The links are valid for
-   **24 hours** and often work only **once**; they need you to be logged in at claude.ai.
+1. **Request the export** at claude.ai under **Settings › Privacy › Your data: Export data**.
+   claude.ai prepares it and gives you a manifest file (`member-manifest-*.json`) with the
+   download links. The links are valid for **24 hours** and often work only **once**; they need
+   you to be logged in at claude.ai.
 2. **Download the conversation parts** — `conversations-000.zip` (more parts as
    `conversations-001.zip` …), each holding one `conversations.json`. The other zips of the
    export (projects, memories, …) are not read.
