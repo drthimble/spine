@@ -325,6 +325,53 @@ def test_the_page_lists_the_open_chats_of_each_manual_sink(client, inst):
     assert page.index('id="sink-team"') < page.index('id="sink-radar"')     # spine.toml's order
 
 
+def _enrich_titles(inst, **titles) -> None:
+    """Store an enrichment of each chat of `titles` ({document_id: title}); the sinks take no
+    [enrich], so the chats stay listed."""
+    db = inst.home / "spine.db"
+    log = EventLog(db)
+    try:
+        for document_id, title in titles.items():
+            put_enrichment(db, log, document_id, title=title)
+    finally:
+        log.close()
+
+
+def _title_cell(card: str, document_id: str) -> str:
+    """The title cell of the chat's row in a card."""
+    start = card.index(f'<td class="title" title="{document_id}">')
+    return card[start:card.index("</td>", start)]
+
+
+def _top(page: str) -> str:
+    """The head of a page: the eyebrow and the title below it."""
+    start = page.index('<div class="top">')
+    return page[start:page.index('</div>\n</div>', start)]
+
+
+def test_list_and_chat_show_the_own_title_and_the_enrichment_title(client, inst):
+    # The own title (the one claude.ai or Claude Code show) first, the enrichment's below it;
+    # an enrichment title equal to the own one is not shown twice.
+    _enrich_titles(inst, **{BASE_ID: "Perplexity-Export einrichten", LORA_ID: LORA_TITLE})
+    team = _card(_get(client), "team")
+    base = _title_cell(team, BASE_ID)
+    assert base.index(BASE_TITLE) < base.index(
+        '<span class="sub">Perplexity-Export einrichten</span>')
+    lora = _title_cell(team, LORA_ID)
+    assert lora.count(LORA_TITLE) == 1 and 'class="sub"' not in lora
+    assert f'aria-label="Auswählen: {BASE_TITLE}"' in team
+    top = _top(_get(client, "/approvals/chat", sink="team", id=BASE_ID))
+    assert top.index(f"<h2>{BASE_TITLE}</h2>") < top.index(
+        '<div class="sub">Perplexity-Export einrichten</div>')
+    top = _top(_get(client, "/approvals/chat", sink="team", id=LORA_ID))
+    assert top.count(LORA_TITLE) == 1 and 'class="sub"' not in top
+
+
+def test_without_an_enrichment_a_chat_shows_its_own_title_alone(client, inst):
+    assert 'class="sub"' not in _card(_get(client), "team")
+    assert 'class="sub"' not in _top(_get(client, "/approvals/chat", sink="team", id=BASE_ID))
+
+
 def test_a_changed_chat_is_named(client, inst):
     _decide(inst, BASE_ID, "approved")
     log = EventLog(inst.home / "spine.db")
@@ -529,17 +576,20 @@ def test_a_chat_shows_exactly_what_the_sink_would_get(client, inst):
 
 def test_titles_and_texts_of_chats_are_escaped(client, inst):
     # A chat's title and text are the chat's: shown as text on the list and the chat's page.
+    # So is the title of its enrichment.
     title, text = "<script>alert(1)</script> Q&A", "<script>alert(2)</script> Tom & Jerry"
     log = EventLog(inst.home / "spine.db")
     try:
         log.append([make_event("perplexity:evil", text, meta={"title": title})])
     finally:
         log.close()
+    _enrich_titles(inst, **{"perplexity:evil": "<script>alert(3)</script> R&D"})
     card = _card(_get(client), "team")
     chat = _get(client, "/approvals/chat", sink="team", id="perplexity:evil")
     for page in (card, chat):
         assert "&lt;script&gt;alert(1)&lt;/script&gt; Q&amp;A" in page
-        assert "<script>alert" not in page and "Q&A" not in page
+        assert "&lt;script&gt;alert(3)&lt;/script&gt; R&amp;D" in page
+        assert "<script>alert" not in page and "Q&A" not in page and "R&D" not in page
     assert "&lt;script&gt;alert(2)&lt;/script&gt; Tom &amp; Jerry" in chat
     assert "Tom & Jerry" not in chat
 

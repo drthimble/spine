@@ -5,7 +5,9 @@
    of its list, at most max_rows, each with a checkbox. The buttons run `spine approve|reject
    <ids> --sink <name>` as a job (approvals_routes), locked while a job runs; the run panel shows
    it, and the page loads anew once it ended. The filter (match, the decided ones) holds for
-   every card; the count is always that of the open chats. A sink that cannot be built shows the
+   every card; the count is always that of the open chats. A chat's title cell has its own title
+   and, below it, the title of its enrichment when it has one that differs; the filter matches
+   either and the id. A sink that cannot be built shows the
    core's message instead of its list. The reject hint says what "Ablehnen" does to the sink; a
    radar sink cannot delete, so a copy it got stays (as `spine reject` says). A card folds as in
    the settings (details.fold): open while its sink has open chats or an error, and every card
@@ -69,7 +71,7 @@
       <thead><tr><th><span class="sr">Auswahl</span></th><th>Titel</th><th>Quelle</th><th>Datum</th><th>Stand</th><th><span class="sr">Vorschau</span></th></tr></thead>
       <tbody>
       {% for chat in sink.chats %}
-      <tr><td><input type="checkbox" name="id" value="{{ chat.document_id }}" aria-label="Auswählen: {{ chat.title }}"></td><td class="title" title="{{ chat.document_id }}">{{ chat.title }}</td><td>{{ chat.source }}</td><td>{{ chat.last_ts|german_time }}</td><td>{{ statuses.get(chat.status, chat.status) }}</td><td><a href="{{ url_for('approvals.chat', sink=sink.name, id=chat.document_id) }}">Ansehen</a></td></tr>
+      <tr><td><input type="checkbox" name="id" value="{{ chat.document_id }}" aria-label="Auswählen: {{ chat.title }}"></td><td class="title" title="{{ chat.document_id }}">{{ chat.title }}{% if chat.summary_title and chat.summary_title != chat.title %}<span class="sub">{{ chat.summary_title }}</span>{% endif %}</td><td>{{ chat.source }}</td><td>{{ chat.last_ts|german_time }}</td><td>{{ statuses.get(chat.status, chat.status) }}</td><td><a href="{{ url_for('approvals.chat', sink=sink.name, id=chat.document_id) }}">Ansehen</a></td></tr>
       {% endfor %}
       </tbody>
     </table></div>

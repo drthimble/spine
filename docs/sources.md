@@ -79,6 +79,11 @@ become events:
 - a `.md` file the assistant writes with the Write tool becomes an assistant event of its own,
   marked `artifact` in its meta and carrying the `file_path`.
 
+Every event carries the chat's title in its meta: the `customTitle` of the session file's last
+`custom-title` record (the name Claude Code shows for the session). The title stays as it was
+at the first ingest; a later rename does not reach Spine. A session without such a record has
+no title, so `spine docs` shows the start of its first message instead.
+
 The chat stays one line even with artifacts in it: Claude Code writes the assistant's text and
 its tool calls as separate records, so the chat goes on after the artifact. Only a record that
 yields more than one event (text and a Write, or several Writes) forks: the chat goes on from

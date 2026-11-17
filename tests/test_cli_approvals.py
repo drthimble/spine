@@ -132,6 +132,23 @@ def test_approvals_lists_open_chats_and_approve_lets_the_next_sync_deliver(tmp_p
     assert set(sinks["main"].docs) == {base_doc, lora_doc}
 
 
+def test_approvals_print_the_own_title_and_the_enrichment_title(tmp_path, monkeypatch, capsys):
+    """A chat with a stored enrichment ends its line in its own title and the enrichment's in
+    parentheses; one without ends in its own title alone."""
+    db, cfg, _, base_doc, lora_doc = _two_sinks(tmp_path, monkeypatch)
+    log = EventLog(db)
+    try:
+        put_enrichment(db, log, base_doc, title="Perplexity-Export einrichten")
+    finally:
+        log.close()
+    capsys.readouterr()
+    assert main(["approvals", "--sink", "team", "--config", str(cfg)]) == 0
+    lines = {line.split("  ")[0]: line for line in capsys.readouterr().out.splitlines()}
+    assert lines[base_doc].endswith(f"new  {_title(db, base_doc)}  (Perplexity-Export einrichten)")
+    assert lines[lora_doc].endswith(f"new  {_title(db, lora_doc)}")
+    assert "(" not in lines[lora_doc].split("new  ", 1)[1]
+
+
 def test_approvals_on_an_auto_sink_is_an_error(tmp_path, monkeypatch, capsys):
     db, cfg, sinks, base_doc, _ = _two_sinks(tmp_path, monkeypatch)
     capsys.readouterr()

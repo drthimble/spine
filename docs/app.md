@@ -808,27 +808,28 @@ sink that copies the home wiki's chat files, a further wiki or a summary bank).
 
 The page has a card per manual sink, in the order of `spine.toml`: its name, its kind (Wiki,
 Hindsight, Radar), "N offen" and a table of its open chats, newest activity first, as `spine
-approvals --sink <name>` lists them: a checkbox, the title (the one of the chat's enrichment when
-it has one, current or not, else the chat's own, as `spine docs` shows it), the source, the date
-of its newest turn, and "neu" (never decided) or "geändert" (decided on an older state of the
-chat). Only chats the sink would get once approved are listed: one that waits for its enrichment
-or for the home wiki, or that the sink's `tags` filter keeps away, is not (see
-[Sharing chats with a team bank](sinks.md#sharing-chats-with-a-team-bank) and
-[Approval and `maintain_pages`](wiki.md#approval-and-maintain_pages)). The filter above the
-cards keeps, in every card, the chats whose shown title or document id contains its text
+approvals --sink <name>` lists them: a checkbox, the title (the chat's own, as `spine docs` shows
+it, and below it, smaller, the title of its enrichment when it has one, current or not, and that
+title differs), the source, the date of its newest turn, and "neu" (never decided) or "geändert"
+(decided on an older state of the chat). Only chats the sink would get once approved are listed:
+one that waits for its enrichment or for the home wiki, or that the sink's `tags` filter keeps away,
+is not (see [Sharing chats with a team bank](sinks.md#sharing-chats-with-a-team-bank) and [Approval
+and `maintain_pages`](wiki.md#approval-and-maintain_pages)). The filter above the cards keeps, in
+every card, the chats whose own title, enrichment title or document id contains its text
 (`--match`); **auch entschiedene zeigen** adds the decided ones, "freigegeben" and "abgelehnt"
-(`--all`). "N offen" stays the count of all open chats. A card lists at most 200 chats, the
-newest; for more it says how many there are and points to the filter. A sink the core cannot
-build (a key file that cannot be read, a `tags` filter while the area list cannot be read, a
-wiki without its working copy, …) shows the core's message in red instead of its table, as
-`spine approvals` refuses it. The cards fold like those of the settings: a card is open while its
-sink has open chats or cannot be built, and every card is open while the filter or **auch
-entschiedene zeigen** is set (so the answer shows in each); a folded card keeps its name, its kind
-and "N offen" in its head, and a click opens it.
+(`--all`). "N offen" stays the count of all open chats. A card lists at most 200 chats, the newest;
+for more it says how many there are and points to the filter. A sink the core cannot build (a key
+file that cannot be read, a `tags` filter while the area list cannot be read, a wiki without its
+working copy, …) shows the core's message in red instead of its table, as `spine approvals` refuses
+it. The cards fold like those of the settings: a card is open while its sink has open chats or
+cannot be built, and every card is open while the filter or **auch entschiedene zeigen** is set (so
+the answer shows in each); a folded card keeps its name, its kind and "N offen" in its head, and a
+click opens it.
 
-**Ansehen** opens one chat: exactly what the sink would get for it, as `spine approvals --show`
-prints it, with **Kopieren**, and **Freigeben** / **Ablehnen** for this chat. A chat the sink does
-not list (it waits, or the `tags` filter keeps it away) is shown without the buttons.
+**Ansehen** opens one chat, headed by its titles as in the list: exactly what the sink would get
+for it, as `spine approvals --show` prints it, with **Kopieren**, and **Freigeben** / **Ablehnen**
+for this chat. A chat the sink does not list (it waits, or the `tags` filter keeps it away) is
+shown without the buttons.
 
 For a sink of summaries (another wiki, a Hindsight bank with `content = "summary"`) a chat it
 lists can be corrected there, before or after the approval: the summary's text, the body of the

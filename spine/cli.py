@@ -723,8 +723,9 @@ def _cmd_approvals(args) -> int:
     except ApprovalError as exc:
         return _error(args, f"approvals: {exc}")
     for chat in chats:
+        summary = "" if chat.summary_title is None else f"  ({chat.summary_title})"
         print(f"{chat.document_id}  {chat.source}  {chat.last_ts}  {chat.n_events}  "
-              f"{chat.status}  {chat.title}")
+              f"{chat.status}  {chat.title}{summary}")
     print(f"{sum(chat.is_open for chat in chats)} open for {args.sink}")
     return warned
 
@@ -1152,7 +1153,8 @@ def main(argv=None) -> int:
     pa = command("approvals", help='list the chats a sink with approval = "manual" '
                                    'waits to have decided')
     pa.add_argument("--match", default=None, metavar="TEXT",
-                    help="only chats whose title or document_id contains TEXT (any case)")
+                    help="only chats whose own title, enrichment title or document_id "
+                         "contains TEXT (any case)")
     pa.add_argument("--source", default=None, choices=sorted(NORMALIZERS))
     pa.add_argument("--all", action="store_true",
                     help="also list the decided chats (approved, rejected)")

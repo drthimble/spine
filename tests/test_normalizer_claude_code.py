@@ -599,3 +599,41 @@ def test_all_harness_document_yields_no_events():
     # is rejected by ingest_path with "no events parsed" -- visibly, not silently. This
     # never fires on the measured corpus (Spec 5.5), so nothing else reaches this path.
     assert _parse_recs([_rec(_sid(30), "m1", None, "skill body", isMeta=True)]) == []
+
+
+def _title_rec(sid, title):
+    """A `custom-title` record as Claude Code writes it: no uuid, repeated through the file."""
+    return {"type": "custom-title", "customTitle": title, "sessionId": sid}
+
+
+def test_title_is_the_last_custom_title_on_every_event():
+    sid = _sid(40)
+    recs = [
+        _title_rec(sid, "Alt"),
+        _rec(sid, "u1", None, "Question"),
+        _rec(sid, "a1", "u1", [{"type": "text", "text": "Answer"}], type_="assistant"),
+        _title_rec(sid, "Neu"),
+    ]
+    evs = _parse_recs(recs)
+    assert [e.meta["uuid"] for e in evs] == ["u1", "a1"]
+    assert [e.meta["title"] for e in evs] == ["Neu", "Neu"]
+
+
+def test_title_skips_empty_and_non_string_custom_titles():
+    sid = _sid(41)
+    recs = [
+        _title_rec(sid, "Gut"),
+        _rec(sid, "u1", None, "Question"),
+        _title_rec(sid, ""),
+        _title_rec(sid, "  "),
+        _title_rec(sid, None),
+    ]
+    evs = _parse_recs(recs)
+    assert [e.meta["title"] for e in evs] == ["Gut"]
+
+
+def test_no_custom_title_gives_no_title():
+    from spine.log import document_title
+    evs = _parse("linear.jsonl")
+    assert all(e.meta.get("title") is None for e in evs)
+    assert document_title(evs[0].meta, evs[0].content) == "First question"
