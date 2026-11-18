@@ -26,7 +26,8 @@ from spine.errtext import os_reason
 from spine.normalizer import NORMALIZERS
 from spine_app.config_edit import ConfigRejected, append_table, new_hidden_file, tables
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
-                                        SourceForm, instance_folder, read_settings)
+                                        SourceForm, anchored, instance_folder,
+                                        read_settings)
 from spine_app.web.settings import (NO_FILE, Refusal, _edit, _Stale, form_values, render, saved,
                                     upload_limit)
 from spine_app.web.state import app_state
@@ -48,6 +49,8 @@ CLAUDE_CONFIG_ENV = "CLAUDE_CONFIG_DIR"
 NO_FORMAT = "Bitte eine Quelle wählen."
 NO_OTHER_FOLDER = ("Einen anderen Ordner gibt es nur bei Claude Code; die übrigen Quellen bekommen "
                    "ihre Dateien per „Datei hinzufügen“.")
+NO_HOME_FOLDER = ("Der Ordner {path} lässt sich nicht finden: das ~ am Anfang lässt sich nicht "
+                  "auflösen (kein solcher Benutzer oder kein Benutzerordner).")
 STALE = ("Die Quellen in der spine.toml haben sich inzwischen geändert. "
          "Bitte die Seite neu laden und es noch einmal versuchen.")
 
@@ -134,8 +137,9 @@ def _console_script() -> str:
 @bp.post("/settings/sources/add")
 def add_source():
     # A path is given only under "Anderer Ordner…", which is Claude Code's alone: any other
-    # format reads its folder of the instance. The same format with the same path twice (an
-    # entry written by hand as well) is refused: it would read the same files twice.
+    # format reads its folder of the instance. The same format with the same folder twice (an
+    # entry written by hand as well, the path written another way: anchored as the core does)
+    # is refused: it would read the same files twice.
     fmt = flask.request.form.get("format", "").strip()
     given = flask.request.form.get("path", "")
     kept = dict(format=fmt, path=given)
@@ -145,9 +149,14 @@ def add_source():
         return render(422, "sources", NO_OTHER_FOLDER, at="source-new", field="path", **kept)
     path = given.strip() or suggested_paths()[fmt]       # as given: the core expands a ~
     config_dir = app_state().config_path.parent
+    folder = anchored(path, config_dir)
+    if folder is None:
+        return render(422, "sources", NO_HOME_FOLDER.format(path=path), at="source-new",
+                      field="path", **kept)
 
     def change(doc) -> None:
-        if any(entry.get("format") == fmt and entry.get("path") == path
+        if any(entry.get("format") == fmt and isinstance(entry.get("path"), str)
+               and anchored(entry["path"], config_dir) == folder
                for entry in tables(doc, "knowledge")):
             raise ConfigRejected(f"{FORMAT_NAMES[fmt]} ist schon eingetragen.")
         if path in INSTANCE_FOLDERS:

@@ -76,7 +76,8 @@ class SourceForm:
     index: int              # its place among the [[knowledge]] entries, from 0
     path: str               # as written in spine.toml
     format: str
-    resolved: Path          # a relative path against the config's folder, where the CLI runs
+    resolved: Path | None   # a relative path against the config's folder, where the CLI runs;
+                            # None when its ~ cannot be expanded (anchored)
     exists: bool
     files: int | None       # the files its format's files_glob finds (at most COUNT_LIMIT);
                             # None when unknown or not counted (WALK_LIMIT)
@@ -247,8 +248,7 @@ def read_settings(instance: Instance) -> SettingsView:
         own_areas_valid=read_effective_areas(config_dir / AREAS_FILE, []).error is None,
         hint_conflicts=_hint_conflicts(effective),
         archive_path=archive_path,
-        archive_size=(_folder_size(anchored(archive_path, config_dir)) if archive_path
-                      else None))
+        archive_size=_folder_size(anchored(archive_path or "", config_dir)))
 
 
 def _unreadable(message: str) -> SettingsView:
@@ -272,9 +272,16 @@ def _url(table: dict, key: str) -> str:
     return "" if "@" in value else value
 
 
-def anchored(value: str, config_dir: Path) -> Path:
-    """A path of spine.toml (`value`, as written) as the core anchors it (anchor_path)."""
-    return Path(anchor_path(value, config_dir))
+def anchored(value: str, config_dir: Path) -> Path | None:
+    """A path of spine.toml (`value`, as written) as the core anchors it (anchor_path); None for
+    "" and when its ~ cannot be expanded (the core refuses that value): a path that is not
+    there."""
+    if not value:
+        return None
+    try:
+        return Path(anchor_path(value, config_dir))
+    except ConfigError:
+        return None
 
 
 def non_empty_file(path: Path) -> bool:
@@ -288,7 +295,8 @@ def non_empty_file(path: Path) -> bool:
 def named_file_is_set(value: object, config_dir: Path) -> bool:
     """Whether a `…_file` value of spine.toml (`value`, as written) names a file that is there and
     not empty."""
-    return isinstance(value, str) and bool(value) and non_empty_file(anchored(value, config_dir))
+    path = anchored(value, config_dir) if isinstance(value, str) else None
+    return path is not None and non_empty_file(path)
 
 
 def _secret(table: dict, key: str, form_file: str, instance: Instance) -> tuple[bool, str | None]:
@@ -307,14 +315,14 @@ def _source(index: int, entry: object, config_dir: Path) -> SourceForm:
     path, fmt = _str(entry, "path"), _str(entry, "format")
     resolved = anchored(path, config_dir)
     normalizer = NORMALIZERS.get(fmt)
-    is_dir = bool(path) and os.path.isdir(resolved)
+    is_dir = _is_dir(resolved)
     files, more = None, False
     if is_dir and normalizer is not None:
         files, more = _count_files(resolved, normalizer.files_glob)
-    elif path and os.path.isfile(resolved):
+    elif resolved is not None and os.path.isfile(resolved):
         files = 1
     return SourceForm(index=index, path=path, format=fmt, resolved=resolved,
-                      exists=bool(path) and os.path.exists(resolved), files=files,
+                      exists=resolved is not None and os.path.exists(resolved), files=files,
                       files_more=more,
                       upload_dir=is_dir and fmt not in READ_IN_PLACE,
                       pattern=normalizer.files_glob if normalizer else "",
@@ -355,12 +363,12 @@ def _count_files(folder: Path, pattern: str) -> tuple[int | None, bool]:
     return n, False
 
 
-def _folder_size(folder: Path) -> int | None:
+def _folder_size(folder: Path | None) -> int | None:
     """The bytes of the regular files below `folder`, every folder searched, no symlink followed
-    (Spine writes none into the archive); None when `folder` is no folder (not there yet: the
-    first run that archives makes it). Folders and entries that cannot be read are passed over:
-    the size on the card is a hint, never a reason to fail the page."""
-    if not os.path.isdir(folder):          # any OSError is "no folder" here
+    (Spine writes none into the archive); None when `folder` is None or no folder (not there
+    yet: the first run that archives makes it). Folders and entries that cannot be read are
+    passed over: the size on the card is a hint, never a reason to fail the page."""
+    if not _is_dir(folder):                 # any OSError is "no folder" here
         return None
     size, pending = 0, [folder]
     while pending:
@@ -391,11 +399,15 @@ def thinking_ways(enrich: dict, config_dir: Path) -> list[ThinkingWay]:
     """The ways to turn thinking off for the [enrich] table `enrich` (as written) of the
     spine.toml in `config_dir`: those of the list its `thinking_off` names, anchored as the core
     anchors it, else the shipped list. A `thinking_off` that is no path (the core refuses it)
-    counts as none. Raises load_ways's ValueError on a list that cannot be read."""
+    counts as none. Raises load_ways's ValueError on a list that cannot be read (also when its
+    ~ cannot be expanded)."""
     path = enrich.get("thinking_off")
     if not isinstance(path, str) or not path.strip():
         return load_ways(None)
-    return load_ways(anchored(path, config_dir))
+    try:
+        return load_ways(Path(anchor_path(path, config_dir)))
+    except ConfigError as exc:
+        raise ValueError(str(exc)) from None
 
 
 def _thinking_off(enrich: dict, config_dir: Path) -> bool:
@@ -439,12 +451,13 @@ def _effective_areas(wikis: list[dict], config_dir: Path) -> EffectiveAreas:
     """The core's effective area list (read_effective_areas) for the wiki sinks `wikis` (their
     tables as written, in spine.toml order) of the spine.toml in `config_dir`: the form's area
     file as the own list, the working copy of each wiki that names a `repo`, anchored as the
-    core anchors it, the home wiki as _home_wiki finds it."""
+    core anchors it (a `repo` whose ~ cannot be expanded as none: the core refuses it), the
+    home wiki as _home_wiki finds it."""
     home = _home_wiki(wikis)
-    return read_effective_areas(
-        config_dir / AREAS_FILE,
-        [(_str(w, "name"), anchored(_str(w, "repo"), config_dir), w is home)
-         for w in wikis if _str(w, "repo")])
+    repos = ((w, anchored(_str(w, "repo"), config_dir)) for w in wikis)
+    return read_effective_areas(config_dir / AREAS_FILE,
+                                [(_str(w, "name"), repo, w is home)
+                                 for w, repo in repos if repo is not None])
 
 
 def _hint_conflicts(effective: EffectiveAreas
@@ -469,11 +482,16 @@ def _areas_elsewhere(enrich: dict | None, config_dir: Path) -> str | None:
     areas = _str(enrich or {}, "areas")
     if not areas:
         return None
+    path = anchored(areas, config_dir)
     try:
-        same = anchored(areas, config_dir).resolve() == (config_dir / AREAS_FILE).resolve()
+        same = path is not None and path.resolve() == (config_dir / AREAS_FILE).resolve()
     except (OSError, RuntimeError, ValueError):
         same = False
     return None if same else areas
+
+
+def _is_dir(path: Path | None) -> bool:
+    return path is not None and os.path.isdir(path)
 
 
 def _home_wiki(wikis: list[dict]) -> dict | None:
@@ -501,8 +519,7 @@ def _wiki(table: dict, instance: Instance, enrich_language: str,
         publish_branch = (branch or DEFAULT_BRANCH) if mode else None
     return WikiForm(name=name, web_url=_url(table, "web_url"), branch=branch,
                     language=language, repo=repo,
-                    repo_exists=bool(repo) and os.path.isdir(
-                        anchored(repo, instance.config_path.parent)),
+                    repo_exists=_is_dir(anchored(repo, instance.config_path.parent)),
                     key_set=key_set, key_env=key_env,
                     language_hint=(maintain_pages
                                    and (language or enrich_language).casefold()

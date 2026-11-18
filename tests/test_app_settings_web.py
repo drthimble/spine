@@ -438,6 +438,22 @@ def test_same_source_twice_is_refused(client, inst, tmp_path):
     assert len(load_config(inst.config_path).knowledge) == 3
 
 
+def test_the_same_folder_written_another_way_is_refused(client, inst, monkeypatch):
+    # The form saves ~/.claude/projects as typed; an entry of the same folder written out (or
+    # relative to the instance's folder) is the same source.
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    projects = Path("~/.claude/projects").expanduser()
+    inst.config_path.write_text(f'[[knowledge]]\npath = "{projects}"\nformat = "claude-code"\n'
+                                '[[knowledge]]\npath = "cc"\nformat = "claude-code"\n',
+                                encoding="utf-8")
+    before = inst.config_path.read_bytes()
+    for path in ("", "~/.claude/projects/", str(inst.home / "cc"), "./cc"):
+        response = _add(client, "claude-code", path=path)
+        assert response.status_code == 422, path
+        assert _warns(_card(_parsed(response), "sources")) == ["Claude Code ist schon eingetragen."]
+    assert inst.config_path.read_bytes() == before
+
+
 def test_unknown_format_is_refused(client, inst):
     before = inst.config_path.read_bytes()
     response = _add(client, "nope")
@@ -1062,6 +1078,52 @@ def test_broken_toml_shows_message_and_locks_forms(client, inst):
     inst.config_path.write_bytes(b"db = \"\xff\"\n")
     page = _page(client)
     assert "is not UTF-8 text" in " ".join(_warns(page)) and _all_locked(page)
+
+
+NO_USER = "~nosuchuser-spine-test/x"       # its ~ cannot be expanded (Path.expanduser fails)
+
+
+def test_a_path_whose_tilde_cannot_be_expanded_counts_as_missing(client, inst):
+    # The core refuses it (a config error), the pages show that and open; nothing fails.
+    inst.config_path.write_text(
+        f'[[knowledge]]\npath = "{NO_USER}"\nformat = "claude-code"\n'
+        f'[archive]\npath = "{NO_USER}"\n'
+        f'[enrich]\nbase_url = "http://llm:4000"\nmodel = "m"\nareas = "{NO_USER}"\n'
+        f'thinking_off = "{NO_USER}"\napi_key_file = "{NO_USER}"\n'
+        f'extra_body = {{ think = false }}\n'
+        f'[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "{NO_USER}"\n'
+        f'token_file = "{NO_USER}"\n'
+        f'[[sink]]\nname = "own"\nprovider = "hindsight"\nbase_url = "http://h:1"\n'
+        f'bank = "b"\napi_key_file = "{NO_USER}"\n', encoding="utf-8")
+    for url in ("/", "/chats", "/approvals", "/run"):
+        assert client.get(f"{BASE}{url}", follow_redirects=True).status_code == 200, url
+    page = _page(client)                                    # every part answers 200
+    view = read_settings(inst)
+    assert "the ~ cannot be expanded" in view.config_error
+    [source] = view.sources
+    assert (source.path, source.resolved, source.exists, source.files) == (NO_USER, None, False,
+                                                                          None)
+    assert view.archive_size is None and view.enrich.key_set is False
+    assert view.wiki.repo_exists is False and view.wiki.key_set is False
+    assert view.areas_elsewhere == NO_USER
+    [row] = _source_rows(page)
+    assert NO_USER in row.text
+    # A form that saves still refuses to write what the core refuses.
+    before = inst.config_path.read_bytes()
+    assert client.post(f"{BASE}/settings/author", data={"author": "A"},
+                       headers=OWN).status_code == 422
+    assert inst.config_path.read_bytes() == before
+
+
+def test_another_folder_whose_tilde_cannot_be_expanded_is_refused(client, inst):
+    before = inst.config_path.read_bytes()
+    response = _add(client, "claude-code", path=NO_USER)
+    assert response.status_code == 422
+    assert _warns(_card(_parsed(response), "sources")) == [
+        f"Der Ordner {NO_USER} lässt sich nicht finden: das ~ am Anfang lässt sich nicht "
+        "auflösen (kein solcher Benutzer oder kein Benutzerordner)."]
+    assert _path_field(_parsed(response))["value"] == NO_USER
+    assert inst.config_path.read_bytes() == before
 
 
 # --- what the page shows of the other sections ------------------------------------------------

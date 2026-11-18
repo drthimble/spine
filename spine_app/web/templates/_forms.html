@@ -109,5 +109,5 @@
    (source.in_instance). The overview and the settings show a source alike. #}
 {% macro source_line(source, files=false, href=none) -%}
 <div class="t">{% if href %}<a href="{{ href }}">{{ source.name or "?" }}</a>{% else %}{{ source.name or "?" }}{% endif %}{% if not source.exists %}<span class="chip red" data-chip{% if source.in_instance %} title="{{ source.path }} fehlt"{% endif %}>fehlt</span>{% elif files and source.files is not none %}<span class="chip" data-chip>{% if source.files_more %}mehr als {{ source.files }} Dateien{% else %}{{ source.files }} {{ "Datei" if source.files == 1 else "Dateien" }}{% endif %}</span>{% endif %}</div>
-{%- if not source.in_instance %}<div class="d" title="{{ source.resolved }}">{{ source.path }}</div>{% endif %}
+{%- if not source.in_instance %}<div class="d"{% if source.resolved %} title="{{ source.resolved }}"{% endif %}>{{ source.path }}</div>{% endif %}
 {%- endmacro %}
