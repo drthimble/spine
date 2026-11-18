@@ -226,5 +226,5 @@ the repair round. Every **hard fact** carries its context besides `kind`, `key` 
   or `discussed` (proposed, planned, unchecked).
 - `origin`: `observed`, `user`, `assistant` or `recalled` (from a memory system, the facts wiki
   or earlier notes). A recalled fact is not this chat's own finding: the code drops it after the
-  check, so it is never stored. So is a fact whose `kind` names a commit (`commit`,
-  `commit_hash`, `git commit`, …): a commit hash is a one-off id, not a value anyone looks up.
+  check, so it is never stored. Commit hashes and other one-off ids are kept out by the prompt
+  alone; the code does not filter facts by `kind`.
