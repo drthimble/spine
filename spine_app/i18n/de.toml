@@ -61,6 +61,17 @@ unreadable = "Die Datenbank lässt sich nicht lesen"
 unusable = "Die spine.toml lässt sich nicht verwenden"
 section_unusable = "Der Abschnitt [{section}] der spine.toml lässt sich nicht verwenden"
 
+# Warum die App den Abschnitt [app] der spine.toml nicht verwenden kann (spine_app/app_table.py),
+# neben den Meldungen, die sie mit dem Kern teilt (core.config).
+[app_table]
+port = "[app] port muss eine ganze Zahl von 1024 bis 65535 sein"
+enrich_batch = "[app] enrich_batch muss eine positive ganze Zahl bis {max} sein"
+
+# Warum eine Änderung der spine.toml vor der Prüfung des Kerns abgelehnt wurde
+# (spine_app/config_edit.py).
+[config_edit]
+not_tables = "{key} muss eine Liste von Tabellen ([[{key}]]) sein; in der spine.toml steht dort etwas anderes, das sich nur von Hand reparieren lässt"
+
 # Die Felder der Formulare der Einstellungen (_forms.html).
 [forms]
 approval = "Freigabe"

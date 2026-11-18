@@ -10,9 +10,11 @@ import pytest
 tomlkit = pytest.importorskip("tomlkit")
 
 from spine.config import load_config                            # noqa: E402
+from spine.messages import messages_of                          # noqa: E402
 from spine_app import config_edit                               # noqa: E402
 from spine_app.config_edit import (ConfigRejected, edit_config, write_secret,  # noqa: E402
                                    write_text_file)
+from spine_app.i18n import KeyedText                            # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 
 HAND_WRITTEN = """\
@@ -103,14 +105,15 @@ def test_relative_paths_resolve_in_the_same_folder(inst, monkeypatch):
     assert load_config(inst.config_path).sinks["wiki"].forge == "forgejo"
 
 
-@pytest.mark.parametrize("content", [b"[app\nport = 1\n", b'db = "\xc4.db"\n'],
+@pytest.mark.parametrize("content, code", [(b"[app\nport = 1\n", "config.invalid_toml"),
+                                           (b'db = "\xc4.db"\n', "config.not_utf8")],
                          ids=["no TOML", "no UTF-8"])
-def test_unparsable_file_is_rejected_unchanged(inst, content):
+def test_unparsable_file_is_rejected_unchanged(inst, content, code):
     inst.config_path.write_bytes(content)
     called = []
     with pytest.raises(ConfigRejected) as exc:
         edit_config(inst.config_path, called.append)
-    assert str(exc.value)
+    assert [message.code for message in messages_of(exc.value.text)] == [code]
     assert called == []
     assert inst.config_path.read_bytes() == content
     assert not (inst.home / "spine.toml.new").exists()
@@ -183,9 +186,13 @@ def test_append_table_adds_an_entry_to_an_array_of_tables(before, after):
 def test_append_table_refuses_a_key_that_is_no_array_of_tables(before):
     # A hand-written value of another type is no crash: the form shows why.
     doc = tomlkit.parse(before)
-    with pytest.raises(ConfigRejected, match=r"knowledge must be an array of tables"):
+    with pytest.raises(ConfigRejected, match=r"knowledge must be an array of tables") as exc:
         config_edit.append_table(doc, "knowledge", {"path": "p", "format": "claude-chat"})
     assert tomlkit.dumps(doc) == before
+    # The app's own text, by its key: the form shows it in the page's language.
+    assert isinstance(exc.value.text, KeyedText)
+    assert (exc.value.text.key, exc.value.text.params) == ("config_edit.not_tables",
+                                                           {"key": "knowledge"})
 
 
 PIECE = {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}

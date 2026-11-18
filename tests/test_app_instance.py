@@ -11,7 +11,9 @@ from pathlib import Path
 import pytest
 
 from spine.config import load_config
+from spine.messages import messages_of
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, AppSettings, read_app_settings
+from spine_app.i18n import KeyedText
 from spine_app.instance import (MINIMAL_CONFIG, Instance, InstanceError, default_home,
                                 load_or_create_secret, locate_instance, open_instance, try_lock)
 
@@ -237,7 +239,7 @@ def test_read_app_settings_falls_back_with_error(tmp_path):
     config.write_bytes(b'db = "\xc4.db"\n')
     assert _fallback(config) == f"{config} is not UTF-8 text"
     config.write_text("[app\nport = 8123\n", encoding="utf-8")
-    assert _fallback(config).startswith(f"{config}: ")
+    assert _fallback(config).startswith(f"invalid TOML in {config}: ")
     config.write_text("[app]\nfoo = 1\n", encoding="utf-8")
     assert _fallback(config) == "[app]: unknown key(s): foo; valid: enrich_batch, port"
     config.write_text("app = 5\n", encoding="utf-8")
@@ -246,6 +248,25 @@ def test_read_app_settings_falls_back_with_error(tmp_path):
     config.unlink()
     config.mkdir()
     assert _fallback(config).startswith(f"cannot read {config}: ")
+
+
+def test_read_app_settings_errors_carry_their_codes_or_keys(tmp_path):
+    # An error the core also knows holds its coded message, the app's own one its catalog key
+    # (KeyedText): the pages show either in their language (language.core_text).
+    config = tmp_path / "spine.toml"
+    for text, code in (("app = 5\n", "config.app_not_table"),
+                       ("[app]\nfoo = 1\n", "config.unknown_keys"),
+                       ("[app\n", "config.invalid_toml")):
+        config.write_text(text, encoding="utf-8")
+        assert [message.code for message in messages_of(_fallback(config))] == [code]
+    config.write_bytes(b'db = "\xc4.db"\n')
+    assert [message.code for message in messages_of(_fallback(config))] == ["config.not_utf8"]
+    for text, key, params in (("[app]\nport = 80\n", "app_table.port", {}),
+                              ("[app]\nenrich_batch = 0\n", "app_table.enrich_batch",
+                               {"max": "10000"})):
+        config.write_text(text, encoding="utf-8")
+        error = _fallback(config)
+        assert isinstance(error, KeyedText) and (error.key, error.params) == (key, params)
 
 
 def test_read_app_settings_enrich_batch(tmp_path):

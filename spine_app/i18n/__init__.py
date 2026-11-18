@@ -36,6 +36,23 @@ def text_key(key: str, /) -> str:
     return key
 
 
+class KeyedText(str):
+    """A text of the catalog made where no request has a language (the app's own messages for
+    spine.toml: app_table, config_edit): its English text, as the terminal and the log show it,
+    holding its key and parameters, which a page shows in its language
+    (spine_app.web.language.core_text). As a CodedText, only the object itself holds them. The
+    catalog test counts the literal key a KeyedText is made of as used, as it does a t()'s."""
+    key: str
+    params: dict[str, str]
+
+    def __new__(cls, key: str, /, **params) -> KeyedText:
+        params = {name: str(value) for name, value in params.items()}
+        self = super().__new__(cls, catalog(DEFAULT_LANGUAGE).t(key, **params))
+        self.key = key
+        self.params = params
+        return self
+
+
 class Catalog:
     """The texts of one language: `texts` maps each dotted key to its text, `lists` each key of
     a list (a TOML array of texts) to its texts."""

@@ -16,7 +16,8 @@ import flask
 from markupsafe import Markup, escape
 
 from spine.messages import CODES, Message, coded, messages_of
-from spine_app.i18n import DEFAULT_LANGUAGE, LANGUAGES, MissingKey, catalog, pick_language
+from spine_app.i18n import (DEFAULT_LANGUAGE, LANGUAGES, KeyedText, MissingKey, catalog,
+                            pick_language)
 from spine_app.instance import Instance
 from spine_app.web.state import app_state
 
@@ -89,7 +90,10 @@ def core_text(text: str) -> str:
     one coded message (a CodedText: a ConfigError's text, `sink 'x': <the message>`) and is that
     message, perhaps after the place the core names first (_PLACE), is its catalog text
     core.<code> with its parameters; any other text is shown as it is (the core's English). The
-    catalog text of every code needs no parameter beyond the code's own (the catalog test)."""
+    catalog text of every code needs no parameter beyond the code's own (the catalog test). A
+    KeyedText (the app's own message made outside a request) is the text of its key."""
+    if isinstance(text, KeyedText):
+        return t(text.key, **text.params)
     message = _shown_message(text)
     return text if message is None else t(f"core.{message.code}", **message.params)
 

@@ -1215,9 +1215,12 @@ def test_a_source_list_of_another_type_is_refused(client, inst, hand_written):
     before = inst.config_path.read_bytes()
     response = _add(client, "claude-chat")
     assert response.status_code == 422
-    assert "knowledge must be an array of tables" in _text(response)
+    assert "knowledge muss eine Liste von Tabellen ([[knowledge]]) sein" in _text(response)
     assert inst.config_path.read_bytes() == before
     assert not (inst.home / "knowledge").exists()        # nothing made for a refused save
+    response = _add(in_english(client), "claude-chat")
+    assert ("knowledge must be an array of tables ([[knowledge]]); spine.toml has something "
+            "else there") in english_page(response, 422).text
 
 
 # --- Sprachmodell, Bereiche, [app] ----------------------------------------------------------
@@ -1766,9 +1769,9 @@ def test_same_model_keeps_the_way(client, inst, runner):
     ("/settings/enrich", {"base_url": "", "model": "", "enrich_batch": "5"}, "app = 3\n",
      "[app] muss eine Tabelle sein"),
     ("/settings/hindsight", {"name": "own", "base_url": "http://h:1", "bank": "b"}, "sink = 3\n",
-     "sink must be an array of tables"),
+     "sink muss eine Liste von Tabellen ([[sink]]) sein"),
     ("/settings/wiki", {"web_url": "https://f.example/me/wiki"}, 'sink = "x"\n',
-     "sink must be an array of tables")])
+     "sink muss eine Liste von Tabellen ([[sink]]) sein")])
 def test_a_table_of_another_type_is_refused(client, inst, url, data, hand_written, message):
     (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
     inst.config_path.write_text(hand_written + SOURCE, encoding="utf-8")
@@ -2204,12 +2207,27 @@ def test_an_app_table_the_app_cannot_use_is_said(client, inst):
     inst.config_path.write_text(SOURCE + "[app]\nfoo = 1\n", encoding="utf-8")
     [warning] = _warns(_page(client))
     assert warning.startswith("Der Abschnitt [app] der spine.toml lässt sich nicht verwenden")
-    assert "[app]: unknown key(s): foo" in warning
+    assert "[app]: unbekannte Schlüssel: foo; gültig: enrich_batch, port" in warning
     assert "lehnen die Formulare jede Änderung ab" in warning
     assert read_settings(inst).app_error == "[app]: unknown key(s): foo; valid: enrich_batch, port"
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert read_settings(inst).app_error is None
     assert "lehnen die Formulare jede Änderung ab" not in _page(client).text
+
+
+@pytest.mark.parametrize("app_table, german, english", [
+    ("[app]\nfoo = 1\n", "[app]: unbekannte Schlüssel: foo; gültig: enrich_batch, port",
+     "[app]: unknown key(s): foo; valid: enrich_batch, port"),
+    ("[app]\nport = 80\n", "[app] port muss eine ganze Zahl von 1024 bis 65535 sein",
+     "[app] port must be an integer from 1024 to 65535"),
+    ("[app]\nenrich_batch = 0\n", "[app] enrich_batch muss eine positive ganze Zahl bis 10000 sein",
+     "[app] enrich_batch must be a positive integer up to 10000")])
+def test_the_app_table_s_error_shows_in_the_page_language(client, inst, app_table, german,
+                                                          english):
+    inst.config_path.write_text(SOURCE + app_table, encoding="utf-8")
+    assert german in " ".join(_warns(_page(client)))
+    page = english_page(in_english(client).get(f"{BASE}/settings/eingang"))
+    assert english in " ".join(_warns(page))
 
 
 def test_wiki_language_hint_only_for_a_wiki_that_maintains_pages(inst):

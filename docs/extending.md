@@ -552,8 +552,11 @@ Python, templates and `app.js` hold no text of their own (`test_no_german_left_i
 2. **Use it** with `t("key", **params)`: in a template (a global, which gives an `_html` key as
    Markup), in request code from `spine_app.web.language`. A table of a module, read before any
    request has a language, names its keys with `text_key("key")`, and `t()` makes the text where
-   it is shown. Write each key as a literal: the catalog tests find the used keys in the source
-   (`t("…")`, `text_key("…")`, `.list("…")`), and a key built at run time is allowed only under
+   it is shown. A message the app makes outside a request (its checks of `spine.toml`) is a
+   `KeyedText("key", **params)`: its English text, holding its key, which a page shows in its
+   language (`core_text`, as it does a coded message of the core). Write each key as a literal:
+   the catalog tests find the used keys in the source (`t("…")`, `text_key("…")`,
+   `KeyedText("…")`, `.list("…")`), and a key built at run time is allowed only under
    `DYNAMIC_PREFIXES` (`core.`, `format.`, each checked on its own). A text `app.js` needs goes
    into a `data-` attribute of the rendered HTML (`data-copy-label`, `data-copied-label`).
 3. **Test it**: the catalog tests fail on a key one catalog lacks, a placeholder that differs, a

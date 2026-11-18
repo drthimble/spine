@@ -10,6 +10,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from spine.errtext import os_reason
+from spine.messages import Message, coded_text
+from spine_app.i18n import KeyedText
 
 DEFAULT_PORT = 47117
 DEFAULT_ENRICH_BATCH = 25
@@ -21,9 +23,12 @@ _APP_KEYS = frozenset({"port", "enrich_batch"})
 @dataclass(frozen=True)
 class AppSettings:
     port: int = DEFAULT_PORT        # the port on 127.0.0.1 the app prefers
-    # chats one portion of "Jetzt aktualisieren" enriches (`spine run --enrich --limit N`)
+    # chats one portion of "Update now" enriches (`spine run --enrich --limit N`)
     enrich_batch: int = DEFAULT_ENRICH_BATCH
-    error: str | None = None        # why the defaults stand in for the file's [app], if they do
+    # Why the defaults stand in for the file's [app], if they do: English, holding the core's
+    # coded message (CodedText) or the app's catalog key (KeyedText), so a page shows it in its
+    # language (spine_app.web.language.core_text).
+    error: str | None = None
 
 
 def read_app_settings(config_path: Path) -> AppSettings:
@@ -36,14 +41,20 @@ def read_app_settings(config_path: Path) -> AppSettings:
     except FileNotFoundError:
         return AppSettings()
     except UnicodeDecodeError:
-        return AppSettings(error=f"{config_path} is not UTF-8 text")
+        return _refused("config.not_utf8", path=config_path)
     except OSError as exc:                  # no permission, a folder, an I/O error
-        return AppSettings(error=f"cannot read {config_path}: {os_reason(exc)}")
+        return _refused("config.unreadable", path=config_path, why=os_reason(exc))
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
-        return AppSettings(error=f"{config_path}: {exc}")
+        return _refused("config.invalid_toml", path=config_path, why=exc)
     return app_settings_of(data)
+
+
+def _refused(code: str, **params) -> AppSettings:
+    """The defaults with the core's coded message `code` (one the core says the same way about
+    spine.toml) as the error."""
+    return AppSettings(error=coded_text(Message(code, params)))
 
 
 def app_settings_of(data: dict) -> AppSettings:
@@ -53,16 +64,15 @@ def app_settings_of(data: dict) -> AppSettings:
     MAX_ENRICH_BATCH gives the defaults with `error` saying so."""
     app = data.get("app", {})
     if not isinstance(app, dict):
-        return AppSettings(error="[app] must be a table")
+        return _refused("config.app_not_table")
     unknown = set(app) - _APP_KEYS
     if unknown:
-        return AppSettings(error=f"[app]: unknown key(s): {', '.join(sorted(unknown))}; "
-                                 f"valid: {', '.join(sorted(_APP_KEYS))}")
+        return _refused("config.unknown_keys", where="[app]:", keys=", ".join(sorted(unknown)),
+                        valid=", ".join(sorted(_APP_KEYS)))
     port = app.get("port", DEFAULT_PORT)
     if isinstance(port, bool) or not isinstance(port, int) or not 1024 <= port <= 65535:
-        return AppSettings(error="[app] port must be an integer from 1024 to 65535")
+        return AppSettings(error=KeyedText("app_table.port"))
     batch = app.get("enrich_batch", DEFAULT_ENRICH_BATCH)
     if isinstance(batch, bool) or not isinstance(batch, int) or not 1 <= batch <= MAX_ENRICH_BATCH:
-        return AppSettings(
-            error=f"[app] enrich_batch must be a positive integer up to {MAX_ENRICH_BATCH}")
+        return AppSettings(error=KeyedText("app_table.enrich_batch", max=MAX_ENRICH_BATCH))
     return AppSettings(port=port, enrich_batch=batch)

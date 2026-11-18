@@ -916,8 +916,8 @@ def test_update_with_broken_config_shows_config(run_client, runner, inst):
     _write_config(inst, extra="[app]\nenrich_batch = 0\n")
     response = run_client.post(f"{BASE}/update", headers=OWN)
     assert response.headers["Location"] == "/?error=config"
-    assert "[app] enrich_batch must be a positive integer" in _page(run_client,
-                                                                    "/?error=config").text
+    assert ("[app] enrich_batch muss eine positive ganze Zahl bis 10000 sein"
+            in _page(run_client, "/?error=config").text)
     assert runner.current() is None
 
 
@@ -1608,7 +1608,9 @@ def test_the_button_is_locked_with_an_unusable_app_table(client, inst, secret):
     inst.config_path.write_text(CONFIGURED + "[app]\nenrich_batch = 0\n", encoding="utf-8")
     page = _page(log_in(client, secret))
     assert disabled(_button(page))
-    assert "[app] enrich_batch must be a positive integer" in page.text
+    assert "[app] enrich_batch muss eine positive ganze Zahl bis 10000 sein" in page.text
+    page = english_page(in_english(client).get(f"{BASE}/"))
+    assert "[app] enrich_batch must be a positive integer up to 10000" in page.text
 
 
 # --- the frame, the run panel and the overview in English ---------------------------------------

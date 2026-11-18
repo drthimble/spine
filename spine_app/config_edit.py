@@ -25,6 +25,7 @@ from spine.config import ConfigError, load_config
 from spine.errtext import os_reason
 from spine.messages import Message, coded_text
 from spine_app.app_table import read_app_settings
+from spine_app.i18n import KeyedText
 from spine_app.instance import Instance
 
 # A secret file's name: one plain file name below secrets/, never a path, never hidden.
@@ -36,8 +37,9 @@ _edit_lock = threading.Lock()
 
 class ConfigRejected(Exception):
     """A change spine.toml did not take: why (`text`), for the form. The file is unchanged. The
-    core's message is a CodedText holding its coded message, which the form shows in the page's
-    language (spine_app.web.language.core_text); [app]'s and the app's own are plain text."""
+    core's message is a CodedText holding its coded message, this module's and [app]'s
+    (read_app_settings) a CodedText or a KeyedText, which the form shows in the page's language
+    (spine_app.web.language.core_text); a route's own is the text t() made."""
 
     def __init__(self, text: str) -> None:
         super().__init__(text)
@@ -73,7 +75,8 @@ def edit_config(config_path: Path, change: Callable[[tomlkit.TOMLDocument], None
         try:
             doc = tomlkit.parse(text)
         except tomlkit.exceptions.TOMLKitError as exc:
-            raise ConfigRejected(f"{config_path}: {exc}") from None
+            raise ConfigRejected.coded("config.invalid_toml", path=str(config_path),
+                                       why=str(exc)) from None
         change(doc)
         try:
             _write(new, tomlkit.dumps(doc))
@@ -99,8 +102,7 @@ def tables(doc: tomlkit.TOMLDocument, key: str) -> list:
     if entries is None:
         return []
     if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
-        raise ConfigRejected(f"{key} must be an array of tables ([[{key}]]); spine.toml has "
-                             f"something else there, which only a change by hand can repair")
+        raise ConfigRejected(KeyedText("config_edit.not_tables", key=key))
     return entries
 
 

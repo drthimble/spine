@@ -31,9 +31,10 @@ from tests.app_helpers import (BASE, OWN, app, client, in_request,  # noqa: E402
 from tests.app_html import parse                                # noqa: E402
 
 APP_DIR = Path(spine_app.__file__).parent
-# A t("…") or t('…') call with a literal key, or a text_key("…") (a key a table names, whose
-# text t() makes where it is shown); t(f"…") (a dynamic key) is no match.
-T_CALL = re.compile(r"""\b(?:t|text_key)\(\s*(["'])([^"'{}]+)\1""")
+# A t("…") or t('…') call with a literal key, a text_key("…") (a key a table names, whose
+# text t() makes where it is shown) or a KeyedText("…") (the app's own message made outside a
+# request); t(f"…") (a dynamic key) is no match.
+T_CALL = re.compile(r"""\b(?:t|text_key|KeyedText)\(\s*(["'])([^"'{}]+)\1""")
 # A .list("…") call with a literal key: a list of the catalog (Catalog.list).
 LIST_CALL = re.compile(r"""\.list\(\s*(["'])([^"'{}]+)\1""")
 PLURAL = (".one", ".other")
