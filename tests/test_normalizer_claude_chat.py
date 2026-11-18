@@ -247,8 +247,23 @@ def test_message_without_uuid_is_rejected():
     text = json.dumps([{"uuid": C, "chat_messages": [
         {"parent_message_uuid": ROOT_SENTINEL, "sender": "human", "content": [],
          "attachments": []}]}])
-    with pytest.raises(NormalizationError, match="^nodes without an id: 1$"):
+    with pytest.raises(NormalizationError, match="^1 messages have no uuid: the claude-chat "
+                                                 "normalizer does not know this shape"):
         list(ClaudeChatNormalizer().parse(None, text))
+    # An empty uuid is none either.
+    text = text.replace('"parent_message_uuid"', '"uuid": "", "parent_message_uuid"')
+    with pytest.raises(NormalizationError, match="^1 messages have no uuid"):
+        list(ClaudeChatNormalizer().parse(None, text))
+
+
+def test_repeated_message_uuid_rejects_the_file():
+    """Two messages with one uuid would be one event's key twice: the walk rejects the file."""
+    data = json.loads(_text("linear.json"))
+    msgs = data[0]["chat_messages"]
+    msgs[3]["uuid"] = msgs[2]["uuid"]
+    msgs[3]["parent_message_uuid"] = msgs[1]["uuid"]
+    with pytest.raises(NormalizationError, match="^nodes that repeat another node's id: 1$"):
+        list(ClaudeChatNormalizer().parse(None, json.dumps(data)))
 
 
 def test_document_id_stable_across_rename(tmp_path):

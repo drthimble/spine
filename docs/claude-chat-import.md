@@ -190,7 +190,8 @@ are imported and the run ends with rc 2. The reason says what does not fit and h
 | `old console format without content blocks (rendering_mode=raw)` | A file from the earlier fetch: remove it; the current snippet fetches everything again. |
 | `messages miss their parent in the conversation` | The file holds part of a chat (an export of a time range, or a chat split across files): export "all". |
 | `unknown content block type(s)` / `unknown sender(s)` | claude.ai changed its format; the normalizer needs an update. |
-| `… the claude-chat normalizer does not know this shape` (e.g. `conversations have no chat_messages list`, `messages have no sender`) | The file is not a claude.ai chat export, or claude.ai changed its format; the normalizer needs an update. |
+| `… the claude-chat normalizer does not know this shape` (e.g. `conversations have no chat_messages list`, `messages have no sender`, `messages have no uuid`) | The file is not a claude.ai chat export, or claude.ai changed its format; the normalizer needs an update. |
+| `nodes that repeat another node's id` / `nodes that no root reaches` | Two messages of a chat share a uuid, or their parents form a cycle: the file is broken. Fetch or export again; if it persists, the normalizer needs an update. |
 | `no message carries an attachments field` | The console fetch changed and the attachments would be lost; the snippet needs an update. |
 | `the zip holds no conversations.json` / `more than one conversations.json` / `not a zip file` / `conversations.json is not UTF-8` | Use the `conversations-*.zip` part of the export, as downloaded. A download that broke off is `not a zip file` too: download it again, or request a new export (the links are valid 24 hours and often only once). |
 

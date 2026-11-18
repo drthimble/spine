@@ -93,8 +93,9 @@ def _content(m: dict) -> str:
 def _check_shape(convs: list) -> None:
     """Reject conversations and messages the normalizer cannot read at all, each with its count:
     a conversation that is not a dict, one without a non-empty string `uuid`, one without a
-    `chat_messages` list, a message that is not a dict, a message without a `sender`. Such a file
-    is not a claude.ai chat export, or its format changed."""
+    `chat_messages` list, a message that is not a dict, a message without a `sender`, one without
+    a non-empty string `uuid`. Such a file is not a claude.ai chat export, or its format
+    changed."""
     no_dict = sum(1 for c in convs if not isinstance(c, dict))
     if no_dict:
         raise NormalizationError(f"{no_dict} conversations are not JSON objects{_UNKNOWN_SHAPE}")
@@ -112,6 +113,9 @@ def _check_shape(convs: list) -> None:
     no_sender = sum(1 for m in msgs if "sender" not in m)
     if no_sender:
         raise NormalizationError(f"{no_sender} messages have no sender{_UNKNOWN_SHAPE}")
+    no_uuid = sum(1 for m in msgs if not (isinstance(m.get("uuid"), str) and m["uuid"]))
+    if no_uuid:
+        raise NormalizationError(f"{no_uuid} messages have no uuid{_UNKNOWN_SHAPE}")
 
 
 def _check(convs: list, require_attachments_field: bool) -> None:
@@ -126,7 +130,9 @@ def _check(convs: list, require_attachments_field: bool) -> None:
        missing (an export of a time range, or a chat split across files), which would else give
        a second, duplicate branch;
     5. with `require_attachments_field` (the console fetch), no message carrying `attachments`
-       at all: the fetch changed and attachments would be lost silently."""
+       at all: the fetch changed and attachments would be lost silently.
+    What only the walk sees comes after, from `_walk` (`walk_tree`), still before any event: a
+    uuid two messages share, and messages no root reaches (their parents form a cycle)."""
     _check_shape(convs)
     msgs = [m for conv in convs for m in _messages(conv)]
 
@@ -250,9 +256,10 @@ class ClaudeChatNormalizer:
 
 
 def _walk(conv: dict) -> list[dict]:
-    """The conversation's messages in walk order (`walk_tree`); the sentinel parent (`_check`
-    allows no other unknown parent) means a root. Siblings by `created_at`, then by `index` (the
-    console fetch's) or else their place in the list."""
+    """The conversation's messages in walk order (`walk_tree`, which rejects a repeated uuid and
+    a parent cycle); the sentinel parent (`_check` allows no other unknown parent) means a root.
+    Siblings by `created_at`, then by `index` (the console fetch's) or else their place in the
+    list."""
     msgs = _messages(conv)
     order = {id(m): i for i, m in enumerate(msgs)}
 
