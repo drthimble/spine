@@ -19,7 +19,7 @@ from spine.log import EventLog                                  # noqa: E402
 from spine_app.actions import Runner, one_step                  # noqa: E402
 from spine_app.instance import open_instance, remove_ssot_copies  # noqa: E402
 from spine_app.web import create_app                            # noqa: E402
-from spine_app.web.settings.daten import upload_fingerprint     # noqa: E402
+from spine_app.web.settings.data import upload_fingerprint     # noqa: E402
 from tests.helpers import ingest_copy                           # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client,  # noqa: E402,F401
                                in_english, in_german, log_in, runner, secret, strict,
@@ -50,7 +50,7 @@ def inst(tmp_path):
 
 
 def _page(client, **query) -> str:
-    response = client.get(f"{BASE}/settings/daten", query_string=query)
+    response = client.get(f"{BASE}/settings/data", query_string=query)
     assert response.status_code == 200
     return response.get_data(as_text=True)
 
@@ -159,14 +159,14 @@ def test_a_job_started_while_the_download_is_made_is_refused(client, inst, runne
                                                               monkeypatch):
     """The download holds the runner (Runner.hold) from its check to its copy: a job started
     meanwhile (from another tab) is refused, and none runs beside it."""
-    from spine_app.web.settings import daten
-    real, refused = daten.run_spine, []
+    from spine_app.web.settings import data
+    real, refused = data.run_spine, []
 
     def run_spine(*args, **kwargs):
         refused.append(client.post(f"{BASE}/update", headers=OWN))
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(daten, "run_spine", run_spine)
+    monkeypatch.setattr(data, "run_spine", run_spine)
     assert _download(client).startswith(b"SQLite format 3\x00")
     [response] = refused
     assert response.status_code == 303 and response.headers["Location"] == "/?error=held"
@@ -182,15 +182,15 @@ def test_a_job_started_while_the_restore_preview_is_made_is_refused(client, inst
                                                                     monkeypatch):
     """The upload of a backup holds the runner up to its preview: a job started meanwhile is
     refused (it could be a restore of the file being written)."""
-    from spine_app.web.settings import daten
+    from spine_app.web.settings import data
     backup = _download(client)
-    real, refused = daten.run_spine, []
+    real, refused = data.run_spine, []
 
     def run_spine(*args, **kwargs):
         refused.append(client.post(f"{BASE}/update", headers=OWN))
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(daten, "run_spine", run_spine)
+    monkeypatch.setattr(data, "run_spine", run_spine)
     assert _upload(client, backup).status_code == 200
     [response] = refused
     assert response.status_code == 303 and response.headers["Location"] == "/?error=held"
@@ -367,9 +367,9 @@ def test_a_last_line_like_the_question_without_its_code_is_no_preview(client, in
                                                                        monkeypatch):
     """The restore preview is known by the code of the core's question, not by the text of the
     last line: an output that ends with that text but has no code is a refusal, the upload goes."""
-    from spine_app.web.settings import daten
+    from spine_app.web.settings import data
     output = "backup: chats=2\nre-run with --yes to restore"
-    monkeypatch.setattr(daten, "run_spine", lambda *args, **kwargs: (2, output, []))
+    monkeypatch.setattr(data, "run_spine", lambda *args, **kwargs: (2, output, []))
     response = _upload(client, b"SQLite format 3\x00")
     assert response.status_code == 422
     card = _card(response.get_data(as_text=True))
@@ -382,10 +382,10 @@ def test_a_line_after_the_coded_question_is_no_preview(client, inst, monkeypatch
     """A line after the question (a database error at the end of the run, say) makes the output
     no preview, although it holds the question's code: a refusal, the upload goes."""
     from spine.messages import Message
-    from spine_app.web.settings import daten
+    from spine_app.web.settings import data
     output = ("backup: chats=2\nre-run with --yes to restore\n"
               "cannot use the database spine.db: database is locked")
-    monkeypatch.setattr(daten, "run_spine", lambda *args, **kwargs: (
+    monkeypatch.setattr(data, "run_spine", lambda *args, **kwargs: (
         2, output, [Message("restore.ask", {})]))
     response = _upload(client, b"SQLite format 3\x00")
     assert response.status_code == 422
@@ -447,11 +447,11 @@ def test_a_refused_confirmation_leaves_an_upload_another_action_writes(client, i
     """Refused as a job runs, the confirmation removes its upload under a hold: when the job
     ended meanwhile and another tab's upload holds the runner (it writes that file now), the
     file stays."""
-    from spine_app.web.settings import daten
+    from spine_app.web.settings import data
     upload = inst.home / "restore" / "upload.db"
     upload.parent.mkdir()
     upload.write_bytes(b"SQLite format 3\x00")
-    monkeypatch.setattr(daten, "start_job", lambda title, plan: "busy")
+    monkeypatch.setattr(data, "start_job", lambda title, plan: "busy")
     with runner.hold("restore preview"):
         response = _confirm(client, upload)
     assert response.status_code == 422
@@ -462,11 +462,11 @@ def test_a_refused_confirmation_leaves_an_upload_another_action_writes(client, i
 def test_an_upload_a_refused_confirmation_cannot_remove_is_no_error(client, inst, runner,
                                                                     monkeypatch):
     # Windows: a file another process has open cannot be removed. The refusal stands, no 500.
-    from spine_app.web.settings import daten
+    from spine_app.web.settings import data
     upload = inst.home / "restore" / "upload.db"
     upload.parent.mkdir()
     upload.write_bytes(b"SQLite format 3\x00")
-    monkeypatch.setattr(daten, "start_job", lambda title, plan: "busy")
+    monkeypatch.setattr(data, "start_job", lambda title, plan: "busy")
     real = Path.unlink
 
     def unlink(path, missing_ok=False):
@@ -552,7 +552,7 @@ def test_cancel_removes_the_upload_and_shows_the_card(client, inst):
     upload.write_bytes(b"SQLite format 3\x00")
     response = client.post(f"{BASE}/settings/restore/cancel", headers=OWN)
     assert response.status_code == 303
-    assert response.headers["Location"].endswith("/settings/daten?open=backup#backup")
+    assert response.headers["Location"].endswith("/settings/data?open=backup#backup")
     assert not upload.exists()
     assert _opened(_card(_page(client, open="backup")))
     # Nothing to remove (a second click, say): the same way back.
@@ -583,10 +583,10 @@ def test_cancel_removes_nothing_while_a_job_runs(client, inst, running_job):
 
 # --- in English ---------------------------------------------------------------------------------
 
-def test_daten_renders_in_english(client, inst):
+def test_data_renders_in_english(client, inst):
     client = in_english(client)
-    page = english_page(client.get(f"{BASE}/settings/daten", query_string={"open": "backup"}))
-    assert page.one("[data-part=daten] > [data-help]").text == (
+    page = english_page(client.get(f"{BASE}/settings/data", query_string={"open": "backup"}))
+    assert page.one("[data-part=data] > [data-help]").text == (
         "Everything Spine has imported is kept in one file, the SSOT. Here you back it up and "
         "restore it, and see where the instance keeps its files.")
     card = page.one("[data-card=backup]")
@@ -619,7 +619,7 @@ def test_daten_renders_in_english(client, inst):
 
 
 def test_backup_refusals_render_in_english(app, client, inst, runner, monkeypatch, caplog):
-    from spine_app.web.settings import daten
+    from spine_app.web.settings import data
     client = in_english(client)
 
     def refusal(response, status=422) -> str:
@@ -661,7 +661,7 @@ def test_backup_refusals_render_in_english(app, client, inst, runner, monkeypatc
     assert refusal(client.post(f"{BASE}/settings/restore/cancel", headers=OWN)).startswith(
         "The uploaded backup cannot be removed: ")
     monkeypatch.setattr(Path, "unlink", real)
-    monkeypatch.setattr(daten, "start_job", lambda title, plan: "busy")
+    monkeypatch.setattr(data, "start_job", lambda title, plan: "busy")
     assert refusal(_confirm(client, upload)) == "A run is already in progress."
     app.config["MAX_CONTENT_LENGTH"] = 10
     assert refusal(_upload(client, b"x" * 100), 413) == (

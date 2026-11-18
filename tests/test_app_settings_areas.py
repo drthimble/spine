@@ -12,8 +12,8 @@ from spine.config import load_config                            # noqa: E402
 from spine.messages import Message                              # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.settings import area_names, read_settings  # noqa: E402
-from spine_app.web.settings import ziele                        # noqa: E402
-from spine_app.web.settings.verarbeitung import area_message    # noqa: E402
+from spine_app.web.settings import sinks as sinks_page          # noqa: E402
+from spine_app.web.settings.processing import area_message    # noqa: E402
 from tests.app_helpers import (BASE, OWN, app, client, in_request, runner,  # noqa: E402,F401
                                secret, settings_page, settings_raw)
 from tests.app_html import Node, fields, form, notes, parse      # noqa: E402
@@ -172,7 +172,7 @@ def _post(client, name: str, action: str, areas: list[str]):
 
 
 # The pages of the settings with the areas: the card "Bereiche" and the sinks' rows.
-PARTS = ("verarbeitung", "ziele")
+PARTS = ("processing", "sinks")
 
 
 def _raw(client) -> str:
@@ -196,7 +196,7 @@ def test_take_in_adds_the_areas_to_the_filter(client, inst):
            team="ai\nkunden\nnetz\n")
     response = _post(client, "team", "take-in", ["kunden", "netz"])
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/ziele?saved=wiki#wiki"
+    assert response.headers["Location"] == "/settings/sinks?saved=wiki#wiki"
     assert load_config(inst.config_path).sinks["team"].tags == ("ai", "kunden", "netz")
     # Only there: the home wiki's table is as it was; the comment stays.
     text = inst.config_path.read_text(encoding="utf-8")
@@ -247,7 +247,7 @@ def test_buttons_refuse_a_filter_changed_meantime(client, inst, monkeypatch, act
         inst.config_path.write_text(changed, encoding="utf-8")
         return view
 
-    monkeypatch.setattr(ziele, "read_settings", read_then_change)
+    monkeypatch.setattr(sinks_page, "read_settings", read_then_change)
     response = _post(client, "team", action, areas)
     assert response.status_code == 422
     assert STALE_SINKS in response.get_data(as_text=True)
@@ -260,12 +260,12 @@ def test_remove_drops_stale_areas(client, inst):
     _setup(inst, config, home=None, team="kunden\n")
     response = _post(client, "bank", "remove", ["alt"])
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/ziele?areas_removed=hindsight#hindsight"
+    assert response.headers["Location"] == "/settings/sinks?areas_removed=hindsight#hindsight"
     sinks = load_config(inst.config_path).sinks
     assert sinks["bank"].tags == ("homelab",)
     response = _post(client, "team", "remove", ["alt", "old"])
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/ziele?areas_removed=wiki#wiki"
+    assert response.headers["Location"] == "/settings/sinks?areas_removed=wiki#wiki"
     sinks = load_config(inst.config_path).sinks
     assert sinks["team"].tags == ("kunden",) and sinks["team"].include_untagged
 

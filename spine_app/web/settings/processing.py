@@ -1,4 +1,4 @@
-"""The settings' page Processing ("verarbeitung"): the area list (AREAS_FILE, the card Areas), and
+"""The settings' page Processing ("processing"): the area list (AREAS_FILE, the card Areas), and
 the language model ([enrich]) with the app's batch size ([app] enrich_batch) in one form.
 
 The form writes both in one change of spine.toml; the batch size only where it differs from what
@@ -43,17 +43,17 @@ from spine_app.web.settings import (ENRICH_CHECK_TITLE, Refusal, _edit, _secret_
                                     form_values, render, saved)
 from spine_app.web.state import app_state
 
-bp = flask.Blueprint("verarbeitung", __name__)
+bp = flask.Blueprint("processing", __name__)
 
 
-@bp.get("/settings/verarbeitung")
+@bp.get("/settings/processing")
 def page():
-    return render(part="verarbeitung")
+    return render(part="processing")
 
 log = logging.getLogger(__name__)
 
 # The key of why the language model cannot be saved yet (its text names AREAS_FILE: _areas_missing).
-NO_AREAS = text_key("settings.verarbeitung.errors.no_areas")
+NO_AREAS = text_key("settings.processing.errors.no_areas")
 _DIGITS = re.compile(r"[0-9]+")
 
 
@@ -85,7 +85,7 @@ def area_message(message: Message | None) -> str | None:
     already (no working copy)."""
     if message is None or message.code == _AREA_NO_COPY:
         return None
-    return t("settings.verarbeitung.area_messages.sentence",
+    return t("settings.processing.area_messages.sentence",
              message=t(f"core.{message.code}", **message.params))
 
 
@@ -101,10 +101,10 @@ def save_areas():
         if problem is None:
             write_text_file(folder / AREAS_FILE, text)
     except OSError as exc:
-        return render(422, "areas", t("settings.verarbeitung.errors.not_written",
+        return render(422, "areas", t("settings.processing.errors.not_written",
                                       reason=os_reason(exc)), areas=given)
     if problem is not None:
-        return render(422, "areas", t("settings.verarbeitung.errors.invalid", problem=problem),
+        return render(422, "areas", t("settings.processing.errors.invalid", problem=problem),
                       field="areas", areas=given)
     return saved("areas")
 
@@ -127,7 +127,7 @@ def save_enrich():
 
     batch = _batch(given_batch)
     if batch is None:
-        return refused(t("settings.verarbeitung.errors.batch", max=MAX_ENRICH_BATCH),
+        return refused(t("settings.processing.errors.batch", max=MAX_ENRICH_BATCH),
                        "enrich_batch")
     instance = app_state().instance
     language = form.get("language", "").strip() or GERMAN
@@ -311,7 +311,7 @@ def _area_problem(folder: Path, text: str) -> str | None:
         load_areas(name)
     except AreaListError as exc:
         detail = str(exc).removeprefix(f"{name}:")
-        return (t("settings.verarbeitung.errors.line", detail=detail) if detail[:1].isdigit()
+        return (t("settings.processing.errors.line", detail=detail) if detail[:1].isdigit()
                 else detail.strip())
     finally:
         Path(name).unlink(missing_ok=True)

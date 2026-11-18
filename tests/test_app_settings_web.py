@@ -28,7 +28,7 @@ from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS,  # noqa: E402
                                         OLDER_FORMATS, read_settings)
 from spine_app.web.run_panel import RUN_HINTS                   # noqa: E402
-from spine_app.web.settings.ziele import suggested_name         # noqa: E402
+from spine_app.web.settings.sinks import suggested_name         # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, SETTINGS_PARTS, TIMEOUT, app,  # noqa: E402,F401
                                client, in_english, in_request, runner, secret, settings_page,
                                settings_raw, wait_until)
@@ -47,9 +47,9 @@ def inst(tmp_path):
 
 # The pages of the settings, in the order of their tab bar, and the page of each card.
 PARTS = SETTINGS_PARTS
-PART_OF = {"sources": "eingang", "archive": "eingang", "areas": "verarbeitung",
-           "enrich": "verarbeitung", "author": "ziele", "wiki": "ziele", "hindsight": "ziele",
-           "backup": "daten"}
+PART_OF = {"sources": "sources", "archive": "sources", "areas": "processing",
+           "enrich": "processing", "author": "sinks", "wiki": "sinks", "hindsight": "sinks",
+           "backup": "data"}
 
 
 def _raw(client, query: str = "", part: str | None = None) -> str:
@@ -167,18 +167,18 @@ def test_unconfigured_instance_opens_settings(client, inst):
     # /settings goes on to the page that needs something, the address's parameters along.
     response = client.get(f"{BASE}/settings", query_string={"error": "nosource"})
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/eingang?error=nosource"
+    assert response.headers["Location"] == "/settings/sources?error=nosource"
 
 
 def test_settings_goes_to_the_page_that_needs_something_or_the_first(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")       # its folder holds no file yet
-    assert client.get(f"{BASE}/settings").headers["Location"] == "/settings/eingang"
+    assert client.get(f"{BASE}/settings").headers["Location"] == "/settings/sources"
     (inst.home / "chats").mkdir()
     (inst.home / "chats" / "claude-export-1.json").write_text("[]", encoding="utf-8")
-    assert client.get(f"{BASE}/settings").headers["Location"] == "/settings/eingang"
+    assert client.get(f"{BASE}/settings").headers["Location"] == "/settings/sources"
     (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")      # areas, no model
     response = client.get(f"{BASE}/settings", query_string={"open": ["wiki", "areas"]})
-    assert response.headers["Location"] == "/settings/verarbeitung?open=wiki&open=areas"
+    assert response.headers["Location"] == "/settings/processing?open=wiki&open=areas"
 
 
 def test_the_tab_bar_links_the_four_pages(client, inst):
@@ -193,9 +193,9 @@ def test_the_tab_bar_links_the_four_pages(client, inst):
         assert page.one("nav a[aria-current=page]")["href"] == "/settings"
     # A page with a card that needs something says so in the tab bar (the source's folder holds
     # no file yet).
-    tabs = _page(client, part="ziele").one("[role=navigation]")
-    assert tabs.one('a[href="/settings/eingang"]').chips == ["fehlt"]
-    assert tabs.one('a[href="/settings/ziele"]').chips == []
+    tabs = _page(client, part="sinks").one("[role=navigation]")
+    assert tabs.one('a[href="/settings/sources"]').chips == ["fehlt"]
+    assert tabs.one('a[href="/settings/sinks"]').chips == []
 
 
 def test_configured_instance_opens_overview(client, inst):
@@ -512,7 +512,7 @@ def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     response = _add(client, "claude-chat")              # empty path: the instance's own folder
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/eingang?saved=sources#sources"
+    assert response.headers["Location"] == "/settings/sources?saved=sources#sources"
     page = _followed(client, response)
     assert _ok(_card(page, "sources")) == ["Gespeichert."]       # the save is confirmed
     assert (inst.home / "knowledge" / "claude-chat").is_dir()
@@ -529,7 +529,7 @@ def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
     response = client.post(f"{BASE}/settings/sources/0/remove",
                            data={"path": "knowledge/claude-chat"}, headers=OWN)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/eingang?removed=sources#sources"
+    assert response.headers["Location"] == "/settings/sources?removed=sources#sources"
     entries = [(e.format, e.path) for e in load_config(inst.config_path).knowledge]
     assert entries == [("claude-code", projects)]
     assert (inst.home / "knowledge" / "claude-chat").is_dir()     # the folder stays
@@ -623,7 +623,7 @@ def chat_folder(client, inst):
 def test_upload_lands_in_the_source_folder(client, chat_folder):
     response = _upload(client, 0, "claude-export-2026-11-15.json", b'[{"x": 1}]')
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/eingang?uploaded=sources#sources"
+    assert response.headers["Location"] == "/settings/sources?uploaded=sources#sources"
     assert (chat_folder / "claude-export-2026-11-15.json").read_bytes() == b'[{"x": 1}]'
     [row] = _source_rows(_page(client))
     assert row.chips == ["1 Datei"]
@@ -965,7 +965,7 @@ def test_check_button_runs_spine_check(client, inst, runner):
                               ("enrich", "Prüfen: Sprachmodell", ["check", "--enrich"]),
                               ("sink-own", "Prüfen: own", ["check", "--sink", "own"])):
         response = client.post(f"{BASE}/settings/check/{part}", headers=OWN)
-        page_part = {"sources": "eingang", "enrich": "verarbeitung"}.get(part, "ziele")
+        page_part = {"sources": "sources", "enrich": "processing"}.get(part, "sinks")
         assert response.status_code == 303
         assert response.headers["Location"] == f"/settings/{page_part}"   # its card's page
         job = runner.current()
@@ -1053,12 +1053,12 @@ def test_check_while_running_shows_busy(client, inst, runner):
     assert client.post(f"{BASE}/settings/check/sources", headers=OWN).status_code == 303
     job = runner.current()
     wait_until(lambda: "waiting" in job.tail(100))
-    assert _run(_page(client))["hx-get"] == "/run?back=eingang"          # it polls
+    assert _run(_page(client))["hx-get"] == "/run?back=sources"          # it polls
     response = client.post(f"{BASE}/settings/check/sources", headers=OWN)
-    assert response.headers["Location"] == "/settings/eingang?error=busy"
+    assert response.headers["Location"] == "/settings/sources?error=busy"
     assert "Es läuft schon ein Lauf." in _warns(_page(client, "?error=busy"))
-    response = client.post(f"{BASE}/run/cancel", data={"back": "eingang"}, headers=OWN)
-    assert response.headers["Location"] == "/settings/eingang"
+    response = client.post(f"{BASE}/run/cancel", data={"back": "sources"}, headers=OWN)
+    assert response.headers["Location"] == "/settings/sources"
     assert job.wait(TIMEOUT)
 
 
@@ -1095,7 +1095,7 @@ def test_the_core_s_config_error_shows_in_the_page_language(client, inst):
     # the core's text.
     inst.config_path.write_text("app = 3\n" + SOURCE, encoding="utf-8")
     assert "[app] muss eine Tabelle sein" in " ".join(_warns(_page(client)))
-    page = english_page(in_english(client).get(f"{BASE}/settings/ziele"))
+    page = english_page(in_english(client).get(f"{BASE}/settings/sinks"))
     assert "[app] must be a table" in " ".join(_warns(page))
     # A form the core refuses: its message at the form, in English too.
     inst.config_path.write_text('author = "A"\n' + SOURCE, encoding="utf-8")
@@ -1274,7 +1274,7 @@ def test_areas_round_trip_and_invalid_area_is_refused(client, inst):
     assert field.raw_text == "" and field["aria-label"] == AREAS_LABEL   # an accessible name
     response = _areas(client, "homelab: Server\r\nai\r\n")
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/verarbeitung?saved=areas#areas"
+    assert response.headers["Location"] == "/settings/processing?saved=areas#areas"
     areas = inst.home / "areas.txt"
     assert areas.read_bytes() == b"homelab: Server\nai\n"
     assert "[enrich]" not in inst.config_path.read_text(encoding="utf-8")
@@ -1309,7 +1309,7 @@ def test_enrich_saves_with_key_file_and_never_echoes_the_key(client, inst, caplo
     assert _areas(client, AREAS).status_code == 303
     response = _enrich(client, api_key=KEY)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/verarbeitung?checking=enrich#enrich"
+    assert response.headers["Location"] == "/settings/processing?checking=enrich#enrich"
     enrich = load_config(inst.config_path).enrich
     assert enrich.base_url == "http://llm:4000/v1" and enrich.model == "m"
     assert enrich.language == "German"                              # the default
@@ -1421,7 +1421,7 @@ def test_enrich_remove_keeps_the_key_file(client, inst):
     assert _enrich(client, api_key=KEY).status_code == 303
     response = client.post(f"{BASE}/settings/enrich/remove", headers=OWN)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/verarbeitung?removed=enrich#enrich"
+    assert response.headers["Location"] == "/settings/processing?removed=enrich#enrich"
     assert load_config(inst.config_path).enrich is None
     assert "[enrich]" not in inst.config_path.read_text(encoding="utf-8")
     assert (inst.secrets_dir / "llm-api-key").read_text(encoding="utf-8") == KEY + "\n"
@@ -1442,7 +1442,7 @@ def test_enrich_batch_saved(client, inst):
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     response = _batch_only(client, " 7 ")
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/verarbeitung?saved=enrich#enrich"
+    assert response.headers["Location"] == "/settings/processing?saved=enrich#enrich"
     assert read_app_settings(inst.config_path).enrich_batch == 7
     assert load_config(inst.config_path).enrich is None
     assert fields(form(_page(client), "/settings/enrich"))["enrich_batch"] == "7"
@@ -1477,7 +1477,7 @@ def test_the_language_model_and_the_batch_size_save_together(client, inst):
 
 def _shown(client) -> dict:
     """What the language model's form sends as the page shows it."""
-    return fields(form(_card(_page(client, part="verarbeitung"), "enrich"), "/settings/enrich"))
+    return fields(form(_card(_page(client, part="processing"), "enrich"), "/settings/enrich"))
 
 
 @pytest.mark.parametrize("enrich", [
@@ -1507,7 +1507,7 @@ def test_the_box_takes_the_own_area_file(client, inst):
     (inst.home / "other.txt").write_text(AREAS, encoding="utf-8")
     inst.config_path.write_text(SOURCE + '[enrich]\nbase_url = "http://llm/v1"\nmodel = "m"\n'
                                 'areas = "other.txt"\n', encoding="utf-8")
-    card = _card(_page(client, part="verarbeitung"), "enrich")
+    card = _card(_page(client, part="processing"), "enrich")
     box = card.one("input[name=own_areas]")
     assert box.closest("label").text == "Bereiche aus areas.txt nehmen" and not box.has("checked")
     sent = _shown(client)
@@ -1517,7 +1517,7 @@ def test_the_box_takes_the_own_area_file(client, inst):
     assert client.post(f"{BASE}/settings/enrich", data=sent | {"own_areas": "on"},
                        headers=OWN).status_code == 303
     assert load_config(inst.config_path).enrich.areas.endswith("areas.txt")
-    assert _page(client, part="verarbeitung").all("input[name=own_areas]") == []
+    assert _page(client, part="processing").all("input[name=own_areas]") == []
 
 
 def test_the_batch_size_alone_needs_no_area_file(client, inst):
@@ -1617,7 +1617,7 @@ def test_a_new_model_starts_the_check(client, inst, runner):
     (inst.home / "fake.json").write_text(json.dumps([{"lines": [OFF]}]), encoding="utf-8")
     response = _enrich(client, api_key=KEY)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/verarbeitung?checking=enrich#enrich"
+    assert response.headers["Location"] == "/settings/processing?checking=enrich#enrich"
     job = runner.current()
     assert job is not None and job.title == "Prüfen: Sprachmodell" and job.wait(TIMEOUT)
     argv = ["check", "--enrich", "--config", str(inst.config_path.resolve())]
@@ -1632,13 +1632,13 @@ def test_a_language_change_starts_no_check(client, inst, runner):
     # Only a new [enrich], base_url or model starts it: not the language, nor a new key.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _areas(client, AREAS).status_code == 303
-    assert _enrich(client).headers["Location"] == "/settings/verarbeitung?checking=enrich#enrich"
+    assert _enrich(client).headers["Location"] == "/settings/processing?checking=enrich#enrich"
     job = runner.current()
     assert job.wait(TIMEOUT)
     for sent in ({"language": "English"}, {"language": "English", "api_key": KEY}):
         response = _enrich(client, **sent)
         assert response.status_code == 303
-        assert response.headers["Location"] == "/settings/verarbeitung?saved=enrich#enrich", sent
+        assert response.headers["Location"] == "/settings/processing?saved=enrich#enrich", sent
         assert runner.current() is job
     assert load_config(inst.config_path).enrich.language == "English"
 
@@ -1655,7 +1655,7 @@ def test_a_busy_runner_says_unchecked(client, inst, runner):
     assert response.status_code == 303
     # The home wiki is not set up beside the job either (HOME_LATER).
     assert response.headers["Location"] \
-        == "/settings/verarbeitung?unchecked=enrich&error=homelater#enrich"
+        == "/settings/processing?unchecked=enrich&error=homelater#enrich"
     assert load_config(inst.config_path).enrich.model == "m"
     assert runner.current() is job
     page = _page(client, "?unchecked=enrich&error=homelater")
@@ -1671,7 +1671,7 @@ def test_a_held_runner_says_unchecked(client, inst, runner):
     with runner.hold("backup"):
         response = _enrich(client)
     assert response.headers["Location"] \
-        == "/settings/verarbeitung?unchecked=enrich&error=homelater#enrich"
+        == "/settings/processing?unchecked=enrich&error=homelater#enrich"
     assert load_config(inst.config_path).enrich.model == "m"
     assert runner.current() is None
 
@@ -1687,7 +1687,7 @@ def test_a_check_whose_log_cannot_be_created_says_so_after_saving(client, inst, 
     assert _areas(client, AREAS).status_code == 303
     response = _enrich(client)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/verarbeitung?saved=enrich&error=log#enrich"
+    assert response.headers["Location"] == "/settings/processing?saved=enrich&error=log#enrich"
     assert load_config(inst.config_path).enrich.model == "m"
     page = _page(client, "?saved=enrich&error=log")
     assert _ok(_card(page, "enrich")) == ["Gespeichert."]
@@ -1703,7 +1703,7 @@ def test_model_change_strips_only_ways(client, inst, runner):
     _enrich_toml(inst, extra='extra_body = { chat_template_kwargs = { enable_thinking = false, '
                              'a = 1 }, top_k = 5 }  # by hand\n')
     response = _enrich(client, model="new")
-    assert response.headers["Location"] == "/settings/verarbeitung?checking=enrich#enrich"
+    assert response.headers["Location"] == "/settings/processing?checking=enrich#enrich"
     assert load_config(inst.config_path).enrich.extra_body == {
         "chat_template_kwargs": {"a": 1}, "top_k": 5}
     assert "# by hand" in inst.config_path.read_text(encoding="utf-8")
@@ -1756,7 +1756,7 @@ def test_same_model_keeps_the_way(client, inst, runner):
     _enrich_toml(inst, model="m",
                  extra="extra_body = { chat_template_kwargs = { enable_thinking = false } }\n")
     response = _enrich(client, language="English")
-    assert response.headers["Location"] == "/settings/verarbeitung?saved=enrich#enrich"
+    assert response.headers["Location"] == "/settings/processing?saved=enrich#enrich"
     enrich = load_config(inst.config_path).enrich
     assert enrich.language == "English"
     assert enrich.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
@@ -1820,7 +1820,7 @@ def test_wiki_saved_with_forge_and_token_file(client, inst):
     assert "Keine eigene Wiki" in card.text and "leeres Repository" in _more(card).text
     response = _wiki(client, token=TOKEN)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/ziele?saved=wiki&item=wiki#wiki"
+    assert response.headers["Location"] == "/settings/sinks?saved=wiki&item=wiki#wiki"
     sink = load_config(inst.config_path).sinks["wiki"]                # the default name
     assert (sink.provider, sink.forge, sink.web_url, sink.branch) == (
         "wiki", "forgejo", WEB, "main")
@@ -1879,7 +1879,7 @@ def test_wiki_init_button_runs_wiki_init(client, inst, runner):
     assert _infos(card) == [NEXT_INIT]
     form(row, "/settings/check/sink-team-wiki")                       # "Prüfen" of the wiki
     response = client.post(f"{BASE}/settings/wiki/team-wiki/init", headers=OWN)
-    assert response.status_code == 303 and response.headers["Location"] == "/settings/ziele"
+    assert response.status_code == 303 and response.headers["Location"] == "/settings/sinks"
     job = runner.current()
     assert job is not None and job.title == "Arbeitskopie anlegen"
     assert job.wait(TIMEOUT)
@@ -2019,7 +2019,7 @@ def test_hindsight_add_edit_remove(client, inst):
     assert "Keine Bank." in card.text and "Team-Bank" in _help(card).text
     response = _bank(client, api_key=HKEY)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/ziele?saved=hindsight&item=own#hindsight"
+    assert response.headers["Location"] == "/settings/sinks?saved=hindsight&item=own#hindsight"
     own = load_config(inst.config_path).sinks["own"]
     assert (own.provider, own.base_url, own.bank, own.content, own.approval, own.with_author) \
         == ("hindsight", "http://hindsight:8888", "own", "chat", "auto", False)
@@ -2067,7 +2067,7 @@ def test_hindsight_add_edit_remove(client, inst):
     for name in ("team", "mine"):
         response = client.post(f"{BASE}/settings/hindsight/{name}/remove", headers=OWN)
         assert response.status_code == 303
-        assert response.headers["Location"] == "/settings/ziele?removed=hindsight#hindsight"
+        assert response.headers["Location"] == "/settings/sinks?removed=hindsight#hindsight"
     assert load_config(inst.config_path).sinks == {}
     assert "sink" not in inst.config_path.read_text(encoding="utf-8")
     assert key_file.read_text(encoding="utf-8") == HKEY + "\n"           # the key file stays
@@ -2151,15 +2151,15 @@ def test_upload_is_never_visible_half_written(client, chat_folder, monkeypatch):
     # A run in progress reads every claude-export*.json of the folder: while the upload is being
     # written, no file of the source's pattern may be there, and a failed write leaves nothing.
     from fnmatch import fnmatchcase
-    from spine_app.web.settings import eingang
+    from spine_app.web.settings import sources
     seen = []
-    real_copy = eingang.shutil.copyfileobj
+    real_copy = sources.shutil.copyfileobj
 
     def copy(source, target, length=0):
         seen.append(sorted(p.name for p in chat_folder.iterdir()))
         real_copy(source, target, length)
 
-    monkeypatch.setattr(eingang.shutil, "copyfileobj", copy)
+    monkeypatch.setattr(sources.shutil, "copyfileobj", copy)
     for content in (b"[1]", b"[2]"):
         assert _upload(client, 0, "claude-export.json", content).status_code == 303
     # While written, the upload has a hidden name no pattern matches; only the first file is there.
@@ -2175,7 +2175,7 @@ def test_upload_is_never_visible_half_written(client, chat_folder, monkeypatch):
         target.write(b"[half")
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(eingang.shutil, "copyfileobj", broken)
+    monkeypatch.setattr(sources.shutil, "copyfileobj", broken)
     response = _upload(client, 0, "claude-export.json", b"[3]")
     assert response.status_code == 422
     assert "No space left on device" in _text(response)
@@ -2184,12 +2184,12 @@ def test_upload_is_never_visible_half_written(client, chat_folder, monkeypatch):
 
 
 def test_upload_without_hard_links_falls_back_to_rename(client, chat_folder, monkeypatch):
-    from spine_app.web.settings import eingang
+    from spine_app.web.settings import sources
 
     def no_link(source, target):
         raise OSError(1, "Operation not permitted")
 
-    monkeypatch.setattr(eingang.os, "link", no_link)
+    monkeypatch.setattr(sources.os, "link", no_link)
     for content in (b"[1]", b"[2]"):
         assert _upload(client, 0, "claude-export.json", content).status_code == 303
     assert (chat_folder / "claude-export.json").read_bytes() == b"[1]"
@@ -2226,7 +2226,7 @@ def test_the_app_table_s_error_shows_in_the_page_language(client, inst, app_tabl
                                                           english):
     inst.config_path.write_text(SOURCE + app_table, encoding="utf-8")
     assert german in " ".join(_warns(_page(client)))
-    page = english_page(in_english(client).get(f"{BASE}/settings/eingang"))
+    page = english_page(in_english(client).get(f"{BASE}/settings/sources"))
     assert english in " ".join(_warns(page))
 
 
@@ -2569,10 +2569,10 @@ def test_a_refused_form_opens_its_card(client, complete, url, data, card):
 
 
 @pytest.mark.parametrize("url, data, part", [
-    ("/settings/sources/add", {"format": "nope", "path": ""}, "eingang"),
-    ("/settings/areas", {"areas": "Not A Slug\n"}, "verarbeitung"),
-    ("/settings/author", {"author": " "}, "ziele"),
-    ("/settings/restore", {}, "daten"),
+    ("/settings/sources/add", {"format": "nope", "path": ""}, "sources"),
+    ("/settings/areas", {"areas": "Not A Slug\n"}, "processing"),
+    ("/settings/author", {"author": " "}, "sinks"),
+    ("/settings/restore", {}, "data"),
 ])
 def test_a_refused_form_shows_the_page_of_its_card(client, complete, url, data, part):
     # Only that page, its tab marked; its run panel returns there.
@@ -2627,9 +2627,9 @@ def test_open_cards_takes_known_cards_only(complete):
 def test_links_to_a_card_open_it(client, complete):
     shutil.rmtree(complete.home / "wikis" / HOME)
     overview = _parsed(client.get(f"{BASE}/"))
-    assert overview.all(f'a[href="/settings/ziele?open=wiki#sink-{HOME}"]')       # at its row
+    assert overview.all(f'a[href="/settings/sinks?open=wiki#sink-{HOME}"]')       # at its row
     approvals = _parsed(client.get(f"{BASE}/approvals"))
-    assert approvals.all('a[href="/settings/ziele?open=hindsight#hindsight"]')
+    assert approvals.all('a[href="/settings/sinks?open=hindsight#hindsight"]')
 
 
 def test_the_wiki_folds_its_form(client, complete):
@@ -2645,7 +2645,7 @@ def test_the_wiki_folds_its_form(client, complete):
     assert _forms(_card(_parsed(response), "wiki")) == [
         ("Ändern", False), ("Wiki hinzufügen", True)]
     response = _wiki(client, original_name=HOME, name=HOME)
-    assert response.headers["Location"] == f"/settings/ziele?saved=wiki&item={HOME}#wiki"
+    assert response.headers["Location"] == f"/settings/sinks?saved=wiki&item={HOME}#wiki"
     page = _followed(client, response)
     assert _forms(_card(page, "wiki")) == [("Ändern", True), ("Wiki hinzufügen", False)]
     # Without a wiki its form adds one, open: there is nothing else in the card.
@@ -2676,7 +2676,7 @@ def test_the_banks_fold_their_forms(client, complete):
     # A saved one opens again (the address names it); a name the page does not have opens none.
     response = _bank(client, original_name="team", name="team", bank="team")
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/ziele?saved=hindsight&item=team#hindsight"
+    assert response.headers["Location"] == "/settings/sinks?saved=hindsight&item=team#hindsight"
     page = _followed(client, response)
     assert _forms(_card(page, "hindsight")) == [
         ("Ändern", False), ("Ändern", True), ("Bank hinzufügen", False)]
@@ -2883,7 +2883,7 @@ def test_the_author_has_a_card_of_its_own(client, inst):
     assert fields(form(card, "/settings/author")) == {"author": ""}
     response = _author(client, " Ada Example ")
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/ziele?saved=author#author"
+    assert response.headers["Location"] == "/settings/sinks?saved=author#author"
     assert load_config(inst.config_path).author == "Ada Example"
     page = _followed(client, response)
     card = _card(page, "author")
@@ -2921,7 +2921,7 @@ def test_removing_the_author(client, inst):
     assert _bank(client, original_name="own").status_code == 303          # "mit Autor" off
     response = client.post(f"{BASE}/settings/author/remove", headers=OWN)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/ziele?removed=author#author"
+    assert response.headers["Location"] == "/settings/sinks?removed=author#author"
     assert load_config(inst.config_path).author is None
     assert "author" not in inst.config_path.read_text(encoding="utf-8")
     assert _ok(_card(_followed(client, response), "author")) == ["Entfernt."]
@@ -2936,7 +2936,7 @@ def test_with_author_points_at_the_author_card(client, inst):
         sinks = _card(page, card)
         for each in (_form_of(sinks, "wiki" if card == "wiki" else "own"), _form_of(sinks)):
             assert each.text.count(hint) == 1
-            assert each.one('a[href="/settings/ziele?open=author#author"]').text == "Autor"
+            assert each.one('a[href="/settings/sinks?open=author#author"]').text == "Autor"
     before = inst.config_path.read_bytes()
     response = _wiki(client, original_name="wiki", with_author="on")
     assert response.status_code == 422
@@ -3066,7 +3066,7 @@ def test_without_a_valid_area_list_the_filter_is_locked(client, inst, card, area
     sinks = _card(_page(client), card)
     edit = _form_of(sinks, name)
     assert _tag_boxes(edit) == [("ai", True, True)] and _untagged_box(edit) == (True, True)
-    assert edit.one('a[href="/settings/verarbeitung?open=areas#areas"]').text == "Bereiche"
+    assert edit.one('a[href="/settings/processing?open=areas#areas"]').text == "Bereiche"
     assert "Gesperrt, bis eine gültige Liste im Abschnitt Bereiche steht" in edit.text
     assert "nicht in der Liste" not in sinks.text
     assert sinks.all("input[name=areas_editable]") == []             # in no form of the card
@@ -3123,7 +3123,7 @@ def test_the_fields_are_explained(client, inst):
                                                                           "author"))
     assert "den du oder dein Team in der Forge mergt" in wiki
     # What both sink forms share is said once, in the help of the page "Ziele", folded.
-    shared = _page_help(page, "ziele")
+    shared = _page_help(page, "sinks")
     more = shared.one("summary", text="Was beide Formulare gemeinsam haben").closest("details")
     assert not is_open(more)
     for text in ("die du unter „Freigaben“ freigibst",
@@ -3159,7 +3159,7 @@ def test_the_help_shows_one_paragraph_and_folds_the_rest(client, inst):
     # the help of the page "Ziele", each card naming its file.
     assert ("liegt in secrets/llm-api-key der Instanz, nie in der spine.toml, und wird nie "
             "angezeigt.") in _more(_card(page, "enrich")).text
-    assert "nie in der spine.toml, und werden nie angezeigt" in _page_help(page, "ziele").text
+    assert "nie in der spine.toml, und werden nie angezeigt" in _page_help(page, "sinks").text
     for section, path in (("wiki", "secrets/wiki-<name>-token"),
                           ("hindsight", "secrets/hindsight-<name>-key")):
         assert f"liegt in {path}" in _more(_card(page, section)).text, section
@@ -3193,7 +3193,7 @@ def test_several_wikis_add_change_remove(client, inst):
     assert _wiki(client).status_code == 303                       # a further wiki, "wiki"
     response = _wiki(client, name="team", web_url=TEAM_WEB, token=TOKEN)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/ziele?saved=wiki&item=team#wiki"
+    assert response.headers["Location"] == "/settings/sinks?saved=wiki&item=team#wiki"
     # Only the home wiki has home = true; the form writes none.
     sinks = load_config(inst.config_path).sinks
     assert sinks["home"].home is True and sinks["wiki"].home is None
@@ -3244,7 +3244,7 @@ def test_several_wikis_add_change_remove(client, inst):
     (inst.home / "wikis" / "team").mkdir(parents=True)
     response = _remove_wiki(client, "team")
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/ziele?removed=wiki#wiki"
+    assert response.headers["Location"] == "/settings/sinks?removed=wiki#wiki"
     assert set(load_config(inst.config_path).sinks) == {"home", "wiki", "third"}
     assert (inst.secrets_dir / "wiki-team-token").read_text(encoding="utf-8") == TOKEN + "\n"
     assert (inst.home / "wikis" / "team").is_dir()
@@ -3361,7 +3361,7 @@ def test_saving_the_language_model_sets_up_the_home_wiki(client, inst, runner):
     assert _areas(client, AREAS).status_code == 303
     response = _enrich(client)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/verarbeitung?checking=enrich#enrich"
+    assert response.headers["Location"] == "/settings/processing?checking=enrich#enrich"
     cfg = load_config(inst.config_path)
     home = cfg.sinks["home"]
     assert (home.provider, home.home, home.maintain_pages, home.forge) == (
@@ -3376,16 +3376,16 @@ def test_saving_the_language_model_sets_up_the_home_wiki(client, inst, runner):
 
 def test_a_home_wiki_that_cannot_be_set_up_is_said_at_the_language_model(
         client, inst, runner, monkeypatch, caplog):
-    from spine_app.web.settings import verarbeitung
+    from spine_app.web.settings import processing
 
     message = "cannot set up the home wiki: a sink is already named 'home'"
-    monkeypatch.setattr(verarbeitung, "ensure_home_wiki", lambda config_path: message)
+    monkeypatch.setattr(processing, "ensure_home_wiki", lambda config_path: message)
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _areas(client, AREAS).status_code == 303
     response = _enrich(client)
     assert response.status_code == 303
     assert response.headers["Location"] \
-        == "/settings/verarbeitung?checking=enrich&error=home#enrich"
+        == "/settings/processing?checking=enrich&error=home#enrich"
     assert load_config(inst.config_path).enrich.model == "m"           # saved all the same
     assert message in caplog.text
     page = _page(client, "?checking=enrich&error=home")
@@ -3403,13 +3403,13 @@ def test_the_home_wiki_is_set_up_under_a_hold(client, inst, runner, monkeypatch)
     """Its set-up (`spine wiki init`) holds the runner: a job started meanwhile (from another
     tab) is refused, and it does not run beside another short action, which leaves it to a
     later save or the next start."""
-    from spine_app.web.settings import verarbeitung
+    from spine_app.web.settings import processing
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _areas(client, AREAS).status_code == 303
     with runner.hold("backup"):
         response = _enrich(client)
     assert response.headers["Location"] \
-        == "/settings/verarbeitung?unchecked=enrich&error=homelater#enrich"
+        == "/settings/processing?unchecked=enrich&error=homelater#enrich"
     assert load_config(inst.config_path).enrich.model == "m"            # saved all the same
     assert "home" not in load_config(inst.config_path).sinks
     assert not (inst.home / "wikis").exists()
@@ -3417,14 +3417,14 @@ def test_the_home_wiki_is_set_up_under_a_hold(client, inst, runner, monkeypatch)
     assert notes(_card(page, "enrich")) == [("ok", UNCHECKED), ("warn", HOME_LATER)]
     assert page.text.count(HOME_LATER) == 1
     # Saved again: set up now, and "Jetzt aktualisieren" pressed meanwhile is refused.
-    real, pressed = verarbeitung.ensure_home_wiki, []
+    real, pressed = processing.ensure_home_wiki, []
 
     def ensure(config_path):
         pressed.append(client.post(f"{BASE}/update", headers=OWN))
         return real(config_path)
 
-    monkeypatch.setattr(verarbeitung, "ensure_home_wiki", ensure)
-    assert _enrich(client).headers["Location"] == "/settings/verarbeitung?saved=enrich#enrich"
+    monkeypatch.setattr(processing, "ensure_home_wiki", ensure)
+    assert _enrich(client).headers["Location"] == "/settings/processing?saved=enrich#enrich"
     [response] = pressed
     assert response.headers["Location"] == "/?error=held"
     assert runner.current() is None
@@ -3435,18 +3435,18 @@ def test_the_home_wiki_is_set_up_under_a_hold(client, inst, runner, monkeypatch)
 def test_a_home_wiki_set_up_that_raises_is_said_at_the_language_model(
         client, inst, runner, monkeypatch, caplog):
     # An error the set-up did not foresee: logged with its traceback, the card says so, no 500.
-    from spine_app.web.settings import verarbeitung
+    from spine_app.web.settings import processing
 
     def ensure(config_path):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(verarbeitung, "ensure_home_wiki", ensure)
+    monkeypatch.setattr(processing, "ensure_home_wiki", ensure)
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _areas(client, AREAS).status_code == 303
     response = _enrich(client)
     assert response.status_code == 303
     assert response.headers["Location"] \
-        == "/settings/verarbeitung?checking=enrich&error=home#enrich"
+        == "/settings/processing?checking=enrich&error=home#enrich"
     assert load_config(inst.config_path).enrich.model == "m"           # saved all the same
     assert [r.exc_info[1].args for r in caplog.records if r.exc_info] == [("boom",)]
     assert runner.current().wait(TIMEOUT)
@@ -3499,7 +3499,7 @@ def test_the_home_wiki_goes_without_a_language_model(client, inst):
     assert form(row, "/settings/wiki/home/remove").one("button").text == "Entfernen"
     response = _remove_wiki(client, "home")
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/ziele?removed=wiki#wiki"
+    assert response.headers["Location"] == "/settings/sinks?removed=wiki#wiki"
     assert load_config(inst.config_path).sinks == {}
     assert (inst.home / "wikis" / "home").is_dir()
 
@@ -3731,7 +3731,7 @@ def test_archive_card_switches_the_table(client, inst):
     assert _help(card).text == f"{ARCHIVE_HELP} {ARCHIVE_OFF}"
     response = _archive(client, keep=True)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/eingang?saved=archive#archive"
+    assert response.headers["Location"] == "/settings/sources?saved=archive#archive"
     folder = inst.config_path.parent / "knowledge" / "archive"
     assert load_config(inst.config_path).archive.path == str(folder)
     assert _lines(inst, "path")[-1] == 'path = "knowledge/archive"'
@@ -3747,7 +3747,7 @@ def test_archive_card_switches_the_table(client, inst):
     (folder / "x.xz").write_bytes(b"kept")
     response = _archive(client, keep=False)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings/eingang?saved=archive#archive"
+    assert response.headers["Location"] == "/settings/sources?saved=archive#archive"
     assert load_config(inst.config_path).archive is None
     assert "archive" not in inst.config_path.read_text(encoding="utf-8")
     assert (folder / "x.xz").read_bytes() == b"kept"
@@ -3800,7 +3800,7 @@ def test_archive_view_without_the_table(inst):
 def test_settings_frame_renders_in_english(client, inst):
     # The frame of every page: its title, head and tab bar, and what it says on top.
     client = in_english(client)
-    page = english_page(client.get(f"{BASE}/settings/eingang"))
+    page = english_page(client.get(f"{BASE}/settings/sources"))
     assert page.one("title").raw_text == "Sources · Settings · Knowledge"
     assert page.one("h2").text == "Settings" and page.one("h2").parent.text.startswith("Setup")
     tabs = page.one("[role=navigation]")
@@ -3812,30 +3812,30 @@ def test_settings_frame_renders_in_english(client, inst):
         "Add a source first A source is a way your chats come in (claude.ai, Claude Code, …). "
         "Once one is added, the overview shows the instance, and “Update now” imports the chats.")
     # Another page links to the Sources page (its own texts are not translated yet).
-    page = parse(client.get(f"{BASE}/settings/ziele").get_data(as_text=True))
+    page = parse(client.get(f"{BASE}/settings/sinks").get_data(as_text=True))
     assert page.one("title").raw_text == "Sinks · Settings · Knowledge"
     assert ("A source is a way your chats come in (claude.ai, Claude Code, …); add one under "
             "Sources. Once one is added," in page.text)
-    assert page.one('a[href="/settings/eingang?open=sources#sources"]', text="Sources")
+    assert page.one('a[href="/settings/sources?open=sources#sources"]', text="Sources")
     # [app] unusable: what the forms refuse, with the link to the language model's form.
     inst.config_path.write_text(SOURCE + '[app]\nenrich_batch = "x"\n', encoding="utf-8")
-    page = english_page(client.get(f"{BASE}/settings/eingang"))
+    page = english_page(client.get(f"{BASE}/settings/sources"))
     assert ("Until then, the forms refuse any change that does not repair [app]. “Chats per "
             "batch” (under Language model) sets enrich_batch; anything else in [app] has to be "
             "repaired by hand in the file." in page.text)
-    assert page.one('a[href="/settings/verarbeitung?open=enrich#enrich"]').text == "Language model"
+    assert page.one('a[href="/settings/processing?open=enrich#enrich"]').text == "Language model"
     # A file that is no TOML locks the forms.
     inst.config_path.write_text("not toml [", encoding="utf-8")
-    page = english_page(client.get(f"{BASE}/settings/eingang"))
+    page = english_page(client.get(f"{BASE}/settings/sources"))
     assert "The forms are locked until the file has been repaired by hand." in page.text
     assert _all_locked(page)
 
 
-def test_eingang_renders_in_english(client, inst, monkeypatch):
+def test_sources_renders_in_english(client, inst, monkeypatch):
     # A fresh instance: no source, no archive; the cards' forms and their help.
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     client = in_english(client)
-    page = english_page(client.get(f"{BASE}/settings/eingang"))
+    page = english_page(client.get(f"{BASE}/settings/sources"))
     assert page.all("[data-help]")[0].text == (
         "Where your chats come from: each source is a way they come in, and “Update now” on the "
         "overview imports them. “Raw data” decides whether Spine keeps the imported files.")
@@ -3870,7 +3870,7 @@ def test_eingang_renders_in_english(client, inst, monkeypatch):
             "imported, they are gone." in _help(archive).text)
     # With CLAUDE_CONFIG_DIR, the help names its projects folder.
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", "/cc")
-    page = english_page(client.get(f"{BASE}/settings/eingang"))
+    page = english_page(client.get(f"{BASE}/settings/sources"))
     assert ("Claude Code: Spine reads /cc/projects (the projects folder in CLAUDE_CONFIG_DIR) "
             "directly, without copying anything." in _help(_card(page, "sources")).text)
     # Refused sources.
@@ -3890,7 +3890,7 @@ def test_eingang_renders_in_english(client, inst, monkeypatch):
     # The two sources' rows: the export's manifest and the console script.
     assert client.post(f"{BASE}/settings/archive", data={"keep": "on"},
                        headers=OWN).status_code == 303
-    page = english_page(client.get(f"{BASE}/settings/eingang?saved=archive"))
+    page = english_page(client.get(f"{BASE}/settings/sources?saved=archive"))
     export, console = _source_rows(page)
     manifest = form(export, "/settings/sources/0/manifest")
     assert manifest.one("input[type=file]")["aria-label"] == "Manifest file"
@@ -3912,21 +3912,21 @@ def test_eingang_renders_in_english(client, inst, monkeypatch):
     assert _ok(archive) == ["Saved."]
     # The other confirmations, and a job's refusal at the card, else on top.
     for query, done in (("uploaded=sources", "Uploaded."), ("removed=sources", "Removed.")):
-        assert _ok(english_page(client.get(f"{BASE}/settings/eingang?{query}"))) == [done]
-    card = _card(english_page(client.get(f"{BASE}/settings/eingang?saved=sources&error=busy")),
+        assert _ok(english_page(client.get(f"{BASE}/settings/sources?{query}"))) == [done]
+    card = _card(english_page(client.get(f"{BASE}/settings/sources?saved=sources&error=busy")),
                  "sources")
     assert _warns(card) == ["A run is already in progress."]
-    page = english_page(client.get(f"{BASE}/settings/eingang?error=home"))
+    page = english_page(client.get(f"{BASE}/settings/sources?error=home"))
     assert ("Your own wiki cannot be set up; logs/app.log says why. The app will try again the "
             "next time it starts." in _warns(page))
-    page = english_page(client.get(f"{BASE}/settings/eingang?error=homelater"))
+    page = english_page(client.get(f"{BASE}/settings/sources?error=homelater"))
     assert ("Your own wiki is not set up yet because a run or another action is in progress. The "
             "app sets it up the next time it starts, or you can save here again later."
             in _warns(page))
 
 
-def test_eingang_refusals_render_in_english(app, client, inst, runner, monkeypatch):
-    from spine_app.web.settings import eingang
+def test_sources_refusals_render_in_english(app, client, inst, runner, monkeypatch):
+    from spine_app.web.settings import sources
     client = in_english(client)
     assert _add(client, "claude-chat-export").status_code == 303
     assert _add(client, "claude-chat").status_code == 303
@@ -3976,7 +3976,7 @@ def test_eingang_refusals_render_in_english(app, client, inst, runner, monkeypat
     def broken(source, target, length=0):
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(eingang.shutil, "copyfileobj", broken)
+    monkeypatch.setattr(sources.shutil, "copyfileobj", broken)
     assert refused(_upload(client, 0, "conversations-1.zip", path=EXPORT)) == [
         "The file cannot be saved: No space left on device"]
     monkeypatch.undo()
@@ -3987,16 +3987,16 @@ def test_eingang_refusals_render_in_english(app, client, inst, runner, monkeypat
     assert client.post(f"{BASE}/settings/check/sources", headers=OWN).status_code == 303
     job = runner.current()
     assert job.title == "Check: Sources" and job.wait(TIMEOUT)
-    assert _run(english_page(client.get(f"{BASE}/settings/eingang"))).one("h3").text == \
+    assert _run(english_page(client.get(f"{BASE}/settings/sources"))).one("h3").text == \
         "Check: Sources"
 
 
-def test_verarbeitung_renders_in_english(client, inst):
+def test_processing_renders_in_english(client, inst):
     # The Processing page without areas and language model: its help, both cards, their forms.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     client = in_english(client)
-    page = english_page(client.get(f"{BASE}/settings/verarbeitung"))
-    assert page.one("[data-part=verarbeitung] > [data-help]").text == (
+    page = english_page(client.get(f"{BASE}/settings/processing"))
+    assert page.one("[data-part=processing] > [data-help]").text == (
         "The language model summarizes each chat and assigns it to areas; “Update now” does "
         "this in batches. Without a language model, chats are imported and passed on but not "
         "summarized. Save the areas first, then the language model.")
@@ -4045,10 +4045,10 @@ def test_verarbeitung_renders_in_english(client, inst):
     assert refusal.startswith("The areas cannot be saved like this: Line 1: ")
     # Saved areas, then a language model (state lines with and without a key, thinking off).
     assert _areas(client, AREAS).status_code == 303
-    page = english_page(client.get(f"{BASE}/settings/verarbeitung?saved=areas"))
+    page = english_page(client.get(f"{BASE}/settings/processing?saved=areas"))
     assert _states(page)["areas"] == "2" and _ok(_card(page, "areas")) == ["Saved."]
     _enrich_toml(inst, "m", 'extra_body = { chat_template_kwargs = { enable_thinking = false } }\n')
-    page = english_page(client.get(f"{BASE}/settings/verarbeitung"))
+    page = english_page(client.get(f"{BASE}/settings/processing"))
     assert _states(page)["enrich"] == "m · thinking off · key not set"
     card = _card(page, "enrich")
     assert "http://llm:4000/v1 · Language: German" in card.text
@@ -4056,14 +4056,14 @@ def test_verarbeitung_renders_in_english(client, inst):
     assert card.one('button[title^="Removes"]')["title"] == (
         "Removes [enrich] from spine.toml; the key file and the areas stay")
     _edit(inst, 'model = "m"\n', "")
-    assert _states(english_page(client.get(f"{BASE}/settings/verarbeitung")))["enrich"] == (
+    assert _states(english_page(client.get(f"{BASE}/settings/processing")))["enrich"] == (
         "no model · thinking off · key not set")
     # What a save of the language model says.
     for query, done in (
             ("checking=enrich", "Saved. The language model is being checked now."),
             ("unchecked=enrich", "Saved. The check didn't start because a run or another action "
                                  "is in progress; click “Check” later.")):
-        page = english_page(client.get(f"{BASE}/settings/verarbeitung?{query}"))
+        page = english_page(client.get(f"{BASE}/settings/processing?{query}"))
         assert _ok(_card(page, "enrich")) == [done]
 
 
@@ -4079,7 +4079,7 @@ def test_the_area_list_renders_in_english(client, inst):
         (inst.home / "wikis" / name / "_meta").mkdir(parents=True)
         (inst.home / "wikis" / name / "_meta" / "areas.txt").write_text(text, encoding="utf-8")
     client = in_english(client)
-    card = _card(english_page(client.get(f"{BASE}/settings/verarbeitung")), "areas")
+    card = _card(english_page(client.get(f"{BASE}/settings/processing")), "areas")
     assert "from wiki home: garden" in card.text and "from wiki team: homelab" in card.text
     assert _infos(card) == [
         "The language model currently reads the areas from mine.txt (set by hand). This field "
@@ -4087,27 +4087,27 @@ def test_the_area_list_renders_in_english(client, inst):
         "from areas.txt” ticked.",
         "“homelab” is described differently: your list: servers, network · wiki team: company "
         "servers, VPN"]
-    enrich = form(english_page(client.get(f"{BASE}/settings/verarbeitung")), "/settings/enrich")
+    enrich = form(english_page(client.get(f"{BASE}/settings/processing")), "/settings/enrich")
     assert enrich.one("input[name=own_areas]").closest("label").text == "Use areas from areas.txt"
     # The home wiki's list invalid, then the own one: the core's message on it in English
-    # (verarbeitung.area_message), its reason as the core gives it.
+    # (processing.area_message), its reason as the core gives it.
     (inst.home / "wikis" / "home" / "_meta" / "areas.txt").write_text("Not A Slug\n",
                                                                      encoding="utf-8")
     _edit(inst, 'areas = "mine.txt"', 'areas = "areas.txt"')
-    page = english_page(client.get(f"{BASE}/settings/verarbeitung"))
+    page = english_page(client.get(f"{BASE}/settings/processing"))
     assert _states(page)["areas"] == "a wiki's list is invalid"
     [error] = _warns(_card(page, "areas"))
     assert error.startswith("The area list of the wiki “home” (_meta/areas.txt) is invalid: ")
     assert "'Not A Slug' is not a lowercase slug" in error
     (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")
-    page = english_page(client.get(f"{BASE}/settings/verarbeitung"))
+    page = english_page(client.get(f"{BASE}/settings/processing"))
     assert _states(page)["areas"] == "list invalid"
     [error] = _warns(_card(page, "areas"))
     assert error.startswith("Your area list is invalid: ")
     assert "'Not A Slug' is not a lowercase slug" in error
 
 
-def test_ziele_renders_in_english(client, complete):
+def test_sinks_renders_in_english(client, complete):
     # Every card of the Sinks page set up: the help, the rows, the forms and their help.
     inst = complete
     team = ('[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\nforge = "gitlab"\n'
@@ -4119,8 +4119,8 @@ def test_ziele_renders_in_english(client, complete):
         fh.write(team + local_wiki)
     (inst.secrets_dir / f"wiki-{HOME}-token").unlink()
     client = in_english(client)
-    page = english_page(client.get(f"{BASE}/settings/ziele"))
-    help_ = page.one("[data-part=ziele] > [data-help]")
+    page = english_page(client.get(f"{BASE}/settings/sinks"))
+    help_ = page.one("[data-part=sinks] > [data-help]")
     assert help_.all("p")[0].text == (
         "Where your chats go: into wikis (your own and others, such as a team wiki) and into "
         "Hindsight banks. Each sink decides which chats it gets; the author applies to all of "
@@ -4229,16 +4229,16 @@ def test_ziele_renders_in_english(client, complete):
                  "(such as timeout or async_sources)"):
         assert text in more, text
     _edit(inst, local_wiki, "")
-    assert _states(english_page(client.get(f"{BASE}/settings/ziele")))["wiki"].startswith(
+    assert _states(english_page(client.get(f"{BASE}/settings/sinks")))["wiki"].startswith(
         f"{HOME} (has working copy) · directly to main · 1 more wiki · ")
     # No bank, two banks with a key unset, no wiki.
     _edit(inst, 'api_key_file = "secrets/hindsight-own-key"\n',
           'api_key_file = "secrets/hindsight-own-key"\n[[sink]]\nname = "two"\n'
           'provider = "hindsight"\nbase_url = "http://h:1"\nbank = "two"\n')
-    page = english_page(client.get(f"{BASE}/settings/ziele"))
+    page = english_page(client.get(f"{BASE}/settings/sinks"))
     assert _states(page)["hindsight"] == "2 banks · key not set: two"
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    page = english_page(client.get(f"{BASE}/settings/ziele"))
+    page = english_page(client.get(f"{BASE}/settings/sinks"))
     assert _states(page)["wiki"] == "none" and _states(page)["hindsight"] == "none"
     assert ("No wiki of your own yet. The app creates it once the language model is set up."
             in _card(page, "wiki").text)
@@ -4257,7 +4257,7 @@ def test_the_areas_of_a_sink_render_in_english(client, inst):
     (inst.home / "wikis" / "team" / "_meta" / "areas.txt").write_text("ai\nkunden\n",
                                                                       encoding="utf-8")
     client = in_english(client)
-    page = english_page(client.get(f"{BASE}/settings/ziele"))
+    page = english_page(client.get(f"{BASE}/settings/sinks"))
     row = page.one("#sink-team")
     assert "The wiki has areas that your filter leaves out: kunden" in row.text
     take_in = form(row, "/settings/sinks/team/areas/take-in").one("button")
@@ -4273,8 +4273,8 @@ def test_the_areas_of_a_sink_render_in_english(client, inst):
         "Remove (drops the filter)")
     response = client.post(f"{BASE}/settings/sinks/bank/areas/remove", data={"areas": ["alt"]},
                            headers=OWN)
-    assert response.headers["Location"] == "/settings/ziele?areas_removed=hindsight#hindsight"
-    page = english_page(client.get(f"{BASE}/settings/ziele?areas_removed=hindsight"))
+    assert response.headers["Location"] == "/settings/sinks?areas_removed=hindsight#hindsight"
+    page = english_page(client.get(f"{BASE}/settings/sinks?areas_removed=hindsight"))
     assert _ok(_card(page, "hindsight")) == ["Areas removed."]
     # A page shown before the change: its areas are stale.
     response = client.post(f"{BASE}/settings/sinks/bank/areas/remove", data={"areas": ["alt"]},
@@ -4284,7 +4284,7 @@ def test_the_areas_of_a_sink_render_in_english(client, inst):
         "and try again."]
 
 
-def test_ziele_refusals_render_in_english(client, inst, runner, monkeypatch):
+def test_sinks_refusals_render_in_english(client, inst, runner, monkeypatch):
     from spine_app.web import settings
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     client = in_english(client)
@@ -4338,12 +4338,12 @@ def test_ziele_refusals_render_in_english(client, inst, runner, monkeypatch):
         "enter it again the next time you save."]
     monkeypatch.undo()
     # A secret that cannot be written, after spine.toml took the change.
-    from spine_app.web.settings import ziele
+    from spine_app.web.settings import sinks
 
     def no_secret(instance, name, value):
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(ziele, "write_secret", no_secret)
+    monkeypatch.setattr(sinks, "write_secret", no_secret)
     assert refused(_wiki(client, name="team", original_name="team", token=TOKEN), "wiki") == [
         f"The token cannot be saved: No space left on device. {not_kept}"]
     assert refused(_bank(client, name="own", original_name="own", api_key=HKEY,
@@ -4361,6 +4361,6 @@ def test_ziele_refusals_render_in_english(client, inst, runner, monkeypatch):
     ("en", ["Forgejo"], "Forgejo"), ("en", ["Forgejo", "GitLab"], "Forgejo or GitLab"),
     ("en", ["A", "B", "C"], "A, B or C"), ("de", ["Forgejo", "GitLab"], "Forgejo oder GitLab")])
 def test_either_names_one_choice_alone(app, lang, names, text):
-    from spine_app.web.settings.ziele import either
+    from spine_app.web.settings.sinks import either
     with in_request(app, lang):
         assert either(names) == text

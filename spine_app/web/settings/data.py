@@ -46,14 +46,14 @@ from spine_app.web.run_panel import busy_code, job_error, start_job
 from spine_app.web.settings import NO_FILE, render, upload_limit
 from spine_app.web.state import app_state
 
-bp = flask.Blueprint("daten", __name__)
+bp = flask.Blueprint("data", __name__)
 
 log = logging.getLogger(__name__)
 
 
-@bp.get("/settings/daten")
+@bp.get("/settings/data")
 def page():
-    return render(part="daten")
+    return render(part="data")
 
 
 def page_context() -> dict:
@@ -72,8 +72,8 @@ BACKUP_TIMEOUT = 600
 # started in).
 RESTORE_FILE = "upload.db"
 RESTORE_TIMEOUT = 120
-RESTORE_TITLE = text_key("settings.daten.restore")
-STALE_PREVIEW = text_key("settings.daten.errors.stale_preview")
+RESTORE_TITLE = text_key("settings.data.restore")
+STALE_PREVIEW = text_key("settings.data.errors.stale_preview")
 
 
 @bp.post("/settings/backup")
@@ -94,7 +94,7 @@ def _backup():
     try:
         folder.mkdir(exist_ok=True)
     except OSError as exc:
-        return render(422, "backup", t("settings.daten.errors.no_backup",
+        return render(422, "backup", t("settings.data.errors.no_backup",
                                        reason=os_reason(exc)))
     out = folder / f"{uuid.uuid4().hex}.db"
     rc, output, messages = run_spine(state.config_path, ("backup", str(out)),
@@ -165,13 +165,13 @@ def confirm_restore():
     another action holds the runner (it may be the upload of a new preview, which writes it)."""
     path = _upload()
     if not path.is_file():
-        return render(422, "backup", t("settings.daten.errors.no_upload"))
+        return render(422, "backup", t("settings.data.errors.no_upload"))
     previewed = flask.request.form.get("fingerprint", "")
     if not previewed or previewed != upload_fingerprint(path):
         return render(422, "backup", t(STALE_PREVIEW))
     code = start_job(t(RESTORE_TITLE), restore_plan(path))
     if code is None:        # to the run panel (the form's anchor is the card's)
-        return flask.redirect(flask.url_for("daten.page", _anchor="run"), code=303)
+        return flask.redirect(flask.url_for("data.page", _anchor="run"), code=303)
     if code != "held":
         _discard_upload(path)
     return render(422, "backup", job_error(code))
@@ -215,9 +215,9 @@ def cancel_restore():
     except Busy as exc:
         return render(422, "backup", job_error(busy_code(exc)))
     except OSError as exc:
-        return render(422, "backup", t("settings.daten.errors.not_removed",
+        return render(422, "backup", t("settings.data.errors.not_removed",
                                        reason=os_reason(exc)))
-    return flask.redirect(flask.url_for("daten.page", open="backup", _anchor="backup"),
+    return flask.redirect(flask.url_for("data.page", open="backup", _anchor="backup"),
                           code=303)
 
 

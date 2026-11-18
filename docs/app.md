@@ -349,12 +349,12 @@ links), and **Settings** stays marked in the sidebar on each:
 
 | Page | Address | Cards |
 |---|---|---|
-| **Sources** | `/settings/eingang` | **Sources**, **Raw data** |
-| **Processing** | `/settings/verarbeitung` | **Areas**, **Language model** (it needs the areas) |
-| **Sinks** | `/settings/ziele` | **Author** (before the sinks that may name it), **Wiki**, **Hindsight** |
-| **Data & instance** | `/settings/daten` | **Backup**, **Instance** |
+| **Sources** | `/settings/sources` | **Sources**, **Raw data** |
+| **Processing** | `/settings/processing` | **Areas**, **Language model** (it needs the areas) |
+| **Sinks** | `/settings/sinks` | **Author** (before the sinks that may name it), **Wiki**, **Hindsight** |
+| **Data & instance** | `/settings/data` | **Backup**, **Instance** |
 
-The addresses keep their German names; only the pages' texts follow the language.
+The addresses are English in both languages; only the pages' texts follow the language.
 
 `/settings`, where the sidebar's item leads, goes to the first page with a card that needs
 something (below), else to **Sources**, and takes the address's parameters along (`?open=`, an
@@ -417,9 +417,9 @@ wiki and bank has its own in its row. A card is open when:
 - its form was refused, or has just been saved (the addresses above);
 - the address names it as `?open=<card>` (`sources`, `archive`, `areas`, `enrich`, `author`,
   `wiki`, `hindsight`, `backup`; several are fine). The browser never sends the `#anchor` of a
-  link, so the app's links to a card say both, as `/settings/ziele?open=wiki#wiki`: the overview's
-  names of sources (`/settings/eingang?open=sources#source-<n>`), wikis and banks
-  (`/settings/ziele?open=wiki#sink-<name>`, `open=hindsight` for a bank), its notes on a missing
+  link, so the app's links to a card say both, as `/settings/sinks?open=wiki#wiki`: the overview's
+  names of sources (`/settings/sources?open=sources#source-<n>`), wikis and banks
+  (`/settings/sinks?open=wiki#sink-<name>`, `open=hindsight` for a bank), its notes on a missing
   working copy and a broken `[app]`, the note **Add a source first**, the approvals
   page's links to **Wiki** and **Hindsight**, the sink forms' links to **Areas** and **Author**,
   and the link **Settings** in the head of a restore's preview (to **Backup**).
@@ -1073,7 +1073,7 @@ chat's state for it: "new", "changed", "approved" or "rejected" as on the list; 
 approval" for a chat the sink does not list (it waits for its enrichment or for the home
 wiki, or the sink's `tags` filter keeps it away; a note in the card says so); or "cannot be
 read" with the core's message for a sink that cannot be built. **Preview** shows what that sink
-would get (the address with `&sink=<name>#vorschau`). For a chat the sink lists, **Approve** and
+would get (the address with `&sink=<name>#preview-card`). For a chat the sink lists, **Approve** and
 **Reject** decide it for that sink, with the hint of **Reject** as on the list (a radar sink
 cannot delete): they run `spine approve <id> --sink <name>` or `spine reject <id> --sink <name>`
 as a job, checked as the list's buttons are (see [Approvals](#approvals)), and return to this page,

@@ -27,7 +27,7 @@ from spine_app.queries import approvals as approvals_query      # noqa: E402
 from spine_app.queries.approvals import read_approvals          # noqa: E402
 from spine_app.web import approvals as approvals_web, chats as chats_web, summary_edit  # noqa: E402,E501
 from spine_app.web.filters import local_time                    # noqa: E402
-from spine_app.web.settings.ziele import NO_MANUAL_RENAME       # noqa: E402
+from spine_app.web.settings.sinks import NO_MANUAL_RENAME       # noqa: E402
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
 from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
 from tests.wiki_helpers import init_repo                        # noqa: E402
@@ -155,7 +155,7 @@ def _scenario(inst, *entries) -> None:
 # --- the navigation ---------------------------------------------------------------------------
 
 def test_the_navigation_counts_the_open_chats_of_the_manual_sinks(client, inst):
-    for path in ("/", "/settings/ziele", "/approvals"):
+    for path in ("/", "/settings/sinks", "/approvals"):
         item = _item(_page(client, path))
         assert "Freigaben" in item.text and item.chips == ["2"]
         assert item.one("[data-chip]")["title"] == "offene Freigaben"
@@ -237,7 +237,7 @@ def test_a_summary_sink_names_the_home_wiki_it_lacks(client, inst):
 
 def test_without_a_manual_sink_or_a_valid_config_there_is_no_navigation_item(client, inst):
     _config(inst, AUTO)
-    for path in ("/", "/settings/ziele"):
+    for path in ("/", "/settings/sinks"):
         assert _page(client, path).all('a[href^="/approvals"]') == [], path
     page = _page(client)                                # the page itself says why it is empty
     kind, text = _note(page, "Kein Ziel hat „Freigabe: durch mich“")
@@ -245,15 +245,15 @@ def test_without_a_manual_sink_or_a_valid_config_there_is_no_navigation_item(cli
     assert "Eine Wiki oder Bank mit „Freigabe: durch mich (nur freigegebene)“" in text
     note = page.one("[data-note=info]")
     assert [a["href"] for a in note.all("a")] == [                  # each opens its card
-        "/settings/ziele?open=wiki#wiki", "/settings/ziele?open=hindsight#hindsight"]
+        "/settings/sinks?open=wiki#wiki", "/settings/sinks?open=hindsight#hindsight"]
     inst.config_path.write_text(SOURCE + TEAM + "aproval = 1\n", encoding="utf-8")   # rejected
-    assert _page(client, "/settings/ziele").all('a[href^="/approvals"]') == []
+    assert _page(client, "/settings/sinks").all('a[href^="/approvals"]') == []
 
 
 def test_the_setting_is_named_in_the_words_of_the_form(client, inst):
     # One voice: where a text names the setting, it says it as the form does, „Freigabe: durch
     # mich“; never "Freigabe durch mich" or "Freigabe durch dich".
-    pages = {"approvals": _get(client), "settings": _get(client, "/settings/ziele"),
+    pages = {"approvals": _get(client), "settings": _get(client, "/settings/sinks"),
              "rename": catalog("de").t(NO_MANUAL_RENAME)}
     _config(inst, AUTO)
     pages["empty"] = _get(client)
@@ -264,7 +264,7 @@ def test_the_setting_is_named_in_the_words_of_the_form(client, inst):
 def test_the_setting_is_named_in_the_words_of_the_form_in_english(client, inst):
     # The same in English: “Approval: by me”, the form's label and the start of its option.
     client = in_english(client)
-    settings = _get(client, "/settings/ziele")
+    settings = _get(client, "/settings/sinks")
     pages = {"approvals": _get(client), "settings": settings, "chats": _get(client, "/chats"),
              "rename": catalog("en").t(NO_MANUAL_RENAME)}
     _config(inst, AUTO)
@@ -284,7 +284,7 @@ def test_counts_that_fail_hide_the_item_and_break_no_page(client, inst, monkeypa
     def broken(*args, **kwargs):
         raise RuntimeError("counting broke")
     monkeypatch.setattr(approvals_web, "read_approvals", broken)
-    for path in ("/", "/settings/ziele"):
+    for path in ("/", "/settings/sinks"):
         assert _nav(_page(client, path)).all('a[href="/approvals"]') == [], path
     assert "counting broke" in caplog.text
 
@@ -294,7 +294,7 @@ def test_the_navigation_reads_the_counts_once_per_page_load(client, inst, monkey
     real = approval_view.open_counts
     monkeypatch.setattr(approvals_query, "open_counts",
                         lambda *a, **kw: calls.append(1) or real(*a, **kw))
-    for path in ("/", "/settings/ziele", "/approvals"):
+    for path in ("/", "/settings/sinks", "/approvals"):
         calls.clear()
         _get(client, path)
         assert len(calls) == 1, path
@@ -317,7 +317,7 @@ def _approvals_chip(row: Node) -> Node:
 def test_the_sinks_show_their_open_approvals_where_they_are_listed(client, inst):
     # The overview's targets and the settings' banks: an auto sink takes every chat, a manual
     # one the approved ones, with the chats open now (not the last run's), a link to the page.
-    for path in ("/", "/settings/ziele"):
+    for path in ("/", "/settings/sinks"):
         page = _page(client, path)
         assert "alle Chats" in _sink_row(page, "main").chips
         team = _sink_row(page, "team")
@@ -333,7 +333,7 @@ def test_a_sink_whose_approvals_cannot_be_counted_says_why_in_its_chip(client, i
     _config(inst, TEAM, KEYED)
     message = (f"sink 'keyed': the api_key file {str(inst.home / 'no-such-key')!r} cannot be read "
                f"(No such file or directory)")
-    for path in ("/", "/settings/ziele"):
+    for path in ("/", "/settings/sinks"):
         chip = _approvals_chip(_sink_row(_page(client, path), "keyed"))
         assert (chip.text, chip["title"]) == ("nur freigegebene", message), path
     # The database cannot be read: its message, for every manual sink.
@@ -346,7 +346,7 @@ def test_without_counts_the_chip_has_no_number_and_no_link(client, inst):
     # The settings show a spine.toml the core rejects: the approvals cannot be counted then, and
     # their page would send back to the settings.
     inst.config_path.write_text(SOURCE + TEAM + "aproval = 1\n", encoding="utf-8")
-    team = _sink_row(_page(client, "/settings/ziele"), "team")
+    team = _sink_row(_page(client, "/settings/sinks"), "team")
     assert "nur freigegebene" in team.chips and team.all('[href^="/approvals"]') == []
 
 
@@ -549,7 +549,7 @@ def test_a_database_that_cannot_be_read_is_shown(client, inst):
     kind, text = _note(page, "Die Datenbank lässt sich nicht lesen")
     assert kind == "warn" and "file is not a database" in text
     assert _item(page).chips == []                      # the item stays, without a number
-    _item(_page(client, "/settings/ziele"))                   # every other page still loads
+    _item(_page(client, "/settings/sinks"))                   # every other page still loads
 
 
 def test_read_approvals_gives_the_manual_sinks_with_their_chats(inst):
@@ -658,7 +658,7 @@ def test_a_chats_page_shows_its_state_for_every_manual_sink(client, inst):
     assert _target(page, "radar").one("[data-state]").text == "freigegeben"
     assert _target(page, "radar").chips == ["Radar"]
     link = _target(page, "team").one("a", text="Vorschau")
-    assert link["href"] == f"/chats/chat?id={BASE_ID}&sink=team#vorschau"
+    assert link["href"] == f"/chats/chat?id={BASE_ID}&sink=team#preview-card"
     assert not link.has("aria-current")
     assert page.all("[data-card=preview]") == []
     page = _page(client, "/chats/chat", id=BASE_ID, sink="radar")

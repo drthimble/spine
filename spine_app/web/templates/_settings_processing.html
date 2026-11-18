@@ -1,0 +1,96 @@
+{# The settings' page Processing (web.settings.processing): its help, the cards Areas and
+   Language model (one form, with the batch size of [app]). #}
+{% from "_ui.html" import note, more, check_button, remove_button %}
+{% from "_forms.html" import form_note, marked, text_field, secret_field, secret_state with context %}
+{% from "_settings_parts.html" import settings_card, section_note with context %}
+
+<div class="help plain" data-help>
+  <p>{{ t("settings.processing.help") }}</p>
+</div>
+
+{# The card Areas edits the own list only; below it, read-only, the areas each wiki brings
+   along, the areas the lists describe differently, the warnings on the wikis' lists
+   (processing.area_message; a wiki without its working copy says so in its own card), and why
+   there is no effective list. #}
+{% if view.area_count is not none %}{% set areas_state = view.area_count %}{% elif view.own_areas_valid %}{% set areas_state = t("settings.processing.areas_wiki_invalid") %}{% elif view.areas_text.strip() %}{% set areas_state = t("settings.processing.areas_invalid") %}{% else %}{% set areas_state = t("settings.processing.areas_none") %}{% endif %}
+{% call settings_card("areas", t("settings.processing.areas"), areas_state) %}
+  {{ section_note("areas") }}
+  {% if view.areas_elsewhere %}
+  {% call note("info", inset=true) %}<p>{{ t("settings.processing.areas_elsewhere_html", elsewhere=view.areas_elsewhere, file=areas_file) }}</p>{% endcall %}
+  {% endif %}
+  {% set form = areas_form %}
+  <form class="row form" method="post" action="{{ url_for('processing.save_areas', _anchor='areas') }}"><fieldset{% if off %} disabled{% endif %}>
+    <label class="field wide">{{ t("settings.processing.areas_label_html", file=areas_file) }}
+      <textarea name="areas" rows="10" aria-label="{{ t('settings.processing.areas_aria', file=areas_file) }}"{{ marked(form, "areas") }}>{{ form.areas }}</textarea>
+    </label>
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
+  </fieldset></form>
+  {% if area_error and view.areas_text.strip() %}
+  {{ note("warn", text=area_error, inset=true) }}
+  {% endif %}
+  {% if view.wiki_areas %}
+  <div class="row"><div class="grow">
+    {%- for name, areas in view.wiki_areas %}<div class="d list">{{ t("settings.processing.from_wiki", name=name, areas=areas|join(", ")) }}</div>{% endfor -%}
+  </div></div>
+  {% endif %}
+  {% for area, given in view.hint_conflicts %}
+  {% call note("info", inset=true) %}<p>{{ t("settings.processing.conflict", area=area) }} {% for label, hint in given %}{% if not loop.first %} · {% endif %}{{ t("settings.processing.own_list") if label is none else t("settings.processing.wiki_list", name=label) }}: {{ hint }}{% endfor %}</p>{% endcall %}
+  {% endfor %}
+  {% for warning in area_warnings %}
+  {{ note("warn", text=warning, inset=true) }}
+  {% endfor %}
+  <div class="help" data-help>
+    <p>{{ t("settings.processing.areas_help_html") }}</p>
+    {# The areas of areas.txt.example (repo root, not shipped with the app); a test keeps them equal. #}
+    <pre class="example">homelab: servers, network, self-hosting, containers, reverse proxy
+ai: LLMs, machine learning, models, agents, prompting
+garden: plants, soil, vegetables, plant care
+medai: medicine, health, medical AI
+baking: bread, sourdough, cakes, recipes</pre>
+    {% call more() %}
+    <p>{{ t("settings.processing.areas_more_html") }}</p>
+    {% endcall %}
+  </div>
+{% endcall %}
+
+{% set enrich_state %}{% if view.enrich %}{{ view.enrich.model or t("settings.processing.no_model") }}{% if view.enrich.thinking_off %} · {{ t("settings.processing.thinking_off") }}{% endif %}{% if not view.enrich.key_set %} · {{ t("settings.unset", what=t("settings.secret.key_word")) }}{% endif %}{% else %}{{ t("settings.processing.not_set_up") }}{% endif %}{% endset %}
+{% call settings_card("enrich", t("settings.processing.enrich"), enrich_state) %}
+  {% if view.enrich %}<div class="card-tools">{{ check_button("enrich", checks_locked) }}</div>{% endif %}
+  {{ section_note("enrich") }}
+  {% if view.enrich %}
+  <div class="row">
+    <div class="grow">
+      <div class="t">{{ view.enrich.model or "–" }}</div>
+      <div class="d">{{ view.enrich.base_url or "–" }} · {{ t("settings.processing.language_line", language=view.enrich.language) }}</div>
+    </div>
+    <span class="chip" data-chip>{{ t("settings.secret.key") }} {{ secret_state(view.enrich) }}</span>
+    {{ remove_button(url_for('processing.remove_enrich', _anchor='enrich'), t("settings.processing.remove_title"), off) }}
+  </div>
+  {% else %}
+  <div class="row"><div class="d">{{ t("settings.processing.not_set_up_text") }}</div></div>
+  {% endif %}
+  {% set form = enrich_form %}
+  <form class="row form" method="post" action="{{ url_for('processing.save_enrich', _anchor='enrich') }}"><fieldset{% if off %} disabled{% endif %}>
+    {{ text_field(form, t("settings.address"), "base_url", "http://127.0.0.1:4000/v1", "grow") }}
+    {{ text_field(form, t("settings.processing.model"), "model", cls="grow") }}
+    {{ text_field(form, t("settings.processing.language"), "language", german) }}
+    {{ secret_field(t("settings.secret.key"), "api_key") }}
+    <label class="field">{{ t("settings.processing.batch") }}
+      <input type="number" min="1" max="{{ max_batch }}" step="1" name="enrich_batch" value="{{ form.enrich_batch }}"{{ marked(form, "enrich_batch") }}>
+    </label>
+    {% if view.areas_elsewhere %}<label class="field check"><input type="checkbox" name="own_areas"{% if form.own_areas %} checked{% endif %}> {{ t("settings.processing.own_areas", file=areas_file) }}</label>{% endif %}
+    <button class="btn primary" type="submit">{{ t("settings.save") }}</button>
+  </fieldset></form>
+  <div class="help" data-help>
+    <p>{{ t("settings.processing.help_html", file=areas_file) }}</p>
+    {% call more() %}
+    <p>{{ t("settings.processing.more_language_html", german=german) }}</p>
+    <p>{{ t("settings.processing.more_batch_html") }}</p>
+    <p>{{ t("settings.processing.more_key_html", key_name=key_name) }}</p>
+    <p>{{ t("settings.processing.more_new_key_html") }}</p>
+    {# The run panel's hints of a check that finds the model answers directly or no way to turn its thinking off (run_panel.RUN_HINTS) point here: the paragraph after "Thinking" says what is left. #}
+    <p>{{ t("settings.processing.more_thinking_html") }}</p>
+    <p>{{ t("settings.processing.more_cut_off_html") }}</p>
+    {% endcall %}
+  </div>
+{% endcall %}

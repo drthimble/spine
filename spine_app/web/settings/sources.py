@@ -1,4 +1,4 @@
-"""The settings' page Sources (blueprint "eingang"): the sources ([[knowledge]]: add, remove,
+"""The settings' page Sources (blueprint "sources"): the sources ([[knowledge]]: add, remove,
 upload files, read a manifest) and the raw-file archive ([archive], the Raw data card).
 
 Uploads land in the folder of their source only, one file or several at once (every name is
@@ -37,12 +37,12 @@ from spine_app.web.settings import (NO_FILE, Refusal, _edit, _Stale, form_values
                                     upload_limit)
 from spine_app.web.state import app_state
 
-bp = flask.Blueprint("eingang", __name__)
+bp = flask.Blueprint("sources", __name__)
 
 
-@bp.get("/settings/eingang")
+@bp.get("/settings/sources")
 def page():
-    return render(part="eingang")
+    return render(part="sources")
 
 # The path of a new source: every format but READ_IN_PLACE reads a folder of the instance
 # (instance_folder, created on saving) and gets its files by upload only, so the form takes no
@@ -51,10 +51,10 @@ def page():
 # names.
 INSTANCE_FOLDERS = tuple(instance_folder(fmt) for fmt in FORMAT_NAMES if fmt not in READ_IN_PLACE)
 CLAUDE_CONFIG_ENV = "CLAUDE_CONFIG_DIR"
-NO_FORMAT = text_key("settings.eingang.errors.no_format")
-NO_OTHER_FOLDER = text_key("settings.eingang.errors.no_other_folder")
-NO_HOME_FOLDER = text_key("settings.eingang.errors.no_home_folder")      # with {path}
-STALE = text_key("settings.eingang.errors.stale")
+NO_FORMAT = text_key("settings.sources.errors.no_format")
+NO_OTHER_FOLDER = text_key("settings.sources.errors.no_other_folder")
+NO_HOME_FOLDER = text_key("settings.sources.errors.no_home_folder")      # with {path}
+STALE = text_key("settings.sources.errors.stale")
 
 # The official claude.ai export: its manifest (member-manifest-*.json, sent by e-mail) names a
 # download link per file. "Upload manifest" reads it (never stores it) and lists the links of
@@ -64,10 +64,10 @@ EXPORT_FORMAT = "claude-chat-export"
 EXPORT_CATEGORY = "conversations"
 EXPORT_LINK = "https://claude.ai/export/"
 MANIFEST_LIMIT = 64 * 1024      # the real manifest has a few hundred bytes per file
-NO_MANIFEST = text_key("settings.eingang.errors.no_manifest")
-NO_CHAT_FILES = text_key("settings.eingang.errors.no_chat_files")
-MANIFEST_TOO_LARGE = text_key("settings.eingang.errors.manifest_too_large")
-NOT_AN_EXPORT = text_key("settings.eingang.errors.not_an_export")
+NO_MANIFEST = text_key("settings.sources.errors.no_manifest")
+NO_CHAT_FILES = text_key("settings.sources.errors.no_chat_files")
+MANIFEST_TOO_LARGE = text_key("settings.sources.errors.manifest_too_large")
+NOT_AN_EXPORT = text_key("settings.sources.errors.not_an_export")
 
 # The folder of the raw-file archive the Raw data card writes into a new [archive] (relative:
 # anchored to the folder of spine.toml, as the core does).
@@ -160,14 +160,14 @@ def add_source():
         if any(entry.get("format") == fmt and isinstance(entry.get("path"), str)
                and anchored(entry["path"], config_dir) == folder
                for entry in tables(doc, "knowledge")):
-            raise ConfigRejected(t("settings.eingang.errors.taken", name=format_name(fmt)))
+            raise ConfigRejected(t("settings.sources.errors.taken", name=format_name(fmt)))
         if path in INSTANCE_FOLDERS:
             # Once the file could be read, before the core's check: a folder left by a refused
             # save is empty and harmless.
             try:
                 (config_dir / path).mkdir(parents=True, exist_ok=True)
             except OSError as exc:
-                raise ConfigRejected(t("settings.eingang.errors.no_folder", path=path,
+                raise ConfigRejected(t("settings.sources.errors.no_folder", path=path,
                                        reason=os_reason(exc))) from None
         append_table(doc, "knowledge", {"path": path, "format": fmt})
 
@@ -215,7 +215,7 @@ def upload_source(index: int):
             stored.append(_save_upload(upload.stream, Path(source.resolved), name, pattern).name)
         except _NameTaken:
             return render(422, "sources", _stored_before(
-                t("settings.eingang.errors.name_taken", name=name, pattern=source.pattern),
+                t("settings.sources.errors.name_taken", name=name, pattern=source.pattern),
                 stored), at=at)
         except OSError as exc:
             return render(422, "sources", _stored_before(
@@ -243,7 +243,7 @@ def read_manifest(index: int):
         links, dropped = manifest_links(data)
     except _NotAManifest as exc:
         return render(422, "sources", t(exc.args[0]), at=at, view=view)
-    return render(part="eingang", view=view, export=ExportLinks(index, links, dropped))
+    return render(part="sources", view=view, export=ExportLinks(index, links, dropped))
 
 
 @bp.post("/settings/archive")
@@ -265,7 +265,7 @@ def save_archive():
         try:
             (config_dir / ARCHIVE_FOLDER).mkdir(parents=True, exist_ok=True)
         except OSError as exc:
-            raise ConfigRejected(t("settings.eingang.errors.no_folder", path=ARCHIVE_FOLDER,
+            raise ConfigRejected(t("settings.sources.errors.no_folder", path=ARCHIVE_FOLDER,
                                    reason=os_reason(exc))) from None
         doc["archive"] = {"path": ARCHIVE_FOLDER}
 
@@ -285,14 +285,14 @@ def _upload_problem(source: SourceForm, uploads: list) -> str | None:
     """Why `uploads` cannot go into the folder of `source`, or None: a source read in place, one
     without a folder, no file chosen, or a name that misses the source's pattern."""
     if source.format in READ_IN_PLACE:
-        return t("settings.eingang.errors.read_in_place")
+        return t("settings.sources.errors.read_in_place")
     if not source.upload_dir or not source.pattern:
-        return t("settings.eingang.errors.no_upload_folder")
+        return t("settings.sources.errors.no_upload_folder")
     if not uploads or any(not upload.filename for upload in uploads):
         return t(NO_FILE)
     pattern = source.pattern.rsplit("/", 1)[-1]
     if not all(fnmatchcase(secure_filename(upload.filename), pattern) for upload in uploads):
-        return t("settings.eingang.errors.pattern", pattern=source.pattern)
+        return t("settings.sources.errors.pattern", pattern=source.pattern)
     return None
 
 
@@ -346,7 +346,7 @@ def _stored_before(message: str, stored: list[str]) -> str:
     it are in the folder already (`stored`, the names they got): those stay."""
     if not stored:
         return message
-    return f"{message} {t('settings.eingang.errors.stored_before', names=', '.join(stored))}"
+    return f"{message} {t('settings.sources.errors.stored_before', names=', '.join(stored))}"
 
 
 def manifest_links(data: bytes) -> tuple[list[tuple[str, str]], int]:

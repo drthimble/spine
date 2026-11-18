@@ -26,7 +26,7 @@ PORT = 47117
 BASE = f"http://127.0.0.1:{PORT}"
 OWN = {"Origin": BASE}                # a changing request from the app's own pages
 # The pages of the settings (/settings/<part>), in the order of their tab bar.
-SETTINGS_PARTS = ("eingang", "verarbeitung", "ziele", "daten")
+SETTINGS_PARTS = ("sources", "processing", "sinks", "data")
 
 
 def wait_until(condition, timeout: float = TIMEOUT) -> None:

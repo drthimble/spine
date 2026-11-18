@@ -2,13 +2,13 @@
 {% from "_ui.html" import page_head, note, card %}
 {% set nav = "settings" %}
 {% block title %}{{ t("settings.restore.title") }}{% endblock %}
-{# The preview of `spine restore` for the uploaded backup (settings.daten.restore), as the core
+{# The preview of `spine restore` for the uploaded backup (settings.data.restore), as the core
    printed it (`preview`: its lines without the last, which asks for --yes), and "Restore now",
-   which starts `spine restore <upload> --yes` as a job (settings.daten.confirm_restore; a
+   which starts `spine restore <upload> --yes` as a job (settings.data.confirm_restore; a
    refusal stands at the Backup card, where its anchor leads) for the upload previewed alone
-   (`fingerprint`: settings.daten.upload_fingerprint). "Cancel" removes the upload and goes back
-   to the card (settings.daten.cancel_restore). #}
-{% block head %}{{ page_head(t("settings.restore.title"), crumbs=[(t("settings.title"), url_for('daten.page', open='backup', _anchor='backup')), (t("settings.daten.backup"), none)]) }}{% endblock %}
+   (`fingerprint`: settings.data.upload_fingerprint). "Cancel" removes the upload and goes back
+   to the card (settings.data.cancel_restore). #}
+{% block head %}{{ page_head(t("settings.restore.title"), crumbs=[(t("settings.title"), url_for('data.page', open='backup', _anchor='backup')), (t("settings.data.backup"), none)]) }}{% endblock %}
 {% block main %}
 {% call card(t("settings.restore.preview"), card="preview") %}
   <div class="out preview"><pre>{{ preview|join("\n") }}</pre></div>
@@ -18,7 +18,7 @@
   <p>{{ t("settings.restore.missing") }}</p>
 {% endcall %}
 <div class="actions">
-  <form method="post" action="{{ url_for('daten.confirm_restore', _anchor='backup') }}"><input type="hidden" name="fingerprint" value="{{ fingerprint }}"><button class="btn primary" type="submit">{{ t("settings.restore.confirm") }}</button></form>
-  <form method="post" action="{{ url_for('daten.cancel_restore', _anchor='backup') }}"><button class="btn plain" type="submit">{{ t("settings.restore.cancel") }}</button></form>
+  <form method="post" action="{{ url_for('data.confirm_restore', _anchor='backup') }}"><input type="hidden" name="fingerprint" value="{{ fingerprint }}"><button class="btn primary" type="submit">{{ t("settings.restore.confirm") }}</button></form>
+  <form method="post" action="{{ url_for('data.cancel_restore', _anchor='backup') }}"><button class="btn plain" type="submit">{{ t("settings.restore.cancel") }}</button></form>
 </div>
 {% endblock %}

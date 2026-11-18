@@ -40,14 +40,14 @@
 </details>
 {%- endmacro %}
 
-{# The areas at a sink's row (settings.ziele: take_in_areas, remove_areas): those of a wiki's own
+{# The areas at a sink's row (settings.sinks: take_in_areas, remove_areas): those of a wiki's own
    _meta/areas.txt its filter lacks, with "Add", and those of its filter in no list, with
    "Remove"; each button sends the areas shown. When none would be left, the filter goes: the
    note says so before the button. `off` locks the forms as the page's others. #}
 {% macro area_notes(sink, off) -%}
   {% if sink.missing_areas %}
   {% call note("info", inset=true) %}<p>{{ t("settings.area_notes.missing", areas=sink.missing_areas|join(", ")) }}</p>
-    <form class="inline" method="post" action="{{ url_for('ziele.take_in_areas', name=sink.name, _anchor='sink-' ~ sink.name) }}"><fieldset{% if off %} disabled{% endif %}>
+    <form class="inline" method="post" action="{{ url_for('sinks.take_in_areas', name=sink.name, _anchor='sink-' ~ sink.name) }}"><fieldset{% if off %} disabled{% endif %}>
       {%- for area in sink.missing_areas %}<input type="hidden" name="areas" value="{{ area }}">{% endfor %}
       <button class="btn plain" type="submit" title="{{ t('settings.area_notes.take_in_title') }}">{{ t("settings.area_notes.take_in") }}</button>
     </fieldset></form>{% endcall %}
@@ -56,7 +56,7 @@
   {% set left = sink.tags|reject("in", sink.stale_areas)|list %}
   {% call note("info", inset=true) %}<p>{{ t("settings.area_notes.stale", areas=sink.stale_areas|join(", ")) }}</p>
     {%- if not left %}<p>{{ t("settings.area_notes.all_after") }}</p>{% endif %}
-    <form class="inline" method="post" action="{{ url_for('ziele.remove_areas', name=sink.name, _anchor='sink-' ~ sink.name) }}"><fieldset{% if off %} disabled{% endif %}>
+    <form class="inline" method="post" action="{{ url_for('sinks.remove_areas', name=sink.name, _anchor='sink-' ~ sink.name) }}"><fieldset{% if off %} disabled{% endif %}>
       {%- for area in sink.stale_areas %}<input type="hidden" name="areas" value="{{ area }}">{% endfor %}
       <button class="btn plain" type="submit" title="{{ t('settings.area_notes.remove_title') }}">{{ t("ui.remove") if left else t("settings.area_notes.remove_filter") }}</button>
     </fieldset></form>{% endcall %}

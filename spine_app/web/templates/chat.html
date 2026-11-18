@@ -60,7 +60,7 @@
       {% if target.error %}{{ note("warn", text=core_text(target.error), inset=true) }}{% endif %}
     </div>
     <div class="acts">
-      <a href="{{ url_for('chats.chat', id=row.document_id, sink=target.name, _anchor='vorschau') }}"{% if target.name == sink %} aria-current="true"{% endif %}>{{ t("approvals.preview") }}</a>
+      <a href="{{ url_for('chats.chat', id=row.document_id, sink=target.name, _anchor='preview-card') }}"{% if target.name == sink %} aria-current="true"{% endif %}>{{ t("approvals.preview") }}</a>
       {% if target.chat %}
       <form method="post" action="{{ url_for('approvals.decide', command='approve') }}" class="decide-one">
         <input type="hidden" name="sink" value="{{ target.name }}">
@@ -84,7 +84,7 @@
 {% elif preview.error %}
 {{ note("warn", t("chats.chat.preview_error"), core_text(preview.error)) }}
 {% else %}
-{% call card(t("chats.chat.preview_title", sink=sink), card="preview", id="vorschau", copy="preview") %}
+{% call card(t("chats.chat.preview_title", sink=sink), card="preview", id="preview-card", copy="preview") %}
   <div class="out preview"><pre id="preview">{{ preview.texts|join("\n") }}</pre></div>
 {% endcall %}
 {% endif %}

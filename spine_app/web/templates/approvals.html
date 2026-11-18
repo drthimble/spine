@@ -27,7 +27,7 @@
 </div>
 {% if not view.sinks %}
 {% call note("info", t("approvals.no_sink")) %}
-  <p>{{ t("approvals.no_sink_text_html", wiki_href=url_for('ziele.page', open='wiki', _anchor='wiki'), hindsight_href=url_for('ziele.page', open='hindsight', _anchor='hindsight')) }}</p>
+  <p>{{ t("approvals.no_sink_text_html", wiki_href=url_for('sinks.page', open='wiki', _anchor='wiki'), hindsight_href=url_for('sinks.page', open='hindsight', _anchor='hindsight')) }}</p>
 {% endcall %}
 {% else %}
 {{ db_state_note(view.db_missing, view.db_error, view.db_path) }}

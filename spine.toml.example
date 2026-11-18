@@ -259,7 +259,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # folder of this file; default: spine/enrich/thinking_off.json).
 # thinking_off = "ways.json"
 
-# Keep every raw file Spine reads, packed with xz (the app's "Alle Rohdaten behalten"):
+# Keep every raw file Spine reads, packed with xz (the app's "Keep all raw data"):
 # uploads before they are removed, Claude Code folders mirrored. Spine never deletes there.
 # [archive]
 # path = "knowledge/archive"   # relative to this file

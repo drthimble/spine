@@ -59,14 +59,14 @@
 {# "with author"; without an author (the card "Author") a hint where to set one. #}
 {% macro author_field(form, author) -%}
     <label class="field check"><input type="checkbox" name="with_author"{% if form.with_author %} checked{% endif %}> {{ t("forms.with_author") }}</label>
-    {%- if not author %}<span class="hint check">{{ t("forms.needs_author_html", href=url_for('ziele.page', open='author', _anchor='author')) }}</span>{% endif %}
+    {%- if not author %}<span class="hint check">{{ t("forms.needs_author_html", href=url_for('sinks.page', open='author', _anchor='author')) }}</span>{% endif %}
 {%- endmacro %}
 
-{# The area filter of a sink's form (R4, form.areas: ziele._with_areas): a box per area of the
+{# The area filter of a sink's form (R4, form.areas: sinks._with_areas): a box per area of the
    list, a box for an area written by hand that is not in the list (it stays while ticked), "chats
    without an area too". Locked without a valid list: a locked box sends nothing, and only
    unlocked boxes send areas_editable=1, so a page rendered locked keeps the filter once the list
-   is valid (settings.ziele._set_filter). #}
+   is valid (settings.sinks._set_filter). #}
 {% macro area_fields(form) -%}
 {% set areas = form.areas %}
 {% set lock = " disabled" if areas.locked else "" %}
@@ -77,7 +77,7 @@
         {%- for area in areas.chosen if area not in areas.listed %}<label><input type="checkbox" name="tags" value="{{ area }}" checked{{ lock }}> {{ area }}{% if not areas.locked %} <span class="hint">{{ t("forms.area_unlisted") }}</span>{% endif %}</label>{% endfor %}
         <label><input type="checkbox" name="include_untagged"{% if areas.untagged %} checked{% endif %}{{ lock }}> {{ t("forms.untagged") }}</label>
       </span>
-      {%- if areas.locked %}<span class="hint">{{ t("forms.areas_locked_html", href=url_for('verarbeitung.page', open='areas', _anchor='areas')) }}</span>{% endif %}
+      {%- if areas.locked %}<span class="hint">{{ t("forms.areas_locked_html", href=url_for('processing.page', open='areas', _anchor='areas')) }}</span>{% endif %}
     </div>
 {%- endmacro %}
 
@@ -95,7 +95,7 @@
     <div class="acts">
       {% if secret %}<span class="chip" data-chip>{{ secret }} {{ secret_state(sink) }}</span>{% endif %}
       {% if init %}
-      <form method="post" action="{{ url_for('ziele.init_wiki', name=sink.name) }}"><button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="{{ init }}">{{ t("forms.init_wiki") }}</button></form>
+      <form method="post" action="{{ url_for('sinks.init_wiki', name=sink.name) }}"><button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="{{ init }}">{{ t("forms.init_wiki") }}</button></form>
       {% endif %}
       {{ check_button("sink-" ~ sink.name, checks_locked) }}
       {% if remove %}{{ remove_button(remove[0], remove[1], locked) }}{% endif %}

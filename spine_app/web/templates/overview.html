@@ -15,14 +15,14 @@
    settings. An [app] table the app cannot use does: its form is in the settings. #}
 {% if settings_error %}
 {% call config_error_note(settings_error, config_path, "app") %}
-  <p>{{ t("overview.app_unusable_html", href=url_for('verarbeitung.page', open='enrich', _anchor='enrich')) }}</p>
+  <p>{{ t("overview.app_unusable_html", href=url_for('processing.page', open='enrich', _anchor='enrich')) }}</p>
 {% endcall %}
 {% endif %}
 {% if ov.home_missing %}
 {{ note("info", text=t("overview.home_missing")) }}
 {% endif %}
 {% if ov.wiki_without_copy %}
-{% call note("info") %}<p>{{ t("overview.wiki_without_copy_html", name=ov.wiki_without_copy, href=url_for('ziele.page', open='wiki', _anchor='sink-' ~ ov.wiki_without_copy)) }}</p>{% endcall %}
+{% call note("info") %}<p>{{ t("overview.wiki_without_copy_html", name=ov.wiki_without_copy, href=url_for('sinks.page', open='wiki', _anchor='sink-' ~ ov.wiki_without_copy)) }}</p>{% endcall %}
 {% endif %}
 {{ db_state_note(ov.db_missing, ov.db_error, ov.db_path, here=true) }}
 {% set states = {"unfinished": t("overview.state.unfinished"), "ok": t("overview.state.ok"), "issues": t("overview.state.issues")} %}
@@ -84,7 +84,7 @@
     {% for source in ov.sources %}
     {# As the settings show them (source_line), the name a link to its row there (its place
        among the [[knowledge]] entries, as the settings count them). #}
-    <div class="row" data-source="{{ source.path }}"><div class="grow">{{ source_line(source, href=url_for('eingang.page', open='sources', _anchor='source-' ~ loop.index0)) }}</div></div>
+    <div class="row" data-source="{{ source.path }}"><div class="grow">{{ source_line(source, href=url_for('sources.page', open='sources', _anchor='source-' ~ loop.index0)) }}</div></div>
     {% else %}
     <div class="row"><div class="d">{{ t("overview.none") }}</div></div>
     {% endfor %}
@@ -93,7 +93,7 @@
     {# A wiki's and a bank's name links to its row in the settings; a sink the settings have no
        form for (a radar) shows its name alone. #}
     {% for sink in ov.sinks %}
-    <div class="row" data-sink="{{ sink.name }}"><div class="grow"><div class="t">{% if sink.provider in ("wiki", "hindsight") %}<a href="{{ url_for('ziele.page', open=sink.provider, _anchor='sink-' ~ sink.name) }}">{{ sink.name }}</a>{% else %}{{ sink.name }}{% endif %}<span class="chip" data-chip>{{ sink.provider|provider_name }}</span>{{ sink_chips(sink, sink.provider) }}</div><div class="d" title="{{ sink.target }}">{{ sink.target }}</div></div></div>
+    <div class="row" data-sink="{{ sink.name }}"><div class="grow"><div class="t">{% if sink.provider in ("wiki", "hindsight") %}<a href="{{ url_for('sinks.page', open=sink.provider, _anchor='sink-' ~ sink.name) }}">{{ sink.name }}</a>{% else %}{{ sink.name }}{% endif %}<span class="chip" data-chip>{{ sink.provider|provider_name }}</span>{{ sink_chips(sink, sink.provider) }}</div><div class="d" title="{{ sink.target }}">{{ sink.target }}</div></div></div>
     {% else %}
     <div class="row"><div class="d">{{ t("overview.none") }}</div></div>
     {% endfor %}

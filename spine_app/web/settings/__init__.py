@@ -1,8 +1,8 @@
 """The settings (spec §5.7, §5.8): the sections of spine.toml with a form each, and "Check" per
 section, on four pages (PARTS), each a module with its blueprint of the same name, its page
-(GET /settings/<part>) and its forms' routes: `eingang` (the sources and the raw-file archive),
-`verarbeitung` (the areas, and the language model with [app]'s batch size), `ziele` (the author,
-the wikis, the Hindsight banks and their areas) and `daten` (backup and restore, and where the
+(GET /settings/<part>) and its forms' routes: `sources` (the sources and the raw-file archive),
+`processing` (the areas, and the language model with [app]'s batch size), `sinks` (the author,
+the wikis, the Hindsight banks and their areas) and `data` (backup and restore, and where the
 instance keeps its files). A secondary tab bar links the four. This module has GET /settings,
 which goes to the page that needs something (needs_attention) or the first one, the checks
 ("Check", which go back to the page of their section) and what the forms share.
@@ -50,10 +50,10 @@ bp = flask.Blueprint("settings", __name__)
 
 # The pages of the settings, in the order of their tab bar: (the key of the title, cards in their
 # order). Each is the blueprint of the module of its name.
-PARTS = {"eingang": (text_key("settings.parts.eingang"), ("sources", "archive")),
-         "verarbeitung": (text_key("settings.parts.verarbeitung"), ("areas", "enrich")),
-         "ziele": (text_key("settings.parts.ziele"), ("author", "wiki", "hindsight")),
-         "daten": (text_key("settings.parts.daten"), ("backup",))}
+PARTS = {"sources": (text_key("settings.parts.sources"), ("sources", "archive")),
+         "processing": (text_key("settings.parts.processing"), ("areas", "enrich")),
+         "sinks": (text_key("settings.parts.sinks"), ("author", "wiki", "hindsight")),
+         "data": (text_key("settings.parts.data"), ("backup",))}
 # The page of each card.
 PART_OF = {card: part for part, (_, cards) in PARTS.items() for card in cards}
 
@@ -61,8 +61,8 @@ PART_OF = {card: part for part, (_, cards) in PARTS.items() for card in cards}
 # settings.check_title with it, in the language of the request that starts it) and the argv of
 # `spine`. That of the language model is a job of its own (check_enrich_plan), titled
 # ENRICH_CHECK_TITLE, which writes what its check found into spine.toml; saving a new [enrich],
-# base_url or model starts it as well (verarbeitung).
-CHECKS = {"sources": (text_key("settings.eingang.sources"), ("check", "--sources"))}
+# base_url or model starts it as well (processing).
+CHECKS = {"sources": (text_key("settings.sources.sources"), ("check", "--sources"))}
 ENRICH_CHECK_TITLE = text_key("settings.check_enrich")
 
 # The confirmation of a saved form (the key of its text): the redirect names the message by its
@@ -76,7 +76,7 @@ DONE = {"saved": text_key("settings.done.saved"), "uploaded": text_key("settings
         "checking": text_key("settings.done.checking"),
         "unchecked": text_key("settings.done.unchecked")}
 # The messages of `?error=<code>`: those of a job a save would have started, and that the home
-# wiki cannot be set up (verarbeitung.save_enrich; why stands in the log) or not now, as the
+# wiki cannot be set up (processing.save_enrich; why stands in the log) or not now, as the
 # runner is taken (those of the job: run_panel.job_error, every code of its JOB_ERRORS; the others
 # the keys of ERRORS). A saved card shows it, else the top.
 ERRORS = {"home": text_key("settings.errors.home"),
@@ -131,7 +131,7 @@ def render(status: int = 200, section: str | None = None, message: str | None = 
     `message` stands at the form at `at` (by default the card of `section`), marks its `field`,
     and `inputs` fill that form again (Refusal); else the confirmation of a saved form, if the
     address has one. `view` is the page's read of the instance when the route has made it
-    already and changed nothing since (read_settings otherwise). `export` (eingang.ExportLinks)
+    already and changed nothing since (read_settings otherwise). `export` (sources.ExportLinks)
     is what a manifest gave: its links stand at their source, in the Sources card, shown
     open."""
     part = part or PART_OF[section]
@@ -156,14 +156,14 @@ def render(status: int = 200, section: str | None = None, message: str | None = 
     item = args.get("item", "")
     saved_sinks = {section: item for section in ("wiki", "hindsight") if section in done and item}
     running = page_run()["running"]
-    if part == "eingang":
-        context = eingang.page_context(view, refusal, export)
-    elif part == "verarbeitung":
-        context = verarbeitung.page_context(view, refusal)
-    elif part == "ziele":
-        context = ziele.page_context(view, refusal, saved_sinks)
+    if part == "sources":
+        context = sources.page_context(view, refusal, export)
+    elif part == "processing":
+        context = processing.page_context(view, refusal)
+    elif part == "sinks":
+        context = sinks.page_context(view, refusal, saved_sinks)
     else:
-        context = daten.page_context()
+        context = data.page_context()
     return flask.render_template(
         "settings.html", view=view, config_path=app_state().config_path, part=part,
         parts=PARTS, attention=_attention_parts(view), **context,
@@ -232,14 +232,14 @@ def check(part: str):
     # The job's title is in the language of the request that starts it.
     if part == "enrich":
         return _start(t(ENRICH_CHECK_TITLE), check_enrich_plan(app_state().config_path),
-                      "verarbeitung")
+                      "processing")
     if part in CHECKS:
         card, argv = CHECKS[part]
         title = t("settings.check_title", what=t(card))
-        page_part = "eingang"
+        page_part = "sources"
     elif name != part and name and name in _sink_names(read_settings(app_state().instance)):
         title, argv = t("settings.check_title", what=name), ("check", "--sink", name)
-        page_part = "ziele"
+        page_part = "sinks"
     else:
         flask.abort(404)
     return _start(title, one_step(argv), page_part)
@@ -260,9 +260,9 @@ def too_large(error):
     message = t("settings.too_large", limit=upload_limit())
     # The page is that of the upload's card, whatever the upload was for; its run panel returns
     # there. Set before anything reads the request's values: they would parse the body again.
-    backup = flask.request.endpoint == "daten.restore"
+    backup = flask.request.endpoint == "data.restore"
     flask.g.page_run = run_context(app_state().runner.current(),
-                                   "daten" if backup else "eingang")
+                                   "data" if backup else "sources")
     if backup:
         return render(413, "backup", message)
     index = (flask.request.view_args or {}).get("index")
@@ -357,6 +357,6 @@ def _sink_names(view: SettingsView) -> set[str]:
 
 
 # The pages; they use the names above. create_app registers BLUEPRINTS.
-from spine_app.web.settings import daten, eingang, verarbeitung, ziele  # noqa: E402
+from spine_app.web.settings import data, processing, sinks, sources  # noqa: E402
 
-BLUEPRINTS = (bp, eingang.bp, verarbeitung.bp, ziele.bp, daten.bp)
+BLUEPRINTS = (bp, sources.bp, processing.bp, sinks.bp, data.bp)

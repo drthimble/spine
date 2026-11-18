@@ -1,4 +1,4 @@
-"""The settings' page Sinks ("ziele"): the top-level author (the card Author), the wikis and the
+"""The settings' page Sinks ("sinks"): the top-level author (the card Author), the wikis and the
 Hindsight banks ([[sink]] entries), and their areas.
 
 The home wiki (`home = true`) is local, without a forge and without pages: the app sets it up
@@ -47,12 +47,12 @@ from spine_app.web.settings import (STALE_SINKS, Refusal, _edit, _secret_not_kep
                                     _wikis, form_values, render, saved)
 from spine_app.web.state import app_state
 
-bp = flask.Blueprint("ziele", __name__)
+bp = flask.Blueprint("sinks", __name__)
 
 
-@bp.get("/settings/ziele")
+@bp.get("/settings/sinks")
 def page():
-    return render(part="ziele")
+    return render(part="sinks")
 
 # The forge of a NEW wiki: its form starts on it, and a new wiki sent without the field gets
 # it. An existing wiki keeps its own forge (also when sent without the field).
@@ -60,7 +60,7 @@ NEW_FORGE = "forgejo"
 # A sink's name in the forms. The rule is this narrow because the name goes into the name of the
 # sink's secret file and into a wiki's branch; a refusal says the rule, not why (bad_name).
 SINK_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
-NAME_RULE = text_key("settings.ziele.errors.name_rule")
+NAME_RULE = text_key("settings.sinks.errors.name_rule")
 # The German letters ä, ö, ü, ß of a refused name, spelled out in the name proposed instead:
 # data, keyed by their code points, as no string of the app's code holds German.
 _UMLAUTS = str.maketrans({0xE4: "ae", 0xF6: "oe", 0xFC: "ue", 0xDF: "ss"})
@@ -69,11 +69,11 @@ DEFAULT_WIKI = "wiki"
 # The key of the title of the job that makes a wiki's working copy: the name of its button.
 WIKI_INIT_TITLE = text_key("forms.init_wiki")
 # The keys of the refusals (their text: t(…) where they are raised).
-NO_HOME_REMOVAL = text_key("settings.ziele.errors.no_home_removal")
-NO_LOCAL_EDIT = text_key("settings.ziele.errors.no_local_edit")
-NO_AUTHOR = text_key("settings.ziele.errors.no_author")
-NO_AREA_LIST = text_key("settings.ziele.errors.no_area_list")
-NO_MANUAL_RENAME = text_key("settings.ziele.errors.no_manual_rename")
+NO_HOME_REMOVAL = text_key("settings.sinks.errors.no_home_removal")
+NO_LOCAL_EDIT = text_key("settings.sinks.errors.no_local_edit")
+NO_AUTHOR = text_key("settings.sinks.errors.no_author")
+NO_AREA_LIST = text_key("settings.sinks.errors.no_area_list")
+NO_MANUAL_RENAME = text_key("settings.sinks.errors.no_manual_rename")
 # The forges of the wiki form, (key, name) in the order of the field: those the core knows.
 FORGE_CHOICES = tuple((key, forge_name(key)) for key in sorted(FORGES))
 
@@ -230,7 +230,7 @@ def init_wiki(name: str):
     wiki = next((w for w in _wikis(view) if w.name == name), None)
     if wiki is None:
         return render(422, "wiki", t(STALE_SINKS), view=view)
-    return _start(t(WIKI_INIT_TITLE), one_step(("wiki", "init", "--sink", wiki.name)), "ziele")
+    return _start(t(WIKI_INIT_TITLE), one_step(("wiki", "init", "--sink", wiki.name)), "sinks")
 
 
 @bp.post("/settings/wiki/<name>/remove")
@@ -370,12 +370,12 @@ def bad_name(name: str) -> str:
     rule = t(NAME_RULE)
     if suggestion is None:
         return rule
-    return f"{rule} {t('settings.ziele.errors.for_example', name=suggestion)}"
+    return f"{rule} {t('settings.sinks.errors.for_example', name=suggestion)}"
 
 
 def _unknown_forge() -> str:
     """The message for a forge the core does not know, naming the forges of FORGE_CHOICES."""
-    return t("settings.ziele.errors.unknown_forge",
+    return t("settings.sinks.errors.unknown_forge",
              forges=either([name for _, name in FORGE_CHOICES]))
 
 
@@ -383,7 +383,7 @@ def either(names: list[str]) -> str:
     """`names` as a list to choose from: one name as it is, more with the last joined by "or"
     ("Forgejo or GitLab")."""
     *head, last = names
-    return t("settings.ziele.either", items=", ".join(head), last=last) if head else last
+    return t("settings.sinks.either", items=", ".join(head), last=last) if head else last
 
 
 def _named_sink(sinks: list, name: str, provider: str) -> dict:
@@ -414,7 +414,7 @@ def _drop_sink(doc, sinks: list, table: dict) -> None:
 def _refuse_taken(sinks: list, name: str, table: dict | None) -> None:
     """ConfigRejected when another [[sink]] than `table` has the name `name`."""
     if any(s.get("name") == name and s is not table for s in sinks):
-        raise ConfigRejected(t("settings.ziele.errors.taken", name=name))
+        raise ConfigRejected(t("settings.sinks.errors.taken", name=name))
 
 
 def _refuse_manual_rename(table: dict | None, name: str) -> None:
@@ -544,7 +544,7 @@ def _set_filter(table, tags: tuple[str, ...], include_untagged: bool,
     known = set(names) | set(written if isinstance(written, list) else ())
     unknown = [tag for tag in tags if tag not in known]
     if unknown:
-        raise ConfigRejected(t("settings.ziele.errors.unlisted_areas", areas=", ".join(unknown)))
+        raise ConfigRejected(t("settings.sinks.errors.unlisted_areas", areas=", ".join(unknown)))
     if not tags:
         table.pop("tags", None)
         table.pop("include_untagged", None)

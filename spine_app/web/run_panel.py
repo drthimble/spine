@@ -67,7 +67,7 @@ SECTION_LABELS = {"enrich": text_key("run.sections.enrich"),
 # buttons): a fixed list of endpoints with the parameters each takes along (a chat's page its
 # chat and the sink whose preview it shows), so the address never sends the browser elsewhere;
 # anything else is the overview. Each page of the settings (its blueprint) is one of its own.
-SETTINGS_PAGES = ("eingang", "verarbeitung", "ziele", "daten")
+SETTINGS_PAGES = ("sources", "processing", "sinks", "data")
 RUN_BACK = {"overview": ("overview.page", ()), "approvals": ("approvals.page", ()),
             "chats": ("chats.page", ()), "chat": ("chats.chat", ("id", "sink")),
             **{page: (f"{page}.page", ()) for page in SETTINGS_PAGES}}

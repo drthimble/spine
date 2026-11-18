@@ -544,8 +544,8 @@ Every text the app shows is in its catalogs: `spine_app/i18n/en.toml`, the refer
 Python, templates and `app.js` hold no text of their own (`test_no_german_left_in_app_code`).
 
 1. **Add the key** to `en.toml` and `de.toml`, in the table of its page and place (the comment
-   above a table names its template or module): `[settings.eingang]` `add_source = "Add source"`
-   is `settings.eingang.add_source`. A text is plain text with named placeholders (`{name}`); markup
+   above a table names its template or module): `[settings.sources]` `add_source = "Add source"`
+   is `settings.sources.add_source`. A text is plain text with named placeholders (`{name}`); markup
    only in a key ending in `_html`, whose parameters are escaped all the same. A plural is a table
    of `one` and `other`, chosen by `t(key, count=n)` (which also fills `{count}`); a list of texts
    (`format.months`) is an array, read with `catalog(lang).list(key)`.

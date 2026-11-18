@@ -5,9 +5,9 @@
 {% block title %}{{ part_title }} · {{ t("settings.title") }}{% endblock %}
 {# One page of the settings (`part`, a key of settings.PARTS), below the tab bar that links the
    four (plain links; the page shown is aria-current, a page with a card that needs something
-   says so, settings._attention_parts): _settings_eingang.html (Sources, Raw data),
-   _settings_verarbeitung.html (Areas, Language model), _settings_ziele.html (Author, Wiki,
-   Hindsight) and _settings_daten.html (Backup, Instance); what they share is
+   says so, settings._attention_parts): _settings_sources.html (Sources, Raw data),
+   _settings_processing.html (Areas, Language model), _settings_sinks.html (Author, Wiki,
+   Hindsight) and _settings_data.html (Backup, Instance); what they share is
    _settings_parts.html. Each page starts with its help (data-help): what the group does, and
    what its cards share, once. Above it on every page: why the core rejects spine.toml, why [app]
    cannot be used, and that a source is missing. A form's fieldset is disabled while the file is
@@ -38,11 +38,11 @@
 {% endif %}
 {% if view.app_error and view.editable and view.app_error != view.config_error %}
 {% call config_error_note(view.app_error, config_path, "app") %}
-  <p>{{ t("settings.app_error_html", href=url_for('verarbeitung.page', open='enrich', _anchor='enrich')) }}</p>
+  <p>{{ t("settings.app_error_html", href=url_for('processing.page', open='enrich', _anchor='enrich')) }}</p>
 {% endcall %}
 {% endif %}
 {% if not view.config_error and not view.sources %}
-{% call note("info", t("settings.no_source")) %}<p>{% if part == "eingang" %}{{ t("settings.no_source_text") }}{% else %}{{ t("settings.no_source_elsewhere_html", href=url_for('eingang.page', open='sources', _anchor='sources')) }}{% endif %}</p>{% endcall %}
+{% call note("info", t("settings.no_source")) %}<p>{% if part == "sources" %}{{ t("settings.no_source_text") }}{% else %}{{ t("settings.no_source_elsewhere_html", href=url_for('sources.page', open='sources', _anchor='sources')) }}{% endif %}</p>{% endcall %}
 {% endif %}
 {% set off = not view.editable %}
 <div class="stack" data-part="{{ part }}">

@@ -1,0 +1,39 @@
+{# The settings' page Data & instance (web.settings.data): its help, the Backup card and the
+   Instance card. "Download" waits for `spine backup` and sends the copy. "Upload" takes a backup
+   to restore and shows the preview of `spine restore` (restore.html). Both locked while a job
+   runs, the upload also while tomllib cannot parse spine.toml (as every form: the core cannot run
+   then); the core's refusal, and an upload above the app's limit, stand at the card. The
+   Instance card names, once in the app, the files of the instance (data.page_context): its
+   folder, spine.toml, the SSOT ("–" while the core rejects spine.toml) and the logs. #}
+{% from "_ui.html" import card %}
+{% from "_settings_parts.html" import settings_card, section_note with context %}
+<div class="help plain" data-help>
+  <p>{{ t("settings.data.help") }}</p>
+</div>
+{% call settings_card("backup", t("settings.data.backup"), t("settings.data.backup_state")) %}
+  {{ section_note("backup") }}
+  <div class="row">
+    <div class="grow"><div class="d">{{ t("settings.data.backup_text") }}</div></div>
+    <div class="acts">
+      <form method="post" action="{{ url_for('data.backup', _anchor='backup') }}"><button class="btn primary" type="submit"{% if running %} disabled{% endif %}>{{ t("settings.data.download") }}</button></form>
+    </div>
+  </div>
+  <div class="row">
+    <div class="grow"><div class="t">{{ t("settings.data.restore") }}</div><div class="d">{{ t("settings.data.restore_text") }}</div></div>
+    <div class="acts">
+      <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('data.restore', _anchor='backup') }}"><fieldset{% if running or off %} disabled{% endif %}>
+        <input type="file" name="file" required aria-label="{{ t('settings.data.restore_file') }}">
+        <button class="btn plain" type="submit">{{ t("settings.data.upload") }}</button>
+      </fieldset></form>
+    </div>
+  </div>
+  <div class="help" data-help>
+    <p>{{ t("settings.data.file_html") }}</p>
+    <p>{{ t("settings.data.limit_html", limit=upload_limit) }}</p>
+  </div>
+{% endcall %}
+{% call card(t("settings.data.instance"), card="instance", id="instance") %}
+  {% for label, path, what in ((t("settings.data.files.home"), instance_home, t("settings.data.files.home_text")), (t("settings.data.files.config"), config_path, t("settings.data.files.config_text")), (t("settings.data.files.db"), db_path, t("settings.data.files.db_text")), (t("settings.data.files.logs"), logs_dir, t("settings.data.files.logs_text"))) %}
+  <div class="row"><div class="grow"><div class="t">{{ label }}</div><div class="d list">{{ what }}</div><div class="d list"><code>{{ path if path is not none else "–" }}</code></div></div></div>
+  {% endfor %}
+{% endcall %}
