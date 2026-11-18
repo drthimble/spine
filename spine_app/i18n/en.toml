@@ -710,7 +710,7 @@ stale_preview = "Not restored: this preview is out of date, as another backup ha
 [settings.restore]
 title = "Restore?"
 preview = "Preview"
-replaced = "The current database will be replaced and kept as spine.db{suffix} (only the most recent one)."
+replaced = "The current database will be replaced and kept as spine.db{suffix} (only the latest copy is kept)."
 missing = "Anything imported since the backup will then be missing from the SSOT; the next run imports it again, as long as the source files are still there. Approvals made since the backup are missing too: you will be asked about those chats again."
 confirm = "Restore now"
 cancel = "Cancel"

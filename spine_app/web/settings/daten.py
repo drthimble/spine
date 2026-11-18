@@ -27,7 +27,6 @@ The backup, the upload with its preview and "Cancel" are no jobs: each holds the
 (job_error, busy_code), and no job starts from another tab meanwhile."""
 from __future__ import annotations
 
-import contextlib
 import logging
 import shutil
 import uuid
@@ -39,7 +38,7 @@ import flask
 from spine.backup import RESTORE_ASK
 from spine.errtext import os_reason
 from spine_app.actions import Busy, restore_plan, run_spine
-from spine_app.i18n import LANGUAGES, catalog, text_key
+from spine_app.i18n import text_key
 from spine_app.queries.ssot import load_checked
 from spine_app.web.language import t
 from spine_app.web.run_panel import busy_code, job_error, start_job
@@ -134,8 +133,10 @@ def _restore():
         with open(path, "wb") as out:       # an earlier upload is replaced
             shutil.copyfileobj(upload.stream, out, 1024 * 1024)
     except OSError as exc:
-        with contextlib.suppress(OSError):  # restore_dir no folder: nothing to remove
+        try:
             path.unlink(missing_ok=True)
+        except OSError as gone:             # restore_dir no folder, or the file open elsewhere
+            log.warning("cannot remove the upload %s: %s", path, os_reason(gone))
         return render(422, "backup", t("settings.file_not_saved", reason=os_reason(exc)))
     rc, output = run_spine(state.config_path, ("restore", str(path)), timeout=RESTORE_TIMEOUT)
     lines = output.strip().splitlines()
@@ -172,13 +173,13 @@ def _discard_upload(path: Path) -> None:
     """Remove the upload of a refused confirmation (its preview may be stale by the time a
     job that refused it ends), under a hold beside the job (Runner.hold): left when another
     action holds the runner (the upload of a new preview may be writing it) or the running job
-    is a restore (a second click of the button), which reads it. A file that cannot be removed
-    (Windows: open elsewhere) is logged; the app's start removes it."""
+    is a restore (_restores: a second click of the button), which reads it. A file that cannot
+    be removed (Windows: open elsewhere) is logged; the app's start removes it."""
     runner = app_state().runner
     try:
         with runner.hold("restore discard", beside_job=True):
             job = runner.current()
-            if job is None or job.state != "running" or job.title not in _restore_titles():
+            if job is None or job.state != "running" or not _restores(job):
                 path.unlink(missing_ok=True)
     except Busy:
         pass
@@ -186,10 +187,13 @@ def _discard_upload(path: Path) -> None:
         log.warning("cannot remove the upload %s: %s", path, os_reason(exc))
 
 
-def _restore_titles() -> set[str]:
-    """The titles of a restore job in each language: it keeps the one it was started in, which
-    may not be this request's."""
-    return {catalog(lang).t(RESTORE_TITLE) for lang in LANGUAGES}
+def _restores(job) -> bool:
+    """Whether `job` runs `spine restore`: its running step's argv or a finished one's, by the
+    command, not the title (which keeps its starter's language). Before its first step starts
+    (the worker asks the plan) a restore is not known yet: its upload may go, and the job then
+    fails loudly on the missing file instead of restoring it."""
+    argvs = [step.argv for step in job.steps] + [job.step_argv or ()]
+    return any(argv[:1] == ("restore",) for argv in argvs)
 
 
 @bp.post("/settings/restore/cancel")

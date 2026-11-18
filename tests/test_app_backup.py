@@ -562,7 +562,7 @@ def test_daten_renders_in_english(client, inst):
         ("Logs", "The output of every run, and logs/app.log.", str(inst.logs_dir))]
 
 
-def test_backup_refusals_render_in_english(app, client, inst, runner, monkeypatch):
+def test_backup_refusals_render_in_english(app, client, inst, runner, monkeypatch, caplog):
     from spine_app.web.settings import daten
     client = in_english(client)
 
@@ -576,6 +576,7 @@ def test_backup_refusals_render_in_english(app, client, inst, runner, monkeypatc
     (inst.home / "restore").write_text("a file, no folder", encoding="utf-8")
     assert refusal(_upload(client, b"SQLite format 3\x00")).startswith(
         "The file cannot be saved: ")
+    assert "cannot remove the upload" in caplog.text   # no file there to remove: logged, no 500
     (inst.home / "restore").unlink()
     assert refusal(client.post(f"{BASE}/settings/restore", data={},
                                content_type="multipart/form-data", headers=OWN)) \
@@ -621,7 +622,7 @@ def test_restore_preview_renders_in_english(core_client, inst, core_runner):
     assert "backup: chats=2 " in page.one("[data-card=preview] pre").raw_text
     assert _warnings(page) == [
         "The current database will be replaced and kept as spine.db.vor-wiederherstellung "
-        "(only the most recent one). Anything imported since the backup will then be missing "
+        "(only the latest copy is kept). Anything imported since the backup will then be missing "
         "from the SSOT; the next run imports it again, as long as the source files are still "
         "there. Approvals made since the backup are missing too: you will be asked about those "
         "chats again."]

@@ -28,9 +28,8 @@ def ensure_home_wiki(config_path: Path, *, command: Sequence[str] = SPINE) -> st
     settings page names only a code). Nothing to do for a spine.toml the core rejects (the
     settings show why) or one without [enrich]. Without a wiki that has home = true, HOME_SINK
     is appended (a sink named "home" already, or a change the core refuses, is the message
-    instead). Then a home wiki
-    without forge whose working copy is missing gets one from `spine wiki init --sink <name>`
-    (run with `command`); its output is the message when it fails."""
+    instead). Then a home wiki without forge whose working copy is missing gets one from `spine
+    wiki init --sink <name>` (run with `command`); its output is the message when it fails."""
     config_path = Path(config_path)
     cfg, _ = load_checked(config_path)
     if cfg is None or cfg.enrich is None:
