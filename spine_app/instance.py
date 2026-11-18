@@ -18,7 +18,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from spine.backup import remove_restore_leftovers
 from spine.config import NO_HOME
+from spine_app.queries.ssot import load_checked
 
 # The lock of try_lock, chosen once: a lock of the first byte with msvcrt on Windows, flock on
 # POSIX; _HELD is the error _lock_now raises when another holder has the lock.
@@ -255,9 +257,12 @@ def health_proof(secret: str, nonce: str) -> str:
 def remove_ssot_copies(instance: Instance) -> None:
     """Remove the backup_dir and the restore_dir of `instance` with whatever is left in them: an
     app that ended mid-download keeps its copy of the SSOT in backup_dir, an upload never confirmed
-    (or its job cancelled) stays in restore_dir, and either would hold chats deleted since. Called
-    as the app starts, when no download, upload or job can be in flight; a folder that cannot be
-    removed is logged, never a reason not to start."""
+    (or its job cancelled) stays in restore_dir, and either would hold chats deleted since. Then
+    what a restore job killed in its copy (SIGKILL after the grace of Cancel) left beside the SSOT
+    of the instance's spine.toml (spine.backup.remove_restore_leftovers): a copy of the backup,
+    chats deleted since included; a spine.toml the core rejects names no SSOT and is passed
+    over. Called as the app starts, when no download, upload or job can be in flight; a folder
+    or file that cannot be removed is logged, never a reason not to start."""
     for folder in (instance.backup_dir, instance.restore_dir):
         try:
             shutil.rmtree(folder)
@@ -265,3 +270,10 @@ def remove_ssot_copies(instance: Instance) -> None:
             pass
         except OSError as exc:
             log.error("cannot remove the copies of the SSOT in %s: %s", folder, exc)
+    cfg, _ = load_checked(instance.config_path)
+    if cfg is None:
+        return
+    try:
+        remove_restore_leftovers(cfg.db)
+    except OSError as exc:
+        log.error("cannot remove what a restore left beside %s: %s", cfg.db, exc)

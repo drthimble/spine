@@ -764,8 +764,10 @@ catalogs, with no placeholder the code's text lacks. How to add one:
   `-wal`. `spine restore <file>` shows a preview (rc 2); with `--yes` it replaces the SSOT. It
   refuses (nothing touched) a file that is no SQLite database (a JSONL dump), fails
   `PRAGMA integrity_check`, has no `events` table, is a V1 SSOT or is the database itself. The
-  backup is copied with the backup API into `<db>.restore-tmp`; there the **delete list is caught
-  up**: every chat on the current delete list is listed with its current `branch_ids` and
+  backup is copied with the backup API into `<db>.restore-tmp` (in steps of 1024 pages, unlike
+  `spine backup`, whose live database would restart a copy in steps whenever it is written);
+  there the **delete list is caught up**: every chat on the current delete list is listed with
+  its current `branch_ids` and
   `deleted_at`, and if the current database has none of its events left, its events, enrichment
   and approvals are removed from the copy, as `spine delete` does but without the sinks (they
   have deleted it already). A deletion still incomplete (events left, a sink not done) stays
@@ -779,11 +781,21 @@ catalogs, with no placeholder the code's text lacks. How to add one:
   failure in the middle moves the old database back (if even that fails, the error names both
   files and the copy is kept). With `--yes`, SIGTERM (the app's **Cancel** on POSIX; Windows
   terminates at once) raises `KeyboardInterrupt` while the database is replaced, so that cleanup
-  and rollback run (`restore cancelled`, rc 130). The run is recorded in the new database
-  afterwards (`record_restore`); a record that cannot be written is a line after the success
-  line, rc 0, since a retry would move the restored database onto the only copy of the old one
-  (`spine backup` does the same: the copy is made). Afterwards what was ingested since the backup
-  is missing until the next run ingests its source files again (where they still exist; the
+  and rollback run (`restore cancelled`, rc 130); during the copy it is handled after the step it
+  arrives in, well within the app's 10 s before SIGKILL. One that arrives once the copy has become
+  `<db>` comes too late, and so does any later one (ignored for the rest of the command): the
+  restore is done and ends as a success. What a restore that was killed all the same (SIGKILL, a
+  power cut) left beside the database, its copy `<db>.restore-tmp` and the copy's temp files,
+  holds chats deleted since; the next restore and each start of the app remove it
+  (`remove_restore_leftovers`). A copy so removed while a restore still runs fails that restore
+  (`restore.copy_removed`) rather than letting it swap in the empty database its catch-up would
+  create; a database
+  removed from outside before it is moved aside fails it too, and an earlier
+  `<db>.vor-wiederherstellung` is never moved in for it. The run is recorded in the new
+  database afterwards (`record_restore`); a record that cannot be written is a line after the
+  success line, rc 0, since a retry would move the restored database onto the only copy of the
+  old one (`spine backup` does the same: the copy is made). Afterwards what was ingested since the
+  backup is missing until the next run ingests its source files again (where they still exist; the
   preview names these chats, which may stay in the sinks undeletable if they never come back, the
   deletions still incomplete, best finished first, and the sinks the backup knows but the config
   does not, a sign of another instance's backup); approvals since then are asked again; the

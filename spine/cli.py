@@ -365,64 +365,71 @@ def _cmd_restore(args) -> int:
     """Replace the SSOT file with the backup args.file (spine.backup). Without --yes only the
     preview is printed (rc 2). With --yes, SIGTERM (the app's "Cancel") ends the restore like
     Ctrl-C, so restore_database removes its temp file or moves the database back: `restore
-    cancelled`, rc 130. Not one of _RECORDED_COMMANDS: the run is recorded in the new database
+    cancelled`, rc 130. Once restore_database has returned, a SIGTERM comes too late and is
+    ignored for the rest of the command: the database is replaced, and the restore ends as a
+    success. Not one of _RECORDED_COMMANDS: the run is recorded in the new database
     (record_restore); a record that cannot be written is a line after the success line, not a
     failure, since the database is replaced already (a retry would replace the only copy of the
     old one, spine.db.vor-wiederherstellung)."""
     db = _resolve_db(args)
     started_at = datetime.now(timezone.utc).isoformat()
-    try:
+    preview = None                              # set once the restore (or preview) is done
+    with ExitStack() as stack:
         if args.yes:
-            with _sigterm_interrupts():
+            stack.enter_context(_sigterm_interrupts(until=lambda: preview is not None))
+        try:
+            if args.yes:
                 preview = restore_database(args.file, db, args._config)
+            else:
+                check_backup(args.file, db)
+                preview = restore_preview(args.file, db, args._config)
+        except KeyboardInterrupt:
+            print("restore cancelled")
+            return 130
+        except RestoreRefused as exc:
+            say(coded(f"restore failed: {exc}", exc))
+            return 2
+        except OSError as exc:
+            emit(Message("restore.failed", {"why": exc}))
+            return 2
+        except sqlite3.Error as exc:
+            if not _database_unusable(exc):
+                raise
+            emit(Message("restore.failed", {"why": exc}))
+            return 2
+        for line in _restore_lines(preview):
+            print(line)
+        if not args.yes:
+            emit(RESTORE_ASK)
+            return 2
+        try:
+            record_restore(db, args.file, preview, started_at=started_at)
+        except sqlite3.Error as exc:
+            unrecorded = exc
         else:
-            check_backup(args.file, db)
-            preview = restore_preview(args.file, db, args._config)
-    except KeyboardInterrupt:
-        print("restore cancelled")
-        return 130
-    except RestoreRefused as exc:
-        say(coded(f"restore failed: {exc}", exc))
-        return 2
-    except OSError as exc:
-        emit(Message("restore.failed", {"why": exc}))
-        return 2
-    except sqlite3.Error as exc:
-        if not _database_unusable(exc):
-            raise
-        emit(Message("restore.failed", {"why": exc}))
-        return 2
-    for line in _restore_lines(preview):
-        print(line)
-    if not args.yes:
-        emit(RESTORE_ASK)
-        return 2
-    try:
-        record_restore(db, args.file, preview, started_at=started_at)
-    except sqlite3.Error as exc:
-        unrecorded = exc
-    else:
-        unrecorded = None
-    replaced = ("" if preview.current_missing
-                else f"; the replaced database is {db}{REPLACED_SUFFIX}")
-    print(f"restored {db} from {args.file}{replaced}")
-    if unrecorded is not None:
-        print(f"the run could not be recorded: {unrecorded}")
-    return 0
+            unrecorded = None
+        replaced = ("" if preview.current_missing
+                    else f"; the replaced database is {db}{REPLACED_SUFFIX}")
+        print(f"restored {db} from {args.file}{replaced}")
+        if unrecorded is not None:
+            print(f"the run could not be recorded: {unrecorded}")
+        return 0
 
 
 @contextmanager
-def _sigterm_interrupts() -> Iterator[None]:
+def _sigterm_interrupts(until: Callable[[], bool] = lambda: False) -> Iterator[None]:
     """While the block runs, SIGTERM raises KeyboardInterrupt as Ctrl-C does, so the block's
-    cleanup runs instead of the process ending on the spot; the earlier handler comes back
-    afterwards. Outside the main thread, where no handler can be set, the block runs as it
-    is."""
+    cleanup runs instead of the process ending on the spot, until `until()` is true: from then
+    on a SIGTERM in the block is ignored (what it would cancel is done; the app's SIGKILL stays
+    the last resort). The earlier handler comes back afterwards. Outside the main thread, where
+    no handler can be set, the block runs as it is."""
     if threading.current_thread() is not threading.main_thread():
         yield
         return
 
     def interrupt(signum, frame):
-        raise KeyboardInterrupt
+        if not until():
+            raise KeyboardInterrupt
 
     previous = signal.signal(signal.SIGTERM, interrupt)
     try:

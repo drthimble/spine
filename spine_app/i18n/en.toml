@@ -749,6 +749,9 @@ integrity = "{path} failed the integrity check: {result}"
 no_events = "{path} has no events table"
 v1_database = "{path}: this SSOT still has the V1 append-only trigger; import it into a fresh V2 database first"
 in_use = "the database {db} is in use or cannot be opened: {why}; try again"
+# The copy of the backup ({path}) removed while the restore ran (by another restore or an app
+# starting).
+copy_removed = "{path} was removed during the restore; try again"
 failed = "restore failed: {why}"
 
 # What reading the area lists found ({why}: the core's reason as it is): your own list, or a

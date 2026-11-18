@@ -14,7 +14,8 @@ job (actions.restore_plan, which removes the file after it). A refusal of the co
 card, the file removed. The uploaded file is an old SSOT in full, chats deleted since
 included: the job, a refusal and the preview's "Cancel" (cancel_restore, which also takes the
 file a cancelled job left) remove it, and the app's start removes restore_dir (a preview left
-without either button). The confirmation restores the upload its preview showed alone: the
+without either button) and the copy a killed restore job left beside the SSOT
+(instance.remove_ssot_copies). The confirmation restores the upload its preview showed alone: the
 form carries its fingerprint (upload_fingerprint), and another tab's upload since is refused as
 STALE_PREVIEW, kept for its own preview. Upload, confirmation and "Cancel" are refused while a
 job runs (it may be the restore reading the file); a confirmation so refused removes the file

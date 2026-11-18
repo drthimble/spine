@@ -77,6 +77,9 @@ CODES: dict[str, str] = {
     "restore.v1_database": ("{path}: this SSOT still has the V1 append-only trigger; import it "
                             "into a fresh V2 database first"),
     "restore.in_use": "the database {db} is in use or cannot be opened: {why}; try again",
+    # The copy of the backup (`path`, <db>.restore-tmp) removed while the delete list was caught
+    # up in it (spine.backup.restore_database), after `restore failed: `.
+    "restore.copy_removed": "{path} was removed during the restore; try again",
     # The database a command that never creates it refuses (spine.cli._refuse_database: stats,
     # docs, export, backup), after `<command> failed: `; and what fails copying it to a backup
     # (`spine backup`), after `backup failed: `.

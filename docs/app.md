@@ -1183,8 +1183,12 @@ starts `spine restore <file> --yes` as a job: the current database becomes
 `spine.db.vor-wiederherstellung` (an earlier one is replaced), the backup takes its place, and its
 delete list is caught up with the current one first, so a restore never brings back a chat deleted
 since. On macOS and Linux **Cancel** of that job leaves the database as it was (the core
-removes its copy or moves the old database back); on Windows it ends the job at once, which may
-leave a temp file beside the database or, between the two moves, the database only as
+stops its copy, removes it or moves the old database back), unless the backup has already taken
+the database's place: then the restore is done all the same. The job still shows as
+"cancelled", but its output ends with `restored …`; check the output before restoring again,
+since a second restore would move the restored database over `spine.db.vor-wiederherstellung`,
+the only copy of the old one. On Windows **Cancel** ends the job at once, which may leave a
+temp file beside the database or, between the two moves, the database only as
 `spine.db.vor-wiederherstellung`. It restores the upload its preview showed, no other: should
 another tab have uploaded a backup since (it replaces the file), the button is refused with
 "Not restored: this preview is out of date, as another backup has been uploaded since. Please
@@ -1211,7 +1215,8 @@ may be the one of a new preview being written). The
 download's copy and the upload are old copies of the whole SSOT, chats deleted since included: the
 job, a refusal and **Cancel** remove the upload, and each start of the app removes
 `backup-tmp/` and `restore/` with whatever is left in them (a download cut off by the app ending,
-a preview left without either button).
+a preview left without either button) and the copy a restore job left beside the database when
+it was killed (`spine.db.restore-tmp` and its temp files: a cancel on Windows, a power cut).
 
 The download, the upload with the preview of a restore, **Cancel** of that preview, the
 preview of **Delete …** (the list or a chat's page), **Save** of a corrected summary and

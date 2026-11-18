@@ -523,6 +523,21 @@ def test_an_upload_left_by_an_earlier_app_is_removed_when_the_app_starts(inst):
     assert not stale.parent.exists()
 
 
+def test_what_a_killed_restore_left_is_removed_when_the_app_starts(inst):
+    # A restore job killed in its copy (SIGKILL after the 10 s of Cancel) leaves a copy of the
+    # backup beside the SSOT, chats deleted since included.
+    stale = [inst.home / "spine.db.restore-tmp", inst.home / "spine.db.restore-tmp-wal",
+             inst.home / ".spine.db.restore-tmp.x1y2.tmp"]
+    for path in stale:
+        path.write_bytes(b"SQLite format 3\x00")
+    unrelated = inst.home / ".spine.db.restore-tmp-old.x1y2.tmp"
+    unrelated.write_text("unrelated", encoding="utf-8")
+    remove_ssot_copies(inst)
+    assert [p for p in stale if p.exists()] == []
+    assert unrelated.read_text(encoding="utf-8") == "unrelated"
+    assert (inst.home / "spine.db").exists()
+
+
 def test_restore_needs_the_own_origin(client, inst):
     for headers in ({}, {"Origin": "http://evil.example"}):
         assert client.post(f"{BASE}/settings/restore", headers=headers).status_code == 403
