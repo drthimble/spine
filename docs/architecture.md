@@ -39,6 +39,62 @@ The modules import without a cycle: `schema.py`, `log.py`, `branches.py` and `te
 none of `enrich/`, `wiki/` and `sink/`, and `enrich/` and `wiki/` never load `sink/`
 (`tests/test_imports.py`).
 
+## Module map
+
+One line per module; the sections below say how they work together.
+
+**The SSOT and its stores** (one SQLite file)
+- `schema.py` — `Event`/`RawEvent`, the chained content-hash `id`, `finalize`, `validate_event`
+  (the hash formula and the tables are fixed).
+- `log.py` — `EventLog`: the append-only `events` table, the delete list, `connect` (WAL).
+- `runlog.py` — `RunLog`: one row per recorded command ([Run log](#run-log)).
+- `approvals.py` — `ApprovalStore` and `ApprovalGate`, per-sink approvals ([Manual approval](#manual-approval)).
+- `enrich/store.py` — `EnrichStore`: the `enrichments` table.
+
+**Commands**
+- `cli.py` — the `spine` commands (argparse), their output and their run-log rows.
+- `config.py` — `load_config`: `spine.toml` into `Config` (`KnowledgeEntry`, `SinkConfig`,
+  `EnrichConfig`, `ArchiveConfig`), every relative path below the config's folder.
+- `wiring.py` — from config and flags to sinks: `select_sinks`, `sink_for` (a wiki's repo and
+  forge checked) and `prepared_sink_for` (also its templates, prompts and LLM client),
+  `gate_for` (the preconditions and the `Gate`), `runner_for`; the LLM client and the area list.
+- `check.py` — `spine check`, read-only. `approval_view.py` — what `spine approvals` shows (CLI
+  and app). `delete.py` — `spine delete`. `backup.py` — `spine backup` / `restore`. `export.py`
+  — `spine export` / `import` (events and delete list only).
+- `archive.py` — `Archive`: the raw files packed with xz before an upload is removed.
+
+**Ingest**
+- `ingest.py` — `ingest_path` (one entry), `IngestRun` (all entries, then the archive mirror),
+  `build_events` (`parent_key` → `prev_id`).
+- `normalizer/` — `base.py` (the `Normalizer` Protocol, `walk_tree`, `nearest_anchor`, …), one
+  module per format, `NORMALIZERS` in `__init__.py`.
+- `branches.py` — a chat's root→leaf branches (`fork_doc_id`) and `label_turn`, read by sinks
+  and enrichment.
+
+**Enrichment** (`enrich/`, optional) — `runner.py` (`EnrichRunner`), `enricher.py` (one call per
+chat), `llm.py` (`ChatClient`, `LLM_PROVIDERS`, `ask_json`), `schema.py` (`ENRICH_VERSION`, the
+answer's check), `areas.py`, `vocabulary.py`, `thinking.py`, `prompts/`.
+
+**Sinks** (`sink/`) — `runner.py` (`SinkRunner`, `Gate` → `Verdict`), `cursor.py`, `render.py`,
+`preconditions.py`, `base.py` (the `Sink` Protocol), `__init__.py` (`SINK_BUILDERS`,
+`ResolvedSink`, `DELETING_PROVIDERS`); providers `hindsight.py`, `radar.py`, `wiki.py`.
+
+**The wiki** (`wiki/`, driven by `sink/wiki.py`) — `chatfile.py` (chat files), `topics.py` and
+`state.py` (topics, mapping, topic model, vocabulary), `plan.py`, `pages.py` (`PageSetup`, the
+page step), `synth.py` (the LLM calls), `pagefile.py`, `report.py` (index, year lists,
+`review.md`), `repo.py` (check, write, commit), `git.py` (every git command, `auth_env`),
+`remote.py` (fetch, merge, push), `publish.py` (`Publisher`), `init.py` (`spine wiki init`),
+`forge.py` (`Forge`, `FORGES`: Forgejo, GitLab), `anchors.py`.
+
+**Shared helpers** — `template.py` (`load_template`), `fsio.py` (`umask`, `replace_atomically`),
+`errtext.py` (`exc_text`, `os_reason`, `typed_text`), `request.py` (`bearer_request`, the
+adapters' HTTP), `probe.py` (the adapters' `probe()`), `secret.py` (keys and tokens from an
+environment variable or a file).
+
+**The local app** (`spine_app/`, the extra `app`) — a Flask app on `127.0.0.1`: it reads the
+SSOT read-only, edits `spine.toml` through its settings forms and runs the `spine` CLI as a
+child process for everything that changes data; see [app.md](app.md).
+
 ## The canonical event & the lineage model
 
 Every unit of content is an `Event` (`schema.py`):
@@ -542,8 +598,10 @@ a sink that could not be resolved, or whose preconditions cannot be met, gets on
 `{"error": <message>}`. The other stages: `delete` (`{"chats": [{"document_id", "purged",
 "sinks": {<name>: <status>}, "pending": [<names>]}]}`, one entry per chat; `pending` are the
 deleting sinks that failed or were not touched; a preview without `--yes` records
-`{"document_ids", "preview": true}`), `wiki` (the action
-`regen` or `relabel`, the sink, and the `finish` dict or the `finish_error`). A command that
+`{"document_ids", "preview": true}`), `wiki` (the `action` and the `sink`; `regen` and
+`relabel` with the `finish` dict or the `finish_error`, `init` with its `result` (`cloned`,
+`created` or `present`), `edit` with the `document_id` and its `result` (`written` or
+`unchanged`)). A command that
 stops early (bad flags or sink config, strict abort, an `--error-log` that cannot be written,
 unknown chat, no `[enrich]`) records the message the CLI printed as a top-level `error`; one
 that goes on after a warning (another wiki than the home wiki whose vocabulary cannot be read)
@@ -627,6 +685,11 @@ copy holds no unfinished run), `restore` into the new database (`{"restore": {"f
   Code session whose log is gone.
 - **The backup is `spine backup`, not `spine export`.** `export`/`import` are for repair and
   moving (above, and a V1 SSOT); a dump has no approvals, enrichments, sink cursors or run log.
+  It starts with one `{"kind": "deleted", "document_id", "branch_ids", "deleted_at"}` record per
+  chat on the delete list, then the events by offset (event lines have no `kind`, so a V1 dump
+  of events only imports unchanged). `import` checks the whole dump before it writes anything:
+  it recomputes every event id and rejects the dump when one differs (an edited event), naming
+  the line.
   `spine backup <file>` (`backup.py`) copies the whole SSOT file, every table, with SQLite's
   backup API (a consistent copy while another process reads or writes), into a temp file that
   replaces `<file>` once it is complete, in rollback-journal mode so it is one file without a
