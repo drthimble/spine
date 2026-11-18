@@ -38,3 +38,8 @@ uv.lock
 
 # Brainstorming companion: local mockup server state (finished mockups live in docs/)
 .superpowers/
+
+# Coverage data and reports (pytest --cov, coverage html).
+.coverage
+.coverage.*
+htmlcov/

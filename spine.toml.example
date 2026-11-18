@@ -28,7 +28,7 @@ path   = "knowledge/perplexity"          # folder of Perplexity *.md exports (re
 format = "perplexity"
 
 [[knowledge]]
-path   = "knowledge/chatgpt-export"      # folder containing conversations.json (removed once read)
+path   = "knowledge/chatgpt"             # folder containing conversations.json (removed once read)
 format = "chatgpt"
 
 [[knowledge]]
@@ -59,7 +59,7 @@ format = "hermes"
 [[sink]]
 name     = "main"
 provider = "hindsight"
-base_url = "http://192.0.2.10:8989"
+base_url = "http://hindsight.example:8989"
 bank     = "knowledge"
 api_key_file = "secrets/main.key"        # optional: the file that holds the key (or api_key_env = "VAR"); omit for an unauthenticated sink
 # Sources whose (large) documents are submitted with async=true — Hindsight returns at once
@@ -80,7 +80,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # tags = ["medai"]                        # only conversations in the medai area; needs [enrich]
 # include_untagged = false                # with `tags`: also push conversations without areas
 
-# The news radar (~/PycharmProjects/radar): `radar mcp` takes your own chat turns (role "user",
+# The news radar (a separate project): `radar mcp` takes your own chat turns (role "user",
 # attachments left out) at POST <base_url>/intake and its weekly run (Monday 07:00) proposes new questions from
 # them — so sync before Monday morning. The radar skips a turn it already stores, so re-sending
 # a grown conversation is harmless. `bank` only names this sink's sync cursor (the radar has no
@@ -90,7 +90,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # [[sink]]
 # name     = "radar"
 # provider = "radar"
-# base_url = "http://192.0.2.10:8765"
+# base_url = "http://radar.example:8765"
 # bank     = "radar"
 # api_key_file = "secrets/radar.key"     # holds the radar's intake.key, NOT its MCP key (or api_key_env = "VAR")
 # No `tags`: every conversation's user turns go to the radar. To narrow it later:
@@ -107,7 +107,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # [[sink]]
 # name     = "med"
 # provider = "hindsight"
-# base_url = "http://192.0.2.10:8989"
+# base_url = "http://hindsight.example:8989"
 # bank     = "med"
 # tags     = ["medai"]                    # areas; needs [enrich] + `spine enrich`
 
@@ -122,7 +122,7 @@ timeout = 120                            # per-upsert HTTP timeout in seconds (d
 # [[sink]]
 # name        = "team"
 # provider    = "hindsight"
-# base_url    = "http://192.0.2.10:8989"
+# base_url    = "http://hindsight.example:8989"
 # bank        = "team"
 # approval    = "manual"   # only chats approved with `spine approve` reach this bank
 # with_author = true       # puts the top-level `author` into each document's context
