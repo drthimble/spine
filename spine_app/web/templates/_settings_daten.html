@@ -34,6 +34,6 @@
 {% endcall %}
 {% call card("Instanz", card="instance", id="instance") %}
   {% for label, path, what in (("Ordner der Instanz", instance_home, "Hier liegen auch die Schlüssel (secrets/) und die Wikis (wikis/)."), ("Einstellungen", config_path, "Die spine.toml, die diese Seiten schreiben."), ("Datenbank (SSOT)", db_path, "Jeder eingelesene Chat; sie sichert „Herunterladen“."), ("Logs", logs_dir, "Die Ausgabe jedes Laufs und logs/app.log.")) %}
-  <div class="row"><div class="grow"><div class="t">{{ label }}</div><div class="d list"><code>{{ path if path is not none else "–" }}</code> · {{ what }}</div></div></div>
+  <div class="row"><div class="grow"><div class="t">{{ label }}</div><div class="d list">{{ what }}</div><div class="d list"><code>{{ path if path is not none else "–" }}</code></div></div></div>
   {% endfor %}
 {% endcall %}

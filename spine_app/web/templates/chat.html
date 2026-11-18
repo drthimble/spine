@@ -54,6 +54,7 @@
     <div class="grow">
       <div class="t">{{ target.name }}<span class="chip" data-chip>{{ target.provider|provider_name }}</span></div>
       <div class="d" data-state>{% if target.chat %}{{ chat_status(target.chat.status) }}{% elif target.error %}lässt sich nicht lesen{% else %}steht nicht zur Freigabe an{% endif %}</div>
+      {% if target.chat %}<div class="hint">{{ reject_hint(target.provider) }}</div>{% endif %}
       {% if target.error %}{{ note("warn", text=target.error, inset=true) }}{% endif %}
     </div>
     <div class="acts">
@@ -65,7 +66,6 @@
         <input type="hidden" name="back" value="chat">
         <button class="btn primary" type="submit" formaction="{{ url_for('approvals.decide', command='approve') }}"{% if locked %} disabled{% endif %}>Freigeben</button>
         <button class="btn plain" type="submit" formaction="{{ url_for('approvals.decide', command='reject') }}"{% if locked %} disabled{% endif %}>Ablehnen</button>
-        {{ reject_hint(target.provider) }}
       </form>
       {% endif %}
     </div>

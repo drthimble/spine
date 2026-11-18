@@ -93,6 +93,8 @@ summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .row.sink .grow,.row.chat-head .grow{flex-basis:300px}
 .row.sink .acts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:flex-end;margin-left:auto}
 form.decide-one{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end;margin-left:auto}
+/* A chat's row of a manual sink: the sink whose preview the page shows is marked. */
+.row.sink a[aria-current]{font-weight:600;text-decoration:none;color:var(--text)}
 
 /* --- messages: a hint, (warn) what keeps a page from showing or a form from saving, or (ok)
    that a form was saved. Inset within a card; within a row's text (a source's refused upload)
@@ -246,4 +248,7 @@ table.chats td:not(.title):not(:first-child){white-space:nowrap;color:var(--mute
   .stats{grid-template-columns:1fr}
   table.chats .minor{display:none}
   .card-tools{position:static;padding:0 16px 8px}
+  .row:has(>.acts){flex-wrap:wrap}             /* a row's buttons (a backup's upload) below it */
+  .row:has(>.acts)>.grow{flex-basis:100%}
+  .row:has(>.acts) .d{white-space:normal}
 }
