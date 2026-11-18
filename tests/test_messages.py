@@ -206,13 +206,14 @@ def test_messages_of_follows_the_exceptions_raised_from(codes):
     except RuntimeError as exc:
         wrapped = exc
     assert messages.messages_of(wrapped) == (Message("x.y", {"name": "inner"}),)
+    # Raised while handling it, not from it: a failure of the handler, not the message's.
     try:
         try:
             raise CodedError("x.y", name="inner")
         except CodedError:
             raise RuntimeError("context")
     except RuntimeError as exc:
-        assert messages.messages_of(exc) == (Message("x.y", {"name": "inner"}),)
+        assert messages.messages_of(exc) == ()
     try:
         try:
             raise CodedError("x.y", name="inner")

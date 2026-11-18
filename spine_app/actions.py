@@ -119,9 +119,9 @@ def _utc_now() -> str:
 
 class Job:
     """One job of a Runner: its state, its steps, how far the running step got, the last
-    BUFFER_LINES lines of its output, the core's coded messages its steps printed (`messages`,
-    in their order) and the app's own notes (`notes`, as note() got them). The runner's worker
-    changes it under the runner's lock; tail() reads the buffer under it."""
+    BUFFER_LINES lines of its output, the core's distinct coded messages its steps printed
+    (`messages`, in their order) and the app's own notes (`notes`, as note() got them). The
+    runner's worker changes it under the runner's lock; tail() reads the buffer under it."""
 
     def __init__(self, job_id: int, title: str, log_path: Path, lock: threading.Lock,
                  log_file: TextIO) -> None:
@@ -138,8 +138,9 @@ class Job:
         # of the buffer. Frozen and replaced whole, so it can be read without the lock.
         self.step_progress = StepProgress()
         self.stop_requested = False
-        # The core's coded messages, apart from the output (_emit); only ever appended to, so a
-        # reader takes list(...) of it without the lock.
+        # The core's distinct coded messages, apart from the output (_emit), at most
+        # BUFFER_LINES (the hints need each code once); only ever appended to, so a reader takes
+        # list(...) of it without the lock.
         self.messages: list[Message] = []
         # The notes of the app's own lines (note), without their reasons: the run panel knows
         # them by these, never by the text of a line.
@@ -464,11 +465,13 @@ class Runner:
 def _emit(job: Job, log: TextIO | None, line: str) -> None:
     """A line into the job's buffer and its step's progress (next_progress; the app's own lines
     never match there) and, given one, its log file; a line of a coded message (parse_line)
-    into the job's messages alone. A line that only starts like one (broken JSON) is output."""
+    into the job's messages alone: once each, and none beyond BUFFER_LINES of them. A line that
+    only starts like one (broken JSON) is output."""
     message = parse_line(line)
     with job._lock:
         if message is not None:
-            job.messages.append(message)
+            if message not in job.messages and len(job.messages) < BUFFER_LINES:
+                job.messages.append(message)
             return
         job._buffer.append(line)
         job.step_progress = next_progress(job.step_progress, line)

@@ -34,7 +34,6 @@ from spine.wiki.forge import Forge, ForgeError, RepositoryNotFound, token_hint
 from spine.wiki.git import WikiRepoError
 from spine.wiki.init import missing_branch_message
 from spine.wiki.remote import auth_refused, check_origin, require_origin
-from spine.wiki.repo import MissingWorkingCopy
 
 # The parts a check may be narrowed to, besides one sink each (`sink:<name>`).
 PARTS = frozenset({"db", "sources", "enrich"})
@@ -301,7 +300,7 @@ def _check_forge_ahead(subject: str, sink: SinkConfig) -> CheckResult:
         return CheckResult("fail", subject, str(exc))
     source = wiring.token_source(sink)
     branch = sink.branch
-    missing = MissingWorkingCopy(sink.repo).message
+    missing = Message("wiki.no_working_copy", {"path": sink.repo})
     try:
         try:
             empty, can_push = forge.repository()

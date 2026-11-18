@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from spine.messages import MESSAGE_LINE, MESSAGES_ENV, Message
+from spine.messages import MESSAGE_LINE, MESSAGES_ENV, Message, parse_line
 from spine.runlog import RunLog
 from spine_app import actions, winjob
 from spine_app.actions import (BUFFER_LINES, LOG_KEEP, ActionError, Busy, Held,
@@ -672,7 +672,7 @@ def test_message_lines_go_to_the_jobs_messages(make_runner):
     job = _finished(make_runner([{"lines": ["before", *CUT_LINES, NO_COPY.json_line(),
                                             "sink 'w': " + NO_COPY.text, CUT.json_line()]}])
                     .start("t", _steps(["run"])))
-    assert job.messages == [CUT, NO_COPY, CUT]
+    assert job.messages == [CUT, NO_COPY]                # the second CUT is the same one
     assert job.tail(4) == ["before", CUT_LINES[1], "sink 'w': " + NO_COPY.text, "rc=0"]
 
 
@@ -705,15 +705,39 @@ def test_broken_message_line_is_shown_as_text(make_runner):
     assert job.log_path.read_text(encoding="utf-8").splitlines()[-4:] == [*broken, "rc=0"]
 
 
-def test_progress_ignores_message_lines(make_runner, instance):
+def test_progress_ignores_message_lines(make_runner, instance, monkeypatch):
+    # A message line never reaches the progress (next_progress sees only output lines), so no
+    # form of the core's lines can ever reset or move the counter; a broken one is output.
+    seen = []
+
+    def progress(state, line):
+        seen.append(line)
+        return next_progress(state, line)
+
+    monkeypatch.setattr(actions, "next_progress", progress)
     runner = make_runner([{"lines": ["--- enrich ---", "[1/3] a -> enriched x", *CUT_LINES,
                                      CUT.json_line(), MESSAGE_LINE + "{"],
                            "wait_for": "go"}])
     job = runner.start("t", one_step(("run",)))
     wait_until(lambda: "waiting" in job.tail(100))
     assert job.step_progress == StepProgress("enrich", 2, 3)
+    assert MESSAGE_LINE + "{" in seen and not [line for line in seen if parse_line(line)]
     (instance.parent / "go").touch()
     _finished(job)
+
+
+def test_a_message_is_kept_once(make_runner):
+    # The hints need each message once: a run of a thousand cut-off chats keeps one.
+    job = _finished(make_runner([{"lines": [CUT.json_line(), NO_COPY.json_line()] * 50}])
+                    .start("t", _steps(["run"])))
+    assert job.messages == [CUT, NO_COPY]
+
+
+def test_messages_are_capped(make_runner, monkeypatch):
+    monkeypatch.setattr(actions, "BUFFER_LINES", 3)
+    lines = [Message("wiki.no_working_copy", {"path": f"/w{i}"}).json_line() for i in range(5)]
+    job = _finished(make_runner([{"lines": lines}]).start("t", _steps(["run"])))
+    assert [message.params["path"] for message in job.messages] == ["/w0", "/w1", "/w2"]
 
 
 def test_a_note_is_kept_by_its_name(make_runner):

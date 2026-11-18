@@ -76,7 +76,10 @@ class CodedText(str):
     """A text that holds coded messages besides its words (`messages`): a longer text built
     around a coded one (`sink 'x': <the reason>`), on its way to the line that prints it (say).
     Only the object itself holds them: str(), an f-string or a method of str gives a plain str,
-    so a place that builds a longer text from it builds a CodedText again (coded)."""
+    so a place that builds a longer text from it builds a CodedText again (coded). A forgotten
+    `coded` loses the code silently (the text is the same), so every path from a code to the
+    line that prints it has one end-to-end CLI test with SPINE_MESSAGES=json that asserts its
+    JSON line before that line."""
     messages: tuple[Message, ...]
 
     def __new__(cls, text: str = "", messages: tuple[Message, ...] = ()) -> CodedText:
@@ -87,8 +90,9 @@ class CodedText(str):
 
 def messages_of(*sources: object) -> tuple[Message, ...]:
     """The coded messages `sources` hold, in their order, each once: a Message itself, a
-    CodedText's, and a CodedError's with those of the exceptions it was raised from (its
-    __cause__, else its __context__ unless suppressed). Anything else holds none."""
+    CodedText's, and a CodedError's with those of the exceptions it was raised from (`raise …
+    from`: __cause__ only; an exception merely raised while handling another holds nothing of
+    it). Anything else holds none."""
     found: list[Message] = []
     for source in sources:
         for message in _held(source):
@@ -110,7 +114,7 @@ def _held(source: object) -> Iterator[Message]:
             seen.add(id(exc))
             if isinstance(exc, CodedError):
                 yield exc.message
-            exc = exc.__cause__ or (None if exc.__suppress_context__ else exc.__context__)
+            exc = exc.__cause__
 
 
 def coded(text: str, *sources: object) -> str:
