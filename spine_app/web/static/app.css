@@ -42,6 +42,11 @@ code{font:12.5px/1.4 var(--mono);background:var(--win);border:1px solid var(--li
 .nav svg{width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .nav .badge{margin-left:auto;background:var(--accent);color:#fff;border-radius:980px;font-size:11px;font-weight:600;line-height:18px;padding:0 7px}
 .side-foot{margin:auto 0 0;padding:12px 10px 4px;border-top:1px solid var(--line)}
+.side-foot form{margin:0}
+/* The language switcher under "Quit": the page's language marked. */
+.lang{display:flex;gap:4px;margin-top:10px}
+.lang .btn{background:transparent;color:var(--muted)}
+.lang .btn.on{background:var(--chip);color:var(--text)}
 
 .main{padding:26px 36px 36px;min-width:0}
 .top{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-bottom:22px}
@@ -241,7 +246,8 @@ table.chats td:not(.title):not(:first-child){white-space:nowrap;color:var(--mute
   .side{flex-direction:row;flex-wrap:wrap;align-items:center;gap:12px;border-right:0;border-bottom:1px solid var(--line);padding:10px 12px}
   .brand{padding:0 8px 0 0}
   .nav{display:flex;flex-wrap:wrap;gap:2px}
-  .side-foot{margin:0 0 0 auto;padding:0;border-top:0}
+  .side-foot{margin:0 0 0 auto;padding:0;border-top:0;display:flex;align-items:center;gap:8px}
+  .lang{margin-top:0}
   .main{padding:20px 16px}
   .top{flex-direction:column;align-items:flex-start}
   .tools{align-items:flex-start;text-align:left}

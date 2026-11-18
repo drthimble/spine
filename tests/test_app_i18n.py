@@ -1,0 +1,262 @@
+"""spine_app.i18n and spine_app.web.language: the catalogs (en.toml the reference, de.toml with
+the same keys and placeholders, every key used and none unused), the choice of the language (the
+browser's cookie, else its Accept-Language, else English), t() in Python and Jinja, and the
+switcher in the sidebar (POST /language)."""
+import re
+import string
+from pathlib import Path
+
+import pytest
+
+flask = pytest.importorskip("flask")
+
+from markupsafe import Markup                                   # noqa: E402
+
+import spine_app                                                # noqa: E402
+from spine import messages                                      # noqa: E402
+from spine_app.i18n import (DEFAULT_LANGUAGE, DYNAMIC_PREFIXES, LANGUAGE_NAMES,  # noqa: E402
+                            LANGUAGES, Catalog, MissingKey, catalog, pick_language)
+from spine_app.instance import open_instance                    # noqa: E402
+from spine_app.web import language                              # noqa: E402
+from spine_app.web.language import language_cookie             # noqa: E402
+from spine_app.web.state import EXTENSION                       # noqa: E402
+from tests.app_helpers import BASE, OWN, app, client, runner, secret  # noqa: E402,F401
+from tests.app_html import parse                                # noqa: E402
+
+APP_DIR = Path(spine_app.__file__).parent
+# A t("…") or t('…') call with a literal key; t(f"…") (a dynamic key) is no match.
+T_CALL = re.compile(r"""\bt\(\s*(["'])([^"'{}]+)\1""")
+PLURAL = (".one", ".other")
+
+
+@pytest.fixture
+def inst(tmp_path):
+    return open_instance(None, home=tmp_path / "inst")
+
+
+# --- the catalogs -----------------------------------------------------------------------------
+
+def _placeholders(text: str) -> set[str]:
+    return {name for _, name, _, _ in string.Formatter().parse(text) if name is not None}
+
+
+def _used_keys() -> set[str]:
+    """The keys of every t("…") in the app's Python and templates."""
+    files = [*APP_DIR.rglob("*.py"), *(APP_DIR / "web" / "templates").glob("*.html")]
+    return {match.group(2) for path in files
+            for match in T_CALL.finditer(path.read_text(encoding="utf-8"))}
+
+
+def _base_key(key: str) -> str:
+    """A plural form's key without its .one/.other: the key t(…, count=n) is called with."""
+    for form in PLURAL:
+        if key.endswith(form):
+            return key[:-len(form)]
+    return key
+
+
+def test_catalogs_have_the_same_keys():
+    assert LANGUAGES == ("en", "de") and DEFAULT_LANGUAGE == "en"
+    assert set(LANGUAGE_NAMES) == set(LANGUAGES)
+    assert catalog("en").texts, "en.toml has no text"
+    assert set(catalog("de").texts) == set(catalog("en").texts)
+
+
+def test_catalogs_have_the_same_placeholders():
+    english, german = catalog("en").texts, catalog("de").texts
+    for key, text in english.items():
+        names = _placeholders(text)
+        assert all(name.isidentifier() for name in names), (key, names)    # named ones only
+        assert _placeholders(german[key]) == names, key
+
+
+def test_every_used_key_exists():
+    keys = set(catalog("en").texts)
+    used = _used_keys()
+    assert used, "no t() call found"
+    for key in used:
+        assert key in keys or all(key + form in keys for form in PLURAL), key
+
+
+def test_no_unused_key():
+    used = _used_keys()
+    for key in catalog("en").texts:
+        if key.startswith("core."):
+            assert key.removeprefix("core.") in messages.CODES, key
+        elif not key.startswith(DYNAMIC_PREFIXES):
+            assert key in used or _base_key(key) in used, key
+
+
+def test_every_core_code_has_a_text():
+    assert "core." in DYNAMIC_PREFIXES
+    for lang in LANGUAGES:
+        for code in messages.CODES:
+            assert f"core.{code}" in catalog(lang).texts, (lang, code)
+
+
+def test_a_catalog_is_read_once():
+    assert catalog("de") is catalog("de")
+
+
+# --- the language -----------------------------------------------------------------------------
+
+@pytest.mark.parametrize("cookie, accept, expected", [
+    (None, None, "en"),
+    ("de", "en", "de"),
+    ("fr", "de", "de"),
+    (None, "de-AT,de;q=0.9,en;q=0.8", "de"),
+    (None, "fr", "en"),
+    (None, "", "en"),
+    (None, "*", "en"),
+    (None, "en;q=0.5,de;q=0.9", "de"),
+])
+def test_pick_language(cookie, accept, expected):
+    assert pick_language(cookie, accept) == expected
+
+
+# --- t ----------------------------------------------------------------------------------------
+
+TEST_EN = Catalog("en", {"test": {"items": {"one": "{count} item", "other": "{count} items"},
+                                  "only_en": "English only",
+                                  "hello": "Hello {name}",
+                                  "note_html": "<b>{name}</b> said"}})
+TEST_DE = Catalog("de", {"test": {"items": {"one": "{count} Eintrag",
+                                            "other": "{count} Einträge"},
+                                  "hello": "Hallo {name}",
+                                  "note_html": "<b>{name}</b> sagte"}})
+
+
+def test_plural():
+    assert TEST_EN.t("test.items", count=1) == "1 item"
+    assert TEST_EN.t("test.items", count=2) == "2 items"
+    assert TEST_DE.t("test.items", count=0) == "0 Einträge"
+
+
+def test_braces_in_a_value_stay_as_they_are():
+    assert TEST_EN.t("test.hello", name="{count} {0}") == "Hello {count} {0}"
+
+
+@pytest.fixture
+def test_catalogs(monkeypatch):
+    monkeypatch.setattr(language, "catalog", {"en": TEST_EN, "de": TEST_DE}.__getitem__)
+
+
+def _in_request(app, lang: str):
+    instance = app.extensions[EXTENSION].instance
+    return app.test_request_context(f"{BASE}/", headers={
+        "Cookie": f"{language_cookie(instance)}={lang}"})
+
+
+def test_param_is_escaped_in_html_key(app, test_catalogs):
+    with _in_request(app, "en"):
+        html = language.t("test.note_html", name="<script>")
+        assert html == "<b>&lt;script&gt;</b> said"
+        assert isinstance(html, Markup)
+        # A text without _html is plain text: Jinja escapes all of it.
+        text = language.t("test.hello", name="<script>")
+        assert text == "Hello <script>" and not isinstance(text, Markup)
+        page = flask.render_template_string("{{ t('test.hello', name=v) }}|"
+                                            "{{ t('test.note_html', name=v) }}", v="<i>")
+        assert page == "Hello &lt;i&gt;|<b>&lt;i&gt;</b> said"
+
+
+def test_missing_key_raises_in_testing(app, test_catalogs):
+    app.testing = True
+    with _in_request(app, "de"):
+        assert language.t("test.hello", name="Ada") == "Hallo Ada"
+        with pytest.raises(MissingKey):
+            language.t("test.only_en")
+        with pytest.raises(MissingKey):
+            flask.render_template_string("{{ t('test.nothing') }}")
+
+
+def test_missing_key_falls_back_in_production(app, test_catalogs, caplog):
+    assert not app.testing and not app.debug
+    with _in_request(app, "de"):
+        assert language.t("test.only_en") == "English only"
+        assert language.t("test.nothing") == "test.nothing"
+    assert [record.levelname for record in caplog.records] == ["WARNING", "WARNING"]
+    assert "test.only_en" in caplog.records[0].getMessage()
+
+
+# --- the switcher -----------------------------------------------------------------------------
+
+def _lang_cookie(client, inst):
+    cookie = client.get_cookie(language_cookie(inst), domain="127.0.0.1")
+    return None if cookie is None else cookie.value
+
+
+def test_switch_sets_cookie_and_redirects_back(client, inst):
+    response = client.post(f"{BASE}/language", data={"lang": "en", "next": "/chats?x=1"},
+                           headers=OWN)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/chats?x=1"
+    set_cookie = response.headers["Set-Cookie"]
+    assert set_cookie.startswith(f"spine_lang_{inst.instance_id}=en;")
+    for attribute in ("HttpOnly", "SameSite=Strict", "Max-Age=31536000", "Path=/"):
+        assert attribute in set_cookie
+    page = parse(client.get(f"{BASE}/chats").get_data(as_text=True))
+    assert page.one("html")["lang"] == "en"
+
+
+def test_switch_refuses_unknown_language(client, inst):
+    for data in ({"lang": "fr", "next": "/"}, {"next": "/"}):
+        response = client.post(f"{BASE}/language", data=data, headers=OWN)
+        assert response.status_code == 400
+        assert _lang_cookie(client, inst) == "de"            # as the test client set it
+
+
+@pytest.mark.parametrize("target", ["//evil.example", "http://evil.example/", "evil", "",
+                                    "/\\evil.example", "/\t/evil.example"])
+def test_switch_ignores_foreign_next(client, target):
+    response = client.post(f"{BASE}/language", data={"lang": "en", "next": target}, headers=OWN)
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/"
+
+
+def test_switch_without_next_goes_to_the_start(client):
+    response = client.post(f"{BASE}/language", data={"lang": "de"}, headers=OWN)
+    assert response.status_code == 303 and response.headers["Location"] == "/"
+
+
+def test_switch_works_with_broken_spine_toml(client, inst):
+    inst.config_path.write_text("this is [ no toml\n", encoding="utf-8")
+    response = client.post(f"{BASE}/language", data={"lang": "en", "next": "/settings"},
+                           headers=OWN)
+    assert response.status_code == 303
+    assert _lang_cookie(client, inst) == "en"
+
+
+def test_switch_needs_app_origin(client, inst):
+    response = client.post(f"{BASE}/language", data={"lang": "en", "next": "/"})
+    assert response.status_code == 403
+    assert _lang_cookie(client, inst) == "de"
+
+
+def test_page_lang_attribute_follows_cookie(client, inst):
+    for lang in ("en", "de"):
+        client.set_cookie(language_cookie(inst), lang, domain="127.0.0.1")
+        page = parse(client.get(f"{BASE}/chats").get_data(as_text=True))
+        assert page.one("html")["lang"] == lang
+    # An unknown value counts as none: the browser's Accept-Language decides, else English.
+    client.set_cookie(language_cookie(inst), "fr", domain="127.0.0.1")
+    page = parse(client.get(f"{BASE}/chats", headers={"Accept-Language": "de-CH"})
+                 .get_data(as_text=True))
+    assert page.one("html")["lang"] == "de"
+    client.delete_cookie(language_cookie(inst), domain="127.0.0.1")
+    page = parse(client.get(f"{BASE}/chats").get_data(as_text=True))
+    assert page.one("html")["lang"] == "en"
+
+
+def test_the_sidebar_offers_each_language_in_its_own_name(client, inst):
+    client.set_cookie(language_cookie(inst), "en", domain="127.0.0.1")
+    page = parse(client.get(f"{BASE}/chats").get_data(as_text=True))
+    switch = page.one("form[action='/language']")
+    buttons = switch.all("button[name=lang]")
+    assert [(b["value"], b.text) for b in buttons] == [("en", "English"), ("de", "Deutsch")]
+    assert [b.get("aria-pressed") for b in buttons] == ["true", "false"]
+    assert switch.one("input[name=next]")["value"] == "/chats"
+    nav = page.one("nav")
+    assert "Settings" in nav.text and "Einstellungen" not in nav.text
+    quit_form = page.one("form[action='/quit']")
+    assert quit_form.pos < switch.pos                     # under "Quit"

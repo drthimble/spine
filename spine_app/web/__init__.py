@@ -2,11 +2,12 @@
 app on 127.0.0.1. The only part of spine_app that imports Flask at module level.
 
 Each page has a module with its blueprint: `session` (the start URL, the health check, quitting),
-`overview`, `run_panel` (the run panel of every page with a job), `approvals`, `chats` (the
-list and the one page of a chat) and the package `settings` (its four pages, a blueprint each:
-settings.BLUEPRINTS). Their routes are plain functions that read what the app shares from its
-AppState (`state`); `filters` are the templates' filters, `summary_edit` the save of a corrected
-summary behind a chat's page, `security` the guards."""
+`language` (the request's language, its texts t() and the switcher), `overview`, `run_panel`
+(the run panel of every page with a job), `approvals`, `chats` (the list and the one page of a
+chat) and the package `settings` (its four pages, a blueprint each: settings.BLUEPRINTS). Their
+routes are plain functions that read what the app shares from its AppState (`state`); `filters`
+are the templates' filters, `summary_edit` the save of a corrected summary behind a chat's page,
+`security` the guards."""
 from __future__ import annotations
 
 import secrets
@@ -17,8 +18,9 @@ import flask
 
 from spine.backup import REPLACED_SUFFIX
 from spine_app.actions import Runner
+from spine_app.i18n import LANGUAGE_NAMES
 from spine_app.instance import Instance
-from spine_app.web import approvals, chats, overview, run_panel, session, settings
+from spine_app.web import approvals, chats, language, overview, run_panel, session, settings
 from spine_app.web.filters import FILTERS
 from spine_app.web.security import cookie_name, install_guard
 from spine_app.web.state import EXTENSION, AppState
@@ -63,9 +65,13 @@ def create_app(instance: Instance, *, secret: str, port: int, shutdown: Callable
     app.extensions[EXTENSION] = AppState(instance=instance, runner=runner, secret=secret,
                                          token=token, cookie=cookie, shutdown=shutdown,
                                          today=today)
-    for blueprint in (session.bp, overview.bp, run_panel.bp, *settings.BLUEPRINTS, approvals.bp,
-                      chats.bp):
+    for blueprint in (session.bp, language.bp, overview.bp, run_panel.bp, *settings.BLUEPRINTS,
+                      approvals.bp, chats.bp):
         app.register_blueprint(blueprint)
+    # The texts of the request's language: t() a global, so imported macros have it as well.
+    app.jinja_env.globals["t"] = language.t
+    app.jinja_env.globals["language_names"] = LANGUAGE_NAMES
+    app.context_processor(language.template_context)
     for template_filter in FILTERS:
         app.add_template_filter(template_filter)
     # The name a restore gives the database it replaces (restore.html, chats_delete.html).

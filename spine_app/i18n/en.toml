@@ -1,0 +1,16 @@
+# The app's English texts: the reference catalog. Its keys, placeholders ({name}) and plural
+# forms (a table of `one` and `other`) are the ones de.toml must have as well. A text is plain
+# text; only a key ending in _html may carry markup. Keys follow the page and the place.
+
+# The frame of every page (base.html): the sidebar.
+[base]
+local = "local"
+quit = "Quit"
+language = "Language"
+
+[base.nav]
+overview = "Overview"
+approvals = "Approvals"
+approvals_open = "open approvals"
+chats = "Chats"
+settings = "Settings"

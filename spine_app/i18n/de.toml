@@ -1,0 +1,15 @@
+# Die deutschen Texte der App: dieselben Schlüssel, Platzhalter und Mehrzahlformen wie en.toml,
+# der Referenz.
+
+# Der Rahmen jeder Seite (base.html): die Seitenleiste.
+[base]
+local = "lokal"
+quit = "Beenden"
+language = "Sprache"
+
+[base.nav]
+overview = "Übersicht"
+approvals = "Freigaben"
+approvals_open = "offene Freigaben"
+chats = "Chats"
+settings = "Einstellungen"

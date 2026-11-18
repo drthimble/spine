@@ -63,11 +63,22 @@ def settings_page(client, query: str = "", parts=SETTINGS_PARTS):
     return first
 
 
+def in_german(client):
+    """`client` with the language cookie `de`: the app's tests from before its English check its
+    German texts; a test of the English sets `en` itself."""
+    from spine_app.web.language import language_cookie
+    from spine_app.web.state import EXTENSION
+    instance = client.application.extensions[EXTENSION].instance
+    client.set_cookie(language_cookie(instance), "de", domain="127.0.0.1")
+    return client
+
+
 def log_in(client, secret: str):
-    """`client` after the start URL: it holds the instance's cookie."""
+    """`client` after the start URL: it holds the instance's cookie, and the language `de`
+    (in_german)."""
     response = client.get(f"{BASE}/start", query_string={"key": secret})
     assert response.status_code == 303
-    return client
+    return in_german(client)
 
 
 @pytest.fixture
@@ -93,5 +104,5 @@ def app(inst, secret, runner):
 
 @pytest.fixture
 def client(app, secret):
-    """A test client that went through the start URL."""
+    """A test client that went through the start URL, in German (log_in)."""
     return log_in(app.test_client(), secret)
