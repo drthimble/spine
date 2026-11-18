@@ -16,6 +16,7 @@ chats/<year>/<source>-<id>.md   one file per chat (the first 8 characters of its
 pages/<area>/<topic>[/<subtopic>…].md   one generated page per topic, any depth
 notes/…                         your own pages; spine never touches them
 _meta/topics.toml               topics by hand; always wins
+_meta/areas.txt                 by hand, optional: the areas this wiki brings along
 _meta/mapping.toml              where spine put every other topic label
 _meta/review.md                 what wants a look: new topics, merges, pages written, problems
 _meta/pages/<topic>.json        the content and the sources of each generated page

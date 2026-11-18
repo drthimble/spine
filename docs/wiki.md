@@ -278,9 +278,10 @@ directory of that name): `<file>: cannot be read (<reason>)`.
 `topics.toml` does not cover, rewritten on every run with each label's topic as it is now (after
 a rename, the new id). `README.md` is the index: a line with the counts, per area the tree of its
 topics (promoted and dormant, each subtopic below its parent), a topic with a page linked by the
-page's title and description, then the candidates with 2+ chats and, folded, the single-chat
-candidates. `chats/<year>/README.md` lists every chat of the year, newest first. So every file
-is linked from a `README.md`. A year list lies only in a year folder (four digits): a
+page's title and description, then the candidates with at least `vocabulary_chats` chats (2+
+by default: those the enrichment is offered again) and, folded, the candidates with fewer chats.
+`chats/<year>/README.md` lists every chat of the year, newest first. So every file is linked
+from a `README.md`. A year list lies only in a year folder (four digits): a
 `README.md` in any other folder below `chats/` is yours. Do not edit the generated files;
 correct in `topics.toml`.
 
@@ -299,7 +300,8 @@ missing, "Unreadable chat files" by path, and their lines carry no date:
 - **Merge?** — two promoted topics, neither above the other, sharing at least
   `merge_min_shared` chats and at least `merge_overlap` of the smaller one's chats (a subtopic's
   chats count for its parent too, so a parent and its subtopic are never suggested);
-- **New candidates (2+ chats)** — candidates by the day they reached their second chat;
+- **New candidates (2+ chats)** — candidates by the day they reached `vocabulary_chats` chats
+  (the second by default; the heading names the number);
 - **Dormant** — topics without a chat for more than `dormant_days` days;
 - **Unreadable chat files** — every one, with the reason (no cap);
 - **Pages written** — every generated page by the day it was last built from scratch, with the
@@ -322,7 +324,7 @@ Set at the wiki's `[[sink]]`; the defaults:
 | `promote_chats` | 3 | a candidate becomes a topic at this many chats (all topics below it included) … |
 | `promote_days` | 14 | … spread over at least this many days |
 | `dormant_days` | 182 | a topic whose last chat lies more days back is dormant (it stays in the index) |
-| `vocabulary_chats` | 2 | a topic with at least this many chats goes into the vocabulary |
+| `vocabulary_chats` | 2 | a topic with at least this many chats goes into the vocabulary; the index and `review.md` name the candidates from this many chats on |
 | `merge_overlap` | 0.6 | a merge is suggested from this share of shared chats (above 0, at most 1) … |
 | `merge_min_shared` | 5 | … and only from this many shared chats |
 | `review_limit` | 30 | lines per section of `review.md` |

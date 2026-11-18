@@ -427,8 +427,8 @@ class WikiSink:
         for one without. A README.md in any other folder below chats/ is the user's."""
         model = state.model
         write_file(root / "_meta" / "mapping.toml", render_mapping(model.assignments), repo=root)
-        write_file(root / "README.md", render_index(model, state.chats, report.statuses),
-                   repo=root)
+        write_file(root / "README.md",
+                   render_index(model, state.chats, report.statuses, self.rules), repo=root)
         paths = [chat.path for chat in state.chats] + [path for path, _ in state.unreadable]
         years = {parts[1] for parts in (path.split("/") for path in paths)
                  if len(parts) > 2 and _YEAR.fullmatch(parts[1])}

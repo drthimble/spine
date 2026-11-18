@@ -18,29 +18,29 @@ from spine.wiki.topics import ChatRecord, Rules, Topic, TopicModel
 if TYPE_CHECKING:
     from spine.wiki.pages import PageStatus
 
-# The chat count from which a candidate is listed by name in the index and in review.md.
-_SEVERAL = 2
-
 
 def render_index(model: TopicModel, chats: Sequence[ChatRecord],
-                 pages: Mapping[str, PageStatus]) -> str:
+                 pages: Mapping[str, PageStatus], rules: Rules) -> str:
     """README.md: a head line with the counts; per area (alphabetically, only areas with one) the
     tree of the topics and dormant topics, each subtopic indented below its parent; then, under
-    `## Candidates`, the candidates with 2+ chats and, folded, the single-chat candidates. A
-    topic whose page exists after the run (`pages`, PageStatus.linkable) links it relative to the
-    repo root: a generated page by its title and description, an own page by its id; any other
-    topic is plain text. `chats` are the chats `model` was built from."""
+    `## Candidates`, the candidates with at least `rules.vocabulary_chats` chats (those the
+    enrichment is offered again, so they grow towards a page) and, folded, the others. A topic
+    whose page exists after the run (`pages`, PageStatus.linkable) links it relative to the repo
+    root: a generated page by its title and description, an own page by its id; any other topic
+    is plain text. `chats` are the chats `model` was built from."""
     topics = sorted(model.topics.values(), key=lambda topic: topic.id)
     promoted = [topic for topic in topics if topic.promoted]
-    several = [topic for topic in topics
-               if topic.status == "candidate" and len(topic.chats) >= _SEVERAL]
-    single = [topic for topic in topics if topic.status == "candidate" and len(topic.chats) == 1]
+    candidates = [topic for topic in topics if topic.status == "candidate"]
+    several = [topic for topic in candidates if len(topic.chats) >= rules.vocabulary_chats]
+    # A topic of topics.toml without a chat yet is a candidate in no count.
+    fewer = [topic for topic in candidates if 0 < len(topic.chats) < rules.vocabulary_chats]
     linked = sum(1 for topic in promoted
                  if topic.id in pages and pages[topic.id].linkable)
+    named_from = f"{rules.vocabulary_chats}+ chats"
     parts = ["# Wiki index\n",
              f"Latest chat {_latest(chats)} · {len(chats)} chats · {len(promoted)} topics · "
-             f"{linked} pages · {len(several)} candidates with 2+ chats · "
-             f"{len(single)} single-chat candidates\n"]
+             f"{linked} pages · {len(several)} candidates with {named_from} · "
+             f"{len(fewer)} candidates with fewer chats\n"]
     shown = {topic.id for topic in promoted}
     for area in sorted({topic.area for topic in promoted}):
         # By segments, so a subtopic follows its parent (`ai/a/b` before `ai/a-c`).
@@ -51,9 +51,9 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
                  for topic in tree]
         parts.append(f"## {area}\n\n" + "\n".join(lines) + "\n")
     named = ", ".join(f"`{topic.id}` ({len(topic.chats)})" for topic in several) or "none"
-    parts.append(f"## Candidates\n\nCandidates (2+ chats): {named}\n")
-    ids = "\n".join(f"- `{topic.id}`" for topic in single) or "- none"
-    parts.append(f"<details><summary>Single-chat candidates ({len(single)})</summary>\n\n"
+    parts.append(f"## Candidates\n\nCandidates ({named_from}): {named}\n")
+    ids = "\n".join(f"- `{topic.id}`" for topic in fewer) or "- none"
+    parts.append(f"<details><summary>Candidates with fewer chats ({len(fewer)})</summary>\n\n"
                  f"{ids}\n\n</details>\n")
     return "\n".join(parts)
 
@@ -75,9 +75,10 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
                   links: tuple[Callable[[str], str], Callable[[str], str]] | None = None) -> str:
     """_meta/review.md: the dated state of what wants a look, one section each, newest first:
     promoted topics, labels mapped by their path without the area, topics with the same path in
-    several areas, merge suggestions (by ratio), candidates with 2+ chats (dated by the chat that
-    made them one), dormant topics (dated by their first dormant day), the unreadable chat files
-    `(path, reason)` by path; then from `pages`, the status of the pages after the page step:
+    several areas, merge suggestions (by ratio), the candidates with at least
+    `rules.vocabulary_chats` chats as render_index names them (dated by the chat with which
+    they reached that many), dormant topics (dated by their first dormant day), the unreadable
+    chat files `(path, reason)` by path; then from `pages`, the status of the pages after the page step:
     the pages written (by their last rebuild, with its reason), the splits, the pages too large
     (largest first), the pages behind (most chats missing first); and every one of `problems`,
     sorted. The unreadable files and the problems are shown in full, every other section shows
@@ -105,10 +106,11 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
     merges = [f"- **{a}** + **{b}**: {shared} shared chats ({ratio:.0%} of the smaller)"
               for a, b, shared, ratio in model.merges]
     candidates, dormant = [], []
+    several = rules.vocabulary_chats
     for topic in topics:
-        if topic.status == "candidate" and len(topic.chats) >= _SEVERAL:
-            # topic.chats are in date order: the chat with which it reached _SEVERAL chats.
-            since = by_id[topic.chats[_SEVERAL - 1]].chat_date[:10]
+        if topic.status == "candidate" and len(topic.chats) >= several:
+            # topic.chats are in date order: the chat with which it reached `several` chats.
+            since = by_id[topic.chats[several - 1]].chat_date[:10]
             candidates.append(
                 (since, topic.id, f"- {since} **{topic.id}** ({len(topic.chats)} chats)"))
         elif topic.status == "dormant":
@@ -139,7 +141,7 @@ def render_review(model: TopicModel, chats: Sequence[ChatRecord],
         _section("Mapped by path without area", _newest_first(by_path), limit),
         _section("Same path in several areas", same_path, limit),
         _section("Merge?", merges, limit),
-        _section("New candidates (2+ chats)", _newest_first(candidates), limit),
+        _section(f"New candidates ({several}+ chats)", _newest_first(candidates), limit),
         _section("Dormant", _newest_first(dormant), limit),
         _section("Unreadable chat files", files, None),
         _section("Pages written", _newest_first(written), limit),

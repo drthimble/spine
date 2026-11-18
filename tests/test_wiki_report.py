@@ -99,11 +99,11 @@ def test_index_is_a_tree_of_pages_with_descriptions():
     # page by its title and description, an own page by its id, a topic whose page does not
     # exist (no data yet, or a first rebuild that failed after a batch) as plain text. The
     # chats are on the pages now. The candidates follow under a heading of their own.
-    assert render_index(model, chats, pages) == (
+    assert render_index(model, chats, pages, Rules()) == (
         "# Wiki index\n"
         "\n"
         "Latest chat 2026-05-25 · 22 chats · 7 topics · 5 pages · 1 candidates with 2+ chats"
-        " · 0 single-chat candidates\n"
+        " · 0 candidates with fewer chats\n"
         "\n"
         "## ai\n"
         "\n"
@@ -128,17 +128,35 @@ def test_index_is_a_tree_of_pages_with_descriptions():
         "\n"
         "Candidates (2+ chats): `web/c` (2)\n"
         "\n"
-        "<details><summary>Single-chat candidates (0)</summary>\n"
+        "<details><summary>Candidates with fewer chats (0)</summary>\n"
         "\n"
         "- none\n"
         "\n"
         "</details>\n"
     )
     # Without page statuses every topic is plain text.
-    text = render_index(model, chats, {})
+    text = render_index(model, chats, {}, Rules())
     assert "· 7 topics · 0 pages ·" in text
     assert "- ai/v · 5 chats · 2026-05-01 – 2026-05-25\n  - ai/v/s · 3 chats" in text
     assert "](" not in text
+
+
+def test_the_candidates_named_are_those_of_the_vocabulary():
+    """The index and review.md name the candidates the enrichment is offered again (at least
+    vocabulary_chats chats, as the vocabulary takes them) and fold the others."""
+    chats = [record("c:1", "2026-05-01", "ai/a"), record("c:2", "2026-05-02", "ai/a"),
+             record("c:3", "2026-05-03", "ai/b"), record("c:4", "2026-05-04", "ai/b"),
+             record("c:5", "2026-05-05", "ai/b")]
+    rules = Rules(vocabulary_chats=3)
+    model = build_model(chats, TopicsFile({}), {}, rules, TODAY)
+    text = render_index(model, chats, {}, rules)
+    assert text.split("\n")[2] == (
+        "Latest chat 2026-05-05 · 5 chats · 0 topics · 0 pages · 1 candidates with 3+ chats"
+        " · 1 candidates with fewer chats")
+    assert "Candidates (3+ chats): `ai/b` (3)\n" in text
+    assert "<details><summary>Candidates with fewer chats (1)</summary>\n\n- `ai/a`\n" in text
+    review = render_review(model, chats, [], rules, {}, [])
+    assert "## New candidates (3+ chats) (1)\n\n- 2026-05-05 **ai/b** (3 chats)\n" in review
 
 
 def test_index_counts_candidates_and_single_labels():
@@ -150,15 +168,15 @@ def test_index_counts_candidates_and_single_labels():
         record("c:8", "2026-05-05", "web/z/y"), record("c:9", "2026-05-06", "web/z/y"),
     ]
     model = build_model(chats, parse_topics('[topics."web/listed"]\n'), {}, Rules(), TODAY)
-    text = render_index(model, chats, {})
+    text = render_index(model, chats, {}, Rules())
     # The parent of a subtopic counts on its own (homelab/c, web/z); a listed topic without
     # chats is in no count and not shown.
     assert text.split("\n")[2] == (
         "Latest chat 2026-05-06 · 9 chats · 1 topics · 0 pages · 3 candidates with 2+ chats"
-        " · 3 single-chat candidates")
+        " · 3 candidates with fewer chats")
     assert "Candidates (2+ chats): `ai/a` (2), `web/z` (2), `web/z/y` (2)\n" in text
     assert text.endswith(
-        "<details><summary>Single-chat candidates (3)</summary>\n"
+        "<details><summary>Candidates with fewer chats (3)</summary>\n"
         "\n"
         "- `ai/b`\n"
         "- `homelab/c`\n"
@@ -167,17 +185,18 @@ def test_index_counts_candidates_and_single_labels():
         "</details>\n")
     assert "web/listed" not in text
     # Without any chat or topic.
-    assert render_index(build_model([], TopicsFile({}), {}, Rules(), TODAY), [], {}) == (
+    assert render_index(build_model([], TopicsFile({}), {}, Rules(), TODAY), [], {},
+                        Rules()) == (
         "# Wiki index\n"
         "\n"
         "Latest chat none · 0 chats · 0 topics · 0 pages · 0 candidates with 2+ chats"
-        " · 0 single-chat candidates\n"
+        " · 0 candidates with fewer chats\n"
         "\n"
         "## Candidates\n"
         "\n"
         "Candidates (2+ chats): none\n"
         "\n"
-        "<details><summary>Single-chat candidates (0)</summary>\n"
+        "<details><summary>Candidates with fewer chats (0)</summary>\n"
         "\n"
         "- none\n"
         "\n"
@@ -191,7 +210,7 @@ def test_index_links_are_relative_to_the_repo_root():
                         TODAY)
     pages = {"ai/x-y": PageStatus("ai/x-y", "X", "", "pages/ai/my x.md", False, TODAY, "new",
                                   None, (), None, None, 0, True)}
-    text = render_index(model, chats, pages)
+    text = render_index(model, chats, pages, Rules())
     # README.md lies at the repo root, so the page's path relative to the repo is the link,
     # URL-encoded; a page without a description shows none.
     assert "- [X](pages/ai/my%20x.md) · 2 chats · 2026-05-01 – 2026-05-02\n" in text
@@ -322,11 +341,12 @@ def test_unchanged_model_renders_identical_text():
     m1 = build_model(chats, TOPICS, {}, Rules(), "2026-06-01")
     m2 = build_model(chats[::-1], TOPICS, {}, Rules(), "2026-06-02")
     pages = {"ai/z": status("ai/z", "Z", "Zed.", regenerated="2026-05-01", reason="new")}
-    assert render_index(m1, chats, pages) == render_index(m2, chats[::-1], pages)
+    assert (render_index(m1, chats, pages, Rules())
+            == render_index(m2, chats[::-1], pages, Rules()))
     assert render_review(m1, chats, unreadable, Rules(), pages, ["p"]) == render_review(
         m2, chats[::-1], unreadable, Rules(), pages, ["p"])
     # No date of today anywhere.
-    texts = (render_index(m2, chats, pages)
+    texts = (render_index(m2, chats, pages, Rules())
              + render_review(m2, chats, unreadable, Rules(), pages, ["p"]))
     for day in ("2026-06-01", "2026-06-02", date.today().isoformat()):
         assert day not in texts

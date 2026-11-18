@@ -47,7 +47,7 @@ def normalize_label(s: str) -> str:
 @dataclass(frozen=True)
 class TopicEntry:
     """One `[topics."id"]` table: the topic's id and its aliases (labels or old ids that mean
-    it), both normalised; `see_also` as written (used from M3 on)."""
+    it), both normalised; `see_also` as written (the page links them: plan.resolve_see_also)."""
     id: str
     aliases: tuple[str, ...] = ()
     see_also: tuple[str, ...] = ()
