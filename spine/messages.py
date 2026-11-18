@@ -44,25 +44,20 @@ CODES: dict[str, str] = {
     "delete.ask": "re-run with --yes to delete",
     "restore.ask": "re-run with --yes to restore",
     # What reading the effective area list found (spine.enrich.areas.read_effective_areas): the
-    # own list ([enrich] areas) that cannot be read or is invalid (the error), a wiki's
-    # _meta/areas.txt that cannot be read or is invalid (the home wiki's: the error; a side
-    # wiki's: a warning, `left_out` set), a wiki without its working copy (a warning). `why` is
-    # the reason as it is (os_reason, the AreaListError).
+    # own list ([enrich] areas) that cannot be read or is invalid (the error), the home wiki's
+    # _meta/areas.txt that cannot be read or is invalid (the error), a side wiki's (a warning:
+    # its areas are left out), a wiki without its working copy (a warning). `why` is the reason
+    # as it is (os_reason, the AreaListError).
     "areas.own.unreadable": "the [enrich] area list {file!r} cannot be read ({why})",
     "areas.own.invalid": "the [enrich] area list is invalid: {why}",
-    "areas.sink.unreadable": ("sink {name!r}: its area list {file} cannot be read "
-                              "({why}){left_out}"),
-    "areas.sink.invalid": "sink {name!r}: its area list {file} is invalid: {why}{left_out}",
+    "areas.sink.unreadable": "sink {name!r}: its area list {file} cannot be read ({why})",
+    "areas.sink.invalid": "sink {name!r}: its area list {file} is invalid: {why}",
+    "areas.side.unreadable": ("sink {name!r}: its area list {file} cannot be read ({why}); its "
+                              "areas are left out"),
+    "areas.side.invalid": ("sink {name!r}: its area list {file} is invalid: {why}; its areas "
+                           "are left out"),
     "areas.sink.no_copy": "sink {name!r}: no working copy (run spine wiki init); its areas are "
                           "left out",
-}
-
-# Parameters that are a flag, "1" (set) or "" (not set), with the words their placeholder stands
-# for in the English text when set (nothing when not). The JSON line carries the flag, never the
-# words: the app says them in its own language.
-FLAGS: dict[str, str] = {
-    # A side wiki's area list that is left out of the effective list (areas.sink.*).
-    "left_out": "; its areas are left out",
 }
 
 
@@ -78,12 +73,9 @@ class Message:
 
     @property
     def text(self) -> str:
-        """The English text: the code's text with the parameters filled in, a flag (FLAGS) as
-        its words when set. A value's braces stay as they are (format_map does not format what
-        it fills in)."""
-        return CODES[self.code].format_map({
-            name: (FLAGS[name] if value else "") if name in FLAGS else value
-            for name, value in self.params.items()})
+        """The English text: the code's text with the parameters filled in. A value's braces
+        stay as they are (format_map does not format what it fills in)."""
+        return CODES[self.code].format_map(self.params)
 
     def json_line(self) -> str:
         """MESSAGE_LINE and `{"code": …, "params": {…}}` as compact JSON, non-ASCII kept."""

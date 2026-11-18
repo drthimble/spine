@@ -949,7 +949,7 @@ def test_enrich_warns_on_an_invalid_side_wiki_area_file(tmp_path, monkeypatch, c
     from spine.messages import MESSAGES_ENV
     monkeypatch.setenv(MESSAGES_ENV, "json")
     assert main(["enrich", "--config", str(cfg)]) == 2
-    assert_said(capsys.readouterr().out, "areas.sink.invalid", f"WARNING: {warning}")
+    assert_said(capsys.readouterr().out, "areas.side.invalid", f"WARNING: {warning}")
 
 
 @needs_git

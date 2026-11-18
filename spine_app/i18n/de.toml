@@ -568,11 +568,9 @@ line = "Zeile {detail}"
 batch = "Bitte bei „Chats je Portion“ eine ganze Zahl von 1 bis {max} angeben."
 
 # Eine Meldung des Kerns zu einer Bereichsliste in der Karte „Bereiche“
-# (verarbeitung.area_message; {message}: ihr Text, core.areas.*): als Satz, oder die einer Wiki,
-# deren Bereiche in der Liste fehlen.
+# (verarbeitung.area_message; {message}: ihr Text, core.areas.*) als Satz.
 [settings.verarbeitung.area_messages]
 sentence = "{message}."
-left_out = "{message}; ihre Bereiche fehlen in der Liste."
 
 # Die Seite Ziele (_settings_ziele.html, spine_app/web/settings/ziele.py): die Karten Autor, Wiki
 # und Hindsight.
@@ -744,3 +742,8 @@ invalid = "Die eigene Bereichsliste ist ungültig: {why}"
 unreadable = "Die Bereichsliste der Wiki „{name}“ ({file}) lässt sich nicht lesen ({why})"
 invalid = "Die Bereichsliste der Wiki „{name}“ ({file}) ist ungültig: {why}"
 no_copy = "Die Wiki „{name}“ hat keine Arbeitskopie (spine wiki init ausführen); ihre Bereiche fehlen in der Liste"
+
+# Die Liste einer weiteren Wiki: Ihre Bereiche fehlen in der Liste.
+[core.areas.side]
+unreadable = "Die Bereichsliste der Wiki „{name}“ ({file}) lässt sich nicht lesen ({why}); ihre Bereiche fehlen in der Liste"
+invalid = "Die Bereichsliste der Wiki „{name}“ ({file}) ist ungültig: {why}; ihre Bereiche fehlen in der Liste"

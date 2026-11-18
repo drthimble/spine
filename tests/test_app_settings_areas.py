@@ -119,7 +119,7 @@ def test_settings_an_invalid_list_of_the_home_wiki_is_the_core_s_error(inst):
     view = read_settings(inst)
     assert view.area_names == ("homelab", "ai", "garden") and len(view.area_warnings) == 1
     assert (view.area_warnings[0].code, view.area_warnings[0].params["name"]) == (
-        "areas.sink.invalid", "team")
+        "areas.side.invalid", "team")
     assert view.area_error is None
     (inst.home / "wikis" / "home" / "_meta" / "areas.txt").write_text("Not A Slug\n",
                                                                        encoding="utf-8")
@@ -354,17 +354,16 @@ def test_page_shows_the_error_of_the_effective_list(client, inst):
     assert _areas_state(_page(client)) == "Liste ungültig"
 
 
-def _sink(code: str, name: str, why: str, left_out: str) -> Message:
+def _sink(code: str, name: str, why: str) -> Message:
     """The core's message on a wiki's area list (read_effective_areas)."""
-    return Message(code, {"name": name, "file": "_meta/areas.txt", "why": why,
-                          "left_out": left_out})
+    return Message(code, {"name": name, "file": "_meta/areas.txt", "why": why})
 
 
 # The core's messages on the area lists, as read_effective_areas makes them.
-SIDE_UNREADABLE = _sink("areas.sink.unreadable", "team", "No such file", "1")
-SIDE_INVALID = _sink("areas.sink.invalid", "team", "x:1: duplicate area 'a'", "1")
-HOME_UNREADABLE = _sink("areas.sink.unreadable", "team", "No such file", "")
-HOME_INVALID = _sink("areas.sink.invalid", "home", "x:2: duplicate area 'b'", "")
+SIDE_UNREADABLE = _sink("areas.side.unreadable", "team", "No such file")
+SIDE_INVALID = _sink("areas.side.invalid", "team", "x:1: duplicate area 'a'")
+HOME_UNREADABLE = _sink("areas.sink.unreadable", "team", "No such file")
+HOME_INVALID = _sink("areas.sink.invalid", "home", "x:2: duplicate area 'b'")
 NO_COPY = Message("areas.sink.no_copy", {"name": "team"})
 OWN_INVALID = Message("areas.own.invalid", {"why": "x:1: no areas"})
 OWN_UNREADABLE = Message("areas.own.unreadable", {"file": "/i/areas.txt",

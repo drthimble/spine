@@ -991,8 +991,8 @@ def _cmd_approvals(args) -> int:
             return warned
         chats = approval_view.list_chats(cfg, args.sink, _resolve_db(args), match=args.match,
                                          source=args.source, include_decided=args.all)
-    except SinkError as exc:                     # its message: the CodedText wiring made
-        return _error(args, coded(str(exc), *exc.args))
+    except SinkError as exc:                     # its one argument: wiring's (Coded)Text
+        return _error(args, coded(str(exc), exc.args[0]))
     except ApprovalError as exc:
         return _error(args, f"approvals: {exc}")
     for chat in chats:

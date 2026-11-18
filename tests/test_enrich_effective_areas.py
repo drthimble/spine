@@ -55,12 +55,11 @@ def test_side_wiki_invalid_file_is_a_warning(tmp_path):
     assert [s.label for s in eff.sources] == ["own", "other"]
     path = team / "_meta" / "areas.txt"
     why = f"{path}:1: area 'Kunden' is not a lowercase slug (a-z, 0-9, '-')"
-    assert eff.warnings[0] == Message("areas.sink.invalid", {
-        "name": "team", "file": "_meta/areas.txt", "why": why, "left_out": "1"})
+    assert eff.warnings[0] == Message("areas.side.invalid", {
+        "name": "team", "file": "_meta/areas.txt", "why": why})
     assert eff.warnings[0].text == (f"sink 'team': its area list _meta/areas.txt is invalid: "
                                     f"{why}; its areas are left out")
-    assert (eff.warnings[1].code, eff.warnings[1].params["left_out"]) == (
-        "areas.sink.unreadable", "1")
+    assert eff.warnings[1].code == "areas.side.unreadable"
     assert eff.warnings[1].text.startswith("sink 'bytes': its area list _meta/areas.txt cannot "
                                            "be read (")
     assert eff.warnings[1].text.endswith("); its areas are left out")
@@ -76,13 +75,13 @@ def test_home_wiki_invalid_file_is_the_error(tmp_path):
     assert warning.text.startswith("sink 'team': its area list _meta/areas.txt is invalid: ")
     why = f"{home / '_meta' / 'areas.txt'}:2: duplicate area 'ai'"
     assert eff.error == Message("areas.sink.invalid", {
-        "name": "home", "file": "_meta/areas.txt", "why": why, "left_out": ""})
+        "name": "home", "file": "_meta/areas.txt", "why": why})
     assert eff.error.text == f"sink 'home': its area list _meta/areas.txt is invalid: {why}"
     (home / "_meta" / "areas.txt").unlink()
     (home / "_meta" / "areas.txt").mkdir()                            # unreadable: a directory
     eff = read_effective_areas(_own(tmp_path), [("home", home, True)])
     assert eff.areas is None
-    assert (eff.error.code, eff.error.params["left_out"]) == ("areas.sink.unreadable", "")
+    assert eff.error.code == "areas.sink.unreadable"
     assert eff.error.text.startswith("sink 'home': its area list _meta/areas.txt cannot be "
                                      "read (")
     assert not eff.error.text.endswith("left out")

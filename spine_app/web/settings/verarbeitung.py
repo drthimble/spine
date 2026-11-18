@@ -81,15 +81,12 @@ _AREA_NO_COPY = "areas.sink.no_copy"
 def area_message(message: Message | None) -> str | None:
     """`message`, a warning or the error of the core on the area lists (EffectiveAreas, coded),
     as the Areas card shows it in the page's language: its code's text (core.<code>) with the
-    core's reason as it is, as a sentence, and that a wiki's areas are left out of the list when
-    the core says so (the flag left_out); None for none, and for one the wiki's row says already
-    (no working copy)."""
+    core's reason as it is, as a sentence; None for none, and for one the wiki's row says
+    already (no working copy)."""
     if message is None or message.code == _AREA_NO_COPY:
         return None
-    text = t(f"core.{message.code}", **message.params)
-    if message.params.get("left_out"):
-        return t("settings.verarbeitung.area_messages.left_out", message=text)
-    return t("settings.verarbeitung.area_messages.sentence", message=text)
+    return t("settings.verarbeitung.area_messages.sentence",
+             message=t(f"core.{message.code}", **message.params))
 
 
 @bp.post("/settings/areas")

@@ -564,10 +564,9 @@ line = "Line {detail}"
 batch = "Please enter a whole number from 1 to {max} for “Chats per batch”."
 
 # The core's message on an area list in the Areas card (verarbeitung.area_message; {message}: its
-# text, core.areas.*): as a sentence, or a wiki's whose areas are left out of the list.
+# text, core.areas.*) as a sentence.
 [settings.verarbeitung.area_messages]
 sentence = "{message}."
-left_out = "{message}; its areas are left out of the list."
 
 # The Sinks page (_settings_ziele.html, spine_app/web/settings/ziele.py): the Author, Wiki and
 # Hindsight cards.
@@ -739,3 +738,8 @@ invalid = "Your area list is invalid: {why}"
 unreadable = "The area list of the wiki “{name}” ({file}) cannot be read ({why})"
 invalid = "The area list of the wiki “{name}” ({file}) is invalid: {why}"
 no_copy = "The wiki “{name}” has no working copy (run spine wiki init); its areas are left out of the list"
+
+# A side wiki's list: its areas are left out of the list.
+[core.areas.side]
+unreadable = "The area list of the wiki “{name}” ({file}) cannot be read ({why}); its areas are left out of the list"
+invalid = "The area list of the wiki “{name}” ({file}) is invalid: {why}; its areas are left out of the list"

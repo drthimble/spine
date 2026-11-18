@@ -148,19 +148,19 @@ def read_effective_areas(own: Path, wikis: Sequence[tuple[str, Path, bool]]) -> 
         except FileNotFoundError:
             continue
         except (OSError, UnicodeDecodeError) as exc:
-            code, why = "areas.sink.unreadable", os_reason(exc)
+            # The home wiki's list is the error; a side wiki's is left out (a warning).
+            codes, why = ("areas.sink.unreadable", "areas.side.unreadable"), os_reason(exc)
         except AreaListError as exc:
-            code, why = "areas.sink.invalid", str(exc)
+            codes, why = ("areas.sink.invalid", "areas.side.invalid"), str(exc)
         else:
             if areas.names:
                 sources.append(AreaSource(name, areas))
             continue
-        # The home wiki's list is the error; a side wiki's is left out (the flag left_out).
-        problem = Message(code, {"name": name, "file": WIKI_AREAS_FILE, "why": why,
-                                 "left_out": "" if is_home else "1"})
+        home_code, side_code = codes
+        params = {"name": name, "file": WIKI_AREAS_FILE, "why": why}
         if is_home:
-            return EffectiveAreas(None, problem, tuple(warnings), ())
-        warnings.append(problem)
+            return EffectiveAreas(None, Message(home_code, params), tuple(warnings), ())
+        warnings.append(Message(side_code, params))
     return EffectiveAreas(merge_area_lists(s.areas for s in sources), None, tuple(warnings),
                           tuple(sources))
 

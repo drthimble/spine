@@ -777,7 +777,7 @@ def test_sync_prints_side_wiki_area_warnings(tmp_path, monkeypatch, capsys):
     from spine.messages import MESSAGES_ENV
     monkeypatch.setenv(MESSAGES_ENV, "json")
     assert main(["sync", "--config", str(cfg)]) == 2
-    assert_said(capsys.readouterr().out, "areas.sink.invalid", f"WARNING: {warning}")
+    assert_said(capsys.readouterr().out, "areas.side.invalid", f"WARNING: {warning}")
 
 
 def _pre(log, store, sink, tags=(), cfg=None):
@@ -2654,8 +2654,9 @@ def test_check_of_a_wiki_without_working_copy_names_the_code(tmp_path, monkeypat
 def test_check_of_the_area_lists_names_the_codes(tmp_path, monkeypatch, capsys):
     # The app (SPINE_MESSAGES=json) gets the code of each area list's message before the line
     # that carries it: the home wiki without its working copy and a side wiki's list that cannot
-    # be read (the areas line warns, among other warnings), then the own list that cannot be
-    # read (the areas line and the [enrich] line fail).
+    # be read (the areas line warns, among other warnings), then the home wiki's list that
+    # cannot be read or is invalid and the own list that cannot be read (the areas line and the
+    # [enrich] line fail).
     from spine import wiring
     from spine.enrich.llm import Completion
     from spine.messages import MESSAGES_ENV, parse_line
@@ -2682,9 +2683,23 @@ def test_check_of_the_area_lists_names_the_codes(tmp_path, monkeypatch, capsys):
                           "left out; sink 'team': its area list _meta/areas.txt cannot be read "
                           "(Is a directory); its areas are left out; sink 'main': tags filter "
                           "names area(s) in no area list: nope")
-    assert_said(out, "areas.sink.unreadable", areas)
+    assert_said(out, "areas.side.unreadable", areas)
     lines = out.splitlines()
     assert parse_line(lines[lines.index(areas) - 2]).code == "areas.sink.no_copy"
+    # The home wiki's list that cannot be read, then is invalid: the error (no areas left out).
+    home_list = tmp_path / "wiki" / "_meta" / "areas.txt"
+    home_list.mkdir(parents=True)
+    assert main(argv) == 2
+    error = "sink 'wiki': its area list _meta/areas.txt cannot be read (Is a directory)"
+    assert_said(capsys.readouterr().out, "areas.sink.unreadable", f"fail  areas: {error}")
+    home_list.rmdir()
+    home_list.write_text("Not A Slug\n", encoding="utf-8")
+    assert main(argv) == 2
+    error = (f"sink 'wiki': its area list _meta/areas.txt is invalid: {home_list}:1: area "
+             f"'Not A Slug' is not a lowercase slug (a-z, 0-9, '-')")
+    out = capsys.readouterr().out
+    assert_said(out, "areas.sink.invalid", f"fail  areas: {error}")
+    assert_said(out, "areas.sink.invalid", f"fail  [enrich]: {error}")
     (tmp_path / "areas.txt").unlink()
     assert main(argv) == 2
     out = capsys.readouterr().out

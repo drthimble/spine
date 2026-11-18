@@ -267,17 +267,6 @@ def test_say_prints_the_json_lines_of_what_the_line_holds(codes, monkeypatch):
     assert out.getvalue() == "plain\n"
 
 
-def test_a_flag_is_its_words_when_set(monkeypatch):
-    # A flag parameter (FLAGS) is "1" or "" in the JSON line; the English text has its words
-    # when it is set and nothing when not. Any other parameter is filled in as it is.
-    monkeypatch.setattr(messages, "CODES", {"x.f": "{name!r} done{left_out}"})
-    left_out = Message("x.f", {"name": "a", "left_out": "1"})
-    assert left_out.text == "'a' done; its areas are left out"
-    assert Message("x.f", {"name": "a", "left_out": ""}).text == "'a' done"
-    assert parse_line(left_out.json_line()) == left_out
-    assert '"left_out":"1"' in left_out.json_line()
-
-
 def test_coded_text_is_the_text_holding_its_message(codes):
     message = Message("x.y", {"name": "a"})
     text = messages.coded_text(message)
@@ -311,8 +300,8 @@ def test_area_messages_print_as_before(name, own):
     assert {
         "own unreadable": Message("areas.own.unreadable", {"file": own, "why": why}).text,
         "own invalid": Message("areas.own.invalid", {"why": why}).text,
-        "home unreadable": Message("areas.sink.unreadable", {**sink, "left_out": ""}).text,
-        "home invalid": Message("areas.sink.invalid", {**sink, "left_out": ""}).text,
-        "side unreadable": Message("areas.sink.unreadable", {**sink, "left_out": "1"}).text,
-        "side invalid": Message("areas.sink.invalid", {**sink, "left_out": "1"}).text,
+        "home unreadable": Message("areas.sink.unreadable", sink).text,
+        "home invalid": Message("areas.sink.invalid", sink).text,
+        "side unreadable": Message("areas.side.unreadable", sink).text,
+        "side invalid": Message("areas.side.invalid", sink).text,
         "no copy": Message("areas.sink.no_copy", {"name": name}).text} == old
