@@ -115,7 +115,7 @@ timeout = 120                            # seconds per request (default 120)
 # summary bank copies them. With several wiki sinks exactly one has `home = true`; a single one
 # is the home wiki without it. When the home wiki has `tags`, every other wiki and every summary
 # bank needs `tags` within them. A wiki takes none of base_url, bank, api_key_*, async_sources,
-# timeout; it needs [enrich]. `spine wiki init --sink home` creates the repo.
+# timeout, content; it needs [enrich]. `spine wiki init --sink home` creates the repo.
 # [[sink]]
 # name           = "home"
 # provider       = "wiki"

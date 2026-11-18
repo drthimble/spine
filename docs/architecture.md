@@ -43,7 +43,8 @@ none of `enrich/`, `wiki/` and `sink/`, and `enrich/` and `wiki/` never load `si
 
 **The SSOT** (`spine/`, one SQLite file)
 - `schema.py`: the `Event`, its chained content-hash id, validation.
-- `log.py`: `EventLog`, the append-only `events` table and the delete list.
+- `log.py`: `EventLog`, the append-only `events` table and the delete list. The commands that
+  only read it or copy it (`stats`, `docs`, `export`, `backup`) never create a database.
 - `enrich/store.py` (enrichments), `approvals.py` (approvals per sink), `sink/cursor.py` (sync
   cursors and retry lists), `runlog.py` (the run log): the mutable state beside the events.
 
@@ -54,15 +55,17 @@ none of `enrich/`, `wiki/` and `sink/`, and `enrich/` and `wiki/` never load `si
   `delete.py`, `backup.py` (backup, restore), `export.py` (export, import), `archive.py` (the
   raw-file archive).
 
-**Ingest**: `ingest.py`; `normalizer/`, one module per format; `branches.py`, a chat's
-branches and how a turn is labelled, for the sinks and the enrichment.
+**Ingest**: `ingest.py`; `normalizer/`, one module per format, with `base.py` (the
+`Normalizer` protocol and the tree helpers) and `NORMALIZERS` in `__init__.py`; `branches.py`, a
+chat's branches and how a turn is labelled, for the sinks and the enrichment.
 
 **Enrichment** (`enrich/`): `runner.py`, `enricher.py` (one chat), `llm.py` (the client),
 `schema.py` (the answer's schema and check, `ENRICH_VERSION`), `areas.py` (area lists),
 `vocabulary.py` (known topics), `thinking.py` (`spine check --enrich`), `prompts/`.
 
-**Sinks** (`sink/`): `runner.py` (the sync loop and its gate), `render.py`,
-`preconditions.py`, `base.py` (the `Sink` protocol), `hindsight.py`, `radar.py`, `wiki.py`.
+**Sinks** (`sink/`): `__init__.py` (`SINK_BUILDERS`: a provider's name to its builder),
+`runner.py` (the sync loop and its gate), `render.py`, `preconditions.py`, `base.py` (the `Sink`
+protocol), `hindsight.py`, `radar.py`, `wiki.py`.
 
 **The wiki** (`wiki/`, behind `sink/wiki.py`): chat files (`chatfile.py`), topics and the topic
 model (`topics.py`, `state.py`), topic pages (`plan.py`, `pages.py`, `synth.py`, `pagefile.py`),
@@ -85,6 +88,7 @@ the forge (`remote.py`, `publish.py`, `forge.py`, `anchors.py`), `templates/`, `
   guards of a web app on `127.0.0.1` (`security.py`), the run panel (`run_panel.py`), the
   request's language (`language.py`).
 - `i18n/`: the texts, `en.toml` (the reference) and `de.toml`.
+- `winjob.py`: Windows only, a Job Object that ends the app's child processes with the app.
 
 ## Glossary
 
@@ -189,8 +193,12 @@ the area list and the prompts are checked before any request.
    with rc 2.
 
 The **effective area list** is `[enrich] areas` merged with the `_meta/areas.txt` of every wiki
-sink, in the order of `spine.toml`, read anew each time. The own list or the home wiki's file
-failing is an error; another wiki's is a warning, and that wiki is left out.
+sink, in the order of `spine.toml`, read anew each time. A missing working copy, the home wiki's
+too, is a warning and adds nothing; a working copy without the file adds nothing. The own list,
+or the home wiki's file, that cannot be read or is invalid is an error; another wiki's is a
+warning, and that wiki is left out. The **vocabulary** comes from the wikis' working copies in
+the same way, except that a home wiki whose working copy is missing or whose topics cannot be
+read stops the enrichment (`run spine wiki init`); another wiki is left out with a warning.
 
 An enrichment appends no events: a new enrichment of an unchanged chat reaches a sink only by
 replay.
@@ -374,7 +382,9 @@ CLI test with `SPINE_MESSAGES=json`. How to add one:
   fix): `spine export`, drop that chat's lines from the dump, `spine import` the rest into a fresh
   database (the delete list comes along), and ingest the chat's files again (with `[archive]`
   they are in the archive, [sources.md](sources.md)). The enrichments, approvals and cursors do
-  not come along: every chat is enriched again, and every sink gets everything anew.
+  not come along: every chat is enriched again, and every sink gets everything anew. Rebuilding
+  from the source exports instead would lose the delete list and every Claude Code session whose
+  log is gone.
 - **The backup is `spine backup`, not `spine export`.** A dump holds the events and the delete
   list only, no enrichments, approvals, cursors or run log; `import` checks every line (it
   recomputes each id) before it writes anything. `spine backup FILE` copies the whole SSOT file

@@ -12,6 +12,8 @@ The **local app** `spine-app` runs all of it from the browser, in English or Ger
 `spine.toml` through forms, runs updates, and shows the approvals and the chats.
 See [the app](docs/app.md).
 
+- **Why.** One memory across every tool, and memory systems to compare and switch: the same
+  log replays into any number of sinks, so a new one starts with everything.
 - **The log is the truth.** It is append-only; a bank is a projection of it that a replay
   rebuilds. A forked chat keeps every branch. Ingesting the same export twice adds nothing.
 - **Where an LLM runs.** Ingest, and the sync into Hindsight and the radar, call none (Hindsight
@@ -37,14 +39,15 @@ app's tests are skipped).
 ## Quick start
 
 ```bash
-cp spine.toml.example spine.toml   # keep the sources and sinks you use
-cp areas.txt.example areas.txt     # the area list, for [enrich]
-uv run spine check                 # read-only: config, database, sources, [enrich], sinks
-uv run spine run --enrich          # ingest, enrich, sync every sink
+cp spine.toml.example spine.toml   # then set your folders and sinks in it
+uv run spine check                 # read-only: config, database, sources, sinks
+uv run spine run                   # ingest every source, sync every sink
 uv run --extra app spine-app       # or the same from the browser
 ```
 
-`spine.toml.example` lists every key, with its default. Every command reads `./spine.toml` or
+For the enrichment, `cp areas.txt.example areas.txt`, uncomment and fill in `[enrich]` in
+`spine.toml`, and run `uv run spine run --enrich`. `spine.toml.example` lists every key, with
+its default where it has one. Every command reads `./spine.toml` or
 the file `--config` names; `--db` overrides the database.
 
 ## Commands
