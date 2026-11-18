@@ -214,7 +214,7 @@ def test_unknown_mode_is_an_error(wiki):
 
 def test_pull_needs_origin_and_the_configured_branch(wiki, tmp_path):
     missing = WikiSink(tmp_path / "missing", enrichment_of=lambda document_id: None,
-                       publisher=Publisher(tmp_path / "missing", FakeForge()))
+                       pages=None, publisher=Publisher(tmp_path / "missing", FakeForge()))
     with pytest.raises(WikiRepoError) as exc:
         missing.pull()                                # check_repo first
     assert "does not exist" in str(exc.value)

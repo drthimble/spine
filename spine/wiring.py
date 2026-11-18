@@ -18,8 +18,9 @@ from functools import partial
 from pathlib import Path
 
 from spine.approvals import ApprovalGate, ApprovalStore
-from spine.config import (COMMON_SINK_KEYS, SINK_PROVIDER_KEYS, Config, ConfigError, EnrichConfig,
-                          SinkConfig, home_wiki, is_summary_sink, resolve_routing)
+from spine.config import (COMMON_SINK_KEYS, DEFAULT_MAINTAIN_PAGES, SINK_PROVIDER_KEYS, Config,
+                          ConfigError, EnrichConfig, SinkConfig, home_wiki, is_summary_sink,
+                          resolve_routing)
 from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
                           MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, WIKI_AREAS_FILE, AreaList,
                           AreaListError, AreaSource, ChatClient, EffectiveAreas, EnrichStore,
@@ -31,13 +32,14 @@ from spine.secret import read_secret
 from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, Gate, ResolvedSink,
                         SinkRunner)
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent, Precondition
-from spine.sink.wiki import DEFAULT_MAINTAIN_PAGES
 from spine.template import TemplateFileError
 from spine.wiki.anchors import slug
 from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, load_chat_template
 from spine.wiki.forge import FORGES, Forge, read_token
 from spine.wiki.git import WikiRepoError
 from spine.wiki.pagefile import DEFAULT_PAGE_TEMPLATE, load_page_template, page_template_findings
+from spine.wiki.pages import PageSetup
+from spine.wiki.plan import PageRules
 from spine.wiki.repo import check_repo, refuse_linked
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
                               SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
@@ -327,7 +329,8 @@ def token_source(sink: SinkConfig) -> str:
 
 
 def maintains_pages(sink: SinkConfig) -> bool:
-    """Whether a wiki [[sink]] writes its pages: its maintain_pages, else WikiSink's default."""
+    """Whether a wiki [[sink]] writes its pages: its maintain_pages, else
+    DEFAULT_MAINTAIN_PAGES."""
     return sink.maintain_pages if sink.maintain_pages is not None else DEFAULT_MAINTAIN_PAGES
 
 
@@ -339,19 +342,19 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
     every other one is a WikiSink keyword); for another wiki than the home wiki, the home
     wiki's repo (it copies its chat files from there: a repo check_repo refuses is
     `sink '<name>': the home wiki '<home>': <reason>`); for the home wiki, the chat template
-    (`chat_template`; another wiki has none) and, with maintain_pages (maintains_pages), the
-    page template, the page prompt and the split prompt (`page_template`, `page_prompt`,
-    `split_prompt`; each configured or shipped) readable and valid, the page template also in
-    the structure of the page it renders (page_template_findings, on an empty page, with the
-    anchor rule of the wiki's forge, Forgejo's without one); the chat files come from the stored
-    enrichments (`enrichment_of`). With maintain_pages and [enrich] (`enrich`), its provider must
-    be known (llm_client): the pages are written through its LLM (`client`), in the wiki's
-    `language`, else in `[enrich] language` (the one place that chooses), and with its token
-    estimate (`chars_per_token`); without [enrich] the wiki gets no client (sync then skips it:
-    it needs the enrichment). Without maintain_pages the page
-    template, the prompts, the LLM and the language are left alone: another instance writes the
-    pages. A progress line is printed per page fold or rebuild and per split check
-    (`progress`)."""
+    (`chat_template`; another wiki renders none) and, with maintain_pages (maintains_pages),
+    the page template, the page prompt and the split prompt (each configured or shipped)
+    readable and valid, the page template also in the structure of the page it renders
+    (page_template_findings, on an empty page, with the anchor rule of the wiki's forge,
+    Forgejo's without one); the chat files come from the stored enrichments (`enrichment_of`).
+    With maintain_pages and [enrich] (`enrich`), its provider must be known (llm_client), and
+    `pages` is the PageSetup the page step writes with: through its LLM, in the wiki's
+    `language`, else in `[enrich] language` (the one place that chooses), with its token
+    estimate, the [[sink]]'s page_rules and the forge's anchor rule, printing a progress line
+    per page fold or rebuild and per split check. Without [enrich] the wiki gets no page setup:
+    it cannot deliver anyway (preconditions_for refuses a sink that needs the enrichment),
+    and without maintain_pages the page template, the prompts, the LLM and the language are left
+    alone (another instance writes the pages)."""
     prepared, error = _prepare_wiki_forge(resolved)
     if error is not None:
         return None, error
@@ -374,22 +377,24 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
              partial(load_wiki_prompt, required=PAGE_PROMPT_REQUIRED), "page_prompt"),
             ("split prompt", c.split_prompt, DEFAULT_SPLIT_PROMPT,
              partial(load_wiki_prompt, required=SPLIT_PROMPT_REQUIRED), "split_prompt")]
+    texts = {}
     for what, path, shipped, load, keyword in files:
         path = path or str(shipped)
         try:
-            prepared[keyword] = load(path)
+            texts[keyword] = load(path)
         except (OSError, UnicodeDecodeError) as exc:
             return None, f"sink {name!r}: the {what} {path!r} cannot be read ({os_reason(exc)})"
         except TemplateFileError as exc:
             return None, f"sink {name!r}: the {what} is invalid: {exc}"
     prepared["enrichment_of"] = enrich_store.get
-    prepared["progress"] = print
+    if "chat_template" in texts:
+        prepared["chat_template"] = texts["chat_template"]
     if not maintain_pages:
         return prepared, None
     # The anchors as the wiki's forge makes them; Forgejo's rule without a forge.
     forge = prepared.get("forge")
-    findings = page_template_findings(prepared["page_template"],
-                                      slug=slug if forge is None else forge.slug)
+    anchor_rule = slug if forge is None else forge.slug
+    findings = page_template_findings(texts["page_template"], slug=anchor_rule)
     if findings:
         path = c.page_template or str(DEFAULT_PAGE_TEMPLATE)
         return None, (f"sink {name!r}: the page template is invalid: {path}: "
@@ -398,9 +403,12 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
         client, error = llm_client(enrich)
         if error is not None:
             return None, f"sink {name!r}: {error}"
-        prepared["client"] = client
-        prepared["language"] = c.language if c.language is not None else enrich.language
-        prepared["chars_per_token"] = enrich.chars_per_token
+        prepared["pages"] = PageSetup.build(
+            client, template=texts["page_template"], page_prompt=texts["page_prompt"],
+            split_prompt=texts["split_prompt"],
+            language=c.language if c.language is not None else enrich.language,
+            chars_per_token=enrich.chars_per_token, page_rules=PageRules(**c.page_rules),
+            slug=anchor_rule, progress=print)
     return prepared, None
 
 

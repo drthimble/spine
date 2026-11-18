@@ -12,17 +12,22 @@ import urllib.request
 import urllib.response
 from pathlib import Path
 
+from spine.config import EnrichConfig
 from spine.enrich.store import EnrichStore
 from spine.log import EventLog
 from spine.sink.cursor import CursorStore
 from spine.sink.preconditions import EnrichmentCurrent
 from spine.sink.runner import Gate, SinkRunner
 from spine.sink.wiki import WikiSink
-from spine.wiki.anchors import slug
-from spine.wiki.chatfile import read_front_matter
+from spine.wiki.anchors import Slug, slug
+from spine.wiki.chatfile import DEFAULT_CHAT_TEMPLATE, load_chat_template, read_front_matter
 from spine.wiki.forge import ForgeError, ForgejoForge
 from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, data_path, load_page_template,
                                  parse_page_data, ref_of, template_headings)
+from spine.wiki.pages import PageSetup
+from spine.wiki.plan import PageRules
+from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
+                              SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
 from spine.wiki.topics import ChatRecord, Rules
 from tests.enrich_helpers import put_enrichment
 from tests.fakes import FakeChatClient
@@ -37,7 +42,38 @@ ING = "2026-06-06T00:00:00+00:00"
 TODAY = "2026-11-12"
 # One chat on one day promotes its topic: every topic gets a page.
 PROMOTE = Rules(promote_chats=1, promote_days=0)
-HEADINGS = template_headings(load_page_template(DEFAULT_PAGE_TEMPLATE))
+# The shipped chat and page templates and wiki prompts, as wiring reads them.
+CHAT_TEMPLATE = load_chat_template(DEFAULT_CHAT_TEMPLATE)
+PAGE_TEMPLATE = load_page_template(DEFAULT_PAGE_TEMPLATE)
+PAGE_PROMPT = load_wiki_prompt(DEFAULT_PAGE_PROMPT, required=PAGE_PROMPT_REQUIRED)
+SPLIT_PROMPT = load_wiki_prompt(DEFAULT_SPLIT_PROMPT, required=SPLIT_PROMPT_REQUIRED)
+HEADINGS = template_headings(PAGE_TEMPLATE)
+# Why a page fails whose LLM is UnreachableLLM.
+UNREACHABLE = "the LLM is out of reach"
+
+
+class UnreachableLLM:
+    """A ChatClient whose every call fails, as an LLM out of reach does: a page that needs a call
+    fails with UNREACHABLE, the other pages go on."""
+
+    model = "unreachable"
+
+    def complete(self, messages, response_format):
+        raise ConnectionError(UNREACHABLE)
+
+
+def page_setup(client=None, *, page_rules: PageRules = PageRules(),
+               template: str = PAGE_TEMPLATE,
+               chars_per_token: float = EnrichConfig.chars_per_token,
+               language: str = EnrichConfig.language, slug: Slug = slug,
+               progress=None) -> PageSetup:
+    """The PageSetup of a wiki that maintains its pages, as wiring._prepare_wiki builds it with
+    the shipped prompts: the LLM `client` (None: UnreachableLLM)."""
+    return PageSetup.build(client if client is not None else UnreachableLLM(),
+                           template=template, page_prompt=PAGE_PROMPT,
+                           split_prompt=SPLIT_PROMPT, language=language,
+                           chars_per_token=chars_per_token, page_rules=page_rules, slug=slug,
+                           progress=progress)
 
 
 def record(chat_id: str, chat_date: str, *labels: str, content_fp: str = "",
@@ -249,11 +285,19 @@ class Wiki:
         self.cursor = CursorStore(self.db)
         self.use()
 
-    def use(self, client=None, **kw) -> None:
-        """Build the sink and its runner anew, as the next CLI command does: with the LLM
-        `client` (None: none) and the other WikiSink arguments `kw`."""
+    def use(self, client=None, *, maintain_pages: bool = True, progress=None,
+            publisher=None, **kw) -> None:
+        """Build the sink and its runner anew, as the next CLI command does: the shipped chat
+        template; with `maintain_pages` the page setup (page_setup) with the LLM `client`
+        (None: UnreachableLLM), `progress` and the anchor rule of `publisher`'s forge; the
+        other WikiSink arguments `kw`."""
+        pages = None
+        if maintain_pages:
+            pages = page_setup(client, progress=progress,
+                               slug=slug if publisher is None else publisher.forge.slug)
         self.sink = WikiSink(self.repo, enrichment_of=self.store.get, today=self._today,
-                             client=client, **kw)
+                             chat_template=CHAT_TEMPLATE, pages=pages, publisher=publisher,
+                             **kw)
         self.runner = SinkRunner(self.log, self.cursor, self.sink, provider="wiki",
                                  gate=Gate(self.log, areas_of=self.store.areas,
                                            preconditions=[EnrichmentCurrent(self.log,

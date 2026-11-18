@@ -338,15 +338,15 @@ rules of heading anchors per forge are `wiki/anchors.py`. A publish that fails i
 `publish_error`, never an exception, so the run's counts stay; the next run publishes.
 `review.md` links the forge's editor and history on the configured branch; the pages link
 no editor.
-With `maintain_pages = false`, `finish` commits and publishes the chat files only (no state
-read, no page, no derived file, no LLM).
+With `maintain_pages = false` the wiki has no page setup (`WikiSink(pages=None)`): `finish`
+commits and publishes the chat files only (no state read, no page, no derived file, no LLM).
 
 `spine.toml` has checked a wiki's keys when it is loaded (`repo` required, only the wiki's
 keys). The CLI resolves a wiki `[[sink]]` (a forge key or switch it leaves out keeps the
-default of the `Publisher` or the `WikiSink`, which the CLI does not repeat: the `Publisher`'s
-branch `DEFAULT_BRANCH = "main"` of `wiki/forge.py`, `direct_write` and `push_attempts = 3`,
-`DEFAULT_MAINTAIN_PAGES = True` of `sink/wiki.py`; the CLI reads the two constants where it
-needs their value) and, before building it (`wiring._prepare_wiki`), checks that `repo` is the
+default, which the CLI does not repeat: the `Publisher`'s branch `DEFAULT_BRANCH = "main"`,
+`DEFAULT_MODE = "direct_write"` and `DEFAULT_PUSH_ATTEMPTS = 3` of `wiki/forge.py`,
+`DEFAULT_MAINTAIN_PAGES = True` of `config.py`, read through `wiring.maintains_pages`) and,
+before building it (`wiring._prepare_wiki`), checks that `repo` is the
 top of a git work tree (never a folder inside another repo), reads the token and builds the
 forge (`wiring._prepare_wiki_forge`, which `spine delete` runs alone), checks for another wiki
 that the home wiki's repo is the top of a git work tree too (deleting never reads the home wiki,
@@ -355,9 +355,12 @@ only) and, with `maintain_pages`, the page template and the page and split promp
 and builds the LLM client from `[enrich]` (`wiring.llm_client`, which checks its provider as
 the enrichment does and calls `wiring.build_llm_client`) — a failing check skips
 only that sink (rc 2). `_prepare_wiki` returns what it read and built as keyword arguments (the
-forge, its token and the token's source for the `Publisher`; the texts, the client, the
-enrichment lookup, the progress callback for the `WikiSink`), which the builder takes beside the
-resolved sink (`ResolvedSink`; `_prepare_wiki_forge` returns the forge's alone).
+forge, its token and the token's source for the `Publisher`; the chat template, the
+enrichment lookup and, with `maintain_pages`, the frozen `wiki/pages.py` `PageSetup` for the
+`WikiSink`: the page writer and splitter over the client, the page template, `page_rules`, the
+token estimate, the forge's anchor rule and the progress line), which the builder takes beside
+the resolved sink (`ResolvedSink`; `_prepare_wiki_forge` returns the forge's alone, so a wiki
+built to delete or check reads no template or prompt and has no page setup).
 `sync` and `run` sort the home wiki before every other sink. Every command that writes
 into the wiki (`sync` and `run` before the runner, `spine wiki regen`/`relabel`, `spine delete`
 before `delete_document`, `spine reject`) calls the sink's `pull()` hook first (`wiring.pull`,

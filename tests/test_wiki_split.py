@@ -18,6 +18,7 @@ from spine.wiki.synth import (DEFAULT_SPLIT_PROMPT, SPLIT_PROMPT_REQUIRED, PageE
 from spine.wiki.topics import ChatRecord, normalize_label
 from tests.fakes import FakeChatClient
 from tests.helpers import LENGTH_ERROR, REPAIR
+from tests.wiki_helpers import SPLIT_PROMPT
 
 TOPIC = "ai/hermes-agent"
 # The reply form: {"subtopics": [{"slug": "skills", "chats": ["2026/…"]}]}, strict.
@@ -68,7 +69,7 @@ def test_split_message_has_overview_existing_subtopics_and_excerpts():
                    ("memory-backend", ["2026/hermes-c80d2500"]))
     client = FakeChatClient([reply])
     tally = LLMTally()
-    result = Splitter(client, excerpt_chars=60).propose(
+    result = Splitter(client, SPLIT_PROMPT, excerpt_chars=60).propose(
         TOPIC, _content("Hermes läuft auf dem Mini [2026/hermes-c80d2500].\n\nZweiter Absatz."),
         [late, early],
         [("ai/hermes-agent/skills", "Was  der Agent\nkann."), ("ai/hermes-agent/memory", "")],
@@ -103,10 +104,11 @@ def test_shipped_and_custom_split_prompts(tmp_path):
     prompt.write_text("Group the ${language} chats; costs in $$.\n", encoding="utf-8")
     custom = load_wiki_prompt(prompt, required=SPLIT_PROMPT_REQUIRED)
     client = FakeChatClient([_reply(), _reply()])
-    Splitter(client, language="English", prompt=custom).propose(
+    Splitter(client, custom, language="English").propose(
         TOPIC, _content(), CHATS, [], LLMTally())
     assert client.calls[0][0][0]["content"] == "Group the English chats; costs in $.\n"
-    Splitter(client, language="French").propose(TOPIC, _content(), CHATS, [], LLMTally())
+    Splitter(client, SPLIT_PROMPT, language="French").propose(TOPIC, _content(), CHATS, [],
+                                                               LLMTally())
     assert client.calls[1][0][0]["content"] == _system("French")
 
 
@@ -140,7 +142,7 @@ def test_split_reply_is_validated_with_one_repair(bad, error):
     client = FakeChatClient([bad, bad])
     tally = LLMTally()
     with pytest.raises(PageError) as info:
-        Splitter(client).propose(TOPIC, _content(), CHATS, [], tally)
+        Splitter(client, SPLIT_PROMPT).propose(TOPIC, _content(), CHATS, [], tally)
     assert str(info.value) == f"invalid split after 2 attempts: {error} (repaired: {error})"
     assert (tally.calls, tally.repairs) == (2, 1)
     messages, _ = client.calls[1]
@@ -149,7 +151,7 @@ def test_split_reply_is_validated_with_one_repair(bad, error):
     # One repair can save the split; a fence around the reply is fine.
     good = _reply(("skills", ["2026/a", "2026/c"]))
     tally = LLMTally()
-    result = Splitter(FakeChatClient([bad, f"```json\n{good}\n```"])).propose(
+    result = Splitter(FakeChatClient([bad, f"```json\n{good}\n```"]), SPLIT_PROMPT).propose(
         TOPIC, _content(), CHATS, [], tally)
     assert result == {"skills": ("2026/a", "2026/c")}
     assert (tally.calls, tally.repairs) == (2, 1)
@@ -159,7 +161,8 @@ def test_valid_reply_drops_unknown_keys_and_repeated_refs_within_a_group():
     reply = json.dumps({"subtopics": [
         {"slug": "skills", "chats": ["2026/c", "2026/a", "2026/c"], "why": "Fähigkeiten"},
         {"slug": "memory-2", "chats": []}], "note": "x"})
-    result = Splitter(FakeChatClient([reply])).propose(TOPIC, _content(), CHATS, [], LLMTally())
+    result = Splitter(FakeChatClient([reply]), SPLIT_PROMPT).propose(TOPIC, _content(), CHATS, [],
+                                                                     LLMTally())
     # In the order of the reply; an empty group stays (keep_promotable drops it).
     assert result == {"skills": ("2026/c", "2026/a"), "memory-2": ()}
     assert list(result) == ["skills", "memory-2"]
@@ -168,7 +171,8 @@ def test_valid_reply_drops_unknown_keys_and_repeated_refs_within_a_group():
 def test_empty_split_is_valid():
     client = FakeChatClient(['{"subtopics": []}'])
     tally = LLMTally()
-    assert Splitter(client).propose(TOPIC, PageContent.empty(TOPIC), CHATS[:1], [], tally) == {}
+    assert Splitter(client, SPLIT_PROMPT).propose(TOPIC, PageContent.empty(TOPIC), CHATS[:1], [],
+                                                  tally) == {}
     assert (tally.calls, tally.repairs) == (1, 0)
     assert client.calls[0][0][1]["content"] == (
         f"Topic: {TOPIC}\n"
@@ -178,19 +182,20 @@ def test_empty_split_is_valid():
         "### 2026/a · 2026-01-01 · 2026/a\n"
         "# Chat\n\nSummary.")
     # Without chats there is nothing to group: no call.
-    assert Splitter(client).propose(TOPIC, _content(), [], [], tally) == {}
+    assert Splitter(client, SPLIT_PROMPT).propose(TOPIC, _content(), [], [], tally) == {}
     assert tally.calls == 1
 
 
 def test_split_call_errors_are_page_errors():
     tally = LLMTally()
     with pytest.raises(PageError, match=f"^{re.escape(LENGTH_ERROR.format(limit=''))}$"):
-        Splitter(FakeChatClient([Completion('{"subtopics": [', "length", 50, 4096)])).propose(
+        Splitter(FakeChatClient([Completion('{"subtopics": [', "length", 50, 4096)]),
+                 SPLIT_PROMPT).propose(
             TOPIC, _content(), CHATS, [], tally)
     assert tally == LLMTally(calls=1, repairs=0, input_tokens=50, output_tokens=4096)
     client = FakeChatClient([TimeoutError()])
     with pytest.raises(PageError, match="^TimeoutError$"):
-        Splitter(client).propose(TOPIC, _content(), CHATS, [], tally)
+        Splitter(client, SPLIT_PROMPT).propose(TOPIC, _content(), CHATS, [], tally)
     assert len(client.calls) == 1 and tally.calls == 2
 
 

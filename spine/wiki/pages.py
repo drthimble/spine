@@ -15,7 +15,7 @@ from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from spine.enrich.llm import LLMTally
+from spine.enrich.llm import ChatClient, LLMTally
 from spine.errtext import os_reason
 from spine.wiki import anchors
 from spine.wiki.anchors import Slug
@@ -35,6 +35,39 @@ from spine.wiki.topics import ChatRecord, Rules, canonical, normalize_label
 
 # `force` for every generated page (`spine wiki regen --all`).
 ALL = object()
+
+
+@dataclass(frozen=True)
+class PageSetup:
+    """What the page step of a wiki works with, the same in every run: the LLM side (`writer`
+    folds and rebuilds pages, `splitter` proposes splits), the checked page `template`, the
+    thresholds `page_rules`, the token estimate `chars_per_token` (characters per token), the
+    heading anchor rule `slug` (the forge's, Forgejo's without one) and `progress`, which gets a
+    line per page fold or rebuild and per split check. Built once per sink (build); a WikiSink
+    without one maintains no pages."""
+    writer: PageWriter
+    splitter: Splitter
+    template: str
+    page_rules: PageRules
+    chars_per_token: float
+    slug: Slug = anchors.slug
+    progress: Callable[[str], None] | None = None
+
+    @classmethod
+    def build(cls, client: ChatClient, *, template: str, page_prompt: str, split_prompt: str,
+              language: str, chars_per_token: float, page_rules: PageRules,
+              slug: Slug = anchors.slug,
+              progress: Callable[[str], None] | None = None) -> PageSetup:
+        """The setup whose writer and splitter call `client` with the checked prompts
+        `page_prompt` and `split_prompt` (synth.load_wiki_prompt), in `language`; a section
+        of a page may not take a heading of `template` (template_headings)."""
+        writer = PageWriter(client, page_prompt, language=language,
+                            chars_per_token=chars_per_token,
+                            batch_tokens=page_rules.batch_tokens,
+                            reserved=template_headings(template))
+        splitter = Splitter(client, split_prompt, language=language,
+                            excerpt_chars=page_rules.split_excerpt_chars)
+        return cls(writer, splitter, template, page_rules, chars_per_token, slug, progress)
 
 
 @dataclass(frozen=True)
@@ -79,24 +112,18 @@ class PagesReport:
     tally: LLMTally = field(default_factory=LLMTally)
 
 
-def update_pages(root: Path, state: WikiState, rules: Rules, page_rules: PageRules, *,
-                 writer: PageWriter | None, splitter: Splitter | None, template: str, today: str,
-                 chars_per_token: float, force: Collection[str] | object = (),
-                 progress: Callable[[str], None] | None = None,
-                 slug: Slug = anchors.slug) -> tuple[PagesReport, WikiState]:
-    """The page step on the wiki working copy `root`, whose `state` was just read: fold or rebuild
-    every generated page (those in `force`, or all for ALL, are rebuilt), split the pages grown
-    too large once, a page whose fold failed included (then plan every page again on the state
-    read anew, the split pages rebuilt), delete the page data (and generated page) of topics
-    without a generated page, and render every page with data from `template` (but a page whose
-    fold failed in this run, whose page file stays as it was). `writer` and `splitter` make the
-    LLM calls; without them a page that needs one fails with "no LLM client". `today`
-    (YYYY-MM-DD) dates a rebuild and a split. `progress` gets a line per page fold or rebuild
-    and per split check. `slug` is the rule of the heading anchors, the forge's
-    (PageContext.slug), by which validate_page checks them too. Returns the report and the state
-    after the step (read anew after a split)."""
-    return _Step(Path(root), rules, page_rules, writer, splitter, template, today,
-                 chars_per_token, progress, slug).run(state, force)
+def update_pages(root: Path, state: WikiState, rules: Rules, setup: PageSetup, *, today: str,
+                 force: Collection[str] | object = ()) -> tuple[PagesReport, WikiState]:
+    """The page step on the wiki working copy `root`, whose `state` was just read, with `setup`:
+    fold or rebuild every generated page (those in `force`, or all for ALL, are rebuilt), split
+    the pages grown too large once, a page whose fold failed included (then plan every page
+    again on the state read anew, the split pages rebuilt), delete the page data (and generated
+    page) of topics without a generated page, and render every page with data from the setup's
+    template (but a page whose fold failed in this run, whose page file stays as it was), its
+    heading anchors checked by the setup's `slug` (validate_page). `today` (YYYY-MM-DD) dates a
+    rebuild and a split. Returns the report and the state after the step (read anew after a
+    split). The walkthrough is docs/wiki.md."""
+    return _Step(Path(root), rules, setup, today).run(state, force)
 
 
 def read_front(root: Path, path: str) -> dict | None:
@@ -144,14 +171,12 @@ class _View:
 class _Step:
     """One run of update_pages."""
 
-    def __init__(self, root: Path, rules: Rules, page_rules: PageRules,
-                 writer: PageWriter | None, splitter: Splitter | None, template: str, today: str,
-                 chars_per_token: float, progress: Callable[[str], None] | None, slug: Slug):
-        self.root, self.rules, self.page_rules = root, rules, page_rules
-        self.writer, self.splitter, self.template = writer, splitter, template
-        self.today, self.chars_per_token = today, chars_per_token
-        self.progress = progress or (lambda line: None)
-        self.slug = slug
+    def __init__(self, root: Path, rules: Rules, setup: PageSetup, today: str):
+        self.root, self.rules, self.today = root, rules, today
+        self.writer, self.splitter, self.template = setup.writer, setup.splitter, setup.template
+        self.page_rules, self.chars_per_token = setup.page_rules, setup.chars_per_token
+        self.progress = setup.progress or (lambda line: None)
+        self.slug = setup.slug
         self.report = PagesReport()
         self.done: dict[str, str] = {}     # page -> "new", "folded" or "rebuilt"
         self.failed: set[str] = set()
@@ -267,10 +292,6 @@ class _Step:
         if not action.chats:
             # A page all of whose chats flow into its subpages: empty, without a call.
             checkpoint(PageContent.empty(topic), ())
-        elif self.writer is None:
-            self._fail(topic, "no LLM client")
-            self.unfinished.add(topic)
-            return
         else:
             try:
                 chats = [self._source(view, topic, chat) for chat in action.chats]
@@ -309,9 +330,6 @@ class _Step:
             if data is None or not split_due(
                     data, len(want), content_chars(data.content), self.chars_per_token,
                     self.page_rules, self.rules):
-                continue
-            if self.splitter is None:
-                self._fail(topic, "no LLM client")
                 continue
             try:
                 into = self._split(view, topic, data, want)

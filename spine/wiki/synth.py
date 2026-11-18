@@ -186,17 +186,15 @@ def validate_page_content(data: object, allowed: Collection[str],
 
 class PageWriter:
     """Writes topic pages through `client`. `prompt` is a prompt text as load_wiki_prompt returns
-    it (None: the shipped DEFAULT_PAGE_PROMPT), filled in with `language`. A batch of chats holds
-    at most `batch_tokens` tokens of chat file text, estimated at `chars_per_token` characters per
-    token. `reserved` are the headings of the page template, which no section may take."""
+    it, filled in with `language`. A batch of chats holds at most `batch_tokens` tokens of chat
+    file text, estimated at `chars_per_token` characters per token. `reserved` are the headings
+    of the page template, which no section may take."""
 
-    def __init__(self, client: ChatClient, *, language: str = EnrichConfig.language,
-                 prompt: str | None = None,
+    def __init__(self, client: ChatClient, prompt: str, *,
+                 language: str = EnrichConfig.language,
                  chars_per_token: float = EnrichConfig.chars_per_token,
                  batch_tokens: int = PageRules.batch_tokens, reserved: Collection[str] = ()):
         self._client = client
-        if prompt is None:
-            prompt = load_wiki_prompt(DEFAULT_PAGE_PROMPT, required=PAGE_PROMPT_REQUIRED)
         self._system = Template(prompt).substitute(language=language)
         self._budget_chars = int(batch_tokens * chars_per_token)
         self._reserved = tuple(reserved)
@@ -243,17 +241,14 @@ class PageWriter:
 
 class Splitter:
     """Proposes subtopics for a page grown too large, through `client`, in one call. `prompt` is
-    a prompt text as load_wiki_prompt returns it (None: the shipped DEFAULT_SPLIT_PROMPT), with
-    `$language` (if it uses it) filled in with `language`. Each chat is shown with the first
-    `excerpt_chars` characters of its chat file without front matter (surrounding whitespace
-    removed first)."""
+    a prompt text as load_wiki_prompt returns it, with `$language` (if it uses it) filled in
+    with `language`. Each chat is shown with the first `excerpt_chars` characters of its chat
+    file without front matter (surrounding whitespace removed first)."""
 
-    def __init__(self, client: ChatClient, *, language: str = EnrichConfig.language,
-                 prompt: str | None = None,
+    def __init__(self, client: ChatClient, prompt: str, *,
+                 language: str = EnrichConfig.language,
                  excerpt_chars: int = PageRules.split_excerpt_chars):
         self._client = client
-        if prompt is None:
-            prompt = load_wiki_prompt(DEFAULT_SPLIT_PROMPT, required=SPLIT_PROMPT_REQUIRED)
         self._system = Template(prompt).substitute(language=language)
         self._excerpt_chars = excerpt_chars
         self._format = _split_format()

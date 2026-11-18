@@ -5,12 +5,13 @@ through the LLM), writes the index, the year lists, `_meta/mapping.toml`, `_meta
 `SCHEMA.md` and `wiki-schema.toml`, and commits once. `regenerate` rebuilds pages on request,
 `relabel` gives the chat files the labels of their enrichment, and `delete` removes a chat's file.
 With a forge (v2-wiki-team-app-design §5.5.4), its Publisher (spine/wiki/publish.py) brings the
-forge's branch in before a run and publishes every commit, pushed or as a pull request. With
-`maintain_pages` false the sink writes and commits the chat files only: the pages and the derived
-files are another instance's. Another wiki than the home wiki (v2-wiki-team-app-design §5.5.5,
-`home`) copies its chat files from the home wiki's working copy instead of rendering them, waits for
-them there (HomeWikiCurrent), and at the end of every run makes its copies equal to the home wiki's
-files of the same chat state."""
+forge's branch in before a run and publishes every commit, pushed or as a pull request. Without
+a page setup (`maintain_pages = false`) the sink writes and commits the chat files only: the pages
+and the derived files are another instance's. Another wiki than the home wiki
+(v2-wiki-team-app-design §5.5.5, `home`) copies its chat files from the home wiki's working copy
+instead of rendering them, waits for them there (HomeWikiCurrent), and at the end of every run
+makes its copies equal to the home wiki's files of the same chat state. The walkthrough is
+docs/wiki.md."""
 from __future__ import annotations
 
 import re
@@ -18,33 +19,25 @@ from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 from pathlib import Path
 
-from spine.config import EnrichConfig
-from spine.enrich.llm import ChatClient
 from spine.enrich.store import Enrichment
 from spine.log import content_fingerprint
 from spine.schema import Event
-from spine.wiki.anchors import slug
-from spine.wiki.git import WikiRepoError
-from spine.wiki.chatfile import (DEFAULT_CHAT_TEMPLATE, READ_ERRORS, ChatFile, chat_labels,
-                                 chat_paths, home_chat_file, keep_split_labels,
-                                 load_chat_template, parse_front_matter, read_front_matter,
+from spine.wiki.chatfile import (READ_ERRORS, ChatFile, chat_labels, chat_paths, home_chat_file,
+                                 keep_split_labels, parse_front_matter, read_front_matter,
                                  relabel_chats, render_chat_file, rewrite_topics, scan_chats,
                                  set_author)
-from spine.wiki.pagefile import (DEFAULT_PAGE_TEMPLATE, SCHEMA_MD, WIKI_SCHEMA, load_page_template,
-                                 template_headings)
-from spine.wiki.pages import ALL, PagesReport, is_own_page, update_pages
-from spine.wiki.plan import PageRules, page_topics
+from spine.wiki.git import WikiRepoError
+from spine.wiki.pagefile import SCHEMA_MD, WIKI_SCHEMA
+from spine.wiki.pages import ALL, PageSetup, PagesReport, is_own_page, update_pages
+from spine.wiki.plan import page_topics
 from spine.wiki.publish import Publisher
 from spine.wiki.repo import check_repo, commit_all, read_wiki_file, refuse_linked, write_file
 from spine.wiki.report import render_index, render_review, render_year_index
 from spine.wiki.state import WikiState, read_state, utc_today
-from spine.wiki.synth import PageWriter, Splitter
 from spine.wiki.topics import Rules, canonical, normalize_label, render_mapping
 
 # A year folder below chats/: only there does spine write (and remove) a year list README.md.
 _YEAR = re.compile(r"\d{4}")
-# Whether a wiki writes its pages when its [[sink]] names no maintain_pages.
-DEFAULT_MAINTAIN_PAGES = True
 # The titles of the pull requests of a run and of a deletion.
 _UPDATE_TITLE = "spine: wiki update"
 _DELETE_TITLE = "spine: delete chat files"
@@ -59,26 +52,23 @@ class WikiSink:
     """Writes one chat file per chat (`render_chat` instead of one item per branch) into the git
     repo `repo` and, in `finish`, the pages, the derived files and one commit. `enrichment_of(
     document_id)` gives the chat's stored enrichment (the runner delivers a chat only once it is
-    current). `chat_template` is the text of a checked chat template; None means the shipped one.
+    current). `chat_template` is the text of a checked chat template (load_chat_template), which
+    the home wiki renders its chat files with; None for a wiki that renders none (another wiki
+    copies them, a sink built to delete or check delivers nothing): render_chat then fails.
     `today()` gives the date (YYYY-MM-DD) that decides dormant topics and dates rebuilt pages; by
     default the date in UTC, asked once per run.
 
-    The pages are written through `client` (None: no LLM, and a page that needs a call fails
-    with "no LLM client"), in `language`, with the thresholds `page_rules`; text is estimated at
-    `chars_per_token` characters per token. `page_template`, `page_prompt` and `split_prompt` are
-    checked texts (load_page_template, load_wiki_prompt); None means the shipped one. `progress`
-    gets a line per page fold or rebuild and per split check.
+    `pages` is how the page step writes the pages (pages.PageSetup: the LLM, the page template,
+    the thresholds, the anchor rule, the progress line). With None another instance maintains
+    the pages (`maintain_pages = false`): `finish` commits the chat files and publishes, and
+    touches nothing else (no topics.toml read, no page, derived file or LLM call); `regenerate`
+    and `relabel` are a ValueError. `upsert` still keeps the labels a split gave a chat file,
+    from the state that instance commits.
 
     With a `publisher` (spine/wiki/publish.py: the wiki's forge, v2-wiki-team-app-design §5.5.4)
     `pull()` brings the forge's branch in before a run, every commit of `finish` and `delete` is
-    published (`publish`), the pages and review.md link the forge (Publisher.links), and the pages'
-    heading anchors follow the forge's rule (Forge.slug). Without one the wiki is local: no fetch,
-    no push, no forge links, anchors as Forgejo makes them (anchors.slug).
-
-    With `maintain_pages` false another instance maintains the pages: `finish` commits the chat
-    files and publishes, and touches nothing else (no topics.toml read, no page, derived file or
-    LLM call); `regenerate` and `relabel` are a ValueError. `upsert` still keeps the labels a
-    split gave a chat file, from the state that instance commits.
+    published (`publish`), and review.md links the forge (Publisher.links). Without one the wiki
+    is local: no fetch, no push, no forge links.
 
     `home` is the working copy of the home wiki (v2-wiki-team-app-design §5.5.5); None means this
     wiki is the home wiki. With it, `render_chat` copies the chat file from there instead of
@@ -89,47 +79,22 @@ class WikiSink:
 
     def __init__(self, repo: str | Path, *,
                  enrichment_of: Callable[[str], Enrichment | None],
-                 rules: Rules = Rules(), chat_template: str | None = None,
-                 today: Callable[[], str] | None = None,
-                 client: ChatClient | None = None, language: str = EnrichConfig.language,
-                 chars_per_token: float = EnrichConfig.chars_per_token,
-                 page_rules: PageRules = PageRules(),
-                 page_template: str | None = None, page_prompt: str | None = None,
-                 split_prompt: str | None = None,
-                 progress: Callable[[str], None] | None = None,
+                 pages: PageSetup | None, rules: Rules = Rules(),
+                 chat_template: str | None = None, today: Callable[[], str] | None = None,
                  publisher: Publisher | None = None,
-                 maintain_pages: bool = DEFAULT_MAINTAIN_PAGES,
                  home: str | Path | None = None, author: str | None = None) -> None:
         self.repo = Path(repo)
         self.namespace = str(Path(repo).resolve())
         self.rules = rules
-        self.page_rules = page_rules
         self.enrichment_of = enrichment_of
-        self._template = (chat_template if chat_template is not None
-                          else load_chat_template(DEFAULT_CHAT_TEMPLATE))
-        self._page_template = (page_template if page_template is not None
-                               else load_page_template(DEFAULT_PAGE_TEMPLATE))
+        self.pages = pages
+        self._template = chat_template
         self._today = today if today is not None else utc_today
-        self._chars_per_token = chars_per_token
-        self._progress = progress
-        self._writer: PageWriter | None = None
-        self._splitter: Splitter | None = None
-        if client is not None:
-            self._writer = PageWriter(client, language=language, prompt=page_prompt,
-                                      chars_per_token=chars_per_token,
-                                      batch_tokens=page_rules.batch_tokens,
-                                      reserved=template_headings(self._page_template))
-            self._splitter = Splitter(client, prompt=split_prompt,
-                                      excerpt_chars=page_rules.split_excerpt_chars,
-                                      language=language)
         self.publisher = publisher
-        self._maintain_pages = maintain_pages
         self.home = Path(home) if home is not None else None
         self._author = author
         # (edit_url, history_url) of a path on the forge's branch, as review.md links it.
         self._links = None if publisher is None else publisher.links
-        # The rule of the pages' heading anchors: the forge's, Forgejo's without one.
-        self._slug = slug if publisher is None else publisher.forge.slug
         # What publish returned in the last delete ({} before one, or when it failed): the CLI
         # names a pull request of a deletion from it.
         self.last_publish: dict = {}
@@ -156,6 +121,8 @@ class WikiSink:
             return []
         if self.home is not None:
             return [self._copy(document_id, events)]
+        if self._template is None:
+            raise RuntimeError(f"{document_id}: this wiki has no chat template to render with")
         item = render_chat_file(self._enrichment(document_id), events, self._template)
         if self._author is not None:
             item = replace(item, text=set_author(item.text, self._author))
@@ -236,8 +203,8 @@ class WikiSink:
         here, before anything but the copies is written), run the page step, write the derived
         files (each atomically and only when it changes), commit the wiki paths if anything
         changed, and publish (with a forge). Returns the counts of this run and of the wiki and
-        what publish returned (see _finish). With maintain_pages false it checks the repo, syncs
-        the copies, commits and publishes, nothing else (see _commit_chats). The per-run state
+        what publish returned (see _finish). Without a page setup it checks the repo, syncs the
+        copies, commits and publishes, nothing else (see _commit_chats). The per-run state
         (chat counts, the date, the topics of labels) starts again after every finish, failed or
         not."""
         return self._finish(())
@@ -246,8 +213,8 @@ class WikiSink:
         """Rebuild the pages of `topics` from all their chats (None: every generated page), then
         finish the run as `finish` does. Each topic is normalised like a label and follows
         topics.toml (canonical). Raises ValueError, before any LLM call or write, on a topic
-        without a page, on one whose page is the user's own (pages.is_own_page), and with
-        maintain_pages false."""
+        without a page, on one whose page is the user's own (pages.is_own_page), and without a
+        page setup."""
         self._require_pages()
         if topics is None:
             return self._finish(ALL)
@@ -275,7 +242,7 @@ class WikiSink:
         """Give every chat file the labels of its current enrichment, splits kept (relabel_chats;
         only the `topics` line changes), then finish the run as `finish` does. The result has
         the counts of finish and `relabeled`, `relabel_unchanged` and `relabel_skipped`. Raises
-        ValueError with maintain_pages false, before anything is read or written."""
+        ValueError without a page setup, before anything is read or written."""
         self._require_pages()
         try:
             root = check_repo(self.repo)
@@ -341,21 +308,18 @@ class WikiSink:
         (each once). Then come the values of publish (titled `spine: wiki update`, the commit
         message as its body; none without a forge or with nothing to publish), or
         `publish_error`, the message of its WikiRepoError: a failed publish keeps the counts and
-        is retried by the next run. With maintain_pages false the details are the chat counts
-        of the run and `committed`, then publish's (see _commit_chats). The commit message
+        is retried by the next run. Without a page setup the details are the chat counts of the
+        run and `committed`, then publish's (see _commit_chats). The commit message
         starts `spine: <chats>` (_chats)."""
         try:
             root = check_repo(self.repo)
             synced = None if self.home is None else self._sync_from_home(root)
-            if not self._maintain_pages:
+            if self.pages is None:
                 return self._commit_chats(root, synced)
             today = self._day()
             state = read_state(root, self.rules, today)
-            report, state = update_pages(
-                root, state, self.rules, self.page_rules, writer=self._writer,
-                splitter=self._splitter, template=self._page_template, today=today,
-                chars_per_token=self._chars_per_token, force=force, progress=self._progress,
-                slug=self._slug)
+            report, state = update_pages(root, state, self.rules, self.pages, today=today,
+                                         force=force)
             self._write_derived(root, state, report)
             model = state.model
             topics = sum(1 for topic in model.topics.values() if topic.promoted)
@@ -384,7 +348,7 @@ class WikiSink:
             self._reset()
 
     def _commit_chats(self, root: Path, synced: int | None) -> dict:
-        """The end of a run with maintain_pages false, after the sync of the copies (`synced`
+        """The end of a run without a page setup, after the sync of the copies (`synced`
         written; None without `home`): commit the wiki paths (commit_all; in effect the chat
         files of the run, since the pages and derived files come in committed from the
         maintaining instance) and publish as _finish does. No state is read (no topics.toml, no
@@ -452,9 +416,9 @@ class WikiSink:
         return details
 
     def _require_pages(self) -> None:
-        """Page work (regenerate, relabel) needs maintain_pages: a ValueError without it. The
+        """Page work (regenerate, relabel) needs a page setup: a ValueError without one. The
         per-run state starts again, as after a failed finish."""
-        if not self._maintain_pages:
+        if self.pages is None:
             self._reset()
             raise ValueError("this wiki does not maintain pages (maintain_pages = false)")
 

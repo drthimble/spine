@@ -15,8 +15,9 @@ from spine.wiki.state import load_vocabulary
 from spine.wiki.topics import Rules
 from tests.fakes import FakeChatClient
 from tests.helpers import needs_git
-from tests.wiki_helpers import (BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, Wiki, commits,
-                                committed_files, git, init_repo, page_reply, user_messages)
+from tests.wiki_helpers import (BASE, GROW, HEADINGS, LORA, PROMOTE, TODAY, UNREACHABLE,
+                                UnreachableLLM, Wiki, commits, committed_files, git, init_repo,
+                                page_reply, user_messages)
 
 pytestmark = needs_git
 
@@ -517,9 +518,9 @@ def test_page_failures_are_in_the_details(wiki):
     assert (wiki.repo / page_path("ai/b")).exists()
     assert "**ai/a**: 1 chats not yet on the page" in wiki.text("_meta/review.md")
 
-    wiki.use(None, rules=PROMOTE)                     # no LLM client: the page fails again
+    wiki.use(UnreachableLLM(), rules=PROMOTE)         # the LLM out of reach: it fails again
     details = wiki.runner.sync().finish
-    assert (details["page_failures"], details["pages_failed"]) == (["ai/a: no LLM client"], 1)
+    assert (details["page_failures"], details["pages_failed"]) == ([f"ai/a: {UNREACHABLE}"], 1)
     assert details["committed"] is False
 
     wiki.use(FakeChatClient([page_reply("ai/a", wiki.ref(base))]), rules=PROMOTE)
@@ -768,7 +769,7 @@ def test_delete_refuses_a_folder_inside_another_repo(tmp_path):
     text = ('---\nchat_id: "perplexity:abcdefgh"\nchat_date: "2026-06-06"\n'
             'content_fingerprint: "fp"\ntopics: ["ai/x"]\n---\n')
     file.write_text(text, encoding="utf-8")
-    sink = WikiSink(inner, enrichment_of=lambda document_id: None)
+    sink = WikiSink(inner, enrichment_of=lambda document_id: None, pages=None)
     with pytest.raises(WikiRepoError):
         sink.delete(["perplexity:abcdefgh"])
     assert file.read_text(encoding="utf-8") == text

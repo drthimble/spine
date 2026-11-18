@@ -25,6 +25,9 @@ DEFAULT_DB = "knowledge/spine.db"
 # What a Hindsight sink sends its bank (SinkConfig.content): the chat itself ("chat") or its
 # summary, the chat file of the home wiki ("summary").
 CONTENTS = ("chat", "summary")
+# Whether a wiki writes its pages when its [[sink]] names no maintain_pages
+# (spine.wiring.maintains_pages reads it).
+DEFAULT_MAINTAIN_PAGES = True
 
 
 @dataclass(frozen=True)
@@ -65,8 +68,8 @@ class SinkConfig:
     # The wiki's forge keys and switches (WIKI_FORGE_KEYS): None when absent, but load_config
     # gives a wiki with a forge its effective branch and push_attempts (DEFAULT_BRANCH and
     # DEFAULT_PUSH_ATTEMPTS of spine/wiki/forge.py where its [[sink]] names none). The default
-    # of mode is the Publisher's (DEFAULT_MODE), maintain_pages' is WikiSink's
-    # (DEFAULT_MAINTAIN_PAGES, read through spine.wiring.maintains_pages).
+    # of mode is the Publisher's (DEFAULT_MODE), maintain_pages' is DEFAULT_MAINTAIN_PAGES
+    # (read through spine.wiring.maintains_pages).
     forge: str | None = None              # wiki: a key of spine.wiki.forge.FORGES
     web_url: str | None = None            # wiki: the repo's address on the forge (FORGES)
     branch: str | None = None             # wiki: the forge's branch it pulls and publishes

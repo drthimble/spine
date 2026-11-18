@@ -15,9 +15,9 @@ from spine.wiki.pages import ALL, PageStatus, update_pages
 from spine.wiki.plan import PageRules
 from spine.wiki.report import render_index
 from spine.wiki.state import read_state
-from spine.wiki.synth import PageWriter, Splitter
 from spine.wiki.topics import Rules
 from tests.helpers import LENGTH_ERROR
+from tests.wiki_helpers import UNREACHABLE, UnreachableLLM, page_setup
 
 TODAY = "2026-03-01"
 LATER = "2026-03-05"
@@ -121,16 +121,11 @@ def chats(root, prefix: str, label: str, days=("2026-01-01", "2026-01-10", "2026
 
 def run(root, bot=None, *, today: str = TODAY, force=(), page_rules: PageRules = PageRules(),
         progress=None, template: str = TEMPLATE):
-    """update_pages on the wiki at `root`, the LLM `bot` (None: no client)."""
+    """update_pages on the wiki at `root`, the LLM `bot` (None: UnreachableLLM)."""
     state = read_state(root, RULES, today)
-    writer = splitter = None
-    if bot is not None:
-        writer = PageWriter(bot, chars_per_token=3.0, batch_tokens=page_rules.batch_tokens,
-                            reserved=HEADINGS)
-        splitter = Splitter(bot)
-    return update_pages(root, state, RULES, page_rules, writer=writer, splitter=splitter,
-                        template=template, today=today, chars_per_token=3.0, force=force,
-                        progress=progress)
+    setup = page_setup(bot, page_rules=page_rules, template=template, chars_per_token=3.0,
+                       progress=progress)
+    return update_pages(root, state, RULES, setup, today=today, force=force)
 
 
 def files(root) -> dict[str, bytes]:
@@ -325,10 +320,10 @@ def test_failed_page_keeps_its_old_files_and_others_are_written(tmp_path):
     assert report.failures == []
 
 
-def test_without_a_client_a_page_with_work_fails(tmp_path):
+def test_without_the_llm_a_page_with_work_fails(tmp_path):
     chats(tmp_path, "x", "ai/x")
-    report, _ = run(tmp_path, None)
-    assert report.failures == [("ai/x", "no LLM client")]
+    report, _ = run(tmp_path, UnreachableLLM())
+    assert report.failures == [("ai/x", UNREACHABLE)]
     assert not (tmp_path / "pages").exists() and not (tmp_path / "_meta").exists()
     assert report.statuses["ai/x"].behind == 3
 
@@ -783,9 +778,9 @@ def test_page_cut_off_at_the_output_limit_is_split_not_folded_again(tmp_path):
 def test_page_cut_off_without_a_split_stays_a_failure(tmp_path):
     refs, more = _grown_big_page(tmp_path)
     written = page(tmp_path, "ai/big")
-    # Without a client both the fold and the split fail; the page is listed once.
-    report, _ = run(tmp_path, None, page_rules=SPLIT, today=LATER)
-    assert report.failures == [("ai/big", "no LLM client")]
+    # Without the LLM both the fold and the split fail; the page is listed once.
+    report, _ = run(tmp_path, UnreachableLLM(), page_rules=SPLIT, today=LATER)
+    assert report.failures == [("ai/big", UNREACHABLE)]
     bot = PageBot(big={"ai/big"}, script={"ai/big": [CUT_OFF]})
     report, _ = run(tmp_path, bot, page_rules=SPLIT, today=LATER)
     assert [(kind, topic) for kind, topic, _ in bot.did()] == [

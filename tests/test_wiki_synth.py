@@ -18,6 +18,7 @@ from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, PAGE_PROMPT_REQUIRED, PageErr
 from spine.wiki.topics import ChatRecord
 from tests.fakes import FakeChatClient
 from tests.helpers import LENGTH_ERROR, REPAIR
+from tests.wiki_helpers import PAGE_PROMPT
 
 TOPIC = "ai/hermes-agent"
 TEMPLATE = load_page_template(DEFAULT_PAGE_TEMPLATE)
@@ -85,7 +86,7 @@ def _fold_error(replies, chats, *, current=None, sources=None, **kwargs):
     client = FakeChatClient(replies)
     tally = LLMTally()
     with pytest.raises(PageError) as info:
-        _fold(PageWriter(client, **kwargs), current, sources or {}, chats, tally)
+        _fold(PageWriter(client, PAGE_PROMPT, **kwargs), current, sources or {}, chats, tally)
     return str(info.value), client, tally
 
 
@@ -99,7 +100,8 @@ def test_fold_sends_topic_current_page_sources_and_new_chats_in_order():
     second = _chat("2026/hermes-9f00aa11", "2026-09-10", "# Update\n\nNeu.\n", "Update")
     reply = _page("2026/hermes-c80d2500", "2026/hermes-2c592a4e", "2026/hermes-9f00aa11")
     client = FakeChatClient([json.dumps(reply)])
-    [(result, refs)] = _fold(PageWriter(client), current, {old.path[6:-3]: old}, [first, second])
+    [(result, refs)] = _fold(PageWriter(client, PAGE_PROMPT), current, {old.path[6:-3]: old},
+                             [first, second])
     assert result == _content(reply) and refs == (first.ref, second.ref)
     (messages, response_format), = client.calls
     assert response_format == page_format()
@@ -126,7 +128,7 @@ def test_new_page_says_none_and_sources_are_listed_oldest_first():
     late = _record("2026/late", "2026-09-01", "Late")
     early = _record("2026/early", "2026-05-01", "Early")
     client = FakeChatClient([json.dumps(_page("2026/new")), json.dumps(_page("2026/new"))])
-    writer = PageWriter(client)
+    writer = PageWriter(client, PAGE_PROMPT)
     _fold(writer, None, {}, [_chat("2026/new", "2026-10-01")])
     assert _user(client, 0).startswith(
         f"Topic: {TOPIC}\n"
@@ -143,12 +145,13 @@ def test_new_page_says_none_and_sources_are_listed_oldest_first():
 
 def test_language_and_custom_prompt_fill_the_system_message(tmp_path):
     client = FakeChatClient([json.dumps(_page("2026/a"))] * 2)
-    _fold(PageWriter(client, language="French"), None, {}, [_chat("2026/a", "2026-01-01")])
+    _fold(PageWriter(client, PAGE_PROMPT, language="French"), None, {},
+          [_chat("2026/a", "2026-01-01")])
     assert client.calls[0][0][0]["content"] == _system("French")
     prompt = tmp_path / "page.md"
     prompt.write_text("Write in ${language}; costs in $$.\n", encoding="utf-8")
     custom = load_wiki_prompt(prompt, required=PAGE_PROMPT_REQUIRED)
-    _fold(PageWriter(client, language="English", prompt=custom), None, {},
+    _fold(PageWriter(client, custom, language="English"), None, {},
           [_chat("2026/a", "2026-01-01")])
     assert client.calls[1][0][0]["content"] == "Write in English; costs in $.\n"
 
@@ -161,7 +164,8 @@ def test_batches_follow_the_token_budget():
     first = _page("2026/c1", "2026/c2")
     second = _page("2026/c1", "2026/c2", "2026/c3", title="Hermes")
     client = FakeChatClient([json.dumps(first), json.dumps(second)])
-    seen = _fold(PageWriter(client, batch_tokens=20, chars_per_token=3.0), None, {}, chats)
+    seen = _fold(PageWriter(client, PAGE_PROMPT, batch_tokens=20, chars_per_token=3.0), None, {},
+                 chats)
     assert len(client.calls) == 2
     assert seen[-1][0] == _content(second)
     one, two = _user(client, 0), _user(client, 1)
@@ -182,7 +186,7 @@ def test_a_chat_above_the_budget_is_a_batch_of_its_own():
              _chat("2026/c3", "2026-03-01", "x" * 10), _chat("2026/c4", "2026-04-01", "x" * 50)]
     replies = [json.dumps(_page(*[c.ref for c in chats[:n]])) for n in (1, 2, 4)]
     client = FakeChatClient(replies)
-    _fold(PageWriter(client, batch_tokens=20, chars_per_token=3.0), None, {}, chats)
+    _fold(PageWriter(client, PAGE_PROMPT, batch_tokens=20, chars_per_token=3.0), None, {}, chats)
     # c1 | c2 (alone, too large) | c3 + c4 (exactly 60 characters).
     news = [_user(client, i).split("New chats, oldest first:\n", 1)[1] for i in range(3)]
     assert [[c.ref for c in chats if f"### {c.ref} " in new] for new in news] == [
@@ -204,7 +208,7 @@ def test_checkpoint_after_every_batch():
     pages = [_page("2026/c1"), _page("2026/c1", "2026/c2"), _page("2026/c2", "2026/c3")]
     seen = []
     client = FakeChatClient([json.dumps(p) for p in pages])
-    PageWriter(client, batch_tokens=20).fold(
+    PageWriter(client, PAGE_PROMPT, batch_tokens=20).fold(
         TOPIC, None, {}, chats, LLMTally(), lambda content, refs: seen.append((content, refs)))
     assert seen == [(_content(pages[0]), ("2026/c1",)),
                     (_content(pages[1]), ("2026/c1", "2026/c2")),
@@ -213,14 +217,14 @@ def test_checkpoint_after_every_batch():
     seen.clear()
     client = FakeChatClient([json.dumps(pages[0]), RuntimeError("LLM endpoint: HTTP 500: boom")])
     with pytest.raises(PageError, match="^LLM endpoint: HTTP 500: boom$"):
-        PageWriter(client, batch_tokens=20).fold(
+        PageWriter(client, PAGE_PROMPT, batch_tokens=20).fold(
             TOPIC, None, {}, chats, LLMTally(), lambda content, refs: seen.append((content, refs)))
     assert seen == [(_content(pages[0]), ("2026/c1",))]
 
 
 def test_no_chats_calls_nothing():
     client = FakeChatClient([])
-    writer = PageWriter(client)
+    writer = PageWriter(client, PAGE_PROMPT)
     current = _content(_page("2026/a"))
     assert _fold(writer, current, {"2026/a": _record("2026/a", "2026-01-01")}, []) == []
     assert _fold(writer, None, {}, []) == []
@@ -256,7 +260,7 @@ def test_template_headings_are_reserved_in_a_fold():
     good = _page("2026/a")
     client = FakeChatClient([json.dumps(taken), json.dumps(good)])
     tally = LLMTally()
-    [(result, _)] = _fold(PageWriter(client, reserved=("Quellen",)), None, {},
+    [(result, _)] = _fold(PageWriter(client, PAGE_PROMPT, reserved=("Quellen",)), None, {},
                           [_chat("2026/a", "2026-01-01")], tally)
     assert result == _content(good)
     assert (tally.calls, tally.repairs) == (2, 1)
@@ -284,7 +288,8 @@ def test_fold_adds_every_batch_to_the_given_tally():
                Completion(json.dumps(_page("2026/c1")), "stop", 120, None),
                Completion(json.dumps(_page("2026/c2")), "stop", None, 30)]
     tally = LLMTally(calls=1, repairs=1, input_tokens=5, output_tokens=5)
-    _fold(PageWriter(FakeChatClient(replies), batch_tokens=20), None, {}, chats, tally)
+    _fold(PageWriter(FakeChatClient(replies), PAGE_PROMPT, batch_tokens=20), None, {}, chats,
+          tally)
     assert tally == LLMTally(calls=4, repairs=2, input_tokens=225, output_tokens=45)
 
 

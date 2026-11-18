@@ -22,8 +22,8 @@ from spine.wiki.pagefile import data_path, page_path, parse_page_data, ref_of
 from tests.enrich_helpers import put_enrichment
 from tests.fakes import FakeChatClient
 from tests.helpers import ingest_copy, needs_git, text
-from tests.wiki_helpers import (LORA, PROMOTE, commits, committed_files, git, init_repo,
-                                page_reply, user_messages)
+from tests.wiki_helpers import (CHAT_TEMPLATE, LORA, PROMOTE, commits, committed_files, git,
+                                init_repo, page_reply, page_setup, user_messages)
 
 pytestmark = needs_git
 
@@ -55,16 +55,22 @@ class _Wikis:
         self.use_home()
         self.use_team(author=AUTHOR)
 
-    def use_home(self, **kw) -> None:
+    def use_home(self, client=None, *, maintain_pages: bool = True, **kw) -> None:
+        """The home wiki with the shipped chat template, with `maintain_pages` the page setup
+        with the LLM `client` (page_setup), and the WikiSink arguments `kw`."""
         self.home = WikiSink(self.home_repo, enrichment_of=self.store.get, today=lambda: TODAY,
-                             **kw)
+                             chat_template=CHAT_TEMPLATE,
+                             pages=page_setup(client) if maintain_pages else None, **kw)
         self.home_runner = self._runner(self.home)
 
-    def use_team(self, approvals: ApprovalGate | None = None, **kw) -> None:
-        """The team wiki with the WikiSink arguments `kw`; its runner with `approvals` (None:
-        approval = "auto")."""
+    def use_team(self, approvals: ApprovalGate | None = None, client=None, *,
+                 maintain_pages: bool = True, **kw) -> None:
+        """The team wiki (no chat template: it copies the home wiki's files), with
+        `maintain_pages` the page setup with the LLM `client` (page_setup), and the WikiSink
+        arguments `kw`; its runner with `approvals` (None: approval = "auto")."""
         self.team = WikiSink(self.team_repo, enrichment_of=self.store.get, today=lambda: TODAY,
-                             home=self.home_repo, **kw)
+                             home=self.home_repo,
+                             pages=page_setup(client) if maintain_pages else None, **kw)
         self.team_runner = self._runner(self.team, approvals)
 
     def _runner(self, sink: WikiSink, approvals: ApprovalGate | None = None) -> SinkRunner:
@@ -266,7 +272,8 @@ def test_the_home_wiki_with_author_writes_the_author_line(wikis):
     doc = wikis.chat("ai/x")
     wikis.home_runner.sync()
     path = wikis.names(doc)[0]
-    plain = WikiSink(wikis.home_repo, enrichment_of=wikis.store.get)
+    plain = WikiSink(wikis.home_repo, enrichment_of=wikis.store.get, pages=None,
+                     chat_template=CHAT_TEMPLATE)
     home_text = text(wikis.home_repo / path)
     assert home_text == set_author(wikis.render(plain, doc).text, AUTHOR)
     assert read_front_matter(home_text)["author"] == AUTHOR
@@ -306,7 +313,8 @@ def test_the_builder_hands_home_and_author_to_the_wiki(wikis):
     def build(**kw):
         resolved = ResolvedSink(SinkConfig(name="wiki", provider="wiki",
                                            repo=str(wikis.home_repo)), **kw)
-        return SINK_BUILDERS["wiki"](resolved, {"enrichment_of": wikis.store.get})
+        return SINK_BUILDERS["wiki"](resolved, {"enrichment_of": wikis.store.get,
+                                                "chat_template": CHAT_TEMPLATE})
 
     home = build(author=AUTHOR)
     assert home.home is None
