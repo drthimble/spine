@@ -6,7 +6,8 @@ pages, the chats' topic labels mapped onto topics, one page per topic that the L
 summary of the chats' summaries, an index and a review view, all in one commit per run. With a
 [forge](#a-forge-forgejo-gitlab) it pulls the forge's branch before every run and publishes after
 it, pushed or as a pull request. Besides the sync cursor and the retry list in the SSOT, which are
-keyed by the repo's path, the repo is the wiki's whole state.
+keyed by the repo's path, and, for a wiki with `approval = "manual"`, its approvals (kept in the
+SSOT by sink name), the repo is the wiki's whole state.
 
 A wiki needs `[enrich]`: the chat files are made from the enrichments and the pages are written
 by its LLM; in return the wikis give the enrichment its topic vocabulary. Spine writes any number
@@ -50,7 +51,7 @@ spine enrich                    # the chat files are made from the enrichments
 spine sync --sink home
 ```
 
-A wiki with topic pages, local or on a forge, is a further wiki sink (see
+A wiki with topic pages, local or on a forge, is then usually a further wiki sink (see
 [Several wikis](#several-wikis) and [A forge](#a-forge-forgejo-gitlab)).
 
 - `repo` is required, and must be the top of a git work tree. A folder inside another repo (the
@@ -568,7 +569,8 @@ every other wiki, and every summary bank (a Hindsight sink with `content = "summ
   summaries)`). A single wiki sink is the home wiki without it, and `home = false` on it is an
   error. The home wiki the app sets up is local, without a forge and without pages
   (`maintain_pages = false`); spine does not require that, so a single wiki on a forge with pages
-  is the home wiki too.
+  is the home wiki too (set `home = true` on it, or the app, once there is `[enrich]`, adds a
+  home wiki of its own).
 - **Own repo, own branch.** Every wiki needs a repo of its own, since the sync cursor and the
   retry list are keyed by the repo's path, and a forge branch of its own: the same `web_url` with
   the same `branch` twice is a config error; the same forge repo on another branch is fine.
@@ -579,8 +581,9 @@ every other wiki, and every summary bank (a Hindsight sink with `content = "summ
   wiki without a filter takes every area.
 - **Copied chat files.** Another wiki renders no chat file: it copies the chat's file from the
   home wiki's working copy, your edits and its line ends included, under the chat's own name.
-  The `topics` line of the copy is its own: the raw labels of the chat's enrichment, kept through
-  this wiki's own splits, so a topic that two wikis split differently stays split as each did
+  The `topics` line of the copy is its own: the raw labels of the chat's enrichment (all of
+  them: a chat with several areas brings also its labels outside this wiki's `tags`, as in any
+  wiki with a filter), kept through this wiki's own splits, so a topic that two wikis split differently stays split as each did
   it. `spine wiki relabel --sink team-ada` gives the copies the labels of their current
   enrichment (files of other authors have no enrichment here and are skipped). Before every run
   it checks the home wiki's repo; a missing one skips it
@@ -589,7 +592,8 @@ every other wiki, and every summary bank (a Hindsight sink with `content = "summ
 - **Waiting for the home wiki.** A chat that passes another wiki's `tags` filter is delivered to
   it only once the home wiki has the chat's file for the chat as it is now (readable, with the
   chat's current content fingerprint). Until then it waits on that wiki's retry list
-  (`deferred`); see [Chats that wait for the home wiki](#chats-that-wait-for-the-home-wiki).
+  (`deferred`); see [Chats that wait for the home wiki](#chats-that-wait-for-the-home-wiki). A
+  chat the filter routes elsewhere never waits.
 - **Always like the home wiki.** At the end of every run of another wiki (also with
   `maintain_pages = false`, and in `spine wiki regen` and `relabel`), it makes its copies equal
   to the home wiki's files, without a new approval and without an LLM call: every chat file
@@ -624,8 +628,9 @@ not seen the chat as it is now. It does not help when
 - the home wiki has `approval = "manual"` and the chat is not approved for it, or changed since:
   approve it there first. A chat the home wiki does not get, no other wiki gets either; it waits
   in every other wiki whose areas it is in, and the warning comes back on every run that delivers
-  nothing there. Rejecting it at home does not end the wait, nor does rejecting it for another
-  wiki, because the wait comes before that wiki's approval;
+  nothing there. Rejecting it at home does not end the wait: the chat then waits in the other
+  wikis for good; nor does rejecting it for another wiki, because the wait comes before that
+  wiki's approval;
 - the home wiki's pull failed (a conflict): resolve it by hand (see
   [Pulling before every run](#pulling-before-every-run)).
 
@@ -944,7 +949,8 @@ its commit stay, and the next run publishes what this one could not.
 any of its names and in any year folder, and commits `spine: delete <n> chat file(s)`. The pages
 wait for the next run, which rebuilds every page that had the chat as a source
 (`source removed`). If a file under one of the chat's names cannot be read, the deletion fails
-before anything is removed: fix or delete that file by hand, then re-run.
+before anything is removed: fix or delete that file by hand, then re-run. If the commit fails
+after the file was removed, the next sync commits the removal.
 
 Before it deletes, `spine delete` checks each wiki's repo and, with a forge, reads the token;
 with `--yes` it then pulls the forge's branch. A wiki that fails there stops the command before
@@ -982,7 +988,9 @@ A wiki that could not run at all (a missing repo, a failed pull) has only its `e
 
 Agents read the wiki through the knowledge-proxy; spine itself never does. Give the wiki a forge
 (or push the repo to one yourself) and add it to the proxy's configuration as a read-only wiki
-source, leaving out `_meta/**` and `SCHEMA.md` (spine's bookkeeping) from search; spine is the
+source, as the proxy's own documentation describes (its addresses need not take the form of
+spine's `web_url`, and a private repo needs a token there too), leaving out `_meta/**` and
+`SCHEMA.md` (spine's bookkeeping) from search; spine is the
 wiki's only writer. `kp validate <clone>` checks the wiki against its `wiki-schema.toml`. The
 proxy builds heading anchors by Forgejo's rule, so on a wiki on GitLab a link to a heading may
 resolve differently in the proxy than in GitLab.
