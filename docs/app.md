@@ -210,8 +210,9 @@ pages and buttons by their English labels (the table below gives the German ones
 the sidebar, under **Quit**, has the switcher: **English** and **Deutsch**, each language in its
 own name, so it is found without knowing the other one. A click (a POST to `/language`, guarded
 like every form, see [Protection](#protection)) sets the language and returns to the page it was
-sent from, without the address's query, so a one-shot notice (`?saved=…`) is not shown again; a
-page that a form's POST showed (a refusal, a preview) returns to the start (`/`).
+sent from, keeping of the address's query only what the page needs to be itself (a chat's page
+its chat and sink), so a one-shot notice (`?saved=…`) is not shown again; a page that a form's
+POST showed (a refusal, a preview) returns to the start (`/`).
 
 - The choice lives in the browser, in a cookie `spine_lang_<instance id>` (kept a year,
   `HttpOnly`, `SameSite=Strict`), one per instance like the cookie of [Protection](#protection),
@@ -219,8 +220,9 @@ page that a form's POST showed (a refusal, a preview) returns to the start (`/`)
   refuses every change to it. An unknown value counts as none.
 - Without that cookie the app takes the first of English and German the browser's
   `Accept-Language` asks for (by weight, then by order; `de-AT` asks for German, `q=0` for
-  none), else English. So do the pages shown without the instance's cookie (the locked page and
-  the refused request).
+  none), else English. The pages a browser gets without the instance's cookie of
+  [Protection](#protection), the locked page and the refused request, choose their language the
+  same way: the language cookie, else `Accept-Language`, else English.
 - `<html lang>` follows the language, and so do dates, from the app's texts, never from the
   system's locale: "14 November 2026, 09:41" and "Saturday, November 14" in English,
   "14. November 2026, 09:41" and "Samstag, 14. November" in German.

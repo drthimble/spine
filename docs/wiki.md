@@ -1187,7 +1187,7 @@ ones. Chats enriched before keep their areas until `spine enrich --all` and
 
 **A filter does not grow by itself.** A `tags` filter is your consent to what you share: an area
 the team adds reaches the team wiki from your instance only once you add it to that wiki's
-`tags` (in the app with **Aufnehmen**). Only the list of possible areas grows by itself.
+`tags` (in the app with **Add**). Only the list of possible areas grows by itself.
 
 What goes wrong, and what it does:
 
