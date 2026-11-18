@@ -1,10 +1,12 @@
-"""spine_app.web: the settings page (spec §5.7, §5.8). The start logic opens it while the instance
-is not configured; its forms change spine.toml through the core's check (config_edit), uploads
-land in the source's folder only, "Prüfen" runs `spine check` as a job (tests/app_fake_spine.py
-in place of `python -m spine`), and a refused request gets a German page.
+"""spine_app.web: the settings (spec §5.7, §5.8), four pages (Eingang, Verarbeitung, Ziele, Daten &
+Instanz). The start logic opens them while the instance is not configured; their forms change
+spine.toml through the core's check (config_edit), uploads land in the source's folder only,
+"Prüfen" runs `spine check` as a job (tests/app_fake_spine.py in place of `python -m spine`), and
+a refused request gets a German page.
 
-The page is read as a user sees it (tests/app_html.py): a card by its data-card, a row by its
-data-sink/data-source, a message by its data-note, a form by its action and fields."""
+The pages are read as a user sees them (tests/app_html.py): a card by its data-card, a row by its
+data-sink/data-source, a message by its data-note, a form by its action and fields. A test about
+cards reads the settings as a whole (_page without a part): wherever a card stands."""
 import io
 import json
 import os
@@ -25,8 +27,8 @@ from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS,  # noqa: E40
                                         OLDER_FORMATS, read_settings)
 from spine_app.web.run_panel import RUN_HINTS                   # noqa: E402
 from spine_app.web.settings.ziele import suggested_name         # noqa: E402
-from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client,  # noqa: E402,F401
-                               runner, secret, wait_until)
+from tests.app_helpers import (BASE, OWN, PORT, SETTINGS_PARTS, TIMEOUT, app,  # noqa: E402,F401
+                               client, runner, secret, settings_page, settings_raw, wait_until)
 from tests.app_html import (Node, disabled, fields, form, is_open, notes,  # noqa: E402
                             options, parse, posts_to)
 
@@ -40,16 +42,28 @@ def inst(tmp_path):
     return open_instance(None, home=tmp_path / "inst")       # fresh: no source yet
 
 
-def _raw(client, query: str = "") -> str:
-    """The settings page as sent (for what must not be in it at all: secrets, escaping)."""
-    response = client.get(f"{BASE}/settings{query}")
-    assert response.status_code == 200
-    return response.get_data(as_text=True)
+# The pages of the settings, in the order of their tab bar, and the page of each card.
+PARTS = SETTINGS_PARTS
+PART_OF = {"sources": "eingang", "archive": "eingang", "areas": "verarbeitung",
+           "enrich": "verarbeitung", "author": "ziele", "wiki": "ziele", "hindsight": "ziele",
+           "backup": "daten"}
 
 
-def _page(client, query: str = "") -> Node:
-    """The settings page (`query` e.g. "?saved=wiki"), as the user sees it."""
-    return parse(_raw(client, query))
+def _raw(client, query: str = "", part: str | None = None) -> str:
+    """The page `part` of the settings as sent; without `part` the four, one after the other (for
+    what must not be in any of them: secrets, escaping)."""
+    return settings_raw(client, query, (part,) if part else PARTS)
+
+
+def _page(client, query: str = "", part: str | None = None) -> Node:
+    """The page `part` of the settings (`query` e.g. "?saved=wiki"), as the user sees it;
+    without `part` the settings as a whole (settings_page)."""
+    return settings_page(client, query, (part,) if part else PARTS)
+
+
+def _at(section: str, query: str) -> str:
+    """The address a form of `section` goes back to: its page with `query` at its card."""
+    return f"/settings/{PART_OF[section]}?{query}#{section}"
 
 
 def _parsed(response) -> Node:
@@ -147,6 +161,38 @@ def test_unconfigured_instance_opens_settings(client, inst):
     response = client.get(f"{BASE}/", query_string={"error": "<b>frei</b>"})
     assert response.headers["Location"] == "/settings"
     assert "Die spine.toml hat noch keine Quelle." in _page(client, "?error=nosource").text
+    # /settings goes on to the page that needs something, the address's parameters along.
+    response = client.get(f"{BASE}/settings", query_string={"error": "nosource"})
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings/eingang?error=nosource"
+
+
+def test_settings_goes_to_the_page_that_needs_something_or_the_first(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")       # its folder holds no file yet
+    assert client.get(f"{BASE}/settings").headers["Location"] == "/settings/eingang"
+    (inst.home / "chats").mkdir()
+    (inst.home / "chats" / "claude-export-1.json").write_text("[]", encoding="utf-8")
+    assert client.get(f"{BASE}/settings").headers["Location"] == "/settings/eingang"
+    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")      # areas, no model
+    response = client.get(f"{BASE}/settings", query_string={"open": ["wiki", "areas"]})
+    assert response.headers["Location"] == "/settings/verarbeitung?open=wiki&open=areas"
+
+
+def test_the_tab_bar_links_the_four_pages(client, inst):
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    for part, title in zip(PARTS, ("Eingang", "Verarbeitung", "Ziele", "Daten & Instanz")):
+        page = _page(client, part=part)
+        tabs = page.one("[role=navigation]")
+        assert [link["href"] for link in tabs.all("a")] == [f"/settings/{p}" for p in PARTS]
+        assert tabs.one("a[aria-current=page]").text.startswith(title)
+        assert page.one("title").raw_text == f"{title} · Einstellungen · Knowledge"
+        # the sidebar's item "Einstellungen" stays marked on every page
+        assert page.one("nav a[aria-current=page]")["href"] == "/settings"
+    # A page with a card that needs something says so in the tab bar (the source's folder holds
+    # no file yet).
+    tabs = _page(client, part="ziele").one("[role=navigation]")
+    assert tabs.one('a[href="/settings/eingang"]').chips == ["fehlt"]
+    assert tabs.one('a[href="/settings/ziele"]').chips == []
 
 
 def test_configured_instance_opens_overview(client, inst):
@@ -178,7 +224,6 @@ def test_navigation_marks_the_current_page(client, inst):
     ("unchecked=enrich", "enrich", "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade "
                                    "ein Lauf läuft; drück später auf Prüfen."),
     ("removed=enrich", "enrich", "Entfernt."),
-    ("saved=app", "enrich", "Gespeichert."),
     ("saved=author", "author", "Gespeichert."),
     ("removed=author", "author", "Entfernt."),
     ("saved=wiki", "wiki", "Gespeichert."),
@@ -193,13 +238,9 @@ def test_a_saved_form_says_so_at_its_section(client, query, card, text):
     assert _ok(_card(page, card)) == [text]
 
 
-def test_the_confirmation_stands_at_the_form_it_is_for(client):
-    # [app] and [enrich] share a card: each confirmation stands above its own form.
+def test_the_confirmation_stands_above_the_form(client):
     enrich = _card(_page(client, "?saved=enrich"), "enrich")
     assert enrich.one("[data-note=ok]").pos < form(enrich, "/settings/enrich").pos
-    app = _card(_page(client, "?saved=app"), "enrich")
-    assert form(app, "/settings/enrich").pos < app.one("[data-note=ok]").pos \
-        < form(app, "/settings/app").pos
 
 
 @pytest.mark.parametrize("query", [
@@ -448,7 +489,7 @@ def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     response = _add(client, "claude-chat")              # empty path: the instance's own folder
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?saved=sources#sources"
+    assert response.headers["Location"] == "/settings/eingang?saved=sources#sources"
     page = _followed(client, response)
     assert _ok(_card(page, "sources")) == ["Gespeichert."]       # the save is confirmed
     assert (inst.home / "knowledge" / "claude-chat").is_dir()
@@ -463,7 +504,7 @@ def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
     response = client.post(f"{BASE}/settings/sources/0/remove",
                            data={"path": "knowledge/claude-chat"}, headers=OWN)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?removed=sources#sources"
+    assert response.headers["Location"] == "/settings/eingang?removed=sources#sources"
     entries = [(e.format, e.path) for e in load_config(inst.config_path).knowledge]
     assert entries == [("claude-code", projects)]
     assert (inst.home / "knowledge" / "claude-chat").is_dir()     # the folder stays
@@ -556,7 +597,7 @@ def chat_folder(client, inst):
 def test_upload_lands_in_the_source_folder(client, chat_folder):
     response = _upload(client, 0, "claude-export-2026-11-15.json", b'[{"x": 1}]')
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?uploaded=sources#sources"
+    assert response.headers["Location"] == "/settings/eingang?uploaded=sources#sources"
     assert (chat_folder / "claude-export-2026-11-15.json").read_bytes() == b'[{"x": 1}]'
     [row] = _source_rows(_page(client))
     assert row.chips == ["1 Datei"]
@@ -896,17 +937,20 @@ def test_check_button_runs_spine_check(client, inst, runner):
                               ("enrich", "Prüfen: Sprachmodell", ["check", "--enrich"]),
                               ("sink-own", "Prüfen: own", ["check", "--sink", "own"])):
         response = client.post(f"{BASE}/settings/check/{part}", headers=OWN)
-        assert response.status_code == 303 and response.headers["Location"] == "/settings"
+        page_part = {"sources": "eingang", "enrich": "verarbeitung"}.get(part, "ziele")
+        assert response.status_code == 303
+        assert response.headers["Location"] == f"/settings/{page_part}"   # its card's page
         job = runner.current()
         assert job is not None and job.title == title
         assert job.wait(TIMEOUT)
         line = "argv " + json.dumps(argv + ["--config", str(inst.config_path.resolve())])
         assert line in job.tail(100)
-        assert _run(_page(client)).one("h3").text == title
-    # The run panel of the settings polls with back=settings and returns there.
-    response = client.get(f"{BASE}/run", query_string={"back": "settings"})
-    assert response.headers["HX-Redirect"] == "/settings"
-    for back in ("overview", "elsewhere", "https://evil.example/"):
+        assert _run(_page(client, part=page_part)).one("h3").text == title
+    # The run panel of a page of the settings polls with back=<its page> and returns there.
+    for part in PARTS:
+        response = client.get(f"{BASE}/run", query_string={"back": part})
+        assert response.headers["HX-Redirect"] == f"/settings/{part}"
+    for back in ("overview", "settings", "elsewhere", "https://evil.example/"):
         response = client.get(f"{BASE}/run", query_string={"back": back})
         assert response.headers["HX-Redirect"] == "/"
 
@@ -980,12 +1024,12 @@ def test_check_while_running_shows_busy(client, inst, runner):
     assert client.post(f"{BASE}/settings/check/sources", headers=OWN).status_code == 303
     job = runner.current()
     wait_until(lambda: "waiting" in job.tail(100))
-    assert _run(_page(client))["hx-get"] == "/run?back=settings"         # it polls
+    assert _run(_page(client))["hx-get"] == "/run?back=eingang"          # it polls
     response = client.post(f"{BASE}/settings/check/sources", headers=OWN)
-    assert response.headers["Location"] == "/settings?error=busy"
+    assert response.headers["Location"] == "/settings/eingang?error=busy"
     assert "Es läuft schon ein Lauf." in _warns(_page(client, "?error=busy"))
-    response = client.post(f"{BASE}/run/cancel", data={"back": "settings"}, headers=OWN)
-    assert response.headers["Location"] == "/settings"
+    response = client.post(f"{BASE}/run/cancel", data={"back": "eingang"}, headers=OWN)
+    assert response.headers["Location"] == "/settings/eingang"
     assert job.wait(TIMEOUT)
 
 
@@ -1111,7 +1155,8 @@ def _areas(client, text):
 
 
 def _enrich(client, **fields):
-    data = {"base_url": "http://llm:4000/v1", "model": "m", "language": "", "api_key": ""}
+    data = {"base_url": "http://llm:4000/v1", "model": "m", "language": "", "api_key": "",
+            "enrich_batch": "25"}
     return client.post(f"{BASE}/settings/enrich", data=data | fields, headers=OWN)
 
 
@@ -1134,7 +1179,7 @@ def test_areas_round_trip_and_invalid_area_is_refused(client, inst):
     assert field.raw_text == "" and field["aria-label"] == AREAS_LABEL   # an accessible name
     response = _areas(client, "homelab: Server\r\nai\r\n")
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?saved=areas#areas"
+    assert response.headers["Location"] == "/settings/verarbeitung?saved=areas#areas"
     areas = inst.home / "areas.txt"
     assert areas.read_bytes() == b"homelab: Server\nai\n"
     assert "[enrich]" not in inst.config_path.read_text(encoding="utf-8")
@@ -1169,7 +1214,7 @@ def test_enrich_saves_with_key_file_and_never_echoes_the_key(client, inst, caplo
     assert _areas(client, AREAS).status_code == 303
     response = _enrich(client, api_key=KEY)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?checking=enrich#enrich"
+    assert response.headers["Location"] == "/settings/verarbeitung?checking=enrich#enrich"
     enrich = load_config(inst.config_path).enrich
     assert enrich.base_url == "http://llm:4000/v1" and enrich.model == "m"
     assert enrich.language == "German"                              # the default
@@ -1281,7 +1326,7 @@ def test_enrich_remove_keeps_the_key_file(client, inst):
     assert _enrich(client, api_key=KEY).status_code == 303
     response = client.post(f"{BASE}/settings/enrich/remove", headers=OWN)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?removed=enrich#enrich"
+    assert response.headers["Location"] == "/settings/verarbeitung?removed=enrich#enrich"
     assert load_config(inst.config_path).enrich is None
     assert "[enrich]" not in inst.config_path.read_text(encoding="utf-8")
     assert (inst.secrets_dir / "llm-api-key").read_text(encoding="utf-8") == KEY + "\n"
@@ -1290,24 +1335,59 @@ def test_enrich_remove_keeps_the_key_file(client, inst):
         "zusammengefasst." in _card(_page(client), "enrich").text
 
 
+def _batch_only(client, value: str):
+    """The form of the language model with the batch size alone (no model yet)."""
+    return client.post(f"{BASE}/settings/enrich", headers=OWN, data={
+        "base_url": "", "model": "", "language": "Deutsch", "api_key": "", "enrich_batch": value})
+
+
 def test_enrich_batch_saved(client, inst):
+    # "Chats je Portion" is a field of the language model's form; without a model (address,
+    # model and key empty) the form saves it alone, [enrich] stays away.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
-    response = client.post(f"{BASE}/settings/app", data={"enrich_batch": " 7 "}, headers=OWN)
-    assert response.status_code == 303     # [app] has its form in the card of the language model
-    assert response.headers["Location"] == "/settings?saved=app#enrich"
+    response = _batch_only(client, " 7 ")
+    assert response.status_code == 303
+    assert response.headers["Location"] == "/settings/verarbeitung?saved=enrich#enrich"
     assert read_app_settings(inst.config_path).enrich_batch == 7
-    assert fields(form(_page(client), "/settings/app")) == {"enrich_batch": "7"}
+    assert load_config(inst.config_path).enrich is None
+    assert fields(form(_page(client), "/settings/enrich"))["enrich_batch"] == "7"
     before = inst.config_path.read_bytes()
     for value in ("0", "-1", "x", "", "2.5", "10001", "99999999999999999999"):
-        response = client.post(f"{BASE}/settings/app", data={"enrich_batch": value}, headers=OWN)
+        response = _batch_only(client, value)
         assert response.status_code == 422, value
         card = _card(_parsed(response), "enrich")
         assert "ganze Zahl von 1 bis 10000" in " ".join(_warns(card))
-        assert fields(form(card, "/settings/app")) == {"enrich_batch": value}
+        assert fields(form(card, "/settings/enrich"))["enrich_batch"] == value
+        assert card.one("input[name=enrich_batch]")["aria-invalid"] == "true"
     assert inst.config_path.read_bytes() == before
-    response = client.post(f"{BASE}/settings/app", data={"enrich_batch": "10000"}, headers=OWN)
+    response = _batch_only(client, "10000")
     assert response.status_code == 303
     assert read_app_settings(inst.config_path).enrich_batch == 10000
+
+
+def test_the_language_model_and_the_batch_size_save_together(client, inst):
+    # One form, one change of spine.toml; the default adds no [app].
+    (inst.home / "areas.txt").write_text(AREAS, encoding="utf-8")
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _enrich(client).status_code == 303
+    assert "[app]" not in inst.config_path.read_text(encoding="utf-8")
+    assert _enrich(client, enrich_batch="9").status_code == 303
+    assert read_app_settings(inst.config_path).enrich_batch == 9
+    assert load_config(inst.config_path).enrich.model == "m"
+    # A refused batch size saves nothing else either.
+    before = inst.config_path.read_bytes()
+    assert _enrich(client, model="other", enrich_batch="0").status_code == 422
+    assert inst.config_path.read_bytes() == before
+
+
+def test_the_form_repairs_a_broken_batch_size(client, inst):
+    # [app] the app cannot use refuses every other change; the form of the language model
+    # writes the batch size it shows (the default then) and so repairs it.
+    inst.config_path.write_text(SOURCE + '[app]\nenrich_batch = "x"\n', encoding="utf-8")
+    page = _page(client)
+    assert fields(form(_card(page, "enrich"), "/settings/enrich"))["enrich_batch"] == "25"
+    assert _batch_only(client, "25").status_code == 303
+    assert read_app_settings(inst.config_path).error is None
 
 
 def test_the_hints_point_at_the_check_and_at_help_that_names_both_keys(client, inst):
@@ -1357,7 +1437,7 @@ def test_a_new_model_starts_the_check(client, inst, runner):
     (inst.home / "fake.json").write_text(json.dumps([{"lines": [OFF]}]), encoding="utf-8")
     response = _enrich(client, api_key=KEY)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?checking=enrich#enrich"
+    assert response.headers["Location"] == "/settings/verarbeitung?checking=enrich#enrich"
     job = runner.current()
     assert job is not None and job.title == "Prüfen: Sprachmodell" and job.wait(TIMEOUT)
     argv = ["check", "--enrich", "--config", str(inst.config_path.resolve())]
@@ -1372,13 +1452,13 @@ def test_a_language_change_starts_no_check(client, inst, runner):
     # Only a new [enrich], base_url or model starts it: not the language, nor a new key.
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _areas(client, AREAS).status_code == 303
-    assert _enrich(client).headers["Location"] == "/settings?checking=enrich#enrich"
+    assert _enrich(client).headers["Location"] == "/settings/verarbeitung?checking=enrich#enrich"
     job = runner.current()
     assert job.wait(TIMEOUT)
     for sent in ({"language": "English"}, {"language": "English", "api_key": KEY}):
         response = _enrich(client, **sent)
         assert response.status_code == 303
-        assert response.headers["Location"] == "/settings?saved=enrich#enrich", sent
+        assert response.headers["Location"] == "/settings/verarbeitung?saved=enrich#enrich", sent
         assert runner.current() is job
     assert load_config(inst.config_path).enrich.language == "English"
 
@@ -1393,7 +1473,7 @@ def test_a_busy_runner_says_unchecked(client, inst, runner):
     wait_until(lambda: "waiting" in job.tail(100))
     response = _enrich(client)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?unchecked=enrich#enrich"
+    assert response.headers["Location"] == "/settings/verarbeitung?unchecked=enrich#enrich"
     assert load_config(inst.config_path).enrich.model == "m"
     assert runner.current() is job
     assert _ok(_card(_page(client, "?unchecked=enrich"), "enrich")) == [UNCHECKED]
@@ -1412,7 +1492,7 @@ def test_a_check_whose_log_cannot_be_created_says_so_after_saving(client, inst, 
     assert _areas(client, AREAS).status_code == 303
     response = _enrich(client)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?saved=enrich&error=log#enrich"
+    assert response.headers["Location"] == "/settings/verarbeitung?saved=enrich&error=log#enrich"
     assert load_config(inst.config_path).enrich.model == "m"
     page = _page(client, "?saved=enrich&error=log")
     assert _ok(_card(page, "enrich")) == ["Gespeichert."]
@@ -1428,7 +1508,7 @@ def test_model_change_strips_only_ways(client, inst, runner):
     _enrich_toml(inst, extra='extra_body = { chat_template_kwargs = { enable_thinking = false, '
                              'a = 1 }, top_k = 5 }  # by hand\n')
     response = _enrich(client, model="new")
-    assert response.headers["Location"] == "/settings?checking=enrich#enrich"
+    assert response.headers["Location"] == "/settings/verarbeitung?checking=enrich#enrich"
     assert load_config(inst.config_path).enrich.extra_body == {
         "chat_template_kwargs": {"a": 1}, "top_k": 5}
     assert "# by hand" in inst.config_path.read_text(encoding="utf-8")
@@ -1474,7 +1554,7 @@ def test_same_model_keeps_the_way(client, inst, runner):
     _enrich_toml(inst, model="m",
                  extra="extra_body = { chat_template_kwargs = { enable_thinking = false } }\n")
     response = _enrich(client, language="English")
-    assert response.headers["Location"] == "/settings?saved=enrich#enrich"
+    assert response.headers["Location"] == "/settings/verarbeitung?saved=enrich#enrich"
     enrich = load_config(inst.config_path).enrich
     assert enrich.language == "English"
     assert enrich.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
@@ -1484,7 +1564,8 @@ def test_same_model_keeps_the_way(client, inst, runner):
 @pytest.mark.parametrize("url, data, hand_written, message", [
     ("/settings/enrich", {"model": "m", "base_url": "http://llm:1"}, "enrich = 3\n",
      "[enrich] must be a table"),
-    ("/settings/app", {"enrich_batch": "5"}, "app = 3\n", "[app] must be a table"),
+    ("/settings/enrich", {"base_url": "", "model": "", "enrich_batch": "5"}, "app = 3\n",
+     "[app] must be a table"),
     ("/settings/hindsight", {"name": "own", "base_url": "http://h:1", "bank": "b"}, "sink = 3\n",
      "sink must be an array of tables"),
     ("/settings/wiki", {"web_url": "https://f.example/me/wiki"}, 'sink = "x"\n',
@@ -1537,7 +1618,7 @@ def test_wiki_saved_with_forge_and_token_file(client, inst):
     assert "Keine eigene Wiki" in card.text and "leeres Repository" in _more(card).text
     response = _wiki(client, token=TOKEN)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?saved=wiki&item=wiki#wiki"
+    assert response.headers["Location"] == "/settings/ziele?saved=wiki&item=wiki#wiki"
     sink = load_config(inst.config_path).sinks["wiki"]                # the default name
     assert (sink.provider, sink.forge, sink.web_url, sink.branch) == (
         "wiki", "forgejo", WEB, "main")
@@ -1596,7 +1677,7 @@ def test_wiki_init_button_runs_wiki_init(client, inst, runner):
     assert _infos(card) == [NEXT_INIT]
     form(row, "/settings/check/sink-team-wiki")                       # "Prüfen" of the wiki
     response = client.post(f"{BASE}/settings/wiki/team-wiki/init", headers=OWN)
-    assert response.status_code == 303 and response.headers["Location"] == "/settings"
+    assert response.status_code == 303 and response.headers["Location"] == "/settings/ziele"
     job = runner.current()
     assert job is not None and job.title == "Arbeitskopie anlegen"
     assert job.wait(TIMEOUT)
@@ -1736,7 +1817,7 @@ def test_hindsight_add_edit_remove(client, inst):
     assert "Keine Bank." in card.text and "Team-Bank" in _help(card).text
     response = _bank(client, api_key=HKEY)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?saved=hindsight&item=own#hindsight"
+    assert response.headers["Location"] == "/settings/ziele?saved=hindsight&item=own#hindsight"
     own = load_config(inst.config_path).sinks["own"]
     assert (own.provider, own.base_url, own.bank, own.content, own.approval, own.with_author) \
         == ("hindsight", "http://hindsight:8888", "own", "chat", "auto", False)
@@ -1784,7 +1865,7 @@ def test_hindsight_add_edit_remove(client, inst):
     for name in ("team", "mine"):
         response = client.post(f"{BASE}/settings/hindsight/{name}/remove", headers=OWN)
         assert response.status_code == 303
-        assert response.headers["Location"] == "/settings?removed=hindsight#hindsight"
+        assert response.headers["Location"] == "/settings/ziele?removed=hindsight#hindsight"
     assert load_config(inst.config_path).sinks == {}
     assert "sink" not in inst.config_path.read_text(encoding="utf-8")
     assert key_file.read_text(encoding="utf-8") == HKEY + "\n"           # the key file stays
@@ -2039,13 +2120,20 @@ def complete(inst):
 
 
 def _opened(page: Node) -> set[str]:
-    """The cards the page shows open."""
-    return {card for card in CARDS if is_open(_fold(_card(page, card)))}
+    """The cards the page shows open (of those it has: one page of the settings, or all)."""
+    return {card for card in CARDS
+            if page.first(f"[data-card={card}]") and is_open(_fold(_card(page, card)))}
 
 
 def _states(page: Node) -> dict[str, str]:
-    """{card: the state line of its head}."""
-    return {card: _card(page, card).one("[data-state]").text for card in CARDS}
+    """{card: the state line of its head}, of the cards the page has (one page, or all)."""
+    return {card: _card(page, card).one("[data-state]").text for card in CARDS
+            if page.first(f"[data-card={card}]")}
+
+
+def _page_help(page: Node, part: str) -> Node:
+    """The help of the page `part` of the settings, above its cards."""
+    return page.one(f"[data-part={part}] > [data-help]")
 
 
 def _forms(card: Node) -> list[tuple[str, bool]]:
@@ -2062,7 +2150,8 @@ def _edit(inst, old: str, new: str) -> None:
 
 def test_a_fresh_instance_opens_the_sources_only(client):
     page = _page(client)
-    assert [card["data-card"] for card in page.all("[data-card]")] == CARDS
+    # the cards that fold, on their pages in order; "Instanz" only shows paths
+    assert [card["data-card"] for card in page.all("[data-card]")] == CARDS + ["instance"]
     assert _opened(page) == {"sources"}
     assert "Zuerst eine Quelle eintragen" in page.text
     assert _states(page) == {"sources": "keine", "archive": "aus", "areas": "keine",
@@ -2140,8 +2229,8 @@ def test_the_state_lines_never_show_an_address_or_a_secret(client, complete):
     summaries = page.all("summary")
     # "Ändern" and "… hinzufügen" (wiki, bank); "Anderer Ordner…" and the console source's
     # "Skript zum Kopieren" (sources); "Mehr dazu" in every help but the author's, the
-    # archive's and the backup's.
-    assert len(summaries) == len(CARDS) + 4 + 2 + len(CARDS) - 3
+    # archive's and the backup's; what the sink forms share in the help of the page "Ziele".
+    assert len(summaries) == len(CARDS) + 4 + 2 + len(CARDS) - 3 + 1
     for summary in summaries:
         text = summary.text
         assert "http" not in text and "made-up" not in text and "secrets/" not in text
@@ -2251,7 +2340,7 @@ def test_every_card_opens_while_the_core_rejects_the_file(client, complete, text
     ("/settings/areas", {"areas": "Not A Slug\n"}, "areas"),
     ("/settings/enrich", {"base_url": "ftp://llm", "model": "m", "language": "", "api_key": ""},
      "enrich"),
-    ("/settings/app", {"enrich_batch": "0"}, "enrich"),
+    ("/settings/enrich", {"base_url": "", "model": "", "enrich_batch": "0"}, "enrich"),
     ("/settings/author", {"author": " "}, "author"),
     ("/settings/wiki", {"name": "Bad Name", "original_name": HOME, "web_url": WEB}, "wiki"),
     ("/settings/hindsight", {"name": "Bad Name", "original_name": "own"}, "hindsight"),
@@ -2260,6 +2349,23 @@ def test_a_refused_form_opens_its_card(client, complete, url, data, card):
     response = client.post(f"{BASE}{url}", data=data, headers=OWN)
     assert response.status_code == 422
     assert _opened(_parsed(response)) == {card}
+
+
+@pytest.mark.parametrize("url, data, part", [
+    ("/settings/sources/add", {"format": "nope", "path": ""}, "eingang"),
+    ("/settings/areas", {"areas": "Not A Slug\n"}, "verarbeitung"),
+    ("/settings/author", {"author": " "}, "ziele"),
+    ("/settings/restore", {}, "daten"),
+])
+def test_a_refused_form_shows_the_page_of_its_card(client, complete, url, data, part):
+    # Only that page, its tab marked; its run panel returns there.
+    response = client.post(f"{BASE}{url}", data=data, headers=OWN)
+    assert response.status_code == 422
+    page = _parsed(response)
+    assert page.one("[data-part]")["data-part"] == part
+    assert page.one("[role=navigation] a[aria-current=page]")["href"] == f"/settings/{part}"
+    from spine_app.web.run_panel import PAGE_BACK
+    assert PAGE_BACK[part] == part
 
 
 def test_a_too_large_upload_opens_the_sources(client, complete, app):
@@ -2272,7 +2378,7 @@ def test_a_too_large_upload_opens_the_sources(client, complete, app):
 @pytest.mark.parametrize("query, card", [
     ("saved=sources", "sources"), ("uploaded=sources", "sources"), ("removed=sources", "sources"),
     ("saved=areas", "areas"), ("saved=enrich", "enrich"), ("removed=enrich", "enrich"),
-    ("saved=app", "enrich"), ("saved=author", "author"), ("removed=author", "author"),
+    ("saved=author", "author"), ("removed=author", "author"),
     ("saved=wiki", "wiki"), ("removed=wiki", "wiki"), ("saved=hindsight", "hindsight"),
     ("removed=hindsight", "hindsight"), ("saved=archive", "archive")])
 def test_a_saved_form_opens_its_card(client, complete, query, card):
@@ -2297,16 +2403,16 @@ def test_open_cards_takes_known_cards_only(complete):
     view = read_settings(complete)
     asked = ["app", "wiki", "<b>zzmark</b>", "", "Areas"]
     assert open_cards(view, {}, {}, asked) == {"wiki"}
-    assert open_cards(view, {"app": "nein"}, {}, []) == {"enrich"}           # [app]'s form
+    assert open_cards(view, {"enrich": "nein"}, {}, []) == {"enrich"}
     assert open_cards(view, {}, {"wiki": "Gespeichert."}, ["areas"]) == {"wiki", "areas"}
 
 
 def test_links_to_a_card_open_it(client, complete):
     shutil.rmtree(complete.home / "wikis" / HOME)
     overview = _parsed(client.get(f"{BASE}/"))
-    assert overview.all(f'a[href="/settings?open=wiki#sink-{HOME}"]')       # at its row
+    assert overview.all(f'a[href="/settings/ziele?open=wiki#sink-{HOME}"]')       # at its row
     approvals = _parsed(client.get(f"{BASE}/approvals"))
-    assert approvals.all('a[href="/settings?open=hindsight#hindsight"]')
+    assert approvals.all('a[href="/settings/ziele?open=hindsight#hindsight"]')
 
 
 def test_the_wiki_folds_its_form(client, complete):
@@ -2322,7 +2428,7 @@ def test_the_wiki_folds_its_form(client, complete):
     assert _forms(_card(_parsed(response), "wiki")) == [
         ("Ändern", False), ("Wiki hinzufügen", True)]
     response = _wiki(client, original_name=HOME, name=HOME)
-    assert response.headers["Location"] == f"/settings?saved=wiki&item={HOME}#wiki"
+    assert response.headers["Location"] == f"/settings/ziele?saved=wiki&item={HOME}#wiki"
     page = _followed(client, response)
     assert _forms(_card(page, "wiki")) == [("Ändern", True), ("Wiki hinzufügen", False)]
     # Without a wiki its form adds one, open: there is nothing else in the card.
@@ -2353,7 +2459,7 @@ def test_the_banks_fold_their_forms(client, complete):
     # A saved one opens again (the address names it); a name the page does not have opens none.
     response = _bank(client, original_name="team", name="team", bank="team")
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?saved=hindsight&item=team#hindsight"
+    assert response.headers["Location"] == "/settings/ziele?saved=hindsight&item=team#hindsight"
     page = _followed(client, response)
     assert _forms(_card(page, "hindsight")) == [
         ("Ändern", False), ("Ändern", True), ("Bank hinzufügen", False)]
@@ -2387,13 +2493,15 @@ def test_a_refused_form_opens_at_its_message_beside_it(client, complete):
     [message] = page.one("#wiki-new").all("[data-note=warn]")
     assert _form_of(page.one("#wiki-new")).one("input[name=name]")["aria-invalid"] == "true"
     assert page.one(f"#sink-{HOME}").all("[data-note=warn]") == []
-    # A form of its own in a card with two: "Chats je Portion" under the language model.
-    page = _parsed(client.post(f"{BASE}/settings/app", data={"enrich_batch": "0"}, headers=OWN))
-    batch = form(page.one("#app"), "/settings/app")
-    assert batch["action"] == "/settings/app#app"
-    [message] = page.one("#app").all("[data-note=warn]")
-    assert message.text == "Bitte eine ganze Zahl von 1 bis 10000 angeben."
-    assert batch.one("input[name=enrich_batch]")["aria-invalid"] == "true"
+    # A form of its own in its card: the language model with "Chats je Portion".
+    page = _parsed(client.post(f"{BASE}/settings/enrich", headers=OWN, data={
+        "base_url": "http://llm:1", "model": "m", "enrich_batch": "0"}))
+    model = form(page.one("#enrich"), "/settings/enrich")
+    assert model["action"] == "/settings/enrich#enrich"
+    [message] = page.one("#enrich").all("[data-note=warn]")
+    assert message.text == "Bitte bei „Chats je Portion“ eine ganze Zahl von 1 bis 10000 angeben."
+    assert model.one("input[name=enrich_batch]")["aria-invalid"] == "true"
+    assert fields(model)["model"] == "m"                    # the other fields kept
     # A source's row and the form that adds a source.
     assert form(_page(client), "/settings/sources/0/upload")["action"] \
         == "/settings/sources/0/upload#source-0"
@@ -2558,7 +2666,7 @@ def test_the_author_has_a_card_of_its_own(client, inst):
     assert fields(form(card, "/settings/author")) == {"author": ""}
     response = _author(client, " Ada Example ")
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?saved=author#author"
+    assert response.headers["Location"] == "/settings/ziele?saved=author#author"
     assert load_config(inst.config_path).author == "Ada Example"
     page = _followed(client, response)
     card = _card(page, "author")
@@ -2596,7 +2704,7 @@ def test_removing_the_author(client, inst):
     assert _bank(client, original_name="own").status_code == 303          # "mit Autor" off
     response = client.post(f"{BASE}/settings/author/remove", headers=OWN)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?removed=author#author"
+    assert response.headers["Location"] == "/settings/ziele?removed=author#author"
     assert load_config(inst.config_path).author is None
     assert "author" not in inst.config_path.read_text(encoding="utf-8")
     assert _ok(_card(_followed(client, response), "author")) == ["Entfernt."]
@@ -2611,7 +2719,7 @@ def test_with_author_points_at_the_author_card(client, inst):
         sinks = _card(page, card)
         for each in (_form_of(sinks, "wiki" if card == "wiki" else "own"), _form_of(sinks)):
             assert each.text.count(hint) == 1
-            assert each.one('a[href="/settings?open=author#author"]').text == "Autor"
+            assert each.one('a[href="/settings/ziele?open=author#author"]').text == "Autor"
     before = inst.config_path.read_bytes()
     response = _wiki(client, original_name="wiki", with_author="on")
     assert response.status_code == 422
@@ -2741,7 +2849,7 @@ def test_without_a_valid_area_list_the_filter_is_locked(client, inst, card, area
     sinks = _card(_page(client), card)
     edit = _form_of(sinks, name)
     assert _tag_boxes(edit) == [("ai", True, True)] and _untagged_box(edit) == (True, True)
-    assert edit.one('a[href="/settings?open=areas#areas"]').text == "Bereiche"
+    assert edit.one('a[href="/settings/verarbeitung?open=areas#areas"]').text == "Bereiche"
     assert "Gesperrt, bis eine gültige Liste im Abschnitt Bereiche steht" in edit.text
     assert "nicht in der Liste" not in sinks.text
     assert sinks.all("input[name=areas_editable]") == []             # in no form of the card
@@ -2797,11 +2905,15 @@ def test_the_fields_are_explained(client, inst):
     wiki, banks, author = (_help(_card(page, card)).text for card in ("wiki", "hindsight",
                                                                           "author"))
     assert "den du oder dein Team in der Forge mergt" in wiki
-    for card in (wiki, banks):
-        assert "die du unter „Freigaben“ freigibst" in card
-        assert "die Seite steht in der Navigation, sobald es ein solches Ziel gibt" in card
-        assert "Schon Übertragenes bleibt" in card
-        assert "von wem ein Chat stammt" in card
+    # What both sink forms share is said once, in the help of the page "Ziele", folded.
+    shared = _page_help(page, "ziele")
+    more = shared.one("summary", text="Was beide Formulare gemeinsam haben").closest("details")
+    assert not is_open(more)
+    for text in ("die du unter „Freigaben“ freigibst",
+                 "die Seite steht in der Navigation, sobald es ein solches Ziel gibt",
+                 "Schon Übertragenes bleibt", "von wem ein Chat stammt"):
+        assert text in more.text
+        assert text not in wiki and text not in banks
     assert "Wiki wie Bank" in author
 
 
@@ -2826,15 +2938,17 @@ def test_the_help_shows_one_paragraph_and_folds_the_rest(client, inst):
     for section, name_help in (("wiki", "#wiki-name-help"), ("hindsight", "#bank-name-help")):
         card = _card(page, section)
         assert _help(card).one(name_help).pos < _more(card).pos, section
-    # One text says where a secret lives, for each card with its own file.
-    for section, path in (("enrich", "secrets/llm-api-key"),
-                          ("wiki", "secrets/wiki-<name>-token"),
+    # Where a secret lives: the language model's at its card; the wikis' and the banks' once in
+    # the help of the page "Ziele", each card naming its file.
+    assert ("liegt in secrets/llm-api-key der Instanz, nie in der spine.toml, und wird nie "
+            "angezeigt.") in _more(_card(page, "enrich")).text
+    assert "nie in der spine.toml, und werden nie angezeigt" in _page_help(page, "ziele").text
+    for section, path in (("wiki", "secrets/wiki-<name>-token"),
                           ("hindsight", "secrets/hindsight-<name>-key")):
-        assert (f"liegt in {path} der Instanz, nie in der spine.toml, und wird nie "
-                "angezeigt.") in _more(_card(page, section)).text, section
+        assert f"liegt in {path}" in _more(_card(page, section)).text, section
     # "Chats je Portion" stands above the language model's help, not below it.
     enrich = _card(page, "enrich")
-    assert form(enrich, "/settings/app").pos < _help(enrich).pos
+    assert enrich.one("input[name=enrich_batch]").pos < _help(enrich).pos
 
 
 # --- several wikis (plan E6) ------------------------------------------------------------------
@@ -2862,7 +2976,7 @@ def test_several_wikis_add_change_remove(client, inst):
     assert _wiki(client).status_code == 303                       # a further wiki, "wiki"
     response = _wiki(client, name="team", web_url=TEAM_WEB, token=TOKEN)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?saved=wiki&item=team#wiki"
+    assert response.headers["Location"] == "/settings/ziele?saved=wiki&item=team#wiki"
     # Only the home wiki has home = true; the form writes none.
     sinks = load_config(inst.config_path).sinks
     assert sinks["home"].home is True and sinks["wiki"].home is None
@@ -2913,7 +3027,7 @@ def test_several_wikis_add_change_remove(client, inst):
     (inst.home / "wikis" / "team").mkdir(parents=True)
     response = _remove_wiki(client, "team")
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?removed=wiki#wiki"
+    assert response.headers["Location"] == "/settings/ziele?removed=wiki#wiki"
     assert set(load_config(inst.config_path).sinks) == {"home", "wiki", "third"}
     assert (inst.secrets_dir / "wiki-team-token").read_text(encoding="utf-8") == TOKEN + "\n"
     assert (inst.home / "wikis" / "team").is_dir()
@@ -3030,7 +3144,7 @@ def test_saving_the_language_model_sets_up_the_home_wiki(client, inst, runner):
     assert _areas(client, AREAS).status_code == 303
     response = _enrich(client)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?checking=enrich#enrich"
+    assert response.headers["Location"] == "/settings/verarbeitung?checking=enrich#enrich"
     cfg = load_config(inst.config_path)
     home = cfg.sinks["home"]
     assert (home.provider, home.home, home.maintain_pages, home.forge) == (
@@ -3053,7 +3167,8 @@ def test_a_home_wiki_that_cannot_be_set_up_is_said_at_the_language_model(
     assert _areas(client, AREAS).status_code == 303
     response = _enrich(client)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?checking=enrich&error=home#enrich"
+    assert response.headers["Location"] \
+        == "/settings/verarbeitung?checking=enrich&error=home#enrich"
     assert load_config(inst.config_path).enrich.model == "m"           # saved all the same
     assert message in caplog.text
     page = _page(client, "?checking=enrich&error=home")
@@ -3075,7 +3190,8 @@ def test_a_home_wiki_set_up_that_raises_is_said_at_the_language_model(
     assert _areas(client, AREAS).status_code == 303
     response = _enrich(client)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?checking=enrich&error=home#enrich"
+    assert response.headers["Location"] \
+        == "/settings/verarbeitung?checking=enrich&error=home#enrich"
     assert load_config(inst.config_path).enrich.model == "m"           # saved all the same
     assert [r.exc_info[1].args for r in caplog.records if r.exc_info] == [("boom",)]
     assert runner.current().wait(TIMEOUT)
@@ -3127,7 +3243,7 @@ def test_the_home_wiki_goes_without_a_language_model(client, inst):
     assert form(row, "/settings/wiki/home/remove").one("button").text == "Entfernen"
     response = _remove_wiki(client, "home")
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?removed=wiki#wiki"
+    assert response.headers["Location"] == "/settings/ziele?removed=wiki#wiki"
     assert load_config(inst.config_path).sinks == {}
     assert (inst.home / "wikis" / "home").is_dir()
 
@@ -3360,7 +3476,7 @@ def test_archive_card_switches_the_table(client, inst):
     assert _help(card).text == f"{ARCHIVE_HELP} {ARCHIVE_OFF}"
     response = _archive(client, keep=True)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?saved=archive#archive"
+    assert response.headers["Location"] == "/settings/eingang?saved=archive#archive"
     folder = inst.config_path.parent / "knowledge" / "archive"
     assert load_config(inst.config_path).archive.path == str(folder)
     assert _lines(inst, "path")[-1] == 'path = "knowledge/archive"'
@@ -3376,7 +3492,7 @@ def test_archive_card_switches_the_table(client, inst):
     (folder / "x.xz").write_bytes(b"kept")
     response = _archive(client, keep=False)
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?saved=archive#archive"
+    assert response.headers["Location"] == "/settings/eingang?saved=archive#archive"
     assert load_config(inst.config_path).archive is None
     assert "archive" not in inst.config_path.read_text(encoding="utf-8")
     assert (folder / "x.xz").read_bytes() == b"kept"

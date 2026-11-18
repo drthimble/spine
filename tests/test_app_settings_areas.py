@@ -13,7 +13,8 @@ from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.settings import area_names, read_settings  # noqa: E402
 from spine_app.web.settings import ziele                        # noqa: E402
 from spine_app.web.settings.verarbeitung import area_message    # noqa: E402
-from tests.app_helpers import BASE, OWN, app, client, runner, secret  # noqa: E402,F401
+from tests.app_helpers import (BASE, OWN, app, client, runner, secret,  # noqa: E402,F401
+                               settings_page, settings_raw)
 from tests.app_html import Node, fields, form, notes, parse      # noqa: E402
 
 SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
@@ -168,14 +169,16 @@ def _post(client, name: str, action: str, areas: list[str]):
                        data={"areas": areas})
 
 
-def _raw(client, path: str = "/settings") -> str:
-    response = client.get(f"{BASE}{path}")
-    assert response.status_code == 200
-    return response.get_data(as_text=True)
+# The pages of the settings with the areas: the card "Bereiche" and the sinks' rows.
+PARTS = ("verarbeitung", "ziele")
 
 
-def _page(client, path: str = "/settings") -> Node:
-    return parse(_raw(client, path))
+def _raw(client) -> str:
+    return settings_raw(client, parts=PARTS)
+
+
+def _page(client, query: str = "") -> Node:
+    return settings_page(client, query, PARTS)
 
 
 def _warnings(node: Node) -> list[str]:
@@ -191,12 +194,12 @@ def test_take_in_adds_the_areas_to_the_filter(client, inst):
            team="ai\nkunden\nnetz\n")
     response = _post(client, "team", "take-in", ["kunden", "netz"])
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?saved=wiki#wiki"
+    assert response.headers["Location"] == "/settings/ziele?saved=wiki#wiki"
     assert load_config(inst.config_path).sinks["team"].tags == ("ai", "kunden", "netz")
     # Only there: the home wiki's table is as it was; the comment stays.
     text = inst.config_path.read_text(encoding="utf-8")
     assert text == (SOURCE + HOME + TEAM + 'tags = ["ai", "kunden", "netz"]  # mine\n')
-    page = _page(client, "/settings?saved=wiki")
+    page = _page(client, "?saved=wiki")
     assert ("ok", "Gespeichert.") in notes(page.one("[data-card=wiki]"))
     assert "Die Wiki führt Bereiche" not in page.text
 
@@ -255,12 +258,12 @@ def test_remove_drops_stale_areas(client, inst):
     _setup(inst, config, home=None, team="kunden\n")
     response = _post(client, "bank", "remove", ["alt"])
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?areas_removed=hindsight#hindsight"
+    assert response.headers["Location"] == "/settings/ziele?areas_removed=hindsight#hindsight"
     sinks = load_config(inst.config_path).sinks
     assert sinks["bank"].tags == ("homelab",)
     response = _post(client, "team", "remove", ["alt", "old"])
     assert response.status_code == 303
-    assert response.headers["Location"] == "/settings?areas_removed=wiki#wiki"
+    assert response.headers["Location"] == "/settings/ziele?areas_removed=wiki#wiki"
     sinks = load_config(inst.config_path).sinks
     assert sinks["team"].tags == ("kunden",) and sinks["team"].include_untagged
 

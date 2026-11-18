@@ -1,4 +1,4 @@
-"""The settings' targets: the top-level author (the card "Autor"), the wikis and the Hindsight
+"""The settings' page "Ziele": the top-level author (the card "Autor"), the wikis and the Hindsight
 banks ([[sink]] entries), and their areas.
 
 The home wiki (`home = true`) is local, without a forge and without pages: the app sets it up
@@ -33,12 +33,20 @@ from spine.wiki.forge import DEFAULT_BRANCH, FORGES
 from spine_app.actions import one_step
 from spine_app.config_edit import ConfigRejected, append_table, tables, write_secret
 from spine_app.instance import Instance
-from spine_app.queries.settings import (area_names, hindsight_key_name, named_file_is_set,
-                                        non_empty_file, read_settings, wiki_token_name)
+from spine_app.queries.settings import (GERMAN, area_names, hindsight_key_name,
+                                        named_file_is_set, non_empty_file, read_settings,
+                                        wiki_token_name)
 from spine_app.web.filters import forge_name
-from spine_app.web.settings import (STALE_SINKS, Refusal, _edit, _secret_not_kept, _Stale,
-                                    _start, _wikis, bp, form_values, render, saved)
+from spine_app.web.settings import (STALE_SINKS, Refusal, _edit, _secret_not_kept, _Stale, _start,
+                                    _wikis, form_values, render, saved)
 from spine_app.web.state import app_state
+
+bp = flask.Blueprint("ziele", __name__)
+
+
+@bp.get("/settings/ziele")
+def page():
+    return render(part="ziele")
 
 # The forge of a NEW wiki: its form starts on it, and a new wiki sent without the field gets
 # it. An existing wiki keeps its own forge (also when sent without the field).
@@ -81,7 +89,7 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
     names = view.area_names
     wikis = _wikis(view)
     return dict(
-        forges=FORGE_CHOICES, new_forge=NEW_FORGE,
+        forges=FORGE_CHOICES, new_forge=NEW_FORGE, german=GERMAN,
         author_form=form_values(refusal, "author", "author", dict(author=view.author)),
         wiki_forms={wiki.name: _wiki_form(refusal, wiki, names, saved_sinks.get("wiki"))
                     for wiki in wikis},
@@ -224,7 +232,7 @@ def init_wiki(name: str):
     wiki = next((w for w in _wikis(view) if w.name == name), None)
     if wiki is None:
         return render(422, "wiki", STALE_SINKS, view=view)
-    return _start(WIKI_INIT_TITLE, one_step(("wiki", "init", "--sink", wiki.name)))
+    return _start(WIKI_INIT_TITLE, one_step(("wiki", "init", "--sink", wiki.name)), "ziele")
 
 
 @bp.post("/settings/wiki/<name>/remove")

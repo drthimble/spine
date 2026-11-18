@@ -1,4 +1,6 @@
-"""The settings' data: the card "Sicherung", which downloads the whole SSOT and restores a backup.
+"""The settings' page "Daten & Instanz": the card "Sicherung", which downloads the whole SSOT and
+restores a backup, and the card "Instanz", where the instance keeps its files (page_context): its
+folder, spine.toml, the SSOT and the logs, shown here once.
 
 "Herunterladen": `spine backup` writes the SSOT into a file of its own below the instance's
 backup_dir, waited for in the request (actions.run_spine, BACKUP_TIMEOUT: one SQLite copy of a
@@ -29,9 +31,28 @@ from pathlib import Path
 import flask
 
 from spine_app.actions import restore_plan, run_spine
+from spine_app.queries.ssot import load_checked, ssot_path
 from spine_app.web.run_panel import JOB_ERRORS, start_job
-from spine_app.web.settings import NO_FILE, bp, render
+from spine_app.web.settings import NO_FILE, render, upload_limit
 from spine_app.web.state import app_state
+
+bp = flask.Blueprint("daten", __name__)
+
+
+@bp.get("/settings/daten")
+def page():
+    return render(part="daten")
+
+
+def page_context() -> dict:
+    """What the page shows of the instance (the card "Instanz"): its folder, its spine.toml, its
+    SSOT (None while the core rejects spine.toml: its `db` cannot be known) and its logs
+    folder; and the upload limit of a backup to restore."""
+    instance = app_state().instance
+    cfg, _ = load_checked(instance.config_path)
+    return dict(upload_limit=upload_limit(), instance_home=instance.home,
+                db_path=None if cfg is None else ssot_path(cfg, instance.config_path),
+                logs_dir=instance.logs_dir)
 
 BACKUP_TIMEOUT = 600
 # "Wiederherstellen": the file of the upload in restore_dir (one at a time), how long the page
@@ -110,7 +131,7 @@ def confirm_restore():
         return render(422, "backup", NO_UPLOAD)
     code = start_job(RESTORE_TITLE, restore_plan(path))
     if code is None:        # to the run panel (the form's anchor is the card's)
-        return flask.redirect(flask.url_for("settings.page", _anchor="run"), code=303)
+        return flask.redirect(flask.url_for("daten.page", _anchor="run"), code=303)
     job = app_state().runner.current()
     if code == "busy" and job is not None and job.title == RESTORE_TITLE:
         return render(422, "backup", JOB_ERRORS["busy"])
@@ -129,7 +150,7 @@ def cancel_restore():
     except OSError as exc:
         return render(422, "backup", f"Die hochgeladene Sicherung lässt sich nicht entfernen: "
                                      f"{exc.strerror or exc}")
-    return flask.redirect(flask.url_for("settings.page", open="backup", _anchor="backup"),
+    return flask.redirect(flask.url_for("daten.page", open="backup", _anchor="backup"),
                           code=303)
 
 

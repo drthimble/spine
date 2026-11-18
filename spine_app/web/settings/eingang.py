@@ -1,4 +1,4 @@
-"""The settings' input side: the sources ([[knowledge]]: add, remove, upload files, read a
+"""The settings' page "Eingang": the sources ([[knowledge]]: add, remove, upload files, read a
 manifest) and the raw-file archive ([archive], the card "Rohdaten").
 
 Uploads land in the folder of their source only, one file or several at once (every name is
@@ -26,9 +26,16 @@ from spine.normalizer import NORMALIZERS
 from spine_app.config_edit import ConfigRejected, append_table, new_hidden_file, tables
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
                                         SourceForm, instance_folder, read_settings)
-from spine_app.web.settings import (NO_FILE, Refusal, _edit, _Stale, bp, form_values, render,
-                                    saved, upload_limit)
+from spine_app.web.settings import (NO_FILE, Refusal, _edit, _Stale, form_values, render, saved,
+                                    upload_limit)
 from spine_app.web.state import app_state
+
+bp = flask.Blueprint("eingang", __name__)
+
+
+@bp.get("/settings/eingang")
+def page():
+    return render(part="eingang")
 
 # The path of a new source: every format but READ_IN_PLACE reads a folder of the instance
 # (instance_folder, created on saving) and gets its files by upload only, so the form takes no
@@ -226,7 +233,7 @@ def read_manifest(index: int):
         links, dropped = manifest_links(data)
     except _NotAManifest as exc:
         return render(422, "sources", str(exc), at=at, view=view)
-    return render(view=view, export=ExportLinks(index, links, dropped))
+    return render(part="eingang", view=view, export=ExportLinks(index, links, dropped))
 
 
 @bp.post("/settings/archive")

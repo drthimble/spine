@@ -1,8 +1,12 @@
-{# The settings' processing (web.settings.verarbeitung): the cards "Bereiche" and
-   "Sprachmodell" (with the batch size of [app], its own place "app"). #}
+{# The settings' page "Verarbeitung" (web.settings.verarbeitung): its help, the cards "Bereiche" and
+   "Sprachmodell" (one form, with the batch size of [app]). #}
 {% from "_ui.html" import note, more, check_button, remove_button %}
 {% from "_forms.html" import form_note, marked, text_field, secret_field, secret_state with context %}
-{% from "_settings_parts.html" import settings_card, section_note, secret_help with context %}
+{% from "_settings_parts.html" import settings_card, section_note with context %}
+
+<div class="help plain" data-help>
+  <p>Das Sprachmodell fasst jeden Chat zusammen und ordnet ihn den Bereichen zu; „Jetzt aktualisieren“ tut das in Portionen. Ohne Sprachmodell werden die Chats eingelesen und weitergegeben, aber nicht zusammengefasst. Zuerst die Bereiche speichern, dann das Sprachmodell.</p>
+</div>
 
 {# The card "Bereiche" edits the own list only; below it, read-only, the areas each wiki brings
    along, the areas the lists describe differently, the warnings on the wikis' lists (in German:
@@ -15,7 +19,7 @@
   {% call note("info", inset=true) %}<p>Das Sprachmodell liest die Bereiche zurzeit aus <code>{{ view.areas_elsewhere }}</code> (von Hand eingetragen). Dieses Feld schreibt <code>{{ areas_file }}</code>; das Sprachmodell nimmt sie erst, nachdem „Sprachmodell“ gespeichert ist.</p>{% endcall %}
   {% endif %}
   {% set form = areas_form %}
-  <form class="row form" method="post" action="{{ url_for('settings.save_areas', _anchor='areas') }}"><fieldset{% if off %} disabled{% endif %}>
+  <form class="row form" method="post" action="{{ url_for('verarbeitung.save_areas', _anchor='areas') }}"><fieldset{% if off %} disabled{% endif %}>
     <label class="field wide">Ein Bereich je Zeile, in <code>{{ areas_file }}</code> der Instanz
       <textarea name="areas" rows="10" aria-label="Bereiche: ein Bereich je Zeile, in {{ areas_file }} der Instanz"{{ marked(form, "areas") }}>{{ form.areas }}</textarea>
     </label>
@@ -60,35 +64,28 @@ baking: bread, sourdough, cakes, recipes</pre>
       <div class="d">{{ view.enrich.base_url or "–" }} · Sprache {{ view.enrich.language }}</div>
     </div>
     <span class="chip" data-chip>Schlüssel {{ secret_state(view.enrich) }}</span>
-    {{ remove_button(url_for('settings.remove_enrich', _anchor='enrich'), "Entfernt [enrich] aus der spine.toml; die Schlüsseldatei und die Bereiche bleiben", off) }}
+    {{ remove_button(url_for('verarbeitung.remove_enrich', _anchor='enrich'), "Entfernt [enrich] aus der spine.toml; die Schlüsseldatei und die Bereiche bleiben", off) }}
   </div>
   {% else %}
   <div class="row"><div class="d">Nicht eingerichtet: Die Chats werden eingelesen und weitergegeben, aber nicht zusammengefasst.</div></div>
   {% endif %}
   {% set form = enrich_form %}
-  <form class="row form" method="post" action="{{ url_for('settings.save_enrich', _anchor='enrich') }}"><fieldset{% if off %} disabled{% endif %}>
+  <form class="row form" method="post" action="{{ url_for('verarbeitung.save_enrich', _anchor='enrich') }}"><fieldset{% if off %} disabled{% endif %}>
     {{ text_field(form, "Adresse (base_url)", "base_url", "http://127.0.0.1:4000/v1", "grow") }}
     {{ text_field(form, "Modell", "model", cls="grow") }}
     {{ text_field(form, "Sprache", "language", german) }}
     {{ secret_field("Schlüssel", "api_key") }}
-    <button class="btn primary" type="submit">Speichern</button>
-  </fieldset></form>
-  {% set form = batch_form %}
-  <div id="app">
-  {{ section_note("app", "app") }}
-  <form class="row form" method="post" action="{{ url_for('settings.save_app', _anchor='app') }}"><fieldset{% if off %} disabled{% endif %}>
     <label class="field">Chats je Portion
       <input type="number" min="1" max="{{ max_batch }}" step="1" name="enrich_batch" value="{{ form.enrich_batch }}"{{ marked(form, "enrich_batch") }}>
     </label>
-    <button class="btn plain" type="submit">Speichern</button>
-    <span class="hint">So viele Chats fasst „Jetzt aktualisieren“ je Portion zusammen (<code>[app] enrich_batch</code>).</span>
+    <button class="btn primary" type="submit">Speichern</button>
   </fieldset></form>
-  </div>
   <div class="help" data-help>
     <p>Ein Endpunkt, der die OpenAI-Schnittstelle spricht (etwa LiteLLM oder Ollama), mit seiner Adresse <code>http(s)://host[:port][/pfad]</code> ohne Benutzer und Passwort. Er fasst die Chats zusammen und ordnet sie den Bereichen zu; die Bereiche müssen dafür vorher gespeichert sein (<code>areas = "{{ areas_file }}"</code>).</p>
     {% call more() %}
     <p><b>Sprache:</b> die der Zusammenfassungen; leer heißt <code>{{ german }}</code>.</p>
-{{ secret_help("Der Schlüssel", "secrets/" ~ key_name) }}
+    <p><b>Chats je Portion</b> (<code>[app] enrich_batch</code>): So viele Chats fasst „Jetzt aktualisieren“ je Portion zusammen. Ohne Sprachmodell (Adresse, Modell und Schlüssel leer) speichert das Formular nur diesen Wert.</p>
+    <p>Der Schlüssel liegt in <code>secrets/{{ key_name }}</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt der gesetzte Wert; wer den Wert nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld.</p>
     <p>Ein neuer Schlüssel ersetzt den alten, auch eine Umgebungsvariable (<code>api_key_env</code>). Weitere Schlüssel in <code>[enrich]</code> (etwa <code>timeout</code>) setzt man von Hand; das Formular lässt sie stehen.</p>
     {# The run panel's hints of a check that finds the model answers directly or no way to turn its thinking off (run_panel.RUN_HINTS) point here: the paragraph after "Denkmodus" says what is left. #}
     <p><b>Denkmodus:</b> Ein Modell, das zuerst nachdenkt, verbraucht dafür seine Ausgabe (<code>max_output_tokens</code>), und lange Chats scheitern. „Prüfen“ stellt eine kleine Testfrage; denkt das Modell zuerst, schaltet „Prüfen“ den Denkmodus ab (in <code>extra_body</code>) oder erhöht die Ausgabegrenze und trägt das in die spine.toml ein; ist er abgeschaltet, steht oben „Denkmodus aus“. „Prüfen“ läuft von selbst, wenn man hier ein Modell einrichtet oder wechselt. Ein neues Modell bekommt seine eigene Einstellung: Beim Wechsel von Modell oder Adresse nimmt die App die des alten aus <code>extra_body</code>, die übrigen Schlüssel bleiben. Wer das Denken will, drückt nicht auf „Prüfen“ und stellt es nach einem Modellwechsel von Hand wieder ein.</p>

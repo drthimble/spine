@@ -516,7 +516,7 @@ def test_navigation_has_chats(client, inst):
     # Between "Freigaben" (shown only with a manual sink) and "Einstellungen".
     _config(inst, AUTO, '\n[[sink]]\nname = "team"\nprovider = "hindsight"\n'
                         'base_url = "http://h:1"\nbank = "team"\napproval = "manual"\n')
-    for path in ("/", "/settings", "/approvals", "/chats"):
+    for path in ("/", "/settings/eingang", "/approvals", "/chats"):
         assert _nav(_get(client, path)) == ["Übersicht", "Freigaben", "Chats", "Einstellungen"], \
             path
     current = _get(client).one("nav a[aria-current=page]")

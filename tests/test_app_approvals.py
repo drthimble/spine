@@ -152,7 +152,7 @@ def _scenario(inst, *entries) -> None:
 # --- the navigation ---------------------------------------------------------------------------
 
 def test_the_navigation_counts_the_open_chats_of_the_manual_sinks(client, inst):
-    for path in ("/", "/settings", "/approvals"):
+    for path in ("/", "/settings/ziele", "/approvals"):
         item = _item(_page(client, path))
         assert "Freigaben" in item.text and item.chips == ["2"]
         assert item.one("[data-chip]")["title"] == "offene Freigaben"
@@ -182,23 +182,23 @@ def test_the_navigation_sums_the_counts_and_leaves_out_a_sink_that_cannot_be_cou
 
 def test_without_a_manual_sink_or_a_valid_config_there_is_no_navigation_item(client, inst):
     _config(inst, AUTO)
-    for path in ("/", "/settings"):
+    for path in ("/", "/settings/ziele"):
         assert _page(client, path).all('a[href^="/approvals"]') == [], path
     page = _page(client)                                # the page itself says why it is empty
     kind, text = _note(page, "Kein Ziel hat „Freigabe: durch mich“")
     assert kind == "info"
     assert "Eine Wiki oder Bank mit „Freigabe: durch mich (nur freigegebene)“" in text
     note = page.one("[data-note=info]")
-    assert [a["href"] for a in note.all("a")] == ["/settings?open=wiki#wiki",     # each opens
-                                                  "/settings?open=hindsight#hindsight"]  # its card
+    assert [a["href"] for a in note.all("a")] == [                  # each opens its card
+        "/settings/ziele?open=wiki#wiki", "/settings/ziele?open=hindsight#hindsight"]
     inst.config_path.write_text(SOURCE + TEAM + "aproval = 1\n", encoding="utf-8")   # rejected
-    assert _page(client, "/settings").all('a[href^="/approvals"]') == []
+    assert _page(client, "/settings/ziele").all('a[href^="/approvals"]') == []
 
 
 def test_the_setting_is_named_in_the_words_of_the_form(client, inst):
     # One voice: where a text names the setting, it says it as the form does, „Freigabe: durch
     # mich“; never "Freigabe durch mich" or "Freigabe durch dich".
-    pages = {"approvals": _get(client), "settings": _get(client, "/settings"),
+    pages = {"approvals": _get(client), "settings": _get(client, "/settings/ziele"),
              "rename": NO_MANUAL_RENAME}
     _config(inst, AUTO)
     pages["empty"] = _get(client)
@@ -212,7 +212,7 @@ def test_counts_that_fail_hide_the_item_and_break_no_page(client, inst, monkeypa
     def broken(*args, **kwargs):
         raise RuntimeError("counting broke")
     monkeypatch.setattr(approvals_web, "read_approvals", broken)
-    for path in ("/", "/settings"):
+    for path in ("/", "/settings/ziele"):
         assert _nav(_page(client, path)).all('a[href="/approvals"]') == [], path
     assert "counting broke" in caplog.text
 
@@ -222,7 +222,7 @@ def test_the_navigation_reads_the_counts_once_per_page_load(client, inst, monkey
     real = approval_view.open_counts
     monkeypatch.setattr(approvals_query, "open_counts",
                         lambda *a, **kw: calls.append(1) or real(*a, **kw))
-    for path in ("/", "/settings", "/approvals"):
+    for path in ("/", "/settings/ziele", "/approvals"):
         calls.clear()
         _get(client, path)
         assert len(calls) == 1, path
@@ -245,7 +245,7 @@ def _approvals_chip(row: Node) -> Node:
 def test_the_sinks_show_their_open_approvals_where_they_are_listed(client, inst):
     # The overview's targets and the settings' banks: an auto sink takes every chat, a manual
     # one the approved ones, with the chats open now (not the last run's), a link to the page.
-    for path in ("/", "/settings"):
+    for path in ("/", "/settings/ziele"):
         page = _page(client, path)
         assert "alle Chats" in _sink_row(page, "main").chips
         team = _sink_row(page, "team")
@@ -261,7 +261,7 @@ def test_a_sink_whose_approvals_cannot_be_counted_says_why_in_its_chip(client, i
     _config(inst, TEAM, KEYED)
     message = (f"sink 'keyed': the api_key file {str(inst.home / 'no-such-key')!r} cannot be read "
                f"(No such file or directory)")
-    for path in ("/", "/settings"):
+    for path in ("/", "/settings/ziele"):
         chip = _approvals_chip(_sink_row(_page(client, path), "keyed"))
         assert (chip.text, chip["title"]) == ("nur freigegebene", message), path
     # The database cannot be read: its message, for every manual sink.
@@ -274,7 +274,7 @@ def test_without_counts_the_chip_has_no_number_and_no_link(client, inst):
     # The settings show a spine.toml the core rejects: the approvals cannot be counted then, and
     # their page would send back to the settings.
     inst.config_path.write_text(SOURCE + TEAM + "aproval = 1\n", encoding="utf-8")
-    team = _sink_row(_page(client, "/settings"), "team")
+    team = _sink_row(_page(client, "/settings/ziele"), "team")
     assert "nur freigegebene" in team.chips and team.all('[href^="/approvals"]') == []
 
 
@@ -474,7 +474,7 @@ def test_a_database_that_cannot_be_read_is_shown(client, inst):
     kind, text = _note(page, "Die Datenbank lässt sich nicht lesen")
     assert kind == "warn" and "file is not a database" in text
     assert _item(page).chips == []                      # the item stays, without a number
-    _item(_page(client, "/settings"))                   # every other page still loads
+    _item(_page(client, "/settings/ziele"))                   # every other page still loads
 
 
 def test_read_approvals_gives_the_manual_sinks_with_their_chats(inst):

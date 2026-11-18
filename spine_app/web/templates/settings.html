@@ -1,13 +1,18 @@
 {% extends "base.html" %}
 {% from "_ui.html" import page_head, note, config_error_note %}
 {% set nav = "settings" %}
-{% block title %}Einstellungen{% endblock %}
-{# One card per section of spine.toml, in the parts of web.settings: _settings_eingang.html
-   (Quellen, Rohdaten), _settings_verarbeitung.html (Bereiche, Sprachmodell),
-   _settings_ziele.html (Autor, Wiki, Hindsight), _settings_daten.html (Sicherung); what they
-   share is _settings_parts.html. A form's fieldset is disabled while the file is no TOML (`off`:
-   it must be repaired by hand first); "Prüfen" is disabled while the core rejects the file or a
-   job runs. A secret shows only as "gesetzt" or "nicht gesetzt", never its value.
+{% set part_title = parts[part][0] %}
+{% block title %}{{ part_title }} · Einstellungen{% endblock %}
+{# One page of the settings (`part`, a key of settings.PARTS), below the tab bar that links the
+   four (plain links; the page shown is aria-current, a page with a card that needs something
+   says so, settings._attention_parts): _settings_eingang.html (Quellen, Rohdaten),
+   _settings_verarbeitung.html (Bereiche, Sprachmodell), _settings_ziele.html (Autor, Wiki,
+   Hindsight) and _settings_daten.html (Sicherung, Instanz); what they share is
+   _settings_parts.html. Each page starts with its help (data-help): what the group does, and
+   what its cards share, once. Above it on every page: why the core rejects spine.toml, why [app]
+   cannot be used, and that a source is missing. A form's fieldset is disabled while the file is
+   no TOML (`off`: it must be repaired by hand first); "Prüfen" is disabled while the core rejects
+   the file or a job runs. A secret shows only as "gesetzt" or "nicht gesetzt", never its value.
    Each form's action carries the anchor of its place (settings.Refusal.at): a refused form's
    page opens there, the message right at the form, its field marked; a saved form goes back to
    its card, which says so (`done`) and what the save could not do (`notes`).
@@ -18,9 +23,12 @@
    the form needs; the rest (set-up steps, the details, what is set by hand) folds under "Mehr
    dazu". #}
 {% block head %}
-{% call page_head("Einstellungen", crumbs=[("Einrichtung", none)]) %}
-    <div class="config" title="Die Einstellungen stehen in dieser Datei">{{ config_path }}</div>
-{% endcall %}
+{{ page_head("Einstellungen", crumbs=[("Einrichtung", none)]) }}
+<div class="tabs" role="navigation" aria-label="Seiten der Einstellungen">
+  {%- for key, (title, _) in parts.items() %}
+  <a href="{{ url_for(key ~ '.page') }}"{% if key == part %} aria-current="page"{% endif %}>{{ title }}{% if key in attention %}<span class="chip red" data-chip title="Hier fehlt noch etwas">fehlt</span>{% endif %}</a>
+  {%- endfor %}
+</div>
 {% endblock %}
 {% block main %}
 {% if view.config_error %}
@@ -30,17 +38,14 @@
 {% endif %}
 {% if view.app_error and view.editable and view.app_error != view.config_error %}
 {% call config_error_note(view.app_error, config_path, "app") %}
-  <p>Solange das so ist, lehnen die Formulare jede Änderung ab, die [app] nicht repariert; „Chats je Portion“ (bei <a href="#app">Sprachmodell</a>) setzt <code>enrich_batch</code>, alles andere in [app] repariert man in der Datei von Hand.</p>
+  <p>Solange das so ist, lehnen die Formulare jede Änderung ab, die [app] nicht repariert; „Chats je Portion“ (beim <a href="{{ url_for('verarbeitung.page', open='enrich', _anchor='enrich') }}">Sprachmodell</a>) setzt <code>enrich_batch</code>, alles andere in [app] repariert man in der Datei von Hand.</p>
 {% endcall %}
 {% endif %}
 {% if not view.config_error and not view.sources %}
-{{ note("info", "Zuerst eine Quelle eintragen", "Eine Quelle ist ein Weg, auf dem deine Chats hereinkommen (claude.ai, Claude Code, …). Sobald eine eingetragen ist, zeigt die Übersicht die Instanz, und „Jetzt aktualisieren“ liest die Chats ein.") }}
+{% call note("info", "Zuerst eine Quelle eintragen") %}<p>Eine Quelle ist ein Weg, auf dem deine Chats hereinkommen (claude.ai, Claude Code, …){% if part != "eingang" %}; sie kommt unter <a href="{{ url_for('eingang.page', open='sources', _anchor='sources') }}">Eingang</a> hinzu{% endif %}. Sobald eine eingetragen ist, zeigt die Übersicht die Instanz, und „Jetzt aktualisieren“ liest die Chats ein.</p>{% endcall %}
 {% endif %}
 {% set off = not view.editable %}
-<div class="stack">
-{% include "_settings_eingang.html" %}
-{% include "_settings_verarbeitung.html" %}
-{% include "_settings_ziele.html" %}
-{% include "_settings_daten.html" %}
+<div class="stack" data-part="{{ part }}">
+{% include "_settings_" ~ part ~ ".html" %}
 </div>
 {% endblock %}

@@ -1,6 +1,9 @@
 """What the app's tests (tests/test_app_*.py) share: the address the test client calls, the fake
 CLI, a bounded wait and the fixtures of a logged-in client.
 
+The settings are four pages; settings_page reads the ones a test is about as one (a card is found
+wherever it stands).
+
 A test module takes the fixtures by importing them and defines its own `inst` (the instance the
 app runs on), which they use:
 
@@ -22,6 +25,8 @@ TIMEOUT = 20.0
 PORT = 47117
 BASE = f"http://127.0.0.1:{PORT}"
 OWN = {"Origin": BASE}                # a changing request from the app's own pages
+# The pages of the settings (/settings/<part>), in the order of their tab bar.
+SETTINGS_PARTS = ("eingang", "verarbeitung", "ziele", "daten")
 
 
 def wait_until(condition, timeout: float = TIMEOUT) -> None:
@@ -31,6 +36,31 @@ def wait_until(condition, timeout: float = TIMEOUT) -> None:
         if time.monotonic() > deadline:
             raise AssertionError("condition not reached in time")
         time.sleep(0.01)
+
+
+def settings_raw(client, query: str = "", parts=SETTINGS_PARTS) -> str:
+    """The pages `parts` of the settings as sent (`query` e.g. "?saved=wiki"), one after the
+    other (for what must not be in any of them: secrets, escaping)."""
+    sent = []
+    for part in parts:
+        response = client.get(f"{BASE}/settings/{part}{query}")
+        assert response.status_code == 200, (part, response.status_code)
+        sent.append(response.get_data(as_text=True))
+    return "".join(sent)
+
+
+def settings_page(client, query: str = "", parts=SETTINGS_PARTS):
+    """The pages `parts` of the settings as one, as the user sees them: the first page, with the
+    cards of the others (their [data-part]) after its own, so a card is found wherever it
+    stands; the head, the run panel and the messages above the cards are the first page's."""
+    from tests.app_html import parse
+    first, *rest = (parse(settings_raw(client, query, (part,))) for part in parts)
+    own = first.one("[data-part]")
+    for page in rest:
+        cards = page.one("[data-part]")
+        cards.parent = own.parent
+        own.parent.children.append(cards)
+    return first
 
 
 def log_in(client, secret: str):

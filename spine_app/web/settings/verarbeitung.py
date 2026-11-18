@@ -1,11 +1,14 @@
-"""The settings' processing: the area list (AREAS_FILE, the card "Bereiche"), the language model
-([enrich]) and the app's batch size ([app] enrich_batch, in the language model's card).
+"""The settings' page "Verarbeitung": the area list (AREAS_FILE, the card "Bereiche"), and the
+language model ([enrich]) with the app's batch size ([app] enrich_batch) in one form.
 
-Saving a new language model (a new [enrich], another base_url or model) takes the old model's ways
-to turn thinking off out of extra_body and starts its "Prüfen" by itself (`?checking=enrich`;
-`?unchecked=enrich` while a job runs). Every save of the language model sets up the home wiki as
-well (home_wiki.ensure_home_wiki), as the start does; a message of it, or an error it raises, goes
-into the log, the card says so (`&error=home`)."""
+The form writes both in one change of spine.toml; the batch size only where it differs from what
+the file says (so a first save adds no [app] for the default, and a broken enrich_batch is
+repaired). Without an [enrich] and with base_url, model and key left empty it saves the batch
+size alone. Saving a new language model (a new [enrich], another base_url or model) takes the old
+model's ways to turn thinking off out of extra_body and starts its "Prüfen" by itself
+(`?checking=enrich`; `?unchecked=enrich` while a job runs). Every save of the language model sets
+up the home wiki as well (home_wiki.ensure_home_wiki), as the start does; a message of it, or an
+error it raises, goes into the log, the card says so (`&error=home`)."""
 from __future__ import annotations
 
 import logging
@@ -18,7 +21,7 @@ import flask
 
 from spine.enrich.areas import AreaListError, load_areas
 from spine.enrich.thinking import strip_ways
-from spine_app.app_table import MAX_ENRICH_BATCH
+from spine_app.app_table import DEFAULT_ENRICH_BATCH, MAX_ENRICH_BATCH
 from spine_app.config_edit import ConfigRejected, keep_only, write_secret, write_text_file
 from spine_app.home_wiki import ensure_home_wiki
 from spine_app.instance import Instance
@@ -26,9 +29,16 @@ from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, GERMAN, nam
                                         non_empty_file, thinking_ways)
 from spine_app.thinking import check_enrich_plan
 from spine_app.web.run_panel import start_job
-from spine_app.web.settings import (ENRICH_CHECK_TITLE, Refusal, _edit, _secret_not_kept, bp,
+from spine_app.web.settings import (ENRICH_CHECK_TITLE, Refusal, _edit, _secret_not_kept,
                                     form_values, render, saved)
 from spine_app.web.state import app_state
+
+bp = flask.Blueprint("verarbeitung", __name__)
+
+
+@bp.get("/settings/verarbeitung")
+def page():
+    return render(part="verarbeitung")
 
 log = logging.getLogger(__name__)
 
@@ -39,7 +49,7 @@ _DIGITS = re.compile(r"[0-9]+")
 
 def page_context(view, refusal: Refusal | None) -> dict:
     """What settings.html needs of this part: the values of its forms (the area list, the
-    language model, the batch size), a refused one's inputs in their place (form_values)."""
+    language model with the batch size), a refused one's inputs in their place (form_values)."""
     enrich = view.enrich
     return dict(areas_file=AREAS_FILE, key_name=ENRICH_KEY_NAME, german=GERMAN,
                 max_batch=MAX_ENRICH_BATCH,
@@ -47,8 +57,8 @@ def page_context(view, refusal: Refusal | None) -> dict:
                 enrich_form=form_values(refusal, "enrich", "enrich", dict(
                     base_url=enrich.base_url if enrich else "",
                     model=enrich.model if enrich else "",
-                    language=enrich.language if enrich else GERMAN)),
-                batch_form=form_values(refusal, "app", "app", dict(enrich_batch=view.batch)),
+                    language=enrich.language if enrich else GERMAN,
+                    enrich_batch=view.batch)),
                 area_error=area_message(view.area_error),
                 area_warnings=[text for text in map(area_message, view.area_warnings) if text])
 
@@ -119,22 +129,32 @@ def save_enrich():
     form = flask.request.form
     base_url, model = form.get("base_url", "").strip(), form.get("model", "").strip()
     api_key = form.get("api_key", "").strip()       # never logged, never shown again
+    given_batch = form.get("enrich_batch", "")
     # The inputs for a refusal: never the key, nor a URL that may hold a password.
     kept = dict(base_url="" if "@" in base_url else base_url, model=model,
-                language=form.get("language", ""))
+                language=form.get("language", ""), enrich_batch=given_batch)
 
-    def refused(message: str) -> tuple[str, int]:
-        return render(422, "enrich", _secret_not_kept(message, api_key, "Schlüssel"), **kept)
+    def refused(message: str, field: str = "") -> tuple[str, int]:
+        return render(422, "enrich", _secret_not_kept(message, api_key, "Schlüssel"),
+                      field=field, **kept)
 
+    batch = _batch(given_batch)
+    if batch is None:
+        return refused(f"Bitte bei „Chats je Portion“ eine ganze Zahl von 1 bis "
+                       f"{MAX_ENRICH_BATCH} angeben.", "enrich_batch")
     instance = app_state().instance
-    problem = _areas_missing(instance.config_path.parent)
+    batch_only = not (base_url or model or api_key)
+    problem = None if batch_only else _areas_missing(instance.config_path.parent)
     if problem is not None:
         return refused(problem)
     change = _EnrichChange(instance, base_url, model,
-                           form.get("language", "").strip() or GERMAN, bool(api_key))
+                           form.get("language", "").strip() or GERMAN, bool(api_key), batch,
+                           batch_only)
     response = _edit("enrich", change, kept, typed=api_key, what="Schlüssel")
     if response is not None:
         return response
+    if not change.has_enrich:
+        return saved("enrich")              # the batch size alone, without a language model
     if api_key:
         try:
             write_secret(instance, ENRICH_KEY_NAME, api_key)
@@ -158,46 +178,55 @@ def remove_enrich():
     return _edit("enrich", lambda doc: doc.pop("enrich", None), {}) or saved("enrich", "removed")
 
 
-@bp.post("/settings/app")
-def save_app():
-    given = flask.request.form.get("enrich_batch", "")
+def _batch(given: str) -> int | None:
+    """The batch size the form sent, or None when it is no whole number from 1 to
+    MAX_ENRICH_BATCH."""
     digits = given.strip()
     # A long string of digits is out of range anyway (and int() refuses a very long one).
     batch = int(digits) if _DIGITS.fullmatch(digits) and len(digits) <= 6 else 0
-    if not 1 <= batch <= MAX_ENRICH_BATCH:
-        return render(422, "app", f"Bitte eine ganze Zahl von 1 bis {MAX_ENRICH_BATCH} "
-                                  f"angeben.", at="app", field="enrich_batch", enrich_batch=given)
+    return batch if 1 <= batch <= MAX_ENRICH_BATCH else None
 
-    def change(doc) -> None:
-        app = doc.get("app")
-        if app is None:
+
+def _set_batch(doc, batch: int) -> None:
+    """[app] enrich_batch = `batch` in the document of spine.toml, unless it says so already
+    (absent: DEFAULT_ENRICH_BATCH, so the default adds no [app])."""
+    app = doc.get("app")
+    if app is None:
+        if batch != DEFAULT_ENRICH_BATCH:
             doc["app"] = {"enrich_batch": batch}
-        elif isinstance(app, dict):
-            app["enrich_batch"] = batch
-        else:
-            raise ConfigRejected("[app] must be a table")
-
-    return _edit("app", change, {"enrich_batch": given}, at="app") or saved("app")
+    elif not isinstance(app, dict):
+        raise ConfigRejected("[app] must be a table")
+    elif app.get("enrich_batch", DEFAULT_ENRICH_BATCH) != batch:
+        app["enrich_batch"] = batch
 
 
 class _EnrichChange:
-    """The change of save_enrich to the document of spine.toml: [enrich] with the form's
-    base_url, model and language and the area file AREAS_FILE (other keys, by hand, stay as they
-    are), and its api_key_file once a key was typed in (`typed`) or the form's key file was placed
-    by hand. `new_model` once applied: [enrich] is new, or names another base_url or model (whose
-    ways to turn thinking off then go, _strip_ways)."""
+    """The change of save_enrich to the document of spine.toml: [app] enrich_batch (_set_batch),
+    and [enrich] with the form's base_url, model and language and the area file AREAS_FILE (other
+    keys, by hand, stay as they are), and its api_key_file once a key was typed in (`typed`) or
+    the form's key file was placed by hand; `batch_only` (no base_url, model or key sent) leaves a
+    missing [enrich] out. Once applied, `has_enrich` says the document has [enrich], `new_model`
+    that it is new or names another base_url or model (whose ways to turn thinking off then go,
+    _strip_ways)."""
 
     def __init__(self, instance: Instance, base_url: str, model: str, language: str,
-                 typed: bool) -> None:
+                 typed: bool, batch: int, batch_only: bool) -> None:
         self._instance = instance
         self._values = {"base_url": base_url, "model": model, "language": language,
                         "areas": AREAS_FILE}
         self._typed = typed
+        self._batch = batch
+        self._batch_only = batch_only
         self.new_model = False
+        self.has_enrich = True
 
     def __call__(self, doc) -> None:
         values = self._values
+        _set_batch(doc, self._batch)
         enrich = doc.get("enrich")
+        if enrich is None and self._batch_only:
+            self.has_enrich = False
+            return
         if enrich is None:
             doc["enrich"] = values
             enrich = doc["enrich"]

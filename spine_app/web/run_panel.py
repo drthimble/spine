@@ -76,16 +76,17 @@ SECTION_LABELS = {"enrich": "Zusammenfassungen", "sync": "Übertragen",
 # The pages a run panel returns to once its job ended (GET /run?back=<page>, the panel's
 # buttons): a fixed list of endpoints with the parameters each takes along (a chat's page its
 # chat and the sink whose preview it shows), so the address never sends the browser elsewhere;
-# anything else is the overview.
-RUN_BACK = {"overview": ("overview.page", ()), "settings": ("settings.page", ()),
-            "approvals": ("approvals.page", ()), "chats": ("chats.page", ()),
-            "chat": ("chats.chat", ("id", "sink"))}
+# anything else is the overview. Each page of the settings (its blueprint) is one of its own.
+SETTINGS_PAGES = ("eingang", "verarbeitung", "ziele", "daten")
+RUN_BACK = {"overview": ("overview.page", ()), "approvals": ("approvals.page", ()),
+            "chats": ("chats.page", ()), "chat": ("chats.chat", ("id", "sink")),
+            **{page: (f"{page}.page", ()) for page in SETTINGS_PAGES}}
 # The page of RUN_BACK a request shows, by its endpoint (a chat's page, also as a refused save of
 # its summary renders it), else by its blueprint; any other (a page of the session) is the
-# overview. A page a POST rendered (a preview, the settings after a refused form) returns to the
-# page it belongs to.
-PAGE_BACK = {"chats.chat": "chat", "chats.edit": "chat", "settings": "settings",
-             "approvals": "approvals", "chats": "chats"}
+# overview. A page a POST rendered (a preview, a page of the settings after a refused form)
+# returns to the page it belongs to.
+PAGE_BACK = {"chats.chat": "chat", "chats.edit": "chat", "approvals": "approvals",
+             "chats": "chats", **{page: page for page in SETTINGS_PAGES}}
 
 
 def start_job(title: str, plan: Plan) -> str | None:

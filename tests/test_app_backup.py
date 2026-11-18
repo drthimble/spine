@@ -45,7 +45,7 @@ def inst(tmp_path):
 
 
 def _page(client, **query) -> str:
-    response = client.get(f"{BASE}/settings", query_string=query)
+    response = client.get(f"{BASE}/settings/daten", query_string=query)
     assert response.status_code == 200
     return response.get_data(as_text=True)
 
@@ -360,7 +360,7 @@ def test_cancel_removes_the_upload_and_shows_the_card(client, inst):
     upload.write_bytes(b"SQLite format 3\x00")
     response = client.post(f"{BASE}/settings/restore/cancel", headers=OWN)
     assert response.status_code == 303
-    assert response.headers["Location"].endswith("/settings?open=backup#backup")
+    assert response.headers["Location"].endswith("/settings/daten?open=backup#backup")
     assert not upload.exists()
     assert _opened(_card(_page(client, open="backup")))
     # Nothing to remove (a second click, say): the same way back.

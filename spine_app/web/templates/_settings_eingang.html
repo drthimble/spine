@@ -1,7 +1,12 @@
-{# The settings' input side (web.settings.eingang): the cards "Quellen" and "Rohdaten". #}
+{# The settings' page "Eingang" (web.settings.eingang): its help, the cards "Quellen" and
+   "Rohdaten". #}
 {% from "_ui.html" import more, check_button, copy_button, remove_button %}
 {% from "_forms.html" import form_note, marked, source_line with context %}
 {% from "_settings_parts.html" import settings_card, section_note with context %}
+
+<div class="help plain" data-help>
+  <p>Woher deine Chats kommen: Jede Quelle ist ein Weg, auf dem sie hereinkommen; „Jetzt aktualisieren“ in der Übersicht liest sie ein. „Rohdaten“ legt fest, ob Spine die eingelesenen Dateien aufbewahrt.</p>
+</div>
 
 {# The sources by their names (FORMAT_NAMES), each once. A source in its folder of the instance
    (source.in_instance) shows no folder: its files are there only until the next run has read them;
@@ -23,7 +28,7 @@
       {% if source.format == export_format %}
       {# The official export: its manifest gives the links of the chat files (read, never stored;
          only links to claude.ai/export/, escaped like any text), the zips go in below. #}
-      <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('settings.read_manifest', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
+      <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('eingang.read_manifest', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
         <input type="hidden" name="path" value="{{ source.path }}">
         <input type="file" name="manifest" accept=".json,application/json" required aria-label="Manifest-Datei">
         <button class="btn plain" type="submit">Manifest hochladen</button>
@@ -45,7 +50,7 @@
       </details>
       {% endif %}
       {% if source.upload_dir and source.pattern %}
-      <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('settings.upload_source', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
+      <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('eingang.upload_source', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
         <input type="hidden" name="path" value="{{ source.path }}">
         <input type="file" name="file" multiple required aria-label="Dateien für diese Quelle">
         <button class="btn plain" type="submit">Datei hinzufügen</button>
@@ -53,7 +58,7 @@
       </fieldset></form>
       {% endif %}
     </div>
-    <form method="post" action="{{ url_for('settings.remove_source', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
+    <form method="post" action="{{ url_for('eingang.remove_source', index=source.index, _anchor=at) }}"><fieldset{% if off %} disabled{% endif %}>
       <input type="hidden" name="path" value="{{ source.path }}">
       <button class="btn plain" type="submit" title="Entfernt den Eintrag aus der spine.toml; die Dateien bleiben">Entfernen</button>
     </fieldset></form>
@@ -62,7 +67,7 @@
   {% set form = new_source %}
   <div id="source-new">
   {{ form_note(refusal, "source-new") }}
-  <form class="row form" method="post" action="{{ url_for('settings.add_source', _anchor='source-new') }}"><fieldset{% if off %} disabled{% endif %}>
+  <form class="row form" method="post" action="{{ url_for('eingang.add_source', _anchor='source-new') }}"><fieldset{% if off %} disabled{% endif %}>
     <label class="field">Quelle
       <select name="format"{{ marked(form, "format") }}>
         {%- for format in main_formats %}<option value="{{ format }}"{% if format == form.format %} selected{% endif %}>{{ format|format_name }}</option>{% endfor -%}
@@ -98,7 +103,7 @@
   {% set size = view.archive_size or 0 %}
   <div class="row"><div class="grow"><div class="d"><code>{{ view.archive_path }}</code> · {% if size < 1000000 %}unter 1 MB{% else %}{{ size // 1000000 }} MB{% endif %}</div></div></div>
   {% endif %}
-  <form class="row form" method="post" action="{{ url_for('settings.save_archive', _anchor='archive') }}"><fieldset{% if off %} disabled{% endif %}>
+  <form class="row form" method="post" action="{{ url_for('eingang.save_archive', _anchor='archive') }}"><fieldset{% if off %} disabled{% endif %}>
     <label class="field check"><input type="checkbox" name="keep"{% if archive_on %} checked{% endif %}> Alle Rohdaten behalten</label>
     <button class="btn primary" type="submit">Speichern</button>
   </fieldset></form>

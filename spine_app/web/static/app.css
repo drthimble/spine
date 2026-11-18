@@ -51,8 +51,11 @@ code{font:12.5px/1.4 var(--mono);background:var(--win);border:1px solid var(--li
 .tools{display:flex;flex-direction:column;align-items:flex-end;gap:6px;text-align:right;min-width:0}
 .tools form{margin:0}
 .tools .cmd{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
-.top .config{font-size:12px;color:var(--faint);text-align:right;overflow-wrap:anywhere;min-width:0}
 .back{margin:20px 0 0;font-size:13px}
+/* The tab bar of the settings' pages: plain links under the head, the page shown underlined. */
+.tabs{display:flex;flex-wrap:wrap;gap:0 22px;margin:-8px 0 22px;border-bottom:1px solid var(--line)}
+.tabs a{padding:6px 0 8px;margin-bottom:-1px;border-bottom:2px solid transparent;color:var(--muted);text-decoration:none;font-size:13.5px}
+.tabs a[aria-current=page]{color:var(--text);font-weight:500;border-bottom-color:var(--text)}
 
 /* --- controls ------------------------------------------------------------------------------ */
 .btn{border:0;border-radius:980px;padding:7px 16px;font:inherit;font-size:13px;font-weight:500;cursor:default;white-space:nowrap}
@@ -132,7 +135,9 @@ details.run-out>summary{display:flex;align-items:center;gap:10px;list-style:none
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:24px}
 .stat{background:var(--soft);border:1px solid var(--line2);border-radius:12px;padding:14px 16px}
 .stat .k{font-size:12px;color:var(--muted)}
-.stat .v{font-size:26px;font-weight:600;letter-spacing:-.02em;margin-top:2px}
+.stat .v{display:block;font-size:26px;font-weight:600;letter-spacing:-.02em;margin-top:2px}
+.stat a.v{color:inherit;text-decoration:none}   /* the tile "Chats" leads to the chats */
+.stat a.v:hover{text-decoration:underline}
 .stat .s{font-size:12px;color:var(--faint)}
 .stat .err{color:var(--red);overflow-wrap:anywhere}
 .stat .wait{color:var(--faint)}
@@ -237,7 +242,7 @@ table.chats td:not(.title):not(:first-child){white-space:nowrap;color:var(--mute
   .side-foot{margin:0 0 0 auto;padding:0;border-top:0}
   .main{padding:20px 16px}
   .top{flex-direction:column;align-items:flex-start}
-  .tools,.top .config{align-items:flex-start;text-align:left}
+  .tools{align-items:flex-start;text-align:left}
   .stats{grid-template-columns:1fr}
   table.chats .minor{display:none}
   .card-tools{position:static;padding:0 16px 8px}

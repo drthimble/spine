@@ -27,7 +27,7 @@
 </div>
 {% if not view.sinks %}
 {% call note("info", "Kein Ziel hat „Freigabe: durch mich“") %}
-  <p>Eine Wiki oder Bank mit „Freigabe: durch mich (nur freigegebene)“ (in den Einstellungen bei <a href="{{ url_for('settings.page', open='wiki', _anchor='wiki') }}">Wiki</a> oder <a href="{{ url_for('settings.page', open='hindsight', _anchor='hindsight') }}">Hindsight</a>) oder ein <code>[[sink]]</code> mit <code>approval = "manual"</code> in der spine.toml bekommt nur Chats, die du hier freigibst.</p>
+  <p>Eine Wiki oder Bank mit „Freigabe: durch mich (nur freigegebene)“ (in den Einstellungen bei <a href="{{ url_for('ziele.page', open='wiki', _anchor='wiki') }}">Wiki</a> oder <a href="{{ url_for('ziele.page', open='hindsight', _anchor='hindsight') }}">Hindsight</a>) oder ein <code>[[sink]]</code> mit <code>approval = "manual"</code> in der spine.toml bekommt nur Chats, die du hier freigibst.</p>
 {% endcall %}
 {% else %}
 {{ db_state_note(view.db_missing, view.db_error, view.db_path) }}

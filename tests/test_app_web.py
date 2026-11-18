@@ -313,7 +313,7 @@ def test_every_changing_route_takes_requests_of_the_own_pages_only(run_app, secr
     client = log_in(run_app.test_client(), secret)
     changing = [(endpoint, method, url) for endpoint, method, url in _requests(run_app)
                 if method not in ("GET", "HEAD")]
-    assert {"session.quit", "settings.save_wiki", "chats.confirm_delete"} <= {
+    assert {"session.quit", "ziele.save_wiki", "chats.confirm_delete"} <= {
         endpoint for endpoint, _, _ in changing}
     for endpoint, method, url in changing:
         for headers in ({}, {"Origin": "http://evil.example"}, {"Referer": "http://evil.example/"}):
@@ -478,6 +478,39 @@ def test_overview_lists_sources_and_sinks(client, inst, secret):
     assert own.text == "own Hindsight ganze Chats alle Chats http://h:1 · b"
 
 
+def test_overview_links_into_the_chats_the_approvals_and_the_settings(client, inst, secret):
+    # The tile "Chats" leads to the chats (and to the open approvals while a sink takes them);
+    # a source's and a sink's name to its row in the settings. A radar has no row there.
+    inst.config_path.write_text(
+        CONFIGURED + '[[knowledge]]\npath = "projects"\nformat = "claude-code"\n'
+        '[[sink]]\nname = "own"\nprovider = "hindsight"\nbase_url = "http://h:1"\nbank = "b"\n'
+        '[[sink]]\nname = "team"\nprovider = "wiki"\nrepo = "wikis/team"\n'
+        'approval = "manual"\n'
+        '[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://r:1"\nbank = "r"\n',
+        encoding="utf-8")
+    page = _page(log_in(client, secret))
+    chats = page.one("[data-card=chats]")
+    assert chats.one("a", text="0")["href"] == "/chats"
+    assert chats.one("a", text="0 warten auf Freigabe")["href"] == "/approvals"
+    sources = page.one("[data-card=sources]")
+    assert [a["href"] for a in sources.all("a")] == ["/settings/eingang?open=sources#source-0",
+                                                     "/settings/eingang?open=sources#source-1"]
+    sinks = page.one("[data-card=sinks]")
+    assert sinks.one("[data-sink=own] a", text="own")["href"] \
+        == "/settings/ziele?open=hindsight#sink-own"
+    assert sinks.one("[data-sink=team] a", text="team")["href"] \
+        == "/settings/ziele?open=wiki#sink-team"
+    assert sinks.one("[data-sink=radar]").all("a") == []
+    # the anchors are there
+    settings = _page(client, "/settings/ziele?open=hindsight")
+    settings.one("#sink-own")
+    assert is_open(settings.one("[data-card=hindsight] > details"))
+    _page(client, "/settings/eingang").one("#source-1")
+    # Without a manual sink the tile has no line of approvals.
+    inst.config_path.write_text(CONFIGURED, encoding="utf-8")
+    assert "Freigabe" not in _page(client).one("[data-card=chats]").text
+
+
 def _target(page: Node, name: str) -> list[str]:
     """The chips of the sink `name` in the overview's targets: its provider, then what it does."""
     return page.one("[data-card=sinks]").one(f'[data-sink="{name}"]').chips
@@ -561,7 +594,7 @@ def test_merge_request_wording_on_gitlab(client, inst, secret):
     assert _link(page, "wiki") == (mr, "Merge-Request")
     assert _lines(page, "team-wiki") == ["team-wiki: 1 übertragen · Pull-Request"]
     assert _link(page, "team-wiki") == (pr, "Pull-Request")
-    card = _page(client, "/settings").one("[data-card=wiki]")
+    card = _page(client, "/settings/ziele").one("[data-card=wiki]")
 
     def edit(name):         # the form that changes the sink `name`; "" the one that adds one
         return card.one(f'input[name=original_name][value="{name}"]').closest("form")
@@ -635,10 +668,18 @@ def test_an_older_run_without_a_finish_shows_only_its_counts(client, inst, secre
     assert _lines(_page(log_in(client, secret)), "wiki") == ["wiki: 1 übertragen"]
 
 
-def test_overview_names_the_config_it_reads(client, inst, secret):
-    # No hook names the line: it is found by its title, which the user reads on hover.
-    line = _page(log_in(client, secret)).one('[title="Die Übersicht liest diese Datei"]')
-    assert line.text == str(inst.config_path)
+def test_the_files_of_the_instance_are_named_once_on_the_page_daten(client, inst, secret):
+    # The overview and the settings' heads name no file; the card "Instanz" names each.
+    log_in(client, secret)
+    assert str(inst.config_path) not in _page(client).text
+    for part in ("eingang", "verarbeitung", "ziele"):
+        assert str(inst.config_path) not in client.get(f"{BASE}/settings/{part}").get_data(
+            as_text=True)
+    card = parse(client.get(f"{BASE}/settings/daten").get_data(as_text=True)).one(
+        "[data-card=instance]")
+    paths = [code.text for code in card.all("code")]
+    assert paths == [str(inst.home), str(inst.config_path), str(inst.home / "spine.db"),
+                     str(inst.logs_dir)]
 
 
 def test_overview_renders_db_error(client, inst, secret):
@@ -658,7 +699,7 @@ def test_overview_points_a_forge_wiki_without_working_copy_to_the_settings(clien
             "anlegen“.")
     page = _page(log_in(client, secret))
     link = page.one("[data-note]", text=note).one("a")
-    assert link["href"] == "/settings?open=wiki#sink-wiki"      # opens the card at the wiki
+    assert link["href"] == "/settings/ziele?open=wiki#sink-wiki"      # opens the card at the wiki
     # The button stays: the note only says where the working copy is made.
     assert not disabled(_button(page))
     (inst.home / "wiki").mkdir()
@@ -697,7 +738,7 @@ def test_every_response_forbids_framing(client, secret):
         client.get(f"{BASE}/static/app.css"),
         client.get(f"{BASE}/start", query_string={"key": secret}),      # 303
         client.get(f"{BASE}/"),                                         # 200, the overview
-        client.get(f"{BASE}/settings"),                                 # 200, the settings
+        client.get(f"{BASE}/settings/eingang"),                         # 200, the settings
         client.get(f"{BASE}/nothing-here"),                             # 404
         client.post(f"{BASE}/quit", headers={"Origin": BASE}),          # 200, the last page
     ]
@@ -1388,7 +1429,7 @@ def test_the_app_script_is_served_and_every_page_loads_it(client, secret):
     # once the panel settled: until then (htmx's settle delay) it would stand closed.
     assert "summary:hover" not in script and '"htmx:afterSettle"' not in script
     log_in(client, secret)
-    for path in ("/", "/settings"):
+    for path in ("/", "/settings/eingang"):
         page = client.get(f"{BASE}{path}").get_data(as_text=True)
         assert '<script src="/static/app.js" defer></script>' in page
         # No inline script and no inline handler: the pages stay fit for a strict CSP.

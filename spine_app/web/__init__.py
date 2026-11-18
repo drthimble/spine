@@ -2,8 +2,9 @@
 app on 127.0.0.1. The only part of spine_app that imports Flask at module level.
 
 Each page has a module with its blueprint: `session` (the start URL, the health check, quitting),
-`overview`, `run_panel` (the run panel of every page with a job), `approvals`, `chats` and the
-package `settings`. Their routes are plain functions that read what the app shares from its
+`overview`, `run_panel` (the run panel of every page with a job), `approvals`, `chats` (the
+list and the one page of a chat) and the package `settings` (its four pages, a blueprint each:
+settings.BLUEPRINTS). Their routes are plain functions that read what the app shares from its
 AppState (`state`); `filters` are the templates' filters, `summary_edit` the save of a corrected
 summary behind a chat's page, `security` the guards."""
 from __future__ import annotations
@@ -61,7 +62,7 @@ def create_app(instance: Instance, *, secret: str, port: int, shutdown: Callable
     app.extensions[EXTENSION] = AppState(instance=instance, runner=runner, secret=secret,
                                          token=token, cookie=cookie, shutdown=shutdown,
                                          today=today)
-    for blueprint in (session.bp, overview.bp, run_panel.bp, settings.bp, approvals.bp,
+    for blueprint in (session.bp, overview.bp, run_panel.bp, *settings.BLUEPRINTS, approvals.bp,
                       chats.bp):
         app.register_blueprint(blueprint)
     for template_filter in FILTERS:

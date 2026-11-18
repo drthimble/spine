@@ -59,7 +59,7 @@
 {# "mit Autor"; without an author (the card "Autor") a hint where to set one. #}
 {% macro author_field(form, author) -%}
     <label class="field check"><input type="checkbox" name="with_author"{% if form.with_author %} checked{% endif %}> mit Autor</label>
-    {%- if not author %}<span class="hint check">braucht einen Autor (Abschnitt <a href="{{ url_for('settings.page', open='author', _anchor='author') }}">Autor</a>)</span>{% endif %}
+    {%- if not author %}<span class="hint check">braucht einen Autor (Abschnitt <a href="{{ url_for('ziele.page', open='author', _anchor='author') }}">Autor</a>)</span>{% endif %}
 {%- endmacro %}
 
 {# The area filter of a sink's form (R4, form.areas: ziele._with_areas): a box per area of the
@@ -77,7 +77,7 @@
         {%- for area in areas.chosen if area not in areas.listed %}<label><input type="checkbox" name="tags" value="{{ area }}" checked{{ lock }}> {{ area }}{% if not areas.locked %} <span class="hint">(nicht in der Liste)</span>{% endif %}</label>{% endfor %}
         <label><input type="checkbox" name="include_untagged"{% if areas.untagged %} checked{% endif %}{{ lock }}> auch Chats ohne Bereich</label>
       </span>
-      {%- if areas.locked %}<span class="hint">Gesperrt, bis eine gültige Liste im Abschnitt <a href="{{ url_for('settings.page', open='areas', _anchor='areas') }}">Bereiche</a> steht; beim Speichern bleibt der Filter, wie er ist.</span>{% endif %}
+      {%- if areas.locked %}<span class="hint">Gesperrt, bis eine gültige Liste im Abschnitt <a href="{{ url_for('verarbeitung.page', open='areas', _anchor='areas') }}">Bereiche</a> steht; beim Speichern bleibt der Filter, wie er ist.</span>{% endif %}
     </div>
 {%- endmacro %}
 
@@ -95,7 +95,7 @@
     <div class="acts">
       {% if secret %}<span class="chip" data-chip>{{ secret }} {{ secret_state(sink) }}</span>{% endif %}
       {% if init %}
-      <form method="post" action="{{ url_for('settings.init_wiki', name=sink.name) }}"><button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="{{ init }}">Arbeitskopie anlegen</button></form>
+      <form method="post" action="{{ url_for('ziele.init_wiki', name=sink.name) }}"><button class="btn primary" type="submit"{% if checks_locked %} disabled{% endif %} title="{{ init }}">Arbeitskopie anlegen</button></form>
       {% endif %}
       {{ check_button("sink-" ~ sink.name, checks_locked) }}
       {% if remove %}{{ remove_button(remove[0], remove[1], locked) }}{% endif %}
@@ -103,11 +103,11 @@
   </div>
 {%- endmacro %}
 
-{# A source by its name (FORMAT_NAMES), the chip of a missing folder (that names the folder
-   when it is the source's folder of the instance, which shows no path), with `files` the chip of
-   its files, and its path below unless it is in the instance (source.in_instance). The overview
-   and the settings show a source alike. #}
-{% macro source_line(source, files=false) -%}
-<div class="t">{{ source.name or "?" }}{% if not source.exists %}<span class="chip red" data-chip{% if source.in_instance %} title="{{ source.path }} fehlt"{% endif %}>fehlt</span>{% elif files and source.files is not none %}<span class="chip" data-chip>{% if source.files_more %}mehr als {{ source.files }} Dateien{% else %}{{ source.files }} {{ "Datei" if source.files == 1 else "Dateien" }}{% endif %}</span>{% endif %}</div>
+{# A source by its name (FORMAT_NAMES; a link to `href` when given), the chip of a missing folder
+   (that names the folder when it is the source's folder of the instance, which shows no path),
+   with `files` the chip of its files, and its path below unless it is in the instance
+   (source.in_instance). The overview and the settings show a source alike. #}
+{% macro source_line(source, files=false, href=none) -%}
+<div class="t">{% if href %}<a href="{{ href }}">{{ source.name or "?" }}</a>{% else %}{{ source.name or "?" }}{% endif %}{% if not source.exists %}<span class="chip red" data-chip{% if source.in_instance %} title="{{ source.path }} fehlt"{% endif %}>fehlt</span>{% elif files and source.files is not none %}<span class="chip" data-chip>{% if source.files_more %}mehr als {{ source.files }} Dateien{% else %}{{ source.files }} {{ "Datei" if source.files == 1 else "Dateien" }}{% endif %}</span>{% endif %}</div>
 {%- if not source.in_instance %}<div class="d" title="{{ source.resolved }}">{{ source.path }}</div>{% endif %}
 {%- endmacro %}

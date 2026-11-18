@@ -8,7 +8,6 @@
 {% call page_head("Übersicht", crumbs=[(day|german_date, none)]) %}
     <form method="post" action="{{ url_for('overview.update') }}"><button class="btn primary" type="submit"{% if locked %} disabled{% endif %}>Jetzt aktualisieren</button></form>
     {% if command %}<div class="cmd" title="Dasselbe im Terminal, im Ordner der spine.toml">im Terminal: <code id="command">{{ command }}</code> {{ copy_button("command") }}</div>{% endif %}
-    <div class="config" title="Die Übersicht liest diese Datei">{{ config_path }}</div>
 {% endcall %}
 {% endblock %}
 {% block main %}
@@ -16,27 +15,31 @@
    settings. An [app] table the app cannot use does: its form is in the settings. #}
 {% if settings_error %}
 {% call config_error_note(settings_error, config_path, "app") %}
-  <p>„Jetzt aktualisieren“ geht erst wieder, wenn er repariert ist: in den <a href="{{ url_for('settings.page', open='enrich', _anchor='app') }}">Einstellungen</a> („Chats je Portion“ beim Sprachmodell) oder von Hand in der Datei.</p>
+  <p>„Jetzt aktualisieren“ geht erst wieder, wenn er repariert ist: in den <a href="{{ url_for('verarbeitung.page', open='enrich', _anchor='enrich') }}">Einstellungen</a> („Chats je Portion“ beim Sprachmodell) oder von Hand in der Datei.</p>
 {% endcall %}
 {% endif %}
 {% if ov.home_missing %}
 {{ note("info", text="Die eigene Wiki fehlt oder hat keine Arbeitskopie. Die App legt sie beim Start an; scheitert das, steht der Grund in logs/app.log.") }}
 {% endif %}
 {% if ov.wiki_without_copy %}
-{% call note("info") %}<p>Die Wiki „{{ ov.wiki_without_copy }}“ hat noch keine Arbeitskopie. In den <a href="{{ url_for('settings.page', open='wiki', _anchor='sink-' ~ ov.wiki_without_copy) }}">Einstellungen</a> „Arbeitskopie anlegen“.</p>{% endcall %}
+{% call note("info") %}<p>Die Wiki „{{ ov.wiki_without_copy }}“ hat noch keine Arbeitskopie. In den <a href="{{ url_for('ziele.page', open='wiki', _anchor='sink-' ~ ov.wiki_without_copy) }}">Einstellungen</a> „Arbeitskopie anlegen“.</p>{% endcall %}
 {% endif %}
 {{ db_state_note(ov.db_missing, ov.db_error, ov.db_path, here=true) }}
 {% set states = {"unfinished": "läuft oder abgebrochen", "ok": "ohne Fehler", "issues": "mit Meldungen"} %}
 {% set run = ov.last_run %}
+{# The tile "Chats" links to the chats, and while a sink takes approvals to the open ones
+   (approvals_nav, as the navigation counts them). #}
+{% set open_approvals = approvals_nav() %}
 <div class="stats">
   <div class="stat" data-card="chats">
     <div class="k">Chats</div>
     {% if ov.db_error %}
-    <div class="v">–</div>
+    <a class="v" href="{{ url_for('chats.page') }}">–</a>
     {% else %}
-    <div class="v">{{ ov.chats_total }}</div>
+    <a class="v" href="{{ url_for('chats.page') }}">{{ ov.chats_total }}</a>
     <div class="s">+{{ ov.chats_this_week }} diese Woche</div>
     {% endif %}
+    {% if open_approvals is not none %}<div class="s"><a href="{{ url_for('approvals.page') }}">{{ open_approvals }} {{ "wartet" if open_approvals == 1 else "warten" }} auf Freigabe</a></div>{% endif %}
   </div>
   <div class="stat" data-card="topics">
     <div class="k">Themen mit Seite</div>
@@ -79,15 +82,18 @@
 <div class="cols">
   {% call card("Quellen", card="sources") %}
     {% for source in ov.sources %}
-    {# As the settings show them (source_line). #}
-    <div class="row" data-source="{{ source.path }}"><div class="grow">{{ source_line(source) }}</div></div>
+    {# As the settings show them (source_line), the name a link to its row there (its place
+       among the [[knowledge]] entries, as the settings count them). #}
+    <div class="row" data-source="{{ source.path }}"><div class="grow">{{ source_line(source, href=url_for('eingang.page', open='sources', _anchor='source-' ~ loop.index0)) }}</div></div>
     {% else %}
     <div class="row"><div class="d">Keine eingetragen</div></div>
     {% endfor %}
   {% endcall %}
   {% call card("Ziele", card="sinks") %}
+    {# A wiki's and a bank's name links to its row in the settings; a sink the settings have no
+       form for (a radar) shows its name alone. #}
     {% for sink in ov.sinks %}
-    <div class="row" data-sink="{{ sink.name }}"><div class="grow"><div class="t">{{ sink.name }}<span class="chip" data-chip>{{ sink.provider|provider_name }}</span>{{ sink_chips(sink, sink.provider) }}</div><div class="d" title="{{ sink.target }}">{{ sink.target }}</div></div></div>
+    <div class="row" data-sink="{{ sink.name }}"><div class="grow"><div class="t">{% if sink.provider in ("wiki", "hindsight") %}<a href="{{ url_for('ziele.page', open=sink.provider, _anchor='sink-' ~ sink.name) }}">{{ sink.name }}</a>{% else %}{{ sink.name }}{% endif %}<span class="chip" data-chip>{{ sink.provider|provider_name }}</span>{{ sink_chips(sink, sink.provider) }}</div><div class="d" title="{{ sink.target }}">{{ sink.target }}</div></div></div>
     {% else %}
     <div class="row"><div class="d">Keine eingetragen</div></div>
     {% endfor %}

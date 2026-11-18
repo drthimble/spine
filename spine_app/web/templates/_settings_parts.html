@@ -46,7 +46,7 @@
 {% macro area_notes(sink, off) -%}
   {% if sink.missing_areas %}
   {% call note("info", inset=true) %}<p>Die Wiki führt Bereiche, die dein Filter nicht enthält: {{ sink.missing_areas|join(", ") }}</p>
-    <form class="inline" method="post" action="{{ url_for('settings.take_in_areas', name=sink.name, _anchor='sink-' ~ sink.name) }}"><fieldset{% if off %} disabled{% endif %}>
+    <form class="inline" method="post" action="{{ url_for('ziele.take_in_areas', name=sink.name, _anchor='sink-' ~ sink.name) }}"><fieldset{% if off %} disabled{% endif %}>
       {%- for area in sink.missing_areas %}<input type="hidden" name="areas" value="{{ area }}">{% endfor %}
       <button class="btn plain" type="submit" title="Nimmt diese Bereiche in den Filter dieses Ziels auf">Aufnehmen</button>
     </fieldset></form>{% endcall %}
@@ -55,22 +55,9 @@
   {% set left = sink.tags|reject("in", sink.stale_areas)|list %}
   {% call note("info", inset=true) %}<p>Nicht mehr in der Liste: {{ sink.stale_areas|join(", ") }}</p>
     {%- if not left %}<p>Danach nimmt das Ziel alle Bereiche.</p>{% endif %}
-    <form class="inline" method="post" action="{{ url_for('settings.remove_areas', name=sink.name, _anchor='sink-' ~ sink.name) }}"><fieldset{% if off %} disabled{% endif %}>
+    <form class="inline" method="post" action="{{ url_for('ziele.remove_areas', name=sink.name, _anchor='sink-' ~ sink.name) }}"><fieldset{% if off %} disabled{% endif %}>
       {%- for area in sink.stale_areas %}<input type="hidden" name="areas" value="{{ area }}">{% endfor %}
       <button class="btn plain" type="submit" title="Nimmt diese Bereiche aus dem Filter dieses Ziels">{{ "Entfernen" if left else "Entfernen (Filter fällt weg)" }}</button>
     </fieldset></form>{% endcall %}
   {% endif %}
-{%- endmacro %}
-
-{# What the routing fields of both sink forms do (approval_field, area_fields, author_field). #}
-{% macro routing_help() -%}
-    <p><b>Freigabe: durch mich</b> (<code>approval = "manual"</code>): Nur Chats, die du unter „Freigaben“ freigibst, kommen hinein; die Seite steht in der Navigation, sobald es ein solches Ziel gibt. Umbenennen geht dann nicht, denn die Freigaben hängen am Namen.</p>
-    <p><b>Bereiche</b> (<code>tags</code>): Nur Chats, die das Sprachmodell einem angehakten Bereich zuordnet, kommen hinein, mit „auch Chats ohne Bereich“ auch die ohne; keiner angehakt heißt alle. Schon Übertragenes bleibt.</p>
-    <p><b>Mit Autor</b> (<code>with_author</code>) nennt bei jedem Chat den Namen aus <a href="{{ url_for('settings.page', open='author', _anchor='author') }}">Autor</a>: Wer das Ziel mit dir teilt, sieht, von wem ein Chat stammt.</p>
-{%- endmacro %}
-
-{# Where a key or token lives, the same for the language model, a wiki and a bank: `what` is
-   its word ("Der Schlüssel", "Das Token"), `file` its file in the instance. #}
-{% macro secret_help(what, file) -%}
-    <p>{{ what }} liegt in <code>{{ file }}</code> der Instanz, nie in der spine.toml, und wird nie angezeigt. Leer gelassen bleibt der gesetzte Wert; wer den Wert nicht in den Browser tippen will, legt die Datei selbst an und speichert mit leerem Feld.</p>
 {%- endmacro %}
