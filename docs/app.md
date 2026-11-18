@@ -981,11 +981,14 @@ starts `spine restore <file> --yes` as a job: the current database becomes
 delete list is caught up with the current one first, so a restore never brings back a chat deleted
 since. On macOS and Linux **Abbrechen** of that job leaves the database as it was (the core
 stops its copy, removes it or moves the old database back), unless the backup has already taken
-the database's place: then the restore is done and the job ends as a success. On Windows it ends
-the job at once, which may leave a temp file beside the database or, between the two moves, the
-database only as `spine.db.vor-wiederherstellung`. A run log that cannot be written after the
-restore (or after a backup) is a line of the output, not a failure. **Abbrechen** of the preview
-removes the upload and goes back to the card. A file above the app's upload limit (512 MB) is
+the database's place: then the restore is done all the same. The job still shows as
+"abgebrochen", but its output ends with `restored …`; check the output before restoring again,
+since a second restore would move the restored database over `spine.db.vor-wiederherstellung`,
+the only copy of the old one. On Windows **Abbrechen** ends the job at once, which may leave a
+temp file beside the database or, between the two moves, the database only as
+`spine.db.vor-wiederherstellung`. A run log that cannot be written after the restore (or after a
+backup) is a line of the output, not a failure. **Abbrechen** of the preview removes the upload
+and goes back to the card. A file above the app's upload limit (512 MB) is
 refused at the card, which names `spine restore <file>` in a terminal for a larger one; a refusal
 of the core stands at the card as well, the upload removed.
 

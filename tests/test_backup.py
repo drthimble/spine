@@ -659,12 +659,7 @@ def test_an_interrupt_right_after_the_swap_is_too_late_to_cancel(tmp_path, monke
     the old database."""
     from spine import backup
 
-    db = _ssot(tmp_path)
-    one = tmp_path / "one" / "spine.db"
-    one.parent.mkdir()
-    with closing(EventLog(one)) as log:
-        ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
-    src = _backup_of(one, tmp_path / "b" / "one.db")
+    db, src = _restored_one_chat(tmp_path)
     original = _rows(db, "events")
     _interrupt_after_replace(monkeypatch, lambda a, b: a.name == "spine.db.restore-tmp"
                              and b == db)
@@ -695,34 +690,111 @@ def test_an_interrupt_right_after_moving_the_database_aside_moves_it_back(tmp_pa
     assert not _old(db).exists()
 
 
-def test_cli_an_interrupt_after_the_restore_returned_is_no_cancel(tmp_path, capsys, in_tmp,
-                                                                  monkeypatch):
-    """A SIGTERM after restore_database returned, before the handler is reset: the database is
-    replaced, so it is the success path (recorded, `restored …`, rc 0), not `restore
-    cancelled`."""
-    from contextlib import contextmanager
-
-    from spine import cli
-
-    @contextmanager
-    def late_interrupt():
-        yield
-        raise KeyboardInterrupt
-
+def _restored_one_chat(tmp_path) -> tuple[Path, Path]:
+    """The SSOT (2 chats) and a backup with one chat, which differs from it."""
     db = _ssot(tmp_path)
     one = tmp_path / "one" / "spine.db"
     one.parent.mkdir()
     with closing(EventLog(one)) as log:
         ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
-    src = _backup_of(one, tmp_path / "b" / "one.db")
-    monkeypatch.setattr(cli, "_sigterm_interrupts", late_interrupt)
+    return db, _backup_of(one, tmp_path / "b" / "one.db")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="no SIGTERM handler on Windows")
+def test_cli_a_sigterm_after_the_restore_returned_is_ignored(tmp_path, capsys, in_tmp,
+                                                             monkeypatch):
+    """A SIGTERM once restore_database returned (the app's "Abbrechen" came too late) neither
+    cancels nor ends the command: the database is replaced, so it is recorded and `restored …`,
+    rc 0. Afterwards the earlier handler is back."""
+    import signal
+
+    from spine import cli
+
+    db, src = _restored_one_chat(tmp_path)
+    real = cli.record_restore
+
+    def record_restore(*args, **kwargs):
+        handler = signal.getsignal(signal.SIGTERM)
+        if handler is not signal.SIG_IGN:
+            assert callable(handler), f"a SIGTERM now would end the command ({handler})"
+            try:
+                handler(signal.SIGTERM, None)
+            except KeyboardInterrupt:
+                pytest.fail("a SIGTERM after the restore cancels it")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(cli, "record_restore", record_restore)
+    before = signal.getsignal(signal.SIGTERM)
     rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    assert signal.getsignal(signal.SIGTERM) == before
     assert rc == 0
     assert lines[-1] == f"restored {db} from {src}; the replaced database is {_old(db)}"
-    assert "restore cancelled" not in lines
     assert _rows(db, "events") == _rows(src, "events")
     with closing(RunLog(db, readonly=True)) as runlog:
         assert [r.command for r in runlog.last(1)] == ["restore"]
+
+
+def test_a_copy_removed_during_the_restore_is_not_swapped_in(tmp_path, monkeypatch):
+    """Something removes the copy (remove_restore_leftovers of an app started meanwhile) before
+    the delete list is caught up in it, which would create an empty database in its place: the
+    restore fails, the database stays as it was."""
+    from spine import backup
+
+    db = _ssot(tmp_path)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    before = db.read_bytes()
+    real = backup._catch_up_deletions
+
+    def catch_up(copy, current):
+        backup.remove_restore_leftovers(db)
+        real(copy, current)
+
+    monkeypatch.setattr(backup, "_catch_up_deletions", catch_up)
+    with pytest.raises(OSError, match="was removed during the restore"):
+        backup.restore_database(src, db, None)
+    assert db.read_bytes() == before
+    assert _restore_temp_files(tmp_path) == []
+    assert not _old(db).exists()
+
+
+def test_a_database_removed_before_it_is_moved_aside_is_not_replaced_by_an_earlier_one(
+        tmp_path, monkeypatch):
+    """The database goes (removed from outside) right before the restore moves it aside: the
+    move fails, and the `.vor-wiederherstellung` of an earlier restore is not taken for it."""
+    from spine import backup
+
+    db = _ssot(tmp_path)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    _old(db).write_bytes(b"an earlier restore")
+    real = os.replace
+
+    def replace(a, b):
+        if Path(a) == db and Path(b) == _old(db):
+            os.remove(db)
+        return real(a, b)
+
+    monkeypatch.setattr(os, "replace", replace)
+    with pytest.raises(FileNotFoundError):
+        backup.restore_database(src, db, None)
+    assert not db.exists()
+    assert _old(db).read_bytes() == b"an earlier restore"
+    assert _restore_temp_files(tmp_path) == []
+
+
+@pytest.mark.skipif(os.name != "posix", reason="symlinks")
+def test_remove_restore_leftovers_through_a_symlinked_copy(tmp_path):
+    """replace_atomically writes `<db>.restore-tmp` through a symlink beside the file it points
+    to: its temp files are found there, not beside the link."""
+    from spine.backup import remove_restore_leftovers
+
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (tmp_path / "spine.db.restore-tmp").symlink_to(elsewhere / "copy.db")
+    temp = elsewhere / ".copy.db.x1y2.tmp"
+    temp.write_bytes(b"SQLite format 3\x00")
+    remove_restore_leftovers(tmp_path / "spine.db")
+    assert not (tmp_path / "spine.db.restore-tmp").is_symlink()
+    assert not temp.exists()
 
 
 def test_restore_preview_names_incomplete_deletions(tmp_path, capsys, in_tmp):

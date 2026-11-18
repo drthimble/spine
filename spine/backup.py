@@ -166,7 +166,12 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None) -> Res
     swap moves it back) and removes the temp file; only if moving `db` back fails too is the
     temp file kept, and the OSError names both files. A KeyboardInterrupt that arrives once the
     copy has become `db` comes too late to change anything: the restore is done, and the
-    preview is returned. Raises RestoreRefused (also for a current database that is in use or
+    preview is returned. A copy removed while the delete list is caught up in it (by
+    remove_restore_leftovers of another restore or of the app's start) fails the restore
+    (OSError `<db>.restore-tmp was removed during the restore`) instead of putting the empty
+    database the catch-up made in its place; a `db` removed from outside before it is moved
+    aside raises the FileNotFoundError of the move, and an earlier `<db>.vor-wiederherstellung`
+    is never taken for it. Raises RestoreRefused (also for a current database that is in use or
     cannot be opened, see _current), OSError (`cannot write <db>.restore-tmp: …` from the copy)
     or sqlite3.Error."""
     check_backup(src, db)
@@ -175,25 +180,32 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None) -> Res
     db = Path(db)
     tmp = Path(f"{db}.restore-tmp")
     old = Path(f"{db}.vor-wiederherstellung")
+    moved = None                                # the file `db` that is moved aside
     try:
         remove_restore_leftovers(db)            # of a restore that was killed: not this copy
         backup_database(src, tmp, in_steps=True)
-        if os.path.isfile(db):
-            with suppress(OSError):             # a file system without modes
-                shutil.copymode(db, tmp)
-        _catch_up_deletions(tmp, current)
+        # Held open up to the check below, so a file made in the copy's place (the catch-up
+        # creates an empty database where the copy was removed) cannot get its inode.
+        with open(tmp, "rb") as copy:
+            if os.path.isfile(db):
+                with suppress(OSError):         # a file system without modes
+                    shutil.copymode(db, tmp)
+            _catch_up_deletions(tmp, current)
+            if not _is_file(tmp, os.fstat(copy.fileno())):
+                raise OSError(f"{tmp} was removed during the restore; try again")
         if current.error != "missing":
             _checkpoint(db)
             _remove_side_files(old)
+            moved = os.stat(db)
         else:
             _remove_side_files(db)              # orphans without a database
     except BaseException:
         _discard(tmp)
         raise
-    # From here on only the moves below change `tmp` and `db`: `db` is missing only between
-    # moving it aside and moving the copy in, and `tmp` is gone only once the copy is `db`.
+    # From here on only the moves below change `tmp` and `db`: `db` is moved aside (to `old`,
+    # the file `moved`) and then `tmp` takes its place, so `tmp` is gone only once it is `db`.
     try:
-        if current.error != "missing":
+        if moved is not None:
             os.replace(db, old)
             for side in _SIDE_FILES:
                 with suppress(FileNotFoundError):
@@ -202,11 +214,19 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None) -> Res
     except BaseException as exc:
         if not tmp.exists() and db.exists():
             return preview                      # the swap is done: too late to cancel
-        if current.error == "missing" or db.exists():
-            _discard(tmp)                       # nothing to roll back, or not moved aside yet
-            raise
-        _roll_back(db, tmp, old, exc)
+        if moved is not None and not db.exists() and _is_file(old, moved):
+            _roll_back(db, tmp, old, exc)       # moved aside: moved back, and raises
+        _discard(tmp)       # not moved aside (or `db` gone from outside): `db` is as it was
+        raise
     return preview
+
+
+def _is_file(path: Path, st: os.stat_result) -> bool:
+    """Whether `path` is the file `st` was taken of (False when there is no `path`)."""
+    try:
+        return os.path.samestat(os.stat(path), st)
+    except FileNotFoundError:
+        return False
 
 
 def remove_restore_leftovers(db: str | Path) -> None:
@@ -214,11 +234,11 @@ def remove_restore_leftovers(db: str | Path) -> None:
     have left beside it: its copy `<db>.restore-tmp` with that file's -wal, -shm and -journal,
     and the temp files of replace_atomically that make the copy (`.<name>.<random>.tmp` beside
     the file `<db>.restore-tmp` resolves to). Each is a copy of a backup, chats deleted since
-    included. What is not there is no error; any other OSError raises. Not while a restore of
-    `db` runs: its copy would go."""
+    included. What is not there is no error; any other OSError raises. A restore of `db` that
+    runs meanwhile loses its copy and fails (restore_database), the database as it was."""
     tmp = Path(f"{db}.restore-tmp")
+    target = Path(os.path.realpath(tmp))        # through a symlink, before it goes
     _discard(tmp)
-    target = Path(os.path.realpath(tmp))
     prefix, suffix = f".{target.name}.", ".tmp"
     try:
         names = os.listdir(target.parent)

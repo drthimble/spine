@@ -642,10 +642,14 @@ copy holds no unfinished run), `restore` into the new database (`{"restore": {"f
   terminates at once) raises `KeyboardInterrupt` while the database is replaced, so that cleanup
   and rollback run (`restore cancelled`, rc 130); during the copy it is handled after the step it
   arrives in, well within the app's 10 s before SIGKILL. One that arrives once the copy has become
-  `<db>` comes too late: the restore is done and ends as a success. What a restore that was
-  killed all the same (SIGKILL, a power cut) left beside the database, its copy
-  `<db>.restore-tmp` and the copy's temp files, holds chats deleted since; the next restore and
-  each start of the app remove it (`remove_restore_leftovers`). The run is recorded in the new
+  `<db>` comes too late, and so does any later one (ignored for the rest of the command): the
+  restore is done and ends as a success. What a restore that was killed all the same (SIGKILL, a
+  power cut) left beside the database, its copy `<db>.restore-tmp` and the copy's temp files,
+  holds chats deleted since; the next restore and each start of the app remove it
+  (`remove_restore_leftovers`). A copy so removed while a restore still runs fails that restore
+  rather than letting it swap in the empty database its catch-up would create; a database
+  removed from outside before it is moved aside fails it too, and an earlier
+  `<db>.vor-wiederherstellung` is never moved in for it. The run is recorded in the new
   database afterwards (`record_restore`); a record that cannot be written is a line after the
   success line, rc 0, since a retry would move the restored database onto the only copy of the
   old one (`spine backup` does the same: the copy is made). Afterwards what was ingested since the
