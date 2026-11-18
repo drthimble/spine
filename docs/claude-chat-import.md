@@ -102,12 +102,6 @@ fetch only the ones that changed. If nothing changed it prints
 fetch everything again (on a new browser, after clearing site data, or to rebuild the source),
 paste `window.CLAUDE_EXPORT_FULL = true;` first, then the snippet.
 
-**Files from the earlier fetch.** The snippet used to fetch `rendering_mode=raw`, whose message
-text mixes Claude's thinking and tool placeholders into the answer. Such `claude-export*.json`
-files are rejected (`old console format without content blocks`) and belong out of the folder.
-You need no extra step to replace them: the first run of the current snippet fetches every
-conversation again by itself.
-
 **Multiple organizations?** If the log shows more than one org and it picked the wrong one,
 re-run after telling it which to use — paste this first, then the snippet again:
 
@@ -187,7 +181,7 @@ are imported and the run ends with rc 2. The reason says what does not fit and h
 
 | Reason | What to do |
 |---|---|
-| `old console format without content blocks (rendering_mode=raw)` | A file from the earlier fetch: remove it; the current snippet fetches everything again. |
+| `old console format without content blocks (rendering_mode=raw)` | A file of an older console script, whose text mixes thinking and tool placeholders into the answer: remove it and fetch again with the current snippet. |
 | `messages miss their parent in the conversation` | The file holds part of a chat (an export of a time range, or a chat split across files): export "all". |
 | `unknown content block type(s)` / `unknown sender(s)` | claude.ai changed its format; the normalizer needs an update. |
 | `… the claude-chat normalizer does not know this shape` (e.g. `conversations have no chat_messages list`, `messages have no sender`, `messages have no uuid`) | The file is not a claude.ai chat export, or claude.ai changed its format; the normalizer needs an update. |
@@ -195,12 +189,9 @@ are imported and the run ends with rc 2. The reason says what does not fit and h
 | `no message carries an attachments field` | The console fetch changed and the attachments would be lost; the snippet needs an update. |
 | `the zip holds no conversations.json` / `more than one conversations.json` / `not a zip file` / `conversations.json is not UTF-8` | Use the `conversations-*.zip` part of the export, as downloaded. A download that broke off is `not a zip file` too: download it again, or request a new export (the links are valid 24 hours and often only once). |
 
-## The weekly routine
+## Keeping it current
 
-Suggested cadence: **the end of the week, in the afternoon** — so you start the next
-week up to date.
-
-1. Run the snippet (Way 2) — a normal week fetches only the handful of changed conversations —
+1. Run the snippet (Way 2) — after the first run it fetches only the changed conversations —
    or request an export (Way 1) of **"all"** (the other time ranges are untested; overlaps are
    harmless).
 2. Move the file(s) into their folder: the console file into `knowledge/claude-chat/`, the zips
