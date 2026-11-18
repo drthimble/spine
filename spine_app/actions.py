@@ -579,8 +579,8 @@ def restore_plan(path: Path) -> Plan:
 
 @dataclass(frozen=True)
 class Progress:
-    """How far "Jetzt aktualisieren" got: the page shows "x von y angereichert" with
-    x = enriched and y = total, and the failed chats apart ("k gescheitert")."""
+    """How far "Update now" got: the page shows "x of y enriched" with x = enriched and
+    y = total, and the failed chats apart ("k failed")."""
     enriched: int       # the chats the portions enriched
     left: int           # the chats the last portion left
     failed: int         # the distinct chats that failed in this job
@@ -592,7 +592,7 @@ class Progress:
 
 
 def update_command(*, enrich: bool, sinks: bool, batch: int) -> list[str]:
-    """The first step of "Jetzt aktualisieren" (update_plan): `run --enrich --limit <batch>`,
+    """The first step of "Update now" (update_plan): `run --enrich --limit <batch>`,
     without [enrich] `run`, without a [[sink]] `ingest`. The same argv of `spine` in a terminal
     does what the button does, but for the portions after the first."""
     if not sinks:
@@ -601,7 +601,7 @@ def update_command(*, enrich: bool, sinks: bool, batch: int) -> list[str]:
 
 
 def update_plan(*, enrich: bool, sinks: bool, batch: int) -> Plan:
-    """The plan of "Jetzt aktualisieren". Without a [[sink]] it is `ingest` (a `run` would fail
+    """The plan of "Update now". Without a [[sink]] it is `ingest` (a `run` would fail
     in its sync for a missing provider), without [enrich] `run`, each one step. Otherwise it is
     `run --enrich --limit <batch>` in portions: another portion follows while the last one wrote
     an enrich summary with chats enriched and chats left, and it skips (`--skip`) every chat
@@ -632,8 +632,7 @@ def update_plan(*, enrich: bool, sinks: bool, batch: int) -> Plan:
 
 
 def update_progress(job: Job) -> Progress | None:
-    """The Progress of a "Jetzt aktualisieren" job; None before a step wrote an enrich
-    summary."""
+    """The Progress of an "Update now" job; None before a step wrote an enrich summary."""
     steps = list(job.steps)
     summaries = [summary for summary in map(_enrich_summary, steps) if summary is not None]
     if not summaries:
@@ -643,7 +642,7 @@ def update_progress(job: Job) -> Progress | None:
 
 
 def update_plan_for(config_path: Path, batch: int) -> Plan:
-    """The plan of "Jetzt aktualisieren" (update_plan) for the spine.toml at `config_path`,
+    """The plan of "Update now" (update_plan) for the spine.toml at `config_path`,
     `batch` chats per portion, as the overview's job runs it. A spine.toml the core rejects
     or cannot read (load_checked's message), or one without a [[knowledge]] source (NoSource), is
     an ActionError. A relative `config_path` is resolved against the current folder."""

@@ -114,9 +114,9 @@ form.decide-one{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-
 .note.inset{margin:0 16px 10px}
 .row .note.inset{margin:8px 0 0}
 
-/* --- the run panel: a job of the runner, its state with "Kopieren", its progress, the bar of
+/* --- the run panel: a job of the runner, its state with "Copy", its progress, the bar of
    its running step (native <progress>; without a value it shows that something runs), its last
-   lines of output folded under "Ausgabe" (details.run-out, its marker that of details.fold), its
+   lines of output folded under "Output" (details.run-out, its marker that of details.fold), its
    buttons and the hints on the output. The output box scrolls from its end (column-reverse), so
    the newest line stays in view. While the job runs the box has a fixed height (running), so the
    buttons below it do not move while the output grows; its text starts at the top. */
@@ -169,13 +169,13 @@ input[type=file]{font-size:12px;max-width:100%}
 .field.areas .checks{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--text)}
 .field.areas label{display:inline-flex;align-items:center;gap:6px}
 .hint.check{padding-bottom:7px}
-/* The add-source form's "Anderer Ordner…" (no JavaScript): Claude Code's alone, so it shows while
+/* The add-source form's "Other folder…" (no JavaScript): Claude Code's alone, so it shows while
    Claude Code is chosen; and while its field holds text, so a text left from Claude Code, which
    any other format refuses, can be seen and cleared. */
 .other-folder{display:none}
 form:has(option[value="claude-code"]:checked) .other-folder,form:has(.other-folder input:not(:placeholder-shown)) .other-folder{display:block;flex:1;min-width:180px}
 .other-folder>summary{padding-bottom:7px;font-size:12px;color:var(--muted);cursor:pointer}
-/* The console source's "Skript zum Kopieren": the script in a field, "Kopieren" below it. */
+/* The console source's "Script to copy": the script in a field, "Copy" below it. */
 .script{margin-top:6px}
 .script>summary{padding-bottom:7px;font-size:12px;color:var(--muted);cursor:pointer}
 .script>button{margin-top:6px}
@@ -191,9 +191,9 @@ form:has(option[value="claude-code"]:checked) .other-folder,form:has(.other-fold
 /* --- folds (no JavaScript). A card of the settings or the approvals folds (details.fold): its
    summary is the card's head, a marker, the title and, while closed, one line of state (the
    approvals' head shows its kind and "N offen" open or closed). Open or closed the head keeps its
-   height, so it does not jump. "Prüfen" (card-tools) is in the card's body, placed in the head's
+   height, so it does not jump. "Check" (card-tools) is in the card's body, placed in the head's
    row: a control inside <summary> would be invalid; it shows while the card is open. A sink's
-   form folds under "Ändern" (details.edit), the one that adds a sink under "… hinzufügen"; a
+   form folds under "Edit" (details.edit), the one that adds a sink under "Add …"; a
    help block shows its first sentences, the rest folds under one summary (details.more). */
 details.fold{position:relative}
 details.fold>summary{list-style:none;justify-content:flex-start;gap:10px;min-height:53px;padding:10px 16px;border-radius:11px;cursor:pointer}
@@ -239,7 +239,7 @@ table.chats td:not(.title):not(:first-child){white-space:nowrap;color:var(--mute
   .stats{grid-template-columns:repeat(2,1fr)}
   .cols{grid-template-columns:1fr}
 }
-/* Narrow: the sidebar becomes a bar on top, so "Beenden" stays at hand; a table shows the
+/* Narrow: the sidebar becomes a bar on top, so "Quit" stays at hand; a table shows the
    chat's title, its state and its link, not its source and date. */
 @media (max-width:760px){
   .window{grid-template-columns:1fr;grid-template-rows:auto 1fr}

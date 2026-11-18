@@ -121,7 +121,7 @@ class Overview:
     sinks: tuple[SinkInfo, ...] = ()
     enrich: bool = False                # whether spine.toml has [enrich]
     # The first wiki of spine.toml with a forge whose working copy is not there yet (`spine wiki
-    # init` clones it: "Arbeitskopie anlegen"), by name; None when every one has its copy.
+    # init` clones it: "Create working copy"), by name; None when every one has its copy.
     wiki_without_copy: str | None = None
     # [enrich] is set (summaries are made), and no wiki has home = true, or the home wiki without
     # a forge lacks its working copy: the app sets it up at its start (spine_app.home_wiki).
@@ -244,7 +244,7 @@ def _last_run(db_path: Path, forges: dict[str, str | None]) -> RunInfo | None:
 def _shown(run: RunRecord) -> bool:
     """Whether the overview shows `run` as the last run: not a `backup` and not the preview of a
     `spine delete` (rc 2 as it asks for --yes), which change nothing the overview is about, and
-    not a successful approval decision (`approve`, `reject`): the page "Freigaben" shows its
+    not a successful approval decision (`approve`, `reject`): the page "Approvals" shows its
     outcome, and as the last run it would hide the outcome of the last update behind it. A
     decision that failed is shown (a reject whose removal failed leaves the chat in the bank)."""
     if run.command == "backup" or (run.command in ("approve", "reject") and run.rc == 0):

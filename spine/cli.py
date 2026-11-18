@@ -363,7 +363,7 @@ def _cmd_backup(args) -> int:
 
 def _cmd_restore(args) -> int:
     """Replace the SSOT file with the backup args.file (spine.backup). Without --yes only the
-    preview is printed (rc 2). With --yes, SIGTERM (the app's "Abbrechen") ends the restore like
+    preview is printed (rc 2). With --yes, SIGTERM (the app's "Cancel") ends the restore like
     Ctrl-C, so restore_database removes its temp file or moves the database back: `restore
     cancelled`, rc 130. Not one of _RECORDED_COMMANDS: the run is recorded in the new database
     (record_restore); a record that cannot be written is a line after the success line, not a

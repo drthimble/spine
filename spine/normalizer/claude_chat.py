@@ -1,7 +1,7 @@
 # spine/normalizer/claude_chat.py
 """claude.ai chats, which arrive two ways and project to the same events:
 
-- the console fetch: the console script (the app's settings, Quellen › Skript zum Kopieren; in the
+- the console fetch: the console script (the app's settings, Sources › Script to copy; in the
   package `spine_app/web/static/claude_chat_export.js`) in the browser writes `claude-export*.json`,
   a JSON array of conversations whose messages carry `attachments`, `files` and `index`;
 - the official export: claude.ai's data export, zips with a `conversations.json` of the same
@@ -140,8 +140,8 @@ def _check(convs: list, require_attachments_field: bool) -> None:
     if raw:
         raise NormalizationError(
             f"old console format without content blocks (rendering_mode=raw) in {raw} messages:"
-            " fetch again with the current console script (the app's settings, Quellen ›"
-            " Skript zum Kopieren; in the package spine_app/web/static/claude_chat_export.js)")
+            " fetch again with the current console script (the app's settings, Sources ›"
+            " Script to copy; in the package spine_app/web/static/claude_chat_export.js)")
 
     types: set[str] = set()
     n_blocks = 0

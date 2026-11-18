@@ -1,7 +1,7 @@
 """The start of the app (spine-app): it opens the instance, hands over to an app of the same
 instance that already runs (or waits for its turn while another start of the instance comes up
 or goes down), or takes the instance's lock, picks a port, serves the app with waitress on
-127.0.0.1 and opens the browser on the start URL; the app runs until its page "Beenden" quits it,
+127.0.0.1 and opens the browser on the start URL; the app runs until its page "Quit" quits it,
 or until `spine-app --quit` (or the end of the session) sends it SIGTERM.
 
 The module imports without the app extra (the entry point must resolve, and handing over needs

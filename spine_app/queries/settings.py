@@ -38,7 +38,7 @@ FORMAT_NAMES: dict[str, str | None] = {"claude-chat-export": None,
                                        "hermes": "Hermes"}
 MAIN_FORMATS = ("claude-chat-export", "claude-chat", "claude-code")
 OLDER_FORMATS = ("chatgpt", "perplexity", "hermes")
-# The area file the form "Bereiche" writes, in the instance's folder (spec §5.8).
+# The area file the form "Areas" writes, in the instance's folder (spec §5.8).
 AREAS_FILE = "areas.txt"
 # The language of [enrich] when none is given, and the one of the shipped page template's headings.
 GERMAN = "German"
