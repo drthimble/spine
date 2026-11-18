@@ -518,10 +518,9 @@ The list and the preview live in `spine/approval_view.py`, which the local app r
 with the gate the sink runner decides with (`wiring.gate_for`: no cursor, nothing on the network)
 and read-only: no table, cursor or retry list entry is written, so it reads while a run writes,
 and it refuses a sink where the CLI does.
-For another wiki or a summary sink it also gives the summary to correct before deciding
-(`editable`): the body and content fingerprint of the home wiki's chat file of the chat
-as it is now, read without building the sink; `spine wiki edit --fingerprint` writes the
-correction.
+The app's page of a chat also shows its summary to correct: the body and content fingerprint
+of the home wiki's chat file of the chat as it is now (`spine_app/queries/chats.py`, read
+without building a sink); `spine wiki edit --fingerprint` writes the correction.
 `spine approve` refuses an *excluded* chat (it would never be delivered) and writes nothing unless
 every id is valid; it approves a *deferred* one too, marks it with what it waits for
 (the verdict's `waiting`: `(waits for its enrichment)` or `(waits for the home wiki)`) and
