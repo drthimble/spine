@@ -1,4 +1,4 @@
-"""The page "Freigaben" (plan E2): per sink with approval = "manual" the chats that wait for a
+"""The approvals page (plan E2): per sink with approval = "manual" the chats that wait for a
 decision (queries.approvals, the SSOT read-only), and deciding, here for the chats checked and on
 a chat's page (web.chats) for that chat. Deciding runs `spine approve|reject <ids…> --sink <name>`
 as a job of the runner, shown in the run panel of the page; the app never writes the SSOT itself.
@@ -16,8 +16,10 @@ import flask
 
 from spine.approval_view import ApprovalError, SinkError
 from spine_app.actions import one_step
+from spine_app.i18n import text_key
 from spine_app.queries.approvals import ApprovalsView, decidable, read_approvals
 from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable
+from spine_app.web.language import t
 from spine_app.web.run_panel import job_error, page_run, start_job
 from spine_app.web.state import app_state
 
@@ -27,21 +29,20 @@ bp = flask.Blueprint("approvals", __name__)
 
 MAX_IDS = 200       # the chats one job decides at most
 
-# Why nothing was decided: the codes of ?error=<code> and their text (error_text). The page shows
-# only these texts, never text from the address. The codes of a job that did not start
-# (JOB_CODES) have the text of run_panel.job_error.
+# Why nothing was decided: the codes of ?error=<code> and the keys of their text (error_text).
+# The page shows only these texts, never text from the address. The codes of a job that did not
+# start (JOB_CODES) have the text of run_panel.job_error.
 JOB_CODES = ("busy", "held", "log")
 ERRORS = {
-    "none": "Es ist kein Chat ausgewählt.",
-    "toomany": f"Höchstens {MAX_IDS} Chats auf einmal.",
-    "stale": ("Die Freigaben haben sich inzwischen geändert. Bitte die Seite neu laden und es noch "
-              "einmal versuchen."),
-    "unavailable": ("Die Freigaben dieses Ziels lassen sich gerade nicht lesen (der Grund steht "
-                    "unten); es wurde nichts entschieden."),
+    "none": text_key("approvals.errors.none"),
+    "toomany": text_key("approvals.errors.toomany"),        # with {max}: MAX_IDS
+    "stale": text_key("approvals.errors.stale"),
+    "unavailable": text_key("approvals.errors.unavailable"),
 }
 
-# The commands of the buttons: the argv's first word and the job's title before the sink's name.
-COMMANDS = {"approve": "Freigeben", "reject": "Ablehnen"}
+# The commands of the buttons: the argv's first word and the key of the job's title before the
+# sink's name (in the language of the request that starts it).
+COMMANDS = {"approve": text_key("approvals.approve"), "reject": text_key("approvals.reject")}
 
 
 def view_of_request() -> ApprovalsView:
@@ -96,9 +97,11 @@ def page():
 
 
 def error_text(code: str) -> str | None:
-    """The text of the ?error= code `code`: a job's (JOB_CODES) or ERRORS's; None for any
-    other code."""
-    return job_error(code) if code in JOB_CODES else ERRORS.get(code)
+    """The text of the ?error= code `code` in the request's language: a job's (JOB_CODES) or
+    ERRORS's; None for any other code."""
+    if code in JOB_CODES:
+        return job_error(code)
+    return t(ERRORS[code], max=MAX_IDS) if code in ERRORS else None
 
 
 @bp.post("/approvals/<command>")
@@ -122,7 +125,7 @@ def decide(command: str):
         return refusal
     if not set(ids) <= allowed:
         return back(error="stale")
-    code = start_job(f"{COMMANDS[command]}: {name}", one_step((command, *ids, "--sink", name)))
+    code = start_job(f"{t(COMMANDS[command])}: {name}", one_step((command, *ids, "--sink", name)))
     return back(error=code) if code else back()
 
 

@@ -38,7 +38,8 @@ from spine_app.web.run_panel import (RUN_LINES, run_bar, run_context,  # noqa: E
 from spine_app.web.security import cookie_name                  # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, PORT, TIMEOUT, in_english,  # noqa: E402,F401
                                in_request, log_in, runner, secret, strict, wait_until)
-from tests.app_html import Node, disabled, fields, is_open, notes, options, parse  # noqa: E402
+from tests.app_html import (UMLAUT, Node, disabled, english_page, fields, is_open,  # noqa: E402
+                            notes, options, parse)
 
 FIX_CLAUDE_CODE = Path(__file__).parent / "fixtures" / "claude_code"
 HTMX = Path(__file__).parent.parent / "spine_app" / "web" / "static" / "htmx.min.js"
@@ -1503,20 +1504,6 @@ def test_the_button_is_locked_with_an_unusable_app_table(client, inst, secret):
 
 # --- the frame, the run panel and the overview in English ---------------------------------------
 
-UMLAUT = re.compile("[äöüÄÖÜß]")
-
-
-def _english_page(response, status: int = 200) -> Node:
-    """The page of `response`, with `status`, in English (GET /run is the panel alone): no
-    German letter in what it says."""
-    assert response.status_code == status
-    raw = response.get_data(as_text=True)
-    page = parse(raw)
-    assert all(html["lang"] == "en" for html in page.all("html"))
-    assert not UMLAUT.search(raw), UMLAUT.search(raw)
-    return page
-
-
 def test_overview_renders_in_english(client, inst, secret):
     _write_config(inst)
     db = inst.home / "spine.db"
@@ -1532,7 +1519,7 @@ def test_overview_renders_in_english(client, inst, secret):
                     {"warnings": ["w"], "enrich": {"n_enriched": 3, "n_left": 7},
                      "sinks": sinks})
     client = in_english(log_in(client, secret))
-    page = _english_page(client.get(f"{BASE}/?error=busy"))
+    page = english_page(client.get(f"{BASE}/?error=busy"))
     assert page.one("title").text == "Overview · Knowledge"
     assert page.one("h2").text == "Overview" and "Monday, March 2" in page.text
     assert page.one("button", text="Update now")
@@ -1557,7 +1544,7 @@ def test_overview_notes_render_in_english(client, inst, secret):
         CONFIGURED + enrich + '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\n'
         'forge = "forgejo"\nweb_url = "https://forgejo.example/me/wiki"\n'
         "[app]\nenrich_batch = 0\n", encoding="utf-8")
-    page = _english_page(in_english(log_in(client, secret)).get(f"{BASE}/"))
+    page = english_page(in_english(log_in(client, secret)).get(f"{BASE}/"))
     texts = [text for _, text in notes(page)]
     assert any(text.startswith("The [app] table of spine.toml cannot be used") and
                "“Update now” works again once it is fixed: in the settings" in text
@@ -1578,7 +1565,7 @@ def test_run_panel_renders_in_english(run_client, runner, inst):
     job = _start(client, runner)
     assert job.title == "Update now"            # the button's text, in the starter's language
     for path in ("/", "/run"):
-        run = _english_page(client.get(f"{BASE}{path}")).one("[data-card=run]")
+        run = english_page(client.get(f"{BASE}{path}")).one("[data-card=run]")
         assert run.one("h3").text == "Update now"
         assert _state(run).startswith("running · ")
         assert run.one("progress")["aria-label"] == "Progress"
@@ -1588,7 +1575,7 @@ def test_run_panel_renders_in_english(run_client, runner, inst):
         assert notes(run) == [("info", "The wiki has no working copy yet. In the settings, click "
                                        "“Create working copy” for the wiki.")]
     with client.post(f"{BASE}/quit", headers=OWN) as response:
-        page = _english_page(response)
+        page = english_page(response)
     assert page.one("h2").text == "Quit?"
     assert ("info", "A run is still in progress: Update now Quitting cancels it. What it has "
             "written so far stays; the next run picks up from there. If you let it run, you can "
@@ -1598,27 +1585,27 @@ def test_run_panel_renders_in_english(run_client, runner, inst):
     assert page.one("a", text="Let it run")
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
-    run = _english_page(client.get(f"{BASE}/")).one("[data-card=run]")
+    run = english_page(client.get(f"{BASE}/")).one("[data-card=run]")
     assert _state(run).startswith("finished with errors (rc 1) · ")
 
 
 def test_the_pages_without_the_sidebar_render_in_english(client, secret, shutdown):
     # Without a language cookie (a browser that has not chosen one, no Accept-Language) the
     # locked page is in English; with the cookie `en` the refusals and the goodbye.
-    locked = _english_page(client.get(f"{BASE}/"), 401)
+    locked = english_page(client.get(f"{BASE}/"), 401)
     assert locked.one("title").text == "Locked · Knowledge"
     assert locked.one("h2").text == "Please open the app with its shortcut"
-    wrong_key = _english_page(client.get(f"{BASE}/start?key={secret}x"), 403)
+    wrong_key = english_page(client.get(f"{BASE}/start?key={secret}x"), 403)
     assert wrong_key.one("h2").text == "The app does not accept this request"
     assert "The key in the address does not match this app." in wrong_key.text
-    foreign_host = _english_page(client.get(f"http://evil.example:{PORT}/"), 403)
+    foreign_host = english_page(client.get(f"http://evil.example:{PORT}/"), 403)
     assert "It was sent to another host name, not to the app's address." in foreign_host.text
     client = in_english(log_in(client, secret))
-    foreign = _english_page(client.post(f"{BASE}/quit"), 403)
+    foreign = english_page(client.post(f"{BASE}/quit"), 403)
     assert foreign.one("title").text == "Refused · Knowledge"
     assert "It did not come from a page of the app." in foreign.text
     with client.post(f"{BASE}/quit", headers=OWN) as response:
-        bye = _english_page(response)
+        bye = english_page(response)
     assert bye.one("h2").text == "The app has quit."
     assert "You can close this tab." in bye.text
 
@@ -1681,7 +1668,7 @@ def test_a_stopped_and_cancelled_portion_renders_in_english(run_client, runner, 
     client.post(f"{BASE}/update", headers=OWN)
     job = runner.current()
     wait_until(lambda: len(job.steps) == 1 and "waiting" in job.tail(100))
-    run = _english_page(client.get(f"{BASE}/run")).one("[data-card=run]")
+    run = english_page(client.get(f"{BASE}/run")).one("[data-card=run]")
     assert re.search(r"\b3 of \d+ enriched · 1 failed\b", run.one(".run-progress").text)
     assert "Summaries: 1 of 5" in run.text
     assert _buttons(run) == ["Copy", "Stop", "Cancel"]
@@ -1689,11 +1676,11 @@ def test_a_stopped_and_cancelled_portion_renders_in_english(run_client, runner, 
     assert stop["title"] == "Finishes the current batch, then stops"
     assert run.one("button", text="Cancel")["title"] == "Stops the running command immediately"
     client.post(f"{BASE}/run/stop", headers=OWN)
-    run = _english_page(client.get(f"{BASE}/run")).one("[data-card=run]")
+    run = english_page(client.get(f"{BASE}/run")).one("[data-card=run]")
     assert _state(run).startswith("running · stops after this batch · ")
     client.post(f"{BASE}/run/cancel", headers=OWN)
     assert job.wait(TIMEOUT) and job.state == "cancelled"
-    assert _state(_english_page(client.get(f"{BASE}/")).one("[data-card=run]")).startswith(
+    assert _state(english_page(client.get(f"{BASE}/")).one("[data-card=run]")).startswith(
         "cancelled · ")
 
 

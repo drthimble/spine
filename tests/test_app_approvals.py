@@ -31,8 +31,9 @@ from tests.enrich_helpers import put_enrichment                 # noqa: E402
 from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
 from tests.wiki_helpers import init_repo                        # noqa: E402
 from tests.app_helpers import (BASE, OWN, TIMEOUT, app, client,  # noqa: E402,F401
-                               runner, secret, wait_until)
-from tests.app_html import Node, disabled, fields, form, is_open, notes, parse  # noqa: E402
+                               in_english, in_request, runner, secret, wait_until)
+from tests.app_html import (UMLAUT, Node, disabled, english_page, fields, form,  # noqa: E402
+                            is_open, notes, parse)
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 ING = "2026-06-06T00:00:00+00:00"
@@ -845,6 +846,108 @@ def test_the_pages_have_no_inline_script(client, inst):
     chat = _get(client, "/chats/chat", id=BASE_ID, sink="team")
     assert all(" src=" in tag for tag in re.findall(r"<script[^>]*>", chat))
     assert not re.search(r"\son[a-z]+=", chat)
+
+
+# --- in English -------------------------------------------------------------------------------
+
+def test_approvals_renders_in_english(client, inst):
+    _config(inst, TEAM, RADAR, KEYED)
+    _decide(inst, BASE_ID, "approved")                  # for team only
+    client = in_english(client)
+    page = english_page(client.get(f"{BASE}/approvals", query_string={"all": "1"}))
+    assert page.one("title").text == "Approvals · Knowledge"
+    assert page.one("h2").text == "Approvals"
+    assert "Sinks with “Approval: by me”" in page.text
+    help_ = page.one("[data-help]")
+    assert help_.text.startswith("A sink with “Approval: by me” only gets the chats you approve "
+                                 "here; the next run (“Update now” on the overview) sends them.")
+    assert help_.one("details summary").text == "How approvals work"
+    assert "it comes up for approval again (“changed”)" in help_.text
+    assert ("The same in a terminal: spine approvals --sink <name>, spine approve <id> --sink "
+            "<name> and spine reject <id> --sink <name>.") in help_.text
+    filter_ = page.one("form.filter")
+    assert "Filter: title or ID contains" in filter_.text
+    assert "also show decided chats" in filter_.text
+    assert filter_.one("a", text="Open chats only, no filter")
+    team = _card(page, "team")
+    assert _head(team).chips == ["Hindsight", "1 open"]
+    assert [th.text for th in team.all("th")] == ["Select", "Title", "Source", "Date", "Status",
+                                                  "Preview"]
+    assert dict(zip(_ids(team), _states(team))) == {BASE_ID: "approved", LORA_ID: "new"}
+    row = _row(team, LORA_ID)
+    assert row.one("input[type=checkbox]")["aria-label"] == f"Select: {LORA_TITLE}"
+    assert row.one("a", text="View")
+    assert [button.text for button in team.all("button")] == ["Approve selected",
+                                                              "Reject selected"]
+    assert ("Reject: removes the chat from this sink; if it changes, it comes up for approval "
+            "again") in team.text
+    assert ("Reject: Radar cannot delete, so a copy already sent stays; if the chat changes, it "
+            "comes up for approval again") in _card(page, "radar").text
+    assert notes(_card(page, "keyed"))[0][1].startswith("sink 'keyed': the api_key file")
+    # The refusals, and the cards without a chat to list.
+    for code, text in (("none", "No chat is selected."),
+                       ("toomany", "At most 200 chats at a time."),
+                       ("stale", "The approvals have changed in the meantime. Please reload the "
+                                 "page and try again."),
+                       ("unavailable", "This sink's approvals cannot be read right now (the "
+                                       "reason is below); nothing was decided."),
+                       ("busy", "A run is already in progress.")):
+        page = english_page(client.get(f"{BASE}/approvals", query_string={"error": code}))
+        assert ("warn", text) in notes(page), code
+    page = english_page(client.get(f"{BASE}/approvals", query_string={"match": "nothing"}))
+    assert _card(page, "team").one(".d").text == "No chat matches this filter."
+    _decide(inst, LORA_ID, "rejected")
+    page = english_page(client.get(f"{BASE}/approvals"))
+    assert _card(page, "team").one(".d").text == "No open chats."
+    _config(inst, AUTO)
+    page = english_page(client.get(f"{BASE}/approvals"))
+    [(kind, text)] = notes(page)
+    assert kind == "info" and text.startswith(
+        "No sink has “Approval: by me” A wiki or bank with “Approval: by me (approved chats "
+        "only)” (in the settings under Wiki or Hindsight), or a [[sink]] with approval = "
+        "\"manual\" in spine.toml, only gets the chats you approve here.")
+
+
+def test_deciding_in_english_names_the_job_in_english(client, inst, runner):
+    client = in_english(client)
+    client.post(f"{BASE}/approvals/approve", headers=OWN, data={"sink": "team", "id": BASE_ID})
+    job = runner.current()
+    assert job.title == "Approve: team" and job.wait(TIMEOUT)
+    client.post(f"{BASE}/approvals/reject", headers=OWN, data={"sink": "team", "id": BASE_ID})
+    job = runner.current()
+    assert job.title == "Reject: team" and job.wait(TIMEOUT)
+
+
+def test_the_sink_chips_render_in_english(client, app, inst):
+    # Every chip of _sink_chips.html, and on the overview the counts of the approvals.
+    _config(inst, AUTO, TEAM, KEYED)
+    def sink(name, **fields):
+        return SimpleNamespace(**{"name": name, "mode": None, "publish_branch": "main",
+                                  "forge": "gitlab", "content": "full", "approval": "auto",
+                                  "tags": (), "include_untagged": False, "with_author": False,
+                                  **fields})
+    rows = [("wiki", sink("w", mode="direct", with_author=True)),
+            ("wiki", sink("pr", mode="pr_only")),
+            ("hindsight", sink("team", content="summary", approval="manual")),
+            ("hindsight", sink("keyed", approval="manual")),
+            ("hindsight", sink("gone", approval="manual")),
+            ("hindsight", sink("tagged", tags=("ai", "work"), include_untagged=True))]
+    template = ('{% from "_sink_chips.html" import sink_chips with context %}'
+                '{% for provider, sink in rows %}<p id="{{ sink.name }}">'
+                '{{ sink_chips(sink, provider) }}</p>{% endfor %}')
+    with in_request(app, "en"):
+        raw = flask.render_template_string(template, rows=rows)
+    assert not UMLAUT.search(raw), UMLAUT.search(raw)
+    chips = {p["id"]: p.chips for p in parse(raw).all("p")}
+    assert chips == {"w": ["directly to main", "all chats", "with author"],
+                     "pr": ["merge request", "all chats"],
+                     "team": ["summaries", "approved only · 2 open"],
+                     "keyed": ["whole chats", "approved only"],
+                     "gone": ["whole chats", "approved only"],
+                     "tagged": ["whole chats", "Areas: ai, work + no area"]}
+    overview = english_page(in_english(client).get(f"{BASE}/"))
+    assert _sink_row(overview, "main").chips == ["Hindsight", "whole chats", "all chats"]
+    assert _approvals_chip(_sink_row(overview, "team")).text == "approved only · 2 open"
 
 
 # --- editing a summary on the chat's page: `spine wiki edit` ------------------------------------

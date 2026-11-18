@@ -3,11 +3,11 @@
 
 {# A chat's state for a manual sink, in words. #}
 {% macro chat_status(status) -%}
-{{ {"new": "neu", "changed": "geändert", "approved": "freigegeben", "rejected": "abgelehnt"}.get(status, status) }}
+{{ {"new": t("chat.status.new"), "changed": t("chat.status.changed"), "approved": t("chat.status.approved"), "rejected": t("chat.status.rejected")}.get(status, status) }}
 {%- endmacro %}
 
 {# The title cell of a chat in a table: its own title (the id as tooltip), a link to `href`
-   (the chat's page: on a narrow window the row's "Ansehen" may lie off screen), and, below it,
+   (the chat's page: on a narrow window the row's "View" may lie off screen), and, below it,
    its enrichment's title when it has one that differs (data-sub); a caller adds a further
    line. #}
 {% macro chat_title_cell(document_id, title, sub, href) -%}
@@ -25,8 +25,8 @@
 </div>
 {%- endmacro %}
 
-{# What "Ablehnen" does to a sink of `provider`: a radar cannot delete, so a copy it got stays
+{# What "Reject" does to a sink of `provider`: a radar cannot delete, so a copy it got stays
    (as `spine reject` says). #}
 {% macro reject_hint(provider) -%}
-<span class="hint">{% if provider == "radar" %}Ablehnen: Radar kann nicht löschen, eine schon übertragene Kopie bleibt; ändert sich der Chat, wird er wieder gefragt{% else %}Ablehnen: entfernt den Chat aus diesem Ziel; ändert er sich, wird er wieder gefragt{% endif %}</span>
+<span class="hint">{{ t("chat.reject_hint.radar") if provider == "radar" else t("chat.reject_hint.default") }}</span>
 {%- endmacro %}

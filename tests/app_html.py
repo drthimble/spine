@@ -173,6 +173,21 @@ def notes(node: Node) -> list[tuple[str, str]]:
     return [(note["data-note"], note.text) for note in node.all("[data-note]")]
 
 
+# A German letter: what a page in English must not show (its fixtures have none in their data).
+UMLAUT = re.compile("[äöüÄÖÜß]")
+
+
+def english_page(response, status: int = 200) -> Node:
+    """The page of `response`, with `status`, in English (GET /run is the panel alone): no
+    German letter in what it says."""
+    assert response.status_code == status
+    raw = response.get_data(as_text=True)
+    page = parse(raw)
+    assert all(html["lang"] == "en" for html in page.all("html"))
+    assert not UMLAUT.search(raw), UMLAUT.search(raw)
+    return page
+
+
 def form(node: Node, action: str) -> Node:
     """The one form in `node` that posts to `action`: its action is that path, or that path
     with an anchor (`#card`), which only says where the browser scrolls to afterwards."""

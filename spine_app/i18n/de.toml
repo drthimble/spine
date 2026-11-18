@@ -222,3 +222,68 @@ other = "{count} Fehler"
 [overview.sink.pages_failed]
 one = "{count} Seite gescheitert"
 other = "{count} Seiten gescheitert"
+
+# Was ein Ziel tut, als Chips (_sink_chips.html): in der Übersicht und in den Einstellungen.
+[chips]
+direct = "direkt nach {branch}"
+summaries = "Zusammenfassungen"
+whole_chats = "ganze Chats"
+manual = "nur freigegebene"
+manual_open = "nur freigegebene · {n} offen"
+all_chats = "alle Chats"
+areas = "Bereiche: {areas}"
+untagged = "+ ohne Bereich"
+
+# Was die Seiten der Chats teilen (_chat.html): die Spalten ihrer Tabellen und der Stand eines
+# Chats bei einem Ziel mit Freigabe durch mich, mit dem, was „Ablehnen“ dort tut.
+[chat]
+select = "Auswahl"
+select_one = "Auswählen: {title}"
+title = "Titel"
+source = "Quelle"
+date = "Datum"
+view = "Ansehen"
+
+[chat.status]
+new = "neu"
+changed = "geändert"
+approved = "freigegeben"
+rejected = "abgelehnt"
+
+# Ein Radar kann nicht löschen, eine Kopie, die es bekam, bleibt (wie `spine reject` sagt).
+[chat.reject_hint]
+default = "Ablehnen: entfernt den Chat aus diesem Ziel; ändert er sich, wird er wieder gefragt"
+radar = "Ablehnen: Radar kann nicht löschen, eine schon übertragene Kopie bleibt; ändert sich der Chat, wird er wieder gefragt"
+
+# Die Seite der Freigaben (approvals.html, spine_app/web/approvals.py). Ihre Befehle sind auch
+# die Titel der Aufträge, die sie starten, vor dem Namen des Ziels.
+[approvals]
+title = "Freigaben"
+crumb = "Ziele mit „Freigabe: durch mich“"
+help = "Ein Ziel mit „Freigabe: durch mich“ bekommt nur die Chats, die du hier freigibst; der nächste Lauf („Jetzt aktualisieren“ in der Übersicht) überträgt sie. „Ablehnen“ entfernt einen Chat aus diesem einen Ziel; eine Freigabe zurücknehmen heißt: ablehnen."
+how = "Wie Freigaben funktionieren"
+binds = "Eine Freigabe gilt für den Chat, wie er jetzt ist: für seine Inhalte, nicht für einen bestimmten Text. Wächst der Chat (eine neue Antwort, ein neuer Zweig), wird er wieder gefragt („geändert“); ebenso ein abgelehnter, der sich ändert. Eine korrigierte Zusammenfassung in der eigenen Wiki geht dagegen ohne neue Freigabe weiter: Jede Bank und jede weitere Wiki, die den Chat schon hat, bekommt sie am Ende des nächsten Laufs."
+listed = "Die Liste zeigt nur Chats, die das Ziel nach der Freigabe bekäme: Einer, der noch auf seine Zusammenfassung oder die eigene Wiki wartet oder den der Bereichsfilter des Ziels ausschließt, fehlt darin. Der Titel oder „Ansehen“ öffnet die Seite des Chats mit genau dem Text, den das Ziel bekäme. Korrigieren geht auf „Ansehen“, vor oder nach der Freigabe; die korrigierte Zusammenfassung bekommt jede Wiki und jede Bank mit Zusammenfassungen. Aus einer Wiki entfernt „Ablehnen“ den Chat mit einem Commit, der gleich veröffentlicht wird."
+terminal_html = 'Dasselbe im Terminal: <code>spine approvals --sink &lt;name&gt;</code>, <code>spine approve &lt;id&gt; --sink &lt;name&gt;</code> und <code>spine reject &lt;id&gt; --sink &lt;name&gt;</code>.'
+no_sink = "Kein Ziel hat „Freigabe: durch mich“"
+no_sink_text_html = 'Eine Wiki oder Bank mit „Freigabe: durch mich (nur freigegebene)“ (in den Einstellungen bei <a href="{wiki_href}">Wiki</a> oder <a href="{hindsight_href}">Hindsight</a>) oder ein <code>[[sink]]</code> mit <code>approval = "manual"</code> in der spine.toml bekommt nur Chats, die du hier freigibst.'
+filter = "Filter: Titel oder Kennung enthält"
+reset = "Nur offene, ohne Filter"
+include_decided = "auch entschiedene zeigen"
+open = "{n} offen"
+state = "Stand"
+preview = "Vorschau"
+approve = "Freigeben"
+reject = "Ablehnen"
+approve_selected = "Ausgewählte freigeben"
+reject_selected = "Ausgewählte ablehnen"
+no_match = "Kein Chat passt zu diesem Filter."
+no_chats = "Keine Chats."
+no_open = "Keine offenen Chats."
+
+# Warum nichts entschieden wurde (approvals.ERRORS).
+[approvals.errors]
+none = "Es ist kein Chat ausgewählt."
+toomany = "Höchstens {max} Chats auf einmal."
+stale = "Die Freigaben haben sich inzwischen geändert. Bitte die Seite neu laden und es noch einmal versuchen."
+unavailable = "Die Freigaben dieses Ziels lassen sich gerade nicht lesen (der Grund steht unten); es wurde nichts entschieden."

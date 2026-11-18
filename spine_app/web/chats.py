@@ -27,7 +27,7 @@ from spine_app.queries.chats import (deletable, delete_targets, editable_chat, r
 from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable
 from spine_app.web import approvals
 from spine_app.web.approvals import MAX_IDS
-from spine_app.web.run_panel import busy_code, job_error, page_run, start_job
+from spine_app.web.run_panel import busy_code, page_run, start_job
 from spine_app.web.state import app_state
 from spine_app.web.summary_edit import SummaryEdit, save_summary
 
@@ -37,10 +37,10 @@ DELETE_TITLE = "Löschen"                        # the job's title
 DELETE_PREVIEW_TIMEOUT = 60                     # seconds the preview is waited for
 
 # Why nothing was done: the codes of ?error=<code> and their text (_error_text). The page shows
-# only these texts, never text from the address. The codes of a selection are those of the
-# approvals page, a job's (approvals.JOB_CODES) included.
+# only these texts, never text from the address. The codes of a selection (SELECTION_CODES) and
+# of a job (approvals.JOB_CODES) have the approvals page's texts (approvals.error_text).
+SELECTION_CODES = ("none", "toomany")
 ERRORS = {
-    **{code: approvals.ERRORS[code] for code in ("none", "toomany")},
     "stale": ("Die Chats haben sich inzwischen geändert. Bitte die Seite neu laden und es noch "
               "einmal versuchen."),
     "unavailable": "Die Datenbank lässt sich gerade nicht lesen; es wurde nichts geändert.",
@@ -62,9 +62,11 @@ def page():
 
 
 def _error_text(code: str) -> str | None:
-    """The text of the ?error= code `code` of the list: a job's (approvals.JOB_CODES) or
-    ERRORS's; None for any other code."""
-    return job_error(code) if code in approvals.JOB_CODES else ERRORS.get(code)
+    """The text of the ?error= code `code` of the list: a selection's or a job's (the approvals
+    page's) or ERRORS's; None for any other code."""
+    if code in SELECTION_CODES or code in approvals.JOB_CODES:
+        return approvals.error_text(code)
+    return ERRORS.get(code)
 
 
 @bp.get("/chats/chat")

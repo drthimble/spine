@@ -221,3 +221,68 @@ other = "{count} errors"
 [overview.sink.pages_failed]
 one = "{count} page failed"
 other = "{count} pages failed"
+
+# What a sink does, as chips (_sink_chips.html): on the overview and in the settings.
+[chips]
+direct = "directly to {branch}"
+summaries = "summaries"
+whole_chats = "whole chats"
+manual = "approved only"
+manual_open = "approved only · {n} open"
+all_chats = "all chats"
+areas = "Areas: {areas}"
+untagged = "+ no area"
+
+# What the pages of chats share (_chat.html): the columns of their tables, and a chat's state
+# for a manual sink with what “Reject” does there.
+[chat]
+select = "Select"
+select_one = "Select: {title}"
+title = "Title"
+source = "Source"
+date = "Date"
+view = "View"
+
+[chat.status]
+new = "new"
+changed = "changed"
+approved = "approved"
+rejected = "rejected"
+
+# A radar cannot delete, so a copy it got stays (as `spine reject` says).
+[chat.reject_hint]
+default = "Reject: removes the chat from this sink; if it changes, it comes up for approval again"
+radar = "Reject: Radar cannot delete, so a copy already sent stays; if the chat changes, it comes up for approval again"
+
+# The approvals page (approvals.html, spine_app/web/approvals.py). Its commands are also the
+# titles of the jobs they start, before the sink's name.
+[approvals]
+title = "Approvals"
+crumb = "Sinks with “Approval: by me”"
+help = "A sink with “Approval: by me” only gets the chats you approve here; the next run (“Update now” on the overview) sends them. “Reject” removes a chat from this one sink; to take back an approval, reject the chat."
+how = "How approvals work"
+binds = "An approval covers the chat as it is now: its content, not one particular text. When the chat grows (a new answer, a new branch), it comes up for approval again (“changed”); so does a rejected chat that changes. A summary corrected in your own wiki, on the other hand, goes on without a new approval: every bank and every other wiki that already has the chat gets it at the end of the next run."
+listed = "The list only shows chats the sink would get once approved: a chat still waiting for its summary or for your own wiki, or one the sink's area filter leaves out, is not in it. The title or “View” opens the chat's page with exactly the text the sink would get. You can correct the summary there, before or after approving; every wiki and every bank of summaries gets the corrected text. From a wiki, “Reject” removes the chat with a commit that is published right away."
+terminal_html = 'The same in a terminal: <code>spine approvals --sink &lt;name&gt;</code>, <code>spine approve &lt;id&gt; --sink &lt;name&gt;</code> and <code>spine reject &lt;id&gt; --sink &lt;name&gt;</code>.'
+no_sink = "No sink has “Approval: by me”"
+no_sink_text_html = 'A wiki or bank with “Approval: by me (approved chats only)” (in the settings under <a href="{wiki_href}">Wiki</a> or <a href="{hindsight_href}">Hindsight</a>), or a <code>[[sink]]</code> with <code>approval = "manual"</code> in spine.toml, only gets the chats you approve here.'
+filter = "Filter: title or ID contains"
+reset = "Open chats only, no filter"
+include_decided = "also show decided chats"
+open = "{n} open"
+state = "Status"
+preview = "Preview"
+approve = "Approve"
+reject = "Reject"
+approve_selected = "Approve selected"
+reject_selected = "Reject selected"
+no_match = "No chat matches this filter."
+no_chats = "No chats."
+no_open = "No open chats."
+
+# Why nothing was decided (approvals.ERRORS).
+[approvals.errors]
+none = "No chat is selected."
+toomany = "At most {max} chats at a time."
+stale = "The approvals have changed in the meantime. Please reload the page and try again."
+unavailable = "This sink's approvals cannot be read right now (the reason is below); nothing was decided."
