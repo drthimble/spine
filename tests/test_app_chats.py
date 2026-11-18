@@ -32,7 +32,7 @@ from tests.enrich_helpers import put_enrichment                 # noqa: E402
 from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
 from tests.wiki_helpers import init_repo                        # noqa: E402
 from tests.app_helpers import (BASE, FAKE, OWN, TIMEOUT, app, client,  # noqa: E402,F401
-                               in_english, runner, secret)
+                               in_english, runner, secret, wait_until)
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 ING = "2026-06-06T00:00:00+00:00"
@@ -898,25 +898,21 @@ def _english_chat(inst) -> None:
         log.close()
 
 
-def _wait_for(job) -> None:
-    end = time.monotonic() + TIMEOUT
-    while "waiting" not in job.tail(100):
-        assert time.monotonic() < end
-        time.sleep(0.01)
-
-
 def test_chats_renders_in_english(client, inst):
+    # Every chat's deletion incomplete: BASE_ID and EN_ID still in main, LORA_ID named by no run.
+    _english_chat(inst)
     db = inst.home / "spine.db"
     runs = RunLog(db)
     try:
         runs.finish(runs.start("delete", "2026-11-17T00:00:00+00:00"), "2026-11-17T00:00:01+00:00",
-                    2, {"delete": {"chats": [{"document_id": BASE_ID, "purged": False,
-                                              "sinks": {}, "pending": ["main"]}]}})
+                    2, {"delete": {"chats": [
+                        {"document_id": document_id, "purged": False, "sinks": {},
+                         "pending": ["main"]} for document_id in (BASE_ID, EN_ID)]}})
     finally:
         runs.close()
     log = EventLog(db)
     try:
-        for document_id in (BASE_ID, LORA_ID):
+        for document_id in (BASE_ID, LORA_ID, EN_ID):
             log.mark_deleted(document_id, [document_id], "2026-11-17T00:00:00+00:00")
     finally:
         log.close()
@@ -936,7 +932,11 @@ def test_chats_renders_in_english(client, inst):
     assert _row(page, BASE_ID).one("[data-state]").text == "Deletion incomplete: still in main"
     delete = form(page, "/chats/delete")
     assert delete.one("button").text == "Delete selected …"
-    assert "Shows what gets deleted and what stays first" in delete.text
+    assert "First shows what gets deleted and what stays" in delete.text
+    # A chat's page marks it, with the note that it is on the delete list.
+    page = english_page(client.get(f"{BASE}/chats/chat", query_string={"id": EN_ID}))
+    assert _warnings(page) == ["Deletion incomplete: still in main The chat is on the delete "
+                               "list; no run imports or sends it any more."]
     page = english_page(client.get(f"{BASE}/chats", query_string={"match": "zzz"}))
     assert "No chat matches this filter." in page.text
     assert page.one("form.filter").one("a", text="No filter")
@@ -959,7 +959,7 @@ def test_chat_renders_in_english(client, inst, runner, fake_spine):
     fake_spine({"wait_for": "go"})
     runner.start("Run", one_step(("sync",)))
     job = runner.current()
-    _wait_for(job)
+    wait_until(lambda: "waiting" in job.tail(100))
     client = in_english(client)
     # Saving while the job runs: refused, the page with the text typed and every button locked.
     response = client.post(f"{BASE}/chats/edit", headers=OWN, data={
@@ -1034,9 +1034,9 @@ def test_delete_preview_renders_in_english(client, inst, runner, fake_spine):
                           f"there".split())}
     assert "What stays " + " ".join(LIMITS_EN) in _warnings(page)
     [info] = [text for kind, text in notes(page) if kind == "info"]
-    assert info == ("keyed cannot be reached. Deleting now removes the chat from the other sinks. "
-                    "It then stays on the delete list and no run sends it any more; the list "
-                    "marks it “Deletion incomplete” until deleting it again removes it there too.")
+    assert info == ("keyed cannot be reached, so this deletion only reaches the other sinks and "
+                    "stays incomplete: no run sends what it deletes any more, and the list shows "
+                    "“Deletion incomplete” until deleting again also reaches keyed.")
     assert _confirm_form(page).one("button").text == "Delete from the reachable sinks"
     assert page.one("a", text="Cancel")["href"] == "/chats"
     # Every sink reachable, two chats.
@@ -1051,13 +1051,13 @@ def test_delete_preview_renders_in_english(client, inst, runner, fake_spine):
     # No sink reachable; no sink at all.
     _config(inst, KEYED)
     page = english_page(_delete(client, [LORA_ID]))
-    assert ("No sink can be reached So nothing can be deleted. Each sink above says why; once "
-            "one can be reached (see the wiki or bank in the settings), deleting works."
+    assert ("No sink can be reached Nothing can be deleted until at least one sink can be "
+            "reached; each sink above says why (see the wiki or bank in the settings)."
             ) in _warnings(page)
     _config(inst)
     page = english_page(_delete(client, [LORA_ID]))
     assert page.one("[data-card=targets]").text \
-        == "Sinks This instance has no sinks: the chat is deleted from the SSOT only."
+        == "Sinks This instance has no sinks, so deleting only affects the SSOT."
     # The job's title is in the language of the request that starts it.
     assert _confirm(client, [LORA_ID]).status_code == 303
     job = runner.current()
