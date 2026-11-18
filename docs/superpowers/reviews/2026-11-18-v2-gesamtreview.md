@@ -216,6 +216,8 @@ Meine Empfehlung steht jeweils dabei.
 4. Ältere Formate bleiben vorerst.
 5. Vereinheitlichen (eigener Schritt): Wikis sind Wikis mit verschiedenen Einstellungen; der Sonderweg stammt
    vermutlich aus der Zeit der Online-Heim-Wiki.
+   **Geprüft, bleibt** (2026-11-18, `specs/2026-11-18-v2-offene-punkte-design.md`): Kopieren aus der Heim-Wiki und
+   das Warten auf ihre Datei sind gewollt; vereinheitlichen ließe sich nur der Abgleich am Laufende, mit wenig Gewinn.
 6. Nach dem Refactoring: ein Template-System mit mehreren Templates, eins je Wiki.
 7. Fehlender Laufeintrag – nachtragen. **Erledigt** (8f3bbf5, 04def93): `import`, `approve`, `reject` schreiben
    einen Laufeintrag; die Übersicht überspringt nur erfolgreiche Entscheidungen.
