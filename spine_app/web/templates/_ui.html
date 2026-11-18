@@ -76,9 +76,11 @@
 </details>
 {%- endmacro %}
 
-{# "Copy": app.js copies the text of the element with the id `target`. #}
+{# "Copy": app.js copies the text of the element with the id `target`, says "Copied" for a moment
+   and then "Copy" again: both texts from the button (data-copied-label, data-copy-label), as the
+   script holds none. #}
 {% macro copy_button(target, small=true) -%}
-<button class="btn plain{% if small %} small{% endif %}" type="button" data-copy="{{ target }}">{{ t("ui.copy") }}</button>
+<button class="btn plain{% if small %} small{% endif %}" type="button" data-copy="{{ target }}" data-copy-label="{{ t('ui.copy') }}" data-copied-label="{{ t('ui.copied') }}">{{ t("ui.copy") }}</button>
 {%- endmacro %}
 
 {# A form with one button that removes an entry: posts to `action`; `title` says what goes and

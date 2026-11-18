@@ -1,24 +1,24 @@
 {% extends "base.html" %}
 {% from "_ui.html" import page_head, note, card %}
 {% set nav = "settings" %}
-{% block title %}Wiederherstellen?{% endblock %}
+{% block title %}{{ t("settings.restore.title") }}{% endblock %}
 {# The preview of `spine restore` for the uploaded backup (settings.daten.restore), as the core
-   printed it (`preview`: its lines without the last, which asks for --yes), and "Endgültig
-   wiederherstellen", which starts `spine restore <upload> --yes` as a job
-   (settings.daten.confirm_restore; a refusal stands at the card "Sicherung", where its anchor
-   leads) for the upload previewed alone (`fingerprint`: settings.daten.upload_fingerprint).
-   "Abbrechen" removes the upload and goes back to the card (settings.daten.cancel_restore). #}
-{% block head %}{{ page_head("Wiederherstellen?", crumbs=[("Einstellungen", url_for('daten.page', open='backup', _anchor='backup')), ("Sicherung", none)]) }}{% endblock %}
+   printed it (`preview`: its lines without the last, which asks for --yes), and "Restore now",
+   which starts `spine restore <upload> --yes` as a job (settings.daten.confirm_restore; a
+   refusal stands at the Backup card, where its anchor leads) for the upload previewed alone
+   (`fingerprint`: settings.daten.upload_fingerprint).
+   "Cancel" removes the upload and goes back to the card (settings.daten.cancel_restore). #}
+{% block head %}{{ page_head(t("settings.restore.title"), crumbs=[(t("settings.title"), url_for('daten.page', open='backup', _anchor='backup')), (t("settings.daten.backup"), none)]) }}{% endblock %}
 {% block main %}
-{% call card("Vorschau", card="preview") %}
+{% call card(t("settings.restore.preview"), card="preview") %}
   <div class="out preview"><pre>{{ preview|join("\n") }}</pre></div>
 {% endcall %}
 {% call note("warn") %}
-  <p>Die aktuelle Datenbank wird ersetzt und bleibt als spine.db{{ replaced_suffix }} liegen (nur die letzte).</p>
-  <p>Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT; der nächste Lauf liest es wieder ein, soweit die Quelldateien noch da sind. Freigaben seit der Sicherung fehlen ebenso: Diese Chats werden wieder gefragt.</p>
+  <p>{{ t("settings.restore.replaced", suffix=replaced_suffix) }}</p>
+  <p>{{ t("settings.restore.missing") }}</p>
 {% endcall %}
 <div class="actions">
-  <form method="post" action="{{ url_for('daten.confirm_restore', _anchor='backup') }}"><input type="hidden" name="fingerprint" value="{{ fingerprint }}"><button class="btn primary" type="submit">Endgültig wiederherstellen</button></form>
-  <form method="post" action="{{ url_for('daten.cancel_restore', _anchor='backup') }}"><button class="btn plain" type="submit">Abbrechen</button></form>
+  <form method="post" action="{{ url_for('daten.confirm_restore', _anchor='backup') }}"><input type="hidden" name="fingerprint" value="{{ fingerprint }}"><button class="btn primary" type="submit">{{ t("settings.restore.confirm") }}</button></form>
+  <form method="post" action="{{ url_for('daten.cancel_restore', _anchor='backup') }}"><button class="btn plain" type="submit">{{ t("settings.restore.cancel") }}</button></form>
 </div>
 {% endblock %}

@@ -111,7 +111,7 @@ def test_a_failed_init_is_the_message(tmp_path):
     config = _config(tmp_path, ENRICH + HOME)
     (tmp_path / "fake.json").write_text('[{"lines": ["boom"], "rc": 2}]', encoding="utf-8")
     message = ensure_home_wiki(config, command=FAKE)
-    assert message.startswith("Die Arbeitskopie der eigenen Wiki lässt sich nicht anlegen: ")
+    assert message.startswith("cannot create the home wiki's working copy: ")
     assert "boom" in message
     assert '"wiki", "init", "--sink", "home"' in message      # the fake prints its argv
 
@@ -132,7 +132,7 @@ def test_a_sink_named_home_is_the_message(tmp_path):
                      'base_url = "http://127.0.0.1:8888"\nbank = "b"\n')
     config = _config(tmp_path, text)
     assert ensure_home_wiki(config, command=FAKE) == \
-        "Die eigene Wiki lässt sich nicht anlegen: ein Ziel heißt schon „home“."
+        "cannot set up the home wiki: a sink is already named 'home'"
     assert config.read_bytes() == text.encode("utf-8")
     assert _fake_calls(tmp_path) == 0
 
@@ -143,7 +143,7 @@ def test_a_change_the_core_refuses_is_the_message(tmp_path):
     text = ENRICH + FORGE_WIKI + 'chat_template = "chat.md"\n'
     config = _config(tmp_path, text)
     message = ensure_home_wiki(config, command=FAKE)
-    assert message.startswith("Die eigene Wiki lässt sich nicht anlegen: ")
+    assert message.startswith("cannot set up the home wiki: ")
     assert "chat_template" in message
     assert config.read_bytes() == text.encode("utf-8")
     assert _fake_calls(tmp_path) == 0

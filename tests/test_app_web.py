@@ -1225,6 +1225,8 @@ def test_the_output_and_the_command_have_copy_buttons(run_client, runner, inst):
     # shown. A button of type "button" submits no form.
     copy = page.one("button[data-copy=command]")
     assert copy.text == "Kopieren" and copy["type"] == "button"
+    # What it says for a moment once copied, and then again: the script has no text of its own.
+    assert (copy["data-copied-label"], copy["data-copy-label"]) == ("Kopiert", "Kopieren")
     assert page.one("#command").text == "spine run"
     for page in (page, _page(run_client, "/run")):
         copy = page.one("button[data-copy=run-out]")
@@ -1427,10 +1429,10 @@ def test_the_app_script_is_served_and_every_page_loads_it(client, secret):
     response.close()
     # The browser runs it, pytest cannot: at least the parts it is made of are there.
     for part in ('document.addEventListener("click"', "navigator.clipboard.writeText",
-                 'document.execCommand("copy")', "Kopiert",
+                 'document.execCommand("copy")', '"data-copied-label"', '"data-copy-label"',
                  'document.addEventListener("htmx:beforeRequest"', "event.preventDefault()",
-                 # only the panel's poll, and not while the pointer is on its "Kopieren" or a
-                 # press on its "Ausgabe" goes on
+                 # only the panel's poll, and not while the pointer is on its "Copy" or a
+                 # press on its "Output" goes on
                  "event.detail.elt", '"#run [data-copy]:hover"',
                  'document.addEventListener("pointerdown"', 'document.addEventListener("pointerup"',
                  'document.addEventListener("pointercancel"',
@@ -1572,6 +1574,8 @@ def test_run_panel_renders_in_english(run_client, runner, inst):
         assert "Sending: 3 of 7" in run.text
         assert run.one("details.run-out summary").text == "Output"
         assert _buttons(run) == ["Copy", "Cancel"]
+        copy = run.one("button[data-copy=run-out]")
+        assert (copy["data-copied-label"], copy["data-copy-label"]) == ("Copied", "Copy")
         assert notes(run) == [("info", "The wiki has no working copy yet. In the settings, click "
                                        "“Create working copy” for the wiki.")]
     with client.post(f"{BASE}/quit", headers=OWN) as response:

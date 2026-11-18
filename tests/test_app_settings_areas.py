@@ -13,8 +13,8 @@ from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries.settings import area_names, read_settings  # noqa: E402
 from spine_app.web.settings import ziele                        # noqa: E402
 from spine_app.web.settings.verarbeitung import area_message    # noqa: E402
-from tests.app_helpers import (BASE, OWN, app, client, runner, secret,  # noqa: E402,F401
-                               settings_page, settings_raw)
+from tests.app_helpers import (BASE, OWN, app, client, in_request, runner,  # noqa: E402,F401
+                               secret, settings_page, settings_raw)
 from tests.app_html import Node, fields, form, notes, parse      # noqa: E402
 
 SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
@@ -368,9 +368,34 @@ def test_page_shows_the_error_of_the_effective_list(client, inst):
      "Die eigene Bereichsliste ('/i/areas.txt') lässt sich nicht lesen (Permission denied)."),
     ("something else entirely", "something else entirely"),
     (None, None)])
-def test_the_core_s_area_messages_in_german(core, shown):
+def test_the_core_s_area_messages_in_german(app, core, shown):
     # The card "Bereiche" says the core's known messages in German; an unknown one as it is.
-    assert area_message(core) == shown
+    with in_request(app, "de"):
+        assert area_message(core) == shown
+
+
+@pytest.mark.parametrize("core, shown", [
+    ("sink 'team': its area list _meta/areas.txt cannot be read (No such file); its areas are "
+     "left out", "The area list of the wiki “team” (_meta/areas.txt) cannot be read (No such "
+     "file); its areas are left out of the list."),
+    ("sink 'team': its area list _meta/areas.txt is invalid: x:1: duplicate area 'a'; its areas "
+     "are left out", "The area list of the wiki “team” (_meta/areas.txt) is invalid: x:1: "
+     "duplicate area 'a'; its areas are left out of the list."),
+    ("sink 'team': its area list _meta/areas.txt cannot be read (No such file)",
+     "The area list of the wiki “team” (_meta/areas.txt) cannot be read (No such file)."),
+    ("sink 'home': its area list _meta/areas.txt is invalid: x:2: duplicate area 'b'",
+     "The area list of the wiki “home” (_meta/areas.txt) is invalid: x:2: duplicate area 'b'."),
+    ("sink 'team': no working copy (run spine wiki init); its areas are left out", None),
+    ("the [enrich] area list is invalid: x:1: no areas",
+     "Your area list is invalid: x:1: no areas."),
+    ("the [enrich] area list '/i/areas.txt' cannot be read (Permission denied)",
+     "Your area list ('/i/areas.txt') cannot be read (Permission denied)."),
+    ("something else entirely", "something else entirely"),
+    (None, None)])
+def test_the_core_s_area_messages_in_english(app, core, shown):
+    # The Areas card says the core's known messages in English too; an unknown one as it is.
+    with in_request(app, "en"):
+        assert area_message(core) == shown
 
 
 def test_page_hides_the_content_of_a_symlinked_wiki_list(client, inst):

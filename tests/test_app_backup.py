@@ -22,8 +22,10 @@ from spine_app.web import create_app                            # noqa: E402
 from spine_app.web.settings.daten import upload_fingerprint     # noqa: E402
 from tests.helpers import ingest_copy                           # noqa: E402
 from tests.app_helpers import (BASE, OWN, PORT, TIMEOUT, app, client,  # noqa: E402,F401
-                               log_in, runner, secret, strict, wait_until)
-from tests.app_html import Node, disabled, fields, form, is_open, notes, parse  # noqa: E402
+                               in_english, in_german, log_in, runner, secret, strict,
+                               wait_until)
+from tests.app_html import (Node, disabled, english_page, fields, form, is_open,  # noqa: E402
+                            notes, parse)
 
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 ING = "2026-06-06T00:00:00+00:00"
@@ -521,3 +523,133 @@ def test_cancel_removes_nothing_while_a_job_runs(client, inst, running_job):
     assert response.status_code == 422
     assert _warnings(_card(response.get_data(as_text=True))) == ["Es läuft schon ein Lauf."]
     assert upload.exists()
+
+
+# --- in English ---------------------------------------------------------------------------------
+
+def test_daten_renders_in_english(client, inst):
+    client = in_english(client)
+    page = english_page(client.get(f"{BASE}/settings/daten", query_string={"open": "backup"}))
+    assert page.one("[data-part=daten] > [data-help]").text == (
+        "Everything Spine has imported is kept in one file, the SSOT. Here you back it up and "
+        "restore it, and see where the instance keeps its files.")
+    card = page.one("[data-card=backup]")
+    assert card.one("h3").text == "Backup"
+    assert card.one("[data-state]").text == "the whole SSOT as one file"
+    assert ("Backs up the whole SSOT: chats, approvals, enrichments and the state of the sinks. "
+            "Not included: spine.toml, keys and the wikis.") in card.text
+    assert form(card, "/settings/backup").one("button").text == "Download"
+    upload = form(card, "/settings/restore")
+    assert upload.one("input[type=file]")["aria-label"] == "Backup to restore"
+    assert upload.one("button").text == "Upload"
+    assert "Restore" in [row.text for row in card.all(".t")]
+    assert "Replaces the SSOT with a backup. The app first shows you what will change." \
+        in card.text
+    assert [p.text for p in card.one("[data-help]").all("p")] == [
+        "The file is named spine-<date>.db. Keep it safe: it contains every chat word for word.",
+        "The app accepts backups of up to 512 MB. Restore a larger one in the terminal: "
+        "spine restore <file>."]
+    instance = page.one("[data-card=instance]")
+    assert instance.one("h3").text == "Instance"
+    rows = [(row.one(".t").text, row.all(".d")[0].text, row.all(".d")[1].text)
+            for row in instance.all(".row")]
+    assert rows == [
+        ("Instance folder", "The keys (secrets/) and the wikis (wikis/) are kept here too.",
+         str(inst.home)),
+        ("Settings", "The spine.toml these pages write.", str(inst.config_path)),
+        ("Database (SSOT)", "Every imported chat; “Download” backs it up.",
+         str((inst.home / "spine.db").resolve())),
+        ("Logs", "The output of every run, and logs/app.log.", str(inst.logs_dir))]
+
+
+def test_backup_refusals_render_in_english(app, client, inst, runner, monkeypatch):
+    from spine_app.web.settings import daten
+    client = in_english(client)
+
+    def refusal(response, status=422) -> str:
+        [text] = _warnings(english_page(response, status).one("[data-card=backup]"))
+        return text
+
+    (inst.home / "backup-tmp").write_text("a file, no folder", encoding="utf-8")
+    assert refusal(client.post(f"{BASE}/settings/backup", headers=OWN)).startswith(
+        "The backup cannot be created: ")
+    (inst.home / "restore").write_text("a file, no folder", encoding="utf-8")
+    assert refusal(_upload(client, b"SQLite format 3\x00")).startswith(
+        "The file cannot be saved: ")
+    (inst.home / "restore").unlink()
+    assert refusal(client.post(f"{BASE}/settings/restore", data={},
+                               content_type="multipart/form-data", headers=OWN)) \
+        == "Please choose a file."
+    assert refusal(client.post(f"{BASE}/settings/restore/confirm", headers=OWN)) == (
+        "There is no uploaded backup. Please upload the file again and check its preview.")
+    upload = inst.home / "restore" / "upload.db"
+    upload.parent.mkdir()
+    upload.write_bytes(b"SQLite format 3\x00")
+    assert refusal(client.post(f"{BASE}/settings/restore/confirm",
+                               data={"fingerprint": "0-0"}, headers=OWN)) == (
+        "Not restored: this preview is out of date, as another backup has been uploaded since. "
+        "Please look at that backup's preview, or upload the file again.")
+    with runner.hold("summary"):
+        assert refusal(client.post(f"{BASE}/settings/backup", headers=OWN)) == (
+            "Another short action, such as a backup or a preview, is in progress; please try "
+            "again in a moment.")
+    real = Path.unlink
+
+    def unlink(path, missing_ok=False):
+        if path == upload:
+            raise PermissionError(13, "in use")
+        real(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", unlink)
+    assert refusal(client.post(f"{BASE}/settings/restore/cancel", headers=OWN)).startswith(
+        "The uploaded backup cannot be removed: ")
+    monkeypatch.setattr(Path, "unlink", real)
+    monkeypatch.setattr(daten, "start_job", lambda title, plan: "busy")
+    assert refusal(_confirm(client, upload)) == "A run is already in progress."
+    app.config["MAX_CONTENT_LENGTH"] = 10
+    assert refusal(_upload(client, b"x" * 100), 413) == (
+        "The file is too large: the app accepts at most 10 bytes.")
+
+
+def test_restore_preview_renders_in_english(core_client, inst, core_runner):
+    client = in_english(core_client)
+    page = english_page(_upload(client, _download(client)))
+    assert page.one("title").text.startswith("Restore?")
+    assert page.one("h2").text == "Restore?"
+    assert page.one(".eyebrow").text == "Settings · Backup"
+    assert page.one("[data-card=preview] h3").text == "Preview"
+    assert "backup: chats=2 " in page.one("[data-card=preview] pre").raw_text
+    assert _warnings(page) == [
+        "The current database will be replaced and kept as spine.db.vor-wiederherstellung "
+        "(only the most recent one). Anything imported since the backup will then be missing "
+        "from the SSOT; the next run imports it again, as long as the source files are still "
+        "there. Approvals made since the backup are missing too: you will be asked about those "
+        "chats again."]
+    confirm = form(page, "/settings/restore/confirm")
+    assert confirm.one("button").text == "Restore now"
+    assert form(page, "/settings/restore/cancel").one("button").text == "Cancel"
+    assert client.post(f"{BASE}/settings/restore/confirm", data=fields(confirm),
+                       headers=OWN).status_code == 303
+    job = core_runner.current()
+    assert job.title == "Restore"           # the starter's language
+    assert job.wait(TIMEOUT) and job.rc == 0, job.tail(50)
+
+
+def test_a_restore_started_in_english_keeps_its_upload_from_a_german_click(client, inst, runner):
+    """A restore job keeps the title of its starter's language: a second click from a tab in
+    German still finds it a restore, and leaves the upload it reads alone."""
+    (inst.home / "fake.json").write_text('[{"wait_for": "go"}]', encoding="utf-8")
+    upload = inst.home / "restore" / "upload.db"
+    upload.parent.mkdir()
+    upload.write_bytes(b"SQLite format 3\x00")
+    assert _confirm(in_english(client), upload).status_code == 303
+    job = runner.current()
+    assert job.title == "Restore"
+    wait_until(lambda: "waiting" in job.tail(100))
+    response = _confirm(in_german(client), upload)
+    assert response.status_code == 422
+    assert _warnings(_card(response.get_data(as_text=True))) == ["Es läuft schon ein Lauf."]
+    assert upload.exists()
+    (inst.home / "go").touch()
+    assert job.wait(TIMEOUT)
+    assert not upload.exists()

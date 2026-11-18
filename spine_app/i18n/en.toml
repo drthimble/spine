@@ -38,7 +38,9 @@ claude-chat = "claude.ai – console (with attachments)"
 # The building blocks every page shares (_ui.html).
 [ui]
 more = "More"
+# A copy button, and what it says for a moment once it has copied (app.js).
 copy = "Copy"
+copied = "Copied"
 remove = "Remove"
 check = "Check"
 check_title = "Checks this section with spine check"
@@ -405,6 +407,8 @@ too_large = "The file is too large: the app accepts at most {limit}."
 # The upload limit below one MB.
 bytes = "{n} bytes"
 not_saved = "spine.toml cannot be saved: {reason}"
+# An uploaded file (a source's, a backup to restore) that cannot be written.
+file_not_saved = "The file cannot be saved: {reason}"
 no_file = "Please choose a file."
 stale_sinks = "The wikis and banks in spine.toml have changed in the meantime. Please reload the page and try again."
 
@@ -494,7 +498,6 @@ stale = "The sources in spine.toml have changed in the meantime. Please reload t
 taken = "{name} has already been added."
 no_folder = "The folder {path} cannot be created: {reason}"
 name_taken = "A file named {name} is already in the folder, and this source only reads files matching {pattern}."
-not_saved = "The file cannot be saved: {reason}"
 stored_before = "Already saved: {names}."
 read_in_place = "This source is read where its program keeps it; the app copies no files into it."
 no_upload_folder = "This source has no folder a file could go into."
@@ -559,6 +562,17 @@ invalid = "The areas cannot be saved like this: {problem}"
 # The line of the area file the core's reason is about ({detail}: its number and the reason).
 line = "Line {detail}"
 batch = "Please enter a whole number from 1 to {max} for “Chats per batch”."
+
+# The core's known messages on an area list (verarbeitung.area_message; {why}: its reason as it
+# is): your own list, or a wiki's ({name}, {file}: the list in its working copy), whose
+# areas may then be left out.
+[settings.verarbeitung.area_messages]
+own_unreadable = "Your area list ({file}) cannot be read ({why})."
+own_invalid = "Your area list is invalid: {why}."
+wiki_unreadable = "The area list of the wiki “{name}” ({file}) cannot be read ({why})."
+wiki_unreadable_left_out = "The area list of the wiki “{name}” ({file}) cannot be read ({why}); its areas are left out of the list."
+wiki_invalid = "The area list of the wiki “{name}” ({file}) is invalid: {why}."
+wiki_invalid_left_out = "The area list of the wiki “{name}” ({file}) is invalid: {why}; its areas are left out of the list."
 
 # The Sinks page (_settings_ziele.html, spine_app/web/settings/ziele.py): the Author, Wiki and
 # Hindsight cards.
@@ -656,3 +670,47 @@ no_author = "Please enter a name. For no author, use “Remove” (possible as l
 no_area_list = "An area filter needs a valid area list: save the areas first (in the Areas section)."
 no_manual_rename = "Approvals are tied to the name: a sink with “Approval: by me” cannot be renamed, since under a new name all its chats would be open again. For a new name, add a new sink and approve its chats again."
 unlisted_areas = "These areas are not in the area list: {areas}. Add them in the Areas section first."
+
+# The Data & instance page (_settings_daten.html, spine_app/web/settings/daten.py): the Backup and
+# Instance cards.
+[settings.daten]
+help = "Everything Spine has imported is kept in one file, the SSOT. Here you back it up and restore it, and see where the instance keeps its files."
+backup = "Backup"
+backup_state = "the whole SSOT as one file"
+backup_text = "Backs up the whole SSOT: chats, approvals, enrichments and the state of the sinks. Not included: spine.toml, keys and the wikis."
+download = "Download"
+# The row, and the title of its job.
+restore = "Restore"
+restore_text = "Replaces the SSOT with a backup. The app first shows you what will change."
+restore_file = "Backup to restore"
+upload = "Upload"
+file_html = "The file is named <code>spine-&lt;date&gt;.db</code>. Keep it safe: it contains every chat word for word."
+limit_html = "The app accepts backups of up to {limit}. Restore a larger one in the terminal: <code>spine restore &lt;file&gt;</code>."
+instance = "Instance"
+
+# The files of the instance (the Instance card): each one's name and what it holds.
+[settings.daten.files]
+home = "Instance folder"
+home_text = "The keys (secrets/) and the wikis (wikis/) are kept here too."
+config = "Settings"
+config_text = "The spine.toml these pages write."
+db = "Database (SSOT)"
+db_text = "Every imported chat; “Download” backs it up."
+logs = "Logs"
+logs_text = "The output of every run, and logs/app.log."
+
+# Why a backup or a restore was refused (daten.py).
+[settings.daten.errors]
+no_backup = "The backup cannot be created: {reason}"
+not_removed = "The uploaded backup cannot be removed: {reason}"
+no_upload = "There is no uploaded backup. Please upload the file again and check its preview."
+stale_preview = "Not restored: this preview is out of date, as another backup has been uploaded since. Please look at that backup's preview, or upload the file again."
+
+# The preview of a restore (restore.html), shown after the upload.
+[settings.restore]
+title = "Restore?"
+preview = "Preview"
+replaced = "The current database will be replaced and kept as spine.db{suffix} (only the most recent one)."
+missing = "Anything imported since the backup will then be missing from the SSOT; the next run imports it again, as long as the source files are still there. Approvals made since the backup are missing too: you will be asked about those chats again."
+confirm = "Restore now"
+cancel = "Cancel"

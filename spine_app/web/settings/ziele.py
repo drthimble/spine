@@ -61,7 +61,9 @@ NEW_FORGE = "forgejo"
 # sink's secret file and into a wiki's branch; a refusal says the rule, not why (bad_name).
 SINK_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 NAME_RULE = text_key("settings.ziele.errors.name_rule")
-_UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
+# The German letters ä, ö, ü, ß of a refused name, spelled out in the name proposed instead:
+# data, keyed by their code points, as no string of the app's code holds German.
+_UMLAUTS = str.maketrans({0xE4: "ae", 0xF6: "oe", 0xFC: "ue", 0xDF: "ss"})
 _NOT_IN_NAME = re.compile(r"[^a-z0-9-]+")
 DEFAULT_WIKI = "wiki"
 # The key of the title of the job that makes a wiki's working copy: the name of its button.

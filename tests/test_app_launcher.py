@@ -810,7 +810,7 @@ def test_serve_answers_and_quits(tmp_path, caplog):
     assert [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING] == []
 
 
-@pytest.mark.parametrize("message", [None, "Die eigene Wiki lässt sich nicht anlegen: x"])
+@pytest.mark.parametrize("message", [None, "cannot set up the home wiki: x"])
 def test_serve_sets_up_the_home_wiki_before_it_is_ready(tmp_path, monkeypatch, caplog, message):
     # The home wiki is set up before the app answers; a message goes into the log, and the app
     # starts all the same.

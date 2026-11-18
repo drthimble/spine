@@ -95,13 +95,13 @@ class Instance:
 
     @property
     def backup_dir(self) -> Path:
-        """Where `spine backup` writes the download of the settings' card "Sicherung", a file of
-        its own per request."""
+        """Where `spine backup` writes the download of the settings' Backup card, a file of its
+        own per request."""
         return self.home / "backup-tmp"
 
     @property
     def restore_dir(self) -> Path:
-        """Where the card's "Wiederherstellen" keeps the uploaded backup until its job ran."""
+        """Where the card's "Restore" keeps the uploaded backup until its job ran."""
         return self.home / "restore"
 
     @property

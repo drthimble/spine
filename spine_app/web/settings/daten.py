@@ -1,32 +1,33 @@
-"""The settings' page "Daten & Instanz": the card "Sicherung", which downloads the whole SSOT and
-restores a backup, and the card "Instanz", where the instance keeps its files (page_context): its
+"""The settings' page Data & instance: the Backup card, which downloads the whole SSOT and
+restores a backup, and the Instance card, where the instance keeps its files (page_context): its
 folder, spine.toml, the SSOT and the logs, shown here once.
 
-"Herunterladen": `spine backup` writes the SSOT into a file of its own below the instance's
+"Download": `spine backup` writes the SSOT into a file of its own below the instance's
 backup_dir, waited for in the request (actions.run_spine, BACKUP_TIMEOUT: one SQLite copy of a
 local file), and the page sends that file as spine-<date>.db and removes it once the response is
 closed; copies an app left (it ended mid-download) go when the app starts
 (instance.remove_ssot_copies). The core's refusal stands at the card (422).
-"Wiederherstellen" takes a backup as an upload into the instance's restore_dir as RESTORE_FILE (an
+"Restore" takes a backup as an upload into the instance's restore_dir as RESTORE_FILE (an
 earlier one is replaced) and shows the preview of `spine restore` (run_spine, RESTORE_TIMEOUT) on a
-page of its own (restore.html), whose "Endgültig wiederherstellen" starts `spine restore <file>
---yes` as a job (actions.restore_plan, which removes the file after it). A refusal of the core
-stands at the card, the file removed. The uploaded file is an old SSOT in full, chats deleted since
-included: the job, a refusal and the preview's "Abbrechen" (cancel_restore, which also takes the
+page of its own (restore.html), whose "Restore now" starts `spine restore <file> --yes` as a
+job (actions.restore_plan, which removes the file after it). A refusal of the core stands at the
+card, the file removed. The uploaded file is an old SSOT in full, chats deleted since
+included: the job, a refusal and the preview's "Cancel" (cancel_restore, which also takes the
 file a cancelled job left) remove it, and the app's start removes restore_dir (a preview left
 without either button). The confirmation restores the upload its preview showed alone: the
 form carries its fingerprint (upload_fingerprint), and another tab's upload since is refused as
-STALE_PREVIEW, kept for its own preview. Upload, confirmation and "Abbrechen" are refused while a
+STALE_PREVIEW, kept for its own preview. Upload, confirmation and "Cancel" are refused while a
 job runs (it may be the restore reading the file); a confirmation so refused removes the file
 (its preview may be stale by then) under a hold beside the job, not when that job is the restore
 or another action holds the runner (it may be the upload of a new preview). An upload above
 MAX_CONTENT_LENGTH says so at this card (settings.too_large).
 
-The backup, the upload with its preview and "Abbrechen" are no jobs: each holds the runner
+The backup, the upload with its preview and "Cancel" are no jobs: each holds the runner
 (Runner.hold) while it runs, so it is refused while a job runs or another such action holds it
 (job_error, busy_code), and no job starts from another tab meanwhile."""
 from __future__ import annotations
 
+import contextlib
 import logging
 import shutil
 import uuid
@@ -38,6 +39,7 @@ import flask
 from spine.backup import RESTORE_ASK
 from spine.errtext import os_reason
 from spine_app.actions import Busy, restore_plan, run_spine
+from spine_app.i18n import LANGUAGES, catalog, text_key
 from spine_app.queries.ssot import load_checked
 from spine_app.web.language import t
 from spine_app.web.run_panel import busy_code, job_error, start_job
@@ -55,7 +57,7 @@ def page():
 
 
 def page_context() -> dict:
-    """What the page shows of the instance (the card "Instanz"): its folder, its spine.toml, its
+    """What the page shows of the instance (the Instance card): its folder, its spine.toml, its
     SSOT (None while the core rejects spine.toml: its `db` cannot be known) and its logs
     folder; and the upload limit of a backup to restore."""
     instance = app_state().instance
@@ -65,17 +67,13 @@ def page_context() -> dict:
                 logs_dir=instance.logs_dir)
 
 BACKUP_TIMEOUT = 600
-# "Wiederherstellen": the file of the upload in restore_dir (one at a time), how long the page
-# waits for the preview, the job's title, and the last line of a preview (the core's `restore`
-# without --yes).
+# "Restore": the file of the upload in restore_dir (one at a time), how long the page waits for
+# the preview, and the key of the job's title (a job keeps the title of the language it was
+# started in).
 RESTORE_FILE = "upload.db"
 RESTORE_TIMEOUT = 120
-RESTORE_TITLE = "Wiederherstellen"
-NO_UPLOAD = ("Es liegt keine hochgeladene Sicherung vor: Bitte die Datei noch einmal hochladen "
-             "und die Vorschau prüfen.")
-STALE_PREVIEW = ("Nicht wiederhergestellt: Diese Vorschau ist veraltet, inzwischen wurde eine "
-                 "andere Sicherung hochgeladen. Bitte deren Vorschau ansehen oder die Datei noch "
-                 "einmal hochladen.")
+RESTORE_TITLE = text_key("settings.daten.restore")
+STALE_PREVIEW = text_key("settings.daten.errors.stale_preview")
 
 
 @bp.post("/settings/backup")
@@ -96,8 +94,8 @@ def _backup():
     try:
         folder.mkdir(exist_ok=True)
     except OSError as exc:
-        return render(422, "backup", f"Die Sicherung lässt sich nicht anlegen: "
-                                     f"{os_reason(exc)}")
+        return render(422, "backup", t("settings.daten.errors.no_backup",
+                                       reason=os_reason(exc)))
     out = folder / f"{uuid.uuid4().hex}.db"
     rc, output = run_spine(state.config_path, ("backup", str(out)), timeout=BACKUP_TIMEOUT)
     if rc != 0:
@@ -136,9 +134,9 @@ def _restore():
         with open(path, "wb") as out:       # an earlier upload is replaced
             shutil.copyfileobj(upload.stream, out, 1024 * 1024)
     except OSError as exc:
-        path.unlink(missing_ok=True)
-        return render(422, "backup", f"Die Datei lässt sich nicht speichern: "
-                                     f"{os_reason(exc)}")
+        with contextlib.suppress(OSError):  # restore_dir no folder: nothing to remove
+            path.unlink(missing_ok=True)
+        return render(422, "backup", t("settings.file_not_saved", reason=os_reason(exc)))
     rc, output = run_spine(state.config_path, ("restore", str(path)), timeout=RESTORE_TIMEOUT)
     lines = output.strip().splitlines()
     if rc != 2 or not lines or lines[-1] != RESTORE_ASK:
@@ -158,11 +156,11 @@ def confirm_restore():
     another action holds the runner (it may be the upload of a new preview, which writes it)."""
     path = _upload()
     if not path.is_file():
-        return render(422, "backup", NO_UPLOAD)
+        return render(422, "backup", t("settings.daten.errors.no_upload"))
     previewed = flask.request.form.get("fingerprint", "")
     if not previewed or previewed != upload_fingerprint(path):
-        return render(422, "backup", STALE_PREVIEW)
-    code = start_job(RESTORE_TITLE, restore_plan(path))
+        return render(422, "backup", t(STALE_PREVIEW))
+    code = start_job(t(RESTORE_TITLE), restore_plan(path))
     if code is None:        # to the run panel (the form's anchor is the card's)
         return flask.redirect(flask.url_for("daten.page", _anchor="run"), code=303)
     if code != "held":
@@ -180,7 +178,7 @@ def _discard_upload(path: Path) -> None:
     try:
         with runner.hold("restore discard", beside_job=True):
             job = runner.current()
-            if job is None or job.state != "running" or job.title != RESTORE_TITLE:
+            if job is None or job.state != "running" or job.title not in _restore_titles():
                 path.unlink(missing_ok=True)
     except Busy:
         pass
@@ -188,9 +186,15 @@ def _discard_upload(path: Path) -> None:
         log.warning("cannot remove the upload %s: %s", path, os_reason(exc))
 
 
+def _restore_titles() -> set[str]:
+    """The titles of a restore job in each language: it keeps the one it was started in, which
+    may not be this request's."""
+    return {catalog(lang).t(RESTORE_TITLE) for lang in LANGUAGES}
+
+
 @bp.post("/settings/restore/cancel")
 def cancel_restore():
-    """"Abbrechen" of the preview: remove the upload (also one a cancelled job left) and go back
+    """"Cancel" of the preview: remove the upload (also one a cancelled job left) and go back
     to the card. Refused while a job runs, which may be the restore reading it, and while
     another action holds the runner, which may be the upload of a new preview writing it."""
     try:
@@ -199,8 +203,8 @@ def cancel_restore():
     except Busy as exc:
         return render(422, "backup", job_error(busy_code(exc)))
     except OSError as exc:
-        return render(422, "backup", f"Die hochgeladene Sicherung lässt sich nicht entfernen: "
-                                     f"{os_reason(exc)}")
+        return render(422, "backup", t("settings.daten.errors.not_removed",
+                                       reason=os_reason(exc)))
     return flask.redirect(flask.url_for("daten.page", open="backup", _anchor="backup"),
                           code=303)
 

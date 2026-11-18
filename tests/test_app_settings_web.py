@@ -3334,7 +3334,7 @@ def test_a_home_wiki_that_cannot_be_set_up_is_said_at_the_language_model(
         client, inst, runner, monkeypatch, caplog):
     from spine_app.web.settings import verarbeitung
 
-    message = "Die eigene Wiki lässt sich nicht anlegen: ein Ziel heißt schon „home“."
+    message = "cannot set up the home wiki: a sink is already named 'home'"
     monkeypatch.setattr(verarbeitung, "ensure_home_wiki", lambda config_path: message)
     inst.config_path.write_text(SOURCE, encoding="utf-8")
     assert _areas(client, AREAS).status_code == 303
@@ -4044,16 +4044,22 @@ def test_the_area_list_renders_in_english(client, inst):
         "servers, VPN"]
     enrich = form(english_page(client.get(f"{BASE}/settings/verarbeitung")), "/settings/enrich")
     assert enrich.one("input[name=own_areas]").closest("label").text == "Use areas from areas.txt"
-    # The home wiki's list invalid, then the own one. (The core's message on it is still
-    # German: verarbeitung.area_message.)
+    # The home wiki's list invalid, then the own one: the core's message on it in English
+    # (verarbeitung.area_message), its reason as the core gives it.
     (inst.home / "wikis" / "home" / "_meta" / "areas.txt").write_text("Not A Slug\n",
                                                                      encoding="utf-8")
     _edit(inst, 'areas = "mine.txt"', 'areas = "areas.txt"')
-    page = parse(client.get(f"{BASE}/settings/verarbeitung").get_data(as_text=True))
+    page = english_page(client.get(f"{BASE}/settings/verarbeitung"))
     assert _states(page)["areas"] == "a wiki's list is invalid"
+    [error] = _warns(_card(page, "areas"))
+    assert error.startswith("The area list of the wiki “home” (_meta/areas.txt) is invalid: ")
+    assert "'Not A Slug' is not a lowercase slug" in error
     (inst.home / "areas.txt").write_text("Not A Slug\n", encoding="utf-8")
-    page = parse(client.get(f"{BASE}/settings/verarbeitung").get_data(as_text=True))
+    page = english_page(client.get(f"{BASE}/settings/verarbeitung"))
     assert _states(page)["areas"] == "list invalid"
+    [error] = _warns(_card(page, "areas"))
+    assert error.startswith("Your area list is invalid: ")
+    assert "'Not A Slug' is not a lowercase slug" in error
 
 
 def test_ziele_renders_in_english(client, complete):

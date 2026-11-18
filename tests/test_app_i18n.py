@@ -2,6 +2,7 @@
 the same keys and placeholders, every key used and none unused), the choice of the language (the
 browser's cookie, else its Accept-Language, else English), t() in Python and Jinja, the switcher
 in the sidebar (POST /language), and the dates, times and names of the filters by language."""
+import ast
 import re
 import string
 import time
@@ -437,3 +438,53 @@ def test_format_names_by_language(app):
         assert format_name("claude-chat") == "claude.ai – Konsole (mit Anhängen)"
         assert format_name("claude-code") == "Claude Code"
         assert [pr_term("gitlab"), pr_term("forgejo")] == ["Merge-Request", "Pull-Request"]
+
+
+# --- no German left in the app's code -----------------------------------------------------------
+
+UMLAUT_CHAR = re.compile("[äöüÄÖÜß]")
+# German words no English text has: the commonest without an umlaut.
+GERMAN_WORDS = (" der ", " die ", " das ", " und ", " nicht ", " ist ", " eine ")
+JINJA_TAG = re.compile(r"\{\{.*?\}\}|\{%.*?%\}|\{#.*?#\}", re.S)
+JINJA_COMMENT = re.compile(r"\{#.*?#\}", re.S)
+JS_COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+
+
+def _string_literals(path: Path):
+    """The string literals of the module at `path`, (line, text), its docstrings left out (a
+    piece of an f-string is a literal of its own)."""
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    docstrings = {id(ast_node.body[0].value) for ast_node in ast.walk(tree)
+                  if isinstance(ast_node, (ast.Module, ast.ClassDef, ast.FunctionDef,
+                                           ast.AsyncFunctionDef))
+                  and ast.get_docstring(ast_node, clean=False) is not None}
+    for ast_node in ast.walk(tree):
+        if (isinstance(ast_node, ast.Constant) and isinstance(ast_node.value, str)
+                and id(ast_node) not in docstrings):
+            yield ast_node.lineno, ast_node.value
+
+
+def _german(text: str) -> bool:
+    return UMLAUT_CHAR.search(text) is not None or any(word in text for word in GERMAN_WORDS)
+
+
+def test_no_german_left_in_app_code():
+    # Every text the app shows comes from the catalogs: no German in a string literal of its
+    # Python (comments and docstrings aside), in its script (comments aside) or in its
+    # templates (comments aside; outside {{ }} and {% %} not even a German word).
+    found = [f"{path.relative_to(APP_DIR)}:{line}: {text!r}"
+             for path in sorted(APP_DIR.rglob("*.py"))
+             for line, text in _string_literals(path) if _german(text)]
+    script = JS_COMMENT.sub("", (APP_DIR / "web" / "static" / "app.js").read_text(
+        encoding="utf-8"))
+    # Its button texts too, which have no umlaut: they are the button's data- attributes.
+    found += [f"app.js: {line.strip()!r}" for line in script.splitlines()
+              if _german(line) or "Kopier" in line]
+    for path in sorted((APP_DIR / "web" / "templates").glob("*.html")):
+        source = JINJA_COMMENT.sub("", path.read_text(encoding="utf-8"))
+        found += [f"{path.name}: {line.strip()!r}" for line in source.splitlines()
+                  if UMLAUT_CHAR.search(line)]
+        found += [f"{path.name}: {line.strip()!r}"
+                  for line in JINJA_TAG.sub("", source).splitlines()
+                  if any(word in line for word in GERMAN_WORDS)]
+    assert found == []

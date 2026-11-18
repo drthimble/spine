@@ -1,39 +1,39 @@
-{# The settings' page "Daten & Instanz" (web.settings.daten): its help, the card "Sicherung" and
-   the card "Instanz". "Herunterladen" waits for `spine backup` and sends the copy. "Hochladen"
-   takes a backup to restore and shows the preview of `spine restore` (restore.html). Both locked
-   while a job runs, the upload also while tomllib cannot parse spine.toml (as every form: the core
-   cannot run then); the core's refusal, and an upload above the app's limit, stand at the card.
-   "Instanz" names, once in the app, the files of the instance (daten.page_context): its folder,
-   spine.toml, the SSOT ("–" while the core rejects spine.toml) and the logs. #}
+{# The settings' page Data & instance (web.settings.daten): its help, the Backup card and the
+   Instance card. "Download" waits for `spine backup` and sends the copy. "Upload" takes a backup
+   to restore and shows the preview of `spine restore` (restore.html). Both locked while a job
+   runs, the upload also while tomllib cannot parse spine.toml (as every form: the core cannot run
+   then); the core's refusal, and an upload above the app's limit, stand at the card. The
+   Instance card names, once in the app, the files of the instance (daten.page_context): its
+   folder, spine.toml, the SSOT ("–" while the core rejects spine.toml) and the logs. #}
 {% from "_ui.html" import card %}
 {% from "_settings_parts.html" import settings_card, section_note with context %}
 <div class="help plain" data-help>
-  <p>Alles, was Spine eingelesen hat, steht in einer Datei, der SSOT. Hier sicherst du sie und stellst sie wieder her, und hier steht, wo die Instanz ihre Dateien hat.</p>
+  <p>{{ t("settings.daten.help") }}</p>
 </div>
-{% call settings_card("backup", "Sicherung", "die ganze SSOT als eine Datei") %}
+{% call settings_card("backup", t("settings.daten.backup"), t("settings.daten.backup_state")) %}
   {{ section_note("backup") }}
   <div class="row">
-    <div class="grow"><div class="d">Sichert die ganze SSOT: Chats, Freigaben, Anreicherungen und den Stand der Ziele. Nicht dabei: spine.toml, Schlüssel und die Wikis.</div></div>
+    <div class="grow"><div class="d">{{ t("settings.daten.backup_text") }}</div></div>
     <div class="acts">
-      <form method="post" action="{{ url_for('daten.backup', _anchor='backup') }}"><button class="btn primary" type="submit"{% if running %} disabled{% endif %}>Herunterladen</button></form>
+      <form method="post" action="{{ url_for('daten.backup', _anchor='backup') }}"><button class="btn primary" type="submit"{% if running %} disabled{% endif %}>{{ t("settings.daten.download") }}</button></form>
     </div>
   </div>
   <div class="row">
-    <div class="grow"><div class="t">Wiederherstellen</div><div class="d">Ersetzt die SSOT durch eine Sicherung. Vorher zeigt die App, was sich ändert.</div></div>
+    <div class="grow"><div class="t">{{ t("settings.daten.restore") }}</div><div class="d">{{ t("settings.daten.restore_text") }}</div></div>
     <div class="acts">
       <form class="inline" method="post" enctype="multipart/form-data" action="{{ url_for('daten.restore', _anchor='backup') }}"><fieldset{% if running or off %} disabled{% endif %}>
-        <input type="file" name="file" required aria-label="Sicherung zum Wiederherstellen">
-        <button class="btn plain" type="submit">Hochladen</button>
+        <input type="file" name="file" required aria-label="{{ t('settings.daten.restore_file') }}">
+        <button class="btn plain" type="submit">{{ t("settings.daten.upload") }}</button>
       </fieldset></form>
     </div>
   </div>
   <div class="help" data-help>
-    <p>Die Datei heißt <code>spine-&lt;Datum&gt;.db</code>. Bewahre sie gut auf: Sie enthält jeden Chat im Wortlaut.</p>
-    <p>Die App nimmt eine Sicherung bis höchstens {{ upload_limit }} an. Eine größere stellst du im Terminal wieder her: <code>spine restore &lt;Datei&gt;</code>.</p>
+    <p>{{ t("settings.daten.file_html") }}</p>
+    <p>{{ t("settings.daten.limit_html", limit=upload_limit) }}</p>
   </div>
 {% endcall %}
-{% call card("Instanz", card="instance", id="instance") %}
-  {% for label, path, what in (("Ordner der Instanz", instance_home, "Hier liegen auch die Schlüssel (secrets/) und die Wikis (wikis/)."), ("Einstellungen", config_path, "Die spine.toml, die diese Seiten schreiben."), ("Datenbank (SSOT)", db_path, "Jeder eingelesene Chat; sie sichert „Herunterladen“."), ("Logs", logs_dir, "Die Ausgabe jedes Laufs und logs/app.log.")) %}
+{% call card(t("settings.daten.instance"), card="instance", id="instance") %}
+  {% for label, path, what in ((t("settings.daten.files.home"), instance_home, t("settings.daten.files.home_text")), (t("settings.daten.files.config"), config_path, t("settings.daten.files.config_text")), (t("settings.daten.files.db"), db_path, t("settings.daten.files.db_text")), (t("settings.daten.files.logs"), logs_dir, t("settings.daten.files.logs_text"))) %}
   <div class="row"><div class="grow"><div class="t">{{ label }}</div><div class="d list">{{ what }}</div><div class="d list"><code>{{ path if path is not none else "–" }}</code></div></div></div>
   {% endfor %}
 {% endcall %}

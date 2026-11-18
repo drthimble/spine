@@ -37,7 +37,9 @@ claude-chat = "claude.ai – Konsole (mit Anhängen)"
 # Die Bausteine, die alle Seiten teilen (_ui.html).
 [ui]
 more = "Mehr dazu"
+# Ein Kopieren-Knopf, und was er kurz sagt, sobald er kopiert hat (app.js).
 copy = "Kopieren"
+copied = "Kopiert"
 remove = "Entfernen"
 check = "Prüfen"
 check_title = "Prüft diesen Abschnitt mit spine check"
@@ -407,6 +409,8 @@ too_large = "Die Datei ist zu groß: Die App nimmt höchstens {limit} an."
 # Die Grenze eines Uploads unter einem MB.
 bytes = "{n} Bytes"
 not_saved = "Die spine.toml lässt sich nicht speichern: {reason}"
+# Eine hochgeladene Datei (einer Quelle, eine Sicherung zum Wiederherstellen), die sich nicht schreiben lässt.
+file_not_saved = "Die Datei lässt sich nicht speichern: {reason}"
 no_file = "Bitte eine Datei wählen."
 stale_sinks = "Die Wikis und Banken in der spine.toml haben sich inzwischen geändert. Bitte die Seite neu laden und es noch einmal versuchen."
 
@@ -496,7 +500,6 @@ stale = "Die Quellen in der spine.toml haben sich inzwischen geändert. Bitte di
 taken = "{name} ist schon eingetragen."
 no_folder = "Der Ordner {path} lässt sich nicht anlegen: {reason}"
 name_taken = "Eine Datei namens {name} liegt schon im Ordner, und diese Quelle liest nur Dateien nach dem Muster {pattern}."
-not_saved = "Die Datei lässt sich nicht speichern: {reason}"
 stored_before = "Schon gespeichert: {names}."
 read_in_place = "Diese Quelle wird dort gelesen, wo ihr Programm sie ablegt; die App kopiert keine Dateien hinein."
 no_upload_folder = "Diese Quelle hat keinen Ordner, in den eine Datei kommen könnte."
@@ -562,6 +565,17 @@ invalid = "Die Bereiche lassen sich so nicht speichern: {problem}"
 # Die Zeile der Bereichsdatei, um die es im Grund des Kerns geht ({detail}: ihre Nummer und der Grund).
 line = "Zeile {detail}"
 batch = "Bitte bei „Chats je Portion“ eine ganze Zahl von 1 bis {max} angeben."
+
+# Die bekannten Meldungen des Kerns zu einer Bereichsliste (verarbeitung.area_message; {why}: sein
+# Grund, wie er ist): die eigene Liste oder die einer Wiki ({name}, {file}: die Liste in ihrer
+# Arbeitskopie), deren Bereiche dann fehlen können.
+[settings.verarbeitung.area_messages]
+own_unreadable = "Die eigene Bereichsliste ({file}) lässt sich nicht lesen ({why})."
+own_invalid = "Die eigene Bereichsliste ist ungültig: {why}."
+wiki_unreadable = "Die Bereichsliste der Wiki „{name}“ ({file}) lässt sich nicht lesen ({why})."
+wiki_unreadable_left_out = "Die Bereichsliste der Wiki „{name}“ ({file}) lässt sich nicht lesen ({why}); ihre Bereiche fehlen in der Liste."
+wiki_invalid = "Die Bereichsliste der Wiki „{name}“ ({file}) ist ungültig: {why}."
+wiki_invalid_left_out = "Die Bereichsliste der Wiki „{name}“ ({file}) ist ungültig: {why}; ihre Bereiche fehlen in der Liste."
 
 # Die Seite Ziele (_settings_ziele.html, spine_app/web/settings/ziele.py): die Karten Autor, Wiki
 # und Hindsight.
@@ -659,3 +673,47 @@ no_author = "Bitte einen Namen angeben. Ohne Autor: „Entfernen“ (geht, solan
 no_area_list = "Ein Bereichsfilter braucht eine gültige Bereichsliste: zuerst die Bereiche speichern (Abschnitt „Bereiche“)."
 no_manual_rename = "Die Freigaben hängen am Namen: Ein Eintrag mit „Freigabe: durch mich“ lässt sich nicht umbenennen, unter einem neuen Namen wären alle Chats wieder offen. Für einen neuen Namen einen neuen Eintrag anlegen und seine Chats neu freigeben."
 unlisted_areas = "Diese Bereiche stehen nicht in der Bereichsliste: {areas}. Zuerst im Abschnitt „Bereiche“ eintragen."
+
+# Die Seite Daten & Instanz (_settings_daten.html, spine_app/web/settings/daten.py): die Karten
+# Sicherung und Instanz.
+[settings.daten]
+help = "Alles, was Spine eingelesen hat, steht in einer Datei, der SSOT. Hier sicherst du sie und stellst sie wieder her, und hier steht, wo die Instanz ihre Dateien hat."
+backup = "Sicherung"
+backup_state = "die ganze SSOT als eine Datei"
+backup_text = "Sichert die ganze SSOT: Chats, Freigaben, Anreicherungen und den Stand der Ziele. Nicht dabei: spine.toml, Schlüssel und die Wikis."
+download = "Herunterladen"
+# Die Zeile, und der Titel ihres Auftrags.
+restore = "Wiederherstellen"
+restore_text = "Ersetzt die SSOT durch eine Sicherung. Vorher zeigt die App, was sich ändert."
+restore_file = "Sicherung zum Wiederherstellen"
+upload = "Hochladen"
+file_html = "Die Datei heißt <code>spine-&lt;Datum&gt;.db</code>. Bewahre sie gut auf: Sie enthält jeden Chat im Wortlaut."
+limit_html = "Die App nimmt eine Sicherung bis höchstens {limit} an. Eine größere stellst du im Terminal wieder her: <code>spine restore &lt;Datei&gt;</code>."
+instance = "Instanz"
+
+# Die Dateien der Instanz (die Karte Instanz): der Name jeder und was sie enthält.
+[settings.daten.files]
+home = "Ordner der Instanz"
+home_text = "Hier liegen auch die Schlüssel (secrets/) und die Wikis (wikis/)."
+config = "Einstellungen"
+config_text = "Die spine.toml, die diese Seiten schreiben."
+db = "Datenbank (SSOT)"
+db_text = "Jeder eingelesene Chat; sie sichert „Herunterladen“."
+logs = "Logs"
+logs_text = "Die Ausgabe jedes Laufs und logs/app.log."
+
+# Warum eine Sicherung oder ein Wiederherstellen abgelehnt wurde (daten.py).
+[settings.daten.errors]
+no_backup = "Die Sicherung lässt sich nicht anlegen: {reason}"
+not_removed = "Die hochgeladene Sicherung lässt sich nicht entfernen: {reason}"
+no_upload = "Es liegt keine hochgeladene Sicherung vor: Bitte die Datei noch einmal hochladen und die Vorschau prüfen."
+stale_preview = "Nicht wiederhergestellt: Diese Vorschau ist veraltet, inzwischen wurde eine andere Sicherung hochgeladen. Bitte deren Vorschau ansehen oder die Datei noch einmal hochladen."
+
+# Die Vorschau eines Wiederherstellens (restore.html), nach dem Hochladen.
+[settings.restore]
+title = "Wiederherstellen?"
+preview = "Vorschau"
+replaced = "Die aktuelle Datenbank wird ersetzt und bleibt als spine.db{suffix} liegen (nur die letzte)."
+missing = "Was seit der Sicherung eingelesen wurde, fehlt danach in der SSOT; der nächste Lauf liest es wieder ein, soweit die Quelldateien noch da sind. Freigaben seit der Sicherung fehlen ebenso: Diese Chats werden wieder gefragt."
+confirm = "Endgültig wiederherstellen"
+cancel = "Abbrechen"

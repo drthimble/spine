@@ -219,7 +219,7 @@ def upload_source(index: int):
                 stored), at=at)
         except OSError as exc:
             return render(422, "sources", _stored_before(
-                t("settings.eingang.errors.not_saved", reason=os_reason(exc)), stored), at=at)
+                t("settings.file_not_saved", reason=os_reason(exc)), stored), at=at)
     return saved("sources", "uploaded")
 
 

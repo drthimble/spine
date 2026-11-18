@@ -1,19 +1,20 @@
-// The app's own script, beside htmx: the "Kopieren" buttons, no poll of the run panel while
-// text in it is selected, its "Kopieren" is in use or its "Ausgabe" is being pressed, and the
-// run panel's folded output kept as the user set it across the poll, its state said to a
-// screen reader when the poll changes it, and a summary not saved yet kept when the job ends.
-// A file, no inline script, no inline handler. The listeners sit on the document, so they hold for the run panel htmx
-// puts in anew every second.
+// The app's own script, beside htmx: the "Copy" buttons, no poll of the run panel while text in
+// it is selected, its "Copy" is in use or its "Output" is being pressed, and the run panel's
+// folded output kept as the user set it across the poll, its state said to a screen reader
+// when the poll changes it, and a summary not saved yet kept when the job ends. A file, no
+// inline script, no inline handler, no text of its own: what a button says comes from its data-
+// attributes, in the page's language. The listeners sit on the document, so they hold for the
+// run panel htmx puts in anew every second.
 (function () {
   "use strict";
 
-  var COPIED_MS = 1500;     // how long a button says "Kopiert"
+  var COPIED_MS = 1500;     // how long a button says "Copied"
 
   // Whether the user opened (true) or closed (false) the run panel's output on this page; null
   // until they do, and the panel's own default holds (open only after an error or a cancel).
   var runOutOpen = null;
 
-  // Whether a press on the run panel's "Ausgabe" goes on: from pointerdown until pointerup,
+  // Whether a press on the run panel's "Output" goes on: from pointerdown until pointerup,
   // pointercancel (a press the browser took over), contextmenu (a right-click or Ctrl+click,
   // whose menu can swallow the pointerup; the poll would wait until the next click) or the
   // click.
@@ -62,11 +63,12 @@
     return done;
   }
 
+  // The button says its data-copied-label for a moment, then its data-copy-label again.
   function showCopied(button) {
-    button.textContent = "Kopiert";
+    button.textContent = button.getAttribute("data-copied-label");
     button.setAttribute("data-copied", "");
     window.setTimeout(function () {
-      button.textContent = "Kopieren";
+      button.textContent = button.getAttribute("data-copy-label");
       button.removeAttribute("data-copied");
     }, COPIED_MS);
   }
@@ -94,9 +96,9 @@
 
   // htmx sends no request whose htmx:beforeRequest is cancelled; the poll tries again a second
   // later. So the run panel stays while text in it is selected, while the pointer is on its
-  // "Kopieren" or a press on its "Ausgabe" goes on (a click whose press and release met two
-  // panels would be lost) and while "Kopieren" says "Kopiert". Only the panel's own poll waits.
-  // For "Ausgabe" only the press: the pointer rests on it after the click, and the output the
+  // "Copy" or a press on its "Output" goes on (a click whose press and release met two panels
+  // would be lost) and while "Copy" says "Copied". Only the panel's own poll waits.
+  // For "Output" only the press: the pointer rests on it after the click, and the output the
   // user opened to watch must go on.
   document.addEventListener("htmx:beforeRequest", function (event) {
     var run = document.getElementById("run");
@@ -141,7 +143,7 @@
   // Once the job ends, the panel's answer loads the page anew (HX-Redirect). On a chat's page
   // whose summary field holds text not saved yet (typed in, or kept by a refused save:
   // data-unsaved) that would drop the text: the finished panel comes in instead (it polls no
-  // more), and "Speichern", locked while the job ran, can be pressed again.
+  // more), and "Save", locked while the job ran, can be pressed again.
   document.addEventListener("htmx:beforeOnLoad", function (event) {
     var xhr = event.detail.xhr;
     var field = document.getElementById("body");

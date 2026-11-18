@@ -19,15 +19,16 @@ from spine_app.queries.ssot import load_checked
 HOME_NAME = "home"
 HOME_SINK = {"name": HOME_NAME, "provider": "wiki", "repo": "wikis/home", "home": True,
              "maintain_pages": False}
-NAME_TAKEN = "Die eigene Wiki lässt sich nicht anlegen: ein Ziel heißt schon „home“."
+NAME_TAKEN = "cannot set up the home wiki: a sink is already named 'home'"
 
 
 def ensure_home_wiki(config_path: Path, *, command: Sequence[str] = SPINE) -> str | None:
     """Set up the home wiki of the spine.toml at `config_path`, as far as it is missing: None
-    when there is nothing to do or it is set up now, else why not (German, for the log or the
-    page). Nothing to do for a spine.toml the core rejects (the settings show why) or one
-    without [enrich]. Without a wiki that has home = true, HOME_SINK is appended (a sink named
-    "home" already, or a change the core refuses, is the message instead). Then a home wiki
+    when there is nothing to do or it is set up now, else why not, in English for the log (the
+    settings page names only a code). Nothing to do for a spine.toml the core rejects (the
+    settings show why) or one without [enrich]. Without a wiki that has home = true, HOME_SINK
+    is appended (a sink named "home" already, or a change the core refuses, is the message
+    instead). Then a home wiki
     without forge whose working copy is missing gets one from `spine wiki init --sink <name>`
     (run with `command`); its output is the message when it fails."""
     config_path = Path(config_path)
@@ -40,18 +41,18 @@ def ensure_home_wiki(config_path: Path, *, command: Sequence[str] = SPINE) -> st
         try:
             edit_config(config_path, lambda doc: append_table(doc, "sink", dict(HOME_SINK)))
         except ConfigRejected as exc:
-            return f"Die eigene Wiki lässt sich nicht anlegen: {exc}"
+            return f"cannot set up the home wiki: {exc}"
         except OSError as exc:
-            return f"Die eigene Wiki lässt sich nicht anlegen: {os_reason(exc)}"
+            return f"cannot set up the home wiki: {os_reason(exc)}"
         cfg, error = load_checked(config_path)
         if cfg is None:                     # changed by hand meanwhile
-            return f"Die eigene Wiki lässt sich nicht anlegen: {error}"
+            return f"cannot set up the home wiki: {error}"
     home = home_wiki(cfg)
     # As the core's check_repo tells it: a dangling link is not missing.
     if home is None or home.forge is not None or os.path.lexists(home.repo):
         return None
     rc, output = run_spine(config_path, ("wiki", "init", "--sink", home.name), command=command)
     if rc != 0:
-        return (f"Die Arbeitskopie der eigenen Wiki lässt sich nicht anlegen: "
-                f"{output.strip() or f'spine wiki init endete mit {rc}'}")
+        return (f"cannot create the home wiki's working copy: "
+                f"{output.strip() or f'spine wiki init ended with rc {rc}'}")
     return None
