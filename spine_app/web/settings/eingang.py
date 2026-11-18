@@ -28,6 +28,7 @@ from spine_app.config_edit import ConfigRejected, append_table, new_hidden_file,
 from spine_app.queries.settings import (FORMAT_NAMES, MAIN_FORMATS, OLDER_FORMATS, READ_IN_PLACE,
                                         SourceForm, anchored, instance_folder,
                                         read_settings)
+from spine_app.web.filters import format_name
 from spine_app.web.settings import (NO_FILE, Refusal, _edit, _Stale, form_values, render, saved,
                                     upload_limit)
 from spine_app.web.state import app_state
@@ -158,7 +159,7 @@ def add_source():
         if any(entry.get("format") == fmt and isinstance(entry.get("path"), str)
                and anchored(entry["path"], config_dir) == folder
                for entry in tables(doc, "knowledge")):
-            raise ConfigRejected(f"{FORMAT_NAMES[fmt]} ist schon eingetragen.")
+            raise ConfigRejected(f"{format_name(fmt)} ist schon eingetragen.")
         if path in INSTANCE_FOLDERS:
             # Once the file could be read, before the core's check: a folder left by a refused
             # save is empty and harmless.

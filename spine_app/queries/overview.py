@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from spine.config import KnowledgeEntry, SinkConfig
 from spine.log import EventLog
 from spine.runlog import RunLog, RunRecord
-from spine_app.queries.settings import FORMAT_NAMES, in_instance_folder
+from spine_app.queries.settings import in_instance_folder
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_message,
                                     missing_table, read_only)
 
@@ -23,7 +23,6 @@ class SourceInfo:
     # A relative path against the config file's folder: the app runs the CLI there (spec §5.3).
     resolved: Path
     exists: bool
-    name: str            # the format's name on the page (FORMAT_NAMES), else as written
     in_instance: bool    # in_instance_folder: the page shows no folder for it
 
 
@@ -174,7 +173,6 @@ def _source_info(entry: KnowledgeEntry) -> SourceInfo:
     resolved = Path(entry.resolved)
     return SourceInfo(format=entry.format, path=entry.path, resolved=resolved,
                       exists=os.path.exists(resolved),
-                      name=FORMAT_NAMES.get(entry.format, entry.format),
                       in_instance=in_instance_folder(entry.format, entry.path))
 
 

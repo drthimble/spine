@@ -8,14 +8,14 @@
   <p>Woher deine Chats kommen: Jede Quelle ist ein Weg, auf dem sie hereinkommen; „Jetzt aktualisieren“ in der Übersicht liest sie ein. „Rohdaten“ legt fest, ob Spine die eingelesenen Dateien aufbewahrt.</p>
 </div>
 
-{# The sources by their names (FORMAT_NAMES), each once. A source in its folder of the instance
+{# The sources by their names (format_name), each once. A source in its folder of the instance
    (source.in_instance) shows no folder: its files are there only until the next run has read them;
    when that folder is missing, its "fehlt" chip names it. Each source's row is the place of its
    forms (source-<index>: upload, manifest, remove) and their messages.
    The add-source form (source-new) takes a path only under "Anderer Ordner…", which shows (CSS, no
    JavaScript) while Claude Code is chosen; its field has no value (a value would be sent with any
    format), except the one a refused save sent. #}
-{% set source_names = view.sources|map(attribute="name")|map("default", "?", true)|unique|list %}
+{% set source_names = view.sources|map(attribute="format")|map("format_name")|map("default", "?", true)|unique|list %}
 {% call settings_card("sources", "Quellen", source_names|join(", ") if source_names else "keine") %}
   <div class="card-tools">{{ check_button("sources", checks_locked or not view.sources) }}</div>
   {{ section_note("sources") }}

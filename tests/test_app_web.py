@@ -31,7 +31,7 @@ from spine_app.queries.overview import RunInfo                  # noqa: E402
 from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED,  # noqa: E402
                                 NOTE_NOT_WRITTEN, NOTE_OFF, NOTE_RAISED)
 from spine_app.web import create_app                            # noqa: E402
-from spine_app.web.filters import german_time                   # noqa: E402
+from spine_app.web.filters import local_time                    # noqa: E402
 from spine_app.web.overview import runs_now                     # noqa: E402
 from spine_app.web.run_panel import RUN_LINES, run_context, run_hints  # noqa: E402
 from spine_app.web.security import cookie_name                  # noqa: E402
@@ -120,7 +120,7 @@ def _started(inst) -> str:
     """The start of the instance's last run as the page shows it (in local time: the template's
     own filter, so a test holds in every time zone)."""
     with closing(RunLog(inst.home / "spine.db", readonly=True)) as runs:
-        return german_time(runs.last()[0].started_at)
+        return local_time(runs.last()[0].started_at, "de")
 
 
 def _button(page: Node) -> Node:
@@ -394,12 +394,12 @@ def test_overview_shows_the_state_of_the_last_run(client, inst, secret):
     log_in(client, secret)
     # The page shows the start in local time (in Anchorage that is the 13th): the expected text
     # comes from the template's own filter, so the test holds in every time zone.
-    assert _last_run(_page(client)).text == (f"Letzter Lauf sync {german_time(started)} "
+    assert _last_run(_page(client)).text == (f"Letzter Lauf sync {local_time(started, 'de')} "
                                              "mit Meldungen · 2 Warnungen connection refused")
     with closing(RunLog(db)) as runs:
         runs.start("run", "2026-11-14T09:00:00+00:00")
     assert _last_run(_page(client)).text == (
-        f"Letzter Lauf run {german_time('2026-11-14T09:00:00+00:00')} läuft oder abgebrochen")
+        f"Letzter Lauf run {local_time('2026-11-14T09:00:00+00:00', 'de')} läuft oder abgebrochen")
 
 
 def _finished_run(inst, details) -> None:

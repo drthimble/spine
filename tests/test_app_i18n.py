@@ -1,9 +1,11 @@
 """spine_app.i18n and spine_app.web.language: the catalogs (en.toml the reference, de.toml with
 the same keys and placeholders, every key used and none unused), the choice of the language (the
-browser's cookie, else its Accept-Language, else English), t() in Python and Jinja, and the
-switcher in the sidebar (POST /language)."""
+browser's cookie, else its Accept-Language, else English), t() in Python and Jinja, the switcher
+in the sidebar (POST /language), and the dates, times and names of the filters by language."""
 import re
 import string
+import time
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -17,7 +19,10 @@ from spine import messages                                      # noqa: E402
 from spine_app.i18n import (DEFAULT_LANGUAGE, DYNAMIC_PREFIXES, LANGUAGE_NAMES,  # noqa: E402
                             LANGUAGES, Catalog, MissingKey, catalog, pick_language)
 from spine_app.instance import open_instance                    # noqa: E402
+from spine_app.queries.settings import FORMAT_NAMES             # noqa: E402
 from spine_app.web import language                              # noqa: E402
+from spine_app.web.filters import (format_name, local_time, long_date,  # noqa: E402
+                                   pr_term)
 from spine_app.web.language import STRICT, language_cookie     # noqa: E402
 from spine_app.web.state import EXTENSION                       # noqa: E402
 from tests.app_helpers import BASE, OWN, app, client, runner, secret  # noqa: E402,F401
@@ -26,7 +31,13 @@ from tests.app_html import parse                                # noqa: E402
 APP_DIR = Path(spine_app.__file__).parent
 # A t("…") or t('…') call with a literal key; t(f"…") (a dynamic key) is no match.
 T_CALL = re.compile(r"""\bt\(\s*(["'])([^"'{}]+)\1""")
+# A .list("…") call with a literal key: a list of the catalog (Catalog.list).
+LIST_CALL = re.compile(r"""\.list\(\s*(["'])([^"'{}]+)\1""")
 PLURAL = (".one", ".other")
+# The keys below format. the filters read (spine_app.web.filters), besides format.names.<format>
+# of each format without a proper name: format. is a dynamic prefix, so this keeps it exact.
+FORMAT_KEYS = {"format.weekdays", "format.months", "format.long_date", "format.time",
+               "format.pull_request", "format.merge_request"}
 
 
 @pytest.fixture
@@ -40,11 +51,11 @@ def _placeholders(text: str) -> set[str]:
     return {name for _, name, _, _ in string.Formatter().parse(text) if name is not None}
 
 
-def _used_keys() -> set[str]:
-    """The keys of every t("…") in the app's Python and templates."""
+def _used_keys(call: re.Pattern = T_CALL) -> set[str]:
+    """The keys of every t("…") (or other `call`) in the app's Python and templates."""
     files = [*APP_DIR.rglob("*.py"), *(APP_DIR / "web" / "templates").glob("*.html")]
     return {match.group(2) for path in files
-            for match in T_CALL.finditer(path.read_text(encoding="utf-8"))}
+            for match in call.finditer(path.read_text(encoding="utf-8"))}
 
 
 def _base_key(key: str) -> str:
@@ -60,6 +71,11 @@ def test_catalogs_have_the_same_keys():
     assert set(LANGUAGE_NAMES) == set(LANGUAGES)
     assert catalog("en").texts, "en.toml has no text"
     assert set(catalog("de").texts) == set(catalog("en").texts)
+    assert set(catalog("de").lists) == set(catalog("en").lists)
+    for key, items in catalog("en").lists.items():
+        assert len(catalog("de").lists[key]) == len(items), key
+    assert len(catalog("en").list("format.weekdays")) == 7
+    assert len(catalog("en").list("format.months")) == 12
 
 
 def test_only_html_keys_carry_markup():
@@ -69,6 +85,8 @@ def test_only_html_keys_carry_markup():
         for key, text in catalog(lang).texts.items():
             if not _base_key(key).endswith("_html"):
                 assert "<" not in text and "&" not in text, (lang, key)
+        for key, items in catalog(lang).lists.items():
+            assert all("<" not in item and "&" not in item for item in items), (lang, key)
 
 
 def test_catalogs_have_the_same_placeholders():
@@ -77,6 +95,9 @@ def test_catalogs_have_the_same_placeholders():
         names = _placeholders(text)
         assert all(name.isidentifier() for name in names), (key, names)    # named ones only
         assert _placeholders(german[key]) == names, key
+    for key, items in catalog("en").lists.items():
+        assert ([_placeholders(item) for item in catalog("de").lists[key]]
+                == [_placeholders(item) for item in items]), key
 
 
 def test_every_used_key_exists():
@@ -85,15 +106,36 @@ def test_every_used_key_exists():
     assert used, "no t() call found"
     for key in used:
         assert key in keys or all(key + form in keys for form in PLURAL), key
+    listed = _used_keys(LIST_CALL)
+    assert listed, "no .list() call found"
+    assert listed <= set(catalog("en").lists)
 
 
 def test_no_unused_key():
-    used = _used_keys()
-    for key in catalog("en").texts:
+    # A dynamic prefix exempts its keys from this test: each one is checked here on its own.
+    assert DYNAMIC_PREFIXES == ("core.", "format.")
+    used = _used_keys() | _used_keys(LIST_CALL)
+    for key in [*catalog("en").texts, *catalog("en").lists]:
         if key.startswith("core."):
             assert key.removeprefix("core.") in messages.CODES, key
-        elif not key.startswith(DYNAMIC_PREFIXES):
+        elif key.startswith("format."):
+            assert key in FORMAT_KEYS or key in _format_name_keys(), key
+        else:
             assert key in used or _base_key(key) in used, key
+
+
+def _format_name_keys() -> set[str]:
+    return {f"format.names.{fmt}" for fmt, name in FORMAT_NAMES.items() if name is None}
+
+
+def test_every_format_has_a_name():
+    # A format without a proper name (FORMAT_NAMES: None) has a text in each catalog; a proper
+    # name is the same in every language and has none.
+    assert _format_name_keys(), "every format has a proper name"
+    for lang in LANGUAGES:
+        names = {key for key in catalog(lang).texts if key.startswith("format.names.")}
+        assert names == _format_name_keys(), lang
+    assert FORMAT_KEYS <= set(catalog("en").texts) | set(catalog("en").lists)
 
 
 def test_every_core_code_has_a_text():
@@ -143,6 +185,25 @@ def test_plural():
 
 def test_braces_in_a_value_stay_as_they_are():
     assert TEST_EN.t("test.hello", name="{count} {0}") == "Hello {count} {0}"
+
+
+def test_list_values():
+    texts = Catalog("en", {"test": {"days": ["Mon", "Tue"], "hello": "Hello"}})
+    assert texts.list("test.days") == ["Mon", "Tue"]
+    texts.list("test.days").append("Wed")                   # a copy: the catalog keeps its own
+    assert texts.list("test.days") == ["Mon", "Tue"]
+    with pytest.raises(MissingKey):
+        texts.list("test.hello")                            # a text, no list
+    with pytest.raises(MissingKey):
+        texts.t("test.days")                                # a list, no text
+    with pytest.raises(MissingKey):
+        texts.list("test.nothing")
+
+
+@pytest.mark.parametrize("value", [3, True, ["a", 1], ["a", ["b"]], [{"a": "b"}]])
+def test_a_catalog_value_is_text_a_table_or_a_list_of_texts(value):
+    with pytest.raises(TypeError):
+        Catalog("en", {"test": {"bad": value}})
 
 
 @pytest.fixture
@@ -302,3 +363,76 @@ def test_the_switcher_returns_to_the_page_without_its_query(client, app):
     # A page that a POST showed returns to the start: a GET of its address would not find it.
     with app.test_request_context(f"{BASE}/quit?a=1", method="POST"):
         assert language.template_context()["here"] == "/"
+
+
+# --- dates, times and names by language ---------------------------------------------------------
+
+DAY = date(2026, 11, 14)                    # a Saturday
+
+
+@pytest.fixture
+def utc(monkeypatch):
+    """The process in UTC: local_time shows a timestamp in local time."""
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_long_date_en(app):
+    with _in_request(app, "en"):
+        assert long_date(DAY) == "Saturday, November 14"
+        assert flask.render_template_string("{{ day|long_date }}", day=DAY) == (
+            "Saturday, November 14")
+
+
+def test_long_date_de(app):
+    with _in_request(app, "de"):
+        assert long_date(DAY) == "Samstag, 14. November"
+    assert long_date(date(2026, 3, 2), "de") == "Montag, 2. März"     # no request: as asked
+
+
+def test_local_time_en(app, utc):
+    with _in_request(app, "en"):
+        assert local_time("2026-11-14T09:41:00+00:00") == "14 November 2026, 09:41"
+        assert flask.render_template_string(
+            "{{ ts|local_time }}", ts="2026-01-05T17:03:00+00:00") == "5 January 2026, 17:03"
+
+
+def test_local_time_de(app, utc):
+    with _in_request(app, "de"):
+        assert local_time("2026-11-14T09:41:00+00:00") == "14. November 2026, 09:41"
+    assert local_time("2026-03-01T23:59:00+00:00", "de") == "1. März 2026, 23:59"
+
+
+def test_local_time_is_in_local_time(monkeypatch):
+    monkeypatch.setenv("TZ", "America/Anchorage")
+    time.tzset()
+    try:
+        assert local_time("2026-11-14T08:00:00+00:00", "en") == "13 November 2026, 23:00"
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_local_time_keeps_non_iso_value(app):
+    for value in ("", "yesterday", "2026-13-40"):
+        assert local_time(value, "en") == value
+        with _in_request(app, "de"):
+            assert local_time(value) == value
+
+
+def test_format_names_by_language(app):
+    with _in_request(app, "en"):
+        assert format_name("claude-chat-export") == "claude.ai – official export"
+        assert format_name("claude-chat") == "claude.ai – console (with attachments)"
+        assert format_name("chatgpt") == "ChatGPT"                      # a proper name
+        assert format_name("own-format") == "own-format"                # unknown: as it is
+        assert [pr_term("gitlab"), pr_term("forgejo"), pr_term(None)] == [
+            "merge request", "pull request", "pull request"]
+    with _in_request(app, "de"):
+        assert format_name("claude-chat-export") == "claude.ai – offizieller Export"
+        assert format_name("claude-chat") == "claude.ai – Konsole (mit Anhängen)"
+        assert format_name("claude-code") == "Claude Code"
+        assert [pr_term("gitlab"), pr_term("forgejo")] == ["Merge-Request", "Pull-Request"]

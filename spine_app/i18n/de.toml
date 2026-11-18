@@ -13,3 +13,23 @@ approvals = "Freigaben"
 approvals_open = "offene Freigaben"
 chats = "Chats"
 settings = "Einstellungen"
+
+# Datum und Namen der Filter (spine_app/web/filters.py), nie aus der Locale des Systems: die
+# Wochentage ab Montag, die Monate ab Januar.
+[format]
+weekdays = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
+months = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
+          "Oktober", "November", "Dezember"]
+# Ein Tag, „Samstag, 14. November“.
+long_date = "{weekday}, {day}. {month}"
+# Ein Zeitpunkt in Ortszeit, „14. November 2026, 09:41“ ({hhmm} ist die Uhrzeit, 24 Stunden).
+time = "{day}. {month} {year}, {hhmm}"
+# Wie eine Forge einen Pull-Request nennt: GitLab Merge-Request, jede andere Pull-Request.
+pull_request = "Pull-Request"
+merge_request = "Merge-Request"
+
+# Der Name eines Quellformats, das kein Eigenname ist, nach seinem [[knowledge]]-format
+# (spine_app.queries.settings.FORMAT_NAMES).
+[format.names]
+claude-chat-export = "claude.ai – offizieller Export"
+claude-chat = "claude.ai – Konsole (mit Anhängen)"

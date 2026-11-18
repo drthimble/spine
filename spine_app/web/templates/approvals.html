@@ -47,7 +47,7 @@
       <thead><tr><th><span class="sr">Auswahl</span></th><th>Titel</th><th class="minor">Quelle</th><th class="minor">Datum</th><th>Stand</th><th><span class="sr">Vorschau</span></th></tr></thead>
       <tbody>
       {% for chat in sink.chats %}
-      <tr data-chat="{{ chat.document_id }}"><td><input type="checkbox" name="id" value="{{ chat.document_id }}" aria-label="Auswählen: {{ chat.title }}"></td>{{ chat_title_cell(chat.document_id, chat.title, chat.summary_title, url_for('chats.chat', id=chat.document_id, sink=sink.name)) }}<td class="minor">{{ chat.source|format_name }}</td><td class="minor">{{ chat.last_ts|german_time }}</td><td data-state>{{ chat_status(chat.status) }}</td><td><a href="{{ url_for('chats.chat', id=chat.document_id, sink=sink.name) }}">Ansehen</a></td></tr>
+      <tr data-chat="{{ chat.document_id }}"><td><input type="checkbox" name="id" value="{{ chat.document_id }}" aria-label="Auswählen: {{ chat.title }}"></td>{{ chat_title_cell(chat.document_id, chat.title, chat.summary_title, url_for('chats.chat', id=chat.document_id, sink=sink.name)) }}<td class="minor">{{ chat.source|format_name }}</td><td class="minor">{{ chat.last_ts|local_time }}</td><td data-state>{{ chat_status(chat.status) }}</td><td><a href="{{ url_for('chats.chat', id=chat.document_id, sink=sink.name) }}">Ansehen</a></td></tr>
       {% endfor %}
       </tbody>
     </table></div>

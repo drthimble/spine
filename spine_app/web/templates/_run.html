@@ -23,7 +23,7 @@
 {%- if run.running %}läuft{% if job.stop_requested %} · hält nach dieser Portion an{% endif %}
 {%- elif job.state == "cancelled" %}abgebrochen
 {%- elif job.rc %}fertig, mit Fehlern (rc {{ job.rc }})
-{%- else %}fertig{% endif %} · {{ job.started_at|german_time -}}
+{%- else %}fertig{% endif %} · {{ job.started_at|local_time -}}
 {%- endmacro %}
 {% macro run_panel(run) -%}
 {% set job = run.job %}

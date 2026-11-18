@@ -322,7 +322,9 @@ def test_the_add_source_form_offers_every_format(client, inst):
     older = select.one('optgroup[label="Ältere Formate"]')
     assert [value for value, _, _ in options(older)] == list(OLDER_FORMATS)
     assert [(value, text) for value, text, _ in options(select)] == [
-        (fmt, FORMAT_NAMES[fmt]) for fmt in (*MAIN_FORMATS, *OLDER_FORMATS)]
+        ("claude-chat-export", "claude.ai – offizieller Export"),
+        ("claude-chat", "claude.ai – Konsole (mit Anhängen)"), ("claude-code", "Claude Code"),
+        ("chatgpt", "ChatGPT"), ("perplexity", "Perplexity"), ("hermes", "Hermes")]
     assert select.closest("label").text.startswith("Quelle ")         # the field's name
 
 

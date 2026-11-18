@@ -5,7 +5,7 @@
 {% set nav = "overview" %}
 {% block title %}Übersicht{% endblock %}
 {% block head %}
-{% call page_head("Übersicht", crumbs=[(day|german_date, none)]) %}
+{% call page_head("Übersicht", crumbs=[(day|long_date, none)]) %}
     <form method="post" action="{{ url_for('overview.update') }}"><button class="btn primary" type="submit"{% if locked %} disabled{% endif %}>Jetzt aktualisieren</button></form>
     {% if command %}<div class="cmd" title="Dasselbe im Terminal, im Ordner der spine.toml">im Terminal: <code id="command">{{ command }}</code> {{ copy_button("command") }}</div>{% endif %}
 {% endcall %}
@@ -49,7 +49,7 @@
     <div class="k">Letzter Lauf</div>
     {% if run %}
     <div class="v">{{ run.command }}</div>
-    <div class="s">{{ run.started_at|german_time }}</div>
+    <div class="s">{{ run.started_at|local_time }}</div>
     <div class="s">{{ "läuft" if last_run_runs else states[run.state] }}{% if run.n_warnings %} · {{ run.n_warnings }} {{ "Warnung" if run.n_warnings == 1 else "Warnungen" }}{% endif %}</div>
     {% if run.error %}<div class="s err">{{ run.error }}</div>{% endif %}
     {% if run.enriched is not none or run.left is not none %}

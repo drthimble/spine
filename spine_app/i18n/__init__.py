@@ -4,8 +4,9 @@ de.toml with the same keys and placeholders), read once, and the choice of a bro
 A catalog's TOML tables name its keys (`[nav]` `chats = "Chats"` is the key "nav.chats"). A text
 is plain text with named placeholders (`{name}`); a key ending in `_html` may carry markup, whose
 parameters the web layer escapes all the same. A plural is a table of the forms `one` and
-`other`, chosen by t(…, count=n). Which language a request gets, and what a missing key does
-there, is the web layer's (spine_app.web.language); this module needs no Flask."""
+`other`, chosen by t(…, count=n). A list of texts (the names of the weekdays and months) is read
+with list(). Which language a request gets, and what a missing key does there, is the web layer's
+(spine_app.web.language); this module needs no Flask."""
 from __future__ import annotations
 
 import tomllib
@@ -18,8 +19,10 @@ DEFAULT_LANGUAGE = "en"
 # Each language in its own name, so the switcher is found without knowing the other one.
 LANGUAGE_NAMES = {"en": "English", "de": "Deutsch"}
 # Prefixes of keys built at run time, never a literal key of t(): core.<code> is the text of a
-# coded message of the core (spine.messages.CODES). The catalog test counts them as used.
-DYNAMIC_PREFIXES = ("core.",)
+# coded message of the core (spine.messages.CODES), format.names.<format> the name of a source
+# format (spine_app.web.filters.format_name). The catalog test counts them as used and checks
+# each prefix's keys on its own.
+DYNAMIC_PREFIXES = ("core.", "format.")
 
 
 class MissingKey(KeyError):
@@ -27,11 +30,13 @@ class MissingKey(KeyError):
 
 
 class Catalog:
-    """The texts of one language: `texts` maps each dotted key to its text."""
+    """The texts of one language: `texts` maps each dotted key to its text, `lists` each key of
+    a list (a TOML array of texts) to its texts."""
 
     def __init__(self, lang: str, tree: Mapping[str, object]) -> None:
         self.lang = lang
         self.texts: dict[str, str] = {}
+        self.lists: dict[str, tuple[str, ...]] = {}
         self._flatten(tree, "")
 
     def _flatten(self, tree: Mapping[str, object], prefix: str) -> None:
@@ -41,8 +46,10 @@ class Catalog:
                 self._flatten(value, key + ".")
             elif isinstance(value, str):
                 self.texts[key] = value
+            elif isinstance(value, list) and all(isinstance(item, str) for item in value):
+                self.lists[key] = tuple(value)
             else:
-                raise TypeError(f"{self.lang}: {key} is no text and no table")
+                raise TypeError(f"{self.lang}: {key} is no text, no table and no list of texts")
 
     def t(self, key: str, /, count: int | None = None, **params) -> str:
         """The text of `key` with `params` filled in, each as str(); braces in a value stay as
@@ -56,6 +63,14 @@ class Catalog:
         except KeyError:
             raise MissingKey(f"{key} (not in {self.lang}.toml)") from None
         return text.format_map({name: str(value) for name, value in params.items()})
+
+    def list(self, key: str, /) -> list[str]:
+        """The texts of the list `key`, in their order (a copy). MissingKey when there is no
+        such list (a key of a text included)."""
+        try:
+            return [*self.lists[key]]
+        except KeyError:
+            raise MissingKey(f"{key} (no list in {self.lang}.toml)") from None
 
 
 @cache

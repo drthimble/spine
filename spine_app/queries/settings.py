@@ -23,16 +23,18 @@ from spine_app.instance import Instance
 ENRICH_KEY_NAME = "llm-api-key"
 # The formats read where their tool keeps them, never copied into (spec §5.8): no upload.
 READ_IN_PLACE = frozenset({"claude-code"})
-# Each format of the core (NORMALIZERS) by the name the page shows; a test keeps both equal, so a
-# new normalizer without a name fails the tests rather than missing from the form. The form
-# offers MAIN_FORMATS in this order, the first one chosen, then OLDER_FORMATS in a group of their
-# own ("Ältere Formate", likely to go).
-FORMAT_NAMES = {"claude-chat-export": "claude.ai – offizieller Export",
-                "claude-chat": "claude.ai – Konsole (mit Anhängen)",
-                "claude-code": "Claude Code",
-                "chatgpt": "ChatGPT",
-                "perplexity": "Perplexity",
-                "hermes": "Hermes"}
+# Each format of the core (NORMALIZERS) by the name the page shows: its proper name, or None for
+# one named in the language of the page (format.names.<format> of the catalogs;
+# spine_app.web.filters.format_name). A test keeps the formats equal to NORMALIZERS, so a new
+# normalizer without a name fails the tests rather than missing from the form. The form offers
+# MAIN_FORMATS in this order, the first one chosen, then OLDER_FORMATS in a group of their own
+# ("Ältere Formate", likely to go).
+FORMAT_NAMES: dict[str, str | None] = {"claude-chat-export": None,
+                                       "claude-chat": None,
+                                       "claude-code": "Claude Code",
+                                       "chatgpt": "ChatGPT",
+                                       "perplexity": "Perplexity",
+                                       "hermes": "Hermes"}
 MAIN_FORMATS = ("claude-chat-export", "claude-chat", "claude-code")
 OLDER_FORMATS = ("chatgpt", "perplexity", "hermes")
 # The area file the form "Bereiche" writes, in the instance's folder (spec §5.8).
@@ -85,7 +87,6 @@ class SourceForm:
     upload_dir: bool        # whether `resolved` is a folder files can be added to (not one of
                             # a READ_IN_PLACE format)
     pattern: str            # the format's files_glob; "" for a format the core does not know
-    name: str               # the format's name on the page (FORMAT_NAMES), else as written
     in_instance: bool       # in_instance_folder: the page shows no folder for it
 
 
@@ -326,7 +327,6 @@ def _source(index: int, entry: object, config_dir: Path) -> SourceForm:
                       files_more=more,
                       upload_dir=is_dir and fmt not in READ_IN_PLACE,
                       pattern=normalizer.files_glob if normalizer else "",
-                      name=FORMAT_NAMES.get(fmt, fmt),
                       in_instance=in_instance_folder(fmt, path))
 
 

@@ -1,16 +1,14 @@
-"""The template filters of every page: German dates and times that do not depend on the locale,
-the names of a source's format, a sink's provider and a forge, and what a forge calls a pull
-request. A page shows these names, never the keys of spine.toml. create_app registers them
-(FILTERS)."""
+"""The template filters of every page, in the request's language: dates and times whose names and
+patterns come from the catalog (format.*), never from the system's locale, the names of a
+source's format, a sink's provider and a forge, and what a forge calls a pull request. A page
+shows these names, never the keys of spine.toml. create_app registers them (FILTERS)."""
 from __future__ import annotations
 
 from datetime import date, datetime
 
+from spine_app.i18n import Catalog, catalog
 from spine_app.queries.settings import FORMAT_NAMES
-
-_WEEKDAYS = ("Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag")
-_MONTHS = ("Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September",
-           "Oktober", "November", "Dezember")
+from spine_app.web.language import current_language, t
 
 # A forge's name on the pages, by its key in spine.wiki.forge.FORGES.
 FORGE_NAMES = {"forgejo": "Forgejo", "gitlab": "GitLab"}
@@ -18,19 +16,30 @@ FORGE_NAMES = {"forgejo": "Forgejo", "gitlab": "GitLab"}
 PROVIDER_NAMES = {"wiki": "Wiki", "hindsight": "Hindsight", "radar": "Radar"}
 
 
-def german_date(day: date) -> str:
-    """"Samstag, 14. November": the weekday and month names do not depend on the locale."""
-    return f"{_WEEKDAYS[day.weekday()]}, {day.day}. {_MONTHS[day.month - 1]}"
+def _texts(lang: str | None) -> Catalog:
+    return catalog(lang or current_language())
 
 
-def german_time(timestamp: str) -> str:
-    """An ISO timestamp of the core (UTC) in local time, "14. November 2026, 09:41"; a value
-    that is no ISO timestamp as it is."""
+def long_date(day: date, lang: str | None = None) -> str:
+    """The day with its weekday, "Saturday, November 14" (format.long_date), in `lang`, by
+    default the request's."""
+    texts = _texts(lang)
+    return texts.t("format.long_date", weekday=texts.list("format.weekdays")[day.weekday()],
+                   day=day.day, month=texts.list("format.months")[day.month - 1])
+
+
+def local_time(timestamp: str, lang: str | None = None) -> str:
+    """An ISO timestamp of the core (UTC) in local time, "14 November 2026, 09:41"
+    (format.time), in `lang`, by default the request's; a value that is no ISO timestamp as it
+    is."""
     try:
         moment = datetime.fromisoformat(timestamp).astimezone()
     except ValueError:
         return timestamp
-    return f"{moment.day}. {_MONTHS[moment.month - 1]} {moment.year}, {moment:%H:%M}"
+    texts = _texts(lang)
+    month = texts.list("format.months")[moment.month - 1]
+    return texts.t("format.time", day=moment.day, month=month, year=moment.year,
+                   hhmm=f"{moment:%H:%M}")
 
 
 def forge_name(forge: str) -> str:
@@ -40,9 +49,12 @@ def forge_name(forge: str) -> str:
 
 
 def format_name(fmt: str) -> str:
-    """The name of the source format `fmt` (a [[knowledge]] format, a chat's source):
-    FORMAT_NAMES, else as it is."""
-    return FORMAT_NAMES.get(fmt, fmt)
+    """The name of the source format `fmt` (a [[knowledge]] format, a chat's source): its proper
+    name in FORMAT_NAMES, else the request's text format.names.<fmt>; a format the core does not
+    know as it is."""
+    if fmt not in FORMAT_NAMES:
+        return fmt
+    return FORMAT_NAMES[fmt] or t(f"format.names.{fmt}")
 
 
 def provider_name(provider: str) -> str:
@@ -51,9 +63,9 @@ def provider_name(provider: str) -> str:
 
 
 def pr_term(forge: str | None) -> str:
-    """What the forge `forge` calls a pull request: "Merge-Request" on GitLab, else
-    "Pull-Request"."""
-    return "Merge-Request" if forge == "gitlab" else "Pull-Request"
+    """What the forge `forge` calls a pull request: a merge request on GitLab, else a pull
+    request."""
+    return t("format.merge_request" if forge == "gitlab" else "format.pull_request")
 
 
-FILTERS = (german_date, german_time, format_name, provider_name, forge_name, pr_term)
+FILTERS = (long_date, local_time, format_name, provider_name, forge_name, pr_term)

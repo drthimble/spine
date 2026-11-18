@@ -25,7 +25,7 @@ from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries import approvals as approvals_query      # noqa: E402
 from spine_app.queries.approvals import read_approvals          # noqa: E402
 from spine_app.web import approvals as approvals_web, chats as chats_web, summary_edit  # noqa: E402,E501
-from spine_app.web.filters import german_time                   # noqa: E402
+from spine_app.web.filters import local_time                    # noqa: E402
 from spine_app.web.settings.ziele import NO_MANUAL_RENAME       # noqa: E402
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
 from tests.helpers import ingest_copy, make_event, needs_git    # noqa: E402
@@ -309,7 +309,7 @@ def test_the_page_lists_the_open_chats_of_each_manual_sink(client, inst):
     assert (box["name"], box["value"]) == ("id", BASE_ID)
     for document_id, title in ((BASE_ID, BASE_TITLE), (LORA_ID, LORA_TITLE)):
         row = _row(team, document_id)
-        assert title in row.text and "Perplexity" in row.text and german_time(ING) in row.text
+        assert title in row.text and "Perplexity" in row.text and local_time(ING, "de") in row.text
     assert _states(team) == ["neu", "neu"]
     link = _row(team, BASE_ID).one("a", text="Ansehen")
     assert link["href"] == f"/chats/chat?id={BASE_ID}&sink=team"
