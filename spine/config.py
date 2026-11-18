@@ -223,11 +223,18 @@ def _reject_unknown_keys(table: dict, valid: frozenset, what: str) -> None:
                           f"valid: {', '.join(sorted(valid))}")
 
 
+NO_HOME = "the ~ cannot be expanded (no such user or no home folder)"
+
+
 def anchor_path(value: str, config_dir: Path) -> str:
     """A path from the config: ~ expanded, an absolute one kept, a relative one put below
     `config_dir` (the folder of spine.toml). The app anchors the raw values of its forms with
-    it, as load_config does."""
-    q = Path(value).expanduser()
+    it, as load_config does. A ~ that cannot be expanded (~user of no such user, no home
+    folder) is a ConfigError naming the value."""
+    try:
+        q = Path(value).expanduser()
+    except RuntimeError:
+        raise ConfigError(f"path {value!r}: {NO_HOME}") from None
     return str(q if q.is_absolute() else config_dir / q)
 
 

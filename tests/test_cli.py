@@ -2790,6 +2790,17 @@ def test_a_spine_toml_that_is_no_utf8_text_is_a_config_error(tmp_path, capsys, a
     assert capsys.readouterr().out.splitlines() == [f"config error: {cfg} is not UTF-8 text"]
 
 
+@pytest.mark.parametrize("argv", [["check"], ["stats"]])
+def test_a_tilde_that_cannot_be_expanded_is_a_config_error(tmp_path, capsys, argv):
+    cfg = toml(tmp_path, '[[knowledge]]\npath = "~nosuchuser-spine-test/x"\n'
+                         'format = "claude-code"\n')
+    capsys.readouterr()
+    assert main([*argv, "--config", str(cfg)]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        "config error: path '~nosuchuser-spine-test/x': the ~ cannot be expanded (no such user "
+        "or no home folder)"]
+
+
 # --- reading commands never create a database ---------------------------------------------------
 
 @pytest.mark.parametrize("argv", [["stats"], ["docs"], ["export", "out.jsonl"],

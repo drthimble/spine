@@ -85,6 +85,23 @@ format = "chatgpt"
         KnowledgeEntry(path="/data/gpt", format="chatgpt", resolved="/data/gpt")]
 
 
+# A ~ of a user that does not exist (or without a home folder) cannot be expanded: Path.expanduser
+# raises RuntimeError, which load_config makes a config error naming the value.
+NO_USER = "~nosuchuser-spine-test/x"
+
+
+@pytest.mark.parametrize("text", [
+    f'db = "{NO_USER}"\n',
+    f'[[knowledge]]\npath = "{NO_USER}"\nformat = "claude-code"\n',
+    f'[archive]\npath = "{NO_USER}"\n',
+], ids=["db", "knowledge", "archive"])
+def test_a_tilde_that_cannot_be_expanded_is_a_config_error(tmp_path, text):
+    with pytest.raises(ConfigError) as exc:
+        load_config(_write(tmp_path, text))
+    assert str(exc.value) == (f"path {NO_USER!r}: the ~ cannot be expanded (no such user or no "
+                              "home folder)")
+
+
 def test_without_db_the_default_lies_below_the_config_folder(tmp_path):
     p = _write(tmp_path, "")
     assert load_config(p).db == str(p.resolve().parent / "knowledge" / "spine.db")

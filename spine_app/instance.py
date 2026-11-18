@@ -18,6 +18,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from spine.config import NO_HOME
+
 # The lock of try_lock, chosen once: a lock of the first byte with msvcrt on Windows, flock on
 # POSIX; _HELD is the error _lock_now raises when another holder has the lock.
 if os.name == "nt":
@@ -123,7 +125,10 @@ def locate_instance(config: str | None, *, home: Path | None = None) -> Instance
     if config is not None and home is not None:
         raise ValueError("an instance takes config or home, not both")
     if config is not None:
-        config_path = Path(config).expanduser().resolve()
+        try:
+            config_path = Path(config).expanduser().resolve()
+        except RuntimeError:                    # a ~ that cannot be expanded
+            raise InstanceError(f"no spine.toml at {config!r}: {NO_HOME}") from None
         if not config_path.is_file():
             raise InstanceError(f"no spine.toml at {config_path}")
         return Instance(home=config_path.parent, config_path=config_path)

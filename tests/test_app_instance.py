@@ -101,6 +101,13 @@ def test_locate_instance_creates_nothing(tmp_path):
         locate_instance(str(opened.config_path), home=home)
 
 
+def test_a_config_whose_tilde_cannot_be_expanded_is_refused():
+    with pytest.raises(InstanceError) as exc:
+        locate_instance("~nosuchuser-spine-test/x")
+    assert str(exc.value) == ("no spine.toml at '~nosuchuser-spine-test/x': the ~ cannot be "
+                              "expanded (no such user or no home folder)")
+
+
 def test_lock_is_exclusive_and_released(tmp_path):
     inst = open_instance(None, home=tmp_path)
     assert inst.app_lock == tmp_path / "app.lock"
