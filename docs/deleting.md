@@ -21,7 +21,7 @@ too`). Its last line is always `re-run with --yes to delete`.
 the first 60 characters of its first message without the leading `<system-reminder>` blocks
 Claude Code puts in front of it. `--match TEXT` searches the title and the `document_id` (any
 case), `--source NAME` keeps one source. `spine delete` reads its sinks from the `[[sink]]`
-tables in `spine.toml` only (it takes no sink flags). Without a `[[sink]]` it refuses to run,
+tables in `spine.toml` only. Without a `[[sink]]` it refuses to run,
 so a forgotten `--config` cannot go unnoticed; an instance that really has no sinks passes
 `--ssot-only` to delete from the SSOT alone (refused when a `[[sink]]` is defined).
 `--sink NAME` (repeatable) limits it to those sinks, for example to delete from the others while
