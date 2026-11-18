@@ -19,7 +19,7 @@ from spine.enrich.llm import ChatClient, LLMTally
 from spine.errtext import os_reason
 from spine.wiki import anchors
 from spine.wiki.anchors import Slug
-from spine.wiki.chatfile import (READ_ERRORS, front_matter_end, parse_front_matter,
+from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, parse_front_matter,
                                  read_front_matter, rewrite_topics, split_labels)
 from spine.wiki.pagefile import (Link, PageContent, PageContext, PageData, PageDataError,
                                  content_chars, data_path, dump_page_data, page_path,
@@ -300,7 +300,7 @@ class _Step:
                 self.writer.fold(topic, None if rebuild else old.content,
                                  {ref: want[ref] for ref in base}, chats, self.report.tally,
                                  checkpoint)
-            except (PageError, OSError, UnicodeDecodeError) as exc:
+            except (PageError, *READ_ERRORS) as exc:
                 self._fail(topic, os_reason(exc))
                 self.unfinished.add(topic)
                 return
@@ -310,10 +310,11 @@ class _Step:
     def _source(self, view: _View, topic: str, chat: ChatRecord,
                 text: str | None = None) -> SourceChat:
         """The chat as it goes to the LLM: the body fresh from its file (`text`, else read),
-        edits and all."""
+        edits and all, as every reader of a summary takes it (chat_file_body: LF line ends,
+        trimmed). Raises READ_ERRORS."""
         if text is None:
             text = read_wiki_file(self.root, self.root / chat.path)
-        return SourceChat(ref_of(chat.path), chat, _body(text),
+        return SourceChat(ref_of(chat.path), chat, chat_file_body(text),
                           labels_into(chat, topic, view.state.model, frozenset(view.generated)))
 
     # --- step 4: split ---
@@ -539,17 +540,6 @@ class _Step:
                                 if failure[0] != topic]
         self.failed.discard(topic)
         self.unfinished.discard(topic)
-
-
-def _body(text: str) -> str:
-    """A chat file without its front matter and the blank lines after it."""
-    lines = text.split("\n")
-    end = front_matter_end(lines)
-    if end is not None:
-        lines = lines[end + 1:]
-    while lines and not lines[0].strip():
-        lines.pop(0)
-    return "\n".join(lines)
 
 
 def _ref(path: str) -> str | None:

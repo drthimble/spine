@@ -27,7 +27,7 @@ from spine.errtext import os_reason
 from spine.log import content_fingerprint
 from spine.schema import Event
 from spine.template import load_template
-from spine.wiki.repo import LinkedFileError, first_link, read_wiki_file, refuse_linked, write_file
+from spine.wiki.repo import LinkedFileError, first_link, read_wiki_file, write_file
 from spine.wiki.topics import ChatRecord, normalize_label
 
 DEFAULT_CHAT_TEMPLATE = Path(__file__).parent / "templates" / "chat.md"
@@ -345,9 +345,10 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
     Every label of a record normalises to a topic path (read_front_matter checks it); labels are
     kept as written, a missing title is "". `body_fp` is the file's body_fingerprint. A file
     that is a symbolic link, lies in a linked folder or outside `repo` is never opened
-    (refuse_linked); it is unreadable under the path of the first link (first_link), once per
+    (read_wiki_file); it is unreadable under the path of the first link (first_link), once per
     link, so a linked `chats` never shows the names in its target. A linked folder below
-    `chats` is not entered at all (`**` follows no link)."""
+    `chats` is not entered at all (`**` follows no link). A file is read as every chat file is
+    (read_wiki_file: bytes decoded as UTF-8, so CRLF stays)."""
     repo = Path(repo)
     records: list[ChatRecord] = []
     unreadable: list[tuple[str, str]] = []
@@ -358,8 +359,7 @@ def scan_chats(repo: Path) -> tuple[list[ChatRecord], list[tuple[str, str]]]:
             continue
         path = file.relative_to(repo).as_posix()
         try:
-            refuse_linked(repo, file)
-            text = file.read_text(encoding="utf-8")
+            text = read_wiki_file(repo, file)
             front = read_front_matter(text)
         except LinkedFileError as exc:
             # Named by the link, once: a linked folder must not list its target's file names.

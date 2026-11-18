@@ -320,6 +320,18 @@ def test_failed_page_keeps_its_old_files_and_others_are_written(tmp_path):
     assert report.failures == []
 
 
+def test_a_chat_reaches_the_llm_as_its_body_with_lf_line_ends(tmp_path):
+    """The chat a page call gets is the body of its file as every reader of a summary takes it
+    (chatfile.chat_file_body): without the front matter, trimmed, CRLF made LF."""
+    chat(tmp_path, "x1", "2026-01-01", "ai/x", body="Line one.\nLine two.\n\n", crlf=True)
+    chats(tmp_path, "y", "ai/x", days=("2026-01-10", "2026-01-20"))
+    bot = PageBot()
+    run(tmp_path, bot)
+    (call,) = bot.calls
+    assert "\r" not in call.user
+    assert "# Chat x1\n\nLine one.\nLine two.\n" in call.user
+
+
 def test_without_the_llm_a_page_with_work_fails(tmp_path):
     chats(tmp_path, "x", "ai/x")
     report, _ = run(tmp_path, UnreachableLLM())
