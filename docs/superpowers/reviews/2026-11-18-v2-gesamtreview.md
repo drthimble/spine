@@ -223,3 +223,54 @@ Meine Empfehlung steht jeweils dabei.
   keine Inline-Styles, Geheimnisse werden nie zurückgegeben.
 - Tests: echte Grenzen (urlopen, FakeBank wie Hindsight, echtes git und SQLite, echter Flask-Client samt Schutz),
   Architekturwächter (`test_imports.py`, Import ohne Flask).
+
+## 8. Umsetzungsstand (Nacht 2026-11-18)
+
+Umgesetzt im Zweig `claude/v2-code-review-refactor-7796ec` (Basis `v2/develop` 9d9ded8, **nicht** gemergt) nach
+[`plans/2026-11-18-v2-refactor.md`](../plans/2026-11-18-v2-refactor.md). Zwei Stränge parallel (Kern K0–K7, App
+B0–B3), danach zusammengeführt (Z1–Z3). Nach jeder Phase hat ein eigener Prüfer (Opus) den Diff gelesen; seine
+Befunde sind behoben.
+
+**Zahlen:** Tests 2956 → rund 3080, Laufzeit 261 s → rund 165 s (git in den Tests: sitzungsweite gitconfig, echtes
+git statt macOS-Shim). Funktionen über ruff-Komplexität 12: rund 20 → 6 (`load_config`, `_check_wikis`,
+`_cmd_delete`, `ingest_path`, `validate_page`, `_prepare_wiki`). Die größte Funktion (Settings-Blueprint, 152) ist
+weg. **Zeilen sind nicht weniger geworden:** Kern 14 437 → 14 748, App 5 489 → 6 202 Python-Zeilen; der Zuwachs
+steckt in neuen kleinen Modulen (`fsio`, `errtext`, `request`, `wiki/git`), in Prüfungen, die vorher fehlten, und vor
+allem im Einstellungspaket (Formularwerte und Ablehnungen in Python statt in Jinja, vier Unterseiten).
+
+**Gegen echte Daten geprüft** (nur lesend, auf Kopien): Event-IDs vor und nach dem Umbau gleich für alle 1893
+Dateien unter `knowledge/claude-code` und `knowledge/claude-chat` (22 729 Events); `stats`, `docs`, `check`,
+`export` alt gegen neu auf einer Kopie der SSOT identisch, Export byte-gleich; Einlesen echter Dateien in eine
+frische DB alt gegen neu byte-gleich; App-Rundgang durch alle Seiten auf einer Kopie, keine 500.
+
+**Verhalten, das sich geändert hat** (alles beabsichtigt):
+- `[[knowledge]] path` und die Standard-DB gelten relativ zum Ordner der `spine.toml`, `~` wird aufgelöst.
+- Hermes- und ChatGPT-Dateien mit unlesbaren Zeilen, fehlenden Eltern, Zyklen werden abgelehnt (bleiben liegen)
+  statt still teilweise eingelesen; claude-chat lehnt Zyklen, fehlende und doppelte uuids ab.
+- `async_sources` nimmt Quellennamen; ein Formatname wie `claude-chat-export` ist ein Konfigurationsfehler mit Hinweis.
+- `include_untagged` ohne `tags`, unlesbare oder Nicht-UTF-8-`spine.toml`, `~unbekannt/…` sind Konfigurationsfehler
+  beim Laden.
+- `stats`/`docs`/`export` legen keine DB mehr an (rc 2 „no database at …“).
+- Archiv und Wiki ersetzen einen Symlink an ihrem Dateipfad, statt hindurchzuschreiben.
+- git der Wiki läuft überall im gehärteten Umfeld; geerbte `GIT_CONFIG_*` bleiben für lokale Befehle wirksam.
+- App: eine Seite je Chat (`/chats/chat?id=…&sink=…`), Einstellungen in vier Unterseiten
+  (`/settings/eingang|verarbeitung|ziele|daten`), Laufpanel auf jeder Seite, abgelehnte Formulare öffnen an ihrer
+  Meldung, „Quelle hinzufügen“ speichert `~` wie getippt. Alte URLs gibt es nicht mehr.
+
+**Nicht umgesetzt** (bewusst): alles aus Abschnitt 6; S10 (der Zweig ist doch erreichbar); W8 teilweise
+(Pull-Ergebnisse bleiben, Tests lesen sie); S18-Commit-Bündelung (würde die DB-Sperre über Netzaufrufe halten);
+F25 (Laufpanel nur teilweise austauschen); T13/T15 (Verbindungs-Tracker, Aufteilen der Riesen-Testdateien).
+
+**Neue Punkte zum Besprechen:**
+- **V1-Schutz bleibt:** die lokale Kopie `knowledge/spine.db` (Stand September) hat noch die V1-Trigger; eine Sicherung
+  davon lässt sich nicht wiederherstellen, die Löschvorschau verweigert. Abschnitt 6, Punkt 3 ist damit erst
+  entscheidbar, wenn die SSOT auf dem Mini geprüft ist.
+- **ChatGPT-Waisen- und Zyklusprüfung** ist nicht an einem echten ChatGPT-Export geprüft (keiner lokal); ein
+  Fehlalarm würde die ganze `conversations.json` ablehnen. Vor dem Mergen über einen echten Export laufen lassen.
+- **Index/Review der Wiki** nennen Kandidaten ab `vocabulary_chats` Chats statt fest „2“ (W14) – bitte bestätigen.
+- **Gleichzeitige Aktionen in zwei Tabs** (Sicherung, Wiederherstellungs- und Löschvorschau, Zusammenfassung
+  speichern während ein Lauf startet) sind dokumentiert statt gesperrt (P13).
+- **Englische Kernmeldungen** erscheinen weiterhin in deutschen Hinweisen (Lösch- und Wiederherstellungsvorschau,
+  Konfigurationsfehler).
+- **Arbeitsweise:** Die Agenten für B0/B1 konnten im App-Worktree die Edit-Werkzeuge nicht benutzen (Ordner außerhalb
+  der Session) und haben per Bash geschrieben; ab B2 liefen die App-Phasen in eigenen isolierten Worktrees.
