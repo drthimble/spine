@@ -62,8 +62,9 @@ page of its own (restore.html), whose "Endgültig wiederherstellen" starts `spin
 stands at the card, the file removed. The uploaded file is an old SSOT in full, chats deleted since
 included: the job, a refusal and the preview's "Abbrechen" (cancel_restore, which also takes the
 file a cancelled job left) remove it, and the app's start removes RESTORE_DIR (a preview left
-without either button). Upload, confirmation and "Abbrechen" are refused while a job runs (it may
-be the restore reading the file); a confirmation so refused removes the file (its preview may be
+without either button) and the copy a killed restore job left beside the SSOT
+(_remove_restore_leftovers). Upload, confirmation and "Abbrechen" are refused while a job runs
+(it may be the restore reading the file); a confirmation so refused removes the file (its preview may be
 stale by then). An upload above MAX_CONTENT_LENGTH says so at this card (too_large)."""
 from __future__ import annotations
 
@@ -83,6 +84,7 @@ from typing import IO
 import flask
 from werkzeug.utils import secure_filename
 
+from spine.backup import remove_restore_leftovers
 from spine.enrich.areas import AreaListError, load_areas
 from spine.enrich.thinking import strip_ways
 from spine.normalizer import NORMALIZERS
@@ -97,6 +99,7 @@ from spine_app.queries.settings import (AREAS_FILE, ENRICH_KEY_NAME, FORMAT_NAME
                                         SettingsView, area_names, hindsight_key_name,
                                         instance_folder, named_file_is_set, non_empty_file,
                                         read_settings, thinking_ways, wiki_token_name)
+from spine_app.queries.overview import load_checked, ssot_path
 from spine_app.settings import MAX_ENRICH_BATCH
 from spine_app.thinking import check_enrich_plan
 from spine_app.web.routes import JOB_ERRORS, NEW_FORGE, forge_name, run_context
@@ -265,6 +268,7 @@ def blueprint(instance: Instance, *, runner: Runner) -> flask.Blueprint:
     config_path = instance.config_path
     _remove_copies(instance.home / BACKUP_TMP)
     _remove_copies(instance.home / RESTORE_DIR)
+    _remove_restore_leftovers(config_path)
 
     def render(status: int = 200, section: str | None = None, message: str | None = None, *,
                export: _ExportLinks | None = None, **inputs: str) -> tuple[str, int]:
@@ -960,6 +964,22 @@ def _remove_copies(folder: Path) -> None:
         pass
     except OSError as exc:
         log.error("cannot remove the copies of the SSOT in %s: %s", folder, exc)
+
+
+def _remove_restore_leftovers(config_path: Path) -> None:
+    """Remove what a restore job killed in its copy (SIGKILL after the grace of "Abbrechen")
+    left beside the SSOT of the spine.toml at `config_path` (remove_restore_leftovers): a copy of
+    the backup, chats deleted since included. Called once as the app is made, as _remove_copies;
+    a spine.toml that is rejected names no SSOT and is passed over, a file that cannot be removed
+    is logged, neither a reason not to start."""
+    cfg, _ = load_checked(config_path)
+    if cfg is None:
+        return
+    db = ssot_path(cfg, config_path)
+    try:
+        remove_restore_leftovers(db)
+    except OSError as exc:
+        log.error("cannot remove what a restore left beside %s: %s", db, exc)
 
 
 def _strip_ways(enrich, config_dir: Path) -> None:

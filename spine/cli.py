@@ -323,12 +323,15 @@ def _cmd_restore(args) -> int:
     """Replace the SSOT file with the backup args.file (spine.backup). Without --yes only the
     preview is printed (rc 2). With --yes, SIGTERM (the app's "Abbrechen") ends the restore like
     Ctrl-C, so restore_database removes its temp file or moves the database back: `restore
-    cancelled`, rc 130. Not one of _RECORDED_COMMANDS: the run is recorded in the new database
+    cancelled`, rc 130. A SIGTERM that arrives once restore_database has returned (before the
+    handler is reset) comes too late: the database is replaced, and the restore ends as a
+    success. Not one of _RECORDED_COMMANDS: the run is recorded in the new database
     (record_restore); a record that cannot be written is a line after the success line, not a
     failure, since the database is replaced already (a retry would replace the only copy of the
     old one, spine.db.vor-wiederherstellung)."""
     db = _resolve_db(args)
     started_at = datetime.now(timezone.utc).isoformat()
+    preview = None                              # set once the restore (or preview) is done
     try:
         if args.yes:
             with _sigterm_interrupts():
@@ -337,8 +340,9 @@ def _cmd_restore(args) -> int:
             check_backup(args.file, db)
             preview = restore_preview(args.file, db, args._config)
     except KeyboardInterrupt:
-        print("restore cancelled")
-        return 130
+        if preview is None:
+            print("restore cancelled")
+            return 130
     except (RestoreRefused, OSError) as exc:
         print(f"restore failed: {exc}")
         return 2

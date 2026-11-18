@@ -980,13 +980,14 @@ starts `spine restore <file> --yes` as a job: the current database becomes
 `spine.db.vor-wiederherstellung` (an earlier one is replaced), the backup takes its place, and its
 delete list is caught up with the current one first, so a restore never brings back a chat deleted
 since. On macOS and Linux **Abbrechen** of that job leaves the database as it was (the core
-removes its copy or moves the old database back); on Windows it ends the job at once, which may
-leave a temp file beside the database or, between the two moves, the database only as
-`spine.db.vor-wiederherstellung`. A run log that cannot be written after the restore (or after a
-backup) is a line of the output, not a failure. **Abbrechen** of the preview removes the upload
-and goes back to the card. A file above the app's upload
-limit (512 MB) is refused at the card, which names `spine restore <file>` in a terminal for a
-larger one; a refusal of the core stands at the card as well, the upload removed.
+stops its copy, removes it or moves the old database back), unless the backup has already taken
+the database's place: then the restore is done and the job ends as a success. On Windows it ends
+the job at once, which may leave a temp file beside the database or, between the two moves, the
+database only as `spine.db.vor-wiederherstellung`. A run log that cannot be written after the
+restore (or after a backup) is a line of the output, not a failure. **Abbrechen** of the preview
+removes the upload and goes back to the card. A file above the app's upload limit (512 MB) is
+refused at the card, which names `spine restore <file>` in a terminal for a larger one; a refusal
+of the core stands at the card as well, the upload removed.
 
 Afterwards, what was read in since the backup is missing from the SSOT; the next run reads it in
 again as far as its source files are there (an upload folder is empty once read, unless
@@ -1000,7 +1001,8 @@ not when the job is that restore itself, a second click, which reads the upload)
 download's copy and the upload are old copies of the whole SSOT, chats deleted since included: the
 job, a refusal and **Abbrechen** remove the upload, and each start of the app removes
 `backup-tmp/` and `restore/` with whatever is left in them (a download cut off by the app ending,
-a preview left without either button).
+a preview left without either button) and the copy a restore job left beside the database when
+it was killed (`spine.db.restore-tmp` and its temp files: a cancel on Windows, a power cut).
 
 ## Quitting, and starting again
 

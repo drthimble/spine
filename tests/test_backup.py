@@ -567,6 +567,164 @@ def test_a_swap_that_cannot_be_rolled_back_keeps_both_files(tmp_path, capsys, in
     assert _rows(old, "events") == _rows(src, "events")      # the backup was made from it
 
 
+def _restore_temp_files(folder: Path) -> list[str]:
+    """What a restore of `folder`/spine.db may leave beside it: its copy and the temp files of
+    replace_atomically that make the copy."""
+    return sorted(p.name for p in folder.iterdir()
+                  if p.name.startswith(("spine.db.restore-tmp", ".spine.db.restore-tmp.")))
+
+
+def test_an_interrupt_during_the_copy_stops_it_between_steps(tmp_path, monkeypatch):
+    """The restore copies in steps, and a SIGTERM (KeyboardInterrupt) is handled after a step,
+    not only after the whole copy: the copy stops, nothing of it is left, the database is as it
+    was."""
+    from spine import backup
+
+    db = _ssot(tmp_path)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    with closing(EventLog(db)) as log:
+        log.mark_deleted("later", ["later"], LATER)        # differs from the backup
+    before = db.read_bytes()
+    steps = []
+
+    def step(status, remaining, total):
+        steps.append(remaining)
+        if len(steps) == 2:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(backup, "RESTORE_STEP_PAGES", 1)
+    monkeypatch.setattr(backup, "_between_steps", step)
+    with pytest.raises(KeyboardInterrupt):
+        backup.restore_database(src, db, None)
+    assert len(steps) == 2 and steps[-1] > 0                 # stopped in the middle of the copy
+    assert db.read_bytes() == before
+    assert _restore_temp_files(tmp_path) == []
+    assert not _old(db).exists()
+
+
+def test_backup_copies_in_one_step(tmp_path, monkeypatch):
+    """`spine backup` copies a database that may be written meanwhile: in one step, since a copy
+    in steps starts over whenever another connection writes it."""
+    from spine import backup
+
+    db = _ssot(tmp_path)
+    monkeypatch.setattr(backup, "_between_steps", lambda *a: pytest.fail("copied in steps"))
+    backup.backup_database(db, tmp_path / "copy.db")
+    assert _rows(tmp_path / "copy.db", "events") == _rows(db, "events")
+
+
+def _stale_restore_files(folder: Path) -> Path:
+    """Write what a restore killed by SIGKILL may leave beside spine.db in `folder`, and return
+    an unrelated file there that must stay (its name only starts like a temp file of the copy)."""
+    for name in ("spine.db.restore-tmp", "spine.db.restore-tmp-wal",
+                 ".spine.db.restore-tmp.x1y2.tmp"):
+        (folder / name).write_bytes(b"SQLite format 3\x00")
+    unrelated = folder / ".spine.db.restore-tmp-old.x1y2.tmp"
+    unrelated.write_text("unrelated", encoding="utf-8")
+    return unrelated
+
+
+def test_restore_removes_what_a_killed_restore_left(tmp_path, capsys, in_tmp):
+    db = _ssot(tmp_path)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    unrelated = _stale_restore_files(tmp_path)
+    rc, _ = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    assert rc == 0
+    assert _restore_temp_files(tmp_path) == []
+    assert unrelated.read_text(encoding="utf-8") == "unrelated"
+
+
+def test_remove_restore_leftovers_without_any(tmp_path):
+    from spine.backup import remove_restore_leftovers
+
+    remove_restore_leftovers(tmp_path / "spine.db")             # nothing there: no error
+    remove_restore_leftovers(tmp_path / "missing" / "spine.db")  # not even the folder
+
+
+def _interrupt_after_replace(monkeypatch, done: callable) -> None:
+    """os.replace(a, b) does the replace, then raises KeyboardInterrupt if done(a, b): a SIGTERM
+    that arrives right after it returned."""
+    real = os.replace
+
+    def replace(a, b):
+        real(a, b)
+        if done(Path(a), Path(b)):
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(os, "replace", replace)
+
+
+def test_an_interrupt_right_after_the_swap_is_too_late_to_cancel(tmp_path, monkeypatch):
+    """The copy is in place: the restore is done, and a retry would move it onto the only copy of
+    the old database."""
+    from spine import backup
+
+    db = _ssot(tmp_path)
+    one = tmp_path / "one" / "spine.db"
+    one.parent.mkdir()
+    with closing(EventLog(one)) as log:
+        ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
+    src = _backup_of(one, tmp_path / "b" / "one.db")
+    original = _rows(db, "events")
+    _interrupt_after_replace(monkeypatch, lambda a, b: a.name == "spine.db.restore-tmp"
+                             and b == db)
+    try:
+        preview = backup.restore_database(src, db, None)
+    except KeyboardInterrupt:       # as it is, it would end the whole test run
+        pytest.fail("the restore was cancelled after the swap")
+    assert preview.backup == ssot_counts(src)
+    assert _rows(db, "events") == _rows(src, "events")
+    assert _rows(_old(db), "events") == original
+    assert _restore_temp_files(tmp_path) == []
+
+
+def test_an_interrupt_right_after_moving_the_database_aside_moves_it_back(tmp_path,
+                                                                          monkeypatch):
+    from spine import backup
+
+    db = _ssot(tmp_path)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    with closing(EventLog(db)) as log:
+        log.mark_deleted("later", ["later"], LATER)        # differs from the backup
+    before = _rows(db, "deleted_documents")
+    _interrupt_after_replace(monkeypatch, lambda a, b: a == db and b == _old(db))
+    with pytest.raises(KeyboardInterrupt):
+        backup.restore_database(src, db, None)
+    assert _rows(db, "deleted_documents") == before
+    assert _restore_temp_files(tmp_path) == []
+    assert not _old(db).exists()
+
+
+def test_cli_an_interrupt_after_the_restore_returned_is_no_cancel(tmp_path, capsys, in_tmp,
+                                                                  monkeypatch):
+    """A SIGTERM after restore_database returned, before the handler is reset: the database is
+    replaced, so it is the success path (recorded, `restored …`, rc 0), not `restore
+    cancelled`."""
+    from contextlib import contextmanager
+
+    from spine import cli
+
+    @contextmanager
+    def late_interrupt():
+        yield
+        raise KeyboardInterrupt
+
+    db = _ssot(tmp_path)
+    one = tmp_path / "one" / "spine.db"
+    one.parent.mkdir()
+    with closing(EventLog(one)) as log:
+        ingest_copy(FIX / BASE, source="perplexity", log=log, now=ING)
+    src = _backup_of(one, tmp_path / "b" / "one.db")
+    monkeypatch.setattr(cli, "_sigterm_interrupts", late_interrupt)
+    rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
+    assert rc == 0
+    assert lines[-1] == f"restored {db} from {src}; the replaced database is {_old(db)}"
+    assert "restore cancelled" not in lines
+    assert _rows(db, "events") == _rows(src, "events")
+    with closing(RunLog(db, readonly=True)) as runlog:
+        assert [r.command for r in runlog.last(1)] == ["restore"]
+
+
 def test_restore_preview_names_incomplete_deletions(tmp_path, capsys, in_tmp):
     """A chat on the current delete list whose events are still there (a sink has not deleted
     it) has its own line, after the chats deleted again. Restored from a backup that lacks the
