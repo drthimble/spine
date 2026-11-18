@@ -187,11 +187,12 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None) -> Res
         # Held open up to the check below, so a file made in the copy's place (the catch-up
         # creates an empty database where the copy was removed) cannot get its inode.
         with open(tmp, "rb") as copy:
+            made = os.fstat(copy.fileno())      # the copy, also once it is `db`
             if os.path.isfile(db):
                 with suppress(OSError):         # a file system without modes
                     shutil.copymode(db, tmp)
             _catch_up_deletions(tmp, current)
-            if not _is_file(tmp, os.fstat(copy.fileno())):
+            if not _is_file(tmp, made):
                 raise OSError(f"{tmp} was removed during the restore; try again")
         if current.error != "missing":
             _checkpoint(db)
@@ -202,8 +203,9 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None) -> Res
     except BaseException:
         _discard(tmp)
         raise
-    # From here on only the moves below change `tmp` and `db`: `db` is moved aside (to `old`,
-    # the file `moved`) and then `tmp` takes its place, so `tmp` is gone only once it is `db`.
+    # From here on the moves below change `tmp` and `db`: `db` is moved aside (to `old`, the
+    # file `moved`) and then the copy (the file `made`) takes its place; os.replace keeps a
+    # file's identity, so `db` is the file `made` exactly once the swap is done.
     try:
         if moved is not None:
             os.replace(db, old)
@@ -212,7 +214,7 @@ def restore_database(src: str | Path, db: str | Path, cfg: Config | None) -> Res
                     os.replace(f"{db}{side}", f"{old}{side}")
         os.replace(tmp, db)
     except BaseException as exc:
-        if not tmp.exists() and db.exists():
+        if _is_file(db, made):
             return preview                      # the swap is done: too late to cancel
         if moved is not None and not db.exists() and _is_file(old, moved):
             _roll_back(db, tmp, old, exc)       # moved aside: moved back, and raises

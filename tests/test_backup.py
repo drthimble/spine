@@ -781,6 +781,30 @@ def test_a_database_removed_before_it_is_moved_aside_is_not_replaced_by_an_earli
     assert _restore_temp_files(tmp_path) == []
 
 
+def test_a_copy_removed_before_the_swap_and_an_interrupt_is_no_success(tmp_path, monkeypatch):
+    """The copy goes after it was checked (a sweep), and an interrupt comes before the database
+    is moved aside: the copy is not in place, so the restore is cancelled, not done."""
+    from spine import backup
+
+    db = _ssot(tmp_path)
+    src = _backup_of(db, tmp_path / "b" / "copy.db")
+    before = db.read_bytes()
+    real = os.replace
+
+    def replace(a, b):
+        if Path(a) == db and Path(b) == _old(db):
+            backup.remove_restore_leftovers(db)
+            raise KeyboardInterrupt
+        return real(a, b)
+
+    monkeypatch.setattr(os, "replace", replace)
+    with pytest.raises(KeyboardInterrupt):
+        backup.restore_database(src, db, None)
+    assert db.read_bytes() == before
+    assert _restore_temp_files(tmp_path) == []
+    assert not _old(db).exists()
+
+
 @pytest.mark.skipif(os.name != "posix", reason="symlinks")
 def test_remove_restore_leftovers_through_a_symlinked_copy(tmp_path):
     """replace_atomically writes `<db>.restore-tmp` through a symlink beside the file it points
