@@ -114,7 +114,8 @@ the forge (`remote.py`, `publish.py`, `forge.py`, `anchors.py`), `templates/`, `
   lists). A sink's `tags` filter names areas. **Topic**: a path below an area
   (`ai/hermes`); a wiki writes one **topic page** per topic it has promoted.
 - **Approval**: a decision per sink and chat, for a sink with `approval = "manual"`.
-- **Home wiki**: the wiki every other wiki and summary bank copies from; see [the wiki](wiki.md).
+- **Home wiki**: the wiki every other wiki and summary bank copies from; see
+  [The home wiki](wiki.md#the-home-wiki).
 - **Chat file**: a wiki's Markdown file of one chat, its summary.
 - **Summary sink**: a Hindsight sink with `content = "summary"`; its bank gets the home wiki's
   chat files instead of the transcripts.

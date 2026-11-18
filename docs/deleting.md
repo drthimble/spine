@@ -5,9 +5,9 @@ branch of each — from the SSOT and from every configured `[[sink]]` that can d
 chats' `document_id`s with `spine docs` first:
 
 ```bash
-python -m spine docs --match "export"          # document_id  source  last_ts  n_events  title
-python -m spine delete perplexity:3f2a… perplexity:9c1d…        # preview (rc 2)
-python -m spine delete perplexity:3f2a… perplexity:9c1d… --yes  # delete; one status per sink
+spine docs --match "export"                          # document_id  source  last_ts  n_events  title
+spine delete perplexity:3f2a… perplexity:9c1d…        # preview (rc 2)
+spine delete perplexity:3f2a… perplexity:9c1d… --yes  # delete; one status per sink
 ```
 
 The preview names each chat with its title, its events and branches (and `already deleted, will
@@ -29,25 +29,23 @@ one cannot be reached, and afterwards names the other sinks that could delete bu
 touched (`not touched: … — re-run without --sink to delete there too`). It knows them by their
 `provider` (those whose sink can delete); none of them is built for that.
 
-With `--yes`, every chat id is checked first (an unknown one: rc 2, nothing touched), every
-sink must be buildable (else rc 2, nothing touched; leave it out with `--sink`), and every wiki is
-checked (its repo; with a forge, its token) and, with a forge, pulled once; a failure stops the
-command there.
-Deleting never reads the home wiki (see [Several wikis](wiki.md#several-wikis)), so
-`spine delete --sink <another wiki>` works without it.
+With `--yes`, every sink must be buildable (else rc 2, nothing touched; leave it out with
+`--sink`), every chat id is checked (an unknown one: rc 2, nothing touched), and every wiki with
+a forge is pulled once; a failure stops the command there. Deleting never reads the home wiki, so
+`spine delete --sink <another wiki>` works without it (see
+[Deleting a chat](wiki.md#deleting-a-chat) in the wiki guide).
 
 Then each chat is deleted in this order; one whose sink fails does not stop the others:
 
 1. The chat goes on the **delete list**, together with the ids of all its branch documents.
    From then on ingest skips it, even when a later export brings it back grown, and sync never
    delivers it again.
-2. Every sink with a `delete` hook removes those branch documents (status `deleted`). Hindsight
+2. Every sink that can delete removes those branch documents (status `deleted`). Hindsight
    deletes the documents and the chat's summary document (`<chat id>#summary`), whatever the
-   sink's `content`, so nothing is left in a bank that switched between `chat` and `summary`
-   (see [What a Hindsight sink gets](sinks.md#what-a-hindsight-sink-gets-content)); each wiki
-   removes the chat's file and commits that, and with a forge publishes it (its pages are
-   rebuilt by the next sync, see [The wiki](wiki.md#deleting-a-chat)). A sink without one, like
-   the radar, is reported as `unsupported`; the preview lists it as `<name> (cannot delete)`.
+   sink's `content` (see [What a Hindsight sink gets](sinks.md#what-a-hindsight-sink-gets-content));
+   each wiki removes the chat's file, commits that and, with a forge, publishes it; its pages are
+   rebuilt by the next sync. A sink that cannot delete, like the radar, is reported as
+   `unsupported`; the preview lists it as `<name> (cannot delete)`.
 3. Only once **every** configured sink that can delete has deleted it in this run: the chat's
    events are removed from the SSOT, then its enrichment and its approvals for every sink.
 
@@ -57,9 +55,7 @@ all the same, so it goes nowhere again, but it keeps its title until it is gone 
 run ends with rc 2 and `re-run to finish: <ids>`; simply run that again (without `--sink`): the
 stored branch ids are reused, documents a sink no longer has count as done, and then the SSOT is
 cleaned. The run log records each chat as `{"document_id", "purged", "sinks", "pending"}`,
-`pending` naming the sinks that failed or were not touched. If the wiki's commit fails after its file was
-removed, a re-run reports the wiki as `deleted` (the file is gone), and the next sync commits the
-removal.
+`pending` naming the sinks that failed or were not touched.
 
 What deletion does **not** reach (accepted limits):
 
