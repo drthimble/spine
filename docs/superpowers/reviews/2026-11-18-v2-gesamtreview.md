@@ -231,7 +231,7 @@ Umgesetzt im Zweig `claude/v2-code-review-refactor-7796ec` (Basis `v2/develop` 9
 B0–B3), danach zusammengeführt (Z1–Z3). Nach jeder Phase hat ein eigener Prüfer (Opus) den Diff gelesen; seine
 Befunde sind behoben.
 
-**Zahlen:** Tests 2956 → rund 3080, Laufzeit 261 s → rund 165 s (git in den Tests: sitzungsweite gitconfig, echtes
+**Zahlen:** Tests 2956 → 3090 (alle grün, 2 übersprungen: kein pwsh), Laufzeit 261 s → 161 s (git in den Tests: sitzungsweite gitconfig, echtes
 git statt macOS-Shim). Funktionen über ruff-Komplexität 12: rund 20 → 6 (`load_config`, `_check_wikis`,
 `_cmd_delete`, `ingest_path`, `validate_page`, `_prepare_wiki`). Die größte Funktion (Settings-Blueprint, 152) ist
 weg. **Zeilen sind nicht weniger geworden:** Kern 14 437 → 14 748, App 5 489 → 6 202 Python-Zeilen; der Zuwachs
