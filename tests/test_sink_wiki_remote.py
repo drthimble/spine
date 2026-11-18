@@ -206,12 +206,6 @@ def test_pull_without_forge_is_local(wiki):
     assert wiki.forge.calls == []
 
 
-def test_unknown_mode_is_an_error(wiki):
-    with pytest.raises(ValueError) as exc:
-        wiki.use(mode="push_only")
-    assert str(exc.value) == 'mode must be "direct_write" or "pr_only", not \'push_only\''
-
-
 def test_pull_needs_origin_and_the_configured_branch(wiki, tmp_path):
     missing = WikiSink(tmp_path / "missing", enrichment_of=lambda document_id: None,
                        pages=None, publisher=Publisher(tmp_path / "missing", FakeForge()))
@@ -581,12 +575,8 @@ def test_a_push_behind_origin_merges_and_pushes_again(wiki, monkeypatch):
 
 def test_push_attempts_bounds_the_loop(wiki, monkeypatch):
     """origin moves on before every push: the run gives up after push_attempts pushes in all (3
-    by default) with git's report of the last one, having merged what came before each retry.
-    A push_attempts below 1 is a ValueError."""
-    with pytest.raises(ValueError) as exc:
-        wiki.use(push_attempts=0)
-    assert str(exc.value) == "push_attempts must be at least 1, not 0"
-
+    by default) with git's report of the last one, having merged what came before each retry
+    (load_config refuses a push_attempts below 1)."""
     _base(wiki)
     lora = wiki.ingest(LORA)
     wiki.enrich(lora, "ai/y")
@@ -802,7 +792,7 @@ def test_squash_merged_pull_opens_no_empty_pull_request(wiki):
     summary = wiki.runner.sync()
     assert summary.finish_error is None
     assert summary.finish["committed"] is False
-    assert _published(summary.finish) == {"pull_request": ""}
+    assert _published(summary.finish) == {}
     assert len(wiki.forge.opened) == 1
     assert wiki.remote("spine/wiki") == branch        # not pushed again
     assert wiki.remote() == squashed
@@ -859,8 +849,8 @@ def test_publish_fetches_once_without_pull(wiki, monkeypatch):
 
     wiki.use(mode="pr_only")
     calls = _git_calls(monkeypatch, wiki.repo)
-    assert wiki.sink.publish(UPDATE, "body") == {"pull_request": ""}
-    assert wiki.sink.publish(UPDATE, "body") == {"pull_request": ""}
+    assert wiki.sink.publish(UPDATE, "body") == {}
+    assert wiki.sink.publish(UPDATE, "body") == {}
     assert [args[0] for args in calls].count("fetch") == 1
     assert len(wiki.forge.opened) == 1
     # After pull, publish fetches no more.

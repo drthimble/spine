@@ -7,7 +7,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
-from spine.wiki.forge import (DEFAULT_BRANCH, DEFAULT_MODE, DEFAULT_PUSH_ATTEMPTS, MODES, Forge,
+from spine.wiki.forge import (DEFAULT_BRANCH, DEFAULT_MODE, DEFAULT_PUSH_ATTEMPTS, Forge,
                               ForgeError, token_hint)
 from spine.wiki.git import WikiRepoError
 from spine.wiki.remote import (auth_refused, behind, check_branch, check_origin, commit_pending,
@@ -30,17 +30,12 @@ class Publisher:
     ("token_env NAME" or "token_file PATH") names it in messages; neither is ever part of one.
     `links` are (edit_url, history_url) of a path: the unreadable chat files in review.md link
     the forge's editor, the pages written in review.md their history, always on `branch` (also
-    with "pr_only")."""
+    with "pr_only"). `mode` and `push_attempts` are taken as load_config checked them."""
 
     def __init__(self, repo: str | Path, forge: Forge, *, token: str | None = None,
                  token_source: str = "", branch: str = DEFAULT_BRANCH,
                  mode: str = DEFAULT_MODE, name: str = "wiki",
                  push_attempts: int = DEFAULT_PUSH_ATTEMPTS) -> None:
-        if mode not in MODES:
-            choices = " or ".join(f'"{choice}"' for choice in MODES)
-            raise ValueError(f"mode must be {choices}, not {mode!r}")
-        if push_attempts < 1:
-            raise ValueError(f"push_attempts must be at least 1, not {push_attempts!r}")
         self.repo = Path(repo)
         self._forge = forge
         self._token = token
@@ -91,39 +86,35 @@ class Publisher:
 
     def publish(self, title: str, body: str) -> dict:
         """Publish `HEAD` to the forge after a commit, or one that an earlier run could not
-        publish; {} without a commit. Decides by origin as last fetched (by pull; without pull
-        in this process it fetches once itself), by the content: there is nothing to publish
-        when HEAD's tree is origin/`branch`'s (a squash-merged pull request leaves HEAD commits
-        ahead with the same tree).
-        - "direct_write": {} with nothing to publish, else push to `branch`:
-          {"pushed": branch}. A push git refuses because origin moved on since the fetch
-          (remote.behind) is tried again, `push_attempts` pushes in all: fetch, merge
-          origin/`branch` as pull does (a conflict is merge_remote's WikiRepoError; no page is
-          computed again), then decide again whether there is something to publish. After a
-          retry the result has "push_retries": n ({"push_retries": n} alone when the merge left
-          nothing to publish); without one the key is missing. The last push behind too is a
-          WikiRepoError "git push to <branch> failed: <report> (origin/<branch> kept moving:
-          <push_attempts> attempts)". When the push fails on a branch the forge reports
-          protected with no push right for the token, the pull request (below) plus "fallback":
-          True; any other failure raises WikiRepoError with git's report (a push refused for
-          the token without asking the forge about the branch).
-        - "pr_only": {"pull_request": ""} with nothing to publish, else the pull request.
-        The pull request: HEAD is pushed with force to `spine/<name>`, and the open pull
-        request from there into `branch` is reused ({"pull_request": url, "updated": True}) or
-        one is opened with `title` and `body` ({"pull_request": url}). Every failure is a
-        WikiRepoError, one of the forge's API too (its message after git's report of a refused
-        push); a refusal of the token (401, 403) names token_source."""
+        publish: {} without a commit and with nothing to publish, in either mode. Decides by
+        origin as last fetched (by pull; without pull in this process it fetches once itself),
+        by the content: there is nothing to publish when HEAD's tree is origin/`branch`'s (a
+        squash-merged pull request leaves HEAD commits ahead with the same tree). "direct_write"
+        pushes (_push), "pr_only" opens or updates the pull request (_pull_request). Every
+        failure is a WikiRepoError; a refusal of the token (401, 403) names token_source."""
         root = check_repo(self.repo)
-        head = head_commit(root)
-        if head is None:
+        if head_commit(root) is None:
             return {}
         if not self._fetched:
             self._fetch(root)
         if self._mode == "pr_only":
-            if not differs(root, self._branch):
-                return {"pull_request": ""}
-            return self._pull_request(root, title, body)
-        retries = 0
+            return self._pull_request(root, title, body) if differs(root, self._branch) else {}
+        return self._push(root, title, body)
+
+    def _push(self, root: Path, title: str, body: str) -> dict:
+        """Push to `branch`: {"pushed": branch}, {} with nothing to publish. A push git refuses
+        because origin moved on since the fetch (remote.behind) is tried again, `push_attempts`
+        pushes in all: fetch, merge origin/`branch` as pull does (a conflict is merge_remote's
+        WikiRepoError; no page is computed again), then decide again whether there is something
+        to publish. After a retry the result has "push_retries": n ({"push_retries": n} alone
+        when the merge left nothing to publish); without one the key is missing. The last push
+        behind too is a WikiRepoError "git push to <branch> failed: <report> (origin/<branch>
+        kept moving: <push_attempts> attempts)". When the push fails on a branch the forge
+        reports protected with no push right for the token, the pull request (_pull_request,
+        with `title` and `body`) plus "fallback": True; any other failure raises WikiRepoError
+        with git's report (a push refused for the token without asking the forge about the
+        branch)."""
+        head, retries = head_commit(root), 0
         while True:
             retried = {"push_retries": retries} if retries else {}
             if head == remote_commit(root, self._branch) or not differs(root, self._branch):
@@ -156,8 +147,11 @@ class Publisher:
         raise WikiRepoError(self._hinted(failure))
 
     def _pull_request(self, root: Path, title: str, body: str) -> dict:
-        """The pull request of publish, once it has found something to publish: always with the
-        pull request's URL, or a WikiRepoError."""
+        """The pull request of publish, once it has found something to publish: HEAD is pushed
+        with force to `spine/<name>`, and the open pull request from there into `branch` is
+        reused ({"pull_request": url, "updated": True}) or one is opened with `title` and `body`
+        ({"pull_request": url}). Every failure is a WikiRepoError, one of the forge's API too
+        (its message after git's report of a refused push)."""
         head = f"spine/{self._name}"
         pushed = push(root, head, self._token, force=True)
         if not pushed.ok:

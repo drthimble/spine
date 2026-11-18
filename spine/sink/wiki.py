@@ -218,8 +218,6 @@ class WikiSink:
         self._require_pages()
         if topics is None:
             return self._finish(ALL)
-        if isinstance(topics, str):
-            raise TypeError("topics must be a sequence of topics, not one string")
         try:
             root = check_repo(self.repo)
             state = read_state(root, self.rules, self._day())

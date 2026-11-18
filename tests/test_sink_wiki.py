@@ -543,8 +543,6 @@ def test_regenerate_unknown_topic_is_an_error_before_any_call(wiki):
         with pytest.raises(ValueError) as exc:
             wiki.sink.regenerate(["ai/x", topic])
         assert str(exc.value) == f"{topic!r} has no page (only promoted topics have one)"
-    with pytest.raises(TypeError):
-        wiki.sink.regenerate("ai/x")                  # a str would be read letter by letter
     assert llm.calls == []
     assert (wiki.files(), wiki.head()) == (before, head)
 

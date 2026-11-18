@@ -1496,13 +1496,10 @@ def test_cli_reject_says_removed_when_only_the_publish_failed(tmp_path, monkeypa
 
 
 def test_print_finish_shows_what_publish_returned(capsys):
-    """`updated` is never printed and an empty pull_request is left out; the NOTE needs a pull
-    request and a fallback (not pr_only), so a fallback with nothing to publish prints none;
+    """`updated` is never printed; the NOTE needs a pull request and a fallback (not pr_only);
     a publish_error is its own line and makes the result True, like a page that failed."""
     from spine.cli import _print_finish
     cases = [
-        ({"committed": False, "pull_request": "", "fallback": True}, False,
-         ["  finish: committed=False fallback=True"]),
         ({"committed": True, "pull_request": "u", "fallback": True, "updated": True}, False,
          ["  finish: committed=True pull_request=u fallback=True",
           "  NOTE: push to trunk refused (protected branch); updated pull request u"]),

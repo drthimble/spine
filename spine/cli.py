@@ -597,18 +597,15 @@ def _summary_line(summary: SyncSummary) -> str:
 def _print_finish(details: dict, branch: str | None = None) -> bool:
     """Print what a sink's finish returned: a `PAGE FAILED <entry>` line per entry of its
     `page_failures` (the wiki's pages that failed), then the other values as
-    `finish: key=value …`. Of what the wiki's publish added, `updated` is left out and
-    `pull_request` when it is empty (nothing to publish); after a fallback (the push to the
-    protected `branch`, the sink's effective one, refused) a NOTE line names
-    the pull request, opened or updated, and a `publish_error` is a `PUBLISH FAILED: <error>`
-    line instead. True if a page failed or publishing did."""
+    `finish: key=value …`. Of what the wiki's publish added, `updated` is left out; after a
+    fallback (the push to the protected `branch`, the sink's effective one, refused) a NOTE line
+    names the pull request, opened or updated, and a `publish_error` is a `PUBLISH FAILED:
+    <error>` line instead. True if a page failed or publishing did."""
     rest = dict(details)
     failures = rest.pop("page_failures", None) or []
     error = rest.pop("publish_error", None)
     updated = rest.pop("updated", False)
     url = rest.get("pull_request")
-    if url == "":
-        del rest["pull_request"]
     for entry in failures:
         print(f"  PAGE FAILED {entry}")
     print("  finish: " + " ".join(f"{k}={v}" for k, v in rest.items()))
