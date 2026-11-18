@@ -9,10 +9,12 @@ change then. Like every form, the switch passes the guard (security.install_guar
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 
 import flask
 from markupsafe import Markup, escape
 
+from spine.messages import CODES, Message, coded, messages_of
 from spine_app.i18n import DEFAULT_LANGUAGE, LANGUAGES, MissingKey, catalog, pick_language
 from spine_app.instance import Instance
 from spine_app.web.state import app_state
@@ -63,6 +65,46 @@ def t(key: str, /, count: int | None = None, **params) -> str:
         except MissingKey:
             text = key
     return Markup(text) if key.endswith("_html") else text
+
+
+def core_text(text: str | Message) -> str:
+    """A message of the core as a page shows it, in the request's language: a coded message, a
+    Message or a text that holds just one and ends with it (a CodedText: a ConfigError's text,
+    or `sink 'x': <the message>`, whose place the page names itself), is its catalog text
+    core.<code> with its parameters; any other text is shown as it is (the core's English).
+    The catalog text of every code needs no parameter beyond the code's own (the catalog
+    test)."""
+    message = text if isinstance(text, Message) else _ending_message(text)
+    if message is None:
+        return text
+    if message.code not in CODES:          # a Message of a core newer than the app
+        log.warning("no text for the message code %s", message.code)
+        return message.code
+    return t(f"core.{message.code}", **message.params)
+
+
+def _ending_message(text: str) -> Message | None:
+    """The coded message `text` holds (spine.messages.messages_of) when it holds just one and
+    ends with its English text; None for any other text, and for a code the core does not know
+    or parameters its text lacks (a message of a run's output may carry anything)."""
+    held = messages_of(text)
+    if len(held) != 1 or held[0].code not in CODES:
+        return None
+    try:
+        return held[0] if text.endswith(held[0].text) else None
+    except KeyError:                        # a placeholder the parameters lack
+        return None
+
+
+def run_refusal(output: str, run_messages: Sequence[Message]) -> str:
+    """What a page shows over its form of a `spine` run that failed (actions.run_spine's output
+    and messages): an output of one line that ends with the run's one coded message (the core's
+    refusal: `restore failed: <why>`, `config error: <why>`) is that message in the request's
+    language (core_text); any other output is shown as it is, stripped ("" for none)."""
+    shown = output.strip()
+    if "\n" in shown:
+        return shown
+    return core_text(coded(shown, *run_messages))
 
 
 def template_context() -> dict[str, str]:

@@ -1087,7 +1087,24 @@ def test_broken_toml_shows_message_and_locks_forms(client, inst):
     assert not (inst.home / "knowledge").exists()        # nothing made for a refused save
     inst.config_path.write_bytes(b"db = \"\xff\"\n")
     page = _page(client)
-    assert "is not UTF-8 text" in " ".join(_warns(page)) and _all_locked(page)
+    assert "ist kein UTF-8-Text" in " ".join(_warns(page)) and _all_locked(page)
+
+
+def test_the_core_s_config_error_shows_in_the_page_language(client, inst):
+    # The core's message for spine.toml (a coded ConfigError) is translated; in English it is
+    # the core's text.
+    inst.config_path.write_text("app = 3\n" + SOURCE, encoding="utf-8")
+    assert "[app] muss eine Tabelle sein" in " ".join(_warns(_page(client)))
+    page = english_page(in_english(client).get(f"{BASE}/settings/ziele"))
+    assert "[app] must be a table" in " ".join(_warns(page))
+    # A form the core refuses: its message at the form, in English too.
+    inst.config_path.write_text('author = "A"\n' + SOURCE, encoding="utf-8")
+    response = _bank(client, name="team", bank="team", approval="manual")
+    assert response.status_code == 303
+    response = _bank(client, name="mine", bank="team", approval="manual")
+    assert response.status_code == 422
+    assert ("[[sink]] 'mine': same provider and bank as 'team'; a sink with approval = "
+            "\"manual\" needs a bank of its own") in " ".join(_warns(english_page(response, 422)))
 
 
 NO_USER = "~nosuchuser-spine-test/x"       # its ~ cannot be expanded (Path.expanduser fails)
@@ -1738,9 +1755,9 @@ def test_same_model_keeps_the_way(client, inst, runner):
 
 @pytest.mark.parametrize("url, data, hand_written, message", [
     ("/settings/enrich", {"model": "m", "base_url": "http://llm:1"}, "enrich = 3\n",
-     "[enrich] must be a table"),
+     "[enrich] muss eine Tabelle sein"),
     ("/settings/enrich", {"base_url": "", "model": "", "enrich_batch": "5"}, "app = 3\n",
-     "[app] must be a table"),
+     "[app] muss eine Tabelle sein"),
     ("/settings/hindsight", {"name": "own", "base_url": "http://h:1", "bank": "b"}, "sink = 3\n",
      "sink must be an array of tables"),
     ("/settings/wiki", {"web_url": "https://f.example/me/wiki"}, 'sink = "x"\n',
@@ -2009,7 +2026,7 @@ def test_hindsight_add_edit_remove(client, inst):
     response = _bank(client, **team)
     assert response.status_code == 422
     card = _card(_parsed(response), "hindsight")
-    assert "needs a top-level author" in " ".join(_warns(card))
+    assert "braucht ein author = \"...\" auf oberster Ebene" in " ".join(_warns(card))
     assert fields(_form_of(card))["name"] == "team"
     assert inst.config_path.read_bytes() == before
     inst.config_path.write_text('author = "Ada Example"\n' + before.decode(), encoding="utf-8")
@@ -2058,7 +2075,7 @@ def test_summary_needs_a_wiki(client, inst):
     before = inst.config_path.read_bytes()
     response = _bank(client, content="summary", api_key=HKEY)       # forced past the form
     assert response.status_code == 422
-    assert "needs a wiki sink" in _text(response)
+    assert "braucht ein Wiki-Ziel" in _text(response)
     assert inst.config_path.read_bytes() == before
     assert not (inst.secrets_dir / "hindsight-own-key").exists()
     assert _wiki(client).status_code == 303
@@ -2873,7 +2890,7 @@ def test_removing_the_author(client, inst):
     response = client.post(f"{BASE}/settings/author/remove", headers=OWN)
     assert response.status_code == 422
     page = _parsed(response)
-    assert "with_author = true needs a top-level author" in " ".join(_warns(_card(page, "author")))
+    assert "with_author = true braucht ein author" in " ".join(_warns(_card(page, "author")))
     assert "author" in _opened(page)
     assert inst.config_path.read_bytes() == before
     assert _bank(client, original_name="own").status_code == 303          # "mit Autor" off
@@ -2899,7 +2916,7 @@ def test_with_author_points_at_the_author_card(client, inst):
     response = _wiki(client, original_name="wiki", with_author="on")
     assert response.status_code == 422
     wiki = _card(_parsed(response), "wiki")
-    assert "needs a top-level author" in " ".join(_warns(wiki))
+    assert "braucht ein author = \"...\" auf oberster Ebene" in " ".join(_warns(wiki))
     assert fields(_form_of(wiki, "wiki"))["with_author"] == "on"       # kept ticked
     assert inst.config_path.read_bytes() == before
     assert _author(client, "Ada Example").status_code == 303
@@ -2922,7 +2939,7 @@ def test_the_wiki_publishes_directly_or_as_pull_requests(client, inst):
     response = _wiki(client, mode="pr_only")
     assert response.status_code == 422
     wiki = _card(_parsed(response), "wiki")
-    assert "needs forge, web_url and a token" in " ".join(_warns(wiki))
+    assert "braucht forge, web_url und ein Token" in " ".join(_warns(wiki))
     assert fields(_form_of(wiki))["mode"] == "pr_only"
     assert inst.config_path.read_bytes() == before
     assert _wiki(client, mode="pr_only", token=TOKEN).status_code == 303
@@ -3227,9 +3244,9 @@ def test_the_rules_of_several_wikis_show_at_the_form(client, inst):
     assert _wiki(client, tags=["ai"]).status_code == 303
     before = inst.config_path.read_bytes()
     for sent, message in (
-            ({"web_url": WEB, "tags": ["ai"]}, "same forge branch"),
-            ({"web_url": TEAM_WEB}, "give this wiki a tags filter within them"),
-            ({"web_url": TEAM_WEB, "tags": ["homelab"]}, "homelab not in the home wiki")):
+            ({"web_url": WEB, "tags": ["ai"]}, "derselbe Forge-Branch"),
+            ({"web_url": TEAM_WEB}, "dieser Wiki einen Bereichsfilter darin geben"),
+            ({"web_url": TEAM_WEB, "tags": ["homelab"]}, "homelab nicht in der eigenen Wiki")):
         response = _wiki(client, name="team", **sent)
         assert response.status_code == 422, sent
         card = _card(_parsed(response), "wiki")
@@ -3249,7 +3266,7 @@ def test_the_only_wiki_stays_while_a_summary_bank_needs_it(client, inst):
     before = inst.config_path.read_bytes()
     response = _remove_wiki(client, "wiki")
     assert response.status_code == 422
-    assert "needs a wiki sink" in " ".join(_warns(_card(_parsed(response), "wiki")))
+    assert "braucht ein Wiki-Ziel" in " ".join(_warns(_card(_parsed(response), "wiki")))
     assert inst.config_path.read_bytes() == before
 
 
@@ -3425,7 +3442,8 @@ def test_a_new_forge_wiki_is_a_further_wiki(client, inst):
                                 f'web_url = "{WEB}"\n', encoding="utf-8")
     response = _wiki(client, name="team", web_url=TEAM_WEB)
     assert response.status_code == 422
-    assert "set home = true on exactly one" in " ".join(_warns(_card(_parsed(response), "wiki")))
+    assert "home = true bei genau einer setzen" in " ".join(
+        _warns(_card(_parsed(response), "wiki")))
     assert _lines(inst, "home") == []
 
 

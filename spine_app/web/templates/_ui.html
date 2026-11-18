@@ -39,12 +39,13 @@
 {% endif %}
 {%- endmacro %}
 
-{# A spine.toml (or its table [`section`]) that cannot be used: the message and the file. A
-   caller adds what that means on the page. #}
+{# A spine.toml (or its table [`section`]) that cannot be used: the message (a coded one of the
+   core in the page's language, core_text) and the file. A caller adds what that means on the
+   page. #}
 {% macro config_error_note(message, path, section=none) -%}
 {% set more = caller() if caller else "" %}
 {% call note("warn", t("ui.config.section_unusable", section=section) if section else t("ui.config.unusable")) %}
-  <p>{{ message }}</p>
+  <p>{{ core_text(message) }}</p>
   <p>{{ t("ui.file_html", path=path) }}</p>
   {{- more }}
 {% endcall %}

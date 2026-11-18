@@ -58,6 +58,103 @@ CODES: dict[str, str] = {
                            "are left out"),
     "areas.sink.no_copy": "sink {name!r}: no working copy (run spine wiki init); its areas are "
                           "left out",
+    # What is wrong with a spine.toml (spine.config.ConfigError, load_config): the CLI prints it
+    # after `config error: `, the app at the settings. `where` is the table as spine.toml names
+    # it, ending as the message goes on (`[[sink]] 'x':`, `[enrich]`, `[enrich]:`, `[[knowledge]]
+    # #2:`), `key` a key of it, `keys` and `valid` lists of keys, `number` a table's position
+    # (from 1). A value that need not be a string (a forge, a branch, a provider) comes as its
+    # repr. `why` and `problem` are the reasons as they are (os_reason, TOML's, a forge's,
+    # spine.probe.url_problem's).
+    "config.not_found": "config file not found: {path}",
+    "config.not_utf8": "{path} is not UTF-8 text",
+    "config.unreadable": "cannot read {path}: {why}",
+    "config.invalid_toml": "invalid TOML in {path}: {why}",
+    "config.unknown_top_keys": "unknown top-level key(s): {keys}; valid: {valid}",
+    "config.unknown_keys": "{where} unknown key(s): {keys}; valid: {valid}",
+    "config.keys_not_taken": "{where} not taken by provider {provider!r}: {keys}; valid: {valid}",
+    "config.no_home": ("path {value!r}: the ~ cannot be expanded (no such user or no home "
+                       "folder)"),
+    "config.base_url": "{where} base_url {problem} (an address http(s)://host[:port][/path])",
+    "config.not_a_string": "{where} {key} must be a non-empty string",
+    "config.not_positive_integer": "{where} {key} must be a positive integer",
+    "config.not_non_negative_integer": "{where} {key} must be a non-negative integer",
+    "config.not_positive_number": "{where} {key} must be a positive number",
+    "config.not_positive_seconds": "{where} {key} must be a positive number (seconds)",
+    "config.not_a_boolean": "{where} {key} must be a boolean",
+    "config.not_a_choice": '{where} {key} must be "{first}" or "{second}"',
+    "config.not_source_names": "{where} {key} must be a list of source names",
+    "config.not_tag_names": "{where} {key} must be a list of tag names",
+    "config.two_secret_sources": "{where} {env} or {file}, not both",
+    "config.merge_overlap": "{where} merge_overlap must be a number above 0 and at most 1",
+    "config.unknown_forge": "{where} unknown forge {forge}; valid: {valid}",
+    "config.web_url": "{where} {why}",
+    "config.not_a_branch": "{where} branch {branch} is not a branch name",
+    "config.forge_without_web_url": "{where} forge and web_url go together",
+    "config.pr_only": ('{where} mode = "pr_only" needs forge, web_url and a token (token_env or '
+                       'token_file)'),
+    "config.forge_keys_unused": "{where} {keys} not used without forge and web_url",
+    "config.forge_name": ("{where} a wiki with a forge needs a name of letters, digits, '.', '_' "
+                          "and '-' (it names the branch spine/<name>)"),
+    "config.sink_without_name": "[[sink]] #{number} needs a non-empty string `name`",
+    "config.sink_without_provider": "[[sink]] {name!r} needs a provider; valid: {valid}",
+    "config.unknown_provider": "{where} unknown provider {provider}; valid: {valid}",
+    "config.wiki_without_repo": "{where} provider 'wiki' needs repo",
+    "config.unknown_source": "{where} async_sources unknown source {source!r}; valid: {valid}",
+    "config.format_not_source": ("{where} async_sources unknown source {source!r} (a format; its "
+                                 "chats have the source {chat_source!r}); valid: {valid}"),
+    "config.untagged_without_tags": ("{where} include_untagged needs a tags filter (tags in "
+                                     "[[sink]])"),
+    "config.summary_async": ('{where} async_sources is not used with content = "summary" (a '
+                             'summary is sent synchronously)'),
+    "config.enrich_not_table": "[enrich] must be a table",
+    "config.extra_body_not_table": "[enrich] extra_body must be a table",
+    "config.split_budget": ("[enrich] max_input_tokens * chars_per_token must be at least 1 "
+                            "character and finite"),
+    "config.archive_not_table": "[archive] must be a table",
+    "config.archive_level": "[archive] level must be an integer from 0 to 9",
+    "config.same_repo": ("[[sink]] {name!r}: same repo as {other!r}; every wiki needs a repo of "
+                         "its own"),
+    "config.same_branch": ("[[sink]] {name!r}: same forge branch as {other!r} ({web_url} "
+                           "{branch}); every wiki needs a branch of its own"),
+    "config.no_home_wiki": ("wiki sinks {names}: set home = true on exactly one (your own wiki, "
+                            "the home of the summaries)"),
+    "config.two_homes": ("[[sink]] {name!r}: home = true on more than one wiki sink (already "
+                         "{other!r})"),
+    "config.only_wiki_not_home": ("[[sink]] {name!r}: the only wiki sink is the home wiki; drop "
+                                  "home = false"),
+    "config.summary_without_wiki": ('[[sink]] {name!r}: content = "summary" needs a wiki sink '
+                                    '(its summaries are the chat files of the home wiki)'),
+    "config.chat_template_not_home": ("[[sink]] {name!r}: chat_template belongs to the home "
+                                      "wiki {home!r}: this wiki copies its chat files"),
+    "config.wiki_without_tags": ("[[sink]] {name!r}: the home wiki {home!r} takes only the areas "
+                                 "{areas}; give this wiki a tags filter within them"),
+    "config.sink_without_tags": ("[[sink]] {name!r}: the home wiki {home!r} takes only the areas "
+                                 "{areas}; give this sink a tags filter within them"),
+    "config.areas_not_home": ("[[sink]] {name!r}: areas {outside} not in the home wiki {home!r} "
+                              "(tags {areas})"),
+    "config.untagged_not_home": ("[[sink]] {name!r}: include_untagged needs include_untagged on "
+                                 "the home wiki {home!r} too"),
+    "config.db_not_string": "`db` must be a non-empty string",
+    "config.author_not_string": "`author` must be a non-empty string",
+    "config.knowledge_not_array": "knowledge must be an array of tables ([[knowledge]])",
+    "config.knowledge_incomplete": "[[knowledge]] #{number} needs both `path` and `format`",
+    "config.knowledge_path": "[[knowledge]] #{number}: `path` must be a non-empty string",
+    "config.knowledge_format": "[[knowledge]] #{number}: `format` must be a string",
+    "config.unknown_format": "[[knowledge]] #{number} unknown format {format!r}; valid: {valid}",
+    "config.sink_not_table": "[[sink]] must be a table (use `[[sink]]` with a `name`)",
+    "config.duplicate_sink": "[[sink]] duplicate name {name!r}",
+    "config.summary_bank_shared": ('[[sink]] {name!r}: same provider and bank as {other!r}; a '
+                                   'sink with content = "summary" needs a bank of its own'),
+    "config.manual_bank_shared": ('[[sink]] {name!r}: same provider and bank as {other!r}; a '
+                                  'sink with approval = "manual" needs a bank of its own'),
+    "config.author_needed": ('[[sink]] {name!r}: with_author = true needs a top-level author = '
+                             '"..." in spine.toml'),
+    "config.app_not_table": "[app] must be a table",
+    # The routing rule of a sink with its flags (spine.config.resolve_routing): the tags filter
+    # from spine.toml alone, or from --tags as well.
+    "config.routing_without_tags": "include_untagged needs a tags filter (tags in [[sink]])",
+    "config.routing_without_tags_flag": ("include_untagged needs a tags filter (tags in [[sink]] "
+                                         "or --tags)"),
 }
 
 

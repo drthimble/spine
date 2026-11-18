@@ -250,7 +250,7 @@ def _resolve(cfg: Config | None, sink: SinkConfig,
             given.get("tags", sink.tags), given.get("include_untagged", sink.include_untagged),
             has_flags=has_flags)
     except ConfigError as exc:
-        return None, f"sink {name!r}: {exc}"
+        return None, coded(f"sink {name!r}: {exc}", exc)
     if "api_key" not in given:
         try:
             given["api_key"] = read_secret("api_key", sink.api_key_env, sink.api_key_file)

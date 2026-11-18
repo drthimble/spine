@@ -42,7 +42,7 @@ from spine_app.config_edit import ConfigRejected, edit_config
 from spine_app.i18n import text_key
 from spine_app.queries.settings import SettingsView, read_settings
 from spine_app.thinking import check_enrich_plan
-from spine_app.web.language import t
+from spine_app.web.language import core_text, t
 from spine_app.web.run_panel import job_error, page_run, run_context, start_job
 from spine_app.web.state import app_state
 
@@ -209,7 +209,7 @@ def _edit(section: str, change, kept: dict, *, typed: str = "", what: str = "",
     except _Stale:
         message = t(stale)
     except ConfigRejected as exc:
-        message = str(exc)
+        message = core_text(exc.text)
     except OSError as exc:
         message = _not_saved(exc)
     else:

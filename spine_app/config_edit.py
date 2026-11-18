@@ -23,6 +23,7 @@ import tomlkit.exceptions
 
 from spine.config import ConfigError, load_config
 from spine.errtext import os_reason
+from spine.messages import Message, coded_text
 from spine_app.app_table import read_app_settings
 from spine_app.instance import Instance
 
@@ -34,8 +35,19 @@ _edit_lock = threading.Lock()
 
 
 class ConfigRejected(Exception):
-    """A change spine.toml did not take: the core's message (or [app]'s, or why the file cannot
-    be read), for the form. The file is unchanged."""
+    """A change spine.toml did not take: why (`text`), for the form. The file is unchanged. The
+    core's message is a CodedText holding its coded message, which the form shows in the page's
+    language (spine_app.web.language.core_text); [app]'s and the app's own are plain text."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(text)
+        self.text = text
+
+    @classmethod
+    def coded(cls, code: str, **params: str) -> ConfigRejected:
+        """The refusal with the core's coded message `code` (a `config.*` one that the app
+        finds before load_config would), as the core says it."""
+        return cls(coded_text(Message(code, params)))
 
 
 def edit_config(config_path: Path, change: Callable[[tomlkit.TOMLDocument], None]) -> None:
@@ -54,9 +66,10 @@ def edit_config(config_path: Path, change: Callable[[tomlkit.TOMLDocument], None
         except FileNotFoundError:
             text = ""
         except UnicodeDecodeError:
-            raise ConfigRejected(f"{config_path} is not UTF-8 text") from None
+            raise ConfigRejected.coded("config.not_utf8", path=str(config_path)) from None
         except OSError as exc:
-            raise ConfigRejected(f"cannot read {config_path}: {os_reason(exc)}") from None
+            raise ConfigRejected.coded("config.unreadable", path=str(config_path),
+                                       why=os_reason(exc)) from None
         try:
             doc = tomlkit.parse(text)
         except tomlkit.exceptions.TOMLKitError as exc:
@@ -69,7 +82,7 @@ def edit_config(config_path: Path, change: Callable[[tomlkit.TOMLDocument], None
             try:
                 load_config(new)
             except ConfigError as exc:
-                raise ConfigRejected(str(exc)) from None
+                raise ConfigRejected(coded_text(exc.message)) from None
             error = read_app_settings(new).error
             if error is not None:
                 raise ConfigRejected(error)

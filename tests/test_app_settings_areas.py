@@ -213,7 +213,7 @@ def test_take_in_shows_the_coverage_refusal(client, inst):
     response = _post(client, "team", "take-in", ["kunden"])
     assert response.status_code == 422
     [refusal] = _warnings(parse(response.get_data(as_text=True)).one("[data-card=wiki]"))
-    assert refusal.startswith("[[sink]] 'team': areas kunden not in the")
+    assert refusal.startswith("[[sink]] 'team': Bereiche kunden nicht in der eigenen Wiki")
     assert inst.config_path.read_text(encoding="utf-8") == config
 
 

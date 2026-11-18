@@ -14,7 +14,7 @@ from spine.config import DEFAULT_MAINTAIN_PAGES, ConfigError, anchor_path, home_
 from spine.enrich.areas import EffectiveAreas, read_effective_areas, stale_tags
 from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.errtext import os_reason
-from spine.messages import Message
+from spine.messages import Message, coded_text
 from spine.normalizer import NORMALIZERS
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, MODES
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, app_settings_of
@@ -152,7 +152,9 @@ class HindsightForm:
 
 @dataclass(frozen=True)
 class SettingsView:
-    config_error: str | None      # load_config's message, or that the file is no TOML/UTF-8
+    # load_config's message (a CodedText holding its coded message), or that the file is no
+    # TOML/UTF-8
+    config_error: str | None
     app_error: str | None         # why [app] is unusable (read_app_settings): every save of a
                                   # form is refused then, unless it repairs [app]
     editable: bool                # tomllib could parse it
@@ -200,9 +202,10 @@ def read_settings(instance: Instance) -> SettingsView:
     except FileNotFoundError:
         text = ""                           # the forms start an empty spine.toml
     except UnicodeDecodeError:
-        return _unreadable(f"{config_path} is not UTF-8 text")
+        return _unreadable(coded_text(Message("config.not_utf8", {"path": config_path})))
     except OSError as exc:
-        return _unreadable(f"cannot read {config_path}: {os_reason(exc)}")
+        return _unreadable(coded_text(Message("config.unreadable",
+                                              {"path": config_path, "why": os_reason(exc)})))
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
@@ -212,7 +215,7 @@ def read_settings(instance: Instance) -> SettingsView:
     try:
         load_config(config_path)
     except ConfigError as exc:
-        config_error = str(exc)
+        config_error = coded_text(exc.message)
     config_dir = config_path.parent
     knowledge = data.get("knowledge")
     sources = tuple(_source(i, entry, config_dir)

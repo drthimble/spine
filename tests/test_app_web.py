@@ -911,7 +911,7 @@ def test_update_with_broken_config_shows_config(run_client, runner, inst):
     assert page.one("h2").text == "Einstellungen"
     assert ("warn", "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden."
             ) in notes(page)
-    assert "unknown key(s): aproval" in page.text       # the core's message, read afresh
+    assert "unbekannte Schlüssel: aproval" in page.text  # the core's message, read afresh
     # An [app] table the app cannot use is the same error, with the app's message.
     _write_config(inst, extra="[app]\nenrich_batch = 0\n")
     response = run_client.post(f"{BASE}/update", headers=OWN)
@@ -963,7 +963,7 @@ def test_update_with_an_unreadable_config_shows_config(run_client, runner, inst)
         inst.config_path.chmod(0o644)
     assert ("warn", "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden."
             ) in notes(page)
-    assert f"cannot read {inst.config_path}: " in page.text
+    assert f"{inst.config_path} lässt sich nicht lesen: " in page.text
     assert runner.current() is None
 
 

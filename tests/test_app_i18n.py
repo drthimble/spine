@@ -149,6 +149,16 @@ def test_every_core_code_has_a_text():
             assert f"core.{code}" in catalog(lang).texts, (lang, code)
 
 
+def test_a_core_text_needs_no_parameter_its_code_lacks():
+    # core_text fills a code's text with the message's parameters: a placeholder the code's
+    # English text lacks would fail the page. A text may leave one out (the page shows the
+    # place the CLI names first).
+    for lang in LANGUAGES:
+        for code, text in messages.CODES.items():
+            assert _placeholders(catalog(lang).texts[f"core.{code}"]) <= _placeholders(text), (
+                lang, code)
+
+
 def test_a_catalog_is_read_once():
     assert catalog("de") is catalog("de")
 
@@ -266,6 +276,56 @@ def test_missing_key_falls_back_in_production(app, test_catalogs, caplog):
         assert language.t("test.nothing") == "test.nothing"
     assert [record.levelname for record in caplog.records] == ["WARNING", "WARNING"]
     assert "test.only_en" in caplog.records[0].getMessage()
+
+
+# --- the core's messages ------------------------------------------------------------------------
+
+SAME_BANK = messages.Message("config.manual_bank_shared", {"name": "c", "other": "m"})
+
+
+def test_core_text_shows_a_coded_message_in_the_page_language(app):
+    with in_request(app, "de"):
+        assert language.core_text(SAME_BANK) == (
+            "[[sink]] 'c': derselbe Anbieter und dieselbe Bank wie 'm'; ein Ziel mit approval = "
+            "\"manual\" braucht eine eigene Bank")
+        # A text holding it (a CodedText): the message, its place left to the page.
+        held = messages.coded(f"sink 'x': {SAME_BANK.text}", SAME_BANK)
+        assert language.core_text(held) == language.core_text(SAME_BANK)
+    with in_request(app, "en"):
+        assert language.core_text(messages.coded_text(SAME_BANK)) == (
+            "[[sink]] 'c': same provider and bank as 'm'; a sink with approval = \"manual\" "
+            "needs a bank of its own")
+
+
+def test_core_text_keeps_any_other_text_as_it_is(app):
+    other = messages.Message("config.app_not_table", {})
+    with in_request(app, "de"):
+        assert language.core_text("a plain text") == "a plain text"
+        # A text that does not end with the message it holds, or holds two: as it is.
+        assert language.core_text(messages.coded(f"{SAME_BANK.text}; more", SAME_BANK)) == (
+            f"{SAME_BANK.text}; more")
+        two = messages.coded(f"{other.text}: {SAME_BANK.text}", other, SAME_BANK)
+        assert language.core_text(two) == f"{other.text}: {SAME_BANK.text}"
+        # A code the core does not know (a newer core's): its code, never a failure.
+        assert language.core_text(messages.Message("x.new", {})) == "x.new"
+
+
+def test_a_failed_run_shows_its_coded_refusal_in_the_page_language(app):
+    refusal = messages.Message("config.app_not_table", {})
+    with in_request(app, "de"):
+        assert language.run_refusal("config error: [app] must be a table\n", [refusal]) == (
+            "[app] muss eine Tabelle sein")
+        # Without the code, with more than one line, or with a code it does not end with: the
+        # output as it is.
+        assert language.run_refusal("config error: [app] must be a table\n", []) == (
+            "config error: [app] must be a table")
+        assert language.run_refusal("WARNING: x\nconfig error: [app] must be a table",
+                                    [refusal]) == ("WARNING: x\nconfig error: [app] must be a "
+                                                   "table")
+        assert language.run_refusal("config error: other\n", [refusal]) == "config error: other"
+        # A run's message of a known code without its parameters is no refusal.
+        assert language.run_refusal("x\n", [messages.Message("config.duplicate_sink", {})]) == "x"
+        assert language.run_refusal("", [refusal]) == ""
 
 
 # --- the switcher -----------------------------------------------------------------------------

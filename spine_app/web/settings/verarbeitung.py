@@ -186,7 +186,7 @@ def _set_batch(doc, batch: int) -> None:
         if batch != DEFAULT_ENRICH_BATCH:
             doc["app"] = {"enrich_batch": batch}
     elif not isinstance(app, dict):
-        raise ConfigRejected("[app] must be a table")
+        raise ConfigRejected.coded("config.app_not_table")
     else:
         written = app.get("enrich_batch", DEFAULT_ENRICH_BATCH)
         if type(written) is not int or written != batch:     # 25.0 and true are no batch size
@@ -226,7 +226,7 @@ class _EnrichChange:
             enrich = doc["enrich"]
             self.new_model = True
         elif not isinstance(enrich, dict):
-            raise ConfigRejected("[enrich] must be a table")
+            raise ConfigRejected.coded("config.enrich_not_table")
         elif not self._batch_only:
             written = enrich.unwrap()
             if (written.get("base_url"), written.get("model")) != (values["base_url"],

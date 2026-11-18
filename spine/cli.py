@@ -1564,7 +1564,7 @@ def main(argv=None) -> int:
     try:
         args._config = _resolve_config(args)
     except ConfigError as exc:
-        print(f"config error: {exc}")
+        say(coded(f"config error: {exc}", exc))
         return 2
     args._run_details = {}
     # A database the command cannot use (a folder, not SQLite, read-only, locked, ...) ends it

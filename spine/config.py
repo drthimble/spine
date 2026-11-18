@@ -10,13 +10,15 @@ from pathlib import Path
 from typing import TypeVar
 
 from spine.errtext import os_reason
+from spine.messages import CodedError
 from spine.normalizer import NORMALIZERS
 from spine.probe import url_problem
 from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, DEFAULT_PUSH_ATTEMPTS, FORGES, MODES
 
 
-class ConfigError(Exception):
-    """Raised on a missing or malformed spine.toml."""
+class ConfigError(CodedError):
+    """Raised on a missing or malformed spine.toml: a coded message (`config.*` of
+    spine.messages.CODES) with its parameters, whose str() is its English text."""
 
 
 # The SSOT file when spine.toml sets no `db`: below the config's folder (load_config), without a
@@ -130,8 +132,8 @@ def resolve_routing(tags: tuple[str, ...], include_untagged: bool, *,
     only when the command has the sink flags (`has_flags`). (That a tags filter names known
     areas and waits for a current enrichment is checked and wired by spine.wiring, not here.)"""
     if include_untagged and not tags:
-        hint = " or --tags" if has_flags else ""
-        raise ConfigError(f"include_untagged needs a tags filter (tags in [[sink]]{hint})")
+        raise ConfigError("config.routing_without_tags_flag" if has_flags
+                          else "config.routing_without_tags")
     return tags, include_untagged
 
 
@@ -215,14 +217,16 @@ _ENRICH_KEYS = frozenset({"base_url", "model", "areas", "provider", "api_key_env
 _ARCHIVE_KEYS = frozenset({"path", "level"})
 
 
-def _reject_unknown_keys(table: dict, valid: frozenset, what: str) -> None:
-    """Raise ConfigError naming the keys of `table` outside `valid`; `what` starts the message."""
+def _reject_unknown_keys(table: dict, valid: frozenset, code: str, **params: str) -> None:
+    """Raise ConfigError `code` with `params` naming the keys of `table` outside `valid` (`keys`)
+    and `valid`."""
     unknown = set(table) - valid
     if unknown:
-        raise ConfigError(f"{what}: {', '.join(sorted(unknown))}; "
-                          f"valid: {', '.join(sorted(valid))}")
+        raise ConfigError(code, **params, keys=", ".join(sorted(unknown)),
+                          valid=", ".join(sorted(valid)))
 
 
+# Why a path's ~ cannot be expanded (config.no_home ends with it; the app's start says it too).
 NO_HOME = "the ~ cannot be expanded (no such user or no home folder)"
 
 
@@ -234,18 +238,18 @@ def anchor_path(value: str, config_dir: Path) -> str:
     try:
         q = Path(value).expanduser()
     except RuntimeError:
-        raise ConfigError(f"path {value!r}: {NO_HOME}") from None
+        raise ConfigError("config.no_home", value=value) from None
     return str(q if q.is_absolute() else config_dir / q)
 
 
-def _check_base_url(url: str, what: str) -> None:
+def _check_base_url(url: str, where: str) -> None:
     """Raise ConfigError when the base_url `url` is no address http(s)://host[:port][/path]
     without a user or password (spine.probe.url_problem: a host getaddrinfo can encode, a port
-    from 0 to 65535). `what` starts the message, which names the rule and never the URL: it may
-    hold credentials."""
+    from 0 to 65535). `where` starts the message, which names the rule and never the URL: it
+    may hold credentials."""
     problem = url_problem(url)
     if problem is not None:
-        raise ConfigError(f"{what} base_url {problem} (an address http(s)://host[:port][/path])")
+        raise ConfigError("config.base_url", where=where, problem=problem)
 
 
 def _str(table: dict, key: str, where: str, *, required: bool = False) -> str | None:
@@ -256,7 +260,7 @@ def _str(table: dict, key: str, where: str, *, required: bool = False) -> str | 
         return None
     value = table.get(key)
     if not isinstance(value, str) or not value.strip():
-        raise ConfigError(f"{where} {key} must be a non-empty string")
+        raise ConfigError("config.not_a_string", where=where, key=key)
     return value
 
 
@@ -267,20 +271,21 @@ def _int(table: dict, key: str, where: str, *, least: int = 1) -> int | None:
         return None
     value = table[key]
     if isinstance(value, bool) or not isinstance(value, int) or value < least:
-        kind = "positive" if least >= 1 else "non-negative"
-        raise ConfigError(f"{where} {key} must be a {kind} integer")
+        raise ConfigError("config.not_positive_integer" if least >= 1
+                          else "config.not_non_negative_integer", where=where, key=key)
     return value
 
 
-def _number(table: dict, key: str, where: str, *, unit: str = "") -> float | None:
-    """`table[key]`, a positive finite number, as a float; None when absent. `unit` ends the
-    message (" (seconds)")."""
+def _number(table: dict, key: str, where: str, *, seconds: bool = False) -> float | None:
+    """`table[key]`, a positive finite number, as a float; None when absent. With `seconds` the
+    message names the unit."""
     if key not in table:
         return None
     value = table[key]
     if (isinstance(value, bool) or not isinstance(value, (int, float))
             or not math.isfinite(value) or value <= 0):
-        raise ConfigError(f"{where} {key} must be a positive number{unit}")
+        raise ConfigError("config.not_positive_seconds" if seconds
+                          else "config.not_positive_number", where=where, key=key)
     return float(value)
 
 
@@ -289,25 +294,27 @@ def _bool(table: dict, key: str, where: str) -> bool | None:
     if key not in table:
         return None
     if not isinstance(table[key], bool):
-        raise ConfigError(f"{where} {key} must be a boolean")
+        raise ConfigError("config.not_a_boolean", where=where, key=key)
     return table[key]
 
 
-def _choice(table: dict, key: str, where: str, choices: tuple[str, ...]) -> str | None:
-    """`table[key]`, one of `choices`; None when absent."""
+def _choice(table: dict, key: str, where: str, choices: tuple[str, str]) -> str | None:
+    """`table[key]`, one of the two `choices`; None when absent."""
     if key not in table:
         return None
     if table[key] not in choices:
-        raise ConfigError(f"{where} {key} must be " + " or ".join(f'"{c}"' for c in choices))
+        first, second = choices
+        raise ConfigError("config.not_a_choice", where=where, key=key, first=first,
+                          second=second)
     return table[key]
 
 
-def _names(table: dict, key: str, where: str, what: str) -> tuple[str, ...]:
-    """`table[key]`, a list of strings, as a tuple; () when absent. `what` names the strings
-    (`<where> <key> must be a list of <what>`)."""
+def _names(table: dict, key: str, where: str, code: str) -> tuple[str, ...]:
+    """`table[key]`, a list of strings, as a tuple; () when absent. `code` is the ConfigError of
+    any other value, which names the strings (`<where> <key> must be a list of tag names`)."""
     value = table.get(key, [])
     if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
-        raise ConfigError(f"{where} {key} must be a list of {what}")
+        raise ConfigError(code, where=where, key=key)
     return tuple(value)
 
 
@@ -322,7 +329,7 @@ def _secret_source(table: dict, kind: str, where: str, config_dir: Path) -> dict
     if file in table:
         values[file] = anchor_path(_str(table, file, where), config_dir)
     if len(values) == 2:
-        raise ConfigError(f"{where} {env} or {file}, not both")
+        raise ConfigError("config.two_secret_sources", where=where, env=env, file=file)
     return values
 
 
@@ -336,7 +343,7 @@ def _parse_wiki_rules(where: str, s: dict) -> dict:
             # Above 0: a merge is never suggested for two topics without a shared chat.
             v = s[key]
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 1:
-                raise ConfigError(f"{where} merge_overlap must be a number above 0 and at most 1")
+                raise ConfigError("config.merge_overlap", where=where)
             rules[key] = float(v)
         else:
             rules[key] = _int(s, key, where, least=1 if key in _WIKI_POSITIVE else 0)
@@ -371,12 +378,12 @@ def _parse_forge(name: str, where: str, s: dict, config_dir: Path) -> dict:
     the branch spine/<name>. With a forge, branch, mode and push_attempts get their defaults
     where `s` names none (maintain_pages gets its own in _parse_sink). Which wiki is the home
     wiki load_config checks across the sinks."""
-    def fail(message: str):
-        raise ConfigError(f"{where} {message}")
+    def fail(code: str, **params: str):
+        raise ConfigError(code, where=where, **params)
 
     forge, web_url = s.get("forge"), s.get("web_url")
     if "forge" in s and (not isinstance(forge, str) or forge not in FORGES):
-        fail(f"unknown forge {forge!r}; valid: {', '.join(sorted(FORGES))}")
+        fail("config.unknown_forge", forge=repr(forge), valid=", ".join(sorted(FORGES)))
     if "web_url" in s and "forge" in s:
         # The forge class checks its own addresses, and its message names its address form
         # without repeating the value (credentials); a value that is not a string is checked as
@@ -384,26 +391,25 @@ def _parse_forge(name: str, where: str, s: dict, config_dir: Path) -> dict:
         try:
             FORGES[forge].parse_web_url(web_url if isinstance(web_url, str) else "")
         except ValueError as exc:
-            fail(str(exc))
+            fail("config.web_url", why=str(exc))
     token = _secret_source(s, "token", where, config_dir)
     mode = _choice(s, "mode", where, MODES)
     if "branch" in s and not _is_branch_name(s["branch"]):
-        fail(f"branch {s['branch']!r} is not a branch name")
+        fail("config.not_a_branch", branch=repr(s["branch"]))
     switches = {key: _bool(s, key, where) for key in ("maintain_pages", "home")}
     push_attempts = _int(s, "push_attempts", where)
     if ("forge" in s) != ("web_url" in s):
-        fail("forge and web_url go together")
+        fail("config.forge_without_web_url")
     if mode == "pr_only" and not ("forge" in s and token):
-        fail('mode = "pr_only" needs forge, web_url and a token (token_env or token_file)')
+        fail("config.pr_only")
     if "forge" not in s:
         unused = [key for key in ("branch", "mode", "token_env", "token_file", "push_attempts")
                   if key in s]
         if unused:
-            fail(f"{', '.join(unused)} not used without forge and web_url")
+            fail("config.forge_keys_unused", keys=", ".join(unused))
         return {key: value for key, value in switches.items() if value is not None}
     if not (_FORGE_NAME.fullmatch(name) and _is_branch_name(f"spine/{name}")):
-        fail("a wiki with a forge needs a name of letters, digits, '.', '_' and '-' (it names "
-             "the branch spine/<name>)")
+        fail("config.forge_name")
     given = {key: value for key, value in switches.items() if value is not None}
     return {"forge": forge, "web_url": web_url, "branch": s.get("branch", DEFAULT_BRANCH),
             "mode": mode or DEFAULT_MODE, "push_attempts": push_attempts or DEFAULT_PUSH_ATTEMPTS,
@@ -428,44 +434,45 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     _parse_forge; a wiki's maintain_pages is DEFAULT_MAINTAIN_PAGES where `s` names none."""
     name = s.get("name")
     if not isinstance(name, str) or not name.strip():
-        raise ConfigError(f"[[sink]] #{i} needs a non-empty string `name`")
+        raise ConfigError("config.sink_without_name", number=i)
     where = f"[[sink]] {name!r}:"
-    _reject_unknown_keys(s, _SINK_KEYS, f"{where} unknown key(s)")
+    _reject_unknown_keys(s, _SINK_KEYS, "config.unknown_keys", where=where)
     providers = ", ".join(sorted(SINK_PROVIDER_KEYS))
     if "provider" not in s:
-        raise ConfigError(f"[[sink]] {name!r} needs a provider; valid: {providers}")
+        raise ConfigError("config.sink_without_provider", name=name, valid=providers)
     provider = s["provider"]
     if not isinstance(provider, str) or provider not in SINK_PROVIDER_KEYS:
-        raise ConfigError(f"{where} unknown provider {provider!r}; valid: {providers}")
+        raise ConfigError("config.unknown_provider", where=where, provider=repr(provider),
+                          valid=providers)
     _reject_unknown_keys(s, COMMON_SINK_KEYS | SINK_PROVIDER_KEYS[provider],
-                         f"{where} not taken by provider {provider!r}")
+                         "config.keys_not_taken", where=where, provider=provider)
     if provider == "wiki" and "repo" not in s:
-        raise ConfigError(f"{where} provider 'wiki' needs repo")
+        raise ConfigError("config.wiki_without_repo", where=where)
     base_url, bank = _str(s, "base_url", where), _str(s, "bank", where)
     if base_url is not None:
         _check_base_url(base_url, where)
     api_key_source = _secret_source(s, "api_key", where, config_dir)
-    async_sources = _names(s, "async_sources", where, "source names")
+    async_sources = _names(s, "async_sources", where, "config.not_source_names")
     # The runner compares the source of a chat's events, which is not always the format name
     # (claude-chat-export files give source claude-chat).
     sources = sorted({normalizer.source for normalizer in NORMALIZERS.values()})
     for src in async_sources:
+        if src in NORMALIZERS and src not in sources:
+            raise ConfigError("config.format_not_source", where=where, source=src,
+                              chat_source=NORMALIZERS[src].source, valid=", ".join(sources))
         if src not in sources:
-            hint = (f" (a format; its chats have the source {NORMALIZERS[src].source!r})"
-                    if src in NORMALIZERS else "")
-            raise ConfigError(f"{where} async_sources unknown source {src!r}{hint}; "
-                              f"valid: {', '.join(sources)}")
-    timeout = _number(s, "timeout", where, unit=" (seconds)")
-    tags = _names(s, "tags", where, "tag names")
+            raise ConfigError("config.unknown_source", where=where, source=src,
+                              valid=", ".join(sources))
+    timeout = _number(s, "timeout", where, seconds=True)
+    tags = _names(s, "tags", where, "config.not_tag_names")
     include_untagged = bool(_bool(s, "include_untagged", where))
     if include_untagged and not tags:
-        raise ConfigError(f"{where} include_untagged needs a tags filter (tags in [[sink]])")
+        raise ConfigError("config.untagged_without_tags", where=where)
     approval = _choice(s, "approval", where, ("auto", "manual")) or "auto"
     with_author = bool(_bool(s, "with_author", where))
     content = _choice(s, "content", where, CONTENTS)
     if content == "summary" and "async_sources" in s:
-        raise ConfigError(f'{where} async_sources is not used with content = "summary" '
-                          f'(a summary is sent synchronously)')
+        raise ConfigError("config.summary_async", where=where)
     language = _str(s, "language", where)
     paths = {key: anchor_path(_str(s, key, where), config_dir)
              for key in WIKI_PATH_KEYS if key in s}
@@ -491,9 +498,9 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     where the client is built, as for a sink; the files are not read here either, nor is the
     key (spine.wiring.llm_client reads it)."""
     if not isinstance(e, dict):
-        raise ConfigError("[enrich] must be a table")
+        raise ConfigError("config.enrich_not_table")
     where = "[enrich]"
-    _reject_unknown_keys(e, _ENRICH_KEYS, f"{where}: unknown key(s)")
+    _reject_unknown_keys(e, _ENRICH_KEYS, "config.unknown_keys", where=f"{where}:")
     for key in ("base_url", "model", "areas"):
         _str(e, key, where, required=True)
     for key in ("provider", "language", "prompt", "merge_prompt", "thinking_off"):
@@ -502,11 +509,11 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     api_key_source = _secret_source(e, "api_key", where, config_dir)
     for key in ("max_input_tokens", "max_output_tokens"):
         _int(e, key, where)
-    numbers = {key: _number(e, key, where, unit=unit)
-               for key, unit in (("timeout", " (seconds)"), ("chars_per_token", ""))
+    numbers = {key: _number(e, key, where, seconds=seconds)
+               for key, seconds in (("timeout", True), ("chars_per_token", False))
                if key in e}
     if "extra_body" in e and not isinstance(e["extra_body"], dict):
-        raise ConfigError(f"{where} extra_body must be a table")
+        raise ConfigError("config.extra_body_not_table")
     # _ENRICH_KEYS are EnrichConfig's fields (but api_key): an absent key keeps its dataclass
     # default.
     paths = {key: anchor_path(e[key], config_dir)
@@ -514,8 +521,7 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
     cfg = EnrichConfig(**(dict(e) | api_key_source | numbers | paths))
     # The split budget in characters (given or default values): 0 or inf would crash the Enricher.
     if not 1 <= cfg.max_input_tokens * cfg.chars_per_token < math.inf:
-        raise ConfigError("[enrich] max_input_tokens * chars_per_token must be at least "
-                          "1 character and finite")
+        raise ConfigError("config.split_budget")
     return cfg
 
 
@@ -525,12 +531,12 @@ def _parse_archive(a, config_dir: Path) -> ArchiveConfig:
     integer from 0 to 9 (default 6; a bool is no integer here). The folder is neither created nor
     checked here."""
     if not isinstance(a, dict):
-        raise ConfigError("[archive] must be a table")
-    _reject_unknown_keys(a, _ARCHIVE_KEYS, "[archive]: unknown key(s)")
+        raise ConfigError("config.archive_not_table")
+    _reject_unknown_keys(a, _ARCHIVE_KEYS, "config.unknown_keys", where="[archive]:")
     path = _str(a, "path", "[archive]", required=True)
     level = a.get("level", 6)
     if isinstance(level, bool) or not isinstance(level, int) or not 0 <= level <= 9:
-        raise ConfigError("[archive] level must be an integer from 0 to 9")
+        raise ConfigError("config.archive_level")
     return ArchiveConfig(path=anchor_path(path, config_dir), level=level)
 
 
@@ -559,40 +565,33 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
             continue
         earlier = on_repo.setdefault(resolved, wiki)
         if earlier is not wiki:
-            raise ConfigError(f"[[sink]] {wiki.name!r}: same repo as {earlier.name!r}; every "
-                              f"wiki needs a repo of its own")
+            raise ConfigError("config.same_repo", name=wiki.name, other=earlier.name)
     on_branch: dict[tuple[str, str], SinkConfig] = {}
     for wiki in wikis:
         if wiki.web_url is None:
             continue
         earlier = on_branch.setdefault((wiki.web_url, wiki.branch), wiki)
         if earlier is not wiki:
-            raise ConfigError(f"[[sink]] {wiki.name!r}: same forge branch as {earlier.name!r} "
-                              f"({wiki.web_url} {wiki.branch}); every wiki needs a branch of "
-                              f"its own")
+            raise ConfigError("config.same_branch", name=wiki.name, other=earlier.name,
+                              web_url=wiki.web_url, branch=wiki.branch)
     homes = [wiki for wiki in wikis if wiki.home]
     if len(wikis) > 1 and not homes:
         names = ", ".join(repr(wiki.name) for wiki in wikis)
-        raise ConfigError(f"wiki sinks {names}: set home = true on exactly one (your own wiki, "
-                          f"the home of the summaries)")
+        raise ConfigError("config.no_home_wiki", names=names)
     if len(homes) > 1:
-        raise ConfigError(f"[[sink]] {homes[1].name!r}: home = true on more than one wiki sink "
-                          f"(already {homes[0].name!r})")
+        raise ConfigError("config.two_homes", name=homes[1].name, other=homes[0].name)
     if len(wikis) == 1 and wikis[0].home is False:
-        raise ConfigError(f"[[sink]] {wikis[0].name!r}: the only wiki sink is the home wiki; "
-                          f"drop home = false")
+        raise ConfigError("config.only_wiki_not_home", name=wikis[0].name)
     summaries = [sink for sink in sinks.values() if is_summary_sink(sink)]
     if not wikis:
         if summaries:
-            raise ConfigError(f'[[sink]] {summaries[0].name!r}: content = "summary" needs a wiki '
-                              f'sink (its summaries are the chat files of the home wiki)')
+            raise ConfigError("config.summary_without_wiki", name=summaries[0].name)
         return
     home = homes[0] if homes else wikis[0]           # the one, after the checks above
     others = [wiki for wiki in wikis if wiki is not home]
     for wiki in others:
         if wiki.chat_template is not None:
-            raise ConfigError(f"[[sink]] {wiki.name!r}: chat_template belongs to the home wiki "
-                              f"{home.name!r}: this wiki copies its chat files")
+            raise ConfigError("config.chat_template_not_home", name=wiki.name, home=home.name)
     if not home.tags:
         return                                       # the home wiki takes every area
     areas = ", ".join(home.tags)
@@ -600,16 +599,15 @@ def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
     copiers = [sink for sink in sinks.values() if sink in others or sink in summaries]
     for sink in copiers:
         if not sink.tags:
-            what = "wiki" if sink.provider == "wiki" else "sink"
-            raise ConfigError(f"[[sink]] {sink.name!r}: the home wiki {home.name!r} takes only "
-                              f"the areas {areas}; give this {what} a tags filter within them")
+            raise ConfigError("config.wiki_without_tags" if sink.provider == "wiki"
+                              else "config.sink_without_tags", name=sink.name, home=home.name,
+                              areas=areas)
         outside = [tag for tag in sink.tags if tag not in home.tags]
         if outside:
-            raise ConfigError(f"[[sink]] {sink.name!r}: areas {', '.join(outside)} not in the "
-                              f"home wiki {home.name!r} (tags {areas})")
+            raise ConfigError("config.areas_not_home", name=sink.name, home=home.name,
+                              outside=", ".join(outside), areas=areas)
         if sink.include_untagged and not home.include_untagged:
-            raise ConfigError(f"[[sink]] {sink.name!r}: include_untagged needs include_untagged "
-                              f"on the home wiki {home.name!r} too")
+            raise ConfigError("config.untagged_not_home", name=sink.name, home=home.name)
 
 
 def load_config(path) -> Config:
@@ -639,49 +637,49 @@ def load_config(path) -> Config:
     of [[sink]], [enrich] and [archive]."""
     p = Path(path)
     if not p.is_file():
-        raise ConfigError(f"config file not found: {p}")
+        raise ConfigError("config.not_found", path=p)
     try:
         text = p.read_text(encoding="utf-8")
     except UnicodeDecodeError:
-        raise ConfigError(f"{p} is not UTF-8 text") from None
+        raise ConfigError("config.not_utf8", path=p) from None
     except OSError as exc:
-        raise ConfigError(f"cannot read {p}: {os_reason(exc)}") from exc
+        raise ConfigError("config.unreadable", path=p, why=os_reason(exc)) from exc
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"invalid TOML in {p}: {exc}") from exc
-    _reject_unknown_keys(data, _TOP_LEVEL_KEYS, "unknown top-level key(s)")
+        raise ConfigError("config.invalid_toml", path=p, why=exc) from exc
+    _reject_unknown_keys(data, _TOP_LEVEL_KEYS, "config.unknown_top_keys")
     config_dir = p.resolve().parent
 
     # Every path of spine.toml is anchored to its folder (~ expanded, an absolute one kept),
     # so the file means the same from any current folder.
     db = data.get("db", DEFAULT_DB)
     if not isinstance(db, str) or not db.strip():
-        raise ConfigError("`db` must be a non-empty string")
+        raise ConfigError("config.db_not_string")
     db = anchor_path(db, config_dir)
 
     author = data.get("author")
     if author is not None:
         if not isinstance(author, str) or not author.strip():
-            raise ConfigError("`author` must be a non-empty string")
+            raise ConfigError("config.author_not_string")
         author = author.strip()
 
     knowledge: list[KnowledgeEntry] = []
     if not isinstance(data.get("knowledge", []), list):
-        raise ConfigError("knowledge must be an array of tables ([[knowledge]])")
+        raise ConfigError("config.knowledge_not_array")
     for i, entry in enumerate(data.get("knowledge", []), start=1):
         if not isinstance(entry, dict) or "path" not in entry or "format" not in entry:
-            raise ConfigError(f"[[knowledge]] #{i} needs both `path` and `format`")
-        _reject_unknown_keys(entry, _KNOWLEDGE_KEYS, f"[[knowledge]] #{i}: unknown key(s)")
+            raise ConfigError("config.knowledge_incomplete", number=i)
+        _reject_unknown_keys(entry, _KNOWLEDGE_KEYS, "config.unknown_keys",
+                             where=f"[[knowledge]] #{i}:")
         path, fmt = entry["path"], entry["format"]
         if not isinstance(path, str) or not path.strip():
-            raise ConfigError(f"[[knowledge]] #{i}: `path` must be a non-empty string")
+            raise ConfigError("config.knowledge_path", number=i)
         if not isinstance(fmt, str):
-            raise ConfigError(f"[[knowledge]] #{i}: `format` must be a string")
+            raise ConfigError("config.knowledge_format", number=i)
         if fmt not in NORMALIZERS:
-            raise ConfigError(
-                f"[[knowledge]] #{i} unknown format {fmt!r}; "
-                f"valid: {', '.join(sorted(NORMALIZERS))}")
+            raise ConfigError("config.unknown_format", number=i, format=fmt,
+                              valid=", ".join(sorted(NORMALIZERS)))
         knowledge.append(KnowledgeEntry(path=path, format=fmt,
                                         resolved=anchor_path(path, config_dir)))
 
@@ -690,11 +688,11 @@ def load_config(path) -> Config:
     if "sink" in data:
         raw = data["sink"]
         if not isinstance(raw, list) or not all(isinstance(x, dict) for x in raw):
-            raise ConfigError("[[sink]] must be a table (use `[[sink]]` with a `name`)")
+            raise ConfigError("config.sink_not_table")
         for i, s in enumerate(raw, start=1):
             sink = _parse_sink(i, s, config_dir)
             if sink.name in sinks:
-                raise ConfigError(f"[[sink]] duplicate name {sink.name!r}")
+                raise ConfigError("config.duplicate_sink", name=sink.name)
             sinks[sink.name] = sink
     _check_wikis(sinks)
     # The sync cursor and the retry list are keyed by (provider, bank), not by sink name. Another
@@ -710,23 +708,21 @@ def load_config(path) -> Config:
         earlier = first_on.setdefault((sink.provider, sink.bank), sink)
         if earlier is sink:
             continue
-        for key, value in (("content", "summary"), ("approval", "manual")):
+        for key, value, code in (("content", "summary", "config.summary_bank_shared"),
+                                 ("approval", "manual", "config.manual_bank_shared")):
             if value in (getattr(earlier, key), getattr(sink, key)):
-                raise ConfigError(f'[[sink]] {sink.name!r}: same provider and bank as '
-                                  f'{earlier.name!r}; a sink with {key} = "{value}" needs a bank '
-                                  f'of its own')
+                raise ConfigError(code, name=sink.name, other=earlier.name)
     # A sink that renders the author needs one: fail here rather than send documents nameless.
     for sink in sinks.values():
         if sink.with_author and author is None:
-            raise ConfigError(f'[[sink]] {sink.name!r}: with_author = true needs a top-level '
-                              f'author = "..." in spine.toml')
+            raise ConfigError("config.author_needed", name=sink.name)
 
     enrich = _parse_enrich(data["enrich"], config_dir) if "enrich" in data else None
     archive = _parse_archive(data["archive"], config_dir) if "archive" in data else None
 
     # [app] holds the local app's settings; spine_app reads and checks them, Config has no field.
     if not isinstance(data.get("app", {}), dict):
-        raise ConfigError("[app] must be a table")
+        raise ConfigError("config.app_not_table")
 
     return Config(db=db, author=author, knowledge=knowledge, sinks=sinks, enrich=enrich,
                   archive=archive)
