@@ -208,6 +208,41 @@ Meine Empfehlung steht jeweils dabei.
 12. **`spike/`** (Phase-0-Notizen, `hindsight.env` mit Platzhaltern) archivieren oder löschen; die eine Tatsache,
     die die README daraus zitiert (Hindsight ersetzt nach `document_id`), nach `architecture.md`.
 
+**Entscheidungen (Besprechung 2026-11-18):**
+1. Override-Flags streichen; `--sink` und `--replay` bleiben.
+2. Bleibt wie es ist (Cursor nach Anbieter und Bank).
+3. V1-Schutz bleibt: es gibt noch eine V1-SSOT. Offen für später: wie ihre Daten einmalig in die V2 kommen,
+   ggf. aus den Rohdaten neu eingelesen statt übertragen.
+4. Ältere Formate bleiben vorerst.
+5. Vereinheitlichen (eigener Schritt): Wikis sind Wikis mit verschiedenen Einstellungen; der Sonderweg stammt
+   vermutlich aus der Zeit der Online-Heim-Wiki.
+6. Nach dem Refactoring: ein Template-System mit mehreren Templates, eins je Wiki.
+7. Fehlender Laufeintrag – nachtragen. **Erledigt** (8f3bbf5, 04def93): `import`, `approve`, `reject` schreiben
+   einen Laufeintrag; die Übersicht überspringt nur erfolgreiche Entscheidungen.
+8. Beheben. **Erledigt** (96ccf77): nur Hindsights „Bank '…' not found“ heißt „Bank fehlt noch“, jedes andere 404 ist
+   ein Fehler; Ablehnen und Löschen vor der ersten Lieferung gehen.
+9. a) Manifest → Download-Links bleibt vorerst. b) „Aufnehmen“/„Entfernen“ bleiben. c) htmx im Hinterkopf
+   behalten; das Frontend ist funktional noch nicht fertig. d) Commit-Filter **entfernt** (05fbb2b): Der Schaden
+   eines Commit-Hashes unter den Fakten (Rauschen) steht in keinem Verhältnis zu einer harten Regel, die auch
+   `pre-commit`, Commit-Konventionen und „commitment“ traf; die Prompt-Regel bleibt, `ENRICH_VERSION` unverändert. e) „Kopieren“: war schon vor der Basis
+   behoben (b2bc6d9), entfällt. f) Stabile Codes kommen mit der vollen Mehrsprachigkeit
+   (Englisch als Basis, Deutsch): Design `specs/2026-11-18-v2-mehrsprachigkeit-design.md`, Plan
+   `plans/2026-11-18-v2-mehrsprachigkeit.md`.
+10. Ein leerer Wiki-Name scheitert laut, wie ein leerer Bankname.
+11. `docs/superpowers` ist Historie und bleibt. Die regulären Docs (README, Architektur-Überblick,
+    Beispielconfigs) werden einmal überblickt.
+12. `spike/` löschen.
+
+Zu den neuen Punkten aus Abschnitt 8:
+- **ChatGPT:** Es gibt keinen aktuellen Export, nur einen alten; ChatGPT ist selbst ein „älteres Format“.
+- **Templates (W12):** nächster Schritt nach diesem Refactoring. Im Frontend Templates anpassen, neue anlegen und
+  je Wiki eins auswählen.
+- **P13:** gesperrt statt dokumentiert (e36f8e3): Sicherung, Wiederherstellungs- und Löschvorschau und das Speichern
+  einer Zusammenfassung halten den Job-Runner (`Runner.hold`); solange startet kein Lauf.
+- **Englische Kernmeldungen:** nicht um jeden Preis eindeutschen; es gibt auch Nutzer mit wenig Deutsch. Gelöst über
+  die Mehrsprachigkeit (siehe 9f): die App in Englisch und Deutsch, die CLI bleibt englisch, verschachtelte Gründe
+  bleiben englisch.
+
 ## 7. Was gut ist und bleiben soll
 
 - SSOT-Entwurf: Hash-Kette mit `prev_id` im Hash, Trigger für append-only, jede Datei erst ganz bauen und prüfen,
