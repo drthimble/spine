@@ -62,6 +62,9 @@ def test_cli_export_import_report_events_and_deleted(tmp_path, capsys):
     db2 = tmp_path / "db2"
     assert main(["import", str(dump), "--db", str(db2)]) == 0
     assert capsys.readouterr().out.strip() == f"imported events=4 deleted=0 -> {db2}"
+    (run,) = runs(db2)
+    assert (run.command, run.rc) == ("import", 0) and run.finished_at is not None
+    assert run.details == {"import": {"path": str(dump), "events": 4, "deleted": 0}}
     assert main(["stats", "--db", str(db2)]) == 0
     assert capsys.readouterr().out.splitlines()[0] == (
         "count=4 max_offset=4 sources={'perplexity': 4}")
@@ -86,6 +89,7 @@ def test_cli_import_of_an_edited_dump_fails_with_rc_2(tmp_path, capsys):
     out = capsys.readouterr().out.splitlines()
     assert len(out) == 1
     assert out[0].startswith("import failed: line 4: id mismatch on restore: ")
+    assert not db2.exists()                    # checked before the database (or a run record)
     log = EventLog(db2)
     assert list(log.read(0)) == []
     log.close()

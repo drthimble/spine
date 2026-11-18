@@ -456,6 +456,9 @@ def test_ingest_and_import_with_enrich_enrich_every_stale_chat(tmp_path, monkeyp
     out = capsys.readouterr().out.splitlines()
     assert out[0] == f"imported events={_n_events(db)} deleted=0 -> {db2}"
     assert out[-1] == _summary(total=2, enriched=2, input_tokens=200, output_tokens=20)
+    r = _last_run(db2)
+    assert (r.command, r.rc) == ("import", 0)
+    assert list(r.details) == ["import", "enrich"] and r.details["enrich"]["n_enriched"] == 2
     lora = next(d for d in _stored(db2) if d != base)
     assert _stored(db2) == {base: ("homelab",), lora: ("ai",)}
     assert len(client.calls) == 3          # BASE was enriched again: a dump has no enrichment

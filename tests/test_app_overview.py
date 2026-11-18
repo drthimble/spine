@@ -160,14 +160,18 @@ def test_last_run_carries_enrich_and_sink_counts(tmp_path):
         SinkRunInfo(name="gone", delivered=0, waiting=0, failed=0, error="no bank"))
 
 
-def test_last_run_skips_backups_and_delete_previews(tmp_path):
-    """A backup and the preview of a deletion (rc 2: it asks for --yes) change nothing the
-    overview is about; the run before them is the last run. A real deletion is shown."""
+def test_last_run_skips_backups_decisions_and_delete_previews(tmp_path):
+    """A backup, an approval decision (approve, reject: the page "Freigaben" shows its outcome)
+    and the preview of a deletion (rc 2: it asks for --yes) are not the run the overview is
+    about; the run before them is the last run. A real deletion is shown."""
     cfg = _last_run_with(tmp_path, {})
     with closing(RunLog(tmp_path / "spine.db")) as runs:
         for command, rc, details in [
                 ("delete", 0, {"delete": {"chats": []}}),
                 ("backup", 0, {"backup": {"out": "x.db", "chats": 0, "events": 0}}),
+                ("approve", 0, {"approve": {"sink": "team", "document_ids": ["a"]}}),
+                ("reject", 2, {"reject": {"sink": "team", "document_ids": ["a"],
+                                          "failed": ["a"]}}),
                 *[("delete", 2, {"delete": {"document_ids": ["a"], "preview": True}})] * 25]:
             run_id = runs.start(command, "2026-11-14T09:00:00+00:00")
             runs.finish(run_id, "2026-11-14T09:00:01+00:00", rc, details)

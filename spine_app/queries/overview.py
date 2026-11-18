@@ -245,8 +245,10 @@ def _last_run(db_path: Path, forges: dict[str, str | None]) -> RunInfo | None:
 
 def _shown(run: RunRecord) -> bool:
     """Whether the overview shows `run` as the last run: not a `backup` and not the preview of a
-    `spine delete` (rc 2 as it asks for --yes), which change nothing the overview is about."""
-    if run.command == "backup":
+    `spine delete` (rc 2 as it asks for --yes), which change nothing the overview is about, and
+    not an approval decision (`approve`, `reject`): the page "Freigaben" shows its outcome, and
+    as the last run it would hide the outcome of the last update behind it."""
+    if run.command in ("backup", "approve", "reject"):
         return False
     details = run.details if isinstance(run.details, dict) else {}
     delete = details.get("delete")

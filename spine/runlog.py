@@ -31,11 +31,12 @@ class RunRecord:
 
 
 class RunLog:
-    """One row per `ingest` / `sync` / `run` / `enrich` / `delete` / `wiki` invocation (the
-    CLI's _RECORDED_COMMANDS) and per finished `backup` and `restore`, in a MUTABLE table of
-    the SSOT file (the CursorStore pattern; never in the append-only events table). It lets a reader see the status of the last runs
-    without parsing CLI output. `start` writes the row at the beginning, so an unfinished row
-    is a run still going on or one that was killed."""
+    """One row per `ingest` / `sync` / `run` / `enrich` / `delete` / `wiki` / `approve` /
+    `reject` invocation (the CLI's _RECORDED_COMMANDS), per `import` whose dump passed its check
+    and per finished `backup` and `restore`, in a MUTABLE table of the SSOT file (the CursorStore
+    pattern; never in the append-only events table). It lets a reader see the status of the
+    last runs without parsing CLI output. `start` writes the row at the beginning, so an
+    unfinished row is a run still going on or one that was killed."""
 
     def __init__(self, db_path: str | Path, *, readonly: bool = False):
         """The run log in the SSOT file `db_path`, created with its folder when missing.

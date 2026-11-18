@@ -88,6 +88,15 @@ def _title(db, doc):
         log.close()
 
 
+def _runs(db):
+    """The run records of `db`, newest first."""
+    runlog = RunLog(db)
+    try:
+        return runlog.last(20)
+    finally:
+        runlog.close()
+
+
 def _rows(out):
     return [line.split("  ") for line in out.splitlines() if line.startswith("perplexity:")]
 
@@ -124,8 +133,10 @@ def test_approvals_lists_open_chats_and_approve_lets_the_next_sync_deliver(tmp_p
     assert _status(db, base_doc) == "approved" and _retry_list(db) == {base_doc}
     assert sinks["team"].calls == 0                       # no network: the sync delivers
     runlog = RunLog(db)
-    assert runlog.last() == []                            # decisions, not runs
+    (run,) = runlog.last(5)                               # one record, the id once
     runlog.close()
+    assert (run.command, run.rc) == ("approve", 0) and run.finished_at is not None
+    assert run.details == {"approve": {"sink": "team", "document_ids": [base_doc]}}
 
     assert main(["sync", "--config", str(cfg)]) == 0
     assert set(sinks["team"].docs) == {base_doc}
@@ -446,6 +457,9 @@ def test_approve_with_one_unknown_id_writes_nothing(tmp_path, monkeypatch, capsy
                  "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines() == ["approve: unknown document: perplexity:nope"]
     assert _status(db, base_doc) == "new" and _retry_list(db) == set()
+    (run,) = _runs(db)
+    assert (run.command, run.rc) == ("approve", 2)
+    assert run.details == {"error": "approve: unknown document: perplexity:nope"}
     assert main(["sync", "--config", str(cfg)]) == 0
     assert sinks["team"].calls == 0
 
@@ -555,6 +569,10 @@ def test_reject_failed_removal_rc2_stays_rejected_and_rerun_removes(tmp_path, mo
         "re-run reject to retry the removal (the chat stays rejected)"]
     assert team.status_at_delete == ["rejected"]           # decided before the removal
     assert _status(db, base_doc) == "rejected" and team.deleted == []
+    run = _runs(db)[0]
+    assert (run.command, run.rc) == ("reject", 2)
+    assert run.details == {"reject": {"sink": "team", "document_ids": [base_doc],
+                                      "failed": [base_doc]}}
 
     calls = team.calls
     assert main(["sync", "--replay", "--sink", "team", "--config", str(cfg)]) == 0
@@ -564,6 +582,9 @@ def test_reject_failed_removal_rc2_stays_rejected_and_rerun_removes(tmp_path, mo
     assert capsys.readouterr().out.splitlines()[-1] == f"rejected {base_doc}: removed from team"
     assert team.deleted == [base_doc] and team.docs == {}
     assert _status(db, base_doc) == "rejected"
+    run = _runs(db)[0]
+    assert (run.command, run.rc) == ("reject", 0)
+    assert run.details == {"reject": {"sink": "team", "document_ids": [base_doc], "failed": []}}
 
 
 def test_reject_on_a_sink_without_delete_says_a_delivered_copy_stays(tmp_path, monkeypatch,

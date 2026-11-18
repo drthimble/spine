@@ -231,7 +231,8 @@ settings have no form for, shows its name alone.
 
 For the last run the overview takes what the run recorded in the run log, leaving out `spine
 backup` and the previews of `spine delete` (the card **Sicherung** and the Chats page run them;
-they change nothing the overview is about). A run that has not
+they change nothing the overview is about) and the decisions `spine approve` and `spine reject`
+(the page **Freigaben** shows their outcome; as the last run they would hide the last update's). A run that has not
 finished says "läuft" while it is the app's own run (the app runs that command right now, and the
 run started after the app's job did), and "läuft oder abgebrochen" otherwise: it may run in a
 terminal, or it was cancelled or killed. A run that enriched says how many chats it enriched and how

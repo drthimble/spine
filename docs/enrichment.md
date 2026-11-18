@@ -96,8 +96,7 @@ out, everything else goes on, and the command ends with rc 2 (see
 [The vocabulary for the enrichment](wiki.md#the-vocabulary-for-the-enrichment) and
 [The areas a wiki brings along](wiki.md#the-areas-a-wiki-brings-along-_metaareastxt)). `enrich` writes
 a run record like `ingest` and `sync`: the counts, the tokens, the failed chats and the warnings.
-`import --enrich` enriches as well, but `import` is not a recorded command and writes no run
-record.
+`import --enrich` enriches as well and records the counts in the import's run record.
 
 **Thinking models.** A chat whose answer was cut off fails with `output cut off at
 max_output_tokens (8192): run spine check --enrich (it finds what turns the model's thinking off,

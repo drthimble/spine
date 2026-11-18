@@ -8,7 +8,7 @@ import signal
 import sqlite3
 import sys
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import ExitStack, closing, contextmanager, suppress
 from dataclasses import asdict
 from datetime import date, datetime, timezone
@@ -48,11 +48,12 @@ from spine.wiki.topics import Rules, TopicsFileError
 
 DEFAULT_CONFIG = "spine.toml"
 
-# Commands that write one run record each. `main` records it, so `run` (which calls sync
-# internally) still yields exactly one entry; the commands put what each stage did into
-# args._run_details, one key per stage that ran ("ingest", "enrich", "sinks", "delete", "wiki"),
-# and _error and _warn the run's "error" and "warnings".
-_RECORDED_COMMANDS = ("ingest", "sync", "run", "enrich", "delete", "wiki")
+# Commands that write one run record each. `main` records it (_run_recorded), so `run` (which
+# calls sync internally) still yields exactly one entry; the commands put what each stage did into
+# args._run_details, one key per stage that ran ("ingest", "enrich", "sinks", "delete", "wiki",
+# "approve", "reject"), and _error and _warn the run's "error" and "warnings". `import` is recorded
+# too, by _cmd_import itself once its dump is checked ("import"), so a bad dump creates no file.
+_RECORDED_COMMANDS = ("ingest", "sync", "run", "enrich", "delete", "wiki", "approve", "reject")
 
 
 def _error(args, message: str) -> int:
@@ -456,21 +457,31 @@ def _restore_lines(preview: RestorePreview) -> list[str]:
 
 
 def _cmd_import(args) -> int:
+    """Load a JSONL dump (spine.export) into the SSOT. --enrich and the whole dump are checked
+    before the database is opened (and so created): a bad flag or a bad dump leaves no file and
+    no run record. The load (and the enrichment) is a recorded run (_run_recorded) whose
+    "import" holds the dump's path and its counts."""
     enricher, warned, rc = _intake_enricher(args)
     if rc is not None:
         return rc
-    # The whole dump is read and checked before the database is opened (and so created).
     try:
         dump = read_dump(args.path)
     except NormalizationError as exc:
         print(f"import failed: {exc}")
         return 2
-    with closing(EventLog(_resolve_db(args))) as log:
-        n_events, n_deleted = load_dump(log, dump)
-    print(f"imported events={n_events} deleted={n_deleted} -> {_resolve_db(args)}")
-    if enricher is not None:
-        return max(warned, _run_enrichment(args, enricher))
-    return 0
+
+    def load(args) -> int:
+        db = _resolve_db(args)
+        with closing(EventLog(db)) as log:
+            n_events, n_deleted = load_dump(log, dump)
+        args._run_details["import"] = {"path": args.path, "events": n_events,
+                                       "deleted": n_deleted}
+        print(f"imported events={n_events} deleted={n_deleted} -> {db}")
+        if enricher is not None:
+            return max(warned, _run_enrichment(args, enricher))
+        return 0
+
+    return _run_recorded(args, load)
 
 
 def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
@@ -1001,7 +1012,8 @@ def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     enrichment)`, delivered by the first sync after the enrichment is current — unless its
     areas then miss the sink's tags filter — or, for a sink with a `home` (another wiki, a
     summary sink), `(waits for the home wiki)`, delivered by the first sync after the home wiki
-    has its file for the chat as it is now. No network."""
+    has its file for the chat as it is now. No network. The run's "approve" names the sink and
+    the chats."""
     ids = list(dict.fromkeys(args.document_ids))
     errors = []
     verdicts = {}
@@ -1015,9 +1027,9 @@ def _approve(args, runner: SinkRunner, log: EventLog, name: str) -> int:
         if error is not None:
             errors.append(error)
     if errors:
-        print("\n".join(errors))
-        return 2
+        return _error(args, "\n".join(errors))
     now = datetime.now(timezone.utc).isoformat()
+    args._run_details["approve"] = {"sink": name, "document_ids": ids}
     n_next = 0
     for document_id in ids:
         runner.gate.approvals.decide(document_id, "approved", now)
@@ -1041,20 +1053,21 @@ def _cmd_reject(args) -> int:
 def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
     """Reject each chat, then remove it from this sink only (the SSOT and the other sinks keep
     it). The removal runs on every reject, also for a chat never delivered (an id the bank does
-    not have counts as done), so a re-run retries a failed removal without any record of it. A
-    sink with a `pull` hook (a wiki) is pulled first, like for `spine delete`; a failed pull
-    decides nothing."""
+    not have counts as done), so a re-run retries a failed removal without keeping track of it.
+    A sink with a `pull` hook (a wiki) is pulled first, like for `spine delete`; a failed pull
+    decides nothing. The run's "reject" names the sink, the chats and the `failed` ones (a
+    report only: nothing reads it to retry)."""
     ids = list(dict.fromkeys(args.document_ids))
     errors = [e for e in (_chat_error("reject", d, log) for d in ids) if e is not None]
     if errors:
-        print("\n".join(errors))
-        return 2
+        return _error(args, "\n".join(errors))
     error = wiring.pull(name, runner.sink)
     if error is not None:
         return _error(args, error)
     now = datetime.now(timezone.utc).isoformat()
     delete = getattr(runner.sink, "delete", None)
-    failed = False
+    failed: list[str] = []
+    args._run_details["reject"] = {"sink": name, "document_ids": ids, "failed": failed}
     for document_id in ids:
         # The decision comes first, so a removal that fails can never be followed by a delivery.
         runner.gate.approvals.decide(document_id, "rejected", now)
@@ -1064,10 +1077,10 @@ def _reject(args, runner: SinkRunner, log: EventLog, name: str) -> int:
         try:
             delete(list(branch_ids_to_delete(document_id, log)))
         except PublishError as exc:
-            failed = True                      # the file is gone here; the forge still has it
+            failed.append(document_id)         # the file is gone here; the forge still has it
             print(f"rejected {document_id}: removed, but {exc}")
         except Exception as exc:
-            failed = True
+            failed.append(document_id)
             print(f"rejected {document_id}: removal failed: {exc_text(exc)}")
         else:
             print(f"rejected {document_id}: removed from {name}")
@@ -1311,14 +1324,14 @@ def _cmd_check(args) -> int:
     return 2 if failed else 0
 
 
-def _run_recorded(args) -> int:
-    """Run the command with one run record around it. A run that ends with rc 2 is recorded
-    like any other. One that raises is recorded with the rc the process ends with and its
-    `error`: a database it cannot use (`_database_unusable`) with rc 2 and the line `main`
-    prints for it, any other exception with rc 1 and `<type>: <message>`; the exception goes
-    on. A database error while writing the record of a run that raised is dropped, so the run's
-    own error is the one that ends it. A run log that cannot be opened or started leaves no
-    record (its error goes to `main`)."""
+def _run_recorded(args, func: Callable[[argparse.Namespace], int]) -> int:
+    """Run the command's `func` (args.func; import's load) with one run record around it. A
+    run that ends with rc 2 is recorded like any other. One that raises is recorded with the rc
+    the process ends with and its `error`: a database it cannot use (`_database_unusable`) with
+    rc 2 and the line `main` prints for it, any other exception with rc 1 and `<type>:
+    <message>`; the exception goes on. A database error while writing the record of a run that
+    raised is dropped, so the run's own error is the one that ends it. A run log that cannot be
+    opened or started leaves no record (its error goes to `main`)."""
     db = _resolve_db(args)
     with closing(RunLog(db)) as runlog:
         run_id = runlog.start(args.cmd, datetime.now(timezone.utc).isoformat())
@@ -1327,7 +1340,7 @@ def _run_recorded(args) -> int:
             runlog.finish(run_id, datetime.now(timezone.utc).isoformat(), rc, args._run_details)
 
         try:
-            rc = args.func(args)
+            rc = func(args)
         except BaseException as exc:
             if _database_unusable(exc):
                 rc, args._run_details["error"] = 2, _database_message(db, exc)
@@ -1552,7 +1565,7 @@ def main(argv=None) -> int:
     # with one line wherever it shows, also while the run log is opened.
     try:
         if args.cmd in _RECORDED_COMMANDS:
-            return _run_recorded(args)
+            return _run_recorded(args, args.func)
         return args.func(args)
     except sqlite3.Error as exc:
         if not _database_unusable(exc):

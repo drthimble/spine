@@ -164,7 +164,9 @@ python -m spine sync                                    # delivers them
 `approvals`, `approve` and `reject` take `--sink NAME` (required) and no sink flags; a sink with
 `approval = "auto"` is an error (rc 2). For a sink with a `tags` filter they first print the
 area list's warnings as `sync` does (`WARNING: …`: a wiki whose areas are left out, areas of the
-filter in no list), do their work all the same and end with rc 2. They write no run record.
+filter in no list), do their work all the same and end with rc 2. `approve` and `reject` write a
+run record (the sink and the chats; for `reject` also the chats whose removal failed), `approvals`
+does not.
 The approvals live in the SSOT file next to the sync cursors and are **not part of
 `spine export`**: after a rebuild from a dump (`import` into a fresh database) nothing reaches the
 team bank until you approve it again.

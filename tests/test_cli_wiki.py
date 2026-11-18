@@ -666,10 +666,10 @@ def test_a_command_leaves_args_as_parsed(tmp_path, monkeypatch):
         FakeSink() if resolved.config.provider == "hindsight" else real_build(resolved, prepared)))
     seen = []
 
-    def recorded(args):
+    def recorded(args, func):
         before = {key: value for key, value in vars(args).items() if key != "_run_details"}
         try:
-            return real_recorded(args)
+            return real_recorded(args, func)
         finally:
             seen.append((before, {key: value for key, value in vars(args).items()
                                   if key != "_run_details"}))

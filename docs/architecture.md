@@ -528,7 +528,8 @@ leaves it out of `next sync delivers <n> chat(s)`: the first sync after its enri
 delivers it, unless its areas then miss the sink's `tags` filter. `spine reject` stores
 `rejected` **before** it calls the sink's `delete` with the chat's branch ids, so a removal that
 fails can never be followed by a delivery; it removes on every call, so a re-run retries without
-any record of what the bank holds. None of the three writes a run record.
+any record of what the bank holds. `approve` and `reject` write a run record (see
+[Run log](#run-log)); `approvals` does not.
 
 ### Branches & the fork-doc-id
 
@@ -586,8 +587,8 @@ both in its correction pass at the end of every sync (step 5 of the sink path).
 
 ## Run log
 
-Every `ingest`, `sync`, `run`, `enrich`, `delete` and `wiki` invocation (not `import`, also not
-with `--enrich`) writes one row into the `runs` table of the SSOT file (`runlog.py`, `RunLog`;
+Every `ingest`, `import`, `sync`, `run`, `enrich`, `delete`, `wiki`, `approve` and `reject`
+invocation writes one row into the `runs` table of the SSOT file (`runlog.py`, `RunLog`;
 mutable like the cursors, never in `events`): command, start, end, rc and a JSON `details`
 object with one key per stage that ran. Each stage records its whole summary (`ingest`, the
 `IngestSummary` of the TOTAL line, after a strict abort only of the `[[knowledge]]` entries
@@ -601,7 +602,10 @@ deleting sinks that failed or were not touched; a preview without `--yes` record
 `{"document_ids", "preview": true}`), `wiki` (the `action` and the `sink`; `regen` and
 `relabel` with the `finish` dict or the `finish_error`, `init` with its `result` (`cloned`,
 `created` or `present`), `edit` with the `document_id` and its `result` (`written` or
-`unchanged`)). A command that
+`unchanged`)), `import` (`{"path", "events", "deleted"}`: the dump and its counts), `approve`
+(`{"sink", "document_ids"}`), `reject` (`{"sink", "document_ids", "failed"}`, `failed` the chats
+whose removal failed). `import` starts its row only once its dump is read and checked, so a bad
+dump (or a bad `--enrich`) creates no database and leaves no row. A command that
 stops early (bad flags or sink config, strict abort, an `--error-log` that cannot be written,
 unknown chat, no `[enrich]`) records the message the CLI printed as a top-level `error`; one
 that goes on after a warning (another wiki than the home wiki whose vocabulary cannot be read)
@@ -613,7 +617,8 @@ written (one that cannot be opened gets no row); one that raises anything else, 
 such as a broken constraint or a closed connection too, records `"<ExceptionType>: <message>"`
 and rc 1. `cli.main` writes the row around the command, so `run` (which syncs internally) is
 one entry; a row without an end is a run still going on or one that was killed. A config error
-is not recorded (the DB path may come from the config). `spine stats` prints the last run, a
+is not recorded (the DB path may come from the config). `spine stats` prints the last run of any
+command, a
 delete preview (rc 2 by design) marked `(preview)`; `export` does not dump the run log (it is
 operational state, like the cursors). `backup` and `restore` are not among those commands: each
 writes its own row once it is done, `backup` into the database after the copy is made (so the
