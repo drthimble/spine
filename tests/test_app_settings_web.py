@@ -3831,8 +3831,8 @@ def test_eingang_renders_in_english(client, inst, monkeypatch):
     # Refused sources.
     for fmt, path, message in (
             ("", "", "Please choose a source."),
-            ("claude-chat", "/x", "Only Claude Code takes another folder; the other sources get "
-                                  "their files through “Add files”."),
+            ("claude-chat", "/x", "Only Claude Code can use another folder; the other sources "
+                                  "get their files through “Add files”."),
             ("claude-code", NO_USER, f"The folder {NO_USER} cannot be found: the ~ at its start "
                                      "cannot be expanded (no such user, or no home folder).")):
         response = _add(client, fmt, path)
@@ -3872,11 +3872,12 @@ def test_eingang_renders_in_english(client, inst, monkeypatch):
                  "sources")
     assert _warns(card) == ["A run is already in progress."]
     page = english_page(client.get(f"{BASE}/settings/eingang?error=home"))
-    assert ("Your own wiki cannot be set up; logs/app.log says why. The app tries again at its "
-            "next start." in _warns(page))
+    assert ("Your own wiki cannot be set up; logs/app.log says why. The app will try again the "
+            "next time it starts." in _warns(page))
     page = english_page(client.get(f"{BASE}/settings/eingang?error=homelater"))
     assert ("Your own wiki is not set up yet because a run or another action is in progress. The "
-            "app sets it up at its next start, or save here again later." in _warns(page))
+            "app sets it up the next time it starts, or you can save here again later."
+            in _warns(page))
 
 
 def test_eingang_refusals_render_in_english(app, client, inst, runner, monkeypatch):
@@ -3902,19 +3903,19 @@ def test_eingang_refusals_render_in_english(app, client, inst, runner, monkeypat
     page = english_page(_send_manifest(client, 0, _manifest_file(good, bad)))
     card = _card(page, "sources")
     assert ("Stay signed in to claude.ai. The links are valid for 24 hours and often work only "
-            "once, so let each download finish; if one breaks off, request a new export. Then "
+            "once, so let each download finish; if one fails, request a new export. Then "
             "upload the zips below." in card.text)
     assert "1 manifest entry was not shown (no claude.ai link)." in card.text
     page = english_page(_send_manifest(client, 0, _manifest_file(bad, bad)))
     assert "2 manifest entries were not shown (no claude.ai link)." in page.text
     for content, message in (
-            (b"[]", "This is not a manifest file of the claude.ai export."),
+            (b"[]", "This is not a claude.ai export manifest."),
             (_manifest_file(_entry("projects", "projects-000.zip", _export_url(2))),
              "The manifest names no chat files (conversations)."),
             (b" " * (64 * 1024 + 1), "The manifest file is too large.")):
         assert refused(_send_manifest(client, 0, content)) == [message]
     assert refused(_send_manifest(client, 1, _manifest_file(good), path="knowledge/claude-chat")) \
-        == ["A manifest belongs to a source in the claude-chat-export format."]
+        == ["Only a source in the claude-chat-export format takes a manifest."]
     # A name that is taken after the first file of an upload was saved (chatgpt reads exactly
     # conversations.json), a write that fails, and a file too large.
     assert _add(client, "chatgpt").status_code == 303
@@ -3934,10 +3935,9 @@ def test_eingang_refusals_render_in_english(app, client, inst, runner, monkeypat
     assert refused(_upload(client, 0, "conversations-1.zip", path=EXPORT)) == [
         "The file cannot be saved: No space left on device"]
     monkeypatch.undo()
-    app.config["MAX_CONTENT_LENGTH"] = 10
+    monkeypatch.setitem(app.config, "MAX_CONTENT_LENGTH", 10)
     response = _upload(client, 0, "conversations-2.zip", b"x" * 100, path=EXPORT)
     assert refused(response, 413) == ["The file is too large: the app accepts at most 10 bytes."]
-    app.config["MAX_CONTENT_LENGTH"] = 512 * 1024 * 1024
     # "Check" starts its job titled in the language of the request that starts it.
     assert client.post(f"{BASE}/settings/check/sources", headers=OWN).status_code == 303
     job = runner.current()

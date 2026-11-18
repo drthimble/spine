@@ -420,12 +420,12 @@ uploaded = "Uploaded."
 removed = "Removed."
 areas_removed = "Areas removed."
 checking = "Saved. The language model is being checked now."
-unchecked = "Saved. The check does not start by itself because a run or another action is in progress; click “Check” later."
+unchecked = "Saved. The check didn't start because a run or another action is in progress; click “Check” later."
 
 # Why a save could not do everything (settings.ERRORS): your own wiki could not be set up.
 [settings.errors]
-home = "Your own wiki cannot be set up; logs/app.log says why. The app tries again at its next start."
-homelater = "Your own wiki is not set up yet because a run or another action is in progress. The app sets it up at its next start, or save here again later."
+home = "Your own wiki cannot be set up; logs/app.log says why. The app will try again the next time it starts."
+homelater = "Your own wiki is not set up yet because a run or another action is in progress. The app sets it up the next time it starts, or you can save here again later."
 
 # A refused form never fills in a secret again: what its message adds when one was typed in.
 [settings.not_kept]
@@ -450,7 +450,7 @@ sources = "Sources"
 no_sources = "none"
 manifest_file = "Manifest file"
 upload_manifest = "Upload manifest"
-export_hint = "Stay signed in to claude.ai. The links are valid for 24 hours and often work only once, so let each download finish; if one breaks off, request a new export. Then upload the zips below."
+export_hint = "Stay signed in to claude.ai. The links are valid for 24 hours and often work only once, so let each download finish; if one fails, request a new export. Then upload the zips below."
 script = "Script to copy"
 script_label = "Script for the browser console of a claude.ai tab you are signed in to"
 files = "Files for this source"
@@ -468,14 +468,14 @@ more_console_html = "<b>{name}</b>, the second way: fetches the same chats along
 more_code_config_dir_html = "<b>{name}</b>: Spine reads <code>{path}</code> (the <code>projects</code> folder in <code>CLAUDE_CONFIG_DIR</code>) directly, without copying anything."
 more_code_html = '<b>{name}</b>: Spine reads <code>{path}</code> (on Windows <code>%USERPROFILE%\.claude\projects</code>; if <code>CLAUDE_CONFIG_DIR</code> is set, its <code>projects</code> folder) directly, without copying anything.'
 more_code_cleanup_html = "Claude Code deletes transcripts after <code>cleanupPeriodDays</code> days (30 by default, set in <code>{settings}</code>), and Spine only reads them on “Update now”, never in the background: if you update less often than every <code>cleanupPeriodDays</code> days, you lose chats. The app does not change that file; raise the value there yourself if needed. If the transcripts are somewhere else, enter the folder under “Other folder…”."
-more_older_html = "<b>Older formats</b> (likely to go): {chatgpt}: the <code>conversations.json</code> from the zip in the email (Settings › Data controls › Export data). {perplexity}: one <code>.md</code> file per chat; without a timestamp, the time of import counts. {hermes}: <code>session_export*.jsonl</code>."
+more_older_html = "<b>Older formats</b> (likely to go): {chatgpt}: the <code>conversations.json</code> from the zip in the email (Settings › Data controls › Export data). {perplexity}: one <code>.md</code> file per chat; without a timestamp, the import time is used. {hermes}: <code>session_export*.jsonl</code>."
 archive = "Raw data"
 archive_on = "on"
 archive_off = "off"
 under_mb = "under 1 MB"
 mb = "{n} MB"
 keep = "Keep all raw data"
-archive_help = "Spine keeps a packed copy of every imported file in the archive before deleting it, and mirrors the Claude Code folders in full. Spine never deletes anything from the archive, not even when a chat is deleted."
+archive_help = "Spine keeps a compressed copy of every imported file in the archive before deleting it, and mirrors the Claude Code folders in full. Spine never deletes anything from the archive, not even when a chat is deleted."
 archive_off_help = "While the box is unticked, imported uploads do not go into the archive; once imported, they are gone."
 
 # The manifest entries without a claude.ai link.
@@ -486,7 +486,7 @@ other = "{count} manifest entries were not shown (no claude.ai link)."
 # Why a source, an upload or a manifest was refused (spine_app/web/settings/eingang.py).
 [settings.eingang.errors]
 no_format = "Please choose a source."
-no_other_folder = "Only Claude Code takes another folder; the other sources get their files through “Add files”."
+no_other_folder = "Only Claude Code can use another folder; the other sources get their files through “Add files”."
 no_home_folder = "The folder {path} cannot be found: the ~ at its start cannot be expanded (no such user, or no home folder)."
 stale = "The sources in spine.toml have changed in the meantime. Please reload the page and try again."
 taken = "{name} has already been added."
@@ -497,7 +497,7 @@ stored_before = "Already saved: {names}."
 read_in_place = "This source is read where its program keeps it; the app copies no files into it."
 no_upload_folder = "This source has no folder a file could go into."
 pattern = "The file does not fit this source: its name must match {pattern}."
-no_manifest = "This is not a manifest file of the claude.ai export."
+no_manifest = "This is not a claude.ai export manifest."
 no_chat_files = "The manifest names no chat files (conversations)."
 manifest_too_large = "The manifest file is too large."
-not_an_export = "A manifest belongs to a source in the claude-chat-export format."
+not_an_export = "Only a source in the claude-chat-export format takes a manifest."
