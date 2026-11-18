@@ -180,10 +180,9 @@ def _stores(db: str | Path,
 
 def _built(cfg: Config, sink: SinkConfig, log: EventLog, enrich_store: EnrichStore,
            approval_store: ApprovalStore) -> tuple[object, Gate]:
-    """The built sink and its Gate, as wiring.gate_for makes them for sync (no sink flags), with
-    the effective area list read (its warnings not shown here); SinkError instead of its error
-    message."""
-    _, built, gate, error = wiring.gate_for(cfg, sink, None, log=log, enrich_store=enrich_store,
+    """The built sink and its Gate, as wiring.gate_for makes them for sync, with the effective
+    area list read (its warnings not shown here); SinkError instead of its error message."""
+    _, built, gate, error = wiring.gate_for(cfg, sink, log=log, enrich_store=enrich_store,
                                             approval_store=approval_store,
                                             area_error=area_list(cfg).error)
     if error is not None:

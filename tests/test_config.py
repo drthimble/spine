@@ -283,9 +283,6 @@ bank = "k"
     assert cfg.sinks["main"].async_sources == () and cfg.sinks["main"].timeout is None
 
 
-from spine.config import resolve_routing
-
-
 def test_sink_routing_keys_parsed(tmp_path):
     p = _write(tmp_path, """
 [[sink]]
@@ -372,19 +369,6 @@ def test_sink_must_be_an_array_of_tables(tmp_path):
         with pytest.raises(ConfigError) as exc:
             load_config(_write(tmp_path, text))
         assert str(exc.value) == "[[sink]] must be a table (use `[[sink]]` with a `name`)"
-
-
-def test_resolve_routing_passes_valid_routing_through():
-    assert resolve_routing(("Medical",), False, has_flags=True) == (("Medical",), False)
-    assert resolve_routing(("Medical",), True, has_flags=True) == (("Medical",), True)
-    assert resolve_routing((), False, has_flags=True) == ((), False)  # no routing at all
-
-
-@pytest.mark.parametrize("has_flags, hint", [(True, " or --tags"), (False, "")])
-def test_resolve_routing_include_untagged_needs_filter(has_flags, hint):
-    with pytest.raises(ConfigError) as exc:
-        resolve_routing((), True, has_flags=has_flags)
-    assert str(exc.value) == f"include_untagged needs a tags filter (tags in [[sink]]{hint})"
 
 
 def test_author_approval_and_with_author_parse(tmp_path):
@@ -1214,13 +1198,12 @@ def test_home_wiki_without_wikis_is_none(tmp_path):
 
 WIKI_SINK = _wiki("")                    # the only wiki sink, so the home wiki 'wiki'
 HINDSIGHT_SINK = _HINDSIGHT.replace('"k"', '"knowledge"')
-TEAM_HINDSIGHT = _TEAM
 _SUMMARY = 'content = "summary"\n'
 _AI_HOMELAB = 'tags = ["ai", "homelab"]\n'
 
 
 def test_hindsight_takes_content(tmp_path):
-    cfg = load_config(_write(tmp_path, WIKI_SINK + TEAM_HINDSIGHT + 'content = "summary"\n'))
+    cfg = load_config(_write(tmp_path, WIKI_SINK + _TEAM + 'content = "summary"\n'))
     assert cfg.sinks["team"].content == "summary"
     assert load_config(_write(tmp_path, HINDSIGHT_SINK)).sinks["main"].content is None
     cfg = load_config(_write(tmp_path, HINDSIGHT_SINK + 'content = "chat"\n'))
@@ -1232,8 +1215,7 @@ def test_is_summary_sink_is_a_hindsight_sink_with_content_summary():
     assert is_summary_sink(SinkConfig(name="t", provider="hindsight", content="summary"))
     for sink in (SinkConfig(name="t", provider="hindsight"),
                  SinkConfig(name="t", provider="hindsight", content="chat"),
-                 SinkConfig(name="t", provider="radar", content="summary"),
-                 SinkConfig(name="t", content="summary")):          # the flags path, unresolved
+                 SinkConfig(name="t", provider="radar", content="summary")):
         assert not is_summary_sink(sink), sink
 
 
@@ -1251,19 +1233,19 @@ def test_content_is_no_key_of_a_wiki(tmp_path):
 def test_summary_needs_a_wiki_sink(tmp_path):
     with pytest.raises(ConfigError, match=r"""^\[\[sink\]\] 'team': content = "summary" needs a wiki sink """
                                           r"""\(its summaries are the chat files of the home wiki\)$"""):
-        load_config(_write(tmp_path, TEAM_HINDSIGHT + 'content = "summary"\n'))
+        load_config(_write(tmp_path, _TEAM + 'content = "summary"\n'))
     # A chat sink needs none.
-    assert list(load_config(_write(tmp_path, TEAM_HINDSIGHT + 'content = "chat"\n')).sinks) == [
+    assert list(load_config(_write(tmp_path, _TEAM + 'content = "chat"\n')).sinks) == [
         "team"]
 
 
 def test_summary_sink_lies_within_the_home_wikis_areas(tmp_path):
     # home wiki tags ["ai", "homelab"]; summary sink tags ["garden"]
-    text = _wiki(_AI_HOMELAB) + TEAM_HINDSIGHT + _SUMMARY + 'tags = ["garden"]\n'
+    text = _wiki(_AI_HOMELAB) + _TEAM + _SUMMARY + 'tags = ["garden"]\n'
     with pytest.raises(ConfigError, match=r"^\[\[sink\]\] 'team': areas garden not in the home wiki 'wiki' \(tags ai, homelab\)$"):
         load_config(_write(tmp_path, text))
     # Among several wikis it is the one with home = true, wherever the summary sink stands.
-    team = TEAM_HINDSIGHT + _SUMMARY + 'tags = ["ai", "garden"]\n'
+    team = _TEAM + _SUMMARY + 'tags = ["ai", "garden"]\n'
     wikis = _wiki_on("club", 'tags = ["ai"]\n') + _wiki_on("own", "home = true\n" + _AI_HOMELAB)
     for text in (team + wikis, wikis + team):
         assert _config_error(tmp_path, text) == (
@@ -1277,19 +1259,19 @@ def test_summary_sink_lies_within_the_home_wikis_areas(tmp_path):
     for home, tags in ((_AI_HOMELAB, 'tags = ["homelab"]\n'), (_AI_HOMELAB, _AI_HOMELAB),
                        ("", 'tags = ["garden"]\n'), ("", ""),
                        ("", 'tags = ["garden"]\ninclude_untagged = true\n')):
-        cfg = load_config(_write(tmp_path, _wiki(home) + TEAM_HINDSIGHT + _SUMMARY + tags))
+        cfg = load_config(_write(tmp_path, _wiki(home) + _TEAM + _SUMMARY + tags))
         assert cfg.sinks["team"].content == "summary", (home, tags)
 
 
 def test_summary_sink_needs_a_filter_when_the_home_wiki_has_one(tmp_path):
     for tags in ("", "tags = []\n"):
-        text = _wiki(_AI_HOMELAB) + TEAM_HINDSIGHT + _SUMMARY + tags
+        text = _wiki(_AI_HOMELAB) + _TEAM + _SUMMARY + tags
         with pytest.raises(ConfigError, match=r"^\[\[sink\]\] 'team': the home wiki 'wiki' takes only the areas ai, homelab; give this sink a tags filter within them$"):
             load_config(_write(tmp_path, text))
 
 
 def test_summary_sink_include_untagged_needs_it_at_home(tmp_path):
-    team = TEAM_HINDSIGHT + _SUMMARY + 'tags = ["ai"]\ninclude_untagged = true\n'
+    team = _TEAM + _SUMMARY + 'tags = ["ai"]\ninclude_untagged = true\n'
     assert _config_error(tmp_path, _wiki(_AI_HOMELAB) + team) == (
         "[[sink]] 'team': include_untagged needs include_untagged on the home wiki 'wiki' too")
     cfg = load_config(_write(tmp_path, _wiki(_AI_HOMELAB + "include_untagged = true\n") + team))
@@ -1300,7 +1282,7 @@ def test_chat_sink_is_free_of_the_home_wikis_areas(tmp_path):
     # content absent or "chat": a filter outside the home wiki's areas loads fine
     for content in ("", 'content = "chat"\n'):
         for tags in ('tags = ["garden"]\n', "", 'tags = ["garden"]\ninclude_untagged = true\n'):
-            text = _wiki(_AI_HOMELAB) + TEAM_HINDSIGHT + content + tags
+            text = _wiki(_AI_HOMELAB) + _TEAM + content + tags
             sinks = load_config(_write(tmp_path, text)).sinks
             assert list(sinks) == ["wiki", "team"], (content, tags)
 
@@ -1313,22 +1295,22 @@ def test_summary_sink_needs_a_bank_of_its_own(tmp_path):
     for first, second in (("", _SUMMARY), (_SUMMARY, ""), ('content = "chat"\n', _SUMMARY),
                           (_SUMMARY, _SUMMARY), (manual, _SUMMARY), (_SUMMARY, manual),
                           (manual + _SUMMARY, manual)):
-        text = WIKI_SINK + main + first + TEAM_HINDSIGHT + second
+        text = WIKI_SINK + main + first + _TEAM + second
         with pytest.raises(ConfigError, match=r"""^\[\[sink\]\] 'team': same provider and bank as 'main'; a sink with content = "summary" needs a bank of its own$"""):
             load_config(_write(tmp_path, text))
     # Its own bank, or another provider on the same bank, loads.
     radar = '[[sink]]\nname = "radar"\nprovider = "radar"\nbase_url = "http://x"\nbank = "team"\n'
-    text = WIKI_SINK + HINDSIGHT_SINK + TEAM_HINDSIGHT + _SUMMARY + radar
+    text = WIKI_SINK + HINDSIGHT_SINK + _TEAM + _SUMMARY + radar
     assert list(load_config(_write(tmp_path, text)).sinks) == ["wiki", "main", "team", "radar"]
 
 
 def test_summary_sink_takes_no_async_sources(tmp_path):
     # The key counts, not its value: an empty list would be ignored as well.
     for sources in ('["claude-code"]', "[]"):
-        text = WIKI_SINK + TEAM_HINDSIGHT + _SUMMARY + f"async_sources = {sources}\n"
+        text = WIKI_SINK + _TEAM + _SUMMARY + f"async_sources = {sources}\n"
         with pytest.raises(ConfigError, match=r"""^\[\[sink\]\] 'team': async_sources is not used with content = "summary" \(a summary is sent synchronously\)$"""):
             load_config(_write(tmp_path, text))
-    text = WIKI_SINK + TEAM_HINDSIGHT + 'content = "chat"\nasync_sources = ["claude-code"]\n'
+    text = WIKI_SINK + _TEAM + 'content = "chat"\nasync_sources = ["claude-code"]\n'
     assert load_config(_write(tmp_path, text)).sinks["team"].async_sources == ("claude-code",)
 
 

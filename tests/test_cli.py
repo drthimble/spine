@@ -226,8 +226,8 @@ def test_cli_sync_against_fake(tmp_path, monkeypatch):
 
     fake = FakeSink()
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: fake)
-    rc = cli.main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "knowledge",
-                   "--base-url", "http://x"])
+    cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK)
+    rc = cli.main(["sync", "--config", str(cfg)])
     assert rc == 0 and fake.calls == 1
 
 def test_cli_rejects_unknown_source(capsys):
@@ -330,49 +330,10 @@ bank = "knowledge"
 api_key_file = "hs.key"
 """)
     (tmp_path / "hs.key").write_text("cfgtok\n", encoding="utf-8")
-    rc = main(["sync", "--config", str(cfg)])         # no sink flags
+    rc = main(["sync", "--config", str(cfg)])
     assert rc == 0
     assert captured == {"provider": "hindsight", "base_url": "http://cfg-host:8989",
                         "bank": "knowledge", "api_key": "cfgtok"}
-
-
-def test_cli_sync_flag_overrides_config(tmp_path, monkeypatch):
-    from spine import wiring
-    from spine.log import EventLog
-    from tests.fakes import FakeSink
-
-    db = tmp_path / "s.db"
-    log = EventLog(db)
-    ingest_copy(BASE, source="perplexity", log=log, now="2026-06-06T00:00:00+00:00")
-    log.close()
-    captured = {}
-    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
-        captured.update(base_url=resolved.config.base_url) or FakeSink()))
-    cfg = toml(tmp_path, f"""
-db = "{db}"
-
-[[sink]]
-name = "main"
-provider = "hindsight"
-base_url = "http://cfg-host:8989"
-bank = "knowledge"
-""")
-    rc = main(["sync", "--config", str(cfg), "--base-url", "http://flag-host:1"])
-    assert rc == 0
-    assert captured["base_url"] == "http://flag-host:1"   # flag wins over config
-
-
-def test_cli_a_base_url_flag_with_credentials_is_refused(tmp_path, monkeypatch, capsys):
-    # As a base_url in spine.toml: the message names the rule, never the URL.
-    from spine import wiring
-    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: pytest.fail("built"))
-    cfg = toml(tmp_path, f'db = "{tmp_path / "s.db"}"\n' + ONE_SINK)
-    rc = main(["sync", "--config", str(cfg), "--base-url", "http://u:s3cret@flag-host:1"])
-    out = capsys.readouterr()
-    assert rc == 2
-    assert ("sink 'main': --base-url must not hold a user or password (an address "
-            "http(s)://host[:port][/path])") in out.out
-    assert "s3cret" not in out.out + out.err
 
 
 # --- a sink's api_key comes from its file (or environment variable), never from spine.toml ---
@@ -404,25 +365,12 @@ def test_sync_names_a_missing_api_key_file_not_the_key(tmp_path, monkeypatch, ca
     assert calls == []                                     # the sink posts nothing
 
 
-def test_api_key_flag_overrides_the_file(tmp_path, monkeypatch):
-    cfg, key = _api_key_file_config(tmp_path)
-    key.parent.mkdir()
-    key.write_text("s3cr3t\n", encoding="utf-8")
-    calls = capture_posts(monkeypatch, hindsight)
-    assert main(["sync", "--config", str(cfg), "--sink", "main", "--api-key", "flagkey"]) == 0
-    assert [call["auth"] for call in calls] == ["Bearer flagkey"]
-    key.unlink()                                           # with the flag, the file is not read
-    assert main(["sync", "--config", str(cfg), "--sink", "main", "--api-key", "flagkey",
-                 "--replay"]) == 0
-    assert [call["auth"] for call in calls] == ["Bearer flagkey"] * 2
-
-
 def test_cli_sync_missing_sink_config_errors(tmp_path, capsys, monkeypatch):
-    monkeypatch.chdir(tmp_path)                            # no ./spine.toml, no flags
+    monkeypatch.chdir(tmp_path)                            # no ./spine.toml
     rc = main(["sync"])
     assert rc == 2
-    err = capsys.readouterr().out.lower()
-    assert "base-url" in err or "bank" in err or "provider" in err
+    assert capsys.readouterr().out.splitlines() == [
+        "sync: no [[sink]] is defined; add one to spine.toml (or pass --config)"]
 
 
 def test_cli_sync_unknown_provider_in_config_errors(tmp_path, capsys):
@@ -614,23 +562,27 @@ db = "{db}"
 path = "{copy_to(tmp_path, BASE)}"
 format = "perplexity"
 [[sink]]
-name = "main"
+name = "med"
 provider = "hindsight"
 base_url = "http://x"
-bank = "knowledge"
+bank = "med"
+tags = ["medical"]
+[[sink]]
+name = "garden"
+provider = "hindsight"
+base_url = "http://x"
+bank = "garden"
+tags = ["garden"]
 """ + enrich_block(tmp_path))
     assert cli.main(["ingest", "--config", str(cfg)]) == 0
     enrich_now(db, ("medical",))                                 # doc now enriched as medical
 
-    med = FakeSink()
-    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: med)
-    rc = cli.main(["sync", "--config", str(cfg), "--bank", "med", "--tags", "medical"])
-    assert rc == 0 and med.calls == 1                            # matching filter -> pushed
-
-    gard = FakeSink()
-    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: gard)
-    rc = cli.main(["sync", "--config", str(cfg), "--bank", "garden", "--tags", "garden"])
-    assert rc == 0 and gard.calls == 0                           # non-match -> excluded
+    sinks = {}
+    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
+        sinks.setdefault(resolved.config.bank, FakeSink(namespace=resolved.config.bank))))
+    assert cli.main(["sync", "--config", str(cfg)]) == 0
+    assert sinks["med"].calls == 1                               # matching filter -> pushed
+    assert sinks["garden"].calls == 0                            # non-match -> excluded
 
 
 _NON_LLM_MSG = ("sink {name!r}: needs areas from the enrichment but no [enrich] is configured "
@@ -673,22 +625,6 @@ bank = "all"
     r = runs(db)[0]
     assert r.details["sinks"]["med"] == {"error": msg}
     assert r.details["sinks"]["all"]["n_items"] == 1
-
-
-def test_cli_tags_flag_without_enrich_is_a_config_error(tmp_path, monkeypatch, capsys):
-    from spine import wiring
-    from tests.fakes import FakeSink
-
-    db = _ingest_one(tmp_path)
-    (tmp_path / "empty").mkdir()
-    monkeypatch.chdir(tmp_path / "empty")                  # no ./spine.toml -> no [enrich]
-    fake = FakeSink()
-    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: fake)
-    capsys.readouterr()
-    assert main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
-                 "--base-url", "http://x", "--tags", "medical"]) == 2
-    assert _NON_LLM_MSG.format(name="(flags)") in capsys.readouterr().out.splitlines()
-    assert fake.calls == 0
 
 
 def test_cli_hindsight_waits_for_a_current_enrichment_when_enrich_configured(tmp_path,
@@ -910,34 +846,6 @@ tags = ["medical"]
     assert "deferred=1" in out and fake.calls == 0
 
 
-def test_cli_sync_tags_flag_overrides_config(tmp_path, monkeypatch):
-    from spine import cli
-    from spine import wiring
-    from tests.fakes import FakeSink
-
-    db = tmp_path / "t.db"
-    cfg = toml(tmp_path, f"""
-db = "{db}"
-[[knowledge]]
-path = "{copy_to(tmp_path, BASE)}"
-format = "perplexity"
-[[sink]]
-name = "main"
-provider = "hindsight"
-base_url = "http://x"
-bank = "knowledge"
-tags = ["garden"]
-""" + enrich_block(tmp_path))
-    assert cli.main(["ingest", "--config", str(cfg)]) == 0
-    enrich_now(db, ("medical",))
-    fake = FakeSink()
-    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: fake)
-    # config filter is garden (would exclude the medical doc); --tags medical must
-    # OVERRIDE config -> the doc matches -> pushed.
-    rc = cli.main(["sync", "--config", str(cfg), "--bank", "med", "--tags", "medical"])
-    assert rc == 0 and fake.calls == 1          # flag wins over config tags
-
-
 # --- multi-sink fan-out -------------------------------------------------------------------
 
 _TWO_SINKS = """
@@ -978,7 +886,7 @@ def test_cli_sync_fans_out_to_all_sinks(tmp_path, monkeypatch):
     assert seen == ["bank-a", "bank-b"]          # no --sink -> every sink, declaration order
 
 
-def test_cli_sync_sink_flag_narrows_then_allows_override(tmp_path, monkeypatch):
+def test_cli_sync_sink_flag_narrows_to_one_sink(tmp_path, monkeypatch):
     from spine import cli
     from spine import wiring
     from tests.fakes import FakeSink
@@ -988,18 +896,9 @@ def test_cli_sync_sink_flag_narrows_then_allows_override(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
         seen.append(resolved.config.bank) or FakeSink(namespace=resolved.config.bank)))
-    # --sink b picks one; --bank then overrides THAT sink's bank (allowed once narrowed to one)
-    rc = cli.main(["sync", "--config", str(cfg), "--sink", "b", "--bank", "override"])
+    rc = cli.main(["sync", "--config", str(cfg), "--sink", "b"])
     assert rc == 0
-    assert seen == ["override"]
-
-
-def test_cli_sync_override_flag_without_sink_is_error(tmp_path, capsys):
-    cfg = toml(tmp_path, f'db = "{tmp_path / "t.db"}"\n' + _TWO_SINKS)
-    rc = main(["sync", "--config", str(cfg), "--bank", "x"])   # ambiguous across 2 sinks
-    assert rc == 2
-    out = capsys.readouterr().out
-    assert "--sink" in out and "--bank" in out
+    assert seen == ["bank-b"]                     # --sink b picks that one alone
 
 
 def test_cli_sync_unknown_sink_name_is_error(tmp_path, capsys):
@@ -1010,12 +909,44 @@ def test_cli_sync_unknown_sink_name_is_error(tmp_path, capsys):
     assert "nope" in out and "defined" in out                  # lists the valid names
 
 
-def test_cli_sync_sink_name_without_any_sink_table_is_error(tmp_path, capsys):
-    cfg = toml(tmp_path, f'db = "{tmp_path / "t.db"}"\n')
-    assert main(["sync", "--config", str(cfg), "--sink", "x"]) == 2
-    assert capsys.readouterr().out.splitlines() == [   # sync takes the sink flags instead
-        "sync: --sink 'x' given but no [[sink]] is defined (add a [[sink]] to spine.toml, or "
-        "drop --sink and pass sink flags)"]
+@pytest.mark.parametrize("cmd", ["sync", "run"])
+@pytest.mark.parametrize("flag", [["--provider", "hindsight"], ["--bank", "x"],
+                                  ["--base-url", "http://x"], ["--api-key", "k"],
+                                  ["--timeout", "1"], ["--tags", "a"], ["--include-untagged"]],
+                         ids=lambda flag: flag[0])
+def test_sync_and_run_take_no_sink_flags_but_sink_and_replay(tmp_path, capsys, cmd, flag):
+    """A sink is configured in spine.toml alone: these flags are unknown arguments (never read
+    as an abbreviation of a flag the command keeps)."""
+    cfg = toml(tmp_path, f'db = "{tmp_path / "t.db"}"\n' + ONE_SINK)
+    with pytest.raises(SystemExit) as exc:
+        main([cmd, "--config", str(cfg), *flag])
+    assert exc.value.code == 2
+    assert f"unrecognized arguments: {' '.join(flag)}" in capsys.readouterr().err
+    assert not (tmp_path / "t.db").exists()
+
+
+@pytest.mark.parametrize("cmd", ["sync", "run"])
+@pytest.mark.parametrize("sink", [[], ["--sink", "x"]], ids=["fan-out", "--sink"])
+def test_sync_and_run_refuse_a_config_without_a_sink(tmp_path, capsys, cmd, sink):
+    """Without a [[sink]] there is nothing to sync: `run` refuses before it reads anything in."""
+    from spine.log import EventLog
+
+    db = tmp_path / "t.db"
+    cfg = toml(tmp_path, f'db = "{db}"\n\n[[knowledge]]\npath = "{copy_to(tmp_path, FIX)}"\n'
+                         f'format = "perplexity"\n')
+    assert main([cmd, "--config", str(cfg), *sink]) == 2
+    assert capsys.readouterr().out.splitlines() == [
+        f"{cmd}: no [[sink]] is defined; add one to spine.toml (or pass --config)"]
+    with closing(EventLog(db)) as log:
+        assert log.max_offset() == 0                       # nothing was read in
+
+
+def test_the_sink_flags_and_their_routing_rule_are_gone():
+    from spine import config, wiring
+
+    assert not hasattr(wiring, "SinkFlags") and not hasattr(wiring, "sink_flags")
+    assert not hasattr(wiring, "add_sink_flags") and hasattr(wiring, "add_sync_flags")
+    assert not hasattr(config, "resolve_routing")
 
 
 def test_cli_run_fans_out_to_all_sinks(tmp_path, monkeypatch):
@@ -1205,16 +1136,6 @@ bank = "shared"
     assert "WARNING" in out and "second" in out and "first" in out   # names the collision
 
 
-def test_cli_sync_falsey_override_flag_still_requires_sink(tmp_path, capsys):
-    # --timeout 0 is falsey (0.0 == False) but was still given — it must trip the multi-sink
-    # gate, not slip through and apply to every sink.
-    cfg = toml(tmp_path, f'db = "{tmp_path / "t.db"}"\n' + _TWO_SINKS)
-    rc = main(["sync", "--config", str(cfg), "--timeout", "0"])
-    assert rc == 2
-    out = capsys.readouterr().out                # readouterr() drains the buffer — capture once
-    assert "--sink" in out and "--timeout" in out
-
-
 def test_ingest_source_without_path_is_rejected(tmp_path, capsys):
     rc = main(["ingest", "--source", "perplexity", "--db", str(tmp_path / "db")])
     assert rc == 2
@@ -1243,8 +1164,8 @@ def test_cli_sync_reports_finish_failure(tmp_path, monkeypatch, capsys):
     log.close()
     sink = _FailingFinishSink()
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: sink)
-    rc = cli.main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "knowledge",
-                   "--base-url", "http://x"])
+    cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK)
+    rc = cli.main(["sync", "--config", str(cfg)])
     assert rc == 2 and sink.calls == 1
     assert "  FINISH FAILED: push rejected" in capsys.readouterr().out.splitlines()
 
@@ -1671,7 +1592,8 @@ def test_ssot_only_without_sinks(tmp_path, monkeypatch, capsys):
     assert "sinks: none (--ssot-only)" in out and log_state(db, doc) == (4, False)
     assert main(["delete", doc, "--yes", "--ssot-only", "--sink", "main",
                  "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.startswith("delete: --sink 'main' given but no [[sink]]")
+    assert capsys.readouterr().out.splitlines() == [
+        "delete: no [[sink]] is defined; add one to spine.toml (or pass --config)"]
     assert main(["delete", doc, "--yes", "--ssot-only", "--config", str(cfg)]) == 0
     assert capsys.readouterr().out.splitlines() == [f"{doc}: events_purged=4 branches=1"]
     assert log_state(db, doc) == (0, True)
@@ -1910,14 +1832,14 @@ def test_cli_failed_command_is_recorded_with_rc_2(tmp_path, monkeypatch):
                                                "pending": ["main"]}]}}
 
     # A sink that cannot be resolved is recorded with the message the CLI prints.
-    (tmp_path / "empty").mkdir()
-    monkeypatch.chdir(tmp_path / "empty")                  # no ./spine.toml, no sink flags
-    assert main(["sync", "--db", str(db)]) == 2
+    keyless = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK + 'api_key_file = "none.key"\n',
+                   name="keyless.toml")
+    assert main(["sync", "--config", str(keyless)]) == 2
     r = runs(db)[0]
     assert (r.command, r.rc) == ("sync", 2)
-    assert r.details == {"sinks": {"(flags)": {"error": (
-        "sink '(flags)': missing provider, base_url, bank "
-        "(set in [[sink]] or pass --provider, --base-url, --bank)")}}}
+    assert r.details == {"sinks": {"main": {"error": (
+        f"sink 'main': the api_key file {str(tmp_path / 'none.key')!r} cannot be read "
+        f"(No such file or directory)")}}}
 
 
 def test_cli_command_that_raises_is_recorded_with_rc_1(tmp_path, monkeypatch):
@@ -1929,9 +1851,9 @@ def test_cli_command_that_raises_is_recorded_with_rc_1(tmp_path, monkeypatch):
 
     monkeypatch.setattr(wiring, "build_sink", _boom)
     db = tmp_path / "t.db"
+    cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK)
     with pytest.raises(RuntimeError):
-        main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
-              "--base-url", "http://x"])
+        main(["sync", "--config", str(cfg)])
     (r,) = runs(db)
     assert (r.command, r.rc) == ("sync", 1) and r.finished_at is not None
     assert r.details == {"error": "RuntimeError: boom"}
@@ -1950,12 +1872,11 @@ def test_cli_stats_prints_last_run(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: FakeSink())
     assert main(["ingest", str(copy_to(tmp_path, BASE)), "--source", "perplexity",
                  "--db", str(db)]) == 0
-    assert main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
-                 "--base-url", "http://x"]) == 0
+    assert main(["sync", "--config", str(toml(tmp_path, f'db = "{db}"\n' + ONE_SINK))]) == 0
     sync, ingest = runs(db)
     assert (ingest.command, ingest.rc, ingest.details["ingest"]["n_new"]) == ("ingest", 0, 4)
     assert (sync.command, sync.rc) == ("sync", 0)
-    assert sync.details == {"sinks": {"(flags)": {
+    assert sync.details == {"sinks": {"main": {
         "n_new_events": 4, "n_conversations": 1, "n_items": 1, "n_deferred": 0,
         "n_excluded": 0, "n_unapproved": 0, "n_synced": None, "n_failed": 0, "failed": [],
         "warnings": [], "finish_error": None, "finish": None}}}
@@ -2139,12 +2060,9 @@ def test_cli_sync_records_failed_documents_and_warnings(tmp_path, monkeypatch):
     from spine import wiring
     from tests.fakes import FakeSink
 
-    db, doc, _ = delete_setup(tmp_path, monkeypatch, _FailingUpsertSink())
-    flags = ["--db", str(db), "--provider", "hindsight", "--bank", "k", "--base-url", "http://x"]
-    (tmp_path / "empty").mkdir()
-    monkeypatch.chdir(tmp_path / "empty")                  # ignore the setup's spine.toml
-    assert main(["sync", *flags]) == 2
-    counts = runs(db)[0].details["sinks"]["(flags)"]
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, _FailingUpsertSink())
+    assert main(["sync", "--config", str(cfg)]) == 2
+    counts = runs(db)[0].details["sinks"]["main"]
     assert (counts["n_failed"], counts["failed"]) == (1, [[doc, "HTTP 500"]])
     assert counts["warnings"] == []
 
@@ -2199,74 +2117,18 @@ def test_cli_ingest_errors_are_recorded(tmp_path, monkeypatch):
 
 # --- every [[sink]] names its provider -----------------------------------------------------------
 
-_ONLY_WITHOUT_A_SINK = ("--provider applies only without a [[sink]] in spine.toml (every [[sink]] "
-                        "names its provider)")
-
-
-def test_cli_provider_flag_only_without_a_sink_table(tmp_path, monkeypatch, capsys):
-    """Review Focus 3: next to a [[sink]], --provider is an error (rc 2) before any sink is
-    built, even when it repeats the configured provider, and before --sink or the fan-out gate
-    has a say; `run` says so before it reads anything in or enriches. Without a [[sink]] it names
-    the provider of the sync from flags alone, never a wiki (which needs its repo)."""
-    from spine import wiring
-    from tests.fakes import FakeChatClient
-    from spine.log import EventLog
-    from tests.fakes import FakeSink
-    db = tmp_path / "k.db"
-    built, llms = [], []
-    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
-        built.append(resolved.config.name) or FakeSink(resolved.config.bank)))
-    monkeypatch.setattr(wiring, "build_llm_client",
-                        lambda cfg: llms.append(cfg) or FakeChatClient([]))
-    cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK)
-    two = toml(tmp_path, f'db = "{db}"\n' + _TWO_SINKS, name="two.toml")
-    for config, flag, argv in ((cfg, "hindsight", []), (cfg, "radar", []),
-                               (two, "hindsight", []), (two, "hindsight", ["--sink", "a"])):
-        capsys.readouterr()
-        assert main(["sync", "--config", str(config), *argv, "--provider", flag]) == 2
-        assert capsys.readouterr().out.splitlines() == [f"sync: {_ONLY_WITHOUT_A_SINK}"]
-        assert runs(db)[0].details == {"error": f"sync: {_ONLY_WITHOUT_A_SINK}"}
-
-    cfg = toml(tmp_path, f'db = "{db}"\n[[knowledge]]\npath = "{BASE}"\nformat = "perplexity"\n'
-                         + ONE_SINK + enrich_block(tmp_path), name="run.toml")
-    assert main(["run", "--enrich", "--config", str(cfg), "--provider", "hindsight"]) == 2
-    assert capsys.readouterr().out.splitlines() == [f"run: {_ONLY_WITHOUT_A_SINK}"]
-    r = runs(db)[0]
-    assert (r.command, r.details) == ("run", {"error": f"run: {_ONLY_WITHOUT_A_SINK}"})
-    log = EventLog(db)
-    assert log.stats()["count"] == 0                       # nothing read in
-    log.close()
-    assert built == [] and llms == []                      # no sink built, no LLM client
-
-    (tmp_path / "empty").mkdir()
-    monkeypatch.chdir(tmp_path / "empty")                  # no ./spine.toml: the flags alone
-    assert main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
-                 "--base-url", "http://x"]) == 0
-    assert built == ["(flags)"]
-    capsys.readouterr()
-    with pytest.raises(SystemExit) as exc:
-        main(["sync", "--db", str(db), "--provider", "wiki"])
-    assert exc.value.code == 2
-    assert "invalid choice: 'wiki'" in capsys.readouterr().err
-
-
 def test_run_checks_the_sink_selection_before_it_reads_anything_in(tmp_path, capsys):
     """Every error of the sink selection stops `run` (rc 2, `run: …`) before it reads anything
-    in: an unknown --sink, an override flag in fan-out (and --provider next to a [[sink]]:
-    test_cli_provider_flag_only_without_a_sink_table)."""
+    in: an unknown --sink (and no [[sink]] at all:
+    test_sync_and_run_refuse_a_config_without_a_sink)."""
     db = tmp_path / "k.db"
     knowledge = f'db = "{db}"\n[[knowledge]]\npath = "{FIX}"\nformat = "perplexity"\n'
     one = toml(tmp_path, knowledge + ONE_SINK)
-    two = toml(tmp_path, knowledge + _TWO_SINKS, name="two.toml")
-    for config, argv, message in (
-            (one, ["--sink", "nope"], "run: unknown --sink 'nope'; defined: main"),
-            (two, ["--bank", "k"], "run: --bank require --sink NAME when multiple sinks are "
-                                   "defined (2: a, b)")):
-        capsys.readouterr()
-        assert main(["run", *argv, "--config", str(config)]) == 2
-        assert capsys.readouterr().out.splitlines() == [message]
-        assert main(["stats", "--db", str(db)]) == 0
-        assert capsys.readouterr().out.splitlines()[0].startswith("count=0 ")   # nothing read in
+    capsys.readouterr()
+    assert main(["run", "--sink", "nope", "--config", str(one)]) == 2
+    assert capsys.readouterr().out.splitlines() == ["run: unknown --sink 'nope'; defined: main"]
+    assert main(["stats", "--db", str(db)]) == 0
+    assert capsys.readouterr().out.splitlines()[0].startswith("count=0 ")       # nothing read in
 
 
 def test_a_sink_without_its_bank_in_spine_toml_stops_every_command(tmp_path, monkeypatch,
@@ -2284,8 +2146,8 @@ approval = "manual"
 """)
     line = "config error: [[sink]] 'main': provider 'hindsight' needs bank"
     capsys.readouterr()
-    for argv in (["sync"], ["sync", "--bank", "k"], ["delete", doc, "--yes"],
-                 ["approvals", "--sink", "main"], ["stats"]):
+    for argv in (["sync"], ["delete", doc, "--yes"], ["approvals", "--sink", "main"],
+                 ["stats"]):
         assert main([*argv, "--config", str(cfg)]) == 2
         assert capsys.readouterr().out.splitlines() == [line]
 
@@ -2306,23 +2168,6 @@ include_untagged = true
                  ["stats"]):
         assert main([*argv, "--config", str(cfg)]) == 2
         assert capsys.readouterr().out.splitlines() == [line]
-
-
-def test_the_routing_rule_names_both_places_of_the_tags(tmp_path, monkeypatch, capsys):
-    """include_untagged needs a tags filter, from either place: the rule fires for
-    --include-untagged without --tags, alone and on a [[sink]] without tags, and its message
-    names both. (include_untagged = true without tags in a [[sink]] is a config error.)"""
-    db = tmp_path / "k.db"
-    (tmp_path / "empty").mkdir()
-    monkeypatch.chdir(tmp_path / "empty")                  # no ./spine.toml: the flags alone
-    assert main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
-                 "--base-url", "http://x", "--include-untagged"]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sink '(flags)': include_untagged needs a tags filter (tags in [[sink]] or --tags)"]
-    cfg = toml(tmp_path, f'db = "{db}"\n' + ONE_SINK)
-    assert main(["sync", "--config", str(cfg), "--include-untagged"]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sink 'main': include_untagged needs a tags filter (tags in [[sink]] or --tags)"]
 
 
 @pytest.mark.parametrize("argv", [["stats"], ["docs"], ["sync"]])
@@ -2517,8 +2362,7 @@ def test_the_run_s_own_error_wins_over_one_while_recording_it(tmp_path, monkeypa
     # Any other exception goes on as it is.
     monkeypatch.setattr(wiring, "build_sink", boom)
     with pytest.raises(RuntimeError, match="boom"):
-        main(["sync", "--db", str(db), "--provider", "hindsight", "--bank", "k",
-              "--base-url", "http://x"])
+        main(["sync", "--config", str(toml(tmp_path, f'db = "{db}"\n' + ONE_SINK))])
 
 
 # -- spine check -------------------------------------------------------------------------------

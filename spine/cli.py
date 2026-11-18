@@ -508,14 +508,13 @@ def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
     enrichment). A filter naming areas in no list is a WARNING of that sink, which still runs;
     both make the rc 2."""
     cfg = getattr(args, "_config", None)
-    flags = wiring.sink_flags(args)
-    sinks, error = wiring.select_sinks(cfg, flags, args.sink, "sync")
+    sinks, error = wiring.select_sinks(cfg, args.sink, "sync")
     if error is not None:
         return _error(args, error)
     # The home wiki runs first (v2-wiki-team-app-design §5.5.5): every other wiki copies its chat
     # files from the home wiki's working copy, so they find this run's. The rest keeps the order of
     # spine.toml.
-    home = home_wiki(cfg) if cfg is not None else None
+    home = home_wiki(cfg)
     if home is not None:
         sinks = sorted(sinks, key=lambda sink_cfg: sink_cfg.name != home.name)
     db = _resolve_db(args)
@@ -532,7 +531,7 @@ def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
         def _progress(i, n, document_id, items):
             print(f"[{i}/{n}] {document_id} -> {items} items")
 
-        filtered = bool(flags is not None and flags.tags) or any(s.tags for s in sinks)
+        filtered = any(s.tags for s in sinks)
         overall_rc = 0
         if filtered and not area_warnings_shown:
             overall_rc = _warn(args, [coded_text(warning) for warning in areas.warnings])
@@ -540,12 +539,12 @@ def _cmd_sync(args, *, area_warnings_shown: bool = False) -> int:
         for sink_cfg in sinks:
             if multi:                            # attribute output to the sink when fanning out
                 print(f"--- sink: {sink_cfg.name} ---")
-            rc = _sync_one(args, cfg, sink_cfg, flags, stores, areas, seen_targets, _progress)
+            rc = _sync_one(args, cfg, sink_cfg, stores, areas, seen_targets, _progress)
             overall_rc = max(overall_rc, rc)
         return overall_rc
 
 
-def _sync_one(args, cfg: Config | None, sink_cfg: SinkConfig, flags, stores: tuple,
+def _sync_one(args, cfg: Config, sink_cfg: SinkConfig, stores: tuple,
               areas: EffectiveAreas, seen_targets: dict[tuple, str], progress) -> int:
     """One sink of _cmd_sync: build and gate it (wiring.runner_for over `stores`, the log, cursor,
     enrichment and approval stores), pull it, sync (or replay) it and print its lines; record its
@@ -554,7 +553,7 @@ def _sync_one(args, cfg: Config | None, sink_cfg: SinkConfig, flags, stores: tup
     warned, else 0."""
     log, cursor, enrich_store, approval_store = stores
     resolved, runner, error = wiring.runner_for(
-        cfg, sink_cfg, flags, log=log, cursor=cursor, enrich_store=enrich_store,
+        cfg, sink_cfg, log=log, cursor=cursor, enrich_store=enrich_store,
         approval_store=approval_store, area_error=areas.error, progress=progress)
     if error is None:
         error = wiring.pull(sink_cfg.name, runner.sink)      # a wiki: the forge's branch first
@@ -676,8 +675,7 @@ def _cmd_wiki(args) -> int:
         return _error(args, f"wiki {action}: this wiki does not maintain pages "
                             f"(maintain_pages = false)")
     with closing(EnrichStore(_resolve_db(args))) as enrich_store:
-        resolved, sink, error = wiring.prepared_sink_for(cfg, sink_cfg, None,
-                                                         enrich_store=enrich_store)
+        resolved, sink, error = wiring.prepared_sink_for(cfg, sink_cfg, enrich_store=enrich_store)
         if error is None:
             error = wiring.pull(sink_cfg.name, sink)
         if error is not None:
@@ -826,13 +824,13 @@ def _cmd_delete(args) -> int:
         return _error(args, coded(f"delete: {refused.text}", refused))
     sink_cfgs: list[SinkConfig] = []
     if has_sinks or args.sink:
-        sink_cfgs, error = wiring.select_named_sinks(cfg, None, args.sink, "delete")
+        sink_cfgs, error = wiring.select_named_sinks(cfg, args.sink, "delete")
         if error is not None:
             return _error(args, error)
     sinks: list[tuple[str, object]] = []
     unreachable: dict[str, str] = {}             # the preview names them, a deletion refuses
     for sink_cfg in sink_cfgs:
-        _, sink, error = wiring.sink_for(cfg, sink_cfg, None)
+        _, sink, error = wiring.sink_for(cfg, sink_cfg)
         if error is None:
             sinks.append((sink_cfg.name, sink))
         elif args.yes:
@@ -934,7 +932,7 @@ def _with_manual_sink(args, cmd: str, action) -> int:
     make the rc at least 2. Returns action(args, runner, log, name)'s rc; the stores are closed
     on every path."""
     cfg = getattr(args, "_config", None)
-    sinks, error = wiring.select_sinks(cfg, None, args.sink, cmd)   # no sink flags here
+    sinks, error = wiring.select_sinks(cfg, args.sink, cmd)
     if error is not None:
         return _error(args, error)
     [sink_cfg] = sinks                          # --sink is required: exactly the one named
@@ -950,7 +948,7 @@ def _with_manual_sink(args, cmd: str, action) -> int:
         approval_store = stack.enter_context(closing(ApprovalStore(db)))
         areas = area_list(cfg)
         warned = _warn(args, _area_warnings(sink_cfg, areas))
-        _, runner, error = wiring.runner_for(cfg, sink_cfg, None, log=log, cursor=cursor,
+        _, runner, error = wiring.runner_for(cfg, sink_cfg, log=log, cursor=cursor,
                                              enrich_store=enrich_store,
                                              approval_store=approval_store,
                                              area_error=areas.error)
@@ -997,7 +995,7 @@ def _cmd_approvals(args) -> int:
     if args.show is not None and misused:
         return _error(args, f"approvals: {' and '.join(misused)} cannot be combined with --show")
     cfg = getattr(args, "_config", None)
-    sinks, error = wiring.select_sinks(cfg, None, args.sink, "approvals")
+    sinks, error = wiring.select_sinks(cfg, args.sink, "approvals")
     if error is not None:
         return _error(args, error)
     [sink_cfg] = sinks                          # --sink is required: exactly the one named
@@ -1138,8 +1136,7 @@ def _cmd_run(args) -> int:
         return _error(args, "run: --limit must be a positive integer")
     if args.skip and not args.enrich:
         return _error(args, "run: --skip needs --enrich")
-    _, error = wiring.select_sinks(getattr(args, "_config", None), wiring.sink_flags(args),
-                                   args.sink, "run")
+    _, error = wiring.select_sinks(getattr(args, "_config", None), args.sink, "run")
     if error is not None:
         return _error(args, error)
     enricher, warned, rc = _intake_enricher(args)
@@ -1158,7 +1155,7 @@ def _cmd_run(args) -> int:
         # A failed chat does not stop the sync: it waits there, and the run ends with rc 2.
         enrich_rc = _run_enrichment(args, enricher, limit=args.limit, skip=args.skip or ())
     print("--- sync ---")     # visual break between the ingest and sync phases
-    # Re-opens the db and resolves + validates the sink args itself; the enrichment printed the
+    # Re-opens the db and selects and resolves its sinks itself; the enrichment printed the
     # area list's warnings already.
     sync_rc = _cmd_sync(args, area_warnings_shown=enricher is not None)
     return max(sync_rc, enrich_rc, warned, rejected)
@@ -1380,8 +1377,8 @@ def _run_recorded(args, func: Callable[[argparse.Namespace], int]) -> int:
 def _build_parser() -> argparse.ArgumentParser:
     """The parser of every command; each subparser sets `func`, the command's _cmd_ function.
     allow_abbrev=False on every parser: an unknown flag is an error, never read as an
-    abbreviation (a removed or mistyped flag that is a prefix of `--tags` would otherwise
-    silently become a routing filter)."""
+    abbreviation (a removed or mistyped flag that is a prefix of one the command takes would
+    otherwise silently become that flag)."""
     p = argparse.ArgumentParser(prog="spine", allow_abbrev=False)
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -1440,12 +1437,12 @@ def _build_parser() -> argparse.ArgumentParser:
     ps.set_defaults(func=_cmd_stats)
 
     py = command("sync", help="project the SSOT into a memory sink")
-    wiring.add_sink_flags(py)
+    wiring.add_sync_flags(py)
     add_common(py)
     py.set_defaults(func=_cmd_sync)
 
     pr = command("run", help="ingest every [[knowledge]] entry, then sync")
-    wiring.add_sink_flags(pr)
+    wiring.add_sync_flags(pr)
     pr.add_argument("--strict", action="store_true")
     pr.add_argument("--error-log", default=None)
     add_enrich_optin(pr, "between ingest and sync")

@@ -16,13 +16,12 @@ from spine.wiki.topics import Rules
 
 @dataclass(frozen=True)
 class ResolvedSink:
-    """One sink as a command builds it. `config` is its [[sink]] with the override flags applied
-    (flag > file; for the sink of the flags path, SinkConfig(name="(flags)") with them), and every
-    value of the sink is read from there: None where neither gives one, so the constructor's
-    default holds. `author` is the top-level author for a with_author sink, else None; `home` is
-    the home wiki's [[sink]] for a sink that takes the home wiki's chat files (another wiki,
-    v2-wiki-team-app-design §5.5.5, and a summary sink: provider "hindsight" with content =
-    "summary"), else None."""
+    """One sink as a command builds it. `config` is its [[sink]] with its api_key read, and every
+    value of the sink is read from there: None where the [[sink]] gives none, so the
+    constructor's default holds. `author` is the top-level author for a with_author sink, else
+    None; `home` is the home wiki's [[sink]] for a sink that takes the home wiki's chat files
+    (another wiki, v2-wiki-team-app-design §5.5.5, and a summary sink: provider "hindsight" with
+    content = "summary"), else None."""
     config: SinkConfig
     author: str | None = None
     home: SinkConfig | None = None
@@ -80,9 +79,9 @@ def _build_wiki(resolved: ResolvedSink, prepared: dict) -> WikiSink:
 
 
 # Provider registry (analog of normalizer.NORMALIZERS). Maps a provider name (a [[sink]]'s
-# `provider`, or --provider) to a builder that constructs a Sink from the resolved sink and what
-# the CLI prepared for it (`prepared`: what wiring._prepare_wiki returns for a wiki, {} for every
-# other provider). Add new providers here + the keys they take in spine.config.SINK_PROVIDER_KEYS.
+# `provider`) to a builder that constructs a Sink from the resolved sink and what the CLI
+# prepared for it (`prepared`: what wiring._prepare_wiki returns for a wiki, {} for every other
+# provider). Add new providers here + the keys they take in spine.config.SINK_PROVIDER_KEYS.
 SINK_BUILDERS = {
     "hindsight": _build_hindsight,
     "radar": _build_radar,

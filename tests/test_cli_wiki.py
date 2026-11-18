@@ -495,31 +495,6 @@ def test_cli_wiki_repo_inside_another_repo_skips_only_the_wiki(tmp_path, capsys)
 
 
 @needs_git
-def test_cli_override_flag_the_provider_does_not_take_is_an_error(tmp_path, capsys):
-    """Review Focus 2: an override flag patches the [[sink]] it targets only with a key its
-    provider takes. --base-url, --bank, --api-key or --timeout at a wiki is an error of that
-    sink (rc 2), before anything is written; the flags are named in the order of the CLI."""
-    from tests.wiki_helpers import commits, init_repo
-    db = tmp_path / "k.db"
-    repo = init_repo(tmp_path / "wiki")
-    before = commits(repo)
-    cfg = toml(tmp_path, f'db = "{db}"\n' + WIKI)
-    capsys.readouterr()
-    assert main(["sync", "--config", str(cfg), "--bank", "k", "--base-url", "http://x"]) == 2
-    error = "sink 'wiki': provider 'wiki' does not take --base-url, --bank"
-    assert capsys.readouterr().out.splitlines() == [error]
-    assert runs(db)[0].details == {"sinks": {"wiki": {"error": error}}}
-    cfg = toml(tmp_path, f'db = "{db}"\n' + WIKI + ONE_SINK, name="two.toml")
-    assert main(["sync", "--config", str(cfg), "--sink", "wiki", "--timeout", "60"]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sink 'wiki': provider 'wiki' does not take --timeout"]
-    assert main(["sync", "--config", str(cfg), "--sink", "wiki", "--api-key", "k"]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sink 'wiki': provider 'wiki' does not take --api-key"]
-    assert commits(repo) == before and [p.name for p in repo.iterdir()] == [".git"]
-
-
-@needs_git
 def test_cli_wiki_bad_chat_template_is_a_sink_error(tmp_path, capsys):
     """A chat template that cannot be read or whose placeholders are wrong skips the wiki sink
     (rc 2) before anything is written; once it is fixed, the chat files use it."""
@@ -1419,7 +1394,7 @@ def test_a_wiki_built_to_delete_or_check_reads_no_template(tmp_path, monkeypatch
     for module in (chatfile, pagefile, synth):
         monkeypatch.setattr(module, "load_template", unread)
     config = load_config(cfg)
-    _, sink, error = wiring.sink_for(config, config.sinks["wiki"], None)
+    _, sink, error = wiring.sink_for(config, config.sinks["wiki"])
     assert error is None and sink.pages is None
 
 
@@ -1458,8 +1433,7 @@ def test_the_wikis_language_reaches_the_page_prompt(tmp_path, monkeypatch, close
     log, store = close_after(EventLog(db)), close_after(EnrichStore(db))
     llm = _LLM(monkeypatch)
     llm.replies = [page_reply(_TOPIC, _ref(doc))]
-    _, sink, error = wiring.prepared_sink_for(config, config.sinks["wiki"], None,
-                                              enrich_store=store)
+    _, sink, error = wiring.prepared_sink_for(config, config.sinks["wiki"], enrich_store=store)
     assert error is None
     (item,) = sink.render_chat(doc, log.events_for_document(doc))
     sink.upsert(item)

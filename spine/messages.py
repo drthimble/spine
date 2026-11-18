@@ -207,11 +207,6 @@ CODES: dict[str, str] = {
     "config.author_needed": ('[[sink]] {name!r}: with_author = true needs a top-level author = '
                              '"..." in spine.toml'),
     "config.app_not_table": "[app] must be a table",
-    # The routing rule of a sink with its flags (spine.config.resolve_routing): the tags filter
-    # from spine.toml alone, or from --tags as well.
-    "config.routing_without_tags": "include_untagged needs a tags filter (tags in [[sink]])",
-    "config.routing_without_tags_flag": ("include_untagged needs a tags filter (tags in [[sink]] "
-                                         "or --tags)"),
 }
 
 

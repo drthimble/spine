@@ -703,12 +703,11 @@ def test_ingest_with_enrich_but_no_block_errors_before_ingesting(tmp_path, monke
 
 
 def test_a_prefix_of_a_flag_is_not_read_as_it(capsys):
-    # Not read as an abbreviation of --tags (a routing filter): every parser has
-    # allow_abbrev=False.
+    # Not read as an abbreviation of --replay: every parser has allow_abbrev=False.
     with pytest.raises(SystemExit) as exc:
-        main(["run", "--tag", "medical"])
+        main(["run", "--repl"])
     assert exc.value.code == 2
-    assert "unrecognized arguments: --tag medical" in capsys.readouterr().err
+    assert "unrecognized arguments: --repl" in capsys.readouterr().err
 
 
 # --- the wiki's vocabulary -------------------------------------------------------------------

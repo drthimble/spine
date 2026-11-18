@@ -178,9 +178,8 @@ def test_approvals_on_an_auto_sink_is_an_error(tmp_path, monkeypatch, capsys):
     no_sinks.write_text(f'db = "{db}"\n', encoding="utf-8")
     for cmd in (["approvals"], ["approve", base_doc], ["reject", base_doc]):
         assert main(cmd + ["--sink", "team", "--config", str(no_sinks)]) == 2
-        assert capsys.readouterr().out.splitlines() == [   # they take no sink flags to pass
-            f"{cmd[0]}: --sink 'team' given but no [[sink]] is defined (add a [[sink]] to "
-            f"spine.toml)"]
+        assert capsys.readouterr().out.splitlines() == [
+            f"{cmd[0]}: no [[sink]] is defined; add one to spine.toml (or pass --config)"]
 
 
 def test_approvals_refuses_a_sink_sync_could_not_build(tmp_path, capsys):

@@ -1,31 +1,29 @@
 # spine/wiring.py
-"""How the commands get their sinks from spine.toml and the flags: select the [[sink]]s a command
-targets (select_sinks, wiki_sink, page_wiki), resolve one with the override flags
-(ResolvedSink), prepare a wiki (its repo, forge, templates, prompts and LLM client), build it
+"""How the commands get their sinks from spine.toml: select the [[sink]]s a command targets
+(select_sinks, wiki_sink, page_wiki), resolve one (ResolvedSink: its api_key, author and home
+wiki), prepare a wiki (its repo, forge, templates, prompts and LLM client), build it
 (prepared_sink_for to deliver; sink_for with only the repo and forge, to delete or check) and
 gate it (gate_for: the preconditions and the Gate; runner_for adds the SinkRunner); pull before
-writing, the LLM client of [enrich] (llm_client, for _prepare_wiki and
-spine.cli), and the flags `sync` and `run` share (add_sink_flags, SinkFlags). build_sink and
-build_llm_client are the test seams: tests patch them on this module, so they are called by
-their global name here, and spine.cli (which this module never imports) reaches
-build_llm_client only through `wiring.llm_client`."""
+writing, the LLM client of [enrich] (llm_client, for _prepare_wiki and spine.cli), and the
+flags `sync` and `run` share (add_sync_flags). build_sink and build_llm_client are the test
+seams: tests patch them on this module, so they are called by their global name here, and
+spine.cli (which this module never imports) reaches build_llm_client only through
+`wiring.llm_client`."""
 from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
-from dataclasses import dataclass, fields, replace
+from dataclasses import replace
 from functools import partial
 
 from spine.approvals import ApprovalGate, ApprovalStore
-from spine.config import (COMMON_SINK_KEYS, SINK_PROVIDER_KEYS, Config, ConfigError,
-                          EnrichConfig, SinkConfig, home_wiki, is_summary_sink, resolve_routing)
+from spine.config import Config, EnrichConfig, SinkConfig, home_wiki, is_summary_sink
 from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
                           MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, ChatClient, EnrichStore,
                           load_prompt)
 from spine.errtext import os_reason
 from spine.log import EventLog
 from spine.messages import Message, coded
-from spine.probe import url_problem
 from spine.secret import read_secret
 from spine.sink import (DELETING_PROVIDERS, SINK_BUILDERS, CursorStore, Gate, ResolvedSink,
                         SinkRunner)
@@ -42,114 +40,37 @@ from spine.wiki.repo import MissingWorkingCopy, check_repo
 from spine.wiki.synth import (DEFAULT_PAGE_PROMPT, DEFAULT_SPLIT_PROMPT, PAGE_PROMPT_REQUIRED,
                               SPLIT_PROMPT_REQUIRED, load_wiki_prompt)
 
-@dataclass(frozen=True)
-class SinkFlags:
-    """The sink flags of `sync`/`run` (add_sink_flags), as parsed: --provider and the override
-    flags, None (False for --include-untagged) where not given. Read from args by each command
-    step that takes them (sink_flags)."""
-    provider: str | None = None
-    base_url: str | None = None
-    bank: str | None = None
-    api_key: str | None = None
-    timeout: float | None = None
-    tags: tuple[str, ...] | None = None
-    include_untagged: bool = False
 
-
-def sink_flags(args) -> SinkFlags | None:
-    """The SinkFlags of a command's args; None for a command without these flags (delete, the
-    approval commands, wiki)."""
-    if not hasattr(args, "bank"):
-        return None
-    values = {field.name: getattr(args, field.name) for field in fields(SinkFlags)}
-    if values["tags"] is not None:
-        values["tags"] = tuple(values["tags"])         # argparse appends to a list
-    return SinkFlags(**values)
-
-
-def add_sink_flags(parser: argparse.ArgumentParser) -> None:
-    """The flags `sync` and `run` both take: --sink, --provider (every provider but the wiki,
-    which needs its repo from a [[sink]]), the override flags (SinkFlags), --replay."""
+def add_sync_flags(parser: argparse.ArgumentParser) -> None:
+    """The flags `sync` and `run` both take: --sink and --replay."""
     parser.add_argument("--sink", default=None, metavar="NAME",
                         help="target just this [[sink]] (default: fan out to every defined sink)")
-    parser.add_argument("--provider", default=None, choices=sorted(set(SINK_BUILDERS) - {"wiki"}))
-    parser.add_argument("--bank", default=None)
-    parser.add_argument("--base-url", default=None)
-    parser.add_argument("--api-key", default=None)
-    parser.add_argument("--timeout", type=float, default=None,
-                        help="per-upsert HTTP timeout (s)")
     parser.add_argument("--replay", action="store_true", help="rebuild from offset 0")
-    parser.add_argument("--tags", action="append", default=None, metavar="AREA",
-                        help="push only conversations in this area of the [enrich] area list "
-                             "(repeatable; waits until their enrichment is current; needs "
-                             "[enrich])")
-    parser.add_argument("--include-untagged", action="store_true",
-                        help="with --tags: also push conversations that ended up without areas")
 
 
-# Field/routing flags that override ONE sink's config, by SinkFlags field. Ambiguous in fan-out
-# (they can't apply to every sink at once), so they require --sink when more than one [[sink]]
-# is defined. (--provider is none of them: it names the provider of the sync from flags alone.)
-_SINK_OVERRIDE_FLAGS = {
-    "base_url": "--base-url", "bank": "--bank", "api_key": "--api-key", "timeout": "--timeout",
-    "tags": "--tags", "include_untagged": "--include-untagged",
-}
-_SINK_BOOL_FLAGS = {"include_untagged"}   # store_true (default False); rest default None
-
-
-def _flag_given(name: str, value) -> bool:
-    """True iff this override flag was actually passed (not left at its argparse default).
-    Tested by identity, not truthiness, so a falsey-but-given value still counts (e.g.
-    `--timeout 0` is 0.0 == False, which an `in (None, False)` check would wrongly ignore)."""
-    return value is True if name in _SINK_BOOL_FLAGS else value is not None
-
-
-def select_sinks(cfg: Config | None, flags: SinkFlags | None, name: str | None,
+def select_sinks(cfg: Config | None, name: str | None,
                  cmd: str) -> tuple[list[SinkConfig], str | None]:
     """select_named_sinks for a command whose --sink names at most one sink (`name`)."""
-    return select_named_sinks(cfg, flags, None if name is None else [name], cmd)
+    return select_named_sinks(cfg, None if name is None else [name], cmd)
 
 
-def select_named_sinks(cfg: Config | None, flags: SinkFlags | None, names: Sequence[str] | None,
+def select_named_sinks(cfg: Config | None, names: Sequence[str] | None,
                        cmd: str) -> tuple[list[SinkConfig], str | None]:
-    """Decide which sink(s) this invocation targets: (sinks, None), or ([], the error message,
+    """Decide which [[sink]]s this invocation targets: (sinks, None), or ([], the error message,
     not yet printed; the caller prints and records it). `names` are the --sink values (None: not
-    given; only `spine delete` repeats --sink); `flags` is None for a command without the sink
-    flags (as if none were given; no message suggests them); `cmd` prefixes the messages (`run`
-    checks its selection as `run` before it reads anything in, and its sync selects again as
-    `sync`).
-    With [[sink]] config: --provider, which names the provider of the sync from flags alone, is
-    an error, even when it repeats a configured one (every [[sink]] names its own; checked
-    first); --sink NAME picks that sink (several: those, in spine.toml's order; the first
-    unknown one is an error), else fan out to all; the override flags require --sink when
-    >1 sink is defined (they can't sensibly apply to all at once). With no [[sink]] config:
-    synthesize a single sink from flags (the no-config 'small usage' path)."""
-    has_flags = flags is not None
-    flags = SinkFlags() if flags is None else flags
+    given; only `spine delete` repeats --sink): those sinks, in spine.toml's order (the first
+    unknown one is an error), else every sink. Without a [[sink]] in spine.toml it is an error,
+    --sink or not. `cmd` prefixes the messages (`run` checks its selection as `run` before it
+    reads anything in, and its sync selects again as `sync`)."""
     cfg_sinks = list(cfg.sinks.values()) if (cfg is not None and cfg.sinks) else []
     if not cfg_sinks:
-        if names:
-            hint = ", or drop --sink and pass sink flags" if has_flags else ""
-            return [], (f"{cmd}: --sink {names[0]!r} given but no [[sink]] is defined (add a "
-                        f"[[sink]] to spine.toml{hint})")
-        return [SinkConfig(name="(flags)")], None     # everything comes from flags
-
-    if flags.provider is not None:
-        return [], (f"{cmd}: --provider applies only without a [[sink]] in spine.toml (every "
-                    f"[[sink]] names its provider)")
+        return [], f"{cmd}: no [[sink]] is defined; add one to spine.toml (or pass --config)"
     if names:
         unknown = [n for n in names if n not in cfg.sinks]
         if unknown:
             return [], (f"{cmd}: unknown --sink {unknown[0]!r}; defined: "
                         f"{', '.join(s.name for s in cfg_sinks)}")
         return [s for s in cfg_sinks if s.name in names], None
-
-    if len(cfg_sinks) > 1:
-        used = [label for key, label in _SINK_OVERRIDE_FLAGS.items()
-                if _flag_given(key, getattr(flags, key))]
-        if used:
-            return [], (f"{cmd}: {', '.join(used)} require --sink NAME when multiple sinks are "
-                        f"defined ({len(cfg_sinks)}: {', '.join(s.name for s in cfg_sinks)})")
     return cfg_sinks, None
 
 
@@ -192,76 +113,27 @@ def untouched_deleting_sinks(cfg: Config, touched: set[str]) -> list[str]:
             if name not in touched and sink_cfg.provider in DELETING_PROVIDERS]
 
 
-def _resolve(cfg: Config | None, sink: SinkConfig,
-             flags: SinkFlags | None) -> tuple[ResolvedSink | None, str | None]:
-    """Resolve ONE sink: (its ResolvedSink, None), or (None, the error message, not yet printed;
-    the caller prints and records it). Its config is the [[sink]] with the override flags given
-    (precedence flag > this sink's config): base_url, bank, api_key, timeout and the routing
-    (tags, include_untagged; the invariant checked by resolve_routing). The api_key is --api-key
-    when given, else read from the sink's api_key_env or api_key_file (read_secret; the file is
-    not read when the flag is given). A value neither gives stays None, so the sink's
-    constructor holds its default. The provider is the sink's own (spine.toml has checked its
-    keys for it); only the sink of the flags path takes it from --provider. The author is the
-    top-level `author` for a `with_author` sink, else None; the home is the home wiki's [[sink]]
-    (home_wiki; as configured, unchecked: prepared_sink_for checks it) for a sink that takes the
-    home wiki's chat files — another wiki than the home wiki (v2-wiki-team-app-design §5.5.5)
-    and a summary sink (provider "hindsight", content = "summary") — else (the home wiki
-    itself, any other sink, the flags path) None. `flags` is None for a command without the
-    sink flags: as if none were given. An error, `sink '<name>': …`: a value the provider
-    needs is unresolved (any but a wiki: provider/base_url/bank; the message names their flags
-    only where the command has them), an override flag is given that the provider does not take
-    (--base-url, --bank, --api-key or --timeout at a wiki; --api-key goes with api_key_file), a
-    --base-url that spine.toml would refuse (spine.probe.url_problem; the message names the rule,
-    never the URL), the
-    routing invariant is violated (its message names --tags only where the command has it), or
-    the api_key's source is missing, empty or unreadable (the message names the source, never
-    the key). In fan-out the override flags are gated out (select_sinks), so none is given."""
+def _resolve(cfg: Config, sink: SinkConfig) -> tuple[ResolvedSink | None, str | None]:
+    """Resolve ONE [[sink]] of `cfg`: (its ResolvedSink, None), or (None, the error message, not
+    yet printed; the caller prints and records it). Its config is the [[sink]] as spine.toml
+    gives it (load_config has checked its keys for its provider), with the api_key read from
+    its api_key_env or api_key_file (read_secret; None without either, so the sink's
+    constructor holds its default). The author is the top-level `author` for a `with_author`
+    sink, else None; the home is the home wiki's [[sink]] (home_wiki; as configured, unchecked:
+    prepared_sink_for checks it) for a sink that takes the home wiki's chat files — another
+    wiki than the home wiki (v2-wiki-team-app-design §5.5.5) and a summary sink (provider
+    "hindsight", content = "summary") — else (the home wiki itself, any other sink) None. The
+    error, `sink '<name>': …`: the api_key's source is missing, empty or unreadable (the
+    message names the source, never the key)."""
     name = sink.name
-    has_flags = flags is not None
-    flags = SinkFlags() if flags is None else flags
-    provider = sink.provider if sink.provider is not None else flags.provider
-    # The override flags given, by SinkConfig field.
-    given = {key: getattr(flags, key) for key in _SINK_OVERRIDE_FLAGS
-             if _flag_given(key, getattr(flags, key))}
-    if provider != "wiki":
-        missing = [(key, flag) for key, flag, value in (
-            ("provider", "--provider", provider),
-            ("base_url", "--base-url", given.get("base_url", sink.base_url)),
-            ("bank", "--bank", given.get("bank", sink.bank))) if value is None]
-        if missing:
-            hint = f" or pass {', '.join(flag for _, flag in missing)}" if has_flags else ""
-            return None, (f"sink {name!r}: missing {', '.join(key for key, _ in missing)} "
-                          f"(set in [[sink]]{hint})")
-    # A field flag the provider does not take; every provider takes the common keys (routing).
-    # --api-key replaces the key that api_key_env or api_key_file names: a provider takes it
-    # along with them.
-    takes = COMMON_SINK_KEYS | SINK_PROVIDER_KEYS[provider]
-    refused = [_SINK_OVERRIDE_FLAGS[key] for key in given
-               if ("api_key_file" if key == "api_key" else key) not in takes]
-    if refused:
-        return None, f"sink {name!r}: provider {provider!r} does not take {', '.join(refused)}"
-    problem = url_problem(given["base_url"]) if "base_url" in given else None
-    if problem is not None:
-        # As load_config checks a base_url in spine.toml: the rule, never the URL.
-        return None, (f"sink {name!r}: --base-url {problem} (an address "
-                      f"http(s)://host[:port][/path])")
     try:
-        tags, include_untagged = resolve_routing(
-            given.get("tags", sink.tags), given.get("include_untagged", sink.include_untagged),
-            has_flags=has_flags)
-    except ConfigError as exc:
-        return None, coded(f"sink {name!r}: {exc}", exc)
-    if "api_key" not in given:
-        try:
-            given["api_key"] = read_secret("api_key", sink.api_key_env, sink.api_key_file)
-        except ValueError as exc:
-            return None, f"sink {name!r}: {exc}"
-    config = replace(sink, **(given | {"provider": provider, "tags": tags,
-                                       "include_untagged": include_untagged}))
-    # with_author stands only on a [[sink]] of spine.toml, so cfg is set when it is true.
+        api_key = read_secret("api_key", sink.api_key_env, sink.api_key_file)
+    except ValueError as exc:
+        return None, f"sink {name!r}: {exc}"
+    config = replace(sink, api_key=api_key)
     author = cfg.author if config.with_author else None
-    takes_home = provider == "wiki" or is_summary_sink(config)
-    home = home_wiki(cfg) if cfg is not None and takes_home else None
+    takes_home = config.provider == "wiki" or is_summary_sink(config)
+    home = home_wiki(cfg) if takes_home else None
     if home is not None and home.name == name:
         home = None                                    # the home wiki itself
     return ResolvedSink(config, author=author, home=home), None
@@ -447,15 +319,15 @@ def llm_client(enrich: EnrichConfig) -> tuple[ChatClient | None, str | None]:
     return build_llm_client(keyed), None
 
 
-def sink_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None
-             ) -> tuple[ResolvedSink | None, object | None, str | None]:
+def sink_for(cfg: Config,
+             sink: SinkConfig) -> tuple[ResolvedSink | None, object | None, str | None]:
     """Resolve ONE sink (_resolve) and build it with only what deleting and checking need:
     (resolved, the built sink, None), or (None, None, the error message) — not yet printed or
     recorded; the caller does that. A wiki gets only its repo and forge checked
     (_prepare_wiki_forge): `spine delete` writes no chat file and reads no home wiki, `spine
     check` checks the home wiki's repo itself. Such a sink can delete, never deliver: a sink
     that delivers comes from prepared_sink_for."""
-    resolved, error = _resolve(cfg, sink, flags)
+    resolved, error = _resolve(cfg, sink)
     if error is not None:
         return None, None, error
     prepared = {}
@@ -466,8 +338,7 @@ def sink_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None
     return resolved, build_sink(resolved, prepared), None
 
 
-def prepared_sink_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
-                      enrich_store: EnrichStore
+def prepared_sink_for(cfg: Config, sink: SinkConfig, *, enrich_store: EnrichStore
                       ) -> tuple[ResolvedSink | None, object | None, str | None]:
     """Resolve ONE sink (_resolve), prepare it whole and build it, as everything that writes
     chats into it needs it (sync, the approval commands, `spine wiki`): (resolved, the built
@@ -475,13 +346,12 @@ def prepared_sink_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | N
     does that. A wiki is prepared by _prepare_wiki (its chat files come from `enrich_store`), a
     summary sink gets the home wiki's repo checked (check_home: it sends the chat files from
     there)."""
-    resolved, error = _resolve(cfg, sink, flags)
+    resolved, error = _resolve(cfg, sink)
     if error is not None:
         return None, None, error
     prepared = {}
     if resolved.config.provider == "wiki":
-        prepared, error = _prepare_wiki(resolved, cfg.enrich if cfg is not None else None,
-                                        enrich_store)
+        prepared, error = _prepare_wiki(resolved, cfg.enrich, enrich_store)
     elif resolved.home is not None:
         error = check_home(resolved)                  # a summary sink
     if error is not None:
@@ -554,10 +424,9 @@ def preconditions_for(resolved: ResolvedSink, sink, log: EventLog, enrich_store:
     return [], None
 
 
-def gate_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
-             log: EventLog, enrich_store: EnrichStore, approval_store: ApprovalStore,
-             area_error: Message | None) -> tuple[ResolvedSink | None, object | None,
-                                                   Gate | None, str | None]:
+def gate_for(cfg: Config, sink: SinkConfig, *, log: EventLog, enrich_store: EnrichStore,
+             approval_store: ApprovalStore, area_error: Message | None
+             ) -> tuple[ResolvedSink | None, object | None, Gate | None, str | None]:
     """Resolve and build (prepared_sink_for) ONE sink and make its Gate: (resolved, the built
     sink, the gate, None), or (None, None, None, the error message) — not yet printed or
     recorded; the caller does that. The gate's values come from resolved.config: its approvals
@@ -569,10 +438,10 @@ def gate_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
     wiki has its file for the chat as it is now: its gate gets HomeWikiCurrent as a delivery
     precondition, checked past the tags filter. spine.approval_view gates with this alone:
     nothing is written."""
-    resolved, built, error = prepared_sink_for(cfg, sink, flags, enrich_store=enrich_store)
+    resolved, built, error = prepared_sink_for(cfg, sink, enrich_store=enrich_store)
     if error is not None:
         return None, None, None, error
-    enrich = cfg.enrich if cfg is not None else None
+    enrich = cfg.enrich
     preconditions, error = preconditions_for(resolved, built, log, enrich_store, enrich,
                                              area_error=area_error)
     if error is not None:
@@ -588,15 +457,15 @@ def gate_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
     return resolved, built, gate, None
 
 
-def runner_for(cfg: Config | None, sink: SinkConfig, flags: SinkFlags | None, *,
-               log: EventLog, cursor: CursorStore, enrich_store: EnrichStore,
-               approval_store: ApprovalStore, area_error: Message | None,
-               progress=None) -> tuple[ResolvedSink | None, SinkRunner | None, str | None]:
+def runner_for(cfg: Config, sink: SinkConfig, *, log: EventLog, cursor: CursorStore,
+               enrich_store: EnrichStore, approval_store: ApprovalStore,
+               area_error: Message | None, progress=None
+               ) -> tuple[ResolvedSink | None, SinkRunner | None, str | None]:
     """The SinkRunner of ONE sink, its sink and Gate from gate_for: (resolved, runner, None),
     or (None, None, the error message) — not yet printed or recorded; the caller does that. Its
     cursor and retry list are keyed by the provider (and the sink's namespace); the chats of
     the sink's async_sources go last, submitted asynchronously."""
-    resolved, built, gate, error = gate_for(cfg, sink, flags, log=log, enrich_store=enrich_store,
+    resolved, built, gate, error = gate_for(cfg, sink, log=log, enrich_store=enrich_store,
                                             approval_store=approval_store,
                                             area_error=area_error)
     if error is not None:

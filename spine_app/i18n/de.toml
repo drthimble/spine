@@ -845,8 +845,6 @@ summary_bank_shared = "[[sink]] '{name}': derselbe Anbieter und dieselbe Bank wi
 manual_bank_shared = "[[sink]] '{name}': derselbe Anbieter und dieselbe Bank wie '{other}'; ein Ziel mit approval = \"manual\" braucht eine eigene Bank"
 author_needed = "[[sink]] '{name}': with_author = true braucht ein author = \"...\" auf oberster Ebene der spine.toml"
 app_not_table = "[app] muss eine Tabelle sein"
-routing_without_tags = "include_untagged braucht einen Bereichsfilter (tags in [[sink]])"
-routing_without_tags_flag = "include_untagged braucht einen Bereichsfilter (tags in [[sink]] oder --tags)"
 
 # Warum ein Befehl einen Chat nicht nehmen kann.
 [core.chat]

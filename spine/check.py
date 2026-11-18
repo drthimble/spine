@@ -263,7 +263,7 @@ def _check_sink(cfg: Config, name: str) -> CheckResult:
             # sink_for refuses the missing repo (spine wiki init clones it; check_repo), but
             # the forge can be asked already. A dangling link is not missing, as there.
             return _check_forge_ahead(subject, sink)
-        resolved, built, error = wiring.sink_for(cfg, sink, None)
+        resolved, built, error = wiring.sink_for(cfg, sink)
         if error is None:
             error = wiring.check_home(resolved)
         if error is not None:

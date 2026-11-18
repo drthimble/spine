@@ -13,7 +13,7 @@ import pytest
 
 from spine import config, messages
 from spine.cli import main
-from spine.config import ConfigError, resolve_routing
+from spine.config import ConfigError
 from spine.messages import MESSAGES_ENV, Message
 from spine.normalizer import NORMALIZERS
 from tests.cli_helpers import assert_said
@@ -257,11 +257,8 @@ def test_config_messages_unchanged(tmp_path, monkeypatch, capsys, toml_text,
 
 
 def test_every_config_code_is_printed_by_a_case():
-    # resolve_routing's rule is the CLI's (test_the_routing_rule_says_its_code); its form
-    # without the sink flags cannot be reached from spine.toml, which refuses that sink first.
     printed = {code for _, code, _ in CASES.values()} | {
-        "config.not_found", "config.not_utf8", "config.unreadable", "config.invalid_toml",
-        "config.routing_without_tags", "config.routing_without_tags_flag"}
+        "config.not_found", "config.not_utf8", "config.unreadable", "config.invalid_toml"}
     assert printed == {code for code in messages.CODES if code.startswith("config.")}
 
 
@@ -295,26 +292,6 @@ def test_a_config_file_that_cannot_be_read(tmp_path, monkeypatch, capsys):
         locked.chmod(0o600)
     assert_said(out, "config.unreadable",
                 f"config error: cannot read {locked}: Permission denied")
-
-
-def test_the_routing_rule_says_its_code(tmp_path, monkeypatch, capsys):
-    # The sink flags' rule (spine.wiring): `sink '<name>': <the rule>`, after its code.
-    monkeypatch.setenv(MESSAGES_ENV, "json")
-    (tmp_path / "empty").mkdir()
-    monkeypatch.chdir(tmp_path / "empty")
-    capsys.readouterr()
-    assert main(["sync", "--db", str(tmp_path / "k.db"), "--provider", "hindsight", "--bank", "k",
-                 "--base-url", "http://x", "--include-untagged"]) == 2
-    assert_said(capsys.readouterr().out, "config.routing_without_tags_flag",
-                "sink '(flags)': include_untagged needs a tags filter (tags in [[sink]] or "
-                "--tags)")
-
-
-def test_the_routing_rule_without_the_flags():
-    with pytest.raises(ConfigError) as exc:
-        resolve_routing((), True, has_flags=False)
-    assert exc.value.message == Message("config.routing_without_tags", {})
-    assert str(exc.value) == "include_untagged needs a tags filter (tags in [[sink]])"
 
 
 def test_a_config_error_is_a_coded_error():

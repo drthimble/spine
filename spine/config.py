@@ -48,8 +48,7 @@ class KnowledgeEntry:
 @dataclass(frozen=True)
 class SinkConfig:
     name: str                             # [[sink]] identity; selects the sink via `sync --sink NAME`
-    # Every [[sink]] names its provider; None only for the sink of the flags path.
-    provider: str | None = None
+    provider: str                         # a key of SINK_PROVIDER_KEYS
     base_url: str | None = None
     bank: str | None = None
     # A secret never stands in spine.toml: hindsight and radar name where their key is.
@@ -127,18 +126,6 @@ class Config:
     archive: ArchiveConfig | None = None  # None: no [archive], nothing is archived
 
 
-def resolve_routing(tags: tuple[str, ...], include_untagged: bool, *,
-                    has_flags: bool) -> tuple[tuple[str, ...], bool]:
-    """Enforce the routing invariant of a sink (its [[sink]] with the override flags) and return
-    (tags, include_untagged). Raises ConfigError on a contradiction; its message names --tags
-    only when the command has the sink flags (`has_flags`). (That a tags filter names known
-    areas and waits for a current enrichment is checked and wired by spine.wiring, not here.)"""
-    if include_untagged and not tags:
-        raise ConfigError("config.routing_without_tags_flag" if has_flags
-                          else "config.routing_without_tags")
-    return tags, include_untagged
-
-
 def home_wiki(config: Config) -> SinkConfig | None:
     """The home wiki, your own, the home of the summaries that every other wiki copies: the wiki
     sink (provider "wiki") with home = true, else the only wiki sink, else None (home_of).
@@ -200,7 +187,7 @@ COMMON_SINK_KEYS = frozenset({"name", "provider", "tags", "include_untagged", "a
 # providers whose builder hands the author on, async_sources to those with an async mode, content
 # to Hindsight, whose bank can get the summaries instead of the transcripts. A provider with an
 # api_key takes api_key_env and api_key_file, where spine.wiring reads it (the key itself never
-# stands in spine.toml), and with them the flag --api-key.
+# stands in spine.toml).
 SINK_PROVIDER_KEYS = {
     "hindsight": frozenset({"base_url", "bank", "api_key_env", "api_key_file", "async_sources",
                             "timeout", "with_author", "content"}),
@@ -429,10 +416,10 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     reads the key). A relative path of WIKI_PATH_KEYS (`repo`, the templates, the prompts),
     `token_file` and `api_key_file` is anchored to `config_dir` (~ expanded, absolute kept),
     like the [enrich] files. A Hindsight sink's `content`, where given, is one of CONTENTS,
-    kept as given; with content = "summary" it takes no
-    `async_sources` (the key counts, not its value). A wiki's `language`, where given, is a
-    non-empty string, kept as given (like [enrich] language). The forge keys are checked by
-    _parse_forge; a wiki's maintain_pages is DEFAULT_MAINTAIN_PAGES where `s` names none."""
+    kept as given; with content = "summary" it takes no `async_sources` (the key counts, not
+    its value). A wiki's `language`, where given, is a non-empty string, kept as given (like
+    [enrich] language). The forge keys are checked by _parse_forge; a wiki's maintain_pages is
+    DEFAULT_MAINTAIN_PAGES where `s` names none."""
     name = s.get("name")
     if not isinstance(name, str) or not name.strip():
         raise ConfigError("config.sink_without_name", number=i)

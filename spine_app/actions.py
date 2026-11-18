@@ -601,15 +601,15 @@ def update_command(*, enrich: bool, sinks: bool, batch: int) -> list[str]:
 
 
 def update_plan(*, enrich: bool, sinks: bool, batch: int) -> Plan:
-    """The plan of "Update now". Without a [[sink]] it is `ingest` (a `run` would fail
-    in its sync for a missing provider), without [enrich] `run`, each one step. Otherwise it is
-    `run --enrich --limit <batch>` in portions: another portion follows while the last one wrote
-    an enrich summary with chats enriched and chats left, and it skips (`--skip`) every chat
-    that failed in an earlier portion, so a chat that keeps failing goes to the LLM once per
-    update. A portion that enriched nothing (its candidates all failed, say), that failed
-    before enriching or that was cancelled ends it, and so does one that left no fewer chats than
-    the portion before: chats that grow while the update runs are stale again, and an active
-    session must not keep it going for good."""
+    """The plan of "Update now". Without a [[sink]] it is `ingest` (`run` refuses without one),
+    without [enrich] `run`, each one step. Otherwise it is `run --enrich --limit <batch>` in
+    portions: another portion follows while the last one wrote an enrich summary with chats
+    enriched and chats left, and it skips (`--skip`) every chat that failed in an earlier
+    portion, so a chat that keeps failing goes to the LLM once per update. A portion that
+    enriched nothing (its candidates all failed, say), that failed before enriching or that was
+    cancelled ends it, and so does one that left no fewer chats than the portion before: chats
+    that grow while the update runs are stale again, and an active session must not keep it
+    going for good."""
     first = update_command(enrich=enrich, sinks=sinks, batch=batch)
     if enrich and sinks:
         def portions(job: Job) -> list[str] | None:

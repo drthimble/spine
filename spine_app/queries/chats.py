@@ -275,7 +275,7 @@ def delete_targets(config_path: Path) -> tuple[DeleteTarget, ...]:
     cfg = checked_ssot(config_path).config
     targets = []
     for sink_cfg in cfg.sinks.values():
-        _, sink, error = sink_for(cfg, sink_cfg, None)
+        _, sink, error = sink_for(cfg, sink_cfg)
         if error is None:
             targets.append(DeleteTarget(sink_cfg.name, hasattr(sink, "delete"), None))
         else:
