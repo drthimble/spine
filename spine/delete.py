@@ -8,13 +8,25 @@ from spine.branches import enumerate_branches
 from spine.enrich.store import EnrichStore
 from spine.errtext import exc_text
 from spine.log import EventLog
-from spine.messages import Message
+from spine.messages import CodedError, Message
 
 # The question that ends the preview of `spine delete` without --yes, its last line: the app
 # knows the preview by its code (in the messages of the run), not by its text.
 DELETE_ASK = Message("delete.ask", {})
-_V1_TRIGGER_MESSAGE = ("this SSOT still has the V1 append-only trigger; "
-                       "import it into a fresh V2 database first")
+
+
+class V1Database(CodedError, RuntimeError):
+    """A V1 SSOT, which a deletion and a restore refuse: the coded delete.v1_database."""
+
+    def __init__(self) -> None:
+        super().__init__("delete.v1_database")
+
+
+class UnknownDocument(CodedError, LookupError):
+    """A chat the SSOT does not know: the coded chat.unknown."""
+
+    def __init__(self, document_id: str) -> None:
+        super().__init__("chat.unknown", document_id=document_id)
 
 
 @dataclass
@@ -36,22 +48,23 @@ class DeleteReport:
 
 
 def refuse_v1_database(log: EventLog) -> None:
-    """Raise RuntimeError for a V1 SSOT opened directly. Its trigger would refuse the purge only
-    after the sinks had deleted, so a deletion (and its preview) checks first."""
+    """Raise V1Database (a RuntimeError) for a V1 SSOT opened directly. Its trigger would refuse
+    the purge only after the sinks had deleted, so a deletion (and its preview) checks first."""
     if log.has_v1_delete_trigger():
-        raise RuntimeError(_V1_TRIGGER_MESSAGE)
+        raise V1Database()
 
 
 def branch_ids_to_delete(document_id: str, log: EventLog) -> tuple[str, ...]:
     """The provider-side branch ids a deletion of this chat removes. For a chat already on the
     delete list these are the ids stored there (its events may be gone already); otherwise they
-    are computed from its events. Raises LookupError for a chat the SSOT does not know."""
+    are computed from its events. Raises UnknownDocument (a LookupError) for a chat the SSOT
+    does not know."""
     listed = log.get_deleted(document_id)
     if listed is not None:
         return listed.branch_ids
     events = log.events_for_document(document_id)
     if not events:
-        raise LookupError(f"unknown document: {document_id}")
+        raise UnknownDocument(document_id)
     return tuple(b.fork_doc_id for b in enumerate_branches(events))
 
 

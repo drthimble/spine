@@ -807,6 +807,30 @@ def test_instance_without_sinks_uses_ssot_only(client, inst, runner):
     assert [row.document_id for row in read_chats(inst.config_path).rows] == [LORA_ID]
 
 
+def test_a_refused_delete_preview_shows_the_core_s_refusal_in_the_page_language(client, inst,
+                                                                                 runner):
+    # The real CLI refuses a V1 SSOT (`delete: <why>`, coded): the page says why in its
+    # language, and offers no button.
+    import sqlite3
+    from contextlib import closing
+    _config(inst)
+    with closing(sqlite3.connect(inst.home / "spine.db")) as con:
+        con.execute("CREATE TRIGGER events_no_delete BEFORE DELETE ON events "
+                    "BEGIN SELECT RAISE(ABORT, 'x'); END;")
+        con.commit()
+    response = _delete(client, [BASE_ID])
+    assert response.status_code == 422
+    page = _parsed(response)
+    [failed] = _warnings(page)
+    assert failed.endswith(" Diese SSOT hat noch den V1-Trigger, der nur Anhängen erlaubt; sie "
+                           "erst in eine neue V2-Datenbank importieren")
+    assert not page.all('form[action="/chats/delete/confirm"]')
+    [failed] = _warnings(english_page(_delete(in_english(client), [BASE_ID]), 422))
+    assert failed.endswith(" this SSOT still has the V1 append-only trigger; import it into a "
+                           "fresh V2 database first")
+    assert runner.current() is None
+
+
 def test_none_toomany_stale_start_nothing(client, inst, runner, fake_spine):
     fake_spine({"rc": 2, "lines": ["sinks: main", *ASKED]})
     log = EventLog(inst.home / "spine.db")

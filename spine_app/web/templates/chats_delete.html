@@ -28,8 +28,8 @@
 {% call card(t("overview.sinks"), card="targets") %}
   {% for target in targets %}
   <div class="row" data-sink="{{ target.name }}"><div class="grow"><div class="t">{{ target.name }}</div><div class="d">
-    {%- if target.error and target.can_delete %}{{ t("chats.delete_page.unreachable_skipped", error=target.error) }}
-    {%- elif target.error %}{{ t("chats.delete_page.unreachable_keeps", error=target.error) }}
+    {%- if target.error and target.can_delete %}{{ t("chats.delete_page.unreachable_skipped", error=core_text(target.error)) }}
+    {%- elif target.error %}{{ t("chats.delete_page.unreachable_keeps", error=core_text(target.error)) }}
     {%- elif target.can_delete %}{{ t("chats.delete_page.deletes") }}
     {%- else %}{{ t("chats.delete_page.cannot_delete") }}{% endif -%}
   </div></div></div>

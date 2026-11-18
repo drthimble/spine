@@ -21,6 +21,7 @@ from spine.branches import enumerate_branches
 from spine.config import Config, home_wiki
 from spine.enrich.store import EnrichStore
 from spine.log import EventLog, document_title
+from spine.messages import coded
 from spine.runlog import RunLog
 from spine.sink import DELETING_PROVIDERS
 from spine.wiki.chatfile import (READ_ERRORS, chat_file_body, find_chat_file, home_chat_file,
@@ -213,7 +214,7 @@ def _targets(cfg: Config, db_path: Path, document_id: str) -> tuple[ChatTarget, 
             listed = list_chats(cfg, sink_cfg.name, db_path, match=document_id,
                                 include_decided=True, readonly=True)
         except SinkError as exc:
-            target = replace(target, error=str(exc))
+            target = replace(target, error=exc.args[0])     # a coded one's CodedText
         except DB_ERRORS as exc:
             target = replace(target, error=db_message(exc))
         else:
@@ -229,7 +230,7 @@ def _preview(cfg: Config, db_path: Path, sink: str, document_id: str) -> ChatPre
     try:
         texts = preview(cfg, sink, db_path, document_id, readonly=True)
     except SinkError as exc:
-        return ChatPreview(sink, error=str(exc))
+        return ChatPreview(sink, error=exc.args[0])         # a coded one's CodedText
     except ApprovalError as exc:
         return ChatPreview(sink, missing=str(exc))
     except DB_ERRORS as exc:
@@ -277,7 +278,8 @@ def delete_targets(config_path: Path) -> tuple[DeleteTarget, ...]:
             targets.append(DeleteTarget(sink_cfg.name, hasattr(sink, "delete"), None))
         else:
             targets.append(DeleteTarget(sink_cfg.name, sink_cfg.provider in DELETING_PROVIDERS,
-                                        error.removeprefix(f"sink {sink_cfg.name!r}: ")))
+                                        coded(error.removeprefix(f"sink {sink_cfg.name!r}: "),
+                                              error)))
     return tuple(targets)
 
 

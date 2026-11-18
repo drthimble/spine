@@ -40,7 +40,7 @@ from spine.errtext import os_reason
 from spine_app.actions import Busy, restore_plan, run_spine
 from spine_app.i18n import text_key
 from spine_app.queries.ssot import load_checked
-from spine_app.web.language import t
+from spine_app.web.language import run_refusal, t
 from spine_app.web.run_panel import busy_code, job_error, start_job
 from spine_app.web.settings import NO_FILE, render, upload_limit
 from spine_app.web.state import app_state
@@ -96,10 +96,12 @@ def _backup():
         return render(422, "backup", t("settings.daten.errors.no_backup",
                                        reason=os_reason(exc)))
     out = folder / f"{uuid.uuid4().hex}.db"
-    rc, output, _ = run_spine(state.config_path, ("backup", str(out)), timeout=BACKUP_TIMEOUT)
+    rc, output, messages = run_spine(state.config_path, ("backup", str(out)),
+                                     timeout=BACKUP_TIMEOUT)
     if rc != 0:
         out.unlink(missing_ok=True)
-        return render(422, "backup", output.strip() or f"spine backup ended with rc {rc}")
+        return render(422, "backup", run_refusal(output, messages)
+                      or f"spine backup ended with rc {rc}")
     response = flask.send_file(out, as_attachment=True,
                                download_name=f"spine-{date.today():%Y-%m-%d}.db")
     # A passed-through response never calls its close functions (Werkzeug hands the server the
@@ -146,7 +148,8 @@ def _restore():
     # the preview is the lines before it. A last line that merely reads like it is none.
     if rc != 2 or not lines or RESTORE_ASK not in messages or lines[-1] != RESTORE_ASK.text:
         path.unlink(missing_ok=True)
-        return render(422, "backup", output.strip() or f"spine restore ended with rc {rc}")
+        return render(422, "backup", run_refusal(output, messages)
+                      or f"spine restore ended with rc {rc}")
     return flask.render_template("restore.html", preview=lines[:-1],
                                  fingerprint=upload_fingerprint(path))
 

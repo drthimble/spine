@@ -723,9 +723,22 @@ forced = "thinks first and no known way turns it off"
 
 [core.delete]
 ask = "re-run with --yes to delete"
+# What `spine delete` refuses.
+ssot_only_with_sinks = "--ssot-only is only for an instance without [[sink]]"
+no_sinks = "no [[sink]] is defined; add every sink the chat was synced to in spine.toml (or pass --config) so it is deleted there too; an instance without sinks deletes with --ssot-only"
+v1_database = "this SSOT still has the V1 append-only trigger; import it into a fresh V2 database first"
 
 [core.restore]
 ask = "re-run with --yes to restore"
+# Why a backup is not restored ({path}: the backup, {db}: the database).
+no_backup = "no backup at {path}"
+is_database = "{path} is the database {db}"
+not_sqlite = "{path} is not a SQLite database"
+unreadable = "cannot read {path}: {why}"
+integrity = "{path} failed the integrity check: {result}"
+no_events = "{path} has no events table"
+v1_database = "{path}: this SSOT still has the V1 append-only trigger; import it into a fresh V2 database first"
+in_use = "the database {db} is in use or cannot be opened: {why}; try again"
 
 # What reading the area lists found ({why}: the core's reason as it is): your own list, or a
 # wiki's ({name}, {file}: the list in its working copy). The Areas card makes a sentence of it
@@ -814,3 +827,31 @@ author_needed = "[[sink]] '{name}': with_author = true needs a top-level author 
 app_not_table = "[app] must be a table"
 routing_without_tags = "include_untagged needs a tags filter (tags in [[sink]])"
 routing_without_tags_flag = "include_untagged needs a tags filter (tags in [[sink]] or --tags)"
+
+# Why a command cannot take a chat.
+[core.chat]
+unknown = "unknown document: {document_id}"
+deleted = "{document_id} is deleted"
+
+# Why the home wiki's chat file of a chat as it is now cannot be had ({why}: the reason as it is).
+[core.chat_file]
+unreadable = "the home wiki's chat file cannot be read ({why})"
+missing = "no chat file in the home wiki yet"
+stale = "the home wiki's chat file is of an older state of the chat"
+
+# What saving a corrected summary (`spine wiki edit`) refuses.
+[core.wiki.edit]
+no_home = "no home wiki in spine.toml"
+changed = "the chat changed since; its summary was written anew, reload it"
+empty_body = "empty body"
+unreadable = "cannot read {file}: {why}"
+not_written = "cannot write {file}: {why}"
+
+# The database a command refuses ({db}), and the file it would write ({out}).
+[core.database]
+missing = "no database at {db}"
+is_output = "{out} is the database {db}"
+
+# What fails copying the database to a backup.
+[core.backup]
+copy_failed = "copying {db} to {out}: {why}"

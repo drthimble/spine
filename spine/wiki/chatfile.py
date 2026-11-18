@@ -25,6 +25,7 @@ from spine.enrich.schema import TOPIC_PATH
 from spine.enrich.store import Enrichment, is_current
 from spine.errtext import os_reason
 from spine.log import content_fingerprint
+from spine.messages import CodedError, Message, coded_text
 from spine.schema import Event
 from spine.template import load_template
 from spine.wiki.repo import LinkedFileError, first_link, read_wiki_file, write_file
@@ -182,16 +183,16 @@ def home_chat_file(home: Path, document_id: str,
     it is of an older state of the chat (another content fingerprint than `events`). Read by
     every sink that takes the home wiki's chat files: another wiki (WikiSink._copy) and a summary
     sink (HindsightSummarySink.render_chat), whose errors name the reason after the document
-    id."""
+    id. The reason is a CodedText of chat_file.unreadable, .missing or .stale."""
     try:
         found = find_chat_file(home, document_id, min(event.ts for event in events))
         front = None if found is None else read_front_matter(found[1])
     except READ_ERRORS as exc:
-        return None, f"the home wiki's chat file cannot be read ({exc})"
+        return None, coded_text(Message("chat_file.unreadable", {"why": exc}))
     if found is None:
-        return None, "no chat file in the home wiki yet"
+        return None, coded_text(Message("chat_file.missing", {}))
     if front["content_fingerprint"] != content_fingerprint([event.id for event in events]):
-        return None, "the home wiki's chat file is of an older state of the chat"
+        return None, coded_text(Message("chat_file.stale", {}))
     return found[1], None
 
 
@@ -212,17 +213,24 @@ def body_fingerprint(text: str) -> str:
     return hashlib.sha256(chat_file_body(text).encode("utf-8")).hexdigest()
 
 
+class EmptyBody(CodedError, ValueError):
+    """A body of whitespace only, which replace_body refuses: the coded wiki.edit.empty_body."""
+
+    def __init__(self) -> None:
+        super().__init__("wiki.edit.empty_body")
+
+
 def replace_body(text: str, body: str) -> str:
     """`text` (a chat file) with its body, everything after the line `---` that closes its front
     matter, made `body`: CRLF made LF, trimmed at both ends, then given the line ends of the
     opening `---` line (CRLF or LF), after one blank line (as render_chat_file writes it), ending
     in exactly one line end. The front matter stays byte for byte. What `spine wiki edit` writes
     into the home wiki: a summary corrected by hand. Raises FrontMatterError without a front
-    matter, ValueError("empty body") on a body of whitespace only."""
+    matter, EmptyBody (a ValueError, "empty body") on a body of whitespace only."""
     lines, end = _front_matter(text)
     body = body.replace("\r\n", "\n").strip()
     if not body:
-        raise ValueError("empty body")
+        raise EmptyBody()
     eol = "\r\n" if lines[0].endswith("\r") else "\n"
     return "\n".join(lines[:end + 1]) + "\n" + eol + body.replace("\n", eol) + eol
 

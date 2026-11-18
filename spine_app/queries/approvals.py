@@ -97,7 +97,7 @@ def _listed(cfg: Config, db_path: Path, sink: SinkApprovals, count: int | str,
         chats = list_chats(cfg, sink.name, db_path, match=match, include_decided=include_decided,
                            readonly=True)
     except SinkError as exc:                # built a moment ago: the sink's files changed since
-        return replace(sink, error=str(exc))
+        return replace(sink, error=exc.args[0])     # the message, a coded one's CodedText
     return replace(sink, open=count, chats=tuple(chats[:MAX_ROWS]), listed=len(chats))
 
 

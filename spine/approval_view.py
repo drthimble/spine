@@ -22,6 +22,7 @@ from spine.config import Config, SinkConfig
 from spine.enrich import EnrichStore
 from spine.enrich.areas import area_list
 from spine.log import DocumentInfo, EventLog
+from spine.messages import Message, coded_text
 from spine.sink import Gate, SinkDocument
 from spine.sink.runner import render_items
 from spine.sink.preconditions import EnrichmentCurrent, HomeWikiCurrent
@@ -78,12 +79,12 @@ def manual_sink(cfg: Config, name: str) -> SinkConfig:
 
 def chat_error(log: EventLog, document_id: str) -> str | None:
     """Why an approval command cannot take this chat (`unknown document: <id>`, `<id> is
-    deleted`), or None. "Deleted" is checked first: a deleted chat whose events are purged
-    already is not unknown."""
+    deleted`: a CodedText of chat.unknown or chat.deleted), or None. "Deleted" is checked
+    first: a deleted chat whose events are purged already is not unknown."""
     if log.is_deleted(document_id):
-        return f"{document_id} is deleted"
+        return coded_text(Message("chat.deleted", {"document_id": document_id}))
     if not log.event_ids_for_document(document_id):
-        return f"unknown document: {document_id}"
+        return coded_text(Message("chat.unknown", {"document_id": document_id}))
     return None
 
 
@@ -119,8 +120,9 @@ def list_chats(cfg: Config, name: str, db: str | Path, *, match: str | None = No
 def open_counts(cfg: Config, db: str | Path) -> dict[str, int | str]:
     """Per manual sink of `cfg`, by name in spine.toml's order: the number of its open chats
     (int: those list_chats gives by default), or why they cannot be counted (str: the message of
-    the SinkError list_chats raises, as `spine approvals` prints it). The SSOT file `db` is
-    always opened read-only, and not at all without a manual sink ({})."""
+    the SinkError list_chats raises, as `spine approvals` prints it, a coded one's CodedText
+    with its code). The SSOT file `db` is always opened read-only, and not at all without a
+    manual sink ({})."""
     manual = [sink for sink in cfg.sinks.values() if sink.approval == "manual"]
     if not manual:
         return {}
@@ -130,7 +132,7 @@ def open_counts(cfg: Config, db: str | Path) -> dict[str, int | str]:
             try:
                 _, gate = _built(cfg, sink, log, enrich_store, approval_store)
             except SinkError as exc:
-                counts[sink.name] = str(exc)
+                counts[sink.name] = exc.args[0]     # its one argument: the message, coded too
                 continue
             counts[sink.name] = sum(status in OPEN_STATUSES
                                     for _, status in _listed(gate, log.document_overview()))

@@ -15,7 +15,8 @@ from spine.enrich.store import EnrichStore
 from spine.log import EventLog, content_fingerprint
 from spine.runlog import RunLog
 from spine.sink.cursor import CursorStore
-from tests.cli_helpers import ONE_SINK, WIKI, toml
+from spine.messages import MESSAGES_ENV
+from tests.cli_helpers import ONE_SINK, WIKI, assert_said, toml
 from tests.enrich_helpers import put_enrichment
 from tests.helpers import ingest_copy
 
@@ -142,7 +143,9 @@ def test_backup_refuses_the_database_itself(tmp_path, capsys, through_a_link):
     before = db.read_bytes()
     capsys.readouterr()
     assert main(["backup", str(out), "--db", str(db)]) == 2
-    assert capsys.readouterr().out.splitlines() == [f"backup failed: {out} is the database {db}"]
+    line = f"backup failed: {out} is the database {db}"
+    assert capsys.readouterr().out.splitlines() == [line]
+    assert_said(_said(["backup", str(out), "--db", str(db)], capsys), "database.is_output", line)
     assert db.read_bytes() == before
 
 
@@ -150,7 +153,9 @@ def test_backup_without_database(tmp_path, capsys):
     db = tmp_path / "none.db"
     out = tmp_path / "copy.db"
     assert main(["backup", str(out), "--db", str(db)]) == 2
-    assert capsys.readouterr().out.splitlines() == [f"backup failed: no database at {db}"]
+    line = f"backup failed: no database at {db}"
+    assert capsys.readouterr().out.splitlines() == [line]
+    assert_said(_said(["backup", str(out), "--db", str(db)], capsys), "database.missing", line)
     assert not db.exists() and not out.exists()
 
 
@@ -181,8 +186,9 @@ def test_a_failing_copy_is_a_backup_failure(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(backup, "_counts", disk_full)     # runs on the copy, after backup()
     capsys.readouterr()
     assert main(["backup", str(out), "--db", str(db)]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        f"backup failed: copying {db} to {out}: database or disk is full"]
+    line = f"backup failed: copying {db} to {out}: database or disk is full"
+    assert capsys.readouterr().out.splitlines() == [line]
+    assert_said(_said(["backup", str(out), "--db", str(db)], capsys), "backup.copy_failed", line)
     assert list(out.parent.iterdir()) == [out]
     assert out.read_text(encoding="utf-8") == "old\n"
     with closing(RunLog(db, readonly=True)) as runlog:
@@ -385,11 +391,27 @@ def test_restore_over_an_unreadable_database(tmp_path, capsys, in_tmp):
     assert _rows(db, "events") == _rows(src, "events")
 
 
-def _assert_refused(db: Path, before: bytes, rc: int, lines: list[str], line: str) -> None:
+def _assert_refused(db: Path, before: bytes, rc: int, lines: list[str], line: str, *,
+                    code: str, argv: tuple[str, ...], capsys) -> None:
+    """`spine restore <argv>` gave rc 2 and the one `line`, the database untouched; with
+    SPINE_MESSAGES=json (the app) the line follows the JSON line of `code`."""
     assert rc == 2
     assert lines == [line]
     assert db.read_bytes() == before
     assert not _old(db).exists() and not Path(f"{db}.restore-tmp").exists()
+    assert_said(_said(["restore", *argv], capsys), code, line)
+    assert db.read_bytes() == before
+
+
+def _said(argv: list[str], capsys) -> str:
+    """The output of `spine <argv>` with SPINE_MESSAGES=json."""
+    capsys.readouterr()
+    os.environ[MESSAGES_ENV] = "json"
+    try:
+        main(argv)
+    finally:
+        del os.environ[MESSAGES_ENV]
+    return capsys.readouterr().out
 
 
 @pytest.mark.parametrize("yes", [[], ["--yes"]])
@@ -398,8 +420,10 @@ def test_restore_refuses_a_jsonl_dump(tmp_path, capsys, in_tmp, yes):      # Rev
     dump = tmp_path / "dump.jsonl"
     assert main(["export", str(dump), "--db", str(db)]) == 0
     before = db.read_bytes()
-    rc, lines = _restore(str(dump), "--db", str(db), *yes, capsys=capsys)
-    _assert_refused(db, before, rc, lines, f"restore failed: {dump} is not a SQLite database")
+    argv = (str(dump), "--db", str(db), *yes)
+    rc, lines = _restore(*argv, capsys=capsys)
+    _assert_refused(db, before, rc, lines, f"restore failed: {dump} is not a SQLite database",
+                    code="restore.not_sqlite", argv=argv, capsys=capsys)
 
 
 @pytest.mark.parametrize("yes", [[], ["--yes"]])
@@ -411,7 +435,7 @@ def test_restore_refuses_v1_and_missing_events_table(tmp_path, capsys, in_tmp, k
         src.parent.mkdir()
         with closing(sqlite3.connect(src)) as con:
             con.execute("CREATE TABLE approvals (sink TEXT)")
-        expected = f"restore failed: {src} has no events table"
+        expected, code = f"restore failed: {src} has no events table", "restore.no_events"
     elif kind == "v1":
         _backup_of(db, src)
         with closing(sqlite3.connect(src)) as con:
@@ -420,11 +444,13 @@ def test_restore_refuses_v1_and_missing_events_table(tmp_path, capsys, in_tmp, k
             con.commit()
         expected = (f"restore failed: {src}: this SSOT still has the V1 append-only trigger; "
                     f"import it into a fresh V2 database first")
+        code = "restore.v1_database"
     else:
-        expected = f"restore failed: no backup at {src}"
+        expected, code = f"restore failed: no backup at {src}", "restore.no_backup"
     before = db.read_bytes()
-    rc, lines = _restore(str(src), "--db", str(db), *yes, capsys=capsys)
-    _assert_refused(db, before, rc, lines, expected)
+    argv = (str(src), "--db", str(db), *yes)
+    rc, lines = _restore(*argv, capsys=capsys)
+    _assert_refused(db, before, rc, lines, expected, code=code, argv=argv, capsys=capsys)
 
 
 @pytest.mark.parametrize("yes", [[], ["--yes"]])
@@ -441,10 +467,12 @@ def test_restore_refuses_a_backup_that_fails_the_integrity_check(tmp_path, capsy
                     "WHERE name = 't_a'")
         con.commit()
     before = db.read_bytes()
-    rc, lines = _restore(str(src), "--db", str(db), *yes, capsys=capsys)
+    argv = (str(src), "--db", str(db), *yes)
+    rc, lines = _restore(*argv, capsys=capsys)
     _assert_refused(db, before, rc, lines,
                     f"restore failed: {src} failed the integrity check: "
-                    f"row 1 missing from index t_a")
+                    f"row 1 missing from index t_a", code="restore.integrity", argv=argv,
+                    capsys=capsys)
 
 
 @pytest.mark.skipif(os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
@@ -455,12 +483,14 @@ def test_restore_refuses_a_backup_it_cannot_read(tmp_path, capsys, in_tmp, yes):
     src = _backup_of(db, tmp_path / "b" / "copy.db")
     src.chmod(0)
     before = db.read_bytes()
+    argv = (str(src), "--db", str(db), *yes)
     try:
-        rc, lines = _restore(str(src), "--db", str(db), *yes, capsys=capsys)
+        rc, lines = _restore(*argv, capsys=capsys)
+        _assert_refused(db, before, rc, lines,
+                        f"restore failed: cannot read {src}: unable to open database file",
+                        code="restore.unreadable", argv=argv, capsys=capsys)
     finally:
         src.chmod(0o600)
-    _assert_refused(db, before, rc, lines,
-                    f"restore failed: cannot read {src}: unable to open database file")
 
 
 @pytest.mark.parametrize("through_a_link", [False, True])
@@ -471,8 +501,10 @@ def test_restore_refuses_the_database_itself(tmp_path, capsys, in_tmp, through_a
         src = tmp_path / "latest.db"
         src.symlink_to(db)
     before = db.read_bytes()
-    rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
-    _assert_refused(db, before, rc, lines, f"restore failed: {src} is the database {db}")
+    argv = (str(src), "--db", str(db), "--yes")
+    rc, lines = _restore(*argv, capsys=capsys)
+    _assert_refused(db, before, rc, lines, f"restore failed: {src} is the database {db}",
+                    code="restore.is_database", argv=argv, capsys=capsys)
 
 
 def test_restore_with_uncheckpointed_wal(tmp_path, capsys, in_tmp):         # Review Focus 2
@@ -570,11 +602,14 @@ def test_restore_refuses_a_database_in_use(tmp_path, capsys, in_tmp, yes, monkey
         locker.execute("PRAGMA locking_mode=EXCLUSIVE")
         locker.execute("BEGIN EXCLUSIVE")
         rc, lines = _restore(str(src), "--db", str(db), *yes, capsys=capsys)
+        said = _said(["restore", str(src), "--db", str(db), *yes], capsys)
     finally:
         locker.close()
     assert rc == 2
-    assert lines == [f"restore failed: the database {db} is in use or cannot be opened: "
-                     f"database is locked; try again"]
+    line = (f"restore failed: the database {db} is in use or cannot be opened: database is "
+            f"locked; try again")
+    assert lines == [line]
+    assert_said(said, "restore.in_use", line)
     assert not _old(db).exists() and not Path(f"{db}.restore-tmp").exists()
     with closing(EventLog(db, readonly=True)) as log:
         assert log.events_for_document(second) == [] and log.is_deleted(second)

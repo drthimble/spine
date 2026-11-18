@@ -2494,6 +2494,80 @@ def test_wiki_edit_without_a_home_wiki_is_rc2(tmp_path, capsys):
     assert capsys.readouterr().out == "wiki: no home wiki in spine.toml\n"
 
 
+@needs_git
+def test_the_refusals_of_wiki_edit_say_their_codes(tmp_path, monkeypatch, capsys):
+    """With SPINE_MESSAGES=json (the app) each refusal of `spine wiki edit` follows the JSON line
+    of its code: the line as it was (the tests above)."""
+    import os
+    import sys
+    from contextlib import closing
+    from spine import cli
+    from spine.log import EventLog
+    from spine.messages import MESSAGES_ENV
+    from tests.cli_helpers import assert_said
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    body = tmp_path / "body.md"
+    body.write_text(_BODY, encoding="utf-8")
+
+    def said(cfg, doc, *flags: str) -> str:
+        capsys.readouterr()
+        assert _edit(cfg, doc, *flags) == 2
+        return capsys.readouterr().out
+
+    def line_of(out: str, start: str) -> str:
+        [line] = [line for line in out.splitlines() if line.startswith(start)]
+        return line
+
+    no_home = toml(tmp_path, f'db = "{tmp_path / "w.db"}"\n' + ONE_SINK, name="bank.toml")
+    assert_said(said(no_home, "perplexity:x", "--file", "-"), "wiki.edit.no_home",
+                "wiki: no home wiki in spine.toml")
+    unsynced = tmp_path / "unsynced"
+    unsynced.mkdir()
+    _, doc, _, cfg = _edit_setup(unsynced, synced=False)
+    assert_said(said(cfg, doc, "--file", str(body)), "chat_file.missing",
+                f"wiki edit: {doc}: no chat file in the home wiki yet")
+    db, doc, repo, cfg = _edit_setup(tmp_path)
+    assert_said(said(cfg, "perplexity:nope", "--file", str(body)), "chat.unknown",
+                "wiki edit: unknown document: perplexity:nope")
+    assert_said(said(cfg, doc, "--fingerprint", "deadbeef", "--file", str(body)),
+                "wiki.edit.changed",
+                f"wiki edit: {doc}: the chat changed since; its summary was written anew, "
+                f"reload it")
+    empty = tmp_path / "empty.md"
+    empty.write_text(" \n", encoding="utf-8")
+    assert_said(said(cfg, doc, "--file", str(empty)), "wiki.edit.empty_body",
+                f"wiki edit: {doc}: empty body")
+    missing = tmp_path / "missing.md"
+    out = said(cfg, doc, "--file", str(missing))
+    assert_said(out, "wiki.edit.unreadable", line_of(out, f"wiki edit: cannot read {missing}: "))
+
+    def refuse(*args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(cli, "write_file", refuse)
+    out = said(cfg, doc, "--file", str(body))
+    assert_said(out, "wiki.edit.not_written", line_of(out, "wiki edit: cannot write "))
+    monkeypatch.undo()
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+    path = chat_files(repo)[doc]
+    if sys.platform != "win32" and os.geteuid() != 0:       # a file its owner cannot read
+        path.chmod(0)
+        try:
+            out = said(cfg, doc, "--file", str(body))
+        finally:
+            path.chmod(0o644)
+        assert_said(out, "chat_file.unreadable",
+                    line_of(out, f"wiki edit: {doc}: the home wiki's chat file cannot be read ("))
+    with closing(EventLog(db)) as log:
+        ingest_copy(_GROW, source="perplexity", log=log, now="2026-06-07T00:00:00+00:00")
+    assert_said(said(cfg, doc, "--file", str(body)), "chat_file.stale",
+                f"wiki edit: {doc}: the home wiki's chat file is of an older state of the chat")
+    with closing(EventLog(db)) as log:
+        log.mark_deleted(doc, [], "2026-06-08T00:00:00+00:00")
+    assert_said(said(cfg, doc, "--file", str(body)), "chat.deleted",
+                f"wiki edit: {doc} is deleted")
+
+
 def test_wiki_edit_has_no_sink_flag(tmp_path, capsys):
     with pytest.raises(SystemExit) as exc:
         main(["wiki", "edit", "perplexity:x", "--sink", "team", "--file", "f"])

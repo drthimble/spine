@@ -1689,6 +1689,41 @@ def test_ssot_only_refused_with_sinks(tmp_path, monkeypatch, capsys):
     assert fake.deleted == [] and log_state(db, doc) == (4, False)
 
 
+def test_the_refusals_of_delete_say_their_codes(tmp_path, monkeypatch, capsys):
+    """With SPINE_MESSAGES=json (the app) each refusal of `spine delete` follows the JSON line
+    of its code: the line as it was."""
+    import sqlite3
+    from spine.messages import MESSAGES_ENV
+    from tests.fakes import FakeSink
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, FakeSink())
+    bare = toml(tmp_path, f'db = "{db}"\n', name="bare.toml")
+    monkeypatch.setenv(MESSAGES_ENV, "json")
+
+    def said(*argv: str) -> str:
+        capsys.readouterr()
+        assert main(["delete", *argv]) == 2
+        return capsys.readouterr().out
+
+    assert_said(said(doc, "--ssot-only", "--config", str(cfg)), "delete.ssot_only_with_sinks",
+                "delete: --ssot-only is only for an instance without [[sink]]")
+    assert_said(said(doc, "--config", str(bare)), "delete.no_sinks",
+                "delete: no [[sink]] is defined; add every sink the chat was synced to in "
+                "spine.toml (or pass --config) so it is deleted there too; an instance without "
+                "sinks deletes with --ssot-only")
+    for yes in ((), ("--yes",)):
+        assert_said(said("perplexity:nope", *yes, "--config", str(cfg)), "chat.unknown",
+                    "delete: unknown document: perplexity:nope")
+    with closing(sqlite3.connect(str(db))) as con:
+        con.execute("CREATE TRIGGER events_no_delete BEFORE DELETE ON events "
+                    "BEGIN SELECT RAISE(ABORT, 'events is append-only'); END;")
+        con.commit()
+    for yes in ((), ("--yes",)):
+        assert_said(said(doc, *yes, "--config", str(cfg)), "delete.v1_database",
+                    "delete: this SSOT still has the V1 append-only trigger; import it into a "
+                    "fresh V2 database first")
+    assert log_state(db, doc) == (4, False)
+
+
 def test_cli_sync_holds_back_unapproved_chats_for_a_manual_sink_only(tmp_path, monkeypatch,
                                                                        capsys):
     from spine import wiring

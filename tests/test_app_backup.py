@@ -130,14 +130,19 @@ def test_download_is_a_copy_of_the_ssot(client, inst, tmp_path):
 
 
 def test_a_failed_backup_shows_the_core_message_on_the_card(client, inst):
-    (inst.home / "spine.db").unlink()
+    # The core's refusal (`backup failed: no database at …`, coded) in the page's language.
+    db = inst.home / "spine.db"
+    db.unlink()
     response = client.post(f"{BASE}/settings/backup", headers=OWN)
     assert response.status_code == 422
     card = _card(response.get_data(as_text=True))
     assert _opened(card)
     [refusal] = _warnings(card)
-    assert refusal.startswith("backup failed:")
+    assert refusal == f"Unter {db} liegt keine Datenbank"
     assert list((inst.home / "backup-tmp").iterdir()) == []
+    response = in_english(client).post(f"{BASE}/settings/backup", headers=OWN)
+    assert _warnings(english_page(response, 422).one("[data-card=backup]")) == [
+        f"no database at {db}"]
 
 
 def test_download_locked_while_a_job_runs(client, inst, running_job):
@@ -349,9 +354,13 @@ def test_restore_refusal_is_shown_on_the_card(client, inst):
     card = _card(response.get_data(as_text=True))
     assert _opened(card)
     [refusal] = _warnings(card)
-    assert refusal.startswith("restore failed:")
-    assert not (inst.home / "restore" / "upload.db").exists()
+    upload = inst.home / "restore" / "upload.db"
+    assert refusal == f"{upload} ist keine SQLite-Datenbank"
+    assert not upload.exists()
     assert len(_chats(inst.home / "spine.db")) == 2
+    response = _upload(in_english(client), b'{"document_id": "x"}\n', name="dump.jsonl")
+    assert _warnings(english_page(response, 422).one("[data-card=backup]")) == [
+        f"{upload} is not a SQLite database"]
 
 
 def test_a_last_line_like_the_question_without_its_code_is_no_preview(client, inst,

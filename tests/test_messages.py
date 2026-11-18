@@ -305,3 +305,50 @@ def test_area_messages_print_as_before(name, own):
         "side unreadable": Message("areas.side.unreadable", sink).text,
         "side invalid": Message("areas.side.invalid", sink).text,
         "no copy": Message("areas.sink.no_copy", {"name": name}).text} == old
+
+
+# The refusals of `spine wiki edit`, `spine delete`, `spine restore` and `spine backup` as the
+# core printed them before they had codes (spine.cli, spine.backup, spine.delete,
+# spine.approval_view.chat_error, spine.wiki.chatfile.home_chat_file), verbatim, as f-strings of
+# their values, each with the code that prints it now.
+def test_refusals_print_as_before():
+    doc, path, db, why = "perplexity:a'b", "/b/it's.db", "/k/spine.db", "disk I/O error"
+    old = {
+        "chat.unknown": f"unknown document: {doc}",
+        "chat.deleted": f"{doc} is deleted",
+        "chat_file.unreadable": f"the home wiki's chat file cannot be read ({why})",
+        "chat_file.missing": "no chat file in the home wiki yet",
+        "chat_file.stale": "the home wiki's chat file is of an older state of the chat",
+        "wiki.edit.no_home": "no home wiki in spine.toml",
+        "wiki.edit.changed": "the chat changed since; its summary was written anew, reload it",
+        "wiki.edit.empty_body": "empty body",
+        "wiki.edit.unreadable": f"cannot read {path}: {why}",
+        "wiki.edit.not_written": f"cannot write {path}: {why}",
+        "delete.ssot_only_with_sinks": "--ssot-only is only for an instance without [[sink]]",
+        "delete.no_sinks": ("no [[sink]] is defined; add every sink the chat was synced to in "
+                            "spine.toml (or pass --config) so it is deleted there too; an "
+                            "instance without sinks deletes with --ssot-only"),
+        "delete.v1_database": ("this SSOT still has the V1 append-only trigger; import it into "
+                               "a fresh V2 database first"),
+        "restore.no_backup": f"no backup at {path}",
+        "restore.is_database": f"{path} is the database {db}",
+        "restore.not_sqlite": f"{path} is not a SQLite database",
+        "restore.unreadable": f"cannot read {path}: {why}",
+        "restore.integrity": f"{path} failed the integrity check: {why}",
+        "restore.no_events": f"{path} has no events table",
+        "restore.v1_database": (f"{path}: this SSOT still has the V1 append-only trigger; "
+                                f"import it into a fresh V2 database first"),
+        "restore.in_use": f"the database {db} is in use or cannot be opened: {why}; try again",
+        "database.missing": f"no database at {db}",
+        "database.is_output": f"{path} is the database {db}",
+        "backup.copy_failed": f"copying {db} to {path}: {why}",
+    }
+    params = {"document_id": doc, "path": path, "file": path, "db": db, "out": path, "why": why,
+              "result": why}
+    new = {code: Message(code, {name: params[name] for name in _names(messages.CODES[code])}).text
+           for code in old}
+    assert new == old
+
+
+def _names(text: str) -> set[str]:
+    return {field for _, field, _, _ in string.Formatter().parse(text) if field is not None}

@@ -43,6 +43,46 @@ CODES: dict[str, str] = {
     # (spine.delete.DELETE_ASK, spine.backup.RESTORE_ASK): the app knows the preview by it.
     "delete.ask": "re-run with --yes to delete",
     "restore.ask": "re-run with --yes to restore",
+    # Why a command cannot take a chat (spine.approval_view.chat_error; `spine delete`'s
+    # spine.delete.branch_ids_to_delete), after `<command>: `.
+    "chat.unknown": "unknown document: {document_id}",
+    "chat.deleted": "{document_id} is deleted",
+    # Why the home wiki's chat file of a chat as it is now cannot be had
+    # (spine.wiki.chatfile.home_chat_file), after `<chat id>: `. `why` is the reason as it is.
+    "chat_file.unreadable": "the home wiki's chat file cannot be read ({why})",
+    "chat_file.missing": "no chat file in the home wiki yet",
+    "chat_file.stale": "the home wiki's chat file is of an older state of the chat",
+    # What `spine wiki edit` refuses (spine.cli._cmd_wiki_edit), after `wiki: ` (no_home),
+    # `wiki edit: <chat id>: ` (changed, empty_body) or `wiki edit: `.
+    "wiki.edit.no_home": "no home wiki in spine.toml",
+    "wiki.edit.changed": "the chat changed since; its summary was written anew, reload it",
+    "wiki.edit.empty_body": "empty body",
+    "wiki.edit.unreadable": "cannot read {file}: {why}",
+    "wiki.edit.not_written": "cannot write {file}: {why}",
+    # What `spine delete` refuses (spine.cli._cmd_delete, spine.delete.refuse_v1_database),
+    # after `delete: `.
+    "delete.ssot_only_with_sinks": "--ssot-only is only for an instance without [[sink]]",
+    "delete.no_sinks": ("no [[sink]] is defined; add every sink the chat was synced to in "
+                        "spine.toml (or pass --config) so it is deleted there too; an instance "
+                        "without sinks deletes with --ssot-only"),
+    "delete.v1_database": ("this SSOT still has the V1 append-only trigger; import it into a "
+                           "fresh V2 database first"),
+    # A backup `spine restore` refuses (spine.backup.RestoreRefused), after `restore failed: `.
+    "restore.no_backup": "no backup at {path}",
+    "restore.is_database": "{path} is the database {db}",
+    "restore.not_sqlite": "{path} is not a SQLite database",
+    "restore.unreadable": "cannot read {path}: {why}",
+    "restore.integrity": "{path} failed the integrity check: {result}",
+    "restore.no_events": "{path} has no events table",
+    "restore.v1_database": ("{path}: this SSOT still has the V1 append-only trigger; import it "
+                            "into a fresh V2 database first"),
+    "restore.in_use": "the database {db} is in use or cannot be opened: {why}; try again",
+    # The database a command that never creates it refuses (spine.cli._refuse_database: stats,
+    # docs, export, backup), after `<command> failed: `; and what fails copying it to a backup
+    # (`spine backup`), after `backup failed: `.
+    "database.missing": "no database at {db}",
+    "database.is_output": "{out} is the database {db}",
+    "backup.copy_failed": "copying {db} to {out}: {why}",
     # What reading the effective area list found (spine.enrich.areas.read_effective_areas): the
     # own list ([enrich] areas) that cannot be read or is invalid (the error), the home wiki's
     # _meta/areas.txt that cannot be read or is invalid (the error), a side wiki's (a warning:

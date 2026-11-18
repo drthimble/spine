@@ -57,7 +57,7 @@
       <div class="t">{{ target.name }}<span class="chip" data-chip>{{ target.provider|provider_name }}</span></div>
       <div class="d" data-state>{% if target.chat %}{{ chat_status(target.chat.status) }}{% elif target.error %}{{ t("chats.chat.unreadable") }}{% else %}{{ t("chats.chat.not_listed") }}{% endif %}</div>
       {% if target.chat %}<div class="hint">{{ reject_hint(target.provider) }}</div>{% endif %}
-      {% if target.error %}{{ note("warn", text=target.error, inset=true) }}{% endif %}
+      {% if target.error %}{{ note("warn", text=core_text(target.error), inset=true) }}{% endif %}
     </div>
     <div class="acts">
       <a href="{{ url_for('chats.chat', id=row.document_id, sink=target.name, _anchor='vorschau') }}"{% if target.name == sink %} aria-current="true"{% endif %}>{{ t("approvals.preview") }}</a>
@@ -82,7 +82,7 @@
 {% if preview.missing %}
 {{ note("warn", t("chats.chat.preview_missing"), preview.missing) }}
 {% elif preview.error %}
-{{ note("warn", t("chats.chat.preview_error"), preview.error) }}
+{{ note("warn", t("chats.chat.preview_error"), core_text(preview.error)) }}
 {% else %}
 {% call card(t("chats.chat.preview_title", sink=sink), card="preview", id="vorschau", copy="preview") %}
   <div class="out preview"><pre id="preview">{{ preview.texts|join("\n") }}</pre></div>

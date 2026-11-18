@@ -39,7 +39,7 @@
 {% set chips = [sink.provider|provider_name] + ([t("approvals.open", n=sink.open)] if sink.open is not none else []) %}
 {% call fold(sink.name, open=sink.error or sink.open or match or include_decided, id="sink-" ~ sink.name, sink=sink.name, chips=chips) %}
   {% if sink.error %}
-  {{ note("warn", text=sink.error, inset=true) }}
+  {{ note("warn", text=core_text(sink.error), inset=true) }}
   {% elif sink.chats %}
   <form method="post" action="{{ url_for('approvals.decide', command='approve') }}">
     <input type="hidden" name="sink" value="{{ sink.name }}">

@@ -28,7 +28,7 @@ from spine_app.queries.chats import (deletable, delete_targets, editable_chat, r
 from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable
 from spine_app.web import approvals
 from spine_app.web.approvals import MAX_IDS
-from spine_app.web.language import t
+from spine_app.web.language import run_refusal, t
 from spine_app.web.run_panel import busy_code, page_run, start_job
 from spine_app.web.state import app_state
 from spine_app.web.summary_edit import SummaryEdit, save_summary
@@ -127,7 +127,7 @@ def _delete_preview(ids: list[str], cancel: str):
     # the preview is the lines before it. A last line that merely reads like it is none.
     if rc != 2 or not lines or DELETE_ASK not in messages or lines[-1] != DELETE_ASK.text:
         return flask.render_template(
-            "chats_delete.html", ids=ids, cancel=cancel, failed=output.strip()
+            "chats_delete.html", ids=ids, cancel=cancel, failed=run_refusal(output, messages)
             or f"spine delete ended with rc {rc}"), 422
     return flask.render_template("chats_delete.html", ids=ids, cancel=cancel, preview=lines[:-1],
                                  targets=targets,

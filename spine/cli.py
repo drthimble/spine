@@ -32,7 +32,7 @@ from spine.errtext import exc_text, os_reason
 from spine.export import export_jsonl, load_dump, read_dump
 from spine.ingest import IngestRun, IngestSummary, StrictAbort
 from spine.log import EventLog, document_title, no_such_table
-from spine.messages import coded, coded_text, emit, say
+from spine.messages import Message, coded, coded_text, emit, say
 from spine.normalizer import NORMALIZERS
 from spine.runlog import RunLog
 from spine.schema import NormalizationError
@@ -119,7 +119,8 @@ def _refuse_database(cmd: str, db: str, out: str | None = None) -> int | None:
     also through a symlink (`<cmd> failed: <out> is the database <db>`: the output would
     replace it); else None."""
     if _no_database(db):
-        print(f"{cmd} failed: no database at {db}")
+        missing = Message("database.missing", {"db": db})
+        say(coded(f"{cmd} failed: {missing.text}", missing))
         return 2
     if os.path.isdir(db):                       # never raises
         print(_database_message(db, None))
@@ -130,7 +131,8 @@ def _refuse_database(cmd: str, db: str, out: str | None = None) -> int | None:
         except OSError:       # no such file yet, or one the command cannot write either
             same = False
         if same:
-            print(f"{cmd} failed: {out} is the database {db}")
+            is_output = Message("database.is_output", {"out": out, "db": db})
+            say(coded(f"{cmd} failed: {is_output.text}", is_output))
             return 2
     return None
 
@@ -336,7 +338,8 @@ def _cmd_backup(args) -> int:
             raise
         # SQLite's backup cannot tell a failing SSOT from a failing copy (a full USB stick): the
         # line names both files instead of blaming the SSOT.
-        print(f"backup failed: copying {db} to {args.out}: {exc}")
+        failed = Message("backup.copy_failed", {"db": db, "out": args.out, "why": exc})
+        say(coded(f"backup failed: {failed.text}", failed))
         return 2
     size = os.path.getsize(args.out)
     try:
@@ -377,7 +380,7 @@ def _cmd_restore(args) -> int:
         print("restore cancelled")
         return 130
     except (RestoreRefused, OSError) as exc:
-        print(f"restore failed: {exc}")
+        say(coded(f"restore failed: {exc}", exc))
         return 2
     except sqlite3.Error as exc:
         if not _database_unusable(exc):
@@ -746,37 +749,40 @@ def _cmd_wiki_edit(args) -> int:
     written) and records the run's "wiki": the action, the sink, the chat and the result."""
     home = home_wiki(args._config) if args._config is not None else None
     if home is None:
-        return _error(args, "wiki: no home wiki in spine.toml")
+        no_home = Message("wiki.edit.no_home", {})
+        return _error(args, coded(f"wiki: {no_home.text}", no_home))
     doc = args.document_id
     with closing(EventLog(_resolve_db(args))) as log:
         error = approval_view.chat_error(log, doc)
         if error is not None:
-            return _error(args, f"wiki edit: {error}")
+            return _error(args, coded(f"wiki edit: {error}", error))
         events = log.events_for_document(doc)
     repo = Path(home.repo)
     text, reason = chatfile.home_chat_file(repo, doc, events)
     if reason is not None:
-        return _error(args, f"wiki edit: {doc}: {reason}")
+        return _error(args, coded(f"wiki edit: {doc}: {reason}", reason))
     if (args.fingerprint is not None
             and args.fingerprint != chatfile.read_front_matter(text)["content_fingerprint"]):
-        return _error(args, f"wiki edit: {doc}: the chat changed since; its summary was written "
-                            f"anew, reload it")
+        changed = Message("wiki.edit.changed", {})
+        return _error(args, coded(f"wiki edit: {doc}: {changed.text}", changed))
     try:     # UTF-8 whatever the locale; a BOM (Windows Notepad writes one) is no part of it
         body = (sys.stdin.buffer.read().decode("utf-8-sig") if args.file == "-"
                 else Path(args.file).read_text(encoding="utf-8-sig"))
     except (OSError, UnicodeDecodeError) as exc:
-        return _error(args, f"wiki edit: cannot read {args.file}: {os_reason(exc)}")
+        unreadable = Message("wiki.edit.unreadable", {"file": args.file, "why": os_reason(exc)})
+        return _error(args, coded(f"wiki edit: {unreadable.text}", unreadable))
     try:
         new = chatfile.replace_body(text, body)
-    except ValueError as exc:
-        return _error(args, f"wiki edit: {doc}: {exc}")
+    except ValueError as exc:            # EmptyBody holds its code; a FrontMatterError none
+        return _error(args, coded(f"wiki edit: {doc}: {exc}", exc))
     # home_chat_file found the file; find_chat_file names it.
     name, _ = chatfile.find_chat_file(repo, doc, min(event.ts for event in events))
     file = repo / name
     try:
         written = write_file(file, new, repo=repo)
     except OSError as exc:
-        return _error(args, f"wiki edit: cannot write {file}: {os_reason(exc)}")
+        not_written = Message("wiki.edit.not_written", {"file": file, "why": os_reason(exc)})
+        return _error(args, coded(f"wiki edit: {not_written.text}", not_written))
     result = "written" if written else "unchanged"
     args._run_details["wiki"] = {"action": "edit", "sink": home.name, "document_id": doc,
                                  "result": result}
@@ -801,11 +807,11 @@ def _cmd_delete(args) -> int:
     cfg = getattr(args, "_config", None)
     has_sinks = cfg is not None and bool(cfg.sinks)
     if args.ssot_only and has_sinks:
-        return _error(args, "delete: --ssot-only is only for an instance without [[sink]]")
+        refused = Message("delete.ssot_only_with_sinks", {})
+        return _error(args, coded(f"delete: {refused.text}", refused))
     if not has_sinks and not args.ssot_only:
-        return _error(args, "delete: no [[sink]] is defined; add every sink the chat was synced "
-                            "to in spine.toml (or pass --config) so it is deleted there too; "
-                            "an instance without sinks deletes with --ssot-only")
+        refused = Message("delete.no_sinks", {})
+        return _error(args, coded(f"delete: {refused.text}", refused))
     sink_cfgs: list[SinkConfig] = []
     if has_sinks or args.sink:
         sink_cfgs, error = wiring.select_named_sinks(cfg, None, args.sink, "delete")
@@ -851,8 +857,8 @@ def _cmd_delete(args) -> int:
                                          enrichments=enrichments, approvals=approvals,
                                          every_sink=not untouched)
                 chats.append(_deleted_chat(report, sinks, untouched))
-        except (LookupError, RuntimeError) as exc:
-            return _error(args, f"delete: {exc}")
+        except (LookupError, RuntimeError) as exc:   # UnknownDocument, V1Database: coded
+            return _error(args, coded(f"delete: {exc}", exc))
     args._run_details["delete"] = {"chats": chats}
     if untouched:
         print(f"not touched: {', '.join(untouched)} — re-run without --sink to delete there too")

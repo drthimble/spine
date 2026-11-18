@@ -727,9 +727,22 @@ forced = "denkt zuerst, und kein bekannter Weg schaltet das ab"
 
 [core.delete]
 ask = "mit --yes erneut ausführen, um zu löschen"
+# Was `spine delete` ablehnt.
+ssot_only_with_sinks = "--ssot-only gilt nur für eine Instanz ohne [[sink]]"
+no_sinks = "Es ist kein [[sink]] eingetragen; jedes Ziel, an das der Chat ging, in der spine.toml eintragen (oder --config angeben), damit er auch dort gelöscht wird; eine Instanz ohne Ziele löscht mit --ssot-only"
+v1_database = "Diese SSOT hat noch den V1-Trigger, der nur Anhängen erlaubt; sie erst in eine neue V2-Datenbank importieren"
 
 [core.restore]
 ask = "mit --yes erneut ausführen, um wiederherzustellen"
+# Warum eine Sicherung nicht wiederhergestellt wird ({path}: die Sicherung, {db}: die Datenbank).
+no_backup = "Unter {path} liegt keine Sicherung"
+is_database = "{path} ist die Datenbank {db} selbst"
+not_sqlite = "{path} ist keine SQLite-Datenbank"
+unreadable = "{path} lässt sich nicht lesen: {why}"
+integrity = "{path} hat die Integritätsprüfung nicht bestanden: {result}"
+no_events = "{path} hat keine Tabelle events"
+v1_database = "{path}: Diese SSOT hat noch den V1-Trigger, der nur Anhängen erlaubt; sie erst in eine neue V2-Datenbank importieren"
+in_use = "Die Datenbank {db} ist in Gebrauch oder lässt sich nicht öffnen: {why}; später erneut versuchen"
 
 # Was das Lesen der Bereichslisten fand ({why}: der Grund des Kerns, wie er ist): die eigene
 # Liste oder die einer Wiki ({name}, {file}: die Liste in ihrer Arbeitskopie). Die Karte
@@ -818,3 +831,32 @@ author_needed = "[[sink]] '{name}': with_author = true braucht ein author = \"..
 app_not_table = "[app] muss eine Tabelle sein"
 routing_without_tags = "include_untagged braucht einen Bereichsfilter (tags in [[sink]])"
 routing_without_tags_flag = "include_untagged braucht einen Bereichsfilter (tags in [[sink]] oder --tags)"
+
+# Warum ein Befehl einen Chat nicht nehmen kann.
+[core.chat]
+unknown = "Unbekannter Chat: {document_id}"
+deleted = "{document_id} ist gelöscht"
+
+# Warum die Chatdatei der eigenen Wiki zum Chat, wie er jetzt ist, fehlt ({why}: der Grund, wie
+# er ist).
+[core.chat_file]
+unreadable = "Die Chatdatei der eigenen Wiki lässt sich nicht lesen ({why})"
+missing = "Noch keine Chatdatei in der eigenen Wiki"
+stale = "Die Chatdatei der eigenen Wiki ist von einem älteren Stand des Chats"
+
+# Was das Speichern einer korrigierten Zusammenfassung (`spine wiki edit`) ablehnt.
+[core.wiki.edit]
+no_home = "Die spine.toml hat keine eigene Wiki"
+changed = "Der Chat hat sich inzwischen geändert; seine Zusammenfassung wurde neu geschrieben, bitte neu laden"
+empty_body = "Der Text ist leer"
+unreadable = "{file} lässt sich nicht lesen: {why}"
+not_written = "{file} lässt sich nicht schreiben: {why}"
+
+# Die Datenbank, die ein Befehl ablehnt ({db}), und die Datei, die er schreiben würde ({out}).
+[core.database]
+missing = "Unter {db} liegt keine Datenbank"
+is_output = "{out} ist die Datenbank {db} selbst"
+
+# Was beim Kopieren der Datenbank in eine Sicherung scheitert.
+[core.backup]
+copy_failed = "Kopieren von {db} nach {out}: {why}"

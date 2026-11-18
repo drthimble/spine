@@ -12,6 +12,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from spine_app.actions import Busy, run_spine
+from spine_app.web.language import run_refusal
 from spine_app.web.run_panel import busy_code, job_error
 from spine_app.web.state import app_state
 
@@ -54,9 +55,10 @@ def _save(edit: SummaryEdit, check: Callable[[], object | None],
     refusal = check()
     if refusal is not None:
         return refusal
-    rc, output, _ = run_spine(state.config_path, ("wiki", "edit", edit.document_id,
-                                                  "--fingerprint", edit.fingerprint, "--file",
-                                                  "-"), stdin=edit.body)
+    rc, output, messages = run_spine(state.config_path, ("wiki", "edit", edit.document_id,
+                                                         "--fingerprint", edit.fingerprint,
+                                                         "--file", "-"), stdin=edit.body)
     if rc != 0:
-        return refuse(edit.refused(output.strip() or f"spine wiki edit ended with rc {rc}"))
+        return refuse(edit.refused(run_refusal(output, messages)
+                                   or f"spine wiki edit ended with rc {rc}"))
     return saved()

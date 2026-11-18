@@ -183,6 +183,28 @@ def test_the_navigation_sums_the_counts_and_leaves_out_a_sink_that_cannot_be_cou
     assert "keyed" not in _nav(page).text
 
 
+def test_a_sink_s_coded_error_shows_in_the_page_language(client, inst):
+    # A manual wiki without its working copy: the core's coded message (wiki.no_working_copy,
+    # after `sink 'wiki': `) in the page's language; the card names the sink.
+    (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
+    (inst.home / "wikis" / "home").mkdir(parents=True)
+    _config(inst, HOME, WIKI, ENRICH)
+    repo = inst.home / "wikis" / "team"
+    [(kind, text)] = notes(_card(_page(client), "wiki"))
+    assert (kind, text) == ("warn", f"Die Arbeitskopie der Wiki unter {repo} fehlt (spine wiki "
+                                    f"init ausführen)")
+    # The chat's page: the sink's state and its preview say the same.
+    german = f"Die Arbeitskopie der Wiki unter {repo} fehlt (spine wiki init ausführen)"
+    chat = _page(client, "/chats/chat", id=BASE_ID, sink="wiki")
+    assert chat.text.count(german) == 2
+    # The preview of a deletion names the sink that cannot be reached, and why.
+    response = client.post(f"{BASE}/chats/delete", data={"id": [BASE_ID]}, headers=OWN)
+    assert german in parse(response.get_data(as_text=True)).text
+    page = english_page(in_english(client).get(f"{BASE}/approvals"))
+    assert notes(_card(page, "wiki")) == [
+        ("warn", f"wiki repo {repo} does not exist (run spine wiki init)")]
+
+
 def test_without_a_manual_sink_or_a_valid_config_there_is_no_navigation_item(client, inst):
     _config(inst, AUTO)
     for path in ("/", "/settings/ziele"):
@@ -1227,6 +1249,11 @@ def test_saving_writes_the_home_wiki_through_the_core(client, inst, wiki):
     response = _edit(client, fingerprint="0" * 64, body="Anders.\n")
     assert response.status_code == 422
     page = parse(response.get_data(as_text=True))
-    assert _note(page, "the chat changed since; its summary was written anew, reload it")[0] \
-        == "warn"
+    assert _note(page, "Der Chat hat sich inzwischen geändert; seine Zusammenfassung wurde neu "
+                       "geschrieben, bitte neu laden")[0] == "warn"
     assert wiki.read_bytes() == after
+    response = _edit(in_english(client), fingerprint="0" * 64, body="Anders.\n")
+    assert response.status_code == 422
+    # (The page holds the summary's "Grüße": no english_page.)
+    assert _note(parse(response.get_data(as_text=True)),
+                 "the chat changed since; its summary was written anew, reload it")[0] == "warn"

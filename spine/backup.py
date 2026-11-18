@@ -15,11 +15,11 @@ from pathlib import Path
 
 from spine.approvals import ApprovalStore
 from spine.config import Config
-from spine.delete import refuse_v1_database
+from spine.delete import V1Database, refuse_v1_database
 from spine.enrich.store import EnrichStore
 from spine.export import write_output
 from spine.log import DeletedDocument, EventLog, connect, no_such_table
-from spine.messages import Message
+from spine.messages import CodedError, Message
 from spine.runlog import RunLog
 
 # Beside an SQLite file: its WAL, its shared memory and its rollback journal. None of the old
@@ -77,8 +77,8 @@ class RestorePreview:
     unknown_sinks: tuple[str, ...]      # sinks the backup knows and the config does not
 
 
-class RestoreRefused(Exception):
-    """A backup that is not restored; the text says why."""
+class RestoreRefused(CodedError):
+    """A backup that is not restored: a coded message (`restore.*`), whose text says why."""
 
 
 def check_backup(src: str | Path, db: str | Path) -> None:
@@ -86,13 +86,13 @@ def check_backup(src: str | Path, db: str | Path) -> None:
     not `db` itself (also through a symlink), a readable SQLite database that passes PRAGMA
     integrity_check, with an events table and without V1's trigger. `src` is only read."""
     if not os.path.isfile(src):                 # never raises
-        raise RestoreRefused(f"no backup at {src}")
+        raise RestoreRefused("restore.no_backup", path=src)
     try:
         same = os.path.samefile(src, db)
     except OSError:                             # no database yet
         same = False
     if same:
-        raise RestoreRefused(f"{src} is the database {db}")
+        raise RestoreRefused("restore.is_database", path=src, db=db)
     try:
         with closing(connect(src, "", readonly=True)) as con:
             (result,) = con.execute("PRAGMA integrity_check").fetchone()
@@ -100,17 +100,18 @@ def check_backup(src: str | Path, db: str | Path) -> None:
                                      "AND name = 'events'").fetchone() is not None
     except sqlite3.DatabaseError as exc:
         if type(exc) is sqlite3.DatabaseError:  # "file is not a database"
-            raise RestoreRefused(f"{src} is not a SQLite database") from exc
-        raise RestoreRefused(f"cannot read {src}: {exc}") from exc
+            raise RestoreRefused("restore.not_sqlite", path=src) from exc
+        raise RestoreRefused("restore.unreadable", path=src, why=exc) from exc
     if result != "ok":
-        raise RestoreRefused(f"{src} failed the integrity check: {result}")
+        raise RestoreRefused("restore.integrity", path=src, result=result)
     if not has_events:
-        raise RestoreRefused(f"{src} has no events table")
+        raise RestoreRefused("restore.no_events", path=src)
     with closing(EventLog(src, readonly=True)) as log:
         try:
             refuse_v1_database(log)
-        except RuntimeError as exc:
-            raise RestoreRefused(f"{src}: {exc}") from exc
+        except V1Database:
+            # From None: its own code says it all; delete.v1_database would be a second.
+            raise RestoreRefused("restore.v1_database", path=src) from None
 
 
 @dataclass(frozen=True)
@@ -217,8 +218,7 @@ def _current(db: str | Path) -> _Current:
                                 "FROM deleted_documents ORDER BY deleted_at, document_id"))
             document_ids = frozenset(_document_ids(con))
     except sqlite3.OperationalError as exc:
-        raise RestoreRefused(f"the database {db} is in use or cannot be opened: {exc}; "
-                             f"try again") from exc
+        raise RestoreRefused("restore.in_use", db=db, why=exc) from exc
     except sqlite3.DatabaseError as exc:
         if type(exc) is not sqlite3.DatabaseError:   # a subclass (IntegrityError, ...): a bug
             raise
