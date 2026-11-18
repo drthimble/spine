@@ -578,12 +578,17 @@ another wiki, it waits for the home wiki's file of the chat as it is now: `wirin
 gives every built sink with a `home` `HomeWikiCurrent` (`sink/preconditions.py`) as a delivery
 precondition. Its `delete` is `HindsightSink.delete`, the same in both modes: the given branch
 ids, then the summary document of each of their chats (each id once), so a bank switched between
-`chat` and `summary` keeps nothing of a deleted or rejected chat. `delivered()` lists the bank's
-summary documents as `{chat id: content_hash}` (paged `GET …/documents`; a bank Hindsight has
-not created yet holds nothing), and `outdated(doc, content_hash)` tells whether the bank's copy
-differs from a rendered document: the same SHA-256 means no, else `GET …/documents/<id>`
-compares its `original_text` with the content, both normalised the same way. The runner calls
-both in its correction pass at the end of every sync (step 5 of the sink path).
+`chat` and `summary` keeps nothing of a deleted or rejected chat. Before it deletes, it lists the
+bank's pending and processing operations and refuses while one would write one of those
+documents back; a bank Hindsight has not created yet has none. Only Hindsight's own 404 for that,
+`{"detail": "Bank '<bank>' not found"}`, means "no bank yet" in both listings (documents and
+operations); any other 404 (a wrong `base_url`: FastAPI's `{"detail": "Not Found"}`) is an
+error. `delivered()` lists the bank's summary documents as `{chat id: content_hash}` (paged
+`GET …/documents`; a bank Hindsight has not created yet holds nothing), and
+`outdated(doc, content_hash)` tells whether the bank's copy differs from a rendered document:
+the same SHA-256 means no, else `GET …/documents/<id>` compares its `original_text` with the
+content, both normalised the same way. The runner calls both in its correction pass at the end of
+every sync (step 5 of the sink path).
 
 ## Run log
 

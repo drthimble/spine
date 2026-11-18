@@ -147,7 +147,8 @@ python -m spine sync                                    # delivers them
   its documents are removed from **this sink only** (`rejected <id>: removed from team`) — in a
   Hindsight bank its branch documents and its summary document, whatever `content` the bank has
   (see below); the SSOT and the other sinks keep it. The removal runs on every reject, also for a
-  chat that was never delivered (documents the bank does not have count as done). If it fails —
+  chat that was never delivered (documents the bank does not have count as done, and so does a
+  bank Hindsight has not created yet). If it fails —
   Hindsight refuses while it is still extracting an async upload of the chat — reject prints
   `removal failed: <reason>` and rc 2; the chat stays rejected, so no sync delivers it, and
   running the same `reject` again retries the removal. A sink that cannot delete reports

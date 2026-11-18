@@ -258,6 +258,45 @@ def test_hindsight_delete_fails_loud_when_operations_cannot_be_listed(monkeypatc
     assert errors and all(err.fp.closed for err in errors)
 
 
+def test_hindsight_delete_before_the_bank_exists_is_done(monkeypatch):
+    """Hindsight answers 404 "Bank '<bank>' not found" to the operations listing of a bank it
+    has not created yet (its first retain does): nothing is open, so the DELETEs run (and their
+    404s count as done). The user-reported bug: `spine reject` before the first delivery ended
+    with rc 2 "cannot list open operations: HTTP 404"."""
+    seen, errors = [], []
+
+    def fake_urlopen(req, timeout):
+        seen.append(req.get_method())
+        errors.append(urllib.error.HTTPError(req.full_url, 404, "Not Found", {},
+                                             io.BytesIO(b'{"detail": "Bank \'kb\' not found"}')))
+        raise errors[-1]
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    HindsightSink("http://h:1", "kb").delete([_DOC])
+    assert seen == ["GET", "DELETE", "DELETE"]      # pending ends it: the bank is not there
+    assert all(err.fp.closed for err in errors)
+
+
+@pytest.mark.parametrize("body", [b'{"detail": "Not Found"}', b"not found", b"", None],
+                         ids=["route", "text", "empty", "no-body"])
+def test_hindsight_delete_fails_loud_on_another_404_of_the_operations(monkeypatch, body):
+    # Break caught: a wrong base_url (FastAPI's {"detail": "Not Found"} for a path it has no
+    # route for) read as "no bank yet", so the delete would run blind.
+    seen, errors = [], []
+
+    def fake_urlopen(req, timeout):
+        seen.append(req.get_method())
+        errors.append(urllib.error.HTTPError(req.full_url, 404, "Not Found", {},
+                                             None if body is None else io.BytesIO(body)))
+        raise errors[-1]
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(RuntimeError, match=r"^cannot list open operations: HTTP 404$"):
+        HindsightSink("http://h:1", "kb").delete([_DOC])
+    assert seen == ["GET"]
+    assert all(err.fp is None or err.fp.closed for err in errors)
+
+
 @pytest.mark.parametrize("body", [
     b'{"bank_id": "kb", "total": 1, "limit": 100, "offset": 0, "operations": null}',
     b'{"bank_id": "kb", "total": 1, "limit": 100, "offset": 0}',
@@ -506,6 +545,23 @@ def test_delivered_of_a_bank_not_created_yet_is_empty(monkeypatch):
     monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
     assert _summary_sink().delivered() == {}
     assert len(errors) == 1 and errors[0].fp.closed
+
+
+@pytest.mark.parametrize("body", [b'{"detail": "Not Found"}', b"not found", b"", None],
+                         ids=["route", "text", "empty", "no-body"])
+def test_delivered_fails_loud_on_another_404(monkeypatch, body):
+    # Break caught: a wrong base_url read as an empty bank, so every summary is sent again.
+    errors = []
+
+    def fake_urlopen(req, timeout):
+        errors.append(urllib.error.HTTPError(req.full_url, 404, "Not Found", {},
+                                             None if body is None else io.BytesIO(body)))
+        raise errors[-1]
+
+    monkeypatch.setattr(hindsight.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(RuntimeError, match=r"^cannot list the bank's documents: HTTP 404$"):
+        _summary_sink().delivered()
+    assert len(errors) == 1 and (errors[0].fp is None or errors[0].fp.closed)
 
 
 def test_delivered_of_a_bank_deleted_while_it_is_listed_is_empty(monkeypatch):

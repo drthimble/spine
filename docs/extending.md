@@ -155,7 +155,8 @@ answers something unexpected, rather than answer "differs": the chat is then rep
 (rc 2), and the next run delivers it in full from the retry list, so a broken check never
 re-sends an item silently, run after run.
 `HindsightSummarySink` (`spine/sink/hindsight.py`) is the example: `delivered()` pages the
-bank's `#summary` documents (a bank not created yet holds nothing), `outdated` compares the
+bank's `#summary` documents (a bank not created yet holds nothing: only Hindsight's 404 `Bank
+'<bank>' not found` says so, any other 404 raises), `outdated` compares the
 SHA-256 first and only on a mismatch the document's `original_text`.
 
 **Optional: delete documents.** To let a deleted chat disappear from your provider, give the sink

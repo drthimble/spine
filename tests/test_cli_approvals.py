@@ -587,6 +587,22 @@ def test_reject_failed_removal_rc2_stays_rejected_and_rerun_removes(tmp_path, mo
     assert run.details == {"reject": {"sink": "team", "document_ids": [base_doc], "failed": []}}
 
 
+def test_reject_and_delete_before_the_bank_exists(tmp_path, monkeypatch, capsys):
+    """The real Hindsight sinks before any delivery: Hindsight answers 404 "Bank … not found"
+    to every listing of a bank it has not created yet. reject and delete --yes go through (there
+    is nothing to remove), instead of failing on the open-operations check."""
+    from tests.cli_helpers import fake_bank
+
+    db, cfg, base_doc, lora_doc = _ssot(tmp_path)
+    bank = fake_bank(monkeypatch)
+    assert main(["reject", base_doc, "--sink", "team", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"rejected {base_doc}: removed from team"]
+    assert _status(db, base_doc) == "rejected"
+    assert main(["delete", lora_doc, "--yes", "--config", str(cfg)]) == 0
+    assert capsys.readouterr().out.splitlines()[-2:] == ["  main: deleted", "  team: deleted"]
+    assert bank.docs == {} and set(bank.deletes) == {"team", "knowledge"}
+
+
 def test_reject_on_a_sink_without_delete_says_a_delivered_copy_stays(tmp_path, monkeypatch,
                                                                       capsys):
     class _NoDeleteSink:

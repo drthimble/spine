@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import re
 import urllib.error
@@ -26,8 +27,9 @@ _DOCUMENTS_PAGE = 100
 # The document id of a chat's summary is the chat's id with this suffix. Like a branch id
 # (`<chat id>#<16 hex>`), it leads back to the chat by the part before the first `#`.
 SUMMARY_SUFFIX = "#summary"
-# The `detail` of Hindsight's 404 for a bank it has not created yet: "Bank '<bank>' not found".
-# Any other 404 (e.g. from a wrong base_url) is not that.
+# The `detail` of Hindsight's 404 for a bank it has not created yet: "Bank '<bank>' not found"
+# (its _require_bank_exists, which the documents and the operations listing call first). Any
+# other 404 is not that, e.g. FastAPI's {"detail": "Not Found"} for a wrong base_url.
 _NO_BANK = re.compile(r"Bank (?:'.*' )?not found")
 
 
@@ -81,7 +83,9 @@ class HindsightSink:
         that order. A bank keeps what it got under its other `content` mode, so a chat sink
         removes a summary left from "summary" and a summary sink the transcripts left from
         "chat". Refuses while an async operation for one of them is open; one DELETE per id, a
-        404 counts as done."""
+        404 counts as done. A bank Hindsight has not created yet has no open operation (_page),
+        so its DELETEs run and their 404s count as done; any other 404 of the listing raises,
+        so a wrong base_url never passes for a bank without anything to delete."""
         chats = dict.fromkeys(document_id.split("#", 1)[0] for document_id in document_ids)
         targets = list(dict.fromkeys([*document_ids, *(chat + SUMMARY_SUFFIX for chat in chats)]))
         # An async retain still pending or running would re-create a document deleted now (the
@@ -110,15 +114,18 @@ class HindsightSink:
         """The pending or processing async operations that will (re)write one of `document_ids`.
         Pending is read before processing, so an operation that starts between the two reads is
         still seen. The status is checked here too: a server that ignored the filter cannot let a
-        finished operation block the delete."""
+        finished operation block the delete. A bank Hindsight has not created yet has none."""
         found: dict[str, dict] = {}
         for status in _OPEN_STATUSES:
             offset = 0
             while True:
                 query = urllib.parse.urlencode({"status": status, "limit": _OPERATIONS_PAGE,
                                                 "offset": offset})
-                operations, total = self._page(f"{self._operations_url}?{query}", "operations",
-                                               "open operations")
+                page = self._page(f"{self._operations_url}?{query}", "operations",
+                                  "open operations")
+                if page is None:
+                    return []
+                operations, total = page
                 for op in operations:
                     if op.get("status") in _OPEN_STATUSES and op.get("document_id") in document_ids:
                         found[op.get("id")] = op
@@ -127,23 +134,24 @@ class HindsightSink:
                     break
         return list(found.values())
 
-    def _page(self, url: str, key: str, what: str, *, missing_ok: bool = False,
+    def _page(self, url: str, key: str, what: str, *,
               item_ok: Callable[[dict], bool] = lambda item: True
               ) -> tuple[list[dict], int] | None:
         """One page of a listing (GET .../operations, .../documents) as (the list under `key`,
-        `total`). Anything else than the documented shape — a JSON object whose `key` is a list
-        of objects that `item_ok` accepts, and an int `total` — raises RuntimeError "cannot list
-        <what>: unexpected response": read as an empty listing, it would let the delete run
-        blind. An HTTP error raises "cannot list <what>: HTTP <code>", except a 404 with
-        `missing_ok`: None (a bank Hindsight has not created yet)."""
+        `total`); None for Hindsight's 404 of a bank it has not created yet (_NO_BANK; its
+        first retain creates it). Anything else than the documented shape — a JSON object whose
+        `key` is a list of objects that `item_ok` accepts, and an int `total` — raises
+        RuntimeError "cannot list <what>: unexpected response": read as an empty listing, it
+        would let the delete run blind. Any other HTTP error, every other 404 included (a wrong
+        base_url), raises "cannot list <what>: HTTP <code>"."""
         try:
             req = bearer_request(url, api_key=self._api_key)
             with urllib.request.urlopen(req, timeout=self._timeout) as resp:
                 page = json.load(resp)
         except urllib.error.HTTPError as exc:
-            exc.close()                    # the error carries the open response body
-            if exc.code == 404 and missing_ok:
+            if exc.code == 404 and _NO_BANK.fullmatch(_detail(_error_body(exc))):
                 return None
+            exc.close()                    # the error carries the open response body
             raise RuntimeError(f"cannot list {what}: HTTP {exc.code}") from None
         except ValueError:                 # not JSON, e.g. a proxy's error page
             page = None
@@ -223,16 +231,17 @@ class HindsightSummarySink(HindsightSink):
         """The bank's summary documents as {chat id: content_hash} (SUMMARY_SUFFIX cut off; a
         missing hash is ""); every other document (a transcript, a branch) is left out. Pages
         GET .../documents like _open_operations_for pages the operations (_page). A bank
-        Hindsight has not created yet (404: it creates one on its first retain) holds nothing,
-        and so does one deleted while it is listed (a 404 on a later page). Raises RuntimeError
-        "cannot list the bank's documents: HTTP <code>" on any other HTTP error and "…:
-        unexpected response" on anything but the documented shape (items with a string `id`)."""
+        Hindsight has not created yet (its 404 "Bank … not found": it creates one on its first
+        retain) holds nothing, and so does one deleted while it is listed (that 404 on a later
+        page). Raises RuntimeError "cannot list the bank's documents: HTTP <code>" on any other
+        HTTP error, another 404 included, and "…: unexpected response" on anything but the
+        documented shape (items with a string `id`)."""
         found: dict[str, str] = {}
         offset = 0
         while True:
             query = urllib.parse.urlencode({"limit": _DOCUMENTS_PAGE, "offset": offset})
             page = self._page(f"{self._documents_url}?{query}", "items",
-                              "the bank's documents", missing_ok=True,
+                              "the bank's documents",
                               item_ok=lambda item: isinstance(item.get("id"), str))
             if page is None:
                 return {}
@@ -277,6 +286,17 @@ class HindsightSummarySink(HindsightSink):
             raise RuntimeError(f"cannot read {doc.document_id} from the bank: unexpected response")
         text = document.get("original_text")
         return not isinstance(text, str) or _normalised(text) != _normalised(doc.content)
+
+
+def _error_body(exc: urllib.error.HTTPError) -> bytes:
+    """The body of an HTTP error, b"" without one or when it cannot be read; the error's open
+    response is closed either way."""
+    try:
+        return exc.read() if exc.fp is not None else b""
+    except (OSError, http.client.HTTPException):
+        return b""
+    finally:
+        exc.close()
 
 
 def _detail(body: bytes) -> str:
