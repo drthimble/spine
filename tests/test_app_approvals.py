@@ -1,7 +1,8 @@
 """spine_app: the page "Freigaben" (plan E2). It lists, per sink with approval = "manual", the
-chats that wait for a decision (spine.approval_view, the SSOT read-only), shows what the sink would
-get for one chat, and decides only by running `spine approve|reject … --sink NAME` as a job
-(tests/app_fake_spine.py in place of `python -m spine`); the navigation counts the open chats."""
+chats that wait for a decision (spine.approval_view, the SSOT read-only); a chat's page shows its
+state for each of them and what one would get. It decides only by running `spine approve|reject …
+--sink NAME` as a job (tests/app_fake_spine.py in place of `python -m spine`); the navigation
+counts the open chats."""
 import dataclasses
 import json
 import re
@@ -22,7 +23,7 @@ from spine.runlog import RunLog                                 # noqa: E402
 from spine_app.instance import open_instance                    # noqa: E402
 from spine_app.queries import approvals as approvals_query      # noqa: E402
 from spine_app.queries.approvals import read_approvals          # noqa: E402
-from spine_app.web import approvals as approvals_web, summary_edit  # noqa: E402
+from spine_app.web import approvals as approvals_web, chats as chats_web, summary_edit  # noqa: E402,E501
 from spine_app.web.filters import german_time                   # noqa: E402
 from spine_app.web.settings.ziele import NO_MANUAL_RENAME       # noqa: E402
 from tests.enrich_helpers import put_enrichment                 # noqa: E402
@@ -310,7 +311,7 @@ def test_the_page_lists_the_open_chats_of_each_manual_sink(client, inst):
         assert title in row.text and "Perplexity" in row.text and german_time(ING) in row.text
     assert _states(team) == ["neu", "neu"]
     link = _row(team, BASE_ID).one("a", text="Ansehen")
-    assert link["href"] == f"/approvals/chat?sink=team&id={BASE_ID}"
+    assert link["href"] == f"/chats/chat?id={BASE_ID}&sink=team"
     radar = _card(page, "radar")
     assert _head(radar).chips == ["Radar", "1 offen"]
     assert _ids(radar) == [BASE_ID]
@@ -344,14 +345,14 @@ def test_list_and_chat_show_the_own_title_and_the_enrichment_title(client, inst)
     lora = _row(team, LORA_ID)
     assert lora.text.count(LORA_TITLE) == 1 and lora.all("[data-sub]") == []
     assert base.one("input[type=checkbox]")["aria-label"] == f"Auswählen: {BASE_TITLE}"
-    chat = _page(client, "/approvals/chat", sink="team", id=BASE_ID)
+    chat = _page(client, "/chats/chat", id=BASE_ID, sink="team")
     assert _top(chat) == [BASE_TITLE, "Perplexity-Export einrichten"]
-    assert _top(_page(client, "/approvals/chat", sink="team", id=LORA_ID)) == [LORA_TITLE]
+    assert _top(_page(client, "/chats/chat", id=LORA_ID, sink="team")) == [LORA_TITLE]
 
 
 def test_without_an_enrichment_a_chat_shows_its_own_title_alone(client, inst):
     assert _card(_page(client), "team").all("[data-sub]") == []
-    assert _top(_page(client, "/approvals/chat", sink="team", id=BASE_ID)) == [BASE_TITLE]
+    assert _top(_page(client, "/chats/chat", id=BASE_ID, sink="team")) == [BASE_TITLE]
 
 
 def test_a_changed_chat_is_named(client, inst):
@@ -422,7 +423,7 @@ def _read_everything(client) -> None:
     page = _page(client)
     assert BASE_ID in _ids(_card(page, "team")) and "lässt sich nicht lesen" not in page.text
     assert LORA_ID in _ids(_card(_page(client, all="1", match="lora"), "team"))
-    _page(client, "/approvals/chat", sink="team", id=BASE_ID).one("pre#preview")
+    _page(client, "/chats/chat", id=BASE_ID, sink="team").one("pre#preview")
     assert _item(_page(client, "/")).chips == ["2"]
 
 
@@ -445,7 +446,7 @@ def test_the_page_reads_the_ssot_read_only(client, inst):
 
 def test_a_config_the_core_rejects_sends_to_the_settings(client, inst):
     inst.config_path.write_text(SOURCE + TEAM + "aproval = 1\n", encoding="utf-8")
-    for path in ("/approvals", f"/approvals/chat?sink=team&id={BASE_ID}"):
+    for path in ("/approvals", f"/chats/chat?id={BASE_ID}&sink=team"):
         response = client.get(f"{BASE}{path}")
         assert response.status_code == 303 and response.headers["Location"] == "/settings"
 
@@ -537,30 +538,60 @@ def test_a_filter_opens_every_card(client, inst):
     assert "Kein Chat passt zu diesem Filter." in team.text
 
 
-# --- one chat: what the sink would get -------------------------------------------------------
+# --- one chat's page: its state for each manual sink, what one would get --------------------------
 
-def _decide_form(page: Node) -> Node:
-    """The form of a chat's page that decides it (its buttons post to approve or reject)."""
-    return form(page, "/approvals/approve")
+def _decide_form(page: Node, sink: str = "team") -> Node:
+    """The form of a chat's page that decides it for the sink `sink` (its buttons post to
+    approve or reject)."""
+    return form(_target(page, sink), "/approvals/approve")
+
+
+def _target(page: Node, sink: str) -> Node:
+    """The row of the manual sink `sink` in a chat's box "Freigaben"."""
+    return page.one("[data-card=targets]").one(f"[data-sink={sink}]")
 
 
 def test_a_chat_shows_exactly_what_the_sink_would_get(client, inst):
     texts = approval_view.preview(load_config(inst.config_path), "team", inst.home / "spine.db",
                                   BASE_ID)
-    page = _page(client, "/approvals/chat", sink="team", id=BASE_ID)
+    page = _page(client, "/chats/chat", id=BASE_ID, sink="team")
     assert page.one("pre#preview").raw_text == "\n".join(texts)
     preview = page.one("[data-card=preview]")
     assert preview.one("h3").text == "Das bekäme team"
     copy = preview.one("button", text="Kopieren")
     assert (copy["type"], copy["data-copy"]) == ("button", "preview")
     assert _top(page) == [BASE_TITLE]
-    assert _row(page, BASE_ID).one("[data-state]").text == "neu"
+    assert _target(page, "team").one("[data-state]").text == "neu"
     decide = _decide_form(page)
-    assert fields(decide) == {"sink": "team", "id": BASE_ID}
+    assert fields(decide) == {"sink": "team", "id": BASE_ID, "back": "chat"}
     assert decide.one("button", text="Freigeben")["formaction"] == "/approvals/approve"
     assert decide.one("button", text="Ablehnen")["formaction"] == "/approvals/reject"
     assert REJECT_HINT in page.text
-    page.one('a[href="/approvals"]', text="Zurück zu den Freigaben")    # back to the list
+    # back to the sink's card on the list, or to the chats
+    page.one('a[href="/approvals#sink-team"]', text="Zurück zu den Freigaben")
+    page.one('a[href="/chats"]', text="Zurück zu den Chats")
+
+
+def test_a_chats_page_shows_its_state_for_every_manual_sink(client, inst):
+    # Each manual sink in spine.toml's order, with "Vorschau" (the one shown marked); an auto
+    # sink takes no approvals. Without ?sink= there is no preview.
+    _config(inst, AUTO, TEAM, RADAR)
+    _decide(inst, BASE_ID, "approved", sink="radar")
+    page = _page(client, "/chats/chat", id=BASE_ID)
+    targets = page.one("[data-card=targets]")
+    assert [row["data-sink"] for row in targets.all("[data-sink]")] == ["team", "radar"]
+    assert _target(page, "radar").one("[data-state]").text == "freigegeben"
+    assert _target(page, "radar").chips == ["Radar"]
+    link = _target(page, "team").one("a", text="Vorschau")
+    assert link["href"] == f"/chats/chat?id={BASE_ID}&sink=team#vorschau"
+    assert not link.has("aria-current")
+    assert page.all("[data-card=preview]") == []
+    page = _page(client, "/chats/chat", id=BASE_ID, sink="radar")
+    assert _target(page, "radar").one("a", text="Vorschau")["aria-current"] == "true"
+    assert page.one("[data-card=preview]").one("h3").text == "Das bekäme radar"
+    # without a manual sink, no box
+    _config(inst, AUTO)
+    assert _page(client, "/chats/chat", id=BASE_ID).all("[data-card=targets]") == []
 
 
 def test_titles_and_texts_of_chats_are_escaped(client, inst):
@@ -574,7 +605,7 @@ def test_titles_and_texts_of_chats_are_escaped(client, inst):
         log.close()
     _enrich_titles(inst, **{"perplexity:evil": "<script>alert(3)</script> R&D"})
     listed = _get(client)
-    chat = _get(client, "/approvals/chat", sink="team", id="perplexity:evil")
+    chat = _get(client, "/chats/chat", id="perplexity:evil", sink="team")
     for page in (listed, chat):
         assert "&lt;script&gt;alert(1)&lt;/script&gt; Q&amp;A" in page
         assert "&lt;script&gt;alert(3)&lt;/script&gt; R&amp;D" in page
@@ -587,21 +618,28 @@ def test_titles_and_texts_of_chats_are_escaped(client, inst):
     assert text in parse(chat).one("pre#preview").raw_text
 
 
-def test_a_chat_of_an_unknown_sink_or_an_unknown_chat_is_not_found(client, inst):
-    for query in ({"sink": "main", "id": BASE_ID}, {"sink": "nope", "id": BASE_ID},
-                  {"sink": "team", "id": "perplexity:nope"}, {"sink": "team"}, {}):
-        response = client.get(f"{BASE}/approvals/chat", query_string=query)
+def test_a_preview_of_an_unknown_sink_or_of_an_unknown_chat_is_not_shown(client, inst):
+    # The chat's page stands; where the preview would be, the core's message says why not.
+    for sink in ("main", "nope"):
+        page = _page(client, "/chats/chat", id=BASE_ID, sink=sink)
+        assert _note(page, "Diesen Chat gibt es für dieses Ziel nicht")[0] == "warn", sink
+        assert page.all("pre#preview") == [] and _top(page) == [BASE_TITLE]
+    for query in ({"sink": "team", "id": "perplexity:nope"}, {"sink": "team"}, {}):
+        response = client.get(f"{BASE}/chats/chat", query_string=query)
         assert response.status_code == 404, query
         page = parse(response.get_data(as_text=True))
-        assert _note(page, "Diesen Chat gibt es für dieses Ziel nicht")[0] == "warn", query
+        assert _note(page, "Diesen Chat gibt es nicht")[0] == "warn", query
 
 
 def test_a_chat_of_a_sink_that_cannot_be_built_shows_why(client, inst):
     _config(inst, KEYED)
-    page = _page(client, "/approvals/chat", sink="keyed", id=BASE_ID)
+    page = _page(client, "/chats/chat", id=BASE_ID, sink="keyed")
     kind, text = _note(page, "Was das Ziel bekäme, lässt sich nicht zeigen")
     assert kind == "warn" and "sink 'keyed': the api_key file" in text
     assert page.all("pre#preview") == [] and page.all("[formaction]") == []
+    keyed = _target(page, "keyed")                      # its row says why as well
+    assert keyed.one("[data-state]").text == "lässt sich nicht lesen"
+    assert _note(keyed, "the api_key file")[0] == "warn"
 
 
 def test_a_chat_that_is_not_listed_has_no_buttons(client, inst):
@@ -609,10 +647,11 @@ def test_a_chat_that_is_not_listed_has_no_buttons(client, inst):
     (inst.home / "areas.txt").write_text("ai\n", encoding="utf-8")
     inst.config_path.write_text(SOURCE + TEAM + '\n[enrich]\nbase_url = "http://x"\n'
                                 'model = "m"\nareas = "areas.txt"\n', encoding="utf-8")
-    page = _page(client, "/approvals/chat", sink="team", id=BASE_ID)
+    page = _page(client, "/chats/chat", id=BASE_ID, sink="team")
     assert "(waiting for the enrichment)" in page.one("pre#preview").raw_text
     assert page.all("[formaction]") == []
-    assert _note(page, "steht nicht zur Freigabe an")[0] == "info"
+    assert _target(page, "team").one("[data-state]").text == "steht nicht zur Freigabe an"
+    assert _note(page, "wartet noch auf seine Zusammenfassung")[0] == "info"
 
 
 # --- deciding: a job of `spine approve|reject` ---------------------------------------------------
@@ -662,17 +701,17 @@ def test_the_page_shows_the_job_and_returns_to_itself(client, inst, runner):
     reject = team.one("button", text="Ausgewählte ablehnen")
     assert approve["formaction"] == "/approvals/approve" and disabled(approve)
     assert reject["formaction"] == "/approvals/reject" and disabled(reject)
-    chat = _page(client, "/approvals/chat", sink="team", id=BASE_ID)
+    chat = _page(client, "/chats/chat", id=BASE_ID, sink="team")
     assert disabled(_decide_form(chat).one("button", text="Freigeben"))
-    # The chat's page shows the panel as well, and it returns to that chat.
-    back = f"/approvals/chat?sink=team&id={BASE_ID}"
-    assert chat.one("#run")["hx-get"] == f"/run?back=approval&sink=team&id={BASE_ID}"
+    # The chat's page shows the panel as well, and it returns to that chat with its preview.
+    back = f"/chats/chat?id={BASE_ID}&sink=team"
+    assert chat.one("#run")["hx-get"] == f"/run?back=chat&id={BASE_ID}&sink=team"
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
     response = client.get(f"{BASE}/run", query_string={"back": "approvals"})
     assert response.headers["HX-Redirect"] == "/approvals"
-    response = client.get(f"{BASE}/run", query_string={"back": "approval", "sink": "team",
-                                                       "id": BASE_ID})
+    response = client.get(f"{BASE}/run", query_string={"back": "chat", "id": BASE_ID,
+                                                       "sink": "team"})
     assert response.headers["HX-Redirect"] == back
     for path in ("/run/stop", "/run/cancel"):
         response = client.post(f"{BASE}{path}", data={"back": "approvals"}, headers=OWN)
@@ -698,6 +737,23 @@ def test_only_chats_the_sink_lists_are_decided(client, inst, runner, data, code)
         assert response.headers["Location"] == f"/approvals?error={code}"
     assert runner.current() is None
     assert _dump(inst.home / "spine.db") == before      # checking the ids reads read-only
+
+
+def test_deciding_on_a_chats_page_returns_there(client, inst, runner):
+    page = _page(client, "/chats/chat", id=BASE_ID, sink="team")
+    response = client.post(f"{BASE}/approvals/reject", headers=OWN,
+                           data=fields(_decide_form(page)))
+    assert response.status_code == 303
+    assert response.headers["Location"] == f"/chats/chat?id={BASE_ID}&sink=team"
+    job = runner.current()
+    assert job.title == "Ablehnen: team" and job.wait(TIMEOUT)
+    assert [step.argv for step in job.steps] == [("reject", BASE_ID, "--sink", "team")]
+    # why nothing started stands on the chat's page
+    response = client.post(f"{BASE}/approvals/approve", headers=OWN,
+                           data={"sink": "nope", "id": BASE_ID, "back": "chat"})
+    assert response.headers["Location"] == f"/chats/chat?id={BASE_ID}&sink=nope&error=stale"
+    page = _page(client, "/chats/chat", id=BASE_ID, sink="team", error="stale")
+    assert _note(page, "Die Freigaben haben sich inzwischen geändert")[0] == "warn"
 
 
 def test_a_decided_chat_can_be_decided_again(client, inst, runner):
@@ -772,10 +828,10 @@ def test_reject_says_what_it_does_at_the_button(client, inst):
     # A radar sink cannot delete: its hint says that a delivered copy stays, here and on a chat.
     assert radar.index(RADAR_REJECT_HINT) > radar.index("Ausgewählte ablehnen")
     assert REJECT_HINT not in radar
-    chat = _page(client, "/approvals/chat", sink="radar", id=BASE_ID).text
-    assert RADAR_REJECT_HINT in chat and REJECT_HINT not in chat
-    chat = _page(client, "/approvals/chat", sink="team", id=BASE_ID).text
-    assert REJECT_HINT in chat and RADAR_REJECT_HINT not in chat
+    chat = _page(client, "/chats/chat", id=BASE_ID)
+    radar, team = _target(chat, "radar").text, _target(chat, "team").text
+    assert RADAR_REJECT_HINT in radar and REJECT_HINT not in radar
+    assert REJECT_HINT in team and RADAR_REJECT_HINT not in team
 
 
 def test_the_pages_have_no_inline_script(client, inst):
@@ -783,7 +839,7 @@ def test_the_pages_have_no_inline_script(client, inst):
     assert '<script src="/static/app.js" defer></script>' in page
     assert all(" src=" in tag for tag in re.findall(r"<script[^>]*>", page))
     assert not re.search(r"\son[a-z]+=", page)
-    chat = _get(client, "/approvals/chat", sink="team", id=BASE_ID)
+    chat = _get(client, "/chats/chat", id=BASE_ID, sink="team")
     assert all(" src=" in tag for tag in re.findall(r"<script[^>]*>", chat))
     assert not re.search(r"\son[a-z]+=", chat)
 
@@ -838,71 +894,72 @@ def _field(page: Node) -> str:
 
 
 def _edit_form(page: Node) -> Node:
-    return form(page, "/approvals/edit")
+    return form(page, "/chats/edit")
 
 
 def _edit(client, document_id=BASE_ID, sink="wiki", fingerprint="fp", body="Text.\n",
           headers=OWN):
-    return client.post(f"{BASE}/approvals/edit", headers=headers,
-                       data={"sink": sink, "id": document_id, "fingerprint": fingerprint,
+    return client.post(f"{BASE}/chats/edit", headers=headers,
+                       data={"id": document_id, "sink": sink, "fingerprint": fingerprint,
                              "body": body})
 
 
 @needs_git
-def test_a_sink_of_summaries_shows_the_body_in_a_field_under_its_head(client, inst, wiki):
-    # Another wiki and a bank of summaries get the home wiki's chat file: its body is in the
-    # field, the rest of what the sink would get (the front matter, a document's head lines)
-    # stays in the <pre> above it.
+def test_a_sink_of_summaries_shows_the_summary_the_field_corrects(client, inst, wiki):
+    # Another wiki and a bank of summaries get the home wiki's chat file: the preview shows it
+    # whole, the field below holds its body, the summary every such sink gets.
     cfg, db = load_config(inst.config_path), inst.home / "spine.db"
     for name in ("wiki", "summary"):
-        page = _page(client, "/approvals/chat", sink=name, id=BASE_ID)
+        page = _page(client, "/chats/chat", id=BASE_ID, sink=name)
         editable = approval_view.editable(cfg, name, db, BASE_ID)
         [text] = approval_view.preview(cfg, name, db, BASE_ID)
         assert editable is not None and "## Zusammenfassung" in editable.body
         assert _field(page) == editable.body
-        assert _pre(page) + "\n" + editable.body == text.replace("\r\n", "\n")
-        assert "## Zusammenfassung" not in _pre(page)
+        assert _pre(page) == text and editable.body.strip() in _pre(page).replace("\r\n", "\n")
+        assert page.one("[data-card=preview]").pos < page.one("[data-card=summary]").pos
         edit = _edit_form(page)
-        assert fields(edit) == {"sink": name, "id": BASE_ID,
+        assert fields(edit) == {"id": BASE_ID, "sink": name,
                                 "fingerprint": editable.fingerprint, "body": editable.body}
         save = edit.one("button", text="Speichern")
         assert save["type"] == "submit" and not disabled(save)
         assert EDIT_HINT in edit.text
         assert edit.one("textarea[name=body]")["spellcheck"] == "true" and SAVED not in page.text
-        # Kopieren copies the summary in the field.
-        assert page.one("[data-card=preview]").one("button", text="Kopieren")["data-copy"] == "body"
-    assert "content_fingerprint:" in _pre(_page(client, "/approvals/chat", sink="wiki",
-                                                 id=BASE_ID))
+        # Each card's "Kopieren" copies its own text: the preview, the summary in the field.
+        assert page.one("[data-card=preview]").one("button", text="Kopieren")["data-copy"] \
+            == "preview"
+        assert page.one("[data-card=summary]").one("button", text="Kopieren")["data-copy"] \
+            == "body"
+    assert "content_fingerprint:" in _pre(_page(client, "/chats/chat", id=BASE_ID, sink="wiki"))
 
 
 @needs_git
-def test_whole_chats_and_a_chat_not_listed_have_no_field(client, inst, wiki):
-    for name, document_id in (("team", BASE_ID), ("radar", BASE_ID), ("wiki", LORA_ID),
-                              ("summary", LORA_ID)):
-        page = _page(client, "/approvals/chat", sink=name, id=document_id)
+def test_the_field_is_the_chats_whatever_the_sink(client, inst, wiki):
+    # The summary is the chat's, not a sink's: a chat with a summary has the field also beside a
+    # sink of whole chats; a chat without one (LORA_ID waits for its enrichment) has none.
+    for name in ("team", "radar", "wiki", "summary"):
+        page = _page(client, "/chats/chat", id=LORA_ID, sink=name)
         page.one("pre#preview")
         assert page.all("textarea") == [], name
         assert "Speichern" not in page.text and EDIT_HINT not in page.text
-    page = _page(client, "/approvals/chat", sink="team", id=BASE_ID)
+    page = _page(client, "/chats/chat", id=BASE_ID, sink="team")
     assert "## Zusammenfassung" not in _pre(page)          # the chat's turns, no summary
+    assert "## Zusammenfassung" in _field(page)
 
 
 @needs_git
-def test_chat_view_is_editable_only_for_a_listed_chat_of_a_sink_of_summaries(client, inst, wiki):
-    # "medical" is a bank of summaries whose tags filter keeps BASE_ID (area ai) away: the home
-    # file is there, but the sink does not list the chat, so there is nothing to correct.
+def test_a_sink_whose_filter_keeps_the_chat_away_offers_no_decision(client, inst, wiki):
+    # "medical" is a bank of summaries whose tags filter keeps BASE_ID (area ai) away: it does
+    # not list the chat, so its row has no buttons; the field stays (the chat's summary).
     (inst.home / "areas.txt").write_text("ai\nmedical\n", encoding="utf-8")
     medical = (SUMMARY.replace('name = "summary"', 'name = "medical"')
                .replace('bank = "summary"', 'bank = "medical"') + 'tags = ["medical"]\n')
     _config(inst, HOME, WIKI, SUMMARY, TEAM, medical, ENRICH)
-    cfg, db = load_config(inst.config_path), inst.home / "spine.db"
-    assert approval_view.editable(cfg, "medical", db, BASE_ID) is not None
-    assert approvals_query.read_chat(inst.config_path, "wiki", BASE_ID).editable is not None
-    for name, document_id in (("team", BASE_ID), ("wiki", LORA_ID), ("medical", BASE_ID)):
-        chat_view = approvals_query.read_chat(inst.config_path, name, document_id)
-        assert chat_view.editable is None and chat_view.head is None
-    page = _page(client, "/approvals/chat", sink="medical", id=BASE_ID)
-    assert "steht nicht zur Freigabe an" in page.text and page.all("textarea") == []
+    page = _page(client, "/chats/chat", id=BASE_ID, sink="medical")
+    row = _target(page, "medical")
+    assert row.one("[data-state]").text == "steht nicht zur Freigabe an"
+    assert row.all("[formaction]") == [] and _target(page, "wiki").all("[formaction]")
+    assert _note(page, "Bereichsfilter des Ziels")[0] == "info"
+    page.one("textarea[name=body]")
 
 
 @needs_git
@@ -911,14 +968,14 @@ def test_saving_runs_spine_wiki_edit_and_shows_the_chat_again(client, inst, wiki
     response = _edit(client, fingerprint="abc", body=body)
     assert response.status_code == 303
     location = urlsplit(response.headers["Location"])
-    assert location.path == "/approvals/chat"
-    assert parse_qs(location.query) == {"sink": ["wiki"], "id": [BASE_ID], "saved": ["1"]}
+    assert location.path == "/chats/chat"
+    assert parse_qs(location.query) == {"id": [BASE_ID], "sink": ["wiki"], "saved": ["1"]}
     # The text as the form sent it, CRLF included: run_spine makes it LF (test_app_actions).
     assert edits == [(inst.config_path,
                       ("wiki", "edit", BASE_ID, "--fingerprint", "abc", "--file", "-"), body)]
     page = _page(client, location.path, **{k: v[0] for k, v in parse_qs(location.query).items()})
     assert notes(page) == [("ok", SAVED)]
-    assert SAVED not in _page(client, "/approvals/chat", sink="wiki", id=BASE_ID).text
+    assert SAVED not in _page(client, "/chats/chat", id=BASE_ID, sink="wiki").text
 
 
 @needs_git
@@ -936,8 +993,9 @@ def test_a_save_the_core_refuses_shows_its_message_and_keeps_the_text(client, in
     assert note.pos < page.one("textarea[name=body]").pos      # the message above the text
     assert _field(page) == typed
     # The fingerprint the text was written against: saving again is refused until the page is
-    # loaded anew, so the text never lands on a summary written since.
+    # loaded anew, so the text never lands on a summary written since. The preview stays.
     assert fields(_edit_form(page))["fingerprint"] == "posted"
+    assert page.one("[data-card=preview]").one("h3").text == "Das bekäme wiki"
     assert SAVED not in page.text and "<b>Text" not in raw
 
 
@@ -945,17 +1003,19 @@ def test_a_save_the_core_refuses_shows_its_message_and_keeps_the_text(client, in
 def test_a_refusal_keeps_the_text_when_the_chat_is_no_longer_one_to_correct(client, inst, wiki,
                                                                            edits, monkeypatch):
     # The chat grew while the text was being written: the core refuses, and the page read
-    # afresh lists it no more (it waits for its enrichment). The message and the text stay.
+    # afresh has no summary to correct and the sink lists it no more (it waits for its
+    # enrichment). The message and the text stay.
     edits.answer = (2, "wiki edit: the chat changed since\n")
-    read_chat = approvals_query.read_chat
-    monkeypatch.setattr(approvals_web, "read_chat", lambda *args: dataclasses.replace(
-        read_chat(*args), chat=None, editable=None))
+    read_chat_page = chats_web.read_chat_page
+    monkeypatch.setattr(chats_web, "read_chat_page", lambda *args: dataclasses.replace(
+        read_chat_page(*args), editable=None,
+        targets=tuple(dataclasses.replace(t, chat=None) for t in read_chat_page(*args).targets)))
     response = _edit(client, fingerprint="posted", body="Mein Text.\n")
     assert response.status_code == 422
     page = parse(response.get_data(as_text=True))
     assert "steht nicht zur Freigabe an" in page.text and page.all("[formaction]") == []
     assert _note(page, "wiki edit: the chat changed since")[0] == "warn"
-    assert fields(_edit_form(page)) == {"sink": "wiki", "id": BASE_ID, "fingerprint": "posted",
+    assert fields(_edit_form(page)) == {"id": BASE_ID, "sink": "wiki", "fingerprint": "posted",
                                         "body": "Mein Text.\n"}
 
 
@@ -965,9 +1025,10 @@ def test_saving_while_a_job_runs_is_refused(client, inst, wiki, runner, edits):
     client.post(f"{BASE}/approvals/approve", headers=OWN, data={"sink": "team", "id": BASE_ID})
     job = runner.current()
     wait_until(lambda: "waiting" in job.tail(100))
-    page = _page(client, "/approvals/chat", sink="wiki", id=BASE_ID)
+    page = _page(client, "/chats/chat", id=BASE_ID, sink="wiki")
     assert disabled(_edit_form(page).one("button", text="Speichern"))
-    assert _note(page, "Freigeben, Ablehnen und Speichern gehen erst danach")[0] == "info"
+    assert _note(page, "Freigeben, Ablehnen, Speichern und Löschen gehen erst danach")[0] \
+        == "info"
     response = _edit(client, body="Mein Text.\n")
     assert response.status_code == 422
     page = parse(response.get_data(as_text=True))
@@ -978,20 +1039,15 @@ def test_saving_while_a_job_runs_is_refused(client, inst, wiki, runner, edits):
 
 
 @needs_git
-@pytest.mark.parametrize("sink, document_id", [
-    ("wiki", LORA_ID),                  # it waits for its enrichment: not listed
-    ("wiki", "perplexity:nope"),
-    ("wiki", "--all"),
-    ("home", BASE_ID),                  # no manual sink
-    ("nope", BASE_ID),
-    ("", BASE_ID),
-])
-def test_saving_a_chat_the_sink_does_not_list_is_refused(client, inst, wiki, edits, sink,
-                                                         document_id):
-    response = _edit(client, document_id=document_id, sink=sink)
+def test_the_sink_of_a_save_only_names_the_preview_to_come_back_to(client, inst, wiki, edits):
+    # The summary is the chat's: a save does not depend on the sink the page showed, which the
+    # page shows again (a sink that is no manual one says so at the preview).
+    response = _edit(client, sink="nope")
     assert response.status_code == 303
-    assert response.headers["Location"] == "/approvals?error=stale"
-    assert edits == []
+    assert response.headers["Location"] == f"/chats/chat?id={BASE_ID}&sink=nope&saved=1"
+    assert len(edits) == 1
+    response = _edit(client, sink="")
+    assert response.headers["Location"] == f"/chats/chat?id={BASE_ID}&saved=1"
 
 
 @needs_git
@@ -1005,19 +1061,20 @@ def test_saving_needs_the_own_origin(client, inst, wiki, edits):
 def test_saving_writes_the_home_wiki_through_the_core(client, inst, wiki):
     # The real CLI, `python -m spine wiki edit … --file -`: the home file gets the new body, the
     # front matter stays; every sink of summaries shows it. A stale fingerprint writes nothing.
-    page = _page(client, "/approvals/chat", sink="wiki", id=BASE_ID)
+    page = _page(client, "/chats/chat", id=BASE_ID, sink="wiki")
     fingerprint = fields(_edit_form(page))["fingerprint"]
-    head = _pre(page)
+    head = _pre(page)[:_pre(page).index("\n---\n")]          # the front matter
     before = wiki.read_bytes()
     body = "# T\r\n\r\n## Zusammenfassung\r\n\r\nVon Hand korrigiert: Grüße.\r\n"
     response = _edit(client, fingerprint=fingerprint, body=body)
     assert response.status_code == 303, response.get_data(as_text=True)
     assert response.headers["Location"].endswith("&saved=1")
     for name in ("wiki", "summary"):
-        page = _page(client, "/approvals/chat", sink=name, id=BASE_ID, saved="1")
+        page = _page(client, "/chats/chat", id=BASE_ID, sink=name, saved="1")
         assert _field(page) == "# T\n\n## Zusammenfassung\n\nVon Hand korrigiert: Grüße.\n"
+        assert "Von Hand korrigiert: Grüße." in _pre(page)
         assert notes(page) == [("ok", SAVED)]
-    assert _pre(_page(client, "/approvals/chat", sink="wiki", id=BASE_ID)) == head
+    assert _pre(_page(client, "/chats/chat", id=BASE_ID, sink="wiki")).startswith(head)
     after = wiki.read_bytes()
     assert after != before
     assert after[:after.index(b"\n---")] == before[:before.index(b"\n---")]

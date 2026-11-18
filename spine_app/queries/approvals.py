@@ -1,17 +1,16 @@
 """The approvals page: per sink with approval = "manual" of one spine.toml, how many chats wait
-for a decision and which (the open ones, on request the decided ones as well), and what the sink
-would get for one chat. Read through spine.approval_view, which gates the chats as sync does and
-as `spine approvals` lists them, with the SSOT opened read-only: reading never writes it, nor
-waits for a CLI run that writes it, and never creates it. Deciding stays with the CLI (`spine
-approve`, `spine reject`), which the page runs as a job; decidable() names the chats it may send
-there."""
+for a decision and which (the open ones, on request the decided ones as well); what a sink would
+get for one chat is on the chat's page (queries.chats.read_chat_page). Read through
+spine.approval_view, which gates the chats as sync does and as `spine approvals` lists them, with
+the SSOT opened read-only: reading never writes it, nor waits for a CLI run that writes it, and
+never creates it. Deciding stays with the CLI (`spine approve`, `spine reject`), which the page
+runs as a job; decidable() names the chats it may send there."""
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from spine.approval_view import (ApprovalChat, ApprovalError, Editable, SinkError, editable,
-                                 list_chats, manual_sink, open_counts, preview)
+from spine.approval_view import ApprovalChat, SinkError, list_chats, manual_sink, open_counts
 from spine.config import Config
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_message,
                                     missing_table)
@@ -51,35 +50,6 @@ class ApprovalsView:
         if sink is None:
             return None
         return sink.open if sink.open is not None else sink.error or self.db_error
-
-
-@dataclass(frozen=True)
-class ChatView:
-    """One chat of a manual sink: what the sink would get for it."""
-    config_error: str | None = None
-    db_missing: bool = False                # no SSOT file yet: no chat at all
-    missing: str | None = None              # why there is no such chat for such a sink
-    error: str | None = None                # the sink cannot be built, the SSOT cannot be read
-    chat: ApprovalChat | None = None        # the chat as the sink's list has it; None: not listed
-    texts: tuple[str, ...] = ()             # approval_view.preview's texts
-    provider: str | None = None             # the sink's ("wiki", "hindsight", "radar"), with texts
-    # The summary the page lets you correct (approval_view.editable), for a listed chat of a
-    # sink of summaries only; None for any other.
-    editable: Editable | None = None
-
-    @property
-    def head(self) -> str | None:
-        """With `editable`: the one text without the summary's body it ends in (a chat file's
-        front matter, a document's head lines), LF line ends, ending in one newline; the page
-        shows it above the field. None without `editable`, and when the texts are not one that
-        ends in the body (the home wiki's file changed between the two reads)."""
-        if self.editable is None or len(self.texts) != 1:
-            return None
-        text = self.texts[0].replace("\r\n", "\n").rstrip()
-        body = self.editable.body.rstrip()
-        if not body or not text.endswith(body):
-            return None
-        return text[:-len(body)].rstrip() + "\n"
 
 
 def read_approvals(config_path: Path, *, match: str | None = None, include_decided: bool = False,
@@ -129,41 +99,6 @@ def _listed(cfg: Config, db_path: Path, sink: SinkApprovals, count: int | str,
     except SinkError as exc:                # built a moment ago: the sink's files changed since
         return replace(sink, error=str(exc))
     return replace(sink, open=count, chats=tuple(chats[:MAX_ROWS]), listed=len(chats))
-
-
-def read_chat(config_path: Path, name: str, document_id: str) -> ChatView:
-    """What the manual sink `name` of the spine.toml at `config_path` would get for the chat
-    (approval_view.preview), and the chat as the sink's list has it, the decided ones included
-    (None when the list has it not: it waits for a precondition, or the tags filter keeps it
-    away), and for a listed chat the summary to correct (approval_view.editable). `missing` is
-    the core's message for a sink that takes no approvals or a chat that is unknown or deleted
-    (db_missing: there is no SSOT file yet); `error` the message of a sink that cannot be built
-    or of an SSOT the core cannot read."""
-    try:
-        ssot = checked_ssot(config_path)
-    except ConfigUnusable as exc:
-        return ChatView(config_error=str(exc))
-    cfg, db_path = ssot.config, ssot.path
-    try:
-        provider = manual_sink(cfg, name).provider
-    except ApprovalError as exc:
-        return ChatView(missing=str(exc))
-    if not ssot.exists:
-        return ChatView(db_missing=True)
-    try:
-        texts = preview(cfg, name, db_path, document_id, readonly=True)
-        listed = list_chats(cfg, name, db_path, match=document_id, include_decided=True,
-                            readonly=True)
-        chat = next((chat for chat in listed if chat.document_id == document_id), None)
-        summary = (editable(cfg, name, db_path, document_id, readonly=True)
-                   if chat is not None else None)
-    except SinkError as exc:
-        return ChatView(error=str(exc))
-    except ApprovalError as exc:
-        return ChatView(missing=str(exc))
-    except DB_ERRORS as exc:
-        return ChatView(error=db_message(exc))
-    return ChatView(provider=provider, chat=chat, texts=tuple(texts), editable=summary)
 
 
 def decidable(config_path: Path, name: str) -> frozenset[str]:

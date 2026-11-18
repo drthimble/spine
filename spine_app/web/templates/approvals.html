@@ -21,7 +21,7 @@
   <p>Ein Ziel mit „Freigabe: durch mich“ bekommt nur die Chats, die du hier freigibst; der nächste Lauf („Jetzt aktualisieren“ in der Übersicht) überträgt sie. „Ablehnen“ entfernt einen Chat aus diesem einen Ziel; eine Freigabe zurücknehmen heißt: ablehnen.</p>
   {% call more("Wie Freigaben funktionieren") %}
   <p>Eine Freigabe gilt für den Chat, wie er jetzt ist: für seine Inhalte, nicht für einen bestimmten Text. Wächst der Chat (eine neue Antwort, ein neuer Zweig), wird er wieder gefragt („geändert“); ebenso ein abgelehnter, der sich ändert. Eine korrigierte Zusammenfassung in der eigenen Wiki geht dagegen ohne neue Freigabe weiter: Jede Bank und jede weitere Wiki, die den Chat schon hat, bekommt sie am Ende des nächsten Laufs.</p>
-  <p>Die Liste zeigt nur Chats, die das Ziel nach der Freigabe bekäme: Einer, der noch auf seine Zusammenfassung oder die eigene Wiki wartet oder den der Bereichsfilter des Ziels ausschließt, fehlt darin. „Ansehen“ zeigt genau den Text, den das Ziel bekäme. Korrigieren geht auf „Ansehen“, vor oder nach der Freigabe: bei einer Wiki und einer Bank mit Zusammenfassungen. Aus einer Wiki entfernt „Ablehnen“ den Chat mit einem Commit, der gleich veröffentlicht wird.</p>
+  <p>Die Liste zeigt nur Chats, die das Ziel nach der Freigabe bekäme: Einer, der noch auf seine Zusammenfassung oder die eigene Wiki wartet oder den der Bereichsfilter des Ziels ausschließt, fehlt darin. „Ansehen“ öffnet die Seite des Chats mit genau dem Text, den das Ziel bekäme. Korrigieren geht auf „Ansehen“, vor oder nach der Freigabe; die korrigierte Zusammenfassung bekommt jede Wiki und jede Bank mit Zusammenfassungen. Aus einer Wiki entfernt „Ablehnen“ den Chat mit einem Commit, der gleich veröffentlicht wird.</p>
   <p>Dasselbe im Terminal: <code>spine approvals --sink &lt;name&gt;</code>, <code>spine approve &lt;id&gt; --sink &lt;name&gt;</code> und <code>spine reject &lt;id&gt; --sink &lt;name&gt;</code>.</p>
   {% endcall %}
 </div>
@@ -47,7 +47,7 @@
       <thead><tr><th><span class="sr">Auswahl</span></th><th>Titel</th><th class="minor">Quelle</th><th class="minor">Datum</th><th>Stand</th><th><span class="sr">Vorschau</span></th></tr></thead>
       <tbody>
       {% for chat in sink.chats %}
-      <tr data-chat="{{ chat.document_id }}"><td><input type="checkbox" name="id" value="{{ chat.document_id }}" aria-label="Auswählen: {{ chat.title }}"></td>{{ chat_title_cell(chat.document_id, chat.title, chat.summary_title) }}<td class="minor">{{ chat.source|format_name }}</td><td class="minor">{{ chat.last_ts|german_time }}</td><td data-state>{{ chat_status(chat.status) }}</td><td><a href="{{ url_for('approvals.chat', sink=sink.name, id=chat.document_id) }}">Ansehen</a></td></tr>
+      <tr data-chat="{{ chat.document_id }}"><td><input type="checkbox" name="id" value="{{ chat.document_id }}" aria-label="Auswählen: {{ chat.title }}"></td>{{ chat_title_cell(chat.document_id, chat.title, chat.summary_title) }}<td class="minor">{{ chat.source|format_name }}</td><td class="minor">{{ chat.last_ts|german_time }}</td><td data-state>{{ chat_status(chat.status) }}</td><td><a href="{{ url_for('chats.chat', id=chat.document_id, sink=sink.name) }}">Ansehen</a></td></tr>
       {% endfor %}
       </tbody>
     </table></div>

@@ -1,6 +1,6 @@
-"""Saving a corrected summary, behind the field of the approvals page's chat and of the chats
-page's chat: `spine wiki edit <id> --fingerprint <fp> --file -` with the text on stdin, which
-writes the home wiki's chat file (every sink of summaries takes it from there). It runs at once,
+"""Saving a corrected summary, behind the field of a chat's page (web.chats.edit): `spine wiki
+edit <id> --fingerprint <fp> --file -` with the text on stdin, which writes the home wiki's chat
+file (every sink of summaries takes it from there). It runs at once,
 waited for in the request (actions.run_spine), not as a job: it takes a moment, and the page shows
 the saved text or the core's message right after it. Refused while a job runs (it may write that
 file); a refusal (the core's: the chat changed since, an empty text, …) is shown above the field,

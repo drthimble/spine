@@ -12,11 +12,11 @@ Select by the pages' hooks and by what an element is, never by a CSS class or a 
     data-card="<name>"   a card or tile: settings cards (sources, archive, areas, enrich, author,
                          wiki, hindsight, backup), the overview's tiles (chats, topics, last-run)
                          and cards (sources, sinks), the run panel (run, also id="run"), a chat's
-                         sections (summary, transcript, preview), the delete page's (preview,
-                         targets), the restore page's (preview), the chats list (chats)
+                         sections (targets, preview, summary, transcript), the delete page's
+                         (preview, targets), the restore page's (preview), the chats list (chats)
     data-sink="<name>"   what stands for one sink: its row in the settings and on the overview,
                          its card on the approvals page, its line in the overview's last run, its
-                         row on the delete page
+                         row on the delete page and in a chat's box "Freigaben"
     data-chat="<id>"     a chat: its table row (approvals, chats), the head of its page
     data-source="<path>" a source's row (settings, overview), by its path as written
     data-note="ok|warn|info"  a message: ok confirms, warn refuses or warns, info explains

@@ -75,17 +75,17 @@ SECTION_LABELS = {"enrich": "Zusammenfassungen", "sync": "Übertragen",
 
 # The pages a run panel returns to once its job ended (GET /run?back=<page>, the panel's
 # buttons): a fixed list of endpoints with the parameters each takes along (a chat's page its
-# chat), so the address never sends the browser elsewhere; anything else is the overview.
+# chat and the sink whose preview it shows), so the address never sends the browser elsewhere;
+# anything else is the overview.
 RUN_BACK = {"overview": ("overview.page", ()), "settings": ("settings.page", ()),
-            "approvals": ("approvals.page", ()), "approval": ("approvals.chat", ("sink", "id")),
-            "chats": ("chats.page", ()), "chat": ("chats.chat", ("id",))}
+            "approvals": ("approvals.page", ()), "chats": ("chats.page", ()),
+            "chat": ("chats.chat", ("id", "sink"))}
 # The page of RUN_BACK a request shows, by its endpoint (a chat's page, also as a refused save of
 # its summary renders it), else by its blueprint; any other (a page of the session) is the
 # overview. A page a POST rendered (a preview, the settings after a refused form) returns to the
 # page it belongs to.
-PAGE_BACK = {"approvals.chat": "approval", "approvals.edit": "approval", "chats.chat": "chat",
-             "chats.edit": "chat", "settings": "settings", "approvals": "approvals",
-             "chats": "chats"}
+PAGE_BACK = {"chats.chat": "chat", "chats.edit": "chat", "settings": "settings",
+             "approvals": "approvals", "chats": "chats"}
 
 
 def start_job(title: str, plan: Plan) -> str | None:
@@ -231,5 +231,6 @@ def _back(values) -> tuple[str, dict[str, str]]:
 
 
 def _back_args(back: str, values) -> dict[str, str]:
-    """The parameters the page `back` takes along (RUN_BACK), as `values` has them."""
-    return {name: values.get(name, "") for name in RUN_BACK[back][1]}
+    """The parameters the page `back` takes along (RUN_BACK), those `values` has (a chat's page
+    without a sink has none)."""
+    return {name: values[name] for name in RUN_BACK[back][1] if values.get(name)}

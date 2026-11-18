@@ -14,7 +14,7 @@
 {% block head %}{{ page_head("Chats", crumbs=[("Alles, was eingelesen ist", none)]) }}{% endblock %}
 {% block main %}
 <div class="help plain" data-help>
-  <p>Jeder eingelesene Chat, auch einer ohne Zusammenfassung. „Ansehen“ zeigt die Zusammenfassung aus der eigenen Wiki zum Korrigieren und den Verlauf des Chats. „Ausgewählte löschen …“ zeigt erst eine Vorschau; gelöscht wird ein Chat ganz, aus der SSOT und aus jedem Ziel.</p>
+  <p>Jeder eingelesene Chat, auch einer ohne Zusammenfassung. „Ansehen“ zeigt die Zusammenfassung aus der eigenen Wiki zum Korrigieren, den Verlauf des Chats und, bei Zielen mit „Freigabe: durch mich“, seinen Stand mit „Freigeben“ und „Ablehnen“. „Ausgewählte löschen …“ zeigt erst eine Vorschau; gelöscht wird ein Chat ganz, aus der SSOT und aus jedem Ziel.</p>
 </div>
 {% if view.db_missing or view.db_error %}
 {{ db_state_note(view.db_missing, view.db_error, view.db_path) }}

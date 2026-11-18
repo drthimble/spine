@@ -5,7 +5,7 @@ Each page has a module with its blueprint: `session` (the start URL, the health 
 `overview`, `run_panel` (the run panel of every page with a job), `approvals`, `chats` and the
 package `settings`. Their routes are plain functions that read what the app shares from its
 AppState (`state`); `filters` are the templates' filters, `summary_edit` the save of a corrected
-summary behind the approvals' and the chats' chat page, `security` the guards."""
+summary behind a chat's page, `security` the guards."""
 from __future__ import annotations
 
 import secrets

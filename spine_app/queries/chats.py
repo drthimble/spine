@@ -1,6 +1,7 @@
 """The page "Chats": every chat of the SSOT of one spine.toml, whatever its sinks, with the title
 of its enrichment and whether the home wiki has its summary (read_chats), and one chat with that
-summary to correct and its main branch as text (read_chat_page). The list comes from the SSOT, not
+summary to correct, its main branch as text, its state for each sink with approval = "manual" and
+what one of them would get (read_chat_page). The list comes from the SSOT, not
 from the wiki, so a chat without a summary (waiting for its enrichment, or an instance without
 [enrich]) is there too. The SSOT is opened read-only, as for the overview: reading never writes
 it, nor waits for a CLI run that writes it, and never creates it. A chat on the delete list whose
@@ -11,12 +12,13 @@ may send to `spine delete`."""
 from __future__ import annotations
 
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from spine.approval_view import Editable, chat_error
+from spine.approval_view import (ApprovalChat, ApprovalError, Editable, SinkError, chat_error,
+                                 list_chats, preview)
 from spine.branches import enumerate_branches
-from spine.config import home_wiki
+from spine.config import Config, home_wiki
 from spine.enrich.store import EnrichStore
 from spine.log import EventLog, document_title
 from spine.runlog import RunLog
@@ -59,11 +61,37 @@ class ChatsView:
 
 
 @dataclass(frozen=True)
+class ChatTarget:
+    """The chat as one sink with approval = "manual" has it (approval_view.list_chats, the
+    decided ones included): `chat` with its status, None while the sink does not list it (it
+    waits for a precondition, or the tags filter keeps it away); `error` why the sink cannot say
+    (it cannot be built, the SSOT cannot be read)."""
+    name: str
+    provider: str                           # "wiki", "hindsight", "radar"
+    chat: ApprovalChat | None = None
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class ChatPreview:
+    """What the manual sink `sink` would get for the chat (approval_view.preview's texts), or
+    why that cannot be shown: `missing` the core's message for a sink that takes no approvals
+    or a chat it does not know, `error` that of a sink that cannot be built or an SSOT that
+    cannot be read."""
+    sink: str
+    texts: tuple[str, ...] = ()
+    missing: str | None = None
+    error: str | None = None
+
+
+@dataclass(frozen=True)
 class ChatPage:
     """One chat: its row, the summary to correct (None without a home wiki, without a current
-    chat file there, and for a deleted chat) and the turns of its main branch in order, as
-    (role, content); role "" for a turn without one. `missing` is why there is no such chat;
-    `error` why the SSOT cannot be read."""
+    chat file there, and for a deleted chat), the turns of its main branch in order, as
+    (role, content); role "" for a turn without one; its state for each manual sink of
+    spine.toml (`targets`, in its order; none for a deleted chat) and what the sink the page
+    asks for would get (`preview`, None when it asks for none). `missing` is why there is no
+    such chat; `error` why the SSOT cannot be read."""
     config_error: str | None = None
     missing: str | None = None
     row: ChatRow | None = None
@@ -71,6 +99,8 @@ class ChatPage:
     transcript: tuple[tuple[str, str], ...] = ()
     error: str | None = None
     db_path: Path | None = None             # the SSOT the page reads (for error)
+    targets: tuple[ChatTarget, ...] = ()
+    preview: ChatPreview | None = None
 
 
 def read_chats(config_path: Path, *, match: str | None = None) -> ChatsView:
@@ -117,12 +147,14 @@ def read_chats(config_path: Path, *, match: str | None = None) -> ChatsView:
     return ChatsView(rows=tuple(rows), listed=listed)
 
 
-def read_chat_page(config_path: Path, document_id: str) -> ChatPage:
+def read_chat_page(config_path: Path, document_id: str, sink: str | None = None) -> ChatPage:
     """The chat `document_id` of the SSOT of the spine.toml at `config_path`: its row (as
     read_chats has it), its main branch (the branch that carries the chat's own id,
     enumerate_branches) and, for a chat not deleted, the summary of the home wiki's chat file
-    of the chat as it is now, to correct (`spine wiki edit --fingerprint`). `missing` names an
-    unknown chat (also without an SSOT file) or one deleted whose events are gone."""
+    of the chat as it is now, to correct (`spine wiki edit --fingerprint`), and its state for
+    each manual sink (_targets). With `sink`, what that sink would get for it (_preview).
+    `missing` names an unknown chat (also without an SSOT file) or one deleted whose events are
+    gone."""
     try:
         ssot = checked_ssot(config_path)
     except ConfigUnusable as exc:
@@ -154,7 +186,46 @@ def read_chat_page(config_path: Path, document_id: str) -> ChatPage:
     editable = (None if deleted or text is None
                 else Editable(chat_file_body(text), read_front_matter(text)["content_fingerprint"]))
     return ChatPage(row=row, editable=editable,
-                    transcript=tuple((turn.role or "", turn.content) for turn in main.turns))
+                    transcript=tuple((turn.role or "", turn.content) for turn in main.turns),
+                    targets=() if deleted else _targets(ssot.config, ssot.path, document_id),
+                    preview=None if sink is None else _preview(ssot.config, ssot.path, sink,
+                                                               document_id))
+
+
+def _targets(cfg: Config, db_path: Path, document_id: str) -> tuple[ChatTarget, ...]:
+    """The chat as each sink with approval = "manual" of `cfg` lists it, in spine.toml's order
+    (approval_view.list_chats with the decided ones, the SSOT read-only)."""
+    targets = []
+    for sink_cfg in cfg.sinks.values():
+        if sink_cfg.approval != "manual":
+            continue
+        target = ChatTarget(sink_cfg.name, sink_cfg.provider)
+        try:
+            listed = list_chats(cfg, sink_cfg.name, db_path, match=document_id,
+                                include_decided=True, readonly=True)
+        except SinkError as exc:
+            target = replace(target, error=str(exc))
+        except DB_ERRORS as exc:
+            target = replace(target, error=db_message(exc))
+        else:
+            target = replace(target, chat=next(
+                (chat for chat in listed if chat.document_id == document_id), None))
+        targets.append(target)
+    return tuple(targets)
+
+
+def _preview(cfg: Config, db_path: Path, sink: str, document_id: str) -> ChatPreview:
+    """What the manual sink `sink` would get for the chat (approval_view.preview, the SSOT
+    read-only), or why that cannot be shown."""
+    try:
+        texts = preview(cfg, sink, db_path, document_id, readonly=True)
+    except SinkError as exc:
+        return ChatPreview(sink, error=str(exc))
+    except ApprovalError as exc:
+        return ChatPreview(sink, missing=str(exc))
+    except DB_ERRORS as exc:
+        return ChatPreview(sink, error=db_message(exc))
+    return ChatPreview(sink, texts=tuple(texts))
 
 
 def editable_chat(config_path: Path, document_id: str) -> bool:

@@ -1,12 +1,13 @@
 """The page "Freigaben" (plan E2): per sink with approval = "manual" the chats that wait for a
-decision (queries.approvals, the SSOT read-only), what the sink would get for one chat, and
-deciding. Deciding runs `spine approve|reject <ids…> --sink <name>` as a job of the runner, shown
-in the run panel of the page; the app never writes the SSOT itself. Only chats the sink lists are
-sent (at most MAX_IDS per job), so no text of a form reaches the CLI unchecked; the CLI checks
-them again. Saving a corrected summary on a chat's page runs `spine wiki edit` (summary_edit).
-The navigation's item with the number of open chats comes from here as well (approvals_nav, read
-once per page load), and so does each manual sink's count on the overview and the settings page
-(approvals_open, from the same counts)."""
+decision (queries.approvals, the SSOT read-only), and deciding, here for the chats checked and on
+a chat's page (web.chats) for that chat. Deciding runs `spine approve|reject <ids…> --sink <name>`
+as a job of the runner, shown in the run panel of the page; the app never writes the SSOT itself.
+Only chats the sink lists are sent (at most MAX_IDS per job), so no text of a form reaches the CLI
+unchecked; the CLI checks them again. The page a decision returns to is the list, or the chat's
+page for a form of that page (`back=chat`, one chat). What a sink would get for a chat, and
+correcting its summary, are on the chat's page. The navigation's item with the number of open
+chats comes from here as well (approvals_nav, read once per page load), and so does each manual
+sink's count on the overview and the settings page (approvals_open, from the same counts)."""
 from __future__ import annotations
 
 import logging
@@ -15,11 +16,10 @@ import flask
 
 from spine.approval_view import ApprovalError, SinkError
 from spine_app.actions import one_step
-from spine_app.queries.approvals import ApprovalsView, decidable, read_approvals, read_chat
+from spine_app.queries.approvals import ApprovalsView, decidable, read_approvals
 from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable
 from spine_app.web.run_panel import JOB_ERRORS, page_run, start_job
 from spine_app.web.state import app_state
-from spine_app.web.summary_edit import SummaryEdit, save_summary
 
 log = logging.getLogger(__name__)
 
@@ -95,32 +95,6 @@ def page():
         locked=page_run()["running"], error=ERRORS.get(args.get("error", "")))
 
 
-@bp.get("/approvals/chat")
-def chat():
-    args = flask.request.args
-    name, document_id = args.get("sink", ""), args.get("id", "")
-    return _render_chat(name, document_id, saved=args.get("saved") == "1")
-
-
-@bp.post("/approvals/edit")
-def edit():
-    """Save the corrected summary of a chat the sink lists (summary_edit)."""
-    name = flask.request.form.get("sink", "")
-    summary = SummaryEdit.of(flask.request.form)
-
-    def check():
-        allowed, refusal = _decidable(name)
-        if refusal is not None:
-            return refusal
-        return None if summary.document_id in allowed else _to_page(error="stale")
-
-    return save_summary(
-        summary, check=check,
-        refuse=lambda inputs: _render_chat(name, summary.document_id, 422, **inputs),
-        saved=lambda: flask.redirect(flask.url_for("approvals.chat", sink=name,
-                                                   id=summary.document_id, saved="1"), code=303))
-
-
 @bp.post("/approvals/<command>")
 def decide(command: str):
     if command not in COMMANDS:
@@ -128,46 +102,37 @@ def decide(command: str):
     form = flask.request.form
     name = form.get("sink", "")
     ids = list(dict.fromkeys(form.getlist("id")))     # each once, in the order given
+    back = _to_page
+    if form.get("back") == "chat" and len(ids) == 1:
+        def back(**args: str) -> flask.Response:
+            return flask.redirect(flask.url_for("chats.chat", id=ids[0], sink=name, **args),
+                                  code=303)
     if not ids:
-        return _to_page(error="none")
+        return back(error="none")
     if len(ids) > MAX_IDS:
-        return _to_page(error="toomany")
-    allowed, refusal = _decidable(name)
+        return back(error="toomany")
+    allowed, refusal = _decidable(name, back)
     if refusal is not None:
         return refusal
     if not set(ids) <= allowed:
-        return _to_page(error="stale")
+        return back(error="stale")
     code = start_job(f"{COMMANDS[command]}: {name}", one_step((command, *ids, "--sink", name)))
-    return _to_page(error=code) if code else _to_page()
+    return back(error=code) if code else back()
 
 
-def _render_chat(name: str, document_id: str, status: int | None = None, **extra):
-    """approval.html of the chat `document_id` of the manual sink `name` with `extra`, with
-    `status` (by default 404 for a chat or an SSOT that is missing, else 200); a spine.toml the
-    core rejects leads to the settings."""
-    chat_view = read_chat(app_state().config_path, name, document_id)
-    if chat_view.config_error is not None:
-        return flask.redirect(flask.url_for("settings.page"), code=303)
-    if status is None:
-        status = 404 if chat_view.missing is not None or chat_view.db_missing else 200
-    return flask.render_template(
-        "approval.html", chat_view=chat_view, sink=name, document_id=document_id,
-        locked=page_run()["running"], **extra), status
-
-
-def _decidable(name: str) -> tuple[frozenset[str], flask.Response | None]:
-    """The chats the manual sink `name` lists (decidable), or why none may be sent (the redirect
-    with its error code): a spine.toml the core rejects, a sink or an SSOT that cannot be read,
-    no manual sink of that name (any more)."""
+def _decidable(name: str, back) -> tuple[frozenset[str], flask.Response | None]:
+    """The chats the manual sink `name` lists (decidable), or why none may be sent: the redirect
+    of `back` with its error code (a sink or an SSOT that cannot be read, no manual sink of that
+    name any more), or to the settings for a spine.toml the core rejects."""
     try:
         return decidable(app_state().config_path, name), None
     except ConfigUnusable:
         return frozenset(), flask.redirect(flask.url_for("settings.page", error="config"),
                                            code=303)
     except (SinkError, *DB_ERRORS):
-        return frozenset(), _to_page(error="unavailable")
+        return frozenset(), back(error="unavailable")
     except ApprovalError:
-        return frozenset(), _to_page(error="stale")
+        return frozenset(), back(error="stale")
 
 
 def _to_page(**args: str) -> flask.Response:

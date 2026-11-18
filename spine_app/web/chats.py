@@ -1,9 +1,12 @@
 """The page "Chats": every chat of the SSOT (queries.chats, read-only), filtered by title, id or
-the text of its summary, and one chat with its summary to correct and its main branch. Saving a
-corrected summary runs `spine wiki edit` (summary_edit), as on the approvals page; the app never
-writes the home wiki or the SSOT itself. Only a chat of the SSOT that is not deleted is sent, so no
-id of a form reaches the CLI unchecked; the CLI checks the rest (the home wiki, the fingerprint,
-the text).
+the text of its summary, and one chat's page (GET /chats/chat?id=<id>, the one page of a chat):
+its head, its state for each sink with approval = "manual" with "Freigeben" and "Ablehnen" (they
+post to web.approvals.decide, which comes back here), what one of those sinks would get
+(`&sink=<name>`, where the approvals page's "Ansehen" leads), its summary to correct, its main
+branch and "Löschen …". Saving a corrected summary runs `spine wiki edit` (summary_edit); the app
+never writes the home wiki or the SSOT itself. Only a chat of the SSOT that is not deleted is sent,
+so no id of a form reaches the CLI unchecked; the CLI checks the rest (the home wiki, the
+fingerprint, the text).
 
 Deleting (the list's selected chats, or one chat's page) first shows the preview of `spine delete
 <ids…>` without --yes, waited for, with the sinks it would delete from (delete_targets) and what
@@ -60,13 +63,16 @@ def page():
 @bp.get("/chats/chat")
 def chat():
     args = flask.request.args
-    return _render_chat(args.get("id", ""), saved=args.get("saved") == "1")
+    return _render_chat(args.get("id", ""), args.get("sink", ""), saved=args.get("saved") == "1",
+                        error=approvals.ERRORS.get(args.get("error", "")))
 
 
 @bp.post("/chats/edit")
 def edit():
-    """Save the corrected summary of a chat (summary_edit)."""
+    """Save the corrected summary of a chat (summary_edit); the page keeps the sink whose
+    preview it showed (`sink`)."""
     summary = SummaryEdit.of(flask.request.form)
+    sink = flask.request.form.get("sink", "")
 
     def check():
         try:
@@ -79,9 +85,8 @@ def edit():
 
     return save_summary(
         summary, check=check,
-        refuse=lambda inputs: _render_chat(summary.document_id, 422, **inputs),
-        saved=lambda: flask.redirect(flask.url_for("chats.chat", id=summary.document_id,
-                                                   saved="1"), code=303))
+        refuse=lambda inputs: _render_chat(summary.document_id, sink, 422, **inputs),
+        saved=lambda: flask.redirect(chat_url(summary.document_id, sink, saved="1"), code=303))
 
 
 @bp.post("/chats/delete")
@@ -143,16 +148,23 @@ def confirm_delete():
     return _to_page(error=code) if code else _to_page()
 
 
-def _render_chat(document_id: str, status: int | None = None, **extra):
-    """chat.html of the chat `document_id` with `extra`, with `status` (by default 404 for a chat
-    that is missing, else 200); a spine.toml the core rejects leads to the settings."""
-    chat_page = read_chat_page(app_state().config_path, document_id)
+def chat_url(document_id: str, sink: str = "", **args: str) -> str:
+    """The address of the chat's page, with the sink whose preview it shows (none for "")."""
+    return flask.url_for("chats.chat", id=document_id, **({"sink": sink} if sink else {}),
+                         **args)
+
+
+def _render_chat(document_id: str, sink: str, status: int | None = None, **extra):
+    """chat.html of the chat `document_id`, with the preview of the manual sink `sink` (none for
+    "") and `extra`, with `status` (by default 404 for a chat that is missing, else 200); a
+    spine.toml the core rejects leads to the settings."""
+    chat_page = read_chat_page(app_state().config_path, document_id, sink or None)
     if chat_page.config_error is not None:
         return flask.redirect(flask.url_for("settings.page"), code=303)
     if status is None:
         status = 404 if chat_page.missing is not None else 200
     return flask.render_template("chat.html", chat_page=chat_page, document_id=document_id,
-                                 locked=page_run()["running"], **extra), status
+                                 sink=sink, locked=page_run()["running"], **extra), status
 
 
 def _checked_ids() -> tuple[list[str], flask.Response | None]:
