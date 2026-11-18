@@ -143,9 +143,7 @@ def add_source():
         return render(422, "sources", NO_FORMAT, at="source-new", field="format", **kept)
     if given.strip() and fmt not in READ_IN_PLACE:
         return render(422, "sources", NO_OTHER_FOLDER, at="source-new", field="path", **kept)
-    path = given.strip() or suggested_paths()[fmt]
-    if path.startswith("~"):
-        path = os.path.expanduser(path)
+    path = given.strip() or suggested_paths()[fmt]       # as given: the core expands a ~
     config_dir = app_state().config_path.parent
 
     def change(doc) -> None:

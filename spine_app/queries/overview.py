@@ -132,10 +132,9 @@ class Overview:
 
 
 def read_overview(config_path: Path, *, today: date) -> Overview:
-    """The overview of the spine.toml at `config_path`. A spine.toml the core rejects, or one
-    that cannot be read or is no UTF-8 text, gives only a message (config_error, checked_ssot).
-    The database is `db` (anchored by the core), else the core's default knowledge/spine.db
-    below the config's folder, where the app runs the CLI. With nothing at that path it is
+    """The overview of the spine.toml at `config_path`. A spine.toml the core rejects or cannot
+    read gives only a message (config_error, checked_ssot). The database is the Config's `db`
+    (anchored by the core, its default below the config's folder). With nothing at that path it is
     db_missing and stays unopened. An existing one is opened read-only, so reading never writes
     the SSOT nor waits for a run that writes it. A database the core cannot read, or one holding
     a stored JSON value that is broken, gives db_error; one from before the run log (no runs
@@ -147,8 +146,7 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
     except ConfigUnusable as exc:
         return Overview(config_error=str(exc))
     cfg, db_path = ssot.config, ssot.path
-    config_dir = config_path.parent
-    sources = tuple(_source_info(entry, config_dir) for entry in cfg.knowledge)
+    sources = tuple(map(_source_info, cfg.knowledge))
     wikis = [sink for sink in cfg.sinks.values() if sink.provider == "wiki"]
     home = next((wiki for wiki in wikis if wiki.home), None)     # home = true as written
     common = dict(db_path=db_path,
@@ -174,8 +172,8 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
         **common)
 
 
-def _source_info(entry: KnowledgeEntry, config_dir: Path) -> SourceInfo:
-    resolved = config_dir / entry.path      # an absolute path stays as it is
+def _source_info(entry: KnowledgeEntry) -> SourceInfo:
+    resolved = Path(entry.resolved)
     return SourceInfo(format=entry.format, path=entry.path, resolved=resolved,
                       exists=os.path.exists(resolved),
                       name=FORMAT_NAMES.get(entry.format, entry.format),

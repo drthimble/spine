@@ -4,8 +4,10 @@ from __future__ import annotations
 import math
 import re
 import tomllib
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TypeVar
 
 from spine.errtext import os_reason
 from spine.normalizer import NORMALIZERS
@@ -136,10 +138,19 @@ def resolve_routing(tags: tuple[str, ...], include_untagged: bool, *,
 
 def home_wiki(config: Config) -> SinkConfig | None:
     """The home wiki, your own, the home of the summaries that every other wiki copies: the wiki
-    sink (provider "wiki") with home = true, else the only wiki sink, else None.
+    sink (provider "wiki") with home = true, else the only wiki sink, else None (home_of).
     Among several wiki sinks load_config makes sure exactly one has home = true."""
     wikis = [sink for sink in config.sinks.values() if sink.provider == "wiki"]
-    return next((wiki for wiki in wikis if wiki.home), wikis[0] if len(wikis) == 1 else None)
+    return home_of(wikis, lambda wiki: wiki.home is True)
+
+
+T = TypeVar("T")      # a wiki sink, as home_of's caller holds it
+
+
+def home_of(wikis: Sequence[T], is_home: Callable[[T], bool]) -> T | None:
+    """The home wiki among the wiki sinks `wikis` (SinkConfigs, or the app's raw [[sink]]
+    tables): the one `is_home` (home = true), else the only one, else None."""
+    return next((wiki for wiki in wikis if is_home(wiki)), wikis[0] if len(wikis) == 1 else None)
 
 
 def is_summary_sink(sink: SinkConfig) -> bool:
@@ -213,9 +224,10 @@ def _reject_unknown_keys(table: dict, valid: frozenset, what: str) -> None:
                           f"valid: {', '.join(sorted(valid))}")
 
 
-def _anchor(value: str, config_dir: Path) -> str:
+def anchor_path(value: str, config_dir: Path) -> str:
     """A path from the config: ~ expanded, an absolute one kept, a relative one put below
-    `config_dir`."""
+    `config_dir` (the folder of spine.toml). The app anchors the raw values of its forms with
+    it, as load_config does."""
     q = Path(value).expanduser()
     return str(q if q.is_absolute() else config_dir / q)
 
@@ -302,7 +314,7 @@ def _secret_source(table: dict, kind: str, where: str, config_dir: Path) -> dict
     if env in table:
         values[env] = _str(table, env, where)
     if file in table:
-        values[file] = _anchor(_str(table, file, where), config_dir)
+        values[file] = anchor_path(_str(table, file, where), config_dir)
     if len(values) == 2:
         raise ConfigError(f"{where} {env} or {file}, not both")
     return values
@@ -447,7 +459,7 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
         raise ConfigError(f'{where} async_sources is not used with content = "summary" '
                           f'(a summary is sent synchronously)')
     language = _str(s, "language", where)
-    paths = {key: _anchor(_str(s, key, where), config_dir) for key in WIKI_PATH_KEYS if key in s}
+    paths = {key: anchor_path(_str(s, key, where), config_dir) for key in WIKI_PATH_KEYS if key in s}
     wiki_rules = _parse_wiki_rules(where, s)
     page_rules = _parse_page_rules(where, s)
     forge = _parse_forge(name, where, s, config_dir)
@@ -486,7 +498,7 @@ def _parse_enrich(e, config_dir: Path) -> EnrichConfig:
         raise ConfigError(f"{where} extra_body must be a table")
     # _ENRICH_KEYS are EnrichConfig's fields (but api_key): an absent key keeps its dataclass
     # default.
-    paths = {key: _anchor(e[key], config_dir)
+    paths = {key: anchor_path(e[key], config_dir)
              for key in ("areas", "prompt", "merge_prompt", "thinking_off") if key in e}
     cfg = EnrichConfig(**(dict(e) | api_key_source | numbers | paths))
     # The split budget in characters (given or default values): 0 or inf would crash the Enricher.
@@ -508,7 +520,7 @@ def _parse_archive(a, config_dir: Path) -> ArchiveConfig:
     level = a.get("level", 6)
     if isinstance(level, bool) or not isinstance(level, int) or not 0 <= level <= 9:
         raise ConfigError("[archive] level must be an integer from 0 to 9")
-    return ArchiveConfig(path=_anchor(path, config_dir), level=level)
+    return ArchiveConfig(path=anchor_path(path, config_dir), level=level)
 
 
 def _check_wikis(sinks: dict[str, SinkConfig]) -> None:
@@ -635,7 +647,7 @@ def load_config(path) -> Config:
     db = data.get("db", DEFAULT_DB)
     if not isinstance(db, str) or not db.strip():
         raise ConfigError("`db` must be a non-empty string")
-    db = _anchor(db, config_dir)
+    db = anchor_path(db, config_dir)
 
     author = data.get("author")
     if author is not None:
@@ -660,7 +672,7 @@ def load_config(path) -> Config:
                 f"[[knowledge]] #{i} unknown format {fmt!r}; "
                 f"valid: {', '.join(sorted(NORMALIZERS))}")
         knowledge.append(KnowledgeEntry(path=path, format=fmt,
-                                        resolved=_anchor(path, config_dir)))
+                                        resolved=anchor_path(path, config_dir)))
 
     # Sinks are an array of named tables: [[sink]] (... name = "...").
     sinks: dict[str, SinkConfig] = {}

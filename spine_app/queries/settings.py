@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
 
-from spine.config import ConfigError, load_config
+from spine.config import ConfigError, anchor_path, home_of, load_config
 from spine.enrich.areas import EffectiveAreas
 from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.errtext import os_reason
@@ -274,9 +274,8 @@ def _url(table: dict, key: str) -> str:
 
 
 def anchored(value: str, config_dir: Path) -> Path:
-    """A path of spine.toml as the core anchors it: ~ expanded, a relative one below the config's
-    folder."""
-    return config_dir / Path(value).expanduser()
+    """A path of spine.toml (`value`, as written) as the core anchors it (anchor_path)."""
+    return Path(anchor_path(value, config_dir))
 
 
 def non_empty_file(path: Path) -> bool:
@@ -307,7 +306,7 @@ def _secret(table: dict, key: str, form_file: str, instance: Instance) -> tuple[
 def _source(index: int, entry: object, config_dir: Path) -> SourceForm:
     entry = entry if isinstance(entry, dict) else {}
     path, fmt = _str(entry, "path"), _str(entry, "format")
-    resolved = config_dir / path            # the core reads it against the CLI's folder
+    resolved = anchored(path, config_dir)
     normalizer = NORMALIZERS.get(fmt)
     is_dir = bool(path) and os.path.isdir(resolved)
     files, more = None, False
@@ -479,9 +478,8 @@ def _areas_elsewhere(enrich: dict | None, config_dir: Path) -> str | None:
 
 
 def _home_wiki(wikis: list[dict]) -> dict | None:
-    """The home wiki's table as home_wiki finds it: the wiki sink with home = true, else the only
-    one."""
-    return next((w for w in wikis if w.get("home") is True), wikis[0] if len(wikis) == 1 else None)
+    """The home wiki's table as the core finds it (home_of)."""
+    return home_of(wikis, lambda wiki: wiki.get("home") is True)
 
 
 def _wiki(table: dict, instance: Instance, enrich_language: str,

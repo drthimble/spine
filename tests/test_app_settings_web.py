@@ -495,9 +495,11 @@ def test_add_and_remove_source_round_trip(client, inst, tmp_path, monkeypatch):
     assert (inst.home / "knowledge" / "claude-chat").is_dir()
     response = _add(client, "claude-code", "~/.claude/projects")
     assert response.status_code == 303
-    projects = str(tmp_path / "home" / ".claude" / "projects")       # ~ expanded when saved
-    entries = [(e.format, e.path) for e in load_config(inst.config_path).knowledge]
-    assert entries == [("claude-chat", "knowledge/claude-chat"), ("claude-code", projects)]
+    projects = "~/.claude/projects"                     # saved as given: the core expands the ~
+    [chat, code] = load_config(inst.config_path).knowledge
+    assert [(e.format, e.path) for e in (chat, code)] == [
+        ("claude-chat", "knowledge/claude-chat"), ("claude-code", projects)]
+    assert code.resolved == str(tmp_path / "home" / ".claude" / "projects")
     rows = _source_rows(_page(client))
     assert [row["data-source"] for row in rows] == ["knowledge/claude-chat", projects]
     assert "claude.ai – Konsole (mit Anhängen)" in rows[0].text and projects in rows[1].text
@@ -518,8 +520,9 @@ def test_claude_code_without_a_path_takes_the_suggestion(client, inst, tmp_path,
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     assert _add(client, "claude-code").status_code == 303
-    assert load_config(inst.config_path).knowledge[0].path == str(
-        tmp_path / "home" / ".claude" / "projects")
+    [entry] = load_config(inst.config_path).knowledge
+    assert entry.path == "~/.claude/projects"               # as suggested: the core expands it
+    assert entry.resolved == str(tmp_path / "home" / ".claude" / "projects")
     page = _page(client).text
     assert "Spine liest ~/.claude/projects" in page
     assert "cleanupPeriodDays" in page and "~/.claude/settings.json" in page
@@ -540,7 +543,7 @@ def test_an_empty_or_missing_claude_config_dir_keeps_the_default(client, inst, t
         monkeypatch.setenv("CLAUDE_CONFIG_DIR", value)
     assert "Spine liest ~/.claude/projects" in _page(client).text
     assert _add(client, "claude-code").status_code == 303
-    assert load_config(inst.config_path).knowledge[0].path == str(
+    assert load_config(inst.config_path).knowledge[0].resolved == str(
         tmp_path / "home" / ".claude" / "projects")
 
 
