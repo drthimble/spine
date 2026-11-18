@@ -1,11 +1,10 @@
 # spine/normalizer/hermes.py
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Iterator
 
-from spine.normalizer.base import first_json_line
+from spine.normalizer.base import first_json_line, json_lines, source_file, ts_fields
 from spine.schema import NormalizationError, RawEvent, compute_document_id
 
 SOURCE = "hermes"
@@ -74,11 +73,11 @@ class HermesNormalizer:
     def parse(self, path: Path | None, text: str) -> Iterator[RawEvent]:
         """The events of every session of the file, after `_sessions` accepted the whole
         file."""
-        source_file = path.name if path is not None else ""
+        file_name = source_file(path)
         for d in _sessions(text):
-            yield from self._parse_session(d, source_file)
+            yield from self._parse_session(d, file_name)
 
-    def _parse_session(self, d: dict, source_file: str) -> Iterator[RawEvent]:
+    def _parse_session(self, d: dict, file_name: str) -> Iterator[RawEvent]:
         session = d["session"]                  # `_sessions` checked the shape
         session_id = session["id"]
         messages = d["messages"]
@@ -90,16 +89,15 @@ class HermesNormalizer:
             if text is None:
                 continue
             key = f"{session_id}:{m['id']}"
-            ts = m.get("timestamp")
-            ts_source = "original" if isinstance(ts, str) and ts else "ingest"
+            ts, ts_source = ts_fields(m.get("timestamp"))
             yield RawEvent(
                 source=SOURCE,
                 document_id=document_id,
                 role=m.get("role"),
                 content=text,
-                ts=ts if ts_source == "original" else None,
+                ts=ts,
                 ts_source=ts_source,
-                meta=_meta(session, m, source_file),
+                meta=_meta(session, m, file_name),
                 key=key,
                 parent_key=prev_key,
             )
@@ -121,18 +119,11 @@ def _sessions(text: str) -> list[dict]:
     that is not a JSON object, a message that would be kept (`_kept_text`) without an id (its
     key in the chain)."""
     sessions, bad = [], []
-    for number, line in enumerate(text.splitlines(), start=1):
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            d = json.loads(line)
-        except ValueError:
-            d = None
-        if isinstance(d, dict):
-            sessions.append(d)
-        else:
+    for number, d in json_lines(text):
+        if d is None:
             bad.append(number)
+        else:
+            sessions.append(d)
     if bad:
         raise NormalizationError(
             f"lines that are not JSON objects: {len(bad)} (first: line {bad[0]}){_UNKNOWN_SHAPE}")

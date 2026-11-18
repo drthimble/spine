@@ -1,11 +1,11 @@
 # spine/normalizer/claude_code.py
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import Iterator
 
-from spine.normalizer.base import first_json_line
+from spine.normalizer.base import (first_json_line, json_lines, nearest_anchor, source_file,
+                                   ts_fields)
 from spine.schema import NormalizationError, RawEvent, compute_document_id
 
 SOURCE = "claude-code"
@@ -194,19 +194,12 @@ class ClaudeCodeNormalizer:
         return "sessionId" in d and "type" in d
 
     def parse(self, path: Path | None, text: str) -> Iterator[RawEvent]:
-        source_file = path.name if path is not None else ""
+        file_name = source_file(path)
         records: list[dict] = []
         by_uuid: dict[str, dict] = {}
-        for line in text.splitlines():
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                d = json.loads(line)
-            except (ValueError, TypeError):
+        for _, d in json_lines(text):
+            if d is None:
                 continue  # skip a malformed line (partial last line / version drift)
-            if not isinstance(d, dict):
-                continue
             u = d.get("uuid")
             if isinstance(u, str):
                 if u in by_uuid:
@@ -223,17 +216,12 @@ class ClaudeCodeNormalizer:
 
         child_anchor: dict[str, str] = {}  # uuid -> key that descendants attach to
 
-        def nearest_kept(parent_uuid) -> str | None:
-            p = parent_uuid
-            seen: set[str] = set()
-            while isinstance(p, str) and p not in seen:
-                seen.add(p)
-                if p in child_anchor:
-                    return child_anchor[p]
-                rec = by_uuid.get(p)
-                p = rec.get("parentUuid") if rec else None
-            return None
+        def parent_of(u: str):
+            rec = by_uuid.get(u)
+            return rec.get("parentUuid") if rec else None
 
+        # File order, not a tree walk: a record's parent may come later in the file (or be
+        # missing); then it attaches further up, or becomes a root.
         for d in records:
             u = d.get("uuid")
             if not isinstance(u, str):
@@ -241,10 +229,9 @@ class ClaudeCodeNormalizer:
             emitted = self._emit(d)  # list of (sub_key, role, content, extra_meta)
             if not emitted:
                 continue
-            ts = d.get("timestamp")
-            ts_source = "original" if isinstance(ts, str) and ts else "ingest"
-            base = _base_meta(d, source_file, title)
-            prev_key = nearest_kept(d.get("parentUuid"))
+            ts, ts_source = ts_fields(d.get("timestamp"))
+            base = _base_meta(d, file_name, title)
+            prev_key = nearest_anchor(d.get("parentUuid"), parent_of, child_anchor)
             first_key = None
             for sub_key, role, content, extra in emitted:
                 key = f"{session_id}:{u}{sub_key}"
@@ -253,7 +240,7 @@ class ClaudeCodeNormalizer:
                     document_id=document_id,
                     role=role,
                     content=content,
-                    ts=ts if ts_source == "original" else None,
+                    ts=ts,
                     ts_source=ts_source,
                     meta={**base, **extra},
                     key=key,

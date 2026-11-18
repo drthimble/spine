@@ -165,3 +165,33 @@ def test_orphan_nodes_reject_the_file():
         "nodes whose parent is not in their conversation's mapping: 3 (in conversations: 2; "
         "messages are missing): the export is incomplete, or the chatgpt normalizer needs an "
         "update")
+
+
+def test_siblings_follow_create_time_not_mapping_order():
+    """The oldest sibling comes first (the trunk) whatever order the mapping lists them in; a
+    node without a create_time goes last."""
+    convs = json.loads(_text("forks.json"))
+    for conv in convs:
+        conv["mapping"] = dict(reversed(list(conv["mapping"].items())))
+    reordered = list(ChatGPTNormalizer().parse(None, json.dumps(convs)))
+    assert [e.key for e in reordered] == [e.key for e in _parse("forks.json")]
+    q3 = next(c for c in convs if "q3" in c["mapping"])["mapping"]["q3"]
+    q3["message"]["create_time"] = None                       # q3 is listed first now
+    keys = [e.key.split(":")[1] for e in ChatGPTNormalizer().parse(None, json.dumps(convs))]
+    assert keys[-3:] == ["q1", "q2", "q3"]
+
+
+def test_parent_cycle_rejects_the_file():
+    """Nodes whose parents form a cycle (every parent is in the mapping, so no orphan) are never
+    reached from the root: the file is rejected, not consumed with them lost."""
+    convs = json.loads(_text("linear.json"))
+    convs[0]["mapping"]["u2"]["parent"] = "a2"               # u2 <-> a2: a cycle of two
+    with pytest.raises(NormalizationError, match="^nodes that no root reaches: 2 "):
+        list(ChatGPTNormalizer().parse(None, json.dumps(convs)))
+
+
+def test_self_parent_rejects_the_file():
+    convs = json.loads(_text("linear.json"))
+    convs[0]["mapping"]["a2"]["parent"] = "a2"
+    with pytest.raises(NormalizationError, match="^nodes that no root reaches: 1 "):
+        list(ChatGPTNormalizer().parse(None, json.dumps(convs)))

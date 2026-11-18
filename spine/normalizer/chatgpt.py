@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterator
 
+from spine.normalizer.base import nearest_anchor, source_file, ts_fields, walk_tree
 from spine.schema import NormalizationError, RawEvent, compute_document_id
 
 _VISIBLE_RECIPIENTS = (None, "all")
@@ -79,60 +80,52 @@ class ChatGPTNormalizer:
     def parse(self, path: Path | None, text: str) -> Iterator[RawEvent]:
         data = json.loads(text)
         _check_orphans(data)
-        source_file = path.name if path is not None else ""
-        for conv in data:
-            yield from self._parse_conversation(conv, source_file)
+        walks = [(conv, _walk(conv)) for conv in data]   # a parent cycle rejects before any event
+        file_name = source_file(path)
+        for conv, order in walks:
+            yield from self._parse_conversation(conv, order, file_name)
 
-    def _parse_conversation(self, conv: dict, source_file: str) -> Iterator[RawEvent]:
+    def _parse_conversation(self, conv: dict, order: list[str],
+                            file_name: str) -> Iterator[RawEvent]:
         conv_id = conv.get("conversation_id") or conv.get("id")
         if not conv_id:
             raise NormalizationError("chatgpt conversation missing conversation_id/id")
         document_id = compute_document_id(self.source, conv_id)
         title = conv.get("title") or ""
         mapping = conv.get("mapping") or {}
+        anchors: dict[str, str] = {}  # node id -> key of its event (kept nodes only)
 
-        # invert parent -> children; root's parent is None
-        index = {nid: i for i, nid in enumerate(mapping)}
-        children: dict[str | None, list[str]] = {}
-        for nid, node in mapping.items():
-            children.setdefault(node.get("parent"), []).append(nid)
-
-        def sort_key(nid: str):
-            ct = (mapping[nid].get("message") or {}).get("create_time")
-            return (ct if isinstance(ct, (int, float)) else float("inf"), index[nid])
-
-        for sibs in children.values():
-            sibs.sort(key=sort_key)
-
-        def nearest_kept_key(nid: str) -> str | None:
-            p = mapping[nid].get("parent")
-            while p is not None:
-                if _keep(mapping[p]):
-                    return f"{conv_id}:{p}"
-                p = mapping[p].get("parent")
-            return None
-
-        # iterative pre-order DFS (explicit stack avoids Python's recursion-depth
-        # limit on very long conversations); push children reversed so siblings
-        # pop in sorted order -> oldest sibling is emitted first (the trunk).
-        stack = list(reversed(children.get(None, [])))
-        while stack:
-            nid = stack.pop()
+        for nid in order:
             node = mapping[nid]
-            if _keep(node):
-                msg = node["message"]
-                ts = _iso(msg.get("create_time"))
-                yield RawEvent(
-                    source=self.source,
-                    document_id=document_id,
-                    role=(msg.get("author") or {}).get("role"),
-                    content=_text(msg),
-                    ts=ts,
-                    ts_source="original" if ts else "ingest",
-                    meta={"title": title, "conversation_id": conv_id,
-                          "source_file": source_file, "node_id": nid},
-                    key=f"{conv_id}:{nid}",
-                    parent_key=nearest_kept_key(nid),
-                )
-            for child in reversed(children.get(nid, [])):
-                stack.append(child)
+            if not _keep(node):
+                continue
+            msg = node["message"]
+            ts, ts_source = ts_fields(_iso(msg.get("create_time")))
+            key = f"{conv_id}:{nid}"
+            yield RawEvent(
+                source=self.source,
+                document_id=document_id,
+                role=(msg.get("author") or {}).get("role"),
+                content=_text(msg),
+                ts=ts,
+                ts_source=ts_source,
+                meta={"title": title, "conversation_id": conv_id,
+                      "source_file": file_name, "node_id": nid},
+                key=key,
+                parent_key=nearest_anchor(node.get("parent"),
+                                          lambda p: mapping[p].get("parent"), anchors),
+            )
+            anchors[nid] = key
+
+
+def _walk(conv: dict) -> list[str]:
+    """The node ids of the conversation's mapping in walk order (`walk_tree`): siblings by
+    `create_time`, a node without one last, ties in mapping order."""
+    mapping = conv.get("mapping") or {}
+
+    def sort_key(nid: str) -> float:
+        ct = (mapping[nid].get("message") or {}).get("create_time")
+        return ct if isinstance(ct, (int, float)) else float("inf")
+
+    return walk_tree(list(mapping), lambda nid: nid, lambda nid: mapping[nid].get("parent"),
+                     sort_key)

@@ -194,6 +194,26 @@ def test_edit_fork_three_children_share_parent():
     assert [e.content for e in edits] == ["Edit 1", "Edit 2", "Edit 3"]
 
 
+def test_siblings_follow_created_at_then_index_not_list_order():
+    """The oldest sibling comes first (the trunk) whatever order the list has; on equal
+    `created_at` the console's `index` decides, without one the place in the list."""
+    data = json.loads(_text("forks.json"))
+    for conv in data:
+        conv["chat_messages"].reverse()
+    reordered = list(ClaudeChatNormalizer().parse(None, json.dumps(data)))
+    assert [e.key for e in reordered] == [e.key for e in _parse("forks.json")]
+    a = next(c for c in data if c["uuid"] == A)["chat_messages"]   # m3, m2, m1 now
+    a[0]["created_at"] = a[1]["created_at"]                         # m2 and m3 tie
+    assert [e.content for e in ClaudeChatNormalizer().parse(None, json.dumps([data[0]]))
+            if e.meta["conversation_uuid"] == A][1:] == ["Original answer",
+                                                         "Regenerated answer"]  # by index
+    for m in a:
+        del m["index"]
+    assert [e.content for e in ClaudeChatNormalizer().parse(None, json.dumps([data[0]]))
+            if e.meta["conversation_uuid"] == A][1:] == ["Regenerated answer",
+                                                         "Original answer"]     # by place
+
+
 def test_multiroot_two_roots_same_conversation():
     evs = _parse("multiroot.json")
     roots = [e for e in evs if e.parent_key is None]
@@ -208,6 +228,26 @@ def test_conversation_without_uuid_is_rejected():
          "sender": "human", "text": "hi", "content": [{"type": "text", "text": "hi"}],
          "attachments": [], "files": []}]}])
     with pytest.raises(NormalizationError, match="^1 conversations have no uuid"):
+        list(ClaudeChatNormalizer().parse(None, text))
+
+
+def test_parent_cycle_rejects_the_file():
+    """Messages whose parents form a cycle (every parent is in the chat, so no orphan) are never
+    reached from a root: the file is rejected, not consumed with them lost."""
+    data = json.loads(_text("linear.json"))
+    msgs = data[0]["chat_messages"]
+    msgs[2]["parent_message_uuid"] = msgs[3]["uuid"]          # m3 <-> m4: a cycle of two
+    with pytest.raises(NormalizationError, match="^nodes that no root reaches: 2 "):
+        list(ClaudeChatNormalizer().parse(None, json.dumps(data)))
+
+
+def test_message_without_uuid_is_rejected():
+    """Before the shared walk a text-less message without a uuid made the walk start over at
+    the roots, forever."""
+    text = json.dumps([{"uuid": C, "chat_messages": [
+        {"parent_message_uuid": ROOT_SENTINEL, "sender": "human", "content": [],
+         "attachments": []}]}])
+    with pytest.raises(NormalizationError, match="^nodes without an id: 1$"):
         list(ClaudeChatNormalizer().parse(None, text))
 
 
