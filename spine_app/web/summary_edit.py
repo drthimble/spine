@@ -1,17 +1,18 @@
 """Saving a corrected summary, behind the field of a chat's page (web.chats.edit): `spine wiki
 edit <id> --fingerprint <fp> --file -` with the text on stdin, which writes the home wiki's chat
-file (every sink of summaries takes it from there). It runs at once,
-waited for in the request (actions.run_spine), not as a job: it takes a moment, and the page shows
-the saved text or the core's message right after it. Refused while a job runs (it may write that
-file); a refusal (the core's: the chat changed since, an empty text, …) is shown above the field,
-which keeps the text and the fingerprint it was written against."""
+file (every sink of summaries takes it from there). It runs at once, waited for in the request
+(actions.run_spine), not as a job: it takes a moment, and the page shows the saved text or the
+core's message right after it. It holds the runner (Runner.hold) from its check to its end:
+refused while a job runs (it may write that file) or another short action holds the runner, and
+no job starts meanwhile. A refusal (that, or the core's: the chat changed since, an empty text,
+…) is shown above the field, which keeps the text and the fingerprint it was written against."""
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from spine_app.actions import run_spine
-from spine_app.web.run_panel import JOB_ERRORS
+from spine_app.actions import Busy, run_spine
+from spine_app.web.run_panel import JOB_ERRORS, busy_code
 from spine_app.web.state import app_state
 
 
@@ -37,11 +38,19 @@ class SummaryEdit:
 def save_summary(edit: SummaryEdit, *, check: Callable[[], object | None],
                  refuse: Callable[[dict], object], saved: Callable[[], object]):
     """Save `edit` and answer the request: `saved()` once saved; `refuse(inputs)`, the page with
-    SummaryEdit.refused's inputs, while a job runs or when the core refuses; `check()`'s answer
-    when it has one, which says why the page may not send the chat (None: it may)."""
+    SummaryEdit.refused's inputs, while the runner cannot be held (a job runs, another action
+    holds it) or when the core refuses; `check()`'s answer when it has one, which says why the
+    page may not send the chat (None: it may). The runner is held throughout."""
+    try:
+        with app_state().runner.hold("summary save"):
+            return _save(edit, check, refuse, saved)
+    except Busy as exc:
+        return refuse(edit.refused(JOB_ERRORS[busy_code(exc)]))
+
+
+def _save(edit: SummaryEdit, check: Callable[[], object | None],
+          refuse: Callable[[dict], object], saved: Callable[[], object]):
     state = app_state()
-    if state.runner.busy:
-        return refuse(edit.refused(JOB_ERRORS["busy"]))
     refusal = check()
     if refusal is not None:
         return refusal

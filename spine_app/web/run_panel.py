@@ -1,8 +1,8 @@
 """The run panel (_run.html), which base.html shows under the head of every page: starting a job
-(start_job, and why one did not start: JOB_ERRORS), what the panel shows of the runner's job
-(run_context: its output, the hints the output gives, the bar of its running step; page_run for
-the page of the request) and its routes: GET /run, which htmx polls while the job runs, and
-"Anhalten" (POST /run/stop) and "Abbrechen" (POST /run/cancel)."""
+(start_job, and why one did not start: JOB_ERRORS, busy_code), what the panel shows of the
+runner's job (run_context: its output, the hints the output gives, the bar of its running step;
+page_run for the page of the request) and its routes: GET /run, which htmx polls while the job
+runs, and "Anhalten" (POST /run/stop) and "Abbrechen" (POST /run/cancel)."""
 from __future__ import annotations
 
 import logging
@@ -12,7 +12,7 @@ import flask
 from spine.enrich.llm import LENGTH_MARK
 from spine.enrich.thinking import RAISE_TO
 from spine.wiki.repo import RUN_WIKI_INIT
-from spine_app.actions import Busy, Job, Plan, update_progress
+from spine_app.actions import Busy, Held, Job, Plan, update_progress
 from spine_app.thinking import (NOTE_HELD, NOTE_MODEL_CHANGED, NOTE_NOT_WRITTEN, NOTE_OFF,
                                 NOTE_RAISED)
 from spine_app.web.state import app_state
@@ -24,9 +24,12 @@ log = logging.getLogger(__name__)
 bp = flask.Blueprint("run", __name__)
 
 # Why a job did not start (POST /update, the settings' "Prüfen"): the codes of ?error=<code> and
-# their text. The pages show only these texts, never text from the address.
+# their text. The pages show only these texts, never text from the address. "busy" and "held"
+# also refuse a short action that holds the runner (Runner.hold): "held" while another one does.
 JOB_ERRORS = {
     "busy": "Es läuft schon ein Lauf.",
+    "held": ("Gerade läuft eine andere Aktion (eine Sicherung, eine Vorschau oder das Speichern "
+             "einer Zusammenfassung); bitte gleich noch einmal versuchen."),
     "config": "Der Lauf ist nicht gestartet: Die spine.toml lässt sich nicht verwenden.",
     "nosource": "Der Lauf ist nicht gestartet: Die spine.toml hat noch keine Quelle.",
     "log": "Der Lauf ist nicht gestartet: Die Logdatei unter logs/ lässt sich nicht anlegen.",
@@ -91,16 +94,22 @@ PAGE_BACK = {"chats.chat": "chat", "chats.edit": "chat", "approvals": "approvals
 
 def start_job(title: str, plan: Plan) -> str | None:
     """Start the job of `plan` titled `title` on the app's runner: None once it runs, else why
-    not, as a code of JOB_ERRORS: "busy" while a job runs, "log" when its log file cannot be
-    created (logged)."""
+    not, as a code of JOB_ERRORS: "busy" while a job runs, "held" while a short action holds
+    the runner (busy_code), "log" when its log file cannot be created (logged)."""
     try:
         app_state().runner.start(title, plan)
-    except Busy:
-        return "busy"
+    except Busy as exc:
+        return busy_code(exc)
     except OSError as exc:              # Runner.start's log file: logs/ not writable, full
         log.error("cannot create the run's log file: %s", exc)
         return "log"
     return None
+
+
+def busy_code(exc: Busy) -> str:
+    """The code of JOB_ERRORS of a refused job start or hold: "held" while a short action holds
+    the runner (Held), else "busy" (a job runs)."""
+    return "held" if isinstance(exc, Held) else "busy"
 
 
 def run_hints(lines: list[str]) -> list[str]:

@@ -20,7 +20,8 @@ import sys
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -45,7 +46,12 @@ log = logging.getLogger(__name__)
 
 
 class Busy(Exception):
-    """A job is running; the runner starts no second one."""
+    """A job is running; the runner starts no second one and grants no hold (Runner.hold)."""
+
+
+class Held(Busy):
+    """A short action holds the runner (Runner.hold): no job starts and no second hold is
+    granted until it ends."""
 
 
 class ActionError(Exception):
@@ -170,17 +176,19 @@ class Runner:
         self._job: Job | None = None
         self._thread: threading.Thread | None = None
         self._next_id = 1
+        # What holds the runner (Runner.hold), None without a hold.
+        self._hold: str | None = None
         # Windows: the Job Object of the children (_tie_to_app); None before the first child,
         # False once it could not be made.
         self._app_job: winjob.KillOnCloseJob | None | bool = None
 
     def start(self, title: str, plan: Plan) -> Job:
-        """Start a job whose steps `plan` gives, in a worker thread; Busy while a job runs. The
-        job's log file is created here (an OSError goes on), and the oldest run-*.log files beyond
-        the newest LOG_KEEP are deleted."""
+        """Start a job whose steps `plan` gives, in a worker thread; Busy while a job runs, Held
+        while a short action holds the runner (hold). The job's log file is created here (an
+        OSError goes on), and the oldest run-*.log files beyond the newest LOG_KEEP are
+        deleted."""
         with self._lock:
-            if self._job is not None and self._job.state == "running":
-                raise Busy(f"a job is running: {self._job.title}")
+            self._refuse_if_taken()
             self._logs_dir.mkdir(parents=True, exist_ok=True)
             job_id = self._next_id
             log_path = self._logs_dir / f"run-{time.strftime('%Y%m%d-%H%M%S')}-{job_id}.log"
@@ -194,13 +202,38 @@ class Runner:
         self._prune_logs()
         return job
 
+    @contextmanager
+    def hold(self, what: str) -> Iterator[None]:
+        """Hold the runner while a short action runs in a request beside it (a backup, a preview,
+        saving a summary): Busy while a job runs, Held while another hold is active (`what`
+        names it in the message); else, until the block ends (by an exception too), start()
+        raises Held and no other hold is granted. The check and the action are one step: no job
+        starts from another tab between them. A hold is not a job: `busy` and current() do not
+        see it, so no page shows a run that is none."""
+        with self._lock:
+            self._refuse_if_taken()
+            self._hold = what
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._hold = None
+
+    def _refuse_if_taken(self) -> None:
+        """Busy while a job runs, Held while a hold is active; called under the lock."""
+        if self._job is not None and self._job.state == "running":
+            raise Busy(f"a job is running: {self._job.title}")
+        if self._hold is not None:
+            raise Held(f"the runner is held: {self._hold}")
+
     def current(self) -> Job | None:
         """The running job, else the last one (None before the first)."""
         return self._job
 
     @property
     def busy(self) -> bool:
-        """Whether a job runs: start() would raise Busy."""
+        """Whether a job runs: start() would raise Busy. A hold (hold) does not count: it is no
+        job to show or cancel, and the short action that holds it checks for itself."""
         job = self._job
         return job is not None and job.state == "running"
 

@@ -14,9 +14,10 @@ import pytest
 
 from spine.runlog import RunLog
 from spine_app import actions, winjob
-from spine_app.actions import (BUFFER_LINES, LOG_KEEP, UPDATE_TITLE, ActionError, Busy, NoSource,
-                               Progress, Runner, StepProgress, next_progress, one_step, run_spine,
-                               update_command, update_plan, update_plan_for, update_progress)
+from spine_app.actions import (BUFFER_LINES, LOG_KEEP, UPDATE_TITLE, ActionError, Busy, Held,
+                               NoSource, Progress, Runner, StepProgress, next_progress, one_step,
+                               run_spine, update_command, update_plan, update_plan_for,
+                               update_progress)
 from tests.app_fake_kernel32 import JOB, WINERROR, fake_windows, limit_flags
 from tests.app_helpers import FAKE, TIMEOUT, wait_until
 
@@ -108,6 +109,43 @@ def test_one_job_at_a_time(make_runner, instance):
     _finished(job)
     second = _finished(runner.start("second", _steps(["ingest"])))
     assert runner.current() is second and second.id == job.id + 1
+
+
+def test_a_hold_refuses_job_starts_and_other_holds_until_it_ends(make_runner):
+    runner = make_runner()
+    with runner.hold("backup"):
+        with pytest.raises(Held, match="backup"):
+            runner.start("t", _steps(["run"]))
+        with pytest.raises(Held, match="backup"):
+            with runner.hold("summary"):
+                pass
+        # A hold is no job: the run panel and the quit page show none.
+        assert not runner.busy and runner.current() is None
+    _finished(runner.start("t", _steps(["ingest"])))
+
+
+def test_a_hold_ends_with_an_exception_too(make_runner):
+    runner = make_runner()
+    with pytest.raises(RuntimeError):
+        with runner.hold("backup"):
+            raise RuntimeError("the action failed")
+    with runner.hold("again"):
+        pass
+    _finished(runner.start("t", _steps(["ingest"])))
+
+
+def test_a_running_job_refuses_a_hold(make_runner, instance):
+    runner = make_runner([{"wait_for": "go"}])
+    job = runner.start("first", _steps(["run"]))
+    wait_until(lambda: "waiting" in job.tail(100))
+    with pytest.raises(Busy, match="a job is running: first") as refused:
+        with runner.hold("backup"):
+            pytest.fail("the hold's block ran beside a job")
+    assert not isinstance(refused.value, Held)
+    (instance.parent / "go").touch()
+    _finished(job)
+    with runner.hold("backup"):     # the refused hold left nothing behind
+        pass
 
 
 def test_plan_runs_steps_until_none(make_runner):

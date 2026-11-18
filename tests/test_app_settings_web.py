@@ -222,7 +222,8 @@ def test_navigation_marks_the_current_page(client, inst):
     ("saved=enrich", "enrich", "Gespeichert."),
     ("checking=enrich", "enrich", "Gespeichert. Das Sprachmodell wird jetzt geprüft."),
     ("unchecked=enrich", "enrich", "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade "
-                                   "ein Lauf läuft; drück später auf Prüfen."),
+                                   "ein Lauf oder eine andere Aktion läuft; drück später auf "
+                                   "Prüfen."),
     ("removed=enrich", "enrich", "Entfernt."),
     ("saved=author", "author", "Gespeichert."),
     ("removed=author", "author", "Entfernt."),
@@ -1565,8 +1566,8 @@ def test_the_hints_point_at_the_check_and_at_help_that_names_both_keys(client, i
 # --- the language model's check by itself, and a change of the model --------------------------
 
 CHECKING = "Gespeichert. Das Sprachmodell wird jetzt geprüft."
-UNCHECKED = ("Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade ein Lauf läuft; drück "
-             "später auf Prüfen.")
+UNCHECKED = ("Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade ein Lauf oder eine "
+             "andere Aktion läuft; drück später auf Prüfen.")
 OFF = ('thinking-setting: {"model":"m","way":"chat_template_kwargs.enable_thinking",'
        '"extra_body":{"chat_template_kwargs":{"enable_thinking":false}}}')
 
@@ -1629,6 +1630,17 @@ def test_a_busy_runner_says_unchecked(client, inst, runner):
     assert _ok(_card(_page(client, "?unchecked=enrich"), "enrich")) == [UNCHECKED]
     (inst.home / "go").touch()
     assert job.wait(TIMEOUT)
+
+
+def test_a_held_runner_says_unchecked(client, inst, runner):
+    # Another tab's short action (a backup, say) holds the runner: as with a running job.
+    inst.config_path.write_text(SOURCE, encoding="utf-8")
+    assert _areas(client, AREAS).status_code == 303
+    with runner.hold("backup"):
+        response = _enrich(client)
+    assert response.headers["Location"] == "/settings/verarbeitung?unchecked=enrich#enrich"
+    assert load_config(inst.config_path).enrich.model == "m"
+    assert runner.current() is None
 
 
 def test_a_check_whose_log_cannot_be_created_says_so_after_saving(client, inst, runner,

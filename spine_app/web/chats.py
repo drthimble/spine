@@ -21,13 +21,13 @@ from __future__ import annotations
 import flask
 
 from spine.delete import DELETE_ASK
-from spine_app.actions import one_step, run_spine
+from spine_app.actions import Busy, one_step, run_spine
 from spine_app.queries.chats import (deletable, delete_targets, editable_chat, read_chat_page,
                                      read_chats)
 from spine_app.queries.ssot import DB_ERRORS, ConfigUnusable
 from spine_app.web import approvals
 from spine_app.web.approvals import MAX_IDS
-from spine_app.web.run_panel import page_run, start_job
+from spine_app.web.run_panel import busy_code, page_run, start_job
 from spine_app.web.state import app_state
 from spine_app.web.summary_edit import SummaryEdit, save_summary
 
@@ -39,7 +39,7 @@ DELETE_PREVIEW_TIMEOUT = 60                     # seconds the preview is waited 
 # Why nothing was done: the codes of ?error=<code> and their text. The page shows only these
 # texts, never text from the address. The codes of a selection are those of the approvals page.
 ERRORS = {
-    **{code: approvals.ERRORS[code] for code in ("busy", "log", "none", "toomany")},
+    **{code: approvals.ERRORS[code] for code in ("busy", "held", "log", "none", "toomany")},
     "stale": ("Die Chats haben sich inzwischen geändert. Bitte die Seite neu laden und es noch "
               "einmal versuchen."),
     "unavailable": "Die Datenbank lässt sich gerade nicht lesen; es wurde nichts geändert.",
@@ -94,17 +94,24 @@ def delete():
     """The preview of deleting the chats of the form: `spine delete <ids…>` without --yes (with
     --ssot-only on an instance without [[sink]]), waited for, as the core printed it (without its
     last line, which asks for --yes), the sinks with what each does, the limits, and the button
-    that deletes (confirm_delete). Refused while a job runs. A preview the core does not end with
-    its question (an error) shows its output and no button. "Abbrechen" goes back to the chat's
-    page for the form of that page (`back=chat`, one chat), else to the list."""
+    that deletes (confirm_delete). It holds the runner (Runner.hold): refused while a job runs
+    or another short action holds it. A preview the core does not end with its question (an
+    error) shows its output and no button. "Abbrechen" goes back to the chat's page for the form
+    of that page (`back=chat`, one chat), else to the list."""
     ids, refusal = _checked_ids()
     if refusal is not None:
         return refusal
     cancel = (chat_url(ids[0]) if flask.request.form.get("back") == "chat" and len(ids) == 1
               else flask.url_for("chats.page"))
+    try:
+        with app_state().runner.hold("delete preview"):
+            return _delete_preview(ids, cancel)
+    except Busy as exc:
+        return _to_page(error=busy_code(exc))
+
+
+def _delete_preview(ids: list[str], cancel: str):
     state = app_state()
-    if state.runner.busy:
-        return _to_page(error="busy")
     try:
         targets = delete_targets(state.config_path)
     except ConfigUnusable:

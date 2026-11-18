@@ -46,6 +46,8 @@ HOME = ('\n[[sink]]\nname = "home"\nprovider = "wiki"\nrepo = "wikis/home"\nhome
         'maintain_pages = false\n')
 ENRICH = '\n[enrich]\nbase_url = "http://x"\nmodel = "m"\nareas = "areas.txt"\n'
 SAVED = "Gespeichert. Ziele, die den Chat schon haben, bekommen den Text mit dem nächsten Lauf."
+HELD = ("Gerade läuft eine andere Aktion (eine Sicherung, eine Vorschau oder das Speichern einer "
+        "Zusammenfassung); bitte gleich noch einmal versuchen.")
 
 
 @pytest.fixture
@@ -453,6 +455,25 @@ def test_editing_a_deleted_chat_is_refused(client, inst, fake_spine):
     response = _edit(client)
     assert response.headers["Location"] == "/chats?error=stale"
     assert not (inst.home / "fake.count").exists()
+
+
+def test_editing_and_deleting_refused_while_another_action_holds_the_runner(client, inst,
+                                                                            runner, fake_spine):
+    """Another tab's short action (a backup, a preview, a save) holds the runner: no save and
+    no preview of a deletion runs beside it, and no job starts."""
+    fake_spine({}, {})
+    with runner.hold("backup"):
+        response = _edit(client, body="Mein Text.\n")
+        assert response.status_code == 422
+        assert _warnings(_parsed(response).one("[data-card=summary]")) \
+            == ["Nicht gespeichert " + HELD]
+        response = _delete(client, [BASE_ID])
+        assert response.headers["Location"] == "/chats?error=held"
+        response = _confirm(client, [BASE_ID], reach=["main"])
+        assert response.headers["Location"] == "/chats?error=held"
+    assert not (inst.home / "fake.count").exists()             # the core was not called
+    assert runner.current() is None
+    assert _warnings(_get(client, error="held")) == [HELD]
 
 
 def test_editing_while_a_job_runs_is_refused(client, inst, runner, fake_spine):

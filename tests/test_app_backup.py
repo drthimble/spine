@@ -27,6 +27,8 @@ from tests.app_html import Node, disabled, fields, form, is_open, notes, parse  
 FIX = Path(__file__).parent / "fixtures" / "perplexity"
 ING = "2026-06-06T00:00:00+00:00"
 SOURCE = 'db = "spine.db"\n[[knowledge]]\npath = "chats"\nformat = "claude-chat"\n'
+HELD = ("Gerade läuft eine andere Aktion (eine Sicherung, eine Vorschau oder das Speichern einer "
+        "Zusammenfassung); bitte gleich noch einmal versuchen.")
 SAVED_TEXT = ("Sichert die ganze SSOT: Chats, Freigaben, Anreicherungen und den Stand der Ziele. "
               "Nicht dabei: spine.toml, Schlüssel und die Wikis.")
 
@@ -143,6 +145,48 @@ def test_download_locked_while_a_job_runs(client, inst, running_job):
     card = _card(response.get_data(as_text=True))
     assert _warnings(card) == ["Es läuft schon ein Lauf."]
     assert not (inst.home / "backup-tmp").exists()
+
+
+def test_a_job_started_while_the_download_is_made_is_refused(client, inst, runner,
+                                                              monkeypatch):
+    """The download holds the runner (Runner.hold) from its check to its copy: a job started
+    meanwhile (from another tab) is refused, and none runs beside it."""
+    from spine_app.web.settings import daten
+    real, refused = daten.run_spine, []
+
+    def run_spine(*args, **kwargs):
+        refused.append(client.post(f"{BASE}/update", headers=OWN))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(daten, "run_spine", run_spine)
+    assert _download(client).startswith(b"SQLite format 3\x00")
+    [response] = refused
+    assert response.status_code == 303 and response.headers["Location"] == "/?error=held"
+    assert runner.current() is None
+    page = client.get(f"{BASE}/?error=held", follow_redirects=True)
+    assert HELD in _warnings(parse(page.get_data(as_text=True)))
+    # Once the download is made, a job starts again.
+    assert client.post(f"{BASE}/update", headers=OWN).headers["Location"] == "/"
+    assert runner.current().wait(TIMEOUT)
+
+
+def test_backup_and_restore_refused_while_another_action_holds_the_runner(client, inst, runner):
+    upload = inst.home / "restore" / "upload.db"
+    upload.parent.mkdir()
+    upload.write_bytes(b"SQLite format 3\x00")
+    with runner.hold("summary"):
+        response = client.post(f"{BASE}/settings/backup", headers=OWN)
+        assert response.status_code == 422
+        assert _warnings(_card(response.get_data(as_text=True))) == [HELD]
+        assert not (inst.home / "backup-tmp").exists()
+        # The upload of a preview being shown in another tab is neither replaced nor removed.
+        for response in (_upload(client, b"other"),
+                         client.post(f"{BASE}/settings/restore/confirm", headers=OWN),
+                         client.post(f"{BASE}/settings/restore/cancel", headers=OWN)):
+            assert response.status_code == 422
+            assert _warnings(_card(response.get_data(as_text=True))) == [HELD]
+            assert upload.read_bytes() == b"SQLite format 3\x00"
+    assert runner.current() is None
 
 
 def test_a_copy_left_by_an_earlier_app_is_removed_when_the_app_starts(inst):

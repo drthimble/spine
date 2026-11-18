@@ -66,7 +66,7 @@ DONE = {"saved": "Gespeichert.", "uploaded": "Datei hochgeladen.", "removed": "E
         "areas_removed": "Bereiche entfernt.",      # at a sink's card: its areas, not the sink
         "checking": "Gespeichert. Das Sprachmodell wird jetzt geprüft.",
         "unchecked": "Gespeichert. Das Prüfen läuft nicht von selbst, weil gerade ein Lauf "
-                     "läuft; drück später auf Prüfen."}
+                     "oder eine andere Aktion läuft; drück später auf Prüfen."}
 # The messages of `?error=<code>`: those of a job a save would have started, and that the home
 # wiki cannot be set up (verarbeitung.save_enrich; why stands in the log). A saved card shows it,
 # else the top.

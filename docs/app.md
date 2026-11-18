@@ -318,8 +318,9 @@ is about marked. A saving error (a full disk, no permission) shows at the form a
 saved goes back to its page at its card and says so there: **Gespeichert.**, after an upload
 (**Datei hinzufügen**) **Datei hochgeladen.**, after **Entfernen** **Entfernt.** (after a sink's
 **Entfernen** of areas, below, **Bereiche entfernt.**), after a new language model (below)
-**Gespeichert. Das Sprachmodell wird jetzt geprüft.** or, while a job runs, **Gespeichert. Das
-Prüfen läuft nicht von selbst, weil gerade ein Lauf läuft; drück später auf Prüfen.** The address
+**Gespeichert. Das Sprachmodell wird jetzt geprüft.** or, while a job runs or a short action holds
+the app's runner (see [Sicherung](#sicherung)), **Gespeichert. Das Prüfen läuft nicht von selbst,
+weil gerade ein Lauf oder eine andere Aktion läuft; drück später auf Prüfen.** The address
 names it (`?saved=<section>`, `?uploaded=…`, `?removed=…`, `?areas_removed=…`, `?checking=…` or
 `?unchecked=…`, the section one of `sources`, `archive`, `areas`, `enrich`, `author`, `wiki`,
 `hindsight`; anything else shows nothing), so a reload of that address shows it again.
@@ -1020,10 +1021,12 @@ rather than as a job, and the page loads again with the saved text ("Gespeichert
 Chat schon haben, bekommen den Text mit dem nächsten Lauf."). The summary is the chat's, not a
 sink's: every sink of summaries (a further wiki, a Hindsight bank with `content = "summary"`) gets
 it, one that waits for your approval once you approve the chat, those that have the chat already
-with the next run, without a new approval. **Speichern** is refused while a job runs. A refusal
-(that job, or the core's: the chat changed since and its summary was written anew, an empty text,
-…) stands above the field, which keeps your text; it keeps the fingerprint of the summary you
-started from as well, so saving it again is refused until you load the page anew. The fingerprint
+with the next run, without a new approval. **Speichern** is refused while a job runs or another
+short action holds the app's runner, and no job starts while it saves (see
+[Sicherung](#sicherung)). A refusal (that, or the core's: the chat changed since and its summary
+was written anew, an empty text, …) stands above the field, which keeps your text; it keeps the
+fingerprint of the summary you started from as well, so saving it again is refused until you load
+the page anew. The fingerprint
 also catches a run in a terminal that wrote the chat file anew meanwhile; one that writes it at the
 very moment of saving is not caught. There is no field without a home wiki, without a chat file of
 the chat as it is now, and for a deleted chat.
@@ -1059,9 +1062,10 @@ deletes with `--ssot-only`, from the SSOT alone (the core asks for that switch, 
 `--config` is never overlooked in a terminal). **Abbrechen** goes back to the chat's page when
 the preview came from there, else to the list. The app sends
 at most 200 chats per job, only chats with events in the SSOT; with nothing selected, more than
-200, a chat that is no longer there (reload the page), another job running, or sinks that became
-reachable or unreachable between the preview and the button, the page says so and starts
-nothing. The buttons are locked while a job runs.
+200, a chat that is no longer there (reload the page), another job running or a short action
+holding the app's runner (see [Sicherung](#sicherung); the preview holds it as well), or sinks
+that became reachable or unreachable between the preview and the button, the page says so and
+starts nothing. The buttons are locked while a job runs.
 
 A chat leaves the SSOT (its events, enrichment and approvals) only once every sink of
 `spine.toml` that can delete has deleted it in one run. A sink that failed in the job (a forge or a
@@ -1126,19 +1130,24 @@ again. The sinks are ahead of the backup's state: the next run delivers the diff
 
 **Herunterladen**, **Hochladen**, **Endgültig wiederherstellen** and **Abbrechen** are refused while
 a job runs (a confirmation so refused removes the upload: its preview may be stale by then;
-not when the job is that restore itself, a second click, which reads the upload). The
+not when the job is that restore itself, a second click, which reads the upload) and while
+another short action holds the runner (below; a confirmation so refused keeps the upload, which
+may be the one of a new preview being written). The
 download's copy and the upload are old copies of the whole SSOT, chats deleted since included: the
 job, a refusal and **Abbrechen** remove the upload, and each start of the app removes
 `backup-tmp/` and `restore/` with whatever is left in them (a download cut off by the app ending,
 a preview left without either button).
 
-The download, the preview of a restore, the preview of **Löschen …** (the list or a chat's page) and
-**Speichern** of a corrected summary run beside the app's jobs, waited for in the request: each
-checks that no job runs as it starts, but a job started meanwhile (from another tab, say) is not
-refused while it waits. The app keeps it so, as only you start both: the download is SQLite's
-consistent copy all the same; a preview may be stale by the time you confirm it, and the
-confirmation runs the core's command anew, which checks again; and a run that writes a chat file
-at the moment of saving is the case the fingerprint does not catch (see
+The download, the upload with the preview of a restore, **Abbrechen** of that preview, the
+preview of **Löschen …** (the list or a chat's page) and **Speichern** of a corrected summary are
+no jobs: each is waited for in the request and holds the app's runner while it runs. It is refused
+while a job runs ("Es läuft schon ein Lauf.") or while another of them holds the runner, and a job
+started meanwhile (from another tab, say) is refused as well: "Gerade läuft eine andere Aktion
+(eine Sicherung, eine Vorschau oder das Speichern einer Zusammenfassung); bitte gleich noch einmal
+versuchen." The run panel shows no run for such an action. A preview may still be stale by the
+time you confirm it, as a job may have run in between; the confirmation runs the core's command
+anew, which checks again. A run in a terminal is beyond the app's runner: one that writes a chat
+file at the moment of saving is the case the fingerprint does not catch (see
 [A chat's page](#a-chats-page)).
 
 ## Quitting, and starting again

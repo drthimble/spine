@@ -31,6 +31,7 @@ MAX_IDS = 200       # the chats one job decides at most
 # texts, never text from the address.
 ERRORS = {
     "busy": JOB_ERRORS["busy"],
+    "held": JOB_ERRORS["held"],
     "log": JOB_ERRORS["log"],
     "none": "Es ist kein Chat ausgewählt.",
     "toomany": f"Höchstens {MAX_IDS} Chats auf einmal.",
