@@ -398,10 +398,11 @@ With `maintain_pages = false` the wiki has no page setup (`WikiSink(pages=None)`
 commits and publishes the chat files only (no state read, no page, no derived file, no LLM).
 
 `spine.toml` has checked a wiki's keys when it is loaded (`repo` required, only the wiki's
-keys). The CLI resolves a wiki `[[sink]]` (a forge key or switch it leaves out keeps the
-default, which the CLI does not repeat: the `Publisher`'s branch `DEFAULT_BRANCH = "main"`,
-`DEFAULT_MODE = "direct_write"` and `DEFAULT_PUSH_ATTEMPTS = 3` of `wiki/forge.py`,
-`DEFAULT_MAINTAIN_PAGES = True` of `config.py`, read through `wiring.maintains_pages`) and,
+keys; `load_config` fills in the effective value of a switch it leaves out: `maintain_pages`
+from `DEFAULT_MAINTAIN_PAGES = True` of `config.py` for every wiki, and for a wiki with a forge
+the branch, mode and push attempts from `DEFAULT_BRANCH = "main"`, `DEFAULT_MODE =
+"direct_write"` and `DEFAULT_PUSH_ATTEMPTS = 3` of `wiki/forge.py`). The CLI resolves a wiki
+`[[sink]]` and,
 before building it (`wiring._prepare_wiki`), checks that `repo` is the
 top of a git work tree (never a folder inside another repo), reads the token and builds the
 forge (`wiring._prepare_wiki_forge`, which `spine delete` runs alone), checks for another wiki

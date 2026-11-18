@@ -11,8 +11,6 @@ from urllib.parse import urlsplit
 from spine.config import KnowledgeEntry, SinkConfig
 from spine.log import EventLog
 from spine.runlog import RunLog, RunRecord
-from spine.wiki.forge import DEFAULT_BRANCH
-from spine.wiring import maintains_pages
 from spine_app.queries.settings import FORMAT_NAMES, in_instance_folder
 from spine_app.queries.ssot import (DB_ERRORS, ConfigUnusable, checked_ssot, db_message,
                                     missing_table, read_only)
@@ -150,7 +148,7 @@ def read_overview(config_path: Path, *, today: date) -> Overview:
     wikis = [sink for sink in cfg.sinks.values() if sink.provider == "wiki"]
     home = next((wiki for wiki in wikis if wiki.home), None)     # home = true as written
     common = dict(db_path=db_path,
-                  topics=_count_topics(next((w for w in wikis if maintains_pages(w)), None)),
+                  topics=_count_topics(next((w for w in wikis if w.maintain_pages), None)),
                   sources=sources, sinks=tuple(_sink_info(sink) for sink in cfg.sinks.values()),
                   enrich=cfg.enrich is not None,
                   wiki_without_copy=next((w.name for w in wikis
@@ -186,8 +184,8 @@ def _sink_info(sink: SinkConfig) -> SinkInfo:
     else:
         target = f"{sink.base_url or '?'} · {sink.bank or '?'}"
     mode = branch = None
-    if sink.provider == "wiki" and sink.forge is not None:    # the Publisher's defaults
-        mode, branch = sink.mode or "direct_write", sink.branch or DEFAULT_BRANCH
+    if sink.provider == "wiki" and sink.forge is not None:    # effective: load_config's
+        mode, branch = sink.mode, sink.branch
     return SinkInfo(name=sink.name, provider=sink.provider, target=target,
                     approval=sink.approval, content=sink.content, mode=mode,
                     publish_branch=branch, forge=sink.forge, tags=sink.tags,

@@ -30,7 +30,8 @@ from types import SimpleNamespace
 import flask
 
 from spine.errtext import os_reason
-from spine.wiki.forge import DEFAULT_BRANCH, FORGES
+from spine.config import DEFAULT_MAINTAIN_PAGES
+from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, FORGES
 from spine_app.actions import one_step
 from spine_app.config_edit import ConfigRejected, append_table, tables, write_secret
 from spine_app.instance import Instance
@@ -60,8 +61,6 @@ NAME_RULE = ("Der Name darf nur Kleinbuchstaben, Ziffern und Bindestriche enthal
 _UMLAUTS = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"})
 _NOT_IN_NAME = re.compile(r"[^a-z0-9-]+")
 DEFAULT_WIKI = "wiki"
-# A wiki's `mode` that the Publisher takes when there is none: the form writes no `mode` for it.
-DIRECT = "direct_write"
 WIKI_INIT_TITLE = "Arbeitskopie anlegen"
 NO_HOME_REMOVAL = ("Die eigene Wiki bleibt: Sie ist die Heimat deiner Zusammenfassungen, die "
                    "weiteren Wikis und die Banken kopieren aus ihr. Nimmt man sie von Hand aus der "
@@ -90,7 +89,7 @@ def page_context(view, refusal: Refusal | None, saved_sinks: dict[str, str]) -> 
     names = view.area_names
     wikis = _wikis(view)
     return dict(
-        forges=FORGE_CHOICES, new_forge=NEW_FORGE, german=GERMAN,
+        forges=FORGE_CHOICES, new_forge=NEW_FORGE, german=GERMAN, default_branch=DEFAULT_BRANCH,
         author_form=form_values(refusal, "author", "author", dict(author=view.author)),
         wiki_forms={wiki.name: _wiki_form(refusal, wiki, names, saved_sinks.get("wiki"))
                     for wiki in wikis},
@@ -107,12 +106,13 @@ def _wiki_form(refusal: Refusal | None, wiki, names, saved: str | None, *,
     name first `new_name`). The forge is the one sent, else the wiki's, else NEW_FORGE."""
     if wiki is None:
         values = dict(original_name="", name=new_name, forge=NEW_FORGE, web_url="",
-                      branch=DEFAULT_BRANCH, language="", mode=DIRECT, maintain_pages=True,
+                      branch=DEFAULT_BRANCH, language="", mode=DEFAULT_MODE,
+                      maintain_pages=DEFAULT_MAINTAIN_PAGES,
                       **_routing_values(None))
     else:
         values = dict(original_name=wiki.name, name=wiki.name, forge=wiki.forge,
                       web_url=wiki.web_url, branch=wiki.branch, language=wiki.language,
-                      mode=wiki.mode or DIRECT, maintain_pages=wiki.maintain_pages,
+                      mode=wiki.mode or DEFAULT_MODE, maintain_pages=wiki.maintain_pages,
                       **_routing_values(wiki))
     form = form_values(refusal, "wiki", f"sink-{wiki.name}" if wiki else "wiki-new", values)
     form.forge = form.forge or values["forge"]     # a page without the field keeps the wiki's
@@ -439,7 +439,7 @@ class _WikiInput:
                    web_url=form.get("web_url", "").strip(),
                    branch=form.get("branch", "").strip() or DEFAULT_BRANCH,
                    language=form.get("language", "").strip(),
-                   mode=form.get("mode", "").strip() or DIRECT,
+                   mode=form.get("mode", "").strip() or DEFAULT_MODE,
                    maintain_pages="maintain_pages" in form, routing=_Routing.of(form),
                    raw_name=form.get("name", ""), raw_branch=form.get("branch", ""),
                    raw_language=form.get("language", ""))
@@ -469,14 +469,15 @@ class _WikiInput:
             table["language"] = self.language
         else:
             table.pop("language", None)     # like [enrich] language
-        if self.mode == DIRECT:
-            table.pop("mode", None)         # the default (R3)
+        # A default is not written (R3): the core fills it in.
+        if self.mode == DEFAULT_MODE:
+            table.pop("mode", None)
         else:
             table["mode"] = self.mode       # the core checks it (pr_only needs a token)
-        if self.maintain_pages:
-            table.pop("maintain_pages", None)       # the default, like mode
+        if self.maintain_pages == DEFAULT_MAINTAIN_PAGES:
+            table.pop("maintain_pages", None)
         else:
-            table["maintain_pages"] = False
+            table["maintain_pages"] = self.maintain_pages
 
 
 @dataclass(frozen=True)

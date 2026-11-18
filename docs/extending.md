@@ -246,10 +246,10 @@ SINK_BUILDERS = {
 
 A builder takes `(resolved: ResolvedSink, prepared: dict)`. `resolved.config` is the sink's
 `[[sink]]` (a `SinkConfig`) with the override flags applied; a value neither gives is `None`.
-`_given` leaves those out, so the sink's constructor keeps its own default: that is the only
-place a default lives (`HindsightSink`'s timeout, the wiki `Publisher`'s branch). A default the
-CLI needs too is a module constant that both read (`DEFAULT_BRANCH` in `spine/wiki/forge.py`,
-`DEFAULT_MAINTAIN_PAGES` in `spine/sink/wiki.py`).
+`_given` leaves those out, so the sink's constructor keeps its own default (`HindsightSink`'s
+timeout). A default the CLI or the app needs too is a module constant that `load_config` fills
+into the `SinkConfig` (`DEFAULT_BRANCH` and `DEFAULT_MODE` in `spine/wiki/forge.py`,
+`DEFAULT_MAINTAIN_PAGES` in `spine/config.py`), so every reader sees the effective value.
 `resolved.author` is the top-level `author` for a `[[sink]]` with `with_author = true`, else
 `None`; `resolved.home` is the home wiki's `[[sink]]` for another wiki. `prepared` is empty except
 for the wiki: its preparation (`wiring._prepare_wiki`) checks and returns the forge with its

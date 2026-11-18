@@ -53,7 +53,7 @@
       <select name="forge"{{ marked(form, "forge") }}>{% for key, name in forges %}<option value="{{ key }}"{% if key == form.forge %} selected{% endif %}>{{ name }}</option>{% endfor %}{% if form.forge and form.forge not in forges|map("first") %}<option value="{{ form.forge }}" selected>{{ form.forge }} (unbekannt)</option>{% endif %}</select>
     </label>
     {{ text_field(form, "Adresse des Repositorys (web_url)", "web_url", "https://gitlab.com/gruppe/projekt", "grow") }}
-    {{ text_field(form, "Zweig", "branch", "main") }}
+    {{ text_field(form, "Zweig", "branch", default_branch) }}
     {{ text_field(form, "Sprache der Seiten", "language", "wie das Sprachmodell") }}
     {{ secret_field("Token", "token") }}
     <label class="field">Veröffentlichen

@@ -18,9 +18,8 @@ from functools import partial
 from pathlib import Path
 
 from spine.approvals import ApprovalGate, ApprovalStore
-from spine.config import (COMMON_SINK_KEYS, DEFAULT_MAINTAIN_PAGES, SINK_PROVIDER_KEYS, Config,
-                          ConfigError, EnrichConfig, SinkConfig, home_wiki, is_summary_sink,
-                          resolve_routing)
+from spine.config import (COMMON_SINK_KEYS, SINK_PROVIDER_KEYS, Config, ConfigError,
+                          EnrichConfig, SinkConfig, home_wiki, is_summary_sink, resolve_routing)
 from spine.enrich import (DEFAULT_MERGE_PROMPT, DEFAULT_PROMPT, ENRICHMENT_PARTS, LLM_PROVIDERS,
                           MERGE_PROMPT_REQUIRED, PROMPT_REQUIRED, WIKI_AREAS_FILE, AreaList,
                           AreaListError, AreaSource, ChatClient, EffectiveAreas, EnrichStore,
@@ -173,12 +172,12 @@ def wiki_sink(cfg: Config | None, name: str | None) -> tuple[SinkConfig | None, 
 
 def page_wiki(cfg: Config | None, name: str | None) -> tuple[SinkConfig | None, str | None]:
     """The wiki [[sink]] of `spine wiki regen` and `relabel`: the one named by --sink (`name`,
-    as wiki_sink takes it), else the one wiki that maintains pages (maintains_pages); or the
+    as wiki_sink takes it), else the one wiki that maintains pages (maintain_pages); or the
     error message (not yet printed): none, or several (named in spine.toml's order)."""
     wikis = [s for s in cfg.sinks.values() if s.provider == "wiki"] if cfg is not None else []
     if name is not None or not wikis:
         return wiki_sink(cfg, name)
-    pages = [s for s in wikis if maintains_pages(s)]
+    pages = [s for s in wikis if s.maintain_pages]
     if not pages:
         return None, "wiki: no wiki maintains pages (maintain_pages = false on every wiki)"
     if len(pages) > 1:
@@ -328,12 +327,6 @@ def token_source(sink: SinkConfig) -> str:
     return ""
 
 
-def maintains_pages(sink: SinkConfig) -> bool:
-    """Whether a wiki [[sink]] writes its pages: its maintain_pages, else
-    DEFAULT_MAINTAIN_PAGES."""
-    return sink.maintain_pages if sink.maintain_pages is not None else DEFAULT_MAINTAIN_PAGES
-
-
 def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
                   enrich_store: EnrichStore) -> tuple[dict | None, str | None]:
     """Check a resolved wiki sink before it is built and return (the keywords its builder takes
@@ -342,7 +335,7 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
     every other one is a WikiSink keyword); for another wiki than the home wiki, the home
     wiki's repo (it copies its chat files from there: a repo check_repo refuses is
     `sink '<name>': the home wiki '<home>': <reason>`); for the home wiki, the chat template
-    (`chat_template`; another wiki renders none) and, with maintain_pages (maintains_pages),
+    (`chat_template`; another wiki renders none) and, with maintain_pages,
     the page template, the page prompt and the split prompt (each configured or shipped)
     readable and valid, the page template also in the structure of the page it renders
     (page_template_findings, on an empty page, with the anchor rule of the wiki's forge,
@@ -360,7 +353,7 @@ def _prepare_wiki(resolved: ResolvedSink, enrich: EnrichConfig | None,
         return None, error
     c, home = resolved.config, resolved.home
     name = c.name
-    maintain_pages = maintains_pages(c)
+    maintain_pages = c.maintain_pages
     files = []
     if home is not None:
         error = check_home(resolved)

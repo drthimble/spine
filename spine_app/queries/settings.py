@@ -10,13 +10,13 @@ from dataclasses import dataclass
 from fnmatch import fnmatch
 from pathlib import Path
 
-from spine.config import ConfigError, anchor_path, home_of, load_config
+from spine.config import DEFAULT_MAINTAIN_PAGES, ConfigError, anchor_path, home_of, load_config
 from spine.enrich.areas import EffectiveAreas
 from spine.enrich.thinking import ThinkingWay, holds_way, load_ways
 from spine.errtext import os_reason
 from spine.normalizer import NORMALIZERS
 from spine.wiring import read_effective_areas, stale_tags
-from spine.wiki.forge import DEFAULT_BRANCH, MODES
+from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, MODES
 from spine_app.app_table import DEFAULT_ENRICH_BATCH, app_settings_of
 from spine_app.instance import Instance
 
@@ -112,9 +112,9 @@ class WikiForm:
     key_env: str | None     # a token_env written by hand
     language_hint: bool     # it writes pages, they are not German, and it has no page_template
                             # of its own
-    # With a forge: how it publishes, "direct_write" (when absent) or "pr_only", and the branch
-    # (DEFAULT_BRANCH when absent). Both None without a forge (it publishes nowhere) and for a
-    # mode the core does not know.
+    # With a forge: how it publishes, "direct_write" or "pr_only" (DEFAULT_MODE when absent), and
+    # the branch (DEFAULT_BRANCH when absent). Both None without a forge (it publishes nowhere)
+    # and for a mode the core does not know.
     mode: str | None = None
     publish_branch: str | None = None
     approval: str = "auto"
@@ -492,11 +492,12 @@ def _wiki(table: dict, instance: Instance, enrich_language: str,
     language = _str(table, "language")
     branch = _str(table, "branch")
     mode = publish_branch = None
-    maintain_pages = table.get("maintain_pages") is not False
+    maintain_pages = table.get("maintain_pages", DEFAULT_MAINTAIN_PAGES)
+    maintain_pages = maintain_pages if isinstance(maintain_pages, bool) else DEFAULT_MAINTAIN_PAGES
     routing = _routing(table)
     forge = table.get("forge") if isinstance(table.get("forge"), str) else None
-    if forge is not None:                           # the Publisher's defaults
-        mode = table.get("mode", "direct_write")
+    if forge is not None:                           # the core's defaults, as load_config's
+        mode = table.get("mode", DEFAULT_MODE)
         mode = mode if mode in MODES else None
         publish_branch = (branch or DEFAULT_BRANCH) if mode else None
     return WikiForm(name=name, web_url=_url(table, "web_url"), branch=branch,

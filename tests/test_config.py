@@ -892,15 +892,18 @@ def test_wiki_forge_keys_parse(tmp_path):
                      f'maintain_pages = true\n'))).sinks["wiki"]
         assert (sink.token_file, sink.token_env, sink.mode, sink.maintain_pages) == (
             anchored, None, "direct_write", True)
-    # With a forge, an absent branch and push_attempts are their effective defaults; mode and
-    # maintain_pages stay None (the Publisher's direct_write, DEFAULT_MAINTAIN_PAGES).
+    # With a forge, an absent branch, mode, push_attempts and maintain_pages are their effective
+    # defaults (DEFAULT_BRANCH, DEFAULT_MODE, DEFAULT_PUSH_ATTEMPTS, DEFAULT_MAINTAIN_PAGES).
     sink = load_config(_write(tmp_path, _wiki(_FORGE))).sinks["wiki"]
     assert (sink.branch, sink.push_attempts, sink.mode, sink.maintain_pages) == (
-        "main", 3, None, None)
-    # Without a forge: None, also on a wiki.
-    for text in (_wiki(""), '[[sink]]\nname = "main"\nprovider = "hindsight"\n'):
-        sink = next(iter(load_config(_write(tmp_path, text)).sinks.values()))
-        assert [getattr(sink, key) for key in _FORGE_KEYS] == [None] * len(_FORGE_KEYS)
+        "main", 3, "direct_write", True)
+    # Without a forge: None, but a wiki's maintain_pages is its default.
+    sink = load_config(_write(tmp_path, _wiki(""))).sinks["wiki"]
+    assert {key: getattr(sink, key) for key in _FORGE_KEYS} == {
+        **dict.fromkeys(_FORGE_KEYS), "maintain_pages": True}
+    sink = load_config(_write(tmp_path, '[[sink]]\nname = "main"\nprovider = "hindsight"\n')
+                       ).sinks["main"]
+    assert [getattr(sink, key) for key in _FORGE_KEYS] == [None] * len(_FORGE_KEYS)
     # Names a branch allows; a forge without a token is legal (a public repo, direct_write).
     for name in ("team.wiki", "a_b-c", "W1"):
         assert load_config(_write(tmp_path, _wiki(_FORGE, name))).sinks[name].forge == "forgejo"

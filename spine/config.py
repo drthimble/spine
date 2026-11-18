@@ -12,7 +12,7 @@ from typing import TypeVar
 from spine.errtext import os_reason
 from spine.normalizer import NORMALIZERS
 from spine.probe import url_problem
-from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_PUSH_ATTEMPTS, FORGES, MODES
+from spine.wiki.forge import DEFAULT_BRANCH, DEFAULT_MODE, DEFAULT_PUSH_ATTEMPTS, FORGES, MODES
 
 
 class ConfigError(Exception):
@@ -27,8 +27,8 @@ DEFAULT_DB = "knowledge/spine.db"
 # What a Hindsight sink sends its bank (SinkConfig.content): the chat itself ("chat") or its
 # summary, the chat file of the home wiki ("summary").
 CONTENTS = ("chat", "summary")
-# Whether a wiki writes its pages when its [[sink]] names no maintain_pages
-# (spine.wiring.maintains_pages reads it).
+# Whether a wiki writes its pages when its [[sink]] names no maintain_pages (load_config fills it
+# in).
 DEFAULT_MAINTAIN_PAGES = True
 
 
@@ -68,10 +68,9 @@ class SinkConfig:
     language: str | None = None           # wiki: the language of its pages; None: [enrich] language
     page_rules: dict = field(default_factory=dict)   # wiki: page thresholds (PageRules keywords)
     # The wiki's forge keys and switches (WIKI_FORGE_KEYS): None when absent, but load_config
-    # gives a wiki with a forge its effective branch and push_attempts (DEFAULT_BRANCH and
-    # DEFAULT_PUSH_ATTEMPTS of spine/wiki/forge.py where its [[sink]] names none). The default
-    # of mode is the Publisher's (DEFAULT_MODE), maintain_pages' is DEFAULT_MAINTAIN_PAGES
-    # (read through spine.wiring.maintains_pages).
+    # gives every wiki its effective maintain_pages (DEFAULT_MAINTAIN_PAGES) and a wiki with a
+    # forge its effective branch, mode and push_attempts (DEFAULT_BRANCH, DEFAULT_MODE and
+    # DEFAULT_PUSH_ATTEMPTS of spine/wiki/forge.py) where its [[sink]] names none.
     forge: str | None = None              # wiki: a key of spine.wiki.forge.FORGES
     web_url: str | None = None            # wiki: the repo's address on the forge (FORGES)
     branch: str | None = None             # wiki: the forge's branch it pulls and publishes
@@ -362,8 +361,9 @@ def _parse_forge(name: str, where: str, s: dict, config_dir: Path) -> dict:
     an integer of at least 1, one token source. How they combine: forge and web_url go together,
     mode = "pr_only" needs forge, web_url and a token, a key that only a forge uses (branch,
     mode, token_env, token_file, push_attempts) is an error without one, and the name must name
-    the branch spine/<name>. With a forge, branch and push_attempts get their defaults where `s`
-    names none. Which wiki is the home wiki load_config checks across the sinks."""
+    the branch spine/<name>. With a forge, branch, mode and push_attempts get their defaults
+    where `s` names none (maintain_pages gets its own in _parse_sink). Which wiki is the home
+    wiki load_config checks across the sinks."""
     def fail(message: str):
         raise ConfigError(f"{where} {message}")
 
@@ -397,9 +397,10 @@ def _parse_forge(name: str, where: str, s: dict, config_dir: Path) -> dict:
     if not (_FORGE_NAME.fullmatch(name) and _is_branch_name(f"spine/{name}")):
         fail("a wiki with a forge needs a name of letters, digits, '.', '_' and '-' (it names "
              "the branch spine/<name>)")
-    given = {key: value for key, value in (("mode", mode), *switches.items()) if value is not None}
+    given = {key: value for key, value in switches.items() if value is not None}
     return {"forge": forge, "web_url": web_url, "branch": s.get("branch", DEFAULT_BRANCH),
-            "push_attempts": push_attempts or DEFAULT_PUSH_ATTEMPTS, **token, **given}
+            "mode": mode or DEFAULT_MODE, "push_attempts": push_attempts or DEFAULT_PUSH_ATTEMPTS,
+            **token, **given}
 
 
 def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
@@ -417,7 +418,7 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     given, is one of CONTENTS, kept as given; with content = "summary" it takes no
     `async_sources` (the key counts, not its value). A wiki's `language`, where given, is a
     non-empty string, kept as given (like [enrich] language). The forge keys are checked by
-    _parse_forge."""
+    _parse_forge; a wiki's maintain_pages is DEFAULT_MAINTAIN_PAGES where `s` names none."""
     name = s.get("name")
     if not isinstance(name, str) or not name.strip():
         raise ConfigError(f"[[sink]] #{i} needs a non-empty string `name`")
@@ -459,10 +460,13 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
         raise ConfigError(f'{where} async_sources is not used with content = "summary" '
                           f'(a summary is sent synchronously)')
     language = _str(s, "language", where)
-    paths = {key: anchor_path(_str(s, key, where), config_dir) for key in WIKI_PATH_KEYS if key in s}
+    paths = {key: anchor_path(_str(s, key, where), config_dir)
+             for key in WIKI_PATH_KEYS if key in s}
     wiki_rules = _parse_wiki_rules(where, s)
     page_rules = _parse_page_rules(where, s)
     forge = _parse_forge(name, where, s, config_dir)
+    if provider == "wiki":
+        forge.setdefault("maintain_pages", DEFAULT_MAINTAIN_PAGES)
     return SinkConfig(name=name, provider=provider, base_url=base_url, bank=bank,
                       async_sources=async_sources, timeout=timeout, tags=tags,
                       include_untagged=include_untagged, approval=approval,

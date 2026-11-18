@@ -2847,7 +2847,7 @@ def test_the_wiki_publishes_directly_or_as_pull_requests(client, inst):
     with inst.config_path.open("a", encoding="utf-8") as fh:
         fh.write('mode = "direct_write"\n')
     assert _wiki(client, original_name="wiki", mode="direct_write").status_code == 303
-    assert _lines(inst, "mode") == [] and load_config(inst.config_path).sinks["wiki"].mode is None
+    assert _lines(inst, "mode") == []
 
 
 @pytest.mark.parametrize("card", ["wiki", "hindsight"])
@@ -3383,7 +3383,6 @@ def test_seitenpflege_of_a_wiki(client, inst):
         fh.write("maintain_pages = true\n")
     assert _wiki(client, original_name="wiki").status_code == 303
     assert _lines(inst, "maintain_pages") == []
-    assert load_config(inst.config_path).sinks["wiki"].maintain_pages is None
 
 
 def test_the_ids_of_the_settings_page_are_unique(client, inst):

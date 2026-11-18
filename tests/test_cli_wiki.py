@@ -1089,14 +1089,12 @@ def test_cli_wiki_without_maintain_pages(tmp_path, monkeypatch, capsys):
 
 
 @needs_git
-@pytest.mark.parametrize("value", [None, True, False])
+@pytest.mark.parametrize("value", [True, False])
 def test_the_wiki_maintains_its_pages_as_the_cli_reads_maintain_pages(tmp_path, monkeypatch,
                                                                        close_after, value):
     """The CLI chooses a wiki's checks (wiring._prepare_wiki) and `spine wiki`'s refusal by the
-    wiki's maintain_pages (wiring.maintains_pages; DEFAULT_MAINTAIN_PAGES where its [[sink]]
-    names none), and the wiki built from what _prepare_wiki returns has a page setup exactly
-    then."""
-    from spine import wiring
+    wiki's maintain_pages (load_config fills in DEFAULT_MAINTAIN_PAGES where its [[sink]] names
+    none), and the wiki built from what _prepare_wiki returns has a page setup exactly then."""
     from spine.config import SinkConfig
     from spine.sink import SINK_BUILDERS, ResolvedSink
     prepared, error, _ = _prepared_wiki(tmp_path, monkeypatch, close_after, "German",
@@ -1105,7 +1103,7 @@ def test_the_wiki_maintains_its_pages_as_the_cli_reads_maintain_pages(tmp_path, 
     config = SinkConfig(name="wiki", provider="wiki", repo=str(tmp_path / "wiki"),
                         maintain_pages=value)
     built = SINK_BUILDERS["wiki"](ResolvedSink(config), prepared)
-    assert (built.pages is not None) is wiring.maintains_pages(config) is (value is not False)
+    assert (built.pages is not None) is value
 
 
 def test_the_wiki_builder_fails_without_the_prepared_forge_of_a_forge_wiki(tmp_path):
@@ -1332,7 +1330,7 @@ def test_wiki_init_names_the_repo_when_its_folder_cannot_be_made(tmp_path, monke
 
 def _prepared_wiki(tmp_path, monkeypatch, close_after, enrich_language: str, **wiki_keys):
     """wiring._prepare_wiki for the home wiki on a fresh repo (its SinkConfig fields beside name,
-    provider and repo: `wiki_keys`) with [enrich] language `enrich_language`; the LLM client is
+    provider and repo: `wiki_keys`; maintain_pages true unless they say otherwise) with [enrich] language `enrich_language`; the LLM client is
     a fake with one page answer for the topic ai/x citing 2026/c-1 (_page_system). Returns
     (prepared, error, the _LLM)."""
     from spine import wiring
@@ -1343,7 +1341,8 @@ def _prepared_wiki(tmp_path, monkeypatch, close_after, enrich_language: str, **w
     llm = _LLM(monkeypatch)
     llm.replies = [page_reply("ai/x", "2026/c-1")]
     repo = init_repo(tmp_path / "wiki")
-    config = SinkConfig(name="wiki", provider="wiki", repo=str(repo), **wiki_keys)
+    config = SinkConfig(name="wiki", provider="wiki", repo=str(repo),
+                        **{"maintain_pages": True, **wiki_keys})
     enrich = EnrichConfig(base_url="http://x", model="m", areas=str(tmp_path / "areas.txt"),
                           language=enrich_language)
     store = close_after(EnrichStore(tmp_path / "t.db"))

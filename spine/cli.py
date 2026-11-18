@@ -23,7 +23,8 @@ from spine.backup import (REPLACED_SUFFIX, RESTORE_ASK, RestorePreview, RestoreR
                           restore_preview)
 from spine.check import iter_checks
 from spine.config import DEFAULT_DB, Config, ConfigError, SinkConfig, home_wiki, load_config
-from spine.delete import DELETE_ASK, DeleteReport, branch_ids_to_delete, delete_document, refuse_v1_database
+from spine.delete import (DELETE_ASK, DeleteReport, branch_ids_to_delete, delete_document,
+                          refuse_v1_database)
 from spine.enrich import EnrichRunner, EnrichStore, Enricher, Vocabulary, merge_vocabularies
 from spine.enrich.areas import EffectiveAreas
 from spine.enrich.thinking import THINKING_LINE
@@ -641,7 +642,7 @@ def _cmd_wiki(args) -> int:
     if cfg.enrich is None:
         return _error(args, "wiki: needs [enrich] in spine.toml (the pages are written by the "
                             "LLM)")
-    if not wiring.maintains_pages(sink_cfg):
+    if not sink_cfg.maintain_pages:
         # A wiki named by --sink: WikiSink's own refusal, before anything is read, pulled or
         # written.
         return _error(args, f"wiki {action}: this wiki does not maintain pages "
