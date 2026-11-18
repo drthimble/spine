@@ -293,7 +293,7 @@ def test_sources_and_sinks_are_listed(tmp_path):
                             '[[sink]]\nname = "h"\nprovider = "hindsight"\n'
                             'base_url = "http://h:1"\nbank = "b"\n'
                             '[[sink]]\nname = "r"\nprovider = "radar"\nbase_url = "http://r"\n'
-                            'approval = "manual"\n'
+                            'bank = "news"\napproval = "manual"\n'
                             '[[sink]]\nname = "wiki"\nprovider = "wiki"\nrepo = "wiki"\n')
     (tmp_path / "knowledge" / "claude-chat").mkdir(parents=True)
     ov = read_overview(cfg, today=TODAY)
@@ -307,7 +307,7 @@ def test_sources_and_sinks_are_listed(tmp_path):
     assert ov.sinks == (
         SinkInfo(name="h", provider="hindsight", target="http://h:1 · b", approval="auto",
                  content=None),
-        SinkInfo(name="r", provider="radar", target="http://r · ?", approval="manual",
+        SinkInfo(name="r", provider="radar", target="http://r · news", approval="manual",
                  content=None),
         # a wiki without a forge publishes nowhere: no mode, no branch
         SinkInfo(name="wiki", provider="wiki", target=str(tmp_path / "wiki"), approval="auto",

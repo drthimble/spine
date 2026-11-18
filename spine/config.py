@@ -423,14 +423,13 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     before a name is known). In this order: a non-empty string `name`; no key outside
     _SINK_KEYS; a `provider` of SINK_PROVIDER_KEYS; no key that provider does not take (beside
     the common ones); `repo` on a wiki; `base_url` and `bank`, where given, non-empty strings,
-    the base_url an address http(s)://host[:port][/path] without a user or password
-    (_check_base_url);
+    both given on every provider but a wiki (nothing gives them at run time), the base_url an
+    address http(s)://host[:port][/path] without a user or password (_check_base_url);
     `api_key_env` and `api_key_file` likewise, not both (_secret_source; spine.wiring
-    reads the key). base_url and bank may stay open here: a flag can give them, and the CLI
-    names what is still missing when it runs. A relative path of WIKI_PATH_KEYS (`repo`, the
-    templates, the prompts), `token_file` and `api_key_file` is anchored to `config_dir`
-    (~ expanded, absolute kept), like the [enrich] files. A Hindsight sink's `content`, where
-    given, is one of CONTENTS, kept as given; with content = "summary" it takes no
+    reads the key). A relative path of WIKI_PATH_KEYS (`repo`, the templates, the prompts),
+    `token_file` and `api_key_file` is anchored to `config_dir` (~ expanded, absolute kept),
+    like the [enrich] files. A Hindsight sink's `content`, where given, is one of CONTENTS,
+    kept as given; with content = "summary" it takes no
     `async_sources` (the key counts, not its value). A wiki's `language`, where given, is a
     non-empty string, kept as given (like [enrich] language). The forge keys are checked by
     _parse_forge; a wiki's maintain_pages is DEFAULT_MAINTAIN_PAGES where `s` names none."""
@@ -451,6 +450,10 @@ def _parse_sink(i: int, s: dict, config_dir: Path) -> SinkConfig:
     if provider == "wiki" and "repo" not in s:
         raise ConfigError("config.wiki_without_repo", where=where)
     base_url, bank = _str(s, "base_url", where), _str(s, "bank", where)
+    missing = [key for key, value in (("base_url", base_url), ("bank", bank)) if value is None]
+    if provider != "wiki" and missing:
+        raise ConfigError("config.sink_without_keys", where=where, provider=provider,
+                          keys=", ".join(missing))
     if base_url is not None:
         _check_base_url(base_url, where)
     api_key_source = _secret_source(s, "api_key", where, config_dir)
@@ -706,7 +709,7 @@ def load_config(path) -> Config:
     first_on: dict[tuple[str, str], SinkConfig] = {}
     for sink in sinks.values():
         if sink.bank is None:
-            continue                                 # a bank from --bank at run time
+            continue                                 # a wiki: it has no bank
         earlier = first_on.setdefault((sink.provider, sink.bank), sink)
         if earlier is sink:
             continue

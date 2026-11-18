@@ -811,6 +811,7 @@ sink_without_name = "[[sink]] #{number} braucht einen nicht leeren Text als `nam
 sink_without_provider = "[[sink]] '{name}' braucht einen Anbieter (provider); gültig: {valid}"
 unknown_provider = "{where} unbekannter Anbieter {provider}; gültig: {valid}"
 wiki_without_repo = "{where} Der Anbieter 'wiki' braucht repo"
+sink_without_keys = "{where} Der Anbieter '{provider}' braucht {keys}"
 unknown_source = "{where} async_sources: unbekannte Quelle '{source}'; gültig: {valid}"
 format_not_source = "{where} async_sources: unbekannte Quelle '{source}' (ein Format; seine Chats haben die Quelle '{chat_source}'); gültig: {valid}"
 untagged_without_tags = "{where} include_untagged braucht einen Bereichsfilter (tags in [[sink]])"

@@ -155,6 +155,7 @@ CODES: dict[str, str] = {
     "config.sink_without_provider": "[[sink]] {name!r} needs a provider; valid: {valid}",
     "config.unknown_provider": "{where} unknown provider {provider}; valid: {valid}",
     "config.wiki_without_repo": "{where} provider 'wiki' needs repo",
+    "config.sink_without_keys": "{where} provider {provider!r} needs {keys}",
     "config.unknown_source": "{where} async_sources unknown source {source!r}; valid: {valid}",
     "config.format_not_source": ("{where} async_sources unknown source {source!r} (a format; its "
                                  "chats have the source {chat_source!r}); valid: {valid}"),

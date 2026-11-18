@@ -30,7 +30,7 @@ class SourceInfo:
 class SinkInfo:
     name: str
     provider: str
-    # hindsight/radar: "<base_url> · <bank>" (a missing part as "?"); wiki: web_url, else repo.
+    # hindsight/radar: "<base_url> · <bank>" (spine.toml names both); wiki: web_url, else repo.
     # The core refuses a base_url or web_url with credentials.
     target: str
     approval: str        # "auto": every chat; "manual": only the chats approved for it
@@ -180,7 +180,7 @@ def _sink_info(sink: SinkConfig) -> SinkInfo:
     if sink.provider == "wiki":
         target = sink.web_url or sink.repo
     else:
-        target = f"{sink.base_url or '?'} · {sink.bank or '?'}"
+        target = f"{sink.base_url} · {sink.bank}"
     mode = branch = None
     if sink.provider == "wiki" and sink.forge is not None:    # effective: load_config's
         mode, branch = sink.mode, sink.branch

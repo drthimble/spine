@@ -1446,16 +1446,18 @@ bank = "r"
 def test_delete_names_an_untouched_sink_whose_config_would_not_resolve(tmp_path, monkeypatch,
                                                                        capsys):
     """The hint names the untouched sinks by their provider alone: one that would not resolve
-    (no bank) could still have the chat."""
+    (an api_key file it cannot read) could still have the chat."""
     from tests.fakes import FakeSink
-    without_a_bank = ONE_SINK + """
+    unreadable_key = ONE_SINK + """
 [[sink]]
 name = "team"
 provider = "hindsight"
 base_url = "http://x"
+bank = "team"
+api_key_file = "no-such-key"
 """
     fake = FakeSink()
-    db, doc, cfg = delete_setup(tmp_path, monkeypatch, fake, sinks_toml=without_a_bank)
+    db, doc, cfg = delete_setup(tmp_path, monkeypatch, fake, sinks_toml=unreadable_key)
     capsys.readouterr()
     assert main(["delete", doc, "--yes", "--sink", "main", "--config", str(cfg)]) == 2
     assert capsys.readouterr().out.splitlines()[-2:] == [
@@ -1993,13 +1995,16 @@ def test_cli_fan_out_sync_records_an_unresolvable_sink_and_counts_the_other(tmp_
 [[sink]]
 name = "broken"
 provider = "hindsight"
+base_url = "http://x"
 bank = "other"
+api_key_file = "no-such-key"
 """, name="fanout.toml")
     assert main(["sync", "--config", str(cfg)]) == 2
     (r,) = runs(db)
     assert set(r.details) == {"sinks"}                     # no top-level error: per sink only
     assert r.details["sinks"]["broken"] == {
-        "error": "sink 'broken': missing base_url (set in [[sink]] or pass --base-url)"}
+        "error": f"sink 'broken': the api_key file {str(tmp_path / 'no-such-key')!r} cannot be "
+                 f"read (No such file or directory)"}
     assert set(r.details["sinks"]["main"]) == _SINK_COUNTS
     assert r.details["sinks"]["main"]["n_items"] == 1
 
@@ -2264,31 +2269,11 @@ def test_run_checks_the_sink_selection_before_it_reads_anything_in(tmp_path, cap
         assert capsys.readouterr().out.splitlines()[0].startswith("count=0 ")   # nothing read in
 
 
-def test_cli_a_flag_still_fills_what_the_sink_leaves_open(tmp_path, monkeypatch, capsys):
-    """Review Focus 5: base_url and bank may still come from a flag. A [[sink]] without its bank
-    names it as missing, and --bank completes it."""
-    from spine import wiring
-    from tests.fakes import FakeSink
-    db = _ingest_one(tmp_path)
-    built = []
-    monkeypatch.setattr(wiring, "build_sink", lambda resolved, prepared: (
-        built.append(FakeSink(resolved.config.bank)) or built[-1]))
-    cfg = toml(tmp_path, f'db = "{db}"\n[[sink]]\nname = "main"\nprovider = "hindsight"\n'
-                         f'base_url = "http://x"\n')
-    capsys.readouterr()
-    assert main(["sync", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sink 'main': missing bank (set in [[sink]] or pass --bank)"]
-    assert built == []
-    assert main(["sync", "--config", str(cfg), "--bank", "k"]) == 0
-    (sink,) = built
-    assert sink.namespace == "k" and sink.calls == 1
-
-
-def test_a_missing_value_names_the_flags_only_where_the_command_has_them(tmp_path, monkeypatch,
-                                                                         capsys):
-    """Review §3: a sink's error reads `sink '<name>': …` in every command; the hint at the flags
-    stands only where the command has them (sync, run), not at delete or approvals."""
+def test_a_sink_without_its_bank_in_spine_toml_stops_every_command(tmp_path, monkeypatch,
+                                                                    capsys):
+    """A hindsight or radar [[sink]] names its base_url and bank: nothing gives them at run time,
+    so spine.toml without one is an error that stops every command, also one that never reaches
+    the sink."""
     from tests.fakes import FakeSink
     _, doc, cfg = delete_setup(tmp_path, monkeypatch, FakeSink(), sinks_toml="""
 [[sink]]
@@ -2297,14 +2282,12 @@ provider = "hindsight"
 base_url = "http://x"
 approval = "manual"
 """)
+    line = "config error: [[sink]] 'main': provider 'hindsight' needs bank"
     capsys.readouterr()
-    assert main(["sync", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == [
-        "sink 'main': missing bank (set in [[sink]] or pass --bank)"]
-    assert main(["delete", doc, "--yes", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == ["sink 'main': missing bank (set in [[sink]])"]
-    assert main(["approvals", "--sink", "main", "--config", str(cfg)]) == 2
-    assert capsys.readouterr().out.splitlines() == ["sink 'main': missing bank (set in [[sink]])"]
+    for argv in (["sync"], ["sync", "--bank", "k"], ["delete", doc, "--yes"],
+                 ["approvals", "--sink", "main"], ["stats"]):
+        assert main([*argv, "--config", str(cfg)]) == 2
+        assert capsys.readouterr().out.splitlines() == [line]
 
 
 def test_include_untagged_without_tags_in_spine_toml_stops_every_command(tmp_path, monkeypatch,
