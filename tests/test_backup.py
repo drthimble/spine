@@ -235,7 +235,7 @@ def _backup_of(db: Path, out: Path) -> Path:
 
 
 def _old(db: Path) -> Path:
-    return Path(f"{db}.vor-wiederherstellung")
+    return Path(f"{db}.before-restore")
 
 
 def _counts_line(prefix: str, db: Path) -> str:
@@ -293,13 +293,13 @@ def test_restore_replaces_and_keeps_the_old_database(tmp_path, capsys, in_tmp):
     assert _rows(db, "events") == _rows(src, "events")
     assert _rows(_old(db), "events") == current_events
     restored_events = _rows(db, "events")
-    # A second restore replaces the earlier `.vor-wiederherstellung`.
+    # A second restore replaces the earlier `.before-restore`.
     src2 = _backup_of(_old(db), tmp_path / "b" / "old.db")
     assert main(["restore", str(src2), "--db", str(db), "--yes"]) == 0
     assert _rows(_old(db), "events") == restored_events
     assert _rows(db, "events") == current_events
     leftovers = sorted(p.name for p in tmp_path.iterdir() if p.name.startswith("spine.db"))
-    assert leftovers == ["spine.db", "spine.db.vor-wiederherstellung"]
+    assert leftovers == ["spine.db", "spine.db.before-restore"]
 
 
 def test_restore_deletes_again_what_was_deleted_since(tmp_path, capsys, in_tmp):
@@ -668,7 +668,7 @@ def test_a_swap_that_cannot_be_rolled_back_keeps_both_files(tmp_path, capsys, in
     db = _ssot(tmp_path)
     src = _backup_of(db, tmp_path / "b" / "copy.db")
     old, tmp = _old(db), Path(f"{db}.restore-tmp")
-    _failing_replace(monkeypatch, ".restore-tmp", ".vor-wiederherstellung")
+    _failing_replace(monkeypatch, ".restore-tmp", ".before-restore")
     rc, lines = _restore(str(src), "--db", str(db), "--yes", capsys=capsys)
     assert rc == 2
     assert lines == [f"restore failed: replacing {db} failed halfway (disk hiccup) and it could "
@@ -897,7 +897,7 @@ def test_cli_a_copy_removed_during_the_restore_says_its_code(tmp_path, capsys, i
 def test_a_database_removed_before_it_is_moved_aside_is_not_replaced_by_an_earlier_one(
         tmp_path, monkeypatch):
     """The database goes (removed from outside) right before the restore moves it aside: the
-    move fails, and the `.vor-wiederherstellung` of an earlier restore is not taken for it."""
+    move fails, and the `.before-restore` of an earlier restore is not taken for it."""
     from spine import backup
 
     db = _ssot(tmp_path)
@@ -1115,7 +1115,7 @@ def test_sigterm_during_the_restore_leaves_the_database_as_it_was(tmp_path, wher
             child.wait()
     assert child.returncode == 130, out
     assert out.splitlines()[-1] == "restore cancelled"
-    # No temp file of the copy, no spine.db.restore-tmp, no .vor-wiederherstellung; the -wal and
+    # No temp file of the copy, no spine.db.restore-tmp, no .before-restore; the -wal and
     # -shm a read-only look at the database leaves beside it hold nothing.
     left = {p.name for p in tmp_path.iterdir()} - {"spine.db-wal", "spine.db-shm"}
     assert left == {*names, "child.py"}

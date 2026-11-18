@@ -235,7 +235,7 @@ def test_download_needs_the_own_origin(client, inst):
 # --- restoring ----------------------------------------------------------------------------------
 
 THIRD = Path(__file__).parent / "fixtures" / "chatgpt" / "linear.json"
-CONFIRM_TEXT = ("Die aktuelle Datenbank wird ersetzt und bleibt als spine.db.vor-wiederherstellung "
+CONFIRM_TEXT = ("Die aktuelle Datenbank wird ersetzt und bleibt als spine.db.before-restore "
                 "liegen (nur die letzte).")
 
 
@@ -320,7 +320,7 @@ def test_restore_shows_the_preview_then_restores(core_client, inst, core_runner)
     assert job.rc == 0, job.tail(50)
     assert [step.argv for step in job.steps] == [("restore", str(upload), "--yes")]
     assert _chats(db) == before
-    assert new in _chats(inst.home / "spine.db.vor-wiederherstellung")
+    assert new in _chats(inst.home / "spine.db.before-restore")
     assert not upload.exists()
 
 
@@ -677,7 +677,7 @@ def test_restore_preview_renders_in_english(core_client, inst, core_runner):
     assert page.one("[data-card=preview] h3").text == "Preview"
     assert "backup: chats=2 " in page.one("[data-card=preview] pre").raw_text
     assert _warnings(page) == [
-        "The current database will be replaced and kept as spine.db.vor-wiederherstellung "
+        "The current database will be replaced and kept as spine.db.before-restore "
         "(only the latest copy is kept). Anything imported since the backup will then be missing "
         "from the SSOT; the next run imports it again, as long as the source files are still "
         "there. Approvals made since the backup are missing too: you will be asked about those "

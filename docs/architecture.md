@@ -776,7 +776,7 @@ catalogs, with no placeholder the code's text lacks. How to add one:
   known, the preview says so, and those chats must be deleted again by hand. A current database
   that is in use or cannot be opened (locked, busy) is not unreadable: the restore is refused
   (try again). The current database (checkpointed if readable) is then moved to
-  `<db>.vor-wiederherstellung` (an earlier one is replaced), its `-wal`, `-shm` and `-journal`
+  `<db>.before-restore` (an earlier one is replaced), its `-wal`, `-shm` and `-journal`
   with it, so none of them is applied to the restored file, and the copy becomes `<db>`; a
   failure in the middle moves the old database back (if even that fails, the error names both
   files and the copy is kept). With `--yes`, SIGTERM (the app's **Cancel** on POSIX; Windows
@@ -791,7 +791,7 @@ catalogs, with no placeholder the code's text lacks. How to add one:
   (`restore.copy_removed`) rather than letting it swap in the empty database its catch-up would
   create; a database
   removed from outside before it is moved aside fails it too, and an earlier
-  `<db>.vor-wiederherstellung` is never moved in for it. The run is recorded in the new
+  `<db>.before-restore` is never moved in for it. The run is recorded in the new
   database afterwards (`record_restore`); a record that cannot be written is a line after the
   success line, rc 0, since a retry would move the restored database onto the only copy of the
   old one (`spine backup` does the same: the copy is made). Afterwards what was ingested since the

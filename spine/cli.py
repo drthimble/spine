@@ -370,7 +370,7 @@ def _cmd_restore(args) -> int:
     success. Not one of _RECORDED_COMMANDS: the run is recorded in the new database
     (record_restore); a record that cannot be written is a line after the success line, not a
     failure, since the database is replaced already (a retry would replace the only copy of the
-    old one, spine.db.vor-wiederherstellung)."""
+    old one, spine.db.before-restore)."""
     db = _resolve_db(args)
     started_at = datetime.now(timezone.utc).isoformat()
     preview = None                              # set once the restore (or preview) is done

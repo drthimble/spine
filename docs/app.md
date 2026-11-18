@@ -1118,7 +1118,7 @@ wherever the chat went:
 
 - In git the text stays in the history of the home wiki and of every forge wiki.
 - A radar sink cannot delete; a copy it got stays.
-- Older backups, exports and `spine.db.vor-wiederherstellung` still hold the chat.
+- Older backups, exports and `spine.db.before-restore` still hold the chat.
 - The source files and the raw-file archive (`[archive]`) stay where they are (the chat is never
   read in again, though).
 
@@ -1180,16 +1180,16 @@ another instance?). Without a
 current database (missing or unreadable) it restores all the same, and says that the chats
 deleted since are no longer known: delete them again by hand. **Restore now**
 starts `spine restore <file> --yes` as a job: the current database becomes
-`spine.db.vor-wiederherstellung` (an earlier one is replaced), the backup takes its place, and its
+`spine.db.before-restore` (an earlier one is replaced), the backup takes its place, and its
 delete list is caught up with the current one first, so a restore never brings back a chat deleted
 since. On macOS and Linux **Cancel** of that job leaves the database as it was (the core
 stops its copy, removes it or moves the old database back), unless the backup has already taken
 the database's place: then the restore is done all the same. The job still shows as
 "cancelled", but its output ends with `restored …`; check the output before restoring again,
-since a second restore would move the restored database over `spine.db.vor-wiederherstellung`,
+since a second restore would move the restored database over `spine.db.before-restore`,
 the only copy of the old one. On Windows **Cancel** ends the job at once, which may leave a
 temp file beside the database or, between the two moves, the database only as
-`spine.db.vor-wiederherstellung`. It restores the upload its preview showed, no other: should
+`spine.db.before-restore`. It restores the upload its preview showed, no other: should
 another tab have uploaded a backup since (it replaces the file), the button is refused with
 "Not restored: this preview is out of date, as another backup has been uploaded since. Please
 look at that backup's preview, or upload the file again.", the new upload

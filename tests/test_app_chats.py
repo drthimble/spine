@@ -608,7 +608,7 @@ ASK = "re-run with --yes to delete"
 ASKED = [Message("delete.ask", {}).json_line(), ASK]
 LIMITS = ("Im Git bleibt der Text in der Historie der eigenen Wiki und jeder Forge-Wiki.",
           "Ein Radar-Ziel kann nicht löschen; eine übertragene Kopie bleibt.",
-          "Ältere Sicherungen, Exporte und spine.db.vor-wiederherstellung enthalten den Chat "
+          "Ältere Sicherungen, Exporte und spine.db.before-restore enthalten den Chat "
           "weiter.",
           "Die Quelldateien und das Rohdaten-Archiv ([archive]) bleiben, wo sie sind (der Chat "
           "wird aber nie wieder eingelesen).")
@@ -937,7 +937,7 @@ TAGGED = ('\n[[sink]]\nname = "tagged"\nprovider = "hindsight"\nbase_url = "http
           'bank = "t"\napproval = "manual"\ntags = ["ai"]\n')
 LIMITS_EN = ("In Git, the text stays in the history of your own wiki and of every forge wiki.",
              "A Radar sink cannot delete; a copy already sent stays.",
-             "Older backups, exports and spine.db.vor-wiederherstellung still contain the chat.",
+             "Older backups, exports and spine.db.before-restore still contain the chat.",
              "The source files and the raw data archive ([archive]) stay where they are (but the "
              "chat is never imported again).")
 

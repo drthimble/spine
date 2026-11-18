@@ -26,7 +26,7 @@ from spine.runlog import RunLog
 # database's may end up beside the restored one, where SQLite would apply them to it.
 _SIDE_FILES = ("-wal", "-shm", "-journal")
 # What a restore appends to the SSOT file's name to keep the database it replaced (the last one).
-REPLACED_SUFFIX = ".vor-wiederherstellung"
+REPLACED_SUFFIX = ".before-restore"
 # The question that ends the preview of `spine restore` without --yes, its last line: the app
 # knows the preview by its code (in the messages of the run), not by its text.
 RESTORE_ASK = Message("restore.ask", {})
