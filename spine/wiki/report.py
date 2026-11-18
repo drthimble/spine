@@ -23,11 +23,12 @@ def render_index(model: TopicModel, chats: Sequence[ChatRecord],
                  pages: Mapping[str, PageStatus], rules: Rules) -> str:
     """README.md: a head line with the counts; per area (alphabetically, only areas with one) the
     tree of the topics and dormant topics, each subtopic indented below its parent; then, under
-    `## Candidates`, the candidates with at least `rules.vocabulary_chats` chats (those the
-    enrichment is offered again, so they grow towards a page) and, folded, the others. A topic
-    whose page exists after the run (`pages`, PageStatus.linkable) links it relative to the repo
-    root: a generated page by its title and description, an own page by its id; any other topic
-    is plain text. `chats` are the chats `model` was built from."""
+    `## Candidates`, the candidates with at least `rules.vocabulary_chats` chats (from this many
+    on a candidate goes into the enrichment's vocabulary, so it grows towards a page; a topic of
+    topics.toml is in it anyway) and, folded, the others. A topic whose page exists after the run
+    (`pages`, PageStatus.linkable) links it relative to the repo root: a generated page by its
+    title and description, an own page by its id; any other topic is plain text. `chats` are the
+    chats `model` was built from."""
     topics = sorted(model.topics.values(), key=lambda topic: topic.id)
     promoted = [topic for topic in topics if topic.promoted]
     candidates = [topic for topic in topics if topic.status == "candidate"]

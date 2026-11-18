@@ -279,7 +279,8 @@ directory of that name): `<file>: cannot be read (<reason>)`.
 a rename, the new id). `README.md` is the index: a line with the counts, per area the tree of its
 topics (promoted and dormant, each subtopic below its parent), a topic with a page linked by the
 page's title and description, then the candidates with at least `vocabulary_chats` chats (2+
-by default: those the enrichment is offered again) and, folded, the candidates with fewer chats.
+by default: from this many on a candidate goes into the enrichment's vocabulary; a topic of
+`topics.toml` is in it with any count) and, folded, the candidates with fewer chats.
 `chats/<year>/README.md` lists every chat of the year, newest first. So every file is linked
 from a `README.md`. A year list lies only in a year folder (four digits): a
 `README.md` in any other folder below `chats/` is yours. Do not edit the generated files;
