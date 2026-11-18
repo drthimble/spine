@@ -88,13 +88,17 @@ page step), `synth.py` (the LLM calls), `pagefile.py`, `report.py` (index, year 
 `forge.py` (`Forge`, `FORGES`: Forgejo, GitLab), `anchors.py`.
 
 **Shared helpers** — `template.py` (`load_template`), `fsio.py` (`umask`, `replace_atomically`),
-`errtext.py` (`exc_text`, `os_reason`, `typed_text`), `request.py` (`bearer_request`, the
-adapters' HTTP), `probe.py` (the adapters' `probe()`), `secret.py` (keys and tokens from an
-environment variable or a file).
+`errtext.py` (`exc_text`, `os_reason`, `typed_text`), `messages.py` (the coded messages:
+`CODES`, `CodedError`, `say`, see [Message codes](#message-codes)), `request.py`
+(`bearer_request`, the adapters' HTTP), `probe.py` (the adapters' `probe()`), `secret.py` (keys and
+tokens from an environment variable or a file).
 
 **The local app** (`spine_app/`, the extra `app`) — a Flask app on `127.0.0.1`: it reads the
 SSOT read-only, edits `spine.toml` through its settings forms and runs the `spine` CLI as a
-child process for everything that changes data; see [app.md](app.md).
+child process for everything that changes data; see [app.md](app.md). Its texts are in
+catalogs, `spine_app/i18n/en.toml` (the reference) and `de.toml`, read by `spine_app/i18n`;
+`spine_app/web/language.py` picks a request's language and gives its `t()` (see
+[Language](app.md#language) and [Adding a UI text](extending.md#adding-a-ui-text)).
 
 ## The canonical event & the lineage model
 
@@ -630,6 +634,60 @@ writes its own row once it is done, `backup` into the database after the copy is
 copy holds no unfinished run), `restore` into the new database (`{"restore": {"from", "chats",
 "events", "deleted_again"}}`).
 
+## Message codes
+
+The core speaks English, in the terminal and in its errors, and stays so: scripts and tests read
+its output, which never depends on a language. Some of its messages the app shows as its own,
+in English or German, and must recognise without reading English text; those are **coded**
+(`messages.py`):
+
+- `CODES` maps a short, stable, dotted code (`wiki.edit.changed`, `config.unknown_forge`,
+  `restore.not_sqlite`) to its English text with named placeholders (`{path}`; `{name!r}` only
+  where the core's text shows a value as its repr, so the text stays byte for byte as it was). A
+  `Message(code, params)` is a code with its parameters, each a str; `.text` is the English text.
+- A coded message is printed or raised as that text, as before: `emit(message)` prints it, and a
+  `CodedError(code, **params)` raises it, its `str()` the text and `.message` the code with the
+  parameters (`ConfigError`, `RestoreRefused`, `V1Database`, `UnknownDocument` are such errors).
+  The terminal sees no change.
+- With `SPINE_MESSAGES=json` in the environment (the app sets it for every child process) the
+  core prints one more line right before the line of each coded message: `MESSAGE_LINE`
+  (`spine-message: `) and `{"code": …, "params": {…}}` as compact JSON, nothing else. `parse_line`
+  reads it back. It is a line of its own like the `THINKING_LINE` of `spine check --enrich`
+  (`enrich/thinking.py`), which stays as it is; any other value of the variable, or none, prints
+  nothing more.
+- A message often reaches its line inside a longer one (`sink 'x': <the message>`, `config
+  error: <…>`, a failed chat's `[i/n] … -> FAILED: <…>`). The text that carries it is then a
+  `CodedText`, a str that holds its messages: `coded(text, *sources)` makes one of the messages
+  its sources hold (a `Message`, a `CodedText`, a `CodedError` with the exceptions it was raised
+  `from`), and `say(line)` prints the JSON line of each before the line itself. `str()`, an
+  f-string or a method of str gives a plain str, and the code is lost silently (the text is the
+  same). So **every path from a code to the line that prints it has one end-to-end CLI test with
+  `SPINE_MESSAGES=json`** that finds the JSON line right before that line
+  (`tests/cli_helpers.py` `assert_said`).
+- A reason within a message (`os_reason`, a TOML error, why an area list or an inner config
+  error is refused) is a parameter and stays English in either language: the app translates the
+  sentence around it.
+
+Coded are the messages the app read by their English text before (its run panel's hints:
+`wiki.no_working_copy`, `sink.home.no_working_copy`, `areas.sink.no_copy`, `enrich.answer_cut`,
+`check.thinking.*`; the last line of the previews of `spine delete` and `spine restore`,
+`delete.ask` and `restore.ask`; the area lists' warnings and errors, `areas.*`), the refusals the
+app shows above a form (`wiki.edit.*`, `delete.*`, `restore.*`, `backup.*`, `database.*`,
+`chat.*`, `chat_file.*`, `sink.home.*`) and every `ConfigError` (`config.*`). Everything else
+stays plain English until the app needs it; the run's section and counter lines (`--- enrich
+---`, `[i/n] …`) are read by their shape, and `spine check`'s results show only as raw lines.
+
+The app (`spine_app/actions.py`) takes the JSON lines out of a child's output into the job's
+`messages` (or, for a command it waits for, `run_spine`'s), never into the shown output or the
+log file. It looks a run panel's hint up by code (`RUN_HINTS` in `spine_app/web/run_panel.py`),
+knows a preview by its ask (`DELETE_ASK in messages`), and shows a message as the catalog text
+`core.<code>` in the page's language (`core_text` in `spine_app/web/language.py`, which also
+leaves out the place the core names first, `sink 'x': `, `config error: `, `restore failed: `,
+…, as the page says that itself; any other text shows as it is). A code cannot ship without its
+texts: the catalog tests (`tests/test_app_i18n.py`) want `core.<code>` for every code in both
+catalogs, with no placeholder the code's text lacks. How to add one:
+[Adding a coded message](extending.md#adding-a-coded-message).
+
 ## Invariants & gotchas (read before changing things)
 
 - **No symbolic link in a wiki working copy is followed.** Team wikis are shared: a colleague
@@ -719,7 +777,7 @@ copy holds no unfinished run), `restore` into the new database (`{"restore": {"f
   `<db>.vor-wiederherstellung` (an earlier one is replaced), its `-wal`, `-shm` and `-journal`
   with it, so none of them is applied to the restored file, and the copy becomes `<db>`; a
   failure in the middle moves the old database back (if even that fails, the error names both
-  files and the copy is kept). With `--yes`, SIGTERM (the app's **Abbrechen** on POSIX; Windows
+  files and the copy is kept). With `--yes`, SIGTERM (the app's **Cancel** on POSIX; Windows
   terminates at once) raises `KeyboardInterrupt` while the database is replaced, so that cleanup
   and rollback run (`restore cancelled`, rc 130). The run is recorded in the new database
   afterwards (`record_restore`); a record that cannot be written is a line after the success

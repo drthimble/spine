@@ -1232,7 +1232,7 @@ a team that changes its list stops no member's sink. `sync` and `run` record it 
 `warnings` and as the sink's `stale_tags` in the run log; `approvals`, `approve` and `reject`
 warn the same way (`approve` and `reject` record it under their run's `warnings` too), and
 `spine check` on its `areas` line. Take the area out of the filter (in the app
-with **Entfernen**) to end the warning; see
+with **Remove**) to end the warning; see
 [Area routing](sinks.md#area-routing-into-separate-banks).
 
 ## Reading the wiki through the knowledge-proxy

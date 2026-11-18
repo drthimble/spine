@@ -183,7 +183,7 @@ check --enrich` again. The local app does both when you change the model there.
 
 **Thinking on purpose.** To have the model think during the enrichment (say
 `extra_body = { chat_template_kwargs = { enable_thinking = true } }` and a high
-`max_output_tokens`), do not press **Prüfen** at the language model in the local app: it turns
+`max_output_tokens`), do not press **Check** at the language model in the local app: it turns
 thinking off where it can, for that is what it is for. The app also checks by itself when you set
 up or change the model there; set yours again after that. `spine check --enrich` in the terminal
 only says what it found and writes nothing.

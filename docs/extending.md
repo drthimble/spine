@@ -2,7 +2,8 @@
 
 The four extension seams. All follow the same shape: a small **Protocol** + a concrete
 implementation + a one-line **registry** entry; a generic engine does the rest. Keep the
-runtime **stdlib-only**.
+runtime **stdlib-only**. Two smaller recipes follow them: [a coded message of the
+core](#adding-a-coded-message) and [a text of the app](#adding-a-ui-text).
 
 ---
 
@@ -491,3 +492,72 @@ and `tests/test_wiki_forge_gitlab.py` record every request), the sink and the CL
 forge (`FakeForge` in `tests/wiki_helpers.py`; the CLI tests patch `FORGES` with
 `monkeypatch.setitem`) and a local bare repo as `origin` (`tests/test_sink_wiki_remote.py`, the
 forge tests in `tests/test_cli_wiki.py`).
+
+---
+
+## Adding a coded message
+
+A message of the core that the app shows as its own, or must recognise, is coded (see
+[Message codes](architecture.md#message-codes)); any other stays a plain English string.
+
+**1. Add the code** to `CODES` (`spine/messages.py`), with a comment that says where the core
+says it: a short, stable, dotted English code (`restore.not_sqlite`) and the English text, with
+named placeholders only (`{path}`; `{name!r}` only where the text must stay byte for byte an
+f-string's that showed a repr). The app keys on the code: renaming one renames its catalog texts
+too.
+
+**2. Say it through the module**, never as a plain string: raise it as a `CodedError` (or a
+subclass, `ConfigError("config.unknown_forge", where=…, forge=…, valid=…)`), or print it with
+`emit(Message(code, params))`. Where it ends up inside a longer line, carry it there as a
+`CodedText` and print that line with `say`:
+
+```python
+except RestoreRefused as exc:
+    say(coded(f"restore failed: {exc}", exc))   # spine/cli.py: the JSON line, then the line
+```
+
+A reason within the message (`why=os_reason(exc)`, a TOML error) is a parameter, and stays
+English.
+
+**3. Give it its texts** in both catalogs of the app, under `[core…]` as `core.<code>`
+(`spine_app/i18n/en.toml` and `de.toml`): plain `{name}` placeholders (no `!r`), none the code's
+text lacks; a text may leave out the place the core names first (`sink 'x': `), as the page says
+that itself. Then let the app use it where it needs to: a hint under a run's output is a row of
+`RUN_HINTS` (`spine_app/web/run_panel.py`, the code → `text_key("run.hints.…")`); a refusal or an
+error above a form shows through `core_text` / `run_refusal` (`spine_app/web/language.py`), which
+finds the code in the text or the run's messages.
+
+**4. Test it**: one end-to-end CLI test per code and per path that prints it, with
+`SPINE_MESSAGES=json` (`monkeypatch.setenv(MESSAGES_ENV, "json")`), that finds its JSON line right
+before its line (`assert_said(out, code, line)` in `tests/cli_helpers.py`; see
+`test_the_refusals_of_wiki_edit_say_their_codes` in `tests/test_cli_wiki.py`). A forgotten `coded`
+loses the code silently, the text being the same, so only such a test sees it. The terminal text
+stays as it was without the variable (the existing tests of the command), and the catalog tests
+(`tests/test_app_i18n.py`) fail until both catalogs have the code's text.
+
+---
+
+## Adding a UI text
+
+Every text the app shows is in its catalogs: `spine_app/i18n/en.toml`, the reference, and
+`de.toml` with exactly the same keys and placeholders (see [Language](app.md#language)). The app's
+Python, templates and `app.js` hold no text of their own (`test_no_german_left_in_app_code`).
+
+1. **Add the key** to `en.toml` and `de.toml`, in the table of its page and place (the comment
+   above a table names its template or module): `[settings.eingang]` `add_source = "Add source"`
+   is `settings.eingang.add_source`. A text is plain text with named placeholders (`{name}`); markup
+   only in a key ending in `_html`, whose parameters are escaped all the same. A plural is a table
+   of `one` and `other`, chosen by `t(key, count=n)` (which also fills `{count}`); a list of texts
+   (`format.months`) is an array, read with `catalog(lang).list(key)`.
+2. **Use it** with `t("key", **params)`: in a template (a global, which gives an `_html` key as
+   Markup), in request code from `spine_app.web.language`. A table of a module, read before any
+   request has a language, names its keys with `text_key("key")`, and `t()` makes the text where
+   it is shown. Write each key as a literal: the catalog tests find the used keys in the source
+   (`t("…")`, `text_key("…")`, `.list("…")`), and a key built at run time is allowed only under
+   `DYNAMIC_PREFIXES` (`core.`, `format.`, each checked on its own). A text `app.js` needs goes
+   into a `data-` attribute of the rendered HTML (`data-copy-label`, `data-copied-label`).
+3. **Test it**: the catalog tests fail on a key one catalog lacks, a placeholder that differs, a
+   used key without a text and a text no code uses. The app's tests run with missing keys failing
+   (`language.STRICT`), so a page that renders a key without a text fails its test; in use the
+   page would show the English text instead and log a warning. A page's test in English uses
+   `english_page` of `tests/app_html.py`, which also finds an umlaut left on the page.
