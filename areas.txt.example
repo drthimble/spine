@@ -1,10 +1,10 @@
-# The area list for [enrich]: one area per line, as a lowercase slug (a-z, 0-9, '-'), with an
-# optional steering hint after a colon. Blank lines and lines starting with '#' are ignored.
-# Areas are the fixed top level: broad domains, around 8-12 of them. A chat may carry several
-# areas; facets (testing, design) and projects are topics under an area, not areas of their own.
-# A wiki may bring areas of its own in _meta/areas.txt (same format; a team wiki brings the
-# team's areas): the enrichment uses this list merged with those (docs/wiki.md, "The areas a
-# wiki brings along").
+# The area list of [enrich] (`areas` in spine.toml): one area per line, a lowercase slug (a-z and
+# 0-9, words joined by single hyphens), optionally followed by a colon and a hint for the LLM.
+# Blank lines and lines starting with '#' are skipped; a duplicate area is an error.
+# Areas are the fixed top level: broad domains, around 8-12 of them. A chat may carry several;
+# facets (testing, design) and projects are topics under an area, not areas of their own.
+# A wiki may bring areas of its own in its _meta/areas.txt (same format); the enrichment uses
+# this list merged with those (docs/wiki.md).
 homelab: servers, network, self-hosting, containers, reverse proxy
 ai: LLMs, machine learning, models, agents, prompting
 garden: plants, soil, vegetables, plant care
