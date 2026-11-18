@@ -39,7 +39,7 @@ class HindsightSink:
     """Hindsight memory-bank provider. render => render_branch's document; with an `author`
     (a `with_author` sink) only its context changes, to name the author. upsert => POST one item
     (async per the async_ flag: true returns immediately + extracts in the background); Hindsight
-    replaces on document_id (verified — see spike/RESULTS.md). delete => the given documents
+    replaces on document_id (verified, see docs/architecture.md). delete => the given documents
     and each of their chats' summary documents, in both modes (see delete)."""
 
     # Uses the conversation's areas (as tags) when they exist: with [enrich] configured it waits

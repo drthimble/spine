@@ -702,8 +702,10 @@ catalogs, with no placeholder the code's text lacks. How to add one:
 
 - **`prev_id` is in the content hash** — see above. Load-bearing for fork preservation.
 - **Brains must replace on `document_id`.** Each re-sync re-emits a conversation under a stable
-  `fork_doc_id` and relies on the brain *replacing* that document (not appending). Verified for
-  Hindsight ([`../spike/RESULTS.md`](../spike/RESULTS.md)). A provider without replace semantics
+  `fork_doc_id` and relies on the brain *replacing* that document (not appending). Verified live
+  for Hindsight (2026-06): a document retained again under the same `document_id` is updated in
+  place (still one document, `created_at` < `updated_at`), and its `original_text` and `recall`
+  show only the new text, with no append and no duplicate. A provider without replace semantics
   needs a different strategy (delete-then-write, or full rebuild). The radar gets the same
   guarantee per turn: it skips an `id` it already stores, so a grown conversation's turns and
   the turns branches share are stored once.

@@ -25,7 +25,7 @@ spine = "spine.cli:main"
 spine-app = "spine_app.launcher:main"
 
 # Two packages ship, spine (the core) and spine_app (the local app), both matched by spine*;
-# spike/ and knowledge/ sit next to them in the flat layout.
+# knowledge/ sits next to them in the flat layout.
 [tool.setuptools.packages.find]
 include = ["spine*"]
 

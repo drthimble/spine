@@ -288,7 +288,7 @@ more than one sink is defined, they are an error at a sink whose provider does n
   shared prefix included) whenever it grows, and a failed one again on the next sync. The
   provider has to absorb that: Hindsight **replaces** the document under its stable
   `fork_doc_id` (verified against the live provider — see
-  [`../spike/RESULTS.md`](../spike/RESULTS.md)); the radar **skips** a turn whose `id` (the
+  [`architecture.md`](architecture.md)); the radar **skips** a turn whose `id` (the
   Event's content hash) it already stores. If your provider can do neither, you need
   delete-then-write or a full rebuild — revisit the seam then.
 - **Rendering shape.** `render_branch` produces a flat role-labeled transcript as **one document

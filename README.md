@@ -75,7 +75,7 @@ Four extension seams: **normalizers** (a per-source `Normalizer`), **sinks** (a 
   branches, never silently overwritten. (Details: [`docs/architecture.md`](docs/architecture.md).)
 - **Idempotent.** Re-ingesting the same export is a no-op; growth appends; a re-sync replaces
   the brain document for that conversation (relies on the brain's replace-on-`document_id`,
-  verified for Hindsight — see [`spike/RESULTS.md`](spike/RESULTS.md)).
+  verified for Hindsight — see [`docs/architecture.md`](docs/architecture.md)).
 - **stdlib-only runtime.** No third-party runtime dependencies (`sqlite3`, `hashlib`, `json`,
   `urllib`, …). `pytest` is the only dev dependency of the core; the tests of the local app
   also need its extra (Flask, waitress and tomlkit): `uv run --extra app --with pytest python -m
@@ -159,4 +159,3 @@ See [`docs/app.md`](docs/app.md).
 - [`docs/superpowers/specs/`](docs/superpowers/specs/) — design specs (German), V1 and V2.
 - [`docs/superpowers/plans/`](docs/superpowers/plans/) — implementation plans.
 - [`docs/superpowers/reviews/`](docs/superpowers/reviews/) — code reviews (German).
-- [`spike/RESULTS.md`](spike/RESULTS.md) — Phase-0 spike findings + the live Hindsight verifications (incl. replace-mode + API drift notes).
