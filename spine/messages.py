@@ -46,9 +46,9 @@ class Message:
 
 class CodedError(Exception):
     """An error whose text is a coded message: str() is the English text, `message` the code
-    and its parameters."""
+    and its parameters. `code` is positional-only, so a parameter may be named `code` too."""
 
-    def __init__(self, code: str, **params) -> None:
+    def __init__(self, code: str, /, **params) -> None:
         self.message = Message(code, params)
         super().__init__(self.message.text)
 

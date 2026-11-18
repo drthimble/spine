@@ -90,11 +90,25 @@ def test_parse_line_rejects(line):
     assert parse_line(line) is None
 
 
+def _named_placeholders_only(text: str) -> bool:
+    """Every placeholder is a bare name: no {} or {0}, no attribute or index, no !r, no :spec."""
+    return all(field is None or (field.isidentifier() and not spec and conversion is None)
+               for _literal, field, spec, conversion in string.Formatter().parse(text))
+
+
 def test_codes_have_named_placeholders_only():
     for code, text in messages.CODES.items():
-        for _literal, field, _spec, _conversion in string.Formatter().parse(text):
-            if field is not None:
-                assert field and not field.isdigit(), (code, text)
+        assert _named_placeholders_only(text), (code, text)
+
+
+@pytest.mark.parametrize("text", ["x {}", "x {0}", "x {a.b}", "x {a[0]}", "x {a!r}", "x {a:>3}"])
+def test_named_placeholders_check_rejects(text):
+    assert not _named_placeholders_only(text)
+
+
+@pytest.mark.parametrize("text", ["x", "x {name}", "{a} and {b_2}", "{{literal}}"])
+def test_named_placeholders_check_accepts(text):
+    assert _named_placeholders_only(text)
 
 
 def test_coded_error_str_is_english_text(codes):
@@ -103,6 +117,13 @@ def test_coded_error_str_is_english_text(codes):
     assert str(exc) == "hi a"
     with pytest.raises(CodedError, match="^hi a$"):
         raise exc
+
+
+def test_coded_error_takes_a_param_named_code(monkeypatch):
+    monkeypatch.setattr(messages, "CODES", {"x.code": "bad code {code}"})
+    exc = CodedError("x.code", code="1234")
+    assert exc.message == Message("x.code", {"code": "1234"})
+    assert str(exc) == "bad code 1234"
 
 
 def test_json_line_is_compact_code_and_params(codes):
