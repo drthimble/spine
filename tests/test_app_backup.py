@@ -369,6 +369,23 @@ def test_a_last_line_like_the_question_without_its_code_is_no_preview(client, in
     assert not (inst.home / "restore" / "upload.db").exists()
 
 
+def test_a_line_after_the_coded_question_is_no_preview(client, inst, monkeypatch):
+    """A line after the question (a database error at the end of the run, say) makes the output
+    no preview, although it holds the question's code: a refusal, the upload goes."""
+    from spine.messages import Message
+    from spine_app.web.settings import daten
+    output = ("backup: chats=2\nre-run with --yes to restore\n"
+              "cannot use the database spine.db: database is locked")
+    monkeypatch.setattr(daten, "run_spine", lambda *args, **kwargs: (
+        2, output, [Message("restore.ask", {})]))
+    response = _upload(client, b"SQLite format 3\x00")
+    assert response.status_code == 422
+    card = _card(response.get_data(as_text=True))
+    assert _warnings(card) == [output.replace("\n", " ")]
+    assert not card.all('form[action="/settings/restore/confirm"]')
+    assert not (inst.home / "restore" / "upload.db").exists()
+
+
 def test_restore_without_a_file_is_refused(client, inst):
     response = client.post(f"{BASE}/settings/restore", data={},
                            content_type="multipart/form-data", headers=OWN)

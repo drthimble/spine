@@ -122,9 +122,10 @@ def _delete_preview(ids: list[str], cancel: str):
     rc, output, messages = run_spine(state.config_path, ("delete", *ids, *ssot_only),
                                      timeout=DELETE_PREVIEW_TIMEOUT)
     lines = output.strip().splitlines()
-    # A preview is known by the code of its question (the core prints the question last, so the
-    # preview is the lines before it); a last line that merely reads like it is none.
-    if rc != 2 or not lines or DELETE_ASK not in messages:
+    # A preview is known by the code of its question; the question is its last line (a line
+    # after it, say a database error at the end of the run, makes the output no preview), and
+    # the preview is the lines before it. A last line that merely reads like it is none.
+    if rc != 2 or not lines or DELETE_ASK not in messages or lines[-1] != DELETE_ASK.text:
         return flask.render_template(
             "chats_delete.html", ids=ids, cancel=cancel, failed=output.strip()
             or f"spine delete ended with rc {rc}"), 422

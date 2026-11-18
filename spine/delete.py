@@ -10,8 +10,8 @@ from spine.errtext import exc_text
 from spine.log import EventLog
 from spine.messages import Message
 
-# The last line of `spine delete` without --yes, after the preview: the app knows the preview
-# by its code (in the messages of the run), never by its text.
+# The question that ends the preview of `spine delete` without --yes, its last line: the app
+# knows the preview by its code (in the messages of the run), not by its text.
 DELETE_ASK = Message("delete.ask", {})
 _V1_TRIGGER_MESSAGE = ("this SSOT still has the V1 append-only trigger; "
                        "import it into a fresh V2 database first")

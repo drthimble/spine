@@ -691,6 +691,20 @@ def test_a_last_line_like_the_question_without_its_code_is_no_preview(client, in
     assert runner.current() is None
 
 
+def test_a_line_after_the_coded_question_is_no_preview(client, inst, runner, fake_spine):
+    """A line after the question (a database error at the end of the run, say) makes the output
+    no preview, although it holds the question's code: its output, no button."""
+    fake_spine({"rc": 2, "lines": [f"document: {BASE_ID}", "sinks: main", *ASKED,
+                                   "cannot use the database d.db: database is locked"]})
+    response = _delete(client, [BASE_ID])
+    assert response.status_code == 422
+    page = _parsed(response)
+    [failed] = _warnings(page)
+    assert failed.endswith(ASK + " cannot use the database d.db: database is locked")
+    assert not page.all('form[action="/chats/delete/confirm"]')
+    assert runner.current() is None
+
+
 def test_confirm_starts_delete_yes_with_every_id(client, inst, runner):
     response = _confirm(client, [LORA_ID, BASE_ID, LORA_ID], reach=["main"])
     assert response.status_code == 303 and response.headers["Location"] == "/chats"

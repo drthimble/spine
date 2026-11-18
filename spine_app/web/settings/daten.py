@@ -141,9 +141,10 @@ def _restore():
     rc, output, messages = run_spine(state.config_path, ("restore", str(path)),
                                      timeout=RESTORE_TIMEOUT)
     lines = output.strip().splitlines()
-    # A preview is known by the code of its question (the core prints the question last, so the
-    # preview is the lines before it); a last line that merely reads like it is none.
-    if rc != 2 or not lines or RESTORE_ASK not in messages:
+    # A preview is known by the code of its question; the question is its last line (a line
+    # after it, say a database error at the end of the run, makes the output no preview), and
+    # the preview is the lines before it. A last line that merely reads like it is none.
+    if rc != 2 or not lines or RESTORE_ASK not in messages or lines[-1] != RESTORE_ASK.text:
         path.unlink(missing_ok=True)
         return render(422, "backup", output.strip() or f"spine restore ended with rc {rc}")
     return flask.render_template("restore.html", preview=lines[:-1],
